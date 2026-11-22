@@ -1,0 +1,2 @@
+fn main(io: thunk bundle { `print`: (String) -> return () }): return () :=
+  io`print`(`Hello from Lumo!`)

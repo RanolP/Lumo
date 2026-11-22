@@ -1,0 +1,5 @@
+fn main(io: thunk bundle { `print`: (String) -> return () }): return () :=
+  let result = handle h = bundle {
+    `escape`: fn(value: String): return String := abort value,
+  } in h`escape`(`handled abort`) in
+  io`print`(result)
