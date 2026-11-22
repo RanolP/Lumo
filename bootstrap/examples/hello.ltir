@@ -1,2 +1,2 @@
-fn main(io: thunk bundle { `print`: (String) -> return () }): return () :=
-  io`print`(`Hello from Lumo!`)
+fn main { `print`: (String) -> return () } (): return () :=
+  perform `print`(`Hello from Lumo!`)

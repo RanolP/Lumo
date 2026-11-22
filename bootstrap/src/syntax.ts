@@ -15,10 +15,10 @@ export type Type =
   | (Node & { kind: "mu"; name: string; body: Type })
   | (Node & { kind: "thunk"; computation: Type })
   | (Node & { kind: "return"; value: Type })
-  | (Node & { kind: "function"; parameters: Type[]; result: Type })
+  | (Node & { kind: "function"; effects: BundleTypeEntry[]; parameters: Type[]; result: Type })
   | (Node & { kind: "forall"; parameters: TypeParameter[]; body: Type })
-  // STAND-IN: bundle type syntax not in spec.
-  | (Node & { kind: "bundle"; entries: BundleTypeEntry[] });
+  | (Node & { kind: "bundle"; entries: BundleTypeEntry[] })
+  | (Node & { kind: "handler"; result: Type; entries: BundleTypeEntry[] });
 
 export interface TypeParameter extends Node {
   name: string;
@@ -65,12 +65,14 @@ export type Expr =
   | (Node & { kind: "call"; callee: Expr; typeArguments: Type[]; arguments: Expr[] })
   | (Node & { kind: "bundleAccess"; bundle: Expr; tag: string })
   | (Node & { kind: "bundle"; entries: BundleEntry[] })
-  | (Node & { kind: "function"; typeParameters: TypeParameter[]; parameters: Parameter[]; result: Type; body: Expr })
+  | (Node & { kind: "function"; typeParameters: TypeParameter[]; effects: BundleTypeEntry[]; parameters: Parameter[]; result: Type; body: Expr })
+  | (Node & { kind: "perform"; tag: string; arguments: Expr[] })
   | (Node & { kind: "let"; name: string; value: Expr; body: Expr })
   | (Node & { kind: "match"; value: Expr; cases: MatchCase[] })
   | (Node & { kind: "join"; name: string; parameters: Parameter[]; joinBody: Expr; body: Expr })
   | (Node & { kind: "jump"; name: string; arguments: Expr[] })
-  | (Node & { kind: "handle"; name: string; base?: Expr; bundle: Expr; body: Expr })
+  | (Node & { kind: "handler"; result: Type; entries: BundleEntry[] })
+  | (Node & { kind: "with"; handler: Expr; body: Expr })
   | (Node & { kind: "abort"; value: Expr });
 
 export interface TypeDeclaration extends Node {
@@ -84,6 +86,7 @@ export interface FunctionDeclaration extends Node {
   kind: "functionDeclaration";
   name: string;
   typeParameters: TypeParameter[];
+  effects: BundleTypeEntry[];
   parameters: Parameter[];
   result: Type;
   body: Expr;

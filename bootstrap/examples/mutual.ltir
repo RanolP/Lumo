@@ -1,5 +1,5 @@
-fn first(io: thunk bundle { `print`: (String) -> return () }): return () := second(io)
+fn first { `print`: (String) -> return () } (): return () := second()
 
-fn second(io: thunk bundle { `print`: (String) -> return () }): return () := io`print`(`mutual recursion works`)
+fn second { `print`: (String) -> return () } (): return () := perform `print`(`mutual recursion works`)
 
-fn main(io: thunk bundle { `print`: (String) -> return () }): return () := first(io)
+fn main { `print`: (String) -> return () } (): return () := first()

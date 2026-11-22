@@ -1,11 +1,10 @@
 type Step = (`again`, Int) | (`done`)
 
-fn main(io: thunk bundle { `print`: (String) -> return (), `next`: (Int) -> return Step }): return () :=
-  join loop(effects: thunk bundle { `print`: (String) -> return (), `next`: (Int) -> return Step }, n: Int) :=
-    let _ = dup effects in
-    let step = effects`next`(n) in
+fn main { `print`: (String) -> return (), `next`: (Int) -> return Step } (): return () :=
+  join loop(n: Int) :=
+    let step = perform `next`(n) in
     step match {
-      case (`again`, next) => jump loop(effects, next),
-      case (`done`) => let _ = drop effects in return (),
+      case (`again`, next) => jump loop(next),
+      case (`done`) => return (),
     }
-  in jump loop(io, `1000000`)
+  in jump loop(`1000000`)

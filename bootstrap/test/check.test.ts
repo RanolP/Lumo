@@ -5,7 +5,7 @@ import { check } from "../src/check.ts";
 import { parse } from "../src/parse.ts";
 
 test("check accepts aliases, mu roll/unroll, bundles, and mutual top-level recursion", async () => {
-  for (const name of ["hello", "list", "loop", "handle", "mutual"]) {
+  for (const name of ["hello", "list", "loop", "with", "handler-reuse", "mutual"]) {
     const source = await readFile(new URL(`../examples/${name}.ltir`, import.meta.url), "utf8");
     assert.doesNotThrow(() => check(parse(source)), name);
   }
@@ -13,7 +13,7 @@ test("check accepts aliases, mu roll/unroll, bundles, and mutual top-level recur
 
 test("check rejects a located non-exhaustive match", async () => {
   const source = await readFile(new URL("./fixtures/type-error.ltir", import.meta.url), "utf8");
-  assert.throws(() => check(parse(source)), /6:10: non-exhaustive match/u);
+  assert.throws(() => check(parse(source)), /5:10: non-exhaustive match/u);
 });
 
 test("check rejects a linear parameter used twice", () => {

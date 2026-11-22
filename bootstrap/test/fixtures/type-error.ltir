@@ -1,7 +1,6 @@
 type Choice = (`yes`) | (`no`)
 
-fn main(io: thunk bundle { `print`: (String) -> return () }): return () :=
-  let _ = drop io in
+fn main (): return () :=
   let choice = { (`yes`) : Choice } in
   choice match {
     case (`yes`) => return (),

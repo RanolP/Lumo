@@ -13,3 +13,13 @@ test("parse follows the LTIR declaration and escaped-tag notation", () => {
 test("parse errors include line and column", () => {
   assert.throws(() => parse("fn main(: return () := return ()"), /1:9:/u);
 });
+
+test("function declarations may omit empty type and effect sets", () => {
+  const program = parse("fn main (): return () := return ()");
+  const declaration = program.declarations[0];
+  assert.equal(declaration?.kind, "functionDeclaration");
+  if (declaration?.kind === "functionDeclaration") {
+    assert.deepEqual(declaration.typeParameters, []);
+    assert.deepEqual(declaration.effects, []);
+  }
+});

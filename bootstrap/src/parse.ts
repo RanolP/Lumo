@@ -163,6 +163,21 @@ class Parser {
     return parameters;
   }
 
+  private parseEffects(): Syntax.BundleTypeEntry[] {
+    if (!this.at("{")) return [];
+    this.take("{");
+    const effects: Syntax.BundleTypeEntry[] = [];
+    while (!this.at("}")) {
+      const tag = this.tag();
+      this.take(":");
+      effects.push({ tag: tag.text, type: this.parseType(), loc: tag.loc });
+      if (!this.at(",")) break;
+      this.take(",");
+    }
+    this.take("}");
+    return effects;
+  }
+
   private parseTypeDeclaration(): Syntax.TypeDeclaration {
     const start = this.take("type");
     const name = this.identifier();
@@ -175,6 +190,7 @@ class Parser {
     const start = this.take("fn");
     const name = this.identifier();
     const typeParameters = this.parseTypeParameters();
+    const effects = this.parseEffects();
     const parameters = this.parseParameters();
     this.take(":");
     const result = this.parseType();
@@ -183,6 +199,7 @@ class Parser {
       kind: "functionDeclaration",
       name: name.text,
       typeParameters,
+      effects,
       parameters,
       result,
       body: this.parseExpression(),
@@ -208,13 +225,22 @@ class Parser {
         this.take(",");
       } while (true);
       this.take(".");
-      return { kind: "forall", parameters, body: this.parseType(), loc: start.loc };
+      const effects = this.parseEffects();
+      const body = this.parseType();
+      if (body.kind !== "function") throw this.error("forall must quantify a function type");
+      return { kind: "forall", parameters, body: { ...body, effects }, loc: start.loc };
     }
     if (this.at("mu")) {
       const start = this.take("mu");
       const name = this.identifier();
       this.take(".");
       return { kind: "mu", name: name.text, body: this.parseType(), loc: start.loc };
+    }
+    if (this.at("{")) {
+      const effects = this.parseEffects();
+      const body = this.parseTypeTerm();
+      if (body.kind !== "function") throw this.error("an effect set must be followed by a function type");
+      return { ...body, effects };
     }
     const first = this.parseTypeTerm();
     const items = [first];
@@ -236,7 +262,6 @@ class Parser {
       return { kind: "return", value: this.parseType(), loc: token.loc };
     }
     if (this.at("bundle")) {
-      // STAND-IN: bundle type syntax not in spec.
       this.take();
       this.take("{");
       const entries: Syntax.BundleTypeEntry[] = [];
@@ -249,6 +274,23 @@ class Parser {
       }
       this.take("}");
       return { kind: "bundle", entries, loc: token.loc };
+    }
+    if (this.at("handler")) {
+      this.take();
+      this.take("[");
+      const result = this.parseType();
+      this.take("]");
+      this.take("{");
+      const entries: Syntax.BundleTypeEntry[] = [];
+      while (!this.at("}")) {
+        const tag = this.tag();
+        this.take(":");
+        entries.push({ tag: tag.text, type: this.parseType(), loc: tag.loc });
+        if (!this.at(",")) break;
+        this.take(",");
+      }
+      this.take("}");
+      return { kind: "handler", result, entries, loc: token.loc };
     }
     if (token.kind === "tag") {
       this.take();
@@ -265,7 +307,7 @@ class Parser {
       this.take(")");
       if (this.at("->")) {
         this.take();
-        return { kind: "function", parameters: items, result: this.parseType(), loc: token.loc };
+        return { kind: "function", effects: [], parameters: items, result: this.parseType(), loc: token.loc };
       }
       return { kind: "tuple", items, loc: token.loc };
     }
@@ -309,7 +351,7 @@ class Parser {
       this.take("in");
       return { kind: "join", name: name.text, parameters, joinBody, body: this.parseExpression(), loc: start.loc };
     }
-    if (this.at("handle")) return this.parseHandle();
+    if (this.at("with")) return this.parseWith();
     if (this.at("jump")) {
       this.take();
       const name = this.identifier();
@@ -322,18 +364,11 @@ class Parser {
     return this.parsePostfixExpression();
   }
 
-  private parseHandle(): Syntax.Expr {
-    const start = this.take("handle");
-    const name = this.identifier();
-    this.take("=");
-    let base: Syntax.Expr | undefined;
-    if (!this.at("bundle")) {
-      base = this.parsePostfixExpression();
-      this.take("and");
-    }
-    const bundle = this.parseBundle();
+  private parseWith(): Syntax.Expr {
+    const start = this.take("with");
+    const handler = this.parseExpression();
     this.take("in");
-    return { kind: "handle", name: name.text, base, bundle, body: this.parseExpression(), loc: start.loc };
+    return { kind: "with", handler, body: this.parseExpression(), loc: start.loc };
   }
 
   private parsePostfixExpression(): Syntax.Expr {
@@ -432,7 +467,13 @@ class Parser {
       throw this.error("unreachable unary expression");
     }
     if (this.at("bundle")) return this.parseBundle();
+    if (this.at("handler")) return this.parseHandler();
     if (this.at("fn")) return this.parseFunctionExpression();
+    if (this.at("perform")) {
+      const start = this.take("perform");
+      const tag = this.tag();
+      return { kind: "perform", tag: tag.text, arguments: this.parseArguments(), loc: start.loc };
+    }
     if (token.kind === "tag") {
       this.take();
       return { kind: "tag", value: token.text, loc: token.loc };
@@ -473,15 +514,34 @@ class Parser {
     return { kind: "bundle", entries, loc: start.loc };
   }
 
+  private parseHandler(): Syntax.Expr {
+    const start = this.take("handler");
+    this.take("[");
+    const result = this.parseType();
+    this.take("]");
+    this.take("{");
+    const entries: Syntax.BundleEntry[] = [];
+    while (!this.at("}")) {
+      const tag = this.tag();
+      this.take(":");
+      entries.push({ tag: tag.text, value: this.parseExpression(), loc: tag.loc });
+      if (!this.at(",")) break;
+      this.take(",");
+    }
+    this.take("}");
+    return { kind: "handler", result, entries, loc: start.loc };
+  }
+
   private parseFunctionExpression(): Syntax.Expr {
     const start = this.take("fn");
     if (this.current().kind === "identifier") this.take();
     const typeParameters = this.parseTypeParameters();
+    const effects = this.parseEffects();
     const parameters = this.parseParameters();
     this.take(":");
     const result = this.parseType();
     this.take(":=");
-    return { kind: "function", typeParameters, parameters, result, body: this.parseExpression(), loc: start.loc };
+    return { kind: "function", typeParameters, effects, parameters, result, body: this.parseExpression(), loc: start.loc };
   }
 }
 

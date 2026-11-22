@@ -34,28 +34,37 @@
 
 == 계산
 
-/ 함수: 함수는 값이 아니라 계산이다. 함수는 타입 매개변수 목록, 필요한 값 타입 목록, 반환하는 타입, 본문으로 구성된다.
+/ 함수: 함수는 값이 아니라 계산이다. 함수는 타입 매개변수 목록, effect 집합, 필요한 값 타입 목록, 반환하는 타입, 본문으로 구성된다.
 
   - 타입 매개변수 목록
+  - effect 집합
   - 필요한 값 타입 목록
   - 반환하는 타입
   - 본문
 
   함수는 값을 복사해 캡처하는 클로저일 수 있다.
 
-  Effect는 함수 시그니처에서 뺀다. LMIR이 암묵적으로 0번 인자로 thunk of bundle of effects를 받게 한다. LTIR에서 0번 인자는 보통 매개변수다.
+  Effect는 함수 시그니처에 effect 집합으로 적는다. capability는 언제나 암묵적으로 전파되므로 LTIR 소스 어디에도 effect 인자를 적지 않는다. LTIR이 lowering할 때 capability를 0번 인자로 넘긴다. 런타임의 capability passing style은 그대로다.
 
-  effect 번들은 2급이다. 함수의 0번 인자로 넘길 수만 있고, 반환하거나 튜플에 담을 수 없다. 받은 effect 번들은 다른 함수의 0번 인자로 다시 넘길 수 있다.
+  thunk와 지역 fn은 만들 때가 아니라 부르거나 force할 때 capability를 받는다.
 
-  `fn main`은 0번 인자로 runtime이 주입하는 effect 번들을 받는다. IO 같은 effect는 runtime이 제공한다.
+  `fn main`에는 runtime이 가장 바깥 `with`를 설치한다. IO 같은 effect는 runtime이 제공한다.
 
   함수는 다음과 같이 표기한다.
 
   ```
-  fn name[A, B](a: A, b: B): return Return := body expr
+  fn [A, B, C] { eff… } (a: T, b: T2): Ty_C := e
   ```
 
+  타입 매개변수는 `[]` 안에 쓰고, 그 뒤에 effect 집합, 값 매개변수, 반환 계산 타입을 차례로 쓴다.
+
+  effect 집합은 별칭 없이 번들 타입 본문으로 적는다: #raw("{ `fail`: (String) -> return String, … }")
+
+  빈 `[]`와 `{}`는 생략할 수 있다.
+
   반환 자리에는 계산 타입을 쓴다.
+
+  최상위 함수의 이름은 `fn` 바로 뒤에 쓴다: `fn head [A] {…} (…)`
 
   최상위 함수 선언만 이름이 자동으로 범위에 들어간다. 따라서 최상위 함수끼리는 서로를 이름으로 부를 수 있어 상호 재귀가 된다. 지역 반복은 재귀 join point로 쓴다.
 / 함수 번들: 함수 번들도 계산이다.
@@ -75,6 +84,8 @@
   반환 자리 `Z`는 계산 타입이다. 예: `(X, Y) -> return Z`
 
   타입 인자는 `forall X, Y, Z.`로 쓰고, `.`으로 함수 타입과 구분한다: `forall X, Y, Z. (X, Y) -> Z`
+
+  함수 타입도 effect 집합을 가진다: `forall A. { eff… } (X) -> Z`
 / kind: 타입 인자의 kind는 기본적으로 `*`이며, 명시할 수 있다.
 
   다인자 kind는 `* -> * -> *`처럼 쓴다.
@@ -85,7 +96,10 @@
   `roll`/`unroll`로 `mu X. T`와 `T[X := mu X. T]` 사이를 오간다.
 / 타입 별칭: 타입은 `type X[A, B, C, ...] = T`로 별칭을 줄 수 있다.
 / thunk: `thunk Ty_C`는 값이다.
+
+  _미정: thunk 타입이 effect 집합을 가지는지. thunk는 force할 때 capability를 받는다._
 / return: `return Ty_V`는 값 `Ty_V`를 반환하는 계산의 타입이다. `return x`의 타입이다.
+/ never: `!`는 돌아오지 않는 계산의 타입이다.
 / 합 타입: 합 타입은 untagged union으로 다룬다.
 
   Lumo, LMIR는 튜플의 0번 원소를 암묵적으로 tag로 삼아 tagged union을 만드는 데에 쓴다.
@@ -118,19 +132,29 @@
   - 함수 App: `f(x, y)`
   - 함수 TyApp: `f[A, B]`
   - BundleApp: #raw("a`tag`") \
-    번들에서 tag로 함수를 뽑는다. 괄호 없이 붙여 써서 #raw("mod`add`(x, y)")처럼 쓸 수 있다. 대상과 tag 사이에 공백을 두지 않는다.
+    번들에서 tag로 함수를 뽑는다. 괄호 없이 붙여 써서 #raw("mod`add`(x, y)")처럼 쓸 수 있다. 대상과 tag 사이에 공백을 두지 않는다. \
+    대상은 번들 계산이다. `thunk`에 든 번들은 먼저 `force`한다: #raw("{force eff}`name`()")
   - force: `force x`
   - return: `return x`
+  - perform: #raw("perform `tag`(args)") \
+    설치된 handler에 tag의 operation을 요청한다.
+  - 스코프 자원: join은 스코프 자원을 만든다. 스코프 자원은 자기를 만든 식의 범위 안에서만 유효하다. 반환하거나 튜플에 담거나 thunk·지역 fn에 캡처할 수 없다.
   - join: `join j(x: A) := e in b` \
-    join point를 선언한다. `j`는 1급이 아니어서 값으로 넘기거나 캡처할 수 없다. `e` 안에서 `jump j(…)`로 자기 자신을 부를 수 있다(재귀 join point = 루프).
+    join point를 선언한다. `j`는 스코프 자원이고, `jump`로만 쓴다. `e` 안에서 `jump j(…)`로 자기 자신을 부를 수 있다(재귀 join point = 루프).
   - jump: `jump j(v)` \
     꼬리 위치에서만 쓸 수 있고, 돌아오지 않으므로 어떤 타입도 가질 수 있다.
-  - handle: `handle h = bundle { ... } in b` \
-    `h`를 thunk of bundle(2급)로 묶고 `b`를 실행한다. `handle` 식이 abort의 경계다. \
-    확장: `handle h' = h and bundle { ... } in b` \
-    기존 effect 번들 `h`에 새 번들을 더한 `h'`를 묶는다. 새 번들 안의 `abort`는 이 `handle`로, `h`에서 온 함수의 `abort`는 원래 `handle`로 빠져나간다. 같은 tag가 양쪽에 있으면 언제나 오른쪽이 이긴다.
-  - abort: `abort v` \
-    문법상 자신을 감싸는 `handle`로 빠져나가 그 `handle` 식 전체가 `v`로 끝난다. 돌아오지 않으므로 어떤 타입도 가질 수 있다. 재개는 따로 표현이 없고, 핸들러 함수가 `return v`하면 그 값으로 재개된다.
+  - handler: `handler[R] { {tag}: {함수표현}, ... }` \
+    handler는 계산이다. 함수의 반환 자리에 `handler[R] { {tag}: Ty, ... }` 계산 타입을 쓸 수 있다. 예: `fn ok_or [R] (...): handler[R] { ... } := handler[R] { ... }` \
+    handler 절의 함수가 `return v`로 끝나면 들어온 capability 요청을 `v`로 재개한다. \
+    handler 절 본문에서 `abort v`를 쓰면 그 handler의 경계 전체가 `v`로 끝난다. `v`의 타입은 `R`이고, `abort v`의 타입은 `!`이다. \
+    abort는 handler 절 본문에 직접만 쓸 수 있고, 그 안의 thunk나 지역 fn에서는 쓸 수 없다. abort의 대상은 abort를 직접 담은 절의 handler다. \
+    handler는 `with`로만 설치한다. 함수 인자로는 번들만 넘긴다. 정상 반환을 `R`로 바꾸는 return 절은 두지 않는다. \
+    _미정: handler 절 본문 자체가 어떤 capability로 실행되는지._
+  - with: `with H in e` \
+    `H : handler[R]`이면 `e : return R`이고, `with` 식의 타입도 `return R`이다. `e`의 범위는 오른쪽 끝까지 이어진다. \
+    `with` 식 전체가 경계다. `H`의 절에서 `abort v`를 쓰면 `with` 식 전체가 `v`로 끝난다. \
+    handler 여럿은 `with H1 in with H2 in e`처럼 중첩한다. 각 `with`는 자기 `R`을 가진다. \
+    설치된 handler 둘이 같은 tag를 제공하면 안쪽 `with`가 이긴다.
   - let: `let x = e in b` \
     결과를 버리고 순차 실행할 때는 `let _ = e in b`로 쓴다.
 / 값 표현: 값 표현으로는 tag가 있다.

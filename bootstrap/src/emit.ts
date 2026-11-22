@@ -20,8 +20,10 @@ class Emitter {
 
   private emitDeclaration(declaration: Syntax.FunctionDeclaration, outer: Map<string, string>): string {
     const environment = new Map(outer);
+    const capabilities = this.id("capabilities");
+    environment.set("$capabilities", capabilities);
     const parameters = declaration.parameters.map(({ name }) => { const emitted = this.id("value"); environment.set(name, emitted); return emitted; });
-    return `const ${this.lookup(outer, declaration.name)} = (${parameters.join(", ")}) => ${this.expression(declaration.body, environment, new Map())};\n`;
+    return `const ${this.lookup(outer, declaration.name)} = (${[capabilities, ...parameters].join(", ")}) => ${this.expression(declaration.body, environment, new Map())};\n`;
   }
 
   private expression(expression: Syntax.Expr, environment: Map<string, string>, loops: Map<string, LoopTarget>, abortToken?: string): string {
@@ -29,17 +31,32 @@ class Emitter {
       case "name": return this.lookup(environment, expression.name);
       case "tag": return JSON.stringify(expression.value);
       case "tuple": return `[${expression.items.map((item) => this.expression(item, environment, loops, abortToken)).join(", ")}]`;
-      case "thunk": return `() => ${this.expression(expression.body, environment, new Map(), abortToken)}`;
+      case "thunk": {
+        const capabilities = this.id("capabilities");
+        const nested = new Map(environment);
+        nested.set("$capabilities", capabilities);
+        return `(${capabilities}) => ${this.expression(expression.body, nested, new Map(), abortToken)}`;
+      }
       case "roll": case "unroll": case "dup": case "drop": return this.expression(expression.value, environment, loops, abortToken);
-      case "force": return `(${this.expression(expression.value, environment, loops, abortToken)})()`;
+      case "force": return `(${this.expression(expression.value, environment, loops, abortToken)})(${this.lookup(environment, "$capabilities")})`;
       case "return": case "assert": return this.expression(expression.value, environment, loops, abortToken);
-      case "call": return `(${this.expression(expression.callee, environment, loops, abortToken)})(${expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken)).join(", ")})`;
-      case "bundleAccess": return `((${this.expression(expression.bundle, environment, loops, abortToken)})())[${JSON.stringify(expression.tag)}]`;
+      case "call": return `(${this.expression(expression.callee, environment, loops, abortToken)})(${[this.lookup(environment, "$capabilities"), ...expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken))].join(", ")})`;
+      case "perform": {
+        const capabilities = this.lookup(environment, "$capabilities");
+        return `((${capabilities}())[${JSON.stringify(expression.tag)}])(${[capabilities, ...expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken))].join(", ")})`;
+      }
+      case "bundleAccess": return `(${this.expression(expression.bundle, environment, loops, abortToken)})[${JSON.stringify(expression.tag)}]`;
       case "bundle": return this.bundle(expression, environment, loops, abortToken);
+      case "handler": {
+        const token = this.id("handler");
+        return `(${token}) => ${this.entries(expression.entries, environment, loops, token)}`;
+      }
       case "function": {
         const nested = new Map(environment);
+        const capabilities = this.id("capabilities");
+        nested.set("$capabilities", capabilities);
         const parameters = expression.parameters.map(({ name }) => { const emitted = this.id("value"); nested.set(name, emitted); return emitted; });
-        return `(${parameters.join(", ")}) => ${this.expression(expression.body, nested, new Map(), abortToken)}`;
+        return `(${[capabilities, ...parameters].join(", ")}) => ${this.expression(expression.body, nested, new Map(), abortToken)}`;
       }
       case "let": {
         const name = this.id(expression.name === "_" ? "discard" : "value");
@@ -50,16 +67,20 @@ class Emitter {
       case "match": return this.match(expression, environment, loops, abortToken);
       case "join": return this.join(expression, environment, loops, abortToken);
       case "jump": return `${this.lookup(environment, expression.name)}(${expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken)).join(", ")})`;
-      case "handle": return this.handle(expression, environment, loops, abortToken);
+      case "with": return this.with(expression, environment, loops, abortToken);
       case "abort": {
-        if (abortToken === undefined) throw new Error("internal error: checked abort has no handle token");
+        if (abortToken === undefined) throw new Error("internal error: checked abort has no handler token");
         return `(() => { throw { $ltir: ${abortToken}, value: ${this.expression(expression.value, environment, loops, abortToken)} }; })()`;
       }
     }
   }
 
   private bundle(expression: Extract<Syntax.Expr, { kind: "bundle" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, abortToken?: string): string {
-    return `Object.fromEntries([${expression.entries.map((entry) => `[${JSON.stringify(entry.tag)}, ${this.expression(entry.value, environment, loops, abortToken)}]`).join(", ")}])`;
+    return this.entries(expression.entries, environment, loops, abortToken);
+  }
+
+  private entries(entries: Syntax.BundleEntry[], environment: Map<string, string>, loops: Map<string, LoopTarget>, abortToken?: string): string {
+    return `Object.fromEntries([${entries.map((entry) => `[${JSON.stringify(entry.tag)}, ${this.expression(entry.value, environment, loops, abortToken)}]`).join(", ")}])`;
   }
 
   private match(expression: Extract<Syntax.Expr, { kind: "match" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, abortToken?: string): string {
@@ -128,7 +149,7 @@ class Emitter {
     }
     if (expression.kind === "assert") return this.tail(expression.value, environment, loops, abortToken);
     if (expression.kind === "join") return this.tailJoin(expression, environment, loops, abortToken);
-    if (expression.kind === "handle") return this.tailHandle(expression, environment, loops, abortToken);
+    if (expression.kind === "with") return this.tailWith(expression, environment, loops, abortToken);
     return `return ${this.expression(expression, environment, loops, abortToken)};`;
   }
 
@@ -148,29 +169,27 @@ class Emitter {
     return `${declarations}let ${entered} = false; ${label}: while (true) { if (!${entered}) { ${entered} = true; ${this.tail(expression.body, environment, nestedLoops, abortToken)} } ${snapshots} ${this.tail(expression.joinBody, iterationEnvironment, nestedLoops, abortToken)} }`;
   }
 
-  private handleParts(expression: Extract<Syntax.Expr, { kind: "handle" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, outerAbortToken?: string): { setup: string; environment: Map<string, string>; token: string; caught: string } {
-    const token = this.id("handle");
+  private withParts(expression: Extract<Syntax.Expr, { kind: "with" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, outerAbortToken?: string): { setup: string; environment: Map<string, string>; token: string; caught: string } {
+    const token = this.id("handler");
     const caught = this.id("caught");
-    const right = this.id("bundle");
-    const combined = this.id("bundle");
-    const handleName = this.id("value");
-    const baseName = this.id("base");
-    const base = expression.base === undefined ? "" : `const ${baseName} = (${this.expression(expression.base, environment, loops, outerAbortToken)})();`;
-    const contents = expression.base === undefined ? `Object.assign(Object.create(null), ${right})` : `Object.assign(Object.create(null), ${baseName}, ${right})`;
+    const handler = this.id("handler");
+    const bundle = this.id("bundle");
+    const capabilities = this.id("capabilities");
     const nested = new Map(environment);
-    nested.set(expression.name, handleName);
-    const setup = `const ${token} = Symbol(); ${base} const ${right} = ${this.expression(expression.bundle, environment, loops, token)}; const ${combined} = ${contents}; const ${handleName} = () => ${combined};`;
+    nested.set("$capabilities", capabilities);
+    const outerCapabilities = this.lookup(environment, "$capabilities");
+    const setup = `const ${token} = Symbol(); const ${handler} = ${this.expression(expression.handler, environment, loops, outerAbortToken)}; const ${bundle} = Object.assign(Object.create(null), ${outerCapabilities}(), ${handler}(${token})); const ${capabilities} = () => ${bundle};`;
     return { setup, environment: nested, token, caught };
   }
 
-  private handle(expression: Extract<Syntax.Expr, { kind: "handle" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, outerAbortToken?: string): string {
-    const parts = this.handleParts(expression, environment, loops, outerAbortToken);
-    return `(() => { ${parts.setup} try { return ${this.expression(expression.body, parts.environment, loops, parts.token)}; } catch (${parts.caught}) { if (${parts.caught} && ${parts.caught}.$ltir === ${parts.token}) return ${parts.caught}.value; throw ${parts.caught}; } })()`;
+  private with(expression: Extract<Syntax.Expr, { kind: "with" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, outerAbortToken?: string): string {
+    const parts = this.withParts(expression, environment, loops, outerAbortToken);
+    return `(() => { ${parts.setup} try { return ${this.expression(expression.body, parts.environment, loops, outerAbortToken)}; } catch (${parts.caught}) { if (${parts.caught} && ${parts.caught}.$ltir === ${parts.token}) return ${parts.caught}.value; throw ${parts.caught}; } })()`;
   }
 
-  private tailHandle(expression: Extract<Syntax.Expr, { kind: "handle" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, outerAbortToken?: string): string {
-    const parts = this.handleParts(expression, environment, loops, outerAbortToken);
-    return `${parts.setup} try { ${this.tail(expression.body, parts.environment, loops, parts.token)} } catch (${parts.caught}) { if (${parts.caught} && ${parts.caught}.$ltir === ${parts.token}) return ${parts.caught}.value; throw ${parts.caught}; }`;
+  private tailWith(expression: Extract<Syntax.Expr, { kind: "with" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, outerAbortToken?: string): string {
+    const parts = this.withParts(expression, environment, loops, outerAbortToken);
+    return `${parts.setup} try { ${this.tail(expression.body, parts.environment, loops, outerAbortToken)} } catch (${parts.caught}) { if (${parts.caught} && ${parts.caught}.$ltir === ${parts.token}) return ${parts.caught}.value; throw ${parts.caught}; }`;
   }
 }
 

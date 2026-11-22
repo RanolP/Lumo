@@ -1,0 +1,5 @@
+fn main { `print`: (String) -> return () } (): return () :=
+  let result = with handler[String] {
+    `fail`: fn(msg: String): return String := abort msg,
+  } in perform `fail`(`empty list`) in
+  perform `print`(result)

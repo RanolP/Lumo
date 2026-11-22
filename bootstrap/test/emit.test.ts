@@ -7,7 +7,7 @@ import { parse } from "../src/parse.ts";
 import { io } from "../runtime/io.ts";
 
 test("emit produces executable TypeScript for every example", async () => {
-  for (const name of ["hello", "list", "loop", "handle", "mutual"]) {
+  for (const name of ["hello", "list", "loop", "with", "handler-reuse", "mutual"]) {
     const source = await readFile(new URL(`../examples/${name}.ltir`, import.meta.url), "utf8");
     const program = parse(source);
     check(program);
@@ -25,30 +25,32 @@ test("emit lowers a recursive join point to a loop", async () => {
   assert.match(output, /continue \$ltir_loop_/u);
 });
 
-test("handle extension keeps original abort tokens and lets the right bundle win", async () => {
-  const effectType = "thunk bundle { `print`: (String) -> return () }";
-  const sources = [
-    {
-      expected: "outer",
-      source: `fn main(io: ${effectType}): return String :=
-        let _ = drop io in
-        handle outer = bundle { \`escape\`: fn(value: String): return String := abort value } in
-        handle inner = outer and bundle { \`keep\`: fn(value: String): return String := return value } in
-        inner\`escape\`(\`outer\`)`,
-    },
-    {
-      expected: "right",
-      source: `fn main(io: ${effectType}): return String :=
-        let _ = drop io in
-        handle left = bundle { \`pick\`: fn(): return String := return \`left\` } in
-        handle merged = left and bundle { \`pick\`: fn(): return String := return \`right\` } in
-        merged\`pick\`()`,
-    },
-  ];
-  for (const { expected, source } of sources) {
-    const program = parse(source);
-    check(program);
-    const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (effects: typeof io) => string };
-    assert.equal(module.main(io), expected);
-  }
+test("with abort ends the installed boundary", async () => {
+  const source = await readFile(new URL("../examples/with.ltir", import.meta.url), "utf8");
+  const output: string[] = [];
+  const effects = () => ({ print: (_capabilities: typeof effects, value: string): void => { output.push(value); } });
+  const program = parse(source);
+  check(program);
+  const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (argument: typeof effects) => unknown };
+  module.main(effects);
+  assert.deepEqual(output, ["empty list"]);
+});
+
+test("a returning handler clause resumes the with body", async () => {
+  const source = "fn main (): return String := with handler[String] { `resume`: fn(value: String): return String := return value } in perform `resume`(`resumed`)";
+  const program = parse(source);
+  check(program);
+  const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (effects: typeof io) => string };
+  assert.equal(module.main(io), "resumed");
+});
+
+test("a handler returned by another function aborts to its installing with", async () => {
+  const source = await readFile(new URL("../examples/handler-reuse.ltir", import.meta.url), "utf8");
+  const output: string[] = [];
+  const effects = () => ({ print: (_capabilities: typeof effects, value: string): void => { output.push(value); } });
+  const program = parse(source);
+  check(program);
+  const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (argument: typeof effects) => unknown };
+  module.main(effects);
+  assert.deepEqual(output, ["none"]);
 });

@@ -1,9 +1,9 @@
 type List[A] = mu X. (`nil`) | (`cons`, A, X)
 
-fn main(io: thunk bundle { `print`: (String) -> return () }): return () :=
+fn main { `print`: (String) -> return () } (): return () :=
   let list = { roll (`cons`, `hello from a list`, { roll (`nil`) : List[String] }) : List[String] } in
   let raw = unroll list in
   raw match {
-    case (`nil`) => io`print`(`empty`),
-    case (`cons`, head, tail) => let _ = drop tail in io`print`(head),
+    case (`nil`) => perform `print`(`empty`),
+    case (`cons`, head, tail) => let _ = drop tail in perform `print`(head),
   }
