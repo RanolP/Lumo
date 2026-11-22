@@ -95,9 +95,17 @@
 
   `roll`/`unroll`로 `mu X. T`와 `T[X := mu X. T]` 사이를 오간다.
 / 타입 별칭: 타입은 `type X[A, B, C, ...] = T`로 별칭을 줄 수 있다.
-/ thunk: `thunk Ty_C`는 값이다.
+/ thunk: `thunk {E} R`는 값이다. `E`는 effect 집합, `R`은 계산 타입이다.
 
-  _미정: thunk 타입이 effect 집합을 가지는지. thunk는 force할 때 capability를 받는다._
+  thunk 타입도 함수 타입처럼 effect 집합을 가진다. 빈 effect 집합은 함수와 같이 생략해 `thunk R`로 쓴다.
+
+  thunk 본문은 그 effect 집합의 capability만 쓸 수 있다.
+
+  force하는 자리에서는 thunk의 effect 집합에 든 tag를 모두 쓸 수 있어야 한다. 함수 호출과 같은 검사다. thunk는 force할 때 capability를 받는다.
+
+  타입 표기가 effect 집합을 주지 않으면 `thunk e` 식의 effect 집합은 본문이 바깥에서 받아야 하는 tag의 집합이다. 본문 안의 `with`가 처리하는 tag는 빼고, 본문에서 부르거나 force하는 것이 요구하는 tag는 넣는다.
+
+  effect 집합이 있는 두 타입은 effect 집합이 같을 때만 대입할 수 있다. 두 집합의 tag가 같고, 같은 tag의 타입끼리 서로 대입할 수 있어야 한다. thunk 타입과 함수 타입에 같은 규칙을 쓴다.
 / return: `return Ty_V`는 값 `Ty_V`를 반환하는 계산의 타입이다. `return x`의 타입이다.
 / never: `!`는 돌아오지 않는 계산의 타입이다.
 / 합 타입: 합 타입은 untagged union으로 다룬다.

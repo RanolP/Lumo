@@ -22,6 +22,8 @@ interface CheckContext {
   aborts: Syntax.Type[];
   allowFunctionAbort: boolean;
   effects: Map<string, Syntax.Type>;
+  inferredEffects?: Map<string, Syntax.BundleTypeEntry>;
+  handledEffects?: Set<string>;
 }
 
 interface JoinInfo {
@@ -141,6 +143,7 @@ class Checker {
         return;
       }
       case "thunk":
+        this.validateEffects(type.effects, variables);
         this.validateType(type.computation, variables);
         if (!this.isComputation(type.computation)) this.fail(type.loc, "thunk requires a computation type");
         return;
@@ -214,7 +217,11 @@ class Checker {
       }
       case "tuple": return { ...type, items: type.items.map((item) => this.substitute(item, substitutions)) };
       case "union": return { ...type, items: type.items.map((item) => this.substitute(item, substitutions)) };
-      case "thunk": return { ...type, computation: this.substitute(type.computation, substitutions) };
+      case "thunk": return {
+        ...type,
+        effects: type.effects.map((entry) => ({ ...entry, type: this.substitute(entry.type, substitutions) })),
+        computation: this.substitute(type.computation, substitutions),
+      };
       case "return": return { ...type, value: this.substitute(type.value, substitutions) };
       case "function": return {
         ...type,
@@ -275,7 +282,10 @@ class Checker {
       return;
     }
     if (type.kind === "tuple" || type.kind === "union") for (const item of type.items) this.collectFreeTypeVariables(item, bound, result);
-    else if (type.kind === "thunk") this.collectFreeTypeVariables(type.computation, bound, result);
+    else if (type.kind === "thunk") {
+      for (const effect of type.effects) this.collectFreeTypeVariables(effect.type, bound, result);
+      this.collectFreeTypeVariables(type.computation, bound, result);
+    }
     else if (type.kind === "return") this.collectFreeTypeVariables(type.value, bound, result);
     else if (type.kind === "function") {
       for (const effect of type.effects) this.collectFreeTypeVariables(effect.type, bound, result);
@@ -303,7 +313,11 @@ class Checker {
     if (type.kind === "mu") return type.name === from ? type : { ...type, body: this.renameTypeVariable(type.body, from, to) };
     if (type.kind === "forall") return type.parameters.some(({ name }) => name === from) ? type : { ...type, body: this.renameTypeVariable(type.body, from, to) };
     if (type.kind === "tuple" || type.kind === "union") return { ...type, items: type.items.map((item) => this.renameTypeVariable(item, from, to)) };
-    if (type.kind === "thunk") return { ...type, computation: this.renameTypeVariable(type.computation, from, to) };
+    if (type.kind === "thunk") return {
+      ...type,
+      effects: type.effects.map((entry) => ({ ...entry, type: this.renameTypeVariable(entry.type, from, to) })),
+      computation: this.renameTypeVariable(type.computation, from, to),
+    };
     if (type.kind === "return") return { ...type, value: this.renameTypeVariable(type.value, from, to) };
     if (type.kind === "function") return {
       ...type,
@@ -356,12 +370,36 @@ class Checker {
         return tuple;
       }
       case "thunk": {
-        const computation = this.infer(expression.body, { ...context, joins: new Map(), aborts: [], allowFunctionAbort: false }, undefined, true);
-        return { kind: "thunk", computation, loc: expression.loc };
+        const target = expected === undefined ? undefined : this.normalize(expected);
+        const expectedThunk = target?.kind === "thunk" ? target : undefined;
+        let effects = expectedThunk?.effects;
+        if (effects === undefined) {
+          const inferredEffects = new Map<string, Syntax.BundleTypeEntry>();
+          this.infer(expression.body, {
+            ...context,
+            joins: new Map(),
+            aborts: [],
+            allowFunctionAbort: false,
+            inferredEffects,
+            handledEffects: new Set(),
+          }, undefined, true);
+          effects = [...inferredEffects.values()];
+        }
+        const computation = this.infer(expression.body, {
+          ...context,
+          joins: new Map(),
+          aborts: [],
+          allowFunctionAbort: false,
+          effects: this.effectMap(effects),
+          inferredEffects: undefined,
+          handledEffects: undefined,
+        }, undefined, true);
+        return { kind: "thunk", effects, computation, loc: expression.loc };
       }
       case "force": {
         const type = this.normalize(this.infer(expression.value, context, undefined, false, "callee"));
         if (type.kind !== "thunk") this.fail(expression.loc, "force requires a thunk");
+        this.requireEffects(type.effects, context, expression.loc);
         return type.computation;
       }
       case "return": {
@@ -413,6 +451,9 @@ class Checker {
       case "perform": {
         const effect = context.effects.get(expression.tag);
         if (effect === undefined) this.fail(expression.loc, `effect '${expression.tag}' is not available`);
+        if (!context.handledEffects?.has(expression.tag)) {
+          context.inferredEffects?.set(expression.tag, { tag: expression.tag, type: effect, loc: expression.loc });
+        }
         const operation = this.normalize(this.instantiate(effect, [], expression.loc));
         if (operation.kind !== "function") this.fail(expression.loc, "a polymorphic effect requires explicit type arguments");
         if (operation.parameters.length !== expression.arguments.length) {
@@ -476,6 +517,8 @@ class Checker {
           aborts: context.allowFunctionAbort ? context.aborts : [],
           allowFunctionAbort: false,
           effects: context.allowFunctionAbort ? context.effects : this.effectMap(expression.effects),
+          inferredEffects: undefined,
+          handledEffects: undefined,
         };
         const actual = this.infer(expression.body, nested, expression.result, true);
         this.requireAssignable(actual, expression.result, expression.body.loc);
@@ -535,8 +578,10 @@ class Checker {
         if (handler.kind !== "handler") this.fail(expression.handler.loc, "with requires a handler");
         const effects = new Map(context.effects);
         for (const entry of handler.entries) effects.set(entry.tag, entry.type);
+        const handledEffects = new Set(context.handledEffects);
+        for (const entry of handler.entries) handledEffects.add(entry.tag);
         const result: Syntax.Type = { kind: "return", value: handler.result, loc: expression.loc };
-        const bodyType = this.infer(expression.body, { ...context, effects }, result, tail, position);
+        const bodyType = this.infer(expression.body, { ...context, effects, handledEffects }, result, tail, position);
         this.requireAssignable(bodyType, result, expression.body.loc);
         return result;
       }
@@ -561,7 +606,18 @@ class Checker {
       if (!this.assignable(available, effect.type) || !this.assignable(effect.type, available)) {
         this.fail(loc, `effect '${effect.tag}' has an incompatible type`);
       }
+      if (!context.handledEffects?.has(effect.tag)) context.inferredEffects?.set(effect.tag, effect);
     }
+  }
+
+  private effectsAssignable(source: Syntax.BundleTypeEntry[], target: Syntax.BundleTypeEntry[]): boolean {
+    return source.length === target.length
+      && source.every((effect) => {
+        const targetEffect = target.find(({ tag }) => tag === effect.tag);
+        return targetEffect !== undefined
+          && this.assignable(effect.type, targetEffect.type)
+          && this.assignable(targetEffect.type, effect.type);
+      });
   }
 
   private inferMatch(expression: Extract<Syntax.Expr, { kind: "match" }>, context: CheckContext, expected: Syntax.Type | undefined, tail: boolean): Syntax.Type {
@@ -632,16 +688,16 @@ class Checker {
           && source.items.every((item, index) => this.assignable(item, this.element(other.items, index, source.loc)));
       }
       case "mu": return this.typeKey(source) === this.typeKey(target);
-      case "thunk": return this.assignable(source.computation, (target as typeof source).computation);
+      case "thunk": {
+        const other = target as typeof source;
+        return this.effectsAssignable(source.effects, other.effects)
+          && this.assignable(source.computation, other.computation);
+      }
       case "return": return this.assignable(source.value, (target as typeof source).value);
       case "function": {
         const other = target as typeof source;
         return source.parameters.length === other.parameters.length
-          && source.effects.length === other.effects.length
-          && source.effects.every((effect) => {
-            const otherEffect = other.effects.find(({ tag }) => tag === effect.tag);
-            return otherEffect !== undefined && this.assignable(effect.type, otherEffect.type) && this.assignable(otherEffect.type, effect.type);
-          })
+          && this.effectsAssignable(source.effects, other.effects)
           && source.parameters.every((parameter, index) => {
             const otherParameter = this.element(other.parameters, index, source.loc);
             return this.assignable(parameter, otherParameter) && this.assignable(otherParameter, parameter);
@@ -676,7 +732,7 @@ class Checker {
       if (current.kind === "tag") return `tag:${current.value}`;
       if (current.kind === "name") return `name:${bound.get(current.name) ?? current.name}[${current.args.map((item) => visit(item, bound)).join(",")}]`;
       if (current.kind === "tuple" || current.kind === "union") return `${current.kind}(${current.items.map((item) => visit(item, bound)).join(",")})`;
-      if (current.kind === "thunk") return `thunk(${visit(current.computation, bound)})`;
+      if (current.kind === "thunk") return `thunk{${current.effects.map(({ tag, type: effectType }) => `${tag}:${visit(effectType, bound)}`).join(",")}}(${visit(current.computation, bound)})`;
       if (current.kind === "return") return `return(${visit(current.value, bound)})`;
       if (current.kind === "function") return `fn{${current.effects.map(({ tag, type: effectType }) => `${tag}:${visit(effectType, bound)}`).join(",")}}(${current.parameters.map((item) => visit(item, bound)).join(",")})->${visit(current.result, bound)}`;
       if (current.kind === "bundle") return `bundle(${current.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`;
@@ -704,13 +760,17 @@ class Checker {
       case "tuple": return `(${normalized.items.map((item) => this.describe(item)).join(", ")})`;
       case "union": return normalized.items.map((item) => this.describe(item)).join(" | ");
       case "mu": return `mu ${normalized.name}. ${this.describe(normalized.body)}`;
-      case "thunk": return `thunk ${this.describe(normalized.computation)}`;
+      case "thunk": return `thunk ${this.describeEffects(normalized.effects)}${this.describe(normalized.computation)}`;
       case "return": return `return ${this.describe(normalized.value)}`;
-      case "function": return `${normalized.effects.length === 0 ? "" : `{ ${normalized.effects.map(({ tag, type: effectType }) => `\`${tag}\`: ${this.describe(effectType)}`).join(", ")} } `}(${normalized.parameters.map((item) => this.describe(item)).join(", ")}) -> ${this.describe(normalized.result)}`;
+      case "function": return `${this.describeEffects(normalized.effects)}(${normalized.parameters.map((item) => this.describe(item)).join(", ")}) -> ${this.describe(normalized.result)}`;
       case "forall": return `forall ${normalized.parameters.map(({ name }) => name).join(", ")}. ${this.describe(normalized.body)}`;
       case "bundle": return `bundle { ${normalized.entries.map(({ tag, type }) => `\`${tag}\`: ${this.describe(type)}`).join(", ")} }`;
       case "handler": return `handler[${this.describe(normalized.result)}] { ${normalized.entries.map(({ tag, type }) => `\`${tag}\`: ${this.describe(type)}`).join(", ")} }`;
     }
+  }
+
+  private describeEffects(effects: Syntax.BundleTypeEntry[]): string {
+    return effects.length === 0 ? "" : `{ ${effects.map(({ tag, type }) => `\`${tag}\`: ${this.describe(type)}`).join(", ")} } `;
   }
 
   private usage(expression: Syntax.Expr, globals: Set<string>): Map<string, number> {

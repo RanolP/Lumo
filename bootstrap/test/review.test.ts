@@ -69,6 +69,16 @@ test("effects required by perform and calls must be available", () => {
   assert.throws(() => checked(source), /effect 'print' required by call is not available/u);
 });
 
+test("forcing a thunk requires its effects at the force site", () => {
+  const source = "fn use(t: thunk { `fail`: (String) -> return String } return String): return String := force t\nfn main { `fail`: (String) -> return String } (): return String := use(thunk perform `fail`(`no`))";
+  assert.throws(() => checked(source), /effect 'fail' required by call is not available/u);
+});
+
+test("an explicit empty thunk effect set rejects effectful bodies", () => {
+  const source = "fn main { `fail`: (String) -> return String } (): return () := let _ = { thunk { perform `fail`(`no`) } : thunk {} return String } in return ()";
+  assert.throws(() => checked(source), /effect 'fail' is not available/u);
+});
+
 test("tail jumps under with expressions stay stack-safe", async () => {
   const source = "fn main (): return `done` := join loop(flag: `go` | `stop`) := flag match { case `go` => with handler[`done`] {} in jump loop(`stop`), case `stop` => return `done` } in jump loop(`go`)";
   assert.equal(await run(source), "done");

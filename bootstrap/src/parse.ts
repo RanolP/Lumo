@@ -255,7 +255,8 @@ class Parser {
     const token = this.current();
     if (this.at("thunk")) {
       this.take();
-      return { kind: "thunk", computation: this.parseTypeTerm(), loc: token.loc };
+      const effects = this.parseEffects();
+      return { kind: "thunk", effects, computation: this.parseTypeTerm(), loc: token.loc };
     }
     if (this.at("return")) {
       this.take();

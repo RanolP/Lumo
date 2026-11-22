@@ -23,3 +23,12 @@ test("function declarations may omit empty type and effect sets", () => {
     assert.deepEqual(declaration.effects, []);
   }
 });
+
+test("thunk types parse omitted and explicit effect sets", () => {
+  const program = parse("type Plain = thunk return `A`\ntype Failing = thunk { `fail`: (String) -> return String } return `A`");
+  const [plain, failing] = program.declarations;
+  assert.equal(plain?.kind, "typeDeclaration");
+  assert.equal(plain?.kind === "typeDeclaration" && plain.body.kind === "thunk" && plain.body.effects.length, 0);
+  assert.equal(failing?.kind, "typeDeclaration");
+  assert.equal(failing?.kind === "typeDeclaration" && failing.body.kind === "thunk" && failing.body.effects[0]?.tag, "fail");
+});

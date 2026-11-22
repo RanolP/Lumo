@@ -13,7 +13,7 @@ export type Type =
   | (Node & { kind: "union"; items: Type[] })
   | (Node & { kind: "name"; name: string; args: Type[] })
   | (Node & { kind: "mu"; name: string; body: Type })
-  | (Node & { kind: "thunk"; computation: Type })
+  | (Node & { kind: "thunk"; effects: BundleTypeEntry[]; computation: Type })
   | (Node & { kind: "return"; value: Type })
   | (Node & { kind: "function"; effects: BundleTypeEntry[]; parameters: Type[]; result: Type })
   | (Node & { kind: "forall"; parameters: TypeParameter[]; body: Type })
