@@ -1,7 +1,7 @@
 import type * as Syntax from "./syntax.ts";
 
 interface Token {
-  kind: "identifier" | "tag" | "symbol" | "eof";
+  kind: "identifier" | "valueIdentifier" | "tag" | "symbol" | "eof";
   text: string;
   loc: Syntax.Loc;
 }
@@ -59,6 +59,12 @@ const lex = (source: string): Token[] => {
       tokens.push({ kind: "identifier", text, loc: start });
       continue;
     }
+    if (character === "%" && /[0-9]/u.test(source[offset + 1] ?? "")) {
+      let text = advance();
+      while (/[0-9]/u.test(source[offset] ?? "")) text += advance();
+      tokens.push({ kind: "valueIdentifier", text, loc: start });
+      continue;
+    }
     const compound = [":=", "=>", "->"].find((candidate) => source.startsWith(candidate, offset));
     if (compound !== undefined) {
       for (const _ of compound) advance();
@@ -77,10 +83,12 @@ const lex = (source: string): Token[] => {
 
 class Parser {
   private readonly tokens: Token[];
+  private readonly lmir: boolean;
   private index = 0;
 
-  constructor(source: string) {
+  constructor(source: string, lmir = false) {
     this.tokens = lex(source);
+    this.lmir = lmir;
   }
 
   parseProgram(): Syntax.Program {
@@ -114,6 +122,14 @@ class Parser {
   private identifier(): Token {
     const token = this.current();
     if (token.kind !== "identifier") throw this.error(`expected a name, found '${token.text}'`);
+    this.index += 1;
+    return token;
+  }
+
+  private valueIdentifier(): Token {
+    const token = this.current();
+    if (token.kind !== "identifier" && token.kind !== "valueIdentifier") throw this.error(`expected a value name, found '${token.text}'`);
+    if (this.lmir && token.kind === "valueIdentifier") throw this.error("names beginning with '%' are reserved for LMIR lowering");
     this.index += 1;
     return token;
   }
@@ -154,7 +170,7 @@ class Parser {
     this.take("(");
     const parameters: Syntax.Parameter[] = [];
     while (!this.at(")")) {
-      const name = this.identifier();
+      const name = this.valueIdentifier();
       this.take(":");
       parameters.push({ name: name.text, type: this.parseType(), loc: name.loc });
       if (!this.at(",")) break;
@@ -394,7 +410,7 @@ class Parser {
     const start = this.current();
     if (this.at("let")) {
       this.take();
-      const name = this.identifier();
+      const name = this.valueIdentifier();
       this.take("=");
       const value = this.parseExpression();
       this.take("in");
@@ -535,7 +551,7 @@ class Parser {
       this.take(")");
       return { kind: "tuplePattern", items, loc: token.loc };
     }
-    const name = this.identifier();
+    const name = this.valueIdentifier();
     return { kind: "capturePattern", name: name.text, loc: name.loc };
   }
 
@@ -543,6 +559,7 @@ class Parser {
     const token = this.current();
     const unary = new Set(["thunk", "roll", "unroll", "force", "return", "dup", "drop"]);
     if (unary.has(token.text)) {
+      if (this.lmir && (token.text === "dup" || token.text === "drop")) throw this.error(`${token.text} is not part of LMIR`);
       this.take();
       const value = this.parsePostfixExpression();
       switch (token.text) {
@@ -586,7 +603,7 @@ class Parser {
       this.take("}");
       return expression;
     }
-    const name = this.identifier();
+    const name = this.valueIdentifier();
     return { kind: "name", name: name.text, loc: name.loc };
   }
 
@@ -646,3 +663,4 @@ class Parser {
 }
 
 export const parse = (source: string): Syntax.Program => new Parser(source).parseProgram();
+export const parseLmir = (source: string): Syntax.LmirProgram => new Parser(source, true).parseProgram();

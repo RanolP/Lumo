@@ -30,15 +30,15 @@ test("jumps are tail-only and cannot be captured by closures", () => {
   assert.throws(() => checked("fn main (): return `x` := join j(v: `x`) := return v in let f = fn(): return `x` := jump j(`x`) in f()"), /unknown join point/u);
 });
 
-test("a shadowing let initializer reads the outer binding", async () => {
-  assert.equal(await run("fn id(x: `a`): return `a` := return x\nfn main (): return `a` := let x = `a` in let x = id(x) in return x"), "a");
+test("a let initializer reads the outer binding", async () => {
+  assert.equal(await run("fn id(x: `a`): return `a` := return x\nfn main (): return `a` := let x = `a` in let y = id(x) in return y"), "a");
 });
 
 test("loop pattern bindings do not collide with loop parameters", async () => {
   const effects = () => ({ Loop: { next: (_capabilities: typeof effects, value: string): [string, string] | [string] => value === "0" ? ["done"] : ["again", String(Number(value) - 1)] } });
   const source = `cap Loop { \`next\`: (Int) -> return Step }
 type Step = (\`again\`, Int) | (\`done\`)
-fn main {Loop} (): return () := join loop(n: Int) := let step = perform Loop\`next\`(n) in step match { case (\`again\`, n) => jump loop(n), case (\`done\`) => return () } in jump loop(\`3\`)`;
+fn main {Loop} (): return () := join loop(n: Int) := let step = perform Loop\`next\`(n) in step match { case (\`again\`, next) => jump loop(next), case (\`done\`) => return () } in jump loop(\`3\`)`;
   assert.deepEqual(await run(source, effects), []);
 });
 
@@ -96,7 +96,7 @@ test("__proto__ is an ordinary effect tag", async () => {
 });
 
 test("dup after drop is rejected in evaluation order", () => {
-  assert.throws(() => checked("fn main (): return () := let x = () in let _ = drop x in let _ = dup x in return x"), /after it was consumed/u);
+  assert.throws(() => checked("fn main (): return () := let x = () in let _ = drop x in let y = dup x in let _ = drop y in return ()"), /after it was consumed/u);
 });
 
 test("an unannotated thunk join gets its body result type", () => {
@@ -109,12 +109,12 @@ test("digit-leading top-level names use string export names", async () => {
 });
 
 test("closure bodies preserve consumption order", () => {
-  const source = "fn main (): return () := force thunk { let x = () in let _ = drop x in let _ = dup x in return x }";
+  const source = "fn main (): return () := force thunk { let x = () in let _ = drop x in let y = dup x in let _ = drop y in return () }";
   assert.throws(() => checked(source), /duplicated after it was consumed/u);
 });
 
-test("join parameters do not shadow names in the in-part", async () => {
-  const source = "fn main (): return Int := let n = `3` in join loop(n: Int) := return n in jump loop(n)";
+test("join parameters do not affect names in the in-part", async () => {
+  const source = "fn main (): return Int := let n = `3` in join loop(current: Int) := return current in jump loop(n)";
   assert.equal(await run(source), "3");
 });
 
@@ -145,7 +145,7 @@ test("traceableError captured log", async () => {
   const source = `cap Log { \`log\`: (String) -> return () }
 cap Exc { \`raise\`: (String) -> return String }
 cap Sink { \`write\`: (String) -> return () }
-fn traceableError {log: Log} (): handler[String] {Sink} for Exc at {log} := handler[String] { Exc { \`raise\`: fn {Sink} (error: String): return String := let _ = dup error in let _ = perform log\`log\`(error) in abort error } }
+fn traceableError {log: Log} (): handler[String] {Sink} for Exc at {log} := handler[String] { Exc { \`raise\`: fn {Sink} (error: String): return String := let copy = dup error in let _ = perform log\`log\`(copy) in abort error } }
 fn main {Sink} (): return String := with {log: Log} = handler[String] { Log { \`log\`: fn {Sink} (message: String): return () := let _ = perform Sink\`write\`(message) in return () } } in with handler[String] { Log { \`log\`: fn {Sink} (message: String): return () := let _ = drop message in perform Sink\`write\`(\`B:\`) } } in with traceableError {log: log} () in perform Exc\`raise\`(\`boom\`)`;
   assert.equal(await run(source, effects), "boom");
   assert.deepEqual(output, ["boom"]);
@@ -222,11 +222,11 @@ test("with rejects a handler whose required effects are unavailable", () => {
   const declarations = `cap Log { \`log\`: (String) -> return () }
 cap Exc { \`raise\`: (String) -> return String }
 `;
-  const inherited = `${declarations}fn main {Log} (): return String := with handler[String] { Exc { \`raise\`: fn(error: String): return String := let _ = dup error in let _ = perform Log\`log\`(error) in abort error } } in perform Exc\`raise\`(\`boom\`)`;
+  const inherited = `${declarations}fn main {Log} (): return String := with handler[String] { Exc { \`raise\`: fn(error: String): return String := let copy = dup error in let _ = perform Log\`log\`(copy) in abort error } } in perform Exc\`raise\`(\`boom\`)`;
   assert.throws(() => checked(inherited), /capability 'Log' is not available/u);
-  const declared = `${declarations}fn main {Log} (): return String := with handler[String] { Exc { \`raise\`: fn {Log} (error: String): return String := let _ = dup error in let _ = perform Log\`log\`(error) in abort error } } in perform Exc\`raise\`(\`boom\`)`;
+  const declared = `${declarations}fn main {Log} (): return String := with handler[String] { Exc { \`raise\`: fn {Log} (error: String): return String := let copy = dup error in let _ = perform Log\`log\`(copy) in abort error } } in perform Exc\`raise\`(\`boom\`)`;
   checked(declared);
-  const unavailable = `${declarations}fn main (): return String := with handler[String] { Exc { \`raise\`: fn {Log} (error: String): return String := let _ = dup error in let _ = perform Log\`log\`(error) in abort error } } in perform Exc\`raise\`(\`boom\`)`;
+  const unavailable = `${declarations}fn main (): return String := with handler[String] { Exc { \`raise\`: fn {Log} (error: String): return String := let copy = dup error in let _ = perform Log\`log\`(copy) in abort error } } in perform Exc\`raise\`(\`boom\`)`;
   assert.throws(() => checked(unavailable), /capability 'Log' required by call is not available/u);
 });
 
@@ -243,7 +243,7 @@ test("an inferred handler type prints requirements, provisions, and captures", (
   const source = `cap Console { \`print\`: (String) -> return () }
 cap Log { \`log\`: (String) -> return () }
 cap Exc { \`raise\`: (String) -> return String }
-fn make {log: Log} (): handler[String] for Exc, Log at {log} := handler[String] { Exc { \`raise\`: fn {Console} (e: String): return String := let _ = dup e in let _ = perform log\`log\`(e) in abort e }, Log { \`log\`: fn(message: String): return () := let _ = drop message in return () } }`;
+fn make {log: Log} (): handler[String] for Exc, Log at {log} := handler[String] { Exc { \`raise\`: fn {Console} (e: String): return String := let copy = dup e in let _ = perform log\`log\`(copy) in abort e }, Log { \`log\`: fn(message: String): return () := let _ = drop message in return () } }`;
   assert.throws(() => checked(source), /found handler\[String\] \{Console\} for Exc, Log at \{log\}/u);
 });
 
@@ -290,7 +290,7 @@ test("capture escape rejected / at {log} return accepted", () => {
   const declarations = `cap Log { \`log\`: (String) -> return () }
 cap Exc { \`raise\`: (String) -> return String }
 `;
-  const body = "handler[String] { Exc { `raise`: fn(error: String): return String := let _ = dup error in let _ = perform log`log`(error) in abort error } }";
+  const body = "handler[String] { Exc { `raise`: fn(error: String): return String := let copy = dup error in let _ = perform log`log`(copy) in abort error } }";
   assert.throws(() => checked(`${declarations}fn make {log: Log} (): handler[String] for Exc := ${body}`), /type mismatch/u);
   checked(`${declarations}fn make {log: Log} (): handler[String] for Exc at {log} := ${body}`);
   const escaped = `${declarations}fn escape (): handler[String] for Exc at {log} := handler[String] { Exc { \`raise\`: fn(error: String): return String := abort error } }`;

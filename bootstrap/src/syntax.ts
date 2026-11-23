@@ -83,16 +83,16 @@ export type Expr =
   | (Node & { kind: "thunk"; body: Expr })
   | (Node & { kind: "roll"; value: Expr })
   | (Node & { kind: "unroll"; value: Expr })
-  | (Node & { kind: "force"; value: Expr })
+  | (Node & { kind: "force"; value: Expr; mayAbort?: boolean; abortOwed?: string[] })
   | (Node & { kind: "return"; value: Expr })
   | (Node & { kind: "dup"; value: Expr })
   | (Node & { kind: "drop"; value: Expr })
   | (Node & { kind: "assert"; value: Expr; type: Type })
-  | (Node & { kind: "call"; callee: Expr; typeArguments: Type[]; capabilityArguments: CapabilityArgument[]; arguments: Expr[] })
+  | (Node & { kind: "call"; callee: Expr; typeArguments: Type[]; capabilityArguments: CapabilityArgument[]; arguments: Expr[]; mayAbort?: boolean; abortOwed?: string[] })
   | (Node & { kind: "bundleAccess"; bundle: Expr; tag: string })
   | (Node & { kind: "bundle"; entries: BundleEntry[] })
   | (Node & { kind: "function"; typeParameters: TypeParameter[]; effects: EffectReference[]; parameters: Parameter[]; result: Type; body: Expr })
-  | (Node & { kind: "perform"; capability: string; tag: string; arguments: Expr[]; operationEffects?: EffectReference[] })
+  | (Node & { kind: "perform"; capability: string; tag: string; arguments: Expr[]; operationEffects?: EffectReference[]; mayAbort?: boolean; abortOwed?: string[] })
   | (Node & { kind: "let"; name: string; value: Expr; body: Expr })
   | (Node & { kind: "match"; value: Expr; cases: MatchCase[] })
   | (Node & { kind: "join"; name: string; parameters: Parameter[]; joinBody: Expr; body: Expr })
@@ -129,3 +129,5 @@ export type Declaration = TypeDeclaration | FunctionDeclaration | CapabilityDecl
 export interface Program {
   declarations: Declaration[];
 }
+
+export type LmirProgram = Program;

@@ -13,9 +13,11 @@
 
 / 계산: LTIR은 Perceus의 Linear Lambda Calculus를 기반으로 한다.
 / 타입 시스템: System F omega with Iso-recursive types를 채택한다.
-/ dup/drop: LTIR은 dup/drop이 삽입된 상태다.
+/ dup/drop: LTIR의 모든 선형 값은 정확히 한 번 소비되며, 한 이름에 둘 이상의 소비 의무가 생기지 않도록 dup은 복사본을 새 SSA 이름에 바인딩한다.
 
-  표기: `dup x`, `drop x`
+  표기: `let y = dup { x }`, `drop x`
+/ SSA 이름: 값 이름은 범위 안에서 다시 바인딩할 수 없다. 서로 다른 형제 범위(예: `match`의 두 branch)에서는 같은 이름을 다시 쓸 수 있다.
+/ abort: effectful call, `perform`, `force`가 abort하면 그 지점에 남아 있는 모든 소비 의무의 값을 drop한 뒤 abort를 바깥으로 전파한다.
 / effect: LTIR은 Call-by-Push-Value를 기반으로 Capability Passing Style의 Algebraic Effect를 지원한다.
 / continuation: #link("https://www.microsoft.com/en-us/research/wp-content/uploads/2016/11/compiling-without-continuations.pdf")[Compiling without Continuations]에서 제시한 Join Point 방식으로 continuation을 최적화한다.
 

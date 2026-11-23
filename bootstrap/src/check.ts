@@ -43,6 +43,11 @@ class Checker {
   private readonly aliases = new Map<string, Alias>();
   private readonly functions = new Map<string, Syntax.Type>();
   private readonly capabilities = new Map<string, Syntax.BundleTypeEntry[]>();
+  private readonly lmir: boolean;
+
+  constructor(lmir = false) {
+    this.lmir = lmir;
+  }
 
   check(program: Syntax.Program): void {
     for (const declaration of program.declarations) {
@@ -78,6 +83,10 @@ class Checker {
       }
     }
     const functions = program.declarations.filter((declaration): declaration is Syntax.FunctionDeclaration => declaration.kind === "functionDeclaration");
+    if (!this.lmir) {
+      const globals = new Set(this.functions.keys());
+      for (const declaration of functions) this.validateSsaNames(declaration, globals);
+    }
     for (let pass = 0; pass <= functions.length; pass += 1) {
       for (const declaration of functions) this.checkFunction(declaration);
     }
@@ -108,9 +117,11 @@ class Checker {
     };
     const actual = this.infer(declaration.body, context, declaration.result, true);
     this.requireAssignable(actual, declaration.result, declaration.body.loc);
-    const usage = this.usage(declaration.body, new Set(this.functions.keys()));
-    for (const parameter of declaration.parameters) this.requireLinear(parameter.name, usage, parameter.loc);
-    this.checkConsumptionOrder(declaration.body, declaration.parameters.map(({ name }) => name), new Set(this.functions.keys()));
+    if (!this.lmir) {
+      const usage = this.usage(declaration.body, new Set(this.functions.keys()));
+      for (const parameter of declaration.parameters) this.requireLinear(parameter.name, usage, parameter.loc);
+      this.checkConsumptionOrder(declaration.body, declaration.parameters.map(({ name }) => name), new Set(this.functions.keys()));
+    }
     const effects = this.includeRowRequirements(declaration.effects, context.rowRequirements, declaration.loc);
     const signature: Syntax.Type = {
       kind: "function",
@@ -453,6 +464,7 @@ class Checker {
         const type = this.normalize(this.infer(expression.value, context, undefined, false, "callee"));
         if (type.kind !== "thunk") this.fail(expression.loc, "force requires a thunk");
         this.requireEffects(type.effects, context, expression.loc);
+        expression.mayAbort = type.effects.length > 0;
         return type.computation;
       }
       case "return": {
@@ -473,8 +485,14 @@ class Checker {
         if (source.kind !== "mu") this.fail(expression.loc, "unroll requires an iso-recursive mu value");
         return this.substitute(source.body, new Map([[source.name, source]]));
       }
-      case "dup":
+      case "dup": {
+        if (this.lmir) this.fail(expression.loc, `${expression.kind} is not part of LMIR`);
+        if (expression.value.kind !== "name") this.fail(expression.loc, "dup requires a linear variable name");
+        const value = this.infer(expression.value, context, undefined, false, "linear");
+        return { kind: "return", value, loc: expression.loc };
+      }
       case "drop": {
+        if (this.lmir) this.fail(expression.loc, `${expression.kind} is not part of LMIR`);
         this.infer(expression.value, context, undefined, false, "linear");
         return { kind: "return", value: { kind: "tuple", items: [], loc: expression.loc }, loc: expression.loc };
       }
@@ -502,6 +520,7 @@ class Checker {
         callee = this.normalize(this.instantiateEffectRows(originalCallee, this.availableEffects(context, expression.loc)));
         if (callee.kind !== "function") throw new Error("internal error: effect-row substitution changed a function type");
         this.requireEffects(callee.effects, context, expression.loc);
+        expression.mayAbort = callee.effects.length > 0;
         const named = callee.effects.filter((effect): effect is Syntax.CapabilityReference & { name: string } => isCapabilityReference(effect) && effect.name !== undefined);
         if (named.length !== expression.capabilityArguments.length) {
           this.fail(expression.loc, `function expects ${named.length} named capability argument(s), found ${expression.capabilityArguments.length}`);
@@ -547,6 +566,7 @@ class Checker {
         if (instantiated.kind !== "function") throw new Error("internal error: effect-row substitution changed an operation type");
         this.requireEffects(instantiated.effects, context, expression.loc);
         expression.operationEffects = instantiated.effects;
+        expression.mayAbort = true;
         expression.arguments.forEach((argument, index) => {
           this.requireAssignable(this.element(argumentTypes, index, expression.loc), this.element(instantiated.parameters, index, expression.loc), argument.loc);
         });
@@ -639,9 +659,11 @@ class Checker {
         };
         const actual = this.infer(expression.body, nested, expression.result, true);
         this.requireAssignable(actual, expression.result, expression.body.loc);
-        const usage = this.usage(expression.body, new Set(this.functions.keys()));
-        for (const parameter of expression.parameters) this.requireLinear(parameter.name, usage, parameter.loc);
-        this.checkConsumptionOrder(expression.body, expression.parameters.map(({ name }) => name), new Set(this.functions.keys()));
+        if (!this.lmir) {
+          const usage = this.usage(expression.body, new Set(this.functions.keys()));
+          for (const parameter of expression.parameters) this.requireLinear(parameter.name, usage, parameter.loc);
+          this.checkConsumptionOrder(expression.body, expression.parameters.map(({ name }) => name), new Set(this.functions.keys()));
+        }
         const fn: Syntax.Type = {
           kind: "function",
           effects: this.includeRowRequirements(expression.effects, nested.rowRequirements, expression.loc),
@@ -668,12 +690,14 @@ class Checker {
         const joinType = this.infer(expression.joinBody, { ...context, values: joinValues, joins }, expected, true);
         if (join.result === undefined) join.result = joinType;
         if (expected !== undefined) this.requireAssignable(joinType, expected, expression.joinBody.loc);
-        const joinUsage = this.usage(expression.joinBody, new Set([...this.functions.keys(), expression.name]));
-        for (const parameter of expression.parameters) this.requireLinear(parameter.name, joinUsage, parameter.loc);
-        for (const parameter of expression.parameters) joinUsage.delete(parameter.name);
-        const captured = joinUsage.keys().next().value;
-        if (captured !== undefined) this.fail(expression.joinBody.loc, `linear value '${captured}' captured by recursive join; pass it as a join parameter`);
-        this.checkConsumptionOrder(expression.joinBody, expression.parameters.map(({ name }) => name), new Set([...this.functions.keys(), expression.name]));
+        if (!this.lmir) {
+          const joinUsage = this.usage(expression.joinBody, new Set([...this.functions.keys(), expression.name]));
+          for (const parameter of expression.parameters) this.requireLinear(parameter.name, joinUsage, parameter.loc);
+          for (const parameter of expression.parameters) joinUsage.delete(parameter.name);
+          const captured = joinUsage.keys().next().value;
+          if (captured !== undefined) this.fail(expression.joinBody.loc, `linear value '${captured}' captured by recursive join; pass it as a join parameter`);
+          this.checkConsumptionOrder(expression.joinBody, expression.parameters.map(({ name }) => name), new Set([...this.functions.keys(), expression.name]));
+        }
         const result = expected ?? joinType;
         const bodyType = this.infer(expression.body, { ...context, joins }, result, tail, position);
         this.requireAssignable(bodyType, result, expression.body.loc);
@@ -846,10 +870,12 @@ class Checker {
       const branch = this.infer(matchCase.body, { ...context, values }, expected ?? result, tail);
       if (result === undefined || result.kind === "name" && result.name === "$never") result = branch;
       else if (!(branch.kind === "name" && branch.name === "$never")) this.requireAssignable(branch, result, matchCase.body.loc);
-      const usage = this.usage(matchCase.body, new Set(this.functions.keys()));
-      const firstMatch = matches[0];
-      if (firstMatch === undefined) this.fail(matchCase.pattern.loc, "pattern cannot match the scrutinee type");
-      for (const name of firstMatch.bindings.keys()) this.requireLinear(name, usage, matchCase.pattern.loc);
+      if (!this.lmir) {
+        const usage = this.usage(matchCase.body, new Set(this.functions.keys()));
+        const firstMatch = matches[0];
+        if (firstMatch === undefined) this.fail(matchCase.pattern.loc, "pattern cannot match the scrutinee type");
+        for (const name of firstMatch.bindings.keys()) this.requireLinear(name, usage, matchCase.pattern.loc);
+      }
     }
     if (covered.size !== variants.length) this.fail(expression.loc, `non-exhaustive match: covered ${covered.size} of ${variants.length} variant(s)`);
     if (result === undefined) this.fail(expression.loc, "match must have at least one case");
@@ -1008,7 +1034,7 @@ class Checker {
         return this.usage(expression.kind === "thunk" ? expression.body : expression.value, globals);
       case "dup": {
         if (expression.value.kind !== "name") this.fail(expression.loc, "dup requires a linear variable name");
-        return globals.has(expression.value.name) ? new Map() : new Map([[expression.value.name, -1]]);
+        return new Map();
       }
       case "assert": return this.usage(expression.value, globals);
       case "call": return merge(this.usage(expression.callee, globals), ...expression.arguments.map((argument) => this.usage(argument, globals)));
@@ -1023,7 +1049,7 @@ class Checker {
       }
       case "let": {
         const body = this.usage(expression.body, globals);
-        if (expression.name !== "_") this.requireLinear(expression.name, body, expression.loc);
+        if (!this.lmir && expression.name !== "_") this.requireLinear(expression.name, body, expression.loc);
         body.delete(expression.name);
         return merge(this.usage(expression.value, globals), body);
       }
@@ -1036,8 +1062,8 @@ class Checker {
         const first = branches[0] ?? new Map();
         for (const branch of branches.slice(1)) {
           const names = new Set([...first.keys(), ...branch.keys()]);
-          for (const name of names) if ((first.get(name) ?? 0) !== (branch.get(name) ?? 0)) {
-            this.fail(expression.loc, `linear value '${name}' is not consumed equally on every match path`);
+          for (const name of names) if (!this.lmir && (first.get(name) ?? 0) !== (branch.get(name) ?? 0)) {
+            this.fail(expression.loc, `linear value '${name}' is never consumed`);
           }
         }
         return merge(this.usage(expression.value, globals), first);
@@ -1057,6 +1083,9 @@ class Checker {
 
   private checkConsumptionOrder(expression: Syntax.Expr, names: string[], globals: Set<string>): void {
     const state = new Map(names.map((name) => [name, 1]));
+    const requireConsumed = (name: string, loc: Syntax.Loc, current: Map<string, number>): void => {
+      if ((current.get(name) ?? 0) > 0) this.fail(loc, `linear value '${name}' is never consumed`);
+    };
     const consume = (name: string, loc: Syntax.Loc, current: Map<string, number>): void => {
       if (globals.has(name) || !current.has(name)) return;
       const available = current.get(name) ?? 0;
@@ -1079,16 +1108,15 @@ class Checker {
         }
         case "roll":
         case "unroll":
-        case "force":
         case "return":
         case "drop": visit(currentExpression.value, current); return;
+        case "force": visit(currentExpression.value, current); return;
         case "dup": {
           if (currentExpression.value.kind !== "name") this.fail(currentExpression.loc, "dup requires a linear variable name");
           const name = currentExpression.value.name;
           if (globals.has(name) || !current.has(name)) return;
           const available = current.get(name) ?? 0;
           if (available < 1) this.fail(currentExpression.loc, `linear value '${name}' duplicated after it was consumed`);
-          current.set(name, available + 1);
           return;
         }
         case "assert": visit(currentExpression.value, current); return;
@@ -1099,9 +1127,16 @@ class Checker {
         case "handler": for (const implementation of currentExpression.capabilities) for (const entry of implementation.entries) visit(entry.value, current); return;
         case "let": {
           visit(currentExpression.value, current);
-          if (currentExpression.name !== "_") current.set(currentExpression.name, 1);
+          if (currentExpression.name === "_") {
+            visit(currentExpression.body, current);
+            return;
+          }
+          const previous = current.get(currentExpression.name);
+          current.set(currentExpression.name, 1);
           visit(currentExpression.body, current);
-          current.delete(currentExpression.name);
+          requireConsumed(currentExpression.name, currentExpression.loc, current);
+          if (previous === undefined) current.delete(currentExpression.name);
+          else current.set(currentExpression.name, previous);
           return;
         }
         case "match": {
@@ -1109,11 +1144,23 @@ class Checker {
           let result: Map<string, number> | undefined;
           for (const matchCase of currentExpression.cases) {
             const branch = new Map(current);
-            for (const name of this.patternNames(matchCase.pattern)) branch.set(name, 1);
+            const patternNames = this.patternNames(matchCase.pattern);
+            const previous = new Map(patternNames.map((name) => [name, branch.get(name)]));
+            for (const name of patternNames) branch.set(name, 1);
             visit(matchCase.body, branch);
-            for (const name of this.patternNames(matchCase.pattern)) branch.delete(name);
+            for (const name of patternNames) {
+              requireConsumed(name, matchCase.loc, branch);
+              const available = previous.get(name);
+              if (available === undefined) branch.delete(name);
+              else branch.set(name, available);
+            }
             if (result === undefined) result = branch;
-            else for (const [name, count] of result) if ((branch.get(name) ?? 0) !== count) this.fail(matchCase.loc, `linear value '${name}' is not consumed equally on every match path`);
+            else {
+              const branchNames = new Set([...result.keys(), ...branch.keys()]);
+              for (const name of branchNames) if ((branch.get(name) ?? 0) !== (result.get(name) ?? 0)) {
+                this.fail(matchCase.loc, `linear value '${name}' is never consumed`);
+              }
+            }
           }
           if (result !== undefined) {
             current.clear();
@@ -1128,10 +1175,15 @@ class Checker {
           visit(currentExpression.body, current);
           return;
         }
-        case "abort": visit(currentExpression.value, current); return;
+        case "abort": {
+          visit(currentExpression.value, current);
+          for (const [name, count] of current) if (count > 0) this.fail(currentExpression.loc, `linear value '${name}' is never consumed before abort`);
+          return;
+        }
       }
     };
     visit(expression, state);
+    for (const name of names) requireConsumed(name, expression.loc, state);
   }
 
   private patternNames(pattern: Syntax.Pattern): string[] {
@@ -1140,9 +1192,81 @@ class Checker {
     return pattern.items.flatMap((item) => this.patternNames(item));
   }
 
+  private validateSsaNames(declaration: Syntax.FunctionDeclaration, globals: Set<string>): void {
+    const bind = (name: string, loc: Syntax.Loc, scope: Set<string>): void => {
+      if (name === "_") return;
+      if (scope.has(name)) this.fail(loc, `name '${name}' is already bound; LTIR names are SSA`);
+      scope.add(name);
+    };
+    const bindPattern = (pattern: Syntax.Pattern, scope: Set<string>): void => {
+      if (pattern.kind === "capturePattern") {
+        bind(pattern.name, pattern.loc, scope);
+      } else if (pattern.kind === "tuplePattern") {
+        for (const item of pattern.items) bindPattern(item, scope);
+      }
+    };
+    const visit = (expression: Syntax.Expr, scope: Set<string>, dupAllowed = false): void => {
+      switch (expression.kind) {
+        case "name": case "tag": return;
+        case "thunk": visit(expression.body, new Set(scope)); return;
+        case "roll": case "unroll": case "force": case "return": case "drop": case "assert": case "abort":
+          visit(expression.value, scope); return;
+        case "dup": {
+          if (!dupAllowed) this.fail(expression.loc, "dup must bind its copy to a fresh name");
+          visit(expression.value, scope);
+          return;
+        }
+        case "tuple": for (const item of expression.items) visit(item, scope); return;
+        case "call": {
+          visit(expression.callee, scope);
+          for (const argument of expression.capabilityArguments) visit(argument.value, scope);
+          for (const argument of expression.arguments) visit(argument, scope);
+          return;
+        }
+        case "perform": case "jump": for (const argument of expression.arguments) visit(argument, scope); return;
+        case "bundleAccess": visit(expression.bundle, scope); return;
+        case "bundle": for (const entry of expression.entries) visit(entry.value, new Set(scope)); return;
+        case "handler": for (const capability of expression.capabilities) for (const entry of capability.entries) visit(entry.value, new Set(scope)); return;
+        case "function": {
+          const nested = new Set(scope);
+          for (const parameter of expression.parameters) bind(parameter.name, parameter.loc, nested);
+          visit(expression.body, nested);
+          return;
+        }
+        case "let": {
+          visit(expression.value, scope, expression.name !== "_");
+          const nested = new Set(scope);
+          bind(expression.name, expression.loc, nested);
+          visit(expression.body, nested);
+          return;
+        }
+        case "match": {
+          visit(expression.value, scope);
+          for (const matchCase of expression.cases) {
+            const nested = new Set(scope);
+            bindPattern(matchCase.pattern, nested);
+            visit(matchCase.body, nested);
+          }
+          return;
+        }
+        case "join": {
+          const joinScope = new Set(scope);
+          for (const parameter of expression.parameters) bind(parameter.name, parameter.loc, joinScope);
+          visit(expression.joinBody, joinScope);
+          visit(expression.body, new Set(scope));
+          return;
+        }
+        case "with": visit(expression.handler, scope); visit(expression.body, scope); return;
+      }
+    };
+    const scope = new Set(globals);
+    for (const parameter of declaration.parameters) bind(parameter.name, parameter.loc, scope);
+    visit(declaration.body, scope);
+  }
+
   private requireLinear(name: string, usage: Map<string, number>, loc: Syntax.Loc): void {
     const count = usage.get(name) ?? 0;
-    if (count !== 1) this.fail(loc, `linear value '${name}' must be consumed exactly once, found ${count} uses`);
+    if (count > 1) this.fail(loc, `linear value '${name}' must be consumed exactly once, found ${count} uses`);
   }
 
   private element<T>(items: T[], index: number, loc: Syntax.Loc): T {
@@ -1157,3 +1281,4 @@ class Checker {
 }
 
 export const check = (program: Syntax.Program): void => new Checker().check(program);
+export const checkLmir = (program: Syntax.Program): void => new Checker(true).check(program);

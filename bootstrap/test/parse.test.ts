@@ -14,6 +14,12 @@ test("parse errors include line and column", () => {
   assert.throws(() => parse("fn main(: return () := return ()"), /1:9:/u);
 });
 
+test("LTIR parses de Bruijn level value names", () => {
+  const program = parse("fn main(%0: String): return String := return %0");
+  const declaration = program.declarations[0];
+  assert.equal(declaration?.kind === "functionDeclaration" && declaration.parameters[0]?.name, "%0");
+});
+
 test("function declarations may omit empty type and effect sets", () => {
   const program = parse("fn main (): return () := return ()");
   const declaration = program.declarations[0];
