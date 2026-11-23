@@ -25,10 +25,16 @@ test("function declarations may omit empty type and effect sets", () => {
 });
 
 test("thunk types parse omitted and explicit effect sets", () => {
-  const program = parse("type Plain = thunk return `A`\ntype Failing = thunk { `fail`: (String) -> return String } return `A`");
-  const [plain, failing] = program.declarations;
+  const program = parse("cap Fail { `fail`: (String) -> return String }\ntype Plain = thunk return `A`\ntype Failing = thunk {Fail} return `A`");
+  const [, plain, failing] = program.declarations;
   assert.equal(plain?.kind, "typeDeclaration");
   assert.equal(plain?.kind === "typeDeclaration" && plain.body.kind === "thunk" && plain.body.effects.length, 0);
   assert.equal(failing?.kind, "typeDeclaration");
-  assert.equal(failing?.kind === "typeDeclaration" && failing.body.kind === "thunk" && failing.body.effects[0]?.tag, "fail");
+  const effect = failing?.kind === "typeDeclaration" && failing.body.kind === "thunk" ? failing.body.effects[0] : undefined;
+  assert.equal(effect !== undefined && "capability" in effect && effect.capability, "Fail");
+});
+
+test("handler expression cannot write a requirement or for clause", () => {
+  assert.throws(() => parse("cap Exc { `raise`: (String) -> return String } fn main (): return String := with handler[String] {Exc} { Exc { `raise`: fn(e: String): return String := abort e } } in return `x`"));
+  assert.throws(() => parse("cap Exc { `raise`: (String) -> return String } fn main (): return String := with handler[String] for Exc { Exc { `raise`: fn(e: String): return String := abort e } } in return `x`"));
 });

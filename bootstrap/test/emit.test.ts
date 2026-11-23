@@ -28,7 +28,7 @@ test("emit lowers a recursive join point to a loop", async () => {
 test("with abort ends the installed boundary", async () => {
   const source = await readFile(new URL("../examples/with.ltir", import.meta.url), "utf8");
   const output: string[] = [];
-  const effects = () => ({ print: (_capabilities: typeof effects, value: string): void => { output.push(value); } });
+  const effects = () => ({ Console: { print: (_capabilities: typeof effects, value: string): void => { output.push(value); } } });
   const program = parse(source);
   check(program);
   const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (argument: typeof effects) => unknown };
@@ -37,7 +37,7 @@ test("with abort ends the installed boundary", async () => {
 });
 
 test("a returning handler clause resumes the with body", async () => {
-  const source = "fn main (): return String := with handler[String] { `resume`: fn(value: String): return String := return value } in perform `resume`(`resumed`)";
+  const source = "cap Resume { `resume`: (String) -> return String } fn main (): return String := with handler[String] { Resume { `resume`: fn(value: String): return String := return value } } in perform Resume`resume`(`resumed`)";
   const program = parse(source);
   check(program);
   const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (effects: typeof io) => string };
@@ -47,7 +47,7 @@ test("a returning handler clause resumes the with body", async () => {
 test("a handler returned by another function aborts to its installing with", async () => {
   const source = await readFile(new URL("../examples/handler-reuse.ltir", import.meta.url), "utf8");
   const output: string[] = [];
-  const effects = () => ({ print: (_capabilities: typeof effects, value: string): void => { output.push(value); } });
+  const effects = () => ({ Console: { print: (_capabilities: typeof effects, value: string): void => { output.push(value); } } });
   const program = parse(source);
   check(program);
   const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (argument: typeof effects) => unknown };

@@ -22,8 +22,14 @@ class Emitter {
     const environment = new Map(outer);
     const capabilities = this.id("capabilities");
     environment.set("$capabilities", capabilities);
+    const capabilityParameters = declaration.effects.flatMap((effect) => {
+      if (!("capability" in effect) || effect.name === undefined) return [];
+      const emitted = this.id("capability");
+      environment.set(effect.name, emitted);
+      return [emitted];
+    });
     const parameters = declaration.parameters.map(({ name }) => { const emitted = this.id("value"); environment.set(name, emitted); return emitted; });
-    return `const ${this.lookup(outer, declaration.name)} = (${[capabilities, ...parameters].join(", ")}) => ${this.expression(declaration.body, environment, new Map())};\n`;
+    return `const ${this.lookup(outer, declaration.name)} = (${[capabilities, ...capabilityParameters, ...parameters].join(", ")}) => ${this.expression(declaration.body, environment, new Map())};\n`;
   }
 
   private expression(expression: Syntax.Expr, environment: Map<string, string>, loops: Map<string, LoopTarget>, abortToken?: string): string {
@@ -40,23 +46,37 @@ class Emitter {
       case "roll": case "unroll": case "dup": case "drop": return this.expression(expression.value, environment, loops, abortToken);
       case "force": return `(${this.expression(expression.value, environment, loops, abortToken)})(${this.lookup(environment, "$capabilities")})`;
       case "return": case "assert": return this.expression(expression.value, environment, loops, abortToken);
-      case "call": return `(${this.expression(expression.callee, environment, loops, abortToken)})(${[this.lookup(environment, "$capabilities"), ...expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken))].join(", ")})`;
+      case "call": return `(${this.expression(expression.callee, environment, loops, abortToken)})(${[
+        this.lookup(environment, "$capabilities"),
+        ...expression.capabilityArguments.map((argument) => this.expression(argument.value, environment, loops, abortToken)),
+        ...expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken)),
+      ].join(", ")})`;
       case "perform": {
         const capabilities = this.lookup(environment, "$capabilities");
-        return `((${capabilities}())[${JSON.stringify(expression.tag)}])(${[capabilities, ...expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken))].join(", ")})`;
+        const capability = environment.get(expression.capability) ?? `((${capabilities}())[${JSON.stringify(expression.capability)}])`;
+        const operationCapabilities = this.operationCapabilities(expression.operationEffects ?? [], capabilities);
+        return `((${capability})[${JSON.stringify(expression.tag)}])(${[operationCapabilities, ...expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken))].join(", ")})`;
       }
       case "bundleAccess": return `(${this.expression(expression.bundle, environment, loops, abortToken)})[${JSON.stringify(expression.tag)}]`;
       case "bundle": return this.bundle(expression, environment, loops, abortToken);
       case "handler": {
         const token = this.id("handler");
-        return `(${token}) => ${this.entries(expression.entries, environment, loops, token)}`;
+        const boundCapabilities = this.id("capabilities");
+        const entries = expression.capabilities.map((implementation) => `[${JSON.stringify(implementation.capability)}, ${this.handlerEntries(implementation.entries, environment, loops, token, boundCapabilities)}]`).join(", ");
+        return `(${token}, ${boundCapabilities}) => Object.fromEntries([${entries}])`;
       }
       case "function": {
         const nested = new Map(environment);
         const capabilities = this.id("capabilities");
         nested.set("$capabilities", capabilities);
+        const capabilityParameters = expression.effects.flatMap((effect) => {
+          if (!("capability" in effect) || effect.name === undefined) return [];
+          const emitted = this.id("capability");
+          nested.set(effect.name, emitted);
+          return [emitted];
+        });
         const parameters = expression.parameters.map(({ name }) => { const emitted = this.id("value"); nested.set(name, emitted); return emitted; });
-        return `(${[capabilities, ...parameters].join(", ")}) => ${this.expression(expression.body, nested, new Map(), abortToken)}`;
+        return `(${[capabilities, ...capabilityParameters, ...parameters].join(", ")}) => ${this.expression(expression.body, nested, new Map(), abortToken)}`;
       }
       case "let": {
         const name = this.id(expression.name === "_" ? "discard" : "value");
@@ -81,6 +101,22 @@ class Emitter {
 
   private entries(entries: Syntax.BundleEntry[], environment: Map<string, string>, loops: Map<string, LoopTarget>, abortToken?: string): string {
     return `Object.fromEntries([${entries.map((entry) => `[${JSON.stringify(entry.tag)}, ${this.expression(entry.value, environment, loops, abortToken)}]`).join(", ")}])`;
+  }
+
+  private handlerEntries(entries: Syntax.BundleEntry[], environment: Map<string, string>, loops: Map<string, LoopTarget>, abortToken: string, capabilities: string): string {
+    return `Object.fromEntries([${entries.map((entry) => {
+      const operation = this.id("operation");
+      const performerCapabilities = this.id("capabilities");
+      const clauseCapabilities = this.id("capabilities");
+      const arguments_ = this.id("arguments");
+      return `[${JSON.stringify(entry.tag)}, ((${operation}) => (${performerCapabilities}, ...${arguments_}) => { const ${clauseCapabilities} = () => Object.assign(Object.create(null), ${capabilities}(), ${performerCapabilities}()); return ${operation}(${clauseCapabilities}, ...${arguments_}); })(${this.expression(entry.value, environment, loops, abortToken)})]`;
+    }).join(", ")}])`;
+  }
+
+  private operationCapabilities(effects: Syntax.EffectReference[], capabilities: string): string {
+    if (effects.some((effect) => "row" in effect)) return capabilities;
+    const names = effects.flatMap((effect) => "capability" in effect && effect.name === undefined ? [effect.capability] : []);
+    return `() => Object.fromEntries([${names.map((name) => `[${JSON.stringify(name)}, (${capabilities}())[${JSON.stringify(name)}]]`).join(", ")}])`;
   }
 
   private match(expression: Extract<Syntax.Expr, { kind: "match" }>, environment: Map<string, string>, loops: Map<string, LoopTarget>, abortToken?: string): string {
@@ -178,7 +214,13 @@ class Emitter {
     const nested = new Map(environment);
     nested.set("$capabilities", capabilities);
     const outerCapabilities = this.lookup(environment, "$capabilities");
-    const setup = `const ${token} = Symbol(); const ${handler} = ${this.expression(expression.handler, environment, loops, outerAbortToken)}; const ${bundle} = Object.assign(Object.create(null), ${outerCapabilities}(), ${handler}(${token})); const ${capabilities} = () => ${bundle};`;
+    const installed = this.id("installed");
+    const bindings = expression.bindings.map((binding) => {
+      const emitted = this.id("capability");
+      nested.set(binding.name, emitted);
+      return `const ${emitted} = ${installed}[${JSON.stringify(binding.capability)}];`;
+    }).join(" ");
+    const setup = `const ${token} = Symbol(); const ${handler} = ${this.expression(expression.handler, environment, loops, outerAbortToken)}; const ${installed} = ${handler}(${token}, ${outerCapabilities}); const ${bundle} = Object.assign(Object.create(null), ${outerCapabilities}(), ${installed}); const ${capabilities} = () => ${bundle}; ${bindings}`;
     return { setup, environment: nested, token, caught };
   }
 

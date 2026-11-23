@@ -44,11 +44,13 @@
 
   함수는 값을 복사해 캡처하는 클로저일 수 있다.
 
-  Effect는 함수 시그니처에 effect 집합으로 적는다. capability는 언제나 암묵적으로 전파되므로 LTIR 소스 어디에도 effect 인자를 적지 않는다. LTIR이 lowering할 때 capability를 0번 인자로 넘긴다. 런타임의 capability passing style은 그대로다.
+  Effect는 함수 시그니처에 effect 집합으로 적는다. effect 집합의 cap 이름에 해당하는 capability는 암묵적으로 전파되므로 소스에 인자로 적지 않는다. 이름 있는 capability 매개변수만 부르는 자리에서 이름으로 넘긴다. LTIR이 lowering할 때 capability를 0번 인자로 넘긴다. 런타임의 capability passing style은 그대로다.
 
   thunk와 지역 fn은 만들 때가 아니라 부르거나 force할 때 capability를 받는다.
 
   `fn main`에는 runtime이 가장 바깥 `with`를 설치한다. IO 같은 effect는 runtime이 제공한다.
+
+  runtime이 주는 IO 같은 effect는 runtime이 cap으로 주입한다(예: #raw("cap Console { `print`: (String) -> return () }")). 어떤 cap을 주는지는 stdlib이 정하며 stdlib은 unstable이다.
 
   함수는 다음과 같이 표기한다.
 
@@ -58,7 +60,17 @@
 
   타입 매개변수는 `[]` 안에 쓰고, 그 뒤에 effect 집합, 값 매개변수, 반환 계산 타입을 차례로 쓴다.
 
-  effect 집합은 별칭 없이 번들 타입 본문으로 적는다: #raw("{ `fail`: (String) -> return String, … }")
+  effect 집합의 단위는 cap 이름이다. cap 이름을 콤마로 나열한다: `fn f {Log, Exc} (x: T): return R := …`
+
+  중괄호는 언제나 요구를 뜻한다.
+
+  effect 다형성은 선언 없는 row 변수 `..e`를 effect 집합 안에 적어 표기한다: `fn map [A, B] {..e} (f: {..e} (A) -> return B, xs: List[A]): return List[B] := …` cap과 섞어 `{Log, ..e}`로도 쓴다. effect 집합마다 row 변수는 많아야 하나다. row 변수는 cap의 operation 타입에도 적을 수 있다. `..e`는 그 perform·호출 자리에서 쓸 수 있는 effect 중 같은 집합에 이미 명시한 cap을 뺀 전부를 뜻한다. 예: 쓸 수 있는 effect가 `{Log, Console, File}`인 자리에서 `{Log, ..e}`의 `e`는 `{Console, File}`이다. 정적으로 정해진다.
+
+  이름 있는 capability 매개변수는 cap 이름과 같은 `{}` 자리에 `이름: Cap`으로 적고, `이름:`으로 cap 이름과 구분한다: `fn traceableError {Exc, log: Log} (): …`
+
+  부르는 자리에서는 이름 있는 capability를 이름으로 넘긴다: `traceableError { log: log } ()` 이름 붙은 capability 인자에는 capability 변수만 넘긴다.
+
+  함수가 반환하는 계산 타입에는 capture 집합을 적을 수 있다: `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
 
   빈 `[]`와 `{}`는 생략할 수 있다.
 
@@ -95,17 +107,43 @@
 
   `roll`/`unroll`로 `mu X. T`와 `T[X := mu X. T]` 사이를 오간다.
 / 타입 별칭: 타입은 `type X[A, B, C, ...] = T`로 별칭을 줄 수 있다.
-/ thunk: `thunk {E} R`는 값이다. `E`는 effect 집합, `R`은 계산 타입이다.
+/ cap: capability는 최상위에서 `cap`으로 선언한다. 본문에는 번들 타입처럼 operation의 타입만 `tag: 타입`으로 적는다.
+
+  ```
+  cap Log { `log`: (String) -> return () }
+  cap Exc { `raise`: (String) -> return ! }
+  ```
+
+  cap 선언의 operation 타입은 effect 집합을 가질 수 있다. 집합에는 구체 cap과 row 변수 하나를 적을 수 있다. operation의 effect 집합은 perform하는 쪽이 댄다. `perform Ask`ask`()`는 그 effect들을 perform 자리에서 쓸 수 있어야 하고, 검사는 함수 호출처럼 정적으로 한다. operation 타입의 row 변수는 perform할 때마다 인자 타입에서 인스턴스화한다.
+
+  ```
+  cap Ask { `ask`: {Console} () -> return String }
+  cap Each { `each`: {..e} (f: {..e} (Item) -> return ()) -> return () }
+  ```
+
+  미정: cap 선언이 타입 매개변수를 받는지 정하지 않았다.
+/ thunk: `thunk {E} R`는 값이다. `E`는 effect 집합, `R`은 계산 타입이다. 예: `thunk {Log} R`
 
   thunk 타입도 함수 타입처럼 effect 집합을 가진다. 빈 effect 집합은 함수와 같이 생략해 `thunk R`로 쓴다.
 
-  thunk 본문은 그 effect 집합의 capability만 쓸 수 있다.
+  thunk 타입에는 capture 집합을 적을 수 있다: `thunk {E} R at {c}`
 
-  force하는 자리에서는 thunk의 effect 집합에 든 tag를 모두 쓸 수 있어야 한다. 함수 호출과 같은 검사다. thunk는 force할 때 capability를 받는다.
+  thunk 본문은 그 effect 집합의 capability와 capture 집합의 capability 변수만 쓸 수 있다.
 
-  타입 표기가 effect 집합을 주지 않으면 `thunk e` 식의 effect 집합은 본문이 바깥에서 받아야 하는 tag의 집합이다. 본문 안의 `with`가 처리하는 tag는 빼고, 본문에서 부르거나 force하는 것이 요구하는 tag는 넣는다.
+  force하는 자리에서는 thunk의 effect 집합에 든 cap을 모두 쓸 수 있어야 한다. 함수 호출과 같은 검사다. thunk는 force할 때 capability를 받는다.
 
-  effect 집합이 있는 두 타입은 effect 집합이 같을 때만 대입할 수 있다. 두 집합의 tag가 같고, 같은 tag의 타입끼리 서로 대입할 수 있어야 한다. thunk 타입과 함수 타입에 같은 규칙을 쓴다.
+  타입 표기가 effect 집합을 주지 않으면 `thunk e` 식의 effect 집합은 본문이 바깥에서 받아야 하는 cap의 집합이다. 본문 안의 `with`가 처리하는 cap은 빼고, 본문에서 부르거나 force하는 것이 요구하는 cap은 넣는다.
+
+  effect 집합이 E1인 함수·thunk 타입은 E1 ⊆ E2이면 effect 집합이 E2인 타입에 대입할 수 있다 (effect를 덜 쓰는 값은 더 허용하는 자리에 넣을 수 있다). thunk 타입과 함수 타입에 같은 규칙을 쓴다.
+/ capture 집합: `at {c, …}`는 계산 타입이 캡처한 capability 변수를 적는다. cap 이름이 아니라 capability 변수를 적는다.
+
+  thunk 타입과 함수가 반환하는 계산 타입에만 적는다: `thunk {E} R at {c}`, `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
+
+  생략하면 추론한다. 함수 인자, 지역 fn, handler 절에는 적지 않는다.
+
+  capability 변수 `c`를 언급하는 타입은 `c`의 범위 밖에서 잘못된 타입이다.
+
+  capture 집합이 있는 두 타입은 capture 집합이 같을 때만 대입할 수 있다.
 / return: `return Ty_V`는 값 `Ty_V`를 반환하는 계산의 타입이다. `return x`의 타입이다.
 / never: `!`는 돌아오지 않는 계산의 타입이다.
 / 합 타입: 합 타입은 untagged union으로 다룬다.
@@ -144,25 +182,56 @@
     대상은 번들 계산이다. `thunk`에 든 번들은 먼저 `force`한다: #raw("{force eff}`name`()")
   - force: `force x`
   - return: `return x`
-  - perform: #raw("perform `tag`(args)") \
-    설치된 handler에 tag의 operation을 요청한다.
+  - perform: #raw("perform Log`log`(args)") \
+    capability의 operation을 부른다. operation은 handler 경계 밖으로 abort할 수 있으므로, capability의 operation은 암묵이든 이름 있든 언제나 `perform`으로 부른다. \
+    #raw("perform Log`log`(e)")는 암묵 호출이다. 그 자리에서 가장 안쪽에 설치된 `Log` handler를 쓴다. 둘러싼 effect 집합에 `Log`가 있거나, 둘러싼 `with`가 `Log`를 처리해야 한다. \
+    #raw("perform log`log`(e)")는 이름 있는 capability `log`의 operation을 부른다. 그 인스턴스에 고정되고, 부르는 자리에서는 아무것도 요구하지 않는다. \
+    보통 함수와 plain 번들(#raw("{ `op`: … }"), #raw("mod`add`(x, y)"))은 `perform` 없이 부르고, abort할 수 없다.
   - 스코프 자원: join은 스코프 자원을 만든다. 스코프 자원은 자기를 만든 식의 범위 안에서만 유효하다. 반환하거나 튜플에 담거나 thunk·지역 fn에 캡처할 수 없다.
   - join: `join j(x: A) := e in b` \
     join point를 선언한다. `j`는 스코프 자원이고, `jump`로만 쓴다. `e` 안에서 `jump j(…)`로 자기 자신을 부를 수 있다(재귀 join point = 루프).
   - jump: `jump j(v)` \
     꼬리 위치에서만 쓸 수 있고, 돌아오지 않으므로 어떤 타입도 가질 수 있다.
-  - handler: `handler[R] { {tag}: {함수표현}, ... }` \
-    handler는 계산이다. 함수의 반환 자리에 `handler[R] { {tag}: Ty, ... }` 계산 타입을 쓸 수 있다. 예: `fn ok_or [R] (...): handler[R] { ... } := handler[R] { ... }` \
+  - handler: `handler[R] { Cap { {tag}: {함수표현}, ... }, ... }` \
+    handler 식 하나가 cap 여럿을 구현한다. 식에는 `{…}`도 `for …`도 적는 자리가 없다. 예: #raw("handler[String] { Exc { `raise`: fn (e: String): return String := abort e }, Log { `log`: fn {Console} (m: String): return () := … } }")의 타입은 `handler[String] {Console} for Exc, Log`이다. \
+    handler의 타입은 `handler[R] {E} for Cap, …`이고 식에서 유도한다. `for` 뒤는 제공하는 cap으로 블록에 적은 cap 이름이다. `{E}`는 handler가 요구하는 effect로, 절 fn들의 effect 집합에서 그 operation의 effect 집합이 덮는 cap을 뺀 나머지의 합집합이다. 비면 다른 빈 effect 집합처럼 생략한다. capture 집합은 절이 쓰는 이름 있는 capability 변수로 정해지고, 타입에는 ` at {log}`로 덧붙일 수 있다. \
+    handler는 구현하는 cap의 연산을 모두 구현해야 한다. \
+    handler는 계산이다. 함수의 반환 자리에 `handler[R] {E} for Cap, …` 계산 타입을 쓸 수 있다. 예: `fn ok_or [R] (...): handler[R] for Cap := handler[R] { Cap { ... } }` \
     handler 절의 함수가 `return v`로 끝나면 들어온 capability 요청을 `v`로 재개한다. \
-    handler 절 본문에서 `abort v`를 쓰면 그 handler의 경계 전체가 `v`로 끝난다. `v`의 타입은 `R`이고, `abort v`의 타입은 `!`이다. \
+    handler 절 본문에서 `abort v`를 쓰면 그 handler의 경계 전체가 `v`로 끝난다. handler가 구현한 cap은 모두 이 경계를 함께 쓴다. `v`의 타입은 `R`이고, `abort v`의 타입은 `!`이다. \
     abort는 handler 절 본문에 직접만 쓸 수 있고, 그 안의 thunk나 지역 fn에서는 쓸 수 없다. abort의 대상은 abort를 직접 담은 절의 handler다. \
     handler는 `with`로만 설치한다. 함수 인자로는 번들만 넘긴다. 정상 반환을 `R`로 바꾸는 return 절은 두지 않는다. \
-    _미정: handler 절 본문 자체가 어떤 capability로 실행되는지._
-  - with: `with H in e` \
-    `H : handler[R]`이면 `e : return R`이고, `with` 식의 타입도 `return R`이다. `e`의 범위는 오른쪽 끝까지 이어진다. \
+    handler 절은 보통 fn이다. 절 본문은 자기 effect 집합의 cap만 암묵 호출로 perform할 수 있고, 둘러싼 scope에서 캡처한 이름 있는 capability를 쓸 수 있으며, abort할 수 있다. 절 fn의 타입은 cap 선언의 operation 타입과 매개변수와 결과가 맞아야 한다. 절 fn의 effect 집합은 operation의 effect 집합과 handler 자신의 요구 effect의 합집합에서 고른 부분집합이면 된다. 같을 필요는 없다. row 다형 operation을 처리하는 절은 그 row 변수에 대해 스스로 다형이어야 한다. 절 본문에서 operation의 effect 집합에 든 cap의 암묵 perform은 perform 자리의 handler(perform하는 쪽이 넘긴 것)에 닿고, handler의 요구에만 든 cap은 `with`를 쓴 자리의 handler에 닿는다. 두 곳에 모두 있으면 operation 쪽(perform 자리)이 이긴다. 절 fn 자신의 매개변수가 `with` 자리에서 캡처한 capability를 가리기 때문이다. 만드는 자리의 capability를 쓰려면 절에서 이름 있는 capability를 쓴다. 이는 클로저의 보통 값 캡처다.
+  - with: `with H in e`, `with { exc: Exc, log: Log } = H in e` \
+    `H : handler[R] {E} for C`이면 `e : return R`이고, `with` 식의 타입도 `return R`이다. `e`의 범위는 오른쪽 끝까지 이어진다. \
+    `H`가 요구하는 effect `E`는 `with`를 쓴 자리에서 쓸 수 있어야 한다. 검사는 그 자리에서 한다. `E`에만 든 cap은 절에서 이 `with` 자리의 handler로 묶이고, operation의 effect 집합에도 든 cap은 perform 자리의 handler가 가린다(절 fn 자신의 매개변수가 캡처한 capability를 가리기 때문이다). \
+    `with H in e`는 이름을 붙이지 않는다. `e`에서는 `C`의 cap을 암묵 호출로만 쓴다. \
+    `with { exc: Exc, log: Log } = H in e`는 cap마다 이름 하나를 붙인다. `e`에서는 그 이름을 이름 있는 capability로 쓴다. \
+    이름을 붙인 `with`의 본문에서도 그 cap을 암묵 호출로 쓸 수 있다. \
     `with` 식 전체가 경계다. `H`의 절에서 `abort v`를 쓰면 `with` 식 전체가 `v`로 끝난다. \
     handler 여럿은 `with H1 in with H2 in e`처럼 중첩한다. 각 `with`는 자기 `R`을 가진다. \
-    설치된 handler 둘이 같은 tag를 제공하면 안쪽 `with`가 이긴다.
+    설치된 handler 둘이 같은 cap을 제공하면 암묵 호출에서는 안쪽 `with`가 이긴다. handler 절이 요구하는 cap을 암묵 호출로 perform하면 런타임에서는 perform한 자리의 가장 안쪽 handler가 아니라 그 `with`를 쓴 자리에서 보이는 handler에 닿는다. 설치할 때 묶는다. 동적 해석을 피하고, 정적 scope로 두어 CPS 최적화를 지키기 위해서다. 그래서 `Exc`를 perform하는 함수의 시그니처에는 `{Exc}`만 적으면 된다. \
+    예:
+
+    ```
+    cap Log { `log`: (String) -> return () }
+    cap Exc { `raise`: (String) -> return ! }
+
+    fn traceableError {log: Log} (): handler[String] for Exc at {log} :=
+      handler[String] {
+        Exc { `raise`: fn (e: String): return String := let _ = perform log`log`(e) in abort e }
+      }
+
+    cap Console { `print`: (String) -> return () }
+
+    fn main {Console} (): return String :=
+      with { log: Log } = handler[String] {
+        Log { `log`: fn {Console} (m: String): return () := perform Console`print`(m) }
+      } in
+      with traceableError { log: log } () in
+      perform Exc`raise`(`boom`)
+    ```
+
   - let: `let x = e in b` \
     결과를 버리고 순차 실행할 때는 `let _ = e in b`로 쓴다.
 / 값 표현: 값 표현으로는 tag가 있다.

@@ -87,8 +87,9 @@ class Parser {
     const declarations: Syntax.Declaration[] = [];
     while (!this.at("<eof>")) {
       if (this.at("type")) declarations.push(this.parseTypeDeclaration());
+      else if (this.at("cap")) declarations.push(this.parseCapabilityDeclaration());
       else if (this.at("fn")) declarations.push(this.parseFunctionDeclaration());
-      else throw this.error("expected a top-level 'type' or 'fn' declaration");
+      else throw this.error("expected a top-level 'type', 'cap', or 'fn' declaration");
     }
     return { declarations };
   }
@@ -163,19 +164,67 @@ class Parser {
     return parameters;
   }
 
-  private parseEffects(): Syntax.BundleTypeEntry[] {
+  private parseEffects(): Syntax.EffectReference[] {
     if (!this.at("{")) return [];
     this.take("{");
-    const effects: Syntax.BundleTypeEntry[] = [];
+    const effects: Syntax.EffectReference[] = [];
+    let row: string | undefined;
     while (!this.at("}")) {
-      const tag = this.tag();
-      this.take(":");
-      effects.push({ tag: tag.text, type: this.parseType(), loc: tag.loc });
+      if (this.at(".")) {
+        const start = this.take(".");
+        this.take(".");
+        const name = this.identifier();
+        if (row !== undefined) throw new LtirSyntaxError(start.loc, "an effect set can contain at most one row variable");
+        row = name.text;
+        effects.push({ row, loc: start.loc });
+        if (!this.at(",")) break;
+        this.take(",");
+        continue;
+      }
+      const first = this.identifier();
+      if (this.at(":")) {
+        this.take(":");
+        const capability = this.identifier();
+        effects.push({ name: first.text, capability: capability.text, loc: first.loc });
+      } else {
+        effects.push({ capability: first.text, loc: first.loc });
+      }
       if (!this.at(",")) break;
       this.take(",");
     }
     this.take("}");
     return effects;
+  }
+
+  private parseCapabilityDeclaration(): Syntax.CapabilityDeclaration {
+    const start = this.take("cap");
+    const name = this.identifier();
+    this.take("{");
+    const entries: Syntax.BundleTypeEntry[] = [];
+    while (!this.at("}")) {
+      const tag = this.tag();
+      this.take(":");
+      const type = this.parseType();
+      entries.push({ tag: tag.text, type, loc: tag.loc });
+      if (!this.at(",")) break;
+      this.take(",");
+    }
+    this.take("}");
+    return { kind: "capabilityDeclaration", name: name.text, entries, loc: start.loc };
+  }
+
+  private parseCaptures(): string[] {
+    if (!this.at("at")) return [];
+    this.take("at");
+    this.take("{");
+    const captures: string[] = [];
+    while (!this.at("}")) {
+      captures.push(this.identifier().text);
+      if (!this.at(",")) break;
+      this.take(",");
+    }
+    this.take("}");
+    return captures;
   }
 
   private parseTypeDeclaration(): Syntax.TypeDeclaration {
@@ -256,7 +305,8 @@ class Parser {
     if (this.at("thunk")) {
       this.take();
       const effects = this.parseEffects();
-      return { kind: "thunk", effects, computation: this.parseTypeTerm(), loc: token.loc };
+      const computation = this.parseTypeTerm();
+      return { kind: "thunk", effects, computation, captures: this.parseCaptures(), loc: token.loc };
     }
     if (this.at("return")) {
       this.take();
@@ -281,17 +331,10 @@ class Parser {
       this.take("[");
       const result = this.parseType();
       this.take("]");
-      this.take("{");
-      const entries: Syntax.BundleTypeEntry[] = [];
-      while (!this.at("}")) {
-        const tag = this.tag();
-        this.take(":");
-        entries.push({ tag: tag.text, type: this.parseType(), loc: tag.loc });
-        if (!this.at(",")) break;
-        this.take(",");
-      }
-      this.take("}");
-      return { kind: "handler", result, entries, loc: token.loc };
+      const effects = this.parseEffects();
+      this.take("for");
+      const capabilities = this.parseProvidedCapabilityNames();
+      return { kind: "handler", result, effects, capabilities, captures: this.parseCaptures(), loc: token.loc };
     }
     if (token.kind === "tag") {
       this.take();
@@ -301,6 +344,10 @@ class Parser {
       this.take();
       const items: Syntax.Type[] = [];
       while (!this.at(")")) {
+        if (this.current().kind === "identifier" && this.tokens[this.index + 1]?.text === ":") {
+          this.take();
+          this.take(":");
+        }
         items.push(this.parseType());
         if (!this.at(",")) break;
         this.take(",");
@@ -324,6 +371,16 @@ class Parser {
       this.take("]");
     }
     return { kind: "name", name: name.text, args, loc: name.loc };
+  }
+
+  private parseProvidedCapabilityNames(): string[] {
+    const capabilities: string[] = [];
+    do {
+      capabilities.push(this.identifier().text);
+      if (!this.at(",")) break;
+      this.take(",");
+    } while (true);
+    return capabilities;
   }
 
   private parseExpression(): Syntax.Expr {
@@ -367,9 +424,23 @@ class Parser {
 
   private parseWith(): Syntax.Expr {
     const start = this.take("with");
+    const bindings: Syntax.WithCapability[] = [];
+    if (this.at("{")) {
+      this.take("{");
+      while (!this.at("}")) {
+        const name = this.identifier();
+        this.take(":");
+        const capability = this.identifier();
+        bindings.push({ name: name.text, capability: capability.text, loc: name.loc });
+        if (!this.at(",")) break;
+        this.take(",");
+      }
+      this.take("}");
+      this.take("=");
+    }
     const handler = this.parseExpression();
     this.take("in");
-    return { kind: "with", handler, body: this.parseExpression(), loc: start.loc };
+    return { kind: "with", bindings, handler, body: this.parseExpression(), loc: start.loc };
   }
 
   private parsePostfixExpression(): Syntax.Expr {
@@ -389,7 +460,11 @@ class Parser {
         const tag = this.take();
         expression = { kind: "bundleAccess", bundle: expression, tag: tag.text, loc: tag.loc };
       } else if (this.at("(")) {
-        expression = { kind: "call", callee: expression, typeArguments, arguments: this.parseArguments(), loc: expression.loc };
+        expression = { kind: "call", callee: expression, typeArguments, capabilityArguments: [], arguments: this.parseArguments(), loc: expression.loc };
+        typeArguments = [];
+      } else if (this.at("{")) {
+        const capabilityArguments = this.parseCapabilityArguments();
+        expression = { kind: "call", callee: expression, typeArguments, capabilityArguments, arguments: this.parseArguments(), loc: expression.loc };
         typeArguments = [];
       } else if (this.at("match")) {
         expression = this.parseMatch(expression);
@@ -399,6 +474,20 @@ class Parser {
     }
     if (typeArguments.length > 0) throw this.error("type application must be followed by a value argument list");
     return expression;
+  }
+
+  private parseCapabilityArguments(): Syntax.CapabilityArgument[] {
+    this.take("{");
+    const arguments_: Syntax.CapabilityArgument[] = [];
+    while (!this.at("}")) {
+      const name = this.identifier();
+      this.take(":");
+      arguments_.push({ name: name.text, value: this.parseExpression(), loc: name.loc });
+      if (!this.at(",")) break;
+      this.take(",");
+    }
+    this.take("}");
+    return arguments_;
   }
 
   private parseArguments(): Syntax.Expr[] {
@@ -472,8 +561,9 @@ class Parser {
     if (this.at("fn")) return this.parseFunctionExpression();
     if (this.at("perform")) {
       const start = this.take("perform");
+      const capability = this.identifier();
       const tag = this.tag();
-      return { kind: "perform", tag: tag.text, arguments: this.parseArguments(), loc: start.loc };
+      return { kind: "perform", capability: capability.text, tag: tag.text, arguments: this.parseArguments(), loc: start.loc };
     }
     if (token.kind === "tag") {
       this.take();
@@ -521,16 +611,25 @@ class Parser {
     const result = this.parseType();
     this.take("]");
     this.take("{");
-    const entries: Syntax.BundleEntry[] = [];
+    const capabilities: Syntax.HandlerCapability[] = [];
     while (!this.at("}")) {
-      const tag = this.tag();
-      this.take(":");
-      entries.push({ tag: tag.text, value: this.parseExpression(), loc: tag.loc });
+      const capability = this.identifier();
+      this.take("{");
+      const entries: Syntax.BundleEntry[] = [];
+      while (!this.at("}")) {
+        const tag = this.tag();
+        this.take(":");
+        entries.push({ tag: tag.text, value: this.parseExpression(), loc: tag.loc });
+        if (!this.at(",")) break;
+        this.take(",");
+      }
+      this.take("}");
+      capabilities.push({ capability: capability.text, entries, loc: capability.loc });
       if (!this.at(",")) break;
       this.take(",");
     }
     this.take("}");
-    return { kind: "handler", result, entries, loc: start.loc };
+    return { kind: "handler", result, capabilities, loc: start.loc };
   }
 
   private parseFunctionExpression(): Syntax.Expr {

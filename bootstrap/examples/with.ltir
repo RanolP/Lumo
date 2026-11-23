@@ -1,5 +1,8 @@
-fn main { `print`: (String) -> return () } (): return () :=
+cap Console { `print`: (String) -> return () }
+cap Fail { `fail`: (String) -> return String }
+
+fn main {Console} (): return () :=
   let result = with handler[String] {
-    `fail`: fn(msg: String): return String := abort msg,
-  } in perform `fail`(`empty list`) in
-  perform `print`(result)
+    Fail { `fail`: fn(msg: String): return String := abort msg }
+  } in perform Fail`fail`(`empty list`) in
+  perform Console`print`(result)

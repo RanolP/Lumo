@@ -1,8 +1,10 @@
 type Step = (`again`, Int) | (`done`)
+cap Console { `print`: (String) -> return () }
+cap Loop { `next`: (Int) -> return Step }
 
-fn main { `print`: (String) -> return (), `next`: (Int) -> return Step } (): return () :=
+fn main {Console, Loop} (): return () :=
   join loop(n: Int) :=
-    let step = perform `next`(n) in
+    let step = perform Loop`next`(n) in
     step match {
       case (`again`, next) => jump loop(next),
       case (`done`) => return (),
