@@ -1,0 +1,7 @@
+cap Console { `print`: (String) -> return () }
+
+fn first {Console} (): return () := second()
+
+fn second {Console} (): return () := perform Console`print`(`mutual recursion works`)
+
+fn main {Console} (): return () := first()

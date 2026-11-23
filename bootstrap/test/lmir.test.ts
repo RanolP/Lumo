@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { check, checkLmir } from "../src/check.ts";
+import { emit } from "../src/emit.ts";
+import { lower } from "../src/lower.ts";
+import { parseLmir } from "../src/parse.ts";
+import { print } from "../src/print.ts";
+
+const lowerSource = (source: string): string => {
+  const lmir = parseLmir(source);
+  checkLmir(lmir);
+  const ltir = lower(lmir);
+  check(ltir);
+  return print(ltir);
+};
+
+test("LMIR rejects explicit dup", () => {
+  assert.throws(() => parseLmir("fn bad(x: String): return () := let _ = dup x in return ()"), /dup is not part of LMIR/u);
+});
+
+test("lowering dups before each non-last use", () => {
+  const source = lowerSource("fn triple(x: String): return (String, String, String) := return (x, x, x)");
+  assert.equal(source, "fn triple (%0: String): return (String, String, String) :=\n  return { (let %1 = dup { %0 } in %1, let %2 = dup { %0 } in %2, %0) }\n");
+});
+
+test("LMIR drops an unused value and produces valid LTIR", () => {
+  const source = lowerSource("fn ignore(x: String): return () := return ()");
+  assert.match(source, /drop \{ %0 \}/u);
+});
+
+test("LMIR drops an outer binding at the start of a match branch that does not use it", () => {
+  const source = lowerSource("fn choose(x: String, choice: `use` | `skip`): return () := choice match { case `use` => let _ = return x in return (), case `skip` => return () }");
+  assert.match(source, /case `skip` => let _ = drop \{ %0 \}/u);
+});
+
+test("a fn parameter shadowing an outer binding does not count as a capture", () => {
+  const source = lowerSource("fn shadow(x: String): return String := let f = fn(x: String): return String := return x in f(`hi`)");
+  assert.match(source, /let _ = drop \{ %0 \} in let %1/u);
+});
+
+test("lowering renames binders to de Bruijn levels", () => {
+  const source = lowerSource("fn levels(first: String, second: String): return String := let local = first in let f = fn(inner: String): return String := return local in let ignored = second in f(local)");
+  assert.equal(source, "fn levels (%0: String, %1: String): return String :=\n  let %2 = %0 in let %3 = let %5 = dup { %2 } in fn (%3: String): return String := let _ = drop { %3 } in return { %5 } in let %4 = %1 in let _ = drop { %4 } in %3({ %2 })\n");
+});
+
+test("a match pattern shadowing an outer binding lowers and passes check", () => {
+  const source = "type C = (`a`) | (`b`, String)\nfn f(x: String, c: C): return String := c match { case (`a`) => return x, case (`b`, x) => return x }";
+  assert.doesNotThrow(() => lowerSource(source));
+});
+
+test("LMIR reserves de Bruijn level names for lowering", () => {
+  assert.throws(() => parseLmir("fn bad(%0: String): return String := return %0"), /reserved for LMIR lowering/u);
+});
+
+test("abort drops owed bindings through an intermediate function", async () => {
+  const source = "cap Fail { `fail`: () -> return String } fn h {Fail} (held: String): return String := let result = perform Fail`fail`() in let _ = held in return result fn g {Fail} (held: String): return String := let result = h(`inner`) in let _ = held in return result fn main(): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in g(`held`)";
+  const lmir = parseLmir(source);
+  checkLmir(lmir);
+  const ltir = lower(lmir);
+  check(ltir);
+  const g = ltir.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "g");
+  assert.equal(g?.kind, "functionDeclaration");
+  assert.equal(g.body.kind, "let");
+  assert.equal(g.body.value.kind, "call");
+  assert.deepEqual(g.body.value.abortOwed, ["%0"]);
+  const h = ltir.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "h");
+  assert.equal(h?.kind, "functionDeclaration");
+  assert.equal(h.body.kind, "let");
+  assert.equal(h.body.value.kind, "perform");
+  assert.deepEqual(h.body.value.abortOwed, ["%0"]);
+  const module = await import(`data:text/javascript,${encodeURIComponent(emit(ltir))}`) as { main: (effects: () => object) => string };
+  assert.equal(module.main(() => ({})), "aborted");
+});

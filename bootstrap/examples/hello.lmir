@@ -1,0 +1,4 @@
+cap Console { `print`: (String) -> return () }
+
+fn main {Console} (): return () :=
+  perform Console`print`(`Hello from Lumo!`)

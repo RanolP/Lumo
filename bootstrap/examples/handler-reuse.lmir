@@ -1,0 +1,17 @@
+type OptS = (`none`) | (`some`, String)
+cap Console { `print`: (String) -> return () }
+cap Fail { `fail`: (String) -> return String }
+
+fn noneOnFail(): handler[OptS] for Fail :=
+  handler[OptS] {
+    Fail { `fail`: fn(msg: String): return String := abort (`none`) }
+  }
+
+fn main {Console} (): return () :=
+  let result = with noneOnFail() in
+    let s = perform Fail`fail`(`empty list`) in
+    return (`some`, s)
+  in result match {
+    case (`none`) => perform Console`print`(`none`),
+    case (`some`, s) => perform Console`print`(s),
+  }
