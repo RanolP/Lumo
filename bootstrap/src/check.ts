@@ -1,4 +1,5 @@
 import type { BundleTypeEntry, CapabilityReference, EffectReference, EffectRowReference, Expr, FunctionDeclaration, Loc, Parameter, Pattern, Program, Type, TypeParameter } from "./syntax.ts";
+import { capabilityMap, effectRowSet, effectSet, effectsAssignable, sameEffect, validateEffects } from "#src/effects/reference.ts";
 import { childrenOf, freeNames, patternNames } from "./scope/traverse.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import type { Alias } from "#src/types/declarations.ts";
@@ -81,8 +82,8 @@ class Checker {
 
   private checkFunction(declaration: FunctionDeclaration): void {
     const types = new Set(declaration.typeParameters.map(({ name }) => name));
-    this.validateEffects(declaration.effects, types);
-    const capabilityVariables = new Set(this.capabilityMap(declaration.effects).keys());
+    validateEffects(this.capabilities, declaration.effects);
+    const capabilityVariables = new Set(capabilityMap(declaration.effects).keys());
     for (const parameter of declaration.parameters) {this.validateType(parameter.type, types, capabilityVariables);}
     this.validateType(declaration.result, types, capabilityVariables);
     if (!this.isComputation(declaration.result)) {fail(declaration.result.loc, "a function result must be a computation type");}
@@ -97,10 +98,10 @@ class Checker {
       joins: new Map(),
       aborts: [],
       allowFunctionAbort: false,
-      effects: this.effectSet(declaration.effects),
-      effectRows: this.effectRowSet(declaration.effects),
+      effects: effectSet(declaration.effects),
+      effectRows: effectRowSet(declaration.effects),
       rowRequirements: new Set(),
-      capabilities: this.capabilityMap(declaration.effects),
+      capabilities: capabilityMap(declaration.effects),
     };
     const actual = this.infer(declaration.body, context, declaration.result, true);
     this.requireAssignable(actual, declaration.result, declaration.body.loc);
@@ -133,17 +134,6 @@ class Checker {
     }
   }
 
-  private validateEffects(effects: readonly EffectReference[], _variables: ReadonlySet<string>): void {
-    const names = new Set<string>();
-    for (const effect of effects) {
-      if (effect.kind === "row") {continue;}
-      const key = effect.name ?? effect.capability;
-      if (names.has(key)) {fail(effect.loc, `duplicate capability '${key}'`);}
-      names.add(key);
-      if (!this.capabilities.has(effect.capability)) {fail(effect.loc, `unknown capability '${effect.capability}'`);}
-    }
-  }
-
   private validateCapabilityEntries(entries: readonly BundleTypeEntry[], variables: ReadonlySet<string>): void {
     const tags = new Set<string>();
     for (const entry of entries) {
@@ -153,18 +143,6 @@ class Checker {
       const type = this.normalize(entry.type);
       if (type.kind !== "function" && type.kind !== "forall") {fail(entry.loc, "capability operations must have function types");}
     }
-  }
-
-  private effectSet(effects: readonly EffectReference[]): Set<string> {
-    return new Set(effects.flatMap((effect) => effect.kind === "row" || effect.name !== undefined ? [] : [effect.capability]));
-  }
-
-  private effectRowSet(effects: readonly EffectReference[]): Set<string> {
-    return new Set(effects.flatMap((effect) => effect.kind === "row" ? [effect.row] : []));
-  }
-
-  private capabilityMap(effects: readonly EffectReference[]): Map<string, string> {
-    return new Map(effects.flatMap((effect) => effect.kind === "row" || effect.name === undefined ? [] : [[effect.name, effect.capability]]));
   }
 
   private validateType(type: Type, variables: ReadonlySet<string>, capabilityVariables: ReadonlySet<string> = new Set<string>()): void {
@@ -196,7 +174,7 @@ class Checker {
         return;
       }
       case "thunk": {
-        this.validateEffects(type.effects, variables);
+        validateEffects(this.capabilities, type.effects);
         this.validateType(type.computation, variables, capabilityVariables);
         if (!this.isComputation(type.computation)) {fail(type.loc, "thunk requires a computation type");}
         for (const capture of type.captures) {
@@ -210,7 +188,7 @@ class Checker {
         return;
       }
       case "function": {
-        this.validateEffects(type.effects, variables);
+        validateEffects(this.capabilities, type.effects);
         const nestedCapabilities = new Set(capabilityVariables);
         for (const effect of type.effects) {if (effect.kind === "capability" && effect.name !== undefined) {nestedCapabilities.add(effect.name);}}
         for (const parameter of type.parameters) {
@@ -243,7 +221,7 @@ class Checker {
       case "handler": {
         this.validateType(type.result, variables, capabilityVariables);
         if (this.isComputation(type.result)) {fail(type.result.loc, "handler result must be a value type");}
-        this.validateEffects(type.effects, variables);
+        validateEffects(this.capabilities, type.effects);
         for (const capability of type.capabilities) {if (!this.capabilities.has(capability)) {fail(type.loc, `unknown capability '${capability}'`);}}
         for (const capture of type.captures) {
           if (!capabilityVariables.has(capture)) {fail(type.loc, `capability variable '${capture}' in capture set is not in scope`);}
@@ -325,8 +303,8 @@ class Checker {
           joins: new Map(),
           aborts: [],
           allowFunctionAbort: false,
-          effects: this.effectSet(effects),
-          effectRows: this.effectRowSet(effects),
+          effects: effectSet(effects),
+          effectRows: effectRowSet(effects),
           rowRequirements,
           inferredEffects: undefined,
           handledEffects: undefined,
@@ -494,7 +472,7 @@ class Checker {
               }
             }
             for (const effect of clause.effects) {
-              if (operation.effects.some((candidate) => this.sameEffect(effect, candidate))) {continue;}
+              if (operation.effects.some((candidate) => sameEffect(effect, candidate))) {continue;}
               if (effect.kind === "capability" && effect.name !== undefined) {continue;}
               const key = effect.kind === "row" ? `..${effect.row}` : `${effect.name ?? ""}:${effect.capability}`;
               requiredEffects.set(key, effect);
@@ -509,15 +487,15 @@ class Checker {
         this.validateTypeParameters(expression.typeParameters);
         const nestedTypes = new Set(context.types);
         for (const parameter of expression.typeParameters) {nestedTypes.add(parameter.name);}
-        this.validateEffects(expression.effects, nestedTypes);
-        const nestedCapabilities = new Set(this.capabilityMap(expression.effects).keys());
+        validateEffects(this.capabilities, expression.effects);
+        const nestedCapabilities = new Set(capabilityMap(expression.effects).keys());
         for (const parameter of expression.parameters) {this.validateType(parameter.type, nestedTypes, nestedCapabilities);}
         this.validateType(expression.result, nestedTypes, nestedCapabilities);
         const nestedValues = new Map(context.values);
         for (const parameter of expression.parameters) {nestedValues.set(parameter.name, parameter.type);}
         const capabilities = context.allowFunctionAbort
-          ? new Map([...context.capabilities, ...this.capabilityMap(expression.effects)])
-          : this.capabilityMap(expression.effects);
+          ? new Map([...context.capabilities, ...capabilityMap(expression.effects)])
+          : capabilityMap(expression.effects);
         const nested = {
           ...context,
           values: nestedValues,
@@ -525,8 +503,8 @@ class Checker {
           joins: new Map<string, JoinInfo>(),
           aborts: context.allowFunctionAbort ? context.aborts : [],
           allowFunctionAbort: false,
-          effects: this.effectSet(expression.effects),
-          effectRows: this.effectRowSet(expression.effects),
+          effects: effectSet(expression.effects),
+          effectRows: effectRowSet(expression.effects),
           rowRequirements: new Set<string>(),
           capabilities,
           inferredEffects: undefined,
@@ -688,15 +666,6 @@ class Checker {
     }
   }
 
-  private effectsAssignable(source: readonly EffectReference[], target: readonly EffectReference[]): boolean {
-    return source.every((effect) => target.some((candidate) => this.sameEffect(effect, candidate)));
-  }
-
-  private sameEffect(source: EffectReference, target: EffectReference): boolean {
-    if (source.kind === "row") {return target.kind === "row" && source.row === target.row;}
-    return target.kind === "capability" && source.capability === target.capability && source.name === target.name;
-  }
-
   private operationAssignable(source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean {
     return source.parameters.length === target.parameters.length
       && source.parameters.every((parameter, index) => {
@@ -780,7 +749,7 @@ class Checker {
       }
       case "thunk": {
         const other = target as typeof source;
-        return this.effectsAssignable(source.effects, other.effects)
+        return effectsAssignable(source.effects, other.effects)
           && this.assignable(source.computation, other.computation)
           && source.captures.length === other.captures.length
           && source.captures.every((capture) => other.captures.includes(capture));
@@ -790,7 +759,7 @@ class Checker {
       case "function": {
         const other = target as typeof source;
         return source.parameters.length === other.parameters.length
-          && this.effectsAssignable(source.effects, other.effects)
+          && effectsAssignable(source.effects, other.effects)
           && source.parameters.every((parameter, index) => {
             const otherParameter = element(other.parameters, index, source.loc);
             return this.assignable(parameter, otherParameter) && this.assignable(otherParameter, parameter);
@@ -810,7 +779,7 @@ class Checker {
         const other = target as typeof source;
         return this.assignable(source.result, other.result)
           && this.assignable(other.result, source.result)
-          && this.effectsAssignable(source.effects, other.effects)
+          && effectsAssignable(source.effects, other.effects)
           && source.capabilities.length === other.capabilities.length
           && source.capabilities.every((capability) => other.capabilities.includes(capability))
           && source.captures.length === other.captures.length
