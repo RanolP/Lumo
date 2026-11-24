@@ -1,15 +1,6 @@
 import type { BundleTypeEntry, CapabilityReference, EffectReference, EffectRowReference, Expr, FunctionDeclaration, Loc, Parameter, Pattern, Program, Type, TypeParameter } from "./syntax.ts";
 import { childrenOf, freeNames, patternNames } from "./scope/traverse.ts";
-
-export class LtirTypeError extends Error {
-  readonly loc: Loc;
-
-  constructor(loc: Loc, message: string) {
-    super(`${loc.line}:${loc.column}: ${message}`);
-    this.name = "LtirTypeError";
-    this.loc = loc;
-  }
-}
+import { element, fail } from "#src/diagnostic.ts";
 
 interface Alias {
   parameters: readonly TypeParameter[];
@@ -51,17 +42,17 @@ class Checker {
   check(program: Program): void {
     for (const declaration of program.declarations) {
       if (declaration.kind === "typeDeclaration") {
-        if (this.aliases.has(declaration.name)) {this.fail(declaration.loc, `duplicate type '${declaration.name}'`);}
+        if (this.aliases.has(declaration.name)) {fail(declaration.loc, `duplicate type '${declaration.name}'`);}
         this.validateTypeParameters(declaration.parameters);
         this.aliases.set(declaration.name, { parameters: declaration.parameters, body: declaration.body });
       } else if (declaration.kind === "capabilityDeclaration") {
-        if (this.capabilities.has(declaration.name)) {this.fail(declaration.loc, `duplicate capability '${declaration.name}'`);}
+        if (this.capabilities.has(declaration.name)) {fail(declaration.loc, `duplicate capability '${declaration.name}'`);}
         this.capabilities.set(declaration.name, declaration.entries);
       }
     }
     for (const declaration of program.declarations) {
       if (declaration.kind !== "functionDeclaration") {continue;}
-      if (this.functions.has(declaration.name)) {this.fail(declaration.loc, `duplicate function '${declaration.name}'`);}
+      if (this.functions.has(declaration.name)) {fail(declaration.loc, `duplicate function '${declaration.name}'`);}
       this.validateTypeParameters(declaration.typeParameters);
       const signature: Type = {
         kind: "function",
@@ -97,10 +88,10 @@ class Checker {
     const capabilityVariables = new Set(this.capabilityMap(declaration.effects).keys());
     for (const parameter of declaration.parameters) {this.validateType(parameter.type, types, capabilityVariables);}
     this.validateType(declaration.result, types, capabilityVariables);
-    if (!this.isComputation(declaration.result)) {this.fail(declaration.result.loc, "a function result must be a computation type");}
+    if (!this.isComputation(declaration.result)) {fail(declaration.result.loc, "a function result must be a computation type");}
     const values = new Map(this.functions);
     for (const parameter of declaration.parameters) {
-      if (values.has(parameter.name)) {this.fail(parameter.loc, `duplicate parameter '${parameter.name}'`);}
+      if (values.has(parameter.name)) {fail(parameter.loc, `duplicate parameter '${parameter.name}'`);}
       values.set(parameter.name, parameter.type);
     }
     const context: CheckContext = {
@@ -137,10 +128,10 @@ class Checker {
   private validateTypeParameters(parameters: readonly TypeParameter[]): void {
     const names = new Set<string>();
     for (const parameter of parameters) {
-      if (names.has(parameter.name)) {this.fail(parameter.loc, `duplicate type parameter '${parameter.name}'`);}
+      if (names.has(parameter.name)) {fail(parameter.loc, `duplicate type parameter '${parameter.name}'`);}
       names.add(parameter.name);
       if (parameter.kindAnnotation !== undefined && parameter.kindAnnotation !== "*") {
-        this.fail(parameter.loc, `unsupported kind annotation '${parameter.kindAnnotation}'; v0.1-pre-bootstrap supports only '*'`);
+        fail(parameter.loc, `unsupported kind annotation '${parameter.kindAnnotation}'; v0.1-pre-bootstrap supports only '*'`);
       }
     }
   }
@@ -150,20 +141,20 @@ class Checker {
     for (const effect of effects) {
       if (effect.kind === "row") {continue;}
       const key = effect.name ?? effect.capability;
-      if (names.has(key)) {this.fail(effect.loc, `duplicate capability '${key}'`);}
+      if (names.has(key)) {fail(effect.loc, `duplicate capability '${key}'`);}
       names.add(key);
-      if (!this.capabilities.has(effect.capability)) {this.fail(effect.loc, `unknown capability '${effect.capability}'`);}
+      if (!this.capabilities.has(effect.capability)) {fail(effect.loc, `unknown capability '${effect.capability}'`);}
     }
   }
 
   private validateCapabilityEntries(entries: readonly BundleTypeEntry[], variables: ReadonlySet<string>): void {
     const tags = new Set<string>();
     for (const entry of entries) {
-      if (tags.has(entry.tag)) {this.fail(entry.loc, `duplicate operation '${entry.tag}'`);}
+      if (tags.has(entry.tag)) {fail(entry.loc, `duplicate operation '${entry.tag}'`);}
       tags.add(entry.tag);
       this.validateType(entry.type, variables);
       const type = this.normalize(entry.type);
-      if (type.kind !== "function" && type.kind !== "forall") {this.fail(entry.loc, "capability operations must have function types");}
+      if (type.kind !== "function" && type.kind !== "forall") {fail(entry.loc, "capability operations must have function types");}
     }
   }
 
@@ -190,13 +181,13 @@ class Checker {
       }
       case "name": {
         if (type.name === "Int" || type.name === "String" || type.name === "$never" || variables.has(type.name)) {
-          if (type.args.length > 0) {this.fail(type.loc, `type '${type.name}' does not take arguments`);}
+          if (type.args.length > 0) {fail(type.loc, `type '${type.name}' does not take arguments`);}
           return;
         }
         const alias = this.aliases.get(type.name);
-        if (alias === undefined) {this.fail(type.loc, `unknown type '${type.name}'`);}
+        if (alias === undefined) {fail(type.loc, `unknown type '${type.name}'`);}
         if (alias.parameters.length !== type.args.length) {
-          this.fail(type.loc, `type '${type.name}' expects ${alias.parameters.length} argument(s), found ${type.args.length}`);
+          fail(type.loc, `type '${type.name}' expects ${alias.parameters.length} argument(s), found ${type.args.length}`);
         }
         for (const argument of type.args) {this.validateType(argument, variables, capabilityVariables);}
         return;
@@ -210,15 +201,15 @@ class Checker {
       case "thunk": {
         this.validateEffects(type.effects, variables);
         this.validateType(type.computation, variables, capabilityVariables);
-        if (!this.isComputation(type.computation)) {this.fail(type.loc, "thunk requires a computation type");}
+        if (!this.isComputation(type.computation)) {fail(type.loc, "thunk requires a computation type");}
         for (const capture of type.captures) {
-          if (!capabilityVariables.has(capture)) {this.fail(type.loc, `capability variable '${capture}' in capture set is not in scope`);}
+          if (!capabilityVariables.has(capture)) {fail(type.loc, `capability variable '${capture}' in capture set is not in scope`);}
         }
         return;
       }
       case "return": {
         this.validateType(type.value, variables, capabilityVariables);
-        if (this.isComputation(type.value)) {this.fail(type.value.loc, "return requires a value type");}
+        if (this.isComputation(type.value)) {fail(type.value.loc, "return requires a value type");}
         return;
       }
       case "function": {
@@ -228,10 +219,10 @@ class Checker {
         for (const parameter of type.parameters) {
           this.validateType(parameter, variables, nestedCapabilities);
           const normalizedParameter = this.normalize(parameter);
-          if (normalizedParameter.kind === "return" || normalizedParameter.kind === "handler") {this.fail(parameter.loc, "function parameters must be value types");}
+          if (normalizedParameter.kind === "return" || normalizedParameter.kind === "handler") {fail(parameter.loc, "function parameters must be value types");}
         }
         this.validateType(type.result, variables, nestedCapabilities);
-        if (!this.isComputation(type.result)) {this.fail(type.result.loc, "function result must be a computation type");}
+        if (!this.isComputation(type.result)) {fail(type.result.loc, "function result must be a computation type");}
         return;
       }
       case "forall": {
@@ -239,7 +230,7 @@ class Checker {
         const nested = new Set(variables);
         for (const parameter of type.parameters) {nested.add(parameter.name);}
         this.validateType(type.body, nested, capabilityVariables);
-        if (!this.isComputation(type.body)) {this.fail(type.body.loc, "forall must quantify a computation type");}
+        if (!this.isComputation(type.body)) {fail(type.body.loc, "forall must quantify a computation type");}
         return;
       }
       case "bundle": {
@@ -247,18 +238,18 @@ class Checker {
           this.validateType(entry.type, variables, capabilityVariables);
           const normalized = this.normalize(entry.type);
           if (normalized.kind !== "function" && normalized.kind !== "forall") {
-            this.fail(entry.loc, "bundle entries must have function types");
+            fail(entry.loc, "bundle entries must have function types");
           }
         }
         return;
       }
       case "handler": {
         this.validateType(type.result, variables, capabilityVariables);
-        if (this.isComputation(type.result)) {this.fail(type.result.loc, "handler result must be a value type");}
+        if (this.isComputation(type.result)) {fail(type.result.loc, "handler result must be a value type");}
         this.validateEffects(type.effects, variables);
-        for (const capability of type.capabilities) {if (!this.capabilities.has(capability)) {this.fail(type.loc, `unknown capability '${capability}'`);}}
+        for (const capability of type.capabilities) {if (!this.capabilities.has(capability)) {fail(type.loc, `unknown capability '${capability}'`);}}
         for (const capture of type.captures) {
-          if (!capabilityVariables.has(capture)) {this.fail(type.loc, `capability variable '${capture}' in capture set is not in scope`);}
+          if (!capabilityVariables.has(capture)) {fail(type.loc, `capability variable '${capture}' in capture set is not in scope`);}
         }
       }
     }
@@ -270,12 +261,12 @@ class Checker {
   }
 
   private normalize(type: Type, depth = 0): Type {
-    if (depth > 64) {this.fail(type.loc, "type alias expansion is too deep");}
+    if (depth > 64) {fail(type.loc, "type alias expansion is too deep");}
     if (type.kind !== "name") {return type;}
     const alias = this.aliases.get(type.name);
     if (alias === undefined) {return type;}
     const substitutions = new Map<string, Type>();
-    alias.parameters.forEach((parameter, index) => substitutions.set(parameter.name, this.element(type.args, index, type.loc)));
+    alias.parameters.forEach((parameter, index) => substitutions.set(parameter.name, element(type.args, index, type.loc)));
     return this.normalize(this.substitute(alias.body, substitutions), depth + 1);
   }
 
@@ -408,14 +399,14 @@ class Checker {
   private instantiate(type: Type, arguments_: readonly Type[], loc: Loc): Type {
     const normalized = this.normalize(type);
     if (normalized.kind !== "forall") {
-      if (arguments_.length > 0) {this.fail(loc, "type arguments were supplied to a non-polymorphic function");}
+      if (arguments_.length > 0) {fail(loc, "type arguments were supplied to a non-polymorphic function");}
       return normalized;
     }
     if (normalized.parameters.length !== arguments_.length) {
-      this.fail(loc, `function expects ${normalized.parameters.length} type argument(s), found ${arguments_.length}`);
+      fail(loc, `function expects ${normalized.parameters.length} type argument(s), found ${arguments_.length}`);
     }
     const substitutions = new Map<string, Type>();
-    normalized.parameters.forEach((parameter, index) => substitutions.set(parameter.name, this.element(arguments_, index, loc)));
+    normalized.parameters.forEach((parameter, index) => substitutions.set(parameter.name, element(arguments_, index, loc)));
     return this.substitute(normalized.body, substitutions);
   }
 
@@ -423,7 +414,7 @@ class Checker {
     switch (expression.kind) {
       case "name": {
         const type = context.values.get(expression.name);
-        if (type === undefined) {this.fail(expression.loc, `unknown value '${expression.name}'`);}
+        if (type === undefined) {fail(expression.loc, `unknown value '${expression.name}'`);}
         return type;
       }
       case "tag": {
@@ -475,7 +466,7 @@ class Checker {
       }
       case "force": {
         const type = this.normalize(this.infer(expression.value, context, undefined, false, "callee"));
-        if (type.kind !== "thunk") {this.fail(expression.loc, "force requires a thunk");}
+        if (type.kind !== "thunk") {fail(expression.loc, "force requires a thunk");}
         this.requireEffects(type.effects, context, expression.loc);
         expression.mayAbort = type.effects.length > 0;
         return type.computation;
@@ -486,26 +477,26 @@ class Checker {
         return { kind: "return", value: valueType, loc: expression.loc };
       }
       case "roll": {
-        if (expected === undefined) {this.fail(expression.loc, "roll requires a target type assertion");}
+        if (expected === undefined) {fail(expression.loc, "roll requires a target type assertion");}
         const target = this.normalize(expected);
-        if (target.kind !== "mu") {this.fail(expression.loc, "roll target must be an iso-recursive mu type");}
+        if (target.kind !== "mu") {fail(expression.loc, "roll target must be an iso-recursive mu type");}
         const unfolded = this.substitute(target.body, new Map([[target.name, target]]));
         this.requireAssignable(this.infer(expression.value, context, unfolded), unfolded, expression.value.loc);
         return expected;
       }
       case "unroll": {
         const source = this.normalize(this.infer(expression.value, context));
-        if (source.kind !== "mu") {this.fail(expression.loc, "unroll requires an iso-recursive mu value");}
+        if (source.kind !== "mu") {fail(expression.loc, "unroll requires an iso-recursive mu value");}
         return this.substitute(source.body, new Map([[source.name, source]]));
       }
       case "dup": {
-        if (this.lmir) {this.fail(expression.loc, `${expression.kind} is not part of LMIR`);}
-        if (expression.value.kind !== "name") {this.fail(expression.loc, "dup requires a linear variable name");}
+        if (this.lmir) {fail(expression.loc, `${expression.kind} is not part of LMIR`);}
+        if (expression.value.kind !== "name") {fail(expression.loc, "dup requires a linear variable name");}
         const value = this.infer(expression.value, context, undefined, false, "linear");
         return { kind: "return", value, loc: expression.loc };
       }
       case "drop": {
-        if (this.lmir) {this.fail(expression.loc, `${expression.kind} is not part of LMIR`);}
+        if (this.lmir) {fail(expression.loc, `${expression.kind} is not part of LMIR`);}
         this.infer(expression.value, context, undefined, false, "linear");
         return { kind: "return", value: { kind: "tuple", items: [], loc: expression.loc }, loc: expression.loc };
       }
@@ -519,15 +510,15 @@ class Checker {
         let callee = this.infer(expression.callee, context, undefined, false, "callee");
         callee = this.instantiate(callee, expression.typeArguments, expression.loc);
         callee = this.normalize(callee);
-        if (callee.kind !== "function") {this.fail(expression.loc, "only a function can be applied");}
+        if (callee.kind !== "function") {fail(expression.loc, "only a function can be applied");}
         const originalCallee = callee;
         if (originalCallee.parameters.length !== expression.arguments.length) {
-          this.fail(expression.loc, `function expects ${originalCallee.parameters.length} argument(s), found ${expression.arguments.length}`);
+          fail(expression.loc, `function expects ${originalCallee.parameters.length} argument(s), found ${expression.arguments.length}`);
         }
         const argumentTypes = expression.arguments.map((argument, index) => {
-          const parameter = this.element(originalCallee.parameters, index, expression.loc);
+          const parameter = element(originalCallee.parameters, index, expression.loc);
           const argumentType = this.infer(argument, context, parameter, false, "argument");
-          if (this.normalize(argumentType).kind === "handler") {this.fail(argument.loc, "handlers can only be installed by with");}
+          if (this.normalize(argumentType).kind === "handler") {fail(argument.loc, "handlers can only be installed by with");}
           return argumentType;
         });
         callee = this.normalize(this.instantiateEffectRows(originalCallee, this.availableEffects(context, expression.loc)));
@@ -536,19 +527,19 @@ class Checker {
         expression.mayAbort = callee.effects.length > 0;
         const named = callee.effects.filter((effect): effect is CapabilityReference & { name: string } => effect.kind === "capability" && effect.name !== undefined);
         if (named.length !== expression.capabilityArguments.length) {
-          this.fail(expression.loc, `function expects ${named.length} named capability argument(s), found ${expression.capabilityArguments.length}`);
+          fail(expression.loc, `function expects ${named.length} named capability argument(s), found ${expression.capabilityArguments.length}`);
         }
         for (const parameter of named) {
           const argument = expression.capabilityArguments.find(({ name }) => name === parameter.name);
-          if (argument === undefined) {this.fail(expression.loc, `missing named capability argument '${parameter.name}'`);}
-          if (argument.value.kind !== "name") {this.fail(argument.loc, "a named capability argument must be a capability variable");}
+          if (argument === undefined) {fail(expression.loc, `missing named capability argument '${parameter.name}'`);}
+          if (argument.value.kind !== "name") {fail(argument.loc, "a named capability argument must be a capability variable");}
           const capability = context.capabilities.get(argument.value.name);
-          if (capability === undefined) {this.fail(argument.loc, `unknown capability variable '${argument.value.name}'`);}
-          if (capability !== parameter.capability) {this.fail(argument.loc, `capability '${argument.value.name}' has type ${capability}, expected ${parameter.capability}`);}
+          if (capability === undefined) {fail(argument.loc, `unknown capability variable '${argument.value.name}'`);}
+          if (capability !== parameter.capability) {fail(argument.loc, `capability '${argument.value.name}' has type ${capability}, expected ${parameter.capability}`);}
         }
         expression.arguments.forEach((argument, index) => {
-          const parameter = this.element(callee.parameters, index, expression.loc);
-          this.requireAssignable(this.element(argumentTypes, index, expression.loc), parameter, argument.loc);
+          const parameter = element(callee.parameters, index, expression.loc);
+          this.requireAssignable(element(argumentTypes, index, expression.loc), parameter, argument.loc);
         });
         return callee.result;
       }
@@ -556,23 +547,23 @@ class Checker {
         const namedCapability = context.capabilities.get(expression.capability);
         const capability = namedCapability ?? expression.capability;
         const entries = this.capabilities.get(capability);
-        if (entries === undefined) {this.fail(expression.loc, `unknown capability '${capability}'`);}
+        if (entries === undefined) {fail(expression.loc, `unknown capability '${capability}'`);}
         if (namedCapability === undefined && !context.effects.has(capability)) {
-          if (context.effectRows.size === 0) {this.fail(expression.loc, `capability '${capability}' is not available`);}
+          if (context.effectRows.size === 0) {fail(expression.loc, `capability '${capability}' is not available`);}
           context.rowRequirements.add(capability);
         }
         if (namedCapability === undefined && !context.handledEffects?.has(capability)) {
           context.inferredEffects?.set(capability, { kind: "capability", capability, loc: expression.loc });
         }
         const effect = entries.find(({ tag }) => tag === expression.tag)?.type;
-        if (effect === undefined) {this.fail(expression.loc, `capability '${capability}' has no operation '${expression.tag}'`);}
+        if (effect === undefined) {fail(expression.loc, `capability '${capability}' has no operation '${expression.tag}'`);}
         const operation = this.normalize(this.instantiate(effect, [], expression.loc));
-        if (operation.kind !== "function") {this.fail(expression.loc, "a polymorphic effect requires explicit type arguments");}
+        if (operation.kind !== "function") {fail(expression.loc, "a polymorphic effect requires explicit type arguments");}
         if (operation.parameters.length !== expression.arguments.length) {
-          this.fail(expression.loc, `operation '${capability}\`${expression.tag}' expects ${operation.parameters.length} argument(s), found ${expression.arguments.length}`);
+          fail(expression.loc, `operation '${capability}\`${expression.tag}' expects ${operation.parameters.length} argument(s), found ${expression.arguments.length}`);
         }
         const argumentTypes = expression.arguments.map((argument, index) => {
-          const parameter = this.element(operation.parameters, index, expression.loc);
+          const parameter = element(operation.parameters, index, expression.loc);
           return this.infer(argument, context, parameter, false, "argument");
         });
         const instantiated = this.normalize(this.instantiateEffectRows(operation, this.availableEffects(context, expression.loc)));
@@ -581,41 +572,41 @@ class Checker {
         expression.operationEffects = instantiated.effects;
         expression.mayAbort = true;
         expression.arguments.forEach((argument, index) => {
-          this.requireAssignable(this.element(argumentTypes, index, expression.loc), this.element(instantiated.parameters, index, expression.loc), argument.loc);
+          this.requireAssignable(element(argumentTypes, index, expression.loc), element(instantiated.parameters, index, expression.loc), argument.loc);
         });
         return instantiated.result;
       }
       case "bundleAccess": {
         const source = this.normalize(this.infer(expression.bundle, context, undefined, false, "bundleAccess"));
         if (source.kind === "thunk" && this.normalize(source.computation).kind === "bundle") {
-          this.fail(expression.loc, "bundle access does not force a thunk; use '{force eff}`tag`(...)'");
+          fail(expression.loc, "bundle access does not force a thunk; use '{force eff}`tag`(...)'");
         }
-        if (source.kind !== "bundle") {this.fail(expression.loc, "bundle access requires a bundle computation");}
+        if (source.kind !== "bundle") {fail(expression.loc, "bundle access requires a bundle computation");}
         const entry = source.entries.find(({ tag }) => tag === expression.tag);
-        if (entry === undefined) {this.fail(expression.loc, `bundle has no '${expression.tag}' entry`);}
+        if (entry === undefined) {fail(expression.loc, `bundle has no '${expression.tag}' entry`);}
         return entry.type;
       }
       case "bundle": {
         const entries = expression.entries.map((entry) => {
           const type = this.infer(entry.value, context);
           const normalized = this.normalize(type);
-          if (normalized.kind !== "function" && normalized.kind !== "forall") {this.fail(entry.loc, "bundle entries must be functions");}
+          if (normalized.kind !== "function" && normalized.kind !== "forall") {fail(entry.loc, "bundle entries must be functions");}
           return { tag: entry.tag, type, loc: entry.loc };
         });
         return { kind: "bundle", entries, loc: expression.loc };
       }
       case "handler": {
         this.validateType(expression.result, context.types, new Set(context.capabilities.keys()));
-        if (this.isComputation(expression.result)) {this.fail(expression.result.loc, "handler result must be a value type");}
+        if (this.isComputation(expression.result)) {fail(expression.result.loc, "handler result must be a value type");}
         const requiredEffects = new Map<string, EffectReference>();
         for (const implementation of expression.capabilities) {
           const declared = this.capabilities.get(implementation.capability);
-          if (declared === undefined) {this.fail(implementation.loc, `unknown capability '${implementation.capability}'`);}
-          if (declared.length !== implementation.entries.length) {this.fail(implementation.loc, `capability '${implementation.capability}' implementation is incomplete`);}
+          if (declared === undefined) {fail(implementation.loc, `unknown capability '${implementation.capability}'`);}
+          if (declared.length !== implementation.entries.length) {fail(implementation.loc, `capability '${implementation.capability}' implementation is incomplete`);}
           for (const entry of implementation.entries) {
-            if (entry.value.kind !== "function") {this.fail(entry.loc, "handler entries must be function expressions");}
+            if (entry.value.kind !== "function") {fail(entry.loc, "handler entries must be function expressions");}
             const expectedOperation = declared.find(({ tag }) => tag === entry.tag);
-            if (expectedOperation === undefined) {this.fail(entry.loc, `capability '${implementation.capability}' has no operation '${entry.tag}'`);}
+            if (expectedOperation === undefined) {fail(entry.loc, `capability '${implementation.capability}' has no operation '${entry.tag}'`);}
             const type = this.infer(entry.value, {
               ...context,
               aborts: [...context.aborts, expression.result],
@@ -624,11 +615,11 @@ class Checker {
             const clause = this.normalize(type);
             const operation = this.normalize(expectedOperation.type);
             if (clause.kind !== "function" || operation.kind !== "function" || !this.operationAssignable(clause, operation)) {
-              this.fail(entry.loc, `handler clause type mismatch: expected ${this.describe(expectedOperation.type)}, found ${this.describe(type)}`);
+              fail(entry.loc, `handler clause type mismatch: expected ${this.describe(expectedOperation.type)}, found ${this.describe(type)}`);
             }
             for (const effect of operation.effects) {
               if (effect.kind === "row" && !clause.effects.some((candidate) => candidate.kind === "row" && candidate.row === effect.row)) {
-                this.fail(entry.loc, `handler clause must be polymorphic in effect row '..${effect.row}'`);
+                fail(entry.loc, `handler clause must be polymorphic in effect row '..${effect.row}'`);
               }
             }
             for (const effect of clause.effects) {
@@ -709,7 +700,7 @@ class Checker {
           for (const parameter of expression.parameters) {this.requireLinear(parameter.name, joinUsage, parameter.loc);}
           for (const parameter of expression.parameters) {joinUsage.delete(parameter.name);}
           const captured = joinUsage.keys().next().value;
-          if (captured !== undefined) {this.fail(expression.joinBody.loc, `linear value '${captured}' captured by recursive join; pass it as a join parameter`);}
+          if (captured !== undefined) {fail(expression.joinBody.loc, `linear value '${captured}' captured by recursive join; pass it as a join parameter`);}
           this.checkConsumptionOrder(expression.joinBody, expression.parameters.map(({ name }) => name), new Set([...this.functions.keys(), expression.name]));
         }
         const result = expected ?? joinType;
@@ -718,19 +709,19 @@ class Checker {
         return result;
       }
       case "jump": {
-        if (!tail) {this.fail(expression.loc, "jump is only allowed in tail position");}
+        if (!tail) {fail(expression.loc, "jump is only allowed in tail position");}
         const join = context.joins.get(expression.name);
-        if (join === undefined) {this.fail(expression.loc, `unknown join point '${expression.name}'`);}
-        if (join.parameters.length !== expression.arguments.length) {this.fail(expression.loc, `join point expects ${join.parameters.length} argument(s)`);}
+        if (join === undefined) {fail(expression.loc, `unknown join point '${expression.name}'`);}
+        if (join.parameters.length !== expression.arguments.length) {fail(expression.loc, `join point expects ${join.parameters.length} argument(s)`);}
         expression.arguments.forEach((argument, index) => {
-          const parameter = this.element(join.parameters, index, expression.loc);
+          const parameter = element(join.parameters, index, expression.loc);
           this.requireAssignable(this.infer(argument, context, parameter.type, false, "argument"), parameter.type, argument.loc);
         });
         return join.result ?? neverType(expression.loc);
       }
       case "with": {
         const handler = this.normalize(this.infer(expression.handler, context));
-        if (handler.kind !== "handler") {this.fail(expression.handler.loc, "with requires a handler");}
+        if (handler.kind !== "handler") {fail(expression.handler.loc, "with requires a handler");}
         this.requireEffects(handler.effects, context, expression.handler.loc);
         const effects = new Set(context.effects);
         for (const capability of handler.capabilities) {effects.add(capability);}
@@ -738,8 +729,8 @@ class Checker {
         for (const capability of handler.capabilities) {handledEffects.add(capability);}
         const capabilities = new Map(context.capabilities);
         for (const binding of expression.bindings) {
-          if (!handler.capabilities.includes(binding.capability)) {this.fail(binding.loc, `handler does not implement capability '${binding.capability}'`);}
-          if (capabilities.has(binding.name)) {this.fail(binding.loc, `duplicate capability variable '${binding.name}'`);}
+          if (!handler.capabilities.includes(binding.capability)) {fail(binding.loc, `handler does not implement capability '${binding.capability}'`);}
+          if (capabilities.has(binding.name)) {fail(binding.loc, `duplicate capability variable '${binding.name}'`);}
           capabilities.set(binding.name, binding.capability);
         }
         const result: Type = { kind: "return", value: handler.result, loc: expression.loc };
@@ -749,7 +740,7 @@ class Checker {
       }
       case "abort": {
         const target = context.aborts.at(-1);
-        if (target === undefined) {this.fail(expression.loc, "abort is only allowed directly in a handler clause");}
+        if (target === undefined) {fail(expression.loc, "abort is only allowed directly in a handler clause");}
         this.requireAssignable(this.infer(expression.value, context, target), target, expression.value.loc);
         return neverType(expression.loc);
       }
@@ -814,12 +805,12 @@ class Checker {
   private requireEffects(required: readonly EffectReference[], context: CheckContext, loc: Loc): void {
     for (const effect of required) {
       if (effect.kind === "row") {
-        if (!context.effectRows.has(effect.row)) {this.fail(loc, `effect row '..${effect.row}' required by call is not available`);}
+        if (!context.effectRows.has(effect.row)) {fail(loc, `effect row '..${effect.row}' required by call is not available`);}
         continue;
       }
       if (effect.name !== undefined) {continue;}
       if (!context.effects.has(effect.capability)) {
-        if (context.effectRows.size === 0) {this.fail(loc, `capability '${effect.capability}' required by call is not available`);}
+        if (context.effectRows.size === 0) {fail(loc, `capability '${effect.capability}' required by call is not available`);}
         context.rowRequirements.add(effect.capability);
       }
       if (!context.handledEffects?.has(effect.capability)) {context.inferredEffects?.set(effect.capability, effect);}
@@ -838,7 +829,7 @@ class Checker {
   private operationAssignable(source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean {
     return source.parameters.length === target.parameters.length
       && source.parameters.every((parameter, index) => {
-        const other = this.element(target.parameters, index, source.loc);
+        const other = element(target.parameters, index, source.loc);
         return this.assignable(parameter, other) && this.assignable(other, parameter);
       })
       && this.assignable(source.result, target.result);
@@ -851,7 +842,7 @@ class Checker {
     let result: Type | undefined;
     for (const matchCase of expression.cases) {
       const matches = variants.map((variant, index) => this.patternBindings(matchCase.pattern, this.normalize(variant), index)).filter((item) => item !== undefined);
-      if (matches.length === 0) {this.fail(matchCase.pattern.loc, "pattern cannot match the scrutinee type");}
+      if (matches.length === 0) {fail(matchCase.pattern.loc, "pattern cannot match the scrutinee type");}
       const values = new Map(context.values);
       for (const match of matches) {
         covered.add(match.index);
@@ -863,12 +854,12 @@ class Checker {
       if (!this.lmir) {
         const usage = this.usage(matchCase.body, new Set(this.functions.keys()));
         const firstMatch = matches[0];
-        if (firstMatch === undefined) {this.fail(matchCase.pattern.loc, "pattern cannot match the scrutinee type");}
+        if (firstMatch === undefined) {fail(matchCase.pattern.loc, "pattern cannot match the scrutinee type");}
         for (const name of firstMatch.bindings.keys()) {this.requireLinear(name, usage, matchCase.pattern.loc);}
       }
     }
-    if (covered.size !== variants.length) {this.fail(expression.loc, `non-exhaustive match: covered ${covered.size} of ${variants.length} variant(s)`);}
-    if (result === undefined) {this.fail(expression.loc, "match must have at least one case");}
+    if (covered.size !== variants.length) {fail(expression.loc, `non-exhaustive match: covered ${covered.size} of ${variants.length} variant(s)`);}
+    if (result === undefined) {fail(expression.loc, "match must have at least one case");}
     return result;
   }
 
@@ -877,13 +868,13 @@ class Checker {
     const visit = (current: Pattern, target: Type): boolean => {
       target = this.normalize(target);
       if (current.kind === "capturePattern") {
-        if (bindings.has(current.name)) {this.fail(current.loc, `duplicate pattern name '${current.name}'`);}
+        if (bindings.has(current.name)) {fail(current.loc, `duplicate pattern name '${current.name}'`);}
         bindings.set(current.name, target);
         return true;
       }
       if (current.kind === "tagPattern") {return target.kind === "tag" && target.value === current.value;}
       if (target.kind !== "tuple" || target.items.length !== current.items.length) {return false;}
-      return current.items.every((item, itemIndex) => visit(item, this.element(target.items, itemIndex, current.loc)));
+      return current.items.every((item, itemIndex) => visit(item, element(target.items, itemIndex, current.loc)));
     };
     return visit(pattern, type) ? { index, bindings } : undefined;
   }
@@ -905,14 +896,14 @@ class Checker {
         const other = target as typeof source;
         return source.name === other.name && source.args.length === other.args.length
           && source.args.every((argument, index) => {
-            const otherArgument = this.element(other.args, index, source.loc);
+            const otherArgument = element(other.args, index, source.loc);
             return this.assignable(argument, otherArgument) && this.assignable(otherArgument, argument);
           });
       }
       case "tuple": {
         const other = target as typeof source;
         return source.items.length === other.items.length
-          && source.items.every((item, index) => this.assignable(item, this.element(other.items, index, source.loc)));
+          && source.items.every((item, index) => this.assignable(item, element(other.items, index, source.loc)));
       }
       case "mu": { return this.typeKey(source) === this.typeKey(target);
       }
@@ -930,7 +921,7 @@ class Checker {
         return source.parameters.length === other.parameters.length
           && this.effectsAssignable(source.effects, other.effects)
           && source.parameters.every((parameter, index) => {
-            const otherParameter = this.element(other.parameters, index, source.loc);
+            const otherParameter = element(other.parameters, index, source.loc);
             return this.assignable(parameter, otherParameter) && this.assignable(otherParameter, parameter);
           })
           && this.assignable(source.result, other.result);
@@ -981,7 +972,7 @@ class Checker {
   }
 
   private requireAssignable(source: Type, target: Type, loc: Loc): void {
-    if (!this.assignable(source, target)) {this.fail(loc, `type mismatch: expected ${this.describe(target)}, found ${this.describe(source)}`);}
+    if (!this.assignable(source, target)) {fail(loc, `type mismatch: expected ${this.describe(target)}, found ${this.describe(source)}`);}
   }
 
   private describe(type: Type): string {
@@ -1042,7 +1033,7 @@ class Checker {
         return this.usage(expression.kind === "thunk" ? expression.body : expression.value, globals);
       }
       case "dup": {
-        if (expression.value.kind !== "name") {this.fail(expression.loc, "dup requires a linear variable name");}
+        if (expression.value.kind !== "name") {fail(expression.loc, "dup requires a linear variable name");}
         return new Map();
       }
       case "assert": { return this.usage(expression.value, globals);
@@ -1078,7 +1069,7 @@ class Checker {
         for (const branch of branches.slice(1)) {
           const names = new Set([...first.keys(), ...branch.keys()]);
           for (const name of names) {if (!this.lmir && (first.get(name) ?? 0) !== (branch.get(name) ?? 0)) {
-            this.fail(expression.loc, `linear value '${name}' is never consumed`);
+            fail(expression.loc, `linear value '${name}' is never consumed`);
           }}
         }
         return merge(this.usage(expression.value, globals), first);
@@ -1101,12 +1092,12 @@ class Checker {
   private checkConsumptionOrder(expression: Expr, names: readonly string[], globals: ReadonlySet<string>): void {
     const state = new Map(names.map((name) => [name, 1]));
     const requireConsumed = (name: string, loc: Loc, current: ReadonlyMap<string, number>): void => {
-      if ((current.get(name) ?? 0) > 0) {this.fail(loc, `linear value '${name}' is never consumed`);}
+      if ((current.get(name) ?? 0) > 0) {fail(loc, `linear value '${name}' is never consumed`);}
     };
     const consume = (name: string, loc: Loc, current: Map<string, number>): void => {
       if (globals.has(name) || !current.has(name)) {return;}
       const available = current.get(name) ?? 0;
-      if (available < 1) {this.fail(loc, `linear value '${name}' used after it was consumed`);}
+      if (available < 1) {fail(loc, `linear value '${name}' used after it was consumed`);}
       current.set(name, available - 1);
     };
     const visit = (currentExpression: Expr, current: Map<string, number>): void => {
@@ -1134,11 +1125,11 @@ class Checker {
         case "force": { visit(currentExpression.value, current); return;
         }
         case "dup": {
-          if (currentExpression.value.kind !== "name") {this.fail(currentExpression.loc, "dup requires a linear variable name");}
+          if (currentExpression.value.kind !== "name") {fail(currentExpression.loc, "dup requires a linear variable name");}
           const {name} = currentExpression.value;
           if (globals.has(name) || !current.has(name)) {return;}
           const available = current.get(name) ?? 0;
-          if (available < 1) {this.fail(currentExpression.loc, `linear value '${name}' duplicated after it was consumed`);}
+          if (available < 1) {fail(currentExpression.loc, `linear value '${name}' duplicated after it was consumed`);}
           return;
         }
         case "assert": { visit(currentExpression.value, current); return;
@@ -1186,7 +1177,7 @@ class Checker {
             else {
               const branchNames = new Set([...result.keys(), ...branch.keys()]);
               for (const name of branchNames) {if ((branch.get(name) ?? 0) !== (result.get(name) ?? 0)) {
-                this.fail(matchCase.loc, `linear value '${name}' is never consumed`);
+                fail(matchCase.loc, `linear value '${name}' is never consumed`);
               }}
             }
           }
@@ -1207,7 +1198,7 @@ class Checker {
         }
         case "abort": {
           visit(currentExpression.value, current);
-          for (const [name, count] of current) {if (count > 0) {this.fail(currentExpression.loc, `linear value '${name}' is never consumed before abort`);}}
+          for (const [name, count] of current) {if (count > 0) {fail(currentExpression.loc, `linear value '${name}' is never consumed before abort`);}}
           return;
         }
       }
@@ -1219,11 +1210,11 @@ class Checker {
   private validateSsaNames(declaration: FunctionDeclaration, globals: ReadonlySet<string>): void {
     const bind = (name: string, loc: Loc, scope: Set<string>): void => {
       if (name === "_") {return;}
-      if (scope.has(name)) {this.fail(loc, `name '${name}' is already bound; LTIR names are SSA`);}
+      if (scope.has(name)) {fail(loc, `name '${name}' is already bound; LTIR names are SSA`);}
       scope.add(name);
     };
     const visit = (expression: Expr, scope: ReadonlySet<string>, dupAllowed = false): void => {
-      if (expression.kind === "dup" && !dupAllowed) {this.fail(expression.loc, "dup must bind its copy to a fresh name");}
+      if (expression.kind === "dup" && !dupAllowed) {fail(expression.loc, "dup must bind its copy to a fresh name");}
       for (const child of childrenOf(expression)) {
         const nested = new Set(scope);
         for (const binder of child.binds.values) {bind(binder.name, binder.loc, nested);}
@@ -1237,18 +1228,9 @@ class Checker {
 
   private requireLinear(name: string, usage: ReadonlyMap<string, number>, loc: Loc): void {
     const count = usage.get(name) ?? 0;
-    if (count > 1) {this.fail(loc, `linear value '${name}' must be consumed exactly once, found ${count} uses`);}
+    if (count > 1) {fail(loc, `linear value '${name}' must be consumed exactly once, found ${count} uses`);}
   }
 
-  private element<T>(items: readonly T[], index: number, loc: Loc): T {
-    const item = items[index];
-    if (item === undefined) {this.fail(loc, "internal error: missing checked list element");}
-    return item;
-  }
-
-  private fail(loc: Loc, message: string): never {
-    throw new LtirTypeError(loc, message);
-  }
 }
 
 export const check = (program: Program): void =>{  new Checker().check(program); };
