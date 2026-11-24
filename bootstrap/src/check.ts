@@ -1,7 +1,9 @@
 import type { BundleTypeEntry, CapabilityReference, EffectReference, EffectRowReference, Expr, FunctionDeclaration, Loc, Parameter, Pattern, Program, Type, TypeParameter } from "./syntax.ts";
-import { capabilityMap, effectRowSet, effectSet, effectsAssignable, sameEffect, validateEffects } from "#src/effects/reference.ts";
+import { capabilityMap, effectRowSet, effectSet, sameEffect, validateEffects } from "#src/effects/reference.ts";
 import { childrenOf, freeNames, patternNames } from "./scope/traverse.ts";
 import { element, fail } from "#src/diagnostic.ts";
+import { assignable, operationAssignable, requireAssignable } from "#src/types/equivalence.ts";
+import { describe } from "#src/types/describe.ts";
 import { instantiate, isComputation, normalize, returnedValue } from "#src/types/normalize.ts";
 import type { Alias } from "#src/types/declarations.ts";
 import { substitute } from "#src/types/substitute.ts";
@@ -105,7 +107,7 @@ class Checker {
       capabilities: capabilityMap(declaration.effects),
     };
     const actual = this.infer(declaration.body, context, declaration.result, true);
-    this.requireAssignable(actual, declaration.result, declaration.body.loc);
+    requireAssignable(this.aliases, actual, declaration.result, declaration.body.loc);
     if (!this.lmir) {
       const usage = this.usage(declaration.body, new Set(this.functions.keys()));
       for (const parameter of declaration.parameters) {this.requireLinear(parameter.name, usage, parameter.loc);}
@@ -240,7 +242,7 @@ class Checker {
       }
       case "tag": {
         const exact: Type = { kind: "tag", value: expression.value, loc: expression.loc };
-        if (expected !== undefined && this.assignable(exact, expected)) {return expected;}
+        if (expected !== undefined && assignable(this.aliases, exact, expected)) {return expected;}
         return exact;
       }
       case "tuple": {
@@ -302,7 +304,7 @@ class Checker {
         const target = normalize(this.aliases, expected);
         if (target.kind !== "mu") {fail(expression.loc, "roll target must be an iso-recursive mu type");}
         const unfolded = substitute(target.body, new Map([[target.name, target]]));
-        this.requireAssignable(this.infer(expression.value, context, unfolded), unfolded, expression.value.loc);
+        requireAssignable(this.aliases, this.infer(expression.value, context, unfolded), unfolded, expression.value.loc);
         return expected;
       }
       case "unroll": {
@@ -324,7 +326,7 @@ class Checker {
       case "assert": {
         this.validateType(expression.type, context.types, new Set(context.capabilities.keys()));
         const actual = this.infer(expression.value, context, expression.type, tail, position);
-        this.requireAssignable(actual, expression.type, expression.loc);
+        requireAssignable(this.aliases, actual, expression.type, expression.loc);
         return expression.type;
       }
       case "call": {
@@ -360,7 +362,7 @@ class Checker {
         }
         expression.arguments.forEach((argument, index) => {
           const parameter = element(callee.parameters, index, expression.loc);
-          this.requireAssignable(element(argumentTypes, index, expression.loc), parameter, argument.loc);
+          requireAssignable(this.aliases, element(argumentTypes, index, expression.loc), parameter, argument.loc);
         });
         return callee.result;
       }
@@ -393,7 +395,7 @@ class Checker {
         expression.operationEffects = instantiated.effects;
         expression.mayAbort = true;
         expression.arguments.forEach((argument, index) => {
-          this.requireAssignable(element(argumentTypes, index, expression.loc), element(instantiated.parameters, index, expression.loc), argument.loc);
+          requireAssignable(this.aliases, element(argumentTypes, index, expression.loc), element(instantiated.parameters, index, expression.loc), argument.loc);
         });
         return instantiated.result;
       }
@@ -435,8 +437,8 @@ class Checker {
             });
             const clause = normalize(this.aliases, type);
             const operation = normalize(this.aliases, expectedOperation.type);
-            if (clause.kind !== "function" || operation.kind !== "function" || !this.operationAssignable(clause, operation)) {
-              fail(entry.loc, `handler clause type mismatch: expected ${this.describe(expectedOperation.type)}, found ${this.describe(type)}`);
+            if (clause.kind !== "function" || operation.kind !== "function" || !operationAssignable(this.aliases, clause, operation)) {
+              fail(entry.loc, `handler clause type mismatch: expected ${describe(this.aliases, expectedOperation.type)}, found ${describe(this.aliases, type)}`);
             }
             for (const effect of operation.effects) {
               if (effect.kind === "row" && !clause.effects.some((candidate) => candidate.kind === "row" && candidate.row === effect.row)) {
@@ -483,7 +485,7 @@ class Checker {
           handledEffects: undefined,
         };
         const actual = this.infer(expression.body, nested, expression.result, true);
-        this.requireAssignable(actual, expression.result, expression.body.loc);
+        requireAssignable(this.aliases, actual, expression.result, expression.body.loc);
         if (!this.lmir) {
           const usage = this.usage(expression.body, new Set(this.functions.keys()));
           for (const parameter of expression.parameters) {this.requireLinear(parameter.name, usage, parameter.loc);}
@@ -515,7 +517,7 @@ class Checker {
         for (const parameter of expression.parameters) {joinValues.set(parameter.name, parameter.type);}
         const joinType = this.infer(expression.joinBody, { ...context, values: joinValues, joins }, expected, true);
         if (join.result === undefined) {join.result = joinType;}
-        if (expected !== undefined) {this.requireAssignable(joinType, expected, expression.joinBody.loc);}
+        if (expected !== undefined) {requireAssignable(this.aliases, joinType, expected, expression.joinBody.loc);}
         if (!this.lmir) {
           const joinUsage = this.usage(expression.joinBody, new Set([...this.functions.keys(), expression.name]));
           for (const parameter of expression.parameters) {this.requireLinear(parameter.name, joinUsage, parameter.loc);}
@@ -526,7 +528,7 @@ class Checker {
         }
         const result = expected ?? joinType;
         const bodyType = this.infer(expression.body, { ...context, joins }, result, tail, position);
-        this.requireAssignable(bodyType, result, expression.body.loc);
+        requireAssignable(this.aliases, bodyType, result, expression.body.loc);
         return result;
       }
       case "jump": {
@@ -536,7 +538,7 @@ class Checker {
         if (join.parameters.length !== expression.arguments.length) {fail(expression.loc, `join point expects ${join.parameters.length} argument(s)`);}
         expression.arguments.forEach((argument, index) => {
           const parameter = element(join.parameters, index, expression.loc);
-          this.requireAssignable(this.infer(argument, context, parameter.type, false, "argument"), parameter.type, argument.loc);
+          requireAssignable(this.aliases, this.infer(argument, context, parameter.type, false, "argument"), parameter.type, argument.loc);
         });
         return join.result ?? neverType(expression.loc);
       }
@@ -556,13 +558,13 @@ class Checker {
         }
         const result: Type = { kind: "return", value: handler.result, loc: expression.loc };
         const bodyType = this.infer(expression.body, { ...context, effects, handledEffects, capabilities }, result, tail, position);
-        this.requireAssignable(bodyType, result, expression.body.loc);
+        requireAssignable(this.aliases, bodyType, result, expression.body.loc);
         return result;
       }
       case "abort": {
         const target = context.aborts.at(-1);
         if (target === undefined) {fail(expression.loc, "abort is only allowed directly in a handler clause");}
-        this.requireAssignable(this.infer(expression.value, context, target), target, expression.value.loc);
+        requireAssignable(this.aliases, this.infer(expression.value, context, target), target, expression.value.loc);
         return neverType(expression.loc);
       }
     }
@@ -633,15 +635,6 @@ class Checker {
     }
   }
 
-  private operationAssignable(source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean {
-    return source.parameters.length === target.parameters.length
-      && source.parameters.every((parameter, index) => {
-        const other = element(target.parameters, index, source.loc);
-        return this.assignable(parameter, other) && this.assignable(other, parameter);
-      })
-      && this.assignable(source.result, target.result);
-  }
-
   private inferMatch(expression: Extract<Expr, { kind: "match" }>, context: CheckContext, expected: Type | undefined, tail: boolean): Type {
     const source = normalize(this.aliases, this.infer(expression.value, context));
     const variants = source.kind === "union" ? source.items : [source];
@@ -657,7 +650,7 @@ class Checker {
       }
       const branch = this.infer(matchCase.body, { ...context, values }, expected ?? result, tail);
       if (result === undefined || result.kind === "name" && result.name === "$never") {result = branch;}
-      else if (!(branch.kind === "name" && branch.name === "$never")) {this.requireAssignable(branch, result, matchCase.body.loc);}
+      else if (!(branch.kind === "name" && branch.name === "$never")) {requireAssignable(this.aliases, branch, result, matchCase.body.loc);}
       if (!this.lmir) {
         const usage = this.usage(matchCase.body, new Set(this.functions.keys()));
         const firstMatch = matches[0];
@@ -684,138 +677,6 @@ class Checker {
       return current.items.every((item, itemIndex) => visit(item, element(target.items, itemIndex, current.loc)));
     };
     return visit(pattern, type) ? { index, bindings } : undefined;
-  }
-
-  private assignable(sourceType: Type, targetType: Type): boolean {
-    const source = normalize(this.aliases, sourceType);
-    const target = normalize(this.aliases, targetType);
-    if (source.kind === "name" && source.name === "$never") {return true;}
-    if (source.kind === "union") {return source.items.every((item) => this.assignable(item, target));}
-    if (target.kind === "union") {return target.items.some((item) => this.assignable(source, item));}
-    if (source.kind === "tag" && target.kind === "name" && target.name === "Int") {return /^\d+$/u.test(source.value);}
-    // STAND-IN: String semantics undecided (may become &str-like).
-    if (source.kind === "tag" && target.kind === "name" && target.name === "String") {return true;}
-    if (source.kind !== target.kind) {return false;}
-    switch (source.kind) {
-      case "tag": { return source.value === (target as typeof source).value;
-      }
-      case "name": {
-        const other = target as typeof source;
-        return source.name === other.name && source.args.length === other.args.length
-          && source.args.every((argument, index) => {
-            const otherArgument = element(other.args, index, source.loc);
-            return this.assignable(argument, otherArgument) && this.assignable(otherArgument, argument);
-          });
-      }
-      case "tuple": {
-        const other = target as typeof source;
-        return source.items.length === other.items.length
-          && source.items.every((item, index) => this.assignable(item, element(other.items, index, source.loc)));
-      }
-      case "mu": { return this.typeKey(source) === this.typeKey(target);
-      }
-      case "thunk": {
-        const other = target as typeof source;
-        return effectsAssignable(source.effects, other.effects)
-          && this.assignable(source.computation, other.computation)
-          && source.captures.length === other.captures.length
-          && source.captures.every((capture) => other.captures.includes(capture));
-      }
-      case "return": { return this.assignable(source.value, (target as typeof source).value);
-      }
-      case "function": {
-        const other = target as typeof source;
-        return source.parameters.length === other.parameters.length
-          && effectsAssignable(source.effects, other.effects)
-          && source.parameters.every((parameter, index) => {
-            const otherParameter = element(other.parameters, index, source.loc);
-            return this.assignable(parameter, otherParameter) && this.assignable(otherParameter, parameter);
-          })
-          && this.assignable(source.result, other.result);
-      }
-      case "forall": { return this.typeKey(source) === this.typeKey(target);
-      }
-      case "bundle": {
-        const other = target as typeof source;
-        return other.entries.every((entry) => {
-          const found = source.entries.find(({ tag }) => tag === entry.tag);
-          return found !== undefined && this.assignable(found.type, entry.type);
-        });
-      }
-      case "handler": {
-        const other = target as typeof source;
-        return this.assignable(source.result, other.result)
-          && this.assignable(other.result, source.result)
-          && effectsAssignable(source.effects, other.effects)
-          && source.capabilities.length === other.capabilities.length
-          && source.capabilities.every((capability) => other.capabilities.includes(capability))
-          && source.captures.length === other.captures.length
-          && source.captures.every((capture) => other.captures.includes(capture));
-      }
-    }
-  }
-
-  private typeKey(type: Type): string {
-    let next = 0;
-    const visit = (current: Type, bound: ReadonlyMap<string, number>): string => {
-      current = normalize(this.aliases, current);
-      if (current.kind === "tag") {return `tag:${current.value}`;}
-      if (current.kind === "name") {return `name:${bound.get(current.name) ?? current.name}[${current.args.map((item) => visit(item, bound)).join(",")}]`;}
-      if (current.kind === "tuple" || current.kind === "union") {return `${current.kind}(${current.items.map((item) => visit(item, bound)).join(",")})`;}
-      if (current.kind === "thunk") {return `thunk${this.effectKey(current.effects)}(${visit(current.computation, bound)})at{${current.captures.join(",")}}`;}
-      if (current.kind === "return") {return `return(${visit(current.value, bound)})`;}
-      if (current.kind === "function") {return `fn${this.effectKey(current.effects)}(${current.parameters.map((item) => visit(item, bound)).join(",")})->${visit(current.result, bound)}`;}
-      if (current.kind === "bundle") {return `bundle(${current.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`;}
-      if (current.kind === "handler") {return `handler[${visit(current.result, bound)}]${this.effectKey(current.effects)}for${current.capabilities.join(",")}at{${current.captures.join(",")}}`;}
-      const nested = new Map(bound);
-      if (current.kind === "mu") {
-        nested.set(current.name, next++);
-        return `mu.${visit(current.body, nested)}`;
-      }
-      for (const parameter of current.parameters) {nested.set(parameter.name, next++);}
-      return `forall${current.parameters.length}.${visit(current.body, nested)}`;
-    };
-    return visit(type, new Map());
-  }
-
-  private requireAssignable(source: Type, target: Type, loc: Loc): void {
-    if (!this.assignable(source, target)) {fail(loc, `type mismatch: expected ${this.describe(target)}, found ${this.describe(source)}`);}
-  }
-
-  private describe(type: Type): string {
-    const normalized = normalize(this.aliases, type);
-    switch (normalized.kind) {
-      case "tag": { return `\`${normalized.value}\``;
-      }
-      case "name": { return normalized.name + (normalized.args.length === 0 ? "" : `[${normalized.args.map((item) => this.describe(item)).join(", ")}]`);
-      }
-      case "tuple": { return `(${normalized.items.map((item) => this.describe(item)).join(", ")})`;
-      }
-      case "union": { return normalized.items.map((item) => this.describe(item)).join(" | ");
-      }
-      case "mu": { return `mu ${normalized.name}. ${this.describe(normalized.body)}`;
-      }
-      case "thunk": { return `thunk ${this.describeEffects(normalized.effects)}${this.describe(normalized.computation)}${normalized.captures.length === 0 ? "" : ` at {${normalized.captures.join(", ")}}`}`;
-      }
-      case "return": { return `return ${this.describe(normalized.value)}`;
-      }
-      case "function": { return `${this.describeEffects(normalized.effects)}(${normalized.parameters.map((item) => this.describe(item)).join(", ")}) -> ${this.describe(normalized.result)}`;
-      }
-      case "forall": { return `forall ${normalized.parameters.map(({ name }) => name).join(", ")}. ${this.describe(normalized.body)}`;
-      }
-      case "bundle": { return `bundle { ${normalized.entries.map(({ tag, type }) => `\`${tag}\`: ${this.describe(type)}`).join(", ")} }`;
-      }
-      case "handler": { return `handler[${this.describe(normalized.result)}] ${this.describeEffects(normalized.effects)}for ${normalized.capabilities.join(", ")}${normalized.captures.length === 0 ? "" : ` at {${normalized.captures.join(", ")}}`}`;
-      }
-    }
-  }
-
-  private describeEffects(effects: readonly EffectReference[]): string {
-    return effects.length === 0 ? "" : `{${effects.map((effect) => effect.kind === "row" ? `..${effect.row}` : (effect.name === undefined ? effect.capability : `${effect.name}: ${effect.capability}`)).join(", ")}} `;
-  }
-
-  private effectKey(effects: readonly EffectReference[]): string {
-    return `{${effects.map((effect) => effect.kind === "row" ? `..${effect.row}` : `${effect.name ?? ""}:${effect.capability}`).join(",")}}`;
   }
 
   private usage(expression: Expr, globals: ReadonlySet<string>): Map<string, number> {
