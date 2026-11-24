@@ -18,12 +18,12 @@ const zigAvailable = async (): Promise<boolean> => {
   }
 };
 
-const run = async (target: "ts" | "c", file: string): Promise<{ stdout: string; stderr: string }> => {
-  return executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], {
+const run = async (target: "ts" | "c", file: string): Promise<{ stdout: string; stderr: string }> => 
+  executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], {
     cwd: root,
     env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined },
-  });
-};
+  })
+;
 
 test("C backend matches TypeScript and releases every example value", async (t) => {
   if (!(await zigAvailable())) {

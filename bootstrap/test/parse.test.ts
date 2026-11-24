@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parse } from "../src/parse.ts";
+import { parse } from "#src/parse.ts";
 
 test("parse follows the LTIR declaration and escaped-tag notation", () => {
   const program = parse("type T = ``a`b``\nfn main(x: T): return T := return x");
   assert.equal(program.declarations.length, 2);
   const declaration = program.declarations[0];
   assert.equal(declaration?.kind, "typeDeclaration");
-  if (declaration?.kind === "typeDeclaration") assert.equal(declaration.body.kind === "tag" && declaration.body.value, "a`b");
+  if (declaration?.kind === "typeDeclaration") {assert.equal(declaration.body.kind === "tag" && declaration.body.value, "a`b");}
 });
 
 test("parse errors include line and column", () => {
@@ -37,7 +37,7 @@ test("thunk types parse omitted and explicit effect sets", () => {
   assert.equal(plain?.kind === "typeDeclaration" && plain.body.kind === "thunk" && plain.body.effects.length, 0);
   assert.equal(failing?.kind, "typeDeclaration");
   const effect = failing?.kind === "typeDeclaration" && failing.body.kind === "thunk" ? failing.body.effects[0] : undefined;
-  assert.equal(effect !== undefined && "capability" in effect && effect.capability, "Fail");
+  assert.equal(effect?.kind === "capability" && effect.capability, "Fail");
 });
 
 test("handler expression cannot write a requirement or for clause", () => {

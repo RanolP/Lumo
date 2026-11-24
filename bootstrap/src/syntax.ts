@@ -1,133 +1,151 @@
 export interface Loc {
-  line: number;
-  column: number;
+  readonly line: number;
+  readonly column: number;
 }
 
 export interface Node {
-  loc: Loc;
+  readonly loc: Loc;
 }
 
 export type Type =
-  | (Node & { kind: "tag"; value: string })
-  | (Node & { kind: "tuple"; items: Type[] })
-  | (Node & { kind: "union"; items: Type[] })
-  | (Node & { kind: "name"; name: string; args: Type[] })
-  | (Node & { kind: "mu"; name: string; body: Type })
-  | (Node & { kind: "thunk"; effects: EffectReference[]; computation: Type; captures: string[] })
-  | (Node & { kind: "return"; value: Type })
-  | (Node & { kind: "function"; effects: EffectReference[]; parameters: Type[]; result: Type })
-  | (Node & { kind: "forall"; parameters: TypeParameter[]; body: Type })
-  | (Node & { kind: "bundle"; entries: BundleTypeEntry[] })
-  | (Node & { kind: "handler"; result: Type; effects: EffectReference[]; capabilities: string[]; captures: string[] });
+  | (Node & { readonly kind: "tag"; readonly value: string })
+  | (Node & { readonly kind: "tuple"; readonly items: readonly Type[] })
+  | (Node & { readonly kind: "union"; readonly items: readonly Type[] })
+  | (Node & { readonly kind: "name"; readonly name: string; readonly args: readonly Type[] })
+  | (Node & { readonly kind: "mu"; readonly name: string; readonly body: Type })
+  | (Node & { readonly kind: "thunk"; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly string[] })
+  | (Node & { readonly kind: "return"; readonly value: Type })
+  | (Node & { readonly kind: "function"; readonly effects: readonly EffectReference[]; readonly parameters: readonly Type[]; readonly result: Type })
+  | (Node & { readonly kind: "forall"; readonly parameters: readonly TypeParameter[]; readonly body: Type })
+  | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleTypeEntry[] })
+  | (Node & { readonly kind: "handler"; readonly result: Type; readonly effects: readonly EffectReference[]; readonly capabilities: readonly string[]; readonly captures: readonly string[] });
 
-export type CapabilityReference = Node & {
-  capability: string;
-  name?: string;
-};
-
-export type EffectRowReference = Node & {
-  row: string;
-};
-
+export type CapabilityReference = Node & { readonly kind: "capability"; readonly capability: string; readonly name?: string };
+export type EffectRowReference = Node & { readonly kind: "row"; readonly row: string };
 export type EffectReference = CapabilityReference | EffectRowReference;
 
 export interface TypeParameter extends Node {
-  name: string;
-  kindAnnotation?: string;
+  readonly name: string;
+  readonly kindAnnotation?: string;
 }
 
 export interface BundleTypeEntry extends Node {
-  tag: string;
-  type: Type;
+  readonly tag: string;
+  readonly type: Type;
 }
 
 export interface Parameter extends Node {
-  name: string;
-  type: Type;
+  readonly name: string;
+  readonly type: Type;
 }
 
 export type Pattern =
-  | (Node & { kind: "capturePattern"; name: string })
-  | (Node & { kind: "tagPattern"; value: string })
-  | (Node & { kind: "tuplePattern"; items: Pattern[] });
+  | (Node & { readonly kind: "capturePattern"; readonly name: string })
+  | (Node & { readonly kind: "tagPattern"; readonly value: string })
+  | (Node & { readonly kind: "tuplePattern"; readonly items: readonly Pattern[] });
 
 export interface MatchCase extends Node {
-  pattern: Pattern;
-  body: Expr;
+  readonly pattern: Pattern;
+  readonly body: Expr;
 }
 
 export interface BundleEntry extends Node {
-  tag: string;
-  value: Expr;
+  readonly tag: string;
+  readonly value: Expr;
 }
 
 export interface CapabilityArgument extends Node {
-  name: string;
-  value: Expr;
+  readonly name: string;
+  readonly value: Expr;
 }
 
 export interface HandlerCapability extends Node {
-  capability: string;
-  entries: BundleEntry[];
+  readonly capability: string;
+  readonly entries: readonly BundleEntry[];
 }
 
 export interface WithCapability extends Node {
-  name: string;
-  capability: string;
+  readonly name: string;
+  readonly capability: string;
 }
 
 export type Expr =
-  | (Node & { kind: "name"; name: string })
-  | (Node & { kind: "tag"; value: string })
-  | (Node & { kind: "tuple"; items: Expr[] })
-  | (Node & { kind: "thunk"; body: Expr })
-  | (Node & { kind: "roll"; value: Expr })
-  | (Node & { kind: "unroll"; value: Expr })
-  | (Node & { kind: "force"; value: Expr; mayAbort?: boolean; abortOwed?: string[] })
-  | (Node & { kind: "return"; value: Expr })
-  | (Node & { kind: "dup"; value: Expr })
-  | (Node & { kind: "drop"; value: Expr })
-  | (Node & { kind: "assert"; value: Expr; type: Type })
-  | (Node & { kind: "call"; callee: Expr; typeArguments: Type[]; capabilityArguments: CapabilityArgument[]; arguments: Expr[]; mayAbort?: boolean; abortOwed?: string[] })
-  | (Node & { kind: "bundleAccess"; bundle: Expr; tag: string })
-  | (Node & { kind: "bundle"; entries: BundleEntry[] })
-  | (Node & { kind: "function"; typeParameters: TypeParameter[]; effects: EffectReference[]; parameters: Parameter[]; result: Type; body: Expr })
-  | (Node & { kind: "perform"; capability: string; tag: string; arguments: Expr[]; operationEffects?: EffectReference[]; mayAbort?: boolean; abortOwed?: string[] })
-  | (Node & { kind: "let"; name: string; value: Expr; body: Expr })
-  | (Node & { kind: "match"; value: Expr; cases: MatchCase[] })
-  | (Node & { kind: "join"; name: string; parameters: Parameter[]; joinBody: Expr; body: Expr })
-  | (Node & { kind: "jump"; name: string; arguments: Expr[] })
-  | (Node & { kind: "handler"; result: Type; capabilities: HandlerCapability[] })
-  | (Node & { kind: "with"; bindings: WithCapability[]; handler: Expr; body: Expr })
-  | (Node & { kind: "abort"; value: Expr });
+  | (Node & { readonly kind: "name"; readonly name: string })
+  | (Node & { readonly kind: "tag"; readonly value: string })
+  | (Node & { readonly kind: "tuple"; readonly items: readonly Expr[] })
+  | (Node & { readonly kind: "thunk"; readonly body: Expr })
+  | (Node & { readonly kind: "roll"; readonly value: Expr })
+  | (Node & { readonly kind: "unroll"; readonly value: Expr })
+  | (Node & {
+    readonly kind: "force";
+    readonly value: Expr;
+    // Written by the checker until check returns typed trees (infer_v/infer_c/check_v/check_c rewrite)
+    mayAbort?: boolean;
+    readonly abortOwed?: readonly string[];
+  })
+  | (Node & { readonly kind: "return"; readonly value: Expr })
+  | (Node & { readonly kind: "dup"; readonly value: Expr })
+  | (Node & { readonly kind: "drop"; readonly value: Expr })
+  | (Node & { readonly kind: "assert"; readonly value: Expr; readonly type: Type })
+  | (Node & {
+    readonly kind: "call";
+    readonly callee: Expr;
+    readonly typeArguments: readonly Type[];
+    readonly capabilityArguments: readonly CapabilityArgument[];
+    readonly arguments: readonly Expr[];
+    // Written by the checker until check returns typed trees (infer_v/infer_c/check_v/check_c rewrite)
+    mayAbort?: boolean;
+    readonly abortOwed?: readonly string[];
+  })
+  | (Node & { readonly kind: "bundleAccess"; readonly bundle: Expr; readonly tag: string })
+  | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleEntry[] })
+  | (Node & { readonly kind: "function"; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: Expr })
+  | (Node & {
+    readonly kind: "perform";
+    readonly capability: string;
+    readonly tag: string;
+    readonly arguments: readonly Expr[];
+    // Written by the checker until check returns typed trees (infer_v/infer_c/check_v/check_c rewrite)
+    operationEffects?: readonly EffectReference[];
+    // Written by the checker until check returns typed trees (infer_v/infer_c/check_v/check_c rewrite)
+    mayAbort?: boolean;
+    readonly abortOwed?: readonly string[];
+  })
+  | (Node & { readonly kind: "let"; readonly name: string; readonly value: Expr; readonly body: Expr })
+  | (Node & { readonly kind: "match"; readonly value: Expr; readonly cases: readonly MatchCase[] })
+  | (Node & { readonly kind: "join"; readonly name: string; readonly parameters: readonly Parameter[]; readonly joinBody: Expr; readonly body: Expr })
+  | (Node & { readonly kind: "jump"; readonly name: string; readonly arguments: readonly Expr[] })
+  | (Node & { readonly kind: "handler"; readonly result: Type; readonly capabilities: readonly HandlerCapability[] })
+  | (Node & { readonly kind: "with"; readonly bindings: readonly WithCapability[]; readonly handler: Expr; readonly body: Expr })
+  | (Node & { readonly kind: "abort"; readonly value: Expr });
 
 export interface TypeDeclaration extends Node {
-  kind: "typeDeclaration";
-  name: string;
-  parameters: TypeParameter[];
-  body: Type;
+  readonly kind: "typeDeclaration";
+  readonly name: string;
+  readonly parameters: readonly TypeParameter[];
+  readonly body: Type;
 }
 
 export interface FunctionDeclaration extends Node {
-  kind: "functionDeclaration";
-  name: string;
-  typeParameters: TypeParameter[];
-  effects: EffectReference[];
-  parameters: Parameter[];
-  result: Type;
-  body: Expr;
+  readonly kind: "functionDeclaration";
+  readonly name: string;
+  readonly typeParameters: readonly TypeParameter[];
+  readonly effects: readonly EffectReference[];
+  readonly parameters: readonly Parameter[];
+  readonly result: Type;
+  readonly body: Expr;
 }
 
 export interface CapabilityDeclaration extends Node {
-  kind: "capabilityDeclaration";
-  name: string;
-  entries: BundleTypeEntry[];
+  readonly kind: "capabilityDeclaration";
+  readonly name: string;
+  readonly entries: readonly BundleTypeEntry[];
 }
 
 export type Declaration = TypeDeclaration | FunctionDeclaration | CapabilityDeclaration;
 
 export interface Program {
-  declarations: Declaration[];
+  readonly declarations: readonly Declaration[];
 }
 
 export type LmirProgram = Program;

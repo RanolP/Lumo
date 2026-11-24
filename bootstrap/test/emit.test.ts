@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { check } from "../src/check.ts";
-import { emit } from "../src/emit.ts";
-import { parse } from "../src/parse.ts";
-import { io } from "../runtime/io.ts";
+import { check } from "#src/check.ts";
+import { emit } from "#src/emit.ts";
+import { parse } from "#src/parse.ts";
+import { io } from "#runtime/io.ts";
 
 test("emit produces executable TypeScript for every example", async () => {
   for (const name of ["hello", "list", "loop", "with", "handler-reuse", "mutual"]) {

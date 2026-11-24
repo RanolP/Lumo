@@ -1,18 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { check, checkLmir } from "../src/check.ts";
-import { emit } from "../src/emit.ts";
-import { lower } from "../src/lower.ts";
-import { parseLmir } from "../src/parse.ts";
-import { print } from "../src/print.ts";
+import { toLtir } from "#src/compile.ts";
+import { emit } from "#src/emit.ts";
+import { parseLmir } from "#src/parse.ts";
+import { print } from "#src/print.ts";
 
-const lowerSource = (source: string): string => {
-  const lmir = parseLmir(source);
-  checkLmir(lmir);
-  const ltir = lower(lmir);
-  check(ltir);
-  return print(ltir);
-};
+const lowerSource = (source: string): string => print(toLtir(source, "lmir"));
 
 test("LMIR rejects explicit dup", () => {
   assert.throws(() => parseLmir("fn bad(x: String): return () := let _ = dup x in return ()"), /dup is not part of LMIR/u);
@@ -54,10 +47,7 @@ test("LMIR reserves de Bruijn level names for lowering", () => {
 
 test("abort drops owed bindings through an intermediate function", async () => {
   const source = "cap Fail { `fail`: () -> return String } fn h {Fail} (held: String): return String := let result = perform Fail`fail`() in let _ = held in return result fn g {Fail} (held: String): return String := let result = h(`inner`) in let _ = held in return result fn main(): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in g(`held`)";
-  const lmir = parseLmir(source);
-  checkLmir(lmir);
-  const ltir = lower(lmir);
-  check(ltir);
+  const ltir = toLtir(source, "lmir");
   const g = ltir.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "g");
   assert.equal(g?.kind, "functionDeclaration");
   assert.equal(g.body.kind, "let");
@@ -70,4 +60,9 @@ test("abort drops owed bindings through an intermediate function", async () => {
   assert.deepEqual(h.body.value.abortOwed, ["%0"]);
   const module = await import(`data:text/javascript,${encodeURIComponent(emit(ltir))}`) as { main: (effects: () => object) => string };
   assert.equal(module.main(() => ({})), "aborted");
+});
+
+test("lowering keeps capability arguments in the capability namespace", () => {
+  const source = "cap Log { `get`: () -> return String } fn read {log: Log} (): return String := perform log`get`() fn main (): return String := let log = `x` in with {log: Log} = handler[String] { Log { `get`: fn(): return String := return `named` } } in read {log: log} ()";
+  assert.doesNotThrow(() => { toLtir(source, "lmir"); });
 });

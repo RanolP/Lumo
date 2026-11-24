@@ -3,13 +3,11 @@ import { basename, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
-import { check, checkLmir } from "./check.ts";
+import { dialectOf, toLtir } from "./compile.ts";
 import { emitC } from "./emit-c.ts";
 import { emit } from "./emit.ts";
-import { lower } from "./lower.ts";
-import { parse, parseLmir } from "./parse.ts";
 import { print } from "./print.ts";
-import { io } from "../runtime/io.ts";
+import { io } from "#runtime/io.ts";
 
 const executeFile = promisify(execFile);
 const usage = "usage: node src/cli.ts <run|check|emit|lower> [--target ts|c] file.(ltir|lmir)";
@@ -20,22 +18,18 @@ const main = async (): Promise<void> => {
   const target = targetIndex === -1 ? "ts" : arguments_[targetIndex + 1];
   const files = targetIndex === -1 ? arguments_ : arguments_.filter((_argument, index) => index !== targetIndex && index !== targetIndex + 1);
   const file = files[0];
-  if (target !== "ts" && target !== "c") throw new Error(usage);
-  if (file === undefined || (command !== "run" && command !== "check" && command !== "emit" && command !== "lower")) throw new Error(usage);
+  if (target !== "ts" && target !== "c") {throw new Error(usage);}
+  if (file === undefined || (command !== "run" && command !== "check" && command !== "emit" && command !== "lower")) {throw new Error(usage);}
   const absoluteFile = resolve(file);
   const extension = extname(file);
-  if (extension !== ".ltir" && extension !== ".lmir") throw new Error(usage);
+  if (extension !== ".ltir" && extension !== ".lmir") {throw new Error(usage);}
   const source = await readFile(absoluteFile, "utf8");
-  const input = extension === ".lmir" ? parseLmir(source) : parse(source);
-  if (extension === ".lmir") checkLmir(input);
-  else check(input);
-  const program = extension === ".lmir" ? lower(input) : input;
-  if (extension === ".lmir") check(program);
+  const program = toLtir(source, dialectOf(file));
   if (command === "lower") {
     process.stdout.write(print(program));
     return;
   }
-  if (command === "check") return;
+  if (command === "check") {return;}
   const emitted = target === "c" ? emitC(program) : emit(program);
   if (command === "emit") {
     process.stdout.write(emitted);
@@ -60,7 +54,7 @@ const main = async (): Promise<void> => {
   const outputFile = resolve(outputDirectory, `${basename(file, extension)}.ts`);
   await writeFile(outputFile, emitted);
   const module = await import(`${pathToFileURL(outputFile).href}?v=${Date.now()}`) as { main?: (effects: typeof io) => unknown };
-  if (module.main === undefined) throw new Error(`${file} does not declare fn main`);
+  if (module.main === undefined) {throw new Error(`${file} does not declare fn main`);}
   module.main(io);
 };
 

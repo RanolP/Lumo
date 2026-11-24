@@ -1,4 +1,5 @@
-import type * as Syntax from "./syntax.ts";
+import type { BundleEntry, EffectReference, Expr, FunctionDeclaration, Pattern, Program } from "./syntax.ts";
+import { childrenOf, freeReferences, tagsOf } from "./scope/traverse.ts";
 
 interface LoopTarget { label: string; parameters: string[] }
 interface Context {
@@ -9,21 +10,23 @@ interface Context {
   abortResult: string;
 }
 
+const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
+
 class CEmitter {
   private nextId = 0;
   private readonly tags = new Map<string, number>();
   private readonly functions = new Map<string, string>();
   private readonly definitions: string[] = [];
 
-  emit(program: Syntax.Program): string {
+  emit(program: Program): string {
     this.collectTags(program);
-    const declarations = program.declarations.filter((declaration): declaration is Syntax.FunctionDeclaration => declaration.kind === "functionDeclaration");
-    for (const declaration of declarations) this.functions.set(declaration.name, this.id("fn"));
+    const declarations = program.declarations.filter((declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration");
+    for (const declaration of declarations) {this.functions.set(declaration.name, this.id("fn"));}
     const topDefinitions = declarations.map((declaration) => this.declaration(declaration));
     const prototypes = [...this.functions.values()].map((name) => `static LumoResult ${name}(LumoValue, const LumoValue *, size_t, size_t, LumoValue *);`);
     const names = [...this.tags.keys()].map((tag) => JSON.stringify(tag)).join(", ");
     const main = this.functions.get("main");
-    const entry = main === undefined ? "fprintf(stderr, \"program does not declare fn main\\n\"); return 1;" : [
+    const entry = main === undefined ? String.raw`fprintf(stderr, "program does not declare fn main\n"); return 1;` : [
       `LumoValue capabilities = lumo_io(${this.tag("Console")}, ${this.tag("print")}, ${this.tag("Loop")}, ${this.tag("next")}, ${this.tag("done")}, ${this.tag("again")});`,
       `LumoResult result = ${main}(capabilities, NULL, 0, 0, NULL);`,
       "lumo_drop(result.value);",
@@ -50,70 +53,48 @@ class CEmitter {
   private id(prefix: string): string { return `lumo_${prefix}_${this.nextId++}`; }
   private tag(value: string): number {
     const found = this.tags.get(value);
-    if (found !== undefined) return found;
+    if (found !== undefined) {return found;}
     const id = this.tags.size;
     this.tags.set(value, id);
     return id;
   }
 
-  private collectTags(program: Syntax.Program): void {
-    for (const name of ["Console", "print", "Loop", "next", "done", "again"]) this.tag(name);
-    const visit = (expression: Syntax.Expr): void => {
-      switch (expression.kind) {
-        case "tag": this.tag(expression.value); return;
-        case "name": return;
-        case "tuple": for (const item of expression.items) visit(item); return;
-        case "thunk": visit(expression.body); return;
-        case "roll": case "unroll": case "force": case "return": case "dup": case "drop": case "assert": visit(expression.value); return;
-        case "call": visit(expression.callee); for (const argument of expression.capabilityArguments) visit(argument.value); for (const argument of expression.arguments) visit(argument); return;
-        case "perform": this.tag(expression.capability); this.tag(expression.tag); for (const argument of expression.arguments) visit(argument); return;
-        case "bundleAccess": visit(expression.bundle); this.tag(expression.tag); return;
-        case "bundle": for (const entry of expression.entries) { this.tag(entry.tag); visit(entry.value); } return;
-        case "handler": for (const capability of expression.capabilities) { this.tag(capability.capability); for (const entry of capability.entries) { this.tag(entry.tag); visit(entry.value); } } return;
-        case "function": visit(expression.body); return;
-        case "let": visit(expression.value); visit(expression.body); return;
-        case "match": visit(expression.value); for (const matchCase of expression.cases) { this.collectPattern(matchCase.pattern); visit(matchCase.body); } return;
-        case "join": visit(expression.joinBody); visit(expression.body); return;
-        case "jump": for (const argument of expression.arguments) visit(argument); return;
-        case "with": visit(expression.handler); for (const binding of expression.bindings) this.tag(binding.capability); visit(expression.body); return;
-        case "abort": visit(expression.value); return;
-      }
+  private collectTags(program: Program): void {
+    for (const name of ["Console", "print", "Loop", "next", "done", "again"]) {this.tag(name);}
+    const visit = (expression: Expr): void => {
+      for (const tag of tagsOf(expression)) {this.tag(tag);}
+      for (const current of childrenOf(expression)) {visit(current.node);}
     };
     for (const declaration of program.declarations) {
       if (declaration.kind === "capabilityDeclaration") {
         this.tag(declaration.name);
-        for (const entry of declaration.entries) this.tag(entry.tag);
-      } else if (declaration.kind === "functionDeclaration") visit(declaration.body);
+        for (const entry of declaration.entries) {this.tag(entry.tag);}
+      } else if (declaration.kind === "functionDeclaration") {visit(declaration.body);}
     }
   }
 
-  private collectPattern(pattern: Syntax.Pattern): void {
-    if (pattern.kind === "tagPattern") this.tag(pattern.value);
-    else if (pattern.kind === "tuplePattern") for (const item of pattern.items) this.collectPattern(item);
-  }
-
-  private declaration(declaration: Syntax.FunctionDeclaration): string {
+  private declaration(declaration: FunctionDeclaration): string {
     const name = this.functions.get(declaration.name);
-    if (name === undefined) throw new Error("internal error: missing C function name");
+    if (name === undefined) {throw new Error("internal error: missing C function name");}
     const environment = new Map<string, string>();
     let argumentIndex = 0;
     for (const effect of declaration.effects) {
-      if ("capability" in effect && effect.name !== undefined) environment.set(effect.name, `argv[${argumentIndex++}]`);
+      if (effect.kind === "capability" && effect.name !== undefined) {environment.set(effect.name, `argv[${argumentIndex++}]`);}
     }
-    for (const parameter of declaration.parameters) environment.set(parameter.name, `argv[${argumentIndex++}]`);
+    for (const parameter of declaration.parameters) {environment.set(parameter.name, `argv[${argumentIndex++}]`);}
     return this.code(name, declaration.body, environment, [], true);
   }
 
-  private code(name: string, body: Syntax.Expr, environment: Map<string, string>, captures: string[], topLevel = false): string {
+  private code(name: string, body: Expr, environment: ReadonlyMap<string, string>, captures: readonly string[], topLevel = false): string {
     const lines: string[] = ["(void)argc;"];
-    for (let index = 0; index < captures.length; index += 1) lines.push(`LumoValue ${captures[index]} = captures[${index}];`);
-    if (captures.length === 0) lines.push("(void)captures;");
+    for (let index = 0; index < captures.length; index += 1) {lines.push(`LumoValue ${captures[index]} = captures[${index}];`);}
+    if (captures.length === 0) {lines.push("(void)captures;");}
     lines.push("LumoResult lumo_abort_result = LUMO_NORMAL(0);");
-    const context: Context = { lines, environment, loops: new Map(), abortResult: "lumo_abort_result" };
+    const context: Context = { lines, environment: new Map(environment), loops: new Map(), abortResult: "lumo_abort_result" };
     if (!topLevel || !this.canTail(body)) {
       const result = this.expression(body, context);
       lines.push(`return LUMO_NORMAL(${result});`);
-    } else this.tail(body, context);
+    } else {this.tail(body, context);}
     return `static LumoResult ${name}(LumoValue capabilities, const LumoValue *captures, size_t boundary, size_t argc, LumoValue *argv) {\n${lines.map((line) => `  ${line}`).join("\n")}\n}`;
   }
 
@@ -123,13 +104,13 @@ class CEmitter {
     return name;
   }
 
-  private expression(expression: Syntax.Expr, context: Context, literalTag = false): string {
+  private expression(expression: Expr, context: Context, literalTag = false): string {
     switch (expression.kind) {
       case "name": {
         const local = context.environment.get(expression.name);
-        if (local !== undefined) return local;
+        if (local !== undefined) {return local;}
         const global = this.functions.get(expression.name);
-        if (global === undefined) throw new Error(`internal error: unbound '${expression.name}' in C emitter`);
+        if (global === undefined) {throw new Error(`internal error: unbound '${expression.name}' in C emitter`);}
         const result = this.temporary(context, "closure");
         context.lines.push(`${result} = lumo_closure(${global}, 0, NULL);`);
         return result;
@@ -143,11 +124,10 @@ class CEmitter {
         const items = expression.items.map((item, index) => this.expression(item, context, index === 0 && item.kind === "tag"));
         const result = this.temporary(context, "tuple");
         const array = this.id("items");
-        context.lines.push(`LumoValue ${array}[] = {${items.join(", ")}};`);
-        context.lines.push(`${result} = lumo_tuple(${items.length}, ${array});`);
+        context.lines.push(`LumoValue ${array}[] = {${items.join(", ")}};`, `${result} = lumo_tuple(${items.length}, ${array});`);
         return result;
       }
-      case "roll": case "unroll": case "return": case "assert": return this.expression(expression.value, context, literalTag);
+      case "roll": case "unroll": case "return": case "assert": { return this.expression(expression.value, context, literalTag);}
       case "dup": {
         const value = this.expression(expression.value, context);
         const result = this.temporary(context, "duplicate");
@@ -159,8 +139,10 @@ class CEmitter {
         context.lines.push(`lumo_drop(${value});`);
         return this.unit(context);
       }
-      case "thunk": return this.closure(expression.body, [], context);
-      case "function": return this.closure(expression.body, expression.parameters.map(({ name }) => name), context, expression.effects);
+      case "thunk": { return this.closure(expression.body, [], context);
+      }
+      case "function": { return this.closure(expression.body, expression.parameters.map(({ name }) => name), context, expression.effects);
+      }
       case "force": {
         const callee = this.expression(expression.value, context);
         return this.call(callee, [], expression, context);
@@ -183,36 +165,40 @@ class CEmitter {
         context.lines.push(`lumo_drop(${bundle});`);
         return result;
       }
-      case "bundle": return this.bundle(expression.entries, context);
+      case "bundle": { return this.bundle(expression.entries, context);
+      }
       case "handler": {
         const entries = expression.capabilities.map((implementation) => ({
           tag: implementation.capability,
-          value: { kind: "bundle", entries: implementation.entries, loc: implementation.loc } as Syntax.Expr,
+          value: { kind: "bundle", entries: implementation.entries, loc: implementation.loc } as Expr,
         }));
         return this.bundle(entries, context);
       }
       case "let": {
         const value = this.expression(expression.value, context);
         const nested = new Map(context.environment);
-        if (expression.name === "_") context.lines.push(`lumo_drop(${value});`);
-        else nested.set(expression.name, value);
+        if (expression.name === "_") {context.lines.push(`lumo_drop(${value});`);}
+        else {nested.set(expression.name, value);}
         const previous = context.environment;
         context.environment = nested;
         const result = this.expression(expression.body, context);
         context.environment = previous;
         return result;
       }
-      case "match": return this.match(expression, context);
-      case "join": return this.join(expression, context);
+      case "match": { return this.match(expression, context);
+      }
+      case "join": { return this.join(expression, context);
+      }
       case "jump": {
         const target = context.loops.get(expression.name);
-        if (target === undefined) throw new Error(`internal error: unknown join '${expression.name}'`);
+        if (target === undefined) {throw new Error(`internal error: unknown join '${expression.name}'`);}
         const arguments_ = expression.arguments.map((argument) => this.expression(argument, context));
         arguments_.forEach((argument, index) => context.lines.push(`${target.parameters[index]} = ${argument};`));
         context.lines.push(`goto ${target.label};`);
         return "0";
       }
-      case "with": return this.with(expression, context);
+      case "with": { return this.with(expression, context);
+      }
       case "abort": {
         const value = this.expression(expression.value, context);
         context.lines.push(`${context.abortResult} = LUMO_ABORT(boundary, ${value});`);
@@ -228,8 +214,8 @@ class CEmitter {
     return result;
   }
 
-  private tail(expression: Syntax.Expr, context: Context): boolean {
-    if (expression.kind === "assert") return this.tail(expression.value, context);
+  private tail(expression: Expr, context: Context): boolean {
+    if (expression.kind === "assert") {return this.tail(expression.value, context);}
     if (expression.kind === "return") {
       const value = this.expression(expression.value, context);
       context.lines.push(`return LUMO_NORMAL(${value});`);
@@ -239,8 +225,8 @@ class CEmitter {
       const value = this.expression(expression.value, context);
       const previous = context.environment;
       const nested = new Map(previous);
-      if (expression.name === "_") context.lines.push(`lumo_drop(${value});`);
-      else nested.set(expression.name, value);
+      if (expression.name === "_") {context.lines.push(`lumo_drop(${value});`);}
+      else {nested.set(expression.name, value);}
       context.environment = nested;
       const emitted = this.tail(expression.body, context);
       context.environment = previous;
@@ -248,30 +234,28 @@ class CEmitter {
     }
     if (expression.kind === "call" && expression.callee.kind === "name") {
       const callee = this.functions.get(expression.callee.name);
-      if (callee === undefined) return false;
+      if (callee === undefined) {return false;}
       const arguments_ = [...expression.capabilityArguments.map(({ value }) => this.expression(value, context)), ...expression.arguments.map((argument) => this.expression(argument, context))];
       const array = this.id("tail_arguments");
-      context.lines.push(`LumoValue ${array}[] = {${arguments_.join(", ")}};`);
-      context.lines.push(`LUMO_MUSTTAIL return ${callee}(capabilities, NULL, 0, ${arguments_.length}, ${array});`);
+      context.lines.push(`LumoValue ${array}[] = {${arguments_.join(", ")}};`, `LUMO_MUSTTAIL return ${callee}(capabilities, NULL, 0, ${arguments_.length}, ${array});`);
       return true;
     }
     return false;
   }
 
-  private canTail(expression: Syntax.Expr): boolean {
-    if (expression.kind === "assert" || expression.kind === "let") return this.canTail(expression.kind === "assert" ? expression.value : expression.body);
+  private canTail(expression: Expr): boolean {
+    if (expression.kind === "assert" || expression.kind === "let") {return this.canTail(expression.kind === "assert" ? expression.value : expression.body);}
     return expression.kind === "return" || expression.kind === "call" && expression.callee.kind === "name" && this.functions.has(expression.callee.name);
   }
 
-  private call(callee: string, arguments_: string[], expression: Extract<Syntax.Expr, { kind: "call" | "perform" | "force" }>, context: Context): string {
+  private call(callee: string, arguments_: readonly string[], expression: Extract<Expr, { kind: "call" | "perform" | "force" }>, context: Context): string {
     const array = this.id("arguments");
     const result = this.id("call");
-    context.lines.push(`LumoValue ${array}[] = {${arguments_.join(", ")}};`);
-    context.lines.push(`LumoResult ${result} = lumo_call(${callee}, capabilities, ${arguments_.length}, ${array});`);
+    context.lines.push(`LumoValue ${array}[] = {${arguments_.join(", ")}};`, `LumoResult ${result} = lumo_call(${callee}, capabilities, ${arguments_.length}, ${array});`);
     context.lines.push(`if (${result}.status != 0) {`);
     for (const name of expression.abortOwed ?? []) {
       const value = context.environment.get(name);
-      if (value === undefined) throw new Error(`internal error: unwind name '${name}' is not bound`);
+      if (value === undefined) {throw new Error(`internal error: unwind name '${name}' is not bound`);}
       context.lines.push(`  lumo_drop(${value});`);
     }
     context.lines.push(`  ${context.abortResult} = ${result};`);
@@ -290,70 +274,35 @@ class CEmitter {
     return result;
   }
 
-  private bundle(entries: Syntax.BundleEntry[] | { tag: string; value: Syntax.Expr }[], context: Context): string {
+  private bundle(entries: readonly (BundleEntry | { readonly tag: string; readonly value: Expr })[], context: Context): string {
     const values = entries.map((entry) => this.expression(entry.value, context));
     const keys = this.id("keys");
     const array = this.id("entries");
     const result = this.temporary(context, "bundle");
-    context.lines.push(`const size_t ${keys}[] = {${entries.map((entry) => this.tag(entry.tag)).join(", ")}};`);
-    context.lines.push(`LumoValue ${array}[] = {${values.join(", ")}};`);
+    context.lines.push(`const size_t ${keys}[] = {${entries.map((entry) => this.tag(entry.tag)).join(", ")}};`, `LumoValue ${array}[] = {${values.join(", ")}};`);
     context.lines.push(`${result} = lumo_bundle(${entries.length}, ${keys}, ${array});`);
     return result;
   }
 
-  private closure(body: Syntax.Expr, parameters: string[], context: Context, effects: Syntax.EffectReference[] = []): string {
-    const bound = new Set(parameters);
-    for (const effect of effects) if ("capability" in effect && effect.name !== undefined) bound.add(effect.name);
-    const free = this.freeNames(body, bound).filter((name) => context.environment.has(name));
+  private closure(body: Expr, parameters: readonly string[], context: Context, effects: readonly EffectReference[] = []): string {
+    const capabilities = effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []);
+    const free = unique(freeReferences(body, { values: parameters, capabilities }).filter((reference) => reference.namespace !== "join" && !(reference.namespace === "value" && this.functions.has(reference.name))).map((reference) => reference.name)).filter((name) => context.environment.has(name));
     const captureNames = free.map(() => this.id("capture"));
     const environment = new Map<string, string>();
     free.forEach((name, index) => environment.set(name, captureNames[index]));
     let argumentIndex = 0;
-    for (const effect of effects) if ("capability" in effect && effect.name !== undefined) environment.set(effect.name, `argv[${argumentIndex++}]`);
-    for (const parameter of parameters) environment.set(parameter, `argv[${argumentIndex++}]`);
+    for (const effect of effects) {if (effect.kind === "capability" && effect.name !== undefined) {environment.set(effect.name, `argv[${argumentIndex++}]`);}}
+    for (const parameter of parameters) {environment.set(parameter, `argv[${argumentIndex++}]`);}
     const codeName = this.id("closure_code");
     this.definitions.push(this.code(codeName, body, environment, captureNames));
     const captures = free.map((name) => context.environment.get(name));
     const array = this.id("captures");
     const result = this.temporary(context, "closure");
-    context.lines.push(`LumoValue ${array}[] = {${captures.join(", ")}};`);
-    context.lines.push(`${result} = lumo_closure(${codeName}, ${captures.length}, ${array});`);
+    context.lines.push(`LumoValue ${array}[] = {${captures.join(", ")}};`, `${result} = lumo_closure(${codeName}, ${captures.length}, ${array});`);
     return result;
   }
 
-  private freeNames(expression: Syntax.Expr, bound: Set<string>): string[] {
-    const result = new Set<string>();
-    const visit = (current: Syntax.Expr, scope: Set<string>): void => {
-      switch (current.kind) {
-        case "name": if (!scope.has(current.name) && !this.functions.has(current.name)) result.add(current.name); return;
-        case "tag": return;
-        case "tuple": for (const item of current.items) visit(item, scope); return;
-        case "thunk": visit(current.body, scope); return;
-        case "roll": case "unroll": case "force": case "return": case "dup": case "drop": case "assert": case "abort": visit(current.value, scope); return;
-        case "call": visit(current.callee, scope); for (const argument of current.capabilityArguments) visit(argument.value, scope); for (const argument of current.arguments) visit(argument, scope); return;
-        case "perform": if (!scope.has(current.capability)) result.add(current.capability); for (const argument of current.arguments) visit(argument, scope); return;
-        case "bundleAccess": visit(current.bundle, scope); return;
-        case "bundle": for (const entry of current.entries) visit(entry.value, scope); return;
-        case "handler": for (const capability of current.capabilities) for (const entry of capability.entries) visit(entry.value, scope); return;
-        case "function": visit(current.body, new Set([...scope, ...current.parameters.map(({ name }) => name), ...current.effects.flatMap((effect) => "capability" in effect && effect.name !== undefined ? [effect.name] : [])])); return;
-        case "let": visit(current.value, scope); visit(current.body, new Set([...scope, current.name])); return;
-        case "match": visit(current.value, scope); for (const matchCase of current.cases) visit(matchCase.body, new Set([...scope, ...this.patternNames(matchCase.pattern)])); return;
-        case "join": visit(current.joinBody, new Set([...scope, current.name, ...current.parameters.map(({ name }) => name)])); visit(current.body, new Set([...scope, current.name])); return;
-        case "jump": for (const argument of current.arguments) visit(argument, scope); return;
-        case "with": visit(current.handler, scope); visit(current.body, new Set([...scope, ...current.bindings.map(({ name }) => name)])); return;
-      }
-    };
-    visit(expression, bound);
-    return [...result];
-  }
-
-  private patternNames(pattern: Syntax.Pattern): string[] {
-    if (pattern.kind === "capturePattern") return [pattern.name];
-    if (pattern.kind === "tuplePattern") return pattern.items.flatMap((item) => this.patternNames(item));
-    return [];
-  }
-
-  private match(expression: Extract<Syntax.Expr, { kind: "match" }>, context: Context): string {
+  private match(expression: Extract<Expr, { kind: "match" }>, context: Context): string {
     const value = this.expression(expression.value, context);
     const result = this.temporary(context, "match");
     expression.cases.forEach((matchCase, index) => {
@@ -364,20 +313,19 @@ class CEmitter {
       this.bindPattern(matchCase.pattern, value, nested);
       const branch = this.expression(matchCase.body, nested);
       nested.lines.push(`${result} = ${branch};`);
-      context.lines.push(...nested.lines.map((line) => `  ${line}`));
-      context.lines.push("}");
+      context.lines.push(...nested.lines.map((line) => `  ${line}`), "}");
     });
     context.lines.push("else { assert(!\"non-exhaustive LTIR match\"); }");
     return result;
   }
 
-  private patternCondition(pattern: Syntax.Pattern, value: string): string {
-    if (pattern.kind === "capturePattern") return "1";
-    if (pattern.kind === "tagPattern") return `lumo_tag_id(${value}) == ${this.tag(pattern.value)}`;
-    return `lumo_tuple_count(${value}) == ${pattern.items.length}` + pattern.items.map((item, index) => ` && (${this.patternCondition(item, `lumo_tuple_get(${value}, ${index})`)})`).join("");
+  private patternCondition(pattern: Pattern, value: string): string {
+    if (pattern.kind === "capturePattern") {return "1";}
+    if (pattern.kind === "tagPattern") {return `lumo_tag_id(${value}) == ${this.tag(pattern.value)}`;}
+    return `lumo_tuple_count(${value}) == ${pattern.items.length}${pattern.items.map((item, index) => ` && (${this.patternCondition(item, `lumo_tuple_get(${value}, ${index})`)})`).join("")}`;
   }
 
-  private bindPattern(pattern: Syntax.Pattern, value: string, context: Context): void {
+  private bindPattern(pattern: Pattern, value: string, context: Context): void {
     if (pattern.kind === "capturePattern") {
       context.environment.set(pattern.name, value);
       return;
@@ -394,29 +342,27 @@ class CEmitter {
     context.lines.push(`lumo_tuple_finish_take(${value});`);
   }
 
-  private join(expression: Extract<Syntax.Expr, { kind: "join" }>, context: Context): string {
+  private join(expression: Extract<Expr, { kind: "join" }>, context: Context): string {
     const result = this.temporary(context, "join");
     const label = this.id("join_label");
     const done = this.id("join_done");
     const parameters = expression.parameters.map(() => this.id("join_parameter"));
-    for (const parameter of parameters) context.lines.push(`LumoValue ${parameter} = 0;`);
+    for (const parameter of parameters) {context.lines.push(`LumoValue ${parameter} = 0;`);}
     const loops = new Map(context.loops);
     loops.set(expression.name, { label, parameters });
     const bodyContext: Context = { ...context, loops };
     const body = this.expression(expression.body, bodyContext);
-    context.lines.push(`${result} = ${body};`);
-    context.lines.push(`goto ${done};`);
+    context.lines.push(`${result} = ${body};`, `goto ${done};`);
     context.lines.push(`${label}:;`);
     const nestedEnvironment = new Map(context.environment);
     expression.parameters.forEach(({ name }, index) => nestedEnvironment.set(name, parameters[index]));
     const joinContext: Context = { ...context, environment: nestedEnvironment, loops };
     const joinBody = this.expression(expression.joinBody, joinContext);
-    context.lines.push(`${result} = ${joinBody};`);
-    context.lines.push(`${done}:;`);
+    context.lines.push(`${result} = ${joinBody};`, `${done}:;`);
     return result;
   }
 
-  private with(expression: Extract<Syntax.Expr, { kind: "with" }>, context: Context): string {
+  private with(expression: Extract<Expr, { kind: "with" }>, context: Context): string {
     const handler = this.expression(expression.handler, context);
     const installedBoundary = this.id("boundary");
     const implementation = this.temporary(context, "handler");
@@ -424,30 +370,24 @@ class CEmitter {
     const result = this.temporary(context, "with");
     const caught = this.id("with_abort");
     const done = this.id("with_done");
-    context.lines.push(`size_t ${installedBoundary} = lumo_boundary();`);
-    context.lines.push(`${implementation} = lumo_handler_install(${handler}, ${installedBoundary}, capabilities);`);
-    context.lines.push(`${installed} = lumo_bundle_overlay(capabilities, ${implementation});`);
-    context.lines.push(`lumo_drop(${implementation});`);
+    context.lines.push(`size_t ${installedBoundary} = lumo_boundary();`, `${implementation} = lumo_handler_install(${handler}, ${installedBoundary}, capabilities);`);
+    context.lines.push(`${installed} = lumo_bundle_overlay(capabilities, ${implementation});`, `lumo_drop(${implementation});`);
     context.lines.push(`lumo_drop(${handler});`);
     const nestedEnvironment = new Map(context.environment);
-    for (const binding of expression.bindings) nestedEnvironment.set(binding.name, this.bundleGet(installed, this.tag(binding.capability), context, false));
-    context.lines.push("{");
-    context.lines.push(`  LumoValue capabilities = ${installed};`);
+    for (const binding of expression.bindings) {nestedEnvironment.set(binding.name, this.bundleGet(installed, this.tag(binding.capability), context, false));}
+    context.lines.push("{", `  LumoValue capabilities = ${installed};`);
     const nestedLines: string[] = [];
     const nested: Context = { ...context, lines: nestedLines, environment: nestedEnvironment, abortLabel: caught };
     const body = this.expression(expression.body, nested);
-    nested.lines.push(`${result} = ${body};`);
-    nested.lines.push(`goto ${done};`);
-    nested.lines.push(`${caught}:;`);
-    nested.lines.push(`if (${context.abortResult}.boundary == ${installedBoundary}) { ${result} = ${context.abortResult}.value; goto ${done}; }`);
-    if (context.abortLabel === undefined) nested.lines.push(`lumo_drop(${installed}); return ${context.abortResult};`);
-    else nested.lines.push(`lumo_drop(${installed}); goto ${context.abortLabel};`);
+    nested.lines.push(`${result} = ${body};`, `goto ${done};`);
+    nested.lines.push(`${caught}:;`, `if (${context.abortResult}.boundary == ${installedBoundary}) { ${result} = ${context.abortResult}.value; goto ${done}; }`);
+    if (context.abortLabel === undefined) {nested.lines.push(`lumo_drop(${installed}); return ${context.abortResult};`);}
+    else {nested.lines.push(`lumo_drop(${installed}); goto ${context.abortLabel};`);}
     nested.lines.push(`${done}:;`);
-    context.lines.push(...nested.lines.map((line) => `  ${line}`));
-    context.lines.push("}");
+    context.lines.push(...nested.lines.map((line) => `  ${line}`), "}");
     context.lines.push(`lumo_drop(${installed});`);
     return result;
   }
 }
 
-export const emitC = (program: Syntax.Program): string => new CEmitter().emit(program);
+export const emitC = (program: Program): string => new CEmitter().emit(program);
