@@ -1,11 +1,8 @@
 import type { BundleTypeEntry, CapabilityReference, EffectReference, EffectRowReference, Expr, FunctionDeclaration, Loc, Parameter, Pattern, Program, Type, TypeParameter } from "./syntax.ts";
 import { childrenOf, freeNames, patternNames } from "./scope/traverse.ts";
 import { element, fail } from "#src/diagnostic.ts";
-
-interface Alias {
-  parameters: readonly TypeParameter[];
-  body: Type;
-}
+import type { Alias } from "#src/types/declarations.ts";
+import { substitute } from "#src/types/substitute.ts";
 
 interface CheckContext {
   values: ReadonlyMap<string, Type>;
@@ -267,133 +264,7 @@ class Checker {
     if (alias === undefined) {return type;}
     const substitutions = new Map<string, Type>();
     alias.parameters.forEach((parameter, index) => substitutions.set(parameter.name, element(type.args, index, type.loc)));
-    return this.normalize(this.substitute(alias.body, substitutions), depth + 1);
-  }
-
-  private substitute(type: Type, substitutions: ReadonlyMap<string, Type>): Type {
-    switch (type.kind) {
-      case "tag": { return type;
-      }
-      case "name": {
-        if (type.args.length === 0) {
-          const replacement = substitutions.get(type.name);
-          if (replacement !== undefined) {return replacement;}
-        }
-        return { ...type, args: type.args.map((argument) => this.substitute(argument, substitutions)) };
-      }
-      case "tuple": { return { ...type, items: type.items.map((item) => this.substitute(item, substitutions)) };
-      }
-      case "union": { return { ...type, items: type.items.map((item) => this.substitute(item, substitutions)) };
-      }
-      case "thunk": { return {
-        ...type,
-        computation: this.substitute(type.computation, substitutions),
-      };
-      }
-      case "return": { return { ...type, value: this.substitute(type.value, substitutions) };
-      }
-      case "function": { return {
-        ...type,
-        parameters: type.parameters.map((parameter) => this.substitute(parameter, substitutions)),
-        result: this.substitute(type.result, substitutions),
-      };
-      }
-      case "bundle": { return { ...type, entries: type.entries.map((entry) => ({ ...entry, type: this.substitute(entry.type, substitutions) })) };
-      }
-      case "handler": { return {
-        ...type,
-        result: this.substitute(type.result, substitutions),
-      };
-      }
-      case "mu": {
-        const nested = new Map(substitutions);
-        nested.delete(type.name);
-        const free = this.substitutionFreeVariables(nested);
-        if (!free.has(type.name)) {return { ...type, body: this.substitute(type.body, nested) };}
-        const fresh = this.freshTypeName(type.name, type.body, nested);
-        return { ...type, name: fresh, body: this.substitute(this.renameTypeVariable(type.body, type.name, fresh), nested) };
-      }
-      case "forall": {
-        const nested = new Map(substitutions);
-        for (const parameter of type.parameters) {nested.delete(parameter.name);}
-        let {body} = type;
-        const free = this.substitutionFreeVariables(nested);
-        const parameters = type.parameters.map((parameter) => {
-          if (!free.has(parameter.name)) {return { ...parameter };}
-          const fresh = this.freshTypeName(parameter.name, body, nested);
-          body = this.renameTypeVariable(body, parameter.name, fresh);
-          return { ...parameter, name: fresh };
-        });
-        return { ...type, parameters, body: this.substitute(body, nested) };
-      }
-    }
-  }
-
-  private substitutionFreeVariables(substitutions: ReadonlyMap<string, Type>): Set<string> {
-    const result = new Set<string>();
-    for (const replacement of substitutions.values()) {this.collectFreeTypeVariables(replacement, new Set(), result);}
-    return result;
-  }
-
-  private collectFreeTypeVariables(type: Type, bound: ReadonlySet<string>, result: Set<string>): void {
-    if (type.kind === "name") {
-      if (!bound.has(type.name) && type.name !== "Int" && type.name !== "String") {result.add(type.name);}
-      for (const argument of type.args) {this.collectFreeTypeVariables(argument, bound, result);}
-      return;
-    }
-    if (type.kind === "tag") {return;}
-    if (type.kind === "mu") {
-      this.collectFreeTypeVariables(type.body, new Set([...bound, type.name]), result);
-      return;
-    }
-    if (type.kind === "forall") {
-      this.collectFreeTypeVariables(type.body, new Set([...bound, ...type.parameters.map(({ name }) => name)]), result);
-      return;
-    }
-    if (type.kind === "tuple" || type.kind === "union") {for (const item of type.items) {this.collectFreeTypeVariables(item, bound, result);}}
-    else if (type.kind === "thunk") {
-      this.collectFreeTypeVariables(type.computation, bound, result);
-    }
-    else if (type.kind === "return") {this.collectFreeTypeVariables(type.value, bound, result);}
-    else if (type.kind === "function") {
-      for (const parameter of type.parameters) {this.collectFreeTypeVariables(parameter, bound, result);}
-      this.collectFreeTypeVariables(type.result, bound, result);
-    } else if (type.kind === "bundle") {for (const entry of type.entries) {this.collectFreeTypeVariables(entry.type, bound, result);}}
-    else if (type.kind === "handler") {
-      this.collectFreeTypeVariables(type.result, bound, result);
-    }
-  }
-
-  private freshTypeName(base: string, body: Type, substitutions: ReadonlyMap<string, Type>): string {
-    const used = new Set<string>(substitutions.keys());
-    this.collectFreeTypeVariables(body, new Set(), used);
-    for (const replacement of substitutions.values()) {this.collectFreeTypeVariables(replacement, new Set(), used);}
-    let index = 0;
-    while (used.has(`${base}$${index}`)) {index += 1;}
-    return `${base}$${index}`;
-  }
-
-  private renameTypeVariable(type: Type, from: string, to: string): Type {
-    if (type.kind === "name") {return { ...type, name: type.name === from ? to : type.name, args: type.args.map((item) => this.renameTypeVariable(item, from, to)) };}
-    if (type.kind === "tag") {return type;}
-    if (type.kind === "mu") {return type.name === from ? type : { ...type, body: this.renameTypeVariable(type.body, from, to) };}
-    if (type.kind === "forall") {return type.parameters.some(({ name }) => name === from) ? type : { ...type, body: this.renameTypeVariable(type.body, from, to) };}
-    if (type.kind === "tuple" || type.kind === "union") {return { ...type, items: type.items.map((item) => this.renameTypeVariable(item, from, to)) };}
-    if (type.kind === "thunk") {return {
-      ...type,
-      computation: this.renameTypeVariable(type.computation, from, to),
-    };}
-    if (type.kind === "return") {return { ...type, value: this.renameTypeVariable(type.value, from, to) };}
-    if (type.kind === "function") {return {
-      ...type,
-      parameters: type.parameters.map((item) => this.renameTypeVariable(item, from, to)),
-      result: this.renameTypeVariable(type.result, from, to),
-    };}
-    if (type.kind === "bundle") {return { ...type, entries: type.entries.map((entry) => ({ ...entry, type: this.renameTypeVariable(entry.type, from, to) })) };}
-    return {
-      ...type,
-      result: this.renameTypeVariable(type.result, from, to),
-    };
+    return this.normalize(substitute(alias.body, substitutions), depth + 1);
   }
 
   private instantiate(type: Type, arguments_: readonly Type[], loc: Loc): Type {
@@ -407,7 +278,7 @@ class Checker {
     }
     const substitutions = new Map<string, Type>();
     normalized.parameters.forEach((parameter, index) => substitutions.set(parameter.name, element(arguments_, index, loc)));
-    return this.substitute(normalized.body, substitutions);
+    return substitute(normalized.body, substitutions);
   }
 
   private infer(expression: Expr, context: CheckContext, expected?: Type, tail = false, position: ValuePosition = "general"): Type {
@@ -480,14 +351,14 @@ class Checker {
         if (expected === undefined) {fail(expression.loc, "roll requires a target type assertion");}
         const target = this.normalize(expected);
         if (target.kind !== "mu") {fail(expression.loc, "roll target must be an iso-recursive mu type");}
-        const unfolded = this.substitute(target.body, new Map([[target.name, target]]));
+        const unfolded = substitute(target.body, new Map([[target.name, target]]));
         this.requireAssignable(this.infer(expression.value, context, unfolded), unfolded, expression.value.loc);
         return expected;
       }
       case "unroll": {
         const source = this.normalize(this.infer(expression.value, context));
         if (source.kind !== "mu") {fail(expression.loc, "unroll requires an iso-recursive mu value");}
-        return this.substitute(source.body, new Map([[source.name, source]]));
+        return substitute(source.body, new Map([[source.name, source]]));
       }
       case "dup": {
         if (this.lmir) {fail(expression.loc, `${expression.kind} is not part of LMIR`);}
