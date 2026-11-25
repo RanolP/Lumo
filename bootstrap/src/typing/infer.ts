@@ -241,7 +241,7 @@ const elaborateHandler = (environment: Environment, expression: Of<"handler">, c
       const clause = normalize(environment.aliases, value.type);
       const operation = normalize(environment.aliases, expectedOperation.type);
       if (clause.kind !== "function" || operation.kind !== "function" || !operationAssignable(environment.aliases, clause, operation)) {
-        fail(entry.loc, `handler clause type mismatch: expected ${describe(environment.aliases, expectedOperation.type)}, found ${describe(environment.aliases, value.type)}`);
+        fail(entry.loc, `handler clause type mismatch: expected ${describe(expectedOperation.type)}, found ${describe(value.type)}`);
       }
       for (const effect of operation.effects) {
         if (effect.kind === "row" && !clause.effects.some((candidate) => candidate.kind === "row" && candidate.row === effect.row)) {
@@ -311,7 +311,7 @@ const elaborateLet = (environment: Environment, expression: Of<"let">, context: 
   const value = elaborate.comput(expression.value, context, undefined, false);
   const returned = normalize(environment.aliases, value.type);
   if (returned.kind !== "return" && !isNever(returned)) {
-    fail(expression.value.loc, `let binds only a computation of type return T, found ${describe(environment.aliases, value.type)}`);
+    fail(expression.value.loc, `let binds only a computation of type return T, found ${describe(value.type)}`);
   }
   const nestedValues = new Map(context.values);
   if (expression.name !== "_") {nestedValues.set(expression.name, returned.kind === "return" ? returned.value : value.type);}

@@ -186,7 +186,7 @@ fn logged {Log} (): return () := let _ = perform Log\`log\`() in return ()
   const valid = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: thunk Cb{..e}): return () := {force f}() } } in let _ = perform Each\`each\`(pure) in with handler[()] { Log { \`log\`: fn(): return String := return \`logged\` } } in perform Each\`each\`(logged)`;
   assert.deepEqual(await run(valid), []);
   const unavailable = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: thunk Cb{..e}): return () := {force f}() } } in perform Each\`each\`(logged)`;
-  assert.throws(() =>{  checked(unavailable); }, /type mismatch: expected thunk \{Each\} \(\) -> return \(\), found thunk \{Log\} \(\) -> return \(\)/u);
+  assert.throws(() =>{  checked(unavailable); }, /type mismatch: expected thunk Cb\{Each\}, found thunk \{Log\} \(\) -> return \(\)/u);
   const monomorphicClause = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn(f: thunk Cb{..e}): return () := let _ = drop f in return () } } in perform Each\`each\`(pure)`;
   assert.throws(() =>{  checked(monomorphicClause); }, /handler clause must be polymorphic in effect row '\.\.e'/u);
 });
@@ -256,7 +256,7 @@ fn logged {Log} (): return String := perform Log\`log\`()
 `;
   const valid = `${declarations}fn main (): return (String, String) := let a = apply(pure) in let b = with handler[String] { Log { \`log\`: fn(): return String := return \`logged\` } } in apply(logged) in return (a, b)`;
   assert.deepEqual(await run(valid), ["pure", "logged"]);
-  assert.throws(() =>{  checked(`${declarations}fn main (): return String := apply(logged)`); }, /type mismatch: expected thunk \(\) -> return String, found thunk \{Log\} \(\) -> return String/u);
+  assert.throws(() =>{  checked(`${declarations}fn main (): return String := apply(logged)`); }, /type mismatch: expected thunk Cb\{\}, found thunk \{Log\} \(\) -> return String/u);
 });
 
 test("a callback with fewer effects is assignable to a wider effect set", () => {

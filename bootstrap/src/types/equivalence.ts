@@ -108,5 +108,5 @@ export const operationAssignable = (aliases: ReadonlyMap<string, Alias>, source:
   && assignable(aliases, source.result, target.result);
 
 export const requireAssignable = (aliases: ReadonlyMap<string, Alias>, source: Type, target: Type, loc: Loc): void => {
-  if (!assignable(aliases, source, target)) {fail(loc, `type mismatch: expected ${describe(aliases, target)}, found ${describe(aliases, source)}`);}
+  if (!assignable(aliases, source, target)) {fail(loc, `type mismatch: expected ${describe(target)}, found ${describe(source)}`);}
 };
