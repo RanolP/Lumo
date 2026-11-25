@@ -1,4 +1,4 @@
-import type { BundleTypeEntry, CapabilityReference, EffectReference, EffectRowReference, Expr, FunctionDeclaration, Loc, Parameter, Pattern, Program, Type, TypeParameter } from "./syntax.ts";
+import type { BundleTypeEntry, CapabilityReference, EffectReference, EffectRowReference, Expr, FunctionDeclaration, Loc, Parameter, Pattern, Program, Type } from "./syntax.ts";
 import { capabilityMap, effectRowSet, effectSet, sameEffect, validateEffects } from "#src/effects/reference.ts";
 import { childrenOf, freeNames, patternNames } from "./scope/traverse.ts";
 import { element, fail } from "#src/diagnostic.ts";
@@ -6,6 +6,7 @@ import { assignable, operationAssignable, requireAssignable } from "#src/types/e
 import { describe } from "#src/types/describe.ts";
 import { instantiate, isComputation, normalize, returnedValue } from "#src/types/normalize.ts";
 import type { Alias } from "#src/types/declarations.ts";
+import { validateCapabilityEntries, validateType, validateTypeParameters } from "#src/types/validate.ts";
 import { substitute } from "#src/types/substitute.ts";
 
 interface CheckContext {
@@ -44,7 +45,7 @@ class Checker {
     for (const declaration of program.declarations) {
       if (declaration.kind === "typeDeclaration") {
         if (this.aliases.has(declaration.name)) {fail(declaration.loc, `duplicate type '${declaration.name}'`);}
-        this.validateTypeParameters(declaration.parameters);
+        validateTypeParameters(declaration.parameters);
         this.aliases.set(declaration.name, { parameters: declaration.parameters, body: declaration.body });
       } else if (declaration.kind === "capabilityDeclaration") {
         if (this.capabilities.has(declaration.name)) {fail(declaration.loc, `duplicate capability '${declaration.name}'`);}
@@ -54,7 +55,7 @@ class Checker {
     for (const declaration of program.declarations) {
       if (declaration.kind !== "functionDeclaration") {continue;}
       if (this.functions.has(declaration.name)) {fail(declaration.loc, `duplicate function '${declaration.name}'`);}
-      this.validateTypeParameters(declaration.typeParameters);
+      validateTypeParameters(declaration.typeParameters);
       const signature: Type = {
         kind: "function",
         effects: declaration.effects,
@@ -68,9 +69,9 @@ class Checker {
     }
     for (const declaration of program.declarations) {
       if (declaration.kind === "typeDeclaration") {
-        this.validateType(declaration.body, new Set(declaration.parameters.map(({ name }) => name)));
+        validateType(this.aliases, this.capabilities, declaration.body, new Set(declaration.parameters.map(({ name }) => name)));
       } else if (declaration.kind === "capabilityDeclaration") {
-        this.validateCapabilityEntries(declaration.entries, new Set());
+        validateCapabilityEntries(this.aliases, this.capabilities, declaration.entries, new Set());
       }
     }
     const functions = program.declarations.filter((declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration");
@@ -87,8 +88,8 @@ class Checker {
     const types = new Set(declaration.typeParameters.map(({ name }) => name));
     validateEffects(this.capabilities, declaration.effects);
     const capabilityVariables = new Set(capabilityMap(declaration.effects).keys());
-    for (const parameter of declaration.parameters) {this.validateType(parameter.type, types, capabilityVariables);}
-    this.validateType(declaration.result, types, capabilityVariables);
+    for (const parameter of declaration.parameters) {validateType(this.aliases, this.capabilities, parameter.type, types, capabilityVariables);}
+    validateType(this.aliases, this.capabilities, declaration.result, types, capabilityVariables);
     if (!isComputation(this.aliases, declaration.result)) {fail(declaration.result.loc, "a function result must be a computation type");}
     const values = new Map(this.functions);
     for (const parameter of declaration.parameters) {
@@ -124,113 +125,6 @@ class Checker {
     this.functions.set(declaration.name, declaration.typeParameters.length === 0
       ? signature
       : { kind: "forall", parameters: declaration.typeParameters, body: signature, loc: declaration.loc });
-  }
-
-  private validateTypeParameters(parameters: readonly TypeParameter[]): void {
-    const names = new Set<string>();
-    for (const parameter of parameters) {
-      if (names.has(parameter.name)) {fail(parameter.loc, `duplicate type parameter '${parameter.name}'`);}
-      names.add(parameter.name);
-      if (parameter.kindAnnotation !== undefined && parameter.kindAnnotation !== "*") {
-        fail(parameter.loc, `unsupported kind annotation '${parameter.kindAnnotation}'; v0.1-pre-bootstrap supports only '*'`);
-      }
-    }
-  }
-
-  private validateCapabilityEntries(entries: readonly BundleTypeEntry[], variables: ReadonlySet<string>): void {
-    const tags = new Set<string>();
-    for (const entry of entries) {
-      if (tags.has(entry.tag)) {fail(entry.loc, `duplicate operation '${entry.tag}'`);}
-      tags.add(entry.tag);
-      this.validateType(entry.type, variables);
-      const type = normalize(this.aliases, entry.type);
-      if (type.kind !== "function" && type.kind !== "forall") {fail(entry.loc, "capability operations must have function types");}
-    }
-  }
-
-  private validateType(type: Type, variables: ReadonlySet<string>, capabilityVariables: ReadonlySet<string> = new Set<string>()): void {
-    switch (type.kind) {
-      case "tag": { return;
-      }
-      case "tuple":
-      case "union": {
-        for (const item of type.items) {this.validateType(item, variables, capabilityVariables);}
-        return;
-      }
-      case "name": {
-        if (type.name === "Int" || type.name === "String" || type.name === "$never" || variables.has(type.name)) {
-          if (type.args.length > 0) {fail(type.loc, `type '${type.name}' does not take arguments`);}
-          return;
-        }
-        const alias = this.aliases.get(type.name);
-        if (alias === undefined) {fail(type.loc, `unknown type '${type.name}'`);}
-        if (alias.parameters.length !== type.args.length) {
-          fail(type.loc, `type '${type.name}' expects ${alias.parameters.length} argument(s), found ${type.args.length}`);
-        }
-        for (const argument of type.args) {this.validateType(argument, variables, capabilityVariables);}
-        return;
-      }
-      case "mu": {
-        const nested = new Set(variables);
-        nested.add(type.name);
-        this.validateType(type.body, nested, capabilityVariables);
-        return;
-      }
-      case "thunk": {
-        validateEffects(this.capabilities, type.effects);
-        this.validateType(type.computation, variables, capabilityVariables);
-        if (!isComputation(this.aliases, type.computation)) {fail(type.loc, "thunk requires a computation type");}
-        for (const capture of type.captures) {
-          if (!capabilityVariables.has(capture)) {fail(type.loc, `capability variable '${capture}' in capture set is not in scope`);}
-        }
-        return;
-      }
-      case "return": {
-        this.validateType(type.value, variables, capabilityVariables);
-        if (isComputation(this.aliases, type.value)) {fail(type.value.loc, "return requires a value type");}
-        return;
-      }
-      case "function": {
-        validateEffects(this.capabilities, type.effects);
-        const nestedCapabilities = new Set(capabilityVariables);
-        for (const effect of type.effects) {if (effect.kind === "capability" && effect.name !== undefined) {nestedCapabilities.add(effect.name);}}
-        for (const parameter of type.parameters) {
-          this.validateType(parameter, variables, nestedCapabilities);
-          const normalizedParameter = normalize(this.aliases, parameter);
-          if (normalizedParameter.kind === "return" || normalizedParameter.kind === "handler") {fail(parameter.loc, "function parameters must be value types");}
-        }
-        this.validateType(type.result, variables, nestedCapabilities);
-        if (!isComputation(this.aliases, type.result)) {fail(type.result.loc, "function result must be a computation type");}
-        return;
-      }
-      case "forall": {
-        this.validateTypeParameters(type.parameters);
-        const nested = new Set(variables);
-        for (const parameter of type.parameters) {nested.add(parameter.name);}
-        this.validateType(type.body, nested, capabilityVariables);
-        if (!isComputation(this.aliases, type.body)) {fail(type.body.loc, "forall must quantify a computation type");}
-        return;
-      }
-      case "bundle": {
-        for (const entry of type.entries) {
-          this.validateType(entry.type, variables, capabilityVariables);
-          const normalized = normalize(this.aliases, entry.type);
-          if (normalized.kind !== "function" && normalized.kind !== "forall") {
-            fail(entry.loc, "bundle entries must have function types");
-          }
-        }
-        return;
-      }
-      case "handler": {
-        this.validateType(type.result, variables, capabilityVariables);
-        if (isComputation(this.aliases, type.result)) {fail(type.result.loc, "handler result must be a value type");}
-        validateEffects(this.capabilities, type.effects);
-        for (const capability of type.capabilities) {if (!this.capabilities.has(capability)) {fail(type.loc, `unknown capability '${capability}'`);}}
-        for (const capture of type.captures) {
-          if (!capabilityVariables.has(capture)) {fail(type.loc, `capability variable '${capture}' in capture set is not in scope`);}
-        }
-      }
-    }
   }
 
   private infer(expression: Expr, context: CheckContext, expected?: Type, tail = false, position: ValuePosition = "general"): Type {
@@ -324,7 +218,7 @@ class Checker {
         return { kind: "return", value: { kind: "tuple", items: [], loc: expression.loc }, loc: expression.loc };
       }
       case "assert": {
-        this.validateType(expression.type, context.types, new Set(context.capabilities.keys()));
+        validateType(this.aliases, this.capabilities, expression.type, context.types, new Set(context.capabilities.keys()));
         const actual = this.infer(expression.value, context, expression.type, tail, position);
         requireAssignable(this.aliases, actual, expression.type, expression.loc);
         return expression.type;
@@ -419,7 +313,7 @@ class Checker {
         return { kind: "bundle", entries, loc: expression.loc };
       }
       case "handler": {
-        this.validateType(expression.result, context.types, new Set(context.capabilities.keys()));
+        validateType(this.aliases, this.capabilities, expression.result, context.types, new Set(context.capabilities.keys()));
         if (isComputation(this.aliases, expression.result)) {fail(expression.result.loc, "handler result must be a value type");}
         const requiredEffects = new Map<string, EffectReference>();
         for (const implementation of expression.capabilities) {
@@ -458,13 +352,13 @@ class Checker {
         return { kind: "handler", result: expression.result, effects: [...requiredEffects.values()], capabilities, captures, loc: expression.loc };
       }
       case "function": {
-        this.validateTypeParameters(expression.typeParameters);
+        validateTypeParameters(expression.typeParameters);
         const nestedTypes = new Set(context.types);
         for (const parameter of expression.typeParameters) {nestedTypes.add(parameter.name);}
         validateEffects(this.capabilities, expression.effects);
         const nestedCapabilities = new Set(capabilityMap(expression.effects).keys());
-        for (const parameter of expression.parameters) {this.validateType(parameter.type, nestedTypes, nestedCapabilities);}
-        this.validateType(expression.result, nestedTypes, nestedCapabilities);
+        for (const parameter of expression.parameters) {validateType(this.aliases, this.capabilities, parameter.type, nestedTypes, nestedCapabilities);}
+        validateType(this.aliases, this.capabilities, expression.result, nestedTypes, nestedCapabilities);
         const nestedValues = new Map(context.values);
         for (const parameter of expression.parameters) {nestedValues.set(parameter.name, parameter.type);}
         const capabilities = context.allowFunctionAbort
@@ -509,7 +403,7 @@ class Checker {
       case "match": { return this.inferMatch(expression, context, expected, tail);
       }
       case "join": {
-        for (const parameter of expression.parameters) {this.validateType(parameter.type, context.types, new Set(context.capabilities.keys()));}
+        for (const parameter of expression.parameters) {validateType(this.aliases, this.capabilities, parameter.type, context.types, new Set(context.capabilities.keys()));}
         const joins = new Map(context.joins);
         const join: JoinInfo = { parameters: expression.parameters, result: expected };
         joins.set(expression.name, join);
