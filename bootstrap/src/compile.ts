@@ -1,5 +1,5 @@
 import { extname } from "node:path";
-import { check, checkLmir } from "./check.ts";
+import { check, checkLmir } from "#src/typing/program.ts";
 import { lower } from "./lower.ts";
 import { parse, parseLmir } from "./parse.ts";
 import type { Program } from "./syntax.ts";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { check } from "#src/check.ts";
+import { check } from "#src/typing/program.ts";
 import { emit } from "#src/emit.ts";
 import { parse } from "#src/parse.ts";
 import { io } from "#runtime/io.ts";

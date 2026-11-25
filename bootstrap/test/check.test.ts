@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { check } from "#src/check.ts";
+import { check } from "#src/typing/program.ts";
 import { parse } from "#src/parse.ts";
 
 test("check accepts aliases, mu roll/unroll, bundles, and mutual top-level recursion", async () => {
