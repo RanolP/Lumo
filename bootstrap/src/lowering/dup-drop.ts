@@ -1,14 +1,14 @@
-import type { Expr, Loc } from "#src/syntax.ts";
-import { sortOf } from "#src/syntax.ts";
+import type { Comput, Loc, Value } from "#src/syntax.ts";
+import { expectValue, isValue } from "#src/syntax.ts";
 import { renameFreeValue, freeNames as scopeFreeNames } from "#src/scope/traverse.ts";
 
 interface Copy { readonly copy: string; readonly loc: Loc }
 
-const capturedBy = (current: Extract<Expr, { kind: "thunk" | "function" }>, name: string): boolean =>
+const capturedBy = (current: Extract<Value | Comput, { kind: "thunk" | "function" }>, name: string): boolean =>
   scopeFreeNames(current.body, { values: current.kind === "function" ? current.parameters.map((parameter) => parameter.name) : [] }).values.includes(name);
 
-const count = (current: Expr, name: string): number => {
-  const sum = (items: readonly Expr[]): number => items.reduce((total, item) => total + count(item, name), 0);
+const count = (current: Value | Comput, name: string): number => {
+  const sum = (items: readonly (Value | Comput)[]): number => items.reduce((total, item) => total + count(item, name), 0);
   switch (current.kind) {
     case "name": { return current.name === name ? 1 : 0;
     }
@@ -37,20 +37,20 @@ const count = (current: Expr, name: string): number => {
   }
 };
 
-const dupLet = (name: string, copy: string, loc: Loc, body: Expr): Expr => ({ kind: "let", name: copy, value: { kind: "dup", value: { kind: "name", name, loc }, loc }, body, loc });
+const dupLet = (name: string, copy: string, loc: Loc, body: Comput): Comput => ({ kind: "let", name: copy, value: { kind: "dup", value: { kind: "name", name, loc }, loc }, body, loc });
 
-const list = (items: readonly Expr[], name: string, after: number, each: (item: Expr, itemAfter: number) => Expr): Expr[] =>
+const list = <Item extends Value | Comput>(items: readonly Item[], name: string, after: number, each: (item: Item, itemAfter: number) => Item): Item[] =>
   items.map((item, index) => each(item, after + items.slice(index + 1).reduce((total, later) => total + count(later, name), 0)));
 
-const bindCopies = (name: string, copies: readonly Copy[], node: Expr): Expr => {
+const bindCopies = (name: string, copies: readonly Copy[], node: Comput): Comput => {
   let result = node;
   for (const { copy, loc } of copies.toReversed()) {result = dupLet(name, copy, loc, result);}
   return result;
 };
 
-export const freeNames = (expression: Expr, globals: ReadonlySet<string>, bound: ReadonlySet<string> = new Set<string>()): Set<string> => new Set(scopeFreeNames(expression, { values: bound }).values.filter((name) => !globals.has(name)));
+export const freeNames = (expression: Value | Comput, globals: ReadonlySet<string>, bound: ReadonlySet<string> = new Set<string>()): Set<string> => new Set(scopeFreeNames(expression, { values: bound }).values.filter((name) => !globals.has(name)));
 
-export const sequenceDrop = (body: Expr, name: string): Expr => ({
+export const sequenceDrop = (body: Comput, name: string): Comput => ({
   kind: "let",
   name: "_",
   value: { kind: "drop", value: { kind: "name", name, loc: body.loc }, loc: body.loc },
@@ -59,8 +59,8 @@ export const sequenceDrop = (body: Expr, name: string): Expr => ({
 });
 
 // A let is a computation, so copies made inside a value are bound by the nearest enclosing computation, before it runs.
-export const manage = (expression: Expr, names: readonly string[], fresh: () => string): Expr => {
-  const transformValue = (current: Expr, name: string, after: number, copies: Copy[]): Expr => {
+export const manage = (expression: Comput, names: readonly string[], fresh: () => string): Comput => {
+  const transformValue = (current: Value, name: string, after: number, copies: Copy[]): Value => {
     switch (current.kind) {
       case "name": {
         if (current.name !== name || after === 0) {return current;}
@@ -78,18 +78,15 @@ export const manage = (expression: Expr, names: readonly string[], fresh: () => 
       case "roll": case "unroll": case "assert": { return { ...current, value: transformValue(current.value, name, after, copies) };}
       case "tuple": { return { ...current, items: list(current.items, name, after, (item, itemAfter) => transformValue(item, name, itemAfter, copies)) };
       }
-      case "force": case "return": case "dup": case "drop": case "call": case "bundleAccess": case "bundle": case "function":
-      case "perform": case "let": case "match": case "join": case "jump": case "handler": case "with": case "abort": { throw new Error(`internal error: ${current.kind} is not a value`); }
     }
   };
-  const transform = (current: Expr, name: string, after: number): Expr => {
+  const transform = (current: Comput, name: string, after: number): Comput => {
     const copies: Copy[] = [];
-    const value = (child: Expr, childAfter: number): Expr => transformValue(child, name, childAfter, copies);
-    const either = (child: Expr, childAfter: number): Expr => sortOf(child) === "value" ? value(child, childAfter) : transform(child, name, childAfter);
-    const computation = (child: Expr, childAfter: number): Expr => transform(child, name, childAfter);
-    const node = ((): Expr => {
+    const value = (child: Value, childAfter: number): Value => transformValue(child, name, childAfter, copies);
+    const either = (child: Value | Comput, childAfter: number): Value | Comput => isValue(child) ? value(child, childAfter) : transform(child, name, childAfter);
+    const computation = (child: Comput, childAfter: number): Comput => transform(child, name, childAfter);
+    const node = ((): Comput => {
       switch (current.kind) {
-        case "name": case "tag": case "tuple": case "thunk": case "roll": case "unroll": { throw new Error(`internal error: ${current.kind} is not a computation`); }
         case "dup": { return current;}
         case "function": {
           if (!capturedBy(current, name) || after === 0) {return current;}
@@ -99,8 +96,8 @@ export const manage = (expression: Expr, names: readonly string[], fresh: () => 
         case "force": case "return": case "drop": case "abort": { return { ...current, value: value(current.value, after) };}
         case "assert": { return { ...current, value: computation(current.value, after) };}
         case "call": {
-          const items = list([current.callee, ...current.arguments], name, after, either);
-          return { ...current, callee: items[0] ?? current.callee, arguments: items.slice(1) };
+          const items = list<Value | Comput>([current.callee, ...current.arguments], name, after, either);
+          return { ...current, callee: items[0] ?? current.callee, arguments: items.slice(1).map((argument) => expectValue(argument)) };
         }
         case "perform": case "jump": { return { ...current, arguments: list(current.arguments, name, after, value) };}
         case "bundleAccess": { return { ...current, bundle: computation(current.bundle, after) };

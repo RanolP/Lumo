@@ -1,5 +1,5 @@
-import type { BundleEntry, BundleTypeEntry, CapabilityArgument, CapabilityDeclaration, Declaration, EffectReference, Expr, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Pattern, Program, Sort, Type, TypeDeclaration, TypeParameter, WithCapability } from "./syntax.ts";
-import { sortOf } from "./syntax.ts";
+import type { BundleEntry, BundleTypeEntry, CapabilityArgument, CapabilityDeclaration, Comput, Declaration, EffectReference, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Pattern, Program, Type, TypeDeclaration, TypeParameter, Value, WithCapability } from "./syntax.ts";
+import { isValue } from "./syntax.ts";
 
 interface Token {
   kind: "identifier" | "valueIdentifier" | "tag" | "symbol" | "eof";
@@ -17,11 +17,14 @@ export class LtirSyntaxError extends Error {
   }
 }
 
-const requireSort = (expression: Expr, sort: Sort, slot: string, loc: Loc): Expr => {
-  if (sortOf(expression) === sort) {return expression;}
-  throw new LtirSyntaxError(loc, sort === "value"
-    ? `expected a value for ${slot}, found a computation; bind it with 'let' first`
-    : `expected a computation for ${slot}, found a value; write 'return <value>'`);
+const asValue = (term: Value | Comput, slot: string, loc: Loc): Value => {
+  if (isValue(term)) {return term;}
+  throw new LtirSyntaxError(loc, `expected a value for ${slot}, found a computation; bind it with 'let' first`);
+};
+
+const asComput = (term: Value | Comput, slot: string, loc: Loc): Comput => {
+  if (!isValue(term)) {return term;}
+  throw new LtirSyntaxError(loc, `expected a computation for ${slot}, found a value; write 'return <value>'`);
 };
 
 const lex = (source: string): Token[] => {
@@ -153,14 +156,14 @@ class Parser {
     return new LtirSyntaxError(this.current().loc, message);
   }
 
-  private parseValue(slot: string): Expr {
+  private parseValue(slot: string): Value {
     const { loc } = this.current();
-    return requireSort(this.parseExpression(), "value", slot, loc);
+    return asValue(this.parseExpression(), slot, loc);
   }
 
-  private parseComput(slot: string): Expr {
+  private parseComput(slot: string): Comput {
     const { loc } = this.current();
-    return requireSort(this.parseExpression(), "computation", slot, loc);
+    return asComput(this.parseExpression(), slot, loc);
   }
 
   private parseTypeParameters(): TypeParameter[] {
@@ -417,14 +420,15 @@ class Parser {
     return capabilities;
   }
 
-  private parseExpression(): Expr {
+  private parseExpression(): Value | Comput {
     const expression = this.parseControlExpression();
     if (!this.at(":")) {return expression;}
     const start = this.take(":");
-    return { kind: "assert", value: expression, type: this.parseType(), loc: start.loc };
+    const type = this.parseType();
+    return isValue(expression) ? { kind: "assert", value: expression, type, loc: start.loc } : { kind: "assert", value: expression, type, loc: start.loc };
   }
 
-  private parseControlExpression(): Expr {
+  private parseControlExpression(): Value | Comput {
     const start = this.current();
     if (this.at("let")) {
       this.take();
@@ -456,7 +460,7 @@ class Parser {
     return this.parsePostfixExpression();
   }
 
-  private parseWith(): Expr {
+  private parseWith(): Comput {
     const start = this.take("with");
     const bindings: WithCapability[] = [];
     if (this.at("{")) {
@@ -477,9 +481,9 @@ class Parser {
     return { kind: "with", bindings, handler, body: this.parseComput("the with body"), loc: start.loc };
   }
 
-  private parsePostfixExpression(): Expr {
+  private parsePostfixExpression(): Value | Comput {
     const { loc } = this.current();
-    let expression = this.parsePrimaryExpression();
+    let expression: Value | Comput = this.parsePrimaryExpression();
     let typeArguments: Type[] = [];
     while (true) {
       if (this.at("[")) {
@@ -493,7 +497,7 @@ class Parser {
         this.take("]");
       } else if (this.current().kind === "tag") {
         const tag = this.take();
-        expression = { kind: "bundleAccess", bundle: requireSort(expression, "computation", "the bundle access target", loc), tag: tag.text, loc: tag.loc };
+        expression = { kind: "bundleAccess", bundle: asComput(expression, "the bundle access target", loc), tag: tag.text, loc: tag.loc };
       } else if (this.at("(")) {
         expression = { kind: "call", callee: expression, typeArguments, capabilityArguments: [], arguments: this.parseArguments("a call argument"), loc: expression.loc };
         typeArguments = [];
@@ -502,7 +506,7 @@ class Parser {
         expression = { kind: "call", callee: expression, typeArguments, capabilityArguments, arguments: this.parseArguments("a call argument"), loc: expression.loc };
         typeArguments = [];
       } else if (this.at("match")) {
-        expression = this.parseMatch(requireSort(expression, "value", "the match scrutinee", loc));
+        expression = this.parseMatch(asValue(expression, "the match scrutinee", loc));
       } else {
         break;
       }
@@ -518,7 +522,7 @@ class Parser {
       const name = this.identifier();
       this.take(":");
       const capability = this.parseCapabilityVariable();
-      arguments_.push({ name: name.text, value: { kind: "name", name: capability.text, loc: capability.loc }, loc: name.loc });
+      arguments_.push({ name: name.text, capability: capability.text, loc: name.loc });
       if (!this.at(",")) {break;}
       this.take(",");
     }
@@ -535,9 +539,9 @@ class Parser {
     return capability;
   }
 
-  private parseArguments(slot: string): Expr[] {
+  private parseArguments(slot: string): Value[] {
     this.take("(");
-    const args: Expr[] = [];
+    const args: Value[] = [];
     while (!this.at(")")) {
       args.push(this.parseValue(slot));
       if (!this.at(",")) {break;}
@@ -547,7 +551,7 @@ class Parser {
     return args;
   }
 
-  private parseMatch(value: Expr): Expr {
+  private parseMatch(value: Value): Comput {
     const start = this.take("match");
     this.take("{");
     const cases: MatchCase[] = [];
@@ -584,17 +588,18 @@ class Parser {
     return { kind: "capturePattern", name: name.text, loc: name.loc };
   }
 
-  private parsePrimaryExpression(): Expr {
+  private parsePrimaryExpression(): Value | Comput {
     const token = this.current();
     const unary = new Set(["thunk", "roll", "unroll", "force", "return", "dup", "drop"]);
     if (unary.has(token.text)) {
       if (this.lmir && (token.text === "dup" || token.text === "drop")) {throw this.error(`${token.text} is not part of LMIR`);}
       this.take();
       const { loc } = this.current();
-      const value = requireSort(this.parsePostfixExpression(), token.text === "thunk" ? "computation" : "value", `the ${token.text} operand`, loc);
+      const operand = this.parsePostfixExpression();
+      const slot = `the ${token.text} operand`;
+      if (token.text === "thunk") {return { kind: "thunk", body: asComput(operand, slot, loc), loc: token.loc };}
+      const value = asValue(operand, slot, loc);
       switch (token.text) {
-        case "thunk": { return { kind: "thunk", body: value, loc: token.loc };
-        }
         case "roll": { return { kind: "roll", value, loc: token.loc };
         }
         case "unroll": { return { kind: "unroll", value, loc: token.loc };
@@ -625,7 +630,7 @@ class Parser {
     }
     if (this.at("(")) {
       this.take();
-      const items: Expr[] = [];
+      const items: Value[] = [];
       while (!this.at(")")) {
         items.push(this.parseValue("a tuple item"));
         if (!this.at(",")) {break;}
@@ -644,7 +649,7 @@ class Parser {
     return { kind: "name", name: name.text, loc: name.loc };
   }
 
-  private parseBundle(): Expr {
+  private parseBundle(): Comput {
     const start = this.take("bundle");
     this.take("{");
     const entries: BundleEntry[] = [];
@@ -659,7 +664,7 @@ class Parser {
     return { kind: "bundle", entries, loc: start.loc };
   }
 
-  private parseHandler(): Expr {
+  private parseHandler(): Comput {
     const start = this.take("handler");
     this.take("[");
     const result = this.parseType();
@@ -686,7 +691,7 @@ class Parser {
     return { kind: "handler", result, capabilities, loc: start.loc };
   }
 
-  private parseFunctionExpression(): Expr {
+  private parseFunctionExpression(): Comput {
     const start = this.take("fn");
     if (this.current().kind === "identifier") {this.take();}
     const typeParameters = this.parseTypeParameters();

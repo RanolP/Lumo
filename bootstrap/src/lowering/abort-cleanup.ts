@@ -1,65 +1,76 @@
-import type { Expr } from "#src/syntax.ts";
+import type { Comput, Value } from "#src/syntax.ts";
+import { isValue } from "#src/syntax.ts";
 import { patternNames } from "#src/scope/traverse.ts";
 import { freeNames, sequenceDrop } from "#src/lowering/dup-drop.ts";
 
-export const addAbortCleanup = (expression: Expr, names: readonly string[], globals: ReadonlySet<string>): Expr => {
-  const visit = (current: Expr, state: Set<string>): Expr => {
-    const consume = (name: string): void => { state.delete(name); };
-    const owed = (): string[] => [...state];
+export const addAbortCleanup = (expression: Comput, names: readonly string[], globals: ReadonlySet<string>): Comput => {
+  type Visit = (body: Comput, state: Set<string>) => Comput;
+  // The computation visitor is passed in because closures and values recurse back into it.
+  const closureBody = (body: Comput, parameters: readonly string[], state: Set<string>, visit: Visit): Comput => {
+    const captures = [...freeNames(body, globals, new Set(parameters))].filter((name) => state.has(name));
+    for (const name of captures) {state.delete(name);}
+    return visit(body, new Set([...parameters, ...captures].filter((name) => name !== "_")));
+  };
+  const visitValue = (current: Value, state: Set<string>, visit: Visit): Value => {
     switch (current.kind) {
-      case "name": { consume(current.name); return current;
+      case "name": { state.delete(current.name); return current;
       }
       case "tag": { return current;
       }
-      case "tuple": { return { ...current, items: current.items.map((item) => visit(item, state)) };
+      case "tuple": { return { ...current, items: current.items.map((item) => visitValue(item, state, visit)) };
       }
-      case "thunk": case "function": {
-        const parameters = current.kind === "function" ? current.parameters.map(({ name }) => name) : [];
-        const captures = [...freeNames(current.body, globals, new Set(parameters))].filter((name) => state.has(name));
-        for (const name of captures) {consume(name);}
-        const body = visit(current.body, new Set([...parameters, ...captures].filter((name) => name !== "_")));
-        return { ...current, body };
+      case "thunk": { return { ...current, body: closureBody(current.body, [], state, visit) };
       }
-      case "roll": case "unroll": case "return": case "drop": case "assert": {
-        return { ...current, value: visit(current.value, state) };
+      case "roll": case "unroll": case "assert": { return { ...current, value: visitValue(current.value, state, visit) };
+      }
+    }
+  };
+  const visitComput = (current: Comput, state: Set<string>): Comput => {
+    const owed = (): string[] => [...state];
+    switch (current.kind) {
+      case "function": { return { ...current, body: closureBody(current.body, current.parameters.map(({ name }) => name), state, visitComput) };
+      }
+      case "return": case "drop": { return { ...current, value: visitValue(current.value, state, visitComput) };
+      }
+      case "assert": { return { ...current, value: visitComput(current.value, state) };
       }
       case "force": {
-        const value = visit(current.value, state);
+        const value = visitValue(current.value, state, visitComput);
         return { ...current, value, abortOwed: current.mayAbort ? owed() : undefined };
       }
       case "dup": { return current;
       }
       case "call": {
-        const callee = visit(current.callee, state);
-        const arguments_ = current.arguments.map((argument) => visit(argument, state));
+        const callee = isValue(current.callee) ? visitValue(current.callee, state, visitComput) : visitComput(current.callee, state);
+        const arguments_ = current.arguments.map((argument) => visitValue(argument, state, visitComput));
         return { ...current, callee, arguments: arguments_, abortOwed: current.mayAbort ? owed() : undefined };
       }
       case "perform": {
-        const arguments_ = current.arguments.map((argument) => visit(argument, state));
+        const arguments_ = current.arguments.map((argument) => visitValue(argument, state, visitComput));
         return { ...current, arguments: arguments_, abortOwed: current.mayAbort ? owed() : undefined };
       }
-      case "bundleAccess": { return { ...current, bundle: visit(current.bundle, state) };
+      case "bundleAccess": { return { ...current, bundle: visitComput(current.bundle, state) };
       }
-      case "bundle": { return { ...current, entries: current.entries.map((entry) => ({ ...entry, value: visit(entry.value, state) })) };
+      case "bundle": { return { ...current, entries: current.entries.map((entry) => ({ ...entry, value: visitComput(entry.value, state) })) };
       }
-      case "handler": { return { ...current, capabilities: current.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: visit(entry.value, state) })) })) };
+      case "handler": { return { ...current, capabilities: current.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: visitComput(entry.value, state) })) })) };
       }
       case "let": {
-        const value = visit(current.value, state);
-        if (current.name === "_") {return { ...current, value, body: visit(current.body, state) };}
+        const value = visitComput(current.value, state);
+        if (current.name === "_") {return { ...current, value, body: visitComput(current.body, state) };}
         state.add(current.name);
-        const body = visit(current.body, state);
+        const body = visitComput(current.body, state);
         state.delete(current.name);
         return { ...current, value, body };
       }
       case "match": {
-        const value = visit(current.value, state);
+        const value = visitValue(current.value, state, visitComput);
         let result: Set<string> | undefined;
         const cases = current.cases.map((matchCase) => {
           const branch = new Set(state);
           const bound = patternNames(matchCase.pattern).filter((name) => name !== "_");
           for (const name of bound) {branch.add(name);}
-          const body = visit(matchCase.body, branch);
+          const body = visitComput(matchCase.body, branch);
           for (const name of bound) {branch.delete(name);}
           result ??= branch;
           return { ...matchCase, body };
@@ -72,16 +83,16 @@ export const addAbortCleanup = (expression: Expr, names: readonly string[], glob
       }
       case "join": {
         const parameters = current.parameters.map(({ name }) => name).filter((name) => name !== "_");
-        const joinBody = visit(current.joinBody, new Set(parameters));
-        return { ...current, joinBody, body: visit(current.body, state) };
+        const joinBody = visitComput(current.joinBody, new Set(parameters));
+        return { ...current, joinBody, body: visitComput(current.body, state) };
       }
-      case "jump": { return { ...current, arguments: current.arguments.map((argument) => visit(argument, state)) };
+      case "jump": { return { ...current, arguments: current.arguments.map((argument) => visitValue(argument, state, visitComput)) };
       }
-      case "with": { return { ...current, handler: visit(current.handler, state), body: visit(current.body, state) };
+      case "with": { return { ...current, handler: visitComput(current.handler, state), body: visitComput(current.body, state) };
       }
       case "abort": {
-        const value = visit(current.value, state);
-        let body: Expr = { ...current, value };
+        const value = visitValue(current.value, state, visitComput);
+        let body: Comput = { ...current, value };
         const drops = owed();
         for (const name of drops.reverse()) {body = sequenceDrop(body, name);}
         state.clear();
@@ -89,5 +100,5 @@ export const addAbortCleanup = (expression: Expr, names: readonly string[], glob
       }
     }
   };
-  return visit(expression, new Set(names.filter((name) => name !== "_")));
+  return visitComput(expression, new Set(names.filter((name) => name !== "_")));
 };

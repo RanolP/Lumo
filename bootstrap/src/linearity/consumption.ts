@@ -1,9 +1,9 @@
-import type { Expr, Loc } from "#src/syntax.ts";
+import type { Comput, Loc, Value } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { usage } from "#src/linearity/usage.ts";
 import { childrenOf, patternNames } from "#src/scope/traverse.ts";
 
-export const checkConsumptionOrder = (expression: Expr, names: readonly string[], globals: ReadonlySet<string>): void => {
+export const checkConsumptionOrder = (expression: Value | Comput, names: readonly string[], globals: ReadonlySet<string>): void => {
   const state = new Map(names.map((name) => [name, 1]));
   const requireConsumed = (name: string, loc: Loc, current: ReadonlyMap<string, number>): void => {
     if ((current.get(name) ?? 0) > 0) {fail(loc, `linear value '${name}' is never consumed`);}
@@ -14,7 +14,7 @@ export const checkConsumptionOrder = (expression: Expr, names: readonly string[]
     if (available < 1) {fail(loc, `linear value '${name}' used after it was consumed`);}
     current.set(name, available - 1);
   };
-  const visit = (currentExpression: Expr, current: Map<string, number>): void => {
+  const visit = (currentExpression: Value | Comput, current: Map<string, number>): void => {
     switch (currentExpression.kind) {
       case "name": { consume(currentExpression.name, currentExpression.loc, current); return;
       }
@@ -87,8 +87,8 @@ export const checkConsumptionOrder = (expression: Expr, names: readonly string[]
       }
       case "tag": case "tuple": case "roll": case "unroll": case "force": case "return": case "drop": case "assert": case "call":
       case "perform": case "bundleAccess": case "bundle": case "handler": case "jump": case "with": {
-        // None of the remaining kinds bind values; capability arguments carry no linear values.
-        for (const child of childrenOf(currentExpression)) {if (child.sort !== "capability") {visit(child.node, current);}}
+        // None of the remaining kinds bind values.
+        for (const child of childrenOf(currentExpression)) {visit(child.node, current);}
       }
     }
   };

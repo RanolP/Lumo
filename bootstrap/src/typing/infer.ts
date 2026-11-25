@@ -1,4 +1,4 @@
-import type { CapabilityReference, EffectReference, Expr, Pattern, Type } from "#src/syntax.ts";
+import type { CapabilityReference, Comput, EffectReference, Pattern, Type, Value } from "#src/syntax.ts";
 import { capabilityMap, effectRowSet, effectSet, sameEffect, validateEffects } from "#src/effects/reference.ts";
 import { freeNames } from "#src/scope/traverse.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
@@ -29,7 +29,7 @@ const patternBindings = (environment: Environment, pattern: Pattern, type: Type,
   return visit(pattern, type) ? { index, bindings } : undefined;
 };
 
-const inferMatch = (environment: Environment, expression: Extract<Expr, { kind: "match" }>, context: CheckContext, expected: Type | undefined, tail: boolean): Type => {
+const inferMatch = (environment: Environment, expression: Extract<Comput, { kind: "match" }>, context: CheckContext, expected: Type | undefined, tail: boolean): Type => {
   const source = normalize(environment.aliases, infer(environment, expression.value, context));
   const variants = source.kind === "union" ? source.items : [source];
   const covered = new Set<number>();
@@ -57,7 +57,7 @@ const inferMatch = (environment: Environment, expression: Extract<Expr, { kind: 
   return result;
 };
 
-export const infer = (environment: Environment, expression: Expr, context: CheckContext, expected?: Type, tail = false, position: ValuePosition = "general"): Type => {
+export const infer = (environment: Environment, expression: Value | Comput, context: CheckContext, expected?: Type, tail = false, position: ValuePosition = "general"): Type => {
   switch (expression.kind) {
     case "name": {
       const type = context.values.get(expression.name);
@@ -179,10 +179,9 @@ export const infer = (environment: Environment, expression: Expr, context: Check
       for (const parameter of named) {
         const argument = expression.capabilityArguments.find(({ name }) => name === parameter.name);
         if (argument === undefined) {fail(expression.loc, `missing named capability argument '${parameter.name}'`);}
-        if (argument.value.kind !== "name") {fail(argument.loc, "a named capability argument must be a capability variable");}
-        const capability = context.capabilities.get(argument.value.name);
-        if (capability === undefined) {fail(argument.loc, `unknown capability variable '${argument.value.name}'`);}
-        if (capability !== parameter.capability) {fail(argument.loc, `capability '${argument.value.name}' has type ${capability}, expected ${parameter.capability}`);}
+        const capability = context.capabilities.get(argument.capability);
+        if (capability === undefined) {fail(argument.loc, `unknown capability variable '${argument.capability}'`);}
+        if (capability !== parameter.capability) {fail(argument.loc, `capability '${argument.capability}' has type ${capability}, expected ${parameter.capability}`);}
       }
       expression.arguments.forEach((argument, index) => {
         const parameter = element(callee.parameters, index, expression.loc);

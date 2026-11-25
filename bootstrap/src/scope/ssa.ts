@@ -1,4 +1,4 @@
-import type { Expr, FunctionDeclaration, Loc } from "#src/syntax.ts";
+import type { Comput, FunctionDeclaration, Loc, Value } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { childrenOf } from "#src/scope/traverse.ts";
 
@@ -8,7 +8,7 @@ export const validateSsaNames = (declaration: FunctionDeclaration, globals: Read
     if (scope.has(name)) {fail(loc, `name '${name}' is already bound; LTIR names are SSA`);}
     scope.add(name);
   };
-  const visit = (expression: Expr, scope: ReadonlySet<string>, dupAllowed = false): void => {
+  const visit = (expression: Value | Comput, scope: ReadonlySet<string>, dupAllowed = false): void => {
     if (expression.kind === "dup" && !dupAllowed) {fail(expression.loc, "dup must bind its copy to a fresh name");}
     for (const child of childrenOf(expression)) {
       const nested = new Set(scope);

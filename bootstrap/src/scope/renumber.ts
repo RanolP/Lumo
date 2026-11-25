@@ -1,16 +1,16 @@
-import type { Expr, FunctionDeclaration } from "#src/syntax.ts";
+import type { Comput, FunctionDeclaration, Value } from "#src/syntax.ts";
+import { expectComput } from "#src/syntax.ts";
 import { mapChildren } from "#src/scope/traverse.ts";
 
 type MapChildrenMapper = Parameters<typeof mapChildren>[1];
 type Child = Parameters<MapChildrenMapper>[0];
-type Sort = Child["sort"];
 
 interface State {
   highest: number;
 }
 
 interface RenameBindersOptions { child: Child; level: number; names: Map<string, string>; state: State }
-interface VisitOptions { readonly node: Expr; readonly scope: ReadonlyMap<string, string>; readonly level: number; readonly sort: Sort }
+interface VisitOptions { readonly node: Value | Comput; readonly scope: ReadonlyMap<string, string>; readonly level: number }
 
 const renamedBinders = ({ child, level, names, state }: RenameBindersOptions): readonly string[] => {
   let next = level;
@@ -42,16 +42,16 @@ export const renumberValues = (declaration: FunctionDeclaration): { declaration:
     names.set(parameter.name, name);
     return { ...parameter, name };
   });
-  const visit = ({ node, scope, level, sort }: VisitOptions): Expr => {
+  const visit = ({ node, scope, level }: VisitOptions): Value | Comput => {
     if (node.kind === "name") {
-      return sort === "capability" ? node : { ...node, name: scope.get(node.name) ?? node.name };
+      return { ...node, name: scope.get(node.name) ?? node.name };
     }
     return mapChildren(
       node,
       (current) => {
         const nested = new Map(scope);
         renamedBinders({ child: current, level, names: nested, state });
-        return visit({ node: current.node, scope: nested, level: level + binderCount(current), sort: current.sort });
+        return visit({ node: current.node, scope: nested, level: level + binderCount(current) });
       },
       (current) => {
         const nested = new Map(scope);
@@ -60,7 +60,7 @@ export const renumberValues = (declaration: FunctionDeclaration): { declaration:
     );
   };
   return {
-    declaration: { ...declaration, parameters, body: visit({ node: declaration.body, scope: names, level: parameterLevel, sort: "computation" }) },
+    declaration: { ...declaration, parameters, body: expectComput(visit({ node: declaration.body, scope: names, level: parameterLevel })) },
     nextLevel: state.highest + 1,
   };
 };

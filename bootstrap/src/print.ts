@@ -1,4 +1,4 @@
-import type { EffectReference, Expr, Parameter, Pattern, Program, Type, TypeParameter } from "./syntax.ts";
+import type { Comput, EffectReference, Parameter, Pattern, Program, Type, TypeParameter, Value } from "./syntax.ts";
 
 const tag = (value: string): string => {
   const width = Math.max(0, ...[...value.matchAll(/`+/gu)].map(([ticks]) => ticks.length)) + 1;
@@ -38,8 +38,8 @@ const printType = (type: Type): string => {
 
 const parameters = (items: readonly Parameter[]): string => `(${items.map(({ name, type }) => `${name}: ${printType(type)}`).join(", ")})`;
 const pattern = (value: Pattern): string => value.kind === "capturePattern" ? value.name : (value.kind === "tagPattern" ? tag(value.value) : `(${value.items.map(pattern).join(", ")})`);
-const grouped = (expression: Expr): string => `{ ${printExpression(expression)} }`;
-const printExpression = (expression: Expr): string => {
+const grouped = (expression: Value | Comput): string => `{ ${printExpression(expression)} }`;
+const printExpression = (expression: Value | Comput): string => {
   switch (expression.kind) {
     case "name": { return expression.name;
     }
@@ -50,7 +50,7 @@ const printExpression = (expression: Expr): string => {
     case "thunk": case "roll": case "unroll": case "force": case "return": case "dup": case "drop": { return `${expression.kind} ${grouped(expression.kind === "thunk" ? expression.body : expression.value)}`;}
     case "assert": { return `${grouped(expression.value)} : ${printType(expression.type)}`;
     }
-    case "call": { return `${expression.callee.kind === "name" ? expression.callee.name : grouped(expression.callee)}${expression.typeArguments.length === 0 ? "" : `[${expression.typeArguments.map(printType).join(", ")}]`}${expression.capabilityArguments.length === 0 ? "" : `{${expression.capabilityArguments.map(({ name, value }) => `${name}: ${grouped(value)}`).join(", ")}}`}(${expression.arguments.map(grouped).join(", ")})`;
+    case "call": { return `${expression.callee.kind === "name" ? expression.callee.name : grouped(expression.callee)}${expression.typeArguments.length === 0 ? "" : `[${expression.typeArguments.map(printType).join(", ")}]`}${expression.capabilityArguments.length === 0 ? "" : `{${expression.capabilityArguments.map(({ name, capability }) => `${name}: { ${capability} }`).join(", ")}}`}(${expression.arguments.map(grouped).join(", ")})`;
     }
     case "bundleAccess": { return `${grouped(expression.bundle)}${tag(expression.tag)}`;
     }
