@@ -1,4 +1,5 @@
-import type { BundleEntry, Comput, EffectReference, FunctionDeclaration, Pattern, Program, Value } from "#src/syntax.ts";
+import type { EffectReference, Pattern } from "#src/syntax.ts";
+import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
 
 interface LoopTarget { readonly label: string; readonly parameters: readonly string[] }
 interface PatternResult { readonly code: string; readonly environment: ReadonlyMap<string, string> }
@@ -7,8 +8,8 @@ class Emitter {
   private nextId = 0;
   private readonly globals = new Set<string>();
 
-  emit(program: Program): string {
-    const functions = program.declarations.filter((declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration");
+  emit(program: TypedProgram): string {
+    const functions = program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration");
     const environment = new Map<string, string>();
     for (const declaration of functions) {
       const emitted = this.id("function");
@@ -23,7 +24,7 @@ class Emitter {
   private id(prefix: string): string { return `$ltir_${prefix}_${this.nextId++}`; }
   private lookup(environment: ReadonlyMap<string, string>, name: string): string { return environment.get(name) ?? `$ltir_unbound_${this.nextId++}`; }
 
-  private emitDeclaration(declaration: FunctionDeclaration, outer: ReadonlyMap<string, string>): string {
+  private emitDeclaration(declaration: TypedFunctionDeclaration, outer: ReadonlyMap<string, string>): string {
     const environment = new Map(outer);
     const capabilities = this.id("capabilities");
     environment.set("$capabilities", capabilities);
@@ -37,7 +38,7 @@ class Emitter {
     return `const ${this.lookup(outer, declaration.name)} = (${[capabilities, ...capabilityParameters, ...parameters].join(", ")}) => ${this.expression(declaration.body, environment, new Map())};\n`;
   }
 
-  private expression(expression: Value | Comput, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
+  private expression(expression: TypedValue | TypedComput, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
     switch (expression.kind) {
       case "name": {
         const emitted = this.lookup(environment, expression.name);
@@ -57,17 +58,17 @@ class Emitter {
       case "roll": case "unroll": case "dup": case "drop": { return this.expression(expression.value, environment, loops, abortToken);}
       case "force": { return `(${this.expression(expression.value, environment, loops, abortToken)})(${this.lookup(environment, "$capabilities")})`;
       }
-      case "return": case "assert": { return this.expression(expression.value, environment, loops, abortToken);}
+      case "return": case "assertValue": case "assertComput": { return this.expression(expression.value, environment, loops, abortToken);}
       case "call": { return `(${expression.callee.kind === "name" ? this.lookup(environment, expression.callee.name) : this.expression(expression.callee, environment, loops, abortToken)})(${[
         this.lookup(environment, "$capabilities"),
-        ...expression.capabilityArguments.map(({ capability, loc }) => this.expression({ kind: "name", name: capability, loc }, environment, loops, abortToken)),
+        ...expression.capabilityArguments.map(({ capability }) => this.lookup(environment, capability)),
         ...expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken)),
       ].join(", ")})`;
       }
       case "perform": {
         const capabilities = this.lookup(environment, "$capabilities");
         const capability = environment.get(expression.capability) ?? `((${capabilities}())[${JSON.stringify(expression.capability)}])`;
-        const operationCapabilities = this.operationCapabilities(expression.operationEffects ?? [], capabilities);
+        const operationCapabilities = this.operationCapabilities(expression.operationEffects, capabilities);
         return `((${capability})[${JSON.stringify(expression.tag)}])(${[operationCapabilities, ...expression.arguments.map((argument) => this.expression(argument, environment, loops, abortToken))].join(", ")})`;
       }
       case "bundleAccess": { return `(${this.expression(expression.bundle, environment, loops, abortToken)})[${JSON.stringify(expression.tag)}]`;
@@ -114,15 +115,15 @@ class Emitter {
     }
   }
 
-  private bundle(expression: Extract<Comput, { kind: "bundle" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
+  private bundle(expression: Extract<TypedComput, { kind: "bundle" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
     return this.entries(expression.entries, environment, loops, abortToken);
   }
 
-  private entries(entries: readonly BundleEntry[], environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
+  private entries(entries: readonly TypedBundleEntry[], environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
     return `Object.fromEntries([${entries.map((entry) => `[${JSON.stringify(entry.tag)}, ${this.expression(entry.value, environment, loops, abortToken)}]`).join(", ")}])`;
   }
 
-  private handlerEntries(entries: readonly BundleEntry[], environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken: string, capabilities: string): string {
+  private handlerEntries(entries: readonly TypedBundleEntry[], environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken: string, capabilities: string): string {
     return `Object.fromEntries([${entries.map((entry) => {
       const operation = this.id("operation");
       const performerCapabilities = this.id("capabilities");
@@ -138,7 +139,7 @@ class Emitter {
     return `() => Object.fromEntries([${names.map((name) => `[${JSON.stringify(name)}, (${capabilities}())[${JSON.stringify(name)}]]`).join(", ")}])`;
   }
 
-  private match(expression: Extract<Comput, { kind: "match" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
+  private match(expression: Extract<TypedComput, { kind: "match" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
     const value = this.id("match");
     const cases = expression.cases.map((matchCase) => {
       const bindings = this.patternBindings(matchCase.pattern, value, environment);
@@ -164,7 +165,7 @@ class Emitter {
     return { code: statements.join(" "), environment };
   }
 
-  private join(expression: Extract<Comput, { kind: "join" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
+  private join(expression: Extract<TypedComput, { kind: "join" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
     const joinName = this.id("join");
     const label = this.id("loop");
     const bodyEnvironment = new Map(environment);
@@ -181,7 +182,7 @@ class Emitter {
     return `(() => { const ${joinName} = (${parameters.join(", ")}) => { ${label}: while (true) { ${snapshots} ${this.tail(expression.joinBody, iterationEnvironment, nestedLoops, abortToken)} } }; return ${this.expression(expression.body, bodyEnvironment, loops, abortToken)}; })()`;
   }
 
-  private tail(expression: Value | Comput, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
+  private tail(expression: TypedValue | TypedComput, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
     if (expression.kind === "jump") {
       const target = loops.get(expression.name);
       if (target !== undefined) {
@@ -202,13 +203,13 @@ class Emitter {
       const cases = expression.cases.map((matchCase) => { const bindings = this.patternBindings(matchCase.pattern, value, environment); return `if (${this.patternCondition(matchCase.pattern, value)}) { ${bindings.code} ${this.tail(matchCase.body, bindings.environment, loops, abortToken)} }`; }).join(" ");
       return `const ${value} = ${this.expression(expression.value, environment, loops, abortToken)}; ${cases} throw new Error("non-exhaustive LTIR match");`;
     }
-    if (expression.kind === "assert") {return this.tail(expression.value, environment, loops, abortToken);}
+    if (expression.kind === "assertComput") {return this.tail(expression.value, environment, loops, abortToken);}
     if (expression.kind === "join") {return this.tailJoin(expression, environment, loops, abortToken);}
     if (expression.kind === "with") {return this.tailWith(expression, environment, loops, abortToken);}
     return `return ${this.expression(expression, environment, loops, abortToken)};`;
   }
 
-  private tailJoin(expression: Extract<Comput, { kind: "join" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
+  private tailJoin(expression: Extract<TypedComput, { kind: "join" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, abortToken?: string): string {
     const label = this.id("loop");
     const entered = this.id("entered");
     const parameters = expression.parameters.map(() => this.id("parameter"));
@@ -224,7 +225,7 @@ class Emitter {
     return `${declarations}let ${entered} = false; ${label}: while (true) { if (!${entered}) { ${entered} = true; ${this.tail(expression.body, environment, nestedLoops, abortToken)} } ${snapshots} ${this.tail(expression.joinBody, iterationEnvironment, nestedLoops, abortToken)} }`;
   }
 
-  private withParts(expression: Extract<Comput, { kind: "with" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, outerAbortToken?: string): { setup: string; environment: ReadonlyMap<string, string>; token: string; caught: string } {
+  private withParts(expression: Extract<TypedComput, { kind: "with" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, outerAbortToken?: string): { setup: string; environment: ReadonlyMap<string, string>; token: string; caught: string } {
     const token = this.id("handler");
     const caught = this.id("caught");
     const handler = this.id("handler");
@@ -243,15 +244,15 @@ class Emitter {
     return { setup, environment: nested, token, caught };
   }
 
-  private with(expression: Extract<Comput, { kind: "with" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, outerAbortToken?: string): string {
+  private with(expression: Extract<TypedComput, { kind: "with" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, outerAbortToken?: string): string {
     const parts = this.withParts(expression, environment, loops, outerAbortToken);
     return `(() => { ${parts.setup} try { return ${this.expression(expression.body, parts.environment, loops, outerAbortToken)}; } catch (${parts.caught}) { if (${parts.caught} && ${parts.caught}.$ltir === ${parts.token}) return ${parts.caught}.value; throw ${parts.caught}; } })()`;
   }
 
-  private tailWith(expression: Extract<Comput, { kind: "with" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, outerAbortToken?: string): string {
+  private tailWith(expression: Extract<TypedComput, { kind: "with" }>, environment: ReadonlyMap<string, string>, loops: ReadonlyMap<string, LoopTarget>, outerAbortToken?: string): string {
     const parts = this.withParts(expression, environment, loops, outerAbortToken);
     return `${parts.setup} try { ${this.tail(expression.body, parts.environment, loops, outerAbortToken)} } catch (${parts.caught}) { if (${parts.caught} && ${parts.caught}.$ltir === ${parts.token}) return ${parts.caught}.value; throw ${parts.caught}; }`;
   }
 }
 
-export const emit = (program: Program): string => new Emitter().emit(program);
+export const emit = (program: TypedProgram): string => new Emitter().emit(program);

@@ -1,4 +1,5 @@
-import type { BundleEntry, Comput, EffectReference, FunctionDeclaration, Pattern, Program, Value } from "#src/syntax.ts";
+import type { Comput, EffectReference, Pattern, Value } from "#src/syntax.ts";
+import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
 import { childrenOf, freeReferences, tagsOf } from "#src/scope/traverse.ts";
 
 interface LoopTarget { label: string; parameters: string[] }
@@ -12,15 +13,29 @@ interface Context {
 
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
 
+const capabilityArgument = (name: string, environment: ReadonlyMap<string, string>): string => {
+  const local = environment.get(name);
+  if (local === undefined) {throw new Error(`internal error: unbound capability '${name}' in C emitter`);}
+  return local;
+};
+
+const dropOwed = (names: readonly string[] | undefined, context: Context, indent: string): void => {
+  for (const name of names ?? []) {
+    const value = context.environment.get(name);
+    if (value === undefined) {throw new Error(`internal error: unwind name '${name}' is not bound`);}
+    context.lines.push(`${indent}lumo_drop(${value});`);
+  }
+};
+
 class CEmitter {
   private nextId = 0;
   private readonly tags = new Map<string, number>();
   private readonly functions = new Map<string, string>();
   private readonly definitions: string[] = [];
 
-  emit(program: Program): string {
+  emit(program: TypedProgram): string {
     this.collectTags(program);
-    const declarations = program.declarations.filter((declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration");
+    const declarations = program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration");
     for (const declaration of declarations) {this.functions.set(declaration.name, this.id("fn"));}
     const topDefinitions = declarations.map((declaration) => this.declaration(declaration));
     const prototypes = [...this.functions.values()].map((name) => `static LumoResult ${name}(LumoValue, const LumoValue *, size_t, size_t, LumoValue *);`);
@@ -59,7 +74,7 @@ class CEmitter {
     return id;
   }
 
-  private collectTags(program: Program): void {
+  private collectTags(program: TypedProgram): void {
     for (const name of ["Console", "print", "Loop", "next", "done", "again"]) {this.tag(name);}
     const visit = (expression: Value | Comput): void => {
       for (const tag of tagsOf(expression)) {this.tag(tag);}
@@ -73,7 +88,7 @@ class CEmitter {
     }
   }
 
-  private declaration(declaration: FunctionDeclaration): string {
+  private declaration(declaration: TypedFunctionDeclaration): string {
     const name = this.functions.get(declaration.name);
     if (name === undefined) {throw new Error("internal error: missing C function name");}
     const environment = new Map<string, string>();
@@ -85,7 +100,7 @@ class CEmitter {
     return this.code(name, declaration.body, environment, [], true);
   }
 
-  private code(name: string, body: Value | Comput, environment: ReadonlyMap<string, string>, captures: readonly string[], topLevel = false): string {
+  private code(name: string, body: TypedValue | TypedComput, environment: ReadonlyMap<string, string>, captures: readonly string[], topLevel = false): string {
     const lines: string[] = ["(void)argc;"];
     for (let index = 0; index < captures.length; index += 1) {lines.push(`LumoValue ${captures[index]} = captures[${index}];`);}
     if (captures.length === 0) {lines.push("(void)captures;");}
@@ -104,7 +119,7 @@ class CEmitter {
     return name;
   }
 
-  private expression(expression: Value | Comput, context: Context, literalTag = false): string {
+  private expression(expression: TypedValue | TypedComput, context: Context, literalTag = false): string {
     switch (expression.kind) {
       case "name": {
         const local = context.environment.get(expression.name);
@@ -123,7 +138,7 @@ class CEmitter {
         context.lines.push(`LumoValue ${array}[] = {${items.join(", ")}};`, `${result} = lumo_tuple(${items.length}, ${array});`);
         return result;
       }
-      case "roll": case "unroll": case "return": case "assert": { return this.expression(expression.value, context, literalTag);}
+      case "roll": case "unroll": case "return": case "assertValue": case "assertComput": { return this.expression(expression.value, context, literalTag);}
       case "dup": {
         const value = this.expression(expression.value, context);
         const result = this.temporary(context, "duplicate");
@@ -145,7 +160,7 @@ class CEmitter {
       }
       case "call": {
         const callee = expression.callee.kind === "name" ? this.globalClosure(expression.callee.name, context) : this.expression(expression.callee, context);
-        const arguments_ = [...expression.capabilityArguments.map(({ capability, loc }) => this.expression({ kind: "name", name: capability, loc }, context)), ...expression.arguments.map((argument) => this.expression(argument, context))];
+        const arguments_ = [...expression.capabilityArguments.map(({ capability }) => capabilityArgument(capability, context.environment)), ...expression.arguments.map((argument) => this.expression(argument, context))];
         return this.call(callee, arguments_, expression, context);
       }
       case "perform": {
@@ -164,12 +179,8 @@ class CEmitter {
       case "bundle": { return this.bundle(expression.entries, context);
       }
       case "handler": {
-        const entries = expression.capabilities.map((implementation): BundleEntry => ({
-          tag: implementation.capability,
-          value: { kind: "bundle", entries: implementation.entries, loc: implementation.loc },
-          loc: implementation.loc,
-        }));
-        return this.bundle(entries, context);
+        // A handler is a bundle of capabilities, each a bundle of its operations.
+        return this.bundleOf(expression.capabilities.map(({ capability }) => capability), expression.capabilities.map(({ entries }) => this.bundle(entries, context)), context);
       }
       case "let": {
         const value = this.expression(expression.value, context);
@@ -211,8 +222,8 @@ class CEmitter {
     return result;
   }
 
-  private tail(expression: Value | Comput, context: Context): boolean {
-    if (expression.kind === "assert") {return this.tail(expression.value, context);}
+  private tail(expression: TypedValue | TypedComput, context: Context): boolean {
+    if (expression.kind === "assertComput") {return this.tail(expression.value, context);}
     if (expression.kind === "return") {
       const value = this.expression(expression.value, context);
       context.lines.push(`return LUMO_NORMAL(${value});`);
@@ -232,7 +243,7 @@ class CEmitter {
     if (expression.kind === "call" && expression.callee.kind === "name") {
       const callee = this.functions.get(expression.callee.name);
       if (callee === undefined) {return false;}
-      const arguments_ = [...expression.capabilityArguments.map(({ capability, loc }) => this.expression({ kind: "name", name: capability, loc }, context)), ...expression.arguments.map((argument) => this.expression(argument, context))];
+      const arguments_ = [...expression.capabilityArguments.map(({ capability }) => capabilityArgument(capability, context.environment)), ...expression.arguments.map((argument) => this.expression(argument, context))];
       const array = this.id("tail_arguments");
       context.lines.push(`LumoValue ${array}[] = {${arguments_.join(", ")}};`, `LUMO_MUSTTAIL return ${callee}(capabilities, NULL, 0, ${arguments_.length}, ${array});`);
       return true;
@@ -240,21 +251,17 @@ class CEmitter {
     return false;
   }
 
-  private canTail(expression: Value | Comput): boolean {
-    if (expression.kind === "assert" || expression.kind === "let") {return this.canTail(expression.kind === "assert" ? expression.value : expression.body);}
+  private canTail(expression: TypedValue | TypedComput): boolean {
+    if (expression.kind === "assertComput" || expression.kind === "let") {return this.canTail(expression.kind === "assertComput" ? expression.value : expression.body);}
     return expression.kind === "return" || expression.kind === "call" && expression.callee.kind === "name" && this.functions.has(expression.callee.name);
   }
 
-  private call(callee: string, arguments_: readonly string[], expression: Extract<Comput, { kind: "call" | "perform" | "force" }>, context: Context): string {
+  private call(callee: string, arguments_: readonly string[], expression: Extract<TypedComput, { kind: "call" | "perform" | "force" }>, context: Context): string {
     const array = this.id("arguments");
     const result = this.id("call");
     context.lines.push(`LumoValue ${array}[] = {${arguments_.join(", ")}};`, `LumoResult ${result} = lumo_call(${callee}, capabilities, ${arguments_.length}, ${array});`);
     context.lines.push(`if (${result}.status != 0) {`);
-    for (const name of expression.abortOwed ?? []) {
-      const value = context.environment.get(name);
-      if (value === undefined) {throw new Error(`internal error: unwind name '${name}' is not bound`);}
-      context.lines.push(`  lumo_drop(${value});`);
-    }
+    dropOwed(expression.abortOwed, context, "  ");
     context.lines.push(`  ${context.abortResult} = ${result};`);
     this.propagate(context, "  ");
     context.lines.push("}");
@@ -271,13 +278,17 @@ class CEmitter {
     return result;
   }
 
-  private bundle(entries: readonly BundleEntry[], context: Context): string {
-    const values = entries.map((entry) => this.expression(entry.value, context));
+  private bundle(entries: readonly TypedBundleEntry[], context: Context): string {
+    return this.bundleOf(entries.map(({ tag }) => tag), entries.map((entry) => this.expression(entry.value, context)), context);
+  }
+
+  // Tags are numbered after the values are emitted, keeping the numbering of nested bundles first.
+  private bundleOf(tags: readonly string[], values: readonly string[], context: Context): string {
     const keys = this.id("keys");
     const array = this.id("entries");
     const result = this.temporary(context, "bundle");
-    context.lines.push(`const size_t ${keys}[] = {${entries.map((entry) => this.tag(entry.tag)).join(", ")}};`, `LumoValue ${array}[] = {${values.join(", ")}};`);
-    context.lines.push(`${result} = lumo_bundle(${entries.length}, ${keys}, ${array});`);
+    context.lines.push(`const size_t ${keys}[] = {${tags.map((tag) => this.tag(tag)).join(", ")}};`, `LumoValue ${array}[] = {${values.join(", ")}};`);
+    context.lines.push(`${result} = lumo_bundle(${tags.length}, ${keys}, ${array});`);
     return result;
   }
 
@@ -300,7 +311,7 @@ class CEmitter {
     return result;
   }
 
-  private closure(body: Value | Comput, parameters: readonly string[], context: Context, effects: readonly EffectReference[] = []): string {
+  private closure(body: TypedValue | TypedComput, parameters: readonly string[], context: Context, effects: readonly EffectReference[] = []): string {
     const capabilities = effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []);
     const free = unique(freeReferences(body, { values: parameters, capabilities }).filter((reference) => reference.namespace !== "join" && !(reference.namespace === "value" && this.functions.has(reference.name))).map((reference) => reference.name)).filter((name) => context.environment.has(name));
     const captureNames = free.map(() => this.id("capture"));
@@ -318,7 +329,7 @@ class CEmitter {
     return result;
   }
 
-  private match(expression: Extract<Comput, { kind: "match" }>, context: Context): string {
+  private match(expression: Extract<TypedComput, { kind: "match" }>, context: Context): string {
     const value = this.expression(expression.value, context);
     const result = this.temporary(context, "match");
     expression.cases.forEach((matchCase, index) => {
@@ -358,7 +369,7 @@ class CEmitter {
     context.lines.push(`lumo_tuple_finish_take(${value});`);
   }
 
-  private join(expression: Extract<Comput, { kind: "join" }>, context: Context): string {
+  private join(expression: Extract<TypedComput, { kind: "join" }>, context: Context): string {
     const result = this.temporary(context, "join");
     const label = this.id("join_label");
     const done = this.id("join_done");
@@ -378,7 +389,7 @@ class CEmitter {
     return result;
   }
 
-  private with(expression: Extract<Comput, { kind: "with" }>, context: Context): string {
+  private with(expression: Extract<TypedComput, { kind: "with" }>, context: Context): string {
     const handler = this.expression(expression.handler, context);
     const installedBoundary = this.id("boundary");
     const implementation = this.temporary(context, "handler");
@@ -397,6 +408,7 @@ class CEmitter {
     const body = this.expression(expression.body, nested);
     nested.lines.push(`${result} = ${body};`, `goto ${done};`);
     nested.lines.push(`${caught}:;`, `if (${context.abortResult}.boundary == ${installedBoundary}) { ${result} = ${context.abortResult}.value; goto ${done}; }`);
+    dropOwed(expression.abortOwed, nested, "");
     if (context.abortLabel === undefined) {nested.lines.push(`lumo_drop(${installed}); return ${context.abortResult};`);}
     else {nested.lines.push(`lumo_drop(${installed}); goto ${context.abortLabel};`);}
     nested.lines.push(`${done}:;`);
@@ -406,4 +418,4 @@ class CEmitter {
   }
 }
 
-export const emitC = (program: Program): string => new CEmitter().emit(program);
+export const emitC = (program: TypedProgram): string => new CEmitter().emit(program);

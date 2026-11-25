@@ -1,10 +1,9 @@
 import type { Comput, Program, Value } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { isValue } from "#src/syntax.ts";
 import { renumberValues } from "#src/scope/renumber.ts";
 import { patternNames } from "#src/scope/traverse.ts";
 import { dropBeforeAbort } from "#src/lowering/abort-cleanup.ts";
-import { freeNames, manage } from "#src/lowering/dup-drop.ts";
+import { freeNames, manage, orderCopies } from "#src/lowering/dup-drop.ts";
 
 export const lower = (program: TypedProgram): Program => {
   const globals = new Set(program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration").map(({ name }) => name));
@@ -14,7 +13,7 @@ export const lower = (program: TypedProgram): Program => {
   const lowerValue = (value: Value, bound: ReadonlySet<string>, lowerBody: (body: Comput, bound: ReadonlySet<string>) => Comput): Value => {
     switch (value.kind) {
       case "name": case "tag": { return value;}
-      case "roll": case "unroll": case "assert": { return { ...value, value: lowerValue(value.value, bound, lowerBody) };}
+      case "roll": case "unroll": case "assertValue": { return { ...value, value: lowerValue(value.value, bound, lowerBody) };}
       case "tuple": { return { ...value, items: value.items.map((item) => lowerValue(item, bound, lowerBody)) };
       }
       case "thunk": {
@@ -26,10 +25,10 @@ export const lower = (program: TypedProgram): Program => {
   const lowerComput = (expression: Comput, bound: ReadonlySet<string>): Comput => {
     switch (expression.kind) {
       case "force": case "return": case "abort": { return { ...expression, value: lowerValue(expression.value, bound, lowerComput) };}
-      case "assert": { return { ...expression, value: lowerComput(expression.value, bound) };}
+      case "assertComput": { return { ...expression, value: lowerComput(expression.value, bound) };}
       case "dup": case "drop": { throw new Error(`${expression.loc.line}:${expression.loc.column}: ${expression.kind} is not part of LMIR`);}
       case "call": {
-        const callee = isValue(expression.callee) ? lowerValue(expression.callee, bound, lowerComput) : lowerComput(expression.callee, bound);
+        const callee = expression.callee.kind === "name" ? expression.callee : lowerComput(expression.callee, bound);
         return { ...expression, callee, arguments: expression.arguments.map((argument) => lowerValue(argument, bound, lowerComput)) };
       }
       case "perform": case "jump": { return { ...expression, arguments: expression.arguments.map((argument) => lowerValue(argument, bound, lowerComput)) };}
@@ -79,7 +78,8 @@ export const lower = (program: TypedProgram): Program => {
       const renamed = renumberValues(declaration);
       nextLevel = renamed.nextLevel;
       const names = renamed.declaration.parameters.map(({ name }) => name);
-      const body = manage(lowerComput(renamed.declaration.body, new Set(names)), names, fresh);
+      const managed = manage(lowerComput(renamed.declaration.body, new Set(names)), names, fresh);
+      const body = orderCopies(managed);
       return { ...renamed.declaration, body: dropBeforeAbort(body, names, globals) };
     }),
   };

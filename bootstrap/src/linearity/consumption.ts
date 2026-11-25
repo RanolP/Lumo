@@ -85,7 +85,7 @@ export const checkConsumptionOrder = (expression: Value | Comput, names: readonl
         for (const [name, count] of current) {if (count > 0) {fail(currentExpression.loc, `linear value '${name}' is never consumed before abort`);}}
         return;
       }
-      case "tag": case "tuple": case "roll": case "unroll": case "force": case "return": case "drop": case "assert": case "call":
+      case "tag": case "tuple": case "roll": case "unroll": case "force": case "return": case "drop": case "assertValue": case "assertComput": case "call":
       case "perform": case "bundleAccess": case "bundle": case "handler": case "jump": case "with": {
         // None of the remaining kinds bind values.
         for (const child of childrenOf(currentExpression)) {visit(child.node, current);}

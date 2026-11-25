@@ -8,8 +8,7 @@ import { io } from "#runtime/io.ts";
 const checked = (source: string): void =>{  check(parse(source)); };
 
 const run = async (source: string, effects: object = io): Promise<unknown> => {
-  const program = parse(source);
-  check(program);
+  const program = check(parse(source));
   const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (capabilities: object) => unknown };
   return module.main(effects);
 };

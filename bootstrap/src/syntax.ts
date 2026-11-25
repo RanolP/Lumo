@@ -1,4 +1,4 @@
-const valueKinds: ReadonlySet<string> = new Set(["name", "tag", "tuple", "thunk", "roll", "unroll"]);
+const valueKinds: ReadonlySet<string> = new Set(["name", "tag", "tuple", "thunk", "roll", "unroll", "assertValue"]);
 
 export interface Loc {
   readonly line: number;
@@ -71,37 +71,33 @@ export interface WithCapability extends Node {
   readonly capability: string;
 }
 
+export type NameValue = Node & { readonly kind: "name"; readonly name: string };
+
 export type Value =
-  | (Node & { readonly kind: "name"; readonly name: string })
+  | NameValue
   | (Node & { readonly kind: "tag"; readonly value: string })
   | (Node & { readonly kind: "tuple"; readonly items: readonly Value[] })
   | (Node & { readonly kind: "thunk"; readonly body: Comput })
   | (Node & { readonly kind: "roll"; readonly value: Value })
   | (Node & { readonly kind: "unroll"; readonly value: Value })
-  | (Node & { readonly kind: "assert"; readonly value: Value; readonly type: Type });
+  | (Node & { readonly kind: "assertValue"; readonly value: Value; readonly type: Type });
 
 export type Comput =
   | (Node & {
     readonly kind: "force";
     readonly value: Value;
-    // Written by the checker until check returns typed trees (infer_v/infer_c/check_v/check_c rewrite)
-    mayAbort?: boolean;
-    readonly abortOwed?: readonly string[];
   })
   | (Node & { readonly kind: "return"; readonly value: Value })
   | (Node & { readonly kind: "dup"; readonly value: Value })
   | (Node & { readonly kind: "drop"; readonly value: Value })
-  | (Node & { readonly kind: "assert"; readonly value: Comput; readonly type: Type })
+  | (Node & { readonly kind: "assertComput"; readonly value: Comput; readonly type: Type })
   | (Node & {
     readonly kind: "call";
-    // A value callee is forced implicitly.
-    readonly callee: Value | Comput;
+    // A name callee is a global function, forced implicitly.
+    readonly callee: NameValue | Comput;
     readonly typeArguments: readonly Type[];
     readonly capabilityArguments: readonly CapabilityArgument[];
     readonly arguments: readonly Value[];
-    // Written by the checker until check returns typed trees (infer_v/infer_c/check_v/check_c rewrite)
-    mayAbort?: boolean;
-    readonly abortOwed?: readonly string[];
   })
   | (Node & { readonly kind: "bundleAccess"; readonly bundle: Comput; readonly tag: string })
   | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleEntry[] })
@@ -111,11 +107,6 @@ export type Comput =
     readonly capability: string;
     readonly tag: string;
     readonly arguments: readonly Value[];
-    // Written by the checker until check returns typed trees (infer_v/infer_c/check_v/check_c rewrite)
-    operationEffects?: readonly EffectReference[];
-    // Written by the checker until check returns typed trees (infer_v/infer_c/check_v/check_c rewrite)
-    mayAbort?: boolean;
-    readonly abortOwed?: readonly string[];
   })
   | (Node & { readonly kind: "let"; readonly name: string; readonly value: Comput; readonly body: Comput })
   | (Node & { readonly kind: "match"; readonly value: Value; readonly cases: readonly MatchCase[] })
@@ -156,5 +147,5 @@ export interface Program {
 
 export type LmirProgram = Program;
 
-export const isValue = (term: Value | Comput): term is Value => term.kind === "assert" ? isValue(term.value) : valueKinds.has(term.kind);
+export const isValue = (term: Value | Comput): term is Value => valueKinds.has(term.kind);
 

@@ -81,7 +81,7 @@ const handlerEntries = (node: Of<"handler">): BundleEntry[] => node.capabilities
 const valueChildren = (node: Value): Child[] => {
   switch (node.kind) {
     case "name": case "tag": { return []; }
-    case "roll": case "unroll": case "assert": { return [valueChild("value", node.value)]; }
+    case "roll": case "unroll": case "assertValue": { return [valueChild("value", node.value)]; }
     case "tuple": { return node.items.map((item) => valueChild("item", item)); }
     case "thunk": { return [computChild("body", node.body)]; }
   }
@@ -90,9 +90,8 @@ const valueChildren = (node: Value): Child[] => {
 const computChildren = (node: Comput): Child[] => {
   switch (node.kind) {
     case "force": case "return": case "dup": case "drop": case "abort": { return [valueChild("value", node.value)]; }
-    case "assert": { return [computChild("value", node.value)]; }
-    // A callee is a global function name or a computation; only the node itself says which.
-    case "call": { return [isValue(node.callee) ? valueChild("callee", node.callee) : computChild("callee", node.callee), ...node.arguments.map((argument) => valueChild("argument", argument))]; }
+    case "assertComput": { return [computChild("value", node.value)]; }
+    case "call": { return [node.callee.kind === "name" ? valueChild("callee", node.callee) : computChild("callee", node.callee), ...node.arguments.map((argument) => valueChild("argument", argument))]; }
     case "bundleAccess": { return [computChild("bundle", node.bundle)]; }
     case "bundle": { return node.entries.map((entry) => computChild("entry", entry.value)); }
     case "perform": case "jump": { return node.arguments.map((argument) => valueChild("argument", argument)); }
@@ -105,13 +104,13 @@ const computChildren = (node: Comput): Child[] => {
   }
 };
 
-// A caller holding a bare term learns its sort from the node; an assert takes its operand's sort.
+// A caller holding a bare term learns its sort from the node's kind.
 export const childrenOf = (node: Term): Child[] => isValue(node) ? valueChildren(node) : computChildren(node);
 
 export const mapValueChildren = (node: Value, mapper: Mapper): Value => {
   switch (node.kind) {
     case "name": case "tag": { return node; }
-    case "roll": case "unroll": case "assert": { return { ...node, value: mapper.value(valueChild("value", node.value)) }; }
+    case "roll": case "unroll": case "assertValue": { return { ...node, value: mapper.value(valueChild("value", node.value)) }; }
     case "tuple": { return { ...node, items: node.items.map((item) => mapper.value(valueChild("item", item))) }; }
     case "thunk": { return { ...node, body: mapper.comput(computChild("body", node.body)) }; }
   }
@@ -123,9 +122,10 @@ export const mapComputChildren = (node: Comput, mapper: Mapper): Comput => {
   const names = (child: ComputChild): readonly string[] => mapper.rename?.(child) ?? child.binds.values.map((binder) => binder.name);
   switch (node.kind) {
     case "force": case "return": case "dup": case "drop": case "abort": { return { ...node, value: value("value", node.value) }; }
-    case "assert": { return { ...node, value: comput("value", node.value) }; }
+    case "assertComput": { return { ...node, value: comput("value", node.value) }; }
     case "call": {
-      const callee = isValue(node.callee) ? value("callee", node.callee) : comput("callee", node.callee);
+      // A global function name has no local binding for the mapper to rewrite.
+      const callee = node.callee.kind === "name" ? node.callee : comput("callee", node.callee);
       return { ...node, callee, arguments: node.arguments.map((argument) => value("argument", argument)) };
     }
     case "bundleAccess": { return { ...node, bundle: comput("bundle", node.bundle) }; }

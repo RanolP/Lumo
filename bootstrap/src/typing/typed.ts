@@ -5,14 +5,16 @@ interface Typed extends Node {
   readonly type: Type;
 }
 
+export type TypedNameValue = Typed & { readonly kind: "name"; readonly name: string };
+
 export type TypedValue =
-  | (Typed & { readonly kind: "name"; readonly name: string })
+  | TypedNameValue
   | (Typed & { readonly kind: "tag"; readonly value: string })
   | (Typed & { readonly kind: "tuple"; readonly items: readonly TypedValue[] })
   | (Typed & { readonly kind: "thunk"; readonly body: TypedComput })
   | (Typed & { readonly kind: "roll"; readonly value: TypedValue })
   | (Typed & { readonly kind: "unroll"; readonly value: TypedValue })
-  | (Typed & { readonly kind: "assert"; readonly value: TypedValue });
+  | (Typed & { readonly kind: "assertValue"; readonly value: TypedValue });
 
 export interface TypedMatchCase extends Node {
   readonly pattern: Pattern;
@@ -34,11 +36,11 @@ export type TypedComput =
   | (Typed & { readonly kind: "return"; readonly value: TypedValue })
   | (Typed & { readonly kind: "dup"; readonly value: TypedValue })
   | (Typed & { readonly kind: "drop"; readonly value: TypedValue })
-  | (Typed & { readonly kind: "assert"; readonly value: TypedComput })
+  | (Typed & { readonly kind: "assertComput"; readonly value: TypedComput })
   | (Typed & {
     readonly kind: "call";
-    // A value callee is a global function name, forced implicitly.
-    readonly callee: TypedValue | TypedComput;
+    // A name callee is a global function, forced implicitly.
+    readonly callee: TypedNameValue | TypedComput;
     readonly typeArguments: readonly Type[];
     readonly capabilityArguments: readonly CapabilityArgument[];
     readonly arguments: readonly TypedValue[];
@@ -62,7 +64,8 @@ export type TypedComput =
   | (Typed & { readonly kind: "join"; readonly name: string; readonly parameters: readonly Parameter[]; readonly joinBody: TypedComput; readonly body: TypedComput })
   | (Typed & { readonly kind: "jump"; readonly name: string; readonly arguments: readonly TypedValue[] })
   | (Typed & { readonly kind: "handler"; readonly result: Type; readonly capabilities: readonly TypedHandlerCapability[] })
-  | (Typed & { readonly kind: "with"; readonly bindings: readonly WithCapability[]; readonly handler: TypedComput; readonly body: TypedComput })
+  // The abortOwed names live outside the body and are dropped when an abort passes through this with.
+  | (Typed & { readonly kind: "with"; readonly bindings: readonly WithCapability[]; readonly handler: TypedComput; readonly body: TypedComput; readonly abortOwed?: readonly string[] })
   | (Typed & { readonly kind: "abort"; readonly value: TypedValue });
 
 export interface TypedFunctionDeclaration extends FunctionDeclaration {

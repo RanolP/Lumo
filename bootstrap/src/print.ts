@@ -48,7 +48,7 @@ const printExpression = (expression: Value | Comput): string => {
     case "tuple": { return `(${expression.items.map((item) => printExpression(item)).join(", ")})`;
     }
     case "thunk": case "roll": case "unroll": case "force": case "return": case "dup": case "drop": { return `${expression.kind} ${grouped(expression.kind === "thunk" ? expression.body : expression.value)}`;}
-    case "assert": { return `${grouped(expression.value)} : ${printType(expression.type)}`;
+    case "assertValue": case "assertComput": { return `${grouped(expression.value)} : ${printType(expression.type)}`;
     }
     case "call": { return `${expression.callee.kind === "name" ? expression.callee.name : grouped(expression.callee)}${expression.typeArguments.length === 0 ? "" : `[${expression.typeArguments.map(printType).join(", ")}]`}${expression.capabilityArguments.length === 0 ? "" : `{${expression.capabilityArguments.map(({ name, capability }) => `${name}: { ${capability} }`).join(", ")}}`}(${expression.arguments.map(grouped).join(", ")})`;
     }

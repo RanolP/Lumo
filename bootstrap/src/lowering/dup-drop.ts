@@ -1,6 +1,6 @@
 import type { Comput, Loc, Value } from "#src/syntax.ts";
-import { isValue } from "#src/syntax.ts";
-import { renameFreeValue, freeNames as scopeFreeNames } from "#src/scope/traverse.ts";
+import type { Mapper } from "#src/scope/traverse.ts";
+import { mapComputChildren, mapValueChildren, renameFreeValue, freeNames as scopeFreeNames } from "#src/scope/traverse.ts";
 
 interface Copy { readonly copy: string; readonly loc: Loc }
 
@@ -14,7 +14,7 @@ const count = (current: Value | Comput, name: string): number => {
     }
     case "tag": case "dup": { return 0;}
     case "thunk": case "function": { return capturedBy(current, name) ? 1 : 0;}
-    case "roll": case "unroll": case "force": case "return": case "drop": case "assert": case "abort": { return count(current.value, name);}
+    case "roll": case "unroll": case "force": case "return": case "drop": case "assertValue": case "assertComput": case "abort": { return count(current.value, name);}
     case "tuple": { return sum(current.items);
     }
     case "call": { return count(current.callee, name) + sum(current.arguments);
@@ -48,6 +48,10 @@ const bindCopies = (name: string, copies: readonly Copy[], node: Comput): Comput
   return result;
 };
 
+type CopyLet = Extract<Comput, { kind: "let" }> & { readonly value: Extract<Comput, { kind: "dup" }> };
+const isCopyLet = (node: Comput): node is CopyLet => node.kind === "let" && node.value.kind === "dup";
+const compareLoc = (left: Loc, right: Loc): number => left.line - right.line || left.column - right.column;
+
 export const freeNames = (expression: Value | Comput, globals: ReadonlySet<string>, bound: ReadonlySet<string> = new Set<string>()): Set<string> => new Set(scopeFreeNames(expression, { values: bound }).values.filter((name) => !globals.has(name)));
 
 export const sequenceDrop = (body: Comput, name: string): Comput => ({
@@ -75,7 +79,7 @@ export const manage = (expression: Comput, names: readonly string[], fresh: () =
         copies.push({ copy, loc: current.loc });
         return { ...current, body: renameFreeValue(current.body, name, copy) };
       }
-      case "roll": case "unroll": case "assert": { return { ...current, value: transformValue(current.value, name, after, copies) };}
+      case "roll": case "unroll": case "assertValue": { return { ...current, value: transformValue(current.value, name, after, copies) };}
       case "tuple": { return { ...current, items: list(current.items, name, after, (item, itemAfter) => transformValue(item, name, itemAfter, copies)) };
       }
     }
@@ -83,7 +87,6 @@ export const manage = (expression: Comput, names: readonly string[], fresh: () =
   const transform = (current: Comput, name: string, after: number): Comput => {
     const copies: Copy[] = [];
     const value = (child: Value, childAfter: number): Value => transformValue(child, name, childAfter, copies);
-    const either = (child: Value | Comput, childAfter: number): Value | Comput => isValue(child) ? value(child, childAfter) : transform(child, name, childAfter);
     const computation = (child: Comput, childAfter: number): Comput => transform(child, name, childAfter);
     const node = ((): Comput => {
       switch (current.kind) {
@@ -94,9 +97,10 @@ export const manage = (expression: Comput, names: readonly string[], fresh: () =
           return dupLet(name, copy, current.loc, { ...current, body: renameFreeValue(current.body, name, copy) });
         }
         case "force": case "return": case "drop": case "abort": { return { ...current, value: value(current.value, after) };}
-        case "assert": { return { ...current, value: computation(current.value, after) };}
+        case "assertComput": { return { ...current, value: computation(current.value, after) };}
         case "call": {
-          const callee = either(current.callee, after + current.arguments.reduce((total, argument) => total + count(argument, name), 0));
+          // A name callee is a global function, never a managed local.
+          const callee = current.callee.kind === "name" ? current.callee : computation(current.callee, after + current.arguments.reduce((total, argument) => total + count(argument, name), 0));
           return { ...current, callee, arguments: list(current.arguments, name, after, value) };
         }
         case "perform": case "jump": { return { ...current, arguments: list(current.arguments, name, after, value) };}
@@ -137,4 +141,26 @@ export const manage = (expression: Comput, names: readonly string[], fresh: () =
   let result = expression;
   for (const name of names.filter((name) => name !== "_")) {result = count(result, name) === 0 ? sequenceDrop(result, name) : transform(result, name, 0);}
   return result;
+};
+
+// The manage pass hoists one name's copies per pass, so a run of copies above one computation comes out grouped by name.
+// Order each run by use site, the order its value slots evaluated the copies in before they were hoisted.
+export const orderCopies = (expression: Comput): Comput => {
+  const order = (node: Comput): Comput => {
+    const mapper: Mapper = { value: ({ node: child }) => mapValueChildren(child, mapper), comput: ({ node: child }) => order(child) };
+    if (!isCopyLet(node)) {return mapComputChildren(node, mapper);}
+    const run: CopyLet[] = [];
+    let rest: Comput = node;
+    while (isCopyLet(rest)) {
+      run.push(rest);
+      rest = rest.body;
+    }
+    const copies = new Set(run.map((link) => link.name));
+    const independent = run.every((link) => link.value.value.kind !== "name" || !copies.has(link.value.value.name));
+    const ordered = independent ? run.toSorted((left, right) => compareLoc(left.loc, right.loc)) : run;
+    let result = order(rest);
+    for (const link of ordered.toReversed()) {result = { ...link, body: result };}
+    return result;
+  };
+  return order(expression);
 };

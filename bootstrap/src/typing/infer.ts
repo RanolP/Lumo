@@ -1,5 +1,4 @@
-import type { CapabilityReference, Comput, EffectReference, Loc, Pattern, Type, Value } from "#src/syntax.ts";
-import { isValue } from "#src/syntax.ts";
+import type { CapabilityReference, Comput, EffectReference, Loc, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
 import { capabilityMap, effectRowSet, effectSet, sameEffect, validateEffects } from "#src/effects/reference.ts";
 import { freeNames } from "#src/scope/traverse.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
@@ -13,7 +12,7 @@ import { neverType } from "#src/typing/context.ts";
 import { availableEffects, includeRowRequirements, instantiateEffectRows, requireEffects } from "#src/effects/row.ts";
 import { validateType, validateTypeParameters, validateValueType } from "#src/types/validate.ts";
 import { substitute } from "#src/types/substitute.ts";
-import type { TypedBundleEntry, TypedComput, TypedHandlerCapability, TypedMatchCase, TypedValue } from "#src/typing/typed.ts";
+import type { TypedBundleEntry, TypedComput, TypedHandlerCapability, TypedMatchCase, TypedNameValue, TypedValue } from "#src/typing/typed.ts";
 
 type ElaborateComput = (comput: Comput, context: CheckContext, hint: Type | undefined, tail: boolean) => TypedComput;
 
@@ -117,7 +116,7 @@ const elaborateValue = (environment: Environment, expression: Value, context: Ch
       if (source.kind !== "mu") {fail(expression.loc, "unroll requires an iso-recursive mu value");}
       return { ...expression, value: typed, type: substitute(source.body, new Map([[source.name, source]])) };
     }
-    case "assert": {
+    case "assertValue": {
       validateValueType(environment.aliases, environment.capabilities, expression.type, context.types, scopeOf(context), "an asserted value must have a value type");
       const typed = value(expression.value, expression.type);
       requireAssignable(environment.aliases, typed.type, expression.type, expression.loc);
@@ -158,16 +157,14 @@ const elaborateMatch = (environment: Environment, expression: Of<"match">, conte
 };
 
 // A value callee is implicitly forced only when it names a global function that no local shadows.
-const elaborateCallee = (expression: Value | Comput, context: CheckContext, elaborate: Elaborate): { callee: TypedValue | TypedComput; type: Type } => {
-  if (!isValue(expression)) {
+const elaborateCallee = (expression: NameValue | Comput, context: CheckContext, elaborate: Elaborate): { callee: TypedNameValue | TypedComput; type: Type } => {
+  if (expression.kind !== "name") {
     const callee = elaborate.comput(expression, context, undefined, false);
     return { callee, type: callee.type };
   }
-  if (expression.kind === "name") {
-    const type = context.values.get(expression.name);
-    if (type === undefined) {fail(expression.loc, `unknown value '${expression.name}'`);}
-    if (type.kind === "thunk" && type === context.globals.get(expression.name)) {return { callee: { ...expression, type }, type: type.computation };}
-  }
+  const type = context.values.get(expression.name);
+  if (type === undefined) {fail(expression.loc, `unknown value '${expression.name}'`);}
+  if (type.kind === "thunk" && type === context.globals.get(expression.name)) {return { callee: { ...expression, type }, type: type.computation };}
   return fail(expression.loc, "only a global function name is forced implicitly; force a thunk with '{force f}(...)'");
 };
 
@@ -186,7 +183,6 @@ const elaborateCall = (environment: Environment, expression: Of<"call">, context
   if (callee.kind !== "function") {throw new Error("internal error: effect-row substitution changed a function type");}
   requireEffects(callee.effects, context, expression.loc);
   const mayAbort = callee.effects.length > 0;
-  expression.mayAbort = mayAbort;
   const named = callee.effects.filter((effect): effect is CapabilityReference & { name: string } => effect.kind === "capability" && effect.name !== undefined);
   if (named.length !== expression.capabilityArguments.length) {
     fail(expression.loc, `function expects ${named.length} named capability argument(s), found ${expression.capabilityArguments.length}`);
@@ -225,8 +221,6 @@ const elaboratePerform = (environment: Environment, expression: Of<"perform">, c
   const instantiated = normalize(environment.aliases, instantiateEffectRows(operation, availableEffects(context, expression.loc)));
   if (instantiated.kind !== "function") {throw new Error("internal error: effect-row substitution changed an operation type");}
   requireEffects(instantiated.effects, context, expression.loc);
-  expression.operationEffects = instantiated.effects;
-  expression.mayAbort = true;
   typedArguments.forEach((argument, index) => { checked(environment, argument, element(instantiated.parameters, index, expression.loc)); });
   return { ...expression, arguments: typedArguments, operationEffects: instantiated.effects, mayAbort: true, type: instantiated.result };
 };
@@ -276,6 +270,7 @@ const elaborateFunction = (environment: Environment, expression: Of<"function">,
   const nestedCapabilities = new Set(capabilityMap(expression.effects).keys());
   for (const parameter of expression.parameters) {validateValueType(environment.aliases, environment.capabilities, parameter.type, nestedTypes, nestedCapabilities, "function parameters must be value types");}
   validateType(environment.aliases, environment.capabilities, expression.result, nestedTypes, nestedCapabilities);
+  if (!isComputation(environment.aliases, expression.result)) {fail(expression.result.loc, "a function result must be a computation type");}
   const nestedValues = new Map(context.values);
   for (const parameter of expression.parameters) {nestedValues.set(parameter.name, parameter.type);}
   const capabilities = context.allowFunctionAbort
@@ -375,7 +370,6 @@ const elaborateComput = (environment: Environment, expression: Comput, context: 
       if (type.kind !== "thunk") {fail(expression.loc, "force requires a thunk");}
       requireEffects(type.effects, context, expression.loc);
       const mayAbort = type.effects.length > 0;
-      expression.mayAbort = mayAbort;
       return { ...expression, value, mayAbort, type: type.computation };
     }
     case "return": {
@@ -394,7 +388,7 @@ const elaborateComput = (environment: Environment, expression: Comput, context: 
       const value = elaborate.value(expression.value, context);
       return { ...expression, value, type: { kind: "return", value: { kind: "tuple", items: [], loc: expression.loc }, loc: expression.loc } };
     }
-    case "assert": {
+    case "assertComput": {
       validateType(environment.aliases, environment.capabilities, expression.type, context.types, scopeOf(context));
       if (!isComputation(environment.aliases, expression.type)) {fail(expression.type.loc, "an asserted computation must have a computation type");}
       const value = elaborate.comput(expression.value, context, expression.type, tail);

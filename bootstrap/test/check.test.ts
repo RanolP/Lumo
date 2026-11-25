@@ -41,6 +41,12 @@ test("check reports unsupported non-star kinds", () => {
   assert.throws(() =>{  check(parse(source)); }, /unsupported kind annotation '\* -> \*'/u);
 });
 
+// Regression: only top-level results were checked, so a local fn could give a never-returning body the value type String.
+test("a local fn result must be a computation type", () => {
+  const source = "fn f(): return () := let t = return thunk fn(x: String): String := let _ = drop x in join j() := jump j() in jump j() in let _ = drop t in return ()";
+  assert.throws(() =>{  check(parse(source)); }, /1:58: a function result must be a computation type/u);
+});
+
 test("LTIR rejects re-binding an in-scope name", () => {
   const source = "fn bad(x: `x`): return `x` := let x = return x in return x";
   assert.throws(() =>{  check(parse(source)); }, /name 'x' is already bound; LTIR names are SSA/u);

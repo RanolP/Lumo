@@ -1,4 +1,4 @@
-import type { BundleEntry, BundleTypeEntry, CapabilityArgument, CapabilityDeclaration, Comput, Declaration, EffectReference, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Pattern, Program, Type, TypeDeclaration, TypeParameter, Value, WithCapability } from "./syntax.ts";
+import type { BundleEntry, BundleTypeEntry, CapabilityArgument, CapabilityDeclaration, Comput, Declaration, EffectReference, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, NameValue, Parameter, Pattern, Program, Type, TypeDeclaration, TypeParameter, Value, WithCapability } from "./syntax.ts";
 import { isValue } from "./syntax.ts";
 
 interface Token {
@@ -25,6 +25,12 @@ const asValue = (term: Value | Comput, slot: string, loc: Loc): Value => {
 const asComput = (term: Value | Comput, slot: string, loc: Loc): Comput => {
   if (!isValue(term)) {return term;}
   throw new LtirSyntaxError(loc, `expected a computation for ${slot}, found a value; write 'return <value>'`);
+};
+
+// Only a name is forced implicitly as a callee; the checker then requires it to name a global function.
+const callee = (term: Value | Comput, loc: Loc): NameValue | Comput => {
+  if (term.kind === "name" || !isValue(term)) {return term;}
+  throw new LtirSyntaxError(loc, "only a global function name is forced implicitly; force a thunk with '{force f}(...)'");
 };
 
 const lex = (source: string): Token[] => {
@@ -430,7 +436,7 @@ class Parser {
     if (!this.at(":")) {return expression;}
     const start = this.take(":");
     const type = this.parseType();
-    return isValue(expression) ? { kind: "assert", value: expression, type, loc: start.loc } : { kind: "assert", value: expression, type, loc: start.loc };
+    return isValue(expression) ? { kind: "assertValue", value: expression, type, loc: start.loc } : { kind: "assertComput", value: expression, type, loc: start.loc };
   }
 
   private parseControlExpression(): Value | Comput {
@@ -504,11 +510,11 @@ class Parser {
         const tag = this.take();
         expression = { kind: "bundleAccess", bundle: asComput(expression, "the bundle access target", loc), tag: tag.text, loc: tag.loc };
       } else if (this.at("(")) {
-        expression = { kind: "call", callee: expression, typeArguments, capabilityArguments: [], arguments: this.parseArguments("a call argument"), loc: expression.loc };
+        expression = { kind: "call", callee: callee(expression, loc), typeArguments, capabilityArguments: [], arguments: this.parseArguments("a call argument"), loc: expression.loc };
         typeArguments = [];
       } else if (this.at("{")) {
         const capabilityArguments = this.parseCapabilityArguments();
-        expression = { kind: "call", callee: expression, typeArguments, capabilityArguments, arguments: this.parseArguments("a call argument"), loc: expression.loc };
+        expression = { kind: "call", callee: callee(expression, loc), typeArguments, capabilityArguments, arguments: this.parseArguments("a call argument"), loc: expression.loc };
         typeArguments = [];
       } else if (this.at("match")) {
         expression = this.parseMatch(asValue(expression, "the match scrutinee", loc));

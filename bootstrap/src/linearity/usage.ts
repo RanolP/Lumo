@@ -43,7 +43,7 @@ export const usage = (expression: Value | Comput, globals: ReadonlySet<string>):
       }
       return merge(usage(expression.value, globals), first);
     }
-    case "tuple": case "thunk": case "roll": case "unroll": case "force": case "return": case "drop": case "assert": case "call":
+    case "tuple": case "thunk": case "roll": case "unroll": case "force": case "return": case "drop": case "assertValue": case "assertComput": case "call":
     case "perform": case "bundleAccess": case "bundle": case "handler": case "function": case "join": case "jump": case "with": case "abort": {
       // A join name is treated as a value global inside both join children.
       return merge(...childrenOf(expression).map((child) => {

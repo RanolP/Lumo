@@ -16,6 +16,12 @@ test("lowering dups before each non-last use", () => {
   assert.equal(source, "fn triple (%0: String): return (String, String, String) :=\n  let %1 = dup { %0 } in let %2 = dup { %0 } in return { (%1, %2, %0) }\n");
 });
 
+// Regression: each name's copies were hoisted on its own pass, so y's copy ran before x's although x's use comes first.
+test("hoisted dup copies of two names run in use-site order", () => {
+  const source = lowerSource("fn pairs(): return (String, String, String, String) := let x = return `a` in let y = return `b` in return (x, y, x, y)");
+  assert.equal(source, "fn pairs (): return (String, String, String, String) :=\n  let %0 = return { `a` } in let %1 = return { `b` } in let %3 = dup { %0 } in let %2 = dup { %1 } in return { (%3, %2, %0, %1) }\n");
+});
+
 test("LMIR drops an unused value and produces valid LTIR", () => {
   const source = lowerSource("fn ignore(x: String): return () := return ()");
   assert.match(source, /drop \{ %0 \}/u);

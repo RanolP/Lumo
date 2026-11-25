@@ -1,0 +1,10 @@
+cap Fail { `fail`: () -> return String }
+cap Console { `print`: (String) -> return () }
+
+fn main {Console} (): return () :=
+  let held = return `held` in
+  let r = with handler[String] {
+    Fail { `fail`: fn(): return String := abort `aborted` }
+  } in perform Fail`fail`() in
+  let _ = perform Console`print`(r) in
+  perform Console`print`(held)
