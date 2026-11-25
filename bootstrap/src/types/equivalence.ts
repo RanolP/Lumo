@@ -5,7 +5,8 @@ import { describe } from "#src/types/describe.ts";
 import { effectsAssignable } from "#src/effects/reference.ts";
 import { normalize } from "#src/types/normalize.ts";
 
-export const effectKey = (effects: readonly EffectReference[]): string => `{${effects.map((effect) => effect.kind === "row" ? `..${effect.row}` : `${effect.name ?? ""}:${effect.capability}`).join(",")}}`;
+// An effect set is a set: the key ignores order and repeats.
+export const effectKey = (effects: readonly EffectReference[]): string => `{${[...new Set(effects.map((effect) => effect.kind === "row" ? `..${effect.row}` : `${effect.name ?? ""}:${effect.capability}`))].toSorted().join(",")}}`;
 
 export const typeKey = (aliases: ReadonlyMap<string, Alias>, type: Type): string => {
   let next = 0;

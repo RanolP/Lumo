@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { check } from "#src/typing/program.ts";
 import { parse } from "#src/parse.ts";
+import { effectKey } from "#src/types/equivalence.ts";
 
 test("check accepts aliases, mu roll/unroll, bundles, and mutual top-level recursion", async () => {
   for (const name of ["hello", "list", "loop", "with", "handler-reuse", "mutual"]) {
@@ -39,6 +40,36 @@ test("dup binds a fresh name and both are consumed exactly once", () => {
 test("check reports unsupported non-star kinds", () => {
   const source = "fn bad[F: * -> *](x: `x`): return `x` := return x";
   assert.throws(() =>{  check(parse(source)); }, /unsupported kind annotation '\* -> \*'/u);
+});
+
+// Regression: the parser moved the effects of an inline `thunk {E} (A) -> R` onto the function, so the alias spelling was a different type.
+test("a thunk's effect set reads the same through an alias and inline", () => {
+  const declarations = "cap Log { `log`: () -> return () } type Cb = () -> return () ";
+  assert.doesNotThrow(() => { check(parse(`${declarations}fn id(f: thunk {Log} () -> return ()): return thunk {Log} Cb := return f`)); });
+  assert.doesNotThrow(() => { check(parse(`${declarations}fn id(f: thunk {Log} Cb): return thunk {Log} () -> return () := return f`)); });
+});
+
+// Regression: an inline `thunk {Fail} () -> R` read Fail as the call's, so a thunk body performing Fail before producing the function was rejected.
+test("a thunk body may perform its thunk's effects before producing a function", () => {
+  for (const parameter of ["thunk {Fail} () -> return String", "thunk {Fail} Cb"]) {
+    const source = `cap Fail { \`fail\`: () -> return String } type Cb = () -> return String fn use {Fail} (f: ${parameter}): return String := {force f}() fn main {Fail} (): return String := use(thunk { let x = perform Fail\`fail\`() in let _ = drop x in fn(): return String := return \`ok\` })`;
+    assert.doesNotThrow(() => { check(parse(source)); }, parameter);
+  }
+});
+
+// Regression: a function whose call performs Fail passed where only the force may use Fail; the call has no Fail and would leak the effect.
+test("an effectful function is rejected where the thunk's function type is pure", () => {
+  const declarations = "cap Fail { `fail`: () -> return String } fn use(f: thunk {Fail} () -> return ()): return () := let _ = drop f in return () ";
+  assert.throws(() => { check(parse(`${declarations}fn main {Fail} (): return () := use(thunk { fn {Fail} (): return () := let x = perform Fail\`fail\`() in let _ = drop x in return () })`)); }, /type mismatch/u);
+  assert.throws(() => { check(parse(`${declarations}fn main {Fail} (): return () := use(thunk { fn (): return () := let x = perform Fail\`fail\`() in let _ = drop x in return () })`)); }, /capability 'Fail' is not available/u);
+});
+
+// Regression: effect sets were keyed in written order, so a polymorphic {B, A} function did not equal {A, B}.
+test("function effect sets compare as sets", () => {
+  const source = "cap A { `a`: () -> return () } cap B { `b`: () -> return () } type P = forall T. {A, B} (T) -> return T fn use(f: thunk P): return () := let _ = drop f in return () fn id[T] {B, A} (x: T): return T := return x fn main (): return () := use(id)";
+  assert.doesNotThrow(() => { check(parse(source)); });
+  const log = { kind: "capability", capability: "Log", loc: { line: 1, column: 1 } } as const;
+  assert.equal(effectKey([log, log]), effectKey([log]));
 });
 
 // Regression: `Cb{Log}` must expand to `{Log} () -> return ()`, not leave the row parameter unbound.

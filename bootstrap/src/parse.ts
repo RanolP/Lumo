@@ -354,10 +354,6 @@ class Parser {
       const effects = this.parseEffects();
       const computation = this.parseTypeTerm();
       const captures = this.parseCaptures();
-      // Forcing a function is pure: its effects happen at the call, so `thunk {E} (A) -> B` carries E on the function.
-      if (computation.kind === "function" && effects.length > 0) {
-        return { kind: "thunk", effects: [], computation: { ...computation, effects: [...computation.effects, ...effects] }, captures, loc: token.loc };
-      }
       return { kind: "thunk", effects, computation, captures, loc: token.loc };
     }
     if (this.at("return")) {

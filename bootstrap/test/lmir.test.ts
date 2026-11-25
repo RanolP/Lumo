@@ -68,6 +68,21 @@ test("abort drops owed bindings through an intermediate function", async () => {
   assert.equal(module.main(() => ({})), "aborted");
 });
 
+const owedOf = (source: string): { force: unknown; call: unknown } => {
+  const use = toLtir(source, "lmir").declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "use");
+  assert.equal(use?.kind, "functionDeclaration");
+  assert.equal(use.body.kind, "let");
+  assert.equal(use.body.value.kind, "call");
+  assert.equal(use.body.value.callee.kind, "force");
+  return { force: use.body.value.callee.abortOwed, call: use.body.value.abortOwed };
+};
+
+// Regression: with the thunk's effects moved onto the function, an abort from the thunk body would be cleaned up at the call, after the force had leaked.
+test("abort cleanup sits on the force for thunk effects and on the call for function effects", () => {
+  assert.deepEqual(owedOf("cap Fail { `fail`: () -> return String } type Cb = () -> return String fn use {Fail} (held: String, f: thunk {Fail} Cb): return String := let r = {force f}() in let _ = return held in return r fn main (): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in use(`h`, thunk { let _ = perform Fail`fail`() in fn(): return String := return `ok` })"), { force: ["%0"], call: undefined });
+  assert.deepEqual(owedOf("cap Fail { `fail`: () -> return String } type F = {Fail} () -> return String fn use {Fail} (held: String, f: thunk F): return String := let r = {force f}() in let _ = return held in return r fn boom {Fail} (): return String := perform Fail`fail`() fn main (): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in use(`h`, boom)"), { force: undefined, call: ["%0"] });
+});
+
 test("lowering keeps capability arguments in the capability namespace", () => {
   const source = "cap Log { `get`: () -> return String } fn read {log: Log} (): return String := perform log`get`() fn main (): return String := let log = return `x` in with {log: Log} = handler[String] { Log { `get`: fn(): return String := return `named` } } in read {log: log} ()";
   assert.doesNotThrow(() => { toLtir(source, "lmir"); });
