@@ -1,6 +1,9 @@
-import type { CapabilityReference, EffectReference, Expr, FunctionDeclaration, Loc, Pattern, Program, Type } from "./syntax.ts";
+import type { CapabilityReference, EffectReference, Expr, FunctionDeclaration, Pattern, Program, Type } from "./syntax.ts";
 import { capabilityMap, effectRowSet, effectSet, sameEffect, validateEffects } from "#src/effects/reference.ts";
-import { childrenOf, freeNames, patternNames } from "./scope/traverse.ts";
+import { freeNames } from "./scope/traverse.ts";
+import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
+import { requireLinear, usage } from "#src/linearity/usage.ts";
+import { validateSsaNames } from "#src/scope/ssa.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { assignable, operationAssignable, requireAssignable } from "#src/types/equivalence.ts";
 import { describe } from "#src/types/describe.ts";
@@ -54,7 +57,7 @@ class Checker {
     const functions = program.declarations.filter((declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration");
     if (!this.environment.lmir) {
       const globals = new Set(this.environment.functions.keys());
-      for (const declaration of functions) {this.validateSsaNames(declaration, globals);}
+      for (const declaration of functions) {validateSsaNames(declaration, globals);}
     }
     for (let pass = 0; pass <= functions.length; pass += 1) {
       for (const declaration of functions) {this.checkFunction(declaration);}
@@ -87,9 +90,9 @@ class Checker {
     const actual = this.infer(declaration.body, context, declaration.result, true);
     requireAssignable(this.environment.aliases, actual, declaration.result, declaration.body.loc);
     if (!this.environment.lmir) {
-      const usage = this.usage(declaration.body, new Set(this.environment.functions.keys()));
-      for (const parameter of declaration.parameters) {this.requireLinear(parameter.name, usage, parameter.loc);}
-      this.checkConsumptionOrder(declaration.body, declaration.parameters.map(({ name }) => name), new Set(this.environment.functions.keys()));
+      const bodyUsage = usage(declaration.body, new Set(this.environment.functions.keys()));
+      for (const parameter of declaration.parameters) {requireLinear(parameter.name, bodyUsage, parameter.loc);}
+      checkConsumptionOrder(declaration.body, declaration.parameters.map(({ name }) => name), new Set(this.environment.functions.keys()));
     }
     const effects = includeRowRequirements(declaration.effects, context.rowRequirements, declaration.loc);
     const signature: Type = {
@@ -358,9 +361,9 @@ class Checker {
         const actual = this.infer(expression.body, nested, expression.result, true);
         requireAssignable(this.environment.aliases, actual, expression.result, expression.body.loc);
         if (!this.environment.lmir) {
-          const usage = this.usage(expression.body, new Set(this.environment.functions.keys()));
-          for (const parameter of expression.parameters) {this.requireLinear(parameter.name, usage, parameter.loc);}
-          this.checkConsumptionOrder(expression.body, expression.parameters.map(({ name }) => name), new Set(this.environment.functions.keys()));
+          const bodyUsage = usage(expression.body, new Set(this.environment.functions.keys()));
+          for (const parameter of expression.parameters) {requireLinear(parameter.name, bodyUsage, parameter.loc);}
+          checkConsumptionOrder(expression.body, expression.parameters.map(({ name }) => name), new Set(this.environment.functions.keys()));
         }
         const fn: Type = {
           kind: "function",
@@ -390,12 +393,12 @@ class Checker {
         if (join.result === undefined) {join.result = joinType;}
         if (expected !== undefined) {requireAssignable(this.environment.aliases, joinType, expected, expression.joinBody.loc);}
         if (!this.environment.lmir) {
-          const joinUsage = this.usage(expression.joinBody, new Set([...this.environment.functions.keys(), expression.name]));
-          for (const parameter of expression.parameters) {this.requireLinear(parameter.name, joinUsage, parameter.loc);}
+          const joinUsage = usage(expression.joinBody, new Set([...this.environment.functions.keys(), expression.name]));
+          for (const parameter of expression.parameters) {requireLinear(parameter.name, joinUsage, parameter.loc);}
           for (const parameter of expression.parameters) {joinUsage.delete(parameter.name);}
           const captured = joinUsage.keys().next().value;
           if (captured !== undefined) {fail(expression.joinBody.loc, `linear value '${captured}' captured by recursive join; pass it as a join parameter`);}
-          this.checkConsumptionOrder(expression.joinBody, expression.parameters.map(({ name }) => name), new Set([...this.environment.functions.keys(), expression.name]));
+          checkConsumptionOrder(expression.joinBody, expression.parameters.map(({ name }) => name), new Set([...this.environment.functions.keys(), expression.name]));
         }
         const result = expected ?? joinType;
         const bodyType = this.infer(expression.body, { ...context, joins }, result, tail, position);
@@ -458,10 +461,10 @@ class Checker {
       if (result === undefined || result.kind === "name" && result.name === "$never") {result = branch;}
       else if (!(branch.kind === "name" && branch.name === "$never")) {requireAssignable(this.environment.aliases, branch, result, matchCase.body.loc);}
       if (!this.environment.lmir) {
-        const usage = this.usage(matchCase.body, new Set(this.environment.functions.keys()));
+        const bodyUsage = usage(matchCase.body, new Set(this.environment.functions.keys()));
         const firstMatch = matches[0];
         if (firstMatch === undefined) {fail(matchCase.pattern.loc, "pattern cannot match the scrutinee type");}
-        for (const name of firstMatch.bindings.keys()) {this.requireLinear(name, usage, matchCase.pattern.loc);}
+        for (const name of firstMatch.bindings.keys()) {requireLinear(name, bodyUsage, matchCase.pattern.loc);}
       }
     }
     if (covered.size !== variants.length) {fail(expression.loc, `non-exhaustive match: covered ${covered.size} of ${variants.length} variant(s)`);}
@@ -483,226 +486,6 @@ class Checker {
       return current.items.every((item, itemIndex) => visit(item, element(target.items, itemIndex, current.loc)));
     };
     return visit(pattern, type) ? { index, bindings } : undefined;
-  }
-
-  private usage(expression: Expr, globals: ReadonlySet<string>): Map<string, number> {
-    const merge = (...maps: readonly ReadonlyMap<string, number>[]): Map<string, number> => {
-      const result = new Map<string, number>();
-      for (const map of maps) {for (const [name, count] of map) {result.set(name, (result.get(name) ?? 0) + count);}}
-      return result;
-    };
-    switch (expression.kind) {
-      case "name": { return globals.has(expression.name) ? new Map() : new Map([[expression.name, 1]]);
-      }
-      case "tag": { return new Map();
-      }
-      case "tuple": { return merge(...expression.items.map((item) => this.usage(item, globals)));
-      }
-      case "thunk":
-      case "roll":
-      case "unroll":
-      case "force":
-      case "return":
-      case "drop": {
-        return this.usage(expression.kind === "thunk" ? expression.body : expression.value, globals);
-      }
-      case "dup": {
-        if (expression.value.kind !== "name") {fail(expression.loc, "dup requires a linear variable name");}
-        return new Map();
-      }
-      case "assert": { return this.usage(expression.value, globals);
-      }
-      case "call": { return merge(this.usage(expression.callee, globals), ...expression.arguments.map((argument) => this.usage(argument, globals)));
-      }
-      case "perform": { return merge(...expression.arguments.map((argument) => this.usage(argument, globals)));
-      }
-      case "bundleAccess": { return this.usage(expression.bundle, globals);
-      }
-      case "bundle": { return merge(...expression.entries.map((entry) => this.usage(entry.value, globals)));
-      }
-      case "handler": { return merge(...expression.capabilities.flatMap((implementation) => implementation.entries.map((entry) => this.usage(entry.value, globals))));
-      }
-      case "function": {
-        const usages = this.usage(expression.body, globals);
-        for (const parameter of expression.parameters) {usages.delete(parameter.name);}
-        return usages;
-      }
-      case "let": {
-        const body = this.usage(expression.body, globals);
-        if (!this.environment.lmir && expression.name !== "_") {this.requireLinear(expression.name, body, expression.loc);}
-        body.delete(expression.name);
-        return merge(this.usage(expression.value, globals), body);
-      }
-      case "match": {
-        const branches = expression.cases.map((matchCase) => {
-          const usage = this.usage(matchCase.body, globals);
-          for (const name of patternNames(matchCase.pattern)) {usage.delete(name);}
-          return usage;
-        });
-        const first = branches[0] ?? new Map();
-        for (const branch of branches.slice(1)) {
-          const names = new Set([...first.keys(), ...branch.keys()]);
-          for (const name of names) {if (!this.environment.lmir && (first.get(name) ?? 0) !== (branch.get(name) ?? 0)) {
-            fail(expression.loc, `linear value '${name}' is never consumed`);
-          }}
-        }
-        return merge(this.usage(expression.value, globals), first);
-      }
-      case "join": {
-        const joinBody = this.usage(expression.joinBody, new Set([...globals, expression.name]));
-        for (const parameter of expression.parameters) {joinBody.delete(parameter.name);}
-        return merge(joinBody, this.usage(expression.body, new Set([...globals, expression.name])));
-      }
-      case "jump": { return merge(...expression.arguments.map((argument) => this.usage(argument, globals)));
-      }
-      case "with": {
-        return merge(this.usage(expression.handler, globals), this.usage(expression.body, globals));
-      }
-      case "abort": { return this.usage(expression.value, globals);
-      }
-    }
-  }
-
-  private checkConsumptionOrder(expression: Expr, names: readonly string[], globals: ReadonlySet<string>): void {
-    const state = new Map(names.map((name) => [name, 1]));
-    const requireConsumed = (name: string, loc: Loc, current: ReadonlyMap<string, number>): void => {
-      if ((current.get(name) ?? 0) > 0) {fail(loc, `linear value '${name}' is never consumed`);}
-    };
-    const consume = (name: string, loc: Loc, current: Map<string, number>): void => {
-      if (globals.has(name) || !current.has(name)) {return;}
-      const available = current.get(name) ?? 0;
-      if (available < 1) {fail(loc, `linear value '${name}' used after it was consumed`);}
-      current.set(name, available - 1);
-    };
-    const visit = (currentExpression: Expr, current: Map<string, number>): void => {
-      switch (currentExpression.kind) {
-        case "name": { consume(currentExpression.name, currentExpression.loc, current); return;
-        }
-        case "tag": { return;
-        }
-        case "tuple": { for (const item of currentExpression.items) {visit(item, current);} return;
-        }
-        case "thunk":
-        case "function": {
-          const parameters = currentExpression.kind === "function" ? currentExpression.parameters.map(({ name }) => name) : [];
-          const captures = this.usage(currentExpression.body, globals);
-          for (const parameter of parameters) {captures.delete(parameter);}
-          for (const name of captures.keys()) {consume(name, currentExpression.loc, current);}
-          this.checkConsumptionOrder(currentExpression.body, [...parameters, ...captures.keys()], globals);
-          return;
-        }
-        case "roll":
-        case "unroll":
-        case "return":
-        case "drop": { visit(currentExpression.value, current); return;
-        }
-        case "force": { visit(currentExpression.value, current); return;
-        }
-        case "dup": {
-          if (currentExpression.value.kind !== "name") {fail(currentExpression.loc, "dup requires a linear variable name");}
-          const {name} = currentExpression.value;
-          if (globals.has(name) || !current.has(name)) {return;}
-          const available = current.get(name) ?? 0;
-          if (available < 1) {fail(currentExpression.loc, `linear value '${name}' duplicated after it was consumed`);}
-          return;
-        }
-        case "assert": { visit(currentExpression.value, current); return;
-        }
-        case "call": { visit(currentExpression.callee, current); for (const argument of currentExpression.arguments) {visit(argument, current);} return;
-        }
-        case "perform": { for (const argument of currentExpression.arguments) {visit(argument, current);} return;
-        }
-        case "bundleAccess": { visit(currentExpression.bundle, current); return;
-        }
-        case "bundle": { for (const entry of currentExpression.entries) {visit(entry.value, current);} return;
-        }
-        case "handler": { for (const implementation of currentExpression.capabilities) {for (const entry of implementation.entries) {visit(entry.value, current);}} return;
-        }
-        case "let": {
-          visit(currentExpression.value, current);
-          if (currentExpression.name === "_") {
-            visit(currentExpression.body, current);
-            return;
-          }
-          const previous = current.get(currentExpression.name);
-          current.set(currentExpression.name, 1);
-          visit(currentExpression.body, current);
-          requireConsumed(currentExpression.name, currentExpression.loc, current);
-          if (previous === undefined) {current.delete(currentExpression.name);}
-          else {current.set(currentExpression.name, previous);}
-          return;
-        }
-        case "match": {
-          visit(currentExpression.value, current);
-          let result: Map<string, number> | undefined;
-          for (const matchCase of currentExpression.cases) {
-            const branch = new Map(current);
-            const bound = patternNames(matchCase.pattern);
-            const previous = new Map(bound.map((name) => [name, branch.get(name)]));
-            for (const name of bound) {branch.set(name, 1);}
-            visit(matchCase.body, branch);
-            for (const name of bound) {
-              requireConsumed(name, matchCase.loc, branch);
-              const available = previous.get(name);
-              if (available === undefined) {branch.delete(name);}
-              else {branch.set(name, available);}
-            }
-            if (result === undefined) {result = branch;}
-            else {
-              const branchNames = new Set([...result.keys(), ...branch.keys()]);
-              for (const name of branchNames) {if ((branch.get(name) ?? 0) !== (result.get(name) ?? 0)) {
-                fail(matchCase.loc, `linear value '${name}' is never consumed`);
-              }}
-            }
-          }
-          if (result !== undefined) {
-            current.clear();
-            for (const [name, count] of result) {current.set(name, count);}
-          }
-          return;
-        }
-        case "join": { visit(currentExpression.body, current); return;
-        }
-        case "jump": { for (const argument of currentExpression.arguments) {visit(argument, current);} return;
-        }
-        case "with": {
-          visit(currentExpression.handler, current);
-          visit(currentExpression.body, current);
-          return;
-        }
-        case "abort": {
-          visit(currentExpression.value, current);
-          for (const [name, count] of current) {if (count > 0) {fail(currentExpression.loc, `linear value '${name}' is never consumed before abort`);}}
-          return;
-        }
-      }
-    };
-    visit(expression, state);
-    for (const name of names) {requireConsumed(name, expression.loc, state);}
-  }
-
-  private validateSsaNames(declaration: FunctionDeclaration, globals: ReadonlySet<string>): void {
-    const bind = (name: string, loc: Loc, scope: Set<string>): void => {
-      if (name === "_") {return;}
-      if (scope.has(name)) {fail(loc, `name '${name}' is already bound; LTIR names are SSA`);}
-      scope.add(name);
-    };
-    const visit = (expression: Expr, scope: ReadonlySet<string>, dupAllowed = false): void => {
-      if (expression.kind === "dup" && !dupAllowed) {fail(expression.loc, "dup must bind its copy to a fresh name");}
-      for (const child of childrenOf(expression)) {
-        const nested = new Set(scope);
-        for (const binder of child.binds.values) {bind(binder.name, binder.loc, nested);}
-        visit(child.node, nested, expression.kind === "let" && child.slot === "value" && expression.name !== "_");
-      }
-    };
-    const scope = new Set(globals);
-    for (const parameter of declaration.parameters) {bind(parameter.name, parameter.loc, scope);}
-    visit(declaration.body, scope);
-  }
-
-  private requireLinear(name: string, usage: ReadonlyMap<string, number>, loc: Loc): void {
-    const count = usage.get(name) ?? 0;
-    if (count > 1) {fail(loc, `linear value '${name}' must be consumed exactly once, found ${count} uses`);}
   }
 
 }
