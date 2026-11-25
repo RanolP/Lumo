@@ -158,13 +158,3 @@ export type LmirProgram = Program;
 
 export const isValue = (term: Value | Comput): term is Value => term.kind === "assert" ? isValue(term.value) : valueKinds.has(term.kind);
 
-// For passes that rebuild a tree generically and must hand each slot back its own sort.
-export const expectValue = (term: Value | Comput | undefined): Value => {
-  if (term !== undefined && isValue(term)) {return term;}
-  throw new Error(`internal error: expected a value, found ${term?.kind ?? "nothing"}`);
-};
-
-export const expectComput = (term: Value | Comput | undefined): Comput => {
-  if (term !== undefined && !isValue(term)) {return term;}
-  throw new Error(`internal error: expected a computation, found ${term?.kind ?? "nothing"}`);
-};

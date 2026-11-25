@@ -1,16 +1,12 @@
-import type { Comput, FunctionDeclaration, Value } from "#src/syntax.ts";
-import { expectComput } from "#src/syntax.ts";
-import { mapChildren } from "#src/scope/traverse.ts";
-
-type MapChildrenMapper = Parameters<typeof mapChildren>[1];
-type Child = Parameters<MapChildrenMapper>[0];
+import type { Comput, FunctionDeclaration } from "#src/syntax.ts";
+import type { Child, Mapper } from "#src/scope/traverse.ts";
+import { mapComputChildren, mapValueChildren } from "#src/scope/traverse.ts";
 
 interface State {
   highest: number;
 }
 
 interface RenameBindersOptions { child: Child; level: number; names: Map<string, string>; state: State }
-interface VisitOptions { readonly node: Value | Comput; readonly scope: ReadonlyMap<string, string>; readonly level: number }
 
 const renamedBinders = ({ child, level, names, state }: RenameBindersOptions): readonly string[] => {
   let next = level;
@@ -42,25 +38,18 @@ export const renumberValues = (declaration: FunctionDeclaration): { declaration:
     names.set(parameter.name, name);
     return { ...parameter, name };
   });
-  const visit = ({ node, scope, level }: VisitOptions): Value | Comput => {
-    if (node.kind === "name") {
-      return { ...node, name: scope.get(node.name) ?? node.name };
-    }
-    return mapChildren(
-      node,
-      (current) => {
-        const nested = new Map(scope);
-        renamedBinders({ child: current, level, names: nested, state });
-        return visit({ node: current.node, scope: nested, level: level + binderCount(current) });
-      },
-      (current) => {
-        const nested = new Map(scope);
-        return renamedBinders({ child: current, level, names: nested, state });
-      },
-    );
-  };
+  // Value children bind nothing, so only a computation child moves to a nested scope.
+  const mapperAt = (scope: ReadonlyMap<string, string>, level: number): Mapper => ({
+    value: ({ node }) => node.kind === "name" ? { ...node, name: scope.get(node.name) ?? node.name } : mapValueChildren(node, mapperAt(scope, level)),
+    comput: (child): Comput => {
+      const nested = new Map(scope);
+      renamedBinders({ child, level, names: nested, state });
+      return mapComputChildren(child.node, mapperAt(nested, level + binderCount(child)));
+    },
+    rename: (child) => renamedBinders({ child, level, names: new Map(scope), state }),
+  });
   return {
-    declaration: { ...declaration, parameters, body: expectComput(visit({ node: declaration.body, scope: names, level: parameterLevel })) },
+    declaration: { ...declaration, parameters, body: mapComputChildren(declaration.body, mapperAt(names, parameterLevel)) },
     nextLevel: state.highest + 1,
   };
 };

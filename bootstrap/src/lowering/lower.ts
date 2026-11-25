@@ -1,12 +1,13 @@
-import type { Comput, FunctionDeclaration, Program, Value } from "#src/syntax.ts";
+import type { Comput, Program, Value } from "#src/syntax.ts";
+import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { isValue } from "#src/syntax.ts";
 import { renumberValues } from "#src/scope/renumber.ts";
 import { patternNames } from "#src/scope/traverse.ts";
-import { addAbortCleanup } from "#src/lowering/abort-cleanup.ts";
+import { dropBeforeAbort } from "#src/lowering/abort-cleanup.ts";
 import { freeNames, manage } from "#src/lowering/dup-drop.ts";
 
-export const lower = (program: Program): Program => {
-  const globals = new Set(program.declarations.filter((declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration").map(({ name }) => name));
+export const lower = (program: TypedProgram): Program => {
+  const globals = new Set(program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration").map(({ name }) => name));
   let nextLevel = 0;
   const fresh = (): string => `%${nextLevel++}`;
   // The thunk body is lowered by lowerComput, passed in because the two recurse into each other.
@@ -79,7 +80,7 @@ export const lower = (program: Program): Program => {
       nextLevel = renamed.nextLevel;
       const names = renamed.declaration.parameters.map(({ name }) => name);
       const body = manage(lowerComput(renamed.declaration.body, new Set(names)), names, fresh);
-      return { ...renamed.declaration, body: addAbortCleanup(body, names, globals) };
+      return { ...renamed.declaration, body: dropBeforeAbort(body, names, globals) };
     }),
   };
 };

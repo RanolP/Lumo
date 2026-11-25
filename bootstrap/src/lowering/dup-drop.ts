@@ -1,5 +1,5 @@
 import type { Comput, Loc, Value } from "#src/syntax.ts";
-import { expectValue, isValue } from "#src/syntax.ts";
+import { isValue } from "#src/syntax.ts";
 import { renameFreeValue, freeNames as scopeFreeNames } from "#src/scope/traverse.ts";
 
 interface Copy { readonly copy: string; readonly loc: Loc }
@@ -96,8 +96,8 @@ export const manage = (expression: Comput, names: readonly string[], fresh: () =
         case "force": case "return": case "drop": case "abort": { return { ...current, value: value(current.value, after) };}
         case "assert": { return { ...current, value: computation(current.value, after) };}
         case "call": {
-          const items = list<Value | Comput>([current.callee, ...current.arguments], name, after, either);
-          return { ...current, callee: items[0] ?? current.callee, arguments: items.slice(1).map((argument) => expectValue(argument)) };
+          const callee = either(current.callee, after + current.arguments.reduce((total, argument) => total + count(argument, name), 0));
+          return { ...current, callee, arguments: list(current.arguments, name, after, value) };
         }
         case "perform": case "jump": { return { ...current, arguments: list(current.arguments, name, after, value) };}
         case "bundleAccess": { return { ...current, bundle: computation(current.bundle, after) };
