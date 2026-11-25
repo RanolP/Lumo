@@ -32,8 +32,8 @@ test("a fn parameter shadowing an outer binding does not count as a capture", ()
 });
 
 test("lowering renames binders to de Bruijn levels", () => {
-  const source = lowerSource("fn levels(first: String, second: String): return String := let local = first in let f = fn(inner: String): return String := return local in let ignored = second in f(local)");
-  assert.equal(source, "fn levels (%0: String, %1: String): return String :=\n  let %2 = %0 in let %3 = let %5 = dup { %2 } in fn (%3: String): return String := let _ = drop { %3 } in return { %5 } in let %4 = %1 in let _ = drop { %4 } in %3({ %2 })\n");
+  const source = lowerSource("fn levels(first: String, second: String): return String := let local = return first in let f = fn(inner: String): return String := return local in let ignored = return second in f(local)");
+  assert.equal(source, "fn levels (%0: String, %1: String): return String :=\n  let %2 = return { %0 } in let %3 = let %5 = dup { %2 } in fn (%3: String): return String := let _ = drop { %3 } in return { %5 } in let %4 = return { %1 } in let _ = drop { %4 } in %3({ %2 })\n");
 });
 
 test("a match pattern shadowing an outer binding lowers and passes check", () => {
@@ -46,7 +46,7 @@ test("LMIR reserves de Bruijn level names for lowering", () => {
 });
 
 test("abort drops owed bindings through an intermediate function", async () => {
-  const source = "cap Fail { `fail`: () -> return String } fn h {Fail} (held: String): return String := let result = perform Fail`fail`() in let _ = held in return result fn g {Fail} (held: String): return String := let result = h(`inner`) in let _ = held in return result fn main(): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in g(`held`)";
+  const source = "cap Fail { `fail`: () -> return String } fn h {Fail} (held: String): return String := let result = perform Fail`fail`() in let _ = return held in return result fn g {Fail} (held: String): return String := let result = h(`inner`) in let _ = return held in return result fn main(): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in g(`held`)";
   const ltir = toLtir(source, "lmir");
   const g = ltir.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "g");
   assert.equal(g?.kind, "functionDeclaration");
@@ -63,6 +63,6 @@ test("abort drops owed bindings through an intermediate function", async () => {
 });
 
 test("lowering keeps capability arguments in the capability namespace", () => {
-  const source = "cap Log { `get`: () -> return String } fn read {log: Log} (): return String := perform log`get`() fn main (): return String := let log = `x` in with {log: Log} = handler[String] { Log { `get`: fn(): return String := return `named` } } in read {log: log} ()";
+  const source = "cap Log { `get`: () -> return String } fn read {log: Log} (): return String := perform log`get`() fn main (): return String := let log = return `x` in with {log: Log} = handler[String] { Log { `get`: fn(): return String := return `named` } } in read {log: log} ()";
   assert.doesNotThrow(() => { toLtir(source, "lmir"); });
 });

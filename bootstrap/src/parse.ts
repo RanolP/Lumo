@@ -16,6 +16,22 @@ export class LtirSyntaxError extends Error {
   }
 }
 
+type Sort = "value" | "computation";
+
+const valueKinds: ReadonlySet<Expr["kind"]> = new Set(["name", "tag", "tuple", "thunk", "roll", "unroll"]);
+
+const sortOf = (expression: Expr): Sort => {
+  if (expression.kind === "assert") {return sortOf(expression.value);}
+  return valueKinds.has(expression.kind) ? "value" : "computation";
+};
+
+const requireSort = (expression: Expr, sort: Sort, slot: string, loc: Loc): Expr => {
+  if (sortOf(expression) === sort) {return expression;}
+  throw new LtirSyntaxError(loc, sort === "value"
+    ? `expected a value for ${slot}, found a computation; bind it with 'let' first`
+    : `expected a computation for ${slot}, found a value; write 'return <value>'`);
+};
+
 const lex = (source: string): Token[] => {
   const tokens: Token[] = [];
   let offset = 0;
@@ -145,6 +161,16 @@ class Parser {
     return new LtirSyntaxError(this.current().loc, message);
   }
 
+  private parseValue(slot: string): Expr {
+    const { loc } = this.current();
+    return requireSort(this.parseExpression(), "value", slot, loc);
+  }
+
+  private parseComput(slot: string): Expr {
+    const { loc } = this.current();
+    return requireSort(this.parseExpression(), "computation", slot, loc);
+  }
+
   private parseTypeParameters(): TypeParameter[] {
     if (!this.at("[")) {return [];}
     this.take("[");
@@ -267,7 +293,7 @@ class Parser {
       effects,
       parameters,
       result,
-      body: this.parseExpression(),
+      body: this.parseComput("the function body"),
       loc: start.loc,
     };
   }
@@ -412,28 +438,28 @@ class Parser {
       this.take();
       const name = this.valueIdentifier();
       this.take("=");
-      const value = this.parseExpression();
+      const value = this.parseComput("the let value");
       this.take("in");
-      return { kind: "let", name: name.text, value, body: this.parseExpression(), loc: start.loc };
+      return { kind: "let", name: name.text, value, body: this.parseComput("the let body"), loc: start.loc };
     }
     if (this.at("join")) {
       this.take();
       const name = this.identifier();
       const parameters = this.parseParameters();
       this.take(":=");
-      const joinBody = this.parseExpression();
+      const joinBody = this.parseComput("the join body");
       this.take("in");
-      return { kind: "join", name: name.text, parameters, joinBody, body: this.parseExpression(), loc: start.loc };
+      return { kind: "join", name: name.text, parameters, joinBody, body: this.parseComput("the join continuation"), loc: start.loc };
     }
     if (this.at("with")) {return this.parseWith();}
     if (this.at("jump")) {
       this.take();
       const name = this.identifier();
-      return { kind: "jump", name: name.text, arguments: this.parseArguments(), loc: start.loc };
+      return { kind: "jump", name: name.text, arguments: this.parseArguments("a jump argument"), loc: start.loc };
     }
     if (this.at("abort")) {
       this.take();
-      return { kind: "abort", value: this.parseExpression(), loc: start.loc };
+      return { kind: "abort", value: this.parseValue("the abort value"), loc: start.loc };
     }
     return this.parsePostfixExpression();
   }
@@ -454,12 +480,13 @@ class Parser {
       this.take("}");
       this.take("=");
     }
-    const handler = this.parseExpression();
+    const handler = this.parseComput("the with handler");
     this.take("in");
-    return { kind: "with", bindings, handler, body: this.parseExpression(), loc: start.loc };
+    return { kind: "with", bindings, handler, body: this.parseComput("the with body"), loc: start.loc };
   }
 
   private parsePostfixExpression(): Expr {
+    const { loc } = this.current();
     let expression = this.parsePrimaryExpression();
     let typeArguments: Type[] = [];
     while (true) {
@@ -474,16 +501,16 @@ class Parser {
         this.take("]");
       } else if (this.current().kind === "tag") {
         const tag = this.take();
-        expression = { kind: "bundleAccess", bundle: expression, tag: tag.text, loc: tag.loc };
+        expression = { kind: "bundleAccess", bundle: requireSort(expression, "computation", "the bundle access target", loc), tag: tag.text, loc: tag.loc };
       } else if (this.at("(")) {
-        expression = { kind: "call", callee: expression, typeArguments, capabilityArguments: [], arguments: this.parseArguments(), loc: expression.loc };
+        expression = { kind: "call", callee: expression, typeArguments, capabilityArguments: [], arguments: this.parseArguments("a call argument"), loc: expression.loc };
         typeArguments = [];
       } else if (this.at("{")) {
         const capabilityArguments = this.parseCapabilityArguments();
-        expression = { kind: "call", callee: expression, typeArguments, capabilityArguments, arguments: this.parseArguments(), loc: expression.loc };
+        expression = { kind: "call", callee: expression, typeArguments, capabilityArguments, arguments: this.parseArguments("a call argument"), loc: expression.loc };
         typeArguments = [];
       } else if (this.at("match")) {
-        expression = this.parseMatch(expression);
+        expression = this.parseMatch(requireSort(expression, "value", "the match scrutinee", loc));
       } else {
         break;
       }
@@ -498,7 +525,8 @@ class Parser {
     while (!this.at("}")) {
       const name = this.identifier();
       this.take(":");
-      arguments_.push({ name: name.text, value: this.parseExpression(), loc: name.loc });
+      const capability = this.parseCapabilityVariable();
+      arguments_.push({ name: name.text, value: { kind: "name", name: capability.text, loc: capability.loc }, loc: name.loc });
       if (!this.at(",")) {break;}
       this.take(",");
     }
@@ -506,11 +534,20 @@ class Parser {
     return arguments_;
   }
 
-  private parseArguments(): Expr[] {
+  // Braces group a capability variable as they group any term, so printed LTIR parses back.
+  private parseCapabilityVariable(): Token {
+    if (!this.at("{")) {return this.identifier();}
+    this.take("{");
+    const capability = this.parseCapabilityVariable();
+    this.take("}");
+    return capability;
+  }
+
+  private parseArguments(slot: string): Expr[] {
     this.take("(");
     const args: Expr[] = [];
     while (!this.at(")")) {
-      args.push(this.parseExpression());
+      args.push(this.parseValue(slot));
       if (!this.at(",")) {break;}
       this.take(",");
     }
@@ -526,7 +563,7 @@ class Parser {
       const caseToken = this.take("case");
       const pattern = this.parsePattern();
       this.take("=>");
-      cases.push({ pattern, body: this.parseExpression(), loc: caseToken.loc });
+      cases.push({ pattern, body: this.parseComput("a match case body"), loc: caseToken.loc });
       if (!this.at(",")) {break;}
       this.take(",");
     }
@@ -561,7 +598,8 @@ class Parser {
     if (unary.has(token.text)) {
       if (this.lmir && (token.text === "dup" || token.text === "drop")) {throw this.error(`${token.text} is not part of LMIR`);}
       this.take();
-      const value = this.parsePostfixExpression();
+      const { loc } = this.current();
+      const value = requireSort(this.parsePostfixExpression(), token.text === "thunk" ? "computation" : "value", `the ${token.text} operand`, loc);
       switch (token.text) {
         case "thunk": { return { kind: "thunk", body: value, loc: token.loc };
         }
@@ -587,7 +625,7 @@ class Parser {
       const start = this.take("perform");
       const capability = this.identifier();
       const tag = this.tag();
-      return { kind: "perform", capability: capability.text, tag: tag.text, arguments: this.parseArguments(), loc: start.loc };
+      return { kind: "perform", capability: capability.text, tag: tag.text, arguments: this.parseArguments("an operation argument"), loc: start.loc };
     }
     if (token.kind === "tag") {
       this.take();
@@ -597,7 +635,7 @@ class Parser {
       this.take();
       const items: Expr[] = [];
       while (!this.at(")")) {
-        items.push(this.parseExpression());
+        items.push(this.parseValue("a tuple item"));
         if (!this.at(",")) {break;}
         this.take(",");
       }
@@ -621,7 +659,7 @@ class Parser {
     while (!this.at("}")) {
       const tag = this.tag();
       this.take(":");
-      entries.push({ tag: tag.text, value: this.parseExpression(), loc: tag.loc });
+      entries.push({ tag: tag.text, value: this.parseComput("a bundle entry"), loc: tag.loc });
       if (!this.at(",")) {break;}
       this.take(",");
     }
@@ -643,7 +681,7 @@ class Parser {
       while (!this.at("}")) {
         const tag = this.tag();
         this.take(":");
-        entries.push({ tag: tag.text, value: this.parseExpression(), loc: tag.loc });
+        entries.push({ tag: tag.text, value: this.parseComput("a handler clause"), loc: tag.loc });
         if (!this.at(",")) {break;}
         this.take(",");
       }
@@ -665,7 +703,7 @@ class Parser {
     this.take(":");
     const result = this.parseType();
     this.take(":=");
-    return { kind: "function", typeParameters, effects, parameters, result, body: this.parseExpression(), loc: start.loc };
+    return { kind: "function", typeParameters, effects, parameters, result, body: this.parseComput("the function body"), loc: start.loc };
   }
 }
 

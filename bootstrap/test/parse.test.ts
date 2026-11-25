@@ -44,3 +44,7 @@ test("handler expression cannot write a requirement or for clause", () => {
   assert.throws(() => parse("cap Exc { `raise`: (String) -> return String } fn main (): return String := with handler[String] {Exc} { Exc { `raise`: fn(e: String): return String := abort e } } in return `x`"));
   assert.throws(() => parse("cap Exc { `raise`: (String) -> return String } fn main (): return String := with handler[String] for Exc { Exc { `raise`: fn(e: String): return String := abort e } } in return `x`"));
 });
+
+test("value in computation slot is rejected by the parser", () => {
+  assert.throws(() => parse("fn main (): return () := let x = () in return x"), /1:34: expected a computation for the let value, found a value; write 'return <value>'/u);
+});

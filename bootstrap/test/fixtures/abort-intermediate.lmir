@@ -4,7 +4,7 @@ fn h {Fail} (): return String := perform Fail`fail`()
 
 fn g {Fail} (held: String): return String :=
   let result = h() in
-  let _ = held in
+  let _ = return held in
   return result
 
 fn main(): return String :=

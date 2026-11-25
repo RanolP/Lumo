@@ -22,7 +22,7 @@ test("using a name twice without dup is rejected", () => {
 });
 
 test("an unused let binding is rejected as a leak", () => {
-  const source = "fn bad(): return () := let x = () in return ()";
+  const source = "fn bad(): return () := let x = return () in return ()";
   assert.throws(() =>{  check(parse(source)); }, /linear value 'x' is never consumed/u);
 });
 

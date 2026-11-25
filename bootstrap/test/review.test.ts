@@ -31,7 +31,7 @@ test("jumps are tail-only and cannot be captured by closures", () => {
 });
 
 test("a let initializer reads the outer binding", async () => {
-  assert.equal(await run("fn id(x: `a`): return `a` := return x\nfn main (): return `a` := let x = `a` in let y = id(x) in return y"), "a");
+  assert.equal(await run("fn id(x: `a`): return `a` := return x\nfn main (): return `a` := let x = return `a` in let y = id(x) in return y"), "a");
 });
 
 test("loop pattern bindings do not collide with loop parameters", async () => {
@@ -48,19 +48,19 @@ test("an inner with wins when handlers provide the same tag", async () => {
 });
 
 test("plain bundles are ordinary values", async () => {
-  const source = "fn main (): return String := let b = bundle { `get`: fn(): return String := return `ok` } in b`get`()";
+  const source = "fn main (): return String := let b = return thunk bundle { `get`: fn(): return String := return `ok` } in {force b}`get`()";
   assert.equal(await run(source), "ok");
 });
 
 test("parentheses always form tuples and braces group a forced BundleApp target", async () => {
-  const bad = "fn main (): return String := let e = thunk bundle { `get`: fn(): return String := return `ok` } in (" + "force e)`get`()";
-  assert.throws(() =>{  checked(bad); }, /bundle access requires a bundle computation/u);
-  const good = "fn main (): return String := let e = thunk bundle { `get`: fn(): return String := return `ok` } in {force e}`get`()";
+  const bad = "fn main (): return String := let e = return thunk bundle { `get`: fn(): return String := return `ok` } in (" + "force e)`get`()";
+  assert.throws(() =>{  checked(bad); }, /expected a value for a tuple item, found a computation/u);
+  const good = "fn main (): return String := let e = return thunk bundle { `get`: fn(): return String := return `ok` } in {force e}`get`()";
   assert.equal(await run(good), "ok");
 });
 
 test("reserved and generated-prefix user names are mangled", async () => {
-  const source = "fn main (): return `b` := let class = () in let _ = drop class in let Array = (`a`, `b`) in Array match { case (a, b) => let _ = drop a in return b }";
+  const source = "fn main (): return `b` := let class = return () in let _ = drop class in let Array = return (`a`, `b`) in Array match { case (a, b) => let _ = drop a in return b }";
   assert.equal(await run(source), "b");
 });
 
@@ -76,7 +76,7 @@ test("forcing a thunk requires its effects at the force site", () => {
 });
 
 test("an explicit empty thunk effect set rejects effectful bodies", () => {
-  const source = "cap Fail { `fail`: (String) -> return String } fn main {Fail} (): return () := let _ = { thunk { perform Fail`fail`(`no`) } : thunk {} return String } in return ()";
+  const source = "cap Fail { `fail`: (String) -> return String } fn main {Fail} (): return () := let _ = return { thunk { perform Fail`fail`(`no`) } : thunk {} return String } in return ()";
   assert.throws(() =>{  checked(source); }, /capability 'Fail' is not available/u);
 });
 
@@ -86,7 +86,7 @@ test("tail jumps under with expressions stay stack-safe", async () => {
 });
 
 test("recursive joins reject linear free-variable captures", () => {
-  const source = "fn main (): return () := let x = () in join loop(n: Int) := let _ = drop n in let _ = drop x in return () in jump loop(`1`)";
+  const source = "fn main (): return () := let x = return () in join loop(n: Int) := let _ = drop n in let _ = drop x in return () in jump loop(`1`)";
   assert.throws(() =>{  checked(source); }, /pass it as a join parameter/u);
 });
 
@@ -96,7 +96,7 @@ test("__proto__ is an ordinary effect tag", async () => {
 });
 
 test("dup after drop is rejected in evaluation order", () => {
-  assert.throws(() =>{  checked("fn main (): return () := let x = () in let _ = drop x in let y = dup x in let _ = drop y in return ()"); }, /after it was consumed/u);
+  assert.throws(() =>{  checked("fn main (): return () := let x = return () in let _ = drop x in let y = dup x in let _ = drop y in return ()"); }, /after it was consumed/u);
 });
 
 test("an unannotated thunk join gets its body result type", () => {
@@ -109,18 +109,18 @@ test("digit-leading top-level names use string export names", async () => {
 });
 
 test("closure bodies preserve consumption order", () => {
-  const source = "fn main (): return () := force thunk { let x = () in let _ = drop x in let y = dup x in let _ = drop y in return () }";
+  const source = "fn main (): return () := force thunk { let x = return () in let _ = drop x in let y = dup x in let _ = drop y in return () }";
   assert.throws(() =>{  checked(source); }, /duplicated after it was consumed/u);
 });
 
 test("join parameters do not affect names in the in-part", async () => {
-  const source = "fn main (): return Int := let n = `3` in join loop(current: Int) := return current in jump loop(n)";
+  const source = "fn main (): return Int := let n = return `3` in join loop(current: Int) := return current in jump loop(n)";
   assert.equal(await run(source), "3");
 });
 
 test("a thunk created outside with uses the handler at force time", async () => {
   const outer = () => ({ Pick: { pick: (_capabilities: typeof outer): string => "outer" } });
-  const source = "cap Pick { `pick`: () -> return String } fn main {Pick} (): return String := let t = thunk { perform Pick`pick`() } in with handler[String] { Pick { `pick`: fn(): return String := return `inner` } } in force t";
+  const source = "cap Pick { `pick`: () -> return String } fn main {Pick} (): return String := let t = return thunk { perform Pick`pick`() } in with handler[String] { Pick { `pick`: fn(): return String := return `inner` } } in force t";
   assert.equal(await run(source, outer), "inner");
 });
 
@@ -155,7 +155,7 @@ test("a handler clause performs its required cap at the with site", async () => 
   const source = `cap Console { \`get\`: () -> return String }
 cap Log { \`log\`: () -> return String }
 fn f {Log} (): return String := perform Log\`log\`()
-fn main (): return String := with handler[String] { Console { \`get\`: fn(): return String := return \`A\` } } in let h = handler[String] { Log { \`log\`: fn {Console} (): return String := perform Console\`get\`() } } in with h in with handler[String] { Console { \`get\`: fn(): return String := return \`B\` } } in f()`;
+fn main (): return String := with handler[String] { Console { \`get\`: fn(): return String := return \`A\` } } in let h = return thunk handler[String] { Log { \`log\`: fn {Console} (): return String := perform Console\`get\`() } } in with force h in with handler[String] { Console { \`get\`: fn(): return String := return \`B\` } } in f()`;
   assert.equal(await run(source), "A");
 });
 
@@ -168,7 +168,7 @@ test("cap operations may declare effects supplied by the performer", () => {
 test("op effect wins over handler requirement inside a clause", async () => {
   const source = `cap Console { \`get\`: () -> return String }
 cap Ask { \`ask\`: {Console} () -> return String }
-fn main (): return String := with handler[String] { Console { \`get\`: fn(): return String := return \`A\` } } in let h = handler[String] { Ask { \`ask\`: fn {Console} (): return String := perform Console\`get\`() } } in with h in with handler[String] { Console { \`get\`: fn(): return String := return \`B\` } } in perform Ask\`ask\`() `;
+fn main (): return String := with handler[String] { Console { \`get\`: fn(): return String := return \`A\` } } in let h = return thunk handler[String] { Ask { \`ask\`: fn {Console} (): return String := perform Console\`get\`() } } in with force h in with handler[String] { Console { \`get\`: fn(): return String := return \`B\` } } in perform Ask\`ask\`() `;
   assert.equal(await run(source), "B");
 });
 
@@ -280,7 +280,7 @@ test("unhandled cap rejected", () => {
 });
 
 test("capability op without perform rejected and perform on plain bundle rejected", () => {
-  const direct = "cap Log { `get`: () -> return String } fn main {log: Log} (): return String := log`get`()";
+  const direct = "cap Log { `get`: () -> return String } fn main {log: Log} (): return String := {force log}`get`()";
   const bundle = "fn main (): return String := let log = bundle { `get`: fn(): return String := return `plain` } in perform log`get`()";
   assert.throws(() =>{  checked(direct); }, /unknown value 'log'/u);
   assert.throws(() =>{  checked(bundle); }, /unknown capability 'log'/u);

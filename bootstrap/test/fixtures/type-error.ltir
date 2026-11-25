@@ -1,7 +1,7 @@
 type Choice = (`yes`) | (`no`)
 
 fn main (): return () :=
-  let choice = { (`yes`) : Choice } in
+  let choice = return { (`yes`) : Choice } in
   choice match {
     case (`yes`) => return (),
   }
