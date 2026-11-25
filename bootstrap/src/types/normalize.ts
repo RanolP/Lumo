@@ -1,7 +1,27 @@
-import type { Loc, Type } from "#src/syntax.ts";
+import type { EffectReference, Loc, Type } from "#src/syntax.ts";
+import { effectRowsOf, substituteEffectRows } from "#src/effects/row.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import type { Alias } from "#src/types/declarations.ts";
 import { substitute } from "#src/types/substitute.ts";
+
+const freshRow = (row: string, used: ReadonlySet<string>): string => {
+  let index = 0;
+  while (used.has(`${row}$${index}`)) {index += 1;}
+  return `${row}$${index}`;
+};
+
+// Substitutes the alias's effect row parameter before its type parameters, so a row inside a type argument is never replaced.
+// A row the body leaves free is renamed first when the argument mentions it, so the argument's row is not captured.
+const substituteAliasEffects = (alias: Alias, argument: readonly EffectReference[]): Type => {
+  if (alias.effectParameters.length === 0) {return alias.body;}
+  const argumentRows = new Set(argument.flatMap((effect) => effect.kind === "row" ? [effect.row] : []));
+  const bodyRows = effectRowsOf(alias.body);
+  const used = new Set([...bodyRows, ...argumentRows]);
+  const renames = new Map([...bodyRows]
+    .filter((row) => !alias.effectParameters.includes(row) && argumentRows.has(row))
+    .map((row): [string, readonly EffectReference[]] => [row, [{ kind: "row", row: freshRow(row, used), loc: alias.body.loc }]]));
+  return substituteEffectRows(substituteEffectRows(alias.body, renames), new Map(alias.effectParameters.map((parameter) => [parameter, argument])));
+};
 
 export const normalize = (aliases: ReadonlyMap<string, Alias>, type: Type, depth = 0): Type => {
   if (depth > 64) {fail(type.loc, "type alias expansion is too deep");}
@@ -10,7 +30,7 @@ export const normalize = (aliases: ReadonlyMap<string, Alias>, type: Type, depth
   if (alias === undefined) {return type;}
   const substitutions = new Map<string, Type>();
   alias.parameters.forEach((parameter, index) => substitutions.set(parameter.name, element(type.args, index, type.loc)));
-  return normalize(aliases, substitute(alias.body, substitutions), depth + 1);
+  return normalize(aliases, substitute(substituteAliasEffects(alias, type.effectArgs ?? []), substitutions), depth + 1);
 };
 
 export const instantiate = (aliases: ReadonlyMap<string, Alias>, type: Type, arguments_: readonly Type[], loc: Loc): Type => {

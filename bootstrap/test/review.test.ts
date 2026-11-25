@@ -177,16 +177,17 @@ test("a clause may use a subset of the operation effects", () => {
 });
 
 test("row-polymorphic operation", async () => {
-  const declarations = `cap Log { \`log\`: () -> return String }
-cap Each { \`each\`: {..e} (f: thunk {..e} () -> return ()) -> return () }
+  const declarations = `type Cb{..e} = {..e} () -> return ()
+cap Log { \`log\`: () -> return String }
+cap Each { \`each\`: {..e} (f: thunk Cb{..e}) -> return () }
 fn pure (): return () := return ()
 fn logged {Log} (): return () := let _ = perform Log\`log\`() in return ()
 `;
-  const valid = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: thunk {..e} () -> return ()): return () := {force f}() } } in let _ = perform Each\`each\`(pure) in with handler[()] { Log { \`log\`: fn(): return String := return \`logged\` } } in perform Each\`each\`(logged)`;
+  const valid = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: thunk Cb{..e}): return () := {force f}() } } in let _ = perform Each\`each\`(pure) in with handler[()] { Log { \`log\`: fn(): return String := return \`logged\` } } in perform Each\`each\`(logged)`;
   assert.deepEqual(await run(valid), []);
-  const unavailable = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: thunk {..e} () -> return ()): return () := {force f}() } } in perform Each\`each\`(logged)`;
+  const unavailable = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: thunk Cb{..e}): return () := {force f}() } } in perform Each\`each\`(logged)`;
   assert.throws(() =>{  checked(unavailable); }, /type mismatch: expected thunk \{Each\} \(\) -> return \(\), found thunk \{Log\} \(\) -> return \(\)/u);
-  const monomorphicClause = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn(f: thunk {..e} () -> return ()): return () := let _ = drop f in return () } } in perform Each\`each\`(pure)`;
+  const monomorphicClause = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn(f: thunk Cb{..e}): return () := let _ = drop f in return () } } in perform Each\`each\`(pure)`;
   assert.throws(() =>{  checked(monomorphicClause); }, /handler clause must be polymorphic in effect row '\.\.e'/u);
 });
 
@@ -247,8 +248,9 @@ fn make {log: Log} (): handler[String] for Exc, Log at {log} := handler[String] 
 });
 
 test("a row-polymorphic higher-order fn accepts callbacks with different effects", async () => {
-  const declarations = `cap Log { \`log\`: () -> return String }
-fn apply {..e} (f: thunk {..e} () -> return String): return String := {force f}()
+  const declarations = `type Cb{..e} = {..e} () -> return String
+cap Log { \`log\`: () -> return String }
+fn apply {..e} (f: thunk Cb{..e}): return String := {force f}()
 fn pure (): return String := return \`pure\`
 fn logged {Log} (): return String := perform Log\`log\`()
 `;

@@ -63,7 +63,7 @@ const checkProgram = (environment: Environment, program: Program): TypedProgram 
     if (declaration.kind === "typeDeclaration") {
       if (environment.aliases.has(declaration.name)) {fail(declaration.loc, `duplicate type '${declaration.name}'`);}
       validateTypeParameters(declaration.parameters);
-      environment.aliases.set(declaration.name, { parameters: declaration.parameters, body: declaration.body });
+      environment.aliases.set(declaration.name, { parameters: declaration.parameters, effectParameters: declaration.effectParameters, body: declaration.body });
     } else if (declaration.kind === "capabilityDeclaration") {
       if (environment.capabilities.has(declaration.name)) {fail(declaration.loc, `duplicate capability '${declaration.name}'`);}
       environment.capabilities.set(declaration.name, declaration.entries);

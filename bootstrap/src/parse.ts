@@ -274,8 +274,12 @@ class Parser {
     const start = this.take("type");
     const name = this.identifier();
     const parameters = this.parseTypeParameters();
+    const effectParameters = this.parseEffects().map((effect) => {
+      if (effect.kind !== "row") {throw new LtirSyntaxError(effect.loc, `type alias '${name.text}' takes only an effect row parameter such as '..e'`);}
+      return effect.row;
+    });
     this.take("=");
-    return { kind: "typeDeclaration", name: name.text, parameters, body: this.parseType(), loc: start.loc };
+    return { kind: "typeDeclaration", name: name.text, parameters, effectParameters, body: this.parseType(), loc: start.loc };
   }
 
   private parseFunctionDeclaration(): FunctionDeclaration {
@@ -418,7 +422,13 @@ class Parser {
       }
       this.take("]");
     }
-    return { kind: "name", name: name.text, args, loc: name.loc };
+    const effectArgs = this.parseAliasEffectArguments();
+    return { kind: "name", name: name.text, args, ...(effectArgs === undefined ? {} : { effectArgs }), loc: name.loc };
+  }
+
+  // The use-site notation for an alias's effect set argument, `Cb{Log, ..f}`, lives only here so it stays cheap to change.
+  private parseAliasEffectArguments(): EffectReference[] | undefined {
+    return this.at("{") ? this.parseEffects() : undefined;
   }
 
   private parseProvidedCapabilityNames(): string[] {

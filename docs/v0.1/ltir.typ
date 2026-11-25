@@ -109,6 +109,10 @@
 
   `roll`/`unroll`로 `mu X. T`와 `T[X := mu X. T]` 사이를 오간다.
 / 타입 별칭: 타입은 `type X[A, B, C, ...] = T`로 별칭을 줄 수 있다.
+
+  타입 별칭은 effect 집합 매개변수를 받을 수 있다: `type Cb{..e} = {..e} () -> return ()`
+
+  타입 매개변수와 effect 집합 매개변수는 fn과 같은 순서로 적는다: `type X[A]{..e} = T`. 별칭을 쓰는 자리에서도 같은 순서로 넘긴다: `X[Int]{Log}`
 / cap: capability는 최상위에서 `cap`으로 선언한다. 본문에는 번들 타입처럼 operation의 타입만 `tag: 타입`으로 적는다.
 
   ```

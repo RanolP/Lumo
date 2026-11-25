@@ -34,7 +34,7 @@ export const validateType = (aliases: ReadonlyMap<string, Alias>, capabilities: 
     }
     case "name": {
       if (type.name === "Int" || type.name === "String" || type.name === "$never" || variables.has(type.name)) {
-        if (type.args.length > 0) {fail(type.loc, `type '${type.name}' does not take arguments`);}
+        if (type.args.length > 0 || type.effectArgs !== undefined) {fail(type.loc, `type '${type.name}' does not take arguments`);}
         return;
       }
       const alias = aliases.get(type.name);
@@ -42,6 +42,11 @@ export const validateType = (aliases: ReadonlyMap<string, Alias>, capabilities: 
       if (alias.parameters.length !== type.args.length) {
         fail(type.loc, `type '${type.name}' expects ${alias.parameters.length} argument(s), found ${type.args.length}`);
       }
+      const effectArity = type.effectArgs === undefined ? 0 : 1;
+      if (alias.effectParameters.length !== effectArity) {
+        fail(type.loc, `type '${type.name}' expects ${alias.effectParameters.length} effect set argument(s), found ${effectArity}`);
+      }
+      if (type.effectArgs !== undefined) {validateEffects(capabilities, type.effectArgs);}
       for (const argument of type.args) {
         validateType(aliases, capabilities, argument, variables, capabilityVariables);
         requireValueType(aliases, argument, "type arguments must be value types");

@@ -17,7 +17,7 @@ const printType = (type: Type): string => {
     }
     case "union": { return type.items.map(printType).join(" | ");
     }
-    case "name": { return type.name + (type.args.length === 0 ? "" : `[${type.args.map(printType).join(", ")}]`);
+    case "name": { return type.name + (type.args.length === 0 ? "" : `[${type.args.map(printType).join(", ")}]`) + (type.effectArgs === undefined ? "" : `{${effects(type.effectArgs).trimEnd().slice(1, -1)}}`);
     }
     case "mu": { return `mu ${type.name}. ${printType(type.body)}`;
     }
@@ -79,7 +79,7 @@ const printExpression = (expression: Value | Comput): string => {
 
 export const print = (program: Program): string => `${program.declarations.map((declaration) => {
   switch (declaration.kind) {
-    case "typeDeclaration": { return `type ${declaration.name}${typeParameters(declaration.parameters)} = ${printType(declaration.body)}`;
+    case "typeDeclaration": { return `type ${declaration.name}${typeParameters(declaration.parameters)}${declaration.effectParameters.length === 0 ? "" : `{${declaration.effectParameters.map((row) => `..${row}`).join(", ")}}`} = ${printType(declaration.body)}`;
     }
     case "capabilityDeclaration": { return `cap ${declaration.name} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${printType(entry.type)}`).join(", ")} }`;
     }
