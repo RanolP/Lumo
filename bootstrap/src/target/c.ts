@@ -1,5 +1,5 @@
-import type { BundleEntry, EffectReference, Expr, FunctionDeclaration, Pattern, Program } from "./syntax.ts";
-import { childrenOf, freeReferences, tagsOf } from "./scope/traverse.ts";
+import type { BundleEntry, EffectReference, Expr, FunctionDeclaration, Pattern, Program } from "#src/syntax.ts";
+import { childrenOf, freeReferences, tagsOf } from "#src/scope/traverse.ts";
 
 interface LoopTarget { label: string; parameters: string[] }
 interface Context {

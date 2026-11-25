@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
-import { emit } from "#src/emit.ts";
+import { emit } from "#src/target/javascript.ts";
 import { parseLmir } from "#src/parse.ts";
 import { print } from "#src/print.ts";
 

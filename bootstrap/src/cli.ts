@@ -4,8 +4,8 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import { dialectOf, toLtir } from "./compile.ts";
-import { emitC } from "./emit-c.ts";
-import { emit } from "./emit.ts";
+import { emitC } from "#src/target/c.ts";
+import { emit } from "#src/target/javascript.ts";
 import { print } from "./print.ts";
 import { io } from "#runtime/io.ts";
 

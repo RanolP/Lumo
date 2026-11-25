@@ -1,4 +1,4 @@
-import type { BundleEntry, EffectReference, Expr, FunctionDeclaration, Pattern, Program } from "./syntax.ts";
+import type { BundleEntry, EffectReference, Expr, FunctionDeclaration, Pattern, Program } from "#src/syntax.ts";
 
 interface LoopTarget { readonly label: string; readonly parameters: readonly string[] }
 interface PatternResult { readonly code: string; readonly environment: ReadonlyMap<string, string> }
