@@ -1,4 +1,5 @@
-import type { BundleEntry, BundleTypeEntry, CapabilityArgument, CapabilityDeclaration, Declaration, EffectReference, Expr, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Pattern, Program, Type, TypeDeclaration, TypeParameter, WithCapability } from "./syntax.ts";
+import type { BundleEntry, BundleTypeEntry, CapabilityArgument, CapabilityDeclaration, Declaration, EffectReference, Expr, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Pattern, Program, Sort, Type, TypeDeclaration, TypeParameter, WithCapability } from "./syntax.ts";
+import { sortOf } from "./syntax.ts";
 
 interface Token {
   kind: "identifier" | "valueIdentifier" | "tag" | "symbol" | "eof";
@@ -15,15 +16,6 @@ export class LtirSyntaxError extends Error {
     this.loc = loc;
   }
 }
-
-type Sort = "value" | "computation";
-
-const valueKinds: ReadonlySet<Expr["kind"]> = new Set(["name", "tag", "tuple", "thunk", "roll", "unroll"]);
-
-const sortOf = (expression: Expr): Sort => {
-  if (expression.kind === "assert") {return sortOf(expression.value);}
-  return valueKinds.has(expression.kind) ? "value" : "computation";
-};
 
 const requireSort = (expression: Expr, sort: Sort, slot: string, loc: Loc): Expr => {
   if (sortOf(expression) === sort) {return expression;}

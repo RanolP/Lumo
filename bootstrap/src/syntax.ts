@@ -69,6 +69,8 @@ export interface WithCapability extends Node {
   readonly capability: string;
 }
 
+export type Sort = "value" | "computation";
+
 export type Expr =
   | (Node & { readonly kind: "name"; readonly name: string })
   | (Node & { readonly kind: "tag"; readonly value: string })
@@ -149,3 +151,8 @@ export interface Program {
 }
 
 export type LmirProgram = Program;
+
+export const sortOf = (expression: Expr): Sort => {
+  if (expression.kind === "assert") {return sortOf(expression.value);}
+  return (["name", "tag", "tuple", "thunk", "roll", "unroll"] as const).some((kind) => kind === expression.kind) ? "value" : "computation";
+};

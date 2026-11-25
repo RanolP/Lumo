@@ -13,7 +13,7 @@ test("LMIR rejects explicit dup", () => {
 
 test("lowering dups before each non-last use", () => {
   const source = lowerSource("fn triple(x: String): return (String, String, String) := return (x, x, x)");
-  assert.equal(source, "fn triple (%0: String): return (String, String, String) :=\n  return { (let %1 = dup { %0 } in %1, let %2 = dup { %0 } in %2, %0) }\n");
+  assert.equal(source, "fn triple (%0: String): return (String, String, String) :=\n  let %1 = dup { %0 } in let %2 = dup { %0 } in return { (%1, %2, %0) }\n");
 });
 
 test("LMIR drops an unused value and produces valid LTIR", () => {
