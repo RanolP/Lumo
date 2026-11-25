@@ -109,11 +109,7 @@ class CEmitter {
       case "name": {
         const local = context.environment.get(expression.name);
         if (local !== undefined) {return local;}
-        const global = this.functions.get(expression.name);
-        if (global === undefined) {throw new Error(`internal error: unbound '${expression.name}' in C emitter`);}
-        const result = this.temporary(context, "closure");
-        context.lines.push(`${result} = lumo_closure(${global}, 0, NULL);`);
-        return result;
+        return this.globalThunk(expression.name, context);
       }
       case "tag": {
         const result = this.temporary(context, literalTag ? "tag" : "string");
@@ -148,7 +144,7 @@ class CEmitter {
         return this.call(callee, [], expression, context);
       }
       case "call": {
-        const callee = this.expression(expression.callee, context);
+        const callee = expression.callee.kind === "name" ? this.globalClosure(expression.callee.name, context) : this.expression(expression.callee, context);
         const arguments_ = [...expression.capabilityArguments.map(({ capability, loc }) => this.expression({ kind: "name", name: capability, loc }, context)), ...expression.arguments.map((argument) => this.expression(argument, context))];
         return this.call(callee, arguments_, expression, context);
       }
@@ -282,6 +278,25 @@ class CEmitter {
     const result = this.temporary(context, "bundle");
     context.lines.push(`const size_t ${keys}[] = {${entries.map((entry) => this.tag(entry.tag)).join(", ")}};`, `LumoValue ${array}[] = {${values.join(", ")}};`);
     context.lines.push(`${result} = lumo_bundle(${entries.length}, ${keys}, ${array});`);
+    return result;
+  }
+
+  private globalClosure(name: string, context: Context): string {
+    const global = this.functions.get(name);
+    if (global === undefined) {throw new Error(`internal error: unbound '${name}' in C emitter`);}
+    const result = this.temporary(context, "closure");
+    context.lines.push(`${result} = lumo_closure(${global}, 0, NULL);`);
+    return result;
+  }
+
+  // A global function used as a value is a thunk: its code takes no arguments and returns the function closure.
+  private globalThunk(name: string, context: Context): string {
+    const global = this.functions.get(name);
+    if (global === undefined) {throw new Error(`internal error: unbound '${name}' in C emitter`);}
+    const codeName = this.id("closure_code");
+    this.definitions.push(`static LumoResult ${codeName}(LumoValue capabilities, const LumoValue *captures, size_t boundary, size_t argc, LumoValue *argv) {\n  (void)capabilities; (void)captures; (void)boundary; (void)argc; (void)argv;\n  return LUMO_NORMAL(lumo_closure(${global}, 0, NULL));\n}`);
+    const result = this.temporary(context, "closure");
+    context.lines.push(`${result} = lumo_closure(${codeName}, 0, NULL);`);
     return result;
   }
 

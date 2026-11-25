@@ -27,13 +27,13 @@ test("LMIR drops an outer binding at the start of a match branch that does not u
 });
 
 test("a fn parameter shadowing an outer binding does not count as a capture", () => {
-  const source = lowerSource("fn shadow(x: String): return String := let f = fn(x: String): return String := return x in f(`hi`)");
+  const source = lowerSource("fn shadow(x: String): return String := let f = return thunk fn(x: String): return String := return x in {force f}(`hi`)");
   assert.match(source, /let _ = drop \{ %0 \} in let %1/u);
 });
 
 test("lowering renames binders to de Bruijn levels", () => {
-  const source = lowerSource("fn levels(first: String, second: String): return String := let local = return first in let f = fn(inner: String): return String := return local in let ignored = return second in f(local)");
-  assert.equal(source, "fn levels (%0: String, %1: String): return String :=\n  let %2 = return { %0 } in let %3 = let %5 = dup { %2 } in fn (%3: String): return String := let _ = drop { %3 } in return { %5 } in let %4 = return { %1 } in let _ = drop { %4 } in %3({ %2 })\n");
+  const source = lowerSource("fn levels(first: String, second: String): return String := let local = return first in let f = return thunk fn(inner: String): return String := return local in let ignored = return second in {force f}(local)");
+  assert.equal(source, "fn levels (%0: String, %1: String): return String :=\n  let %2 = return { %0 } in let %3 = let %5 = dup { %2 } in return { thunk { fn (%3: String): return String := let _ = drop { %3 } in return { %5 } } } in let %4 = return { %1 } in let _ = drop { %4 } in { force { %3 } }({ %2 })\n");
 });
 
 test("a match pattern shadowing an outer binding lowers and passes check", () => {

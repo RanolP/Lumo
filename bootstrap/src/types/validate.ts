@@ -4,6 +4,11 @@ import { validateEffects } from "#src/effects/reference.ts";
 import type { Alias } from "#src/types/declarations.ts";
 import { isComputation, normalize } from "#src/types/normalize.ts";
 
+// A value slot never holds a computation type; a computation crosses into one only under thunk.
+const requireValueType = (aliases: ReadonlyMap<string, Alias>, type: Type, message: string): void => {
+  if (isComputation(aliases, type)) {fail(type.loc, `${message}; wrap a computation type in thunk`);}
+};
+
 export const validateTypeParameters = (parameters: readonly TypeParameter[]): void => {
   const names = new Set<string>();
   for (const parameter of parameters) {
@@ -21,7 +26,10 @@ export const validateType = (aliases: ReadonlyMap<string, Alias>, capabilities: 
     }
     case "tuple":
     case "union": {
-      for (const item of type.items) {validateType(aliases, capabilities, item, variables, capabilityVariables);}
+      for (const item of type.items) {
+        validateType(aliases, capabilities, item, variables, capabilityVariables);
+        requireValueType(aliases, item, `${type.kind} items must be value types`);
+      }
       return;
     }
     case "name": {
@@ -34,13 +42,17 @@ export const validateType = (aliases: ReadonlyMap<string, Alias>, capabilities: 
       if (alias.parameters.length !== type.args.length) {
         fail(type.loc, `type '${type.name}' expects ${alias.parameters.length} argument(s), found ${type.args.length}`);
       }
-      for (const argument of type.args) {validateType(aliases, capabilities, argument, variables, capabilityVariables);}
+      for (const argument of type.args) {
+        validateType(aliases, capabilities, argument, variables, capabilityVariables);
+        requireValueType(aliases, argument, "type arguments must be value types");
+      }
       return;
     }
     case "mu": {
       const nested = new Set(variables);
       nested.add(type.name);
       validateType(aliases, capabilities, type.body, nested, capabilityVariables);
+      requireValueType(aliases, type.body, "mu must bind a value type");
       return;
     }
     case "thunk": {
@@ -63,8 +75,7 @@ export const validateType = (aliases: ReadonlyMap<string, Alias>, capabilities: 
       for (const effect of type.effects) {if (effect.kind === "capability" && effect.name !== undefined) {nestedCapabilities.add(effect.name);}}
       for (const parameter of type.parameters) {
         validateType(aliases, capabilities, parameter, variables, nestedCapabilities);
-        const normalizedParameter = normalize(aliases, parameter);
-        if (normalizedParameter.kind === "return" || normalizedParameter.kind === "handler") {fail(parameter.loc, "function parameters must be value types");}
+        requireValueType(aliases, parameter, "function parameters must be value types");
       }
       validateType(aliases, capabilities, type.result, variables, nestedCapabilities);
       if (!isComputation(aliases, type.result)) {fail(type.result.loc, "function result must be a computation type");}
@@ -99,6 +110,11 @@ export const validateType = (aliases: ReadonlyMap<string, Alias>, capabilities: 
     }
   }
 }
+
+export const validateValueType = (aliases: ReadonlyMap<string, Alias>, capabilities: ReadonlyMap<string, readonly BundleTypeEntry[]>, type: Type, variables: ReadonlySet<string>, capabilityVariables: ReadonlySet<string>, message: string): void => {
+  validateType(aliases, capabilities, type, variables, capabilityVariables);
+  requireValueType(aliases, type, message);
+};
 
 export const validateCapabilityEntries = (aliases: ReadonlyMap<string, Alias>, capabilities: ReadonlyMap<string, readonly BundleTypeEntry[]>, entries: readonly BundleTypeEntry[], variables: ReadonlySet<string>): void => {
   const tags = new Set<string>();

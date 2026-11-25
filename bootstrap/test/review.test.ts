@@ -27,7 +27,7 @@ fn main (): return Int := use[Int](thunk fn[X](x: X): return Int := let _ = drop
 
 test("jumps are tail-only and cannot be captured by closures", () => {
   assert.throws(() =>{  checked("fn main (): return `x` := join j(v: `x`) := return v in let r = jump j(`x`) in return r"); }, /tail position/u);
-  assert.throws(() =>{  checked("fn main (): return `x` := join j(v: `x`) := return v in let f = fn(): return `x` := jump j(`x`) in f()"); }, /unknown join point/u);
+  assert.throws(() =>{  checked("fn main (): return `x` := join j(v: `x`) := return v in let f = return thunk fn(): return `x` := jump j(`x`) in {force f}()"); }, /unknown join point/u);
 });
 
 test("a let initializer reads the outer binding", async () => {
@@ -126,7 +126,7 @@ test("a thunk created outside with uses the handler at force time", async () => 
 
 test("abort cannot escape through a thunk or local function", () => {
   const thunk = "cap A { `a`: () -> return () } fn main (): return () := with handler[()] { A { `a`: fn(): return () := force thunk { abort () } } } in perform A`a`()";
-  const fn = "cap A { `a`: () -> return () } fn main (): return () := with handler[()] { A { `a`: fn(): return () := let f = fn(): return () := abort () in f() } } in perform A`a`()";
+  const fn = "cap A { `a`: () -> return () } fn main (): return () := with handler[()] { A { `a`: fn(): return () := let f = return thunk fn(): return () := abort () in {force f}() } } in perform A`a`()";
   assert.throws(() =>{  checked(thunk); }, /abort is only allowed directly in a handler clause/u);
   assert.throws(() =>{  checked(fn); }, /abort is only allowed directly in a handler clause/u);
 });
@@ -179,15 +179,15 @@ test("a clause may use a subset of the operation effects", () => {
 
 test("row-polymorphic operation", async () => {
   const declarations = `cap Log { \`log\`: () -> return String }
-cap Each { \`each\`: {..e} (f: {..e} () -> return ()) -> return () }
+cap Each { \`each\`: {..e} (f: thunk {..e} () -> return ()) -> return () }
 fn pure (): return () := return ()
 fn logged {Log} (): return () := let _ = perform Log\`log\`() in return ()
 `;
-  const valid = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: {..e} () -> return ()): return () := f() } } in let _ = perform Each\`each\`(pure) in with handler[()] { Log { \`log\`: fn(): return String := return \`logged\` } } in perform Each\`each\`(logged)`;
+  const valid = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: thunk {..e} () -> return ()): return () := {force f}() } } in let _ = perform Each\`each\`(pure) in with handler[()] { Log { \`log\`: fn(): return String := return \`logged\` } } in perform Each\`each\`(logged)`;
   assert.deepEqual(await run(valid), []);
-  const unavailable = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: {..e} () -> return ()): return () := f() } } in perform Each\`each\`(logged)`;
-  assert.throws(() =>{  checked(unavailable); }, /type mismatch: expected \{Each\} \(\) -> return \(\), found \{Log\} \(\) -> return \(\)/u);
-  const monomorphicClause = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn(f: {..e} () -> return ()): return () := let _ = drop f in return () } } in perform Each\`each\`(pure)`;
+  const unavailable = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn {..e} (f: thunk {..e} () -> return ()): return () := {force f}() } } in perform Each\`each\`(logged)`;
+  assert.throws(() =>{  checked(unavailable); }, /type mismatch: expected thunk \{Each\} \(\) -> return \(\), found thunk \{Log\} \(\) -> return \(\)/u);
+  const monomorphicClause = `${declarations}fn main (): return () := with handler[()] { Each { \`each\`: fn(f: thunk {..e} () -> return ()): return () := let _ = drop f in return () } } in perform Each\`each\`(pure)`;
   assert.throws(() =>{  checked(monomorphicClause); }, /handler clause must be polymorphic in effect row '\.\.e'/u);
 });
 
@@ -249,18 +249,18 @@ fn make {log: Log} (): handler[String] for Exc, Log at {log} := handler[String] 
 
 test("a row-polymorphic higher-order fn accepts callbacks with different effects", async () => {
   const declarations = `cap Log { \`log\`: () -> return String }
-fn apply {..e} (f: {..e} () -> return String): return String := f()
+fn apply {..e} (f: thunk {..e} () -> return String): return String := {force f}()
 fn pure (): return String := return \`pure\`
 fn logged {Log} (): return String := perform Log\`log\`()
 `;
   const valid = `${declarations}fn main (): return (String, String) := let a = apply(pure) in let b = with handler[String] { Log { \`log\`: fn(): return String := return \`logged\` } } in apply(logged) in return (a, b)`;
   assert.deepEqual(await run(valid), ["pure", "logged"]);
-  assert.throws(() =>{  checked(`${declarations}fn main (): return String := apply(logged)`); }, /type mismatch: expected \(\) -> return String, found \{Log\} \(\) -> return String/u);
+  assert.throws(() =>{  checked(`${declarations}fn main (): return String := apply(logged)`); }, /type mismatch: expected thunk \(\) -> return String, found thunk \{Log\} \(\) -> return String/u);
 });
 
 test("a callback with fewer effects is assignable to a wider effect set", () => {
   const source = `cap Log { \`log\`: () -> return () }
-fn use(f: {Log} () -> return ()): return () := let _ = drop f in return ()
+fn use(f: thunk {Log} () -> return ()): return () := let _ = drop f in return ()
 fn pure (): return () := return ()
 fn main {Log} (): return () := use(pure)`;
   checked(source);
@@ -268,10 +268,10 @@ fn main {Log} (): return () := use(pure)`;
 
 test("a callback with more effects is rejected by a narrower effect set", () => {
   const source = `cap Log { \`log\`: () -> return () }
-fn use(f: () -> return ()): return () := let _ = drop f in return ()
+fn use(f: thunk () -> return ()): return () := let _ = drop f in return ()
 fn logged {Log} (): return () := perform Log\`log\`()
 fn main {Log} (): return () := use(logged)`;
-  assert.throws(() =>{  checked(source); }, /type mismatch: expected \(\) -> return \(\), found \{Log\} \(\) -> return \(\)/u);
+  assert.throws(() =>{  checked(source); }, /type mismatch: expected thunk \(\) -> return \(\), found thunk \{Log\} \(\) -> return \(\)/u);
 });
 
 test("unhandled cap rejected", () => {
@@ -281,7 +281,7 @@ test("unhandled cap rejected", () => {
 
 test("capability op without perform rejected and perform on plain bundle rejected", () => {
   const direct = "cap Log { `get`: () -> return String } fn main {log: Log} (): return String := {force log}`get`()";
-  const bundle = "fn main (): return String := let log = bundle { `get`: fn(): return String := return `plain` } in perform log`get`()";
+  const bundle = "fn main (): return String := let log = return thunk bundle { `get`: fn(): return String := return `plain` } in perform log`get`()";
   assert.throws(() =>{  checked(direct); }, /unknown value 'log'/u);
   assert.throws(() =>{  checked(bundle); }, /unknown capability 'log'/u);
 });
@@ -328,6 +328,6 @@ test("a named capability argument inside a thunk is captured", () => {
 });
 
 test("an inner function effect does not capture the outer capability", () => {
-  const source = "cap Log { `get`: () -> return String } fn f {log: Log} (): return thunk return String := return thunk { let inner = fn {log: Log} (): return String := perform log`get`() in let _ = drop inner in return `ok` }";
+  const source = "cap Log { `get`: () -> return String } fn f {log: Log} (): return thunk return String := return thunk { let inner = return thunk fn {log: Log} (): return String := perform log`get`() in let _ = drop inner in return `ok` }";
   assert.doesNotThrow(() => { checked(source); });
 });

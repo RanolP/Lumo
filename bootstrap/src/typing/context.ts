@@ -3,6 +3,8 @@ import type { Alias } from "#src/types/declarations.ts";
 
 export interface CheckContext {
   values: ReadonlyMap<string, Type>;
+  // The thunk type of each global function, by identity, so a shadowing local is told apart from the global.
+  globals: ReadonlyMap<string, Type>;
   types: ReadonlySet<string>;
   joins: ReadonlyMap<string, JoinInfo>;
   aborts: readonly Type[];
@@ -19,8 +21,6 @@ export interface JoinInfo {
   parameters: readonly Parameter[];
   result?: Type;
 }
-
-export type ValuePosition = "general" | "callee" | "argument" | "bundleAccess" | "linear";
 
 export const neverType = (loc: Loc): Type => ({ kind: "name", name: "$never", args: [], loc });
 

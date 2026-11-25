@@ -29,10 +29,5 @@ export const instantiate = (aliases: ReadonlyMap<string, Alias>, type: Type, arg
 
 export const isComputation = (aliases: ReadonlyMap<string, Alias>, type: Type): boolean => {
   const normalized = normalize(aliases, type);
-  return normalized.kind === "return" || normalized.kind === "function" || normalized.kind === "forall" || normalized.kind === "handler";
-};
-
-export const returnedValue = (aliases: ReadonlyMap<string, Alias>, type: Type): Type => {
-  const normalized = normalize(aliases, type);
-  return normalized.kind === "return" ? normalized.value : type;
+  return normalized.kind === "return" || normalized.kind === "function" || normalized.kind === "forall" || normalized.kind === "handler" || normalized.kind === "bundle";
 };
