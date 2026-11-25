@@ -1,7 +1,7 @@
 import type { Comput, Value } from "#src/syntax.ts";
 import type { Mapper } from "#src/scope/traverse.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
-import { computChild, mapComputChildren, mapValueChildren, patternNames } from "#src/scope/traverse.ts";
+import { computChild, mapComputChildren, mapValueChildren, patternNames, withBodyOwns } from "#src/scope/traverse.ts";
 import { freeNames, sequenceDrop } from "#src/lowering/dup-drop.ts";
 
 type Owed = ReadonlyMap<Comput, readonly string[]>;
@@ -80,9 +80,7 @@ const owedAt = (expression: Comput, names: readonly string[], globals: ReadonlyS
       case "jump": { for (const argument of current.arguments) {visitValue(argument, state, visitComput);} break; }
       case "with": {
         visitComput(current.handler, state);
-        // An abort this with catches resumes after it, where the names the body does not use are still needed.
-        // The body owns only the names it uses, and the rest are dropped only when an abort passes through.
-        const used = [...freeNames(current.body, globals)].filter((name) => state.has(name));
+        const used = withBodyOwns(current.body, state);
         for (const name of used) {state.delete(name);}
         owed.set(current, [...state]);
         visitComput(current.body, new Set(used));

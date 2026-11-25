@@ -222,4 +222,11 @@ export const renameFreeValue = (expression: Comput, from: string, to: string): C
 
 export { computChild };
 export type { Binder, Binds, Bound, Child, ComputChild, FreeNames, Mapper, Namespace, Reference, Slot, Sort, ValueChild };
+// An abort a with catches resumes after it, where the names its body does not reference are still needed.
+// So the body owns only the live names it references; the rest stay with the with, dropped only when an abort passes through it.
+export const withBodyOwns = (body: Comput, live: Iterable<string>): string[] => {
+  const referenced = new Set(freeNames(body).values);
+  return [...live].filter((name) => referenced.has(name));
+};
+
 export const patternNames = (pattern: Pattern): string[] => patternBinders(pattern).map((binder) => binder.name);

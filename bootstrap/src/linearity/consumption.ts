@@ -1,7 +1,7 @@
 import type { Comput, Loc, Value } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { usage } from "#src/linearity/usage.ts";
-import { childrenOf, patternNames } from "#src/scope/traverse.ts";
+import { childrenOf, patternNames, withBodyOwns } from "#src/scope/traverse.ts";
 
 export const checkConsumptionOrder = (expression: Value | Comput, names: readonly string[], globals: ReadonlySet<string>): void => {
   const state = new Map(names.map((name) => [name, 1]));
@@ -80,13 +80,21 @@ export const checkConsumptionOrder = (expression: Value | Comput, names: readonl
       }
       case "join": { visit(currentExpression.body, current); return;
       }
+      case "with": {
+        visit(currentExpression.handler, current);
+        // The body is checked against only the names it owns, so an abort inside it does not demand the names this with keeps.
+        const owned = new Map(withBodyOwns(currentExpression.body, current.keys()).map((name) => [name, current.get(name) ?? 0]));
+        visit(currentExpression.body, owned);
+        for (const [name, count] of owned) {if (current.has(name)) {current.set(name, count);}}
+        return;
+      }
       case "abort": {
         visit(currentExpression.value, current);
         for (const [name, count] of current) {if (count > 0) {fail(currentExpression.loc, `linear value '${name}' is never consumed before abort`);}}
         return;
       }
       case "tag": case "tuple": case "roll": case "unroll": case "force": case "return": case "drop": case "assertValue": case "assertComput": case "call":
-      case "perform": case "bundleAccess": case "bundle": case "handler": case "jump": case "with": {
+      case "perform": case "bundleAccess": case "bundle": case "handler": case "jump": {
         // None of the remaining kinds bind values.
         for (const child of childrenOf(currentExpression)) {visit(child.node, current);}
       }
