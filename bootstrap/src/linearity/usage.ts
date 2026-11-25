@@ -1,6 +1,6 @@
 import type { Expr, Loc } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
-import { patternNames } from "#src/scope/traverse.ts";
+import { childrenOf, patternNames } from "#src/scope/traverse.ts";
 
 export const requireLinear = (name: string, counts: ReadonlyMap<string, number>, loc: Loc): void => {
   const count = counts.get(name) ?? 0;
@@ -18,36 +18,9 @@ export const usage = (expression: Expr, globals: ReadonlySet<string>): Map<strin
     }
     case "tag": { return new Map();
     }
-    case "tuple": { return merge(...expression.items.map((item) => usage(item, globals)));
-    }
-    case "thunk":
-    case "roll":
-    case "unroll":
-    case "force":
-    case "return":
-    case "drop": {
-      return usage(expression.kind === "thunk" ? expression.body : expression.value, globals);
-    }
     case "dup": {
       if (expression.value.kind !== "name") {fail(expression.loc, "dup requires a linear variable name");}
       return new Map();
-    }
-    case "assert": { return usage(expression.value, globals);
-    }
-    case "call": { return merge(usage(expression.callee, globals), ...expression.arguments.map((argument) => usage(argument, globals)));
-    }
-    case "perform": { return merge(...expression.arguments.map((argument) => usage(argument, globals)));
-    }
-    case "bundleAccess": { return usage(expression.bundle, globals);
-    }
-    case "bundle": { return merge(...expression.entries.map((entry) => usage(entry.value, globals)));
-    }
-    case "handler": { return merge(...expression.capabilities.flatMap((implementation) => implementation.entries.map((entry) => usage(entry.value, globals))));
-    }
-    case "function": {
-      const usages = usage(expression.body, globals);
-      for (const parameter of expression.parameters) {usages.delete(parameter.name);}
-      return usages;
     }
     case "let": {
       const body = usage(expression.body, globals);
@@ -70,17 +43,15 @@ export const usage = (expression: Expr, globals: ReadonlySet<string>): Map<strin
       }
       return merge(usage(expression.value, globals), first);
     }
-    case "join": {
-      const joinBody = usage(expression.joinBody, new Set([...globals, expression.name]));
-      for (const parameter of expression.parameters) {joinBody.delete(parameter.name);}
-      return merge(joinBody, usage(expression.body, new Set([...globals, expression.name])));
-    }
-    case "jump": { return merge(...expression.arguments.map((argument) => usage(argument, globals)));
-    }
-    case "with": {
-      return merge(usage(expression.handler, globals), usage(expression.body, globals));
-    }
-    case "abort": { return usage(expression.value, globals);
+    case "tuple": case "thunk": case "roll": case "unroll": case "force": case "return": case "drop": case "assert": case "call":
+    case "perform": case "bundleAccess": case "bundle": case "handler": case "function": case "join": case "jump": case "with": case "abort": {
+      // Capability arguments carry no linear values. A join name is treated as a value global inside both join children.
+      return merge(...childrenOf(expression).filter((child) => child.sort !== "capability").map((child) => {
+        const childGlobals = child.binds.joins.length === 0 ? globals : new Set([...globals, ...child.binds.joins.map((binder) => binder.name)]);
+        const childUsage = usage(child.node, childGlobals);
+        for (const binder of child.binds.values) {childUsage.delete(binder.name);}
+        return childUsage;
+      }));
     }
   }
 };

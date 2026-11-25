@@ -1,7 +1,7 @@
 import type { Expr, Loc } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { usage } from "#src/linearity/usage.ts";
-import { patternNames } from "#src/scope/traverse.ts";
+import { childrenOf, patternNames } from "#src/scope/traverse.ts";
 
 export const checkConsumptionOrder = (expression: Expr, names: readonly string[], globals: ReadonlySet<string>): void => {
   const state = new Map(names.map((name) => [name, 1]));
@@ -18,10 +18,6 @@ export const checkConsumptionOrder = (expression: Expr, names: readonly string[]
     switch (currentExpression.kind) {
       case "name": { consume(currentExpression.name, currentExpression.loc, current); return;
       }
-      case "tag": { return;
-      }
-      case "tuple": { for (const item of currentExpression.items) {visit(item, current);} return;
-      }
       case "thunk":
       case "function": {
         const parameters = currentExpression.kind === "function" ? currentExpression.parameters.map(({ name }) => name) : [];
@@ -31,13 +27,6 @@ export const checkConsumptionOrder = (expression: Expr, names: readonly string[]
         checkConsumptionOrder(currentExpression.body, [...parameters, ...captures.keys()], globals);
         return;
       }
-      case "roll":
-      case "unroll":
-      case "return":
-      case "drop": { visit(currentExpression.value, current); return;
-      }
-      case "force": { visit(currentExpression.value, current); return;
-      }
       case "dup": {
         if (currentExpression.value.kind !== "name") {fail(currentExpression.loc, "dup requires a linear variable name");}
         const {name} = currentExpression.value;
@@ -45,18 +34,6 @@ export const checkConsumptionOrder = (expression: Expr, names: readonly string[]
         const available = current.get(name) ?? 0;
         if (available < 1) {fail(currentExpression.loc, `linear value '${name}' duplicated after it was consumed`);}
         return;
-      }
-      case "assert": { visit(currentExpression.value, current); return;
-      }
-      case "call": { visit(currentExpression.callee, current); for (const argument of currentExpression.arguments) {visit(argument, current);} return;
-      }
-      case "perform": { for (const argument of currentExpression.arguments) {visit(argument, current);} return;
-      }
-      case "bundleAccess": { visit(currentExpression.bundle, current); return;
-      }
-      case "bundle": { for (const entry of currentExpression.entries) {visit(entry.value, current);} return;
-      }
-      case "handler": { for (const implementation of currentExpression.capabilities) {for (const entry of implementation.entries) {visit(entry.value, current);}} return;
       }
       case "let": {
         visit(currentExpression.value, current);
@@ -103,17 +80,15 @@ export const checkConsumptionOrder = (expression: Expr, names: readonly string[]
       }
       case "join": { visit(currentExpression.body, current); return;
       }
-      case "jump": { for (const argument of currentExpression.arguments) {visit(argument, current);} return;
-      }
-      case "with": {
-        visit(currentExpression.handler, current);
-        visit(currentExpression.body, current);
-        return;
-      }
       case "abort": {
         visit(currentExpression.value, current);
         for (const [name, count] of current) {if (count > 0) {fail(currentExpression.loc, `linear value '${name}' is never consumed before abort`);}}
         return;
+      }
+      case "tag": case "tuple": case "roll": case "unroll": case "force": case "return": case "drop": case "assert": case "call":
+      case "perform": case "bundleAccess": case "bundle": case "handler": case "jump": case "with": {
+        // None of the remaining kinds bind values; capability arguments carry no linear values.
+        for (const child of childrenOf(currentExpression)) {if (child.sort !== "capability") {visit(child.node, current);}}
       }
     }
   };
