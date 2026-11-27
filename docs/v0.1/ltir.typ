@@ -125,10 +125,16 @@
   ```
   cap Ask { `ask`: {Console} () -> return String }
   type Cb[A]{..e} = {..e} (A) -> return ()
-  cap Each { `each`: {..e} (f: thunk Cb[Item]{..e}) -> return () }
+  cap Each[Item] { `each`: {..e} (f: thunk Cb[Item]{..e}) -> return () }
   ```
 
-  미정: cap 선언이 타입 매개변수를 받는지 정하지 않았다.
+  cap 선언은 타입 매개변수를 받는다: #raw("cap Raise[E] { `raise`: (E) -> return ! }")
+
+  cap을 쓰는 자리마다 타입 인자를 적는다. effect 집합은 `{Raise[String]}`, handler 타입은 `for Raise[String]`, 이름 있는 capability 매개변수는 `e: Raise[String]`, perform은 #raw("perform Raise[String]`raise`(e)")로 쓴다. LTIR은 타입 인자를 추론하지 않으므로, 타입 인자를 빼면 타입 오류다.
+
+  effect 집합의 단위는 cap 이름과 타입 인자의 조합이다. `{Raise[String], Raise[Int]}`처럼 같은 cap을 다른 타입 인자로 함께 적을 수 있고, 둘은 다른 effect다.
+
+  미정: Lumo 소스에서는 타입 인자를 추론한다. 그 추론을 Lumo와 LMIR 중 어느 층위에서 할지 정하지 않았다.
 / thunk: `thunk {E} R`는 값이다. `E`는 effect 집합, `R`은 계산 타입이다. 예: `thunk {Log} R`
 
   thunk 타입도 함수 타입처럼 effect 집합을 가진다. 빈 effect 집합은 함수와 같이 생략해 `thunk R`로 쓴다.
