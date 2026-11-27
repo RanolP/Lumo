@@ -93,7 +93,7 @@ const installHandler = (names: WithNames): string[] => [
 const bindCapabilities = (node: TermOf<"with">, names: WithNames, scope: CScope): Binding => {
   const out = writer();
   let current = scope;
-  for (const binding of node.bindings) {current = bind(current, binding.name, out.take(borrowedEntry(names.installed, binding.capability, scope)));}
+  for (const binding of node.bindings) {current = bind(current, binding.name, out.take(borrowedEntry(names.installed, binding.slot, scope)));}
   return { fragment: out.fragment(), scope: current };
 };
 

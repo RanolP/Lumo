@@ -117,7 +117,7 @@ class ExpressionParser {
     const bindings = this.cursor.delimited("{", "}", () => {
       const name = this.cursor.identifier();
       this.cursor.take(":");
-      return { name: name.text, capability: this.cursor.identifier().text, loc: name.loc };
+      return { name: name.text, ...this.types.capabilityInstance(), loc: name.loc };
     });
     this.cursor.take("=");
     return bindings;
@@ -252,8 +252,8 @@ class ExpressionParser {
     const result = this.types.type();
     this.cursor.take("]");
     const capabilities = this.cursor.delimited("{", "}", (): HandlerCapability => {
-      const capability = this.cursor.identifier();
-      return { capability: capability.text, entries: this.bundleEntries("a handler clause"), loc: capability.loc };
+      const capability = this.types.capabilityInstance();
+      return { ...capability, entries: this.bundleEntries("a handler clause") };
     });
     return { kind: "handler", result, capabilities, loc: start.loc };
   }
@@ -266,9 +266,9 @@ class ExpressionParser {
 
   private perform(): Comput {
     const start = this.cursor.take("perform");
-    const capability = this.cursor.identifier();
+    const capability = this.types.capabilityInstance();
     const tag = this.cursor.tag();
-    return { kind: "perform", capability: capability.text, tag: tag.text, arguments: this.arguments("an operation argument"), loc: start.loc };
+    return { kind: "perform", ...capability, tag: tag.text, arguments: this.arguments("an operation argument"), loc: start.loc };
   }
 
   private atom(token: Token): Value | Comput {

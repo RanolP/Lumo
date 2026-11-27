@@ -23,9 +23,9 @@ const thunkEffects = (expression: ValueOf<"thunk">, { context, hint }: ValueSite
 
 const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: Checker): Elaborated<TypedValue> => {
   const declared = thunkEffects(expression, site, checker);
-  const context = { ...isolated(site.context), effects: effectSet(declared.term), effectRows: effectRowSet(declared.term) };
+  const context = { ...isolated(site.context), effects: effectSet(site.context.aliases, declared.term), effectRows: effectRowSet(declared.term) };
   const body = checker.comput(expression.body, { context, hint: undefined, tail: true });
-  const effects = includeRowRequirements(declared.term, body.demand, expression.loc);
+  const effects = includeRowRequirements(declared.term, body.demand, { aliases: site.context.aliases, loc: expression.loc });
   const captures = freeNames(expression.body).capabilities.filter((name) => site.context.capabilities.has(name));
   return { term: { ...expression, body: body.term, type: { kind: "thunk", effects, computation: body.term.type, captures, loc: expression.loc } }, demand: declared.demand };
 };

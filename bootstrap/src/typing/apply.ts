@@ -1,13 +1,15 @@
-import type { BundleTypeEntry, CapabilityReference, Comput, EffectReference, NameValue, Type } from "#src/syntax.ts";
+import type { BundleTypeEntry, CapabilityInstance, CapabilityReference, Comput, EffectReference, NameValue, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, ComputRule, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
 import type { TypedComput, TypedNameValue } from "#src/typing/typed.ts";
 import { atAvailableEffects, checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
+import { capabilityEffect, effectSet } from "#src/effects/reference.ts";
+import { capabilityKey, instantiate, normalize } from "#src/types/normalize.ts";
+import { capabilityOperations, validateValueType } from "#src/types/validate.ts";
 import { combineDemands, demandCapability, noDemand, requireEffects } from "#src/effects/demand.ts";
-import { instantiate, normalize } from "#src/types/normalize.ts";
 import type { TypeScope } from "#src/types/validate.ts";
+import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
-import { validateValueType } from "#src/types/validate.ts";
 
 type NamedCapability = CapabilityReference & { readonly name: string };
 
@@ -49,7 +51,9 @@ const checkCapabilityArgument = (parameter: NamedCapability, expression: Of<"cal
   if (argument === undefined) {fail(expression.loc, `missing named capability argument '${parameter.name}'`);}
   const capability = context.capabilities.get(argument.capability);
   if (capability === undefined) {fail(argument.loc, `unknown capability variable '${argument.capability}'`);}
-  if (capability !== parameter.capability) {fail(argument.loc, `capability '${argument.capability}' has type ${capability}, expected ${parameter.capability}`);}
+  if (capabilityKey(context.aliases, capability) !== capabilityKey(context.aliases, parameter)) {
+    fail(argument.loc, `capability '${argument.capability}' has type ${describeCapability(capability)}, expected ${describeCapability(parameter)}`);
+  }
 };
 
 // Each named capability parameter receives a capability variable bound to the same capability.
@@ -75,19 +79,22 @@ const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker)
   };
 };
 
-// The capability a perform names, directly or through a capability variable, with its declared operations.
+// The cap instance a perform names, directly or through a capability variable, with its operations at the instance's type arguments.
 interface Performed {
   readonly capability: string;
+  readonly instance: CapabilityInstance;
   readonly viaVariable: boolean;
   readonly entries: readonly BundleTypeEntry[];
 }
 
 const performedCapability = (expression: Of<"perform">, context: CheckContext, environment: Environment): Performed => {
   const variable = context.capabilities.get(expression.capability);
-  const capability = variable ?? expression.capability;
-  const entries = environment.capabilities.get(capability);
-  if (entries === undefined) {fail(expression.loc, `unknown capability '${capability}'`);}
-  return { capability, viaVariable: variable !== undefined, entries };
+  if (variable !== undefined && expression.args !== undefined) {
+    fail(expression.loc, `capability variable '${expression.capability}' already names its cap instance; perform through it without type arguments`);
+  }
+  const instance = variable ?? expression;
+  const entries = capabilityOperations(typeScope(environment, context), instance);
+  return { capability: describeCapability(instance), instance, viaVariable: variable !== undefined, entries };
 };
 
 const operationType = (expression: Of<"perform">, performed: Performed, environment: Environment): FunctionType => {
@@ -105,14 +112,22 @@ const operationType = (expression: Of<"perform">, performed: Performed, environm
 const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, checker) => {
   const performed = performedCapability(expression, context, checker.environment);
   const { capability } = performed;
-  const used = performed.viaVariable ? noDemand : demandCapability(context, { kind: "capability", capability, loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
+  const used = performed.viaVariable ? noDemand : demandCapability(context, { ...capabilityEffect(performed.instance), loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
   const operation = operationType(expression, performed, checker.environment);
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: operation.parameters, loc: expression.loc }, checker);
   const instantiated = atAvailableEffects(checker.environment, operation, { context, loc: expression.loc });
   const owed = requireEffects(instantiated.effects, context, expression.loc);
   checkArguments(checker.environment, typedArguments.term, { parameters: instantiated.parameters, loc: expression.loc });
   return {
-    term: { ...expression, arguments: typedArguments.term, operationEffects: instantiated.effects, mayAbort: true, type: instantiated.result },
+    term: {
+      ...expression,
+      ...(performed.viaVariable ? {} : { slot: capabilityKey(checker.environment.aliases, performed.instance) }),
+      arguments: typedArguments.term,
+      operationEffects: instantiated.effects,
+      operationSlots: [...effectSet(checker.environment.aliases, instantiated.effects).keys()],
+      mayAbort: true,
+      type: instantiated.result,
+    },
     demand: combineDemands([used, typedArguments.demand, owed]),
   };
 };

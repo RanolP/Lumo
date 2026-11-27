@@ -29,7 +29,7 @@ const requireUniqueTypesAndCapabilities = (declarations: readonly Declaration[])
     const key = `${declaration.kind}:${declaration.name}`;
     if (seen.has(key)) {fail(declaration.loc, `duplicate ${isTypeDeclaration(declaration) ? "type" : "capability"} '${declaration.name}'`);}
     seen.add(key);
-    if (isTypeDeclaration(declaration)) {validateTypeParameters(declaration.parameters);}
+    validateTypeParameters(declaration.parameters);
   }
 };
 
@@ -37,7 +37,7 @@ const collectDeclarations = (program: Program): Declarations => {
   requireUniqueTypesAndCapabilities(program.declarations);
   return {
     aliases: new Map(program.declarations.filter((declaration) => isTypeDeclaration(declaration)).map(({ name, parameters, effectParameters, body }) => [name, { parameters, effectParameters, body }])),
-    capabilities: new Map(program.declarations.filter((declaration) => isCapabilityDeclaration(declaration)).map(({ name, entries }) => [name, entries])),
+    capabilities: new Map(program.declarations.filter((declaration) => isCapabilityDeclaration(declaration)).map(({ name, parameters, entries }) => [name, { parameters, entries }])),
   };
 };
 
@@ -57,14 +57,14 @@ const declaredSignatures = (functions: readonly FunctionDeclaration[]): Readonly
   return signatures;
 };
 
-// Alias bodies and capability operations may name only the alias's own type parameters.
+// Alias bodies and capability operations may name only their declaration's own type parameters.
 const validateDeclarationBodies = (declarations: Declarations, program: Program): void => {
   const noVariables = new Set<string>();
   for (const declaration of program.declarations) {
     if (isTypeDeclaration(declaration)) {
-      validateType({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables }, declaration.body);
+      validateType({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.body);
     } else if (isCapabilityDeclaration(declaration)) {
-      validateCapabilityEntries({ ...declarations, variables: noVariables, capabilityVariables: noVariables }, declaration.entries);
+      validateCapabilityEntries({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.entries);
     }
   }
 };
@@ -90,13 +90,14 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
   validateSignature(environment, declaration, types);
   const globals = globalsOf(environment);
   const context: CheckContext = {
+    aliases: environment.aliases,
     values: parameterValues(declaration, globals),
     globals,
     types,
     joins: new Map(),
     aborts: [],
     allowFunctionAbort: false,
-    effects: effectSet(declaration.effects),
+    effects: effectSet(environment.aliases, declaration.effects),
     effectRows: effectRowSet(declaration.effects),
     capabilities: capabilityMap(declaration.effects),
     handledEffects: new Set(),

@@ -196,13 +196,13 @@ export const mapComputChildren = (node: Comput, mapper: Mapper): Comput => dispa
 export const tagsOf = (node: Term): string[] => {
   const directTags = (): string[] => {
     if (node.kind === "tag") { return [node.value]; }
-    if (node.kind === "perform") { return [node.capability, node.tag]; }
+    if (node.kind === "perform") { return [node.slot ?? node.capability, node.tag]; }
     if (node.kind === "bundleAccess") { return [node.tag]; }
     return node.kind === "bundle" ? node.entries.map((entry) => entry.tag) : [];
   };
   const scopedTags = (): string[] => {
-    if (node.kind === "handler") { return node.capabilities.flatMap((capability) => [capability.capability, ...capability.entries.map((entry) => entry.tag)]); }
-    if (node.kind === "with") { return node.bindings.map((binding) => binding.capability); }
+    if (node.kind === "handler") { return node.capabilities.flatMap((capability) => [capability.slot ?? capability.capability, ...capability.entries.map((entry) => entry.tag)]); }
+    if (node.kind === "with") { return node.bindings.map((binding) => binding.slot ?? binding.capability); }
     return node.kind === "match" ? node.cases.flatMap((matchCase) => patternTags(matchCase.pattern)) : [];
   };
   const direct = directTags();

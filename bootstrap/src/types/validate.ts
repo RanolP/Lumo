@@ -1,9 +1,11 @@
 import type { Alias, Aliases, Capabilities } from "#src/types/declarations.ts";
-import type { BundleTypeEntry, Cases, Loc, Type, TypeParameter } from "#src/syntax.ts";
-import { isComputation, normalize } from "#src/types/normalize.ts";
+import type { BundleTypeEntry, CapabilityInstance, CapabilityReference, Cases, EffectReference, Loc, Type, TypeParameter } from "#src/syntax.ts";
+import { capabilityKey, isComputation, normalize } from "#src/types/normalize.ts";
+import { describeCapability } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
-import { validateEffects } from "#src/effects/reference.ts";
+import { freeTypeVariables } from "#src/types/substitute.ts";
+import { instanceOperations } from "#src/types/declarations.ts";
 
 // What a type may refer to where it is written.
 interface TypeScope {
@@ -11,6 +13,8 @@ interface TypeScope {
   readonly capabilities: Capabilities;
   readonly variables: Readonly<ReadonlySet<string>>;
   readonly capabilityVariables: Readonly<ReadonlySet<string>>;
+  // Type variables a function or forall binds; they have no runtime form, so a cap type argument cannot mention them.
+  readonly erased: Readonly<ReadonlySet<string>>;
 }
 
 // One step of validation: the scope at this type, and the validator to recurse with.
@@ -48,6 +52,29 @@ const validateTypeParameters = (parameters: readonly TypeParameter[]): void => {
   }
 };
 
+const validateCapabilityInstance = (instance: CapabilityInstance, step: Step): void => {
+  const capability = step.scope.capabilities.get(instance.capability);
+  if (capability === undefined) {fail(instance.loc, `unknown capability '${instance.capability}'`);}
+  const args = instance.args ?? [];
+  if (capability.parameters.length !== args.length) {
+    fail(instance.loc, `capability '${instance.capability}' expects ${capability.parameters.length} type argument(s), found ${args.length}`);
+  }
+  validateValues(args, "capability type arguments must be value types", step);
+  const erased = args.flatMap((argument) => freeTypeVariables(argument, new Set())).find((name) => step.scope.erased.has(name));
+  if (erased !== undefined) {fail(instance.loc, `capability '${describeCapability(instance)}' cannot take the type parameter '${erased}'; a capability's type arguments must be known types`);}
+};
+
+// Two caps in one set are the same effect when their names and type arguments agree; a named one is told apart by its name.
+const validateEffectsIn = (effects: readonly EffectReference[], step: Step): void => {
+  const seen = new Set<string>();
+  for (const effect of effects.filter((item): item is CapabilityReference => item.kind === "capability")) {
+    validateCapabilityInstance(effect, step);
+    const key = effect.name ?? capabilityKey(step.scope.aliases, effect);
+    if (seen.has(key)) {fail(effect.loc, `duplicate capability '${effect.name ?? describeCapability(effect)}'`);}
+    seen.add(key);
+  }
+};
+
 const isBuiltinOrVariable = (name: string, scope: TypeScope): boolean => name === "Int" || name === "String" || name === "$never" || scope.variables.has(name);
 
 const requireNoArguments = (type: Extract<Type, { readonly kind: "name" }>): void => {
@@ -64,6 +91,18 @@ const requireAliasArity = (type: Extract<Type, { readonly kind: "name" }>, alias
   }
 };
 
+// The alias body was validated without this signature's type parameters; check the expansion so a cap type argument cannot reach one through the alias.
+const validateErasedExpansion = (type: Extract<Type, { readonly kind: "name" }>, step: Step): void => {
+  if (type.args.some((argument) => freeTypeVariables(argument, new Set()).some((name) => step.scope.erased.has(name)))) {step.visit(step.scope, normalize(step.scope.aliases, type));}
+};
+
+const validateAliasArguments = (type: Extract<Type, { readonly kind: "name" }>, alias: Alias, step: Step): void => {
+  requireAliasArity(type, alias);
+  if (type.effectArgs !== undefined) {validateEffectsIn(type.effectArgs, step);}
+  validateValues(type.args, "type arguments must be value types", step);
+  validateErasedExpansion(type, step);
+};
+
 const validateName = (type: Extract<Type, { readonly kind: "name" }>, step: Step): void => {
   if (isBuiltinOrVariable(type.name, step.scope)) {
     requireNoArguments(type);
@@ -71,18 +110,27 @@ const validateName = (type: Extract<Type, { readonly kind: "name" }>, step: Step
   }
   const alias = step.scope.aliases.get(type.name);
   if (alias === undefined) {fail(type.loc, `unknown type '${type.name}'`);}
-  requireAliasArity(type, alias);
-  if (type.effectArgs !== undefined) {validateEffects(step.scope.capabilities, type.effectArgs);}
-  validateValues(type.args, "type arguments must be value types", step);
+  validateAliasArguments(type, alias, step);
 };
 
 const validateFunction = (type: Extract<Type, { readonly kind: "function" }>, { scope, visit }: Step): void => {
-  validateEffects(scope.capabilities, type.effects);
+  validateEffectsIn(type.effects, { scope, visit });
   const named = type.effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []);
   const nested = { ...scope, capabilityVariables: new Set([...scope.capabilityVariables, ...named]) };
   validateValues(type.parameters, "function parameters must be value types", { scope: nested, visit });
   visit(nested, type.result);
   if (!isComputation(scope.aliases, type.result)) {fail(type.result.loc, "function result must be a computation type");}
+};
+
+// A handler type lists each cap instance it handles once.
+const validateHandledInstances = (instances: readonly CapabilityInstance[], step: Step): void => {
+  const listed = new Set<string>();
+  for (const instance of instances) {
+    validateCapabilityInstance(instance, step);
+    const key = capabilityKey(step.scope.aliases, instance);
+    if (listed.has(key)) {fail(instance.loc, `duplicate capability '${describeCapability(instance)}'`);}
+    listed.add(key);
+  }
 };
 
 const validating: Cases<Type, (step: Step) => void> = {
@@ -103,7 +151,7 @@ const validating: Cases<Type, (step: Step) => void> = {
     requireValueType(scope.aliases, type.body, "mu must bind a value type");
   },
   thunk: (type) => ({ scope, visit }) => {
-    validateEffects(scope.capabilities, type.effects);
+    validateEffectsIn(type.effects, { scope, visit });
     visit(scope, type.computation);
     if (!isComputation(scope.aliases, type.computation)) {fail(type.loc, "thunk requires a computation type");}
     requireCapturesInScope(type.captures, scope, type.loc);
@@ -117,7 +165,8 @@ const validating: Cases<Type, (step: Step) => void> = {
   },
   forall: (type) => ({ scope, visit }) => {
     validateTypeParameters(type.parameters);
-    visit({ ...scope, variables: new Set([...scope.variables, ...type.parameters.map(({ name }) => name)]) }, type.body);
+    const names = type.parameters.map(({ name }) => name);
+    visit({ ...scope, variables: new Set([...scope.variables, ...names]), erased: new Set([...scope.erased, ...names]) }, type.body);
     if (!isComputation(scope.aliases, type.body)) {fail(type.body.loc, "forall must quantify a computation type");}
   },
   bundle: (type) => ({ scope, visit }) => {
@@ -130,8 +179,8 @@ const validating: Cases<Type, (step: Step) => void> = {
   handler: (type) => ({ scope, visit }) => {
     visit(scope, type.result);
     if (isComputation(scope.aliases, type.result)) {fail(type.result.loc, "handler result must be a value type");}
-    validateEffects(scope.capabilities, type.effects);
-    for (const capability of type.capabilities) {if (!scope.capabilities.has(capability)) {fail(type.loc, `unknown capability '${capability}'`);}}
+    validateEffectsIn(type.effects, { scope, visit });
+    validateHandledInstances(type.capabilities, { scope, visit });
     requireCapturesInScope(type.captures, scope, type.loc);
   },
 };
@@ -156,5 +205,17 @@ const validateCapabilityEntries = (scope: TypeScope, entries: readonly BundleTyp
   }
 };
 
+const validateEffectSet = (scope: TypeScope, effects: readonly EffectReference[]): void => {
+  validateEffectsIn(effects, { scope, visit: validateType });
+};
+
+// A cap instance's operations, at its type arguments, once the instance is checked against its cap's declaration.
+const capabilityOperations = (scope: TypeScope, instance: CapabilityInstance): readonly BundleTypeEntry[] => {
+  validateCapabilityInstance(instance, { scope, visit: validateType });
+  const capability = scope.capabilities.get(instance.capability);
+  if (capability === undefined) {throw new Error(`internal error: capability '${instance.capability}' passed validation undeclared`);}
+  return instanceOperations(capability, instance);
+};
+
 export type { TypeScope };
-export { validateCapabilityEntries, validateType, validateTypeParameters, validateValueType };
+export { capabilityOperations, validateEffectSet, validateCapabilityEntries, validateType, validateTypeParameters, validateValueType };

@@ -1,0 +1,17 @@
+cap Console { `print`: (String) -> return () }
+cap Raise[E] { `raise`: (E) -> return Int }
+
+fn pick {Raise[String], Raise[Int]} (): return String :=
+  let n = perform Raise[Int]`raise`(`7`) in
+  let _ = drop n in
+  let m = perform Raise[String]`raise`(`from string`) in
+  let _ = drop m in
+  return `unreached`
+
+fn main {Console} (): return () :=
+  let result = with handler[String] {
+    Raise[String] { `raise`: fn(e: String): return Int := abort e }
+  } in with handler[String] {
+    Raise[Int] { `raise`: fn {Console} (e: Int): return Int := let _ = drop e in let _ = perform Console`print`(`int handler`) in return `0` }
+  } in pick()
+  in perform Console`print`(result)

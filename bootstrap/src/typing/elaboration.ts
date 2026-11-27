@@ -73,11 +73,12 @@ const typeScope = (environment: Environment, context: CheckContext): TypeScope =
   capabilities: environment.capabilities,
   variables: context.types,
   capabilityVariables: new Set(context.capabilities.keys()),
+  erased: context.types,
 });
 
 // A function type with each effect row replaced by the effects available at the application.
 const atAvailableEffects = (environment: Environment, type: FunctionType, application: Pick<Application, "context" | "loc">): FunctionType => {
-  const instantiated = normalize(environment.aliases, instantiateEffectRows(type, availableEffects(application.context, application.loc)));
+  const instantiated = normalize(environment.aliases, instantiateEffectRows(environment.aliases, type, availableEffects(application.context, application.loc)));
   if (instantiated.kind !== "function") {throw new Error("internal error: effect-row substitution changed a function type");}
   return instantiated;
 };

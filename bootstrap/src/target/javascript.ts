@@ -154,8 +154,8 @@ class Emitter {
 
   private perform(node: TermOf<"perform">, scope: Scope): string {
     const capabilities = this.lookup(scope.environment, "$capabilities");
-    const capability = scope.environment.get(node.capability) ?? `((${capabilities}())[${JSON.stringify(node.capability)}])`;
-    const operands = [operationCapabilities(node.operationEffects, capabilities), ...node.arguments.map((argument) => this.expression(argument, scope))];
+    const capability = scope.environment.get(node.capability) ?? `((${capabilities}())[${JSON.stringify(node.slot ?? node.capability)}])`;
+    const operands = [operationCapabilities(node.operationEffects, node.operationSlots, capabilities), ...node.arguments.map((argument) => this.expression(argument, scope))];
     return `((${capability})[${JSON.stringify(node.tag)}])(${operands.join(", ")})`;
   }
 
@@ -167,7 +167,7 @@ class Emitter {
   private handler(node: TermOf<"handler">, scope: Scope): string {
     const token = this.id("handler");
     const capabilities = this.id("capabilities");
-    const entries = node.capabilities.map((implementation) => `[${JSON.stringify(implementation.capability)}, ${this.handlerEntries(implementation.entries, { ...scope, abortToken: token }, capabilities)}]`).join(", ");
+    const entries = node.capabilities.map((implementation) => `[${JSON.stringify(implementation.slot)}, ${this.handlerEntries(implementation.entries, { ...scope, abortToken: token }, capabilities)}]`).join(", ");
     return `(${token}, ${capabilities}) => Object.fromEntries([${entries}])`;
   }
 
@@ -259,7 +259,7 @@ class Emitter {
 
   private capabilityBindings(node: TermOf<"with">, installed: string, outer: Environment): Bindings {
     const emitted = node.bindings.map((binding): readonly [string, string] => [binding.name, this.id("capability")]);
-    return { code: emitted.map(([, capability], index) => `const ${capability} = ${installed}[${JSON.stringify(node.bindings[index].capability)}];`).join(" "), environment: new Map([...outer, ...emitted]) };
+    return { code: emitted.map(([, capability], index) => `const ${capability} = ${installed}[${JSON.stringify(node.bindings[index].slot)}];`).join(" "), environment: new Map([...outer, ...emitted]) };
   }
 
   // The with installs its handler under a fresh token, and its body sees the outer capabilities overlaid by the installed ones.

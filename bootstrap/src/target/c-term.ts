@@ -56,7 +56,7 @@ const callTerm = (node: TermOf<"call">): TermEmitter => (scope) => {
 // A capability bound by a with or a parameter is local; any other is looked up in the capabilities the function was called with.
 const perform = (node: TermOf<"perform">): TermEmitter => (scope) => {
   const out = writer();
-  const bundle = scope.environment.get(node.capability) ?? out.take(borrowedEntry("capabilities", node.capability, scope));
+  const bundle = scope.environment.get(node.capability) ?? out.take(borrowedEntry("capabilities", node.slot ?? node.capability, scope));
   const operation = out.take(ownedEntry(bundle, node.tag, scope));
   const operands = node.arguments.map((argument) => out.take(scope.program.emitTerm(argument, scope)));
   return out.done(out.take(call({ callee: operation, operands, abortOwed: node.abortOwed }, scope)));
@@ -79,7 +79,7 @@ const bundleEntries = (entries: readonly TypedBundleEntry[], scope: CScope): Emi
 // A handler is a bundle of capabilities, each a bundle of its operations.
 const handler = (node: TermOf<"handler">): TermEmitter => (scope) => {
   const out = writer();
-  const slots = node.capabilities.map(({ capability, entries }): readonly [string, string] => [capability, out.take(bundleEntries(entries, scope))]);
+  const slots = node.capabilities.map(({ slot, entries }): readonly [string, string] => [slot, out.take(bundleEntries(entries, scope))]);
   return out.done(out.take(bundleOf(slots, scope)));
 };
 

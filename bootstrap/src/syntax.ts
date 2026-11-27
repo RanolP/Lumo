@@ -22,9 +22,15 @@ export type Type =
   | (Node & { readonly kind: "function"; readonly effects: readonly EffectReference[]; readonly parameters: readonly Type[]; readonly result: Type })
   | (Node & { readonly kind: "forall"; readonly parameters: readonly TypeParameter[]; readonly body: Type })
   | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleTypeEntry[] })
-  | (Node & { readonly kind: "handler"; readonly result: Type; readonly effects: readonly EffectReference[]; readonly capabilities: readonly string[]; readonly captures: readonly string[] });
+  | (Node & { readonly kind: "handler"; readonly result: Type; readonly effects: readonly EffectReference[]; readonly capabilities: readonly CapabilityInstance[]; readonly captures: readonly string[] });
 
-export type CapabilityReference = Node & { readonly kind: "capability"; readonly capability: string; readonly name?: string };
+// A cap with its type arguments; a cap declared without type parameters is written without them, so `args` is absent.
+export interface CapabilityInstance extends Node {
+  readonly capability: string;
+  readonly args?: readonly Type[];
+}
+
+export type CapabilityReference = CapabilityInstance & { readonly kind: "capability"; readonly name?: string };
 export type EffectRowReference = Node & { readonly kind: "row"; readonly row: string };
 export type EffectReference = CapabilityReference | EffectRowReference;
 
@@ -63,14 +69,15 @@ export interface CapabilityArgument extends Node {
   readonly capability: string;
 }
 
-export interface HandlerCapability extends Node {
-  readonly capability: string;
+// `slot` is the cap instance's identity, under which it is installed at runtime; the checker fills it.
+export interface HandlerCapability extends CapabilityInstance {
   readonly entries: readonly BundleEntry[];
+  readonly slot?: string;
 }
 
-export interface WithCapability extends Node {
+export interface WithCapability extends CapabilityInstance {
   readonly name: string;
-  readonly capability: string;
+  readonly slot?: string;
 }
 
 export type NameValue = Node & { readonly kind: "name"; readonly name: string };
@@ -107,6 +114,9 @@ export type Comput =
   | (Node & {
     readonly kind: "perform";
     readonly capability: string;
+    readonly args?: readonly Type[];
+    // The performed cap instance's identity, filled by the checker for a perform that does not go through a capability variable.
+    readonly slot?: string;
     readonly tag: string;
     readonly arguments: readonly Value[];
   })
@@ -139,6 +149,7 @@ export interface FunctionDeclaration extends Node {
 export interface CapabilityDeclaration extends Node {
   readonly kind: "capabilityDeclaration";
   readonly name: string;
+  readonly parameters: readonly TypeParameter[];
   readonly entries: readonly BundleTypeEntry[];
 }
 

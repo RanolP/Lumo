@@ -1,5 +1,5 @@
 import type { Aliases, Capabilities } from "#src/types/declarations.ts";
-import type { Loc, Parameter, Type } from "#src/syntax.ts";
+import type { CapabilityInstance, CapabilityReference, Loc, Parameter, Type } from "#src/syntax.ts";
 
 export interface JoinInfo {
   readonly parameters: readonly Parameter[];
@@ -7,6 +7,7 @@ export interface JoinInfo {
 }
 
 export interface CheckContext {
+  readonly aliases: Aliases;
   readonly values: Readonly<ReadonlyMap<string, Type>>;
   // The thunk type of each global function, by identity, so a shadowing local is told apart from the global.
   readonly globals: Readonly<ReadonlyMap<string, Type>>;
@@ -14,10 +15,11 @@ export interface CheckContext {
   readonly joins: Readonly<ReadonlyMap<string, JoinInfo>>;
   readonly aborts: readonly Type[];
   readonly allowFunctionAbort: boolean;
-  readonly effects: Readonly<ReadonlySet<string>>;
+  // The unnamed caps in the effect set, by identity (capabilityKey).
+  readonly effects: Readonly<ReadonlyMap<string, CapabilityReference>>;
   readonly effectRows: Readonly<ReadonlySet<string>>;
-  readonly capabilities: Readonly<ReadonlyMap<string, string>>;
-  // Capabilities a `with` handles between here and the nearest function or thunk; using one does not add to a thunk's inferred effects.
+  readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInstance>>;
+  // Capabilities a `with` handles between here and the nearest function or thunk, by identity; using one does not add to a thunk's inferred effects.
   readonly handledEffects: Readonly<ReadonlySet<string>>;
 }
 

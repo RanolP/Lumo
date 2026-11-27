@@ -1,4 +1,4 @@
-import type { BundleTypeEntry, EffectReference, Type, TypeParameter } from "#src/syntax.ts";
+import type { BundleTypeEntry, CapabilityInstance, EffectReference, Type, TypeParameter } from "#src/syntax.ts";
 import type { Cursor } from "#src/parse/cursor.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import type { Token } from "#src/parse/lexer.ts";
@@ -40,6 +40,13 @@ class TypeParser {
     });
   }
 
+  // A cap name with its type arguments, `Raise[String]`; a cap without type parameters is written as its bare name.
+  public capabilityInstance(): CapabilityInstance {
+    const name = this.cursor.identifier();
+    if (!this.cursor.at("[")) {return { capability: name.text, loc: name.loc };}
+    return { capability: name.text, args: this.cursor.delimited("[", "]", () => this.type()), loc: name.loc };
+  }
+
   public bundleTypeEntries(): readonly BundleTypeEntry[] {
     return this.cursor.delimited("{", "}", () => {
       const tag = this.cursor.tag();
@@ -68,10 +75,10 @@ class TypeParser {
       this.cursor.take(".");
       return { kind: "row", row: this.cursor.identifier().text, loc: start.loc };
     }
-    const first = this.cursor.identifier();
-    if (!this.cursor.at(":")) {return { kind: "capability", capability: first.text, loc: first.loc };}
+    if (this.cursor.lookahead(1).kind !== "symbol" || this.cursor.lookahead(1).text !== ":") {return { kind: "capability", ...this.capabilityInstance() };}
+    const name = this.cursor.identifier();
     this.cursor.take(":");
-    return { kind: "capability", name: first.text, capability: this.cursor.identifier().text, loc: first.loc };
+    return { kind: "capability", name: name.text, ...this.capabilityInstance(), loc: name.loc };
   }
 
   private captures(): readonly string[] {
@@ -150,7 +157,7 @@ class TypeParser {
     this.cursor.take("]");
     const effects = this.effects();
     this.cursor.take("for");
-    const capabilities = this.cursor.separated(",", () => this.cursor.identifier().text);
+    const capabilities = this.cursor.separated(",", () => this.capabilityInstance());
     return { kind: "handler", result, effects, capabilities, captures: this.captures(), loc: token.loc };
   }
 

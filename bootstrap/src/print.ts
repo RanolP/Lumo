@@ -1,4 +1,4 @@
-import type { BundleEntry, Cases, Comput, Declaration, EffectReference, Parameter, Pattern, Program, Type, TypeParameter, Value } from "./syntax.ts";
+import type { BundleEntry, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Parameter, Pattern, Program, Type, TypeParameter, Value } from "./syntax.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
 
@@ -10,11 +10,13 @@ const tag = (value: string): string => {
 };
 const typeParameter = ({ name, kindAnnotation }: TypeParameter): string => kindAnnotation === undefined ? name : `${name}: ${kindAnnotation}`;
 const typeParameters = (parameters: readonly TypeParameter[]): string => parameters.length === 0 ? "" : `[${parameters.map((parameter) => typeParameter(parameter)).join(", ")}]`;
-const effectReference = (item: EffectReference): string => {
+type TypeText = (type: Type) => string;
+const instance = (item: CapabilityInstance, typeText: TypeText): string => item.args === undefined ? item.capability : `${item.capability}[${item.args.map(typeText).join(", ")}]`;
+const effectReference = (item: EffectReference, typeText: TypeText): string => {
   if (item.kind === "row") {return `..${item.row}`;}
-  return item.name === undefined ? item.capability : `${item.name}: ${item.capability}`;
+  return item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
 };
-const effects = (items: readonly EffectReference[]): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item)).join(", ")}} `;
+const effects = (items: readonly EffectReference[], typeText: TypeText): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item, typeText)).join(", ")}} `;
 const captures = (items: readonly string[]): string => items.length === 0 ? "" : ` at {${items.join(", ")}}`;
 const pattern = (value: Pattern): string => {
   switch (value.kind) {
@@ -31,18 +33,20 @@ const pattern = (value: Pattern): string => {
 
 // Types and terms print recursively through their case tables, so the tables and the methods that dispatch to them live together.
 class LtirPrinter {
+  private readonly typeText: TypeText = (type) => this.type(type);
+
   private readonly typeCases: Cases<Type, string> = {
     tag: (type) => tag(type.value),
     tuple: (type) => `(${this.types(type.items)})`,
     union: (type) => type.items.map((item) => this.type(item)).join(" | "),
-    name: (type) => type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`) + (type.effectArgs === undefined ? "" : `{${effects(type.effectArgs).trimEnd().slice(1, -1)}}`),
+    name: (type) => type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`) + (type.effectArgs === undefined ? "" : `{${effects(type.effectArgs, this.typeText).trimEnd().slice(1, -1)}}`),
     mu: (type) => `mu ${type.name}. ${this.type(type.body)}`,
-    thunk: (type) => `thunk ${effects(type.effects)}${this.type(type.computation)}${captures(type.captures)}`,
+    thunk: (type) => `thunk ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures)}`,
     return: (type) => `return ${this.type(type.value)}`,
-    function: (type) => `${effects(type.effects)}(${this.types(type.parameters)}) -> ${this.type(type.result)}`,
+    function: (type) => `${effects(type.effects, this.typeText)}(${this.types(type.parameters)}) -> ${this.type(type.result)}`,
     forall: (type) => `forall ${type.parameters.map((parameter) => typeParameter(parameter)).join(", ")}. ${this.type(type.body)}`,
     bundle: (type) => `bundle { ${type.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`,
-    handler: (type) => `handler[${this.type(type.result)}] ${effects(type.effects)}for ${type.capabilities.join(", ")}${captures(type.captures)}`,
+    handler: (type) => `handler[${this.type(type.result)}] ${effects(type.effects, this.typeText)}for ${type.capabilities.map((item) => instance(item, this.typeText)).join(", ")}${captures(type.captures)}`,
   };
 
   private readonly expressionCases: Cases<Value | Comput, string> = {
@@ -61,14 +65,14 @@ class LtirPrinter {
     call: (expression) => `${expression.callee.kind === "name" ? expression.callee.name : this.grouped(expression.callee)}${expression.typeArguments.length === 0 ? "" : `[${this.types(expression.typeArguments)}]`}${expression.capabilityArguments.length === 0 ? "" : `{${expression.capabilityArguments.map(({ name, capability }) => `${name}: { ${capability} }`).join(", ")}}`}${this.arguments(expression.arguments)}`,
     bundleAccess: (expression) => `${this.grouped(expression.bundle)}${tag(expression.tag)}`,
     bundle: (expression) => `bundle { ${this.entries(expression.entries)} }`,
-    function: (expression) => `fn${typeParameters(expression.typeParameters)} ${effects(expression.effects)}${this.parameters(expression.parameters)}: ${this.type(expression.result)} := ${this.expression(expression.body)}`,
-    perform: (expression) => `perform ${expression.capability}${tag(expression.tag)}${this.arguments(expression.arguments)}`,
+    function: (expression) => `fn${typeParameters(expression.typeParameters)} ${effects(expression.effects, this.typeText)}${this.parameters(expression.parameters)}: ${this.type(expression.result)} := ${this.expression(expression.body)}`,
+    perform: (expression) => `perform ${instance(expression, this.typeText)}${tag(expression.tag)}${this.arguments(expression.arguments)}`,
     let: (expression) => `let ${expression.name} = ${this.expression(expression.value)} in ${this.expression(expression.body)}`,
     match: (expression) => `${this.grouped(expression.value)} match { ${expression.cases.map((matchCase) => `case ${pattern(matchCase.pattern)} => ${this.expression(matchCase.body)}`).join(", ")} }`,
     join: (expression) => `join ${expression.name}${this.parameters(expression.parameters)} := ${this.expression(expression.joinBody)} in ${this.expression(expression.body)}`,
     jump: (expression) => `jump ${expression.name}${this.arguments(expression.arguments)}`,
-    handler: (expression) => `handler[${this.type(expression.result)}] { ${expression.capabilities.map((capability) => `${capability.capability} { ${this.entries(capability.entries)} }`).join(", ")} }`,
-    with: (expression) => `with ${expression.bindings.length === 0 ? "" : `{${expression.bindings.map(({ name, capability }) => `${name}: ${capability}`).join(", ")}} = `}${this.expression(expression.handler)} in ${this.expression(expression.body)}`,
+    handler: (expression) => `handler[${this.type(expression.result)}] { ${expression.capabilities.map((capability) => `${instance(capability, this.typeText)} { ${this.entries(capability.entries)} }`).join(", ")} }`,
+    with: (expression) => `with ${expression.bindings.length === 0 ? "" : `{${expression.bindings.map((binding) => `${binding.name}: ${instance(binding, this.typeText)}`).join(", ")}} = `}${this.expression(expression.handler)} in ${this.expression(expression.body)}`,
     abort: (expression) => `abort ${this.grouped(expression.value)}`,
   };
 
@@ -80,9 +84,9 @@ class LtirPrinter {
     switch (declaration.kind) {
       case "typeDeclaration": { return `type ${declaration.name}${typeParameters(declaration.parameters)}${declaration.effectParameters.length === 0 ? "" : `{${declaration.effectParameters.map((row) => `..${row}`).join(", ")}}`} = ${this.type(declaration.body)}`;
       }
-      case "capabilityDeclaration": { return `cap ${declaration.name} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
+      case "capabilityDeclaration": { return `cap ${declaration.name}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
       }
-      case "functionDeclaration": { return `fn ${declaration.name}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
+      case "functionDeclaration": { return `fn ${declaration.name}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
       }
       default: { return unreachable(declaration);
       }

@@ -49,7 +49,8 @@ class DeclarationParser {
   private capabilityDeclaration(): CapabilityDeclaration {
     const start = this.cursor.take("cap");
     const name = this.cursor.identifier();
-    return { kind: "capabilityDeclaration", name: name.text, entries: this.types.bundleTypeEntries(), loc: start.loc };
+    const parameters = this.types.typeParameters();
+    return { kind: "capabilityDeclaration", name: name.text, parameters, entries: this.types.bundleTypeEntries(), loc: start.loc };
   }
 
   private functionDeclaration(): FunctionDeclaration {

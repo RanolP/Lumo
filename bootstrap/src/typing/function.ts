@@ -1,7 +1,7 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, Of } from "#src/typing/elaboration.ts";
-import { capabilityMap, effectRowSet, effectSet, validateEffects } from "#src/effects/reference.ts";
-import { validateType, validateTypeParameters, validateValueType } from "#src/types/validate.ts";
+import { capabilityMap, effectRowSet, effectSet } from "#src/effects/reference.ts";
+import { validateEffectSet, validateType, validateTypeParameters, validateValueType } from "#src/types/validate.ts";
 import type { FunctionShape } from "#src/typing/function-body.ts";
 import type { Type } from "#src/syntax.ts";
 import { elaborateFunctionBody } from "#src/typing/function-body.ts";
@@ -11,8 +11,8 @@ import { noDemand } from "#src/effects/demand.ts";
 
 // The written effects, parameter types and result type, in the given type variables and the function's own capability variables.
 const validateSignature = (environment: Environment, shape: FunctionShape, variables: Readonly<ReadonlySet<string>>): void => {
-  validateEffects(environment.capabilities, shape.effects);
-  const scope = { aliases: environment.aliases, capabilities: environment.capabilities, variables, capabilityVariables: new Set(capabilityMap(shape.effects).keys()) };
+  const scope = { aliases: environment.aliases, capabilities: environment.capabilities, variables, capabilityVariables: new Set(capabilityMap(shape.effects).keys()), erased: variables };
+  validateEffectSet(scope, shape.effects);
   for (const parameter of shape.parameters) {validateValueType(scope, parameter.type, "function parameters must be value types");}
   validateType(scope, shape.result);
   if (!isComputation(environment.aliases, shape.result)) {fail(shape.result.loc, "a function result must be a computation type");}
@@ -28,7 +28,7 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
     joins: new Map(),
     aborts: context.allowFunctionAbort ? context.aborts : [],
     allowFunctionAbort: false,
-    effects: effectSet(expression.effects),
+    effects: effectSet(context.aliases, expression.effects),
     effectRows: effectRowSet(expression.effects),
     capabilities: context.allowFunctionAbort ? new Map([...context.capabilities, ...own]) : own,
     handledEffects: new Set(),

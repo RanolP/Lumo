@@ -67,3 +67,21 @@ await test("an abort caught by a with in the same function keeps the names bound
   assert.equal(compiled.stdout, "aborted\nheld\n");
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
+
+// Regression: a cap declared with type parameters, `cap Raise[E]`, could not be declared, handled as Raise[String], or performed.
+await test("a cap with a type parameter is handled and performed at a type argument on both targets", { skip: unlessZig("C backend cap type argument test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "cap-type-argument.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "boom\n");
+  assert.equal(compiled.stdout, "boom\n");
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
+// Regression: keying capabilities by cap name alone sends a Raise[String] perform to the innermost Raise[Int] handler.
+await test("Raise[String] and Raise[Int] in one function each reach their own handler on both targets", { skip: unlessZig("C backend cap instance test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "cap-two-instances.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "int handler\nfrom string\n");
+  assert.equal(compiled.stdout, "int handler\nfrom string\n");
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});

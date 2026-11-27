@@ -1,4 +1,4 @@
-import type { Cases, Type } from "#src/syntax.ts";
+import type { CapabilityInstance, Cases, EffectReference, Type } from "#src/syntax.ts";
 import { dispatch } from "#src/syntax.ts";
 
 type Visit = (type: Type) => Type;
@@ -12,19 +12,27 @@ type Substitutions = Readonly<ReadonlyMap<string, Type>>;
 
 const noNames: Readonly<ReadonlySet<string>> = new Set();
 
-// Rebuilds a type with `visit` applied to each type directly inside it; a binder's body is visited like any other child.
+const mapInstance = <Instance extends CapabilityInstance>(instance: Instance, visit: Visit): Instance => instance.args === undefined ? instance : { ...instance, args: instance.args.map(visit) };
+
+const mapEffects = (effects: readonly EffectReference[], visit: Visit): readonly EffectReference[] => effects.map((effect) => effect.kind === "row" ? effect : mapInstance(effect, visit));
+
+const instanceArguments = (instances: readonly CapabilityInstance[]): readonly Type[] => instances.flatMap((instance) => instance.args ?? []);
+
+const effectArguments = (effects: readonly EffectReference[]): readonly Type[] => instanceArguments(effects.flatMap((effect) => effect.kind === "row" ? [] : [effect]));
+
+// Rebuilds a type with `visit` applied to each type directly inside it, a cap's type arguments included; a binder's body is visited like any other child.
 const mappingChildren: Cases<Type, (visit: Visit) => Type> = {
   tag: (type) => () => type,
-  name: (type) => (visit) => ({ ...type, args: type.args.map(visit) }),
+  name: (type) => (visit) => ({ ...type, args: type.args.map(visit), ...(type.effectArgs === undefined ? {} : { effectArgs: mapEffects(type.effectArgs, visit) }) }),
   tuple: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
   union: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
   mu: (type) => (visit) => ({ ...type, body: visit(type.body) }),
-  thunk: (type) => (visit) => ({ ...type, computation: visit(type.computation) }),
+  thunk: (type) => (visit) => ({ ...type, effects: mapEffects(type.effects, visit), computation: visit(type.computation) }),
   return: (type) => (visit) => ({ ...type, value: visit(type.value) }),
-  function: (type) => (visit) => ({ ...type, parameters: type.parameters.map(visit), result: visit(type.result) }),
+  function: (type) => (visit) => ({ ...type, effects: mapEffects(type.effects, visit), parameters: type.parameters.map(visit), result: visit(type.result) }),
   forall: (type) => (visit) => ({ ...type, body: visit(type.body) }),
   bundle: (type) => (visit) => ({ ...type, entries: type.entries.map((entry) => ({ ...entry, type: visit(entry.type) })) }),
-  handler: (type) => (visit) => ({ ...type, result: visit(type.result) }),
+  handler: (type) => (visit) => ({ ...type, result: visit(type.result), effects: mapEffects(type.effects, visit), capabilities: type.capabilities.map((instance) => mapInstance(instance, visit)) }),
 };
 
 const mapChildTypes = (type: Type, visit: Visit): Type => dispatch(type, mappingChildren)(visit);
@@ -32,16 +40,16 @@ const mapChildTypes = (type: Type, visit: Visit): Type => dispatch(type, mapping
 // The types directly inside a type, in the order mapChildTypes visits them.
 const childrenOf: Cases<Type, readonly Type[]> = {
   tag: () => [],
-  name: (type) => type.args,
+  name: (type) => [...type.args, ...effectArguments(type.effectArgs ?? [])],
   tuple: (type) => type.items,
   union: (type) => type.items,
   mu: (type) => [type.body],
-  thunk: (type) => [type.computation],
+  thunk: (type) => [...effectArguments(type.effects), type.computation],
   return: (type) => [type.value],
-  function: (type) => [...type.parameters, type.result],
+  function: (type) => [...effectArguments(type.effects), ...type.parameters, type.result],
   forall: (type) => [type.body],
   bundle: (type) => type.entries.map((entry) => entry.type),
-  handler: (type) => [type.result],
+  handler: (type) => [type.result, ...effectArguments(type.effects), ...instanceArguments(type.capabilities)],
 };
 
 const boundBy = (type: Type): readonly string[] => {
@@ -104,4 +112,4 @@ const substitute = (type: Type, substitutions: Substitutions): Type => {
   return mapChildTypes(type, (child) => substitute(child, substitutions));
 };
 
-export { substitute };
+export { freeTypeVariables, substitute };
