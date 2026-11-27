@@ -1,3 +1,4 @@
+import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import assert from "node:assert/strict";
 import { parse } from "#src/parse.ts";
 import { test } from "node:test";
@@ -47,4 +48,18 @@ await test("handler expression cannot write a requirement or for clause", () => 
 
 await test("value in computation slot is rejected by the parser", () => {
   assert.throws(() => parse("fn main (): return () := let x = () in return x"), /1:34: expected a computation for the let value, found a value; write 'return <value>'/u);
+});
+
+await test("a backticked tag spelled like a keyword parses as a tag, not the keyword", () => {
+  const program = parse("type T = `thunk`\nfn main(): return T := return `thunk`");
+  const [alias, main] = program.declarations;
+  assert.ok(alias.kind === "typeDeclaration" && alias.body.kind === "tag");
+  assert.equal(alias.body.value, "thunk");
+  assert.ok(main.kind === "functionDeclaration" && main.body.kind === "return");
+  assert.deepEqual(main.body.value.kind === "tag" && main.body.value.value, "thunk");
+});
+
+await test("a kind annotation cut off by end of input is a syntax error at the end, not a RangeError", () => {
+  const source = "type F = forall A: *";
+  assert.throws(() => parse(source), (error: unknown) => error instanceof LtirSyntaxError && error.loc.line === 1 && error.loc.column === source.length + 1);
 });

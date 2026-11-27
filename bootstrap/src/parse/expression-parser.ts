@@ -70,7 +70,7 @@ class ExpressionParser {
   }
 
   private control(): Value | Comput {
-    switch (this.cursor.current().text) {
+    switch (this.cursor.keyword()) {
       case "let": { return this.letExpression();
       }
       case "join": { return this.joinPoint();
@@ -148,9 +148,9 @@ class ExpressionParser {
   // One postfix form applied to the chain, or undefined when the next token continues no postfix form.
   private postfixStep(chain: PostfixChain): PostfixChain | undefined {
     const token = this.cursor.current();
-    if (token.text === "[") {return { ...chain, typeArguments: this.cursor.delimited("[", "]", () => this.types.type()) };}
+    if (this.cursor.at("[")) {return { ...chain, typeArguments: this.cursor.delimited("[", "]", () => this.types.type()) };}
     if (token.kind === "tag") {return { ...chain, expression: this.bundleAccess(chain, token) };}
-    switch (token.text) {
+    switch (this.cursor.keyword()) {
       case "(": { return { ...chain, expression: this.call(chain, []), typeArguments: [] };
       }
       case "{": { return { ...chain, expression: this.call(chain, this.capabilityArguments()), typeArguments: [] };
@@ -202,8 +202,8 @@ class ExpressionParser {
 
   private primary(): Value | Comput {
     const token = this.cursor.current();
-    if (isValueOperator(token.text)) {return this.valueOperator(token.text, token);}
-    switch (token.text) {
+    const keyword = this.cursor.keyword();
+    switch (keyword) {
       case "thunk": { return this.thunk(token);
       }
       case "bundle": { return this.bundle();
@@ -214,7 +214,7 @@ class ExpressionParser {
       }
       case "perform": { return this.perform();
       }
-      default: { return this.atom(token);
+      default: { return isValueOperator(keyword) ? this.valueOperator(keyword, token) : this.atom(token);
       }
     }
   }

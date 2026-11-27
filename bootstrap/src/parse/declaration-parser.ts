@@ -22,7 +22,7 @@ class DeclarationParser {
   }
 
   private declaration(): Declaration {
-    switch (this.cursor.current().text) {
+    switch (this.cursor.keyword()) {
       case "type": { return this.typeDeclaration();
       }
       case "cap": { return this.capabilityDeclaration();

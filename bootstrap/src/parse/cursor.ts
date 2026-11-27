@@ -7,6 +7,8 @@ interface TokenStream {
   readonly lmir: boolean;
   readonly current: () => Token;
   readonly lookahead: (distance: number) => Token;
+  // The text a keyword or symbol match sees: a tag never matches one, even when it is spelled like a keyword.
+  readonly keyword: () => string;
   readonly at: (text: string) => boolean;
   readonly take: (text?: string) => Token;
   readonly error: (message: string) => LtirSyntaxError;
@@ -22,6 +24,9 @@ interface Cursor extends TokenStream {
   readonly separated: <Item>(separator: string, item: () => Item) => readonly Item[];
 }
 
+// A tag matches as the empty text, which no keyword or symbol is.
+const matchText = (token: Token): string => token.kind === "tag" ? "" : token.text;
+
 const createStream = (source: string, lmir: boolean): TokenStream => {
   const { tokens, eof } = lex(source);
   let index = 0;
@@ -29,11 +34,12 @@ const createStream = (source: string, lmir: boolean): TokenStream => {
   const error = (message: string): LtirSyntaxError => new LtirSyntaxError(lookahead(0).loc, message);
   const take = (text?: string): Token => {
     const token = lookahead(0);
-    if (text !== undefined && token.text !== text) {throw error(`expected '${text}', found '${token.text}'`);}
+    if (text !== undefined && matchText(token) !== text) {throw error(`expected '${text}', found '${token.text}'`);}
+    if (token.kind === "eof") {throw error("unexpected end of input");}
     index += 1;
     return token;
   };
-  return { lmir, current: () => lookahead(0), lookahead, at: (text) => lookahead(0).text === text, take, error };
+  return { lmir, current: () => lookahead(0), lookahead, keyword: () => matchText(lookahead(0)), at: (text) => matchText(lookahead(0)) === text, take, error };
 };
 
 const requireKind = (stream: TokenStream, kinds: readonly Token["kind"][], expected: string): Token => {

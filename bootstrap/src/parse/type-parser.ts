@@ -11,7 +11,7 @@ class TypeParser {
   }
 
   public type(): Type {
-    switch (this.cursor.current().text) {
+    switch (this.cursor.keyword()) {
       case "forall": { return this.forall();
       }
       case "mu": { return this.mu();
@@ -112,7 +112,7 @@ class TypeParser {
 
   private term(): Type {
     const token = this.cursor.current();
-    switch (token.text) {
+    switch (this.cursor.keyword()) {
       case "thunk": { return this.thunk(token);
       }
       case "return": { return this.returnType(token);
@@ -171,7 +171,7 @@ class TypeParser {
   }
 
   private labelledType(): Type {
-    if (this.cursor.current().kind === "identifier" && this.cursor.lookahead(1).text === ":") {
+    if (this.cursor.current().kind === "identifier" && this.cursor.lookahead(1).kind === "symbol" && this.cursor.lookahead(1).text === ":") {
       this.cursor.take();
       this.cursor.take(":");
     }
