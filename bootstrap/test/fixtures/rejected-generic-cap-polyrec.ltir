@@ -1,0 +1,8 @@
+cap Console { `print`: (String) -> return () }
+cap Raise[E] { `raise`: (E) -> return Int }
+fn f [E] {Raise[E]} (e: E): return Int := perform Raise[E]`raise`(e)
+fn p [E] {..r} (e: E): return Int :=
+  with handler[Int] { Raise[E] { `raise`: fn(x: E): return Int := let _ = drop x in return `0` } } in
+  let _ = drop e in return `0`
+fn q [E] {..r} (e: E): return Int := let e2 = dup e in let e3 = dup e in let a = p[E](e3) in let _ = drop a in q[(E, E)]((e, e2))
+fn main {Console} (): return () := let n = q[String](`x`) in let _ = drop n in perform Console`print`(`done`)

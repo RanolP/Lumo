@@ -9,9 +9,15 @@ import { fail } from "#src/diagnostic.ts";
 import { isComputation } from "#src/types/normalize.ts";
 import { noDemand } from "#src/effects/demand.ts";
 
+// The type variables a signature or body may name, and those among them with no runtime form.
+interface TypeVariables {
+  readonly variables: Readonly<ReadonlySet<string>>;
+  readonly erased: Readonly<ReadonlySet<string>>;
+}
+
 // The written effects, parameter types and result type, in the given type variables and the function's own capability variables.
-const validateSignature = (environment: Environment, shape: FunctionShape, variables: Readonly<ReadonlySet<string>>): void => {
-  const scope = { aliases: environment.aliases, capabilities: environment.capabilities, variables, capabilityVariables: new Set(capabilityMap(shape.effects).keys()), erased: variables };
+const validateSignature = (environment: Environment, shape: FunctionShape, types: TypeVariables): void => {
+  const scope = { aliases: environment.aliases, capabilities: environment.capabilities, ...types, capabilityVariables: new Set(capabilityMap(shape.effects).keys()) };
   validateEffectSet(scope, shape.effects);
   for (const parameter of shape.parameters) {validateValueType(scope, parameter.type, "function parameters must be value types");}
   validateType(scope, shape.result);
@@ -19,12 +25,13 @@ const validateSignature = (environment: Environment, shape: FunctionShape, varia
 };
 
 // A function body sees the enclosing values, and the enclosing aborts and capability variables only as a handler clause.
-const functionContext = (expression: Of<"function">, context: CheckContext, types: Readonly<ReadonlySet<string>>): CheckContext => {
+const functionContext = (expression: Of<"function">, context: CheckContext, types: TypeVariables): CheckContext => {
   const own = capabilityMap(expression.effects);
   return {
     ...context,
     values: new Map([...context.values, ...expression.parameters.map(({ name, type }): [string, Type] => [name, type])]),
-    types,
+    types: types.variables,
+    erased: types.erased,
     joins: new Map(),
     aborts: context.allowFunctionAbort ? context.aborts : [],
     allowFunctionAbort: false,
@@ -38,7 +45,8 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
 // A function value demands nothing where it is written; its body's effects are owed where it is called.
 const elaborateFunction: ComputRule<"function"> = (expression) => ({ context }, checker) => {
   validateTypeParameters(expression.typeParameters);
-  const types = new Set([...context.types, ...expression.typeParameters.map(({ name }) => name)]);
+  const own = expression.typeParameters.map(({ name }) => name);
+  const types = { variables: new Set([...context.types, ...own]), erased: new Set([...context.erased, ...own]) };
   validateSignature(checker.environment, expression, types);
   const elaborated = elaborateFunctionBody(expression, functionContext(expression, context, types), checker);
   return { term: { ...expression, body: elaborated.term.body, type: elaborated.term.type }, demand: noDemand };

@@ -1,6 +1,15 @@
+import { checked, run } from "./program.ts";
 import assert from "node:assert/strict";
-import { checked } from "./program.ts";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+
+// Runs a fixture on the JavaScript target with a console that records its prints.
+const printed = async (fixture: string): Promise<readonly string[]> => {
+  const output: string[] = [];
+  const effects = (): unknown => ({ Console: { print: (_capabilities: unknown, value: string): void => { output.push(value); } } });
+  await run(await readFile(new URL(`fixtures/${fixture}.ltir`, import.meta.url), "utf8"), effects);
+  return output;
+};
 
 await test("performing Raise[String] with an Int argument is a type mismatch", () => {
   const source = "cap Raise[E] { `raise`: (E) -> return Int } fn main {Raise[String]} (n: Int): return Int := perform Raise[String]`raise`(n)";
@@ -39,10 +48,54 @@ cap Each[Item] { \`each\`: {..e} (f: thunk Cb[Item]{..e}) -> return () }
   );
 });
 
-await test("an alias cannot carry a function's type parameter into a cap type argument", () => {
+await test("an alias carries a function's type parameter into a cap type argument like the direct form", () => {
   const source = "cap Console { `print`: (String) -> return () }\ncap Raise[E] { `raise`: (E) -> return Int }\ntype K[A] = thunk {Raise[A]} return Int\nfn f[T] {..r} (k: K[T]): return Int :=\n  with handler[Int] {\n    Raise[String] { `raise`: fn {Console} (e: String): return Int := let _ = perform Console`print`(`inner String handler in f`) in let _ = drop e in return `1` }\n  } in force k\nfn main {Console} (): return () :=\n  let result = with handler[String] {\n    Raise[String] { `raise`: fn(e: String): return Int := let _ = drop e in abort `outer handler (what the types say)` }\n  } in\n    let n = f[String](thunk perform Raise[String]`raise`(`x`)) in\n    let _ = drop n in\n    return `inner handled`\n  in perform Console`print`(result)\n";
-  assert.throws(() =>{  checked(source); }, /capability 'Raise\[T\]' cannot take the type parameter 'T'/u);
-  checked(source.replace("fn f[T] {..r} (k: K[T])", "fn f[T] {..r} (k: K[String])").replace("f[String](", "f[String]("));
+  checked(source);
+  checked("cap Raise[E] { `raise`: (E) -> return Int }\ntype Box[A] = (A, A)\nfn f[T] {Raise[Box[T]]} (b: Box[T]): return Int := perform Raise[Box[T]]`raise`(b)");
+});
+
+await test("a type parameter written as an effect is still an unknown capability", () => {
+  assert.throws(() => { checked("fn f [E] {E} (): return () := return ()"); }, /unknown capability 'E'/u);
+});
+
+await test("a cap type argument that is the function's type parameter reaches the handler of its instantiation, not the handler of the cap name", async () => {
+  assert.deepEqual(await printed("generic-cap-argument"), ["boom"]);
+});
+
+await test("f[String] and f[Int] of one generic function each reach their own handler", async () => {
+  assert.deepEqual(await printed("generic-cap-two-instantiations"), ["int handler", "from string"]);
+});
+
+await test("{Raise[String], Raise[E]} at E := String is one instance, so a lone Raise[String] handler takes both performs", async () => {
+  assert.deepEqual(await printed("generic-cap-specific-wins"), ["first", "int handler", "a", "b", "done"]);
+});
+
+// Check and run must agree: each program below used to check and then fail or hang in the emitter.
+const rejected = async (fixture: string): Promise<void> => {
+  const source = await readFile(new URL(`fixtures/rejected-generic-cap-${fixture}.ltir`, import.meta.url), "utf8");
+  checked(source);
+};
+
+await test("a function expression's own type parameter cannot reach a cap type argument through a call", async () => {
+  await assert.rejects(rejected("fnexpr-erased"), /capability 'Raise\[A\]' cannot take the type parameter 'A'/u);
+});
+
+await test("polymorphic recursion through a function copied per instantiation is rejected", async () => {
+  await assert.rejects(rejected("polyrec"), /polymorphic recursion through 'q' cannot be copied per instantiation/u);
+});
+
+await test("polymorphic recursion that grows only around a two-function cycle is rejected, not just a self-call", async () => {
+  await assert.rejects(rejected("two-fn-expanding"), /polymorphic recursion through 'f' cannot be copied per instantiation/u);
+});
+
+await test("a function copied per instantiation cannot be used as a value", async () => {
+  await assert.rejects(rejected("global-as-value"), /generic function 'f' has capability type arguments that mention its type parameters, so it can only be called, not used as a value/u);
+});
+
+await test("a recursive call at a declared type name, an alias of one, or in a cycle that does not grow stays finite and runs", async () => {
+  assert.deepEqual(await printed("generic-cap-alias-rec"), ["alias closed"]);
+  assert.deepEqual(await printed("generic-cap-nominal-rec"), ["step"]);
+  assert.deepEqual(await printed("generic-cap-nongrowing-cycle"), ["pair"]);
 });
 
 await test("cap tag arguments containing a comma stay distinct instances", () => {

@@ -71,7 +71,7 @@ const typeScope = (environment: Environment, context: CheckContext): TypeScope =
   capabilities: environment.capabilities,
   variables: context.types,
   capabilityVariables: new Set(context.capabilities.keys()),
-  erased: context.types,
+  erased: context.erased,
 });
 
 // A function type with each effect row replaced by the effects available at the application.

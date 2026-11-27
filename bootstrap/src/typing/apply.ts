@@ -1,11 +1,11 @@
-import type { BundleTypeEntry, CapabilityInstance, CapabilityReference, Comput, EffectReference, NameValue, Type } from "#src/syntax.ts";
+import type { BundleTypeEntry, CapabilityInstance, CapabilityReference, Comput, EffectReference, Loc, NameValue, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, ComputRule, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
 import type { TypedComput, TypedNameValue } from "#src/typing/typed.ts";
 import { atAvailableEffects, checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
 import { capabilityEffect, effectSet } from "#src/effects/reference.ts";
 import { capabilityKey, instantiate, normalize } from "#src/types/normalize.ts";
-import { capabilityOperations, validateValueType } from "#src/types/validate.ts";
+import { capabilityOperations, requireNoErased, validateValueType } from "#src/types/validate.ts";
 import { combineDemands, demandCapability, noDemand, requireEffects } from "#src/effects/demand.ts";
 import type { TypeScope } from "#src/types/validate.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -64,12 +64,18 @@ const checkCapabilityArguments = (expression: Of<"call">, named: readonly NamedC
   for (const parameter of named) {checkCapabilityArgument(parameter, expression, context);}
 };
 
+// A call at an erased type parameter, a function expression's own, would put it in a cap type argument, which has no instantiation to name the cap's handler by.
+const validateErasedEffects = (effects: readonly EffectReference[], context: CheckContext, loc: Loc): void => {
+  for (const effect of effects.filter((candidate) => candidate.kind === "capability")) {requireNoErased({ ...effect, loc }, context.erased);}
+};
+
 const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker) => {
   validateTypeArguments(expression.typeArguments, typeScope(checker.environment, context));
   const callee = elaborateCallee(expression.callee, context, checker);
   const declared = appliedFunction(expression, callee.type, checker.environment);
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: declared.parameters, loc: expression.loc }, checker);
   const instantiated = atAvailableEffects(checker.environment, declared, { context, loc: expression.loc });
+  validateErasedEffects(instantiated.effects, context, expression.loc);
   const owed = requireEffects(instantiated.effects, context, expression.loc);
   checkCapabilityArguments(expression, instantiated.effects.filter((effect) => isNamedCapability(effect)), context);
   checkArguments(checker.environment, typedArguments.term, { parameters: instantiated.parameters, loc: expression.loc });

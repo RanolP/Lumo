@@ -3,6 +3,7 @@ import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration, TypedProg
 import { capabilityNames, handlerCatch, operationCapabilities, patternCondition } from "#src/target/javascript-runtime.ts";
 import type { AbortCatch } from "#src/target/javascript-runtime.ts";
 import { dispatch } from "#src/syntax.ts";
+import { monomorphise } from "#src/lowering/monomorphise.ts";
 
 type Term = TypedValue | TypedComput;
 type TermOf<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
@@ -283,4 +284,4 @@ class Emitter {
   }
 }
 
-export const emit = (program: TypedProgram): string => new Emitter().emit(program);
+export const emit = (program: TypedProgram): string => new Emitter().emit(monomorphise(program));

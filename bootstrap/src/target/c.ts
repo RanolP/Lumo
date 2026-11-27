@@ -6,6 +6,7 @@ import type { CProgram } from "#src/target/c-block.ts";
 import type { CompiledFunction } from "#src/target/c-function.ts";
 import { emitTerm } from "#src/target/c-term.ts";
 import { globalFunction } from "#src/target/c-values.ts";
+import { monomorphise } from "#src/lowering/monomorphise.ts";
 import { tagNumber } from "#src/target/c-block.ts";
 
 type Declaration = TypedProgram["declarations"][number];
@@ -72,7 +73,8 @@ const layout = (program: CProgram, compiled: readonly CompiledFunction[], arity:
   "",
 ].join("\n");
 
-export const emitC = (typed: TypedProgram): string => {
+export const emitC = (checked: TypedProgram): string => {
+  const typed = monomorphise(checked);
   const declarations = typed.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration");
   const fresh = counter();
   const program: CProgram = { fresh, tags: numberTags(typed), functions: new Map(declarations.map((declaration) => [declaration.name, fresh("fn")])), emitTerm };

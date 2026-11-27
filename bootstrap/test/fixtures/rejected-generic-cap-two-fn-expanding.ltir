@@ -1,0 +1,9 @@
+cap Console { `print`: (String) -> return () }
+cap Raise[E] { `raise`: (E) -> return Int }
+type Step = (`again`) | (`done`)
+fn p [E] {..r} (e: E): return Int :=
+  with handler[Int] { Raise[E] { `raise`: fn(x: E): return Int := let _ = drop x in return `0` } } in
+  let _ = drop e in return `0`
+fn f [A] {..r} (s: Step, a: A): return Int := s match { case (`again`) => g[A]((`done`), a), case (`done`) => p[A](a) }
+fn g [B] {..r} (s: Step, b: B): return Int := let b2 = dup b in f[(B, B)](s, (b, b2))
+fn main {Console} (): return () := let n = f[String]((`again`), `x`) in let _ = drop n in perform Console`print`(`ok`)

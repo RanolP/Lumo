@@ -52,6 +52,12 @@ const validateTypeParameters = (parameters: readonly TypeParameter[]): void => {
   }
 };
 
+// A cap instance's type arguments must be known types, so none may name an erased type parameter.
+const requireNoErased = (instance: CapabilityInstance, erased: Readonly<ReadonlySet<string>>): void => {
+  const name = (instance.args ?? []).flatMap((argument) => freeTypeVariables(argument, new Set())).find((variable) => erased.has(variable));
+  if (name !== undefined) {fail(instance.loc, `capability '${describeCapability(instance)}' cannot take the type parameter '${name}'; a capability's type arguments must be known types`);}
+};
+
 const validateCapabilityInstance = (instance: CapabilityInstance, step: Step): void => {
   const capability = step.scope.capabilities.get(instance.capability);
   if (capability === undefined) {fail(instance.loc, `unknown capability '${instance.capability}'`);}
@@ -60,8 +66,7 @@ const validateCapabilityInstance = (instance: CapabilityInstance, step: Step): v
     fail(instance.loc, `capability '${instance.capability}' expects ${capability.parameters.length} type argument(s), found ${args.length}`);
   }
   validateValues(args, "capability type arguments must be value types", step);
-  const erased = args.flatMap((argument) => freeTypeVariables(argument, new Set())).find((name) => step.scope.erased.has(name));
-  if (erased !== undefined) {fail(instance.loc, `capability '${describeCapability(instance)}' cannot take the type parameter '${erased}'; a capability's type arguments must be known types`);}
+  requireNoErased(instance, step.scope.erased);
 };
 
 // Two caps in one set are the same effect when their names and type arguments agree; a named one is told apart by its name.
@@ -218,4 +223,4 @@ const capabilityOperations = (scope: TypeScope, instance: CapabilityInstance): r
 };
 
 export type { TypeScope };
-export { capabilityOperations, validateEffectSet, validateCapabilityEntries, validateType, validateTypeParameters, validateValueType };
+export { capabilityOperations, requireNoErased, validateEffectSet, validateCapabilityEntries, validateType, validateTypeParameters, validateValueType };

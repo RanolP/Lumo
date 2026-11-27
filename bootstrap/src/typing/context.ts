@@ -12,6 +12,8 @@ export interface CheckContext {
   // The thunk type of each global function, by identity, so a shadowing local is told apart from the global.
   readonly globals: Readonly<ReadonlyMap<string, Type>>;
   readonly types: Readonly<ReadonlySet<string>>;
+  // The type variables that have no runtime form: a function expression's own, which monomorphisation does not copy per instantiation. A cap type argument cannot mention them; a declared function's can.
+  readonly erased: Readonly<ReadonlySet<string>>;
   readonly joins: Readonly<ReadonlyMap<string, JoinInfo>>;
   readonly aborts: readonly Type[];
   readonly allowFunctionAbort: boolean;

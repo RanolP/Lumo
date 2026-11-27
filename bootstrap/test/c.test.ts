@@ -104,3 +104,18 @@ await test("a tail call's arguments outlive the caller's frame", { skip: unlessZ
   assert.equal(compiled.stdout, typescript.stdout);
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
+
+// Regression: a fn type parameter as a cap type argument, `Raise[E]`, was rejected, and its runtime slot would have been the unresolved `Raise[E]`.
+const genericCaps: readonly (readonly [string, string])[] = [
+  ["generic-cap-argument", "boom\n"],
+  ["generic-cap-two-instantiations", "int handler\nfrom string\n"],
+  ["generic-cap-specific-wins", "first\nint handler\na\nb\ndone\n"],
+];
+await Promise.all(genericCaps.map(async ([fixture, expected]) => { await test(`generic cap argument fixture ${fixture} runs the same on both targets`, { skip: unlessZig("C backend generic cap argument test") }, async () => {
+    const file = path.resolve(root, "test", "fixtures", `${fixture}.ltir`);
+    const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+    assert.equal(typescript.stdout, expected);
+    assert.equal(compiled.stdout, expected);
+    assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+  });
+}));
