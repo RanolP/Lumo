@@ -136,11 +136,11 @@
 
   fn의 타입 매개변수는 cap 타입 인자로 쓸 수 있다: #raw("fn f [E] {Raise[E]} (e: E): return ! := perform Raise[E]`raise`(e)"). 타입 매개변수를 effect로 그대로 적는 `{E}`는 쓸 수 없다.
 
-  타입 인자를 넣은 뒤 두 effect가 같은 instance가 되면 더 구체적으로 적힌 쪽이 이긴다. `{Raise[String], Raise[E]}`에서 `E`가 `String`이면 `Raise[String]`이 이긴다.
+  cap을 쓰는 자리는 타입 검사 때 적힌 instance 그대로 해석한다. 그 instance를 담은 가장 안쪽 자리가 받는다. 자리는 fn effect 집합의 항목이나 with가 설치한 handler다. 타입 인자를 넣어도 받는 자리는 바뀌지 않는다. `{Raise[String], Raise[E]}`에서 `E`가 `String`이어도 #raw("perform Raise[String]`raise`(e)")는 `Raise[String]` 항목이 받고, #raw("perform Raise[E]`raise`(e)")는 `Raise[E]` 항목이 받는다. generic fn 안에서 `Raise[E]` handler를 설치하고 바깥에 `Raise[String]` handler가 있으면, `E`가 `String`이어도 #raw("perform Raise[String]`raise`(e)")는 바깥 handler가 받는다.
 
-  handler를 고를 때도 같다. generic fn 안에서 `Raise[E]` handler를 설치하고 바깥에 `Raise[String]` handler가 있으면, `E`가 `String`이어도 #raw("perform Raise[String]`raise`(e)")는 바깥 handler가 받는다.
+  fn 선언의 effect 집합에는 `{Raise[E], Raise[F]}`, `{Raise[String], Raise[E]}`, `{Raise[String], Raise[Int]}`를 모두 적을 수 있다. `E`와 `F`에 같은 타입을 넣어도 된다.
 
-  겹친 두 effect가 둘 다 타입 매개변수를 담아 어느 쪽이 더 구체적인지 가릴 수 없으면 컴파일 오류다. `{Raise[E], Raise[F]}`에서 `E`와 `F`에 같은 타입을 넣으면 오류다.
+  값 타입(thunk, fn 값, handler 값)의 effect 집합과 handler의 `for` 목록에는 같은 cap의 두 항목을 타입 인자가 끝내 다를 때만 함께 적는다. `{Raise[String], Raise[Int]}`는 된다. 타입 인자를 넣어 같은 instance가 될 수 있는 `{Raise[String], Raise[E]}`와 `{Raise[E], Raise[F]}`는 타입 오류다. 이런 두 항목은 이름 있는 capability로 넘긴다: #raw("fn swap [A] {a: State[A], b: State[A]} (): return () := let c = perform a`read`() in let d = perform b`read`() in …")
 
   미정: Lumo 소스에서는 타입 인자를 추론한다. 그 추론을 Lumo와 LMIR 중 어느 층위에서 할지 정하지 않았다.
 / thunk: `thunk {E} R`는 값이다. `E`는 effect 집합, `R`은 계산 타입이다. 예: `thunk {Log} R`
