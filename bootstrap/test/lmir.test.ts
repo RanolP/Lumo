@@ -1,70 +1,74 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
 import { emit } from "#src/target/javascript.ts";
+import { importEmitted } from "#src/target/emitted-module.ts";
 import { parseLmir } from "#src/parse.ts";
 import { print } from "#src/print.ts";
+import { test } from "node:test";
+import { toLtir } from "#src/compile.ts";
 
 const lowerSource = (source: string): string => print(toLtir(source, "lmir"));
 
-test("LMIR rejects explicit dup", () => {
+await test("LMIR rejects explicit dup", () => {
   assert.throws(() => parseLmir("fn bad(x: String): return () := let _ = dup x in return ()"), /dup is not part of LMIR/u);
 });
 
-test("lowering dups before each non-last use", () => {
+await test("lowering dups before each non-last use", () => {
   const source = lowerSource("fn triple(x: String): return (String, String, String) := return (x, x, x)");
   assert.equal(source, "fn triple (%0: String): return (String, String, String) :=\n  let %1 = dup { %0 } in let %2 = dup { %0 } in return { (%1, %2, %0) }\n");
 });
 
 // Regression: each name's copies were hoisted on its own pass, so y's copy ran before x's although x's use comes first.
-test("hoisted dup copies of two names run in use-site order", () => {
+await test("hoisted dup copies of two names run in use-site order", () => {
   const source = lowerSource("fn pairs(): return (String, String, String, String) := let x = return `a` in let y = return `b` in return (x, y, x, y)");
   assert.equal(source, "fn pairs (): return (String, String, String, String) :=\n  let %0 = return { `a` } in let %1 = return { `b` } in let %3 = dup { %0 } in let %2 = dup { %1 } in return { (%3, %2, %0, %1) }\n");
 });
 
-test("LMIR drops an unused value and produces valid LTIR", () => {
+await test("LMIR drops an unused value and produces valid LTIR", () => {
   const source = lowerSource("fn ignore(x: String): return () := return ()");
   assert.match(source, /drop \{ %0 \}/u);
 });
 
-test("LMIR drops an outer binding at the start of a match branch that does not use it", () => {
+await test("LMIR drops an outer binding at the start of a match branch that does not use it", () => {
   const source = lowerSource("fn choose(x: String, choice: `use` | `skip`): return () := choice match { case `use` => let _ = return x in return (), case `skip` => return () }");
   assert.match(source, /case `skip` => let _ = drop \{ %0 \}/u);
 });
 
-test("a fn parameter shadowing an outer binding does not count as a capture", () => {
+await test("a fn parameter shadowing an outer binding does not count as a capture", () => {
   const source = lowerSource("fn shadow(x: String): return String := let f = return thunk fn(x: String): return String := return x in {force f}(`hi`)");
   assert.match(source, /let _ = drop \{ %0 \} in let %1/u);
 });
 
-test("lowering renames binders to de Bruijn levels", () => {
+await test("lowering renames binders to de Bruijn levels", () => {
   const source = lowerSource("fn levels(first: String, second: String): return String := let local = return first in let f = return thunk fn(inner: String): return String := return local in let ignored = return second in {force f}(local)");
   assert.equal(source, "fn levels (%0: String, %1: String): return String :=\n  let %2 = return { %0 } in let %3 = let %5 = dup { %2 } in return { thunk { fn (%3: String): return String := let _ = drop { %3 } in return { %5 } } } in let %4 = return { %1 } in let _ = drop { %4 } in { force { %3 } }({ %2 })\n");
 });
 
-test("a match pattern shadowing an outer binding lowers and passes check", () => {
+await test("a match pattern shadowing an outer binding lowers and passes check", () => {
   const source = "type C = (`a`) | (`b`, String)\nfn f(x: String, c: C): return String := c match { case (`a`) => return x, case (`b`, x) => return x }";
   assert.doesNotThrow(() => lowerSource(source));
 });
 
-test("LMIR reserves de Bruijn level names for lowering", () => {
+await test("LMIR reserves de Bruijn level names for lowering", () => {
   assert.throws(() => parseLmir("fn bad(%0: String): return String := return %0"), /reserved for LMIR lowering/u);
 });
 
-test("abort drops owed bindings through an intermediate function", async () => {
+type Ltir = ReturnType<typeof toLtir>;
+// The names owed at the effect that a declaration's first let binds.
+const firstLetOwed = (ltir: Ltir, name: string, kind: "call" | "perform"): unknown => {
+  const declaration = ltir.declarations.find((candidate) => candidate.kind === "functionDeclaration" && candidate.name === name);
+  assert.equal(declaration?.kind, "functionDeclaration");
+  assert.equal(declaration.body.kind, "let");
+  assert.equal(declaration.body.value.kind, kind);
+  return declaration.body.value.abortOwed;
+};
+
+await test("abort drops owed bindings through an intermediate function", async () => {
   const source = "cap Fail { `fail`: () -> return String } fn h {Fail} (held: String): return String := let result = perform Fail`fail`() in let _ = return held in return result fn g {Fail} (held: String): return String := let result = h(`inner`) in let _ = return held in return result fn main(): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in g(`held`)";
   const ltir = toLtir(source, "lmir");
-  const g = ltir.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "g");
-  assert.equal(g?.kind, "functionDeclaration");
-  assert.equal(g.body.kind, "let");
-  assert.equal(g.body.value.kind, "call");
-  assert.deepEqual(g.body.value.abortOwed, ["%0"]);
-  const h = ltir.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "h");
-  assert.equal(h?.kind, "functionDeclaration");
-  assert.equal(h.body.kind, "let");
-  assert.equal(h.body.value.kind, "perform");
-  assert.deepEqual(h.body.value.abortOwed, ["%0"]);
-  const module = await import(`data:text/javascript,${encodeURIComponent(emit(ltir))}`) as { main: (effects: () => object) => string };
+  assert.deepEqual(firstLetOwed(ltir, "g", "call"), ["%0"]);
+  assert.deepEqual(firstLetOwed(ltir, "h", "perform"), ["%0"]);
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(ltir))}`);
+  assert.ok(module);
   assert.equal(module.main(() => ({})), "aborted");
 });
 
@@ -78,12 +82,12 @@ const owedOf = (source: string): { force: unknown; call: unknown } => {
 };
 
 // Regression: with the thunk's effects moved onto the function, an abort from the thunk body would be cleaned up at the call, after the force had leaked.
-test("abort cleanup sits on the force for thunk effects and on the call for function effects", () => {
+await test("abort cleanup sits on the force for thunk effects and on the call for function effects", () => {
   assert.deepEqual(owedOf("cap Fail { `fail`: () -> return String } type Cb = () -> return String fn use {Fail} (held: String, f: thunk {Fail} Cb): return String := let r = {force f}() in let _ = return held in return r fn main (): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in use(`h`, thunk { let _ = perform Fail`fail`() in fn(): return String := return `ok` })"), { force: ["%0"], call: undefined });
   assert.deepEqual(owedOf("cap Fail { `fail`: () -> return String } type F = {Fail} () -> return String fn use {Fail} (held: String, f: thunk F): return String := let r = {force f}() in let _ = return held in return r fn boom {Fail} (): return String := perform Fail`fail`() fn main (): return String := with handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } in use(`h`, boom)"), { force: undefined, call: ["%0"] });
 });
 
-test("lowering keeps capability arguments in the capability namespace", () => {
+await test("lowering keeps capability arguments in the capability namespace", () => {
   const source = "cap Log { `get`: () -> return String } fn read {log: Log} (): return String := perform log`get`() fn main (): return String := let log = return `x` in with {log: Log} = handler[String] { Log { `get`: fn(): return String := return `named` } } in read {log: log} ()";
   assert.doesNotThrow(() => { toLtir(source, "lmir"); });
 });

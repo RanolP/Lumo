@@ -1,52 +1,65 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { test } from "node:test";
 import { check } from "#src/typing/program.ts";
 import { emit } from "#src/target/javascript.ts";
-import { parse } from "#src/parse.ts";
+import { importEmitted } from "#src/target/emitted-module.ts";
 import { io } from "#runtime/io.ts";
+import { parse } from "#src/parse.ts";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
 
-test("emit produces executable TypeScript for every example", async () => {
-  for (const name of ["hello", "list", "loop", "with", "handler-reuse", "mutual"]) {
-    const source = await readFile(new URL(`../examples/${name}.ltir`, import.meta.url), "utf8");
-    const program = check(parse(source));
-    const output = emit(program);
-    const module = await import(`data:text/javascript,${encodeURIComponent(output)}`) as { main: (effects: typeof io) => unknown };
-    assert.equal(typeof module.main, "function", name);
-    module.main(io);
-  }
+// The effects a recording run passes to main: a console whose prints land in output.
+interface ConsoleEffects { readonly Console: { readonly print: (capabilities: unknown, value: string) => void } }
+interface Recording { readonly effects: () => ConsoleEffects; readonly output: readonly string[] }
+// The main function of an emitted module, called with the effects bundle it receives.
+type Main = (effects: unknown) => unknown;
+
+const recording = (): Recording => {
+  const output: string[] = [];
+  return { effects: () => ({ Console: { print: (_capabilities: unknown, value: string): void => { output.push(value); } } }), output };
+};
+
+const compileSource = (source: string): string => emit(check(parse(source)));
+
+const compileExample = async (name: string): Promise<string> => {
+  const source = await readFile(new URL(`../examples/${name}.ltir`, import.meta.url), "utf8");
+  return compileSource(source);
+};
+
+// Loads emitted JavaScript as a module and checks that it exports a main function.
+const emittedMain = async (output: string, label: string): Promise<Main> => {
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(output)}`);
+  assert.ok(module, label);
+  return module.main;
+};
+
+await test("emit produces executable TypeScript for every example", async () => {
+  const names = ["hello", "list", "loop", "with", "handler-reuse", "mutual"];
+  const mains = await Promise.all(names.map(async (name) => emittedMain(await compileExample(name), name)));
+  for (const main of mains) {main(io);}
 });
 
-test("emit lowers a recursive join point to a loop", async () => {
-  const source = await readFile(new URL("../examples/loop.ltir", import.meta.url), "utf8");
-  const output = emit(check(parse(source)));
+await test("emit lowers a recursive join point to a loop", async () => {
+  const output = await compileExample("loop");
   assert.match(output, /while \(true\)/u);
   assert.match(output, /continue \$ltir_loop_/u);
 });
 
-test("with abort ends the installed boundary", async () => {
-  const source = await readFile(new URL("../examples/with.ltir", import.meta.url), "utf8");
-  const output: string[] = [];
-  const effects = () => ({ Console: { print: (_capabilities: typeof effects, value: string): void => { output.push(value); } } });
-  const program = check(parse(source));
-  const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (argument: typeof effects) => unknown };
-  module.main(effects);
+await test("with abort ends the installed boundary", async () => {
+  const { effects, output } = recording();
+  const main = await emittedMain(await compileExample("with"), "with");
+  main(effects);
   assert.deepEqual(output, ["empty list"]);
 });
 
-test("a returning handler clause resumes the with body", async () => {
+await test("a returning handler clause resumes the with body", async () => {
   const source = "cap Resume { `resume`: (String) -> return String } fn main (): return String := with handler[String] { Resume { `resume`: fn(value: String): return String := return value } } in perform Resume`resume`(`resumed`)";
-  const program = check(parse(source));
-  const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (effects: typeof io) => string };
-  assert.equal(module.main(io), "resumed");
+  const main = await emittedMain(compileSource(source), "resume");
+  assert.equal(main(io), "resumed");
 });
 
-test("a handler returned by another function aborts to its installing with", async () => {
-  const source = await readFile(new URL("../examples/handler-reuse.ltir", import.meta.url), "utf8");
-  const output: string[] = [];
-  const effects = () => ({ Console: { print: (_capabilities: typeof effects, value: string): void => { output.push(value); } } });
-  const program = check(parse(source));
-  const module = await import(`data:text/javascript,${encodeURIComponent(emit(program))}`) as { main: (argument: typeof effects) => unknown };
-  module.main(effects);
+await test("a handler returned by another function aborts to its installing with", async () => {
+  const { effects, output } = recording();
+  const main = await emittedMain(await compileExample("handler-reuse"), "handler-reuse");
+  main(effects);
   assert.deepEqual(output, ["none"]);
 });

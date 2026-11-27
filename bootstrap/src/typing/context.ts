@@ -1,34 +1,31 @@
-import type { BundleTypeEntry, CapabilityReference, Loc, Parameter, Type } from "#src/syntax.ts";
-import type { Alias } from "#src/types/declarations.ts";
-
-export interface CheckContext {
-  values: ReadonlyMap<string, Type>;
-  // The thunk type of each global function, by identity, so a shadowing local is told apart from the global.
-  globals: ReadonlyMap<string, Type>;
-  types: ReadonlySet<string>;
-  joins: ReadonlyMap<string, JoinInfo>;
-  aborts: readonly Type[];
-  allowFunctionAbort: boolean;
-  effects: ReadonlySet<string>;
-  effectRows: ReadonlySet<string>;
-  rowRequirements: Set<string>;
-  capabilities: ReadonlyMap<string, string>;
-  inferredEffects?: Map<string, CapabilityReference>;
-  handledEffects?: Set<string>;
-}
+import type { Aliases, Capabilities } from "#src/types/declarations.ts";
+import type { Loc, Parameter, Type } from "#src/syntax.ts";
 
 export interface JoinInfo {
-  parameters: readonly Parameter[];
-  result?: Type;
+  readonly parameters: readonly Parameter[];
+  readonly result?: Type;
 }
 
-export const neverType = (loc: Loc): Type => ({ kind: "name", name: "$never", args: [], loc });
+export interface CheckContext {
+  readonly values: Readonly<ReadonlyMap<string, Type>>;
+  // The thunk type of each global function, by identity, so a shadowing local is told apart from the global.
+  readonly globals: Readonly<ReadonlyMap<string, Type>>;
+  readonly types: Readonly<ReadonlySet<string>>;
+  readonly joins: Readonly<ReadonlyMap<string, JoinInfo>>;
+  readonly aborts: readonly Type[];
+  readonly allowFunctionAbort: boolean;
+  readonly effects: Readonly<ReadonlySet<string>>;
+  readonly effectRows: Readonly<ReadonlySet<string>>;
+  readonly capabilities: Readonly<ReadonlyMap<string, string>>;
+  // Capabilities a `with` handles between here and the nearest function or thunk; using one does not add to a thunk's inferred effects.
+  readonly handledEffects: Readonly<ReadonlySet<string>>;
+}
 
 export interface Environment {
-  readonly aliases: Map<string, Alias>;
-  readonly functions: Map<string, Type>;
-  readonly capabilities: Map<string, readonly BundleTypeEntry[]>;
+  readonly aliases: Aliases;
+  readonly functions: Readonly<ReadonlyMap<string, Type>>;
+  readonly capabilities: Capabilities;
   readonly lmir: boolean;
 }
 
-export const createEnvironment = (lmir: boolean): Environment => ({ aliases: new Map(), functions: new Map(), capabilities: new Map(), lmir });
+export const neverType = (loc: Loc): Type => ({ kind: "name", name: "$never", args: [], loc });

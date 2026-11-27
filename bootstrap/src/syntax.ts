@@ -1,4 +1,6 @@
-const valueKinds: ReadonlySet<string> = new Set(["name", "tag", "tuple", "thunk", "roll", "unroll", "assertValue"]);
+const valueKinds: Readonly<ReadonlySet<string>> = new Set(["name", "tag", "tuple", "thunk", "roll", "unroll", "assertValue"]);
+
+interface Kinded { readonly kind: string }
 
 export interface Loc {
   readonly line: number;
@@ -149,4 +151,9 @@ export interface Program {
 export type LmirProgram = Program;
 
 export const isValue = (term: Value | Comput): term is Value => valueKinds.has(term.kind);
+
+// One handler per node kind; the mapped type makes a table that misses a kind fail to compile.
+export type Cases<Union extends Kinded, Result> = { readonly [Kind in Union["kind"]]: (node: Extract<Union, { readonly kind: Kind }>) => Result };
+
+export const dispatch = <Union extends Kinded, Kind extends Union["kind"], Result>(node: Extract<Union, { readonly kind: Kind }>, cases: Pick<Cases<Union, Result>, Kind>): Result => cases[node.kind](node);
 

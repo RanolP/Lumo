@@ -1,0 +1,109 @@
+import type { CProgram, CScope, Emitted, Fragment, Term, TermOf } from "#src/target/c-block.ts";
+import { abortResult, functionHead, sequence, temporary, writer } from "#src/target/c-block.ts";
+import { capabilityArgument, globalFunction } from "#src/target/c-values.ts";
+import type { EffectReference } from "#src/syntax.ts";
+import { freeReferences } from "#src/scope/traverse.ts";
+import { letBinding } from "#src/target/c-control.ts";
+
+// A closure literal: the body it runs and the names its arguments bind, named capabilities first.
+interface ClosureCode { readonly body: Term; readonly parameters: readonly string[]; readonly effects: readonly EffectReference[] }
+// One C function: its name, its body, the C variables its captures load into and the C variable of every name in its body's scope.
+// Only a global function's body ends in a C tail call.
+interface FunctionCode {
+  readonly name: string;
+  readonly body: Term;
+  readonly captures: readonly string[];
+  readonly environment: Readonly<ReadonlyMap<string, string>>;
+  readonly tailCalls: boolean;
+}
+// A C function definition and the closure definitions its body needs ahead of it.
+interface CompiledFunction { readonly definition: string; readonly nested: readonly string[] }
+// A name the closure captures: its C value where the closure is built, and the variable its code loads it into.
+interface Capture { readonly name: string; readonly outer: string; readonly inner: string }
+// The statements that evaluate a call's arguments, and the C values passed: capability arguments, then value arguments.
+interface CallOperands { readonly fragment: Fragment; readonly operands: readonly string[] }
+
+const capabilityNames = (effects: readonly EffectReference[]): string[] => effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []);
+
+// A C function receives its arguments in argv, in the order the names are given.
+const argumentBindings = (names: readonly string[]): (readonly [string, string])[] => names.map((name, index): readonly [string, string] => [name, `argv[${index}]`]);
+
+const callOperands = (node: TermOf<"call">, scope: CScope): CallOperands => {
+  const out = writer();
+  const capabilities = node.capabilityArguments.map(({ capability }) => capabilityArgument(capability, scope));
+  const values = node.arguments.map((argument) => out.take(scope.program.emitTerm(argument, scope)));
+  return { fragment: out.fragment(), operands: [...capabilities, ...values] };
+};
+
+const canTail = (node: Term, program: CProgram): boolean => {
+  if (node.kind === "assertComput") {return canTail(node.value, program);}
+  if (node.kind === "let") {return canTail(node.body, program);}
+  return node.kind === "return" || node.kind === "call" && node.callee.kind === "name" && program.functions.has(node.callee.name);
+};
+
+const tailCall = (node: TermOf<"call">, callee: string, scope: CScope): Fragment => {
+  const out = writer();
+  const { fragment, operands } = callOperands(node, scope);
+  out.append(fragment);
+  const array = scope.program.fresh("tail_arguments");
+  out.line(`LumoValue ${array}[] = {${operands.join(", ")}};`, `LUMO_MUSTTAIL return ${callee}(capabilities, NULL, 0, ${operands.length}, ${array});`);
+  return out.fragment();
+};
+
+const tailReturn = (node: TermOf<"return">, scope: CScope): Fragment => {
+  const out = writer();
+  out.line(`return LUMO_NORMAL(${out.take(scope.program.emitTerm(node.value, scope))});`);
+  return out.fragment();
+};
+
+// Emits a term that canTail accepted, ending every path in a C return.
+const tail = (node: Term, scope: CScope): Fragment => {
+  if (node.kind === "assertComput") {return tail(node.value, scope);}
+  if (node.kind === "return") {return tailReturn(node, scope);}
+  if (node.kind === "let") {
+    const bound = letBinding(node, scope);
+    return sequence(bound.fragment, tail(node.body, bound.scope));
+  }
+  if (node.kind === "call" && node.callee.kind === "name") {return tailCall(node, globalFunction(node.callee.name, scope.program), scope);}
+  throw new Error(`internal error: '${node.kind}' is not in C tail form`);
+};
+
+// Every C function loads its captures and declares the variable an abort passes through.
+const prologue = (captures: readonly string[]): string[] => ["(void)argc;", ...captures.map((capture, index) => `LumoValue ${capture} = captures[${index}];`), ...captures.length === 0 ? ["(void)captures;"] : [], `LumoResult ${abortResult} = LUMO_NORMAL(0);`];
+
+const functionCode = (code: FunctionCode, program: CProgram): CompiledFunction => {
+  const scope: CScope = { program, environment: code.environment, loops: new Map() };
+  const out = writer();
+  out.line(...prologue(code.captures));
+  if (code.tailCalls && canTail(code.body, program)) {out.append(tail(code.body, scope));}
+  else {out.line(`return LUMO_NORMAL(${out.take(program.emitTerm(code.body, scope))});`);}
+  const { lines, definitions } = out.fragment();
+  return { definition: `${functionHead(code.name)} {\n${lines.map((line) => `  ${line}`).join("\n")}\n}`, nested: definitions };
+};
+
+// The free names a closure body uses from the enclosing scope, each with its C value there and the capture variable it loads into; global functions and joins are not captured.
+const capturedNames = (code: ClosureCode, scope: CScope): Capture[] => {
+  const references = freeReferences(code.body, { values: code.parameters, capabilities: capabilityNames(code.effects) });
+  const names = references.filter((reference) => reference.namespace !== "join" && !(reference.namespace === "value" && scope.program.functions.has(reference.name))).map((reference) => reference.name);
+  const outer = [...new Set(names)].flatMap((name): (readonly [string, string])[] => {
+    const value = scope.environment.get(name);
+    return value === undefined ? [] : [[name, value]];
+  });
+  return outer.map(([name, value]) => ({ name, outer: value, inner: scope.program.fresh("capture") }));
+};
+
+const closure = (code: ClosureCode, scope: CScope): Emitted => {
+  const captures = capturedNames(code, scope);
+  const environment = new Map([...captures.map(({ name, inner }): readonly [string, string] => [name, inner]), ...argumentBindings([...capabilityNames(code.effects), ...code.parameters])]);
+  const name = scope.program.fresh("closure_code");
+  const compiled = functionCode({ name, body: code.body, captures: captures.map(({ inner }) => inner), environment, tailCalls: false }, scope.program);
+  const array = scope.program.fresh("captures");
+  const out = writer();
+  out.define(...compiled.nested, compiled.definition);
+  const result = out.take(temporary(scope, "closure"));
+  out.line(`LumoValue ${array}[] = {${captures.map(({ outer }) => outer).join(", ")}};`, `${result} = lumo_closure(${name}, ${captures.length}, ${array});`);
+  return out.done(result);
+};
+
+export { argumentBindings, callOperands, capabilityNames, closure, functionCode };
+export type { CompiledFunction };

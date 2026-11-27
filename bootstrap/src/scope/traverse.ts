@@ -1,5 +1,6 @@
-import type { BundleEntry, Comput, Loc, MatchCase, Pattern, Value } from "#src/syntax.ts";
-import { isValue } from "#src/syntax.ts";
+import type { BundleEntry, Cases, Comput, Loc, MatchCase, Pattern, Value } from "#src/syntax.ts";
+import { dispatch, isValue } from "#src/syntax.ts";
+import { unreachable } from "#src/diagnostic.ts";
 
 type Sort = "value" | "computation";
 type Slot =
@@ -12,7 +13,9 @@ interface ComputChild { readonly slot: Slot; readonly binds: Binds; readonly sor
 type Child = ValueChild | ComputChild;
 type Namespace = "value" | "capability" | "join";
 interface Reference { readonly namespace: Namespace; readonly name: string }
-interface Bound { readonly values?: Iterable<string>; readonly capabilities?: Iterable<string>; readonly joins?: Iterable<string> }
+// A name collection a caller already holds, as a list or a set.
+type Names = readonly string[] | Readonly<ReadonlySet<string>>;
+interface Bound { readonly values?: Names; readonly capabilities?: Names; readonly joins?: Names }
 interface FreeNames { readonly values: string[]; readonly capabilities: string[]; readonly joins: string[] }
 
 type Term = Value | Comput;
@@ -24,9 +27,7 @@ interface Mapper {
   // The new names of the value binders a child introduces; the binders keep their names when absent.
   readonly rename?: (child: ComputChild) => readonly string[];
 }
-interface PatternState { index: number }
-interface Scope { readonly values: ReadonlySet<string>; readonly capabilities: ReadonlySet<string>; readonly joins: ReadonlySet<string> }
-interface ReferencesState { result: Reference[]; seen: Set<string> }
+interface Scope { readonly values: Readonly<ReadonlySet<string>>; readonly capabilities: Readonly<ReadonlySet<string>>; readonly joins: Readonly<ReadonlySet<string>> }
 
 const noBinds = (): Binds => ({ values: [], capabilities: [], joins: [] });
 const valueChild = (slot: Slot, node: Value): ValueChild => ({ slot, sort: "value", node, binds: noBinds() });
@@ -42,13 +43,14 @@ const patternBinders = (pattern: Pattern): Binder[] => {
   return [];
 };
 
-const renamePattern = (pattern: Pattern, names: readonly string[], state: PatternState): Pattern => {
+const bindersBefore = (items: readonly Pattern[], index: number): number => items.slice(0, index).reduce((total, item) => total + patternBinders(item).length, 0);
+
+// The names are the new names of the pattern's binders, in binder order; each tuple item takes the slice after its earlier siblings' binders.
+const renamePattern = (pattern: Pattern, names: readonly string[]): Pattern => {
   if (pattern.kind === "capturePattern") {
-    const name = names[state.index];
-    state.index += 1;
-    return { ...pattern, name };
+    return { ...pattern, name: names[0] };
   }
-  return pattern.kind === "tuplePattern" ? { ...pattern, items: pattern.items.map((item) => renamePattern(item, names, state)) } : pattern;
+  return pattern.kind === "tuplePattern" ? { ...pattern, items: pattern.items.map((item, index) => renamePattern(item, names.slice(bindersBefore(pattern.items, index)))) } : pattern;
 };
 
 const patternTags = (pattern: Pattern): string[] => {
@@ -58,15 +60,7 @@ const patternTags = (pattern: Pattern): string[] => {
   return pattern.kind === "tuplePattern" ? pattern.items.flatMap((item) => patternTags(item)) : [];
 };
 
-const addBinders = (scope: ReadonlySet<string>, binders: readonly Binder[]): Set<string> => new Set([...scope, ...binders.map((binder) => binder.name)]);
-
-const addReference = (state: ReferencesState, reference: Reference, scope: ReadonlySet<string>): void => {
-  const key = `${reference.namespace}\u0000${reference.name}`;
-  if (!scope.has(reference.name) && !state.seen.has(key)) {
-    state.seen.add(key);
-    state.result.push(reference);
-  }
-};
+const addBinders = (scope: Readonly<ReadonlySet<string>>, binders: readonly Binder[]): Set<string> => new Set([...scope, ...binders.map((binder) => binder.name)]);
 
 const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [{ name: effect.name, loc: effect.loc }] : []), joins: [] });
 const letBody = (node: Of<"let">): ComputChild => computChild("body", node.body, { values: [{ name: node.name, loc: node.loc }], capabilities: [], joins: [] });
@@ -84,28 +78,108 @@ const valueChildren = (node: Value): Child[] => {
     case "roll": case "unroll": case "assertValue": { return [valueChild("value", node.value)]; }
     case "tuple": { return node.items.map((item) => valueChild("item", item)); }
     case "thunk": { return [computChild("body", node.body)]; }
+    default: { return unreachable(node); }
   }
 };
 
-const computChildren = (node: Comput): Child[] => {
-  switch (node.kind) {
-    case "force": case "return": case "dup": case "drop": case "abort": { return [valueChild("value", node.value)]; }
-    case "assertComput": { return [computChild("value", node.value)]; }
-    case "call": { return [node.callee.kind === "name" ? valueChild("callee", node.callee) : computChild("callee", node.callee), ...node.arguments.map((argument) => valueChild("argument", argument))]; }
-    case "bundleAccess": { return [computChild("bundle", node.bundle)]; }
-    case "bundle": { return node.entries.map((entry) => computChild("entry", entry.value)); }
-    case "perform": case "jump": { return node.arguments.map((argument) => valueChild("argument", argument)); }
-    case "function": { return [functionBody(node)]; }
-    case "let": { return [computChild("value", node.value), letBody(node)]; }
-    case "match": { return [valueChild("value", node.value), ...node.cases.map((matchCase) => caseBody(matchCase))]; }
-    case "join": { return [...joinBodies(node)]; }
-    case "handler": { return handlerEntries(node).map((entry) => computChild("entry", entry.value)); }
-    case "with": { return [computChild("handler", node.handler), withBody(node)]; }
-  }
+const valueSlot = (node: Of<"force" | "return" | "dup" | "drop" | "abort">): Child[] => [valueChild("value", node.value)];
+const argumentSlots = (node: Of<"perform" | "jump">): Child[] => node.arguments.map((argument) => valueChild("argument", argument));
+
+const computChildCases: Cases<Comput, Child[]> = {
+  force: valueSlot,
+  return: valueSlot,
+  dup: valueSlot,
+  drop: valueSlot,
+  abort: valueSlot,
+  assertComput: (node) => [computChild("value", node.value)],
+  call: (node) => [node.callee.kind === "name" ? valueChild("callee", node.callee) : computChild("callee", node.callee), ...node.arguments.map((argument) => valueChild("argument", argument))],
+  bundleAccess: (node) => [computChild("bundle", node.bundle)],
+  bundle: (node) => node.entries.map((entry) => computChild("entry", entry.value)),
+  perform: argumentSlots,
+  jump: argumentSlots,
+  function: (node) => [functionBody(node)],
+  let: (node) => [computChild("value", node.value), letBody(node)],
+  match: (node) => [valueChild("value", node.value), ...node.cases.map((matchCase) => caseBody(matchCase))],
+  join: (node) => [...joinBodies(node)],
+  handler: (node) => handlerEntries(node).map((entry) => computChild("entry", entry.value)),
+  with: (node) => [computChild("handler", node.handler), withBody(node)],
 };
 
 // A caller holding a bare term learns its sort from the node's kind.
-export const childrenOf = (node: Term): Child[] => isValue(node) ? valueChildren(node) : computChildren(node);
+const childrenOf = (node: Term): Child[] => isValue(node) ? valueChildren(node) : dispatch(node, computChildCases);
+
+const unbound = (references: readonly Reference[], scope: Readonly<ReadonlySet<string>>): Reference[] => references.filter((reference) => !scope.has(reference.name));
+
+// The references a node makes itself, before those of its children.
+const ownReferences = (node: Term, scope: Scope): Reference[] => {
+  if (node.kind === "name") {return unbound([{ namespace: "value", name: node.name }], scope.values);}
+  if (node.kind === "perform") {return unbound([{ namespace: "capability", name: node.capability }], scope.capabilities);}
+  return node.kind === "jump" ? unbound([{ namespace: "join", name: node.name }], scope.joins) : [];
+};
+
+// Capability arguments are written between the callee and the value arguments; keep that reference order.
+const afterChild = (node: Term, index: number, scope: Scope): Reference[] =>
+  node.kind === "call" && index === 0 ? unbound(node.capabilityArguments.map((argument) => ({ namespace: "capability", name: argument.capability })), scope.capabilities) : [];
+
+const nestedScope = (scope: Scope, binds: Binds): Scope => ({ values: addBinders(scope.values, binds.values), capabilities: addBinders(scope.capabilities, binds.capabilities), joins: addBinders(scope.joins, binds.joins) });
+
+// Every unbound reference in source order, repeats included.
+const referencesIn = (node: Term, scope: Scope): Reference[] => [
+  ...ownReferences(node, scope),
+  ...childrenOf(node).flatMap((child, index) => [referencesIn(child.node, nestedScope(scope, child.binds)), afterChild(node, index, scope)]).flat(),
+];
+
+const referenceKey = (reference: Reference): string => `${reference.namespace}\u0000${reference.name}`;
+
+type MapComput = (mapper: Mapper) => Comput;
+const mapValue = (mapper: Mapper, slot: Slot, child: Value): Value => mapper.value(valueChild(slot, child));
+const mapComput = (mapper: Mapper, slot: Slot, child: Comput): Comput => mapper.comput(computChild(slot, child));
+const binderNames = (mapper: Mapper, child: ComputChild): readonly string[] => mapper.rename?.(child) ?? child.binds.values.map((binder) => binder.name);
+const mapValueSlot = (node: Of<"force" | "return" | "dup" | "drop" | "abort">): MapComput => (mapper) => ({ ...node, value: mapValue(mapper, "value", node.value) });
+const mapArguments = (node: Of<"perform" | "jump">): MapComput => (mapper) => ({ ...node, arguments: node.arguments.map((argument) => mapValue(mapper, "argument", argument)) });
+
+const mapComputCases: Cases<Comput, MapComput> = {
+  force: mapValueSlot,
+  return: mapValueSlot,
+  dup: mapValueSlot,
+  drop: mapValueSlot,
+  abort: mapValueSlot,
+  assertComput: (node) => (mapper) => ({ ...node, value: mapComput(mapper, "value", node.value) }),
+  call: (node) => (mapper) => {
+    // A global function name has no local binding for the mapper to rewrite.
+    const callee = node.callee.kind === "name" ? node.callee : mapComput(mapper, "callee", node.callee);
+    return { ...node, callee, arguments: node.arguments.map((argument) => mapValue(mapper, "argument", argument)) };
+  },
+  bundleAccess: (node) => (mapper) => ({ ...node, bundle: mapComput(mapper, "bundle", node.bundle) }),
+  bundle: (node) => (mapper) => ({ ...node, entries: node.entries.map((entry) => ({ ...entry, value: mapComput(mapper, "entry", entry.value) })) }),
+  perform: mapArguments,
+  jump: mapArguments,
+  function: (node) => (mapper) => {
+    const body = functionBody(node);
+    const renamed = binderNames(mapper, body);
+    return { ...node, parameters: node.parameters.map((parameter, index) => ({ ...parameter, name: renamed[index] })), body: mapper.comput(body) };
+  },
+  let: (node) => (mapper) => {
+    const body = letBody(node);
+    return { ...node, name: binderNames(mapper, body)[0], value: mapComput(mapper, "value", node.value), body: mapper.comput(body) };
+  },
+  match: (node) => (mapper) => {
+    const matched = mapValue(mapper, "value", node.value);
+    return { ...node, value: matched, cases: node.cases.map((matchCase) => {
+      const body = caseBody(matchCase);
+      return { ...matchCase, pattern: renamePattern(matchCase.pattern, binderNames(mapper, body)), body: mapper.comput(body) };
+    }) };
+  },
+  join: (node) => (mapper) => {
+    const [joinBody, body] = joinBodies(node);
+    const renamed = binderNames(mapper, joinBody);
+    return { ...node, parameters: node.parameters.map((parameter, index) => ({ ...parameter, name: renamed[index] })), joinBody: mapper.comput(joinBody), body: mapper.comput(body) };
+  },
+  handler: (node) => (mapper) => ({ ...node, capabilities: node.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: mapComput(mapper, "entry", entry.value) })) })) }),
+  with: (node) => (mapper) => ({ ...node, handler: mapComput(mapper, "handler", node.handler), body: mapper.comput(withBody(node)) }),
+};
+
+const namesIn = (references: readonly Reference[], namespace: Namespace): string[] => references.filter((reference) => reference.namespace === namespace).map((reference) => reference.name);
 
 export const mapValueChildren = (node: Value, mapper: Mapper): Value => {
   switch (node.kind) {
@@ -113,49 +187,11 @@ export const mapValueChildren = (node: Value, mapper: Mapper): Value => {
     case "roll": case "unroll": case "assertValue": { return { ...node, value: mapper.value(valueChild("value", node.value)) }; }
     case "tuple": { return { ...node, items: node.items.map((item) => mapper.value(valueChild("item", item))) }; }
     case "thunk": { return { ...node, body: mapper.comput(computChild("body", node.body)) }; }
+    default: { return unreachable(node); }
   }
 };
 
-export const mapComputChildren = (node: Comput, mapper: Mapper): Comput => {
-  const value = (slot: Slot, child: Value): Value => mapper.value(valueChild(slot, child));
-  const comput = (slot: Slot, child: Comput): Comput => mapper.comput(computChild(slot, child));
-  const names = (child: ComputChild): readonly string[] => mapper.rename?.(child) ?? child.binds.values.map((binder) => binder.name);
-  switch (node.kind) {
-    case "force": case "return": case "dup": case "drop": case "abort": { return { ...node, value: value("value", node.value) }; }
-    case "assertComput": { return { ...node, value: comput("value", node.value) }; }
-    case "call": {
-      // A global function name has no local binding for the mapper to rewrite.
-      const callee = node.callee.kind === "name" ? node.callee : comput("callee", node.callee);
-      return { ...node, callee, arguments: node.arguments.map((argument) => value("argument", argument)) };
-    }
-    case "bundleAccess": { return { ...node, bundle: comput("bundle", node.bundle) }; }
-    case "bundle": { return { ...node, entries: node.entries.map((entry) => ({ ...entry, value: comput("entry", entry.value) })) }; }
-    case "perform": case "jump": { return { ...node, arguments: node.arguments.map((argument) => value("argument", argument)) }; }
-    case "function": {
-      const body = functionBody(node);
-      const renamed = names(body);
-      return { ...node, parameters: node.parameters.map((parameter, index) => ({ ...parameter, name: renamed[index] })), body: mapper.comput(body) };
-    }
-    case "let": {
-      const body = letBody(node);
-      return { ...node, name: names(body)[0], value: comput("value", node.value), body: mapper.comput(body) };
-    }
-    case "match": {
-      const matched = value("value", node.value);
-      return { ...node, value: matched, cases: node.cases.map((matchCase) => {
-        const body = caseBody(matchCase);
-        return { ...matchCase, pattern: renamePattern(matchCase.pattern, names(body), { index: 0 }), body: mapper.comput(body) };
-      }) };
-    }
-    case "join": {
-      const [joinBody, body] = joinBodies(node);
-      const renamed = names(joinBody);
-      return { ...node, parameters: node.parameters.map((parameter, index) => ({ ...parameter, name: renamed[index] })), joinBody: mapper.comput(joinBody), body: mapper.comput(body) };
-    }
-    case "handler": { return { ...node, capabilities: node.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: comput("entry", entry.value) })) })) }; }
-    case "with": { return { ...node, handler: comput("handler", node.handler), body: mapper.comput(withBody(node)) }; }
-  }
-};
+export const mapComputChildren = (node: Comput, mapper: Mapper): Comput => dispatch(node, mapComputCases)(mapper);
 
 export const tagsOf = (node: Term): string[] => {
   const directTags = (): string[] => {
@@ -173,40 +209,15 @@ export const tagsOf = (node: Term): string[] => {
   return direct.length > 0 ? direct : scopedTags();
 };
 
+// A map keeps each key at its first insertion, so the result lists each reference where it first occurs.
 export const freeReferences = (expression: Term, bound: Bound = {}): Reference[] => {
-  const state: ReferencesState = { result: [], seen: new Set() };
-  const visit = (node: Term, scope: Scope): void => {
-    if (node.kind === "name") {
-      addReference(state, { namespace: "value", name: node.name }, scope.values);
-    } else if (node.kind === "perform") {
-      addReference(state, { namespace: "capability", name: node.capability }, scope.capabilities);
-    } else if (node.kind === "jump") {
-      addReference(state, { namespace: "join", name: node.name }, scope.joins);
-    }
-    for (const [index, current] of childrenOf(node).entries()) {
-      visit(current.node, { values: addBinders(scope.values, current.binds.values), capabilities: addBinders(scope.capabilities, current.binds.capabilities), joins: addBinders(scope.joins, current.binds.joins) });
-      // Capability arguments are written between the callee and the value arguments; keep that reference order.
-      if (node.kind === "call" && index === 0) {
-        for (const argument of node.capabilityArguments) {addReference(state, { namespace: "capability", name: argument.capability }, scope.capabilities);}
-      }
-    }
-  };
-  visit(expression, { values: new Set(bound.values), capabilities: new Set(bound.capabilities), joins: new Set(bound.joins) });
-  return state.result;
+  const references = referencesIn(expression, { values: new Set(bound.values), capabilities: new Set(bound.capabilities), joins: new Set(bound.joins) });
+  return [...new Map(references.map((reference) => [referenceKey(reference), reference])).values()];
 };
 
 export const freeNames = (expression: Term, bound?: Bound): FreeNames => {
-  const result: FreeNames = { values: [], capabilities: [], joins: [] };
-  for (const reference of freeReferences(expression, bound)) {
-    if (reference.namespace === "value") {
-      result.values.push(reference.name);
-    } else if (reference.namespace === "capability") {
-      result.capabilities.push(reference.name);
-    } else {
-      result.joins.push(reference.name);
-    }
-  }
-  return result;
+  const references = freeReferences(expression, bound);
+  return { values: namesIn(references, "value"), capabilities: namesIn(references, "capability"), joins: namesIn(references, "join") };
 };
 
 export const renameFreeValue = (expression: Comput, from: string, to: string): Comput => {
@@ -220,11 +231,11 @@ export const renameFreeValue = (expression: Comput, from: string, to: string): C
   return mapComputChildren(expression, mapper);
 };
 
-export { computChild };
+export { childrenOf, computChild };
 export type { Binder, Binds, Bound, Child, ComputChild, FreeNames, Mapper, Namespace, Reference, Slot, Sort, ValueChild };
 // An abort a with catches resumes after it, where the names its body does not reference are still needed.
 // So the body owns only the live names it references; the rest stay with the with, dropped only when an abort passes through it.
-export const withBodyOwns = (body: Comput, live: Iterable<string>): string[] => {
+export const withBodyOwns = (body: Comput, live: Names): string[] => {
   const referenced = new Set(freeNames(body).values);
   return [...live].filter((name) => referenced.has(name));
 };

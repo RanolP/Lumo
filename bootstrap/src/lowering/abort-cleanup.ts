@@ -1,137 +1,196 @@
-import type { Comput, Value } from "#src/syntax.ts";
-import type { Mapper } from "#src/scope/traverse.ts";
+import type { Cases, Comput, Value } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
 import { computChild, mapComputChildren, mapValueChildren, patternNames, withBodyOwns } from "#src/scope/traverse.ts";
 import { freeNames, sequenceDrop } from "#src/lowering/dup-drop.ts";
+import type { Mapper } from "#src/scope/traverse.ts";
+import { dispatch } from "#src/syntax.ts";
+import { unreachable } from "#src/diagnostic.ts";
 
-type Owed = ReadonlyMap<Comput, readonly string[]>;
-type Visit = (body: Comput, state: Set<string>) => void;
+type Owed = Readonly<ReadonlyMap<Comput, readonly string[]>>;
+type Globals = Readonly<ReadonlySet<string>>;
+// The owned names still live at a point of the walk.
+type Live = Readonly<ReadonlySet<string>>;
+// One walk of a declaration: its globals, the recorder of what each node owes, and the two mutually recursive visits.
+interface Ownership {
+  readonly globals: Globals;
+  readonly owe: (node: Comput, live: Live) => void;
+  readonly value: (node: Value, live: Live) => Live;
+  readonly comput: (node: Comput, live: Live) => Live;
+}
+// The names live after a node runs, given the names live before it.
+type Flow = (live: Live, ownership: Ownership) => Live;
+type ValueOf<Kind extends Value["kind"]> = Extract<Value, { kind: Kind }>;
+type ComputOf<Kind extends Comput["kind"]> = Extract<Comput, { kind: Kind }>;
+interface Closure { readonly body: Comput; readonly parameters: readonly string[] }
+
+const owned = (names: readonly string[]): string[] => names.filter((name) => name !== "_");
+
+const without = (live: Live, names: readonly string[]): Live => {
+  const result = new Set(live);
+  for (const name of names) {result.delete(name);}
+  return result;
+};
+
+const valuesFlow = (items: readonly Value[], live: Live, ownership: Ownership): Live => {
+  let after = live;
+  for (const item of items) {after = ownership.value(item, after);}
+  return after;
+};
+
+const computsFlow = (items: readonly Comput[], live: Live, ownership: Ownership): Live => {
+  let after = live;
+  for (const item of items) {after = ownership.comput(item, after);}
+  return after;
+};
+
+const owing = (node: Comput, live: Live, ownership: Ownership): Live => {
+  ownership.owe(node, live);
+  return live;
+};
+
+// A closure takes what it captures out of the live names; its body is walked on its own.
+const closureFlow = ({ body, parameters }: Closure): Flow => (live, ownership) => {
+  const captures = [...freeNames(body, ownership.globals, new Set(parameters))].filter((name) => live.has(name));
+  ownership.comput(body, new Set(owned([...parameters, ...captures])));
+  return without(live, captures);
+};
+
+const keep = (): Flow => (live) => live;
+const wrappedValue = (node: ValueOf<"roll" | "unroll" | "assertValue">): Flow => (live, ownership) => ownership.value(node.value, live);
+
+const valueFlow: Cases<Value, Flow> = {
+  name: (node) => (live) => without(live, [node.name]),
+  tag: keep,
+  tuple: (node) => (live, ownership) => valuesFlow(node.items, live, ownership),
+  thunk: (node) => closureFlow({ body: node.body, parameters: [] }),
+  roll: wrappedValue,
+  unroll: wrappedValue,
+  assertValue: wrappedValue,
+};
+
+const valueSlotFlow = (node: ComputOf<"return" | "drop">): Flow => (live, ownership) => ownership.value(node.value, live);
+
+const letFlow = (node: ComputOf<"let">): Flow => (live, ownership) => {
+  const valued = ownership.comput(node.value, live);
+  if (node.name === "_") {return ownership.comput(node.body, valued);}
+  return without(ownership.comput(node.body, new Set([...valued, node.name])), [node.name]);
+};
+
+// Every branch is walked; the first branch's live names continue after the match.
+const matchFlow = (node: ComputOf<"match">): Flow => (live, ownership) => {
+  const matched = ownership.value(node.value, live);
+  const branches = node.cases.map((matchCase) => {
+    const bound = owned(patternNames(matchCase.pattern));
+    return without(ownership.comput(matchCase.body, new Set([...matched, ...bound])), bound);
+  });
+  return branches[0] ?? matched;
+};
+
+// Each with is keyed to the names it leaves owned outside its body.
+const withFlow = (node: ComputOf<"with">): Flow => (live, ownership) => {
+  const handled = ownership.comput(node.handler, live);
+  const used = withBodyOwns(node.body, handled);
+  const outside = owing(node, without(handled, used), ownership);
+  ownership.comput(node.body, new Set(used));
+  return outside;
+};
+
+const computFlow: Cases<Comput, Flow> = {
+  function: (node) => closureFlow({ body: node.body, parameters: node.parameters.map(({ name }) => name) }),
+  return: valueSlotFlow,
+  drop: valueSlotFlow,
+  assertComput: (node) => (live, ownership) => ownership.comput(node.value, live),
+  dup: keep,
+  force: (node) => (live, ownership) => owing(node, ownership.value(node.value, live), ownership),
+  call: (node) => (live, ownership) => {
+    const called = node.callee.kind === "name" ? live : ownership.comput(node.callee, live);
+    return owing(node, valuesFlow(node.arguments, called, ownership), ownership);
+  },
+  perform: (node) => (live, ownership) => owing(node, valuesFlow(node.arguments, live, ownership), ownership),
+  bundleAccess: (node) => (live, ownership) => ownership.comput(node.bundle, live),
+  bundle: (node) => (live, ownership) => computsFlow(node.entries.map((entry) => entry.value), live, ownership),
+  handler: (node) => (live, ownership) => computsFlow(node.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)), live, ownership),
+  let: letFlow,
+  match: matchFlow,
+  join: (node) => (live, ownership) => {
+    const parameters = owned(node.parameters.map(({ name }) => name));
+    ownership.comput(node.joinBody, new Set(parameters));
+    return ownership.comput(node.body, live);
+  },
+  jump: (node) => (live, ownership) => valuesFlow(node.arguments, live, ownership),
+  with: withFlow,
+  abort: (node) => (live, ownership) => {
+    owing(node, ownership.value(node.value, live), ownership);
+    return new Set<string>();
+  },
+};
 
 // The owned names still live at each force, call, perform and abort, keyed by node, counting only names owned inside the innermost enclosing with body or function.
-// Each with is keyed to the names it leaves owned outside. A typed tree is read through its syntax shape.
-const owedAt = (expression: Comput, names: readonly string[], globals: ReadonlySet<string>): Owed => {
+// A typed tree is read through its syntax shape.
+const owedAt = (expression: Comput, names: readonly string[], globals: Globals): Owed => {
   const owed = new Map<Comput, readonly string[]>();
-  // The computation visitor is passed in because closures and values recurse back into it.
-  const closureBody = (body: Comput, parameters: readonly string[], state: Set<string>, visit: Visit): void => {
-    const captures = [...freeNames(body, globals, new Set(parameters))].filter((name) => state.has(name));
-    for (const name of captures) {state.delete(name);}
-    visit(body, new Set([...parameters, ...captures].filter((name) => name !== "_")));
+  const ownership: Ownership = {
+    globals,
+    owe: (node, live) => { owed.set(node, [...live]); },
+    value: (node, live) => dispatch(node, valueFlow)(live, ownership),
+    comput: (node, live) => dispatch(node, computFlow)(live, ownership),
   };
-  const visitValue = (current: Value, state: Set<string>, visit: Visit): void => {
-    switch (current.kind) {
-      case "name": { state.delete(current.name); break; }
-      case "tag": { break; }
-      case "tuple": { for (const item of current.items) {visitValue(item, state, visit);} break; }
-      case "thunk": { closureBody(current.body, [], state, visit); break; }
-      case "roll": case "unroll": case "assertValue": { visitValue(current.value, state, visit); break; }
-    }
-  };
-  const visitComput = (current: Comput, state: Set<string>): void => {
-    switch (current.kind) {
-      case "function": { closureBody(current.body, current.parameters.map(({ name }) => name), state, visitComput); break; }
-      case "return": case "drop": { visitValue(current.value, state, visitComput); break; }
-      case "assertComput": { visitComput(current.value, state); break; }
-      case "dup": { break; }
-      case "force": { visitValue(current.value, state, visitComput); owed.set(current, [...state]); break; }
-      case "call": {
-        if (current.callee.kind !== "name") {visitComput(current.callee, state);}
-        for (const argument of current.arguments) {visitValue(argument, state, visitComput);}
-        owed.set(current, [...state]);
-        break;
-      }
-      case "perform": {
-        for (const argument of current.arguments) {visitValue(argument, state, visitComput);}
-        owed.set(current, [...state]);
-        break;
-      }
-      case "bundleAccess": { visitComput(current.bundle, state); break; }
-      case "bundle": { for (const entry of current.entries) {visitComput(entry.value, state);} break; }
-      case "handler": { for (const capability of current.capabilities) {for (const entry of capability.entries) {visitComput(entry.value, state);}} break; }
-      case "let": {
-        visitComput(current.value, state);
-        if (current.name === "_") {visitComput(current.body, state); break;}
-        state.add(current.name);
-        visitComput(current.body, state);
-        state.delete(current.name);
-        break;
-      }
-      case "match": {
-        visitValue(current.value, state, visitComput);
-        let result: Set<string> | undefined;
-        for (const matchCase of current.cases) {
-          const branch = new Set(state);
-          const bound = patternNames(matchCase.pattern).filter((name) => name !== "_");
-          for (const name of bound) {branch.add(name);}
-          visitComput(matchCase.body, branch);
-          for (const name of bound) {branch.delete(name);}
-          result ??= branch;
-        }
-        if (result !== undefined) {
-          state.clear();
-          for (const name of result) {state.add(name);}
-        }
-        break;
-      }
-      case "join": {
-        visitComput(current.joinBody, new Set(current.parameters.map(({ name }) => name).filter((name) => name !== "_")));
-        visitComput(current.body, state);
-        break;
-      }
-      case "jump": { for (const argument of current.arguments) {visitValue(argument, state, visitComput);} break; }
-      case "with": {
-        visitComput(current.handler, state);
-        const used = withBodyOwns(current.body, state);
-        for (const name of used) {state.delete(name);}
-        owed.set(current, [...state]);
-        visitComput(current.body, new Set(used));
-        break;
-      }
-      case "abort": {
-        visitValue(current.value, state, visitComput);
-        owed.set(current, [...state]);
-        state.clear();
-        break;
-      }
-    }
-  };
-  visitComput(expression, new Set(names.filter((name) => name !== "_")));
+  ownership.comput(expression, new Set(owned(names)));
   return owed;
 };
 
-type AnnotateComput = (current: TypedComput) => TypedComput;
+// One declaration's annotation: what each node owes, and the two mutually recursive rebuilds.
+interface Annotation {
+  readonly owed: Owed;
+  readonly value: (child: TypedValue) => TypedValue;
+  readonly comput: (child: TypedComput) => TypedComput;
+}
+type Annotate = (annotation: Annotation) => TypedComput;
+type TypedOf<Kind extends TypedComput["kind"]> = Extract<TypedComput, { kind: Kind }>;
 
-const annotateValue = (current: TypedValue, comput: AnnotateComput): TypedValue => {
+const annotateValue = (current: TypedValue, comput: (child: TypedComput) => TypedComput): TypedValue => {
   switch (current.kind) {
     case "name": case "tag": { return current; }
     case "tuple": { return { ...current, items: current.items.map((item) => annotateValue(item, comput)) }; }
     case "thunk": { return { ...current, body: comput(current.body) }; }
     case "roll": case "unroll": case "assertValue": { return { ...current, value: annotateValue(current.value, comput) }; }
+    default: { return unreachable(current); }
   }
 };
 
+const abortOwed = (node: TypedOf<"force" | "call" | "perform">, owed: Owed): readonly string[] | undefined => node.mayAbort ? owed.get(node) : undefined;
+const annotateValueSlot = (node: TypedOf<"return" | "dup" | "drop" | "abort">): Annotate => ({ value }) => ({ ...node, value: value(node.value) });
+
+const annotateCases: Cases<TypedComput, Annotate> = {
+  return: annotateValueSlot,
+  dup: annotateValueSlot,
+  drop: annotateValueSlot,
+  abort: annotateValueSlot,
+  force: (node) => ({ owed, value }) => ({ ...node, value: value(node.value), abortOwed: abortOwed(node, owed) }),
+  assertComput: (node) => ({ comput }) => ({ ...node, value: comput(node.value) }),
+  call: (node) => ({ owed, value, comput }) => {
+    const callee = node.callee.kind === "name" ? node.callee : comput(node.callee);
+    return { ...node, callee, arguments: node.arguments.map(value), abortOwed: abortOwed(node, owed) };
+  },
+  perform: (node) => ({ owed, value }) => ({ ...node, arguments: node.arguments.map(value), abortOwed: abortOwed(node, owed) }),
+  jump: (node) => ({ value }) => ({ ...node, arguments: node.arguments.map(value) }),
+  bundleAccess: (node) => ({ comput }) => ({ ...node, bundle: comput(node.bundle) }),
+  bundle: (node) => ({ comput }) => ({ ...node, entries: node.entries.map((entry) => ({ ...entry, value: comput(entry.value) })) }),
+  handler: (node) => ({ comput }) => ({ ...node, capabilities: node.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: comput(entry.value) })) })) }),
+  function: (node) => ({ comput }) => ({ ...node, body: comput(node.body) }),
+  let: (node) => ({ comput }) => ({ ...node, value: comput(node.value), body: comput(node.body) }),
+  match: (node) => ({ value, comput }) => ({ ...node, value: value(node.value), cases: node.cases.map((matchCase) => ({ ...matchCase, body: comput(matchCase.body) })) }),
+  join: (node) => ({ comput }) => ({ ...node, joinBody: comput(node.joinBody), body: comput(node.body) }),
+  with: (node) => ({ owed, comput }) => ({ ...node, handler: comput(node.handler), body: comput(node.body), abortOwed: owed.get(node) }),
+};
+
 const annotateComput = (current: TypedComput, owed: Owed): TypedComput => {
-  const comput = (child: TypedComput): TypedComput => annotateComput(child, owed);
-  const value = (child: TypedValue): TypedValue => annotateValue(child, comput);
-  const abortOwed = (node: TypedComput & { readonly mayAbort: boolean }): readonly string[] | undefined => node.mayAbort ? owed.get(node) : undefined;
-  switch (current.kind) {
-    case "return": case "dup": case "drop": case "abort": { return { ...current, value: value(current.value) }; }
-    case "force": { return { ...current, value: value(current.value), abortOwed: abortOwed(current) }; }
-    case "assertComput": { return { ...current, value: comput(current.value) }; }
-    case "call": {
-      const callee = current.callee.kind === "name" ? current.callee : comput(current.callee);
-      return { ...current, callee, arguments: current.arguments.map(value), abortOwed: abortOwed(current) };
-    }
-    case "perform": { return { ...current, arguments: current.arguments.map(value), abortOwed: abortOwed(current) }; }
-    case "jump": { return { ...current, arguments: current.arguments.map(value) }; }
-    case "bundleAccess": { return { ...current, bundle: comput(current.bundle) }; }
-    case "bundle": { return { ...current, entries: current.entries.map((entry) => ({ ...entry, value: comput(entry.value) })) }; }
-    case "handler": { return { ...current, capabilities: current.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: comput(entry.value) })) })) }; }
-    case "function": { return { ...current, body: comput(current.body) }; }
-    case "let": { return { ...current, value: comput(current.value), body: comput(current.body) }; }
-    case "match": { return { ...current, value: value(current.value), cases: current.cases.map((matchCase) => ({ ...matchCase, body: comput(matchCase.body) })) }; }
-    case "join": { return { ...current, joinBody: comput(current.joinBody), body: comput(current.body) }; }
-    case "with": { return { ...current, handler: comput(current.handler), body: comput(current.body), abortOwed: owed.get(current) }; }
-  }
+  const annotation: Annotation = {
+    owed,
+    value: (child) => annotateValue(child, annotation.comput),
+    comput: (child) => dispatch(child, annotateCases)(annotation),
+  };
+  return annotation.comput(current);
 };
 
 // Runs after the lowered program is re-checked, since only the check knows which calls may abort.
@@ -147,7 +206,7 @@ export const annotateAbortOwed = (program: TypedProgram): TypedProgram => {
 };
 
 // Lowering drops every name still owned before an abort leaves the function.
-export const dropBeforeAbort = (expression: Comput, names: readonly string[], globals: ReadonlySet<string>): Comput => {
+export const dropBeforeAbort = (expression: Comput, names: readonly string[], globals: Globals): Comput => {
   const owed = owedAt(expression, names, globals);
   const mapper: Mapper = {
     value: ({ node }) => mapValueChildren(node, mapper),

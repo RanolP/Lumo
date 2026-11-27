@@ -1,112 +1,116 @@
-import type { EffectReference, Loc, Type } from "#src/syntax.ts";
+import type { Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import type { Alias } from "#src/types/declarations.ts";
+import type { Aliases } from "#src/types/declarations.ts";
 import { describe } from "#src/types/describe.ts";
+import { dispatch } from "#src/syntax.ts";
 import { effectsAssignable } from "#src/effects/reference.ts";
 import { normalize } from "#src/types/normalize.ts";
 
-// An effect set is a set: the key ignores order and repeats.
-export const effectKey = (effects: readonly EffectReference[]): string => `{${[...new Set(effects.map((effect) => effect.kind === "row" ? `..${effect.row}` : `${effect.name ?? ""}:${effect.capability}`))].toSorted().join(",")}}`;
+type Bound = Readonly<ReadonlyMap<string, number>>;
 
-export const typeKey = (aliases: ReadonlyMap<string, Alias>, type: Type): string => {
+// One step of keying a type: binders get the next number, so alpha-equivalent types share a key.
+interface Keying {
+  readonly bound: Bound;
+  readonly visit: (type: Type, bound: Bound) => string;
+  readonly fresh: () => number;
+}
+
+type NonUnion = Exclude<Type, { readonly kind: "union" }>;
+
+// Assignability under the program's aliases, handed to each kind's rule so the rules can recurse.
+interface Relation {
+  readonly aliases: Aliases;
+  readonly assignable: (source: Type, target: Type) => boolean;
+}
+
+// A type found at a source location, checked against what the location expects.
+interface Found {
+  readonly type: Type;
+  readonly loc: Loc;
+}
+
+// An effect set is a set: the key ignores order and repeats.
+const effectKey = (effects: readonly EffectReference[]): string => `{${[...new Set(effects.map((effect) => effect.kind === "row" ? `..${effect.row}` : `${effect.name ?? ""}:${effect.capability}`))].toSorted().join(",")}}`;
+
+const keying: Cases<Type, (step: Keying) => string> = {
+  tag: (type) => () => `tag:${type.value}`,
+  name: (type) => ({ bound, visit }) => `name:${bound.get(type.name) ?? type.name}[${type.args.map((item) => visit(item, bound)).join(",")}]`,
+  tuple: (type) => ({ bound, visit }) => `tuple(${type.items.map((item) => visit(item, bound)).join(",")})`,
+  union: (type) => ({ bound, visit }) => `union(${type.items.map((item) => visit(item, bound)).join(",")})`,
+  thunk: (type) => ({ bound, visit }) => `thunk${effectKey(type.effects)}(${visit(type.computation, bound)})at{${type.captures.join(",")}}`,
+  return: (type) => ({ bound, visit }) => `return(${visit(type.value, bound)})`,
+  function: (type) => ({ bound, visit }) => `fn${effectKey(type.effects)}(${type.parameters.map((item) => visit(item, bound)).join(",")})->${visit(type.result, bound)}`,
+  bundle: (type) => ({ bound, visit }) => `bundle(${type.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`,
+  handler: (type) => ({ bound, visit }) => `handler[${visit(type.result, bound)}]${effectKey(type.effects)}for${type.capabilities.join(",")}at{${type.captures.join(",")}}`,
+  mu: (type) => ({ bound, visit, fresh }) => `mu.${visit(type.body, new Map([...bound, [type.name, fresh()]]))}`,
+  forall: (type) => ({ bound, visit, fresh }) => `forall${type.parameters.length}.${visit(type.body, new Map([...bound, ...type.parameters.map(({ name }): [string, number] => [name, fresh()])]))}`,
+};
+
+const typeKey = (aliases: Aliases, type: Type): string => {
   let next = 0;
-  const visit = (current: Type, bound: ReadonlyMap<string, number>): string => {
-    current = normalize(aliases, current);
-    if (current.kind === "tag") {return `tag:${current.value}`;}
-    if (current.kind === "name") {return `name:${bound.get(current.name) ?? current.name}[${current.args.map((item) => visit(item, bound)).join(",")}]`;}
-    if (current.kind === "tuple" || current.kind === "union") {return `${current.kind}(${current.items.map((item) => visit(item, bound)).join(",")})`;}
-    if (current.kind === "thunk") {return `thunk${effectKey(current.effects)}(${visit(current.computation, bound)})at{${current.captures.join(",")}}`;}
-    if (current.kind === "return") {return `return(${visit(current.value, bound)})`;}
-    if (current.kind === "function") {return `fn${effectKey(current.effects)}(${current.parameters.map((item) => visit(item, bound)).join(",")})->${visit(current.result, bound)}`;}
-    if (current.kind === "bundle") {return `bundle(${current.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`;}
-    if (current.kind === "handler") {return `handler[${visit(current.result, bound)}]${effectKey(current.effects)}for${current.capabilities.join(",")}at{${current.captures.join(",")}}`;}
-    const nested = new Map(bound);
-    if (current.kind === "mu") {
-      nested.set(current.name, next++);
-      return `mu.${visit(current.body, nested)}`;
-    }
-    for (const parameter of current.parameters) {nested.set(parameter.name, next++);}
-    return `forall${current.parameters.length}.${visit(current.body, nested)}`;
+  const fresh = (): number => {
+    next += 1;
+    return next - 1;
   };
+  const visit = (current: Type, bound: Bound): string => dispatch(normalize(aliases, current), keying)({ bound, visit, fresh });
   return visit(type, new Map());
 };
 
-export const assignable = (aliases: ReadonlyMap<string, Alias>, sourceType: Type, targetType: Type): boolean => {
+const bothWays = (relation: Relation, left: Type, right: Type): boolean => relation.assignable(left, right) && relation.assignable(right, left);
+
+// A tag literal also inhabits the primitive its spelling fits.
+const literalWidens = (value: string, target: Type): boolean => {
+  if (target.kind !== "name") {return false;}
+  if (target.name === "Int") {return /^\d+$/u.test(value);}
+  // STAND-IN: String semantics undecided (may become &str-like).
+  return target.name === "String";
+};
+
+// Each handler sees a source of its kind and a target of any kind, both normalized.
+const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> = {
+  tag: (source) => (target) => target.kind === "tag" ? source.value === target.value : literalWidens(source.value, target),
+  name: (source) => (target, relation) => target.kind === "name" && source.name === target.name && source.args.length === target.args.length
+    && source.args.every((argument, index) => bothWays(relation, argument, element(target.args, index, source.loc))),
+  tuple: (source) => (target, relation) => target.kind === "tuple" && source.items.length === target.items.length
+    && source.items.every((item, index) => relation.assignable(item, element(target.items, index, source.loc))),
+  mu: (source) => (target, relation) => target.kind === "mu" && typeKey(relation.aliases, source) === typeKey(relation.aliases, target),
+  thunk: (source) => (target, relation) => target.kind === "thunk" && effectsAssignable(source.effects, target.effects)
+    && relation.assignable(source.computation, target.computation)
+    && source.captures.length === target.captures.length
+    && source.captures.every((capture) => target.captures.includes(capture)),
+  return: (source) => (target, relation) => target.kind === "return" && relation.assignable(source.value, target.value),
+  function: (source) => (target, relation) => target.kind === "function" && source.parameters.length === target.parameters.length
+    && effectsAssignable(source.effects, target.effects)
+    && source.parameters.every((parameter, index) => bothWays(relation, parameter, element(target.parameters, index, source.loc)))
+    && relation.assignable(source.result, target.result),
+  forall: (source) => (target, relation) => target.kind === "forall" && typeKey(relation.aliases, source) === typeKey(relation.aliases, target),
+  bundle: (source) => (target, relation) => target.kind === "bundle" && target.entries.every((entry) => {
+    const found = source.entries.find(({ tag }) => tag === entry.tag);
+    return found !== undefined && relation.assignable(found.type, entry.type);
+  }),
+  handler: (source) => (target, relation) => target.kind === "handler" && bothWays(relation, source.result, target.result)
+    && effectsAssignable(source.effects, target.effects)
+    && source.capabilities.length === target.capabilities.length
+    && source.capabilities.every((capability) => target.capabilities.includes(capability))
+    && source.captures.length === target.captures.length
+    && source.captures.every((capture) => target.captures.includes(capture)),
+};
+
+const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boolean => {
   const source = normalize(aliases, sourceType);
   const target = normalize(aliases, targetType);
   if (source.kind === "name" && source.name === "$never") {return true;}
   if (source.kind === "union") {return source.items.every((item) => assignable(aliases, item, target));}
   if (target.kind === "union") {return target.items.some((item) => assignable(aliases, source, item));}
-  if (source.kind === "tag" && target.kind === "name" && target.name === "Int") {return /^\d+$/u.test(source.value);}
-  // STAND-IN: String semantics undecided (may become &str-like).
-  if (source.kind === "tag" && target.kind === "name" && target.name === "String") {return true;}
-  if (source.kind !== target.kind) {return false;}
-  switch (source.kind) {
-    case "tag": { return source.value === (target as typeof source).value;
-    }
-    case "name": {
-      const other = target as typeof source;
-      return source.name === other.name && source.args.length === other.args.length
-        && source.args.every((argument, index) => {
-          const otherArgument = element(other.args, index, source.loc);
-          return assignable(aliases, argument, otherArgument) && assignable(aliases, otherArgument, argument);
-        });
-    }
-    case "tuple": {
-      const other = target as typeof source;
-      return source.items.length === other.items.length
-        && source.items.every((item, index) => assignable(aliases, item, element(other.items, index, source.loc)));
-    }
-    case "mu": { return typeKey(aliases, source) === typeKey(aliases, target);
-    }
-    case "thunk": {
-      const other = target as typeof source;
-      return effectsAssignable(source.effects, other.effects)
-        && assignable(aliases, source.computation, other.computation)
-        && source.captures.length === other.captures.length
-        && source.captures.every((capture) => other.captures.includes(capture));
-    }
-    case "return": { return assignable(aliases, source.value, (target as typeof source).value);
-    }
-    case "function": {
-      const other = target as typeof source;
-      return source.parameters.length === other.parameters.length
-        && effectsAssignable(source.effects, other.effects)
-        && source.parameters.every((parameter, index) => {
-          const otherParameter = element(other.parameters, index, source.loc);
-          return assignable(aliases, parameter, otherParameter) && assignable(aliases, otherParameter, parameter);
-        })
-        && assignable(aliases, source.result, other.result);
-    }
-    case "forall": { return typeKey(aliases, source) === typeKey(aliases, target);
-    }
-    case "bundle": {
-      const other = target as typeof source;
-      return other.entries.every((entry) => {
-        const found = source.entries.find(({ tag }) => tag === entry.tag);
-        return found !== undefined && assignable(aliases, found.type, entry.type);
-      });
-    }
-    case "handler": {
-      const other = target as typeof source;
-      return assignable(aliases, source.result, other.result)
-        && assignable(aliases, other.result, source.result)
-        && effectsAssignable(source.effects, other.effects)
-        && source.capabilities.length === other.capabilities.length
-        && source.capabilities.every((capability) => other.capabilities.includes(capability))
-        && source.captures.length === other.captures.length
-        && source.captures.every((capture) => other.captures.includes(capture));
-    }
-  }
+  return dispatch(source, assigning)(target, { aliases, assignable: (left, right) => assignable(aliases, left, right) });
 };
 
-export const operationAssignable = (aliases: ReadonlyMap<string, Alias>, source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean => source.parameters.length === target.parameters.length
-  && source.parameters.every((parameter, index) => {
-    const other = element(target.parameters, index, source.loc);
-    return assignable(aliases, parameter, other) && assignable(aliases, other, parameter);
-  })
+const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean => source.parameters.length === target.parameters.length
+  && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter, element(target.parameters, index, source.loc)))
   && assignable(aliases, source.result, target.result);
 
-export const requireAssignable = (aliases: ReadonlyMap<string, Alias>, source: Type, target: Type, loc: Loc): void => {
-  if (!assignable(aliases, source, target)) {fail(loc, `type mismatch: expected ${describe(target)}, found ${describe(source)}`);}
+const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {
+  if (!assignable(aliases, found.type, target)) {fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);}
 };
+
+export { assignable, effectKey, operationAssignable, requireAssignable, typeKey };

@@ -1,127 +1,107 @@
-import type { Type } from "#src/syntax.ts";
+import type { Cases, Type } from "#src/syntax.ts";
+import { dispatch } from "#src/syntax.ts";
 
-const collectFreeTypeVariables = (type: Type, bound: ReadonlySet<string>, result: Set<string>): void => {
-  if (type.kind === "name") {
-    if (!bound.has(type.name) && type.name !== "Int" && type.name !== "String") {result.add(type.name);}
-    for (const argument of type.args) {collectFreeTypeVariables(argument, bound, result);}
-    return;
-  }
-  if (type.kind === "tag") {return;}
-  if (type.kind === "mu") {
-    collectFreeTypeVariables(type.body, new Set([...bound, type.name]), result);
-    return;
-  }
-  if (type.kind === "forall") {
-    collectFreeTypeVariables(type.body, new Set([...bound, ...type.parameters.map(({ name }) => name)]), result);
-    return;
-  }
-  if (type.kind === "tuple" || type.kind === "union") {for (const item of type.items) {collectFreeTypeVariables(item, bound, result);}}
-  else if (type.kind === "thunk") {
-    collectFreeTypeVariables(type.computation, bound, result);
-  }
-  else if (type.kind === "return") {collectFreeTypeVariables(type.value, bound, result);}
-  else if (type.kind === "function") {
-    for (const parameter of type.parameters) {collectFreeTypeVariables(parameter, bound, result);}
-    collectFreeTypeVariables(type.result, bound, result);
-  } else if (type.kind === "bundle") {for (const entry of type.entries) {collectFreeTypeVariables(entry.type, bound, result);}}
-  else if (type.kind === "handler") {
-    collectFreeTypeVariables(type.result, bound, result);
-  }
+type Visit = (type: Type) => Type;
+
+interface Renaming {
+  readonly from: string;
+  readonly to: string;
+}
+
+type Substitutions = Readonly<ReadonlyMap<string, Type>>;
+
+const noNames: Readonly<ReadonlySet<string>> = new Set();
+
+// Rebuilds a type with `visit` applied to each type directly inside it; a binder's body is visited like any other child.
+const mappingChildren: Cases<Type, (visit: Visit) => Type> = {
+  tag: (type) => () => type,
+  name: (type) => (visit) => ({ ...type, args: type.args.map(visit) }),
+  tuple: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
+  union: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
+  mu: (type) => (visit) => ({ ...type, body: visit(type.body) }),
+  thunk: (type) => (visit) => ({ ...type, computation: visit(type.computation) }),
+  return: (type) => (visit) => ({ ...type, value: visit(type.value) }),
+  function: (type) => (visit) => ({ ...type, parameters: type.parameters.map(visit), result: visit(type.result) }),
+  forall: (type) => (visit) => ({ ...type, body: visit(type.body) }),
+  bundle: (type) => (visit) => ({ ...type, entries: type.entries.map((entry) => ({ ...entry, type: visit(entry.type) })) }),
+  handler: (type) => (visit) => ({ ...type, result: visit(type.result) }),
 };
 
-const substitutionFreeVariables = (substitutions: ReadonlyMap<string, Type>): Set<string> => {
-  const result = new Set<string>();
-  for (const replacement of substitutions.values()) {collectFreeTypeVariables(replacement, new Set(), result);}
-  return result;
+const mapChildTypes = (type: Type, visit: Visit): Type => dispatch(type, mappingChildren)(visit);
+
+// The types directly inside a type, in the order mapChildTypes visits them.
+const childrenOf: Cases<Type, readonly Type[]> = {
+  tag: () => [],
+  name: (type) => type.args,
+  tuple: (type) => type.items,
+  union: (type) => type.items,
+  mu: (type) => [type.body],
+  thunk: (type) => [type.computation],
+  return: (type) => [type.value],
+  function: (type) => [...type.parameters, type.result],
+  forall: (type) => [type.body],
+  bundle: (type) => type.entries.map((entry) => entry.type),
+  handler: (type) => [type.result],
 };
 
-const freshTypeName = (base: string, body: Type, substitutions: ReadonlyMap<string, Type>): string => {
-  const used = new Set<string>(substitutions.keys());
-  collectFreeTypeVariables(body, new Set(), used);
-  for (const replacement of substitutions.values()) {collectFreeTypeVariables(replacement, new Set(), used);}
+const boundBy = (type: Type): readonly string[] => {
+  if (type.kind === "mu") {return [type.name];}
+  if (type.kind === "forall") {return type.parameters.map(({ name }) => name);}
+  return [];
+};
+
+const freeTypeVariables = (type: Type, bound: Readonly<ReadonlySet<string>>): readonly string[] => {
+  const own = type.kind === "name" && !bound.has(type.name) && type.name !== "Int" && type.name !== "String" ? [type.name] : [];
+  const binders = boundBy(type);
+  const nested = binders.length === 0 ? bound : new Set([...bound, ...binders]);
+  return [...own, ...dispatch(type, childrenOf).flatMap((child) => freeTypeVariables(child, nested))];
+};
+
+const substitutionFreeVariables = (substitutions: Substitutions): Readonly<ReadonlySet<string>> => new Set([...substitutions.values()].flatMap((replacement) => freeTypeVariables(replacement, noNames)));
+
+const freshTypeName = (base: string, body: Type, substitutions: Substitutions): string => {
+  const used = new Set([...substitutions.keys(), ...freeTypeVariables(body, noNames), ...substitutionFreeVariables(substitutions)]);
   let index = 0;
   while (used.has(`${base}$${index}`)) {index += 1;}
   return `${base}$${index}`;
 };
 
-const renameTypeVariable = (type: Type, from: string, to: string): Type => {
-  if (type.kind === "name") {return { ...type, name: type.name === from ? to : type.name, args: type.args.map((item) => renameTypeVariable(item, from, to)) };}
-  if (type.kind === "tag") {return type;}
-  if (type.kind === "mu") {return type.name === from ? type : { ...type, body: renameTypeVariable(type.body, from, to) };}
-  if (type.kind === "forall") {return type.parameters.some(({ name }) => name === from) ? type : { ...type, body: renameTypeVariable(type.body, from, to) };}
-  if (type.kind === "tuple" || type.kind === "union") {return { ...type, items: type.items.map((item) => renameTypeVariable(item, from, to)) };}
-  if (type.kind === "thunk") {return {
-    ...type,
-    computation: renameTypeVariable(type.computation, from, to),
-  };}
-  if (type.kind === "return") {return { ...type, value: renameTypeVariable(type.value, from, to) };}
-  if (type.kind === "function") {return {
-    ...type,
-    parameters: type.parameters.map((item) => renameTypeVariable(item, from, to)),
-    result: renameTypeVariable(type.result, from, to),
-  };}
-  if (type.kind === "bundle") {return { ...type, entries: type.entries.map((entry) => ({ ...entry, type: renameTypeVariable(entry.type, from, to) })) };}
-  return {
-    ...type,
-    result: renameTypeVariable(type.result, from, to),
-  };
+const renameTypeVariable = (type: Type, renaming: Renaming): Type => {
+  if (boundBy(type).includes(renaming.from)) {return type;}
+  const renamed = mapChildTypes(type, (child) => renameTypeVariable(child, renaming));
+  return renamed.kind === "name" && renamed.name === renaming.from ? { ...renamed, name: renaming.to } : renamed;
 };
 
-export const substitute = (type: Type, substitutions: ReadonlyMap<string, Type>): Type => {
-  switch (type.kind) {
-    case "tag": { return type;
-    }
-    case "name": {
-      if (type.args.length === 0) {
-        const replacement = substitutions.get(type.name);
-        if (replacement !== undefined) {return replacement;}
-      }
-      return { ...type, args: type.args.map((argument) => substitute(argument, substitutions)) };
-    }
-    case "tuple": { return { ...type, items: type.items.map((item) => substitute(item, substitutions)) };
-    }
-    case "union": { return { ...type, items: type.items.map((item) => substitute(item, substitutions)) };
-    }
-    case "thunk": { return {
-      ...type,
-      computation: substitute(type.computation, substitutions),
-    };
-    }
-    case "return": { return { ...type, value: substitute(type.value, substitutions) };
-    }
-    case "function": { return {
-      ...type,
-      parameters: type.parameters.map((parameter) => substitute(parameter, substitutions)),
-      result: substitute(type.result, substitutions),
-    };
-    }
-    case "bundle": { return { ...type, entries: type.entries.map((entry) => ({ ...entry, type: substitute(entry.type, substitutions) })) };
-    }
-    case "handler": { return {
-      ...type,
-      result: substitute(type.result, substitutions),
-    };
-    }
-    case "mu": {
-      const nested = new Map(substitutions);
-      nested.delete(type.name);
-      const free = substitutionFreeVariables(nested);
-      if (!free.has(type.name)) {return { ...type, body: substitute(type.body, nested) };}
-      const fresh = freshTypeName(type.name, type.body, nested);
-      return { ...type, name: fresh, body: substitute(renameTypeVariable(type.body, type.name, fresh), nested) };
-    }
-    case "forall": {
-      const nested = new Map(substitutions);
-      for (const parameter of type.parameters) {nested.delete(parameter.name);}
-      let {body} = type;
-      const free = substitutionFreeVariables(nested);
-      const parameters = type.parameters.map((parameter) => {
-        if (!free.has(parameter.name)) {return { ...parameter };}
-        const fresh = freshTypeName(parameter.name, body, nested);
-        body = renameTypeVariable(body, parameter.name, fresh);
-        return { ...parameter, name: fresh };
-      });
-      return { ...type, parameters, body: substitute(body, nested) };
-    }
-  }
+const substituteMu = (type: Extract<Type, { readonly kind: "mu" }>, substitutions: Substitutions, visit: (type: Type, substitutions: Substitutions) => Type): Type => {
+  const nested = new Map(substitutions);
+  nested.delete(type.name);
+  if (!substitutionFreeVariables(nested).has(type.name)) {return { ...type, body: visit(type.body, nested) };}
+  const fresh = freshTypeName(type.name, type.body, nested);
+  return { ...type, name: fresh, body: visit(renameTypeVariable(type.body, { from: type.name, to: fresh }), nested) };
 };
+
+const substituteForall = (type: Extract<Type, { readonly kind: "forall" }>, substitutions: Substitutions, visit: (type: Type, substitutions: Substitutions) => Type): Type => {
+  const nested = new Map(substitutions);
+  for (const parameter of type.parameters) {nested.delete(parameter.name);}
+  const free = substitutionFreeVariables(nested);
+  let { body } = type;
+  const parameters = type.parameters.map((parameter) => {
+    if (!free.has(parameter.name)) {return { ...parameter };}
+    const fresh = freshTypeName(parameter.name, body, nested);
+    body = renameTypeVariable(body, { from: parameter.name, to: fresh });
+    return { ...parameter, name: fresh };
+  });
+  return { ...type, parameters, body: visit(body, nested) };
+};
+
+const substitute = (type: Type, substitutions: Substitutions): Type => {
+  if (type.kind === "name" && type.args.length === 0) {
+    const replacement = substitutions.get(type.name);
+    if (replacement !== undefined) {return replacement;}
+  }
+  if (type.kind === "mu") {return substituteMu(type, substitutions, substitute);}
+  if (type.kind === "forall") {return substituteForall(type, substitutions, substitute);}
+  return mapChildTypes(type, (child) => substitute(child, substitutions));
+};
+
+export { substitute };

@@ -1,86 +1,115 @@
-import type { Comput, Program, Value } from "#src/syntax.ts";
+import type { Cases, Comput, FunctionDeclaration, Program, Value } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { renumberValues } from "#src/scope/renumber.ts";
-import { patternNames } from "#src/scope/traverse.ts";
-import { dropBeforeAbort } from "#src/lowering/abort-cleanup.ts";
 import { freeNames, manage, orderCopies } from "#src/lowering/dup-drop.ts";
+import { dispatch } from "#src/syntax.ts";
+import { dropBeforeAbort } from "#src/lowering/abort-cleanup.ts";
+import { patternNames } from "#src/scope/traverse.ts";
+import { renumberValues } from "#src/scope/renumber.ts";
+import { unreachable } from "#src/diagnostic.ts";
+
+// The locals bound around a node, the only names a closure inside it can capture.
+type Bound = Readonly<ReadonlySet<string>>;
+// One function declaration's lowering: its globals, its fresh-name supply, and the two mutually recursive lowerings.
+interface Lowering {
+  readonly globals: Readonly<ReadonlySet<string>>;
+  readonly fresh: () => string;
+  readonly value: (value: Value, bound: Bound) => Value;
+  readonly comput: (expression: Comput, bound: Bound) => Comput;
+}
+type Lower = (bound: Bound, lowering: Lowering) => Comput;
+type Of<Kind extends Comput["kind"]> = Extract<Comput, { kind: Kind }>;
+
+const lowerValue = (value: Value, bound: Bound, lowering: Lowering): Value => {
+  switch (value.kind) {
+    case "name": case "tag": { return value;}
+    case "roll": case "unroll": case "assertValue": { return { ...value, value: lowering.value(value.value, bound) };}
+    case "tuple": { return { ...value, items: value.items.map((item) => lowering.value(item, bound)) };
+    }
+    case "thunk": {
+      const captures = [...freeNames(value.body, lowering.globals)].filter((name) => bound.has(name));
+      return { ...value, body: manage(lowering.comput(value.body, new Set([...bound, ...captures])), captures, lowering.fresh) };
+    }
+    default: { return unreachable(value); }
+  }
+};
+
+const lowerValueSlot = (expression: Of<"force" | "return" | "abort">): Lower => (bound, lowering) => ({ ...expression, value: lowering.value(expression.value, bound) });
+const lowerArguments = (expression: Of<"perform" | "jump">): Lower => (bound, lowering) => ({ ...expression, arguments: expression.arguments.map((argument) => lowering.value(argument, bound)) });
+const notLmir = (expression: Of<"dup" | "drop">): Lower => () => {
+  throw new Error(`${expression.loc.line}:${expression.loc.column}: ${expression.kind} is not part of LMIR`);
+};
+
+const lowerFunction = (expression: Of<"function">): Lower => (bound, lowering) => {
+  const parameters = expression.parameters.map(({ name }) => name);
+  const captures = [...freeNames(expression.body, lowering.globals, new Set(parameters))].filter((name) => bound.has(name));
+  const nested = new Set([...bound, ...parameters, ...captures]);
+  return { ...expression, body: manage(lowering.comput(expression.body, nested), [...parameters, ...captures], lowering.fresh) };
+};
+
+const lowerLet = (expression: Of<"let">): Lower => (bound, lowering) => {
+  const value = lowering.comput(expression.value, bound);
+  const nested = expression.name === "_" ? bound : new Set([...bound, expression.name]);
+  const body = lowering.comput(expression.body, nested);
+  return { ...expression, value, body: expression.name === "_" ? body : manage(body, [expression.name], lowering.fresh) };
+};
+
+const lowerMatch = (expression: Of<"match">): Lower => (bound, lowering) => ({
+  ...expression,
+  value: lowering.value(expression.value, bound),
+  cases: expression.cases.map((matchCase) => {
+    const names = patternNames(matchCase.pattern);
+    return { ...matchCase, body: manage(lowering.comput(matchCase.body, new Set([...bound, ...names])), names, lowering.fresh) };
+  }),
+});
+
+const lowerJoin = (expression: Of<"join">): Lower => (bound, lowering) => {
+  const parameters = expression.parameters.map(({ name }) => name);
+  return {
+    ...expression,
+    joinBody: manage(lowering.comput(expression.joinBody, new Set([...bound, ...parameters])), parameters, lowering.fresh),
+    body: lowering.comput(expression.body, bound),
+  };
+};
+
+const lowerCases: Cases<Comput, Lower> = {
+  force: lowerValueSlot,
+  return: lowerValueSlot,
+  abort: lowerValueSlot,
+  assertComput: (expression) => (bound, lowering) => ({ ...expression, value: lowering.comput(expression.value, bound) }),
+  dup: notLmir,
+  drop: notLmir,
+  call: (expression) => (bound, lowering) => {
+    const callee = expression.callee.kind === "name" ? expression.callee : lowering.comput(expression.callee, bound);
+    return { ...expression, callee, arguments: expression.arguments.map((argument) => lowering.value(argument, bound)) };
+  },
+  perform: lowerArguments,
+  jump: lowerArguments,
+  bundleAccess: (expression) => (bound, lowering) => ({ ...expression, bundle: lowering.comput(expression.bundle, bound) }),
+  bundle: (expression) => (bound, lowering) => ({ ...expression, entries: expression.entries.map((entry) => ({ ...entry, value: lowering.comput(entry.value, bound) })) }),
+  handler: (expression) => (bound, lowering) => ({ ...expression, capabilities: expression.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: lowering.comput(entry.value, bound) })) })) }),
+  function: lowerFunction,
+  let: lowerLet,
+  match: lowerMatch,
+  join: lowerJoin,
+  with: (expression) => (bound, lowering) => ({ ...expression, handler: lowering.comput(expression.handler, bound), body: lowering.comput(expression.body, bound) }),
+};
+
+// Fresh names continue above the levels renumbering used, so copies never collide with a binder.
+const lowerDeclaration = (declaration: TypedFunctionDeclaration, globals: Readonly<ReadonlySet<string>>): FunctionDeclaration => {
+  const renamed = renumberValues(declaration);
+  let { nextLevel } = renamed;
+  const fresh = (): string => {
+    const name = `%${nextLevel}`;
+    nextLevel += 1;
+    return name;
+  };
+  const lowering: Lowering = { globals, fresh, value: (value, bound) => lowerValue(value, bound, lowering), comput: (expression, bound) => dispatch(expression, lowerCases)(bound, lowering) };
+  const names = renamed.declaration.parameters.map(({ name }) => name);
+  const managed = manage(lowering.comput(renamed.declaration.body, new Set(names)), names, fresh);
+  return { ...renamed.declaration, body: dropBeforeAbort(orderCopies(managed), names, globals) };
+};
 
 export const lower = (program: TypedProgram): Program => {
   const globals = new Set(program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration").map(({ name }) => name));
-  let nextLevel = 0;
-  const fresh = (): string => `%${nextLevel++}`;
-  // The thunk body is lowered by lowerComput, passed in because the two recurse into each other.
-  const lowerValue = (value: Value, bound: ReadonlySet<string>, lowerBody: (body: Comput, bound: ReadonlySet<string>) => Comput): Value => {
-    switch (value.kind) {
-      case "name": case "tag": { return value;}
-      case "roll": case "unroll": case "assertValue": { return { ...value, value: lowerValue(value.value, bound, lowerBody) };}
-      case "tuple": { return { ...value, items: value.items.map((item) => lowerValue(item, bound, lowerBody)) };
-      }
-      case "thunk": {
-        const captures = [...freeNames(value.body, globals)].filter((name) => bound.has(name));
-        return { ...value, body: manage(lowerBody(value.body, new Set([...bound, ...captures])), captures, fresh) };
-      }
-    }
-  };
-  const lowerComput = (expression: Comput, bound: ReadonlySet<string>): Comput => {
-    switch (expression.kind) {
-      case "force": case "return": case "abort": { return { ...expression, value: lowerValue(expression.value, bound, lowerComput) };}
-      case "assertComput": { return { ...expression, value: lowerComput(expression.value, bound) };}
-      case "dup": case "drop": { throw new Error(`${expression.loc.line}:${expression.loc.column}: ${expression.kind} is not part of LMIR`);}
-      case "call": {
-        const callee = expression.callee.kind === "name" ? expression.callee : lowerComput(expression.callee, bound);
-        return { ...expression, callee, arguments: expression.arguments.map((argument) => lowerValue(argument, bound, lowerComput)) };
-      }
-      case "perform": case "jump": { return { ...expression, arguments: expression.arguments.map((argument) => lowerValue(argument, bound, lowerComput)) };}
-      case "bundleAccess": { return { ...expression, bundle: lowerComput(expression.bundle, bound) };
-      }
-      case "bundle": { return { ...expression, entries: expression.entries.map((entry) => ({ ...entry, value: lowerComput(entry.value, bound) })) };
-      }
-      case "handler": { return { ...expression, capabilities: expression.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: lowerComput(entry.value, bound) })) })) };
-      }
-      case "function": {
-        const parameters = expression.parameters.map(({ name }) => name);
-        const captures = [...freeNames(expression.body, globals, new Set(parameters))].filter((name) => bound.has(name));
-        const nested = new Set([...bound, ...parameters, ...captures]);
-        return { ...expression, body: manage(lowerComput(expression.body, nested), [...parameters, ...captures], fresh) };
-      }
-      case "let": {
-        const value = lowerComput(expression.value, bound);
-        const nested = new Set(bound);
-        if (expression.name !== "_") {nested.add(expression.name);}
-        const body = lowerComput(expression.body, nested);
-        return { ...expression, value, body: expression.name === "_" ? body : manage(body, [expression.name], fresh) };
-      }
-      case "match": { return {
-        ...expression,
-        value: lowerValue(expression.value, bound, lowerComput),
-        cases: expression.cases.map((matchCase) => {
-          const names = patternNames(matchCase.pattern);
-          return { ...matchCase, body: manage(lowerComput(matchCase.body, new Set([...bound, ...names])), names, fresh) };
-        }),
-      };
-      }
-      case "join": {
-        const parameters = expression.parameters.map(({ name }) => name);
-        return {
-          ...expression,
-          joinBody: manage(lowerComput(expression.joinBody, new Set([...bound, ...parameters])), parameters, fresh),
-          body: lowerComput(expression.body, bound),
-        };
-      }
-      case "with": { return { ...expression, handler: lowerComput(expression.handler, bound), body: lowerComput(expression.body, bound) };
-      }
-    }
-  };
-  return {
-    declarations: program.declarations.map((declaration) => {
-      if (declaration.kind !== "functionDeclaration") {return declaration;}
-      const renamed = renumberValues(declaration);
-      nextLevel = renamed.nextLevel;
-      const names = renamed.declaration.parameters.map(({ name }) => name);
-      const managed = manage(lowerComput(renamed.declaration.body, new Set(names)), names, fresh);
-      const body = orderCopies(managed);
-      return { ...renamed.declaration, body: dropBeforeAbort(body, names, globals) };
-    }),
-  };
+  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? lowerDeclaration(declaration, globals) : declaration) };
 };

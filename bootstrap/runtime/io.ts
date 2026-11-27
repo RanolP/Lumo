@@ -10,7 +10,7 @@ export interface RuntimeIo {
 export const io = (): RuntimeIo => ({
   Console: {
     print: (_capabilities: () => RuntimeIo, value: string): [] => {
-      console.log(value);
+      process.stdout.write(`${value}\n`);
       return [];
     },
   },

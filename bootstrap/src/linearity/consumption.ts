@@ -1,105 +1,153 @@
-import type { Comput, Loc, Value } from "#src/syntax.ts";
+import type { Cases, Comput, Loc, MatchCase, Value } from "#src/syntax.ts";
+import { childrenOf, patternNames, withBodyOwns } from "#src/scope/traverse.ts";
+import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { usage } from "#src/linearity/usage.ts";
-import { childrenOf, patternNames, withBodyOwns } from "#src/scope/traverse.ts";
 
-export const checkConsumptionOrder = (expression: Value | Comput, names: readonly string[], globals: ReadonlySet<string>): void => {
-  const state = new Map(names.map((name) => [name, 1]));
-  const requireConsumed = (name: string, loc: Loc, current: ReadonlyMap<string, number>): void => {
-    if ((current.get(name) ?? 0) > 0) {fail(loc, `linear value '${name}' is never consumed`);}
-  };
-  const consume = (name: string, loc: Loc, current: Map<string, number>): void => {
-    if (globals.has(name) || !current.has(name)) {return;}
-    const available = current.get(name) ?? 0;
-    if (available < 1) {fail(loc, `linear value '${name}' used after it was consumed`);}
-    current.set(name, available - 1);
-  };
-  const visit = (currentExpression: Value | Comput, current: Map<string, number>): void => {
-    switch (currentExpression.kind) {
-      case "name": { consume(currentExpression.name, currentExpression.loc, current); return;
-      }
-      case "thunk":
-      case "function": {
-        const parameters = currentExpression.kind === "function" ? currentExpression.parameters.map(({ name }) => name) : [];
-        const captures = usage(currentExpression.body, globals);
-        for (const parameter of parameters) {captures.delete(parameter);}
-        for (const name of captures.keys()) {consume(name, currentExpression.loc, current);}
-        checkConsumptionOrder(currentExpression.body, [...parameters, ...captures.keys()], globals);
-        return;
-      }
-      case "dup": {
-        if (currentExpression.value.kind !== "name") {fail(currentExpression.loc, "dup requires a linear variable name");}
-        const {name} = currentExpression.value;
-        if (globals.has(name) || !current.has(name)) {return;}
-        const available = current.get(name) ?? 0;
-        if (available < 1) {fail(currentExpression.loc, `linear value '${name}' duplicated after it was consumed`);}
-        return;
-      }
-      case "let": {
-        visit(currentExpression.value, current);
-        if (currentExpression.name === "_") {
-          visit(currentExpression.body, current);
-          return;
-        }
-        const previous = current.get(currentExpression.name);
-        current.set(currentExpression.name, 1);
-        visit(currentExpression.body, current);
-        requireConsumed(currentExpression.name, currentExpression.loc, current);
-        if (previous === undefined) {current.delete(currentExpression.name);}
-        else {current.set(currentExpression.name, previous);}
-        return;
-      }
-      case "match": {
-        visit(currentExpression.value, current);
-        let result: Map<string, number> | undefined;
-        for (const matchCase of currentExpression.cases) {
-          const branch = new Map(current);
-          const bound = patternNames(matchCase.pattern);
-          const previous = new Map(bound.map((name) => [name, branch.get(name)]));
-          for (const name of bound) {branch.set(name, 1);}
-          visit(matchCase.body, branch);
-          for (const name of bound) {
-            requireConsumed(name, matchCase.loc, branch);
-            const available = previous.get(name);
-            if (available === undefined) {branch.delete(name);}
-            else {branch.set(name, available);}
-          }
-          if (result === undefined) {result = branch;}
-          else {
-            const branchNames = new Set([...result.keys(), ...branch.keys()]);
-            for (const name of branchNames) {if ((branch.get(name) ?? 0) !== (result.get(name) ?? 0)) {
-              fail(matchCase.loc, `linear value '${name}' is never consumed`);
-            }}
-          }
-        }
-        if (result !== undefined) {
-          current.clear();
-          for (const [name, count] of result) {current.set(name, count);}
-        }
-        return;
-      }
-      case "join": { visit(currentExpression.body, current); return;
-      }
-      case "with": {
-        visit(currentExpression.handler, current);
-        // The body is checked against only the names it owns, so an abort inside it does not demand the names this with keeps.
-        const owned = new Map(withBodyOwns(currentExpression.body, current.keys()).map((name) => [name, current.get(name) ?? 0]));
-        visit(currentExpression.body, owned);
-        for (const [name, count] of owned) {if (current.has(name)) {current.set(name, count);}}
-        return;
-      }
-      case "abort": {
-        visit(currentExpression.value, current);
-        for (const [name, count] of current) {if (count > 0) {fail(currentExpression.loc, `linear value '${name}' is never consumed before abort`);}}
-        return;
-      }
-      case "tag": case "tuple": case "roll": case "unroll": case "force": case "return": case "drop": case "assertValue": case "assertComput": case "call":
-      case "perform": case "bundleAccess": case "bundle": case "handler": case "jump": {
-        // None of the remaining kinds bind values.
-        for (const child of childrenOf(currentExpression)) {visit(child.node, current);}
-      }
-    }
-  };
-  visit(expression, state);
-  for (const name of names) {requireConsumed(name, expression.loc, state);}
+type Term = Value | Comput;
+type Of<Kind extends Term["kind"]> = Extract<Term, { kind: Kind }>;
+type Globals = Readonly<ReadonlySet<string>>;
+// Each linear value in scope, mapped to how many times it may still be consumed.
+type Counts = Readonly<ReadonlyMap<string, number>>;
+// A place that consumes a linear value.
+interface Use { readonly name: string; readonly loc: Loc }
+interface Consumption {
+  readonly globals: Globals;
+  readonly visit: (node: Term, counts: Counts) => Counts;
+}
+// The counts after a node runs, given the counts before it.
+type Step = (counts: Counts, consumption: Consumption) => Counts;
+
+const requireConsumed = (name: string, loc: Loc, counts: Counts): void => {
+  if ((counts.get(name) ?? 0) > 0) {fail(loc, `linear value '${name}' is never consumed`);}
+};
+
+const consume = (use: Use, counts: Counts, globals: Globals): Counts => {
+  if (globals.has(use.name) || !counts.has(use.name)) {return counts;}
+  const available = counts.get(use.name) ?? 0;
+  if (available < 1) {fail(use.loc, `linear value '${use.name}' used after it was consumed`);}
+  return new Map(counts).set(use.name, available - 1);
+};
+
+// A binder's scope has ended: the name it shadowed, if any, is back.
+const restored = (counts: Counts, name: string, previous: number | undefined): Counts => {
+  const result = new Map(counts);
+  if (previous === undefined) {result.delete(name);}
+  else {result.set(name, previous);}
+  return result;
+};
+
+const checkClosed = (expression: Term, names: readonly string[], consumption: Consumption): void => {
+  const after = consumption.visit(expression, new Map(names.map((name) => [name, 1])));
+  for (const name of names) {requireConsumed(name, expression.loc, after);}
+};
+
+// A closure consumes what it captures when it is built; its body is checked on its own.
+const closureStep = (node: Of<"thunk" | "function">): Step => (counts, consumption) => {
+  const parameters = node.kind === "function" ? node.parameters.map(({ name }) => name) : [];
+  const captures = [...usage(node.body, consumption.globals).keys()].filter((name) => !parameters.includes(name));
+  let after = counts;
+  for (const name of captures) {after = consume({ name, loc: node.loc }, after, consumption.globals);}
+  checkClosed(node.body, [...parameters, ...captures], consumption);
+  return after;
+};
+
+const dupStep = (node: Of<"dup">): Step => (counts, { globals }) => {
+  if (node.value.kind !== "name") {fail(node.loc, "dup requires a linear variable name");}
+  const { name } = node.value;
+  if (globals.has(name) || !counts.has(name)) {return counts;}
+  if ((counts.get(name) ?? 0) < 1) {fail(node.loc, `linear value '${name}' duplicated after it was consumed`);}
+  return counts;
+};
+
+const letStep = (node: Of<"let">): Step => (counts, consumption) => {
+  const valued = consumption.visit(node.value, counts);
+  if (node.name === "_") {return consumption.visit(node.body, valued);}
+  const after = consumption.visit(node.body, new Map(valued).set(node.name, 1));
+  requireConsumed(node.name, node.loc, after);
+  return restored(after, node.name, valued.get(node.name));
+};
+
+const branchCounts = (matchCase: MatchCase, counts: Counts, consumption: Consumption): Counts => {
+  const bound = patternNames(matchCase.pattern);
+  const previous = new Map(bound.map((name) => [name, counts.get(name)]));
+  const entered = new Map(counts);
+  for (const name of bound) {entered.set(name, 1);}
+  let after = consumption.visit(matchCase.body, entered);
+  for (const name of bound) {
+    requireConsumed(name, matchCase.loc, after);
+    after = restored(after, name, previous.get(name));
+  }
+  return after;
+};
+
+const requireSameConsumption = (first: Counts, branch: Counts, loc: Loc): void => {
+  for (const name of new Set([...first.keys(), ...branch.keys()])) {
+    if ((branch.get(name) ?? 0) !== (first.get(name) ?? 0)) {fail(loc, `linear value '${name}' is never consumed`);}
+  }
+};
+
+// Every branch must leave the same counts; the first branch's counts continue after the match.
+const matchStep = (node: Of<"match">): Step => (counts, consumption) => {
+  const matched = consumption.visit(node.value, counts);
+  if (node.cases.length === 0) {return matched;}
+  const [head, ...rest] = node.cases;
+  const first = branchCounts(head, matched, consumption);
+  for (const matchCase of rest) {requireSameConsumption(first, branchCounts(matchCase, matched, consumption), matchCase.loc);}
+  return first;
+};
+
+const withStep = (node: Of<"with">): Step => (counts, consumption) => {
+  const handled = consumption.visit(node.handler, counts);
+  // The body is checked against only the names it owns, so an abort inside it does not demand the names this with keeps.
+  const owned = new Map(withBodyOwns(node.body, [...handled.keys()]).map((name) => [name, handled.get(name) ?? 0]));
+  const after = consumption.visit(node.body, owned);
+  const result = new Map(handled);
+  for (const [name, count] of after) {if (result.has(name)) {result.set(name, count);}}
+  return result;
+};
+
+const abortStep = (node: Of<"abort">): Step => (counts, consumption) => {
+  const after = consumption.visit(node.value, counts);
+  for (const [name, count] of after) {if (count > 0) {fail(node.loc, `linear value '${name}' is never consumed before abort`);}}
+  return after;
+};
+
+// None of the remaining kinds bind values.
+const childrenStep = (node: Term): Step => (counts, consumption) => {
+  let after = counts;
+  for (const child of childrenOf(node)) {after = consumption.visit(child.node, after);}
+  return after;
+};
+
+const consumptionCases: Cases<Term, Step> = {
+  name: (node) => (counts, { globals }) => consume(node, counts, globals),
+  thunk: closureStep,
+  function: closureStep,
+  dup: dupStep,
+  let: letStep,
+  match: matchStep,
+  join: (node) => (counts, consumption) => consumption.visit(node.body, counts),
+  with: withStep,
+  abort: abortStep,
+  tag: childrenStep,
+  tuple: childrenStep,
+  roll: childrenStep,
+  unroll: childrenStep,
+  force: childrenStep,
+  return: childrenStep,
+  drop: childrenStep,
+  assertValue: childrenStep,
+  assertComput: childrenStep,
+  call: childrenStep,
+  perform: childrenStep,
+  bundleAccess: childrenStep,
+  bundle: childrenStep,
+  handler: childrenStep,
+  jump: childrenStep,
+};
+
+export const checkConsumptionOrder = (expression: Term, names: readonly string[], globals: Globals): void => {
+  const consumption: Consumption = { globals, visit: (node, counts) => dispatch(node, consumptionCases)(counts, consumption) };
+  checkClosed(expression, names, consumption);
 };

@@ -36,6 +36,12 @@
     "oxc/no-rest-spread-properties": "off",
     "one-var": "off",
     "sort-keys": "off",
+    "no-duplicate-imports": [
+      "error",
+      {
+        "allowSeparateTypeImports": true
+      }
+    ],
     "no-magic-numbers": [
       "error",
       {
@@ -46,5 +52,36 @@
         ]
       }
     ]
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/cli.ts",
+        "src/run.ts",
+        "test/*.test.ts"
+      ],
+      "rules": {
+        "import/no-nodejs-modules": "off"
+      }
+    },
+    {
+      "files": [
+        "src/cli.ts",
+        "test/*.test.ts"
+      ],
+      "rules": {
+        "node/no-top-level-await": "off"
+      }
+    },
+    {
+      "files": [
+        "src/run.ts",
+        "test/c.test.ts"
+      ],
+      "rules": {
+        "node/no-process-env": "off",
+        "typescript/strict-void-return": "off"
+      }
+    }
+  ]
 }

@@ -1,0 +1,116 @@
+import type { Checker, ComputRule, Site } from "#src/typing/elaboration.ts";
+import type { MatchCase, Pattern, Type } from "#src/syntax.ts";
+import { combineDemands, noDemand } from "#src/effects/demand.ts";
+import { element, fail } from "#src/diagnostic.ts";
+import { requireLinear, usage } from "#src/linearity/usage.ts";
+import type { Aliases } from "#src/types/declarations.ts";
+import type { EffectDemand } from "#src/effects/demand.ts";
+import type { TypedMatchCase } from "#src/typing/typed.ts";
+import { isNever } from "#src/typing/elaboration.ts";
+import { normalize } from "#src/types/normalize.ts";
+import { requireAssignable } from "#src/types/equivalence.ts";
+
+// One alternative of the scrutinee's type, by its position among the alternatives.
+interface Variant {
+  readonly type: Type;
+  readonly index: number;
+}
+
+// A variant a pattern matches, with the type each pattern name binds there.
+interface PatternMatch {
+  readonly index: number;
+  readonly bindings: Readonly<ReadonlyMap<string, Type>>;
+}
+
+// The cases elaborated so far: the variants they cover and the result type they agree on.
+interface MatchState {
+  readonly covered: Readonly<ReadonlySet<number>>;
+  readonly cases: readonly TypedMatchCase[];
+  readonly result: Type | undefined;
+  readonly demand: EffectDemand;
+}
+
+interface MatchScene {
+  readonly site: Site;
+  readonly variants: readonly Type[];
+  readonly checker: Checker;
+}
+
+type Capture = Extract<Pattern, { readonly kind: "capturePattern" }>;
+
+// A variant matched by a case, then the others it matches, in variant order.
+type Matches = readonly [PatternMatch, ...PatternMatch[]];
+
+// The bindings are owned by this one match attempt; a capture adds to them as the pattern is walked.
+const patternBindings = (aliases: Aliases, pattern: Pattern, variant: Variant): PatternMatch | undefined => {
+  const bindings = new Map<string, Type>();
+  const bind = (capture: Capture, type: Type): boolean => {
+    if (bindings.has(capture.name)) {fail(capture.loc, `duplicate pattern name '${capture.name}'`);}
+    bindings.set(capture.name, type);
+    return true;
+  };
+  const visit = (current: Pattern, target: Type): boolean => {
+    const normalized = normalize(aliases, target);
+    if (current.kind === "capturePattern") {return bind(current, normalized);}
+    if (current.kind === "tagPattern") {return normalized.kind === "tag" && normalized.value === current.value;}
+    if (normalized.kind !== "tuple" || normalized.items.length !== current.items.length) {return false;}
+    return current.items.every((item, itemIndex) => visit(item, element(normalized.items, itemIndex, current.loc)));
+  };
+  return visit(pattern, variant.type) ? { index: variant.index, bindings } : undefined;
+};
+
+// The first case that does not diverge sets the result type; every later one that does not diverge must agree with it.
+const mergedResult = (aliases: Aliases, previous: Type | undefined, body: Pick<MatchCase, "loc"> & { readonly type: Type }): Type => {
+  if (previous === undefined || isNever(previous)) {return body.type;}
+  if (!isNever(body.type)) {requireAssignable(aliases, body, previous);}
+  return previous;
+};
+
+// Each pattern name is a linear value of the case body.
+const checkCaseLinearity = (matchCase: MatchCase, bindings: PatternMatch["bindings"], scene: MatchScene): void => {
+  const bodyUsage = usage(matchCase.body, new Set(scene.checker.environment.functions.keys()));
+  for (const name of bindings.keys()) {requireLinear(name, bodyUsage, matchCase.pattern.loc);}
+};
+
+const matchedVariants = (matchCase: MatchCase, scene: MatchScene): Matches => {
+  const { aliases } = scene.checker.environment;
+  const matches = scene.variants.map((type, index) => patternBindings(aliases, matchCase.pattern, { type: normalize(aliases, type), index })).filter((match) => match !== undefined);
+  const first = matches.at(0);
+  if (first === undefined) {fail(matchCase.pattern.loc, "pattern cannot match the scrutinee type");}
+  return [first, ...matches.slice(1)];
+};
+
+// A case may match several variants; it binds the names of all of them and covers each.
+const elaborateCase = (state: MatchState, matchCase: MatchCase, scene: MatchScene): MatchState => {
+  const { site, checker } = scene;
+  const { aliases } = checker.environment;
+  const matches = matchedVariants(matchCase, scene);
+  const values = new Map([...site.context.values, ...matches.flatMap(({ bindings }) => [...bindings])]);
+  const body = checker.comput(matchCase.body, { context: { ...site.context, values }, hint: site.hint ?? state.result, tail: site.tail });
+  const result = mergedResult(aliases, state.result, { type: body.term.type, loc: matchCase.body.loc });
+  if (!checker.environment.lmir) {checkCaseLinearity(matchCase, matches[0].bindings, scene);}
+  return {
+    covered: new Set([...state.covered, ...matches.map(({ index }) => index)]),
+    cases: [...state.cases, { ...matchCase, body: body.term }],
+    result,
+    demand: combineDemands([state.demand, body.demand]),
+  };
+};
+
+const elaborateCases = (cases: readonly MatchCase[], scene: MatchScene): MatchState => {
+  let state: MatchState = { covered: new Set(), cases: [], result: undefined, demand: noDemand };
+  for (const matchCase of cases) {state = elaborateCase(state, matchCase, scene);}
+  return state;
+};
+
+const elaborateMatch: ComputRule<"match"> = (expression) => (site, checker) => {
+  const scrutinee = checker.value(expression.value, { context: site.context, hint: undefined });
+  const source = normalize(checker.environment.aliases, scrutinee.term.type);
+  const variants = source.kind === "union" ? source.items : [source];
+  const final = elaborateCases(expression.cases, { site, variants, checker });
+  if (final.covered.size !== variants.length) {fail(expression.loc, `non-exhaustive match: covered ${final.covered.size} of ${variants.length} variant(s)`);}
+  if (final.result === undefined) {fail(expression.loc, "match must have at least one case");}
+  return { term: { ...expression, value: scrutinee.term, cases: final.cases, type: final.result }, demand: combineDemands([scrutinee.demand, final.demand]) };
+};
+
+export { elaborateMatch };

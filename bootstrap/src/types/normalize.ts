@@ -1,10 +1,19 @@
+import type { Alias, Aliases } from "#src/types/declarations.ts";
 import type { EffectReference, Loc, Type } from "#src/syntax.ts";
 import { effectRowsOf, substituteEffectRows } from "#src/effects/row.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import type { Alias } from "#src/types/declarations.ts";
 import { substitute } from "#src/types/substitute.ts";
 
-const freshRow = (row: string, used: ReadonlySet<string>): string => {
+// The type arguments a use site supplies to a polymorphic function, and where it supplies them.
+interface Application {
+  readonly typeArguments: readonly Type[];
+  readonly loc: Loc;
+}
+
+// Deeper alias expansion is taken as a cycle through aliases.
+const maxAliasDepth = 64;
+
+const freshRow = (row: string, used: Readonly<ReadonlySet<string>>): string => {
   let index = 0;
   while (used.has(`${row}$${index}`)) {index += 1;}
   return `${row}$${index}`;
@@ -23,31 +32,29 @@ const substituteAliasEffects = (alias: Alias, argument: readonly EffectReference
   return substituteEffectRows(substituteEffectRows(alias.body, renames), new Map(alias.effectParameters.map((parameter) => [parameter, argument])));
 };
 
-export const normalize = (aliases: ReadonlyMap<string, Alias>, type: Type, depth = 0): Type => {
-  if (depth > 64) {fail(type.loc, "type alias expansion is too deep");}
+export const normalize = (aliases: Aliases, type: Type, depth = 0): Type => {
+  if (depth > maxAliasDepth) {fail(type.loc, "type alias expansion is too deep");}
   if (type.kind !== "name") {return type;}
   const alias = aliases.get(type.name);
   if (alias === undefined) {return type;}
-  const substitutions = new Map<string, Type>();
-  alias.parameters.forEach((parameter, index) => substitutions.set(parameter.name, element(type.args, index, type.loc)));
+  const substitutions = new Map(alias.parameters.map((parameter, index) => [parameter.name, element(type.args, index, type.loc)]));
   return normalize(aliases, substitute(substituteAliasEffects(alias, type.effectArgs ?? []), substitutions), depth + 1);
 };
 
-export const instantiate = (aliases: ReadonlyMap<string, Alias>, type: Type, arguments_: readonly Type[], loc: Loc): Type => {
+export const instantiate = (aliases: Aliases, type: Type, application: Application): Type => {
+  const { typeArguments, loc } = application;
   const normalized = normalize(aliases, type);
   if (normalized.kind !== "forall") {
-    if (arguments_.length > 0) {fail(loc, "type arguments were supplied to a non-polymorphic function");}
+    if (typeArguments.length > 0) {fail(loc, "type arguments were supplied to a non-polymorphic function");}
     return normalized;
   }
-  if (normalized.parameters.length !== arguments_.length) {
-    fail(loc, `function expects ${normalized.parameters.length} type argument(s), found ${arguments_.length}`);
+  if (normalized.parameters.length !== typeArguments.length) {
+    fail(loc, `function expects ${normalized.parameters.length} type argument(s), found ${typeArguments.length}`);
   }
-  const substitutions = new Map<string, Type>();
-  normalized.parameters.forEach((parameter, index) => substitutions.set(parameter.name, element(arguments_, index, loc)));
-  return substitute(normalized.body, substitutions);
+  return substitute(normalized.body, new Map(normalized.parameters.map((parameter, index) => [parameter.name, element(typeArguments, index, loc)])));
 };
 
-export const isComputation = (aliases: ReadonlyMap<string, Alias>, type: Type): boolean => {
+export const isComputation = (aliases: Aliases, type: Type): boolean => {
   const normalized = normalize(aliases, type);
   return normalized.kind === "return" || normalized.kind === "function" || normalized.kind === "forall" || normalized.kind === "handler" || normalized.kind === "bundle";
 };

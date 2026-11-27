@@ -1,33 +1,96 @@
-import type { FunctionDeclaration, Program, Type } from "#src/syntax.ts";
-import { capabilityMap, effectRowSet, effectSet, validateEffects } from "#src/effects/reference.ts";
-import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
-import { requireLinear, usage } from "#src/linearity/usage.ts";
-import { validateSsaNames } from "#src/scope/ssa.ts";
-import { fail } from "#src/diagnostic.ts";
-import { isComputation } from "#src/types/normalize.ts";
+import type { CapabilityDeclaration, Declaration, FunctionDeclaration, Program, Type, TypeDeclaration } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
-import { createEnvironment } from "#src/typing/context.ts";
-import { includeRowRequirements } from "#src/effects/row.ts";
-import { validateCapabilityEntries, validateType, validateTypeParameters, validateValueType } from "#src/types/validate.ts";
-import { check_c } from "#src/typing/infer.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
+import { capabilityMap, effectRowSet, effectSet } from "#src/effects/reference.ts";
+import { validateCapabilityEntries, validateType, validateTypeParameters } from "#src/types/validate.ts";
+import { checkerFor } from "#src/typing/infer.ts";
+import { elaborateFunctionBody } from "#src/typing/function-body.ts";
+import { fail } from "#src/diagnostic.ts";
+import { validateSignature } from "#src/typing/function.ts";
+import { validateSsaNames } from "#src/scope/ssa.ts";
 
-const checkFunction = (environment: Environment, declaration: FunctionDeclaration): TypedFunctionDeclaration => {
-  const types = new Set(declaration.typeParameters.map(({ name }) => name));
-  validateEffects(environment.capabilities, declaration.effects);
-  const capabilityVariables = new Set(capabilityMap(declaration.effects).keys());
-  for (const parameter of declaration.parameters) {validateValueType(environment.aliases, environment.capabilities, parameter.type, types, capabilityVariables, "function parameters must be value types");}
-  validateType(environment.aliases, environment.capabilities, declaration.result, types, capabilityVariables);
-  if (!isComputation(environment.aliases, declaration.result)) {fail(declaration.result.loc, "a function result must be a computation type");}
-  // A global function name is a value of thunk type; only a callee name forces it implicitly.
-  const globals = new Map<string, Type>([...environment.functions].map(([name, signature]) => [name, { kind: "thunk", effects: [], computation: signature, captures: [], loc: signature.loc }]));
+type Declarations = Pick<Environment, "aliases" | "capabilities">;
+
+interface CheckedFunction {
+  readonly declaration: TypedFunctionDeclaration;
+  readonly signature: Type;
+}
+
+const isTypeDeclaration = (declaration: Declaration): declaration is TypeDeclaration => declaration.kind === "typeDeclaration";
+
+const isCapabilityDeclaration = (declaration: Declaration): declaration is CapabilityDeclaration => declaration.kind === "capabilityDeclaration";
+
+const isFunctionDeclaration = (declaration: Declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration";
+
+// Type and capability names are checked in program order, so the first duplicate of either kind is the one reported.
+const requireUniqueTypesAndCapabilities = (declarations: readonly Declaration[]): void => {
+  const seen = new Set<string>();
+  for (const declaration of declarations.filter((candidate) => !isFunctionDeclaration(candidate))) {
+    const key = `${declaration.kind}:${declaration.name}`;
+    if (seen.has(key)) {fail(declaration.loc, `duplicate ${isTypeDeclaration(declaration) ? "type" : "capability"} '${declaration.name}'`);}
+    seen.add(key);
+    if (isTypeDeclaration(declaration)) {validateTypeParameters(declaration.parameters);}
+  }
+};
+
+const collectDeclarations = (program: Program): Declarations => {
+  requireUniqueTypesAndCapabilities(program.declarations);
+  return {
+    aliases: new Map(program.declarations.filter((declaration) => isTypeDeclaration(declaration)).map(({ name, parameters, effectParameters, body }) => [name, { parameters, effectParameters, body }])),
+    capabilities: new Map(program.declarations.filter((declaration) => isCapabilityDeclaration(declaration)).map(({ name, entries }) => [name, entries])),
+  };
+};
+
+// A function's type as written, before its body adds the capabilities it takes from effect rows.
+const signatureOf = (declaration: FunctionDeclaration): Type => {
+  const signature: Type = { kind: "function", effects: declaration.effects, parameters: declaration.parameters.map(({ type }) => type), result: declaration.result, loc: declaration.loc };
+  return declaration.typeParameters.length === 0 ? signature : { kind: "forall", parameters: declaration.typeParameters, body: signature, loc: declaration.loc };
+};
+
+const declaredSignatures = (functions: readonly FunctionDeclaration[]): Readonly<ReadonlyMap<string, Type>> => {
+  const signatures = new Map<string, Type>();
+  for (const declaration of functions) {
+    if (signatures.has(declaration.name)) {fail(declaration.loc, `duplicate function '${declaration.name}'`);}
+    validateTypeParameters(declaration.typeParameters);
+    signatures.set(declaration.name, signatureOf(declaration));
+  }
+  return signatures;
+};
+
+// Alias bodies and capability operations may name only the alias's own type parameters.
+const validateDeclarationBodies = (declarations: Declarations, program: Program): void => {
+  const noVariables = new Set<string>();
+  for (const declaration of program.declarations) {
+    if (isTypeDeclaration(declaration)) {
+      validateType({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables }, declaration.body);
+    } else if (isCapabilityDeclaration(declaration)) {
+      validateCapabilityEntries({ ...declarations, variables: noVariables, capabilityVariables: noVariables }, declaration.entries);
+    }
+  }
+};
+
+// A global function name is a value of thunk type; only a callee name forces it implicitly.
+const globalsOf = (environment: Environment): Readonly<ReadonlyMap<string, Type>> => {
+  const globals = new Map<string, Type>();
+  for (const [name, signature] of environment.functions) {globals.set(name, { kind: "thunk", effects: [], computation: signature, captures: [], loc: signature.loc });}
+  return globals;
+};
+
+const parameterValues = (declaration: FunctionDeclaration, globals: Readonly<ReadonlyMap<string, Type>>): Readonly<ReadonlyMap<string, Type>> => {
   const values = new Map(globals);
   for (const parameter of declaration.parameters) {
     if (values.has(parameter.name)) {fail(parameter.loc, `duplicate parameter '${parameter.name}'`);}
     values.set(parameter.name, parameter.type);
   }
+  return values;
+};
+
+const checkFunction = (environment: Environment, declaration: FunctionDeclaration): CheckedFunction => {
+  const types = new Set(declaration.typeParameters.map(({ name }) => name));
+  validateSignature(environment, declaration, types);
+  const globals = globalsOf(environment);
   const context: CheckContext = {
-    values,
+    values: parameterValues(declaration, globals),
     globals,
     types,
     joins: new Map(),
@@ -35,75 +98,50 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
     allowFunctionAbort: false,
     effects: effectSet(declaration.effects),
     effectRows: effectRowSet(declaration.effects),
-    rowRequirements: new Set(),
     capabilities: capabilityMap(declaration.effects),
+    handledEffects: new Set(),
   };
-  const body = check_c(environment, declaration.body, context, declaration.result, true);
-  if (!environment.lmir) {
-    const bodyUsage = usage(declaration.body, new Set(environment.functions.keys()));
-    for (const parameter of declaration.parameters) {requireLinear(parameter.name, bodyUsage, parameter.loc);}
-    checkConsumptionOrder(declaration.body, declaration.parameters.map(({ name }) => name), new Set(environment.functions.keys()));
-  }
-  const effects = includeRowRequirements(declaration.effects, context.rowRequirements, declaration.loc);
-  const signature: Type = {
-    kind: "function",
-    effects,
-    parameters: declaration.parameters.map((parameter) => parameter.type),
-    result: declaration.result,
-    loc: declaration.loc,
-  };
-  environment.functions.set(declaration.name, declaration.typeParameters.length === 0
-    ? signature
-    : { kind: "forall", parameters: declaration.typeParameters, body: signature, loc: declaration.loc });
-  return { ...declaration, body };
+  const elaborated = elaborateFunctionBody(declaration, context, checkerFor(environment));
+  return { declaration: { ...declaration, body: elaborated.term.body }, signature: elaborated.term.type };
 };
 
-const checkProgram = (environment: Environment, program: Program): TypedProgram => {
-  for (const declaration of program.declarations) {
-    if (declaration.kind === "typeDeclaration") {
-      if (environment.aliases.has(declaration.name)) {fail(declaration.loc, `duplicate type '${declaration.name}'`);}
-      validateTypeParameters(declaration.parameters);
-      environment.aliases.set(declaration.name, { parameters: declaration.parameters, effectParameters: declaration.effectParameters, body: declaration.body });
-    } else if (declaration.kind === "capabilityDeclaration") {
-      if (environment.capabilities.has(declaration.name)) {fail(declaration.loc, `duplicate capability '${declaration.name}'`);}
-      environment.capabilities.set(declaration.name, declaration.entries);
-    }
+interface Pass {
+  readonly functions: Readonly<ReadonlyMap<string, Type>>;
+  readonly typed: Readonly<ReadonlyMap<FunctionDeclaration, TypedFunctionDeclaration>>;
+}
+
+// Each function is checked against the signatures settled so far, its own included once it is checked.
+const checkPass = (environment: Environment, functions: readonly FunctionDeclaration[]): Pass => {
+  const signatures = new Map(environment.functions);
+  const typed = new Map<FunctionDeclaration, TypedFunctionDeclaration>();
+  for (const declaration of functions) {
+    const checked = checkFunction({ ...environment, functions: signatures }, declaration);
+    signatures.set(declaration.name, checked.signature);
+    typed.set(declaration, checked.declaration);
   }
-  for (const declaration of program.declarations) {
-    if (declaration.kind !== "functionDeclaration") {continue;}
-    if (environment.functions.has(declaration.name)) {fail(declaration.loc, `duplicate function '${declaration.name}'`);}
-    validateTypeParameters(declaration.typeParameters);
-    const signature: Type = {
-      kind: "function",
-      effects: declaration.effects,
-      parameters: declaration.parameters.map((parameter) => parameter.type),
-      result: declaration.result,
-      loc: declaration.loc,
-    };
-    environment.functions.set(declaration.name, declaration.typeParameters.length === 0
-      ? signature
-      : { kind: "forall", parameters: declaration.typeParameters, body: signature, loc: declaration.loc });
-  }
-  for (const declaration of program.declarations) {
-    if (declaration.kind === "typeDeclaration") {
-      validateType(environment.aliases, environment.capabilities, declaration.body, new Set(declaration.parameters.map(({ name }) => name)));
-    } else if (declaration.kind === "capabilityDeclaration") {
-      validateCapabilityEntries(environment.aliases, environment.capabilities, declaration.entries, new Set());
-    }
-  }
-  const functions = program.declarations.filter((declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration");
-  if (!environment.lmir) {
-    const globals = new Set(environment.functions.keys());
+  return { functions: signatures, typed };
+};
+
+// Effect rows settle over repeated passes; the last pass elaborates against the settled signatures.
+const checkFunctions = (environment: Environment, functions: readonly FunctionDeclaration[]): Pass["typed"] => {
+  let pass: Pass = { functions: environment.functions, typed: new Map() };
+  for (let count = 0; count <= functions.length; count += 1) {pass = checkPass({ ...environment, functions: pass.functions }, functions);}
+  return pass.typed;
+};
+
+const checkProgram = (lmir: boolean, program: Program): TypedProgram => {
+  const declarations = collectDeclarations(program);
+  const functions = program.declarations.filter((declaration) => isFunctionDeclaration(declaration));
+  const signatures = declaredSignatures(functions);
+  validateDeclarationBodies(declarations, program);
+  if (!lmir) {
+    const globals = new Set(signatures.keys());
     for (const declaration of functions) {validateSsaNames(declaration, globals);}
   }
-  // Effect rows settle over repeated passes; the last pass elaborates against the settled signatures.
-  let typed = new Map<FunctionDeclaration, TypedFunctionDeclaration>();
-  for (let pass = 0; pass <= functions.length; pass += 1) {
-    typed = new Map(functions.map((declaration) => [declaration, checkFunction(environment, declaration)]));
-  }
+  const typed = checkFunctions({ ...declarations, functions: signatures, lmir }, functions);
   return {
     declarations: program.declarations.map((declaration) => {
-      if (declaration.kind !== "functionDeclaration") {return declaration;}
+      if (!isFunctionDeclaration(declaration)) {return declaration;}
       const checked = typed.get(declaration);
       if (checked === undefined) {throw new Error(`internal error: function '${declaration.name}' was not checked`);}
       return checked;
@@ -111,5 +149,5 @@ const checkProgram = (environment: Environment, program: Program): TypedProgram 
   };
 };
 
-export const check = (program: Program): TypedProgram => checkProgram(createEnvironment(false), program);
-export const checkLmir = (program: Program): TypedProgram => checkProgram(createEnvironment(true), program);
+export const check = (program: Program): TypedProgram => checkProgram(false, program);
+export const checkLmir = (program: Program): TypedProgram => checkProgram(true, program);

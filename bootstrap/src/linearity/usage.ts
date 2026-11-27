@@ -1,57 +1,88 @@
-import type { Comput, Loc, Value } from "#src/syntax.ts";
-import { fail } from "#src/diagnostic.ts";
+import type { Cases, Comput, Loc, Value } from "#src/syntax.ts";
 import { childrenOf, patternNames } from "#src/scope/traverse.ts";
+import { dispatch } from "#src/syntax.ts";
+import { fail } from "#src/diagnostic.ts";
 
-export const requireLinear = (name: string, counts: ReadonlyMap<string, number>, loc: Loc): void => {
+type Term = Value | Comput;
+type Globals = Readonly<ReadonlySet<string>>;
+type Counts = Readonly<ReadonlyMap<string, number>>;
+type UsageOf = (expression: Term, globals: Globals) => Map<string, number>;
+// A node's use counts, given the names that are not linear values and the counter for its children.
+type Count = (globals: Globals, usage: UsageOf) => Map<string, number>;
+
+const requireLinear = (name: string, counts: Counts, loc: Loc): void => {
   const count = counts.get(name) ?? 0;
   if (count > 1) {fail(loc, `linear value '${name}' must be consumed exactly once, found ${count} uses`);}
 };
 
-export const usage = (expression: Value | Comput, globals: ReadonlySet<string>): Map<string, number> => {
-  const merge = (...maps: readonly ReadonlyMap<string, number>[]): Map<string, number> => {
-    const result = new Map<string, number>();
-    for (const map of maps) {for (const [name, count] of map) {result.set(name, (result.get(name) ?? 0) + count);}}
-    return result;
-  };
-  switch (expression.kind) {
-    case "name": { return globals.has(expression.name) ? new Map() : new Map([[expression.name, 1]]);
-    }
-    case "tag": { return new Map();
-    }
-    case "dup": {
-      if (expression.value.kind !== "name") {fail(expression.loc, "dup requires a linear variable name");}
-      return new Map();
-    }
-    case "let": {
-      const body = usage(expression.body, globals);
-      if (expression.name !== "_") {requireLinear(expression.name, body, expression.loc);}
-      body.delete(expression.name);
-      return merge(usage(expression.value, globals), body);
-    }
-    case "match": {
-      const branches = expression.cases.map((matchCase) => {
-        const branchUsage = usage(matchCase.body, globals);
-        for (const name of patternNames(matchCase.pattern)) {branchUsage.delete(name);}
-        return branchUsage;
-      });
-      const first = branches[0] ?? new Map();
-      for (const branch of branches.slice(1)) {
-        const names = new Set([...first.keys(), ...branch.keys()]);
-        for (const name of names) {if ((first.get(name) ?? 0) !== (branch.get(name) ?? 0)) {
-          fail(expression.loc, `linear value '${name}' is never consumed`);
-        }}
-      }
-      return merge(usage(expression.value, globals), first);
-    }
-    case "tuple": case "thunk": case "roll": case "unroll": case "force": case "return": case "drop": case "assertValue": case "assertComput": case "call":
-    case "perform": case "bundleAccess": case "bundle": case "handler": case "function": case "join": case "jump": case "with": case "abort": {
-      // A join name is treated as a value global inside both join children.
-      return merge(...childrenOf(expression).map((child) => {
-        const childGlobals = child.binds.joins.length === 0 ? globals : new Set([...globals, ...child.binds.joins.map((binder) => binder.name)]);
-        const childUsage = usage(child.node, childGlobals);
-        for (const binder of child.binds.values) {childUsage.delete(binder.name);}
-        return childUsage;
-      }));
+const merge = (...maps: readonly Counts[]): Map<string, number> => {
+  const result = new Map<string, number>();
+  for (const map of maps) {for (const [name, count] of map) {result.set(name, (result.get(name) ?? 0) + count);}}
+  return result;
+};
+
+const without = (counts: Counts, names: readonly string[]): Map<string, number> => {
+  const result = new Map(counts);
+  for (const name of names) {result.delete(name);}
+  return result;
+};
+
+// Every match branch must consume the same linear values the same number of times.
+const requireSameUsage = (branches: readonly Counts[], loc: Loc): void => {
+  const [first = new Map<string, number>(), ...rest] = branches;
+  for (const branch of rest) {
+    for (const name of new Set([...first.keys(), ...branch.keys()])) {
+      if ((first.get(name) ?? 0) !== (branch.get(name) ?? 0)) {fail(loc, `linear value '${name}' is never consumed`);}
     }
   }
 };
+
+const none = (): Count => () => new Map<string, number>();
+
+// A join name is treated as a value global inside both join children.
+const childrenUsage = (expression: Term): Count => (globals, usage) => merge(...childrenOf(expression).map((child) => {
+  const childGlobals = child.binds.joins.length === 0 ? globals : new Set([...globals, ...child.binds.joins.map((binder) => binder.name)]);
+  return without(usage(child.node, childGlobals), child.binds.values.map((binder) => binder.name));
+}));
+
+const usageCases: Cases<Term, Count> = {
+  name: (expression) => (globals) => globals.has(expression.name) ? new Map<string, number>() : new Map([[expression.name, 1]]),
+  tag: none,
+  dup: (expression) => () => {
+    if (expression.value.kind !== "name") {fail(expression.loc, "dup requires a linear variable name");}
+    return new Map<string, number>();
+  },
+  let: (expression) => (globals, usage) => {
+    const body = usage(expression.body, globals);
+    if (expression.name !== "_") {requireLinear(expression.name, body, expression.loc);}
+    return merge(usage(expression.value, globals), without(body, [expression.name]));
+  },
+  match: (expression) => (globals, usage) => {
+    const branches = expression.cases.map((matchCase) => without(usage(matchCase.body, globals), patternNames(matchCase.pattern)));
+    requireSameUsage(branches, expression.loc);
+    return merge(usage(expression.value, globals), branches[0] ?? new Map<string, number>());
+  },
+  tuple: childrenUsage,
+  thunk: childrenUsage,
+  roll: childrenUsage,
+  unroll: childrenUsage,
+  force: childrenUsage,
+  return: childrenUsage,
+  drop: childrenUsage,
+  assertValue: childrenUsage,
+  assertComput: childrenUsage,
+  call: childrenUsage,
+  perform: childrenUsage,
+  bundleAccess: childrenUsage,
+  bundle: childrenUsage,
+  handler: childrenUsage,
+  function: childrenUsage,
+  join: childrenUsage,
+  jump: childrenUsage,
+  with: childrenUsage,
+  abort: childrenUsage,
+};
+
+export const usage: UsageOf = (expression, globals) => dispatch(expression, usageCases)(globals, usage);
+
+export { requireLinear };

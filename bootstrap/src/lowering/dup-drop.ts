@@ -1,60 +1,73 @@
-import type { Comput, Loc, Value } from "#src/syntax.ts";
+import type { Cases, Comput, Loc, Value } from "#src/syntax.ts";
+import { computChild, mapComputChildren, mapValueChildren, renameFreeValue, freeNames as scopeFreeNames } from "#src/scope/traverse.ts";
 import type { Mapper } from "#src/scope/traverse.ts";
-import { mapComputChildren, mapValueChildren, renameFreeValue, freeNames as scopeFreeNames } from "#src/scope/traverse.ts";
+import { dispatch } from "#src/syntax.ts";
 
+type Term = Value | Comput;
+type Of<Kind extends Term["kind"]> = Extract<Term, { kind: Kind }>;
 interface Copy { readonly copy: string; readonly loc: Loc }
+// A rebuilt node and the copies its value slots took, which the nearest enclosing computation binds before it runs.
+interface Hoisted<Node> { readonly node: Node; readonly copies: readonly Copy[] }
 
-const capturedBy = (current: Extract<Value | Comput, { kind: "thunk" | "function" }>, name: string): boolean =>
+// One managed name's pass: the name, the fresh-name supply, its use counter, and the two mutually recursive rewrites.
+interface Pass {
+  readonly name: string;
+  readonly fresh: () => string;
+  readonly uses: (node: Term) => number;
+  readonly value: (node: Value, after: number) => Hoisted<Value>;
+  readonly comput: (node: Comput, after: number) => Comput;
+}
+// Where a node sits in its name's pass: how many uses of the name run after it.
+interface Position { readonly pass: Pass; readonly after: number }
+
+const capturedBy = (current: Of<"thunk" | "function">, name: string): boolean =>
   scopeFreeNames(current.body, { values: current.kind === "function" ? current.parameters.map((parameter) => parameter.name) : [] }).values.includes(name);
 
-const count = (current: Value | Comput, name: string): number => {
-  const sum = (items: readonly (Value | Comput)[]): number => items.reduce((total, item) => total + count(item, name), 0);
-  switch (current.kind) {
-    case "name": { return current.name === name ? 1 : 0;
-    }
-    case "tag": case "dup": { return 0;}
-    case "thunk": case "function": { return capturedBy(current, name) ? 1 : 0;}
-    case "roll": case "unroll": case "force": case "return": case "drop": case "assertValue": case "assertComput": case "abort": { return count(current.value, name);}
-    case "tuple": { return sum(current.items);
-    }
-    case "call": { return count(current.callee, name) + sum(current.arguments);
-    }
-    case "perform": case "jump": { return sum(current.arguments);}
-    case "bundleAccess": { return count(current.bundle, name);
-    }
-    case "bundle": { return sum(current.entries.map((entry) => entry.value));
-    }
-    case "handler": { return sum(current.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)));
-    }
-    case "let": { return count(current.value, name) + count(current.body, name);
-    }
-    case "match": { return count(current.value, name) + Math.max(0, ...current.cases.map((matchCase) => count(matchCase.body, name)));
-    }
-    case "join": { return count(current.joinBody, name) + count(current.body, name);
-    }
-    case "with": { return count(current.handler, name) + count(current.body, name);
-    }
-  }
+interface Counting { readonly name: string; readonly count: (node: Term) => number }
+type Count = (counting: Counting) => number;
+
+const sum = (items: readonly Term[], counting: Counting): number => items.reduce((total, item) => total + counting.count(item), 0);
+const countNone = (): Count => () => 0;
+const countCaptured = (node: Of<"thunk" | "function">): Count => ({ name }) => capturedBy(node, name) ? 1 : 0;
+const countValue = (node: Of<"roll" | "unroll" | "force" | "return" | "drop" | "assertValue" | "assertComput" | "abort">): Count => (counting) => counting.count(node.value);
+const countArguments = (node: Of<"perform" | "jump">): Count => (counting) => sum(node.arguments, counting);
+
+// A match counts its most demanding branch, since only one branch runs.
+const countCases: Cases<Term, Count> = {
+  name: (node) => ({ name }) => node.name === name ? 1 : 0,
+  tag: countNone,
+  dup: countNone,
+  thunk: countCaptured,
+  function: countCaptured,
+  roll: countValue,
+  unroll: countValue,
+  force: countValue,
+  return: countValue,
+  drop: countValue,
+  assertValue: countValue,
+  assertComput: countValue,
+  abort: countValue,
+  tuple: (node) => (counting) => sum(node.items, counting),
+  call: (node) => (counting) => counting.count(node.callee) + sum(node.arguments, counting),
+  perform: countArguments,
+  jump: countArguments,
+  bundleAccess: (node) => (counting) => counting.count(node.bundle),
+  bundle: (node) => (counting) => sum(node.entries.map((entry) => entry.value), counting),
+  handler: (node) => (counting) => sum(node.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)), counting),
+  let: (node) => (counting) => counting.count(node.value) + counting.count(node.body),
+  match: (node) => (counting) => counting.count(node.value) + Math.max(0, ...node.cases.map((matchCase) => counting.count(matchCase.body))),
+  join: (node) => (counting) => counting.count(node.joinBody) + counting.count(node.body),
+  with: (node) => (counting) => counting.count(node.handler) + counting.count(node.body),
 };
 
-const dupLet = (name: string, copy: string, loc: Loc, body: Comput): Comput => ({ kind: "let", name: copy, value: { kind: "dup", value: { kind: "name", name, loc }, loc }, body, loc });
-
-const list = <Item extends Value | Comput>(items: readonly Item[], name: string, after: number, each: (item: Item, itemAfter: number) => Item): Item[] =>
-  items.map((item, index) => each(item, after + items.slice(index + 1).reduce((total, later) => total + count(later, name), 0)));
-
-const bindCopies = (name: string, copies: readonly Copy[], node: Comput): Comput => {
-  let result = node;
-  for (const { copy, loc } of copies.toReversed()) {result = dupLet(name, copy, loc, result);}
-  return result;
+const usesOf = (name: string): ((node: Term) => number) => {
+  const counting: Counting = { name, count: (node) => dispatch(node, countCases)(counting) };
+  return counting.count;
 };
 
-type CopyLet = Extract<Comput, { kind: "let" }> & { readonly value: Extract<Comput, { kind: "dup" }> };
-const isCopyLet = (node: Comput): node is CopyLet => node.kind === "let" && node.value.kind === "dup";
-const compareLoc = (left: Loc, right: Loc): number => left.line - right.line || left.column - right.column;
+const dupLet = (name: string, { copy, loc }: Copy, body: Comput): Comput => ({ kind: "let", name: copy, value: { kind: "dup", value: { kind: "name", name, loc }, loc }, body, loc });
 
-export const freeNames = (expression: Value | Comput, globals: ReadonlySet<string>, bound: ReadonlySet<string> = new Set<string>()): Set<string> => new Set(scopeFreeNames(expression, { values: bound }).values.filter((name) => !globals.has(name)));
-
-export const sequenceDrop = (body: Comput, name: string): Comput => ({
+const sequenceDrop = (body: Comput, name: string): Comput => ({
   kind: "let",
   name: "_",
   value: { kind: "drop", value: { kind: "name", name, loc: body.loc }, loc: body.loc },
@@ -62,105 +75,177 @@ export const sequenceDrop = (body: Comput, name: string): Comput => ({
   loc: body.loc,
 });
 
+const kept = <Node>(node: Node): Hoisted<Node> => ({ node, copies: [] });
+
+// Each item runs before its later siblings, so their uses count as after it.
+const afterEach = <Item extends Term, Out>(items: readonly Item[], position: Position, each: (item: Item, after: number) => Out): Out[] =>
+  items.map((item, index) => each(item, position.after + sum(items.slice(index + 1), { name: position.pass.name, count: position.pass.uses })));
+
+const gathered = (hoisted: readonly Hoisted<Value>[]): Hoisted<Value[]> => ({ node: hoisted.map((item) => item.node), copies: hoisted.flatMap((item) => item.copies) });
+
+const bindCopies = (name: string, hoisted: Hoisted<Comput>): Comput => {
+  let result = hoisted.node;
+  for (const copy of hoisted.copies.toReversed()) {result = dupLet(name, copy, result);}
+  return result;
+};
+
+type HoistValue = (position: Position) => Hoisted<Value>;
+
+const hoistWrapped = (node: Of<"roll" | "unroll" | "assertValue">): HoistValue => ({ pass, after }) => {
+  const inner = pass.value(node.value, after);
+  return { node: { ...node, value: inner.node }, copies: inner.copies };
+};
+
+// A use that is not the last takes a copy; the last use takes the name itself.
+const valueCases: Cases<Value, HoistValue> = {
+  name: (node) => ({ pass, after }) => {
+    if (node.name !== pass.name || after === 0) {return kept(node);}
+    const copy = pass.fresh();
+    return { node: { ...node, name: copy }, copies: [{ copy, loc: node.loc }] };
+  },
+  tag: (node) => () => kept(node),
+  thunk: (node) => ({ pass, after }) => {
+    if (after === 0 || !capturedBy(node, pass.name)) {return kept(node);}
+    const copy = pass.fresh();
+    return { node: { ...node, body: renameFreeValue(node.body, pass.name, copy) }, copies: [{ copy, loc: node.loc }] };
+  },
+  roll: hoistWrapped,
+  unroll: hoistWrapped,
+  assertValue: hoistWrapped,
+  tuple: (node) => (position) => {
+    const items = gathered(afterEach(node.items, position, position.pass.value));
+    return { node: { ...node, items: items.node }, copies: items.copies };
+  },
+};
+
+type HoistComput = (position: Position) => Hoisted<Comput>;
+
+const hoistValueSlot = (node: Of<"force" | "return" | "drop" | "abort">): HoistComput => ({ pass, after }) => {
+  const value = pass.value(node.value, after);
+  return { node: { ...node, value: value.node }, copies: value.copies };
+};
+
+const hoistArguments = (node: Of<"perform" | "jump">): HoistComput => (position) => {
+  const values = gathered(afterEach(node.arguments, position, position.pass.value));
+  return { node: { ...node, arguments: values.node }, copies: values.copies };
+};
+
+const hoistCall = (node: Of<"call">): HoistComput => (position) => {
+  const { pass, after } = position;
+  // A name callee is a global function, never a managed local.
+  const callee = node.callee.kind === "name" ? node.callee : pass.comput(node.callee, after + sum(node.arguments, { name: pass.name, count: pass.uses }));
+  const values = gathered(afterEach(node.arguments, position, pass.value));
+  return { node: { ...node, callee, arguments: values.node }, copies: values.copies };
+};
+
+const hoistFunction = (node: Of<"function">): HoistComput => ({ pass, after }) => {
+  if (!capturedBy(node, pass.name) || after === 0) {return kept(node);}
+  const copy = pass.fresh();
+  return kept(dupLet(pass.name, { copy, loc: node.loc }, { ...node, body: renameFreeValue(node.body, pass.name, copy) }));
+};
+
+const hoistHandler = (node: Of<"handler">): HoistComput => (position) => {
+  const values = afterEach(node.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)), position, position.pass.comput);
+  // Each capability's entries sit in the flattened list after the entries of the capabilities before it.
+  const capabilities = node.capabilities.map((capability, capabilityIndex) => {
+    const offset = node.capabilities.slice(0, capabilityIndex).reduce((total, earlier) => total + earlier.entries.length, 0);
+    return { ...capability, entries: capability.entries.map((entry, index) => ({ ...entry, value: values[offset + index] ?? entry.value })) };
+  });
+  return kept({ ...node, capabilities });
+};
+
+// A branch that never uses the name, when another branch does, drops it on entry.
+const hoistMatch = (node: Of<"match">): HoistComput => ({ pass, after }) => {
+  const branchMaximum = Math.max(0, ...node.cases.map((matchCase) => pass.uses(matchCase.body)));
+  const value = pass.value(node.value, after + branchMaximum);
+  const cases = node.cases.map((matchCase) => {
+    const body = pass.uses(matchCase.body) === 0 && after === 0 && branchMaximum > 0 ? sequenceDrop(matchCase.body, pass.name) : pass.comput(matchCase.body, after);
+    return { ...matchCase, body };
+  });
+  return { node: { ...node, value: value.node, cases }, copies: value.copies };
+};
+
+const computCases: Cases<Comput, HoistComput> = {
+  dup: (node) => () => kept(node),
+  function: hoistFunction,
+  force: hoistValueSlot,
+  return: hoistValueSlot,
+  drop: hoistValueSlot,
+  abort: hoistValueSlot,
+  assertComput: (node) => ({ pass, after }) => kept({ ...node, value: pass.comput(node.value, after) }),
+  call: hoistCall,
+  perform: hoistArguments,
+  jump: hoistArguments,
+  bundleAccess: (node) => ({ pass, after }) => kept({ ...node, bundle: pass.comput(node.bundle, after) }),
+  bundle: (node) => (position) => {
+    const values = afterEach(node.entries.map((entry) => entry.value), position, position.pass.comput);
+    return kept({ ...node, entries: node.entries.map((entry, index) => ({ ...entry, value: values[index] ?? entry.value })) });
+  },
+  handler: hoistHandler,
+  let: (node) => ({ pass, after }) => kept({ ...node, value: pass.comput(node.value, after + pass.uses(node.body)), body: pass.comput(node.body, after) }),
+  match: hoistMatch,
+  join: (node) => ({ pass, after }) => kept({ ...node, joinBody: pass.comput(node.joinBody, after + pass.uses(node.body)), body: pass.comput(node.body, after) }),
+  with: (node) => ({ pass, after }) => kept({ ...node, handler: pass.comput(node.handler, after + pass.uses(node.body)), body: pass.comput(node.body, after) }),
+};
+
+const passFor = (name: string, fresh: () => string): Pass => {
+  const pass: Pass = {
+    name,
+    fresh,
+    uses: usesOf(name),
+    value: (node, after) => dispatch(node, valueCases)({ pass, after }),
+    comput: (node, after) => bindCopies(name, dispatch(node, computCases)({ pass, after })),
+  };
+  return pass;
+};
+
+const freeNames = (expression: Term, globals: Readonly<ReadonlySet<string>>, bound: Readonly<ReadonlySet<string>> = new Set<string>()): Set<string> => new Set(scopeFreeNames(expression, { values: bound }).values.filter((name) => !globals.has(name)));
+
 // A let is a computation, so copies made inside a value are bound by the nearest enclosing computation, before it runs.
-export const manage = (expression: Comput, names: readonly string[], fresh: () => string): Comput => {
-  const transformValue = (current: Value, name: string, after: number, copies: Copy[]): Value => {
-    switch (current.kind) {
-      case "name": {
-        if (current.name !== name || after === 0) {return current;}
-        const copy = fresh();
-        copies.push({ copy, loc: current.loc });
-        return { ...current, name: copy };
-      }
-      case "tag": { return current;}
-      case "thunk": {
-        if (after === 0 || !capturedBy(current, name)) {return current;}
-        const copy = fresh();
-        copies.push({ copy, loc: current.loc });
-        return { ...current, body: renameFreeValue(current.body, name, copy) };
-      }
-      case "roll": case "unroll": case "assertValue": { return { ...current, value: transformValue(current.value, name, after, copies) };}
-      case "tuple": { return { ...current, items: list(current.items, name, after, (item, itemAfter) => transformValue(item, name, itemAfter, copies)) };
-      }
-    }
-  };
-  const transform = (current: Comput, name: string, after: number): Comput => {
-    const copies: Copy[] = [];
-    const value = (child: Value, childAfter: number): Value => transformValue(child, name, childAfter, copies);
-    const computation = (child: Comput, childAfter: number): Comput => transform(child, name, childAfter);
-    const node = ((): Comput => {
-      switch (current.kind) {
-        case "dup": { return current;}
-        case "function": {
-          if (!capturedBy(current, name) || after === 0) {return current;}
-          const copy = fresh();
-          return dupLet(name, copy, current.loc, { ...current, body: renameFreeValue(current.body, name, copy) });
-        }
-        case "force": case "return": case "drop": case "abort": { return { ...current, value: value(current.value, after) };}
-        case "assertComput": { return { ...current, value: computation(current.value, after) };}
-        case "call": {
-          // A name callee is a global function, never a managed local.
-          const callee = current.callee.kind === "name" ? current.callee : computation(current.callee, after + current.arguments.reduce((total, argument) => total + count(argument, name), 0));
-          return { ...current, callee, arguments: list(current.arguments, name, after, value) };
-        }
-        case "perform": case "jump": { return { ...current, arguments: list(current.arguments, name, after, value) };}
-        case "bundleAccess": { return { ...current, bundle: computation(current.bundle, after) };
-        }
-        case "bundle": {
-          const values = list(current.entries.map((entry) => entry.value), name, after, computation);
-          return { ...current, entries: current.entries.map((entry, index) => ({ ...entry, value: values[index] ?? entry.value })) };
-        }
-        case "handler": {
-          const entries = current.capabilities.flatMap((capability) => capability.entries);
-          const values = list(entries.map((entry) => entry.value), name, after, computation);
-          let index = 0;
-          return { ...current, capabilities: current.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: values[index++] ?? entry.value })) })) };
-        }
-        case "let": { return { ...current, value: computation(current.value, after + count(current.body, name)), body: computation(current.body, after) };
-        }
-        case "match": {
-          const branchMaximum = Math.max(0, ...current.cases.map((matchCase) => count(matchCase.body, name)));
-          return {
-            ...current,
-            value: value(current.value, after + branchMaximum),
-            cases: current.cases.map((matchCase) => {
-              const uses = count(matchCase.body, name);
-              const body = uses === 0 && after === 0 && branchMaximum > 0 ? sequenceDrop(matchCase.body, name) : computation(matchCase.body, after);
-              return { ...matchCase, body };
-            }),
-          };
-        }
-        case "join": { return { ...current, joinBody: computation(current.joinBody, after + count(current.body, name)), body: computation(current.body, after) };
-        }
-        case "with": { return { ...current, handler: computation(current.handler, after + count(current.body, name)), body: computation(current.body, after) };
-        }
-      }
-    })();
-    return bindCopies(name, copies, node);
-  };
+const manage = (expression: Comput, names: readonly string[], fresh: () => string): Comput => {
   let result = expression;
-  for (const name of names.filter((name) => name !== "_")) {result = count(result, name) === 0 ? sequenceDrop(result, name) : transform(result, name, 0);}
+  for (const name of names) {
+    if (name !== "_") {
+      const pass = passFor(name, fresh);
+      result = pass.uses(result) === 0 ? sequenceDrop(result, name) : pass.comput(result, 0);
+    }
+  }
+  return result;
+};
+
+type CopyLet = Extract<Comput, { kind: "let" }> & { readonly value: Extract<Comput, { kind: "dup" }> };
+interface CopyRun { readonly run: readonly CopyLet[]; readonly rest: Comput }
+const isCopyLet = (node: Comput): node is CopyLet => node.kind === "let" && node.value.kind === "dup";
+const compareLoc = (left: Loc, right: Loc): number => left.line - right.line || left.column - right.column;
+
+const splitRun = (node: CopyLet): CopyRun => {
+  if (!isCopyLet(node.body)) {return { run: [node], rest: node.body };}
+  const tail = splitRun(node.body);
+  return { run: [node, ...tail.run], rest: tail.rest };
+};
+
+// Order each run by use site, the order its value slots evaluated the copies in before they were hoisted.
+// A run where one copy copies another keeps its order.
+const useSiteOrder = (run: readonly CopyLet[]): readonly CopyLet[] => {
+  const copies = new Set(run.map((link) => link.name));
+  const independent = run.every((link) => link.value.value.kind !== "name" || !copies.has(link.value.value.name));
+  return independent ? run.toSorted((left, right) => compareLoc(left.loc, right.loc)) : run;
+};
+
+const orderedRun = (node: CopyLet, mapper: Mapper): Comput => {
+  const { run, rest } = splitRun(node);
+  let result = mapper.comput(computChild("body", rest));
+  for (const link of useSiteOrder(run).toReversed()) {result = { ...link, body: result };}
   return result;
 };
 
 // The manage pass hoists one name's copies per pass, so a run of copies above one computation comes out grouped by name.
-// Order each run by use site, the order its value slots evaluated the copies in before they were hoisted.
-export const orderCopies = (expression: Comput): Comput => {
-  const order = (node: Comput): Comput => {
-    const mapper: Mapper = { value: ({ node: child }) => mapValueChildren(child, mapper), comput: ({ node: child }) => order(child) };
-    if (!isCopyLet(node)) {return mapComputChildren(node, mapper);}
-    const run: CopyLet[] = [];
-    let rest: Comput = node;
-    while (isCopyLet(rest)) {
-      run.push(rest);
-      rest = rest.body;
-    }
-    const copies = new Set(run.map((link) => link.name));
-    const independent = run.every((link) => link.value.value.kind !== "name" || !copies.has(link.value.value.name));
-    const ordered = independent ? run.toSorted((left, right) => compareLoc(left.loc, right.loc)) : run;
-    let result = order(rest);
-    for (const link of ordered.toReversed()) {result = { ...link, body: result };}
-    return result;
+const orderCopies = (expression: Comput): Comput => {
+  const mapper: Mapper = {
+    value: ({ node }) => mapValueChildren(node, mapper),
+    comput: ({ node }) => isCopyLet(node) ? orderedRun(node, mapper) : mapComputChildren(node, mapper),
   };
-  return order(expression);
+  return mapper.comput(computChild("body", expression));
 };
+
+export { freeNames, manage, orderCopies, sequenceDrop };

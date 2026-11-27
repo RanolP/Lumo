@@ -1,64 +1,87 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { basename, extname, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
-import { execFile } from "node:child_process";
-import { dialectOf, toLtir } from "./compile.ts";
-import { emitC } from "#src/target/c.ts";
+import type { Dialect } from "./compile.ts";
+import type { Target } from "#src/run.ts";
+import type { TypedProgram } from "#src/typing/typed.ts";
 import { emit } from "#src/target/javascript.ts";
+import { emitC } from "#src/target/c.ts";
+import path from "node:path";
 import { print } from "./print.ts";
-import { io } from "#runtime/io.ts";
+import { readFile } from "node:fs/promises";
+import { runEmitted } from "#src/run.ts";
+import { toLtir } from "./compile.ts";
 
-const executeFile = promisify(execFile);
+type Command = "run" | "check" | "emit" | "lower";
+
+interface Invocation {
+  readonly command: string | undefined;
+  readonly target: string | undefined;
+  readonly file: string | undefined;
+}
+
+interface Request {
+  readonly command: Command;
+  readonly target: Target;
+  readonly file: string;
+  readonly dialect: Dialect;
+}
+
+type Action = (program: TypedProgram, request: Request) => Promise<void> | void;
+
 const usage = "usage: node src/cli.ts <run|check|emit|lower> [--target ts|c] file.(ltir|lmir)";
 
-const main = async (): Promise<void> => {
-  const [command, ...arguments_] = process.argv.slice(2);
+// The node binary and this script come before the command; `--target` and its value may sit anywhere after it.
+const readInvocation = (argv: readonly string[]): Invocation => {
+  const [_node, _script, command, ...arguments_] = argv;
   const targetIndex = arguments_.indexOf("--target");
-  const target = targetIndex === -1 ? "ts" : arguments_[targetIndex + 1];
-  const files = targetIndex === -1 ? arguments_ : arguments_.filter((_argument, index) => index !== targetIndex && index !== targetIndex + 1);
-  const file = files[0];
-  if (target !== "ts" && target !== "c") {throw new Error(usage);}
-  if (file === undefined || (command !== "run" && command !== "check" && command !== "emit" && command !== "lower")) {throw new Error(usage);}
-  const absoluteFile = resolve(file);
-  const extension = extname(file);
-  if (extension !== ".ltir" && extension !== ".lmir") {throw new Error(usage);}
-  const source = await readFile(absoluteFile, "utf8");
-  const program = toLtir(source, dialectOf(file));
-  if (command === "lower") {
-    process.stdout.write(print(program));
-    return;
-  }
-  if (command === "check") {return;}
-  const emitted = target === "c" ? emitC(program) : emit(program);
-  if (command === "emit") {
-    process.stdout.write(emitted);
-    return;
-  }
-  const outputDirectory = resolve(import.meta.dirname, "..", "out");
-  await mkdir(outputDirectory, { recursive: true });
-  if (target === "c") {
-    const sourceFile = resolve(outputDirectory, `${basename(file, extension)}.c`);
-    const binaryFile = resolve(outputDirectory, `${basename(file, extension)}-c`);
-    const runtimeDirectory = resolve(import.meta.dirname, "..", "runtime");
-    await writeFile(sourceFile, emitted);
-    const checkFlag = process.env.LUMO_CHECK === undefined ? [] : ["-DLUMO_CHECK"];
-    await executeFile("mise", ["-C", resolve(import.meta.dirname, "..", ".."), "exec", "--", "zig", "cc", "-O1", "-g", ...checkFlag, sourceFile, resolve(runtimeDirectory, "lumo.c"), "-I", runtimeDirectory, "-o", binaryFile], {
-      env: { ...process.env, ZIG_GLOBAL_CACHE_DIR: resolve(outputDirectory, ".zig-cache") },
-    });
-    const result = await executeFile(binaryFile);
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
-    return;
-  }
-  const outputFile = resolve(outputDirectory, `${basename(file, extension)}.ts`);
-  await writeFile(outputFile, emitted);
-  const module = await import(`${pathToFileURL(outputFile).href}?v=${Date.now()}`) as { main?: (effects: typeof io) => unknown };
-  if (module.main === undefined) {throw new Error(`${file} does not declare fn main`);}
-  module.main(io);
+  if (targetIndex === -1) {return { command, target: "ts", file: arguments_.at(0) };}
+  return {
+    command,
+    target: arguments_.at(targetIndex + 1),
+    file: arguments_.find((_argument, index) => index !== targetIndex && index !== targetIndex + 1),
+  };
 };
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
+const isCommand = (value: string | undefined): value is Command => value === "run" || value === "check" || value === "emit" || value === "lower";
+
+const dialectOf = (file: string): Dialect | undefined => {
+  const extension = path.extname(file);
+  if (extension === ".ltir") {return "ltir";}
+  return extension === ".lmir" ? "lmir" : undefined;
+};
+
+const validate = ({ command, target, file }: Invocation): Request => {
+  if (target !== "ts" && target !== "c") {throw new Error(usage);}
+  if (file === undefined || !isCommand(command)) {throw new Error(usage);}
+  const dialect = dialectOf(file);
+  if (dialect === undefined) {throw new Error(usage);}
+  return { command, target, file, dialect };
+};
+
+const emitFor = (target: Target, program: TypedProgram): string => target === "c" ? emitC(program) : emit(program);
+
+const actions: Readonly<Record<Command, Action>> = {
+  check: () => {
+    // Producing the program already checked it; there is nothing to print.
+  },
+  lower: (program) => {
+    process.stdout.write(print(program));
+  },
+  emit: (program, { target }) => {
+    process.stdout.write(emitFor(target, program));
+  },
+  run: async (program, { target, file }) => {
+    await runEmitted(target, file, emitFor(target, program));
+  },
+};
+
+const main = async (): Promise<void> => {
+  const request = validate(readInvocation(process.argv));
+  const source = await readFile(path.resolve(request.file), "utf8");
+  await actions[request.command](toLtir(source, request.dialect), request);
+};
+
+try {
+  await main();
+} catch (error: unknown) {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
-});
+}
