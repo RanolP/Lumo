@@ -81,7 +81,17 @@ await test("a cap with a type parameter is handled and performed at a type argum
 await test("Raise[String] and Raise[Int] in one function each reach their own handler on both targets", { skip: unlessZig("C backend cap instance test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "cap-two-instances.ltir");
   const [typescript, compiled] = [await run("ts", file), await run("c", file)];
-  assert.equal(typescript.stdout, "int handler\nfrom string\n");
-  assert.equal(compiled.stdout, "int handler\nfrom string\n");
+  assert.equal(typescript.stdout, "int handler\nfrom string\nfirst\nint handler\nfrom string\nsecond\n");
+  assert.equal(compiled.stdout, "int handler\nfrom string\nfirst\nint handler\nfrom string\nsecond\n");
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
+// Regression: a tail call passed its arguments in an array on the caller's stack, which the musttail call had already released.
+// The second handled() is main's tail call; handled's frame, made larger by its two withs, overwrote the array before handled read its argument, and the program segfaulted.
+await test("a tail call's arguments outlive the caller's frame", { skip: unlessZig("C backend tail call test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "tail-call-arguments.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "int handler\nint handler\n");
+  assert.equal(compiled.stdout, typescript.stdout);
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });

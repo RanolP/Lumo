@@ -7,12 +7,13 @@ import { letBinding } from "#src/target/c-control.ts";
 
 // A closure literal: the body it runs and the names its arguments bind, named capabilities first.
 interface ClosureCode { readonly body: Term; readonly parameters: readonly string[]; readonly effects: readonly EffectReference[] }
-// One C function: its name, its body, the C variables its captures load into and the C variable of every name in its body's scope.
+// One C function: its name, its body, the C variables its captures and its argv entries load into and the C variable of every name in its body's scope.
 // Only a global function's body ends in a C tail call.
 interface FunctionCode {
   readonly name: string;
   readonly body: Term;
   readonly captures: readonly string[];
+  readonly parameters: readonly string[];
   readonly environment: Readonly<ReadonlyMap<string, string>>;
   readonly tailCalls: boolean;
 }
@@ -41,12 +42,15 @@ const canTail = (node: Term, program: CProgram): boolean => {
   return node.kind === "return" || node.kind === "call" && node.callee.kind === "name" && program.functions.has(node.callee.name);
 };
 
+// A musttail call releases the caller's frame before the callee runs, so its arguments go in this file-level array instead of a local one.
+// A global function copies its argv into locals on entry, before anything can write the array again.
+const tailArguments = "lumo_tail_argv";
+
 const tailCall = (node: TermOf<"call">, callee: string, scope: CScope): Fragment => {
   const out = writer();
   const { fragment, operands } = callOperands(node, scope);
   out.append(fragment);
-  const array = scope.program.fresh("tail_arguments");
-  out.line(`LumoValue ${array}[] = {${operands.join(", ")}};`, `LUMO_MUSTTAIL return ${callee}(capabilities, NULL, 0, ${operands.length}, ${array});`);
+  out.line(...operands.map((operand, index) => `${tailArguments}[${index}] = ${operand};`), `LUMO_MUSTTAIL return ${callee}(capabilities, NULL, 0, ${operands.length}, ${tailArguments});`);
   return out.fragment();
 };
 
@@ -68,13 +72,19 @@ const tail = (node: Term, scope: CScope): Fragment => {
   throw new Error(`internal error: '${node.kind}' is not in C tail form`);
 };
 
-// Every C function loads its captures and declares the variable an abort passes through.
-const prologue = (captures: readonly string[]): string[] => ["(void)argc;", ...captures.map((capture, index) => `LumoValue ${capture} = captures[${index}];`), ...captures.length === 0 ? ["(void)captures;"] : [], `LumoResult ${abortResult} = LUMO_NORMAL(0);`];
+// Every C function loads its captures and its parameters and declares the variable an abort passes through.
+const prologue = (code: FunctionCode): string[] => [
+  "(void)argc;",
+  ...code.captures.map((capture, index) => `LumoValue ${capture} = captures[${index}];`),
+  ...code.captures.length === 0 ? ["(void)captures;"] : [],
+  ...code.parameters.map((parameter, index) => `LumoValue ${parameter} = argv[${index}];`),
+  `LumoResult ${abortResult} = LUMO_NORMAL(0);`,
+];
 
 const functionCode = (code: FunctionCode, program: CProgram): CompiledFunction => {
   const scope: CScope = { program, environment: code.environment, loops: new Map() };
   const out = writer();
-  out.line(...prologue(code.captures));
+  out.line(...prologue(code));
   if (code.tailCalls && canTail(code.body, program)) {out.append(tail(code.body, scope));}
   else {out.line(`return LUMO_NORMAL(${out.take(program.emitTerm(code.body, scope))});`);}
   const { lines, definitions } = out.fragment();
@@ -96,7 +106,7 @@ const closure = (code: ClosureCode, scope: CScope): Emitted => {
   const captures = capturedNames(code, scope);
   const environment = new Map([...captures.map(({ name, inner }): readonly [string, string] => [name, inner]), ...argumentBindings([...capabilityNames(code.effects), ...code.parameters])]);
   const name = scope.program.fresh("closure_code");
-  const compiled = functionCode({ name, body: code.body, captures: captures.map(({ inner }) => inner), environment, tailCalls: false }, scope.program);
+  const compiled = functionCode({ name, body: code.body, captures: captures.map(({ inner }) => inner), parameters: [], environment, tailCalls: false }, scope.program);
   const array = scope.program.fresh("captures");
   const out = writer();
   out.define(...compiled.nested, compiled.definition);
@@ -105,5 +115,5 @@ const closure = (code: ClosureCode, scope: CScope): Emitted => {
   return out.done(result);
 };
 
-export { argumentBindings, callOperands, capabilityNames, closure, functionCode };
+export { argumentBindings, callOperands, capabilityNames, closure, functionCode, tailArguments };
 export type { CompiledFunction };

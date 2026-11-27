@@ -8,10 +8,15 @@ fn pick {Raise[String], Raise[Int]} (): return String :=
   let _ = drop m in
   return `unreached`
 
-fn main {Console} (): return () :=
+fn handled {Console} (after: String): return () :=
   let result = with handler[String] {
     Raise[String] { `raise`: fn(e: String): return Int := abort e }
   } in with handler[String] {
     Raise[Int] { `raise`: fn {Console} (e: Int): return Int := let _ = drop e in let _ = perform Console`print`(`int handler`) in return `0` }
   } in pick()
-  in perform Console`print`(result)
+  in let _ = perform Console`print`(result) in
+  perform Console`print`(after)
+
+fn main {Console} (): return () :=
+  let _ = handled(`first`) in
+  handled(`second`)
