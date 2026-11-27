@@ -169,7 +169,7 @@ fn logged {Log} (): return String := perform Log\`log\`()
 `;
   const valid = `${declarations}fn main (): return (String, String) := let a = apply(pure) in let b = with handler[String] { Log { \`log\`: fn(): return String := return \`logged\` } } in apply(logged) in return (a, b)`;
   assert.deepEqual(await run(valid), ["pure", "logged"]);
-  assert.throws(() =>{  checked(`${declarations}fn main (): return String := apply(logged)`); }, /type mismatch: expected thunk Cb\{\}, found thunk \{Log\} \(\) -> return String/u);
+  assert.throws(() =>{  checked(`${declarations}fn main (): return String := apply(logged)`); }, /type mismatch: expected thunk Cb, found thunk \{Log\} \(\) -> return String/u);
 });
 
 await test("a callback with fewer effects is assignable to a wider effect set", () => {
