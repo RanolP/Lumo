@@ -138,6 +138,10 @@
 
   타입 인자를 넣은 뒤 두 effect가 같은 instance가 되면 더 구체적으로 적힌 쪽이 이긴다. `{Raise[String], Raise[E]}`에서 `E`가 `String`이면 `Raise[String]`이 이긴다.
 
+  handler를 고를 때도 같다. generic fn 안에서 `Raise[E]` handler를 설치하고 바깥에 `Raise[String]` handler가 있으면, `E`가 `String`이어도 #raw("perform Raise[String]`raise`(e)")는 바깥 handler가 받는다.
+
+  겹친 두 effect가 둘 다 타입 매개변수를 담아 어느 쪽이 더 구체적인지 가릴 수 없으면 컴파일 오류다. `{Raise[E], Raise[F]}`에서 `E`와 `F`에 같은 타입을 넣으면 오류다.
+
   미정: Lumo 소스에서는 타입 인자를 추론한다. 그 추론을 Lumo와 LMIR 중 어느 층위에서 할지 정하지 않았다.
 / thunk: `thunk {E} R`는 값이다. `E`는 effect 집합, `R`은 계산 타입이다. 예: `thunk {Log} R`
 
