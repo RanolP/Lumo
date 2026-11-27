@@ -158,7 +158,7 @@
 
   capture 집합이 있는 두 타입은 capture 집합이 같을 때만 대입할 수 있다.
 / return: `return Ty_V`는 값 `Ty_V`를 반환하는 계산의 타입이다. `return x`의 타입이다.
-/ never: `!`는 돌아오지 않는 계산의 타입이다.
+/ never: `!`는 원소가 없는 값 타입이다. `!`인 값은 모든 값 타입 자리에 대입할 수 있다. `return !`는 돌아오지 않는 계산의 타입이다.
 / 합 타입: 합 타입은 untagged union으로 다룬다.
 
   Lumo, LMIR는 튜플의 0번 원소를 암묵적으로 tag로 삼아 tagged union을 만드는 데에 쓴다.
@@ -211,7 +211,7 @@
     handler는 구현하는 cap의 연산을 모두 구현해야 한다. \
     handler는 계산이다. 함수의 반환 자리에 `handler[R] {E} for Cap, …` 계산 타입을 쓸 수 있다. 예: `fn ok_or [R] (...): handler[R] for Cap := handler[R] { Cap { ... } }` \
     handler 절의 함수가 `return v`로 끝나면 들어온 capability 요청을 `v`로 재개한다. \
-    handler 절 본문에서 `abort v`를 쓰면 그 handler의 경계 전체가 `v`로 끝난다. handler가 구현한 cap은 모두 이 경계를 함께 쓴다. `v`의 타입은 `R`이고, `abort v`의 타입은 `!`이다. \
+    handler 절 본문에서 `abort v`를 쓰면 그 handler의 경계 전체가 `v`로 끝난다. handler가 구현한 cap은 모두 이 경계를 함께 쓴다. `v`의 타입은 `R`이고, `abort v`의 타입은 `return !`이다. \
     abort는 handler 절 본문에 직접만 쓸 수 있고, 그 안의 thunk나 지역 fn에서는 쓸 수 없다. abort의 대상은 abort를 직접 담은 절의 handler다. \
     handler는 `with`로만 설치한다. 함수 인자로는 번들만 넘긴다. 정상 반환을 `R`로 바꾸는 return 절은 두지 않는다. \
     handler 절은 보통 fn이다. 절 본문은 자기 effect 집합의 cap만 암묵 호출로 perform할 수 있고, 둘러싼 scope에서 캡처한 이름 있는 capability를 쓸 수 있으며, abort할 수 있다. 절 fn의 타입은 cap 선언의 operation 타입과 매개변수와 결과가 맞아야 한다. 절 fn의 effect 집합은 operation의 effect 집합과 handler 자신의 요구 effect의 합집합에서 고른 부분집합이면 된다. 같을 필요는 없다. row 다형 operation을 처리하는 절은 그 row 변수에 대해 스스로 다형이어야 한다. 절 본문에서 operation의 effect 집합에 든 cap의 암묵 perform은 perform 자리의 handler(perform하는 쪽이 넘긴 것)에 닿고, handler의 요구에만 든 cap은 `with`를 쓴 자리의 handler에 닿는다. 두 곳에 모두 있으면 operation 쪽(perform 자리)이 이긴다. 절 fn 자신의 매개변수가 `with` 자리에서 캡처한 capability를 가리기 때문이다. 만드는 자리의 capability를 쓰려면 절에서 이름 있는 capability를 쓴다. 이는 클로저의 보통 값 캡처다.
