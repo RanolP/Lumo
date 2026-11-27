@@ -60,7 +60,7 @@
 
   `{Exc}` 같은 요구를 가진 fn은 부르는 자리에서 그 slot을 채운다. cap 이름 `Exc`가 범위에 묶여 있으면 그 이름으로 채워지고, 아니면 부르는 쪽이 이름으로 적는다: `f {Exc: exc} ()`. `with` 안에서도 밖에서도 같다. 호출은 callee의 요구를 정확히 넘긴다. 요구에 든 cap의 이름이 범위에 묶여 있지 않은데 인자에도 없으면 오류이고, callee가 요구하지 않는 cap을 넘겨도 오류다. `work`의 요구가 `{Exc, Log}`이면 `work {Exc: exc, Log: log, Console: Console} ()`는 오류다. 이는 앞 문단의 "소스에 인자로 적지 않는다"에 대한 예외다.
 
-  `fn main`에는 runtime이 가장 바깥 `with`를 설치한다. IO 같은 effect는 runtime이 제공한다.
+  `fn main`의 요구는 runtime이 채운다. IO 같은 effect는 runtime이 제공한다.
 
   runtime이 주는 IO 같은 effect는 runtime이 cap으로 주입한다(예: #raw("cap Console { `print`: (String) -> return () }")). 어떤 cap을 주는지는 stdlib이 정하며 stdlib은 unstable이다.
 
@@ -165,8 +165,6 @@
 
   사용자가 적는 매개변수로는 scope를 받지 않는다.
 
-  handler가 설치한 scope를 받는 암묵 매개변수만 예외다.
-
   컴파일러가 scope마다 내부 id를 주고, 진단과 타입 출력은 이를 `@1`, `@2`, …로 보인다. 사용자는 scope id를 적지 않고, `at {c}`는 capability 변수로 scope를 가리킨다.
 / thunk: `thunk R`는 값이다. `R`은 계산 타입이다. 예: `thunk ({y: Yield} () -> return ())`
 
@@ -256,10 +254,9 @@
     handler는 계산이다. 함수의 반환 자리에 `handler[R] {E} for Cap, …` 계산 타입을 쓸 수 있다. 예: `fn ok_or [R] (...): handler[R] for Cap := handler[R] { Cap { ... } }` \
     handler 절의 함수가 `return v`로 끝나면 들어온 capability 요청을 `v`로 재개한다. \
     handler 절 본문에서 `abort v`를 쓰면 그 handler의 경계 전체가 `v`로 끝난다. handler가 구현한 cap은 모두 이 경계를 함께 쓴다. `v`의 타입은 `R`이고, `abort v`의 타입은 `return !`이다. \
-    handler는 이름 없는 암묵 매개변수로 자기를 설치한 `with`의 scope를 받는다. `with`만 이 매개변수를 채운다. \
-    abort는 이 매개변수를 쓴다. 그래서 abort는 handler 절 호출 scope에 갇히고, handler를 설치한 `with` 식 전체를 끝낸다. 다른 곳에서 만든 handler(`mkFail`)도 같다. \
+    handler의 abort 경계는 그 handler를 구조 분해한 `with` 블록이다. abort는 handler 절 호출 scope에 갇히고, 그 `with` 식 전체를 끝낸다. 다른 곳에서 만든 handler(`mkFail`)도 같다. \
     handler 절 안의 지역 fn이나 thunk도 abort할 수 있다. abort를 쓰는 계산은 그 절 호출 scope에 갇히므로 절 밖으로 나갈 수 없고, 재개 값으로 perform 자리에 넘기는 것도 탈출이다. \
-    handler는 `with`로만 설치한다. 함수 인자로 handler를 넘기지 않는다. 함수와 번들은 계산 매개변수로 넘긴다. 정상 반환을 `R`로 바꾸는 return 절은 두지 않는다. \
+    handler는 `with` 블록의 구조 분해로만 쓴다. 함수 인자로 handler를 넘기지 않는다. 함수와 번들은 계산 매개변수로 넘긴다. 정상 반환을 `R`로 바꾸는 return 절은 두지 않는다. \
     handler 절은 보통 fn이다. 절 본문은 자기 effect 집합의 cap만 암묵 호출로 perform할 수 있고, 둘러싼 범위에서 캡처한 이름 있는 capability를 쓸 수 있으며, abort할 수 있다. 절 fn의 타입은 cap 선언의 operation 타입과 매개변수와 결과가 맞아야 한다. 절 fn의 effect 집합은 operation의 effect 집합과 handler 자신의 요구 effect의 합집합에서 고른 부분집합이면 된다. 같을 필요는 없다. row 다형 operation을 처리하는 절은 그 row 변수에 대해 스스로 다형이어야 한다. 절 본문에서 operation의 effect 집합에 든 cap의 암묵 perform은 perform 자리의 handler(perform하는 쪽이 넘긴 것)에 닿고, handler의 요구에만 든 cap은 `with`를 쓴 자리의 요구가 묶은 이름으로 닿는다. operation의 effect 집합에 든 cap은 절 fn 자신의 매개변수이고 그 이름을 가린다. 정적으로 정해진다. 만드는 자리의 capability를 쓰려면 절에서 이름 있는 capability를 쓴다. 이는 클로저의 보통 값 캡처다.
   - with: `with { {exc: Exc, log: Log} = H, j = join (x: A) := … } in e` \
     `with`는 scope를 열고 블록의 바인딩을 그 scope에 둔다. 블록 바인딩을 두는 식은 `with` 하나뿐이다. \
@@ -267,12 +264,11 @@
     블록의 handler는 구조 분해 할당 `{exc: Exc, log: Log} = H`로만 묶는다. `h = H`는 오류다. \
     구조 분해는 `H`의 `for` 목록의 cap을 모두 적어야 한다. 계산이 선형이라 `H`가 소비되므로 cap을 버릴 수 없기 때문이다. \
     블록의 handler는 언제나 이름이 있고, 쓰는 쪽이 이름으로 고른다. \
-    `H : handler[R] {E} for C`이면 `e : return R`이고, `with` 식의 타입도 `return R`이다. `e`의 범위는 오른쪽 끝까지 이어진다. `with`는 handler에 자기 scope를 인자로 넘기는 호출처럼 검사한다. `e`의 결과 타입 `R`이 handler의 `R`과 같아야 한다. \
-    `H`가 요구하는 effect `E`는 `with`를 쓴 자리에서 쓸 수 있어야 한다. 검사는 그 자리에서 한다. `E`에만 든 cap은 `with`를 쓴 자리의 요구가 묶은 이름으로 묶이고, operation의 effect 집합에도 든 cap은 절 fn 자신의 매개변수가 그 이름을 가린다. \
+    `H : handler[R] {E} for C`이면 `e : return R`이고, `with` 식의 타입도 `return R`이다. `e`의 범위는 오른쪽 끝까지 이어진다. `e`의 결과 타입 `R`이 handler의 `R`과 같아야 한다. \
+    `H`의 요구 `E`는 구조 분해하는 자리에서 fn 호출의 slot처럼 채운다. 범위에 묶인 이름으로 채우고, 정적으로 정해진다. operation의 effect 집합에도 든 cap은 절 fn 자신의 매개변수가 그 이름을 가린다. \
     `{exc: Exc, log: Log} = H`는 cap마다 이름 하나를 붙인다. `e`에서는 그 이름을 이름 있는 capability로 쓴다: #raw("perform exc`raise`(…)") \
     `with` 식 전체가 경계다. `H`의 절에서 `abort v`를 쓰면 `with` 식 전체가 `v`로 끝난다. \
     한 블록의 handler는 `R`이 모두 같아야 하고, 그 `R`이 `with` 식의 `R`이다. handler 여럿은 한 블록에 두거나 `with { … } in with { … } in e`처럼 중첩한다. 각 `with`는 자기 `R`을 가진다. \
-    handler 절이 요구하는 cap의 이름은 설치할 때 `with`를 쓴 자리의 요구에 정적으로 묶인다. 동적 해석을 피하고 CPS 최적화를 지키기 위해서다. \
     예:
 
     ```
