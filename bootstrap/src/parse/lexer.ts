@@ -26,7 +26,7 @@ interface SourceReader {
 }
 
 const compoundSymbols: readonly string[] = [":=", "=>", "->"];
-const singleSymbols = "()[]{},.:|=*";
+const singleSymbols = "()[]{},.:|=*!";
 const isSpace = (character: string): boolean => /\s/u.test(character);
 const isWordCharacter = (character: string): boolean => /[A-Za-z_0-9]/u.test(character);
 const isDigit = (character: string): boolean => /[0-9]/u.test(character);

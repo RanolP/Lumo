@@ -75,7 +75,7 @@ const validateEffectsIn = (effects: readonly EffectReference[], step: Step): voi
   }
 };
 
-const isBuiltinOrVariable = (name: string, scope: TypeScope): boolean => name === "Int" || name === "String" || name === "$never" || scope.variables.has(name);
+const isBuiltinOrVariable = (name: string, scope: TypeScope): boolean => name === "Int" || name === "String" || name === "!" || scope.variables.has(name);
 
 const requireNoArguments = (type: Extract<Type, { readonly kind: "name" }>): void => {
   if (type.args.length > 0 || type.effectArgs !== undefined) {fail(type.loc, `type '${type.name}' does not take arguments`);}

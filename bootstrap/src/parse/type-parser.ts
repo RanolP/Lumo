@@ -166,6 +166,7 @@ class TypeParser {
       this.cursor.take();
       return { kind: "tag", value: token.text, loc: token.loc };
     }
+    if (this.cursor.at("!")) {return { kind: "name", name: this.cursor.take("!").text, args: [], loc: token.loc };}
     return this.cursor.at("(") ? this.parenthesized(token) : this.named();
   }
 

@@ -77,6 +77,15 @@ await test("a cap with a type parameter is handled and performed at a type argum
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
 
+// Regression: `return !` was not a type, so a cap op that never returns could not be declared as such.
+await test("a cap op declared return ! is aborted through on both targets", { skip: unlessZig("C backend never type test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "never-cap.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "boom\n");
+  assert.equal(compiled.stdout, "boom\n");
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
 // Regression: keying capabilities by cap name alone sends a Raise[String] perform to the innermost Raise[Int] handler.
 await test("Raise[String] and Raise[Int] in one function each reach their own handler on both targets", { skip: unlessZig("C backend cap instance test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "cap-two-instances.ltir");

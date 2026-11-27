@@ -30,4 +30,5 @@ export interface Environment {
   readonly lmir: boolean;
 }
 
-export const neverType = (loc: Loc): Type => ({ kind: "name", name: "$never", args: [], loc });
+// The type of a computation that never returns, `return !`.
+export const neverReturn = (loc: Loc): Type => ({ kind: "return", value: { kind: "name", name: "!", args: [], loc }, loc });

@@ -1,13 +1,13 @@
 import type { CheckContext, Environment, JoinInfo } from "#src/typing/context.ts";
 import type { Checker, ComputRule, ElaboratedComput, Of, Site } from "#src/typing/elaboration.ts";
-import { checked, collect, isNever, typeScope } from "#src/typing/elaboration.ts";
+import { checked, collect, typeScope } from "#src/typing/elaboration.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { Type } from "#src/syntax.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { describe } from "#src/types/describe.ts";
-import { neverType } from "#src/typing/context.ts";
+import { neverReturn } from "#src/typing/context.ts";
 import { normalize } from "#src/types/normalize.ts";
 import { validateValueType } from "#src/types/validate.ts";
 
@@ -35,14 +35,14 @@ const elaborateDrop: ComputRule<"drop"> = (expression) => ({ context }, checker)
   return { term: { ...expression, value: value.term, type: { kind: "return", value: { kind: "tuple", items: [], loc: expression.loc }, loc: expression.loc } }, demand: value.demand };
 };
 
-// Let binds only what a computation returns: its value must have type return T (or never return).
+// Let binds only what a computation returns: its value must have type return T.
 const elaborateLet: ComputRule<"let"> = (expression) => ({ context, hint, tail }, checker) => {
   const value = checker.comput(expression.value, { context, hint: undefined, tail: false });
   const returned = normalize(checker.environment.aliases, value.term.type);
-  if (returned.kind !== "return" && !isNever(returned)) {
+  if (returned.kind !== "return") {
     fail(expression.value.loc, `let binds only a computation of type return T, found ${describe(value.term.type)}`);
   }
-  const values = expression.name === "_" ? context.values : new Map<string, Type>([...context.values, [expression.name, returned.kind === "return" ? returned.value : value.term.type]]);
+  const values = expression.name === "_" ? context.values : new Map<string, Type>([...context.values, [expression.name, returned.value]]);
   const body = checker.comput(expression.body, { context: { ...context, values }, hint, tail });
   return { term: { ...expression, value: value.term, body: body.term, type: body.term.type }, demand: combineDemands([value.demand, body.demand]) };
 };
@@ -96,7 +96,7 @@ const elaborateJump: ComputRule<"jump"> = (expression) => ({ context, tail }, ch
     const value = checker.value(argument, { context, hint: parameter.type });
     return { term: checked(checker.environment, value.term, parameter.type), demand: value.demand };
   }));
-  return { term: { ...expression, arguments: typedArguments.term, type: join.result ?? neverType(expression.loc) }, demand: typedArguments.demand };
+  return { term: { ...expression, arguments: typedArguments.term, type: join.result ?? neverReturn(expression.loc) }, demand: typedArguments.demand };
 };
 
 export { elaborateDrop, elaborateDup, elaborateJoin, elaborateJump, elaborateLet, elaborateReturn };

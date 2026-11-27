@@ -6,7 +6,6 @@ import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypedMatchCase } from "#src/typing/typed.ts";
-import { isNever } from "#src/typing/elaboration.ts";
 import { normalize } from "#src/types/normalize.ts";
 import { requireAssignable } from "#src/types/equivalence.ts";
 
@@ -59,10 +58,15 @@ const patternBindings = (aliases: Aliases, pattern: Pattern, variant: Variant): 
   return visit(pattern, variant.type) ? { index: variant.index, bindings } : undefined;
 };
 
-// The first case that does not diverge sets the result type; every later one that does not diverge must agree with it.
+const diverges = (aliases: Aliases, type: Type): boolean => {
+  const normalized = normalize(aliases, type);
+  return normalized.kind === "return" && normalized.value.kind === "name" && normalized.value.name === "!";
+};
+
+// The first case that does not diverge (`return !`) sets the result type; every later one must fit it.
 const mergedResult = (aliases: Aliases, previous: Type | undefined, body: Pick<MatchCase, "loc"> & { readonly type: Type }): Type => {
-  if (previous === undefined || isNever(previous)) {return body.type;}
-  if (!isNever(body.type)) {requireAssignable(aliases, body, previous);}
+  if (previous === undefined || diverges(aliases, previous)) {return body.type;}
+  requireAssignable(aliases, body, previous);
   return previous;
 };
 

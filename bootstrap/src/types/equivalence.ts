@@ -69,7 +69,7 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
 const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boolean => {
   const source = normalize(aliases, sourceType);
   const target = normalize(aliases, targetType);
-  if (source.kind === "name" && source.name === "$never") {return true;}
+  if (source.kind === "name" && source.name === "!") {return true;}
   if (source.kind === "union") {return source.items.every((item) => assignable(aliases, item, target));}
   if (target.kind === "union") {return target.items.some((item) => assignable(aliases, source, item));}
   return dispatch(source, assigning)(target, { aliases, assignable: (left, right) => assignable(aliases, left, right) });

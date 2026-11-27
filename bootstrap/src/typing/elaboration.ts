@@ -54,8 +54,6 @@ type ComputRule<Kind extends Comput["kind"]> = ComputRules[Kind];
 
 type ValueRules = Cases<Value, (site: ValueSite, checker: Checker) => Elaborated<TypedValue>>;
 
-const isNever = (type: Type): boolean => type.kind === "name" && type.name === "$never";
-
 // Bidirectional check: the hint has already steered elaboration; a mismatch is reported at the term itself.
 const checked = <Term extends TypedValue | TypedComput>(environment: Environment, term: Term, type: Type): Term => {
   requireAssignable(environment.aliases, term, type);
@@ -90,4 +88,4 @@ const checkArguments = (environment: Environment, values: readonly TypedValue[],
 };
 
 export type { Checker, ComputRule, ComputRules, Elaborated, ElaboratedComput, FunctionType, Of, Site, ValueOf, ValueRules, ValueSite };
-export { atAvailableEffects, checkArguments, checked, collect, elaborateArguments, isNever, typeScope };
+export { atAvailableEffects, checkArguments, checked, collect, elaborateArguments, typeScope };

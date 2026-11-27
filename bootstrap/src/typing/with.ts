@@ -8,7 +8,7 @@ import { capabilityEffect } from "#src/effects/reference.ts";
 import { checked } from "#src/typing/elaboration.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
-import { neverType } from "#src/typing/context.ts";
+import { neverReturn } from "#src/typing/context.ts";
 
 type HandlerType = Extract<Type, { readonly kind: "handler" }>;
 
@@ -58,7 +58,7 @@ const elaborateAbort: ComputRule<"abort"> = (expression) => ({ context }, checke
   const target = context.aborts.at(-1);
   if (target === undefined) {fail(expression.loc, "abort is only allowed directly in a handler clause");}
   const value = checker.value(expression.value, { context, hint: target });
-  return { term: { ...expression, value: checked(checker.environment, value.term, target), type: neverType(expression.loc) }, demand: value.demand };
+  return { term: { ...expression, value: checked(checker.environment, value.term, target), type: neverReturn(expression.loc) }, demand: value.demand };
 };
 
 export { elaborateAbort, elaborateWith };
