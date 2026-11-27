@@ -66,7 +66,7 @@
 
   중괄호는 언제나 요구를 뜻한다.
 
-  effect 다형성은 선언 없는 row 변수 `..e`를 effect 집합 안에 적어 표기한다: `fn map [A, B] {..e} (f: {..e} (A) -> return B, xs: List[A]): return List[B] := …` cap과 섞어 `{Log, ..e}`로도 쓴다. effect 집합마다 row 변수는 많아야 하나다. row 변수는 cap의 operation 타입에도 적을 수 있다. `..e`는 그 perform·호출 자리에서 쓸 수 있는 effect 중 같은 집합에 이미 명시한 cap을 뺀 전부를 뜻한다. 예: 쓸 수 있는 effect가 `{Log, Console, File}`인 자리에서 `{Log, ..e}`의 `e`는 `{Console, File}`이다. 정적으로 정해진다.
+  effect 다형성은 선언 없는 row 변수 `..e`를 effect 집합 안에 적어 표기한다: `type Fn[A, B]{..e} = {..e} (A) -> return B`일 때 `fn map [A, B] {..e} (f: thunk Fn[A, B]{..e}, xs: List[A]): return List[B] := …` cap과 섞어 `{Log, ..e}`로도 쓴다. effect 집합마다 row 변수는 많아야 하나다. row 변수는 cap의 operation 타입에도 적을 수 있다. `..e`는 그 perform·호출 자리에서 쓸 수 있는 effect 중 같은 집합에 이미 명시한 cap을 뺀 전부를 뜻한다. 예: 쓸 수 있는 effect가 `{Log, Console, File}`인 자리에서 `{Log, ..e}`의 `e`는 `{Console, File}`이다. 정적으로 정해진다.
 
   이름 있는 capability 매개변수는 cap 이름과 같은 `{}` 자리에 `이름: Cap`으로 적고, `이름:`으로 cap 이름과 구분한다: `fn traceableError {Exc, log: Log} (): …`
 
@@ -124,7 +124,8 @@
 
   ```
   cap Ask { `ask`: {Console} () -> return String }
-  cap Each { `each`: {..e} (f: {..e} (Item) -> return ()) -> return () }
+  type Cb[A]{..e} = {..e} (A) -> return ()
+  cap Each { `each`: {..e} (f: thunk Cb[Item]{..e}) -> return () }
   ```
 
   미정: cap 선언이 타입 매개변수를 받는지 정하지 않았다.
