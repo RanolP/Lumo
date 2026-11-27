@@ -134,6 +134,10 @@
 
   effect 집합의 단위는 cap 이름과 타입 인자의 조합이다. `{Raise[String], Raise[Int]}`처럼 같은 cap을 다른 타입 인자로 함께 적을 수 있고, 둘은 다른 effect다.
 
+  fn의 타입 매개변수는 cap 타입 인자로 쓸 수 있다: #raw("fn f [E] {Raise[E]} (e: E): return ! := perform Raise[E]`raise`(e)"). 타입 매개변수를 effect로 그대로 적는 `{E}`는 쓸 수 없다.
+
+  타입 인자를 넣은 뒤 두 effect가 같은 instance가 되면 더 구체적으로 적힌 쪽이 이긴다. `{Raise[String], Raise[E]}`에서 `E`가 `String`이면 `Raise[String]`이 이긴다.
+
   미정: Lumo 소스에서는 타입 인자를 추론한다. 그 추론을 Lumo와 LMIR 중 어느 층위에서 할지 정하지 않았다.
 / thunk: `thunk {E} R`는 값이다. `E`는 effect 집합, `R`은 계산 타입이다. 예: `thunk {Log} R`
 
