@@ -58,7 +58,7 @@
 
   cap 이름 변수는 요구 항목 `{Log}`가 묶는 이름 `Log`다. 요구 자리만 이 이름을 묶는다. 요구가 아닌 자리가 cap 이름을 변수 이름으로 쓰면 오류다.
 
-  `{Exc}` 같은 요구를 가진 fn은 부르는 자리에서 그 slot을 채운다. cap 이름 `Exc`가 범위에 묶여 있으면 그 이름으로 채워지고, 아니면 부르는 쪽이 이름으로 적는다: `f {Exc: exc} ()`. `with` 안에서도 밖에서도 같다. 이는 앞 문단의 "소스에 인자로 적지 않는다"에 대한 예외다.
+  `{Exc}` 같은 요구를 가진 fn은 부르는 자리에서 그 slot을 채운다. cap 이름 `Exc`가 범위에 묶여 있으면 그 이름으로 채워지고, 아니면 부르는 쪽이 이름으로 적는다: `f {Exc: exc} ()`. `with` 안에서도 밖에서도 같다. 호출은 callee의 요구를 정확히 넘긴다. 요구에 든 cap의 이름이 범위에 묶여 있지 않은데 인자에도 없으면 오류이고, callee가 요구하지 않는 cap을 넘겨도 오류다. `work`의 요구가 `{Exc, Log}`이면 `work {Exc: exc, Log: log, Console: Console} ()`는 오류다. 이는 앞 문단의 "소스에 인자로 적지 않는다"에 대한 예외다.
 
   `fn main`에는 runtime이 가장 바깥 `with`를 설치한다. IO 같은 effect는 runtime이 제공한다.
 
@@ -264,6 +264,8 @@
   - with: `with { {exc: Exc, log: Log} = H, j = join (x: A) := … } in e` \
     `with`는 scope를 열고 블록의 바인딩을 그 scope에 둔다. 블록 바인딩을 두는 식은 `with` 하나뿐이다. \
     한 블록의 바인딩은 서로 재귀할 수 있다. \
+    블록의 handler는 구조 분해 할당 `{exc: Exc, log: Log} = H`로만 묶는다. `h = H`는 오류다. \
+    구조 분해는 `H`의 `for` 목록의 cap을 모두 적어야 한다. 계산이 선형이라 `H`가 소비되므로 cap을 버릴 수 없기 때문이다. \
     블록의 handler는 언제나 이름이 있고, 쓰는 쪽이 이름으로 고른다. \
     `H : handler[R] {E} for C`이면 `e : return R`이고, `with` 식의 타입도 `return R`이다. `e`의 범위는 오른쪽 끝까지 이어진다. `with`는 handler에 자기 scope를 인자로 넘기는 호출처럼 검사한다. `e`의 결과 타입 `R`이 handler의 `R`과 같아야 한다. \
     `H`가 요구하는 effect `E`는 `with`를 쓴 자리에서 쓸 수 있어야 한다. 검사는 그 자리에서 한다. `E`에만 든 cap은 `with`를 쓴 자리의 요구가 묶은 이름으로 묶이고, operation의 effect 집합에도 든 cap은 절 fn 자신의 매개변수가 그 이름을 가린다. \
@@ -284,6 +286,10 @@
 
     cap Console { `print`: (String) -> return () }
 
+    fn check {Exc} (s: String): return () := perform Exc`raise`(s)
+
+    fn work {Exc, Log} (): return () := let _ = perform Log`log`(`start`) in check(`boom`)
+
     fn main {Console} (): return String :=
       with {
         {log: Log} = handler[String] {
@@ -291,7 +297,7 @@
         },
         {exc: Exc} = traceableError { log: log } ()
       } in
-      perform exc`raise`(`boom`)
+      let _ = work {Exc: exc, Log: log} () in return `ok`
     ```
 
   - let: `let x = e in b` \
