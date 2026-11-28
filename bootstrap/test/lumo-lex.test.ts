@@ -101,9 +101,11 @@ await test("F2 interpolation closes on punctuation tokens outside comments and n
   assert.equal(part.text, "f(/* ) */ x)");
 });
 
-await test("F3 only space tab and newline separate tokens and only newline ends line comments", () => {
-  assert.deepEqual(lex("a \t\nb").map((token) => token.text), ["a", "b"]);
-  for (const character of ["\u00A0", "\u3000", "\uFEFF", "\r", "\u2028"]) {
+await test("Pattern_White_Space separates tokens, only LF and CRLF end lines, other spaces are rejected", () => {
+  assert.deepEqual(lex("a \t\n\u000B\u000C\r\u0085\u200E\u200F\u2028\u2029b").map((token) => token.text), ["a", "b"]);
+  // U+2028 and a lone \r must not end a line, or error lines drift from what editors show.
+  assert.deepEqual(lex("a\r\nb\u2028c\rd").map((token) => [token.text, token.loc]), [["a", { line: 1, column: 1 }], ["b", { line: 2, column: 1 }], ["c", { line: 2, column: 3 }], ["d", { line: 2, column: 5 }]]);
+  for (const character of ["\u00A0", "\u3000", "\uFEFF", "\u202E"]) {
     assert.throws(() => lex(`\n a${character}b`), (error: unknown) => error instanceof LumoSyntaxError && error.message.includes("unexpected character") && error.loc.line === "\n".length + 1 && error.loc.column === " a".length + 1);
   }
   assert.deepEqual(lex("// c\rb\u2028c\nnext").map((token) => [token.text, token.loc]), [["next", { line: "\n".length + 1, column: 1 }]]);

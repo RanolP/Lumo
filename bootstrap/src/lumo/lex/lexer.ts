@@ -25,7 +25,7 @@ const blockComment = (reader: SourceReader): void => {
 };
 
 const skipTrivia = (reader: SourceReader): boolean => {
-  if (/[ \t\n]/u.test(reader.peek())) {
+  if (/\p{Pattern_White_Space}/u.test(reader.peek())) {
     reader.take();
   } else if (reader.startsWith("//")) {
     while (reader.peek() !== "" && reader.peek() !== "\n") {reader.take();}
