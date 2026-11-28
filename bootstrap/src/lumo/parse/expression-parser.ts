@@ -11,42 +11,29 @@ export const ExpressionParser = class {
   private readonly types: InstanceType<typeof TypeParser>;
   public constructor(cursor: Cursor) { this.cursor = cursor; this.types = new TypeParser(cursor); }
 
-  public expression(): Expression {
-    let subject = this.add();
-    while (this.cursor.eat("match")) {
-      this.cursor.expect("{");
-      const arms = this.cursor.list("}", () => {
-        const loc = this.cursor.loc();
-        const pattern = new PatternParser(this.cursor).pattern();
-        this.cursor.expect("=>");
-        return { pattern, body: this.expression(), loc };
-      });
-      subject = { kind: "match", subject, arms, loc: subject.loc };
-    }
-    return subject;
-  }
+  public expression(allowRecordConstruction = true): Expression { return this.add(allowRecordConstruction); }
 
-  private add(): Expression {
-    let left = this.postfix();
-    while (this.cursor.eat("+")) { left = { kind: "add", left, right: this.postfix(), loc: left.loc }; }
+  private add(allowRecordConstruction: boolean): Expression {
+    let left = this.postfix(allowRecordConstruction);
+    while (this.cursor.eat("+")) { left = { kind: "add", left, right: this.postfix(allowRecordConstruction), loc: left.loc }; }
     return left;
   }
 
-  private postfix(): Expression {
+  private postfix(allowRecordConstruction: boolean): Expression {
     let expression = this.primary();
     for (;;) {
       if (this.cursor.eat("(")) {
         expression = { kind: "call", callee: expression, arguments: this.cursor.list(")", () => this.expression()), loc: expression.loc };
-      } else if (this.cursor.eat(".")) { expression = this.dotted(expression); }
+      } else if (this.cursor.eat(".")) { expression = this.dotted(expression, allowRecordConstruction); }
       else { return expression; }
     }
   }
 
-  private dotted(receiver: Expression): Expression {
+  private dotted(receiver: Expression, allowRecordConstruction: boolean): Expression {
     const { loc } = receiver;
     const member = this.cursor.identifier().text;
     if (this.cursor.eat("(")) { return { kind: "dottedCall", receiver, member, arguments: this.cursor.list(")", () => this.expression()), loc }; }
-    if (this.cursor.eat("{")) {
+    if (allowRecordConstruction && this.cursor.eat("{")) {
       if (this.cursor.at("}")) { return this.cursor.fail("a variant without fields is written without () or {}"); }
       const fields = this.cursor.list("}", () => {
         const name = this.cursor.identifier();
@@ -67,10 +54,24 @@ export const ExpressionParser = class {
   }
 
   private compound(): Expression {
+    if (this.cursor.at("match")) { return this.match(); }
     if (this.cursor.at("fn")) { return this.closure(); }
     if (this.cursor.at("(")) { return this.parenthesized(); }
     if (this.cursor.at("{")) { return this.block(); }
     return this.cursor.fail("expected an expression");
+  }
+
+  private match(): Expression {
+    const { loc: matchLoc } = this.cursor.expect("match");
+    const subject = this.expression(false);
+    this.cursor.expect("{");
+    const arms = this.cursor.list("}", () => {
+      const loc = this.cursor.loc();
+      const pattern = new PatternParser(this.cursor).pattern();
+      this.cursor.expect("=>");
+      return { pattern, body: this.expression(), loc };
+    });
+    return { kind: "match", subject, arms, loc: matchLoc };
   }
 
   private string(token: StringLiteral): Expression {

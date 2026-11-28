@@ -136,7 +136,7 @@ await test("empty and semicolon-terminated blocks have no trailing value", () =>
 });
 
 await test("match retains rest drops, nested variant patterns and wildcard", () => {
-  const node = expression("xs match { List.cons(x, ..) => x, List.nil => 0, List.cons(List.nil, _) => 1 }");
+  const node = expression("match xs { List.cons(x, ..) => x, List.nil => 0, List.cons(List.nil, _) => 1 }");
   assert.equal(node.kind, "match");
   const [cons, , nested] = node.arms;
   assert.equal(cons.pattern.kind, "variantPattern");
@@ -149,7 +149,7 @@ await test("match retains rest drops, nested variant patterns and wildcard", () 
 });
 
 await test("named patterns combine nested variants, shorthand and remaining-field drops", () => {
-  const node = expression("xs match { Shape.rect { w: Option.some(x), h, .. } => x }");
+  const node = expression("match xs { Shape.rect { w: Option.some(x), h, .. } => x }");
   assert.equal(node.kind, "match");
   const [{ pattern }] = node.arms;
   assert.equal(pattern.kind, "variantPattern");
@@ -161,8 +161,8 @@ await test("named patterns combine nested variants, shorthand and remaining-fiel
   assert.ok(pattern.fields.rest);
 });
 
-await test("addition associates left and binds tighter than postfix match", () => {
-  const node = expression("a + b + c match { x => x }");
+await test("match takes the full left-associative addition as its subject", () => {
+  const node = expression("match a + b + c { x => x }");
   assert.equal(node.kind, "match");
   assert.equal(node.subject.kind, "add");
   assert.equal(node.subject.left.kind, "add");
@@ -170,7 +170,7 @@ await test("addition associates left and binds tighter than postfix match", () =
 });
 
 await test("parentheses can place a match inside addition", () => {
-  const node = expression("a + (b match { _ => c })");
+  const node = expression("a + (match b { _ => c })");
   assert.equal(node.kind, "add");
   assert.equal(node.right.kind, "match");
 });
@@ -266,14 +266,14 @@ const errors: readonly (readonly [string, string, string, string])[] = [
   ["invalid array length", "\nfn f(x: [i32; ", "n])", "expected an integer array length"],
   ["missing type", "\nfn f(x: ", ")", "expected an identifier"],
   ["empty named construction", "\nfn f(): E = E.b {", "}", "a variant without fields is written without () or {}"], ["empty positional declaration", "\nenum E { .b(", ") }", "a variant without fields is written without () or {}"], ["empty named declaration", "\nenum E { .b {", "} }", "a variant without fields is written without () or {}"],
-  ["empty positional pattern", "\nfn f() = e match { E.b(", ") => () }", "a variant without fields is written without () or {}"], ["empty named pattern", "\nfn f() = e match { E.b {", "} => () }", "a variant without fields is written without () or {}"],
+  ["empty positional pattern", "\nfn f() = match e { E.b(", ") => () }", "a variant without fields is written without () or {}"], ["empty named pattern", "\nfn f() = match e { E.b {", "} => () }", "a variant without fields is written without () or {}"],
   ["missing variant dot", "\nenum E { ", "v }", "expected '.'"],
   ["missing named field colon", "\nenum E { .v { x ", "i32 } }", "expected ':'"],
-  ["missing match arrow", "\nfn f() = x match { _ ", "x }", "expected '=>'"],
-  ["invalid pattern", "\nfn f() = x match { ", "1 => x }", "expected an identifier"],
-  ["rest must be last", "\nfn f() = x match { E.v(.., ", "x) => x }", "expected ')'"],
-  ["named rest must be last", "\nfn f() = x match { E.v { .., ", "x } => x }", "expected '}'"],
-  ["missing named field pattern", "\nfn f() = xs match { Shape.rect { w: ", "} => x }", "expected an identifier"],
+  ["missing match arrow", "\nfn f() = match x { _ ", "x }", "expected '=>'"],
+  ["invalid pattern", "\nfn f() = match x { ", "1 => x }", "expected an identifier"],
+  ["rest must be last", "\nfn f() = match x { E.v(.., ", "x) => x }", "expected ')'"],
+  ["named rest must be last", "\nfn f() = match x { E.v { .., ", "x } => x }", "expected '}'"],
+  ["missing named field pattern", "\nfn f() = match xs { Shape.rect { w: ", "} => x }", "expected an identifier"],
   ["missing closure equals", "\nfn f() = fn(x: i32) ", "x", "expected '='"],
   ["missing dotted member", "\nfn f() = x.", "()", "expected an identifier"],
   ["bare dot after a number", "\nfn f() = 1.", ")", "expected an identifier"],

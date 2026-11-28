@@ -56,13 +56,13 @@ await test("generic id instantiates its result from 1u8", () => {
   assert.deepEqual(expression.typeArguments.map(typeName), ["u8"]);
 });
 await test("nested recursive patterns report a missing example", () => {
-  rejects("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = xs match { List.nil => (), List.cons(_, List.nil) => () }", /missing case: List\.cons\(_, List\.cons\(_, _\)\)/u);
+  rejects("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = match xs { List.nil => (), List.cons(_, List.nil) => () }", /missing case: List\.cons\(_, List\.cons\(_, _\)\)/u);
 });
 await test("nested recursive patterns cover all lists", () => {
-  check("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = xs match { List.nil => (), List.cons(_, List.nil) => (), List.cons(_, List.cons(_, _)) => () }");
+  check("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = match xs { List.nil => (), List.cons(_, List.nil) => (), List.cons(_, List.cons(_, _)) => () }");
 });
 await test("named patterns support field patterns and rest in any order", () => {
-  check("enum Option { .none, .some(i32) } enum Shape { .rect { w: Option, h: i32 } } fn run(s: Shape): i32 = s match { Shape.rect { w: Option.some(x), .. } => x, Shape.rect { h, w: Option.none } => h }");
+  check("enum Option { .none, .some(i32) } enum Shape { .rect { w: Option, h: i32 } } fn run(s: Shape): i32 = match s { Shape.rect { w: Option.some(x), .. } => x, Shape.rect { h, w: Option.none } => h }");
 });
 await test("an effectful call requires its enclosing effect", () => {
   rejects("enum Log {} fn log{Log}() = () fn run() = log()", /requires unnamed effect \{Log\}/u);
@@ -105,7 +105,7 @@ await test("generic literals use concrete constraints from another argument", ()
   check("fn choose[T](a: T, b: T): T = a fn run(): u8 = choose(1, 2u8)");
 });
 await test("positional rest patterns and redundant arms are accepted", () => {
-  check("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = xs match { List.nil => (), List.cons(x, ..) => (), _ => () }");
+  check("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = match xs { List.nil => (), List.cons(x, ..) => (), _ => () }");
 });
 await test("omitted results are unit and signatures are checked", () => {
   rejects("fn run() = 1", /integer literal requires an integer type/u);
@@ -124,7 +124,7 @@ await Promise.all(([
   ["unknown fields", "enum A { .a { x: u8 } } fn run(): A = A.a { y: 1 }", /unknown field/u],
   ["missing fields", "enum A { .a { x: u8, y: u8 } } fn run(): A = A.a { x: 1 }", /missing named fields/u],
   ["duplicate fields", "enum A { .a { x: u8 } } fn run(): A = A.a { x: 1, x: 2 }", /duplicate field/u],
-  ["missing pattern fields", "enum A { .a { x: u8, y: u8 } } fn run(x: A) = x match { A.a { x } => () }", /missing named fields/u],
+  ["missing pattern fields", "enum A { .a { x: u8, y: u8 } } fn run(x: A) = match x { A.a { x } => () }", /missing named fields/u],
   ["arrays", "fn run(x: [u8; 1]) = ()", /not yet supported in elaboration/u],
   ["strings", 'fn run() = { "hello"; }', /not yet supported in elaboration/u],
   ["projections", "fn run(x: A.B) = ()", /not yet supported in elaboration/u],
@@ -170,7 +170,7 @@ await test("generic function types compare type parameters by binding rather tha
   check("fn id[T](x: T): T = x fn use(f: fn[U](U) -> U) = () fn run() = use(id)");
 });
 await test("missing examples account for combinations across several fields", () => {
-  rejects("enum Bit { .on, .off } enum Pair { .p(Bit, Bit) } fn run(p: Pair) = p match { Pair.p(Bit.on, _) => (), Pair.p(_, Bit.on) => () }", /Pair\.p\(Bit.off, Bit.off\)/u);
+  rejects("enum Bit { .on, .off } enum Pair { .p(Bit, Bit) } fn run(p: Pair) = match p { Pair.p(Bit.on, _) => (), Pair.p(_, Bit.on) => () }", /Pair\.p\(Bit.off, Bit.off\)/u);
 });
 await test("generic function unification terminates for identical and swapped bound parameters", () => {
   const loc = { line: 1, column: 1 };
@@ -240,5 +240,42 @@ await test("fieldless variant calls parse unresolved and fail at elaboration", (
   });
 });
 await test("variants retain bare, populated and rest field forms", () => {
-  check("enum E { .b, .p(i32), .n { x: i32 } } fn bare(): E = E.b fn positional(): E = E.p(1) fn named(): E = E.n { x: 1 } fn patterns(e: E) = e match { E.b => (), E.p(x) => (), E.n { x } => (), E.p(..) => (), E.n { .. } => () }");
+  check("enum E { .b, .p(i32), .n { x: i32 } } fn bare(): E = E.b fn positional(): E = E.p(1) fn named(): E = E.n { x: 1 } fn patterns(e: E) = match e { E.b => (), E.p(x) => (), E.n { x } => (), E.p(..) => (), E.n { .. } => () }");
 });
+
+await test("prefix match takes a full subject and remains an addition operand", () => {
+  const [first, second] = parse("fn f() = match a + b { _ => 1 } fn g() = match a { _ => 1 } + b").declarations;
+  assert.equal(first.kind, "functionDeclaration");
+  assert.equal(first.body.kind, "match");
+  assert.equal(first.body.subject.kind, "add");
+  assert.deepEqual(first.body.loc, { line: 1, column: 10 });
+  assert.equal(second.kind, "functionDeclaration");
+  assert.equal(second.body.kind, "add");
+  assert.equal(second.body.left.kind, "match");
+});
+await test("prefix match nests as another match subject", () => {
+  const [node] = parse("fn f() = match match a { _ => b } { _ => 1 }").declarations;
+  assert.equal(node.kind, "functionDeclaration");
+  assert.equal(node.body.kind, "match");
+  assert.equal(node.body.subject.kind, "match");
+});
+await Promise.all([
+  "match (S.r { w: 1 }) { S.r { w } => w }",
+  "match id(S.r { w: 1 }) { S.r { w } => w }",
+  "match S.r { _ => 1 }",
+  "match { S.r { w: 1 } } { S.r { w } => w, }",
+  "match fn(): S = S.r { w: 1 } { _ => 1 }",
+  "match S.r { _ => S.r { w: 1 } }",
+  "match a + S.r { _ => 1 }",
+].map(async (source) => { await test(`match scrutinee construction boundary: ${source}`, () => {
+  assert.doesNotThrow(() => parse(`enum S { .r { w: u8 } } fn f(): u8 = ${source}`));
+}); }));
+await test("parenthesized named-field match subject elaborates", () => {
+  check("enum S { .r { w: u8 } } fn f(): u8 = match (S.r { w: 1 }) { S.r { w } => w }");
+});
+await Promise.all([
+  "match S.r { w: 1 } { _ => 1 }",
+  "x match { _ => 1 }",
+].map(async (source) => { await test(`rejected match syntax: ${source}`, () => {
+  assert.throws(() => parse(`fn f() = ${source}`), { name: "LumoSyntaxError" });
+}); }));
