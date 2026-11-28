@@ -156,6 +156,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   Rust식을 따른다. 즉, #raw("a.len(b)")는 #raw("{$$TypeOf(a)}.len(a, b)")다.
 
+  타입에 속한 함수(`Vec.len`)를 선언하는 문법은 미정이다. typeclass와 함께 정한다.
+
   한 타입 안에서 variant 이름과 함수 이름이 겹치면 오류다.
 
   미정: trait. 받는 값의 타입이 타입 변수일 때의 호출은 trait과 함께 차후 설계한다.
