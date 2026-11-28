@@ -52,12 +52,12 @@ await test("with abort ends the installed boundary", async () => {
 });
 
 await test("a returning handler clause resumes the with body", async () => {
-  const source = "cap Resume { `resume`: (String) -> return String } fn main (): return String := with handler[String] { Resume { `resume`: fn(value: String): return String := return value } } in perform Resume`resume`(`resumed`)";
+  const source = "cap Resume { `resume`: (String) -> return String } fn main (): return String := with { {c1: Resume} = handler[String] { Resume { `resume`: fn(value: String): return String := return value } } } in perform c1`resume`(`resumed`)";
   const main = await emittedMain(compileSource(source), "resume");
   assert.equal(main(io), "resumed");
 });
 
-await test("a handler returned by another function aborts to its installing with", async () => {
+await test("a handler returned by another function aborts to the with that fixed its boundary", async () => {
   const { effects, output } = recording();
   const main = await emittedMain(await compileExample("handler-reuse"), "handler-reuse");
   main(effects);

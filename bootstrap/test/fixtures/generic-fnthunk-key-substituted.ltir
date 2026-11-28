@@ -1,0 +1,8 @@
+cap Console { `print`: (String) -> return () }
+cap Raise[E] { `raise`: (E) -> return Int }
+type Cb[A] = {t: Raise[A]} () -> return Int
+fn f [T] {c: Raise[T]} (k: thunk Cb[T]): return Int := {force k} {t: c} ()
+fn main {Console} (): return () :=
+  with { {c1: Raise[String]} = handler[()] {
+    Raise[String] { `raise`: fn {Console} (x: String): return Int := let _ = drop x in let _ = perform Console`print`(`String handler`) in return `1` }
+  } } in let n = f[String] {c: c1} (thunk fn {t: Raise[String]} (): return Int := perform t`raise`(`x`)) in let _ = drop n in return ()

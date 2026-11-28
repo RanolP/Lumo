@@ -1,0 +1,7 @@
+cap Console { `print`: (String) -> return () }
+cap A { `go`: () -> return String }
+cap B { `go`: ((String, String)) -> return String }
+fn mk (): handler[String] for B, A := handler[String] { A { `go`: fn(): return String := return `A handler` }, B { `go`: fn(p: (String, String)): return String := p match { case (x, y) => let _ = drop y in return x } } }
+fn main {Console} (): return () :=
+  let r = with { {a: A, b: B} = mk() } in perform a`go`() in
+  perform Console`print`(r)

@@ -1,0 +1,17 @@
+cap Console { `print`: (String) -> return () }
+cap Greet { `greet`: (String) -> return () }
+cap Shout { `shout`: (String) -> return () }
+cap Wrap { `wrap`: (String) -> return () }
+
+fn main {Console} (): return () :=
+  with {
+    {greet: Greet} = handler[()] {
+      Greet { `greet`: fn {shout: Shout} (name: String): return () := perform shout`shout`(name) }
+    },
+    {shout: Shout} = handler[()] {
+      Shout { `shout`: fn {Console} (name: String): return () := perform Console`print`(name) }
+    },
+    {wrap: Wrap} = handler[()] {
+      Wrap { `wrap`: fn {greet: Greet} (name: String): return () := perform greet`greet`(name) }
+    }
+  } in perform wrap`wrap`(`hi`)

@@ -1,17 +1,17 @@
 cap Console { `print`: (String) -> return () }
 cap Raise[E] { `raise`: (E) -> return Int }
 
-fn f [E] {Raise[E]} (e: E): return Int := perform Raise[E]`raise`(e)
+fn f [E] {r: Raise[E]} (e: E): return Int := perform r`raise`(e)
 
 fn main {Console} (): return () :=
-  let result = with handler[String] {
+  let result = with { {c1: Raise[String]} = handler[String] {
     Raise[String] { `raise`: fn(e: String): return Int := abort e }
-  } in with handler[String] {
+  } } in with { {c2: Raise[Int]} = handler[String] {
     Raise[Int] { `raise`: fn {Console} (e: Int): return Int := let _ = drop e in let _ = perform Console`print`(`int handler`) in return `0` }
-  } in
-    let a = f[Int](`7`) in
+  } } in
+    let a = f[Int] {r: c2} (`7`) in
     let _ = drop a in
-    let b = f[String](`from string`) in
+    let b = f[String] {r: c1} (`from string`) in
     let _ = drop b in
     return `unreached`
   in perform Console`print`(result)

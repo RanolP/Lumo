@@ -1,0 +1,11 @@
+cap Console { `print`: (String) -> return () }
+cap Log { `log`: (String) -> return () }
+cap Ask { `ask`: () -> return String }
+cap Go { `go`: () -> return String }
+fn main {Console} (): return () :=
+  let r = with { {c1: Log} = handler[String] { Log { `log`: fn {Console} (s: String): return () := let _ = drop s in perform Console`print`(`LOG-A (with-site of Ask handler)`) } } } in
+  with { {c2: Ask} = handler[String] { Ask { `ask`: fn {c1: Log} (): return String := let _ = perform c1`log`(`from ask`) in return `asked` } } } in
+  with { {c3: Log} = handler[String] { Log { `log`: fn {Console} (s: String): return () := let _ = drop s in perform Console`print`(`LOG-B`) } } } in
+  with { {c4: Go} = handler[String] { Go { `go`: fn {c3: Log, c2: Ask} (): return String := let _ = perform c3`log`(`from go`) in perform c2`ask`() } } } in
+  perform c4`go`() in
+  perform Console`print`(r)

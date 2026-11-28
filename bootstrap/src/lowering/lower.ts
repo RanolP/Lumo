@@ -1,4 +1,4 @@
-import type { Cases, Comput, FunctionDeclaration, Program, Value } from "#src/syntax.ts";
+import type { Cases, Comput, FunctionDeclaration, Program, Value, WithEntry } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { freeNames, manage, orderCopies } from "#src/lowering/dup-drop.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -62,14 +62,17 @@ const lowerMatch = (expression: Of<"match">): Lower => (bound, lowering) => ({
   }),
 });
 
-const lowerJoin = (expression: Of<"join">): Lower => (bound, lowering) => {
-  const parameters = expression.parameters.map(({ name }) => name);
-  return {
-    ...expression,
-    joinBody: manage(lowering.comput(expression.joinBody, new Set([...bound, ...parameters])), parameters, lowering.fresh),
-    body: lowering.comput(expression.body, bound),
-  };
+const lowerEntry = (entry: WithEntry, bound: Bound, lowering: Lowering): WithEntry => {
+  if (entry.kind === "handlerEntry") {return { ...entry, handler: lowering.comput(entry.handler, bound) };}
+  const parameters = entry.parameters.map(({ name }) => name);
+  return { ...entry, joinBody: manage(lowering.comput(entry.joinBody, new Set([...bound, ...parameters])), parameters, lowering.fresh) };
 };
+
+const lowerWith = (expression: Of<"with">): Lower => (bound, lowering) => ({
+  ...expression,
+  entries: expression.entries.map((entry) => lowerEntry(entry, bound, lowering)),
+  body: lowering.comput(expression.body, bound),
+});
 
 const lowerCases: Cases<Comput, Lower> = {
   force: lowerValueSlot,
@@ -90,8 +93,7 @@ const lowerCases: Cases<Comput, Lower> = {
   function: lowerFunction,
   let: lowerLet,
   match: lowerMatch,
-  join: lowerJoin,
-  with: (expression) => (bound, lowering) => ({ ...expression, handler: lowering.comput(expression.handler, bound), body: lowering.comput(expression.body, bound) }),
+  with: lowerWith,
 };
 
 // Fresh names continue above the levels renumbering used, so copies never collide with a binder.

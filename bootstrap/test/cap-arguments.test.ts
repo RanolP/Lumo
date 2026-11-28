@@ -38,18 +38,27 @@ fn k {Raise[String], ..e} (): return Int := perform Raise[Int]\`raise\`(\`1\`)
 await test("the spec's Each[Item] cap takes a row-polymorphic callback alias at its type argument", () => {
   const declarations = `type Cb[A]{..e} = {..e} (A) -> return ()
 cap Log { \`log\`: (String) -> return () }
-cap Each[Item] { \`each\`: {..e} (f: thunk Cb[Item]{..e}) -> return () }
+cap Each[Item] { \`each\`: {..e} (f: Cb[Item]{..e}) -> return () }
+fn logs {Log} (s: String): return () := perform Log\`log\`(s)
+fn counts {Log} (n: Int): return () := let _ = drop n in return ()
 `;
-  const each = "Each[String] { `each`: fn {..e} (f: thunk Cb[String]{..e}): return () := {force f}(`item`) }";
-  checked(`${declarations}fn main {Log} (): return () := with handler[()] { ${each} } in perform Each[String]\`each\`(thunk fn {Log} (s: String): return () := perform Log\`log\`(s))`);
+  const each = "Each[String] { `each`: fn {..e} (f: Cb[String]{..e}): return () := f(`item`) }";
+  checked(`${declarations}fn main {Log} (): return () := with { {e: Each[String]} = handler[()] { ${each} } } in perform e\`each\`(logs)`);
   assert.throws(
-    () =>{  checked(`${declarations}fn main {Log} (): return () := with handler[()] { ${each} } in perform Each[String]\`each\`(thunk fn {Log} (n: Int): return () := let _ = drop n in return ())`); },
+    () =>{  checked(`${declarations}fn main {Log} (): return () := with { {e: Each[String]} = handler[()] { ${each} } } in perform e\`each\`(counts)`); },
     /type mismatch/u,
   );
 });
 
+// Regression: a thunk type with an effect row read as a callback that takes whatever the caller has; thunks now take only named capability parameters.
+await test("a thunk type cannot carry an effect row", async () => {
+  const source = await readFile(new URL("fixtures/rejected-thunk-row.ltir", import.meta.url), "utf8");
+  assert.throws(() => { checked(source); }, /a thunk type cannot carry the effect row '\.\.r'/u);
+  assert.throws(() => { checked("cap Log { `log`: () -> return () } fn f (k: thunk {Log} () -> return ()): return () := return ()"); }, /a thunk type needs each capability named/u);
+});
+
 await test("an alias carries a function's type parameter into a cap type argument like the direct form", () => {
-  const source = "cap Console { `print`: (String) -> return () }\ncap Raise[E] { `raise`: (E) -> return Int }\ntype K[A] = thunk {Raise[A]} return Int\nfn f[T] {..r} (k: K[T]): return Int :=\n  with handler[Int] {\n    Raise[String] { `raise`: fn {Console} (e: String): return Int := let _ = perform Console`print`(`inner String handler in f`) in let _ = drop e in return `1` }\n  } in force k\nfn main {Console} (): return () :=\n  let result = with handler[String] {\n    Raise[String] { `raise`: fn(e: String): return Int := let _ = drop e in abort `outer handler (what the types say)` }\n  } in\n    let n = f[String](thunk perform Raise[String]`raise`(`x`)) in\n    let _ = drop n in\n    return `inner handled`\n  in perform Console`print`(result)\n";
+  const source = "cap Console { `print`: (String) -> return () }\ncap Raise[E] { `raise`: (E) -> return Int }\ntype K[A] = thunk {t: Raise[A]} () -> return Int\nfn f[T] {s: Raise[T]} (k: K[T]): return Int := {force k} {t: s} ()";
   checked(source);
   checked("cap Raise[E] { `raise`: (E) -> return Int }\ntype Box[A] = (A, A)\nfn f[T] {Raise[Box[T]]} (b: Box[T]): return Int := perform Raise[Box[T]]`raise`(b)");
 });
@@ -66,10 +75,6 @@ await test("f[String] and f[Int] of one generic function each reach their own ha
   assert.deepEqual(await printed("generic-cap-two-instantiations"), ["int handler", "from string"]);
 });
 
-await test("{Raise[String], Raise[E]} at E := String is one instance, so a lone Raise[String] handler takes both performs", async () => {
-  assert.deepEqual(await printed("generic-cap-specific-wins"), ["first", "int handler", "a", "b", "done"]);
-});
-
 // Check and run must agree: each program below used to check and then fail or hang in the emitter.
 const rejected = async (fixture: string): Promise<void> => {
   const source = await readFile(new URL(`fixtures/rejected-generic-cap-${fixture}.ltir`, import.meta.url), "utf8");
@@ -80,16 +85,17 @@ await test("a function expression's own type parameter cannot reach a cap type a
   await assert.rejects(rejected("fnexpr-erased"), /capability 'Raise\[A\]' cannot take the type parameter 'A'/u);
 });
 
-await test("polymorphic recursion through a function copied per instantiation is rejected", async () => {
-  await assert.rejects(rejected("polyrec"), /polymorphic recursion through 'q' cannot be copied per instantiation/u);
+// These three programs were rejected while a generic function was copied per instantiation; one evidence-passing function needs no copy, so they check.
+await test("polymorphic recursion through a generic function with cap type arguments checks, with no copy to grow without end", async () => {
+  checked(await readFile(new URL("fixtures/rejected-generic-cap-polyrec.ltir", import.meta.url), "utf8"));
 });
 
-await test("polymorphic recursion that grows only around a two-function cycle is rejected, not just a self-call", async () => {
-  await assert.rejects(rejected("two-fn-expanding"), /polymorphic recursion through 'f' cannot be copied per instantiation/u);
+await test("polymorphic recursion that grows only around a two-function cycle checks and runs", async () => {
+  assert.deepEqual(await printed("rejected-generic-cap-two-fn-expanding"), ["ok"]);
 });
 
-await test("a function copied per instantiation cannot be used as a value", async () => {
-  await assert.rejects(rejected("global-as-value"), /generic function 'f' has capability type arguments that mention its type parameters, so it can only be called, not used as a value/u);
+await test("a generic function with cap type arguments is usable as a value and reaches its handler", async () => {
+  assert.deepEqual(await printed("rejected-generic-cap-global-as-value"), ["via value"]);
 });
 
 await test("a recursive call at a declared type name, an alias of one, or in a cycle that does not grow stays finite and runs", async () => {
@@ -98,21 +104,48 @@ await test("a recursive call at a declared type name, an alias of one, or in a c
   assert.deepEqual(await printed("generic-cap-nongrowing-cycle"), ["pair"]);
 });
 
+await test("h[E, F] {Raise[E], Raise[F]} called at two types reaches each handler", async () => {
+  assert.deepEqual(await printed("generic-two-params"), ["string handler", "int handler"]);
+});
+
+// The ambiguity error belongs to the rule that matched handlers by their instantiated instance; static resolution by written instance has no ambiguity, so this waits for the user's decision on whether the error stays.
+await test("PENDING DECISION (old overlap rule): h[E, F] {Raise[E], Raise[F]} called at one type for both is ambiguous", { skip: "static resolution by written instance accepts this call; the compile error returns only if the user decides it should" }, async () => {
+  const source = await readFile(new URL("fixtures/generic-two-params.ltir", import.meta.url), "utf8");
+  const same = source.replace("h[String, Int](`a`, `1`)", "h[String, String](`a`, `b`)");
+  assert.notEqual(same, source);
+  assert.throws(() => { checked(same); }, /Raise\[E\] and Raise\[F\] become the same instance Raise\[String\]; neither is more specific/u);
+});
+
+await test("a call inside a local Raise[E] handler reaches it when the callee's effect was written Raise[E], and the outer handler when it was written Raise[String]", async () => {
+  assert.deepEqual(await printed("generic-handler-call-through"), ["outer String handler", "local E handler", "after"]);
+});
+
 await test("cap tag arguments containing a comma stay distinct instances", () => {
-  const source = "cap Console { `print`: (String) -> return () }\ncap P[A, B] { `get`: () -> return A }\nfn main {Console} (): return () :=\n  let result = with handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } in\n    let v = perform P[`x,tag:y`, `z`]`get`() in\n    return v\n  in perform Console`print`(result)\n";
-  assert.throws(() =>{  checked(source); }, /capability 'P\[`x,tag:y`, `z`\]' is not available/u);
-  checked(source.replace("perform P[`x,tag:y`, `z`]", "perform P[`x`, `y,tag:z`]"));
+  const declarations = "cap Console { `print`: (String) -> return () }\ncap P[A, B] { `get`: () -> return A }\n";
+  const handled = "with { {p: P[`x`, `y,tag:z`]} = handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } } in\n    let v = use {q: p} () in\n    return v\n  in perform Console`print`(result)\n";
+  const source = (instance: string, result: string): string => `${declarations}fn use {q: P[${instance}]} (): return ${result} := perform q\`get\`()\nfn main {Console} (): return () :=\n  let result = ${handled}`;
+  assert.throws(() => { checked(source("`x,tag:y`, `z`", "`x,tag:y`")); }, /capability 'p' has type P\[`x`, `y,tag:z`\], expected P\[`x,tag:y`, `z`\]/u);
+  checked(source("`x`, `y,tag:z`", "`x`"));
 });
 
 await test("a handler with two blocks for the same cap instance is rejected", () => {
-  const typed = "cap Console { `print`: (String) -> return () }\ncap Raise[E] { `raise`: (E) -> return Int }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[Int] := handler[String] {\n    Raise[String] { `raise`: fn(e: String): return Int := abort e },\n    Raise[S] { `raise`: fn(e: String): return Int := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with {r: Raise[Int]} = make() in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
+  const typed = "cap Console { `print`: (String) -> return () }\ncap Raise[E] { `raise`: (E) -> return Int }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[Int] := handler[String] {\n    Raise[String] { `raise`: fn(e: String): return Int := abort e },\n    Raise[S] { `raise`: fn(e: String): return Int := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with { {r: Raise[Int]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
   assert.throws(() =>{  checked(typed); }, /duplicate capability 'Raise\[S\]'/u);
-  const plain = "cap Console { `print`: (String) -> return () }\ncap Exc { `raise`: (String) -> return Int }\ncap Log { `log`: (String) -> return Int }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn(e: String): return Int := abort e },\n    Exc { `raise`: fn(e: String): return Int := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with {l: Log} = make() in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
+  const plain = "cap Console { `print`: (String) -> return () }\ncap Exc { `raise`: (String) -> return Int }\ncap Log { `log`: (String) -> return Int }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn(e: String): return Int := abort e },\n    Exc { `raise`: fn(e: String): return Int := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
   assert.throws(() =>{  checked(plain); }, /duplicate capability 'Exc'/u);
+});
+
+await test("a handler type listing equal cap instances is rejected from its fixture", async () => {
+  const source = await readFile(new URL("fixtures/rejected-handler-for-equal-instances.ltir", import.meta.url), "utf8");
+  assert.throws(() => { checked(source); }, /duplicate capability 'Raise\[S\]'/u);
 });
 
 await test("a handler type listing the same cap instance twice is rejected", () => {
   const source = "cap Raise[E] { `raise`: (E) -> return Int } type S = String fn make (): handler[String] for Raise[String], Raise[S] := handler[String] { Raise[String] { `raise`: fn(e: String): return Int := abort e }, Raise[Int] { `raise`: fn(e: Int): return Int := let _ = drop e in abort `int` } }";
   assert.throws(() =>{  checked(source); }, /duplicate capability 'Raise\[S\]'/u);
   checked(source.replace("Raise[S] :=", "Raise[Int] :="));
+});
+
+await test("static resolution: fixture generic-resolve-closure-outside reaches the handler its written instance names", async () => {
+  assert.deepEqual(await printed("generic-resolve-closure-outside"), ["local E handler","after"]);
 });

@@ -1,0 +1,5 @@
+cap Console { `print`: (String) -> return () }
+cap A { `go`: (String) -> return String }
+cap Fail { `fail`: (String) -> return String }
+type L[T] = mu X. (`nil`) | (`cons`, T, X)
+fn main {Console} (): return () := let r = with { {a: A} = handler[L[thunk return String at {a}]] { A { `go`: fn(s: String): return String := return s } } } in return { roll (`cons`, thunk perform a`go`(`escaped-mu`), { roll (`nil`) : L[thunk return String at {a}] }) : L[thunk return String at {a}] } in let raw = return unroll r in raw match { case (`cons`, k, rest) => let _ = drop rest in let s = force k in perform Console`print`(s), case (`nil`) => perform Console`print`(`nil`) }

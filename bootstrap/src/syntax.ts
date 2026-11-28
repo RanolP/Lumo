@@ -69,16 +69,29 @@ export interface CapabilityArgument extends Node {
   readonly capability: string;
 }
 
-// `slot` is the cap instance's identity, under which it is installed at runtime; the checker fills it.
 export interface HandlerCapability extends CapabilityInstance {
   readonly entries: readonly BundleEntry[];
-  readonly slot?: string;
 }
 
 export interface WithCapability extends CapabilityInstance {
   readonly name: string;
-  readonly slot?: string;
 }
+
+// One binding of a with block: a handler naming the caps it provides, or a join point. The bindings of one block share its scope and see each other.
+export interface WithHandler extends Node {
+  readonly kind: "handlerEntry";
+  readonly bindings: readonly WithCapability[];
+  readonly handler: Comput;
+}
+
+export interface WithJoin extends Node {
+  readonly kind: "joinEntry";
+  readonly name: string;
+  readonly parameters: readonly Parameter[];
+  readonly joinBody: Comput;
+}
+
+export type WithEntry = WithHandler | WithJoin;
 
 export type NameValue = Node & { readonly kind: "name"; readonly name: string };
 
@@ -115,17 +128,14 @@ export type Comput =
     readonly kind: "perform";
     readonly capability: string;
     readonly args?: readonly Type[];
-    // The performed cap instance's identity, filled by the checker for a perform that does not go through a capability variable.
-    readonly slot?: string;
     readonly tag: string;
     readonly arguments: readonly Value[];
   })
   | (Node & { readonly kind: "let"; readonly name: string; readonly value: Comput; readonly body: Comput })
   | (Node & { readonly kind: "match"; readonly value: Value; readonly cases: readonly MatchCase[] })
-  | (Node & { readonly kind: "join"; readonly name: string; readonly parameters: readonly Parameter[]; readonly joinBody: Comput; readonly body: Comput })
   | (Node & { readonly kind: "jump"; readonly name: string; readonly arguments: readonly Value[] })
   | (Node & { readonly kind: "handler"; readonly result: Type; readonly capabilities: readonly HandlerCapability[] })
-  | (Node & { readonly kind: "with"; readonly bindings: readonly WithCapability[]; readonly handler: Comput; readonly body: Comput })
+  | (Node & { readonly kind: "with"; readonly entries: readonly WithEntry[]; readonly body: Comput })
   | (Node & { readonly kind: "abort"; readonly value: Value });
 
 export interface TypeDeclaration extends Node {

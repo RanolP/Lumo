@@ -1,0 +1,3 @@
+cap Raise[E] { `raise`: (E) -> return Int }
+type Cb{..e} = {..e} () -> return Int
+fn f {..r} (k: thunk Cb{..r}): return Int := return `1`

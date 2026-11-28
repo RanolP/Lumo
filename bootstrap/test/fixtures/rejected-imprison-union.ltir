@@ -1,0 +1,4 @@
+cap Console { `print`: (String) -> return () }
+cap A { `go`: (String) -> return String }
+cap Fail { `fail`: (String) -> return String }
+fn main {Console} (): return () := let k = with { {a: A} = handler[thunk return String] { A { `go`: fn(s: String): return String := return s } } } in let u = return { (`some`, thunk perform a`go`(`held-union`)) : (`some`, thunk return String at {a}) | (`none`) } in return thunk u match { case (`some`, g) => force g, case (`none`) => return `none` } in let s = force k in perform Console`print`(s)

@@ -44,6 +44,23 @@ await suite("C backend matches TypeScript and releases every example value", { s
   }));
 });
 
+// Regression: a closure made inside a handler clause was called with boundary 0, so its abort escaped the handler and the program failed.
+await test("a thunk that aborts inside a handler clause aborts to its handler on both targets", { skip: unlessZig("C backend clause abort test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "abort-in-clause-thunk.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "aborted\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
+// Regression: a computation parameter is passed as a closure, so calling it twice must neither leak nor double-free it.
+await test("a computation parameter is called twice on both targets", { skip: unlessZig("C backend computation parameter test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "computation-param.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
 await test("abort through an intermediate function releases its live string", { skip: unlessZig("C backend abort integration test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "abort-intermediate.lmir");
   const compiled = await run("c", file);
@@ -105,11 +122,63 @@ await test("a tail call's arguments outlive the caller's frame", { skip: unlessZ
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
 
+// Regression: a clause could not use the cap of another handler of its block, because the handlers installed one at a time and each took its required evidence at install, so a later handler's evidence did not exist yet.
+// A clause of the first handler performs the second's cap, and a clause of the third performs the first's; the required slots borrow, so the block must still release every object.
+await test("handlers of one block use each other's caps on both targets", { skip: unlessZig("C backend mutual handler test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "with-handlers-mutual.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "hi\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
 // Regression: a fn type parameter as a cap type argument, `Raise[E]`, was rejected, and its runtime slot would have been the unresolved `Raise[E]`.
 const genericCaps: readonly (readonly [string, string])[] = [
   ["generic-cap-argument", "boom\n"],
   ["generic-cap-two-instantiations", "int handler\nfrom string\n"],
-  ["generic-cap-specific-wins", "first\nint handler\na\nb\ndone\n"],
+  ["generic-two-params", "string handler\nint handler\n"],
+  ["generic-handler-call-through", "outer String handler\nlocal E handler\nafter\n"],
+  ["generic-handler-order-misbind", "A handler\n"],
+  ["generic-handler-order-named", "A handler\n"],
+  ["generic-handler-order-type-confusion", "A handler\n"],
+  ["generic-clause-required-basic", "LOG-A\nasked\n"],
+  ["generic-clause-required-nested", "LOG-B\nLOG-A (with-site of Ask handler)\nasked\n"],
+  ["generic-fnthunk-key-substituted", "String handler\n"],
+  ["generic-resolve-closure-outside", "local E handler\nafter\n"],
+  ["rejected-generic-cap-global-as-value", "via value\n"],
+  ["rejected-generic-cap-two-fn-expanding", "ok\n"],
+  ["generic-polyrec-grow", "ok\n"],
+  ["generic-polyrec-two-fns", "g base\n"],
+  // Regression: a clause's named requirement passed as a named cap argument crashed both emitters, since it is evidence, not a variable.
+  ["clause-requirement-as-cap-argument", "hi\n"],
+  // Regression: a clause performing the variable of a LATER handler of its block checked but read an undefined bundle at run time, since the clause saw only the handlers installed before it; the same when that later handler comes from a factory call, whose caps no literal lists.
+  // Regression: `relay(): handler[String] for B, A := original()` listed its caps in another order than the bundle it returns, so destructuring it handed `a` the bundle of B.
+  ["handler-relay-reordered", "from A\n"],
+  ["with-later-sibling-perform", "from B\n"],
+  ["with-later-sibling-factory", "from B\n"],
+  // Regression: an abort raised while a later entry of a with installed, caught by that same with, escaped it and leaked the entries installed before (JS ran the installation outside the try; C jumped to the enclosing label).
+  ["with-abort-while-installing", "stopped\n"],
+  // Regression: a jump to a join of an enclosing with, from inside a nested with, went past the nested block's drops and leaked its installed handler on C.
+  ["jump-out-of-with", "joined\n"],
+  // Regression: a closure owns its captures, but its body passed a captured value or a nested closure's capture on without a duplicate, so the callee freed what the closure dropped again, printing garbage; a closure also kept a with-bound capability without holding it.
+  ["closure-consumes-captured-value", "hi\n"],
+  // Regression: a computation parameter was consumed by each call, so one that was never called leaked and one called twice was released twice; the function's frame now owns it and releases it on every exit.
+  ["computation-param-unused", "twice\ntwice\n"],
+  // Regression: abort-owed names were computed only for lowered programs, so an abort caught by a with leaked the live names of a program written as LTIR.
+  // Guard: a closure literal passed straight to a computation parameter, never called or called twice, with and without captures.
+  ["computation-param-literal", "lit\nlit\n"],
+  ["computation-param-literal-captures", "cap\ncap\n"],
+  ["abort-leaves-live-name", "stopped\n"],
+  ["with-abort-while-installing-keeps-names", "stopped\nheld\n"],
+  ["clause-requirement-forced-as-cap-argument", "hi\n"],
+  // Regression: a thunk read the capabilities it was forced with instead of those of the function that made it, so a requirement or sibling cap reached through evidence was missing (JS crashed, C read the wrong bundle).
+  ["thunk-forced-in-requiring-function", "direct\n"],
+  ["thunk-captures-requirement-fn-param", "ok2\n"],
+  ["thunk-in-clause-captures-requirement", "inclause\nr\n"],
+  ["thunk-forced-inside-thunk", "direct\n"],
+  ["thunk-hands-requirement-to-call", "viacall\n"],
+  ["thunk-in-clause-uses-later-sibling", "from B\n"],
+  ["thunk-in-clause-sibling-requirement", "from B\n"],
 ];
 await Promise.all(genericCaps.map(async ([fixture, expected]) => { await test(`generic cap argument fixture ${fixture} runs the same on both targets`, { skip: unlessZig("C backend generic cap argument test") }, async () => {
     const file = path.resolve(root, "test", "fixtures", `${fixture}.ltir`);

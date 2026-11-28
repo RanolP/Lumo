@@ -1,4 +1,4 @@
-import type { BundleEntry, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Parameter, Pattern, Program, Type, TypeParameter, Value } from "./syntax.ts";
+import type { BundleEntry, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
 
@@ -69,10 +69,9 @@ class LtirPrinter {
     perform: (expression) => `perform ${instance(expression, this.typeText)}${tag(expression.tag)}${this.arguments(expression.arguments)}`,
     let: (expression) => `let ${expression.name} = ${this.expression(expression.value)} in ${this.expression(expression.body)}`,
     match: (expression) => `${this.grouped(expression.value)} match { ${expression.cases.map((matchCase) => `case ${pattern(matchCase.pattern)} => ${this.expression(matchCase.body)}`).join(", ")} }`,
-    join: (expression) => `join ${expression.name}${this.parameters(expression.parameters)} := ${this.expression(expression.joinBody)} in ${this.expression(expression.body)}`,
     jump: (expression) => `jump ${expression.name}${this.arguments(expression.arguments)}`,
     handler: (expression) => `handler[${this.type(expression.result)}] { ${expression.capabilities.map((capability) => `${instance(capability, this.typeText)} { ${this.entries(capability.entries)} }`).join(", ")} }`,
-    with: (expression) => `with ${expression.bindings.length === 0 ? "" : `{${expression.bindings.map((binding) => `${binding.name}: ${instance(binding, this.typeText)}`).join(", ")}} = `}${this.expression(expression.handler)} in ${this.expression(expression.body)}`,
+    with: (expression) => `with { ${expression.entries.map((entry) => this.withEntry(entry)).join(", ")} } in ${this.expression(expression.body)}`,
     abort: (expression) => `abort ${this.grouped(expression.value)}`,
   };
 
@@ -115,6 +114,11 @@ class LtirPrinter {
 
   private parameters(parameters: readonly Parameter[]): string {
     return `(${parameters.map(({ name, type }) => `${name}: ${this.type(type)}`).join(", ")})`;
+  }
+
+  private withEntry(entry: WithEntry): string {
+    if (entry.kind === "joinEntry") {return `${entry.name} = join ${this.parameters(entry.parameters)} := ${this.expression(entry.joinBody)}`;}
+    return `{${entry.bindings.map((binding) => `${binding.name}: ${instance(binding, this.typeText)}`).join(", ")}} = ${this.expression(entry.handler)}`;
   }
 
   private entries(entries: readonly BundleEntry[]): string {

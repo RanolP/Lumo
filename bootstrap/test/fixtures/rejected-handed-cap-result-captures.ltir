@@ -1,0 +1,5 @@
+cap Console { `print`: (String) -> return () }
+cap Log { `log`: () -> return String }
+fn mk {Log} (): return thunk return String at {Log} := return thunk perform Log`log`()
+fn outer {Log} (): return thunk return String at {Log} := with { {l: Log} = handler[thunk return String at {Log}] { Log { `log`: fn(): return String := return `inner` } } } in mk {Log: l} ()
+fn main {Console} (): return () := let r = with { {o: Log} = handler[String] { Log { `log`: fn(): return String := return `outer` } } } in let k = outer {Log: o} () in force k in perform Console`print`(r)

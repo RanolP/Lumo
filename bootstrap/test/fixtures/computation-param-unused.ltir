@@ -1,0 +1,8 @@
+cap Console { `print`: (String) -> return () }
+fn unused (f: {Console} () -> return ()): return () := return ()
+fn twice {Console} (f: {Console} () -> return ()): return () := let _ = f() in f()
+fn main {Console} (): return () :=
+  let k = return thunk fn {Console} (): return () := perform Console`print`(`once`) in
+  let _ = unused(k) in
+  let j = return thunk fn {Console} (): return () := perform Console`print`(`twice`) in
+  twice(j)

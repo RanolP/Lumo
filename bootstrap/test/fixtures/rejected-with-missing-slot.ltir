@@ -1,0 +1,3 @@
+cap Exc { `raise`: () -> return () }
+cap Log { `log`: () -> return () }
+fn main (): return () := with { {e: Exc, l: Log} = handler[()] { Exc { `raise`: fn(): return () := let _ = perform Log`log`() in return () }, Log { `log`: fn(): return () := return () } } } in return ()

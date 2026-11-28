@@ -34,11 +34,14 @@ LumoValue lumo_tuple_get(LumoValue value, size_t index);
 void lumo_tuple_finish_take(LumoValue value);
 
 LumoValue lumo_closure(LumoCode code, size_t capture_count, LumoValue *captures);
+LumoValue lumo_closure_at(LumoCode code, size_t capture_count, LumoValue *captures, size_t boundary);
 LumoResult lumo_call(LumoValue closure, LumoValue capabilities, size_t argc, LumoValue *argv);
 
 LumoValue lumo_bundle(size_t count, const size_t *keys, LumoValue *values);
 LumoValue lumo_bundle_get(LumoValue bundle, size_t key);
 LumoValue lumo_bundle_overlay(LumoValue outer, LumoValue inner);
+// Sets a slot to a value the bundle does not own: it neither retains it nor releases it.
+void lumo_bundle_borrow(LumoValue bundle, size_t key, LumoValue value);
 
 size_t lumo_boundary(void);
 LumoValue lumo_handler_install(LumoValue handler, size_t boundary, LumoValue outer_capabilities);

@@ -1,0 +1,2 @@
+cap Console { `print`: (String) -> return () }
+fn main {Console} (): return () := let k = return thunk perform Console`print`(`direct`) in force k

@@ -2,8 +2,8 @@ cap Fail { `fail`: () -> return String }
 cap Other { `op`: () -> return String }
 cap Console { `print`: (String) -> return () }
 fn main {Console} (): return () :=
-  let r = with handler[String] { Fail { `fail`: fn(): return String :=
+  let r = with { {c1: Fail} = handler[String] { Fail { `fail`: fn(): return String :=
       let k = return `k` in
-      let s = with handler[String] { Other { `op`: fn(): return String := return `x` } } in abort `aborted` in
-      let _ = return k in return s } } in perform Fail`fail`() in
+      let s = with { {c2: Other} = handler[String] { Other { `op`: fn(): return String := return `x` } } } in abort `aborted` in
+      let _ = return k in return s } } } in perform c1`fail`() in
   perform Console`print`(r)

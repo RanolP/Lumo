@@ -1,17 +1,19 @@
 import type { Cases, EffectReference, Pattern } from "#src/syntax.ts";
-import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
-import { capabilityNames, handlerCatch, operationCapabilities, patternCondition } from "#src/target/javascript-runtime.ts";
+import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue, TypedWithHandler, TypedWithJoin } from "#src/typing/typed.ts";
+import { capabilityNames, clauseAdapter, clauseFunction, handlerCatch, patternCondition, performedEvidence } from "#src/target/javascript-runtime.ts";
+import { handlersOf, joinsOf } from "#src/with-entries.ts";
 import type { AbortCatch } from "#src/target/javascript-runtime.ts";
+import type { Evidence } from "#src/effects/demand.ts";
 import { dispatch } from "#src/syntax.ts";
-import { monomorphise } from "#src/lowering/monomorphise.ts";
+import { handedKey } from "#src/effects/demand.ts";
 
 type Term = TypedValue | TypedComput;
 type TermOf<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
 type Environment = Readonly<ReadonlyMap<string, string>>;
 type TermEmitter = (scope: Scope) => string;
 
-// A join point in tail position compiles to a labelled loop; a jump assigns the parameters and continues it.
-interface LoopTarget { readonly label: string; readonly parameters: readonly string[] }
+// A block's joins compile to the cases of a labelled loop; a jump assigns the parameters, selects the case and continues the loop.
+interface LoopTarget { readonly label: string; readonly parameters: readonly string[]; readonly select: string }
 // Where a term is emitted: the JavaScript name of each visible name (`$capabilities` names the capabilities thunk), the loops a jump may continue, and the token of the handler an abort throws to.
 interface Scope { readonly environment: Environment; readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>; readonly abortToken?: string }
 // Statements that bind names, and the environment in which those names are visible.
@@ -39,7 +41,7 @@ class Emitter {
     return: (node) => (scope) => this.expression(node.value, scope),
     assertValue: (node) => (scope) => this.expression(node.value, scope),
     assertComput: (node) => (scope) => this.expression(node.value, scope),
-    force: (node) => (scope) => `(${this.expression(node.value, scope)})(${this.lookup(scope.environment, "$capabilities")})`,
+    force: (node) => (scope) => `(${this.expression(node.value, scope)})(${this.evidenceThunk(node.evidence, scope, node.forwardsRow)})`,
     call: (node) => (scope) => this.call(node, scope),
     perform: (node) => (scope) => this.perform(node, scope),
     bundleAccess: (node) => (scope) => `(${this.expression(node.bundle, scope)})[${JSON.stringify(node.tag)}]`,
@@ -51,9 +53,8 @@ class Emitter {
       return `(() => { const ${bound.code} = ${this.expression(node.value, scope)}; return ${this.expression(node.body, { ...scope, environment: bound.environment })}; })()`;
     },
     match: (node) => (scope) => this.match(node, scope),
-    join: (node) => (scope) => this.join(node, scope),
-    jump: (node) => (scope) => `${this.lookup(scope.environment, node.name)}(${node.arguments.map((argument) => this.expression(argument, scope)).join(", ")})`,
-    with: (node) => (scope) => this.with(node, scope),
+    jump: (node) => { throw new Error(`internal error: jump ${node.name} outside tail position`); },
+    with: (node) => (scope) => `(() => { ${this.tailWith(node, scope)} })()`,
     abort: (node) => (scope) => {
       if (scope.abortToken === undefined) {throw new Error("internal error: checked abort has no handler token");}
       return `(() => { throw { $ltir: ${scope.abortToken}, value: ${this.expression(node.value, scope)} }; })()`;
@@ -72,7 +73,6 @@ class Emitter {
     },
     match: (node) => (scope) => this.tailMatch(node, scope),
     assertComput: (node) => (scope) => this.tail(node.value, scope),
-    join: (node) => (scope) => this.tailJoin(node, scope),
     with: (node) => (scope) => this.tailWith(node, scope),
     name: (node) => this.returned(node),
     tag: (node) => this.returned(node),
@@ -111,7 +111,6 @@ class Emitter {
   }
 
   private lookup(environment: Environment, name: string): string { return environment.get(name) ?? this.id("unbound"); }
-
   private expression(node: Term, scope: Scope): string { return dispatch(node, this.terms)(scope); }
 
   private signature(effects: readonly EffectReference[], parameters: readonly string[], outer: Environment): Signature {
@@ -128,9 +127,8 @@ class Emitter {
 
   // A function or thunk body starts a new JavaScript function, so no enclosing loop is reachable from it.
   private thunk(node: TermOf<"thunk">, scope: Scope): string {
-    const capabilities = this.id("capabilities");
-    const environment = new Map([...scope.environment, ["$capabilities", capabilities]]);
-    return `(${capabilities}) => ${this.expression(node.body, { ...scope, environment, loops: new Map() })}`;
+    // The thunk reads the bundle of the function that made it, so it takes no capabilities when forced.
+    return `() => ${this.expression(node.body, { ...scope, loops: new Map() })}`;
   }
 
   private functionTerm(node: TermOf<"function">, scope: Scope): string {
@@ -147,16 +145,27 @@ class Emitter {
   private call(node: TermOf<"call">, scope: Scope): string {
     const callee = node.callee.kind === "name" ? this.lookup(scope.environment, node.callee.name) : this.expression(node.callee, scope);
     return `(${callee})(${[
-      this.lookup(scope.environment, "$capabilities"),
-      ...node.capabilityArguments.map(({ capability }) => this.lookup(scope.environment, capability)),
+      this.evidenceThunk(node.evidence, scope, node.forwardsRow),
+      ...node.capabilityArguments.map(({ capability, evidence }) => scope.environment.get(capability) ?? this.evidence(evidence, scope)),
       ...node.arguments.map((argument) => this.expression(argument, scope)),
     ].join(", ")})`;
   }
 
+  // Evidence is a handler instance: a with's local, or a bundle the enclosing function or thunk was called with, under the name its owner gave it.
+  private evidence(id: string, scope: Scope): string {
+    const key = handedKey(id);
+    return key === undefined ? this.lookup(scope.environment, `evidence:${id}`) : scope.environment.get(key) ?? `((${this.lookup(scope.environment, "$capabilities")}())[${JSON.stringify(key)}])`;
+  }
+
+  // What a callee, a forced thunk or an operation is handed: its effects' evidence, by the names the callee uses.
+  private evidenceThunk(evidence: readonly Evidence[], scope: Scope, forwardsRow = false): string {
+    const forwarded = forwardsRow ? `...${this.lookup(scope.environment, "$capabilities")}(), ` : "";
+    return `() => ({${forwarded}${evidence.map(({ key, evidence: id }) => `${JSON.stringify(key)}: ${this.evidence(id, scope)}`).join(", ")}})`;
+  }
+
   private perform(node: TermOf<"perform">, scope: Scope): string {
-    const capabilities = this.lookup(scope.environment, "$capabilities");
-    const capability = scope.environment.get(node.capability) ?? `((${capabilities}())[${JSON.stringify(node.slot ?? node.capability)}])`;
-    const operands = [operationCapabilities(node.operationEffects, node.operationSlots, capabilities), ...node.arguments.map((argument) => this.expression(argument, scope))];
+    const capability = scope.environment.get(node.capability) ?? this.evidence(performedEvidence(node), scope);
+    const operands = [this.evidenceThunk(node.operationEvidence, scope, node.forwardsRow), ...node.arguments.map((argument) => this.expression(argument, scope))];
     return `((${capability})[${JSON.stringify(node.tag)}])(${operands.join(", ")})`;
   }
 
@@ -164,23 +173,17 @@ class Emitter {
     return `Object.fromEntries([${entries.map((entry) => `[${JSON.stringify(entry.tag)}, ${this.expression(entry.value, scope)}]`).join(", ")}])`;
   }
 
-  // A handler takes the token of the with installing it, so an abort in its clauses returns from that with.
+  // A handler takes the token of the with installing it, so an abort in its clauses returns from that with, and the evidence of its required effects, which its clauses draw on. It is an array of its capabilities' bundles, in the order its type lists them.
   private handler(node: TermOf<"handler">, scope: Scope): string {
     const token = this.id("handler");
-    const capabilities = this.id("capabilities");
-    const entries = node.capabilities.map((implementation) => `[${JSON.stringify(implementation.slot)}, ${this.handlerEntries(implementation.entries, { ...scope, abortToken: token }, capabilities)}]`).join(", ");
-    return `(${token}, ${capabilities}) => Object.fromEntries([${entries}])`;
+    const required = this.id("required");
+    const bundles = node.capabilities.map((implementation) => this.handlerEntries(implementation.entries, { ...scope, abortToken: token }, required));
+    return `(${token}, ${required}) => [${bundles.join(", ")}]`;
   }
 
-  // A clause runs with the capabilities the handler was installed under, overlaid by those of the performer.
-  private handlerEntries(entries: readonly TypedBundleEntry[], scope: Scope, capabilities: string): string {
-    return `Object.fromEntries([${entries.map((entry) => {
-      const operation = this.id("operation");
-      const performerCapabilities = this.id("capabilities");
-      const clauseCapabilities = this.id("capabilities");
-      const operands = this.id("arguments");
-      return `[${JSON.stringify(entry.tag)}, ((${operation}) => (${performerCapabilities}, ...${operands}) => { const ${clauseCapabilities} = () => Object.assign(Object.create(null), ${capabilities}(), ${performerCapabilities}()); return ${operation}(${clauseCapabilities}, ...${operands}); })(${this.expression(entry.value, scope)})]`;
-    }).join(", ")}])`;
+  // A clause runs on the evidence its operation's performer hands it and on the evidence its with resolved for it.
+  private handlerEntries(entries: readonly TypedBundleEntry[], scope: Scope, required: string): string {
+    return `Object.fromEntries([${entries.map((entry) => `[${JSON.stringify(entry.tag)}, ${clauseAdapter(entry, { required, clause: this.expression(clauseFunction(entry.value), scope), names: [this.id("operation"), this.id("capabilities"), this.id("arguments")] })}]`).join(", ")}])`;
   }
 
   private match(node: TermOf<"match">, scope: Scope): string {
@@ -213,26 +216,16 @@ class Emitter {
   }
 
   // Each iteration copies the parameters into constants, so a closure made in one iteration keeps that iteration's values.
-  private snapshots(node: TermOf<"join">, parameters: readonly string[], outer: Environment): Bindings {
+  private snapshots(node: TypedWithJoin, parameters: readonly string[], outer: Environment): Bindings {
     const emitted = node.parameters.map(({ name }): readonly [string, string] => [name, this.id("value")]);
     return { code: emitted.map(([, snapshot], index) => `const ${snapshot} = ${parameters[index]};`).join(" "), environment: new Map([...outer, ...emitted]) };
-  }
-
-  private join(node: TermOf<"join">, scope: Scope): string {
-    const joinName = this.id("join");
-    const label = this.id("loop");
-    const environment = new Map([...scope.environment, [node.name, joinName]]);
-    const parameters = node.parameters.map(() => this.id("parameter"));
-    const iteration = this.snapshots(node, parameters, environment);
-    const loops = new Map([...scope.loops, [node.name, { label, parameters }]]);
-    return `(() => { const ${joinName} = (${parameters.join(", ")}) => { ${label}: while (true) { ${iteration.code} ${this.tail(node.joinBody, { ...scope, environment: iteration.environment, loops })} } }; return ${this.expression(node.body, { ...scope, environment })}; })()`;
   }
 
   private tailJump(node: TermOf<"jump">, target: LoopTarget, scope: Scope): string {
     const temporary = node.arguments.map(() => this.id("argument"));
     const evaluations = node.arguments.map((argument, index) => `const ${temporary[index]} = ${this.expression(argument, scope)};`).join(" ");
     const assignments = target.parameters.map((parameter, index) => `${parameter} = ${temporary[index]};`).join(" ");
-    return `${evaluations} ${assignments} continue ${target.label};`;
+    return `${evaluations} ${assignments} ${target.select} continue ${target.label};`;
   }
 
   private tailMatch(node: TermOf<"match">, scope: Scope): string {
@@ -248,40 +241,59 @@ class Emitter {
 
   private returned(node: Term): TermEmitter { return (scope) => `return ${this.expression(node, scope)};`; }
 
-  private tailJoin(node: TermOf<"join">, scope: Scope): string {
-    const label = this.id("loop");
-    const entered = this.id("entered");
-    const parameters = node.parameters.map(() => this.id("parameter"));
-    const iteration = this.snapshots(node, parameters, scope.environment);
-    const loops = new Map([...scope.loops, [node.name, { label, parameters }]]);
-    const declarations = parameters.length === 0 ? "" : `let ${parameters.join(", ")}; `;
-    return `${declarations}let ${entered} = false; ${label}: while (true) { if (!${entered}) { ${entered} = true; ${this.tail(node.body, { ...scope, loops })} } ${iteration.code} ${this.tail(node.joinBody, { ...scope, environment: iteration.environment, loops })} }`;
+  // Each installed instance is a local of the with's body, found by the evidence the checker resolved to it; a capability variable stands for one of them.
+  private installedBindings(node: TypedWithHandler, installed: string, outer: Environment): Bindings {
+    const locals = node.instances.map((id): readonly [string, string] => [`evidence:${id}`, this.id("installed")]);
+    const named = node.bindings.map((binding): readonly [string, string] => [binding.name, this.lookup(new Map(locals), `evidence:${binding.evidence}`)]);
+    return { code: locals.map(([, local], index) => `const ${local} = ${installed}[${index}];`).join(" "), environment: new Map([...outer, ...locals, ...named]) };
   }
 
-  private capabilityBindings(node: TermOf<"with">, installed: string, outer: Environment): Bindings {
-    const emitted = node.bindings.map((binding): readonly [string, string] => [binding.name, this.id("capability")]);
-    return { code: emitted.map(([, capability], index) => `const ${capability} = ${installed}[${JSON.stringify(node.bindings[index].slot)}];`).join(" "), environment: new Map([...outer, ...emitted]) };
+  // Every handler of a block is imprisoned in the block's scope, so a handler's required evidence may refer to the block's other handlers, earlier or later, without owning them. The block's handlers install in written order under one token, so an abort in any clause ends the whole block; each handler sees the caps of the ones before it.
+  // The handler's required evidence is an array it keeps by reference, filled once every handler of the block is installed.
+  private installOne(entry: TypedWithHandler, token: string, scope: Scope): { readonly setup: string; readonly scope: Scope; readonly required: string } {
+    const [handler, installed, required] = ["handler", "installed", "required"].map((prefix) => this.id(prefix));
+    const bindings = this.installedBindings(entry, installed, scope.environment);
+    const setup = `const ${required} = []; const ${handler} = ${this.expression(entry.handler, scope)}; const ${installed} = ${handler}(${token}, ${required}); ${bindings.code}`;
+    return { setup, scope: { ...scope, environment: bindings.environment }, required };
   }
 
-  // The with installs its handler under a fresh token, and its body sees the outer capabilities overlaid by the installed ones.
+  private fillRequired(filled: readonly { readonly entry: TypedWithHandler; readonly required: string }[], scope: Scope): string {
+    return filled.map(({ entry, required }) => entry.required.map((id, index) => `${required}[${index}] = ${this.evidence(id, scope)};`).join(" ")).join(" ");
+  }
+
   private withParts(node: TermOf<"with">, scope: Scope): WithParts {
-    const [token, caught, handler, bundle, capabilities] = ["handler", "caught", "handler", "bundle", "capabilities"].map((prefix) => this.id(prefix));
-    const outerCapabilities = this.lookup(scope.environment, "$capabilities");
-    const installed = this.id("installed");
-    const bindings = this.capabilityBindings(node, installed, new Map([...scope.environment, ["$capabilities", capabilities]]));
-    const setup = `const ${token} = Symbol(); const ${handler} = ${this.expression(node.handler, scope)}; const ${installed} = ${handler}(${token}, ${outerCapabilities}); const ${bundle} = Object.assign(Object.create(null), ${outerCapabilities}(), ${installed}); const ${capabilities} = () => ${bundle}; ${bindings.code}`;
-    return { setup, scope: { ...scope, environment: bindings.environment }, token, caught };
+    const [token, caught] = ["handler", "caught"].map((prefix) => this.id(prefix));
+    let current = scope;
+    const setups: string[] = [];
+    const filled: { readonly entry: TypedWithHandler; readonly required: string }[] = [];
+    for (const entry of handlersOf(node.entries)) {
+      const one = this.installOne(entry, token, current);
+      setups.push(one.setup);
+      filled.push({ entry, required: one.required });
+      current = one.scope;
+    }
+    return { setup: `${setups.join(" ")} ${this.fillRequired(filled, current)}`, scope: current, token, caught };
   }
 
-  private with(node: TermOf<"with">, scope: Scope): string {
-    const parts = this.withParts(node, scope);
-    return `(() => { ${parts.setup} try { return ${this.expression(node.body, parts.scope)}; } ${handlerCatch(parts)} })()`;
+  // The block's joins and body are the cases of one loop: a jump assigns the target's parameters, selects its case and continues the loop.
+  private blockBody(node: TermOf<"with">, scope: Scope): string {
+    const joins = joinsOf(node.entries);
+    if (joins.length === 0) {return this.tail(node.body, scope);}
+    const [label, selected] = ["loop", "selected"].map((prefix) => this.id(prefix));
+    const targets = joins.map((join, index): LoopTarget => ({ label, parameters: join.parameters.map(() => this.id("parameter")), select: `${selected} = ${index + 1};` }));
+    const loops = new Map([...scope.loops, ...joins.map((join, index): readonly [string, LoopTarget] => [join.name, targets[index]])]);
+    const cases = joins.map((join, index) => {
+      const iteration = this.snapshots(join, targets[index].parameters, scope.environment);
+      return `case ${index + 1}: { ${iteration.code} ${this.tail(join.joinBody, { ...scope, environment: iteration.environment, loops })} }`;
+    });
+    const parameters = targets.flatMap((target) => target.parameters);
+    return `let ${[selected, ...parameters].map((name, index) => index === 0 ? `${name} = 0` : name).join(", ")}; ${label}: while (true) { switch (${selected}) { case 0: { ${this.tail(node.body, { ...scope, loops })} } ${cases.join(" ")} default: throw new Error("internal error: unknown join"); } }`;
   }
 
   private tailWith(node: TermOf<"with">, scope: Scope): string {
     const parts = this.withParts(node, scope);
-    return `${parts.setup} try { ${this.tail(node.body, parts.scope)} } ${handlerCatch(parts)}`;
+    return `const ${parts.token} = Symbol(); try { ${parts.setup} ${this.blockBody(node, parts.scope)} } ${handlerCatch(parts)}`;
   }
 }
 
-export const emit = (program: TypedProgram): string => new Emitter().emit(monomorphise(program));
+export const emit = (program: TypedProgram): string => new Emitter().emit(program);

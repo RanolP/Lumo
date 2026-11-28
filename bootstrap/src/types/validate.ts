@@ -41,6 +41,27 @@ const requireCapturesInScope = (captures: readonly string[], scope: TypeScope, l
   }
 };
 
+// Inside a thunk an effect entry is a named capability parameter: a thunk takes its capabilities when it is made or by name when it is forced, never from the forcer's requirement set or a row.
+const requireNamedParameters = (effects: readonly EffectReference[]): void => {
+  for (const effect of effects) {
+    if (effect.kind === "row") {fail(effect.loc, `a thunk type cannot carry the effect row '..${effect.row}'; write each capability as 'name: Cap'`);}
+    if (effect.name === undefined) {fail(effect.loc, `a thunk type needs each capability named; write '${describeCapability(effect)}' as 'name: ${describeCapability(effect)}'`);}
+  }
+};
+
+// The function, handler and bundle types a thunk's computation is made of, past aliases and foralls.
+const requireNamedInside = (aliases: Aliases, computation: Type): void => {
+  const type = normalize(aliases, computation);
+  if (type.kind === "function" || type.kind === "handler") {requireNamedParameters(type.effects);}
+  if (type.kind === "forall") {requireNamedInside(aliases, type.body);}
+  if (type.kind === "bundle") {for (const entry of type.entries) {requireNamedInside(aliases, entry.type);}}
+};
+
+const requireThunkParameters = (type: Extract<Type, { readonly kind: "thunk" }>, aliases: Aliases): void => {
+  if (type.effects.length > 0) {fail(type.loc, "a thunk type has no capability parameters of its own; write them on its function type, as in 'thunk {y: Yield} () -> return ()'");}
+  requireNamedInside(aliases, type.computation);
+};
+
 const validateTypeParameters = (parameters: readonly TypeParameter[]): void => {
   const names = new Set<string>();
   for (const parameter of parameters) {
@@ -122,7 +143,7 @@ const validateFunction = (type: Extract<Type, { readonly kind: "function" }>, { 
   validateEffectsIn(type.effects, { scope, visit });
   const named = type.effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []);
   const nested = { ...scope, capabilityVariables: new Set([...scope.capabilityVariables, ...named]) };
-  validateValues(type.parameters, "function parameters must be value types", { scope: nested, visit });
+  for (const parameter of type.parameters) {visit(nested, parameter);}
   visit(nested, type.result);
   if (!isComputation(scope.aliases, type.result)) {fail(type.result.loc, "function result must be a computation type");}
 };
@@ -159,6 +180,7 @@ const validating: Cases<Type, (step: Step) => void> = {
     validateEffectsIn(type.effects, { scope, visit });
     visit(scope, type.computation);
     if (!isComputation(scope.aliases, type.computation)) {fail(type.loc, "thunk requires a computation type");}
+    requireThunkParameters(type, scope.aliases);
     requireCapturesInScope(type.captures, scope, type.loc);
   },
   return: (type) => ({ scope, visit }) => {

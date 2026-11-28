@@ -1,7 +1,8 @@
 import type { Cases, Comput, Value } from "#src/syntax.ts";
-import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
+import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue, TypedWithEntry } from "#src/typing/typed.ts";
 import { computChild, mapComputChildren, mapValueChildren, patternNames, withBodyOwns } from "#src/scope/traverse.ts";
 import { freeNames, sequenceDrop } from "#src/lowering/dup-drop.ts";
+import { handlersOf, joinsOf } from "#src/with-entries.ts";
 import type { Mapper } from "#src/scope/traverse.ts";
 import { dispatch } from "#src/syntax.ts";
 import { unreachable } from "#src/diagnostic.ts";
@@ -10,10 +11,13 @@ type Owed = Readonly<ReadonlyMap<Comput, readonly string[]>>;
 type Globals = Readonly<ReadonlySet<string>>;
 // The owned names still live at a point of the walk.
 type Live = Readonly<ReadonlySet<string>>;
+// A walk whose owings are held back until the caller settles them through a filter.
+interface Held<Result> { readonly result: Result; readonly settle: (keepOnly: (live: Live) => Live) => void }
 // One walk of a declaration: its globals, the recorder of what each node owes, and the two mutually recursive visits.
 interface Ownership {
   readonly globals: Globals;
   readonly owe: (node: Comput, live: Live) => void;
+  readonly hold: <Result>(walk: () => Result) => Held<Result>;
   readonly value: (node: Value, live: Live) => Live;
   readonly comput: (node: Comput, live: Live) => Live;
 }
@@ -87,10 +91,19 @@ const matchFlow = (node: ComputOf<"match">): Flow => (live, ownership) => {
 };
 
 // Each with is keyed to the names it leaves owned outside its body.
+// A join body is walked on its own parameters, like a function body.
 const withFlow = (node: ComputOf<"with">): Flow => (live, ownership) => {
-  const handled = ownership.comput(node.handler, live);
-  const used = withBodyOwns(node.body, handled);
+  // An abort while the handlers install lands at this with's own boundary, so it leaves the names outside the body to the with, like an abort inside the body.
+  // Each owing there is held until the body's owned names are known, then keeps the names that came from outside only when the body owns them or a later handler consumes them.
+  const installing = ownership.hold(() => computsFlow(handlersOf(node.entries).map(({ handler }) => handler), live, ownership));
+  const handled = installing.result;
+  const used = withBodyOwns(node, handled);
+  installing.settle((owed) => new Set([...owed].filter((name) => !live.has(name) || used.includes(name) || !handled.has(name))));
   const outside = owing(node, without(handled, used), ownership);
+  for (const join of joinsOf(node.entries)) {
+    const parameters = owned(join.parameters.map(({ name }) => name));
+    ownership.comput(join.joinBody, new Set(parameters));
+  }
   ownership.comput(node.body, new Set(used));
   return outside;
 };
@@ -112,11 +125,6 @@ const computFlow: Cases<Comput, Flow> = {
   handler: (node) => (live, ownership) => computsFlow(node.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)), live, ownership),
   let: letFlow,
   match: matchFlow,
-  join: (node) => (live, ownership) => {
-    const parameters = owned(node.parameters.map(({ name }) => name));
-    ownership.comput(node.joinBody, new Set(parameters));
-    return ownership.comput(node.body, live);
-  },
   jump: (node) => (live, ownership) => valuesFlow(node.arguments, live, ownership),
   with: withFlow,
   abort: (node) => (live, ownership) => {
@@ -129,9 +137,21 @@ const computFlow: Cases<Comput, Flow> = {
 // A typed tree is read through its syntax shape.
 const owedAt = (expression: Comput, names: readonly string[], globals: Globals): Owed => {
   const owed = new Map<Comput, readonly string[]>();
+  const holds: (readonly [Comput, Live])[][] = [];
   const ownership: Ownership = {
     globals,
-    owe: (node, live) => { owed.set(node, [...live]); },
+    owe: (node, live) => {
+      const collector = holds.at(-1);
+      if (collector === undefined) {owed.set(node, [...live]);} else {collector.push([node, live]);}
+    },
+    hold: <Result>(walk: () => Result): Held<Result> => {
+      const held: (readonly [Comput, Live])[] = [];
+      holds.push(held);
+      const result = walk();
+      holds.pop();
+      const settle = (keepOnly: (live: Live) => Live): void => { for (const [node, live] of held) {ownership.owe(node, keepOnly(live));} };
+      return { result, settle };
+    },
     value: (node, live) => dispatch(node, valueFlow)(live, ownership),
     comput: (node, live) => dispatch(node, computFlow)(live, ownership),
   };
@@ -180,8 +200,12 @@ const annotateCases: Cases<TypedComput, Annotate> = {
   function: (node) => ({ comput }) => ({ ...node, body: comput(node.body) }),
   let: (node) => ({ comput }) => ({ ...node, value: comput(node.value), body: comput(node.body) }),
   match: (node) => ({ value, comput }) => ({ ...node, value: value(node.value), cases: node.cases.map((matchCase) => ({ ...matchCase, body: comput(matchCase.body) })) }),
-  join: (node) => ({ comput }) => ({ ...node, joinBody: comput(node.joinBody), body: comput(node.body) }),
-  with: (node) => ({ owed, comput }) => ({ ...node, handler: comput(node.handler), body: comput(node.body), abortOwed: owed.get(node) }),
+  with: (node) => ({ owed, comput }) => ({
+    ...node,
+    entries: node.entries.map((entry): TypedWithEntry => entry.kind === "handlerEntry" ? { ...entry, handler: comput(entry.handler) } : { ...entry, joinBody: comput(entry.joinBody) }),
+    body: comput(node.body),
+    abortOwed: owed.get(node),
+  }),
 };
 
 const annotateComput = (current: TypedComput, owed: Owed): TypedComput => {

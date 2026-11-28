@@ -2,7 +2,7 @@ cap Console { `print`: (String) -> return () }
 cap Fail { `fail`: (String) -> return String }
 
 fn main {Console} (): return () :=
-  let result = with handler[String] {
+  let result = with { {c1: Fail} = handler[String] {
     Fail { `fail`: fn(msg: String): return String := abort msg }
-  } in perform Fail`fail`(`empty list`) in
+  } } in perform c1`fail`(`empty list`) in
   perform Console`print`(result)

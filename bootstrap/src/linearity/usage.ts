@@ -77,7 +77,6 @@ const usageCases: Cases<Term, Count> = {
   bundle: childrenUsage,
   handler: childrenUsage,
   function: childrenUsage,
-  join: childrenUsage,
   jump: childrenUsage,
   with: childrenUsage,
   abort: childrenUsage,

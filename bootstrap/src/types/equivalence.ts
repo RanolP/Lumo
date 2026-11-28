@@ -5,6 +5,7 @@ import type { Aliases } from "#src/types/declarations.ts";
 import { describe } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { effectsAssignable } from "#src/effects/reference.ts";
+import { mapChildTypes } from "#src/types/substitute.ts";
 
 type NonUnion = Exclude<Type, { readonly kind: "union" }>;
 
@@ -79,9 +80,42 @@ const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "fu
   && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter, element(target.parameters, index, source.loc)))
   && assignable(aliases, source.result, target.result);
 
+// Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are jailed in.
+const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
+  const normal = normalize(aliases, type);
+  if (normal.kind === "thunk") {return [...normal.captures, ...capturesOf(aliases, normal.computation)];}
+  if (normal.kind === "handler") {return normal.captures;}
+  if (normal.kind === "tuple" || normal.kind === "union") {return normal.items.flatMap((item) => capturesOf(aliases, item));}
+  if (normal.kind === "mu") {return capturesOf(aliases, normal.body);}
+  return normal.kind === "return" ? capturesOf(aliases, normal.value) : [];
+};
+
+// The scopes a type is imprisoned in: a callee's parameter belongs to its call and an aborting thunk to its handler clause, and a type that mentions one cannot be formed outside it.
+const imprisonedIn = (aliases: Aliases, type: Type): readonly string[] => capturesOf(aliases, type).filter((capture) => capture.startsWith("@"));
+
+// The type with its call-scope captures lifted, to tell an escape from an ordinary mismatch.
+const freed = (aliases: Aliases, type: Type): Type => {
+  const normal = normalize(aliases, type);
+  if (normal.kind === "thunk") {return { ...normal, captures: normal.captures.filter((capture) => !capture.startsWith("@")), computation: freed(aliases, normal.computation) };}
+  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, items: normal.items.map((item) => freed(aliases, item)) };}
+  if (normal.kind === "mu") {return { ...normal, body: freed(aliases, normal.body) };}
+  if (normal.kind === "handler") {return { ...normal, captures: normal.captures.filter((capture) => !capture.startsWith("@")) };}
+  return normal.kind === "return" ? { ...normal, value: freed(aliases, normal.value) } : normal;
+};
+
+// The type with the capability names its captures use replaced, as a call's result is at the caller's names for the callee's formal ones.
+const renameCaptures = (type: Type, renames: Readonly<ReadonlyMap<string, string>>): Type => {
+  const rename = (captures: readonly string[]): readonly string[] => captures.map((capture) => renames.get(capture) ?? capture);
+  const inner = mapChildTypes(type, (child) => renameCaptures(child, renames));
+  return inner.kind === "thunk" || inner.kind === "handler" ? { ...inner, captures: rename(inner.captures) } : inner;
+};
+
 const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {
-  if (!assignable(aliases, found.type, target)) {fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);}
+  if (assignable(aliases, found.type, target)) {return;}
+  const scope = imprisonedIn(aliases, found.type).at(0);
+  if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is imprisoned in the scope ${scope} and cannot be returned or stored out of it; expected ${describe(target)}`);}
+  fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);
 };
 
 export { effectKey, typeKey } from "#src/types/normalize.ts";
-export { assignable, operationAssignable, requireAssignable };
+export { assignable, capturesOf, operationAssignable, renameCaptures, requireAssignable };

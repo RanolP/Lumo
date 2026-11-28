@@ -1,7 +1,7 @@
 import { elaborateAbort, elaborateWith } from "#src/typing/with.ts";
 import { elaborateBundle, elaborateBundleAccess } from "#src/typing/bundle.ts";
 import { elaborateCall, elaboratePerform } from "#src/typing/apply.ts";
-import { elaborateDrop, elaborateDup, elaborateJoin, elaborateJump, elaborateLet, elaborateReturn } from "#src/typing/control.ts";
+import { elaborateDrop, elaborateDup, elaborateJump, elaborateLet, elaborateReturn } from "#src/typing/control.ts";
 import type { ComputRules } from "#src/typing/elaboration.ts";
 import { assertComput } from "#src/typing/assert.ts";
 import { elaborateForce } from "#src/typing/thunk.ts";
@@ -23,7 +23,6 @@ const computRules: ComputRules = {
   function: elaborateFunction,
   let: elaborateLet,
   match: elaborateMatch,
-  join: elaborateJoin,
   jump: elaborateJump,
   with: elaborateWith,
   abort: elaborateAbort,

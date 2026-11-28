@@ -1,15 +1,12 @@
-import type { CheckContext, Environment, JoinInfo } from "#src/typing/context.ts";
-import type { Checker, ComputRule, ElaboratedComput, Of, Site } from "#src/typing/elaboration.ts";
-import { checked, collect, typeScope } from "#src/typing/elaboration.ts";
+import type { ComputRule, Of } from "#src/typing/elaboration.ts";
+import { checked, collect } from "#src/typing/elaboration.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import { requireLinear, usage } from "#src/linearity/usage.ts";
+import type { Environment } from "#src/typing/context.ts";
 import type { Type } from "#src/syntax.ts";
-import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { describe } from "#src/types/describe.ts";
 import { neverReturn } from "#src/typing/context.ts";
 import { normalize } from "#src/types/normalize.ts";
-import { validateValueType } from "#src/types/validate.ts";
 
 const elaborateReturn: ComputRule<"return"> = (expression) => ({ context, hint }, checker) => {
   const target = hint === undefined ? undefined : normalize(checker.environment.aliases, hint);
@@ -47,45 +44,6 @@ const elaborateLet: ComputRule<"let"> = (expression) => ({ context, hint, tail }
   return { term: { ...expression, value: value.term, body: body.term, type: body.term.type }, demand: combineDemands([value.demand, body.demand]) };
 };
 
-const withJoin = (context: CheckContext, name: string, join: JoinInfo): Readonly<ReadonlyMap<string, JoinInfo>> => new Map([...context.joins, [name, join]]);
-
-// A recursive join may not capture a linear value: each one it uses must arrive as a join parameter.
-const checkJoinLinearity = (expression: Of<"join">, environment: Environment): void => {
-  const globals = new Set([...environment.functions.keys(), expression.name]);
-  const joinUsage = usage(expression.joinBody, globals);
-  for (const parameter of expression.parameters) {requireLinear(parameter.name, joinUsage, parameter.loc);}
-  const captured = [...joinUsage.keys()].find((name) => !expression.parameters.some((parameter) => parameter.name === name));
-  if (captured !== undefined) {fail(expression.joinBody.loc, `linear value '${captured}' captured by recursive join; pass it as a join parameter`);}
-  checkConsumptionOrder(expression.joinBody, expression.parameters.map(({ name }) => name), globals);
-};
-
-// Inside its own body a join's result is only the expected type.
-const joinBodyContext = (expression: Of<"join">, { context, hint }: Site, environment: Environment): CheckContext => {
-  const scope = typeScope(environment, context);
-  for (const parameter of expression.parameters) {validateValueType(scope, parameter.type, "join parameters must be value types");}
-  const values = new Map([...context.values, ...expression.parameters.map(({ name, type }): [string, Type] => [name, type])]);
-  return { ...context, values, joins: withJoin(context, expression.name, { parameters: expression.parameters, result: hint }) };
-};
-
-const elaborateJoinBody = (expression: Of<"join">, site: Site, checker: Checker): ElaboratedComput => {
-  const { environment } = checker;
-  const { hint } = site;
-  const joinContext = joinBodyContext(expression, site, environment);
-  const joinBody = checker.comput(expression.joinBody, { context: joinContext, hint, tail: true });
-  if (hint !== undefined) {checked(environment, joinBody.term, hint);}
-  if (!environment.lmir) {checkJoinLinearity(expression, environment);}
-  return joinBody;
-};
-
-// After its body, a join without an expected type returns what its body does.
-const elaborateJoin: ComputRule<"join"> = (expression) => (site, checker) => {
-  const { context, hint, tail } = site;
-  const joinBody = elaborateJoinBody(expression, site, checker);
-  const result = hint ?? joinBody.term.type;
-  const body = checker.comput(expression.body, { context: { ...context, joins: withJoin(context, expression.name, { parameters: expression.parameters, result }) }, hint: result, tail });
-  return { term: { ...expression, joinBody: joinBody.term, body: checked(checker.environment, body.term, result), type: result }, demand: combineDemands([joinBody.demand, body.demand]) };
-};
-
 const elaborateJump: ComputRule<"jump"> = (expression) => ({ context, tail }, checker) => {
   if (!tail) {fail(expression.loc, "jump is only allowed in tail position");}
   const join = context.joins.get(expression.name);
@@ -99,4 +57,4 @@ const elaborateJump: ComputRule<"jump"> = (expression) => ({ context, tail }, ch
   return { term: { ...expression, arguments: typedArguments.term, type: join.result ?? neverReturn(expression.loc) }, demand: typedArguments.demand };
 };
 
-export { elaborateDrop, elaborateDup, elaborateJoin, elaborateJump, elaborateLet, elaborateReturn };
+export { elaborateDrop, elaborateDup, elaborateJump, elaborateLet, elaborateReturn };

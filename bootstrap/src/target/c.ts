@@ -6,7 +6,6 @@ import type { CProgram } from "#src/target/c-block.ts";
 import type { CompiledFunction } from "#src/target/c-function.ts";
 import { emitTerm } from "#src/target/c-term.ts";
 import { globalFunction } from "#src/target/c-values.ts";
-import { monomorphise } from "#src/lowering/monomorphise.ts";
 import { tagNumber } from "#src/target/c-block.ts";
 
 type Declaration = TypedProgram["declarations"][number];
@@ -40,7 +39,8 @@ const argumentNames = (declaration: TypedFunctionDeclaration): string[] => [...c
 const declarationCode = (declaration: TypedFunctionDeclaration, program: CProgram): CompiledFunction => {
   const bindings = argumentNames(declaration).map((name): readonly [string, string] => [name, program.fresh("argument")]);
   const parameters = bindings.map(([_name, local]) => local);
-  return functionCode({ name: globalFunction(declaration.name, program), body: declaration.body, captures: [], parameters, environment: new Map(bindings), tailCalls: true }, program);
+  const owned = declaration.parameters.flatMap((parameter) => parameter.type.kind === "thunk" || parameter.type.kind === "function" ? [bindings.find(([name]) => name === parameter.name)?.[1] ?? ""] : []);
+  return functionCode({ name: globalFunction(declaration.name, program), body: declaration.body, captures: [], parameters, environment: new Map(bindings), tailCalls: true, owned }, program);
 };
 
 const mainBody = (program: CProgram): string => {
@@ -63,21 +63,27 @@ const layout = (program: CProgram, compiled: readonly CompiledFunction[], arity:
   "#include <assert.h>",
   "#include <stdio.h>",
   "",
-  `static const char *const lumo_tags[] = {${[...program.tags.keys()].map((tag) => JSON.stringify(tag)).join(", ")}};`,
+  `static const char *const lumo_tags[] = {${program.tagNames().map((tag) => JSON.stringify(tag)).join(", ")}};`,
   `static LumoValue ${tailArguments}[${Math.max(1, arity)}];`,
   ...[...program.functions.values()].map((name) => `static LumoResult ${name}(LumoValue, const LumoValue *, size_t, size_t, LumoValue *);`),
   "",
   ...compiled.flatMap(({ nested }) => nested),
   ...compiled.map(({ definition }) => definition),
-  `int main(void) {\n  lumo_runtime_init(lumo_tags, ${program.tags.size});\n  ${mainBody(program)}\n}`,
+  `int main(void) {\n  lumo_runtime_init(lumo_tags, ${program.tagNames().length});\n  ${mainBody(program)}\n}`,
   "",
 ].join("\n");
 
 export const emitC = (checked: TypedProgram): string => {
-  const typed = monomorphise(checked);
-  const declarations = typed.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration");
+  const declarations = checked.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration");
   const fresh = counter();
-  const program: CProgram = { fresh, tags: numberTags(typed), functions: new Map(declarations.map((declaration) => [declaration.name, fresh("fn")])), emitTerm };
+  const tags = numberTags(checked);
+  const tag = (name: string): number => {
+    const found = tags.get(name);
+    if (found !== undefined) {return found;}
+    tags.set(name, tags.size);
+    return tags.size - 1;
+  };
+  const program: CProgram = { fresh, tag, tagNames: () => [...tags.keys()], functions: new Map(declarations.map((declaration) => [declaration.name, fresh("fn")])), emitTerm };
   const arity = Math.max(0, ...declarations.map((declaration) => argumentNames(declaration).length));
   return layout(program, declarations.map((declaration) => declarationCode(declaration, program)), arity);
 };

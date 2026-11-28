@@ -114,4 +114,4 @@ const substitute = (type: Type, substitutions: Substitutions): Type => {
 
 const substituteEffects = (effects: readonly EffectReference[], substitutions: Substitutions): readonly EffectReference[] => mapEffects(effects, (child) => substitute(child, substitutions));
 
-export { freeTypeVariables, substitute, substituteEffects };
+export { freeTypeVariables, mapChildTypes, substitute, substituteEffects };

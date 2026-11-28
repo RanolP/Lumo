@@ -2,18 +2,18 @@ cap Console { `print`: (String) -> return () }
 cap RS { `raise`: (String) -> return Int }
 cap RI { `raise`: (Int) -> return Int }
 
-fn pick {RS, RI} (which: `string` | `int`): return String :=
+fn pick {rs: RS, ri: RI} (which: `string` | `int`): return String :=
   which match {
-    case `string` => let n = perform RS`raise`(`from string`) in let _ = drop n in return `unreached`,
-    case `int` => let n = perform RI`raise`(`7`) in let _ = drop n in return `unreached`,
+    case `string` => let n = perform rs`raise`(`from string`) in let _ = drop n in return `unreached`,
+    case `int` => let n = perform ri`raise`(`7`) in let _ = drop n in return `unreached`,
   }
 
 fn handled {Console} (which: `string` | `int`): return () :=
-  let result = with handler[String] {
+  let result = with { {c1: RS} = handler[String] {
     RS { `raise`: fn(e: String): return Int := abort e }
-  } in with handler[String] {
+  } } in with { {c2: RI} = handler[String] {
     RI { `raise`: fn(e: Int): return Int := let _ = drop e in abort `int handler` }
-  } in pick(which)
+  } } in pick {rs: c1, ri: c2} (which)
   in perform Console`print`(result)
 
 fn main {Console} (): return () :=

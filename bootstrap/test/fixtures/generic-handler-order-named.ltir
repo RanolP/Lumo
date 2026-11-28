@@ -1,0 +1,7 @@
+cap Console { `print`: (String) -> return () }
+cap A { `go`: () -> return String }
+cap B { `go`: () -> return String }
+fn mk (): handler[String] for B, A := handler[String] { A { `go`: fn(): return String := return `A handler` }, B { `go`: fn(): return String := return `B handler` } }
+fn main {Console} (): return () :=
+  let r = with { {b: B, a: A} = mk() } in perform a`go`() in
+  perform Console`print`(r)

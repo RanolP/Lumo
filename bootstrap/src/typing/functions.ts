@@ -1,6 +1,8 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { FunctionDeclaration, Type } from "#src/syntax.ts";
 import { capabilityMap, effectRowSet, effectSet } from "#src/effects/reference.ts";
+import { computationParameters, receivedValues } from "#src/typing/parameters.ts";
+import type { Aliases } from "#src/types/declarations.ts";
 import type { TypedFunctionDeclaration } from "#src/typing/typed.ts";
 import { checkerFor } from "#src/typing/infer.ts";
 import { elaborateFunctionBody } from "#src/typing/function-body.ts";
@@ -19,11 +21,12 @@ const globalsOf = (environment: Environment): Readonly<ReadonlyMap<string, Type>
   return globals;
 };
 
-const parameterValues = (declaration: FunctionDeclaration, globals: Readonly<ReadonlyMap<string, Type>>): Readonly<ReadonlyMap<string, Type>> => {
-  const values = new Map(globals);
-  for (const parameter of declaration.parameters) {
-    if (values.has(parameter.name)) {fail(parameter.loc, `duplicate parameter '${parameter.name}'`);}
-    values.set(parameter.name, parameter.type);
+const parameterValues = (declaration: FunctionDeclaration, scene: { readonly aliases: Aliases; readonly globals: Readonly<ReadonlyMap<string, Type>> }): Readonly<ReadonlyMap<string, Type>> => {
+  const values = new Map(scene.globals);
+  for (const [name, type] of receivedValues(declaration.parameters, { aliases: scene.aliases, values, clauses: [] })) {
+    const parameter = declaration.parameters.find((candidate) => candidate.name === name);
+    if (values.has(name) && parameter !== undefined) {fail(parameter.loc, `duplicate parameter '${name}'`);}
+    values.set(name, type);
   }
   return values;
 };
@@ -34,20 +37,22 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
   const globals = globalsOf(environment);
   const context: CheckContext = {
     aliases: environment.aliases,
-    values: parameterValues(declaration, globals),
+    values: parameterValues(declaration, { aliases: environment.aliases, globals }),
     globals,
+    computations: new Set(computationParameters(environment.aliases, declaration.parameters)),
     types,
     erased: new Set(),
     joins: new Map(),
     aborts: [],
+    clauses: [],
     allowFunctionAbort: false,
     effects: effectSet(environment.aliases, declaration.effects),
     effectRows: effectRowSet(declaration.effects),
     capabilities: capabilityMap(declaration.effects),
-    handledEffects: new Set(),
+    evidence: new Map(),
   };
   const elaborated = elaborateFunctionBody(declaration, context, checkerFor(environment));
-  return { declaration: { ...declaration, body: elaborated.term.body }, signature: elaborated.term.type };
+  return { declaration: { ...declaration, body: elaborated.term.body, evidenceKeys: elaborated.term.evidenceKeys }, signature: elaborated.term.type };
 };
 
 interface Pass {

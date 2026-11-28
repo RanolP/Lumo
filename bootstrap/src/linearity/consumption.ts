@@ -2,6 +2,7 @@ import type { Cases, Comput, Loc, MatchCase, Value } from "#src/syntax.ts";
 import { childrenOf, patternNames, withBodyOwns } from "#src/scope/traverse.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
+import { handlersOf } from "#src/with-entries.ts";
 import { usage } from "#src/linearity/usage.ts";
 
 type Term = Value | Comput;
@@ -98,9 +99,10 @@ const matchStep = (node: Of<"match">): Step => (counts, consumption) => {
 };
 
 const withStep = (node: Of<"with">): Step => (counts, consumption) => {
-  const handled = consumption.visit(node.handler, counts);
-  // The body is checked against only the names it owns, so an abort inside it does not demand the names this with keeps.
-  const owned = new Map(withBodyOwns(node.body, [...handled.keys()]).map((name) => [name, handled.get(name) ?? 0]));
+  let handled = counts;
+  for (const entry of handlersOf(node.entries)) {handled = consumption.visit(entry.handler, handled);}
+  // The body and the join bodies are checked against only the names they own, so an abort inside them does not demand the names this with keeps.
+  const owned = new Map(withBodyOwns(node, [...handled.keys()]).map((name) => [name, handled.get(name) ?? 0]));
   const after = consumption.visit(node.body, owned);
   const result = new Map(handled);
   for (const [name, count] of after) {if (result.has(name)) {result.set(name, count);}}
@@ -127,7 +129,6 @@ const consumptionCases: Cases<Term, Step> = {
   dup: dupStep,
   let: letStep,
   match: matchStep,
-  join: (node) => (counts, consumption) => consumption.visit(node.body, counts),
   with: withStep,
   abort: abortStep,
   tag: childrenStep,

@@ -63,3 +63,29 @@ await test("a kind annotation cut off by end of input is a syntax error at the e
   const source = "type F = forall A: *";
   assert.throws(() => parse(source), (error: unknown) => error instanceof LtirSyntaxError && error.loc.line === 1 && error.loc.column === source.length + 1);
 });
+
+const exc = "cap Exc { `raise`: (String) -> return String } ";
+const handlerText = "handler[String] { Exc { `raise`: fn(e: String): return String := abort e } }";
+
+await test("a with block binds each handler's caps by name and scopes over its body", () => {
+  const program = parse(`${exc}fn main (): return String := with { {exc: Exc} = ${handlerText} } in return \`x\``);
+  const main = program.declarations.at(-1);
+  assert.ok(main?.kind === "functionDeclaration" && main.body.kind === "with");
+  const [entry] = main.body.entries;
+  assert.ok(entry.kind === "handlerEntry");
+  assert.deepEqual(entry.bindings.map(({ name, capability }) => [name, capability]), [["exc", "Exc"]]);
+});
+
+await test("a with block is one node holding its handler and join entries in written order", () => {
+  const program = parse(`${exc}fn main (): return String := with { {exc: Exc} = ${handlerText}, j = join (s: String) := return s } in jump j(\`x\`)`);
+  const main = program.declarations.at(-1);
+  assert.ok(main?.kind === "functionDeclaration" && main.body.kind === "with");
+  assert.deepEqual(main.body.entries.map((entry) => entry.kind), ["handlerEntry", "joinEntry"]);
+  assert.equal(main.body.body.kind, "jump");
+});
+
+await test("the removed with forms and the standalone join are syntax errors", () => {
+  assert.throws(() => parse(`${exc}fn main (): return String := with ${handlerText} in return \`x\``));
+  assert.throws(() => parse(`${exc}fn main (): return String := with {exc: Exc} = ${handlerText} in return \`x\``));
+  assert.throws(() => parse("fn main (): return `x` := join j(v: `x`) := return v in jump j(`x`)"));
+});

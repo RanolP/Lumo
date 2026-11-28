@@ -1,0 +1,3 @@
+cap Raise[E] { `raise`: (E) -> return Int }
+type S = String
+fn make (): handler[String] for Raise[String], Raise[S] := handler[String] { Raise[String] { `raise`: fn(e: String): return Int := abort e } }

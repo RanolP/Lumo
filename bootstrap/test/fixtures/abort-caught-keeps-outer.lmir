@@ -3,8 +3,8 @@ cap Console { `print`: (String) -> return () }
 
 fn main {Console} (): return () :=
   let held = return `held` in
-  let r = with handler[String] {
+  let r = with { {c1: Fail} = handler[String] {
     Fail { `fail`: fn(): return String := abort `aborted` }
-  } in perform Fail`fail`() in
+  } } in perform c1`fail`() in
   let _ = perform Console`print`(r) in
   perform Console`print`(held)

@@ -4,7 +4,6 @@ import { validateCapabilityEntries, validateType, validateTypeParameters } from 
 import type { Environment } from "#src/typing/context.ts";
 import { checkFunctions } from "#src/typing/functions.ts";
 import { fail } from "#src/diagnostic.ts";
-import { validateCopyable } from "#src/typing/monomorphic.ts";
 import { validateSsaNames } from "#src/scope/ssa.ts";
 
 type Declarations = Pick<Environment, "aliases" | "capabilities">;
@@ -82,9 +81,7 @@ const checkProgram = (lmir: boolean, program: Program): TypedProgram => {
   validateDeclarationBodies(declarations, program);
   if (!lmir) {validateSsa(functions, new Set(signatures.keys()));}
   const typed = checkFunctions({ ...declarations, functions: signatures, lmir }, functions);
-  const checked = assembled(program, typed);
-  validateCopyable(checked);
-  return checked;
+  return assembled(program, typed);
 };
 
 export const check = (program: Program): TypedProgram => checkProgram(false, program);

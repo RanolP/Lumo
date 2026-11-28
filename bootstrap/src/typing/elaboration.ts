@@ -2,11 +2,12 @@ import type { Cases, Comput, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
 import { availableEffects, instantiateEffectRows } from "#src/effects/row.ts";
+import { isComputation, normalize } from "#src/types/normalize.ts";
+import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypeScope } from "#src/types/validate.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { element } from "#src/diagnostic.ts";
-import { normalize } from "#src/types/normalize.ts";
 import { requireAssignable } from "#src/types/equivalence.ts";
 
 // An elaborated term, with what it needs from the effect set of the function or thunk around it.
@@ -81,10 +82,19 @@ const atAvailableEffects = (environment: Environment, type: FunctionType, applic
   return instantiated;
 };
 
-const elaborateArguments = (values: readonly Value[], application: Application, checker: Checker): Elaborated<readonly TypedValue[]> => collect(values.map((value, index) => checker.value(value, { context: application.context, hint: element(application.parameters, index, application.loc) })));
+// A computation parameter receives a thunk made where the argument was written.
+const argumentType = (aliases: Aliases, parameter: Type): Type => isComputation(aliases, parameter) ? { kind: "thunk", effects: [], computation: parameter, captures: [], loc: parameter.loc } : parameter;
 
+const elaborateArguments = (values: readonly Value[], application: Application, checker: Checker): Elaborated<readonly TypedValue[]> => collect(values.map((value, index) => checker.value(value, { context: application.context, hint: argumentType(checker.environment.aliases, element(application.parameters, index, application.loc)) })));
+
+// A thunk parameter with no written capture set takes a thunk with any captures; the callee holds it imprisoned in its call scope.
 const checkArguments = (environment: Environment, values: readonly TypedValue[], application: Pick<Application, "loc" | "parameters">): void => {
-  for (const [index, value] of values.entries()) {checked(environment, value, element(application.parameters, index, application.loc));}
+  for (const [index, value] of values.entries()) {
+    const expected = argumentType(environment.aliases, element(application.parameters, index, application.loc));
+    const target = normalize(environment.aliases, expected);
+    const found = normalize(environment.aliases, value.type);
+    requireAssignable(environment.aliases, target.kind === "thunk" && target.captures.length === 0 && found.kind === "thunk" ? { ...value, type: { ...found, captures: [] } } : value, expected);
+  }
 };
 
 export type { Checker, ComputRule, ComputRules, Elaborated, ElaboratedComput, FunctionType, Of, Site, ValueOf, ValueRules, ValueSite };

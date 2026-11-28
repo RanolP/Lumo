@@ -1,4 +1,4 @@
-import type { BundleEntry, CapabilityArgument, Comput, FunctionDeclaration, HandlerCapability, Loc, MatchCase, Parameter, Type, Value, WithCapability } from "#src/syntax.ts";
+import type { BundleEntry, CapabilityArgument, Comput, FunctionDeclaration, HandlerCapability, Loc, MatchCase, Parameter, Type, Value, WithCapability, WithEntry } from "#src/syntax.ts";
 import { asComput, asValue, callee } from "#src/parse/slots.ts";
 import type { Cursor } from "#src/parse/cursor.ts";
 import type { Token } from "#src/parse/lexer.ts";
@@ -73,8 +73,6 @@ class ExpressionParser {
     switch (this.cursor.keyword()) {
       case "let": { return this.letExpression();
       }
-      case "join": { return this.joinPoint();
-      }
       case "with": { return this.with();
       }
       case "jump": { return this.jump();
@@ -95,23 +93,30 @@ class ExpressionParser {
     return { kind: "let", name: name.text, value, body: this.comput("the let body"), loc: start.loc };
   }
 
-  private joinPoint(): Comput {
-    const start = this.cursor.take("join");
-    const name = this.cursor.identifier();
-    const parameters = this.parameters();
-    this.cursor.take(":=");
-    const joinBody = this.comput("the join body");
+  // `with { {a: A, b: B} = H, j = join (x: T) := e } in body`: one scope holding every binding.
+  private with(): Comput {
+    this.cursor.take("with");
+    const entries = this.cursor.delimited("{", "}", () => this.withEntry());
+    if (entries.length === 0) {throw this.cursor.error("a with block needs at least one binding");}
     this.cursor.take("in");
-    return { kind: "join", name: name.text, parameters, joinBody, body: this.comput("the join continuation"), loc: start.loc };
+    return { kind: "with", entries, body: this.comput("the with body"), loc: entries[0].loc };
   }
 
-  private with(): Comput {
-    const start = this.cursor.take("with");
-    const bindings = this.cursor.at("{") ? this.withBindings() : [];
-    const handler = this.comput("the with handler");
-    this.cursor.take("in");
-    return { kind: "with", bindings, handler, body: this.comput("the with body"), loc: start.loc };
+  private withEntry(): WithEntry {
+    if (this.cursor.at("{")) {
+      const bindings = this.withBindings();
+      const handler = this.comput("the with handler");
+      return { kind: "handlerEntry", bindings, handler, loc: handler.loc };
+    }
+    const name = this.cursor.identifier();
+    this.cursor.take("=");
+    this.requireJoin(name);
+    const parameters = this.parameters();
+    this.cursor.take(":=");
+    return { kind: "joinEntry", name: name.text, parameters, joinBody: this.comput("the join body"), loc: name.loc };
   }
+
+  private requireJoin(name: { readonly text: string }): void { if (!this.cursor.at("join")) {throw this.cursor.error(`'${name.text}' cannot bind a handler; a handler is bound only by destructuring, as '{name: Cap} = handler'`);} this.cursor.take("join"); }
 
   private withBindings(): readonly WithCapability[] {
     const bindings = this.cursor.delimited("{", "}", () => {

@@ -1,5 +1,6 @@
-import type { Cases, Comput, Loc, Value } from "#src/syntax.ts";
+import type { Cases, Comput, Loc, Value, WithEntry } from "#src/syntax.ts";
 import { computChild, mapComputChildren, mapValueChildren, renameFreeValue, freeNames as scopeFreeNames } from "#src/scope/traverse.ts";
+import { entryComputs, handlersOf, joinsOf } from "#src/with-entries.ts";
 import type { Mapper } from "#src/scope/traverse.ts";
 import { dispatch } from "#src/syntax.ts";
 
@@ -56,8 +57,7 @@ const countCases: Cases<Term, Count> = {
   handler: (node) => (counting) => sum(node.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)), counting),
   let: (node) => (counting) => counting.count(node.value) + counting.count(node.body),
   match: (node) => (counting) => counting.count(node.value) + Math.max(0, ...node.cases.map((matchCase) => counting.count(matchCase.body))),
-  join: (node) => (counting) => counting.count(node.joinBody) + counting.count(node.body),
-  with: (node) => (counting) => counting.count(node.handler) + counting.count(node.body),
+  with: (node) => (counting) => sum(entryComputs(node.entries), counting) + counting.count(node.body),
 };
 
 const usesOf = (name: string): ((node: Term) => number) => {
@@ -165,6 +165,19 @@ const hoistMatch = (node: Of<"match">): HoistComput => ({ pass, after }) => {
   return { node: { ...node, value: value.node, cases }, copies: value.copies };
 };
 
+// Handlers install first, then the body or a join runs, and a join may run after the body or another join, so each entry counts the uses that can run after it.
+const hoistWith = (node: Of<"with">): HoistComput => ({ pass, after }) => {
+  const uses = (items: readonly Comput[]): number => sum(items, { name: pass.name, count: pass.uses });
+  const handlers = handlersOf(node.entries).map((entry) => entry.handler);
+  const joins = joinsOf(node.entries).map((entry) => entry.joinBody);
+  const entries = node.entries.map((entry): WithEntry => {
+    if (entry.kind === "joinEntry") {return { ...entry, joinBody: pass.comput(entry.joinBody, after + pass.uses(node.body) + uses(joins.filter((other) => other !== entry.joinBody))) };}
+    const later = handlers.slice(handlers.indexOf(entry.handler) + 1);
+    return { ...entry, handler: pass.comput(entry.handler, after + uses(later) + uses(joins) + pass.uses(node.body)) };
+  });
+  return kept({ ...node, entries, body: pass.comput(node.body, after) });
+};
+
 const computCases: Cases<Comput, HoistComput> = {
   dup: (node) => () => kept(node),
   function: hoistFunction,
@@ -184,8 +197,7 @@ const computCases: Cases<Comput, HoistComput> = {
   handler: hoistHandler,
   let: (node) => ({ pass, after }) => kept({ ...node, value: pass.comput(node.value, after + pass.uses(node.body)), body: pass.comput(node.body, after) }),
   match: hoistMatch,
-  join: (node) => ({ pass, after }) => kept({ ...node, joinBody: pass.comput(node.joinBody, after + pass.uses(node.body)), body: pass.comput(node.body, after) }),
-  with: (node) => ({ pass, after }) => kept({ ...node, handler: pass.comput(node.handler, after + pass.uses(node.body)), body: pass.comput(node.body, after) }),
+  with: hoistWith,
 };
 
 const passFor = (name: string, fresh: () => string): Pass => {

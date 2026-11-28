@@ -8,8 +8,8 @@ fn noneOnFail(): handler[OptS] for Fail :=
   }
 
 fn main {Console} (): return () :=
-  let result = with noneOnFail() in
-    let s = perform Fail`fail`(`empty list`) in
+  let result = with { {fail: Fail} = noneOnFail() } in
+    let s = perform fail`fail`(`empty list`) in
     return (`some`, s)
   in result match {
     case (`none`) => perform Console`print`(`none`),

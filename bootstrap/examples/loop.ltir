@@ -3,10 +3,10 @@ cap Console { `print`: (String) -> return () }
 cap Loop { `next`: (Int) -> return Step }
 
 fn main {Console, Loop} (): return () :=
-  join loop(n: Int) :=
+  with { loop = join (n: Int) :=
     let step = perform Loop`next`(n) in
     step match {
       case (`again`, next) => jump loop(next),
       case (`done`) => return (),
     }
-  in jump loop(`1000000`)
+  } in jump loop(`1000000`)

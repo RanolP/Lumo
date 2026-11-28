@@ -137,7 +137,9 @@ class TypeParser {
     this.cursor.take();
     const effects = this.effects();
     const computation = this.term();
-    return { kind: "thunk", effects, computation, captures: this.captures(), loc: token.loc };
+    // A thunk has no effect set of its own: the set written before a function type is that function's.
+    const moved = computation.kind === "function" && computation.effects.length === 0 && effects.length > 0;
+    return { kind: "thunk", effects: moved ? [] : effects, computation: moved ? { ...computation, effects } : computation, captures: this.captures(), loc: token.loc };
   }
 
   private returnType(token: Token): Type {

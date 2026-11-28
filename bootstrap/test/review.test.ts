@@ -6,7 +6,7 @@ import { test } from "node:test";
 const countdownLoop = (): Capabilities => ({ Loop: { next: (_capabilities: () => Capabilities, value: string): [string, string] | [string] => value === "0" ? ["done"] : ["again", String(Number(value) - 1)] } });
 
 await test("a join body result cannot be hidden by a jump", () => {
-  assert.throws(() =>{  checked("fn main (): return `b` := join j(y: `a`) := return y in jump j(`a`)"); }, /type mismatch/u);
+  assert.throws(() =>{  checked("fn main (): return `b` := with { j = join (y: `a`) := return y } in jump j(`a`)"); }, /type mismatch/u);
 });
 
 await test("alias substitution avoids capture and forall comparison is alpha-equivalent", async () => {
@@ -17,8 +17,8 @@ fn main (): return Int := use[Int](thunk fn[X](x: X): return Int := let _ = drop
 });
 
 await test("jumps are tail-only and cannot be captured by closures", () => {
-  assert.throws(() =>{  checked("fn main (): return `x` := join j(v: `x`) := return v in let r = jump j(`x`) in return r"); }, /tail position/u);
-  assert.throws(() =>{  checked("fn main (): return `x` := join j(v: `x`) := return v in let f = return thunk fn(): return `x` := jump j(`x`) in {force f}()"); }, /unknown join point/u);
+  assert.throws(() =>{  checked("fn main (): return `x` := with { j = join (v: `x`) := return v } in let r = jump j(`x`) in return r"); }, /tail position/u);
+  assert.throws(() =>{  checked("fn main (): return `x` := with { j = join (v: `x`) := return v } in let f = return thunk fn(): return `x` := jump j(`x`) in {force f}()"); }, /unknown join point/u);
 });
 
 await test("a let initializer reads the outer binding", async () => {
@@ -28,7 +28,7 @@ await test("a let initializer reads the outer binding", async () => {
 await test("loop pattern bindings do not collide with loop parameters", async () => {
   const source = `cap Loop { \`next\`: (Int) -> return Step }
 type Step = (\`again\`, Int) | (\`done\`)
-fn main {Loop} (): return () := join loop(n: Int) := let step = perform Loop\`next\`(n) in step match { case (\`again\`, next) => jump loop(next), case (\`done\`) => return () } in jump loop(\`3\`)`;
+fn main {Loop} (): return () := with { loop = join (n: Int) := let step = perform Loop\`next\`(n) in step match { case (\`again\`, next) => jump loop(next), case (\`done\`) => return () } } in jump loop(\`3\`)`;
   assert.deepEqual(await run(source, countdownLoop), []);
 });
 
@@ -50,12 +50,12 @@ await test("reserved and generated-prefix user names are mangled", async () => {
 });
 
 await test("tail jumps under with expressions stay stack-safe", async () => {
-  const source = "fn main (): return `done` := join loop(flag: `go` | `stop`) := flag match { case `go` => with handler[`done`] {} in jump loop(`stop`), case `stop` => return `done` } in jump loop(`go`)";
+  const source = "fn main (): return `done` := with { loop = join (flag: `go` | `stop`) := flag match { case `go` => with { {} = handler[`done`] {} } in jump loop(`stop`), case `stop` => return `done` } } in jump loop(`go`)";
   assert.equal(await run(source), "done");
 });
 
 await test("recursive joins reject linear free-variable captures", () => {
-  const source = "fn main (): return () := let x = return () in join loop(n: Int) := let _ = drop n in let _ = drop x in return () in jump loop(`1`)";
+  const source = "fn main (): return () := let x = return () in with { loop = join (n: Int) := let _ = drop n in let _ = drop x in return () } in jump loop(`1`)";
   assert.throws(() =>{  checked(source); }, /pass it as a join parameter/u);
 });
 
@@ -64,7 +64,7 @@ await test("dup after drop is rejected in evaluation order", () => {
 });
 
 await test("an unannotated thunk join gets its body result type", () => {
-  const source = "fn main (): return `b` := force { thunk { join j(y: `a`) := return y in jump j(`a`) } : thunk return `b` }";
+  const source = "fn main (): return `b` := force { thunk { with { j = join (y: `a`) := return y } in jump j(`a`) } : thunk return `b` }";
   assert.throws(() =>{  checked(source); }, /expected thunk return `b`, found thunk return `a`/u);
 });
 
@@ -77,7 +77,12 @@ await test("closure bodies preserve consumption order", () => {
   assert.throws(() =>{  checked(source); }, /duplicated after it was consumed/u);
 });
 
+await test("joins of one with block see each other", async () => {
+  const source = "fn main (): return Int := with { first = join (n: Int) := jump second(n), second = join (n: Int) := return n } in jump first(`7`)";
+  assert.equal(await run(source), "7");
+});
+
 await test("join parameters do not affect names in the in-part", async () => {
-  const source = "fn main (): return Int := let n = return `3` in join loop(current: Int) := return current in jump loop(n)";
+  const source = "fn main (): return Int := let n = return `3` in with { loop = join (current: Int) := return current } in jump loop(n)";
   assert.equal(await run(source), "3");
 });

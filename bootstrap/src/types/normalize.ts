@@ -135,6 +135,9 @@ const normalize = (aliases: Aliases, type: Type, depth = 0): Type => {
   return normalize(aliases, substitute(substituteAliasEffects(alias, type.effectArgs ?? [], same), substitutions), depth + 1);
 };
 
+// A handler value's bundles follow this order, so a destructuring finds a cap by its instance whatever order the handler's type lists them in; same-named instances keep their written order.
+const inCapabilityOrder = <Instance extends CapabilityInstance>(instances: readonly Instance[]): readonly Instance[] => instances.toSorted((left, right) => left.capability < right.capability ? -1 : Number(left.capability > right.capability));
+
 const typeKey = (aliases: Aliases, type: Type): string => typeKeyWith((item) => normalize(aliases, item))(type);
 
 // A cap instance's identity: its cap name and its normalized type arguments, so Raise[String] and Raise[Int] are different effects.
@@ -165,4 +168,4 @@ const isComputation = (aliases: Aliases, type: Type): boolean => {
   return normalized.kind === "return" || normalized.kind === "function" || normalized.kind === "forall" || normalized.kind === "handler" || normalized.kind === "bundle";
 };
 
-export { capabilityKey, effectIdentity, effectKey, instantiate, isComputation, mapEffectSets, normalize, sameEffect, typeKey };
+export { capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, mapEffectSets, normalize, sameEffect, typeKey };

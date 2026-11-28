@@ -23,7 +23,7 @@ typedef struct {
   LumoValue bound_capabilities;
   LumoValue captures[];
 } Closure;
-typedef struct { size_t key; LumoValue value; } Entry;
+typedef struct { size_t key; LumoValue value; int borrowed; } Entry;
 typedef struct { Header header; size_t count; Entry entries[]; } Bundle;
 
 static const uint32_t LIVE_MAGIC = 0x4c554d4f;
@@ -154,19 +154,25 @@ void lumo_tuple_finish_take(LumoValue value) {
   free(tuple);
 }
 
-LumoValue lumo_closure(LumoCode code, size_t capture_count, LumoValue *captures) {
+// A closure made inside a handler clause aborts to the clause's boundary, so it keeps the boundary it was made under.
+LumoValue lumo_closure_at(LumoCode code, size_t capture_count, LumoValue *captures, size_t boundary) {
   Closure *result = allocate(sizeof(*result) + capture_count * sizeof(*captures), LUMO_CLOSURE);
+  result->boundary = boundary;
   result->code = code;
   result->capture_count = capture_count;
   memcpy(result->captures, captures, capture_count * sizeof(*captures));
   return (LumoValue)result;
 }
 
+LumoValue lumo_closure(LumoCode code, size_t capture_count, LumoValue *captures) {
+  return lumo_closure_at(code, capture_count, captures, 0);
+}
+
 LumoResult lumo_call(LumoValue closure_value, LumoValue capabilities, size_t argc, LumoValue *argv) {
   Closure *closure = (Closure *)header(closure_value);
   assert(closure->header.kind == LUMO_CLOSURE);
   LumoValue effective = capabilities;
-  if (closure->bound_capabilities != 0) effective = lumo_bundle_overlay(closure->bound_capabilities, capabilities);
+  if (closure->bound_capabilities != 0) effective = lumo_bundle_overlay(capabilities, closure->bound_capabilities);
   LumoResult result = closure->code(effective, closure->captures, closure->boundary, argc, argv);
   if (effective != capabilities) lumo_drop(effective);
   lumo_drop(closure_value);
@@ -176,7 +182,7 @@ LumoResult lumo_call(LumoValue closure_value, LumoValue capabilities, size_t arg
 LumoValue lumo_bundle(size_t count, const size_t *keys, LumoValue *values) {
   Bundle *result = allocate(sizeof(*result) + count * sizeof(Entry), LUMO_BUNDLE);
   result->count = count;
-  for (size_t index = 0; index < count; index += 1) result->entries[index] = (Entry){keys[index], values[index]};
+  for (size_t index = 0; index < count; index += 1) result->entries[index] = (Entry){keys[index], values[index], 0};
   return (LumoValue)result;
 }
 
@@ -188,6 +194,18 @@ LumoValue lumo_bundle_get(LumoValue bundle_value, size_t key) {
   }
   assert(!"missing Lumo bundle entry");
   return 0;
+}
+
+void lumo_bundle_borrow(LumoValue bundle_value, size_t key, LumoValue value) {
+  Bundle *bundle = (Bundle *)header(bundle_value);
+  assert(bundle->header.kind == LUMO_BUNDLE);
+  for (size_t index = 0; index < bundle->count; index += 1) {
+    if (bundle->entries[index].key != key) continue;
+    bundle->entries[index].value = value;
+    bundle->entries[index].borrowed = 1;
+    return;
+  }
+  assert(!"missing Lumo bundle entry");
 }
 
 LumoValue lumo_bundle_overlay(LumoValue outer_value, LumoValue inner_value) {
@@ -270,7 +288,9 @@ void lumo_drop(LumoValue value) {
     lumo_drop(closure->bound_capabilities);
   } else if (kind == LUMO_BUNDLE) {
     Bundle *bundle = (Bundle *)value;
-    for (size_t index = 0; index < bundle->count; index += 1) lumo_drop(bundle->entries[index].value);
+    for (size_t index = 0; index < bundle->count; index += 1) {
+      if (!bundle->entries[index].borrowed) lumo_drop(bundle->entries[index].value);
+    }
   }
   value_header->magic = DEAD_MAGIC;
 #ifdef LUMO_CHECK

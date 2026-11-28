@@ -13,7 +13,7 @@ export type Dialect = "ltir" | "lmir";
  * @returns {TypedProgram} The checked LTIR program.
  */
 export const toLtir = (source: string, dialect: Dialect): TypedProgram => {
-  if (dialect === "ltir") {return check(parse(source));}
+  if (dialect === "ltir") {return annotateAbortOwed(check(parse(source)));}
   const lowered = lower(checkLmir(parseLmir(source)));
   return annotateAbortOwed(check(lowered));
 };

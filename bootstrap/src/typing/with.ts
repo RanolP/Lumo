@@ -1,57 +1,36 @@
-import type { CapabilityInstance, CapabilityReference, Type, WithCapability } from "#src/syntax.ts";
-import { capabilityKey, normalize } from "#src/types/normalize.ts";
-import { combineDemands, requireEffects } from "#src/effects/demand.ts";
-import type { CheckContext } from "#src/typing/context.ts";
+import type { Type, WithEntry } from "#src/syntax.ts";
+import type { TypedWithEntry, TypedWithHandler, TypedWithJoin } from "#src/typing/typed.ts";
+import { handlersOf, joinsOf } from "#src/with-entries.ts";
 import type { ComputRule } from "#src/typing/elaboration.ts";
-import type { TypedWithCapability } from "#src/typing/typed.ts";
-import { capabilityEffect } from "#src/effects/reference.ts";
 import { checked } from "#src/typing/elaboration.ts";
-import { describeCapability } from "#src/types/describe.ts";
+import { combineDemands } from "#src/effects/demand.ts";
+import { elaborateJoins } from "#src/typing/joins.ts";
 import { fail } from "#src/diagnostic.ts";
+import { installHandlers } from "#src/typing/with-handlers.ts";
 import { neverReturn } from "#src/typing/context.ts";
+import { requireOutOfScope } from "#src/typing/clause.ts";
 
-type HandlerType = Extract<Type, { readonly kind: "handler" }>;
-
-// The capability variables a with binds, each to a cap instance its handler implements.
-interface Bound {
-  readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInstance>>;
-  readonly bindings: readonly TypedWithCapability[];
-}
-
-const bindCapabilities = (bindings: readonly WithCapability[], handler: HandlerType, context: CheckContext): Bound => {
-  const capabilities = new Map(context.capabilities);
-  const implemented = new Set(handler.capabilities.map((instance) => capabilityKey(context.aliases, instance)));
-  const typed = bindings.map((binding): TypedWithCapability => {
-    const slot = capabilityKey(context.aliases, binding);
-    if (!implemented.has(slot)) {fail(binding.loc, `handler does not implement capability '${describeCapability(binding)}'`);}
-    if (capabilities.has(binding.name)) {fail(binding.loc, `duplicate capability variable '${binding.name}'`);}
-    capabilities.set(binding.name, binding);
-    return { ...binding, slot };
+// The entries keep their written order.
+const inWrittenOrder = (entries: readonly WithEntry[], typed: { readonly handlers: readonly TypedWithHandler[]; readonly joins: readonly TypedWithJoin[] }): TypedWithEntry[] => {
+  const handlers = [...typed.handlers];
+  const joins = [...typed.joins];
+  return entries.map((entry) => {
+    const next = entry.kind === "handlerEntry" ? handlers.shift() : joins.shift();
+    if (next === undefined) {throw new Error(`internal error: untyped with entry at ${entry.loc.line}:${entry.loc.column}`);}
+    return next;
   });
-  return { capabilities, bindings: typed };
-};
-
-const handledContext = (context: CheckContext, handler: HandlerType, bound: Bound): CheckContext => {
-  const handled = new Map(handler.capabilities.map((instance): [string, CapabilityReference] => [capabilityKey(context.aliases, instance), capabilityEffect(instance)]));
-  return {
-    ...context,
-    effects: new Map([...context.effects, ...handled]),
-    handledEffects: new Set([...context.handledEffects, ...handled.keys()]),
-    capabilities: bound.capabilities,
-  };
 };
 
 // Inside the body the handled capabilities join the effect set, and using them adds nothing to an enclosing thunk's inferred effects.
-const elaborateWith: ComputRule<"with"> = (expression) => ({ context, tail }, checker) => {
-  const handlerTerm = checker.comput(expression.handler, { context, hint: undefined, tail: false });
-  const handler = normalize(checker.environment.aliases, handlerTerm.term.type);
-  if (handler.kind !== "handler") {fail(expression.handler.loc, "with requires a handler");}
-  const owed = requireEffects(handler.effects, context, expression.handler.loc);
-  const bound = bindCapabilities(expression.bindings, handler, context);
-  const inner = handledContext(context, handler, bound);
-  const result: Type = { kind: "return", value: handler.result, loc: expression.loc };
-  const body = checker.comput(expression.body, { context: inner, hint: result, tail });
-  return { term: { ...expression, bindings: bound.bindings, handler: handlerTerm.term, body: checked(checker.environment, body.term, result), type: result }, demand: combineDemands([handlerTerm.demand, owed, body.demand]) };
+const elaborateWith: ComputRule<"with"> = (expression) => ({ context, hint, tail }, checker) => {
+  const installed = installHandlers(handlersOf(expression.entries), context, checker);
+  const handled: Type | undefined = installed.result === undefined ? hint : { kind: "return", value: installed.result, loc: expression.loc };
+  const joined = elaborateJoins(joinsOf(expression.entries), { context: installed.context, hint: handled, tail: true }, checker);
+  const result = joined.result ?? handled ?? neverReturn(expression.loc);
+  const body = checker.comput(expression.body, { context: { ...installed.context, joins: joined.joins }, hint: result, tail });
+  requireOutOfScope(body.term.type, { opened: installed.context, outer: context, loc: expression.loc });
+  const entries = inWrittenOrder(expression.entries, { handlers: installed.entries, joins: joined.entries });
+  return { term: { ...expression, entries, body: checked(checker.environment, body.term, result), type: result }, demand: combineDemands([installed.demand, joined.demand, body.demand]) };
 };
 
 const elaborateAbort: ComputRule<"abort"> = (expression) => ({ context }, checker) => {

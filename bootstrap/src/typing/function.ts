@@ -1,9 +1,9 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, Of } from "#src/typing/elaboration.ts";
 import { capabilityMap, effectRowSet, effectSet } from "#src/effects/reference.ts";
-import { validateEffectSet, validateType, validateTypeParameters, validateValueType } from "#src/types/validate.ts";
+import { computationParameters, receivedValues } from "#src/typing/parameters.ts";
+import { validateEffectSet, validateType, validateTypeParameters } from "#src/types/validate.ts";
 import type { FunctionShape } from "#src/typing/function-body.ts";
-import type { Type } from "#src/syntax.ts";
 import { elaborateFunctionBody } from "#src/typing/function-body.ts";
 import { fail } from "#src/diagnostic.ts";
 import { isComputation } from "#src/types/normalize.ts";
@@ -19,7 +19,7 @@ interface TypeVariables {
 const validateSignature = (environment: Environment, shape: FunctionShape, types: TypeVariables): void => {
   const scope = { aliases: environment.aliases, capabilities: environment.capabilities, ...types, capabilityVariables: new Set(capabilityMap(shape.effects).keys()) };
   validateEffectSet(scope, shape.effects);
-  for (const parameter of shape.parameters) {validateValueType(scope, parameter.type, "function parameters must be value types");}
+  for (const parameter of shape.parameters) {validateType(scope, parameter.type);}
   validateType(scope, shape.result);
   if (!isComputation(environment.aliases, shape.result)) {fail(shape.result.loc, "a function result must be a computation type");}
 };
@@ -29,16 +29,17 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
   const own = capabilityMap(expression.effects);
   return {
     ...context,
-    values: new Map([...context.values, ...expression.parameters.map(({ name, type }): [string, Type] => [name, type])]),
+    values: new Map([...context.values, ...receivedValues(expression.parameters, context)]),
+    computations: new Set([...context.computations, ...computationParameters(context.aliases, expression.parameters)]),
     types: types.variables,
     erased: types.erased,
     joins: new Map(),
-    aborts: context.allowFunctionAbort ? context.aborts : [],
+    aborts: context.aborts,
     allowFunctionAbort: false,
     effects: effectSet(context.aliases, expression.effects),
     effectRows: effectRowSet(expression.effects),
     capabilities: context.allowFunctionAbort ? new Map([...context.capabilities, ...own]) : own,
-    handledEffects: new Set(),
+    evidence: new Map(),
   };
 };
 
@@ -49,7 +50,7 @@ const elaborateFunction: ComputRule<"function"> = (expression) => ({ context }, 
   const types = { variables: new Set([...context.types, ...own]), erased: new Set([...context.erased, ...own]) };
   validateSignature(checker.environment, expression, types);
   const elaborated = elaborateFunctionBody(expression, functionContext(expression, context, types), checker);
-  return { term: { ...expression, body: elaborated.term.body, type: elaborated.term.type }, demand: noDemand };
+  return { term: { ...expression, body: elaborated.term.body, type: elaborated.term.type, evidenceKeys: elaborated.term.evidenceKeys }, demand: noDemand };
 };
 
 export { elaborateFunction, validateSignature };

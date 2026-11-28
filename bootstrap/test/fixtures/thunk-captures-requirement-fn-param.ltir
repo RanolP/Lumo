@@ -1,0 +1,4 @@
+cap Console { `print`: (String) -> return () }
+cap Log { `log`: () -> return String }
+fn use {Log} (): return String := let k = return thunk perform Log`log`() in force k
+fn main {Console} (): return () := let r = with { {l: Log} = handler[String] { Log { `log`: fn(): return String := return `ok2` } } } in use {Log: l} () in perform Console`print`(r)

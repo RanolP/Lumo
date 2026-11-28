@@ -1,19 +1,19 @@
 cap Console { `print`: (String) -> return () }
 cap Raise[E] { `raise`: (E) -> return Int }
 
-fn pick {Raise[String], Raise[Int]} (): return String :=
-  let n = perform Raise[Int]`raise`(`7`) in
+fn pick {s: Raise[String], i: Raise[Int]} (): return String :=
+  let n = perform i`raise`(`7`) in
   let _ = drop n in
-  let m = perform Raise[String]`raise`(`from string`) in
+  let m = perform s`raise`(`from string`) in
   let _ = drop m in
   return `unreached`
 
 fn handled {Console} (after: String): return () :=
-  let result = with handler[String] {
+  let result = with { {c1: Raise[String]} = handler[String] {
     Raise[String] { `raise`: fn(e: String): return Int := abort e }
-  } in with handler[String] {
+  } } in with { {c2: Raise[Int]} = handler[String] {
     Raise[Int] { `raise`: fn {Console} (e: Int): return Int := let _ = drop e in let _ = perform Console`print`(`int handler`) in return `0` }
-  } in pick()
+  } } in pick {s: c1, i: c2} ()
   in let _ = perform Console`print`(result) in
   perform Console`print`(after)
 

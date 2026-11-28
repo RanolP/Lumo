@@ -1,4 +1,4 @@
-import type { BundleEntry, Cases, Comput, Loc, MatchCase, Pattern, Value } from "#src/syntax.ts";
+import type { BundleEntry, Cases, Comput, Loc, MatchCase, Pattern, Value, WithEntry } from "#src/syntax.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
@@ -65,11 +65,15 @@ const addBinders = (scope: Readonly<ReadonlySet<string>>, binders: readonly Bind
 const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [{ name: effect.name, loc: effect.loc }] : []), joins: [] });
 const letBody = (node: Of<"let">): ComputChild => computChild("body", node.body, { values: [{ name: node.name, loc: node.loc }], capabilities: [], joins: [] });
 const caseBody = (matchCase: MatchCase): ComputChild => computChild("case", matchCase.body, { values: patternBinders(matchCase.pattern), capabilities: [], joins: [] });
-const joinBodies = (node: Of<"join">): readonly [ComputChild, ComputChild] => [
-  computChild("joinBody", node.joinBody, { values: node.parameters, capabilities: [], joins: [{ name: node.name, loc: node.loc }] }),
-  computChild("body", node.body, { values: [], capabilities: [], joins: [{ name: node.name, loc: node.loc }] }),
-];
-const withBody = (node: Of<"with">): ComputChild => computChild("body", node.body, { values: [], capabilities: node.bindings.map((binding) => ({ name: binding.name, loc: binding.loc })), joins: [] });
+// Every binding of a with block sees the caps and joins of the whole block, so its children share those binders; a join body also binds its parameters.
+const withChildren = (node: Of<"with">): ComputChild[] => {
+  const capabilities = node.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => ({ name: binding.name, loc: binding.loc })) : []);
+  const joins = node.entries.flatMap((entry) => entry.kind === "joinEntry" ? [{ name: entry.name, loc: entry.loc }] : []);
+  const entries = node.entries.map((entry) => entry.kind === "handlerEntry"
+    ? computChild("handler", entry.handler, { values: [], capabilities, joins })
+    : computChild("joinBody", entry.joinBody, { values: entry.parameters, capabilities, joins }));
+  return [...entries, computChild("body", node.body, { values: [], capabilities, joins })];
+};
 const handlerEntries = (node: Of<"handler">): BundleEntry[] => node.capabilities.flatMap((capability) => capability.entries);
 
 const valueChildren = (node: Value): Child[] => {
@@ -100,9 +104,8 @@ const computChildCases: Cases<Comput, Child[]> = {
   function: (node) => [functionBody(node)],
   let: (node) => [computChild("value", node.value), letBody(node)],
   match: (node) => [valueChild("value", node.value), ...node.cases.map((matchCase) => caseBody(matchCase))],
-  join: (node) => [...joinBodies(node)],
   handler: (node) => handlerEntries(node).map((entry) => computChild("entry", entry.value)),
-  with: (node) => [computChild("handler", node.handler), withBody(node)],
+  with: withChildren,
 };
 
 // A caller holding a bare term learns its sort from the node's kind.
@@ -170,13 +173,17 @@ const mapComputCases: Cases<Comput, MapComput> = {
       return { ...matchCase, pattern: renamePattern(matchCase.pattern, binderNames(mapper, body)), body: mapper.comput(body) };
     }) };
   },
-  join: (node) => (mapper) => {
-    const [joinBody, body] = joinBodies(node);
-    const renamed = binderNames(mapper, joinBody);
-    return { ...node, parameters: node.parameters.map((parameter, index) => ({ ...parameter, name: renamed[index] })), joinBody: mapper.comput(joinBody), body: mapper.comput(body) };
-  },
   handler: (node) => (mapper) => ({ ...node, capabilities: node.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: mapComput(mapper, "entry", entry.value) })) })) }),
-  with: (node) => (mapper) => ({ ...node, handler: mapComput(mapper, "handler", node.handler), body: mapper.comput(withBody(node)) }),
+  with: (node) => (mapper) => {
+    const children = withChildren(node);
+    const entries = node.entries.map((entry, index): WithEntry => {
+      const child = children[index];
+      if (entry.kind === "handlerEntry") {return { ...entry, handler: mapper.comput(child) };}
+      const renamed = binderNames(mapper, child);
+      return { ...entry, parameters: entry.parameters.map((parameter, position) => ({ ...parameter, name: renamed[position] })), joinBody: mapper.comput(child) };
+    });
+    return { ...node, entries, body: mapper.comput(children[node.entries.length]) };
+  },
 };
 
 const namesIn = (references: readonly Reference[], namespace: Namespace): string[] => references.filter((reference) => reference.namespace === namespace).map((reference) => reference.name);
@@ -196,13 +203,12 @@ export const mapComputChildren = (node: Comput, mapper: Mapper): Comput => dispa
 export const tagsOf = (node: Term): string[] => {
   const directTags = (): string[] => {
     if (node.kind === "tag") { return [node.value]; }
-    if (node.kind === "perform") { return [node.slot ?? node.capability, node.tag]; }
+    if (node.kind === "perform") { return [node.tag]; }
     if (node.kind === "bundleAccess") { return [node.tag]; }
     return node.kind === "bundle" ? node.entries.map((entry) => entry.tag) : [];
   };
   const scopedTags = (): string[] => {
-    if (node.kind === "handler") { return node.capabilities.flatMap((capability) => [capability.slot ?? capability.capability, ...capability.entries.map((entry) => entry.tag)]); }
-    if (node.kind === "with") { return node.bindings.map((binding) => binding.slot ?? binding.capability); }
+    if (node.kind === "handler") { return node.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.tag)); }
     return node.kind === "match" ? node.cases.flatMap((matchCase) => patternTags(matchCase.pattern)) : [];
   };
   const direct = directTags();
@@ -235,8 +241,12 @@ export { childrenOf, computChild };
 export type { Binder, Binds, Bound, Child, ComputChild, FreeNames, Mapper, Namespace, Reference, Slot, Sort, ValueChild };
 // An abort a with catches resumes after it, where the names its body does not reference are still needed.
 // So the body owns only the live names it references; the rest stay with the with, dropped only when an abort passes through it.
-export const withBodyOwns = (body: Comput, live: Names): string[] => {
-  const referenced = new Set(freeNames(body).values);
+export const withBodyOwns = (node: Of<"with">, live: Names): string[] => {
+  const referenced = new Set<string>();
+  for (const child of withChildren(node).filter(({ slot }) => slot !== "handler")) {
+    const bound = { values: child.binds.values.map(({ name }) => name), capabilities: child.binds.capabilities.map(({ name }) => name), joins: child.binds.joins.map(({ name }) => name) };
+    for (const name of freeNames(child.node, bound).values) {referenced.add(name);}
+  }
   return [...live].filter((name) => referenced.has(name));
 };
 
