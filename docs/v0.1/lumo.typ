@@ -116,4 +116,6 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   staticity는 축 하나이며 의미는 2LTT를 따른다. comptime과 단계가 있는 macro는 이 축으로 한다.
 
-  미정: mode 문법, 둘 축의 목록.
+  축은 일단 locality와 staticity 둘이다. locality는 감금(LTIR의 Imprisonment)을 이 축으로 옮긴 것이다.
+
+  미정: mode 문법, 각 축이 어느 층까지 남는지.
