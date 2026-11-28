@@ -36,6 +36,8 @@
 
 / given: trait은 Scala 3의 given instance에 가까운 접근으로 간다. coherence는 보장하지 않는다. instance가 필요한 자료 구조는 그 구현체를 받는다. 예: `Set`은 `Ord[Int]` 구현체를 받는다.
 
+  given instance는 `R`에 다형인 handler 값이다. 예: #raw("forall R. thunk handler[R] for Ord[Int]") 쓰는 자리에서 `with`로 구조 분해하므로, 감금되는 것은 그 `with` 안의 capability 변수뿐이다.
+
 == 값과 계산
 
 / 자동 삽입: Lumo 소스에는 값과 계산의 구분을 적지 않는다. #raw("return"), #raw("thunk"), #raw("force")는 Lumo → LMIR lowering이 자동으로 삽입한다.
