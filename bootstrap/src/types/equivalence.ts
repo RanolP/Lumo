@@ -1,5 +1,5 @@
 import type { CapabilityInstance, Cases, Loc, Type } from "#src/syntax.ts";
-import { capabilityKey, normalize, sameCaptures, typeKey } from "#src/types/normalize.ts";
+import { capabilityKey, capturesAssignable, normalize, typeKey } from "#src/types/normalize.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { describe } from "#src/types/describe.ts";
@@ -49,7 +49,7 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   // A computation that cannot abort may stand where one that may abort is expected, not the other way.
   thunk: (source) => (target, relation) => target.kind === "thunk" && (target.aborts || !source.aborts || ["handler", "bundle"].includes(normalize(relation.aliases, source.computation).kind)) && effectsAssignable(relation.aliases, source.effects, target.effects)
     && relation.assignable(source.computation, target.computation)
-    && sameCaptures(source.captures, target.captures),
+    && capturesAssignable(source.captures, target.captures),
   return: (source) => (target, relation) => target.kind === "return" && relation.assignable(source.value, target.value),
   function: (source) => (target, relation) => target.kind === "function" && (target.aborts || !source.aborts) && source.parameters.length === target.parameters.length
     && effectsAssignable(relation.aliases, source.effects, target.effects)
@@ -63,7 +63,7 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   handler: (source) => (target, relation) => target.kind === "handler" && bothWays(relation, source.result, target.result)
     && effectsAssignable(relation.aliases, source.effects, target.effects)
     && sameInstances(relation.aliases, source.capabilities, target.capabilities)
-    && sameCaptures(source.captures, target.captures),
+    && capturesAssignable(source.captures, target.captures),
 };
 
 // Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
@@ -78,7 +78,7 @@ const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
 
 const aggregateCapturesAgree = (aliases: Aliases, source: Type, target: Type): boolean => !(
     (source.kind === "tuple" || source.kind === "union" || source.kind === "mu") && source.kind === target.kind && (source.captures !== undefined || target.captures !== undefined)
-    && !sameCaptures([...new Set(source.captures ?? capturesOf(aliases, source))], [...new Set(target.captures ?? capturesOf(aliases, target))]));
+    && !capturesAssignable([...new Set(source.captures ?? capturesOf(aliases, source))], [...new Set(target.captures ?? capturesOf(aliases, target))]));
 
 const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boolean => {
   const [source, target] = [normalize(aliases, sourceType), normalize(aliases, targetType)];

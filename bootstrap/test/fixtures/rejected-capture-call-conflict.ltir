@@ -1,4 +1,0 @@
-cap A { `go`: fn () -> return String }
-type Pair = (thunk return String, ())
-fn f[c: capture](v: Pair at {c}, w: Pair at {c}): return Pair at {c} := let _ = return w in return v
-fn main {a: A, b: A}(): return Pair at {a} := let v = return { (thunk perform a`go`(), ()) : Pair at {a} } in let w = return { (thunk perform b`go`(), ()) : Pair at {b} } in f(v, w)

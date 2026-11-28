@@ -133,7 +133,6 @@ const isComputation = (aliases: Aliases, type: Type): boolean => {
   return normalized.kind === "return" || normalized.kind === "function" || normalized.kind === "forall" || normalized.kind === "handler" || normalized.kind === "bundle";
 };
 
-export const sameCaptures = (source: readonly string[], target: readonly string[]): boolean => source.length === target.length
-  && source.every((capture) => target.includes(capture));
+export const capturesAssignable = (source: readonly string[], target: readonly string[]): boolean => source.every((capture) => target.includes(capture));
 
 export { capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, normalize, sameEffect, typeKey };

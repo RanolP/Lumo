@@ -2,7 +2,7 @@ import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
 import { capturesOf, renameCaptures, requireAssignable } from "#src/types/equivalence.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import { instantiate, normalize, sameCaptures } from "#src/types/normalize.ts";
+import { instantiate, normalize } from "#src/types/normalize.ts";
 import { mapChildTypes, substitute, substituteEffects } from "#src/types/substitute.ts";
 import type { Evidence } from "#src/effects/demand.ts";
 import type { Type } from "#src/syntax.ts";
@@ -20,8 +20,7 @@ interface Inference {
 const determine = (name: string, found: Type, scene: Inference): void => {
   const actual = [...new Set("captures" in found && found.captures !== undefined ? found.captures : capturesOf(scene.environment.aliases, found))];
   const previous = scene.inferred.get(name);
-  if (previous !== undefined && !sameCaptures(previous.captures, actual)) {fail(scene.loc, `conflicting capture sets for capture variable '${name}'`);}
-  scene.remember(name, actual);
+  scene.remember(name, [...new Set([...(previous?.captures ?? []), ...actual])]);
 };
 
 const inferChildren = (expected: Type, found: Type, visit: (parameter: Type, argument: Type) => void): void => {
