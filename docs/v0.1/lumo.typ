@@ -14,7 +14,7 @@
 
   lowering은 타겟을 알지 않는다. 대신 build config를 노출하며, lowering 규칙은 그 build config를 따른다.
 
-  다른 build config로 빌드한 LTIR끼리는 interop하지 않는다.
+  build config가 고른 기본 타입은 LTIR에 구체 타입으로 남는다. 다른 build config로 빌드한 LTIR과는 그 구체 타입으로 interop한다. 예: `i32`가 기본인 config로 빌드한 LTIR의 값은 다른 config에서도 `i32`로 받는다.
 
   미정: build config의 형태와 노출 방식.
 
