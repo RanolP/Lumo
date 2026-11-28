@@ -147,7 +147,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   연산 cap은 좌변과 우변 타입을 따로 받는다: `Add[L, R]`. 결과 타입은 연관 타입 `Add[L, R].Output`이다. lowering은 연관 타입을 숨은 타입 매개변수로 바꾼다: #raw("fn f[L, R]{Add[L, R]}(a: L, b: R): Add[L, R].Output")는 LMIR #raw("fn f[L, R, O]{Add[L, R, O]}")가 된다. 연관 타입을 선언하는 문법은 typeclass와 함께 정한다.
 
-  trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다.
+  trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
   미정: `Add` 밖의 정수 연산 cap 이름, 정수 연산 cap과 `Trap`의 선언.
 
