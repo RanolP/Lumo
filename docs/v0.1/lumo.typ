@@ -58,7 +58,7 @@
 
   접두사가 붙은 문자열에서는 UDL이 원문으로 escape를 더하거나 뺀다. 예: `b`는 `\x..`를 더한다. `regex`는 원문 `\n`을 regex escape로 읽는다.
 
-/ 배열: 배열 타입은 `[Ty; n]`으로 쓴다. `n`이 없는 `[Ty]`는 길이를 모르는 unsized slice다.
+/ 배열: 배열 타입은 `[Ty; n]`으로 쓴다. `n`이 없는 `[Ty]`는 길이를 모르는 unsized slice다. `n`의 타입은 `usize`다. 예: `[u8; 3]`의 `3`은 `usize`이고, `[u8; 3u8]`은 오류다.
 
   미정: unsized slice를 담는 방법.
 
