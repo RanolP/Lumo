@@ -78,7 +78,11 @@
 
 / match: `match`는 후위로 쓴다: `opt match { … }`. `a + b match { … }`는 `(a + b) match { … }`다.
 
-  미정: 갈래와 패턴의 문법.
+  갈래는 `패턴 => 식`이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다: #raw("opt match { Option.some(x) => x + 1, Option.none => 0 }").
+
+  패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 변수 패턴(`x`), 와일드카드 `_`다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
+
+  갈래가 모든 경우를 덮지 않으면 오류다.
 
   이름 있는 field의 순서는 선언 순서와 상관없이 재배치할 수 있다. field 이름은 값의 시작 주소에 대한 상대 위치를 가리킨다. 이로써 struct packing이 가능하다.
 
