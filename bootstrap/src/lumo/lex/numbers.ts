@@ -1,0 +1,61 @@
+import type { Loc } from "#src/lumo/syntax-error.ts";
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
+import type { SourceReader } from "#src/lumo/lex/source-reader.ts";
+
+const digits = (reader: SourceReader): string => {
+  if (!/[0-9]/u.test(reader.peek())) {throw new LumoSyntaxError(reader.loc(), "expected a digit");}
+  let text = reader.take();
+  while (/[0-9_]/u.test(reader.peek())) {
+    const loc = reader.loc();
+    const character = reader.take();
+    text += character;
+    if (character === "_" && !/[0-9]/u.test(reader.peek())) {
+      throw new LumoSyntaxError(loc, "expected a digit after separator");
+    }
+  }
+  return text;
+};
+
+const decimalDigits = (reader: SourceReader): string => {
+  if (!/[0-9]/u.test(reader.peek())) {throw new LumoSyntaxError(reader.loc(), "expected a digit");}
+  let text = "";
+  while (/[0-9]/u.test(reader.peek())) {text += reader.take();}
+  if (reader.peek() === "_") {throw new LumoSyntaxError(reader.loc(), "separator is not yet specified here");}
+  return text;
+};
+
+const exponent = (reader: SourceReader): string => {
+  if (reader.peek() !== "e") {return "";}
+  const marker = reader.take();
+  const sign = reader.peek() === "+" || reader.peek() === "-" ? reader.take() : "";
+  return marker + sign + decimalDigits(reader);
+};
+
+const scanSuffix = (reader: SourceReader, fraction: boolean, power: boolean): string => {
+  const loc = reader.loc();
+  let suffix = "";
+  while (/[A-Za-z0-9_]/u.test(reader.peek())) {suffix += reader.take();}
+  const integer = /^[ui](?:8|16|32|64|size)$/u.test(suffix);
+  if (suffix !== "" && ((fraction && !power) || (!integer && (!power || suffix !== "f32")))) {
+    throw new LumoSyntaxError(loc, "numeric suffix is not yet specified");
+  }
+  if (integer && power) {throw new LumoSyntaxError(loc, "a real literal cannot have an integer suffix");}
+  return suffix;
+};
+
+export interface NumberLiteral {
+  readonly kind: "integer" | "real";
+  readonly text: string;
+  readonly suffix: string;
+  readonly loc: Loc;
+}
+
+export const scanNumber = (reader: SourceReader): NumberLiteral => {
+  const loc = reader.loc();
+  const whole = digits(reader);
+  const fraction = reader.peek() === "." ? reader.take() + decimalDigits(reader) : "";
+  const power = exponent(reader);
+  const real = fraction !== "" || power !== "";
+  const suffix = scanSuffix(reader, fraction !== "", power !== "");
+  return { kind: real ? "real" : "integer", text: whole + fraction + power + suffix, suffix, loc };
+};
