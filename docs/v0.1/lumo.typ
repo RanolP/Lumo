@@ -42,6 +42,8 @@
 
 / 할당: 동적 할당이 가능한 할당기는 cap이다.
 
+  할당한 값은 자기 할당기 cap을 쥔다. drop은 그 cap으로 free를 부른다. 그래서 drop하는 자리에는 할당기 요구가 생기지 않는다. 할당한 값은 할당기 cap을 캡처하므로 그 scope에 갇힌다. 예: `Vec at {a}`
+
   미정: 다른 값의 표현.
 
 / pluggable lowering: Lumo의 lowering 규칙은 pluggable하다. 예: Python으로 lowering한다면 수의 기본 타입은 `ibig`이다.
