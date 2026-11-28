@@ -28,7 +28,7 @@
 
 / UFCS: UFCS를 채택한다. `f(a, b)`와 `a.f(b)`는 같은 호출이다.
 
-  미정: Rust식과 D식 중 무엇을 따를지.
+  Rust식을 따른다. 즉, #raw("a.len(b)")는 #raw("{$$TypeOf(a)}.len(a, b)")다.
 
 == 값과 계산
 
