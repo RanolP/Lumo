@@ -208,7 +208,7 @@
   capability 변수 `c`를 언급하는 타입은 `c`의 범위 밖에서 잘못된 타입이다.
 / capture 변수: `forall`은 타입 인자와 함께 capture 변수를 받는다. capture 변수는 capture 집합에 capability 변수 대신 적는다: #raw("forall c: capture. fn (v: Vec at {c}) -> return Vec at {c}")
 
-  호출하는 자리에서 capture 변수에는 capture 집합이 들어간다. 그 집합은 호출하는 자리에 적지 않고 인자 타입의 capture 집합에서 추론한다.
+  호출하는 자리에서 capture 변수에는 capture 집합이 들어간다. 그 집합은 호출하는 자리에 적지 않고 인자 타입의 capture 집합에서 추론한다. 여러 인자가 한 capture 변수를 정하면 그 집합들의 합집합이 들어간다.
 
   capture 변수의 kind는 `capture`다. kind 표기와 같이 `c: capture`로 쓴다: `forall c: capture.`, `fn id[c: capture]`
 
