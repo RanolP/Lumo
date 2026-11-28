@@ -21,7 +21,9 @@
 
   abort는 builtin cap `Abort[R]`이다(Koka의 `exn`과 같은 방식). cap 선언은 operation마다 그 handler 절이 `Abort`를 받는지 밝힌다. 받는 operation을 perform하는 계산은 돌아오지 않을 수 있고, 이는 effect 집합을 따라 전파된다. 표시가 없는 operation의 절은 abort할 수 없고, abort하는 operation도 perform할 수 없다. 예: 할당기의 free.
 
-  미정: 표시 문법. 이 규칙에 맞춰 operation의 abort(`perform`)와 handler 절의 abort 감금을 다룬 기존 문단을 정리하는 일.
+  표시는 operation의 effect 집합에 `Abort`를 적는다: #raw("cap Exc { `raise`: {Abort} (String) -> return ! }"). 이 `Abort`는 perform하는 쪽이 대지 않는다. 이는 operation의 effect 집합을 perform하는 쪽이 댄다는 규칙의 예외다. 절은 `with`가 주는 `Abort[R]`을 받는다. 계산이 돌아오지 않을 수 있는지는 그 effect 집합에 든 cap의 선언에서 정해진다.
+
+  미정: 이 규칙에 맞춰 operation의 abort(`perform`)와 handler 절의 abort 감금을 다룬 기존 문단을 정리하는 일.
 / effect: LTIR은 Call-by-Push-Value를 기반으로 Capability Passing Style의 Algebraic Effect를 지원한다.
 / continuation: #link("https://www.microsoft.com/en-us/research/wp-content/uploads/2016/11/compiling-without-continuations.pdf")[Compiling without Continuations]에서 제시한 Join Point 방식으로 continuation을 최적화한다.
 
