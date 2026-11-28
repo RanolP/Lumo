@@ -21,7 +21,7 @@
 
   abort는 builtin cap `Abort[R]`이다(Koka의 `exn`과 같은 방식). cap 선언은 operation마다 그 handler 절이 `Abort`를 받는지 operation 타입을 `fn`과 `fn!`로 나눠 적어 밝힌다. 받는 operation을 perform하는 계산은 돌아오지 않을 수 있고, 이는 effect 집합을 따라 전파된다. `fn!` operation이 있는 cap의 capability 변수를 capture한 계산도 abort를 쓰는 계산이다. 표시가 없는 operation의 절은 abort할 수 없고, abort하는 operation도 perform할 수 없다. 예: 할당기의 free.
 
-  표시는 operation 타입을 `fn!`로 쓴다: #raw("cap Exc { `raise`: fn! (String) -> return ! }"). `Abort`는 effect 집합에 적지 않는다. 절은 `with`가 주는 `Abort[R]`을 받는다. 계산이 돌아오지 않을 수 있는지는 그 effect 집합에 든 cap의 선언에서 정해진다. abort할 수 있는 함수 타입은 `fn!`, thunk 타입은 `thunk!`로 쓴다.
+  표시는 operation 타입을 `fn!`로 쓴다: #raw("cap Exc { `raise`: fn! (String) -> return ! }"). `Abort`는 effect 집합에 적지 않는다. 절은 `with`가 주는 `Abort[R]`을 받는다. 계산이 돌아오지 않을 수 있는지는 그 effect 집합에 든 cap의 선언에서 정해진다. abort할 수 있는 함수 타입은 `fn!`, thunk 타입은 `thunk!`로 쓴다. abort할 수 있는 함수는 선언도 `fn! name …`으로 쓴다. handler와 bundle 타입에는 abort 표시를 붙이지 않는다: handler가 abort하는지는 capture 집합과 cap 선언의 `fn!` operation에서, bundle은 멤버의 함수 타입에서 정해진다.
 
   미정: 이 규칙에 맞춰 operation의 abort(`perform`)와 handler 절 abort의 locality를 다룬 기존 문단을 정리하는 일.
 / effect: LTIR은 Call-by-Push-Value를 기반으로 Capability Passing Style의 Algebraic Effect를 지원한다.
