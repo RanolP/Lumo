@@ -14,6 +14,8 @@
 
   lowering은 타겟을 알지 않는다. 대신 build config를 노출하며, lowering 규칙은 그 build config를 따른다.
 
+  다른 build config로 빌드한 LTIR끼리는 interop하지 않는다.
+
   미정: build config의 형태와 노출 방식.
 
 == 데이터 정의
