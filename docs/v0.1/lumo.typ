@@ -26,6 +26,10 @@
 
   문자열은 interpolation을 지원한다. interpolation을 받을지, 받는다면 어떤 타입을 받을지는 문자열 UDL이 정한다. 예: `f`는 `impl ToString`을, `sql`은 `impl SqlPrimitive`를 요구한다.
 
+  문자열 UDL은 Swift 방식으로 풀어 쓴다. literal 조각과 끼워 넣는 값마다 함수를 하나씩 차례로 호출하고, 호출마다 타입과 instance를 따로 해석한다.
+
+  미정: 조각마다 호출할 함수의 이름과 시그니처.
+
   interpolation은 `#(…)`로 쓴다. `"…"` 안에서 `#` 바로 뒤에 `(`가 오면 `\#(`로 escape한다. 예: `"\#(x)"`. 그 밖의 `#`는 그대로 쓴다. 예: `"#fff"`
 
   raw string은 `r` 없이 `#"…"#`, `##"…"##`처럼 `#`로 감싼다. 구분자의 `#`가 n개면 interpolation은 `#`를 n+1개 쓴다: `#"…##(x)…"#`, `##"…###(x)…"##`. 접두사 UDL과 함께 쓸 수 있다. 예: `regex#"…"#`
