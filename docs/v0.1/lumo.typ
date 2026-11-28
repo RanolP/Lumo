@@ -18,6 +18,8 @@
 
 / 문자열: 문자열은 일단 한 줄로 쓰며, `"asdf"`와 `b"asdf"`를 갖는다.
 
+  `b` 같은 문자열 접두사도 UDL로 정의할 수 있다. 예: `sql"…"`
+
   미정: 다른 값의 표현.
 
 / pluggable lowering: Lumo의 lowering 규칙은 pluggable하다. 예: Python으로 lowering한다면 수의 기본 타입은 `ibig`이다.
