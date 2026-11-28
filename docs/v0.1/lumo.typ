@@ -78,6 +78,8 @@
 
   build config에는 `RuntimeCapabilities`를 둔다. 플랫폼별 capability 구현을 주입하는 창구다.
 
+  `RuntimeCapabilities`가 주는 cap은 Lumo 소스의 `{Effects}`에 적지 않는다. lowering이 LMIR 시그니처에 채운다.
+
   미정: build config의 형태와 노출 방식.
 
 == 데이터 정의
