@@ -102,6 +102,8 @@
 
   패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 변수 패턴(`x`), 와일드카드 `_`다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
 
+  이름 붙은 field 패턴은 `field: 패턴`과 축약 `field`를 받는다: `Shape.rect { w: Option.some(x), h }`. 축약 `h`는 `h: h`다.
+
   갈래가 모든 경우를 덮지 않으면 오류다.
 
   이름 있는 field의 순서는 선언 순서와 상관없이 재배치할 수 있다. field 이름은 값의 시작 주소에 대한 상대 위치를 가리킨다. 이로써 struct packing이 가능하다.
