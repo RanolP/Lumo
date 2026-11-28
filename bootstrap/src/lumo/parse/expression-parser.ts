@@ -47,6 +47,7 @@ export const ExpressionParser = class {
     const member = this.cursor.identifier().text;
     if (this.cursor.eat("(")) { return { kind: "dottedCall", receiver, member, arguments: this.cursor.list(")", () => this.expression()), loc }; }
     if (this.cursor.eat("{")) {
+      if (this.cursor.at("}")) { return this.cursor.fail("a variant without fields is written without () or {}"); }
       const fields = this.cursor.list("}", () => {
         const name = this.cursor.identifier();
         this.cursor.expect(":");

@@ -122,9 +122,9 @@ await Promise.all(([
   ["call arity", "fn f(x: u8) = () fn run() = f()", /wrong arity/u],
   ["type arity", "enum A[T] { .a(T) } fn run(x: A) = ()", /wrong type arity/u],
   ["unknown fields", "enum A { .a { x: u8 } } fn run(): A = A.a { y: 1 }", /unknown field/u],
-  ["missing fields", "enum A { .a { x: u8 } } fn run(): A = A.a {}", /missing named fields/u],
+  ["missing fields", "enum A { .a { x: u8, y: u8 } } fn run(): A = A.a { x: 1 }", /missing named fields/u],
   ["duplicate fields", "enum A { .a { x: u8 } } fn run(): A = A.a { x: 1, x: 2 }", /duplicate field/u],
-  ["missing pattern fields", "enum A { .a { x: u8 } } fn run(x: A) = x match { A.a {} => () }", /missing named fields/u],
+  ["missing pattern fields", "enum A { .a { x: u8, y: u8 } } fn run(x: A) = x match { A.a { x } => () }", /missing named fields/u],
   ["arrays", "fn run(x: [u8; 1]) = ()", /not yet supported in elaboration/u],
   ["strings", 'fn run() = { "hello"; }', /not yet supported in elaboration/u],
   ["projections", "fn run(x: A.B) = ()", /not yet supported in elaboration/u],
@@ -228,4 +228,17 @@ await test("generic call effects use literal types after defaulting and later co
 });
 await test("an unsuffixed literal cannot resolve to an enum type", () => {
   rejects("enum Token { .token } fn run() = { let x: Token = 1; }", /integer literal requires an integer type/u);
+});
+
+await test("fieldless variant calls parse unresolved and fail at elaboration", () => {
+  const source = parse("enum E { .b }\nfn f(): E = E.b()");
+  assert.equal(source.declarations[1].kind, "functionDeclaration");
+  assert.equal(source.declarations[1].body.kind, "dottedCall");
+  assert.throws(() => elaborate(source, { defaultInteger: { kind: "integer", name: "i32" } }), {
+    name: "LumoSyntaxError", loc: { line: 2, column: 13 },
+    message: "2:13: a variant without fields is written without () or {}",
+  });
+});
+await test("variants retain bare, populated and rest field forms", () => {
+  check("enum E { .b, .p(i32), .n { x: i32 } } fn bare(): E = E.b fn positional(): E = E.p(1) fn named(): E = E.n { x: 1 } fn patterns(e: E) = e match { E.b => (), E.p(x) => (), E.n { x } => (), E.p(..) => (), E.n { .. } => () }");
 });

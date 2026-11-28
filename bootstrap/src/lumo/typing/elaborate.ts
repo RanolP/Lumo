@@ -17,6 +17,7 @@ const callable = (type: Type, loc: Loc): FunctionType => {
   return unboxed;
 };
 const constructionValues = (source: Dotted, variant: VariantDefinition): readonly SourceExpression[] => {
+  if (variant.style === "unitFields" && source.kind !== "dottedAccess") { return fail(source.loc, "a variant without fields is written without () or {}"); }
   switch (source.kind) {
     case "dottedAccess": { return variant.style === "unitFields" ? [] : fail(source.loc, "wrong field form for variant"); }
     case "dottedCall": { return variant.style === "positionalFields" ? source.arguments : fail(source.loc, "wrong field form for variant"); }

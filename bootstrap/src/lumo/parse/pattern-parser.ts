@@ -36,7 +36,7 @@ export const PatternParser = class {
   }
 
   private items<Item>(end: string, item: () => Item): { readonly fields: readonly Item[]; readonly rest: Loc | undefined } {
-    const fields: Item[] = [];
+    const fields: Item[] = this.cursor.at(end) ? this.cursor.fail("a variant without fields is written without () or {}") : [];
     while (!this.cursor.eat(end)) {
       if (this.cursor.at("..")) { return { fields, rest: this.rest(end) }; }
       fields.push(item());

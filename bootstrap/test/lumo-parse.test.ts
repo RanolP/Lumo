@@ -265,6 +265,8 @@ const errors: readonly (readonly [string, string, string, string])[] = [
   ["missing block end", "\nfn f() = { x ", "y", "expected '}'"],
   ["invalid array length", "\nfn f(x: [i32; ", "n])", "expected an integer array length"],
   ["missing type", "\nfn f(x: ", ")", "expected an identifier"],
+  ["empty named construction", "\nfn f(): E = E.b {", "}", "a variant without fields is written without () or {}"], ["empty positional declaration", "\nenum E { .b(", ") }", "a variant without fields is written without () or {}"], ["empty named declaration", "\nenum E { .b {", "} }", "a variant without fields is written without () or {}"],
+  ["empty positional pattern", "\nfn f() = e match { E.b(", ") => () }", "a variant without fields is written without () or {}"], ["empty named pattern", "\nfn f() = e match { E.b {", "} => () }", "a variant without fields is written without () or {}"],
   ["missing variant dot", "\nenum E { ", "v }", "expected '.'"],
   ["missing named field colon", "\nenum E { .v { x ", "i32 } }", "expected ':'"],
   ["missing match arrow", "\nfn f() = x match { _ ", "x }", "expected '=>'"],

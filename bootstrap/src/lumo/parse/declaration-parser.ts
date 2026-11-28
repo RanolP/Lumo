@@ -67,8 +67,12 @@ export const DeclarationParser = class {
   }
 
   private variantFields(loc: Loc): VariantFields {
-    if (this.cursor.eat("(")) { return { kind: "positionalFields", loc, fields: this.cursor.list(")", () => this.types.type()) }; }
+    if (this.cursor.eat("(")) {
+      if (this.cursor.at(")")) { return this.cursor.fail("a variant without fields is written without () or {}"); }
+      return { kind: "positionalFields", loc, fields: this.cursor.list(")", () => this.types.type()) };
+    }
     if (this.cursor.eat("{")) {
+      if (this.cursor.at("}")) { return this.cursor.fail("a variant without fields is written without () or {}"); }
       return { kind: "namedFields", loc, fields: this.cursor.list("}", () => {
         const name = this.cursor.identifier();
         this.cursor.expect(":");
