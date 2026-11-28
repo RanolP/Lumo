@@ -66,6 +66,8 @@
 
 == 정수 연산
 
+built-in 정수 타입은 `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`이다.
+
 / overflow: 연산자는 `+`만 둔다. `+`는 `trapping_add`이며, overflow를 만나면 build profile과 상관없이 trap한다.
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
