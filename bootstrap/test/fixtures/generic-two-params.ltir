@@ -1,5 +1,5 @@
-cap Console { `print`: (String) -> return () }
-cap Raise[E] { `raise`: (E) -> return Int }
+cap Console { `print`: fn (String) -> return () }
+cap Raise[E] { `raise`: fn (E) -> return Int }
 fn h [E, F] {re: Raise[E], rf: Raise[F]} (e: E, f: F): return () :=
   let a = perform re`raise`(e) in let b = perform rf`raise`(f) in
   let _ = drop a in let _ = drop b in return ()

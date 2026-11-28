@@ -36,7 +36,7 @@ const elaborateWith: ComputRule<"with"> = (expression) => ({ context, hint, tail
 const elaborateAbort: ComputRule<"abort"> = (expression) => ({ context }, checker) => {
   const target = context.aborts.at(-1);
   if (target === undefined) {fail(expression.loc, "abort is only allowed directly in a handler clause");}
-  if (context.abortForbidden !== undefined) {fail(expression.loc, `abort is not allowed in the clause of ${context.abortForbidden}: the operation's effect set lacks Abort`);}
+  if (context.abortForbidden !== undefined) {fail(expression.loc, `abort is not allowed in the clause of ${context.abortForbidden}: the operation is not fn!`);}
   const value = checker.value(expression.value, { context, hint: target });
   return { term: { ...expression, value: checked(checker.environment, value.term, target), type: neverReturn(expression.loc) }, demand: value.demand };
 };

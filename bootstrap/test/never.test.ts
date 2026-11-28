@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { checked } from "./program.ts";
 import { test } from "node:test";
 
-const exc = "cap Exc { `raise`: (String) -> return ! }\n";
+const exc = "cap Exc { `raise`: fn (String) -> return ! }\n";
 
 // Regression: a value of type ! (the result of performing a cap op declared `return !`) fits every value type; nothing else fits !.
 await test("a value bound from a return ! computation is accepted where Int is expected", () => {

@@ -36,6 +36,7 @@ const elaborateFunctionBody = (shape: FunctionShape, context: CheckContext, chec
   if (!environment.lmir) {checkParameterLinearity(shape, environment);}
   const type: Type = {
     kind: "function",
+    aborts: false,
     effects: shape.effects,
     parameters: shape.parameters.map(({ type: parameter }) => parameter),
     result: shape.result,

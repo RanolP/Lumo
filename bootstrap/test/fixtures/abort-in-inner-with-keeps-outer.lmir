@@ -1,6 +1,6 @@
-cap Fail { `fail`: {Abort} () -> return String }
-cap Other { `op`: () -> return String }
-cap Console { `print`: (String) -> return () }
+cap Fail { `fail`: fn! () -> return String }
+cap Other { `op`: fn () -> return String }
+cap Console { `print`: fn (String) -> return () }
 fn main {Console} (): return () :=
   let r = with { {c1: Fail} = handler[String] { Fail { `fail`: fn(): return String :=
       let k = return `k` in

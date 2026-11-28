@@ -52,7 +52,7 @@ await test("with abort ends the installed boundary", async () => {
 });
 
 await test("a returning handler clause resumes the with body", async () => {
-  const source = "cap Resume { `resume`: (String) -> return String } fn main (): return String := with { {c1: Resume} = handler[String] { Resume { `resume`: fn(value: String): return String := return value } } } in perform c1`resume`(`resumed`)";
+  const source = "cap Resume { `resume`: fn (String) -> return String } fn main (): return String := with { {c1: Resume} = handler[String] { Resume { `resume`: fn(value: String): return String := return value } } } in perform c1`resume`(`resumed`)";
   const main = await emittedMain(compileSource(source), "resume");
   assert.equal(main(io), "resumed");
 });

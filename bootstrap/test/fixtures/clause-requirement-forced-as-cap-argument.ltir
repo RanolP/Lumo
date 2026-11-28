@@ -1,7 +1,7 @@
-cap Console { `print`: (String) -> return () }
-cap Greet { `greet`: (String) -> return () }
-cap Shout { `shout`: (String) -> return () }
-cap Wrap { `wrap`: (String) -> return () }
+cap Console { `print`: fn (String) -> return () }
+cap Greet { `greet`: fn (String) -> return () }
+cap Shout { `shout`: fn (String) -> return () }
+cap Wrap { `wrap`: fn (String) -> return () }
 
 fn main {Console} (): return () :=
   with {

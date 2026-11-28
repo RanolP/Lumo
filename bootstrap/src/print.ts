@@ -14,11 +14,6 @@ type TypeText = (type: Type) => string;
 const instance = (item: CapabilityInstance, typeText: TypeText): string => item.args === undefined ? item.capability : `${item.capability}[${item.args.map(typeText).join(", ")}]`;
 const effectReference = (item: EffectReference, typeText: TypeText): string => item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
 const effects = (items: readonly EffectReference[], typeText: TypeText): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item, typeText)).join(", ")}} `;
-// An aborting operation prints the `Abort` that parsing took out of its effect set.
-const withAbort = (type: Type): Type => {
-  if (type.kind === "forall") {return { ...type, body: withAbort(type.body) };}
-  return type.kind === "function" ? { ...type, effects: [{ kind: "capability", capability: "Abort", loc: type.loc }, ...type.effects] } : type;
-};
 const captures = (items: readonly string[]): string => items.length === 0 ? "" : ` at {${items.join(", ")}}`;
 const pattern = (value: Pattern): string => {
   switch (value.kind) {
@@ -43,9 +38,9 @@ class LtirPrinter {
     union: (type) => type.items.map((item) => this.type(item)).join(" | "),
     name: (type) => type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`),
     mu: (type) => `mu ${type.name}. ${this.type(type.body)}`,
-    thunk: (type) => `thunk ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures)}`,
+    thunk: (type) => `thunk${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures)}`,
     return: (type) => `return ${this.type(type.value)}`,
-    function: (type) => `${effects(type.effects, this.typeText)}(${this.types(type.parameters)}) -> ${this.type(type.result)}`,
+    function: (type) => `fn${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}(${this.types(type.parameters)}) -> ${this.type(type.result)}`,
     forall: (type) => `forall ${type.parameters.map((parameter) => typeParameter(parameter)).join(", ")}. ${this.type(type.body)}`,
     bundle: (type) => `bundle { ${type.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`,
     handler: (type) => `handler[${this.type(type.result)}] ${effects(type.effects, this.typeText)}for ${type.capabilities.map((item) => instance(item, this.typeText)).join(", ")}${captures(type.captures)}`,
@@ -85,7 +80,7 @@ class LtirPrinter {
     switch (declaration.kind) {
       case "typeDeclaration": { return `type ${declaration.name}${typeParameters(declaration.parameters)} = ${this.type(declaration.body)}`;
       }
-      case "capabilityDeclaration": { return `cap ${declaration.name}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.aborts ? withAbort(entry.type) : entry.type)}`).join(", ")} }`;
+      case "capabilityDeclaration": { return `cap ${declaration.name}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
       }
       case "functionDeclaration": { return `fn ${declaration.name}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
       }

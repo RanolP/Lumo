@@ -1,5 +1,5 @@
-cap Console { `print`: (String) -> return () }
-cap Raise[E] { `raise`: {Abort} (E) -> return Int }
+cap Console { `print`: fn (String) -> return () }
+cap Raise[E] { `raise`: fn! (E) -> return Int }
 
 fn pick {s: Raise[String], i: Raise[Int]} (): return String :=
   let n = perform i`raise`(`7`) in

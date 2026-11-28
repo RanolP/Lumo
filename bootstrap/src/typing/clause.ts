@@ -1,8 +1,8 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
-import type { Comput, EffectReference, Loc, OperationEntry, Type, Value } from "#src/syntax.ts";
+import type { Comput, EffectReference, Loc, Type, Value } from "#src/syntax.ts";
+import { abortsOf, capturesOf } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
 import type { Site } from "#src/typing/elaboration.ts";
-import { capturesOf } from "#src/types/equivalence.ts";
 import { describe } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { nextScope } from "#src/typing/parameters.ts";
@@ -32,17 +32,55 @@ const requireOutOfScope = (type: Type, scene: { readonly opened: CheckContext; r
   if (leaked !== undefined) {fail(scene.loc, `${describe(type)} is local to the scope ${nextScope(scene.outer)} of capability '${leaked}' and cannot be the result of the with that binds it`);}
 };
 
-// The site of a clause of an operation without Abort, where abort is an error reported against the operation's name.
-const abortSite = (site: Site, operation: OperationEntry, name: string): Site => operation.aborts ? site : { ...site, context: { ...site.context, abortForbidden: name } };
+// Whether a cap has an operation whose clause may abort, read after aliases expand.
+const capabilityAborts = (environment: Environment, capability: string | undefined): boolean => capability !== undefined && environment.capabilities.get(capability)?.entries.some(({ type }) => abortsOf(environment.aliases, type)) === true;
 
-// A clause of an operation without Abort cannot abort, so every cap it can reach, through its effect set or a capability variable it captured, has no aborting operation.
-const requireNonAborting = (effects: readonly EffectReference[], scene: { readonly operation: OperationEntry; readonly name: string; readonly captured: readonly string[]; readonly context: CheckContext; readonly environment: Environment; readonly loc: Loc }): void => {
-  if (scene.operation.aborts) {return;}
+// The site of a clause of an operation that is not fn!, where abort is an error reported against the operation's name.
+const abortSite = (site: Site, aborts: boolean, name: string): Site => aborts ? site : { ...site, context: { ...site.context, abortForbidden: name } };
+
+// The value types a handler holds from outside, which its clause may force.
+const handlerHeld = (expression: Comput, context: CheckContext): readonly Type[] => freeNames(expression).values.flatMap((name) => context.values.get(name) ?? []);
+
+interface Reach {
+  readonly captured: readonly string[];
+  readonly held: readonly Type[];
+  readonly context: CheckContext;
+  readonly environment: Environment;
+}
+
+// What a clause reaches through its effect set or a capability variable it captured that may abort.
+const reachedAbort = (effects: readonly EffectReference[], scene: Reach): string | undefined => {
   const enclosing = scene.captured.find((name) => scene.context.clauses.includes(name));
-  if (enclosing !== undefined) {fail(scene.loc, `the clause of ${scene.name} holds a value that aborts to an enclosing clause (scope ${enclosing}), but the operation's effect set lacks Abort`);}
+  if (enclosing !== undefined) {return `holds a value that aborts to an enclosing clause (scope ${enclosing})`;}
   const reached = [...effects.map((effect) => effect.capability), ...scene.captured.flatMap((name) => scene.context.capabilities.get(name)?.capability ?? [])];
-  const aborting = reached.find((capability) => scene.environment.capabilities.get(capability)?.entries.some(({ aborts }) => aborts) === true);
-  if (aborting !== undefined) {fail(scene.loc, `the clause of ${scene.name} cannot reach capability '${aborting}', which has an aborting operation, because the operation's effect set lacks Abort`);}
+  const aborting = reached.find((capability) => capabilityAborts(scene.environment, capability));
+  return aborting === undefined ? undefined : `cannot reach capability '${aborting}', which has an aborting operation`;
 };
 
-export { abortSite, abortsOut, enterClause, handlerCaptures, requireNonAborting, requireOutOfScope };
+// A clause of an operation that is not fn! cannot abort, so it reaches no aborting cap and holds no value that may abort.
+const requireNonAborting = (effects: readonly EffectReference[], scene: Reach & { readonly aborts: boolean; readonly name: string; readonly loc: Loc }): void => {
+  if (scene.aborts) {return;}
+  const held = scene.held.find((type) => abortsOf(scene.environment.aliases, type));
+  const reason = reachedAbort(effects, scene) ?? (held === undefined ? undefined : `holds a value of type ${describe(held)} that may abort`);
+  if (reason !== undefined) {fail(scene.loc, `the clause of ${scene.name} ${reason}, but the operation is not fn!`);}
+};
+
+// Why an argument of an operation that is not fn! may abort: it aborts to an enclosing clause, captures a capability variable of a cap with an fn! operation, or holds a thunk! or fn!.
+const abortingReason = (types: readonly Type[], context: CheckContext, environment: Environment): string | undefined => {
+  const captured = types.flatMap((type) => capturesOf(environment.aliases, type));
+  const enclosing = captured.find((name) => context.clauses.includes(name));
+  const variable = captured.find((name) => capabilityAborts(environment, context.capabilities.get(name)?.capability));
+  const aborting = types.find((type) => abortsOf(environment.aliases, type));
+  if (enclosing !== undefined) {return `a thunk that aborts to an enclosing clause (scope ${enclosing})`;}
+  if (variable !== undefined) {return `a thunk that captures capability variable '${variable}', whose cap has an fn! operation`;}
+  return aborting === undefined ? undefined : `a value of type ${describe(aborting)} that may abort`;
+};
+
+// An operation that is not fn! cannot take an argument that may abort.
+const requireNonAbortingArguments = (scene: { readonly operation: string; readonly aborts: boolean; readonly types: readonly Type[]; readonly loc: Loc }, context: CheckContext, environment: Environment): void => {
+  if (scene.aborts) {return;}
+  const reason = abortingReason(scene.types, context, environment);
+  if (reason !== undefined) {fail(scene.loc, `operation '${scene.operation}' is not fn!, but its argument is ${reason}`);}
+};
+
+export { abortSite, abortsOut, capabilityAborts, enterClause, handlerCaptures, handlerHeld, requireNonAborting, requireNonAbortingArguments, requireOutOfScope };

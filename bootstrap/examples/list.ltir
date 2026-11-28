@@ -1,5 +1,5 @@
 type List[A] = mu X. (`nil`) | (`cons`, A, X)
-cap Console { `print`: (String) -> return () }
+cap Console { `print`: fn (String) -> return () }
 
 fn main {Console} (): return () :=
   let list = return { roll (`cons`, `hello from a list`, { roll (`nil`) : List[String] }) : List[String] } in

@@ -1,1 +1,1 @@
-fn use(t: thunk () -> return ()): return () := t()
+fn use(t: thunk fn () -> return ()): return () := t()

@@ -1,14 +1,14 @@
 import type { BundleEntry, CapabilityInstance, EffectReference, HandlerCapability, OperationEntry, Type } from "#src/syntax.ts";
 import type { Checker, ComputRule, Elaborated, FunctionType, Site } from "#src/typing/elaboration.ts";
 import type { TypedBundleEntry, TypedHandlerCapability } from "#src/typing/typed.ts";
-import { abortSite, enterClause, handlerCaptures, requireNonAborting } from "#src/typing/clause.ts";
+import { abortSite, enterClause, handlerCaptures, handlerHeld, requireNonAborting } from "#src/typing/clause.ts";
+import { abortsOf, operationAssignable } from "#src/types/equivalence.ts";
 import { capabilityOperations, validateType } from "#src/types/validate.ts";
 import { clauseEvidence, distinctBlocks, positioned, requiredBeyondOperation, requiredKeys } from "#src/typing/handler-evidence.ts";
 import { collect, typeScope } from "#src/typing/elaboration.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
 import { effectIdentity, inCapabilityOrder, isComputation, normalize } from "#src/types/normalize.ts";
 import { fail } from "#src/diagnostic.ts";
-import { operationAssignable } from "#src/types/equivalence.ts";
 
 // A handler part together with the effects its clauses need beyond their operations' own; the handler's type lists them.
 interface WithRequired<Part> {
@@ -46,10 +46,11 @@ const elaborateClause = (entry: BundleEntry, scene: ClauseScene, checker: Checke
   const { aliases } = checker.environment;
   const expected = clauseOperation(entry, scene);
   const name = `${scene.capability}\`${entry.tag}\``;
-  const site = abortSite(scene.site, expected, name);
+  const aborts = abortsOf(aliases, expected.type);
+  const site = abortSite(scene.site, aborts, name);
   const value = checker.comput(entry.value, site);
   const { clause, operation } = clauseTypes(entry, { written: value.term.type, operation: expected, aliases });
-  requireNonAborting(clause.effects, { operation: expected, name, captured: handlerCaptures(entry.value, site.context), context: site.context, environment: checker.environment, loc: entry.loc });
+  requireNonAborting(clause.effects, { aborts, name, captured: handlerCaptures(entry.value, site.context), held: handlerHeld(entry.value, site.context), context: site.context, environment: checker.environment, loc: entry.loc });
   return { term: { part: { ...entry, value: value.term, clauseEvidence: clauseEvidence(value.term, entry.tag, { instance: scene.instance, environment: checker.environment }) }, required: requiredBeyondOperation(clause, operation, { aliases }) }, demand: value.demand };
 };
 

@@ -30,7 +30,7 @@ await test("function declarations may omit empty type and effect sets", () => {
 });
 
 await test("thunk types parse omitted and explicit effect sets", () => {
-  const program = parse("cap Fail { `fail`: (String) -> return String }\ntype Plain = thunk return `A`\ntype Failing = thunk {Fail} return `A`");
+  const program = parse("cap Fail { `fail`: fn (String) -> return String }\ntype Plain = thunk return `A`\ntype Failing = thunk {Fail} return `A`");
   const [, plain, failing] = program.declarations;
   assert.equal(plain.kind, "typeDeclaration");
   assert.ok(plain.body.kind === "thunk");
@@ -42,8 +42,8 @@ await test("thunk types parse omitted and explicit effect sets", () => {
 });
 
 await test("handler expression cannot write a requirement or for clause", () => {
-  assert.throws(() => parse("cap Exc { `raise`: (String) -> return String } fn main (): return String := with handler[String] {Exc} { Exc { `raise`: fn(e: String): return String := abort e } } in return `x`"));
-  assert.throws(() => parse("cap Exc { `raise`: (String) -> return String } fn main (): return String := with handler[String] for Exc { Exc { `raise`: fn(e: String): return String := abort e } } in return `x`"));
+  assert.throws(() => parse("cap Exc { `raise`: fn (String) -> return String } fn main (): return String := with handler[String] {Exc} { Exc { `raise`: fn(e: String): return String := abort e } } in return `x`"));
+  assert.throws(() => parse("cap Exc { `raise`: fn (String) -> return String } fn main (): return String := with handler[String] for Exc { Exc { `raise`: fn(e: String): return String := abort e } } in return `x`"));
 });
 
 await test("value in computation slot is rejected by the parser", () => {
@@ -64,7 +64,7 @@ await test("a kind annotation cut off by end of input is a syntax error at the e
   assert.throws(() => parse(source), (error: unknown) => error instanceof LtirSyntaxError && error.loc.line === 1 && error.loc.column === source.length + 1);
 });
 
-const exc = "cap Exc { `raise`: (String) -> return String } ";
+const exc = "cap Exc { `raise`: fn (String) -> return String } ";
 const handlerText = "handler[String] { Exc { `raise`: fn(e: String): return String := abort e } }";
 
 await test("a with block binds each handler's caps by name and scopes over its body", () => {

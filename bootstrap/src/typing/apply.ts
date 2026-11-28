@@ -69,10 +69,16 @@ const calleeEvidence = (expression: Of<"call">, calleeType: Type, scene: { reado
   return effectEvidence(scene.context, body.effects, substitutions);
 };
 
+// A clause of an operation that is not fn! cannot call an fn! function.
+const requireCallable = (declared: FunctionType, context: CheckContext, loc: Loc): void => {
+  if (declared.aborts && context.abortForbidden !== undefined) {fail(loc, `the clause of ${context.abortForbidden} calls an fn! function, but the operation is not fn!`);}
+};
+
 const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker) => {
   validateTypeArguments(expression.typeArguments, typeScope(checker.environment, context));
   const callee = elaborateCallee(expression.callee, context, checker);
   const declared = appliedFunction(expression, callee.type, checker.environment);
+  requireCallable(declared, context, expression.loc);
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: declared.parameters, loc: expression.loc }, checker);
   validateErasedEffects(declared.effects, context, expression.loc);
   const capabilities = callCapabilities(expression, declared.effects, context);

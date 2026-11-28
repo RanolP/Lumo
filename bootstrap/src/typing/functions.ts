@@ -17,7 +17,7 @@ interface CheckedFunction {
 // A global function name is a value of thunk type; only a callee name forces it implicitly.
 const globalsOf = (environment: Environment): Readonly<ReadonlyMap<string, Type>> => {
   const globals = new Map<string, Type>();
-  for (const [name, signature] of environment.functions) {globals.set(name, { kind: "thunk", effects: [], computation: signature, captures: [], loc: signature.loc });}
+  for (const [name, signature] of environment.functions) {globals.set(name, { kind: "thunk", aborts: false, effects: [], computation: signature, captures: [], loc: signature.loc });}
   return globals;
 };
 

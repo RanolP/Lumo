@@ -43,39 +43,39 @@ await test("check reports unsupported non-star kinds", () => {
   assert.throws(() => { check(parse(source)); }, /unsupported kind annotation '\* -> \*'/u);
 });
 
-// Regression: the parser moved the effects of an inline `thunk {E} (A) -> R` onto the function, so the alias spelling was a different type.
+// Regression: the parser moved the effects of an inline `thunk fn {E} (A) -> R` onto the function, so the alias spelling was a different type.
 // The effect set now lives on the function inside the thunk, so an alias carrying it and the inline spelling are one type.
 await test("a thunk's capability parameters read the same through an alias and inline", () => {
-  const declarations = "cap Log { `log`: () -> return () } type Cb = {l: Log} () -> return () ";
-  assert.doesNotThrow(() => { check(parse(`${declarations}fn take(g: thunk Cb): return () := let _ = drop g in return () fn id(f: thunk {l: Log} () -> return ()): return () := take(f)`)); });
-  assert.doesNotThrow(() => { check(parse(`${declarations}fn take(g: thunk {l: Log} () -> return ()): return () := let _ = drop g in return () fn id(f: thunk Cb): return () := take(f)`)); });
+  const declarations = "cap Log { `log`: fn () -> return () } type Cb = fn {l: Log} () -> return () ";
+  assert.doesNotThrow(() => { check(parse(`${declarations}fn take(g: thunk Cb): return () := let _ = drop g in return () fn id(f: thunk fn {l: Log} () -> return ()): return () := take(f)`)); });
+  assert.doesNotThrow(() => { check(parse(`${declarations}fn take(g: thunk fn {l: Log} () -> return ()): return () := let _ = drop g in return () fn id(f: thunk Cb): return () := take(f)`)); });
 });
 
 // Regression: a thunk body that performs through a capability it captured before producing a function was rejected, as if the capability belonged to the produced function.
 await test("a thunk body may perform a captured capability before producing a function", () => {
-  const source = "cap Fail { `fail`: () -> return String } fn main {f: Fail} (): return String := let t = return thunk { let x = perform f`fail`() in let _ = drop x in fn(): return String := return `ok` } in {force t}()";
+  const source = "cap Fail { `fail`: fn () -> return String } fn main {f: Fail} (): return String := let t = return thunk { let x = perform f`fail`() in let _ = drop x in fn(): return String := return `ok` } in {force t}()";
   assert.doesNotThrow(() => { check(parse(source)); });
 });
 
 // Regression: a function whose call performs Fail passed where only the force may use Fail; the call has no Fail and would leak the effect.
 await test("an effectful function is rejected where the thunk's function type is pure", () => {
-  const declarations = "cap Fail { `fail`: () -> return String } fn use(f: thunk () -> return ()): return () := let _ = drop f in return () ";
+  const declarations = "cap Fail { `fail`: fn () -> return String } fn use(f: thunk fn () -> return ()): return () := let _ = drop f in return () ";
   assert.throws(() => { check(parse(`${declarations}fn main (): return () := use(thunk { fn {l: Fail} (): return () := let x = perform l\`fail\`() in let _ = drop x in return () })`)); }, /type mismatch/u);
   assert.throws(() => { check(parse(`${declarations}fn main {Fail} (): return () := use(thunk { fn (): return () := let x = perform Fail\`fail\`() in let _ = drop x in return () })`)); }, /capability 'Fail' is not available/u);
 });
 
 // Regression: effect sets were keyed in written order, so a polymorphic {B, A} function did not equal {A, B}.
 await test("function effect sets compare as sets", () => {
-  const source = "cap A { `a`: () -> return () } cap B { `b`: () -> return () } type P = forall T. {a: A, b: B} (T) -> return T fn use(f: thunk P): return () := let _ = drop f in return () fn id[T] {b: B, a: A} (x: T): return T := return x fn main (): return () := use(id)";
+  const source = "cap A { `a`: fn () -> return () } cap B { `b`: fn () -> return () } type P = forall T. fn {a: A, b: B} (T) -> return T fn use(f: thunk P): return () := let _ = drop f in return () fn id[T] {b: B, a: A} (x: T): return T := return x fn main (): return () := use(id)";
   assert.doesNotThrow(() => { check(parse(source)); });
   const log = { kind: "capability", capability: "Log", loc: { line: 1, column: 1 } } as const;
   assert.equal(effectKey([log, log]), effectKey([log]));
 });
 
-// Regression: describe printed alias expansions, so `thunk F` (F = {Log} () -> return ()) and the different type `thunk {Log} () -> return ()` read the same in errors.
+// Regression: describe printed alias expansions, so `thunk F` (F = fn {Log} () -> return ()) and the different type `thunk fn {Log} () -> return ()` read the same in errors.
 await test("an alias-typed thunk and an inline thunk with the same text are told apart in errors", () => {
-  const source = "cap Log { `log`: () -> return () } type F = {l: Log} () -> return () fn use(f: thunk F): return () := let _ = drop f in return () fn pass(g: thunk {m: Log} () -> return ()): return () := use(g)";
-  assert.throws(() => { check(parse(source)); }, /type mismatch: expected thunk F, found thunk \{m: Log\} \(\) -> return \(\)/u);
+  const source = "cap Log { `log`: fn () -> return () } type F = fn {l: Log} () -> return () fn use(f: thunk F): return () := let _ = drop f in return () fn pass(g: thunk fn {m: Log} () -> return ()): return () := use(g)";
+  assert.throws(() => { check(parse(source)); }, /type mismatch: expected thunk F, found thunk fn \{m: Log\} \(\) -> return \(\)/u);
 });
 
 // Regression: only top-level results were checked, so a local fn could give a never-returning body the value type String.

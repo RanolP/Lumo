@@ -1,0 +1,5 @@
+cap Console { `print`: fn (String) -> return () }
+cap Stop { `stop`: fn! () -> return String }
+cap Free { `free`: fn ((thunk! return String, String)) -> return String }
+fn h {f: Free} (m: thunk! return String): return String := perform f`free`((m, `x`))
+fn main {Console} (): return () := perform Console`print`(`x`)

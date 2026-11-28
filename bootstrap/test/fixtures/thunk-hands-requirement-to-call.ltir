@@ -1,3 +1,3 @@
-cap Console { `print`: (String) -> return () }
+cap Console { `print`: fn (String) -> return () }
 fn say {Console} (s: String): return () := perform Console`print`(s)
 fn main {Console} (): return () := let k = return thunk say {Console: Console} (`viacall`) in force k

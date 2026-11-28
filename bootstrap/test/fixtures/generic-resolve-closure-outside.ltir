@@ -1,5 +1,5 @@
-cap Console { `print`: (String) -> return () }
-cap Raise[E] { `raise`: (E) -> return Int }
+cap Console { `print`: fn (String) -> return () }
+cap Raise[E] { `raise`: fn (E) -> return Int }
 fn h [E] {Console, q: Raise[String]} (e: E): return () :=
   let k = return thunk fn {r: Raise[E]} (x: E): return Int := perform r`raise`(x) in
   with { {c1: Raise[E]} = handler[()] {

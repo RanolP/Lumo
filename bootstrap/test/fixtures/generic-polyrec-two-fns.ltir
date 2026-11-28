@@ -1,5 +1,5 @@
-cap Console { `print`: (String) -> return () }
-cap Raise[E] { `raise`: (E) -> return Int }
+cap Console { `print`: fn (String) -> return () }
+cap Raise[E] { `raise`: fn (E) -> return Int }
 type Step = (`again`) | (`done`)
 fn f [A] {r: Raise[String]} (s: Step, a: A): return Int := s match {
   case (`again`) => let a2 = dup a in g[(A, A)] {r: r} ((`done`), (a, a2)),

@@ -1,6 +1,6 @@
 type Step = (`again`, Int) | (`done`)
-cap Console { `print`: (String) -> return () }
-cap Loop { `next`: (Int) -> return Step }
+cap Console { `print`: fn (String) -> return () }
+cap Loop { `next`: fn (Int) -> return Step }
 
 fn main {Console, Loop} (): return () :=
   with { loop = join (n: Int) :=

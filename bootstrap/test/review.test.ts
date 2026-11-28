@@ -10,7 +10,7 @@ await test("a join body result cannot be hidden by a jump", () => {
 });
 
 await test("alias substitution avoids capture and forall comparison is alpha-equivalent", async () => {
-  const source = `type K[A] = forall B. (B) -> return A
+  const source = `type K[A] = forall B. fn (B) -> return A
 fn use[A](k: thunk K[A]): return A := { force k }[\`b\`](\`b\`)
 fn main (): return Int := use[Int](thunk fn[X](x: X): return Int := let _ = drop x in return \`5\`)`;
   assert.equal(await run(source), "5");
@@ -26,7 +26,7 @@ await test("a let initializer reads the outer binding", async () => {
 });
 
 await test("loop pattern bindings do not collide with loop parameters", async () => {
-  const source = `cap Loop { \`next\`: (Int) -> return Step }
+  const source = `cap Loop { \`next\`: fn (Int) -> return Step }
 type Step = (\`again\`, Int) | (\`done\`)
 fn main {Loop} (): return () := with { loop = join (n: Int) := let step = perform Loop\`next\`(n) in step match { case (\`again\`, next) => jump loop(next), case (\`done\`) => return () } } in jump loop(\`3\`)`;
   assert.deepEqual(await run(source, countdownLoop), []);

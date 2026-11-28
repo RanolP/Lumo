@@ -1,5 +1,5 @@
-cap Fail { `fail`: {Abort} () -> return String }
-cap Console { `print`: (String) -> return () }
+cap Fail { `fail`: fn! () -> return String }
+cap Console { `print`: fn (String) -> return () }
 
 fn main {Console} (): return () :=
   let held = return `held` in

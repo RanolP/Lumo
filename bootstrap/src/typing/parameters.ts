@@ -16,7 +16,7 @@ const nextScope = (open: Open & { readonly aliases: Aliases }): string => `@${op
 
 // What a callee holds of a parameter: a computation, or a thunk with no written capture set, was made in its caller's scope, so the callee holds it local to its own call scope, which it cannot name.
 const received = (aliases: Aliases, type: Type, id: string): Type => {
-  if (isComputation(aliases, type)) {return { kind: "thunk", effects: [], computation: type, captures: [id], loc: type.loc };}
+  if (isComputation(aliases, type)) {return { kind: "thunk", aborts: false, effects: [], computation: type, captures: [id], loc: type.loc };}
   const thunk = normalize(aliases, type);
   return thunk.kind === "thunk" && thunk.captures.length === 0 ? { ...thunk, captures: [id] } : type;
 };

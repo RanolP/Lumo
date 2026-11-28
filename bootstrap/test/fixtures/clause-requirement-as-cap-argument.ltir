@@ -1,8 +1,8 @@
-cap Console { `print`: (String) -> return () }
-cap Greet { `greet`: (String) -> return () }
-cap Shout { `shout`: (String) -> return () }
+cap Console { `print`: fn (String) -> return () }
+cap Greet { `greet`: fn (String) -> return () }
+cap Shout { `shout`: fn (String) -> return () }
 fn yell {s: Shout} (n: String): return () := perform s`shout`(n)
-cap Wrap { `wrap`: (String) -> return () }
+cap Wrap { `wrap`: fn (String) -> return () }
 
 fn main {Console} (): return () :=
   with {

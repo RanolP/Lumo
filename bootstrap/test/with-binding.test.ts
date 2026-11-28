@@ -25,7 +25,7 @@ await test("a with block binds a handler only by destructuring that names each o
 
 // Regression: a with-bound cap was also found by its cap name, so `perform Log` inside the with reached the handler it bound instead of an enclosing `Log` requirement.
 await test("a with-bound cap is reached only by its binding name", () => {
-  const declarations = "cap Log { `log`: () -> return () }\n";
+  const declarations = "cap Log { `log`: fn () -> return () }\n";
   const bound = "with { {c1: Log} = handler[()] { Log { `log`: fn(): return () := return () } } } in ";
   assert.throws(() => { checked(`${declarations}fn main (): return () := ${bound}perform Log\`log\`()`); }, /capability 'Log' is not available/u);
   checked(`${declarations}fn main {Log} (): return () := ${bound}perform c1\`log\`()`);
@@ -33,14 +33,14 @@ await test("a with-bound cap is reached only by its binding name", () => {
 
 // Regression: a clause's named requirement had no slot at its with, so the clause crashed at run time reading an undefined bundle.
 await test("a clause's named requirement is filled from the name in scope at the with", () => {
-  const declarations = "cap Log { `log`: () -> return () }\ncap Ask { `ask`: () -> return () }\n";
+  const declarations = "cap Log { `log`: fn () -> return () }\ncap Ask { `ask`: fn () -> return () }\n";
   const ask = "Ask { `ask`: fn {l: Log} (): return () := perform l`log`() }";
   assert.throws(() => { checked(`${declarations}fn main (): return () := with { {a: Ask} = handler[()] { ${ask} } } in perform a\`ask\`()`); }, /capability 'l' required by the handler is not available/u);
 });
 
 // Regression: a handler value's bundle is in its producer's cap order, but a destructuring located its caps by the order of its own handler type, so `relay(): handler[String] for B, A := original()` handed `a` the bundle of B.
 await test("a handler's caps are found by cap instance, not by the order its type lists them", async () => {
-  const declarations = "cap A { `go`: () -> return String }\ncap B { `go`: () -> return String }\n";
+  const declarations = "cap A { `go`: fn () -> return String }\ncap B { `go`: fn () -> return String }\n";
   const original = "fn original (): handler[String] for A, B := handler[String] { A { `go`: fn(): return String := return `from A` }, B { `go`: fn(): return String := return `from B` } }\n";
   const relay = "fn relay (): handler[String] for B, A := original()\n";
   assert.equal(await run(`${declarations}${original}${relay}fn main (): return String := with { {a: A, b: B} = relay() } in perform a\`go\`()`), "from A");

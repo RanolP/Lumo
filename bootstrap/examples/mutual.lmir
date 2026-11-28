@@ -1,4 +1,4 @@
-cap Console { `print`: (String) -> return () }
+cap Console { `print`: fn (String) -> return () }
 
 fn first {Console} (): return () := second()
 

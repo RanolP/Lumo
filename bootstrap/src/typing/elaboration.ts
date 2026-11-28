@@ -75,7 +75,7 @@ const typeScope = (environment: Environment, context: CheckContext): TypeScope =
 });
 
 // A computation parameter receives a thunk made where the argument was written.
-const argumentType = (aliases: Aliases, parameter: Type): Type => isComputation(aliases, parameter) ? { kind: "thunk", effects: [], computation: parameter, captures: [], loc: parameter.loc } : parameter;
+const argumentType = (aliases: Aliases, parameter: Type): Type => isComputation(aliases, parameter) ? { kind: "thunk", aborts: false, effects: [], computation: parameter, captures: [], loc: parameter.loc } : parameter;
 
 const elaborateArguments = (values: readonly Value[], application: Application, checker: Checker): Elaborated<readonly TypedValue[]> => collect(values.map((value, index) => checker.value(value, { context: application.context, hint: argumentType(checker.environment.aliases, element(application.parameters, index, application.loc)) })));
 

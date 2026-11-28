@@ -1,6 +1,6 @@
-cap Console { `print`: (String) -> return () }
+cap Console { `print`: fn (String) -> return () }
 fn shout (s: String): return String := return s
-fn apply (f: (String) -> return String, x: String): return String := let y = f(x) in f(y)
+fn apply (f: fn (String) -> return String, x: String): return String := let y = f(x) in f(y)
 fn main {Console} (): return () :=
   let r = apply(shout, `hi`) in
   perform Console`print`(r)

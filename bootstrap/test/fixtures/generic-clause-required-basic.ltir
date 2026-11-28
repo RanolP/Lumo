@@ -1,6 +1,6 @@
-cap Console { `print`: (String) -> return () }
-cap Log { `log`: (String) -> return () }
-cap Ask { `ask`: () -> return String }
+cap Console { `print`: fn (String) -> return () }
+cap Log { `log`: fn (String) -> return () }
+cap Ask { `ask`: fn () -> return String }
 fn main {Console} (): return () :=
   let r = with { {c1: Log} = handler[String] { Log { `log`: fn {Console} (s: String): return () := let _ = drop s in perform Console`print`(`LOG-A`) } } } in
   with { {c2: Ask} = handler[String] { Ask { `ask`: fn {c1: Log} (): return String := let _ = perform c1`log`(`from ask`) in return `asked` } } } in

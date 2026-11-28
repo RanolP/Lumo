@@ -1,5 +1,5 @@
-cap Console { `print`: (String) -> return () }
-cap Raise[E] { `raise`: (E) -> return Int }
+cap Console { `print`: fn (String) -> return () }
+cap Raise[E] { `raise`: fn (E) -> return Int }
 type Step = (`again`) | (`done`)
 fn p [E] (e: E): return Int :=
   with { {c1: Raise[E]} = handler[Int] { Raise[E] { `raise`: fn(x: E): return Int := let _ = drop x in return `0` } } } in

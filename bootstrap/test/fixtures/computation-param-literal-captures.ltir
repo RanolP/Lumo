@@ -1,6 +1,6 @@
-cap Console { `print`: (String) -> return () }
-fn twice {Console} (f: {Console} () -> return ()): return () := let _ = f() in f()
-fn unused (f: {Console} () -> return ()): return () := return ()
+cap Console { `print`: fn (String) -> return () }
+fn twice {Console} (f: fn {Console} () -> return ()): return () := let _ = f() in f()
+fn unused (f: fn {Console} () -> return ()): return () := return ()
 fn main {Console} (): return () :=
   let s = return `cap` in
   let t = return `never` in

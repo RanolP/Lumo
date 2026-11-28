@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 const escaped = /local to the scope/u;
-const cap = "cap A { `go`: () -> return String } ";
+const cap = "cap A { `go`: fn () -> return String } ";
 const handlerOk = "handler[thunk return String] { A { `go`: fn(): return String := return `ok` } }";
 
 // Regression: a thunk made from a held thunk kept only its @ scopes, so a thunk that captured a with's cap left the with by being wrapped in a second thunk.
@@ -15,16 +15,16 @@ await test("a thunk that holds a thunk inherits its captures", () => {
 
 // Regression: a clause wrapped an aborting thunk in a tuple, and a second thunk unpacked and forced it after the clause returned.
 await test("a thunk that holds a tuple of local thunks inherits their scopes", () => {
-  const source = "cap A { `a`: {Abort} () -> return thunk return () } fn main (): return () := with { {c5: A} = handler[()] { A { `a`: fn(): return thunk return () := let f = return thunk { abort () } in let p = return (f, ()) in return thunk p match { case (g, u) => let _ = return u in force g } } } } in let _ = perform c5`a`() in return ()";
+  const source = "cap A { `a`: fn! () -> return thunk! return () } fn main (): return () := with { {c5: A} = handler[()] { A { `a`: fn(): return thunk! return () := let f = return thunk { abort () } in let p = return (f, ()) in return thunk p match { case (g, u) => let _ = return u in force g } } } } in let _ = perform c5`a`() in return ()";
   assert.throws(() => { checked(source); }, escaped);
 });
 
 // Regression: a local fn or handler returned from a call held the call's computation parameter without carrying its scope, so the parameter was invoked after the call returned.
 await test("a returned local fn or handler cannot hold a computation parameter of the call", () => {
-  checked("fn call(f: () -> return String): return String := let g = return thunk fn(): return String := f() in {force g}()");
-  assert.throws(() => { checked("fn escape(f: () -> return String): () -> return String := fn(): return String := f()"); }, escaped);
-  assert.throws(() => { checked("fn escape(f: () -> return String): () -> return String := let t = return thunk f() in fn(): return String := force t"); }, escaped);
-  assert.throws(() => { checked(`${cap}fn escape(f: () -> return String): handler[String] for A := handler[String] { A { \`go\`: fn(): return String := f() } }`); }, escaped);
+  checked("fn call(f: fn () -> return String): return String := let g = return thunk fn(): return String := f() in {force g}()");
+  assert.throws(() => { checked("fn escape(f: fn () -> return String): fn () -> return String := fn(): return String := f()"); }, escaped);
+  assert.throws(() => { checked("fn escape(f: fn () -> return String): fn () -> return String := let t = return thunk f() in fn(): return String := force t"); }, escaped);
+  assert.throws(() => { checked(`${cap}fn escape(f: fn () -> return String): handler[String] for A := handler[String] { A { \`go\`: fn(): return String := f() } }`); }, escaped);
 });
 
 // Regression: a call left the callee's formal capability name in the result's captures, so a forwarding function was rejected and an inner capability could pass as an outer one of the formal's name.

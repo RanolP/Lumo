@@ -1,5 +1,5 @@
-cap Console { `print`: (String) -> return () }
-cap Raise[E] { `raise`: {Abort} (E) -> return Int }
+cap Console { `print`: fn (String) -> return () }
+cap Raise[E] { `raise`: fn! (E) -> return Int }
 type S = String
 type Step = (`again`) | (`done`)
 fn f [E] {r: Raise[E], q: Raise[Step]} (s: Step, e: E): return Int := s match { case (`again`) => let _ = drop e in f[Step] {r: q, q: q} ((`done`), (`done`)), case (`done`) => perform r`raise`(e) }

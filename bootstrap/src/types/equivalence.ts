@@ -46,12 +46,13 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   tuple: (source) => (target, relation) => target.kind === "tuple" && source.items.length === target.items.length
     && source.items.every((item, index) => relation.assignable(item, element(target.items, index, source.loc))),
   mu: (source) => (target, relation) => target.kind === "mu" && typeKey(relation.aliases, source) === typeKey(relation.aliases, target),
-  thunk: (source) => (target, relation) => target.kind === "thunk" && effectsAssignable(relation.aliases, source.effects, target.effects)
+  // A computation that cannot abort may stand where one that may abort is expected, not the other way.
+  thunk: (source) => (target, relation) => target.kind === "thunk" && (target.aborts || !source.aborts) && effectsAssignable(relation.aliases, source.effects, target.effects)
     && relation.assignable(source.computation, target.computation)
     && source.captures.length === target.captures.length
     && source.captures.every((capture) => target.captures.includes(capture)),
   return: (source) => (target, relation) => target.kind === "return" && relation.assignable(source.value, target.value),
-  function: (source) => (target, relation) => target.kind === "function" && source.parameters.length === target.parameters.length
+  function: (source) => (target, relation) => target.kind === "function" && (target.aborts || !source.aborts) && source.parameters.length === target.parameters.length
     && effectsAssignable(relation.aliases, source.effects, target.effects)
     && source.parameters.every((parameter, index) => bothWays(relation, parameter, element(target.parameters, index, source.loc)))
     && relation.assignable(source.result, target.result),
@@ -90,6 +91,16 @@ const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
   return normal.kind === "return" ? capturesOf(aliases, normal.value) : [];
 };
 
+// Whether running or forcing a value of this type may abort: a `thunk!` or `fn!` anywhere in what it holds.
+const abortsOf = (aliases: Aliases, type: Type): boolean => {
+  const normal = normalize(aliases, type);
+  if (normal.kind === "thunk") {return normal.aborts || abortsOf(aliases, normal.computation);}
+  if (normal.kind === "function") {return normal.aborts;}
+  if (normal.kind === "tuple" || normal.kind === "union") {return normal.items.some((item) => abortsOf(aliases, item));}
+  if (normal.kind === "mu" || normal.kind === "forall") {return abortsOf(aliases, normal.body);}
+  return normal.kind === "return" && abortsOf(aliases, normal.value);
+};
+
 // The scopes a type is local to: a callee's parameter belongs to its call and an aborting thunk to its handler clause, and a type that mentions one cannot be formed outside it.
 const scopesOf = (aliases: Aliases, type: Type): readonly string[] => capturesOf(aliases, type).filter((capture) => capture.startsWith("@"));
 
@@ -118,4 +129,4 @@ const requireAssignable = (aliases: Aliases, found: Found, target: Type): void =
 };
 
 export { effectKey, typeKey } from "#src/types/normalize.ts";
-export { assignable, capturesOf, operationAssignable, renameCaptures, requireAssignable };
+export { abortsOf, assignable, capturesOf, operationAssignable, renameCaptures, requireAssignable };

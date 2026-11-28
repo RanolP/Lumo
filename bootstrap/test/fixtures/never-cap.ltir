@@ -1,5 +1,5 @@
-cap Console { `print`: (String) -> return () }
-cap Exc { `raise`: {Abort} (String) -> return ! }
+cap Console { `print`: fn (String) -> return () }
+cap Exc { `raise`: fn! (String) -> return ! }
 
 fn main {Console} (): return () :=
   let result = with { {c1: Exc} = handler[String] {

@@ -17,9 +17,9 @@ export type Type =
   | (Node & { readonly kind: "union"; readonly items: readonly Type[] })
   | (Node & { readonly kind: "name"; readonly name: string; readonly args: readonly Type[] })
   | (Node & { readonly kind: "mu"; readonly name: string; readonly body: Type })
-  | (Node & { readonly kind: "thunk"; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly string[] })
+  | (Node & { readonly kind: "thunk"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly string[] })
   | (Node & { readonly kind: "return"; readonly value: Type })
-  | (Node & { readonly kind: "function"; readonly effects: readonly EffectReference[]; readonly parameters: readonly Type[]; readonly result: Type })
+  | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly parameters: readonly Type[]; readonly result: Type })
   | (Node & { readonly kind: "forall"; readonly parameters: readonly TypeParameter[]; readonly body: Type })
   | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleTypeEntry[] })
   | (Node & { readonly kind: "handler"; readonly result: Type; readonly effects: readonly EffectReference[]; readonly capabilities: readonly CapabilityInstance[]; readonly captures: readonly string[] });
@@ -154,10 +154,8 @@ export interface FunctionDeclaration extends Node {
   readonly body: Comput;
 }
 
-// A cap operation; `aborts` is the builtin `Abort` written in its effect set, which the performer does not supply.
-export interface OperationEntry extends BundleTypeEntry {
-  readonly aborts: boolean;
-}
+// A cap operation; it is aborting when its type, once aliases expand, is `fn!`, and its handler clause then receives the builtin `Abort`.
+export type OperationEntry = BundleTypeEntry;
 
 export interface CapabilityDeclaration extends Node {
   readonly kind: "capabilityDeclaration";

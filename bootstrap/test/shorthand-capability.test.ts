@@ -2,7 +2,7 @@ import { checked, run } from "./program.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const log = "cap Log { `log`: () -> return String } ";
+const log = "cap Log { `log`: fn () -> return String } ";
 const handler = "handler[String] { Log { `log`: fn(): return String := return `ok` } }";
 
 // Regression: `{Log}` is `{Log: Log}`, but the variable `Log` was never bound, so a with-bound capability could not be handed to a function requiring `{Log}` and a thunk could not perform `Log` inside it.
