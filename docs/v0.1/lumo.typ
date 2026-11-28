@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `let`, `match`, `import`, `box`. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `let`, `match`, `import`, `box`, `as`. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / 줄바꿈: 순차 실행은 `;`로 구분한다. 줄바꿈은 공백이다.
 
@@ -56,12 +56,11 @@
 
   미정: unsized slice를 담는 방법.
 
-/ 모듈: 모듈 경계는 이름이 `#`로 시작하는 폴더다. `#`가 없는 폴더는 모듈을 나누지 않는다. `src/aa.lumo`, `src/bb/bb1.lumo`, `src/bb/bb2.lumo`는 모두 `import pkg`이고, `src/#inner-module/cc.lumo`는 `import pkg.inner-module`이다.
+/ 모듈: 모듈 경계는 이름이 `#`로 시작하는 폴더다. `#`가 없는 폴더는 모듈을 나누지 않는다. `src/aa.lumo`, `src/bb/bb1.lumo`, `src/bb/bb2.lumo`는 모두 `import pkg`이고, `src/#inner-module/cc.lumo`는 `import "pkg.inner-module" as inner`이다.
+
+  import 경로는 식별자를 `.`로 이은 `import pkg.inner`나 문자열 `import "pkg.inner-module"`로 쓴다. 마지막 조각이 식별자가 아니면 `as 이름`으로 소스에서 쓸 이름을 붙여야 한다. LMIR tag는 backtick으로 감싸므로 `-`를 그대로 담는다: #raw("`pkg.inner-module#Option.some`").
 
   manifest가 없으면 package 이름은 매개변수로 넘긴 이름이다. 파일을 여러 개 읽으면 이어 붙여(cat) 모듈 하나로 읽는다.
-
-  미정: 모듈 이름과 package 이름에 든 `-`처럼 식별자가 아닌 글자.
-
   미정: 다른 모듈이 내보낸 bundle의 이름을 범위에 풀어 놓는 문법.
 
 / 할당: 동적 할당이 가능한 할당기는 cap이다.
