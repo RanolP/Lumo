@@ -21,12 +21,31 @@ const compileC = async (sourceFile: string, binaryFile: string): Promise<void> =
   });
 };
 
+// A compiled program that allocates without end once grew to 29.6 GB and OOM-killed the whole machine.
+// The address-space cap makes its allocation fail (lumo.c aborts on a failed malloc) and the timeout stops a program that never ends.
+const memoryLimitGiB = 2;
+const bytesPerGiB = 1_073_741_824;
+const timeLimitSeconds = 60;
+const millisecondsPerSecond = 1000;
+
+const signalOf = (error: unknown): string | undefined => error instanceof Error && "signal" in error && typeof error.signal === "string" ? error.signal : undefined;
+
+const executeLimited = async (binaryFile: string): Promise<{ stdout: string; stderr: string }> => {
+  try {
+    return await executeFile("prlimit", [`--as=${memoryLimitGiB * bytesPerGiB}`, "--", binaryFile], { timeout: timeLimitSeconds * millisecondsPerSecond, killSignal: "SIGKILL" });
+  } catch (error) {
+    const signal = signalOf(error);
+    if (signal === undefined) {throw error;}
+    throw new Error(`${binaryFile} was stopped by ${signal} (limits: ${memoryLimitGiB} GiB address space, ${timeLimitSeconds} s)`, { cause: error });
+  }
+};
+
 const runC = async (file: string, emitted: string): Promise<void> => {
   const sourceFile = outputFile(file, ".c");
   const binaryFile = outputFile(file, "-c");
   await writeFile(sourceFile, emitted);
   await compileC(sourceFile, binaryFile);
-  const result = await executeFile(binaryFile);
+  const result = await executeLimited(binaryFile);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
 };
