@@ -38,6 +38,10 @@
 
   given instance는 `R`에 다형인 handler 값이다. 예: #raw("forall R. thunk handler[R] for Ord[Int]") 쓰는 자리에서 `with`로 구조 분해하므로, 감금되는 것은 그 `with` 안의 capability 변수뿐이다.
 
+  instance가 다른 두 값은 함께 쓸 수 없다. 예: `Ord`가 다른 두 `Set`의 `union`은 불가능하다.
+
+  미정: instance를 타입에서 구분하는 방법. 검토 중인 안은 given마다 타입 이름을 만들고 `Set[A, O]`처럼 타입 인자로 받는 것이다. 실행 중에 만든 instance를 위해 existential을 넣을지, 넣는다면 Rust의 `impl T`처럼 함수마다 타입 하나인지 #raw("exists O.")처럼 값마다 새 타입인지 정하지 않았다.
+
 == 값과 계산
 
 / 자동 삽입: Lumo 소스에는 값과 계산의 구분을 적지 않는다. #raw("return"), #raw("thunk"), #raw("force")는 Lumo → LMIR lowering이 자동으로 삽입한다.
