@@ -18,6 +18,12 @@
 
   미정: LMIR tag 이름. #raw("module#A.name")을 검토 중이다. `$`는 Lumo 식별자에 쓸 수 있는 문자이므로 구분자로 `#`을 쓴다.
 
+== 정수 연산
+
+/ overflow: Zig처럼 연산자로 overflow 동작을 고른다. `+`는 overflow를 검사하고, `+%`는 wrap하고, `+|`는 saturate한다.
+
+  미정: `+`가 overflow를 만났을 때의 동작, build profile에 따른 차이.
+
 == 값과 계산
 
 / 자동 삽입: Lumo 소스에는 값과 계산의 구분을 적지 않는다. #raw("return"), #raw("thunk"), #raw("force")는 Lumo → LMIR lowering이 자동으로 삽입한다.
