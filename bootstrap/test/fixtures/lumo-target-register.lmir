@@ -1,0 +1,3 @@
+fn register[c: capture](cb: thunk fn () -> return () at {c}): return () := {force cb}()
+fn callback(): return () := return ()
+fn main(): return () := register(thunk fn(): return () := callback())

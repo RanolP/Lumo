@@ -1,0 +1,3 @@
+fn g(x: Int): return Int := return x
+fn f(x: Int): return Int := return x
+fn nested(x: Int): return Int := let t = g(x) in f(t)

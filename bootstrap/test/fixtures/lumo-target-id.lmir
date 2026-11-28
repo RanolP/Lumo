@@ -1,0 +1,4 @@
+type T = (thunk fn () -> return (), ())
+type Identity = forall c: capture. fn (v: T at {c}) -> return T at {c}
+fn id[c: capture](v: T at {c}): return T at {c} := return v
+fn main(): return T := id((thunk fn(): return () := return (), ()))
