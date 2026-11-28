@@ -201,7 +201,7 @@
   effect 집합이 E1인 함수 타입은 E1 ⊆ E2이면 effect 집합이 E2인 타입에 대입할 수 있다 (effect를 덜 쓰는 계산은 더 허용하는 자리에 넣을 수 있다). thunk와 thunk에 든 계산 타입의 이름 있는 capability 매개변수는 부분집합 대입을 쓰지 않고 집합이 같을 때만 대입한다.
 / capture 집합: `at {c, …}`는 thunk나 함수가 반환하는 계산 타입의 locality를 적는다. 그 locality는 캡처한 capability 변수의 scope이고, 변수가 여럿이면 가장 안쪽 scope다. cap 이름이 아니라 capability 변수를 적는다.
 
-  thunk 타입, thunk를 담은 값 타입(튜플, 합 타입, 재귀 타입과 그 별칭), 함수가 반환하는 계산 타입에 적는다: `thunk R at {c}`, `Vec at {a}`, `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
+  thunk 타입, thunk를 담은 값 타입(튜플, 합 타입, 재귀 타입과 그 별칭), 함수가 반환하는 계산 타입에만 적는다: `thunk R at {c}`, `Vec at {a}`, `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
 
   생략하면 추론한다. 지역 fn, handler 절에는 적지 않는다. 함수 인자 타입의 capture 집합에는 capture 변수만 적는다.
 
