@@ -171,7 +171,9 @@
 
   이 변환은 LTIR 단계에서 한다. 최상위 연결에서 모듈 함수를 정적 `import` bundle에 대해 specialization한 뒤, 알려진 bundle의 operation 호출을 구현 심볼 호출로 바꾸는 패턴 rewrite로 한다. e-graph는 나중에 대상 언어마다 idiomatic한 출력을 만드는 데 쓴다.
 
-  미정: `import`가 cap인지 plain bundle인지, 모듈 경로를 적는 방법(예: #raw("import`sys.io`()")), 타입을 내보내는 방법.
+  `import`는 plain bundle이다.
+
+  미정: 모듈 경로를 적는 방법(예: #raw("import`sys.io`()")), 타입을 내보내는 방법.
 
 / 감금: 감금(Imprisonment)은 계산과 thunk가 어느 scope 밖으로 나갈 수 없는지를 타입과 따로 추적한다.
 
