@@ -87,15 +87,15 @@ await test("a function expression's own type parameter cannot reach a cap type a
 
 // These three programs were rejected while a generic function was copied per instantiation; one evidence-passing function needs no copy, so they check.
 await test("polymorphic recursion through a generic function with cap type arguments checks, with no copy to grow without end", async () => {
-  checked(await readFile(new URL("fixtures/rejected-generic-cap-polyrec.ltir", import.meta.url), "utf8"));
+  checked(await readFile(new URL("fixtures/generic-cap-polyrec-unbounded.ltir", import.meta.url), "utf8"));
 });
 
 await test("polymorphic recursion that grows only around a two-function cycle checks and runs", async () => {
-  assert.deepEqual(await printed("rejected-generic-cap-two-fn-expanding"), ["ok"]);
+  assert.deepEqual(await printed("generic-cap-two-fn-expanding"), ["ok"]);
 });
 
 await test("a generic function with cap type arguments is usable as a value and reaches its handler", async () => {
-  assert.deepEqual(await printed("rejected-generic-cap-global-as-value"), ["via value"]);
+  assert.deepEqual(await printed("generic-cap-global-as-value"), ["via value"]);
 });
 
 await test("a recursive call at a declared type name, an alias of one, or in a cycle that does not grow stays finite and runs", async () => {

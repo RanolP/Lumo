@@ -145,8 +145,8 @@ const genericCaps: readonly (readonly [string, string])[] = [
   ["generic-clause-required-nested", "LOG-B\nLOG-A (with-site of Ask handler)\nasked\n"],
   ["generic-fnthunk-key-substituted", "String handler\n"],
   ["generic-resolve-closure-outside", "local E handler\nafter\n"],
-  ["rejected-generic-cap-global-as-value", "via value\n"],
-  ["rejected-generic-cap-two-fn-expanding", "ok\n"],
+  ["generic-cap-global-as-value", "via value\n"],
+  ["generic-cap-two-fn-expanding", "ok\n"],
   ["generic-polyrec-grow", "ok\n"],
   ["generic-polyrec-two-fns", "g base\n"],
   // Regression: a clause's named requirement passed as a named cap argument crashed both emitters, since it is evidence, not a variable.
