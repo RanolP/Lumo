@@ -109,3 +109,11 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 / 자동 삽입: Lumo 소스에는 값과 계산의 구분을 적지 않는다. #raw("return"), #raw("thunk"), #raw("force")는 Lumo → LMIR lowering이 자동으로 삽입한다.
 
   미정: 삽입 규칙.
+
+== mode
+
+/ mode: Lumo의 mode는 OxCaml식 다축 구조다. 각 축에는 sub-moding이 있다.
+
+  staticity는 축 하나이며 의미는 2LTT를 따른다. comptime과 단계가 있는 macro는 이 축으로 한다.
+
+  미정: mode 문법, 둘 축의 목록.
