@@ -16,6 +16,8 @@
 
 / 블록: 블록 `{ let x = e1; let y: i32 = e2; x + y }`는 식이다. 블록의 값은 마지막 식의 값이다. 마지막이 `;`로 끝나면 블록의 값은 `()`다: `{ f(x); }`. `let`의 `: T`는 생략할 수 있다.
 
+  `let`은 앞의 같은 이름을 가린다(shadowing): `let x = parse(s); let x = x + 1;`. LMIR은 범위 안에서 값 이름을 다시 바인딩할 수 없으므로(`ltir.typ` SSA 이름), Lumo → LMIR lowering이 가려진 이름마다 새 이름을 붙인다.
+
 == 값
 
 / tag: Lumo에는 tag 개념이 드러나지 않는다. 수, 문자열, variant 같은 값은 각자의 의미론에 맞는 표현을 쓴다. LMIR로 lowering할 때 tag가 된다.
