@@ -20,9 +20,9 @@
 
 == 정수 연산
 
-/ overflow: Zig처럼 연산자로 overflow 동작을 고른다. `+`는 overflow를 검사하고, `+%`는 wrap하고, `+|`는 saturate한다.
+/ overflow: 연산자는 `+`만 둔다. `+`는 `trapping_add`이며, overflow를 만나면 build profile과 상관없이 trap한다.
 
-  미정: `+`가 overflow를 만났을 때의 동작, build profile에 따른 차이.
+  다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 
 == 값과 계산
 
