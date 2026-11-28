@@ -93,20 +93,20 @@ await test("Lumo scanners preserve token boundaries and reader EOF", () => {
   assert.deepEqual(tokens.loc(), { line: 1, column: '1u32 "x"'.length + 1 });
 });
 
-await test("Lumo only unescapes a hash immediately before an opening parenthesis", () => {
-  for (const raw of [String.raw`\#a`, String.raw`\#fff`, String.raw`\#\#(x)`]) {
+await test("Lumo unescapes hashes independently of the following character", () => {
+  for (const [raw, value] of [[String.raw`\#a`, "#a"], [String.raw`\#fff`, "#fff"], [String.raw`\#\#(x)`, "##(x)"]]) {
     const literal = scanString(createSourceReader(`"${raw}"`), scanInterpolation);
     const [part] = literal.parts;
     assert.ok(part.kind === "literal");
-    assert.equal(part.value, undefined);
+    assert.equal(part.value, value);
     assert.equal(part.raw, raw);
     assert.equal(literal.parts.length, 1);
   }
 });
 
-await test("Lumo unknown escapes preserve raw fragments with no unescape result in every ordinary string form", () => {
-  for (const prefix of ["", "b", "sql"]) {
-    for (const raw of [String.raw`\t`, String.raw`\d`, String.raw`before\t after`, String.raw`\t\#(x)after`]) {
+await test("Lumo unknown escapes preserve raw fragments with no unescape result in prefixed strings", () => {
+  for (const prefix of ["b", "sql", "regex"]) {
+    for (const raw of [String.raw`\d`, String.raw`\d\n`, String.raw`before\d after`, String.raw`\d\#(x)after`]) {
       const literal = scanString(createSourceReader(`${prefix}"${raw}"`), scanInterpolation);
       const [part] = literal.parts;
       assert.ok(part.kind === "literal");
@@ -135,4 +135,50 @@ await test("Lumo permits f32 after an exponent and leaves every fraction suffix 
     assert.throws(() => scanNumber(createSourceReader(`3.1${suffix}`)), (error: unknown) => error instanceof LumoSyntaxError && /not yet specified/u.test(error.message) && error.loc.line === 1 && error.loc.column === "3.1".length + 1);
   }
   assert.equal(scanNumber(createSourceReader("1e-4f32")).suffix, "f32");
+});
+
+await test("Lumo default escapes decode while preserving their spelling for every prefix", () => {
+  const raw = String.raw`\n\r\t\\\"\0\#\u{1F600}`;
+  for (const prefix of ["", "b", "regex"]) {
+    const literal = scanString(createSourceReader(`${prefix}"${raw}"`), scanInterpolation);
+    assert.deepEqual(literal.parts, [{ kind: "literal", raw, value: '\n\r\t\\"\0#😀', loc: { line: 1, column: prefix.length + '"'.length + 1 } }]);
+    assert.equal(literal.text, `${prefix}"${raw}"`);
+  }
+});
+
+await test("Lumo Unicode escapes accept scalar boundaries and one to six hex digits", () => {
+  for (const [digits, value] of [["0", "\0"], ["000041", "A"], ["d7ff", "\uD7FF"], ["E000", "\uE000"], ["10FFFF", "\u{10FFFF}"]]) {
+    const raw = `\\u{${digits}}`;
+    const literal = scanString(createSourceReader(`"${raw}"`), scanInterpolation);
+    assert.deepEqual(literal.parts, [{ kind: "literal", raw, value, loc: { line: 1, column: '"'.length + 1 } }]);
+  }
+});
+
+await test("Lumo invalid Unicode escapes retain raw text in prefixed strings", () => {
+  for (const raw of [String.raw`\u{D800}`, String.raw`\u{DFFF}`, String.raw`\u{110000}`, String.raw`\u{}`, String.raw`\u{1234567}`, String.raw`\u{xyz}`, String.raw`\u{12`, String.raw`\u`, String.raw`\uX`]) {
+    for (const prefix of ["b", "regex"]) {
+      const literal = scanString(createSourceReader(`${prefix}"${raw}"`), scanInterpolation);
+      assert.deepEqual(literal.parts, [{ kind: "literal", raw, value: undefined, loc: { line: 1, column: prefix.length + '"'.length + 1 } }]);
+      assert.equal(literal.text, `${prefix}"${raw}"`);
+    }
+  }
+});
+
+await test("Lumo escaped quotes bind independently of prefixes and malformed Unicode", () => {
+  for (const prefix of ["", "b", "regex"]) {
+    const raw = String.raw`a\"\#(x)`;
+    const literal = scanString(createSourceReader(`${prefix}"${raw}"`), scanInterpolation);
+    assert.deepEqual(literal.parts.map((part) => part.kind === "literal" && part.value), ['a"#(x)']);
+  }
+  const literal = scanString(createSourceReader(String.raw`regex"\u{\"\#(x)"`), scanInterpolation);
+  assert.deepEqual(literal.parts.map((part) => part.kind === "literal" && [part.raw, part.value]), [[String.raw`\u{\"\#(x)`, undefined]]);
+});
+
+await test("Lumo Unicode escape text cannot cross a single-line string boundary", () => {
+  for (const prefix of ["", "regex"]) {
+    for (const newline of ["\n", "\r"]) {
+      const source = `${prefix}"\\u{41${newline}}"`;
+      assert.throws(() => scanString(createSourceReader(source), scanInterpolation), (error: unknown) => error instanceof LumoSyntaxError && error.loc.line === 1);
+    }
+  }
 });

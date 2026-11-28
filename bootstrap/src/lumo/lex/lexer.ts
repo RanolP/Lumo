@@ -55,7 +55,7 @@ const identifierToken = (reader: SourceReader, interpolate: ScanInterpolation): 
   do {spelling += consume(reader, reader.peek());} while (/[\p{XID_Continue}$]/u.test(reader.peek()));
   const word = wordToken(spelling.normalize("NFC"), loc);
   if (word.kind === "identifier" && (reader.peek() === '"' || reader.peek() === "#")) {
-    const literal = scanString(reader, interpolate);
+    const literal = scanString(reader, interpolate, word.text);
     return { ...literal, prefix: word.text, text: spelling + literal.text, loc };
   }
   return word;

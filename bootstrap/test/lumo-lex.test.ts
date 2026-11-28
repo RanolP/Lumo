@@ -117,3 +117,29 @@ await test("F4 Unicode and dollar numeric suffixes fail just like ASCII UDL suff
     assert.throws(() => lex(`\n 1${suffix}`), (error: unknown) => error instanceof LumoSyntaxError && error.message.includes("numeric suffix is not yet specified") && error.loc.line === "\n".length + 1 && error.loc.column === " 1".length + 1);
   }
 });
+
+await test("Lumo lex decodes escapes into one literal without introducing interpolation", () => {
+  const source = String.raw`"a\n\t\u{1F600}\#(x)"`;
+  const tokens = lex(source);
+  assert.equal(tokens.length, 1);
+  const [token] = tokens;
+  assert.ok(token.kind === "string");
+  assert.equal(token.text, source);
+  assert.deepEqual(token.parts, [{ kind: "literal", raw: String.raw`a\n\t\u{1F600}\#(x)`, value: "a\n\t😀#(x)", loc: { line: 1, column: 2 } }]);
+});
+
+await test("Lumo lex reports unknown and invalid Unicode escapes at the backslash", () => {
+  for (const raw of [String.raw`\q`, String.raw`\u{D800}`, String.raw`\u{DFFF}`, String.raw`\u{}`, String.raw`\u{1234567}`, String.raw`\u{110000}`, String.raw`\u{xyz}`, String.raw`\u{12`, String.raw`\u`]) {
+    for (const before of ['"', '\n  "abc']) {
+      assert.throws(() => lex(`${before}${raw}"`), (error: unknown) => error instanceof LumoSyntaxError && error.loc.line === (before.startsWith("\n") ? "\n".length + 1 : 1) && error.loc.column === before.length - before.lastIndexOf("\n") && error.message.includes(raw === String.raw`\q` ? String.raw`unknown escape \q` : "invalid unicode escape"));
+    }
+  }
+});
+
+await test("Lumo lex preserves unknown UDL escapes and decodes known byte escapes", () => {
+  const [regex, bytes] = lex(String.raw`regex"\d\n" b"\n"`);
+  assert.ok(regex.kind === "string");
+  assert.ok(bytes.kind === "string");
+  assert.deepEqual(regex.parts, [{ kind: "literal", raw: String.raw`\d\n`, value: undefined, loc: { line: 1, column: 7 } }]);
+  assert.deepEqual(bytes.parts.map((part) => part.kind === "literal" && part.value), ["\n"]);
+});
