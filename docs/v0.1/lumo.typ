@@ -20,11 +20,11 @@
 
   `b` 같은 문자열 접두사도 UDL로 정의할 수 있다. 예: `sql"…"`
 
-  문자열 UDL은 원문과 unescape 처리된 문자열을 함께 받는다.
+  문자열 UDL은 원문과 unescape 처리된 문자열을 함께 받는다. 기본 escape 규칙으로 unescape할 수 없는 조각은 unescape 결과가 없음(`Option`)이고, 원문만 넘어간다.
 
   문자열은 interpolation을 지원한다.
 
-  미정: interpolation 표기.
+  미정: interpolation 표기. 후보는 `${…}`와 `\(…)`다.
 
   미정: 다른 값의 표현.
 
