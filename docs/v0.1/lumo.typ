@@ -108,7 +108,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 / 자동 삽입: Lumo 소스에는 값과 계산의 구분을 적지 않는다. #raw("return"), #raw("thunk"), #raw("force")는 Lumo → LMIR lowering이 자동으로 삽입한다.
 
-  미정: 삽입 규칙.
+  #raw("thunk")는 closure를 만드는 자리에만 삽입한다. 이름 있는 함수를 값으로 쓰는 것과 handler 값을 만드는 것도 closure를 만드는 것으로 본다. 예: `map(xs, double)`의 `double`에는 #raw("thunk")가 삽입되고, `f(g(x))`의 `g(x)`에는 삽입되지 않는다.
+
+  미정: #raw("force")와 #raw("return")의 삽입 규칙.
 
 == mode
 
