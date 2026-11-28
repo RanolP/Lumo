@@ -1,6 +1,7 @@
 import type { Alias, Aliases, Capabilities } from "#src/types/declarations.ts";
 import type { BundleTypeEntry, CapabilityInstance, Cases, EffectReference, Loc, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
 import { capabilityKey, isComputation, normalize } from "#src/types/normalize.ts";
+import { builtinTypeNames } from "#src/types/integers.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -70,6 +71,7 @@ const requireThunkParameters = (type: Extract<Type, { readonly kind: "thunk" }>,
 const validateTypeParameters = (parameters: readonly TypeParameter[]): void => {
   const names = new Set<string>();
   for (const parameter of parameters) {
+    if (builtinTypeNames.has(parameter.name)) {fail(parameter.loc, `type parameter '${parameter.name}' shadows a built-in type`);}
     if (names.has(parameter.name)) {fail(parameter.loc, `duplicate type parameter '${parameter.name}'`);}
     names.add(parameter.name);
     if (parameter.kindAnnotation !== undefined && parameter.kindAnnotation !== "*" && parameter.kindAnnotation !== "capture") {
@@ -106,7 +108,7 @@ const validateEffectsIn = (effects: readonly EffectReference[], step: Step): voi
   }
 };
 
-const isBuiltinOrVariable = (name: string, scope: TypeScope): boolean => name === "Int" || name === "String" || name === "!" || scope.variables.has(name);
+const isBuiltinOrVariable = (name: string, scope: TypeScope): boolean => builtinTypeNames.has(name) || scope.variables.has(name);
 
 const requireNoArguments = (type: Extract<Type, { readonly kind: "name" }>): void => {
   if (type.args.length > 0) {fail(type.loc, `type '${type.name}' does not take arguments`);}
@@ -174,6 +176,7 @@ const validating: Cases<Type, (step: Step) => void> = {
     validateName(type, step);
   },
   mu: (type) => ({ scope, visit }) => {
+    if (builtinTypeNames.has(type.name)) {fail(type.loc, `type parameter '${type.name}' shadows a built-in type`);}
     visit({ ...scope, variables: new Set([...scope.variables, type.name]) }, type.body);
     requireValueType(scope.aliases, type.body, "mu must bind a value type");
   },

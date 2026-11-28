@@ -1,4 +1,5 @@
 import type { CapabilityInstance, Cases, EffectReference, Type } from "#src/syntax.ts";
+import { builtinTypeNames } from "#src/types/integers.ts";
 import { dispatch } from "#src/syntax.ts";
 
 type Visit = (type: Type) => Type;
@@ -59,7 +60,7 @@ const boundBy = (type: Type): readonly string[] => {
 };
 
 const freeTypeVariables = (type: Type, bound: Readonly<ReadonlySet<string>>): readonly string[] => {
-  const own = type.kind === "name" && !bound.has(type.name) && type.name !== "Int" && type.name !== "String" ? [type.name] : [];
+  const own = type.kind === "name" && !bound.has(type.name) && !builtinTypeNames.has(type.name) ? [type.name] : [];
   const binders = boundBy(type);
   const nested = binders.length === 0 ? bound : new Set([...bound, ...binders]);
   const captures = "captures" in type ? (type.captures ?? []).filter((name) => !nested.has(name)) : [];

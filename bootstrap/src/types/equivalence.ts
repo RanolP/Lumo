@@ -5,6 +5,7 @@ import type { Aliases } from "#src/types/declarations.ts";
 import { describe } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { effectsAssignable } from "#src/effects/reference.ts";
+import { integerRanges } from "#src/types/integers.ts";
 import { mapChildTypes } from "#src/types/substitute.ts";
 
 type NonUnion = Exclude<Type, { readonly kind: "union" }>;
@@ -27,6 +28,11 @@ const bothWays = (relation: Relation, left: Type, right: Type): boolean => relat
 const literalWidens = (value: string, target: Type): boolean => {
   if (target.kind !== "name") {return false;}
   if (target.name === "Int") {return /^\d+$/u.test(value);}
+  const range = integerRanges.get(target.name);
+  if (range !== undefined) {
+    const integer = /^-?\d+$/u.test(value) ? BigInt(value) : undefined;
+    return integer !== undefined && range[0] <= integer && integer <= range[1];
+  }
   // STAND-IN: String semantics undecided (may become &str-like).
   return target.name === "String";
 };

@@ -2,6 +2,7 @@ import type { CapabilityDeclaration, Declaration, FunctionDeclaration, Program, 
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { validateCapabilityEntries, validateType, validateTypeParameters } from "#src/types/validate.ts";
 import type { Environment } from "#src/typing/context.ts";
+import { builtinTypeNames } from "#src/types/integers.ts";
 import { checkFunctions } from "#src/typing/functions.ts";
 import { fail } from "#src/diagnostic.ts";
 import { validateSsaNames } from "#src/scope/ssa.ts";
@@ -18,6 +19,7 @@ const isFunctionDeclaration = (declaration: Declaration): declaration is Functio
 const requireUniqueTypesAndCapabilities = (declarations: readonly Declaration[]): void => {
   const seen = new Set<string>();
   for (const declaration of declarations.filter((candidate) => !isFunctionDeclaration(candidate))) {
+    if (isTypeDeclaration(declaration) && builtinTypeNames.has(declaration.name)) {fail(declaration.loc, `type '${declaration.name}' shadows a built-in type`);}
     const key = `${declaration.kind}:${declaration.name}`;
     if (seen.has(key)) {fail(declaration.loc, `duplicate ${isTypeDeclaration(declaration) ? "type" : "capability"} '${declaration.name}'`);}
     seen.add(key);
