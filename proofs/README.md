@@ -83,6 +83,21 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 - `escape_freeM`, `with_result_cleanM`, `clause_no_abort_escapeM`: 위 동치를 통해 `escape_free`, `with_result_clean`, `clause_no_abort_escape`에서 얻은 따름정리다. `with_result_mode_outer`: with의 결과 mode는 `Δ.length` 이하다.
 - `mode_not_compositional`: mode 하나만으로는 판정이 합성되지 않는다. 열린 scope `c`와 바깥 scope `d`를 건드리는 집합과 `c`와 더 안쪽 scope `e`를 건드리는 집합은 body mode가 같은데(`c`), with를 닫은 뒤 mode가 다르다. 그래서 타입에는 capture 집합이 남아야 하고 `HasTyM`도 `J`를 유지한다.
 
+### capture 집합 포함 관계 (Lumo/Modes/Inclusion.lean)
+
+`HasTyIncl`은 `HasTy`의 모든 규칙에 subsumption을 더한다. `SameShape`로 타입 생성자의 구조를 유지하고, capture 집합은 포함 관계로 넓히며, 결과 타입은 현재 scope에서 형성 가능해야 한다. 이름 있는 capability 매개변수의 `AssignP`와 `layoutP`는 기존 정의를 유지한다.
+
+- `HasTy_incl`: 기존 `HasTy` 유도를 확장 판정으로 옮긴다.
+- `subsumption_incl`: 기존 판정의 타입을 같은 구조의 더 큰 capture 집합으로 넓힌다.
+- `escape_free_incl`: 형성 가능한 문맥에서 결과 타입과 실행이 건드리는 scope는 현재 scope 안에 있다.
+- `with_result_clean_incl`: `with`가 연 scope는 결과 타입에 나타나지 않는다.
+- `clause_no_abort_escape_incl`: handler 절의 abort scope는 결과 타입과 실행의 scope 집합에 남지 않는다.
+- `callee_no_foreign_scope_incl`: 확장 판정으로 검사한 함수의 인자와 결과에는 함수 자신의 scope 밖 이름이 나타나지 않는다.
+- `narrowing_allows_escape`: capture `{c}`를 빈 집합으로 좁히면 `with c` 안의 capability 값을 쌍에 담아 밖으로 내보내는 유도가 생긴다. `HasTyNarrow`로 그 유도와 엄격한 집합 축소, 기존 판정의 거부를 증명한다.
+- `union_param_instantiates`: `FnOkK`의 capture 변수 `κ`를 두 인자 집합 `cs1 ++ cs2`로 치환하면 thunk 인자의 capture 집합이 그 합집합이 된다. 목록은 원소의 소속 여부로 집합을 표현한다.
+- `call_result_scopes_union`: 위 치환 뒤 호출 결과의 scope는 두 인자 집합과 함수 자신의 capability 매개변수 치환 결과의 합집합 안에 있다. 기존 `call_result_scopes`는 결과가 함수 자신의 매개변수 치환 결과 안에 있다는 더 강한 성질을 제공한다.
+- `call_result_free_of_union_scopes`: 인자 합집합에만 있고 함수 자신의 매개변수 치환 결과에는 없는 scope는 호출 결과에 나타나지 않는다.
+
 ### staticity 축 (Lumo/Modes/Staticity.lean)
 
 2LTT식 두 단계의 최소 계산이다. mode는 `static`/`dynamic`이고 `static ≤ dynamic`이다. 변수는 타입과 mode를 갖는다. 항은 변수, 자연수 리터럴, `+`, `bool` 리터럴, `if`, `λ`/적용, `lift`다. `λ`가 묶는 변수의 mode는 `λ` 자신의 mode다. static 값이 dynamic 자리에 쓰이는 길은 `lift`뿐이다. `if`는 scrutinee mode가 결과 mode 이하여야 한다.
