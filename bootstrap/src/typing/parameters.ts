@@ -3,7 +3,7 @@ import { isComputation, normalize } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
 
-// The scopes open around a point: those the values in scope are jailed in, and the handler clauses being checked.
+// The scopes open around a point: those the values in scope are local to, and the handler clauses being checked.
 interface Open {
   readonly values: Readonly<ReadonlyMap<string, Type>>;
   readonly clauses: readonly string[];
@@ -14,7 +14,7 @@ const openScopes = (open: Open & { readonly aliases: Aliases }): number => new S
 
 const nextScope = (open: Open & { readonly aliases: Aliases }): string => `@${openScopes(open) + 1}`;
 
-// What a callee holds of a parameter: a computation, or a thunk with no written capture set, was made in its caller's scope, so the callee holds it imprisoned in its own call scope, which it cannot name.
+// What a callee holds of a parameter: a computation, or a thunk with no written capture set, was made in its caller's scope, so the callee holds it local to its own call scope, which it cannot name.
 const received = (aliases: Aliases, type: Type, id: string): Type => {
   if (isComputation(aliases, type)) {return { kind: "thunk", effects: [], computation: type, captures: [id], loc: type.loc };}
   const thunk = normalize(aliases, type);

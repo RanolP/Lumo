@@ -11,8 +11,8 @@ const rejected: readonly (readonly [string, RegExp])[] = [
   ["rejected-with-cap-name-binding", /'Log' is a capability name; bind the capability to a variable name/u],
   // Regression: `{Console: Log} = ...` shadowed the name `Console`, which an unnamed `{Console}` requirement resolves to, so it reached the wrong handler.
   ["rejected-with-other-cap-name-binding", /'Console' is a capability name; bind the capability to a variable name/u],
-  // Regression: `mk {Log: l} ()` renamed only named capability arguments in the result type, so a thunk capturing `{Log}` escaped its `with` as `{Log}` instead of being jailed at `{l}`.
-  ["rejected-handed-cap-result-captures", /imprisoned in the scope .* of capability 'l'/u],
+  // Regression: `mk {Log: l} ()` renamed only named capability arguments in the result type, so a thunk capturing `{Log}` escaped its `with` as `{Log}` instead of being local to `{l}`.
+  ["rejected-handed-cap-result-captures", /local to the scope .* of capability 'l'/u],
 ];
 
 // Regression: a with block bound a handler by name or by a partial or repeated destructuring, so the handler's capabilities were not all linearly bound at the block.

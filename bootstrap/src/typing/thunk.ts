@@ -8,9 +8,9 @@ import { freeNames } from "#src/scope/traverse.ts";
 import { noDemand } from "#src/effects/demand.ts";
 import { normalize } from "#src/types/normalize.ts";
 
-// A thunk body sees no enclosing join or handler; inside a handler clause it may still abort to the clause, which jails the thunk there.
+// A thunk body sees no enclosing join or handler; inside a handler clause it may still abort to the clause, which makes the thunk local there.
 const isolated = (context: CheckContext): CheckContext => ({ ...context, joins: new Map(), allowFunctionAbort: false });
-// A thunk is jailed in every scope it touches: the capability variables it uses, and the call scopes of the parameters it holds.
+// A thunk is local to every scope it touches: the capability variables it uses, and the call scopes of the parameters it holds.
 const capturedScopes = (expression: ValueOf<"thunk">, context: CheckContext): readonly string[] => {
   const free = freeNames(expression.body);
   const held = free.values.flatMap((name) => {

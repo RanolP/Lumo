@@ -247,7 +247,7 @@ class Emitter {
     return { code: locals.map(([, local], index) => `const ${local} = ${installed}[${index}];`).join(" "), environment: new Map([...outer, ...locals, ...named]) };
   }
 
-  // Every handler of a block is imprisoned in the block's scope, so a handler's required evidence may refer to the block's other handlers, earlier or later, without owning them. The block's handlers install in written order under one token, so an abort in any clause ends the whole block; each handler sees the caps of the ones before it.
+  // Every handler of a block is local to the block's scope, so a handler's required evidence may refer to the block's other handlers, earlier or later, without owning them. The block's handlers install in written order under one token, so an abort in any clause ends the whole block; each handler sees the caps of the ones before it.
   // The handler's required evidence is an array it keeps by reference, filled once every handler of the block is installed.
   private installOne(entry: TypedWithHandler, token: string, scope: Scope): { readonly setup: string; readonly scope: Scope; readonly required: string } {
     const [handler, installed, required] = ["handler", "installed", "required"].map((prefix) => this.id(prefix));

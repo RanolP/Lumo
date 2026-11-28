@@ -18,7 +18,7 @@ export interface CheckContext {
   readonly erased: Readonly<ReadonlySet<string>>;
   readonly joins: Readonly<ReadonlyMap<string, JoinInfo>>;
   readonly aborts: readonly Type[];
-  // The scope id of each handler clause in aborts: a thunk that aborts is jailed in the clause it aborts to.
+  // The scope id of each handler clause in aborts: a thunk that aborts is local to the clause it aborts to.
   readonly clauses: readonly string[];
   readonly allowFunctionAbort: boolean;
   // Set inside the clause of an operation whose effect set lacks Abort: the operation, as written, that an abort there is reported against.

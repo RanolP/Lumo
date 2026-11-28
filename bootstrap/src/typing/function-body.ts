@@ -7,7 +7,7 @@ import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { checked } from "#src/typing/elaboration.ts";
 import { computationParameters } from "#src/typing/parameters.ts";
 import { evidenceKeys } from "#src/effects/demand.ts";
-import { requireNoJailedTail } from "#src/typing/function-escape.ts";
+import { requireNoLocalTail } from "#src/typing/function-escape.ts";
 
 // What a function expression and a function declaration have in common.
 type FunctionShape = Pick<FunctionDeclaration, "body" | "effects" | "loc" | "parameters" | "result" | "typeParameters">;
@@ -32,7 +32,7 @@ const elaborateFunctionBody = (shape: FunctionShape, context: CheckContext, chec
   const { environment } = checker;
   const body = checker.comput(shape.body, { context, hint: shape.result, tail: true });
   checked(environment, body.term, shape.result);
-  requireNoJailedTail(body.term, { parameters: shape.parameters, context });
+  requireNoLocalTail(body.term, { parameters: shape.parameters, context });
   if (!environment.lmir) {checkParameterLinearity(shape, environment);}
   const type: Type = {
     kind: "function",

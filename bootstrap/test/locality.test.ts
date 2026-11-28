@@ -3,7 +3,7 @@ import { checked } from "./program.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-const escaped = /imprisoned in the scope/u;
+const escaped = /local to the scope/u;
 const cap = "cap A { `go`: () -> return String } ";
 const handlerOk = "handler[thunk return String] { A { `go`: fn(): return String := return `ok` } }";
 
@@ -14,7 +14,7 @@ await test("a thunk that holds a thunk inherits its captures", () => {
 });
 
 // Regression: a clause wrapped an aborting thunk in a tuple, and a second thunk unpacked and forced it after the clause returned.
-await test("a thunk that holds a tuple of jailed thunks inherits their scopes", () => {
+await test("a thunk that holds a tuple of local thunks inherits their scopes", () => {
   const source = "cap A { `a`: {Abort} () -> return thunk return () } fn main (): return () := with { {c5: A} = handler[()] { A { `a`: fn(): return thunk return () := let f = return thunk { abort () } in let p = return (f, ()) in return thunk p match { case (g, u) => let _ = return u in force g } } } } in let _ = perform c5`a`() in return ()";
   assert.throws(() => { checked(source); }, escaped);
 });
@@ -32,16 +32,16 @@ await test("a call result is captured by the actual capability arguments, not th
   const mk = `${cap}fn mk {p: A} (): return thunk return String at {p} := return thunk perform p\`go\`() `;
   checked(`${mk}fn forward {q: A} (): return thunk return String at {q} := mk {p: q} ()`);
   const inner = "handler[thunk return String at {p}] { A { `go`: fn(): return String := return `inner` } }";
-  assert.throws(() => { checked(`${mk}fn main {p: A} (): return thunk return String at {p} := with { {q: A} = ${inner} } in mk {p: q} ()`); }, /at \{q\}|imprisoned/u);
+  assert.throws(() => { checked(`${mk}fn main {p: A} (): return thunk return String at {p} := with { {q: A} = ${inner} } in mk {p: q} ()`); }, /at \{q\}|local to/u);
 });
 
 const load = async (fixture: string): Promise<string> => {
-  const source = await readFile(new URL(`fixtures/rejected-imprison-${fixture}.ltir`, import.meta.url), "utf8");
+  const source = await readFile(new URL(`fixtures/rejected-locality-${fixture}.ltir`, import.meta.url), "utf8");
   return source;
 };
 
-// Regression: capturesOf skipped union and mu, so a jailed thunk traveled out of its with inside a union or a recursive type.
-await test("a jailed thunk cannot leave its with inside a union or mu type", async () => {
+// Regression: capturesOf skipped union and mu, so a local thunk traveled out of its with inside a union or a recursive type.
+await test("a local thunk cannot leave its with inside a union or mu type", async () => {
   const sources = [await load("union"), await load("union-abort"), await load("mu")];
   for (const source of sources) {assert.throws(() => { checked(source); }, escaped);}
 });

@@ -79,7 +79,7 @@ const argumentType = (aliases: Aliases, parameter: Type): Type => isComputation(
 
 const elaborateArguments = (values: readonly Value[], application: Application, checker: Checker): Elaborated<readonly TypedValue[]> => collect(values.map((value, index) => checker.value(value, { context: application.context, hint: argumentType(checker.environment.aliases, element(application.parameters, index, application.loc)) })));
 
-// A thunk parameter with no written capture set takes a thunk with any captures; the callee holds it imprisoned in its call scope.
+// A thunk parameter with no written capture set takes a thunk with any captures; the callee holds it local to its call scope.
 const checkArguments = (environment: Environment, values: readonly TypedValue[], application: Pick<Application, "loc" | "parameters">): void => {
   for (const [index, value] of values.entries()) {
     const expected = argumentType(environment.aliases, element(application.parameters, index, application.loc));

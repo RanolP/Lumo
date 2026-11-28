@@ -80,7 +80,7 @@ const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "fu
   && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter, element(target.parameters, index, source.loc)))
   && assignable(aliases, source.result, target.result);
 
-// Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are jailed in.
+// Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
 const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
   const normal = normalize(aliases, type);
   if (normal.kind === "thunk") {return [...normal.captures, ...capturesOf(aliases, normal.computation)];}
@@ -90,8 +90,8 @@ const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
   return normal.kind === "return" ? capturesOf(aliases, normal.value) : [];
 };
 
-// The scopes a type is imprisoned in: a callee's parameter belongs to its call and an aborting thunk to its handler clause, and a type that mentions one cannot be formed outside it.
-const imprisonedIn = (aliases: Aliases, type: Type): readonly string[] => capturesOf(aliases, type).filter((capture) => capture.startsWith("@"));
+// The scopes a type is local to: a callee's parameter belongs to its call and an aborting thunk to its handler clause, and a type that mentions one cannot be formed outside it.
+const scopesOf = (aliases: Aliases, type: Type): readonly string[] => capturesOf(aliases, type).filter((capture) => capture.startsWith("@"));
 
 // The type with its call-scope captures lifted, to tell an escape from an ordinary mismatch.
 const freed = (aliases: Aliases, type: Type): Type => {
@@ -112,8 +112,8 @@ const renameCaptures = (type: Type, renames: Readonly<ReadonlyMap<string, string
 
 const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {
   if (assignable(aliases, found.type, target)) {return;}
-  const scope = imprisonedIn(aliases, found.type).at(0);
-  if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is imprisoned in the scope ${scope} and cannot be returned or stored out of it; expected ${describe(target)}`);}
+  const scope = scopesOf(aliases, found.type).at(0);
+  if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is local to the scope ${scope} and cannot be returned or stored out of it; expected ${describe(target)}`);}
   fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);
 };
 

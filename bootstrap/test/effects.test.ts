@@ -49,7 +49,7 @@ await test("a thunk parameter is used only through force, a computation paramete
 await test("a callee may force a received thunk or computation but cannot return or store it", () => {
   const declarations = "cap Log { `log`: () -> return () } ";
   checked(`${declarations}fn use(t: thunk () -> return ()): return () := {force t}()`);
-  const escape = /imprisoned in the scope @1 and cannot be returned or stored out of it/u;
+  const escape = /local to the scope @1 and cannot be returned or stored out of it/u;
   assert.throws(() => { checked(`${declarations}fn leak(t: thunk () -> return ()): return thunk () -> return () := return t`); }, escape);
   assert.throws(() => { checked(`${declarations}fn leak(f: () -> return ()): return thunk () -> return () := return f`); }, escape);
   assert.throws(() => { checked(`${declarations}fn leak(f: () -> return ()): return (thunk () -> return (), ()) := return (f, ())`); }, escape);
@@ -61,12 +61,12 @@ const clauseWith = (result: string, body: string): string => `cap A { \`a\`: {Ab
 // Regression: a thunk that captured a capability variable of a with was returned out of it, where the handler is gone.
 await test("a thunk that captured a with's capability cannot be the result of that with", () => {
   const source = "cap Log { `log`: () -> return () } fn main (): return thunk return () := with { {c: Log} = handler[thunk return ()] { Log { `log`: fn(): return () := return () } } } in return thunk perform c`log`()";
-  assert.throws(() => { checked(source); }, /is imprisoned in the scope @1 of capability 'c' and cannot be the result of the with that binds it/u);
+  assert.throws(() => { checked(source); }, /is local to the scope @1 of capability 'c' and cannot be the result of the with that binds it/u);
 });
 
-// Regression: a thunk or local fn that aborts is jailed in its handler clause, so it may be forced there but not leave it (Lean clause_force_abort_ok, clause_thunk_abort_rejected).
+// Regression: a thunk or local fn that aborts is local to its handler clause, so it may be forced there but not leave it (Lean clause_force_abort_ok, clause_thunk_abort_rejected).
 await test("a thunk or local function inside a clause may abort but cannot leave the clause", () => {
-  const escape = /is imprisoned in the scope @1 and cannot be returned or stored out of it/u;
+  const escape = /is local to the scope @1 and cannot be returned or stored out of it/u;
   checked(clauseWith("()", "force thunk { abort () }"));
   checked(clauseWith("()", "let f = return thunk fn(): return () := abort () in {force f}()"));
   assert.throws(() => { checked(clauseWith("thunk return ()", "return thunk { abort () }")); }, escape);

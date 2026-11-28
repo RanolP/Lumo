@@ -6,7 +6,7 @@ import type { TypedComput } from "#src/typing/typed.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
 import { fail } from "#src/diagnostic.ts";
 
-// What each name in scope holds: the capability variables and scopes its type is jailed in.
+// What each name in scope holds: the capability variables and scopes its type is local to.
 type Held = Readonly<ReadonlyMap<string, readonly string[]>>;
 
 // The call scopes this function opens for its own parameters: the captures a parameter's received type has beyond what was written.
@@ -16,7 +16,7 @@ const ownScopes = (parameters: readonly Parameter[], context: CheckContext): Rea
   return received === undefined ? [] : capturesOf(context.aliases, received).filter((capture) => capture.startsWith("@") && !written.includes(capture));
 }));
 
-interface JailScene {
+interface LocalityScene {
   readonly held: Held;
   readonly own: Readonly<ReadonlySet<string>>;
   readonly aliases: Aliases;
@@ -24,10 +24,10 @@ interface JailScene {
 
 const heldBy = (names: readonly string[], held: Held): readonly string[] => names.flatMap((name) => held.get(name) ?? []);
 
-const withHeld = (scene: JailScene, bound: readonly (readonly [string, readonly string[]])[]): JailScene => ({ ...scene, held: new Map([...scene.held, ...bound]) });
+const withHeld = (scene: LocalityScene, bound: readonly (readonly [string, readonly string[]])[]): LocalityScene => ({ ...scene, held: new Map([...scene.held, ...bound]) });
 
 // The computations a tail position continues into, each with what its names hold.
-const continuations = (term: TypedComput, scene: JailScene): readonly (readonly [TypedComput, JailScene])[] => {
+const continuations = (term: TypedComput, scene: LocalityScene): readonly (readonly [TypedComput, LocalityScene])[] => {
   if (term.kind === "assertComput") {return [[term.value, scene]];}
   if (term.kind === "with") {return [[term.body, scene]];}
   if (term.kind === "let") {return [[term.body, withHeld(scene, [[term.name, capturesOf(scene.aliases, term.value.type)]])]];}
@@ -36,17 +36,17 @@ const continuations = (term: TypedComput, scene: JailScene): readonly (readonly 
   return term.cases.map((matchCase) => [matchCase.body, withHeld(scene, patternNames(matchCase.pattern).map((name): [string, readonly string[]] => [name, bound]))]);
 };
 
-// A local fn is a computation, whose type has no capture set to carry its jail: where it is the result of a call, the call scopes it holds must not be its own.
-const jailedTail = (term: TypedComput, scene: JailScene): string | undefined => {
+// A local fn is a computation, whose type has no capture set to carry its locality: where it is the result of a call, the call scopes it holds must not be its own.
+const localTail = (term: TypedComput, scene: LocalityScene): string | undefined => {
   if (term.kind === "function") {return heldBy(freeNames(term).values, scene.held).find((capture) => scene.own.has(capture));}
-  return continuations(term, scene).map(([next, nested]) => jailedTail(next, nested)).find((found) => found !== undefined);
+  return continuations(term, scene).map(([next, nested]) => localTail(next, nested)).find((found) => found !== undefined);
 };
 
-const requireNoJailedTail = (body: TypedComput, scene: { readonly parameters: readonly Parameter[]; readonly context: CheckContext }): void => {
+const requireNoLocalTail = (body: TypedComput, scene: { readonly parameters: readonly Parameter[]; readonly context: CheckContext }): void => {
   const { context } = scene;
   const held = new Map([...context.values].map(([name, type]: readonly [string, Type]): [string, readonly string[]] => [name, capturesOf(context.aliases, type)]));
-  const scope = jailedTail(body, { held, own: ownScopes(scene.parameters, context), aliases: context.aliases });
-  if (scope !== undefined) {fail(body.loc, `a local function is imprisoned in the scope ${scope} and cannot be returned or stored out of it`);}
+  const scope = localTail(body, { held, own: ownScopes(scene.parameters, context), aliases: context.aliases });
+  if (scope !== undefined) {fail(body.loc, `a local function is local to the scope ${scope} and cannot be returned or stored out of it`);}
 };
 
-export { requireNoJailedTail };
+export { requireNoLocalTail };

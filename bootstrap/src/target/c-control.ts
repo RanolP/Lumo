@@ -51,7 +51,7 @@ const joinTargets = (node: TermOf<"with">, scope: CScope, open: number): { reado
 };
 
 // The handler's clauses are bound to the evidence of its required effects, handed over positionally.
-// Every handler of a block is imprisoned in the block's scope, so a slot that names another handler of the block borrows it: it starts empty and is filled once every handler is installed, owning nothing, since the block owns all its handlers and releases them at its exit.
+// Every handler of a block is local to the block's scope, so a slot that names another handler of the block borrows it: it starts empty and is filled once every handler is installed, owning nothing, since the block owns all its handlers and releases them at its exit.
 interface Borrowed { readonly tag: string; readonly id: string }
 
 const requiredBundle = (node: TypedWithHandler, siblings: readonly string[], scope: CScope): Emitted & { readonly borrowed: readonly Borrowed[] } => {
