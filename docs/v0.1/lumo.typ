@@ -48,7 +48,11 @@
 
   미정: unsized slice를 담는 방법.
 
-/ 모듈: 미정: 다른 모듈이 내보낸 bundle의 이름을 범위에 풀어 놓는 문법.
+/ 모듈: 모듈 경계는 이름이 `#`로 시작하는 폴더다. `#`가 없는 폴더는 모듈을 나누지 않는다. `src/aa.lumo`, `src/bb/bb1.lumo`, `src/bb/bb2.lumo`는 모두 `import pkg`이고, `src/#inner-module/cc.lumo`는 `import pkg.inner-module`이다.
+
+  미정: 모듈 이름에 든 `-`처럼 식별자가 아닌 글자, 빌드 도구 통합 전 파일 하나의 모듈 이름.
+
+  미정: 다른 모듈이 내보낸 bundle의 이름을 범위에 풀어 놓는 문법.
 
 / 할당: 동적 할당이 가능한 할당기는 cap이다.
 
