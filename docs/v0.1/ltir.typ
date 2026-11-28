@@ -88,7 +88,7 @@
 
   effect 집합 자리의 중괄호는 언제나 요구를 뜻한다.
 
-  effect 다형성은 row 변수 `..e`를 effect 집합 안에 적어 표기한다. 변수는 따로 선언하지 않고, fn 선언, cap operation 타입, 타입 별칭의 effect 집합에 처음 적은 자리가 묶는다. cap과 섞어 `{Log, ..e}`로도 쓴다. effect 집합마다 row 변수는 많아야 하나다. row 변수는 cap의 operation 타입에도 적을 수 있다. `..e`는 그 perform·호출 자리를 둘러싼 요구 가운데 같은 집합에 이미 명시한 cap을 뺀 전부를 뜻한다. 예: 요구가 `{Log, Console, File}`인 자리에서 `{Log, ..e}`의 `e`는 `{Console, File}`이다. 정적으로 정해진다.
+  effect 집합에는 row 변수가 없다. effect 다형성은 두지 않는다.
 
   이름 있는 capability 매개변수는 cap 이름과 같은 `{}` 자리에 `이름: Cap`으로 적고, `이름:`으로 cap 이름과 구분한다: `fn traceableError {Exc, log: Log} (): …`
 
@@ -132,9 +132,7 @@
   `roll`/`unroll`로 `mu X. T`와 `T[X := mu X. T]` 사이를 오간다.
 / 타입 별칭: 타입은 `type X[A, B, C, ...] = T`로 별칭을 줄 수 있다.
 
-  타입 별칭은 effect 집합 매개변수를 받을 수 있다: `type Cb{..e} = {..e} () -> return ()`
-
-  타입 매개변수와 effect 집합 매개변수는 fn과 같은 순서로 적는다: `type X[A]{..e} = T`. 별칭을 쓰는 자리에서도 같은 순서로 넘긴다: `X[Int]{Log}`
+  타입 매개변수는 fn과 같은 순서로 적는다: `type X[A] = T`. 별칭을 쓰는 자리에서도 같은 순서로 넘긴다: `X[Int]`
 / cap: capability는 최상위에서 `cap`으로 선언한다. 본문에는 번들 타입처럼 operation의 타입만 `tag: 타입`으로 적는다.
 
   ```
@@ -142,7 +140,7 @@
   cap Exc { `raise`: (String) -> return ! }
   ```
 
-  cap 선언의 operation 타입은 effect 집합을 가질 수 있다. 집합에는 구체 cap과 row 변수 하나를 적을 수 있다. operation의 effect 집합은 perform하는 쪽이 댄다. `perform Ask`ask`()`는 그 effect들을 perform 자리에서 쓸 수 있어야 하고, 검사는 함수 호출처럼 정적으로 한다. operation 타입의 row 변수는 perform할 때마다 그 자리를 둘러싼 요구에서 인스턴스화한다.
+  cap 선언의 operation 타입은 effect 집합을 가질 수 있다. 집합에는 구체 cap을 적는다. operation의 effect 집합은 perform하는 쪽이 댄다. `perform Ask`ask`()`는 그 effect들을 perform 자리에서 쓸 수 있어야 하고, 검사는 함수 호출처럼 정적으로 한다.
 
   ```
   cap Ask { `ask`: {Console} () -> return String }
@@ -192,7 +190,7 @@
   컴파일러가 scope마다 내부 id를 주고, 진단과 타입 출력은 이를 `@1`, `@2`, …로 보인다. 사용자는 scope id를 적지 않고, `at {c}`는 capability 변수로 scope를 가리킨다.
 / thunk: `thunk R`는 값이다. `R`은 계산 타입이다. 예: `thunk ({y: Yield} () -> return ())`
 
-  thunk 타입과, thunk에 든 함수·handler·번들 타입의 effect 집합에는 모든 항목을 `이름: Cap`으로 명시해 적는다. 짧은 형 `{Log}`와 row 변수 `..e`는 적을 수 없다. 비면 `thunk R`로 쓴다. 요구 effect가 있는 handler와 이름 없는 요구를 가진 fn은 그 요구를 이름 있는 매개변수로 적을 때만 thunk로 만들 수 있다.
+  thunk 타입과, thunk에 든 함수·handler·번들 타입의 effect 집합에는 모든 항목을 `이름: Cap`으로 명시해 적는다. 짧은 형 `{Log}`는 적을 수 없다. 비면 `thunk R`로 쓴다. 요구 effect가 있는 handler와 이름 없는 요구를 가진 fn은 그 요구를 이름 있는 매개변수로 적을 때만 thunk로 만들 수 있다.
 
   thunk 타입에는 capture 집합을 적을 수 있다: `thunk R at {c}`
 
@@ -281,7 +279,7 @@
     handler의 abort 경계는 그 handler를 구조 분해한 `with` 블록이다. abort의 locality는 handler 절 호출 scope이고, abort는 그 `with` 식 전체를 끝낸다. 다른 곳에서 만든 handler(`mkFail`)도 같다. \
     handler 절 안의 지역 fn이나 thunk도 abort할 수 있다. abort를 쓰는 계산의 locality는 그 절 호출 scope이므로 절 밖으로 나갈 수 없고, 재개 값으로 perform 자리에 넘기는 것도 탈출이다. \
     handler는 `with` 블록의 구조 분해로만 쓴다. 함수 인자로 handler를 넘기지 않는다. 함수와 번들은 계산 매개변수로 넘긴다. 정상 반환을 `R`로 바꾸는 return 절은 두지 않는다. \
-    handler 절은 보통 fn이다. 절 본문은 자기 effect 집합의 cap만 암묵 호출로 perform할 수 있고, 둘러싼 범위에서 캡처한 이름 있는 capability를 쓸 수 있으며, abort할 수 있다. 절 fn의 타입은 cap 선언의 operation 타입과 매개변수와 결과가 맞아야 한다. 절 fn의 effect 집합은 operation의 effect 집합과 handler 자신의 요구 effect의 합집합에서 고른 부분집합이면 된다. 같을 필요는 없다. row 다형 operation을 처리하는 절은 그 row 변수에 대해 스스로 다형이어야 한다. 절 본문에서 operation의 effect 집합에 든 cap의 암묵 perform은 perform 자리의 handler(perform하는 쪽이 넘긴 것)에 닿고, handler의 요구에만 든 cap은 `with`를 쓴 자리의 요구가 묶은 이름으로 닿는다. operation의 effect 집합에 든 cap은 절 fn 자신의 매개변수이고 그 이름을 가린다. 정적으로 정해진다. 만드는 자리의 capability를 쓰려면 절에서 이름 있는 capability를 쓴다. 이는 클로저의 보통 값 캡처다.
+    handler 절은 보통 fn이다. 절 본문은 자기 effect 집합의 cap만 암묵 호출로 perform할 수 있고, 둘러싼 범위에서 캡처한 이름 있는 capability를 쓸 수 있으며, abort할 수 있다. 절 fn의 타입은 cap 선언의 operation 타입과 매개변수와 결과가 맞아야 한다. 절 fn의 effect 집합은 operation의 effect 집합과 handler 자신의 요구 effect의 합집합에서 고른 부분집합이면 된다. 같을 필요는 없다. 절 본문에서 operation의 effect 집합에 든 cap의 암묵 perform은 perform 자리의 handler(perform하는 쪽이 넘긴 것)에 닿고, handler의 요구에만 든 cap은 `with`를 쓴 자리의 요구가 묶은 이름으로 닿는다. operation의 effect 집합에 든 cap은 절 fn 자신의 매개변수이고 그 이름을 가린다. 정적으로 정해진다. 만드는 자리의 capability를 쓰려면 절에서 이름 있는 capability를 쓴다. 이는 클로저의 보통 값 캡처다.
   - with: `with { {exc: Exc, log: Log} = H, j = join (x: A) := … } in e` \
     `with`는 scope를 열고 블록의 바인딩을 그 scope에 둔다. 블록 바인딩을 두는 식은 `with` 하나뿐이다. \
     한 블록의 바인딩은 서로 재귀할 수 있다. \
