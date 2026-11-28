@@ -86,6 +86,12 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 
+== 함수
+
+/ fn 선언: fn은 #raw("fn name[TyParams](params): Return = e")로 선언한다. 본문 `e`는 식 하나다.
+
+  미정: 반환 타입을 생략한 형태. 예: `fn register(cb: box fn())`.
+
 == 호출
 
 / UFCS: UFCS를 채택한다. `f(a, b)`와 `a.f(b)`는 같은 호출이다.
