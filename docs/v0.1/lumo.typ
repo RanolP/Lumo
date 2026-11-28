@@ -97,6 +97,8 @@
 
   표기: #raw("enum Name { .variant, .variant(Unnamed, Field, Types), .variant { named: Field, types: Here }, ... }")
 
+  필드 없는 variant는 `.b`로만 쓴다. 선언, 생성, 패턴에서 `.b()`와 `.b {}`는 오류다.
+
   variant는 풀네임으로 만든다: `Option.none`, `Option.some(x)`, `Shape.rect { w: 1, h: 2 }`. 축약 `.some(x)`는 이를 허용하는 추론과 함께 나중에 둔다.
 
   이름 붙은 필드는 LMIR의 위치 필드로 lowering한다. 위치 순서는 컴파일러가 정하며 선언 순서와 다를 수 있다(packing 등).
