@@ -105,9 +105,11 @@
 
   재귀 enum은 LMIR `mu` 타입으로 lowering한다: #raw("enum List[T] { .nil, .cons(T, List[T]) }")는 `mu l. nil | cons(T, l)` 꼴이다. lowering은 variant를 만드는 자리에 `roll`을, `match` 대상에 `unroll`을 넣는다. Lumo 소스는 `roll`과 `unroll`을 적지 않는다. 서로 재귀하는 enum은 `mu`를 중첩한다.
 
-/ match: `match`는 후위로 쓴다: `opt match { … }`. `a + b match { … }`는 `(a + b) match { … }`다.
+/ match: `match`는 앞에 쓴다: `match opt { … }`. 대상은 `match`와 `{` 사이의 식 전체다: `match a + b { … }`.
 
-  갈래는 `패턴 => 식`이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다: #raw("opt match { Option.some(x) => x + 1, Option.none => 0 }").
+  미정: 대상 식에 이름 붙은 field로 variant를 만드는 식이 들어갈 때 그 `{`와 갈래의 `{`를 가르는 방법. 예: #raw("match Shape.rect { w: 1, h: 2 } { … }").
+
+  갈래는 `패턴 => 식`이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다: #raw("match opt { Option.some(x) => x + 1, Option.none => 0 }").
 
   패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 변수 패턴(`x`), 와일드카드 `_`다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
 
