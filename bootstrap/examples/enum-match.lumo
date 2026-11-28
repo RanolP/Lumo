@@ -1,0 +1,18 @@
+enum Color { .red, .green, .blue }
+
+fn next(c: Color): Color = match c {
+  Color.red => Color.green,
+  Color.green => Color.blue,
+  Color.blue => Color.red,
+}
+
+fn apply(f: fn (Color) -> Color, c: Color): Color = f(c)
+
+fn keep(cb: box fn () -> ()) = cb()
+
+fn unit() = ()
+
+fn main() = {
+  keep(unit);
+  match apply(next, Color.red) { Color.red => (), Color.green => (), Color.blue => () }
+}

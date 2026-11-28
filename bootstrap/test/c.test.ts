@@ -32,7 +32,7 @@ const unlessZig = (reason: string): string | false => zig ? false : `zig is unav
 
 await suite("C backend matches TypeScript and releases every example value", { skip: unlessZig("C backend integration test") }, async () => {
   const files = await readdir(path.resolve(root, "examples"));
-  const examples = files.filter((file) => file.endsWith(".ltir") || file.endsWith(".lmir")).toSorted();
+  const examples = files.filter((file) => file.endsWith(".ltir") || file.endsWith(".lmir") || file.endsWith(".lumo")).toSorted();
   // Tests inside a suite run one after another, in registration order.
   await Promise.all(examples.map(async (example) => {
     await test(example, async () => {

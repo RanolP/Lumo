@@ -26,7 +26,7 @@ interface Request {
 
 type Action = (program: TypedProgram, request: Request) => Promise<void> | void;
 
-const usage = "usage: node src/cli.ts <run|check|emit|lower> [--target ts|c] file.(ltir|lmir)";
+const usage = "usage: node src/cli.ts <run|check|emit|lower> [--target ts|c] file.(ltir|lmir|lumo)";
 
 // The node binary and this script come before the command; `--target` and its value may sit anywhere after it.
 const readInvocation = (argv: readonly string[]): Invocation => {
@@ -45,6 +45,7 @@ const isCommand = (value: string | undefined): value is Command => value === "ru
 const dialectOf = (file: string): Dialect | undefined => {
   const extension = path.extname(file);
   if (extension === ".ltir") {return "ltir";}
+  if (extension === ".lumo") {return "lumo";}
   return extension === ".lmir" ? "lmir" : undefined;
 };
 
@@ -76,7 +77,8 @@ const actions: Readonly<Record<Command, Action>> = {
 const main = async (): Promise<void> => {
   const request = validate(readInvocation(process.argv));
   const source = await readFile(path.resolve(request.file), "utf8");
-  await actions[request.command](toLtir(source, request.dialect), request);
+  const moduleName = path.basename(request.file, path.extname(request.file));
+  await actions[request.command](toLtir(source, request.dialect, moduleName), request);
 };
 
 try {
