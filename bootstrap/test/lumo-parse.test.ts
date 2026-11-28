@@ -274,6 +274,7 @@ const errors: readonly (readonly [string, string, string, string])[] = [
   ["missing named field pattern", "\nfn f() = xs match { Shape.rect { w: ", "} => x }", "expected an identifier"],
   ["missing closure equals", "\nfn f() = fn(x: i32) ", "x", "expected '='"],
   ["missing dotted member", "\nfn f() = x.", "()", "expected an identifier"],
+  ["bare dot after a number", "\nfn f() = 1.", ")", "expected an identifier"],
   ["interpolation trailing tokens", '\nfn f() = "#(x ', 'y)"', "expected the end of interpolation"],
   ["interpolation missing operand", '\nfn f() = "#(x + ', ')"', "expected an expression"],
   ["raw interpolation missing operand", '\nfn f() = ##"###(x + ', ')"##', "expected an expression"],

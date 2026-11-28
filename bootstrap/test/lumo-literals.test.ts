@@ -20,7 +20,7 @@ await test("Lumo spec numbers retain their spelling and classify exponents as re
 });
 
 await test("Lumo spec rejects missing decimal digits and integer suffixes on reals at their source location", () => {
-  for (const [text, column] of [[".3", 1], ["1.", "1.".length + 1], ["1e2u32", "1e2".length + 1], ["1e+", "1e+".length + 1], ["1e-", "1e-".length + 1], ["1_", "1".length + 1], ["1udl", "1".length + 1]] satisfies readonly (readonly [string, number])[]) {
+  for (const [text, column] of [[".3", 1], ["1e2u32", "1e2".length + 1], ["1e+", "1e+".length + 1], ["1e-", "1e-".length + 1], ["1_", "1".length + 1], ["1udl", "1".length + 1]] satisfies readonly (readonly [string, number])[]) {
     assert.throws(() => scanNumber(createSourceReader(text)), (error: unknown) => error instanceof LumoSyntaxError && error.loc.line === 1 && error.loc.column === column);
   }
 });

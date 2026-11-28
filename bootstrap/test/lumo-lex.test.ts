@@ -72,7 +72,8 @@ await test("Lumo dispatches numbers and ordinary, prefixed, and raw strings thro
   const [, part] = token.parts;
   assert.ok(part.kind === "interpolation");
   assert.deepEqual(part.tokens[0].loc, { line: 1, column: 'sql#"a##('.length + 1 });
-  assert.throws(() => lex("1..2"), LumoSyntaxError);
+  assert.deepEqual(lex("1..2").map((item) => item.text), ["1", "..", "2"]);
+  assert.deepEqual(lex("1.max(2)").map((item) => [item.kind, item.text]), [["integer", "1"], ["punctuation", "."], ["identifier", "max"], ["punctuation", "("], ["integer", "2"], ["punctuation", ")"]]);
 });
 
 await test("Lumo unknown characters and interpolation errors report original Loc", () => {

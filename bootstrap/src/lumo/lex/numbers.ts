@@ -43,6 +43,9 @@ const scanSuffix = (reader: SourceReader, fraction: boolean, power: boolean): st
   return suffix;
 };
 
+// A "." starts a fraction only before a digit; otherwise it is left for member access (1.max(2)).
+const fractionStarts = [".0", ".1", ".2", ".3", ".4", ".5", ".6", ".7", ".8", ".9"];
+
 export interface NumberLiteral {
   readonly kind: "integer" | "real";
   readonly text: string;
@@ -53,7 +56,7 @@ export interface NumberLiteral {
 export const scanNumber = (reader: SourceReader): NumberLiteral => {
   const loc = reader.loc();
   const whole = digits(reader);
-  const fraction = reader.peek() === "." ? reader.take() + decimalDigits(reader) : "";
+  const fraction = fractionStarts.some((start) => reader.startsWith(start)) ? reader.take() + decimalDigits(reader) : "";
   const power = exponent(reader);
   const real = fraction !== "" || power !== "";
   const suffix = scanSuffix(reader, fraction !== "", power !== "");
