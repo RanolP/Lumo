@@ -15,7 +15,7 @@ await test("a thunk that holds a thunk inherits its captures", () => {
 
 // Regression: a clause wrapped an aborting thunk in a tuple, and a second thunk unpacked and forced it after the clause returned.
 await test("a thunk that holds a tuple of jailed thunks inherits their scopes", () => {
-  const source = "cap A { `a`: () -> return thunk return () } fn main (): return () := with { {c5: A} = handler[()] { A { `a`: fn(): return thunk return () := let f = return thunk { abort () } in let p = return (f, ()) in return thunk p match { case (g, u) => let _ = return u in force g } } } } in let _ = perform c5`a`() in return ()";
+  const source = "cap A { `a`: {Abort} () -> return thunk return () } fn main (): return () := with { {c5: A} = handler[()] { A { `a`: fn(): return thunk return () := let f = return thunk { abort () } in let p = return (f, ()) in return thunk p match { case (g, u) => let _ = return u in force g } } } } in let _ = perform c5`a`() in return ()";
   assert.throws(() => { checked(source); }, escaped);
 });
 

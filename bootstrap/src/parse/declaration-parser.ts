@@ -49,8 +49,9 @@ class DeclarationParser {
   private capabilityDeclaration(): CapabilityDeclaration {
     const start = this.cursor.take("cap");
     const name = this.cursor.identifier();
+    if (name.text === "Abort") {throw new LtirSyntaxError(name.loc, "Abort is a builtin capability and cannot be declared");}
     const parameters = this.types.typeParameters();
-    return { kind: "capabilityDeclaration", name: name.text, parameters, entries: this.types.bundleTypeEntries(), loc: start.loc };
+    return { kind: "capabilityDeclaration", name: name.text, parameters, entries: this.types.operationEntries(), loc: start.loc };
   }
 
   private functionDeclaration(): FunctionDeclaration {

@@ -1,0 +1,4 @@
+cap Stop { `stop`: {Abort} () -> return String }
+cap Free { `free`: (String) -> return String }
+fn main {Stop} (): return String :=
+  with { {f: Free} = handler[String] { Free { `free`: fn {Stop} (m: String): return String := let _ = drop m in perform Stop`stop`() } } } in perform f`free`(`x`)

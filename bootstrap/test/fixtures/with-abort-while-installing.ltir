@@ -1,7 +1,7 @@
 cap Console { `print`: (String) -> return () }
 cap A { `go`: () -> return String }
 cap B { `go`: () -> return String }
-cap Stop { `stop`: () -> return String }
+cap Stop { `stop`: {Abort} () -> return String }
 fn main {Console} (): return () :=
   let r = with { {a: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } }, {b: B} = let _ = perform a`stop`() in handler[String] { B { `go`: fn(): return String := return `from B` } } } in perform b`go`() in
   perform Console`print`(r)

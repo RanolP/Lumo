@@ -1,5 +1,5 @@
 import type { Alias, Aliases, Capabilities } from "#src/types/declarations.ts";
-import type { BundleTypeEntry, CapabilityInstance, CapabilityReference, Cases, EffectReference, Loc, Type, TypeParameter } from "#src/syntax.ts";
+import type { BundleTypeEntry, CapabilityInstance, CapabilityReference, Cases, EffectReference, Loc, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
 import { capabilityKey, isComputation, normalize } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -237,7 +237,7 @@ const validateEffectSet = (scope: TypeScope, effects: readonly EffectReference[]
 };
 
 // A cap instance's operations, at its type arguments, once the instance is checked against its cap's declaration.
-const capabilityOperations = (scope: TypeScope, instance: CapabilityInstance): readonly BundleTypeEntry[] => {
+const capabilityOperations = (scope: TypeScope, instance: CapabilityInstance): readonly OperationEntry[] => {
   validateCapabilityInstance(instance, { scope, visit: validateType });
   const capability = scope.capabilities.get(instance.capability);
   if (capability === undefined) {throw new Error(`internal error: capability '${instance.capability}' passed validation undeclared`);}

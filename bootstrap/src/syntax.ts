@@ -156,11 +156,16 @@ export interface FunctionDeclaration extends Node {
   readonly body: Comput;
 }
 
+// A cap operation; `aborts` is the builtin `Abort` written in its effect set, which the performer does not supply.
+export interface OperationEntry extends BundleTypeEntry {
+  readonly aborts: boolean;
+}
+
 export interface CapabilityDeclaration extends Node {
   readonly kind: "capabilityDeclaration";
   readonly name: string;
   readonly parameters: readonly TypeParameter[];
-  readonly entries: readonly BundleTypeEntry[];
+  readonly entries: readonly OperationEntry[];
 }
 
 export type Declaration = TypeDeclaration | FunctionDeclaration | CapabilityDeclaration;

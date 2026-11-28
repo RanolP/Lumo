@@ -46,6 +46,7 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
     aborts: [],
     clauses: [],
     allowFunctionAbort: false,
+    abortForbidden: undefined,
     effects: effectSet(environment.aliases, declaration.effects),
     effectRows: effectRowSet(declaration.effects),
     capabilities: capabilityMap(declaration.effects),

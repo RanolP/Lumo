@@ -1,5 +1,5 @@
 cap Console { `print`: (String) -> return () }
-cap Fail { `fail`: (String) -> return String }
+cap Fail { `fail`: {Abort} (String) -> return String }
 
 fn main {Console} (): return () :=
   let result = with { {c1: Fail} = handler[String] {

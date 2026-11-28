@@ -1,10 +1,15 @@
-import type { BundleTypeEntry, CapabilityInstance, EffectReference, Type, TypeParameter } from "#src/syntax.ts";
+import type { BundleTypeEntry, CapabilityInstance, EffectReference, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
 import type { Cursor } from "#src/parse/cursor.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import type { Token } from "#src/parse/lexer.ts";
 
+const abortName = "Abort";
+
 class TypeParser {
   private readonly cursor: Cursor;
+  // Set while the next effect set to parse is a cap operation's own, the only place the builtin `Abort` may be written.
+  private abortSlot = false;
+  private sawAbort = false;
 
   public constructor(cursor: Cursor) {
     this.cursor = cursor;
@@ -28,21 +33,30 @@ class TypeParser {
   }
 
   public effects(): readonly EffectReference[] {
+    const abortAllowed = this.abortSlot;
+    this.abortSlot = false;
     if (!this.cursor.at("{")) {return [];}
     let sawRow = false;
-    return this.cursor.delimited("{", "}", () => {
+    const effects: EffectReference[] = [];
+    this.cursor.delimited("{", "}", () => {
+      if (abortAllowed && this.atAbort()) {
+        this.takeAbort();
+        return;
+      }
       const effect = this.effectReference();
       if (effect.kind === "row") {
         if (sawRow) {throw new LtirSyntaxError(effect.loc, "an effect set can contain at most one row variable");}
         sawRow = true;
       }
-      return effect;
+      effects.push(effect);
     });
+    return effects;
   }
 
   // A cap name with its type arguments, `Raise[String]`; a cap without type parameters is written as its bare name.
   public capabilityInstance(): CapabilityInstance {
     const name = this.cursor.identifier();
+    if (name.text === abortName) {throw new LtirSyntaxError(name.loc, "Abort is a builtin capability that only a cap operation's effect set may list");}
     if (!this.cursor.at("[")) {return { capability: name.text, loc: name.loc };}
     return { capability: name.text, args: this.cursor.delimited("[", "]", () => this.type()), loc: name.loc };
   }
@@ -53,6 +67,31 @@ class TypeParser {
       this.cursor.take(":");
       return { tag: tag.text, type: this.type(), loc: tag.loc };
     });
+  }
+
+  // A cap's operations; an operation's own effect set may list `Abort`, which marks it as aborting instead of naming a cap.
+  public operationEntries(): readonly OperationEntry[] {
+    return this.cursor.delimited("{", "}", () => {
+      const tag = this.cursor.tag();
+      this.cursor.take(":");
+      this.abortSlot = this.cursor.at("{") || this.cursor.at("forall");
+      this.sawAbort = false;
+      const type = this.type();
+      this.abortSlot = false;
+      return { tag: tag.text, type, aborts: this.sawAbort, loc: tag.loc };
+    });
+  }
+
+  private atAbort(): boolean {
+    const next = this.cursor.lookahead(1);
+    return this.cursor.current().kind === "identifier" && this.cursor.current().text === abortName && !(next.kind === "symbol" && (next.text === "[" || next.text === ":"));
+  }
+
+  // `Abort` stands in the set only as the operation's mark, so it leaves no effect behind.
+  private takeAbort(): void {
+    const name = this.cursor.take();
+    if (this.sawAbort) {throw new LtirSyntaxError(name.loc, "Abort is listed twice in an effect set");}
+    this.sawAbort = true;
   }
 
   private typeParameter(end: string): TypeParameter {

@@ -1,6 +1,6 @@
 cap Console { `print`: (String) -> return () }
-cap RS { `raise`: (String) -> return Int }
-cap RI { `raise`: (Int) -> return Int }
+cap RS { `raise`: {Abort} (String) -> return Int }
+cap RI { `raise`: {Abort} (Int) -> return Int }
 
 fn pick {rs: RS, ri: RI} (which: `string` | `int`): return String :=
   which match {

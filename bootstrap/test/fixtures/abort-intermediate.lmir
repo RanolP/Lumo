@@ -1,4 +1,4 @@
-cap Fail { `fail`: () -> return String }
+cap Fail { `fail`: {Abort} () -> return String }
 
 fn h {f: Fail} (): return String := perform f`fail`()
 

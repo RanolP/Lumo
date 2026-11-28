@@ -158,6 +158,8 @@ const genericCaps: readonly (readonly [string, string])[] = [
   ["with-later-sibling-factory", "from B\n"],
   // Regression: an abort raised while a later entry of a with installed, caught by that same with, escaped it and leaked the entries installed before (JS ran the installation outside the try; C jumped to the enclosing label).
   ["with-abort-while-installing", "stopped\n"],
+  // Guard: an operation without Abort has a clause that performs a non-aborting cap, as an allocator's free does.
+  ["free-clause-non-aborting", "freed\n"],
   // Regression: a jump to a join of an enclosing with, from inside a nested with, went past the nested block's drops and leaked its installed handler on C.
   ["jump-out-of-with", "joined\n"],
   // Regression: a closure owns its captures, but its body passed a captured value or a nested closure's capture on without a duplicate, so the callee freed what the closure dropped again, printing garbage; a closure also kept a with-bound capability without holding it.

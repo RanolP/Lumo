@@ -1,0 +1,3 @@
+cap Log { `log`: (String) -> return String }
+fn main (): return String :=
+  with { {l: Log} = handler[String] { Log { `log`: fn(m: String): return String := abort m } } } in perform l`log`(`x`)

@@ -1,0 +1,4 @@
+cap Console { `print`: (String) -> return () }
+cap Free { `free`: (String) -> return () }
+fn main {Console} (): return () :=
+  with { {f: Free} = handler[()] { Free { `free`: fn {Console} (m: String): return () := perform Console`print`(m) } } } in perform f`free`(`freed`)

@@ -1,6 +1,6 @@
 type OptS = (`none`) | (`some`, String)
 cap Console { `print`: (String) -> return () }
-cap Fail { `fail`: (String) -> return String }
+cap Fail { `fail`: {Abort} (String) -> return String }
 
 fn noneOnFail(): handler[OptS] for Fail :=
   handler[OptS] {

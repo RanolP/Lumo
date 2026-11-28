@@ -58,7 +58,7 @@ await test("a callee may force a received thunk or computation but cannot return
   assert.throws(() => { checked(`${declarations}fn leak(f: () -> return ()): return thunk return () := return thunk f()`); }, escape);
 });
 
-const clauseWith = (result: string, body: string): string => `cap A { \`a\`: () -> return ${result} } fn main (): return () := with { {c5: A} = handler[()] { A { \`a\`: fn(): return ${result} := ${body} } } } in let _ = perform c5\`a\`() in return ()`;
+const clauseWith = (result: string, body: string): string => `cap A { \`a\`: {Abort} () -> return ${result} } fn main (): return () := with { {c5: A} = handler[()] { A { \`a\`: fn(): return ${result} := ${body} } } } in let _ = perform c5\`a\`() in return ()`;
 
 // Regression: a thunk that captured a capability variable of a with was returned out of it, where the handler is gone.
 await test("a thunk that captured a with's capability cannot be the result of that with", () => {
@@ -93,7 +93,7 @@ await test("traceableError captured log", async () => {
   const output: string[] = [];
   const effects = (): Capabilities => ({ Sink: { write: (_capabilities: () => Capabilities, value: string): [] => { output.push(value); return []; } } });
   const source = `cap Log { \`log\`: (String) -> return () }
-cap Exc { \`raise\`: (String) -> return String }
+cap Exc { \`raise\`: {Abort} (String) -> return String }
 cap Sink { \`write\`: (String) -> return () }
 fn traceableError {log: Log} (): handler[String] {Sink} for Exc at {log} := handler[String] { Exc { \`raise\`: fn {Sink} (error: String): return String := let copy = dup error in let _ = perform log\`log\`(copy) in abort error } }
 fn main {Sink} (): return String := with { {log: Log} = handler[String] { Log { \`log\`: fn {Sink} (message: String): return () := let _ = perform Sink\`write\`(message) in return () } } } in with { {c7: Log} = handler[String] { Log { \`log\`: fn {Sink} (message: String): return () := let _ = drop message in perform Sink\`write\`(\`B:\`) } } } in with { {exc: Exc} = traceableError {log: log} () } in perform exc\`raise\`(\`boom\`)`;
@@ -170,7 +170,7 @@ fn k {Log, ..e} (): return () := perform Console\`print\`(\`x\`)
 
 await test("with rejects a handler whose required effects are unavailable", () => {
   const declarations = `cap Log { \`log\`: (String) -> return () }
-cap Exc { \`raise\`: (String) -> return String }
+cap Exc { \`raise\`: {Abort} (String) -> return String }
 `;
   const inherited = `${declarations}fn main {Log} (): return String := with { {c19: Exc} = handler[String] { Exc { \`raise\`: fn(error: String): return String := let copy = dup error in let _ = perform Log\`log\`(copy) in abort error } } } in perform c19\`raise\`(\`boom\`)`;
   // A clause names the enclosing requirement's variable Log, which the handler captures.
@@ -192,7 +192,7 @@ fn main {Console} (): return (String, String) := let a = with { {c22: Log} = han
 await test("an inferred handler type prints requirements, provisions, and captures", () => {
   const source = `cap Console { \`print\`: (String) -> return () }
 cap Log { \`log\`: (String) -> return () }
-cap Exc { \`raise\`: (String) -> return String }
+cap Exc { \`raise\`: {Abort} (String) -> return String }
 fn make {log: Log} (): handler[String] for Exc, Log at {log} := handler[String] { Exc { \`raise\`: fn {Console} (e: String): return String := let copy = dup e in let _ = perform log\`log\`(copy) in abort e }, Log { \`log\`: fn(message: String): return () := let _ = drop message in return () } }`;
   assert.throws(() =>{  checked(source); }, /found handler\[String\] \{Console\} for Exc, Log at \{log\}/u);
 });
@@ -239,7 +239,7 @@ await test("capability op without perform rejected and perform on plain bundle r
 
 await test("capture escape rejected / at {log} return accepted", () => {
   const declarations = `cap Log { \`log\`: (String) -> return () }
-cap Exc { \`raise\`: (String) -> return String }
+cap Exc { \`raise\`: {Abort} (String) -> return String }
 `;
   const body = "handler[String] { Exc { `raise`: fn(error: String): return String := let copy = dup error in let _ = perform log`log`(copy) in abort error } }";
   assert.throws(() =>{  checked(`${declarations}fn make {log: Log} (): handler[String] for Exc := ${body}`); }, /type mismatch/u);
@@ -257,7 +257,7 @@ await test("a thunk capturing a named capability infers its capture set", () => 
 });
 
 await test("{Exc, Log} handler abort ends whole with", async () => {
-  const source = `cap Exc { \`raise\`: (String) -> return String }
+  const source = `cap Exc { \`raise\`: {Abort} (String) -> return String }
 cap Log { \`log\`: (String) -> return () }
 fn main (): return String := with { {c25: Exc, c26: Log} = handler[String] { Exc { \`raise\`: fn(error: String): return String := abort error }, Log { \`log\`: fn(message: String): return () := let _ = drop message in return () } } } in let _ = perform c26\`log\`(\`before\`) in perform c25\`raise\`(\`boom\`)`;
   assert.equal(await run(source), "boom");

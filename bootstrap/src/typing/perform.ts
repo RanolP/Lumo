@@ -1,4 +1,4 @@
-import type { BundleTypeEntry, CapabilityInstance, EffectReference } from "#src/syntax.ts";
+import type { CapabilityInstance, EffectReference, OperationEntry } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, FunctionType, Of } from "#src/typing/elaboration.ts";
 import { atAvailableEffects, checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
@@ -15,7 +15,7 @@ interface Performed {
   readonly capability: string;
   readonly instance: CapabilityInstance;
   readonly viaVariable: boolean;
-  readonly entries: readonly BundleTypeEntry[];
+  readonly entries: readonly OperationEntry[];
 }
 
 const performedCapability = (expression: Of<"perform">, context: CheckContext, environment: Environment): Performed => {

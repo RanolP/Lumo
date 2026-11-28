@@ -1,12 +1,12 @@
-import type { BundleEntry, BundleTypeEntry, CapabilityInstance, EffectReference, HandlerCapability, Type } from "#src/syntax.ts";
-import type { Checker, ComputRule, Elaborated, Site } from "#src/typing/elaboration.ts";
+import type { BundleEntry, CapabilityInstance, EffectReference, HandlerCapability, OperationEntry, Type } from "#src/syntax.ts";
+import type { Checker, ComputRule, Elaborated, FunctionType, Site } from "#src/typing/elaboration.ts";
 import type { TypedBundleEntry, TypedHandlerCapability } from "#src/typing/typed.ts";
+import { abortSite, enterClause, handlerCaptures, requireNonAborting } from "#src/typing/clause.ts";
 import { capabilityOperations, validateType } from "#src/types/validate.ts";
 import { clauseEvidence, distinctBlocks, positioned, requiredBeyondOperation, requiredKeys } from "#src/typing/handler-evidence.ts";
 import { collect, typeScope } from "#src/typing/elaboration.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
 import { effectIdentity, inCapabilityOrder, isComputation, normalize } from "#src/types/normalize.ts";
-import { enterClause, handlerCaptures } from "#src/typing/clause.ts";
 import { fail } from "#src/diagnostic.ts";
 import { operationAssignable } from "#src/types/equivalence.ts";
 
@@ -20,27 +20,36 @@ interface WithRequired<Part> {
 interface ClauseScene {
   readonly instance: CapabilityInstance;
   readonly capability: string;
-  readonly declared: readonly BundleTypeEntry[];
+  readonly declared: readonly OperationEntry[];
   readonly site: Site;
 }
 
 // The operation a clause implements; a clause is written as a function expression.
-const clauseOperation = (entry: BundleEntry, scene: ClauseScene): BundleTypeEntry => {
+const clauseOperation = (entry: BundleEntry, scene: ClauseScene): OperationEntry => {
   if (entry.value.kind !== "function") {fail(entry.loc, "handler entries must be function expressions");}
   const operation = scene.declared.find(({ tag }) => tag === entry.tag);
   if (operation === undefined) {fail(entry.loc, `capability '${scene.capability}' has no operation '${entry.tag}'`);}
   return operation;
 };
 
+// The clause's type and the operation's, both normalized to function types, once the clause fits the operation.
+const clauseTypes = (entry: BundleEntry, scene: { readonly written: Type; readonly operation: OperationEntry; readonly aliases: Checker["environment"]["aliases"] }): { readonly clause: FunctionType; readonly operation: FunctionType } => {
+  const clause = normalize(scene.aliases, scene.written);
+  const operation = normalize(scene.aliases, scene.operation.type);
+  if (clause.kind !== "function" || operation.kind !== "function" || !operationAssignable(scene.aliases, clause, operation)) {
+    fail(entry.loc, `handler clause type mismatch: expected ${describe(scene.operation.type)}, found ${describe(scene.written)}`);
+  }
+  return { clause, operation };
+};
+
 const elaborateClause = (entry: BundleEntry, scene: ClauseScene, checker: Checker): Elaborated<WithRequired<TypedBundleEntry>> => {
   const { aliases } = checker.environment;
-  const expectedOperation = clauseOperation(entry, scene);
-  const value = checker.comput(entry.value, scene.site);
-  const clause = normalize(aliases, value.term.type);
-  const operation = normalize(aliases, expectedOperation.type);
-  if (clause.kind !== "function" || operation.kind !== "function" || !operationAssignable(aliases, clause, operation)) {
-    fail(entry.loc, `handler clause type mismatch: expected ${describe(expectedOperation.type)}, found ${describe(value.term.type)}`);
-  }
+  const expected = clauseOperation(entry, scene);
+  const name = `${scene.capability}\`${entry.tag}\``;
+  const site = abortSite(scene.site, expected, name);
+  const value = checker.comput(entry.value, site);
+  const { clause, operation } = clauseTypes(entry, { written: value.term.type, operation: expected, aliases });
+  requireNonAborting(clause.effects, { operation: expected, name, captured: handlerCaptures(entry.value, site.context), context: site.context, environment: checker.environment, loc: entry.loc });
   return { term: { part: { ...entry, value: value.term, clauseEvidence: clauseEvidence(value.term, entry.tag, { instance: scene.instance, environment: checker.environment }) }, required: requiredBeyondOperation(clause, operation, { aliases, loc: entry.loc }) }, demand: value.demand };
 };
 
