@@ -24,7 +24,11 @@
 
   문자열은 interpolation을 지원한다.
 
-  미정: interpolation 표기. 후보는 `${…}`와 `\(…)`다.
+  interpolation은 `#(…)`로 쓴다. `"…"` 안에서 글자 `#`는 `\#`로 escape한다.
+
+  raw string은 `r` 없이 `#"…"#`, `##"…"##`처럼 `#`로 감싼다. 구분자의 `#`가 n개면 interpolation은 `#`를 n+1개 쓴다: `#"…##(x)…"#`, `##"…###(x)…"##`. 접두사 UDL과 함께 쓸 수 있다. 예: `regex#"…"#`
+
+  raw string 안에서는 `\n` 같은 escape를 처리하지 않는다.
 
   미정: 다른 값의 표현.
 
