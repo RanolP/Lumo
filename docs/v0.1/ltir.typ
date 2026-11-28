@@ -19,9 +19,9 @@
 / SSA 이름: 값 이름은 범위 안에서 다시 바인딩할 수 없다. 서로 다른 형제 범위(예: `match`의 두 branch)에서는 같은 이름을 다시 쓸 수 있다.
 / abort: effectful call, `perform`, `force`가 abort하면 그 지점에 남아 있는 모든 소비 의무의 값을 drop한 뒤 abort를 바깥으로 전파한다.
 
-  abort는 builtin cap `Abort[R]`이다(Koka의 `exn`과 같은 방식). cap 선언은 operation마다 그 handler 절이 `Abort`를 받는지 밝힌다. 받는 operation을 perform하는 계산은 돌아오지 않을 수 있고, 이는 effect 집합을 따라 전파된다. `{Abort}` operation이 있는 cap의 capability 변수를 capture한 계산도 abort를 쓰는 계산이다. 표시가 없는 operation의 절은 abort할 수 없고, abort하는 operation도 perform할 수 없다. 예: 할당기의 free.
+  abort는 builtin cap `Abort[R]`이다(Koka의 `exn`과 같은 방식). cap 선언은 operation마다 그 handler 절이 `Abort`를 받는지 operation 타입을 `fn`과 `fn!`로 나눠 적어 밝힌다. 받는 operation을 perform하는 계산은 돌아오지 않을 수 있고, 이는 effect 집합을 따라 전파된다. `fn!` operation이 있는 cap의 capability 변수를 capture한 계산도 abort를 쓰는 계산이다. 표시가 없는 operation의 절은 abort할 수 없고, abort하는 operation도 perform할 수 없다. 예: 할당기의 free.
 
-  표시는 operation의 effect 집합에 `Abort`를 적는다: #raw("cap Exc { `raise`: {Abort} (String) -> return ! }"). 이 `Abort`는 perform하는 쪽이 대지 않는다. 이는 operation의 effect 집합을 perform하는 쪽이 댄다는 규칙의 예외다. 절은 `with`가 주는 `Abort[R]`을 받는다. 계산이 돌아오지 않을 수 있는지는 그 effect 집합에 든 cap의 선언에서 정해진다.
+  표시는 operation 타입을 `fn!`로 쓴다: #raw("cap Exc { `raise`: fn! (String) -> return ! }"). `Abort`는 effect 집합에 적지 않는다. 절은 `with`가 주는 `Abort[R]`을 받는다. 계산이 돌아오지 않을 수 있는지는 그 effect 집합에 든 cap의 선언에서 정해진다. abort할 수 있는 함수 타입은 `fn!`, thunk 타입은 `thunk!`로 쓴다.
 
   미정: 이 규칙에 맞춰 operation의 abort(`perform`)와 handler 절 abort의 locality를 다룬 기존 문단을 정리하는 일.
 / effect: LTIR은 Call-by-Push-Value를 기반으로 Capability Passing Style의 Algebraic Effect를 지원한다.
@@ -74,7 +74,7 @@
 
   `fn main`의 요구는 runtime이 채운다. IO 같은 effect는 runtime이 제공한다.
 
-  runtime이 주는 IO 같은 effect는 runtime이 cap으로 주입한다(예: #raw("cap Console { `print`: (String) -> return () }")). 어떤 cap을 주는지는 stdlib이 정하며 stdlib은 unstable이다.
+  runtime이 주는 IO 같은 effect는 runtime이 cap으로 주입한다(예: #raw("cap Console { `print`: fn (String) -> return () }")). 어떤 cap을 주는지는 stdlib이 정하며 stdlib은 unstable이다.
 
   함수는 다음과 같이 표기한다.
 
@@ -115,13 +115,13 @@
 
 == 타입
 
-/ 함수 타입: 함수 타입은 `(X, Y) -> Z`로 쓴다.
+/ 함수 타입: 함수 타입은 `fn (X, Y) -> Z`로 쓴다. abort할 수 있는 함수 타입은 `fn! (X, Y) -> Z`로 쓴다.
 
-  반환 자리 `Z`는 계산 타입이다. 예: `(X, Y) -> return Z`
+  반환 자리 `Z`는 계산 타입이다. 예: `fn (X, Y) -> return Z`
 
-  타입 인자는 `forall X, Y, Z.`로 쓰고, `.`으로 함수 타입과 구분한다: `forall X, Y, Z. (X, Y) -> Z`
+  타입 인자는 `forall X, Y, Z.`로 쓰고, `.`으로 함수 타입과 구분한다: `forall X, Y, Z. fn (X, Y) -> Z`
 
-  함수 타입도 effect 집합을 가진다: `forall A. { eff… } (X) -> Z`
+  함수 타입도 effect 집합을 가진다: `forall A. fn { eff… } (X) -> Z`
 / kind: 타입 인자의 kind는 기본적으로 `*`이며, 명시할 수 있다.
 
   다인자 kind는 `* -> * -> *`처럼 쓴다.
@@ -136,19 +136,19 @@
 / cap: capability는 최상위에서 `cap`으로 선언한다. 본문에는 번들 타입처럼 operation의 타입만 `tag: 타입`으로 적는다.
 
   ```
-  cap Log { `log`: (String) -> return () }
-  cap Exc { `raise`: (String) -> return ! }
+  cap Log { `log`: fn (String) -> return () }
+  cap Exc { `raise`: fn! (String) -> return ! }
   ```
 
   cap 선언의 operation 타입은 effect 집합을 가질 수 있다. 집합에는 구체 cap을 적는다. operation의 effect 집합은 perform하는 쪽이 댄다. `perform Ask`ask`()`는 그 effect들을 perform 자리에서 쓸 수 있어야 하고, 검사는 함수 호출처럼 정적으로 한다.
 
   ```
-  cap Ask { `ask`: {Console} () -> return String }
-  type Cb[A] = (A) -> return ()
-  cap Each[Item] { `each`: (f: Cb[Item]) -> return () }
+  cap Ask { `ask`: fn {Console} () -> return String }
+  type Cb[A] = fn (A) -> return ()
+  cap Each[Item] { `each`: fn (f: Cb[Item]) -> return () }
   ```
 
-  cap 선언은 타입 매개변수를 받는다: #raw("cap Raise[E] { `raise`: (E) -> return ! }")
+  cap 선언은 타입 매개변수를 받는다: #raw("cap Raise[E] { `raise`: fn! (E) -> return ! }")
 
   cap을 쓰는 자리마다 타입 인자를 적는다. effect 집합은 `{Raise[String]}`, handler 타입은 `for Raise[String]`, 이름 있는 capability 매개변수는 `e: Raise[String]`, perform은 #raw("perform Raise[String]`raise`(e)")로 쓴다. LTIR은 타입 인자를 추론하지 않으므로, 타입 인자를 빼면 타입 오류다.
 
@@ -171,7 +171,7 @@
 
   `import`는 plain bundle이다.
 
-  모듈 경로는 `import`의 operation 이름으로 적는다: #raw("import`sys.io`()"). 따라서 `import`의 타입은 #raw("{ `sys.io`: () -> return thunk IoBundle, … }")처럼 정해진다.
+  모듈 경로는 `import`의 operation 이름으로 적는다: #raw("import`sys.io`()"). 따라서 `import`의 타입은 #raw("{ `sys.io`: fn () -> return thunk IoBundle, … }")처럼 정해진다.
 
   모듈이 내보내는 타입은 `import`로 받지 않고, 모듈 경로를 붙인 전역 이름으로 가리킨다: `sys.io#IoError`
 
@@ -188,7 +188,7 @@
   사용자가 적는 매개변수로는 scope를 받지 않는다.
 
   컴파일러가 scope마다 내부 id를 주고, 진단과 타입 출력은 이를 `@1`, `@2`, …로 보인다. 사용자는 scope id를 적지 않고, `at {c}`는 capability 변수로 scope를 가리킨다.
-/ thunk: `thunk R`는 값이다. `R`은 계산 타입이다. 예: `thunk ({y: Yield} () -> return ())`
+/ thunk: `thunk R`는 값이다. `R`은 계산 타입이다. 예: `thunk (fn {y: Yield} () -> return ())`. abort할 수 있는 thunk는 `thunk! return T`로 쓴다. `thunk!`는 `return T`에만 쓰고, 함수를 담은 thunk는 `thunk fn! …`로 쓴다.
 
   thunk 타입과, thunk에 든 함수·handler·번들 타입의 effect 집합에는 모든 항목을 `이름: Cap`으로 명시해 적는다. 짧은 형 `{Log}`는 적을 수 없다. 비면 `thunk R`로 쓴다. 요구 effect가 있는 handler와 이름 없는 요구를 가진 fn은 그 요구를 이름 있는 매개변수로 적을 때만 thunk로 만들 수 있다.
 
@@ -218,7 +218,7 @@
 
   계산 매개변수의 타입은 effect 집합을 가질 수 있고, 그 자리가 요구 자리다. 인자 계산은 그 타입에 맞는지 인자를 적은 자리에서 검사한다. 계산 매개변수의 타입에는 capture 집합을 적지 않는다.
 
-  예: `fn map [A, B] (xs: List[A], f: (A) -> return B): return List[B] := …`
+  예: `fn map [A, B] (xs: List[A], f: fn (A) -> return B): return List[B] := …`
 
   저장하거나 반환할 계산은 thunk로 받는다.
 / return: `return Ty_V`는 값 `Ty_V`를 반환하는 계산의 타입이다. `return x`의 타입이다.
@@ -294,15 +294,15 @@
     예:
 
     ```
-    cap Log { `log`: (String) -> return () }
-    cap Exc { `raise`: (String) -> return ! }
+    cap Log { `log`: fn (String) -> return () }
+    cap Exc { `raise`: fn! (String) -> return ! }
 
     fn traceableError {log: Log} (): handler[String] for Exc at {log} :=
       handler[String] {
         Exc { `raise`: fn (e: String): return String := let _ = perform log`log`(e) in abort e }
       }
 
-    cap Console { `print`: (String) -> return () }
+    cap Console { `print`: fn (String) -> return () }
 
     fn check {Exc} (s: String): return () := perform Exc`raise`(s)
 
