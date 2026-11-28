@@ -1,0 +1,91 @@
+import type { EnumDefinition, FunctionType, Mode, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { Loc } from "#src/lumo/syntax-error.ts";
+import { modeOf } from "#src/lumo/typing/types.ts";
+
+export interface Binding {
+  readonly kind: "function" | "parameter" | "local" | "pattern";
+  readonly name: string;
+  readonly type: Type;
+  readonly loc: Loc;
+}
+export interface Argument {
+  readonly expression: Expression;
+  readonly slotType: Type;
+  readonly slotMode: Mode;
+}
+export type Pattern = { readonly loc: Loc; readonly type: Type } & (
+  | { readonly kind: "wildcard" }
+  | { readonly kind: "binding"; readonly binding: Binding }
+  | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Pattern[] });
+export type Statement = { readonly loc: Loc } & (
+  | { readonly kind: "let"; readonly binding: Binding; readonly value: Expression; readonly slotMode: "computation" }
+  | { readonly kind: "expressionStatement"; readonly expression: Expression });
+export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode: Mode } & (
+  | { readonly kind: "integer"; readonly text: string }
+  | { readonly kind: "unit" }
+  | { readonly kind: "reference"; readonly binding: Binding }
+  | { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined }
+  | { readonly kind: "closure"; readonly signature: FunctionType; readonly parameters: readonly Binding[]; readonly body: Expression }
+  | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[] }
+  | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[] }
+  | { readonly kind: "add"; readonly left: Expression; readonly right: Expression }
+  | { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly { readonly loc: Loc; readonly pattern: Pattern; readonly body: Expression; readonly slotMode: "computation" }[] });
+export interface ElaboratedFunction {
+  readonly kind: "function";
+  readonly binding: Binding;
+  readonly signature: FunctionType;
+  readonly parameters: readonly Binding[];
+  readonly body: Expression;
+  readonly bodySlotMode: "computation";
+  readonly loc: Loc;
+}
+export interface ElaboratedModule {
+  readonly kind: "module";
+  readonly loc: Loc;
+  readonly enums: readonly EnumDefinition[];
+  readonly functions: readonly ElaboratedFunction[];
+}
+
+export const TreeResolver = class {
+  private readonly inference: Readonly<InstanceType<typeof TypeInference>>;
+  private readonly resolvedBindings = new Map<Binding, Binding>();
+  public constructor(inference: Readonly<InstanceType<typeof TypeInference>>) { this.inference = inference; }
+  public binding(binding: Binding): Binding {
+    const existing = this.resolvedBindings.get(binding);
+    if (existing !== undefined) { return existing; }
+    const resolved = { ...binding, type: this.inference.resolve(binding.type) };
+    this.resolvedBindings.set(binding, resolved);
+    return resolved;
+  }
+
+  public expression(expression: Expression): Expression {
+    const type = this.inference.resolve(expression.type);
+    return { ...this.contents(expression), type, mode: modeOf(type) };
+  }
+  private argument(arg: Argument): Argument {
+    const slotType = this.inference.resolve(arg.slotType);
+    return { expression: this.expression(arg.expression), slotType, slotMode: modeOf(slotType) };
+  }
+  private contents(expression: Expression): Expression {
+    switch (expression.kind) {
+      case "integer": case "unit": case "reference": { return expression.kind === "reference" ? { ...expression, binding: this.binding(expression.binding) } : expression; }
+      case "add": { return { ...expression, left: this.expression(expression.left), right: this.expression(expression.right) }; }
+      case "call": { return { ...expression, callee: this.expression(expression.callee), arguments: expression.arguments.map((arg) => this.argument(arg)), typeArguments: expression.typeArguments.map((type) => this.inference.resolve(type)) }; }
+      case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }
+      case "block": { return { ...expression, statements: expression.statements.map((statement) => statement.kind === "let" ? { ...statement, binding: this.binding(statement.binding), value: this.expression(statement.value) } : { ...statement, expression: this.expression(statement.expression) }), result: expression.result === undefined ? undefined : this.expression(expression.result) }; }
+      case "closure": { return { ...expression, parameters: expression.parameters.map((parameter) => this.binding(parameter)), body: this.expression(expression.body) }; }
+      case "match": { return { ...expression, subject: this.expression(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, pattern: this.finishPattern(arm.pattern), body: this.expression(arm.body) })) }; }
+      default: { const exhaustive: never = expression; return exhaustive; }
+    }
+  }
+
+  private finishPattern(pattern: Pattern): Pattern {
+    const type = this.inference.resolve(pattern.type);
+    switch (pattern.kind) {
+      case "wildcard": { return { ...pattern, type }; }
+      case "binding": { return { ...pattern, type, binding: this.binding(pattern.binding) }; }
+      case "variant": { return { ...pattern, type, fields: pattern.fields.map((field) => this.finishPattern(field)) }; }
+      default: { const exhaustive: never = pattern; return exhaustive; }
+    }
+  }
+};

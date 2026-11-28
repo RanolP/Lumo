@@ -1,0 +1,169 @@
+import type { Loc } from "#src/lumo/syntax-error.ts";
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
+
+const computationType = (type: Type): FunctionType => {
+  if (type.kind !== "function") { throw new Error("substitution changed a computation type"); }
+  return type;
+};
+const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Type): Type => {
+  switch (type.kind) {
+    case "parameter": { return replace(type); }
+    case "enum": { return { ...type, arguments: type.arguments.map((argument) => mapTypeParameters(argument, replace)) }; }
+    case "function": { return { ...type, parameters: type.parameters.map((parameter) => mapTypeParameters(parameter, replace)), effects: type.effects.map((effect) => mapTypeParameters(effect, replace)), result: mapTypeParameters(type.result, replace) }; }
+    case "box": { return { kind: "box", type: computationType(mapTypeParameters(type.type, replace)) }; }
+    case "integer": case "unit": { return type; }
+    default: { const exhaustive: never = type; return exhaustive; }
+  }
+};
+
+export const integerNames = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"] as const;
+export interface IntegerType { readonly kind: "integer"; readonly name: typeof integerNames[number] }
+export type Mode = "value" | "computation";
+export interface TypeParameter { readonly kind: "parameter"; readonly name: string; readonly loc: Loc }
+export interface FunctionType {
+  readonly kind: "function";
+  readonly typeParameters: readonly TypeParameter[];
+  readonly parameters: readonly Type[];
+  readonly effects: readonly Type[];
+  readonly result: Type;
+}
+export interface EnumDefinition {
+  readonly name: string;
+  readonly loc: Loc;
+  readonly typeParameters: readonly TypeParameter[];
+  readonly variants: readonly VariantDefinition[];
+}
+export interface VariantDefinition {
+  readonly name: string;
+  readonly loc: Loc;
+  readonly style: "unitFields" | "positionalFields" | "namedFields";
+  readonly fields: readonly { readonly name: string | undefined; readonly type: Type; readonly loc: Loc }[];
+}
+export type Type = IntegerType | { readonly kind: "unit" } | TypeParameter
+  | { readonly kind: "enum"; readonly definition: EnumDefinition; readonly arguments: readonly Type[] }
+  | FunctionType | { readonly kind: "box"; readonly type: FunctionType };
+
+export const modeOf = (type: Type): Mode => type.kind === "function" ? "computation" : "value";
+export const integerType = (name: string): IntegerType | undefined => {
+  const found = integerNames.find((candidate) => candidate === name);
+  return found === undefined ? undefined : { kind: "integer", name: found };
+};
+export const typeName = (type: Type): string => {
+  switch (type.kind) {
+    case "integer": case "parameter": { return type.name; }
+    case "unit": { return "()"; }
+    case "enum": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
+    case "box": { return `box ${typeName(type.type)}`; }
+    case "function": { return `fn(${type.parameters.map(typeName).join(", ")}) -> ${typeName(type.result)}`; }
+    default: { const exhaustive: never = type; return exhaustive; }
+  }
+};
+export const substitute = (type: Type, substitutions: Readonly<ReadonlyMap<TypeParameter, Type>>): Type => mapTypeParameters(type, (parameter) => substitutions.get(parameter) ?? parameter);
+export const fail = (loc: Loc, message: string): never => { throw new LumoSyntaxError(loc, message); };
+export const valueTypeArgument = (type: Type, loc: Loc): Type => {
+  if (type.kind === "function") { fail(loc, "a computation type argument needs box"); }
+  return type;
+};
+export const TypeInference = class {
+  private readonly substitutions = new Map<TypeParameter, Type>();
+  private readonly flexible = new Set<TypeParameter>();
+  private readonly literals = new Set<TypeParameter>();
+
+  public resolve(type: Type): Type {
+    return mapTypeParameters(type, (parameter) => {
+      const replacement = this.substitutions.get(parameter);
+      return replacement === undefined ? parameter : this.resolve(replacement);
+    });
+  }
+  public literal(loc: Loc): TypeParameter {
+    const parameter: TypeParameter = { kind: "parameter", name: "integer literal", loc };
+    this.flexible.add(parameter);
+    this.literals.add(parameter);
+    return parameter;
+  }
+  public requireInteger(type: Type, loc: Loc): void {
+    const resolved = this.resolve(type);
+    if (resolved.kind !== "integer" && ![...this.literals].some((literal) => this.resolve(literal) === resolved)) { fail(loc, "+ requires two operands of the same integer type"); }
+  }
+  public instantiate(parameters: readonly TypeParameter[], loc: Loc): Readonly<ReadonlyMap<TypeParameter, Type>> {
+    return new Map(parameters.map((parameter) => {
+      const fresh: TypeParameter = { kind: "parameter", name: parameter.name, loc };
+      this.flexible.add(fresh);
+      return [parameter, fresh];
+    }));
+  }
+  public complete(defaultInteger: IntegerType): void {
+    for (const literal of this.literals) {
+      const resolved = this.resolve(literal);
+      if (resolved.kind === "parameter" && this.flexible.has(resolved)) { this.assign(resolved, defaultInteger, literal.loc); }
+      else if (resolved.kind !== "integer") { fail(literal.loc, `integer literal requires an integer type, got ${typeName(resolved)}`); }
+    }
+    for (const parameter of this.flexible) {
+      const resolved = this.resolve(parameter);
+      if (resolved.kind === "parameter" && this.flexible.has(resolved)) { fail(parameter.loc, `cannot infer type argument ${parameter.name}; unconstrained type arguments are not yet specified`); }
+    }
+  }
+  public compatible(expected: Type, actual: Type, loc: Loc): void {
+    const slot = this.resolve(expected);
+    const value = this.resolve(actual);
+    if (slot.kind === "box" && value.kind === "function") { this.unify(slot.type, value, loc); }
+    else if (slot.kind === "function" && value.kind === "box") { this.unify(slot, value.type, loc); }
+    else { this.unify(slot, value, loc); }
+  }
+  public unify(left: Type, right: Type, loc: Loc): void {
+    const expected = this.resolve(left);
+    const actual = this.resolve(right);
+    if (expected === actual || this.equal(expected, actual)) { return; }
+    if (expected.kind === "parameter" && this.flexible.has(expected)) { this.assign(expected, actual, loc); }
+    else if (actual.kind === "parameter" && this.flexible.has(actual)) { this.assign(actual, expected, loc); }
+    else { this.unifyStructure(expected, actual, loc); }
+  }
+  private assign(parameter: TypeParameter, type: Type, loc: Loc): void {
+    if (this.occurs(parameter, type)) { fail(loc, "recursive type argument inference is not yet specified"); }
+    this.substitutions.set(parameter, valueTypeArgument(type, loc));
+  }
+  private unifyStructure(expected: Type, actual: Type, loc: Loc): void {
+    if (expected.kind === "box" && actual.kind === "box") { this.unify(expected.type, actual.type, loc); }
+    else if (expected.kind === "enum" && actual.kind === "enum" && expected.definition === actual.definition) { this.unifyList(expected.arguments, actual.arguments, loc); }
+    else if (expected.kind === "function" && actual.kind === "function") { this.unifyFunctions(expected, actual, loc); }
+    else { fail(loc, `type mismatch: expected ${typeName(expected)}, got ${typeName(actual)}`); }
+  }
+  private unifyList(expected: readonly Type[], actual: readonly Type[], loc: Loc): void {
+    if (expected.length !== actual.length) { fail(loc, "type arity mismatch"); }
+    for (const [index, type] of expected.entries()) { this.unify(type, actual[index], loc); }
+  }
+  private unifyFunctions(expected: FunctionType, actual: FunctionType, loc: Loc): void {
+    if (expected.typeParameters.length !== actual.typeParameters.length) { fail(loc, "function type parameter arity mismatch"); }
+    const renamed = substitute(actual, new Map(actual.typeParameters.map((parameter, index) => [parameter, expected.typeParameters[index]])));
+    if (renamed.kind !== "function") { throw new Error("function substitution invariant"); }
+    this.unifyList(expected.parameters, renamed.parameters, loc);
+    this.unify(expected.result, renamed.result, loc);
+    if (!this.sameEffects(expected.effects, renamed.effects)) { fail(loc, "function effect types differ; effect subtyping is not yet specified"); }
+  }
+  public sameEffects(expected: readonly Type[], actual: readonly Type[]): boolean {
+    return expected.every((effect) => actual.some((other) => this.equal(effect, other))) && actual.every((effect) => expected.some((other) => this.equal(effect, other)));
+  }
+  public equal(left: Type, right: Type): boolean {
+    const expected = this.resolve(left);
+    const actual = this.resolve(right);
+    switch (expected.kind) {
+      case "unit": { return actual.kind === "unit"; }
+      case "integer": { return actual.kind === "integer" && expected.name === actual.name; }
+      case "enum": { return actual.kind === "enum" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
+      case "box": { return actual.kind === "box" && this.equal(expected.type, actual.type); }
+      case "parameter": case "function": { return expected === actual; }
+      default: { const exhaustive: never = expected; return exhaustive; }
+    }
+  }
+  private occurs(parameter: TypeParameter, type: Type): boolean {
+    const resolved = this.resolve(type);
+    switch (resolved.kind) {
+      case "parameter": { return resolved === parameter; }
+      case "enum": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
+      case "box": { return this.occurs(parameter, resolved.type); }
+      case "function": { return [...resolved.parameters, ...resolved.effects, resolved.result].some((part) => this.occurs(parameter, part)); }
+      case "integer": case "unit": { return false; }
+      default: { const exhaustive: never = resolved; return exhaustive; }
+    }
+  }
+};

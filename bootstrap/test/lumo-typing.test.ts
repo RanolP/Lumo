@@ -1,0 +1,231 @@
+import type { ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
+import type { FunctionType, TypeParameter } from "#src/lumo/typing/types.ts";
+import { TypeInference, substitute, typeName } from "#src/lumo/typing/types.ts";
+import assert from "node:assert/strict";
+import { elaborate } from "#src/lumo/typing/elaborate.ts";
+import { parse } from "#src/lumo/parse.ts";
+import { test } from "node:test";
+
+const check = (source: string): ElaboratedModule => elaborate(parse(source), { defaultInteger: { kind: "integer", name: "i32" } });
+const body = (source: string): Expression => check(source).functions.at(-1)?.body ?? assert.fail("expected a function");
+const rejects = (source: string, message: Readonly<RegExp>): void => {
+  assert.throws(() => check(source), { name: "LumoSyntaxError", message: new RegExp(`^\\d+:\\d+:.*${message.source}`, message.flags) });
+};
+
+await test("box i32 is rejected at its line and column", () => {
+  assert.throws(() => check("\nfn bad(x: box i32) = ()"), { message: "2:11: box requires a computation type, got i32", loc: { line: 2, column: 11 } });
+});
+await test("register(double) retains computation in a value slot", () => {
+  const expression = body("fn double() = () fn register(cb: box fn()) = () fn run() = register(double)");
+  assert.equal(expression.kind, "call");
+  assert.equal(expression.arguments[0].expression.mode, "computation");
+  assert.equal(expression.arguments[0].slotMode, "value");
+  assert.equal(expression.arguments[0].slotType.kind, "box");
+});
+await test("map(xs, double) retains computation in a computation slot", () => {
+  const expression = body("enum List[T] { .nil, .cons(T, List[T]) } fn double(x: i32): i32 = x + x fn map(xs: List[i32], f: fn(i32) -> i32) = () fn run(xs: List[i32]) = map(xs, double)");
+  assert.equal(expression.kind, "call");
+  assert.equal(expression.arguments[1].expression.mode, "computation");
+  assert.equal(expression.arguments[1].slotMode, "computation");
+});
+await test("an annotated integer literal takes its slot type", () => {
+  const expression = body("fn run(): u16 = { let x: u16 = 1; x }");
+  assert.equal(expression.kind, "block");
+  assert.equal(typeName(expression.type), "u16");
+  const [statement] = expression.statements;
+  assert.equal(statement.kind, "let");
+  assert.equal(typeName(statement.value.type), "u16");
+});
+await test("integer assignment never converts implicitly", () => {
+  rejects("fn run() = { let a: u8 = 1; let b: u16 = a; }", /expected u16, got u8/u);
+});
+await test("addition rejects mixed integer operands", () => {
+  rejects("fn run(): u8 = { let a: u8 = 1; let b: u16 = 2; a + b }", /expected u8, got u16/u);
+});
+await test("a literal without a slot uses the configured default integer", () => {
+  const expression = elaborate(parse("fn run() = { let x = 1; }"), { defaultInteger: { kind: "integer", name: "u64" } }).functions[0].body;
+  assert.equal(expression.kind, "block");
+  const [statement] = expression.statements;
+  assert.equal(statement.kind, "let");
+  assert.equal(typeName(statement.value.type), "u64");
+});
+await test("generic id instantiates its result from 1u8", () => {
+  const expression = body("fn id[T](x: T): T = x fn run(): u8 = id(1u8)");
+  assert.equal(expression.kind, "call");
+  assert.equal(typeName(expression.type), "u8");
+  assert.deepEqual(expression.typeArguments.map(typeName), ["u8"]);
+});
+await test("nested recursive patterns report a missing example", () => {
+  rejects("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = xs match { List.nil => (), List.cons(_, List.nil) => () }", /missing case: List\.cons\(_, List\.cons\(_, _\)\)/u);
+});
+await test("nested recursive patterns cover all lists", () => {
+  check("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = xs match { List.nil => (), List.cons(_, List.nil) => (), List.cons(_, List.cons(_, _)) => () }");
+});
+await test("named patterns support field patterns and rest in any order", () => {
+  check("enum Option { .none, .some(i32) } enum Shape { .rect { w: Option, h: i32 } } fn run(s: Shape): i32 = s match { Shape.rect { w: Option.some(x), .. } => x, Shape.rect { h, w: Option.none } => h }");
+});
+await test("an effectful call requires its enclosing effect", () => {
+  rejects("enum Log {} fn log{Log}() = () fn run() = log()", /requires unnamed effect \{Log\}/u);
+  check("enum Log {} fn log{Log}() = () fn run{Log}() = log()");
+});
+await test("UFCS reports its deferred declaration rule", () => {
+  rejects("fn run(a: u8, b: u8) = a.f(b)", /type-associated functions are not yet specified/u);
+});
+await test("sequential lets shadow earlier lets and params with distinct resolved bindings", () => {
+  const module = check("fn run(x: u8): u16 = { let before = x; let x: u16 = 1; let x: u16 = x + 1; { let x: u16 = x + 1; x } }");
+  const [fn] = module.functions;
+  assert.equal(fn.body.kind, "block");
+  const [before, first, second] = fn.body.statements;
+  assert.ok(before.kind === "let" && before.value.kind === "reference");
+  assert.ok(first.kind === "let" && second.kind === "let");
+  assert.ok(second.value.kind === "add" && second.value.left.kind === "reference");
+  assert.equal(before.value.binding, fn.parameters[0]);
+  assert.equal(second.value.left.binding, first.binding);
+  assert.notEqual(first.binding, second.binding);
+});
+await test("named construction orders fields by the definition for lowering", () => {
+  const expression = body("enum Pair { .p { a: u8, b: u16 } } fn run(): Pair = Pair.p { b: 2, a: 1 }");
+  assert.equal(expression.kind, "variant");
+  assert.deepEqual(expression.fields.map((field) => typeName(field.expression.type)), ["u8", "u16"]);
+});
+await test("boxed callbacks can be called and passed to computation slots", () => {
+  check("fn consume(f: fn()) = f() fn run(cb: box fn()) = { cb(); consume(cb) }");
+});
+await test("closures retain their typed parameters and capture bindings", () => {
+  check("fn consume(f: fn(i32) -> i32) = () fn run(x: i32) = consume(fn(y: i32): i32 = x + y)");
+});
+await test("recursive and mutually recursive signatures resolve before bodies", () => {
+  check("enum A { .a(B) } enum B { .end, .b(A) } fn first(x: u8): u8 = second(x) fn second(x: u8): u8 = first(x)");
+});
+await test("generic constructors infer from context and their fields", () => {
+  check("enum Option[T] { .none, .some(T) } fn run(): Option[u8] = Option.some(1)");
+  check("enum Option[T] { .none, .some(T) } fn run(): Option[u8] = Option.none");
+});
+await test("generic literals use concrete constraints from another argument", () => {
+  check("fn choose[T](a: T, b: T): T = a fn run(): u8 = choose(1, 2u8)");
+});
+await test("positional rest patterns and redundant arms are accepted", () => {
+  check("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = xs match { List.nil => (), List.cons(x, ..) => (), _ => () }");
+});
+await test("omitted results are unit and signatures are checked", () => {
+  rejects("fn run() = 1", /integer literal requires an integer type/u);
+  rejects("fn run(x: u8): u16 = x", /expected u16, got u8/u);
+});
+await Promise.all(([
+  ["top-level names", "enum A {} fn A() = ()", /duplicate top-level/u],
+  ["variants", "enum A { .a, .a }", /duplicate variant/u],
+  ["params", "fn run(x: u8, x: u8) = ()", /duplicate parameter/u],
+  ["type params", "fn run[T, T]() = ()", /duplicate type parameter/u],
+  ["names", "fn run() = missing", /unknown name/u],
+  ["types", "fn run(x: Missing) = ()", /unknown type/u],
+  ["variants lookup", "enum A { .a } fn run(): A = A.b", /unknown variant/u],
+  ["call arity", "fn f(x: u8) = () fn run() = f()", /wrong arity/u],
+  ["type arity", "enum A[T] { .a(T) } fn run(x: A) = ()", /wrong type arity/u],
+  ["unknown fields", "enum A { .a { x: u8 } } fn run(): A = A.a { y: 1 }", /unknown field/u],
+  ["missing fields", "enum A { .a { x: u8 } } fn run(): A = A.a {}", /missing named fields/u],
+  ["duplicate fields", "enum A { .a { x: u8 } } fn run(): A = A.a { x: 1, x: 2 }", /duplicate field/u],
+  ["missing pattern fields", "enum A { .a { x: u8 } } fn run(x: A) = x match { A.a {} => () }", /missing named fields/u],
+  ["arrays", "fn run(x: [u8; 1]) = ()", /not yet supported in elaboration/u],
+  ["strings", 'fn run() = { "hello"; }', /not yet supported in elaboration/u],
+  ["projections", "fn run(x: A.B) = ()", /not yet supported in elaboration/u],
+  ["data computations", "enum A { .a(fn()) }", /requires box/u],
+  ["unconstrained generics", "enum Option[T] { .none } fn run() = { let x = Option.none; }", /cannot infer type argument/u],
+] as const).map(async ([name, source, message]: readonly [string, string, Readonly<RegExp>]) => { await test(`located errors for ${name}`, () => { rejects(source, message); }); }));
+await test("named construction retains source evaluation order separately from field layout", () => {
+  const expression = body("enum Pair { .p { a: u8, b: u16 } } fn left(): u8 = 1 fn right(): u16 = 2 fn run(): Pair = Pair.p { b: right(), a: left() }");
+  assert.equal(expression.kind, "variant");
+  assert.deepEqual(expression.fieldEvaluationOrder, [1, 0]);
+  assert.deepEqual(expression.fields.map((field) => typeName(field.slotType)), ["u8", "u16"]);
+});
+await test("wrong arity with no arguments points at the call", () => {
+  assert.throws(() => check("fn f(x: u8) = ()\nfn run() = f()"), { loc: { line: 2, column: 12 } });
+});
+await test("nested generic inference is resolved in let bindings and every later reference", () => {
+  const expression = body("enum Option[T] { .none, .some(T) } fn id[T](x: T): T = x fn run(): Option[u8] = { let x = id(Option.some(1u8)); x }");
+  assert.equal(expression.kind, "block");
+  const [statement] = expression.statements;
+  assert.equal(statement.kind, "let");
+  assert.equal(expression.result?.kind, "reference");
+  assert.equal(statement.binding, expression.result.binding);
+  assert.equal(typeName(statement.value.type), "Option[u8]");
+  assert.equal(typeName(expression.result.type), "Option[u8]");
+});
+await test("call arguments remain in source order for lowering", () => {
+  const expression = body("fn first(): u8 = 1 fn second(): u16 = 2 fn use(a: u8, b: u16) = () fn run() = use(first(), second())");
+  assert.equal(expression.kind, "call");
+  assert.deepEqual(expression.arguments.map((argument) => typeName(argument.expression.type)), ["u8", "u16"]);
+});
+await test("generic effect instances are checked after argument inference", () => {
+  check("enum Log[T] {} fn emit[T]{Log[T]}(value: T) = () fn run{Log[u8]}() = emit(1u8)");
+  rejects("enum Log[T] {} fn emit[T]{Log[T]}(value: T) = () fn run{Log[u16]}() = emit(1u8)", /requires unnamed effect \{Log\[u8\]\}/u);
+});
+await test("a closure's effects belong to its own body and are checked when called", () => {
+  check("enum Log {} fn log{Log}() = () fn run() = { let callback = fn{Log}() = log(); }");
+  rejects("enum Log {} fn log{Log}() = () fn run() = { let callback = fn{Log}() = log(); callback() }", /requires unnamed effect/u);
+});
+await test("boxed closures can be returned and used through their declared type", () => {
+  check("fn make(x: i32): box fn(i32) -> i32 = fn(y: i32): i32 = x + y fn run(): i32 = make(1)(2)");
+});
+await test("generic function types compare type parameters by binding rather than spelling", () => {
+  check("fn id[T](x: T): T = x fn use(f: fn[U](U) -> U) = () fn run() = use(id)");
+});
+await test("missing examples account for combinations across several fields", () => {
+  rejects("enum Bit { .on, .off } enum Pair { .p(Bit, Bit) } fn run(p: Pair) = p match { Pair.p(Bit.on, _) => (), Pair.p(_, Bit.on) => () }", /Pair\.p\(Bit.off, Bit.off\)/u);
+});
+await test("generic function unification terminates for identical and swapped bound parameters", () => {
+  const loc = { line: 1, column: 1 };
+  const firstParameter: TypeParameter = { kind: "parameter", name: "A", loc };
+  const secondParameter: TypeParameter = { kind: "parameter", name: "B", loc };
+  const original: FunctionType = { kind: "function", typeParameters: [firstParameter, secondParameter], parameters: [firstParameter, secondParameter], effects: [], result: firstParameter };
+  const inference = new TypeInference();
+  assert.doesNotThrow(() => { inference.unify(original, substitute(original, new Map()), loc); });
+  assert.doesNotThrow(() => { inference.unify(original, { ...original, typeParameters: [secondParameter, firstParameter], parameters: [secondParameter, firstParameter], result: secondParameter }, loc); });
+  assert.throws(() => { inference.unify(original, { ...original, result: secondParameter }, loc); }, /expected A, got B/u);
+});
+await test("passing generic functions through a generic value slot reports box rather than recursion", () => {
+  rejects("fn id[T](x: T): T = x fn keep[A](a: A, b: A) = () fn run() = keep(id, id)", /needs box/u);
+});
+await test("inferred enum type arguments cannot store unboxed computations", () => {
+  rejects("enum Option[T] { .none, .some(T) } fn double() = () fn run() = { let o = Option.some(double); }", /needs box/u);
+});
+await test("written enum type arguments cannot contain unboxed computations", () => {
+  rejects("enum Option[T] { .none, .some(T) } fn run(o: Option[fn()]) = ()", /needs box/u);
+});
+await test("generic function type arguments cannot return unboxed computations", () => {
+  rejects("fn double() = () fn id[T](x: T): T = x fn run() = { let f = id(double); }", /needs box/u);
+});
+await test("boxed computations remain valid written and inferred type arguments", () => {
+  check("enum Option[T] { .none, .some(T) } fn id[T](x: T): T = x fn run(cb: box fn(), o: Option[box fn()]) = { let f = id(cb); let wrapped = Option.some(cb); }");
+});
+await test("a later integer operand constrains literals in nested additions", () => {
+  const expression = body("fn run(x: u8) = { let y = (1 + 1) + x; }");
+  assert.equal(expression.kind, "block");
+  const [statement] = expression.statements;
+  assert.ok(statement.kind === "let" && statement.value.kind === "add" && statement.value.left.kind === "add");
+  assert.deepEqual([statement.binding.type, statement.value.left.left.type, statement.value.left.right.type].map((type) => typeName(type)), ["u8", "u8", "u8"]);
+});
+await test("nested generic arguments constrain earlier unsuffixed literals", () => {
+  const expression = body("enum Option[T] { .none, .some(T) } fn choose[T](a: T, b: T): T = a fn run() = { let o = choose(Option.some(1), Option.some(2u8)); }");
+  assert.equal(expression.kind, "block");
+  const [statement] = expression.statements;
+  assert.ok(statement.kind === "let" && statement.value.kind === "call");
+  const first = statement.value.arguments[0].expression;
+  assert.equal(first.kind, "variant");
+  assert.equal(typeName(statement.binding.type), "Option[u8]");
+  assert.equal(typeName(first.fields[0].expression.type), "u8");
+});
+await test("unconstrained literals default through generic type arguments", () => {
+  const expression = body("fn id[T](x: T): T = x fn run() = { let x = id(1); }");
+  assert.equal(expression.kind, "block");
+  const [statement] = expression.statements;
+  assert.equal(statement.kind, "let");
+  assert.equal(typeName(statement.binding.type), "i32");
+});
+await test("generic call effects use literal types after defaulting and later constraints", () => {
+  check("enum Log[T] {} fn emit[T]{Log[T]}(x: T): T = x fn run{Log[i32]}() = { let x = emit(1); }");
+  check("enum Log[T] {} fn emit[T]{Log[T]}(x: T): T = x fn choose[T](a: T, b: T): T = a fn run{Log[u8]}() = { let x = choose(emit(1), 2u8); }");
+  rejects("enum Log[T] {} fn emit[T]{Log[T]}(x: T): T = x fn run{Log[u16]}() = { let x = emit(1); }", /requires unnamed effect \{Log\[i32\]\}/u);
+});
+await test("an unsuffixed literal cannot resolve to an enum type", () => {
+  rejects("enum Token { .token } fn run() = { let x: Token = 1; }", /integer literal requires an integer type/u);
+});
