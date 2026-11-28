@@ -102,7 +102,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 / 이름 있는 effect: 이름 있는 effect는 보통 매개변수로 받는다: `fn swap[A](a: State[A], b: State[A])`. lowering은 타입이 cap인 매개변수를 LMIR 이름 있는 capability 매개변수로 보낸다: `{a: State[A], b: State[A]}`.
 
-  미정: 이름 없는 effect를 `{Effects}`에 계속 적는지.
+  이름 없는 effect는 선언과 fn 타입의 `{Effects}`에 적는다: `{Log}`.
 
 == 호출
 
