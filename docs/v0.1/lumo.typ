@@ -30,6 +30,10 @@
 
   raw string 안에서는 `\n` 같은 escape를 처리하지 않는다.
 
+/ 배열: 배열 타입은 `[Ty; n]`으로 쓴다. `n`이 없는 `[Ty]`는 길이를 모르는 unsized slice다.
+
+  미정: unsized slice를 담는 방법.
+
   미정: 다른 값의 표현.
 
 / pluggable lowering: Lumo의 lowering 규칙은 pluggable하다. 예: Python으로 lowering한다면 수의 기본 타입은 `ibig`이다.
