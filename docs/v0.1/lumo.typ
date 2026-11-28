@@ -114,6 +114,10 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 
+  정수 연산은 주입받는 capability다. trap도 capability다.
+
+  미정: 정수 연산 cap과 trap cap의 이름과 선언(trap은 `Unsafe` 같은 이름).
+
 == 함수
 
 / fn 선언: fn은 #raw("fn name[TyParams]{Effects}(params): Return = e")로 선언한다. 본문 `e`는 식 하나다.
