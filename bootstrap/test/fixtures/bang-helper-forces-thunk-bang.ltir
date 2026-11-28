@@ -1,0 +1,7 @@
+cap Console { `print`: fn (String) -> return () }
+cap Stop { `stop`: fn! () -> return String }
+cap Run[T] { `run`: fn! (T) -> return String }
+fn! go [T] {r: Run[T]} (m: T): return String := perform r`run`(m)
+fn! h (u: thunk! return String): return String := force u
+fn! inner (t: thunk! return String): return String := with { {q: Run[thunk! return String]} = handler[String] { Run[thunk! return String] { `run`: fn(x: thunk! return String): return String := h(x) } } } in go[thunk! return String] {r: q} (t)
+fn main {Console} (): return () := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in inner(thunk perform s`stop`()) in perform Console`print`(r)

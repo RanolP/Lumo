@@ -4,11 +4,11 @@ import type { ComputRule, FunctionType, Of } from "#src/typing/elaboration.ts";
 import { capabilityKey, instantiate, normalize } from "#src/types/normalize.ts";
 import { checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
+import { requireAbortPath, requireNonAbortingArguments } from "#src/typing/clause.ts";
 import { capabilityEffect } from "#src/effects/reference.ts";
 import { capabilityOperations } from "#src/types/validate.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
-import { requireNonAbortingArguments } from "#src/typing/clause.ts";
 
 // The cap instance a perform names, directly or through a capability variable, with its operations at the instance's type arguments.
 interface Performed {
@@ -30,14 +30,14 @@ const performedCapability = (expression: Of<"perform">, context: CheckContext, e
   return { capability: describeCapability(instance), instance, viaVariable: variable !== undefined && !shorthand, entries };
 };
 
-const operationType = (expression: Of<"perform">, performed: Performed, environment: Environment): FunctionType => {
-  const effect = performed.entries.find(({ tag }) => tag === expression.tag)?.type;
-  if (effect === undefined) {fail(expression.loc, `capability '${performed.capability}' has no operation '${expression.tag}'`);}
-  const operation = normalize(environment.aliases, instantiate(environment.aliases, effect, { typeArguments: [], loc: expression.loc }));
+const operationType = (expression: Of<"perform">, performed: Performed, scene: { readonly environment: Environment; readonly context: CheckContext }): FunctionType => {
+  const effect = performed.entries.find(({ tag }) => tag === expression.tag)?.type ?? fail(expression.loc, `capability '${performed.capability}' has no operation '${expression.tag}'`);
+  const operation = normalize(scene.environment.aliases, instantiate(scene.environment.aliases, effect, { typeArguments: [], loc: expression.loc }));
   if (operation.kind !== "function") {fail(expression.loc, "a polymorphic effect requires explicit type arguments");}
   if (operation.parameters.length !== expression.arguments.length) {
     fail(expression.loc, `operation '${performed.capability}\`${expression.tag}' expects ${operation.parameters.length} argument(s), found ${expression.arguments.length}`);
   }
+  if (operation.aborts) {requireAbortPath(scene.context, [expression.capability], { loc: expression.loc, action: `cannot reach capability '${performed.instance.capability}', which has an aborting operation` });}
   return operation;
 };
 
@@ -46,9 +46,9 @@ const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, ch
   const performed = performedCapability(expression, context, checker.environment);
   const { capability } = performed;
   const used = performed.viaVariable ? noDemand : demandCapability(context, { ...capabilityEffect(performed.instance), loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
-  const operation = operationType(expression, performed, checker.environment);
+  const operation = operationType(expression, performed, { environment: checker.environment, context });
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: operation.parameters, loc: expression.loc }, checker);
-  requireNonAbortingArguments({ operation: `${capability}\`${expression.tag}`, aborts: operation.aborts, types: typedArguments.term.map(({ type }) => type), loc: expression.loc }, context, checker.environment);
+  requireNonAbortingArguments({ target: expression.capability, operation: `${capability}\`${expression.tag}`, aborts: operation.aborts, types: typedArguments.term.map(({ type }) => type), loc: expression.loc }, context, checker.environment);
   const owed = requireEffects(operation.effects, context, expression.loc);
   checkArguments(checker.environment, typedArguments.term, { parameters: operation.parameters, loc: expression.loc });
   return {

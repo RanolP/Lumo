@@ -35,7 +35,7 @@ const collectDeclarations = (program: Program): Declarations => {
 
 // A function's type as written.
 const signatureOf = (declaration: FunctionDeclaration): Type => {
-  const signature: Type = { kind: "function", aborts: false, effects: declaration.effects, parameters: declaration.parameters.map(({ type }) => type), result: declaration.result, loc: declaration.loc };
+  const signature: Type = { kind: "function", aborts: declaration.aborts, effects: declaration.effects, parameters: declaration.parameters.map(({ type }) => type), result: declaration.result, loc: declaration.loc };
   return declaration.typeParameters.length === 0 ? signature : { kind: "forall", parameters: declaration.typeParameters, body: signature, loc: declaration.loc };
 };
 

@@ -1,5 +1,5 @@
+import type { CapabilityArgument, Comput, EffectReference, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
-import type { Comput, EffectReference, Loc, Type, Value } from "#src/syntax.ts";
 import { abortsOf, capturesOf } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
 import type { Site } from "#src/typing/elaboration.ts";
@@ -13,7 +13,7 @@ const enterClause = (context: CheckContext, result: Type): CheckContext => ({
   aborts: [...context.aborts, result],
   clauses: [...context.clauses, nextScope(context)],
   allowFunctionAbort: true,
-  abortForbidden: undefined,
+  abortTargets: new Map([...context.abortTargets, [nextScope(context), context.boundaries.length]]),
 });
 
 // Whether a term aborts to the clause around it; an abort inside a nested handler clause goes to that handler.
@@ -35,8 +35,10 @@ const requireOutOfScope = (type: Type, scene: { readonly opened: CheckContext; r
 // Whether a cap has an operation whose clause may abort, read after aliases expand.
 const capabilityAborts = (environment: Environment, capability: string | undefined): boolean => capability !== undefined && environment.capabilities.get(capability)?.entries.some(({ type }) => abortsOf(environment.aliases, type)) === true;
 
+const abortsIn = (type: Type, context: CheckContext, environment: Environment): boolean => abortsOf(environment.aliases, type, (capture) => context.clauses.includes(capture) || capabilityAborts(environment, context.capabilities.get(capture)?.capability));
+
 // The site of a clause of an operation that is not fn!, where abort is an error reported against the operation's name.
-const abortSite = (site: Site, aborts: boolean, name: string): Site => aborts ? site : { ...site, context: { ...site.context, abortForbidden: name } };
+const abortSite = (site: Site, aborts: boolean, name: string): Site => ({ ...site, context: { ...site.context, boundaries: [...site.context.boundaries, { marked: aborts, name, clause: true }] } });
 
 // The value types a handler holds from outside, which its clause may force.
 const handlerHeld = (expression: Comput, context: CheckContext): readonly Type[] => freeNames(expression).values.flatMap((name) => context.values.get(name) ?? []);
@@ -60,7 +62,7 @@ const reachedAbort = (effects: readonly EffectReference[], scene: Reach): string
 // A clause of an operation that is not fn! cannot abort, so it reaches no aborting cap and holds no value that may abort.
 const requireNonAborting = (effects: readonly EffectReference[], scene: Reach & { readonly aborts: boolean; readonly name: string; readonly loc: Loc }): void => {
   if (scene.aborts) {return;}
-  const held = scene.held.find((type) => abortsOf(scene.environment.aliases, type));
+  const held = scene.held.find((type) => abortsIn(type, scene.context, scene.environment));
   const reason = reachedAbort(effects, scene) ?? (held === undefined ? undefined : `holds a value of type ${describe(held)} that may abort`);
   if (reason !== undefined) {fail(scene.loc, `the clause of ${scene.name} ${reason}, but the operation is not fn!`);}
 };
@@ -70,17 +72,42 @@ const abortingReason = (types: readonly Type[], context: CheckContext, environme
   const captured = types.flatMap((type) => capturesOf(environment.aliases, type));
   const enclosing = captured.find((name) => context.clauses.includes(name));
   const variable = captured.find((name) => capabilityAborts(environment, context.capabilities.get(name)?.capability));
-  const aborting = types.find((type) => abortsOf(environment.aliases, type));
+  const aborting = types.find((type) => abortsIn(type, context, environment));
   if (enclosing !== undefined) {return `a thunk that aborts to an enclosing clause (scope ${enclosing})`;}
   if (variable !== undefined) {return `a thunk that captures capability variable '${variable}', whose cap has an fn! operation`;}
   return aborting === undefined ? undefined : `a value of type ${describe(aborting)} that may abort`;
 };
 
+export { abortSite, abortsOut, capabilityAborts, enterClause, handlerCaptures, handlerHeld, requireNonAborting, requireOutOfScope };
+
+// Targets record how many boundaries surround their with; only later boundaries are crossed.
+export const requireAbortPath = (context: CheckContext, targets: readonly string[], scene: { readonly loc: Loc; readonly action: string }): void => {
+  const { loc, action } = scene;
+  const depths = targets.length === 0 ? [0] : targets.map((target) => context.abortTargets.get(target) ?? 0);
+  const boundary = context.boundaries.slice(Math.min(...depths)).findLast((candidate) => !candidate.marked);
+  if (boundary === undefined) {return;}
+  if (boundary.clause) {
+    if (action === "abort") {fail(loc, `abort is not allowed in the clause of ${boundary.name}: the operation is not fn!`);}
+    fail(loc, `the clause of ${boundary.name} ${action}, but the operation is not fn!`);
+  }
+  fail(loc, `the body of ${boundary.name} ${action}, but the function is not fn!`);
+};
+
 // An operation that is not fn! cannot take an argument that may abort.
-const requireNonAbortingArguments = (scene: { readonly operation: string; readonly aborts: boolean; readonly types: readonly Type[]; readonly loc: Loc }, context: CheckContext, environment: Environment): void => {
-  if (scene.aborts) {return;}
+export const requireNonAbortingArguments = (scene: { readonly operation: string; readonly target: string; readonly aborts: boolean; readonly types: readonly Type[]; readonly loc: Loc }, context: CheckContext, environment: Environment): void => {
+  if (scene.aborts) {
+    const held = scene.types.filter((type) => abortsIn(type, context, environment)).flatMap((type) => capturesOf(environment.aliases, type));
+    requireAbortPath(context, [scene.target, ...held], { loc: scene.loc, action: "performs an fn! operation" });
+    return;
+  }
   const reason = abortingReason(scene.types, context, environment);
   if (reason !== undefined) {fail(scene.loc, `operation '${scene.operation}' is not fn!, but its argument is ${reason}`);}
 };
 
-export { abortSite, abortsOut, capabilityAborts, enterClause, handlerCaptures, handlerHeld, requireNonAborting, requireNonAbortingArguments, requireOutOfScope };
+export const requireAbortingCall = (context: CheckContext, environment: Environment, scene: { readonly aborts: boolean; readonly held: Type | undefined; readonly arguments: readonly Type[]; readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[]; readonly loc: Loc }): void => {
+  if (!scene.aborts) {return;}
+  const held = scene.held === undefined ? [] : capturesOf(context.aliases, scene.held);
+  const argumentsHeld = scene.arguments.filter((type) => abortsIn(type, context, environment)).flatMap((type) => capturesOf(context.aliases, type));
+  const effects = scene.effects.filter(({ capability }) => capabilityAborts(environment, capability)).map((effect) => scene.capabilityArguments.find(({ name }) => name === (effect.name ?? effect.capability))?.capability ?? effect.name ?? effect.capability);
+  requireAbortPath(context, [...held, ...argumentsHeld, ...effects], { loc: scene.loc, action: "calls an fn! function" });
+};

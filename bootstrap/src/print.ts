@@ -38,7 +38,7 @@ class LtirPrinter {
     union: (type) => type.items.map((item) => this.type(item)).join(" | "),
     name: (type) => type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`),
     mu: (type) => `mu ${type.name}. ${this.type(type.body)}`,
-    thunk: (type) => `thunk${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures)}`,
+    thunk: (type) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures)}`,
     return: (type) => `return ${this.type(type.value)}`,
     function: (type) => `fn${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}(${this.types(type.parameters)}) -> ${this.type(type.result)}`,
     forall: (type) => `forall ${type.parameters.map((parameter) => typeParameter(parameter)).join(", ")}. ${this.type(type.body)}`,
@@ -62,7 +62,7 @@ class LtirPrinter {
     call: (expression) => `${expression.callee.kind === "name" ? expression.callee.name : this.grouped(expression.callee)}${expression.typeArguments.length === 0 ? "" : `[${this.types(expression.typeArguments)}]`}${expression.capabilityArguments.length === 0 ? "" : `{${expression.capabilityArguments.map(({ name, capability }) => `${name}: { ${capability} }`).join(", ")}}`}${this.arguments(expression.arguments)}`,
     bundleAccess: (expression) => `${this.grouped(expression.bundle)}${tag(expression.tag)}`,
     bundle: (expression) => `bundle { ${this.entries(expression.entries)} }`,
-    function: (expression) => `fn${typeParameters(expression.typeParameters)} ${effects(expression.effects, this.typeText)}${this.parameters(expression.parameters)}: ${this.type(expression.result)} := ${this.expression(expression.body)}`,
+    function: (expression) => `fn${expression.aborts ? "!" : ""}${typeParameters(expression.typeParameters)} ${effects(expression.effects, this.typeText)}${this.parameters(expression.parameters)}: ${this.type(expression.result)} := ${this.expression(expression.body)}`,
     perform: (expression) => `perform ${instance(expression, this.typeText)}${tag(expression.tag)}${this.arguments(expression.arguments)}`,
     let: (expression) => `let ${expression.name} = ${this.expression(expression.value)} in ${this.expression(expression.body)}`,
     match: (expression) => `${this.grouped(expression.value)} match { ${expression.cases.map((matchCase) => `case ${pattern(matchCase.pattern)} => ${this.expression(matchCase.body)}`).join(", ")} }`,
@@ -82,7 +82,7 @@ class LtirPrinter {
       }
       case "capabilityDeclaration": { return `cap ${declaration.name}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
       }
-      case "functionDeclaration": { return `fn ${declaration.name}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
+      case "functionDeclaration": { return `fn${declaration.aborts ? "!" : ""} ${declaration.name}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
       }
       default: { return unreachable(declaration);
       }

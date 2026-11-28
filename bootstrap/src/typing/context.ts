@@ -21,8 +21,8 @@ export interface CheckContext {
   // The scope id of each handler clause in aborts: a thunk that aborts is local to the clause it aborts to.
   readonly clauses: readonly string[];
   readonly allowFunctionAbort: boolean;
-  // Set inside the clause of an operation whose type is not fn!: the operation, as written, that an abort there is reported against.
-  readonly abortForbidden: string | undefined;
+  readonly boundaries: readonly { readonly marked: boolean; readonly name: string; readonly clause: boolean }[];
+  readonly abortTargets: Readonly<ReadonlyMap<string, number>>;
   // The unnamed caps in the effect set, by identity (capabilityKey).
   readonly effects: Readonly<ReadonlyMap<string, CapabilityReference>>;
   readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInstance>>;

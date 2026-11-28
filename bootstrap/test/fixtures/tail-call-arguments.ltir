@@ -2,7 +2,7 @@ cap Console { `print`: fn (String) -> return () }
 cap RS { `raise`: fn! (String) -> return Int }
 cap RI { `raise`: fn! (Int) -> return Int }
 
-fn pick {rs: RS, ri: RI} (which: `string` | `int`): return String :=
+fn! pick {rs: RS, ri: RI} (which: `string` | `int`): return String :=
   which match {
     case `string` => let n = perform rs`raise`(`from string`) in let _ = drop n in return `unreached`,
     case `int` => let n = perform ri`raise`(`7`) in let _ = drop n in return `unreached`,

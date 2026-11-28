@@ -17,7 +17,7 @@ const describing: Cases<Type, (visit: Describe) => string> = {
   tuple: (type) => (visit) => `(${type.items.map(visit).join(", ")})`,
   union: (type) => (visit) => type.items.map(visit).join(" | "),
   mu: (type) => (visit) => `mu ${type.name}. ${visit(type.body)}`,
-  thunk: (type) => (visit) => `thunk${type.aborts ? "!" : ""} ${describeEffects(type.effects, visit)}${visit(type.computation)}${describeCaptures(type.captures)}`,
+  thunk: (type) => (visit) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${describeEffects(type.effects, visit)}${visit(type.computation)}${describeCaptures(type.captures)}`,
   return: (type) => (visit) => `return ${visit(type.value)}`,
   function: (type) => (visit) => `fn${type.aborts ? "!" : ""} ${describeEffects(type.effects, visit)}(${type.parameters.map(visit).join(", ")}) -> ${visit(type.result)}`,
   forall: (type) => (visit) => `forall ${type.parameters.map(({ name }) => name).join(", ")}. ${visit(type.body)}`,

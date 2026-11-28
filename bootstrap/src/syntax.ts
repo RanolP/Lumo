@@ -122,7 +122,7 @@ export type Comput =
   })
   | (Node & { readonly kind: "bundleAccess"; readonly bundle: Comput; readonly tag: string })
   | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleEntry[] })
-  | (Node & { readonly kind: "function"; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: Comput })
+  | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: Comput })
   | (Node & {
     readonly kind: "perform";
     readonly capability: string;
@@ -146,6 +146,7 @@ export interface TypeDeclaration extends Node {
 
 export interface FunctionDeclaration extends Node {
   readonly kind: "functionDeclaration";
+  readonly aborts: boolean;
   readonly name: string;
   readonly typeParameters: readonly TypeParameter[];
   readonly effects: readonly EffectReference[];

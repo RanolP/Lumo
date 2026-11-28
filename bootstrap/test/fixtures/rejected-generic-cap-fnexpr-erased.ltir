@@ -1,6 +1,6 @@
 cap Console { `print`: fn (String) -> return () }
 cap Raise[E] { `raise`: fn! (E) -> return Int }
-fn f [E] {Raise[E]} (e: E): return Int := perform Raise[E]`raise`(e)
+fn! f [E] {Raise[E]} (e: E): return Int := perform Raise[E]`raise`(e)
 fn main {Console} (): return () :=
   let result = with { {c1: Raise[String]} = handler[String] {
     Raise[String] { `raise`: fn(e: String): return Int := abort e }

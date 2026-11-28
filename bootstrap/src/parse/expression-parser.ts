@@ -265,8 +265,10 @@ class ExpressionParser {
 
   private functionExpression(): Comput {
     const start = this.cursor.take("fn");
+    const aborts = this.cursor.at("!");
+    if (aborts) {this.cursor.take("!");}
     if (this.cursor.current().kind === "identifier") {this.cursor.take();}
-    return { kind: "function", ...this.functionDefinition(), loc: start.loc };
+    return { kind: "function", aborts, ...this.functionDefinition(), loc: start.loc };
   }
 
   private perform(): Comput {

@@ -68,10 +68,10 @@ await test("a thunk that captured a with's capability cannot be the result of th
 await test("a thunk or local function inside a clause may abort but cannot leave the clause", () => {
   const escape = /is local to the scope @1 and cannot be returned or stored out of it/u;
   checked(clauseWith("()", "force thunk { abort () }"));
-  checked(clauseWith("()", "let f = return thunk fn(): return () := abort () in {force f}()"));
+  checked(clauseWith("()", "let f = return thunk fn!(): return () := abort () in {force f}()"));
   assert.throws(() => { checked(clauseWith("thunk! return ()", "return thunk { abort () }")); }, escape);
-  assert.throws(() => { checked(clauseWith("thunk fn! () -> return ()", "return thunk fn(): return () := abort ()")); }, escape);
-  assert.throws(() => { checked(clauseWith("(thunk fn! () -> return (), ())", "let f = return thunk fn(): return () := abort () in return (f, ())")); }, escape);
+  assert.throws(() => { checked(clauseWith("thunk fn! () -> return ()", "return thunk fn!(): return () := abort ()")); }, escape);
+  assert.throws(() => { checked(clauseWith("(thunk fn! () -> return (), ())", "let f = return thunk fn!(): return () := abort () in return (f, ())")); }, escape);
 });
 
 await test("abort outside a handler clause is rejected", () => {

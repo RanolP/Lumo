@@ -84,7 +84,7 @@ export type TypedComput =
   })
   | (Typed & { readonly kind: "bundleAccess"; readonly bundle: TypedComput; readonly tag: string })
   | (Typed & { readonly kind: "bundle"; readonly entries: readonly TypedBundleEntry[] })
-  | (Typed & { readonly kind: "function"; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly evidenceKeys: readonly string[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: TypedComput })
+  | (Typed & { readonly kind: "function"; readonly aborts: boolean; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly evidenceKeys: readonly string[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: TypedComput })
   | (Typed & {
     readonly kind: "perform";
     readonly capability: string;

@@ -1,8 +1,8 @@
 cap Fail { `fail`: fn! () -> return String }
 
-fn h {f: Fail} (): return String := perform f`fail`()
+fn! h {f: Fail} (): return String := perform f`fail`()
 
-fn g {f: Fail} (held: String): return String :=
+fn! g {f: Fail} (held: String): return String :=
   let result = h {f: f} () in
   let _ = return held in
   return result

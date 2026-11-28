@@ -1,6 +1,7 @@
 import type { Type, WithEntry } from "#src/syntax.ts";
 import type { TypedWithEntry, TypedWithHandler, TypedWithJoin } from "#src/typing/typed.ts";
 import { handlersOf, joinsOf } from "#src/with-entries.ts";
+import { requireAbortPath, requireOutOfScope } from "#src/typing/clause.ts";
 import type { ComputRule } from "#src/typing/elaboration.ts";
 import { checked } from "#src/typing/elaboration.ts";
 import { combineDemands } from "#src/effects/demand.ts";
@@ -8,7 +9,6 @@ import { elaborateJoins } from "#src/typing/joins.ts";
 import { fail } from "#src/diagnostic.ts";
 import { installHandlers } from "#src/typing/with-handlers.ts";
 import { neverReturn } from "#src/typing/context.ts";
-import { requireOutOfScope } from "#src/typing/clause.ts";
 
 // The entries keep their written order.
 const inWrittenOrder = (entries: readonly WithEntry[], typed: { readonly handlers: readonly TypedWithHandler[]; readonly joins: readonly TypedWithJoin[] }): TypedWithEntry[] => {
@@ -36,7 +36,7 @@ const elaborateWith: ComputRule<"with"> = (expression) => ({ context, hint, tail
 const elaborateAbort: ComputRule<"abort"> = (expression) => ({ context }, checker) => {
   const target = context.aborts.at(-1);
   if (target === undefined) {fail(expression.loc, "abort is only allowed directly in a handler clause");}
-  if (context.abortForbidden !== undefined) {fail(expression.loc, `abort is not allowed in the clause of ${context.abortForbidden}: the operation is not fn!`);}
+  requireAbortPath(context, context.clauses.slice(-1), { loc: expression.loc, action: "abort" });
   const value = checker.value(expression.value, { context, hint: target });
   return { term: { ...expression, value: checked(checker.environment, value.term, target), type: neverReturn(expression.loc) }, demand: value.demand };
 };

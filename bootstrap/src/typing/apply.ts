@@ -10,6 +10,7 @@ import { requireNoErased, validateValueType } from "#src/types/validate.ts";
 import type { Evidence } from "#src/effects/demand.ts";
 import type { TypeScope } from "#src/types/validate.ts";
 import { callCapabilities } from "#src/typing/call-capabilities.ts";
+import { requireAbortingCall } from "#src/typing/clause.ts";
 
 interface ElaboratedCallee extends Elaborated<TypedNameValue | TypedComput> {
   // The computation type the callee is applied at: a forced global's computation, or the callee computation's own type.
@@ -17,6 +18,13 @@ interface ElaboratedCallee extends Elaborated<TypedNameValue | TypedComput> {
 }
 
 // A computation parameter is called like a global function; it is held as a thunk made in the caller's scope.
+// The thunk a call forces to reach its callee, directly or through a bundle member: its captures name where an fn! call may abort to.
+const heldThunk = (callee: TypedNameValue | TypedComput): Type | undefined => {
+  if (callee.kind === "force") {return callee.value.type;}
+  if (callee.kind === "bundleAccess" && callee.bundle.kind === "force") {return callee.bundle.value.type;}
+  return undefined;
+};
+
 const calledParameter = (expression: NameValue, type: Extract<Type, { readonly kind: "thunk" }>): ElaboratedCallee => ({
   term: { kind: "force", value: { ...expression, type }, evidence: [], mayAbort: true, type: type.computation, loc: expression.loc },
   type: type.computation,
@@ -69,21 +77,16 @@ const calleeEvidence = (expression: Of<"call">, calleeType: Type, scene: { reado
   return effectEvidence(scene.context, body.effects, substitutions);
 };
 
-// A clause of an operation that is not fn! cannot call an fn! function.
-const requireCallable = (declared: FunctionType, context: CheckContext, loc: Loc): void => {
-  if (declared.aborts && context.abortForbidden !== undefined) {fail(loc, `the clause of ${context.abortForbidden} calls an fn! function, but the operation is not fn!`);}
-};
-
 const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker) => {
   validateTypeArguments(expression.typeArguments, typeScope(checker.environment, context));
   const callee = elaborateCallee(expression.callee, context, checker);
   const declared = appliedFunction(expression, callee.type, checker.environment);
-  requireCallable(declared, context, expression.loc);
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: declared.parameters, loc: expression.loc }, checker);
   validateErasedEffects(declared.effects, context, expression.loc);
   const capabilities = callCapabilities(expression, declared.effects, context);
   const owed = requireEffects(capabilities.required, context, expression.loc);
   checkArguments(checker.environment, typedArguments.term, { parameters: declared.parameters, loc: expression.loc });
+  requireAbortingCall(context, checker.environment, { aborts: declared.aborts, held: heldThunk(callee.term), arguments: typedArguments.term.map(({ type }) => type), effects: declared.effects, capabilityArguments: expression.capabilityArguments, loc: expression.loc });
   return {
     term: { ...expression, callee: callee.term, capabilityArguments: capabilities.named, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context, environment: checker.environment }).map((entry) => capabilities.hand(entry)), mayAbort: declared.effects.length > 0, type: capabilities.result(declared.result) },
     demand: combineDemands([callee.demand, typedArguments.demand, owed]),

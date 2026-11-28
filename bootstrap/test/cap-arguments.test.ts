@@ -127,7 +127,7 @@ await test("a call inside a local Raise[E] handler reaches it when the callee's 
 await test("cap tag arguments containing a comma stay distinct instances", () => {
   const declarations = "cap Console { `print`: fn (String) -> return () }\ncap P[A, B] { `get`: fn! () -> return A }\n";
   const handled = "with { {p: P[`x`, `y,tag:z`]} = handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } } in\n    let v = use {q: p} () in\n    return v\n  in perform Console`print`(result)\n";
-  const source = (instance: string, result: string): string => `${declarations}fn use {q: P[${instance}]} (): return ${result} := perform q\`get\`()\nfn main {Console} (): return () :=\n  let result = ${handled}`;
+  const source = (instance: string, result: string): string => `${declarations}fn! use {q: P[${instance}]} (): return ${result} := perform q\`get\`()\nfn main {Console} (): return () :=\n  let result = ${handled}`;
   assert.throws(() => { checked(source("`x,tag:y`, `z`", "`x,tag:y`")); }, /capability 'p' has type P\[`x`, `y,tag:z`\], expected P\[`x,tag:y`, `z`\]/u);
   checked(source("`x`, `y,tag:z`", "`x`"));
 });

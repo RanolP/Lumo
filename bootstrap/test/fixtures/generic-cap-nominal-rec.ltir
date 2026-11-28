@@ -2,7 +2,7 @@ cap Console { `print`: fn (String) -> return () }
 cap Raise[E] { `raise`: fn! (E) -> return Int }
 type S = String
 type Step = (`again`) | (`done`)
-fn f [E] {r: Raise[E], q: Raise[Step]} (s: Step, e: E): return Int := s match { case (`again`) => let _ = drop e in f[Step] {r: q, q: q} ((`done`), (`done`)), case (`done`) => perform r`raise`(e) }
+fn! f [E] {r: Raise[E], q: Raise[Step]} (s: Step, e: E): return Int := s match { case (`again`) => let _ = drop e in f[Step] {r: q, q: q} ((`done`), (`done`)), case (`done`) => perform r`raise`(e) }
 fn main {Console} (): return () :=
   let result = with { {c1: Raise[String], c2: Raise[Int], c3: Raise[Step]} = handler[String] {
     Raise[String] { `raise`: fn(e: String): return Int := abort e },

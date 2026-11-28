@@ -1,0 +1,3 @@
+cap Console { `print`: fn (String) -> return () }
+fn! h (u: thunk! return String): return String := force u
+fn main {Console} (): return () := perform Console`print`(`x`)

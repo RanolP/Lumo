@@ -4,6 +4,7 @@ import { capabilityMap, effectSet } from "#src/effects/reference.ts";
 import { computationParameters, receivedValues } from "#src/typing/parameters.ts";
 import { validateEffectSet, validateType, validateTypeParameters } from "#src/types/validate.ts";
 import type { FunctionShape } from "#src/typing/function-body.ts";
+import { capturesOf } from "#src/types/equivalence.ts";
 import { elaborateFunctionBody } from "#src/typing/function-body.ts";
 import { fail } from "#src/diagnostic.ts";
 import { isComputation } from "#src/types/normalize.ts";
@@ -27,15 +28,18 @@ const validateSignature = (environment: Environment, shape: FunctionShape, types
 // A function body sees the enclosing values, and the enclosing aborts and capability variables only as a handler clause.
 const functionContext = (expression: Of<"function">, context: CheckContext, types: TypeVariables): CheckContext => {
   const own = capabilityMap(expression.effects);
+  const received = receivedValues(expression.parameters, context);
   return {
     ...context,
-    values: new Map([...context.values, ...receivedValues(expression.parameters, context)]),
+    values: new Map([...context.values, ...received]),
     computations: new Set([...context.computations, ...computationParameters(context.aliases, expression.parameters)]),
     types: types.variables,
     erased: types.erased,
     joins: new Map(),
+    abortTargets: context.allowFunctionAbort ? new Map([...context.abortTargets, ...received.flatMap(([, type]: Readonly<(typeof received)[number]>) => capturesOf(context.aliases, type).map((scope): [string, number] => [scope, context.boundaries.length - 1]))]) : context.abortTargets,
     aborts: context.aborts,
     allowFunctionAbort: false,
+    boundaries: context.allowFunctionAbort ? context.boundaries : [...context.boundaries, { marked: expression.aborts, name: "lambda", clause: false }],
     effects: effectSet(context.aliases, expression.effects),
     capabilities: context.allowFunctionAbort ? new Map([...context.capabilities, ...own]) : own,
     evidence: new Map(),

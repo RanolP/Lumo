@@ -52,8 +52,10 @@ class DeclarationParser {
 
   private functionDeclaration(): FunctionDeclaration {
     const start = this.cursor.take("fn");
+    const aborts = this.cursor.at("!");
+    if (aborts) {this.cursor.take("!");}
     const name = this.cursor.identifier();
-    return { kind: "functionDeclaration", name: name.text, ...this.expressions.functionDefinition(), loc: start.loc };
+    return { kind: "functionDeclaration", aborts, name: name.text, ...this.expressions.functionDefinition(), loc: start.loc };
   }
 }
 

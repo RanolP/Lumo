@@ -44,7 +44,7 @@ const keying: Cases<Type, (step: Keying) => string> = {
   name: (type) => ({ bound, visit }) => `name:${bound.get(type.name) ?? type.name}[${type.args.map((item) => visit(item, bound)).join(",")}]`,
   tuple: (type) => ({ bound, visit }) => `tuple(${type.items.map((item) => visit(item, bound)).join(",")})`,
   union: (type) => ({ bound, visit }) => `union(${type.items.map((item) => visit(item, bound)).join(",")})`,
-  thunk: (type) => ({ bound, visit }) => `thunk${type.aborts ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${visit(type.computation, bound)})at{${type.captures.join(",")}}`,
+  thunk: (type) => ({ bound, visit }) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${visit(type.computation, bound)})at{${type.captures.join(",")}}`,
   return: (type) => ({ bound, visit }) => `return(${visit(type.value, bound)})`,
   function: (type) => ({ bound, visit }) => `fn${type.aborts ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${type.parameters.map((item) => visit(item, bound)).join(",")})->${visit(type.result, bound)}`,
   bundle: (type) => ({ bound, visit }) => `bundle(${type.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`,

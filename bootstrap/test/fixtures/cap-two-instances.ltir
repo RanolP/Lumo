@@ -1,7 +1,7 @@
 cap Console { `print`: fn (String) -> return () }
 cap Raise[E] { `raise`: fn! (E) -> return Int }
 
-fn pick {s: Raise[String], i: Raise[Int]} (): return String :=
+fn! pick {s: Raise[String], i: Raise[Int]} (): return String :=
   let n = perform i`raise`(`7`) in
   let _ = drop n in
   let m = perform s`raise`(`from string`) in

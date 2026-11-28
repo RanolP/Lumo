@@ -10,7 +10,7 @@ import { evidenceKeys } from "#src/effects/demand.ts";
 import { requireNoLocalTail } from "#src/typing/function-escape.ts";
 
 // What a function expression and a function declaration have in common.
-type FunctionShape = Pick<FunctionDeclaration, "body" | "effects" | "loc" | "parameters" | "result" | "typeParameters">;
+type FunctionShape = Pick<FunctionDeclaration, "aborts" | "body" | "effects" | "loc" | "parameters" | "result" | "typeParameters">;
 
 interface ElaboratedFunction {
   readonly body: TypedComput;
@@ -36,7 +36,7 @@ const elaborateFunctionBody = (shape: FunctionShape, context: CheckContext, chec
   if (!environment.lmir) {checkParameterLinearity(shape, environment);}
   const type: Type = {
     kind: "function",
-    aborts: false,
+    aborts: shape.aborts,
     effects: shape.effects,
     parameters: shape.parameters.map(({ type: parameter }) => parameter),
     result: shape.result,

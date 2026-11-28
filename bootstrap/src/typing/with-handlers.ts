@@ -48,6 +48,7 @@ const bindCapabilities = (bindings: readonly WithCapability[], handler: HandlerT
 const handledContext = (context: CheckContext, scene: { readonly bound: Bound; readonly installed: readonly string[] }): CheckContext => ({
   ...context,
   capabilities: scene.bound.capabilities,
+  abortTargets: new Map([...context.abortTargets, ...scene.bound.bindings.map(({ name }): [string, number] => [name, context.boundaries.length])]),
   evidence: new Map([...context.evidence, ...scene.bound.bindings.map(({ name, evidence }): [string, string] => [name, evidence])]),
 });
 
@@ -64,7 +65,7 @@ interface InstalledHandler { readonly entry: TypedWithHandler; readonly handler:
 const installHandler = (entry: WithHandler, scene: { readonly context: CheckContext; readonly visible: CheckContext }, checker: Checker): Elaborated<InstalledHandler> => {
   const { context, visible } = scene;
   const handlerTerm = checker.comput(withSiblings(entry, { visible, installed: context }), { context: visible, hint: undefined, tail: false });
-  const handler = handlerType(handlerTerm.term.type, checker.environment.aliases, entry.handler.loc);
+  const handler = handlerType(handlerTerm.term.type, { context: visible, environment: checker.environment }, entry.handler.loc);
   const owed = requireEffects(handler.effects, visible, entry.handler.loc);
   const installed = installedEvidence(entry, handler);
   const bound = bindCapabilities(entry.bindings, handler, { context, installed, declared: checker.environment.capabilities });
