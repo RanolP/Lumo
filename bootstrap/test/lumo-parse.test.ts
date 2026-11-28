@@ -241,13 +241,14 @@ await test("nested interpolation and numeric spellings survive parsing", () => {
   }
 });
 
-await test("imports and concatenated declarations retain module paths and source locations", () => {
+await test("imports retain paths, aliases and source locations", () => {
   const node = parse("import pkg.inner\nenum A { .a }\nfn id(v: A): A = v");
   assert.deepEqual(node.loc, { line: 1, column: 1 });
   assert.deepEqual(node.declarations.map((item) => item.loc), [{ line: 1, column: 1 }, { line: 2, column: 1 }, { line: 3, column: 1 }]);
   const [imported] = node.declarations;
-  assert.equal(imported.kind, "importDeclaration");
-  assert.deepEqual(imported.path, ["pkg", "inner"]);
+  assert.deepEqual(imported, { kind: "importDeclaration", path: ["pkg", "inner"], alias: undefined, loc: { line: 1, column: 1 } });
+  assert.deepEqual([declaration('import "pkg.inner-module" as inner'), declaration('import "pkg.inner"')], [{ kind: "importDeclaration", path: ["pkg", "inner-module"], alias: "inner", loc: { line: 1, column: 1 } }, { kind: "importDeclaration", path: ["pkg", "inner"], alias: undefined, loc: { line: 1, column: 1 } }]);
+  for (const source of ['import "pkg.inner-module"', "import pkg.inner as x", 'import "pkg.#(x)"', 'import "pkg..inner"']) { assert.throws(() => parse(source), (error: unknown) => error instanceof Error && error.message.startsWith("1:") && error.message.includes(":")); }
   assert.deepEqual(parse("").declarations, []);
 });
 

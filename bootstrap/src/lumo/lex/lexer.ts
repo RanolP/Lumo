@@ -37,10 +37,16 @@ const skipTrivia = (reader: SourceReader): boolean => {
 
 const wordToken = (text: string, loc: Loc): Token => {
   if (text === "_") {return { kind: "wildcard", text, loc };}
-  if (text === "fn" || text === "enum" || text === "let" || text === "match" || text === "import" || text === "box") {
+  if (text === "fn" || text === "enum" || text === "let" || text === "match" || text === "import" || text === "box" || text === "as") {
     return { kind: "keyword", text, loc };
   }
   return { kind: "identifier", text, loc };
+};
+
+const isIdentifier = (text: string): boolean => {
+  const normalized = text.normalize("NFC");
+  if (!/^[\p{XID_Start}_$][\p{XID_Continue}$]*$/u.test(normalized)) {return false;}
+  return wordToken(normalized, { line: 1, column: 1 }).kind === "identifier";
 };
 
 const identifierToken = (reader: SourceReader, interpolate: ScanInterpolation): Token => {
@@ -95,3 +101,5 @@ export const scanInterpolation: ScanInterpolation = (reader) => {
 };
 
 export const lex = (source: string): Token[] => tokenLoop(createSourceReader(source), scanInterpolation);
+
+export { isIdentifier };

@@ -32,6 +32,7 @@ await test("Lumo distinguishes keywords and wildcard from longer identifiers", (
     ["keyword", "fn"], ["keyword", "enum"], ["keyword", "let"], ["keyword", "match"], ["keyword", "import"], ["keyword", "box"],
     ["identifier", "lets"], ["wildcard", "_"], ["identifier", "_x"], ["keyword", "fn"], ["punctuation", "!"],
   ]);
+  assert.deepEqual(lex("as").map((token) => [token.kind, token.text]), [["keyword", "as"]]);
 });
 
 await test("Lumo chooses longest punctuation and keeps every settled delimiter", () => {
@@ -82,7 +83,7 @@ await test("Lumo unknown characters and interpolation errors report original Loc
 
 await test("F1 keywords and wildcard before quotes remain separate from strings", () => {
   assert.deepEqual(lex('x match"a"').map((token) => token.kind), ["identifier", "keyword", "string"]);
-  for (const word of ["fn", "enum", "let", "match", "import", "box", "_"]) {
+  for (const word of ["fn", "enum", "let", "match", "import", "box", "as", "_"]) {
     const tokens = lex(`${word}"x"`);
     assert.deepEqual(tokens.map((token) => token.kind), [word === "_" ? "wildcard" : "keyword", "string"]);
     assert.equal(tokens[0].text, word);

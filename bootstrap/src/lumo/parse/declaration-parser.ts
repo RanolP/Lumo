@@ -2,7 +2,10 @@ import type { Declaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ExpressionParser } from "#src/lumo/parse/expression-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
+import type { StringLiteral } from "#src/lumo/lex/strings.ts";
 import { TypeParser } from "#src/lumo/parse/type-parser.ts";
+import { isIdentifier } from "#src/lumo/lex/lexer.ts";
 
 export const DeclarationParser = class {
   private readonly cursor: Cursor;
@@ -40,9 +43,27 @@ export const DeclarationParser = class {
 
   private import(): Declaration {
     const { loc } = this.cursor.expect("import");
+    const next = this.cursor.peek();
+    if (next?.kind === "string") {return this.stringImport(next, loc);}
     const path = [this.cursor.identifier().text];
     while (this.cursor.eat(".")) { path.push(this.cursor.identifier().text); }
-    return { kind: "importDeclaration", path, loc };
+    if (this.cursor.at("as")) {return this.cursor.fail("an identifier import path cannot have an alias");}
+    return { kind: "importDeclaration", path, alias: undefined, loc };
+  }
+
+  private stringImport(token: StringLiteral, loc: Loc): Declaration {
+    this.cursor.take();
+    const pathText = token.parts.map((part) => {
+      if (part.kind === "interpolation") {throw new LumoSyntaxError(part.loc, "interpolation is not allowed in an import path");}
+      if (part.value === undefined) {throw new LumoSyntaxError(part.loc, "escaped text is not allowed in an import path");}
+      return part.value;
+    }).join("");
+    const path = pathText.split(".");
+    if (path.some((segment) => segment === "")) {return this.cursor.fail("import path segments cannot be empty");}
+    const aliasRequired = !isIdentifier(path.at(-1) ?? "");
+    const alias = this.cursor.eat("as") ? this.cursor.identifier().text : undefined;
+    if (aliasRequired && alias === undefined) {return this.cursor.fail("an import path ending in a non-identifier requires 'as'");}
+    return { kind: "importDeclaration", path, alias, loc };
   }
 
   private variantFields(loc: Loc): VariantFields {
