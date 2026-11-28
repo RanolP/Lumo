@@ -126,6 +126,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering한 뒤 `trapping_add` operation은 trap cap을 effect로 요구한다.
 
+  정수 연산 cap은 연산마다 따로 둔다. 차후 operator overloading에서 연산별로 쪼개지는 것과 맞춘다.
+
   미정: 정수 연산 cap과 trap cap의 이름과 선언(trap은 `Unsafe` 같은 이름).
 
 == 함수
