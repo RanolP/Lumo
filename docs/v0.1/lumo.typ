@@ -76,6 +76,8 @@
 
   build config가 고른 기본 타입은 LTIR에 구체 타입으로 남는다. 다른 build config로 빌드한 LTIR과는 그 구체 타입으로 interop한다. 예: `i32`가 기본인 config로 빌드한 LTIR의 값은 다른 config에서도 `i32`로 받는다.
 
+  build config에는 `RuntimeCapabilities`를 둔다. 플랫폼별 capability 구현을 주입하는 창구다.
+
   미정: build config의 형태와 노출 방식.
 
 == 데이터 정의
@@ -115,6 +117,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 
   정수 연산은 주입받는 capability다. trap도 capability다.
+
+  lowering한 뒤 `trapping_add` operation은 trap cap을 effect로 요구한다.
 
   미정: 정수 연산 cap과 trap cap의 이름과 선언(trap은 `Unsafe` 같은 이름).
 
