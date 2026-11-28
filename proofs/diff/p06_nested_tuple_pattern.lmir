@@ -1,0 +1,4 @@
+fn f(p: ((String, String), String)): return (String, String) :=
+  { p } match {
+    case ((a, b), c) => return (a, a),
+  }

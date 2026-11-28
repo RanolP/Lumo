@@ -1,0 +1,14 @@
+fn f(x: String): return (String, String) :=
+  let t = thunk {
+    let s = thunk { return x } in
+    let w = force { s } in
+    w match {
+      case v => return (v, x),
+    }
+  } in
+  let u = force { t } in
+  u match {
+    case p => p match {
+      case (a, b) => let _ = a in return (b, x),
+    },
+  }

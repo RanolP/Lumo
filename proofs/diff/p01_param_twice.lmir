@@ -1,0 +1,2 @@
+fn f(x: String): return (String, String) :=
+  return (x, x)

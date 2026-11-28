@@ -1,0 +1,5 @@
+fn g(h: (String) -> return String, x: String): return String :=
+  h(x)
+
+fn k(f: (String) -> return (String, String), x: String): return (String, String) :=
+  f(x)

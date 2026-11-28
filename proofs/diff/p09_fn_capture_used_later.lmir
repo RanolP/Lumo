@@ -1,0 +1,4 @@
+fn f(x: String): return (String, String) :=
+  let g = fn(y: String): return String := return x in
+  let z = g(x) in
+  return (z, x)

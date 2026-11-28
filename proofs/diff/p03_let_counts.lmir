@@ -1,0 +1,4 @@
+fn f(a: String): return (String, String) :=
+  let u = a in
+  let v = a in
+  return (v, v)

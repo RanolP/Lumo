@@ -1,0 +1,118 @@
+# lumo proofs
+
+LMIR→LTIR 변환이 넣는 `dup`/`drop`이 exactly-once 검사기를 통과함을 Lean 4로 증명한다. 삽입 규칙은 두 가지다.
+
+- 마지막이 아닌 사용 직전에 `let %n = dup x in …`을 넣는다.
+- 어떤 경로에서 쓰지 않는 이름은 스코프나 분기 시작에서 `drop`한다.
+
+증명은 두 단계(T1, T2)로 계획했다. T1(dup/drop 삽입 결과가 이름마다 정확히 한 번 소비됨)은 끝났고, T2(참조 카운트 의미론에서의 안전성)는 명제만 있다.
+
+## 증명된 것 (T1: exactly-once)
+
+`Lumo/Proof.lean`의 `theorem lower_linear`:
+
+```lean
+theorem lower_linear {G Γ : List String} {e : Expr}
+    (hΓ : ∀ z ∈ Γ, z ≠ "_" ∧ NotD z) (h : WS G Γ e) : Linear G Γ (insert Γ e)
+```
+
+- `WS G Γ e`: 매개변수 `Γ`, 전역 `G` 아래 스코프가 맞고 SSA(바인더가 스코프 안 이름과 겹치지 않음)인 LMIR 본문. `NotD z`: `z`가 dup 복사본 이름(`%dup:` 접두사)이 아님.
+- `insert Γ e`: `bootstrap/src/lowering/dup-drop.ts`의 삽입 규칙을 그대로 옮긴 실행 가능한 Lean 구현(`Lumo/Lower.lean`).
+- `Linear G Γ e'`: TS exactly-once 검사기를 이름별로 형식화한 `chk`(`Lumo/Check.lean`)로 돌렸을 때, 매개변수와 모든 지역 바인더가 모든 경로에서 정확히 한 번 소비된다.
+- 단계 보조정리: `ins_self`(한 이름에 대한 삽입이 그 이름을 정확히 한 번 소비), `ins_pass`(다른 이름의 검사 결과는 불변), `manage_self`/`manage_pass`(스코프 시작 처리), `unused_lowerE`/`ok_lowerE`/`cf_lowerE`(`lowerE` 귀납).
+
+## 대상 조각
+
+변수, `let`, 튜플, 태그, 튜플·태그·캡처 패턴(중첩 허용)의 `match`, 호출, `force`, `return`.
+
+클로저(`fn` 리터럴, `thunk`)는 `WS`가 거부하므로 T1 증명 밖이다. 효과, `cap`, handler, `with`, `abort`, `join`, 재귀 타입도 제외한다.
+
+입력은 alpha-rename(`Lumo/Rename.lean`, TS `alphaRename` 미러) 이후의 SSA 본문이다. rename 자체는 증명하지 않았다.
+
+## 미완
+
+- `Lumo/T2Unfinished.lean`: refcount 의미론과 T2 성질(`NoUseAfterFree`, `ResultEq`, `NoLeak`)을 명제로만 정의했다. 증명은 없다.
+
+## capability 해석 (Lumo/Effects.lean)
+
+capability를 쓰는 모든 경로(암묵 perform, 이름 있는 perform, 호출이 요구하는 effect, operation의 effect, thunk force, handler 절의 effect)는 하나의 함수 `resolve`로 간다. `resolve`는 정적 scope에서 적힌 instance와 구문상 같은 첫 항목의 evidence 이름을 돌려준다. Core는 타입을 갖지 않고 런타임은 evidence 이름만 넘긴다(평가기의 evidence 환경은 lexical이다).
+
+- `mono_id`: monomorphisation은 Core를 바꾸지 않는다 (`mono σ c = c`).
+- `resolve_sound`, `resolve_subst`: `resolve`가 돌려준 evidence는 적힌 instance가 같은 항목의 것이고, 어떤 타입 대입 아래에서도 그 항목의 instance는 같다.
+- `static_vs_key`: 바깥 `Raise[String]` handler와 generic fn 안의 `Raise[E]` handler 예에서 정적 evidence는 바깥 handler에 닿고, 치환된 key로 런타임에 찾는 옛 설계는 안쪽 handler에 닿는다.
+- `no_ambiguity_needed`: `{Raise[E], Raise[F]}`를 `String, String`으로 부르면 두 evidence가 같은 handler로 풀리고 실행이 결정적이다.
+
+handler 값(`withV`)과 for-list 규칙:
+
+- `bOk_subst`, `withV_strict`: for-list의 두 instance가 unify될 수 있으면 형성 자리에서 거부한다(B'). 검사를 통과한 for-list는 어떤 타입 대입 뒤에도 중복이 없다.
+- `candidate_A_examples`: 순서를 가진 for-list에서 첫 항목이 이기는 방식(A)의 실행 예. 증명은 예시뿐이다.
+- `candidate_Bpost_needs_instantiation_check`: 대입 뒤 중복을 거부하는 방식은 인스턴스마다 다시 검사해야 함을 보이는 예.
+
+evidence를 나르는 값 타입(thunk, fn 값, handler for-list)의 layout 안정성:
+
+- `layout_subst`: `WF S`이면 `layout (S.map (subst σ)) = (layout S).map (subst σ)`. layout은 instance의 preorder 토큰 철자로 정렬한 것이다.
+- `WF_subst`: `WF S`는 모든 `σ` 아래에서 보존된다. `σ`에 대한 가정은 필요 없다.
+- `WF_bOk`, `WF1_WF`: `WF`는 B'를 함의하고, cap마다 instance가 하나라는 `WF1`은 `WF`를 함의한다.
+- `S1_not_WF`, `both_bOk`, `no_stable_order`: `S1`은 `bOk`이지만 `WF`가 아니고, `S1`과 `S2`를 함께 안정시키는 순서 함수는 없다. `S2`는 `WF`다(`S2_WF`).
+
+## mode
+
+mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 staticity 둘이다. locality 축의 타입 규칙(scope 탈출 불가, capture 집합)은 `Lumo/Locality.lean`에 있다(`HasTy`, `escape_free`, `with_result_clean`, `clause_no_abort_escape`, `callee_no_foreign_scope`, `force_param_ok`, `return_param_rejected`, `call_result_scopes`, 이름 기준 layout 보조정리 등 이전 정리는 이름 그대로 있다). mode 정리는 `Lumo/Modes/`에 있다.
+
+### locality 축 (Lumo/Modes/Order.lean)
+
+보이는 scope 목록 `Δ`(머리가 가장 안쪽)에 대해 mode `Loc Δ`는 가장 바깥에서 센 깊이다. 0이 global(제한 없음)이고 가장 안쪽 scope가 `Δ.length`다. `lvlName Δ c`는 capability 변수 `c`의 scope가 갖는 깊이, `setLvl Δ cs`는 capture 집합의 mode다.
+
+- `Loc.Sub`: `a ≤ b`는 a인 값을 b가 허용되는 자리에 쓸 수 있다는 뜻이다. global은 어디든, 바깥 scope의 값은 안쪽 scope가 허용되는 자리에 쓸 수 있다. 이 순서는 locality 규칙의 대입(capture 집합이 같을 때만)에는 쓰이지 않는다.
+- `sub_refl`, `sub_trans`, `sub_antisymm`, `sub_total`, `global_sub`: `Sub`는 전순서(고정된 사슬 위의 부분순서)이고 global이 최소다.
+- `meet_isGlb`: `meet`(`min`)은 greatest lower bound다.
+- `join_isLub`: `join`(`max`)은 least upper bound다. `join_isGlb_restricts`: 제한이 센 쪽을 위로 읽는 쌍대 순서(`Restricts`)에서는 `join`이 greatest lower bound(meet)다.
+- `scope_sub_total`: 보이는 scope의 mode는 항상 비교 가능하다(사슬이므로 meet이 전함수다).
+- `lvlName_inj`, `scope_sub_antisymm`: scope 이름이 서로 다르면 mode도 서로 다르다. 그러므로 실제 scope 위에서 `Sub`는 반대칭이다.
+- `outer_scope_sub_inner`: 바깥 scope의 mode가 안쪽 scope의 mode 아래에 있다.
+- `setLvl_append`, `setLvl_le_iff`, `Loc.ofSet_eq_joinAll`: capture 집합의 mode는 원소 mode의 join이다.
+- `innermost_eq_join`: 명세의 "capture 집합에 변수가 여럿이면 가장 안쪽 scope"(`innermost`가 scope 사슬을 안쪽부터 훑어 처음 찾는 이름)의 mode는 capture 집합 mode들의 join(`Loc.ofSet`)과 같다. `innermost_is_glb_restricts`: 제한 순서에서는 meet이다.
+
+### mode 판정 (Lumo/Modes/Typing.lean)
+
+`HasTyM Δ Γ e T J m`은 `HasTy Δ Γ e T J`에 항의 locality mode `m`을 붙인 판정이다. 타입은 capture 집합을 그대로 갖고, `m`은 mode 대수로 계산한다(`force`는 `max m (setLvl Δ cs)`, `let`/쌍은 `max`, `abort a`는 `lvlName Δ a`). `with`와 handler 절의 탈출 조건은 "결과 타입의 mode가 연 scope보다 바깥이다"(`modeT … ≤ Δ.length`)로 쓴다.
+
+- `HasTyM_mode`: `m`은 J의 mode다(`m = setLvl Δ J`). `HasTyM_mode_le`: `m ≤ Δ.length`.
+- `modeT_le_iff`: 타입이 `c`가 여는 scope 아래 mode에 들어가는 것과 `c ∉ T.caps`는 같다.
+- `HasTy_of_HasTyM`, `HasTyM_of_HasTy`, `hasTy_iff_hasTyM`: 문맥 `Γ`의 타입이 `Δ`에서 형성 가능하면(`CtxWF Δ Γ`) `HasTy Δ Γ e T J ↔ HasTyM Δ Γ e T J (setLvl Δ J)`이다. `CtxWF` 없이는 알 수 없는 scope 이름에 mode가 없어서 증명하지 못한다.
+- `escape_freeM`, `with_result_cleanM`, `clause_no_abort_escapeM`: 위 동치를 통해 `escape_free`, `with_result_clean`, `clause_no_abort_escape`에서 얻은 따름정리다. `with_result_mode_outer`: with의 결과 mode는 `Δ.length` 이하다.
+- `mode_not_compositional`: mode 하나만으로는 판정이 합성되지 않는다. 열린 scope `c`와 바깥 scope `d`를 건드리는 집합과 `c`와 더 안쪽 scope `e`를 건드리는 집합은 body mode가 같은데(`c`), with를 닫은 뒤 mode가 다르다. 그래서 타입에는 capture 집합이 남아야 하고 `HasTyM`도 `J`를 유지한다.
+
+### staticity 축 (Lumo/Modes/Staticity.lean)
+
+2LTT식 두 단계의 최소 계산이다. mode는 `static`/`dynamic`이고 `static ≤ dynamic`이다. 변수는 타입과 mode를 갖는다. 항은 변수, 자연수 리터럴, `+`, `bool` 리터럴, `if`, `λ`/적용, `lift`다. `λ`가 묶는 변수의 mode는 `λ` 자신의 mode다. static 값이 dynamic 자리에 쓰이는 길은 `lift`뿐이다. `if`는 scrutinee mode가 결과 mode 이하여야 한다.
+
+평가기는 fuel을 받는 big-step 함수 `eval n ρ e : Option SVal`이다(fuel이 바닥나거나 막히면 `none`). 아래 정리는 모든 `n`에 대해 성립한다. 정지성은 증명 대상이 아니다.
+
+- `Stage.le_refl`, `Stage.le_trans`, `Stage.le_antisymm`, `Stage.static_le`, `Stage.le_dynamic`: sub-moding은 부분순서이고 static이 최소다.
+- `static_mentions_static`: static mode의 항은 static 변수만 언급한다.
+- `dynamic_var_dynamic`: dynamic 변수를 언급하는 항은 dynamic mode다.
+- `ite_dynamic_scrutinee`: dynamic 변수를 언급하는 scrutinee의 `if`는 결과가 dynamic이다.
+- `fundamental`: static mode 항은, static 변수에서 일치하는 두 환경에서 같은 fuel로 평가한 결과가 논리적 관계 `VR`로 이어진다(base 타입에서는 같은 리터럴, 함수 타입에서는 관계된 인자에 관계된 결과를 내는 closure).
+- `noninterference_rel`: `fundamental`의 형태로, 모든 타입 `A`에 대해 `ROpt A`가 성립한다.
+- `noninterference`: `Γ ⊢ e : A @ static`이고 `A`가 `nat`/`bool`이며 두 환경이 static 변수에 같은 리터럴을 가지면 모든 fuel `n`에서 `eval n ρ1 e = eval n ρ2 e`다. 함수 타입 결과는 closure가 환경을 담아서 항등이 아니라 `VR` 관계로 말한다.
+- `eval_lift`: `lift`는 실행에서 아무 일도 하지 않는다.
+
+## 빌드
+
+저장소 루트에서 실행한다.
+
+```sh
+mise exec -- lake -d proofs build
+```
+
+## 차등 검사 (Lean 구현 vs TS `lower`)
+
+위 빌드를 먼저 끝낸다(`compare.mjs`가 빌드된 `lumo_lower` 실행 파일을 쓴다). 저장소 루트에서 실행한다.
+
+```sh
+bash proofs/diff/export-all.sh
+mise exec -- node proofs/diff/compare.mjs
+```
+
+`proofs/diff/*.lmir` 12개 프로그램을 TS와 Lean으로 각각 낮춘 뒤, 바인더 이름을 alpha-정규화해서 두 결과를 비교한다.

@@ -1,0 +1,7 @@
+type T = (`a`) | (`b`)
+
+fn f(t: T, x: String): return String :=
+  { t } match {
+    case (`a`) => return x,
+    case (`b`) => return `k`,
+  }

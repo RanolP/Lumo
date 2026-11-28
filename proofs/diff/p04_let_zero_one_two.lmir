@@ -1,0 +1,5 @@
+fn f(a: String, b: String, c: String): return (String, (String, String)) :=
+  let zero = a in
+  let one = b in
+  let two = c in
+  return (one, (two, two))
