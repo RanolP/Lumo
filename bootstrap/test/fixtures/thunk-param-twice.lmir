@@ -1,0 +1,5 @@
+cap Console { `print`: fn (String) -> return () }
+fn twice (t: thunk return String): return String := let y = force t in force t
+fn main {Console} (): return () :=
+  let r = twice(thunk return `hi`) in
+  perform Console`print`(r)

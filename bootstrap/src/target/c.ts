@@ -39,7 +39,7 @@ const argumentNames = (declaration: TypedFunctionDeclaration): string[] => [...c
 const declarationCode = (declaration: TypedFunctionDeclaration, program: CProgram): CompiledFunction => {
   const bindings = argumentNames(declaration).map((name): readonly [string, string] => [name, program.fresh("argument")]);
   const parameters = bindings.map(([_name, local]) => local);
-  const owned = declaration.parameters.flatMap((parameter) => parameter.type.kind === "thunk" || parameter.type.kind === "function" ? [bindings.find(([name]) => name === parameter.name)?.[1] ?? ""] : []);
+  const owned = declaration.parameters.flatMap((parameter) => parameter.type.kind === "function" ? [bindings.find(([name]) => name === parameter.name)?.[1] ?? ""] : []);
   return functionCode({ name: globalFunction(declaration.name, program), body: declaration.body, captures: [], parameters, environment: new Map(bindings), tailCalls: true, owned }, program);
 };
 

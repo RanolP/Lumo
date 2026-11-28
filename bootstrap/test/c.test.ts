@@ -69,6 +69,14 @@ await test("a computation parameter called twice in LMIR releases every object o
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
 
+// Regression: a thunk parameter is a managed value, so the frame must not also own it; the frame's own per-read dup stacked on lowering's dup and leaked the thunk.
+await test("a thunk parameter forced twice in LMIR releases every object on the C target", { skip: unlessZig("C backend thunk parameter LMIR test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "thunk-param-twice.lmir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
 await test("abort through an intermediate function releases its live string", { skip: unlessZig("C backend abort integration test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "abort-intermediate.lmir");
   const compiled = await run("c", file);
