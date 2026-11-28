@@ -24,7 +24,7 @@
 
   문자열 UDL은 원문과 unescape 처리된 문자열을 함께 받는다. 기본 escape 규칙으로 unescape할 수 없는 조각은 unescape 결과가 없음(`Option`)이고, 원문만 넘어간다.
 
-  문자열은 interpolation을 지원한다.
+  문자열은 interpolation을 지원한다. interpolation을 받을지, 받는다면 어떤 타입을 받을지는 문자열 UDL이 정한다. 예: `f`는 `impl ToString`을, `sql`은 `impl SqlPrimitive`를 요구한다.
 
   interpolation은 `#(…)`로 쓴다. `"…"` 안에서 `#` 바로 뒤에 `(`가 오면 `\#(`로 escape한다. 예: `"\#(x)"`. 그 밖의 `#`는 그대로 쓴다. 예: `"#fff"`
 
