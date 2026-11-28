@@ -118,6 +118,10 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   축은 일단 locality와 staticity 둘이다. locality는 계산과 thunk가 밖으로 나갈 수 없는 scope다. 규칙은 LTIR 설계의 locality 항목에 적는다. 별도 개념이던 감금(Imprisonment)은 이 축으로 대체한다.
 
+  Lumo 소스에는 locality를 거의 적지 않는다.
+
+  미정: 시그니처에 capture 집합을 적지 않을 때 그 집합을 정하는 규칙. 예: 할당한 값의 타입 `Vec at {a}`, 함수가 반환하는 handler.
+
   미정: locality 축의 sub-moding. 지금 LTIR은 capture 집합이 같은 타입끼리만 대입한다.
 
   미정: mode 문법, 각 축이 어느 층까지 남는지.
