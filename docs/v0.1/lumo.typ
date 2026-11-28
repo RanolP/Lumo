@@ -30,6 +30,10 @@
 
   Rust식을 따른다. 즉, #raw("a.len(b)")는 #raw("{$$TypeOf(a)}.len(a, b)")다.
 
+  한 타입 안에서 variant 이름과 함수 이름이 겹치면 오류다.
+
+  미정: trait. 받는 값의 타입이 타입 변수일 때의 호출은 trait과 함께 차후 설계한다.
+
 == 값과 계산
 
 / 자동 삽입: Lumo 소스에는 값과 계산의 구분을 적지 않는다. #raw("return"), #raw("thunk"), #raw("force")는 Lumo → LMIR lowering이 자동으로 삽입한다.
