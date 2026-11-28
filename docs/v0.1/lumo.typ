@@ -10,6 +10,8 @@
 
   미정: 각 값의 표현.
 
+/ pluggable lowering: Lumo의 lowering 규칙은 pluggable하다. 예: Python으로 lowering한다면 수의 기본 타입은 `ibig`이다.
+
 == 데이터 정의
 
 / enum: 데이터는 `enum`으로 정의한다. 타입 매개변수를 넣을 수 있다.
