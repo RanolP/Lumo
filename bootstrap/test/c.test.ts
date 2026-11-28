@@ -61,6 +61,14 @@ await test("a computation parameter is called twice on both targets", { skip: un
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
 
+// Regression: LMIR lowering gave a computation parameter a dup before each call, so the frame-owned closure leaked one reference.
+await test("a computation parameter called twice in LMIR releases every object on the C target", { skip: unlessZig("C backend computation parameter LMIR test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "computation-param-twice.lmir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
 await test("abort through an intermediate function releases its live string", { skip: unlessZig("C backend abort integration test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "abort-intermediate.lmir");
   const compiled = await run("c", file);

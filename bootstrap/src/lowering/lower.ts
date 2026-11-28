@@ -1,8 +1,10 @@
-import type { Cases, Comput, FunctionDeclaration, Program, Value, WithEntry } from "#src/syntax.ts";
+import type { Cases, Comput, FunctionDeclaration, Parameter, Program, TypeDeclaration, Value, WithEntry } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { freeNames, manage, orderCopies } from "#src/lowering/dup-drop.ts";
+import type { Aliases } from "#src/types/declarations.ts";
 import { dispatch } from "#src/syntax.ts";
 import { dropBeforeAbort } from "#src/lowering/abort-cleanup.ts";
+import { isComputation } from "#src/types/normalize.ts";
 import { patternNames } from "#src/scope/traverse.ts";
 import { renumberValues } from "#src/scope/renumber.ts";
 import { unreachable } from "#src/diagnostic.ts";
@@ -12,6 +14,7 @@ type Bound = Readonly<ReadonlySet<string>>;
 // One function declaration's lowering: its globals, its fresh-name supply, and the two mutually recursive lowerings.
 interface Lowering {
   readonly globals: Readonly<ReadonlySet<string>>;
+  readonly aliases: Aliases;
   readonly fresh: () => string;
   readonly value: (value: Value, bound: Bound) => Value;
   readonly comput: (expression: Comput, bound: Bound) => Comput;
@@ -39,11 +42,15 @@ const notLmir = (expression: Of<"dup" | "drop">): Lower => () => {
   throw new Error(`${expression.loc.line}:${expression.loc.column}: ${expression.kind} is not part of LMIR`);
 };
 
+// A computation parameter is not a linear value: the callee may call it any number of times and it never escapes, so it takes no dup or drop.
+const valueNames = (parameters: readonly Parameter[], lowering: Lowering): string[] => parameters.filter(({ type }) => !isComputation(lowering.aliases, type)).map(({ name }) => name);
+
 const lowerFunction = (expression: Of<"function">): Lower => (bound, lowering) => {
   const parameters = expression.parameters.map(({ name }) => name);
+  const owned = valueNames(expression.parameters, lowering);
   const captures = [...freeNames(expression.body, lowering.globals, new Set(parameters))].filter((name) => bound.has(name));
   const nested = new Set([...bound, ...parameters, ...captures]);
-  return { ...expression, body: manage(lowering.comput(expression.body, nested), [...parameters, ...captures], lowering.fresh) };
+  return { ...expression, body: manage(lowering.comput(expression.body, nested), [...owned, ...captures], lowering.fresh) };
 };
 
 const lowerLet = (expression: Of<"let">): Lower => (bound, lowering) => {
@@ -65,7 +72,7 @@ const lowerMatch = (expression: Of<"match">): Lower => (bound, lowering) => ({
 const lowerEntry = (entry: WithEntry, bound: Bound, lowering: Lowering): WithEntry => {
   if (entry.kind === "handlerEntry") {return { ...entry, handler: lowering.comput(entry.handler, bound) };}
   const parameters = entry.parameters.map(({ name }) => name);
-  return { ...entry, joinBody: manage(lowering.comput(entry.joinBody, new Set([...bound, ...parameters])), parameters, lowering.fresh) };
+  return { ...entry, joinBody: manage(lowering.comput(entry.joinBody, new Set([...bound, ...parameters])), valueNames(entry.parameters, lowering), lowering.fresh) };
 };
 
 const lowerWith = (expression: Of<"with">): Lower => (bound, lowering) => ({
@@ -97,7 +104,7 @@ const lowerCases: Cases<Comput, Lower> = {
 };
 
 // Fresh names continue above the levels renumbering used, so copies never collide with a binder.
-const lowerDeclaration = (declaration: TypedFunctionDeclaration, globals: Readonly<ReadonlySet<string>>): FunctionDeclaration => {
+const lowerDeclaration = (declaration: TypedFunctionDeclaration, globals: Readonly<ReadonlySet<string>>, aliases: Aliases): FunctionDeclaration => {
   const renamed = renumberValues(declaration);
   let { nextLevel } = renamed;
   const fresh = (): string => {
@@ -105,13 +112,15 @@ const lowerDeclaration = (declaration: TypedFunctionDeclaration, globals: Readon
     nextLevel += 1;
     return name;
   };
-  const lowering: Lowering = { globals, fresh, value: (value, bound) => lowerValue(value, bound, lowering), comput: (expression, bound) => dispatch(expression, lowerCases)(bound, lowering) };
+  const lowering: Lowering = { globals, aliases, fresh, value: (value, bound) => lowerValue(value, bound, lowering), comput: (expression, bound) => dispatch(expression, lowerCases)(bound, lowering) };
   const names = renamed.declaration.parameters.map(({ name }) => name);
-  const managed = manage(lowering.comput(renamed.declaration.body, new Set(names)), names, fresh);
-  return { ...renamed.declaration, body: dropBeforeAbort(orderCopies(managed), names, globals) };
+  const owned = valueNames(renamed.declaration.parameters, lowering);
+  const managed = manage(lowering.comput(renamed.declaration.body, new Set(names)), owned, fresh);
+  return { ...renamed.declaration, body: dropBeforeAbort(orderCopies(managed), owned, globals) };
 };
 
 export const lower = (program: TypedProgram): Program => {
   const globals = new Set(program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration").map(({ name }) => name));
-  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? lowerDeclaration(declaration, globals) : declaration) };
+  const aliases: Aliases = new Map(program.declarations.filter((declaration): declaration is TypeDeclaration => declaration.kind === "typeDeclaration").map(({ name, parameters, body }) => [name, { parameters, body }]));
+  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? lowerDeclaration(declaration, globals, aliases) : declaration) };
 };
