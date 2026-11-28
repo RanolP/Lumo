@@ -28,6 +28,8 @@ LTIR은 자체 타입 검사기를 가진다. LMIR → LTIR은 Lumo → LMIR과 
 
 Target IR → Target Language 과정에서는 패턴에 따라 unlowering할 수 있다.
 
+타겟 코드는 그 언어의 idiomatic 코드에 가깝게 낸다. C 타겟은 모든 값을 하나의 word 표현(현재 bootstrap의 `LumoValue`)으로 다루지 않는다.
+
 ## 층위 간 번역
 
 번역은 코드로 작성한다. 번역 코드를 정적 분석해 스펙을 생성하는 프레임워크는 long term 골이다.
