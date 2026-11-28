@@ -122,6 +122,8 @@ built-in 정수 타입은 `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`
 
 Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 다른 타입이다.
 
+정수 타입 사이에는 암묵 변환이 없다: `u8` 값은 `u16` 자리에 들어가지 않는다. 변환은 함수로 적는다.
+
 / overflow: 연산자는 `+`만 둔다. `+`는 `trapping_add`이며, overflow를 만나면 build profile과 상관없이 trap한다.
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
