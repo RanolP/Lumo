@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { checkLmir } from "#src/typing/program.ts";
 import { checked } from "./program.ts";
+import { parse } from "#src/parse.ts";
+import { print } from "#src/print.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
@@ -45,3 +48,47 @@ await test("a local thunk cannot leave its with inside a union or mu type", asyn
   const sources = [await load("union"), await load("union-abort"), await load("mu")];
   for (const source of sources) {assert.throws(() => { checked(source); }, escaped);}
 });
+
+// Call fixtures infer capture sets from argument types in both dialects.
+await Promise.all(["ltir", "lmir"].map(async (dialect) => {
+  const checkSource = (source: string): void => { if (dialect === "lmir") {checkLmir(parse(source));} else {checked(source);} };
+  await Promise.all(([
+    ["inferred captures retain caller names that collide with callee capabilities", "capture-call-capability-collision"],
+    ["independent captures and set order infer consistently", "capture-call-sets"],
+    ["calls infer captures on aggregate value types", "capture-call-inference"],
+    ["explicit type arguments skip capture binders", "capture-call-type-argument"],
+    ["forall parameters values and bundle entries infer captures", "capture-call-paths"],
+    ["nested thunk positions determine captures", "capture-call-nested"],
+    ["empty argument captures determine an empty set", "capture-call-empty"],
+    ["capture kind parameters work in forall and fn declarations", "capture-parameters"],
+    ["capture sets survive tuples unions mu and alias expansion", "capture-value-types"],
+    ["function parameter capture sets accept capture variables", "capture-function-parameter"],
+    ["value capture equality ignores set order", "capture-set-equality"],
+    ["value capture sets accept in-scope capability variables", "capture-capability-scope"],
+  ] satisfies readonly (readonly [string, string])[]).map(async ([name, fixture]: readonly [string, string]) => {
+    await test(`${dialect}: ${name}`, async () => {
+      const source = await readFile(new URL(`fixtures/${fixture}.${dialect}`, import.meta.url), "utf8");
+      checkSource(source);
+      checkSource(print(parse(source)));
+    });
+  }));
+  await Promise.all(([
+    ["colliding capability names cannot change inferred result captures", "rejected-capture-call-capability-collision", /type mismatch/u],
+    ["inferred empty capture sets remain exact", "rejected-capture-call-empty-mismatch", /type mismatch/u],
+    ["result-only captures cannot be inferred", "rejected-capture-call-result-only", /cannot infer capture variable 'c'/u],
+    ["arguments must agree on inferred captures", "rejected-capture-call-conflict", /conflicting capture sets for capture variable 'c'/u],
+    ["inferred result captures must match their use", "rejected-capture-call-result-mismatch", /type mismatch/u],
+    ["multi-variable sets cannot determine capture variables", "rejected-capture-call-multiple", /cannot infer capture variable 'c'/u],
+    ["capture variables cannot be used as types", "rejected-capture-as-type", /capture variable 'c' cannot be used as a type/u],
+    ["type parameters cannot be used in capture sets", "rejected-type-as-capture", /type variable 't' cannot appear in a capture set/u],
+    ["thunkless value types reject capture sets", "rejected-capture-thunkless-value", /value type requires it to hold a thunk/u],
+    ["function parameters reject capability captures", "rejected-capability-in-parameter-captures", /function parameter capture set may contain only capture variables/u],
+    ["different value capture sets are not assignable", "rejected-capture-set-mismatch", /type mismatch/u],
+    ["value capture capability variables must be in scope", "rejected-capture-value-out-of-scope", /capability variable 'a' in capture set is not in scope/u],
+  ] satisfies readonly (readonly [string, string, Readonly<RegExp>])[]).map(async ([name, fixture, message]: readonly [string, string, Readonly<RegExp>]) => {
+    await test(`${dialect}: ${name}`, async () => {
+      const source = await readFile(new URL(`fixtures/${fixture}.${dialect}`, import.meta.url), "utf8");
+      assert.throws(() => {checkSource(source);}, message);
+    });
+  }));
+}));

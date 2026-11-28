@@ -1,0 +1,2 @@
+type Pair = (thunk return String, ())
+fn id[c: capture, d: capture](v: Pair at {c, d}): return Pair at {d, c} := return v

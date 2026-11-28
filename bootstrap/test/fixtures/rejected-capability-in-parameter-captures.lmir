@@ -1,0 +1,2 @@
+cap A { `go`: fn () -> return String }
+fn id {a: A}(v: (thunk return String, ()) at {a}): return (thunk return String, ()) at {a} := return v

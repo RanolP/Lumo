@@ -1,0 +1,3 @@
+cap A { `go`: fn () -> return String }
+fn f[c: capture, d: capture](x: thunk return String at {c}, y: thunk return String at {d}, z: thunk return String at {c, d}): return () := let _ = return x in let _ = return y in let _ = return z in return ()
+fn main {a: A}(): return () := f(thunk return `x`, thunk return `y`, thunk perform a`go`())

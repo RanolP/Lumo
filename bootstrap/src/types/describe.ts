@@ -12,15 +12,15 @@ const describeEffects = (effects: readonly EffectReference[], visit: Describe): 
 const describeCaptures = (captures: readonly string[]): string => captures.length === 0 ? "" : ` at {${captures.join(", ")}}`;
 
 const describing: Cases<Type, (visit: Describe) => string> = {
-  tag: (type) => () => `\`${type.value}\``,
-  name: (type) => (visit) => type.name + (type.args.length === 0 ? "" : `[${type.args.map(visit).join(", ")}]`),
-  tuple: (type) => (visit) => `(${type.items.map(visit).join(", ")})`,
-  union: (type) => (visit) => type.items.map(visit).join(" | "),
-  mu: (type) => (visit) => `mu ${type.name}. ${visit(type.body)}`,
+  tag: (type) => () => `\`${type.value}\`${describeCaptures(type.captures ?? [])}`,
+  name: (type) => (visit) => `${type.name}${type.args.length === 0 ? "" : `[${type.args.map(visit).join(", ")}]`}${describeCaptures(type.captures ?? [])}`,
+  tuple: (type) => (visit) => `(${type.items.map(visit).join(", ")})${describeCaptures(type.captures ?? [])}`,
+  union: (type) => (visit) => `${type.items.map(visit).join(" | ")}${describeCaptures(type.captures ?? [])}`,
+  mu: (type) => (visit) => `mu ${type.name}. ${visit(type.body)}${describeCaptures(type.captures ?? [])}`,
   thunk: (type) => (visit) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${describeEffects(type.effects, visit)}${visit(type.computation)}${describeCaptures(type.captures)}`,
   return: (type) => (visit) => `return ${visit(type.value)}`,
   function: (type) => (visit) => `fn${type.aborts ? "!" : ""} ${describeEffects(type.effects, visit)}(${type.parameters.map(visit).join(", ")}) -> ${visit(type.result)}`,
-  forall: (type) => (visit) => `forall ${type.parameters.map(({ name }) => name).join(", ")}. ${visit(type.body)}`,
+  forall: (type) => (visit) => `forall ${type.parameters.map(({ name, kindAnnotation }) => kindAnnotation === undefined ? name : `${name}: ${kindAnnotation}`).join(", ")}. ${visit(type.body)}`,
   bundle: (type) => (visit) => `bundle { ${type.entries.map(({ tag, type: entryType }) => `\`${tag}\`: ${visit(entryType)}`).join(", ")} }`,
   handler: (type) => (visit) => `handler[${visit(type.result)}] ${describeEffects(type.effects, visit)}for ${type.capabilities.map((instance) => describeInstance(instance, visit)).join(", ")}${describeCaptures(type.captures)}`,
 };

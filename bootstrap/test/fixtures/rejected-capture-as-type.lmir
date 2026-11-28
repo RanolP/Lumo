@@ -1,0 +1,1 @@
+fn id[c: capture](v: c): return c := return v

@@ -12,11 +12,11 @@ export interface Node {
 }
 
 export type Type =
-  | (Node & { readonly kind: "tag"; readonly value: string })
-  | (Node & { readonly kind: "tuple"; readonly items: readonly Type[] })
-  | (Node & { readonly kind: "union"; readonly items: readonly Type[] })
-  | (Node & { readonly kind: "name"; readonly name: string; readonly args: readonly Type[] })
-  | (Node & { readonly kind: "mu"; readonly name: string; readonly body: Type })
+  | (Node & { readonly kind: "tag"; readonly captures?: readonly string[]; readonly value: string })
+  | (Node & { readonly kind: "tuple"; readonly captures?: readonly string[]; readonly items: readonly Type[] })
+  | (Node & { readonly kind: "union"; readonly captures?: readonly string[]; readonly items: readonly Type[] })
+  | (Node & { readonly kind: "name"; readonly captures?: readonly string[]; readonly name: string; readonly args: readonly Type[] })
+  | (Node & { readonly kind: "mu"; readonly captures?: readonly string[]; readonly name: string; readonly body: Type })
   | (Node & { readonly kind: "thunk"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly string[] })
   | (Node & { readonly kind: "return"; readonly value: Type })
   | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly parameters: readonly Type[]; readonly result: Type })

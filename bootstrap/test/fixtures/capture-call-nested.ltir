@@ -1,0 +1,4 @@
+cap A { `go`: fn () -> return String }
+type Pair = (thunk return String, ())
+fn nested[c: capture](v: ((), thunk return String at {c})): return thunk return String at {c} := v match { case (u, t) => let _ = return u in return t }
+fn main {a: A}(): return thunk return String at {a} := nested(((), thunk perform a`go`()))

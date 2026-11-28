@@ -14,15 +14,18 @@ class TypeParser {
     this.cursor = cursor;
   }
 
-  public type(): Type {
-    switch (this.cursor.keyword()) {
-      case "forall": { return this.forall();
-      }
-      case "mu": { return this.mu();
-      }
-      default: { return this.union();
-      }
+  public type(allowCaptures = true): Type {
+    const type = this.baseType(allowCaptures);
+    if (allowCaptures && this.cursor.at("at") && (type.kind === "name" || type.kind === "tag" || type.kind === "tuple" || type.kind === "union" || type.kind === "mu")) {
+      return { ...type, captures: this.captures() };
     }
+    return type;
+  }
+
+  private baseType(allowCaptures: boolean): Type {
+    if (this.cursor.at("forall")) {return this.forall();}
+    if (this.cursor.at("mu")) {return this.mu();}
+    return this.union(allowCaptures);
   }
 
   public typeParameters(): readonly TypeParameter[] {
@@ -103,17 +106,17 @@ class TypeParser {
     const start = this.cursor.take("mu");
     const name = this.cursor.identifier();
     this.cursor.take(".");
-    return { kind: "mu", name: name.text, body: this.type(), loc: start.loc };
+    return { kind: "mu", name: name.text, body: this.type(false), loc: start.loc };
   }
 
   // `fn {E} (A) -> R`, or `fn! {E} (A) -> R` when the function may abort.
-  private functionType(token: Token): Type {
+  private functionType(token: Token, allowCaptures: boolean): Type {
     this.cursor.take();
     const aborts = this.abortMark(token);
     const effects = this.effects();
     const parameters = this.cursor.delimited("(", ")", () => this.labelledType());
     this.cursor.take("->");
-    return { kind: "function", aborts, effects, parameters, result: this.type(), loc: token.loc };
+    return { kind: "function", aborts, effects, parameters, result: this.type(allowCaptures), loc: token.loc };
   }
 
   private abortMark(keyword: Token): boolean {
@@ -122,20 +125,20 @@ class TypeParser {
     return true;
   }
 
-  private union(): Type {
-    const items = this.cursor.separated("|", () => this.term());
+  private union(allowCaptures: boolean): Type {
+    const items = this.cursor.separated("|", () => this.term(allowCaptures));
     const [first] = items;
     return items.length === 1 ? first : { kind: "union", items, loc: first.loc };
   }
 
-  private term(): Type {
+  private term(allowCaptures = true): Type {
     const token = this.cursor.current();
     switch (this.cursor.keyword()) {
-      case "fn": { return this.functionType(token);
+      case "fn": { return this.functionType(token, allowCaptures);
       }
       case "thunk": { return this.thunk(token);
       }
-      case "return": { return this.returnType(token);
+      case "return": { return this.returnType(token, allowCaptures);
       }
       case "bundle": { return this.bundle(token);
       }
@@ -150,16 +153,16 @@ class TypeParser {
     this.cursor.take();
     const aborts = this.abortMark(token);
     const effects = this.effects();
-    const computation = this.term();
+    const computation = this.term(false);
     if (aborts && computation.kind !== "return") {throw new LtirSyntaxError(token.loc, "thunk! is written only before 'return T'; a thunk holding a function is written 'thunk fn! ...'");}
     // A thunk has no effect set of its own: the set written before a function type is that function's.
     const moved = computation.kind === "function" && computation.effects.length === 0 && effects.length > 0;
     return { kind: "thunk", aborts, effects: moved ? [] : effects, computation: moved ? { ...computation, effects } : computation, captures: this.captures(), loc: token.loc };
   }
 
-  private returnType(token: Token): Type {
+  private returnType(token: Token, allowCaptures: boolean): Type {
     this.cursor.take();
-    return { kind: "return", value: this.type(), loc: token.loc };
+    return { kind: "return", value: this.type(allowCaptures), loc: token.loc };
   }
 
   private bundle(token: Token): Type {

@@ -12,6 +12,8 @@ interface TypeScope {
   readonly aliases: Aliases;
   readonly capabilities: Capabilities;
   readonly variables: Readonly<ReadonlySet<string>>;
+  readonly captureVariables?: Readonly<ReadonlySet<string>>;
+  readonly captureParametersOnly?: boolean;
   readonly capabilityVariables: Readonly<ReadonlySet<string>>;
   // Type variables a function or forall binds; they have no runtime form, so a cap type argument cannot mention them.
   readonly erased: Readonly<ReadonlySet<string>>;
@@ -37,7 +39,11 @@ const validateValues = (items: readonly Type[], message: string, step: Step): vo
 
 const requireCapturesInScope = (captures: readonly string[], scope: TypeScope, loc: Loc): void => {
   for (const capture of captures) {
-    if (!scope.capabilityVariables.has(capture)) {fail(loc, `capability variable '${capture}' in capture set is not in scope`);}
+    if (scope.captureVariables?.has(capture) !== true) {
+      if (scope.variables.has(capture)) {fail(loc, `type variable '${capture}' cannot appear in a capture set`);}
+      if (scope.captureParametersOnly === true) {fail(loc, `a function parameter capture set may contain only capture variables; found '${capture}'`);}
+      if (!scope.capabilityVariables.has(capture)) {fail(loc, `capability variable '${capture}' in capture set is not in scope`);}
+    }
   }
 };
 
@@ -66,8 +72,8 @@ const validateTypeParameters = (parameters: readonly TypeParameter[]): void => {
   for (const parameter of parameters) {
     if (names.has(parameter.name)) {fail(parameter.loc, `duplicate type parameter '${parameter.name}'`);}
     names.add(parameter.name);
-    if (parameter.kindAnnotation !== undefined && parameter.kindAnnotation !== "*") {
-      fail(parameter.loc, `unsupported kind annotation '${parameter.kindAnnotation}'; v0.1-pre-bootstrap supports only '*'`);
+    if (parameter.kindAnnotation !== undefined && parameter.kindAnnotation !== "*" && parameter.kindAnnotation !== "capture") {
+      fail(parameter.loc, `unsupported kind annotation '${parameter.kindAnnotation}'; v0.1-pre-bootstrap supports only '*' and 'capture'`);
     }
   }
 };
@@ -124,6 +130,7 @@ const validateAliasArguments = (type: Extract<Type, { readonly kind: "name" }>, 
 };
 
 const validateName = (type: Extract<Type, { readonly kind: "name" }>, step: Step): void => {
+  if (step.scope.captureVariables?.has(type.name) === true) {fail(type.loc, `capture variable '${type.name}' cannot be used as a type`);}
   if (isBuiltinOrVariable(type.name, step.scope)) {
     requireNoArguments(type);
     return;
@@ -137,7 +144,7 @@ const validateFunction = (type: Extract<Type, { readonly kind: "function" }>, { 
   validateEffectsIn(type.effects, { scope, visit });
   const named = type.effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]);
   const nested = { ...scope, capabilityVariables: new Set([...scope.capabilityVariables, ...named]) };
-  for (const parameter of type.parameters) {visit(nested, parameter);}
+  for (const parameter of type.parameters) {visit({ ...nested, captureParametersOnly: true }, parameter);}
   visit(nested, type.result);
   if (!isComputation(scope.aliases, type.result)) {fail(type.result.loc, "function result must be a computation type");}
 };
@@ -186,8 +193,9 @@ const validating: Cases<Type, (step: Step) => void> = {
   },
   forall: (type) => ({ scope, visit }) => {
     validateTypeParameters(type.parameters);
-    const names = type.parameters.map(({ name }) => name);
-    visit({ ...scope, variables: new Set([...scope.variables, ...names]), erased: new Set([...scope.erased, ...names]) }, type.body);
+    const names = type.parameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name);
+    const captures = type.parameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name);
+    visit({ ...scope, variables: new Set([...scope.variables, ...names]), captureVariables: new Set([...(scope.captureVariables ?? []), ...captures]), erased: new Set([...scope.erased, ...names]) }, type.body);
     if (!isComputation(scope.aliases, type.body)) {fail(type.body.loc, "forall must quantify a computation type");}
   },
   bundle: (type) => ({ scope, visit }) => {
@@ -206,7 +214,18 @@ const validating: Cases<Type, (step: Step) => void> = {
   },
 };
 
+const holdsThunk = (aliases: Aliases, type: Type): boolean => {
+  const normal = normalize(aliases, type);
+  if (normal.kind === "thunk") {return true;}
+  if (normal.kind === "tuple" || normal.kind === "union") {return normal.items.some((item) => holdsThunk(aliases, item));}
+  return normal.kind === "mu" && holdsThunk(aliases, normal.body);
+};
+
 const validateType = (scope: TypeScope, type: Type): void => {
+  if ((type.kind === "name" || type.kind === "tag" || type.kind === "tuple" || type.kind === "union" || type.kind === "mu") && type.captures !== undefined) {
+    requireCapturesInScope(type.captures, scope, type.loc);
+    if (!holdsThunk(scope.aliases, type)) {fail(type.loc, "a capture set on a value type requires it to hold a thunk");}
+  }
   dispatch(type, validating)({ scope, visit: validateType });
 };
 

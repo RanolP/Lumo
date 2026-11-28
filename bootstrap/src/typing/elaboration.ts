@@ -70,6 +70,7 @@ const typeScope = (environment: Environment, context: CheckContext): TypeScope =
   aliases: environment.aliases,
   capabilities: environment.capabilities,
   variables: context.types,
+  captureVariables: context.captureVariables,
   capabilityVariables: new Set(context.capabilities.keys()),
   erased: context.erased,
 });

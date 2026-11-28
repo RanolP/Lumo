@@ -1,0 +1,1 @@
+fn id[t: *](v: thunk return String at {t}): return thunk return String at {t} := return v

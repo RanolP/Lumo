@@ -1,0 +1,2 @@
+type Pair = (thunk return String, ())
+fn id(): return Pair at {a} := return (thunk return `ok`, ())

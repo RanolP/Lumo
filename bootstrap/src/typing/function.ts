@@ -12,6 +12,7 @@ import { noDemand } from "#src/effects/demand.ts";
 
 // The type variables a signature or body may name, and those among them with no runtime form.
 interface TypeVariables {
+  readonly captureVariables?: Readonly<ReadonlySet<string>>;
   readonly variables: Readonly<ReadonlySet<string>>;
   readonly erased: Readonly<ReadonlySet<string>>;
 }
@@ -20,7 +21,7 @@ interface TypeVariables {
 const validateSignature = (environment: Environment, shape: FunctionShape, types: TypeVariables): void => {
   const scope = { aliases: environment.aliases, capabilities: environment.capabilities, ...types, capabilityVariables: new Set(capabilityMap(shape.effects).keys()) };
   validateEffectSet(scope, shape.effects);
-  for (const parameter of shape.parameters) {validateType(scope, parameter.type);}
+  for (const parameter of shape.parameters) {validateType({ ...scope, captureParametersOnly: true }, parameter.type);}
   validateType(scope, shape.result);
   if (!isComputation(environment.aliases, shape.result)) {fail(shape.result.loc, "a function result must be a computation type");}
 };
@@ -34,6 +35,7 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
     values: new Map([...context.values, ...received]),
     computations: new Set([...context.computations, ...computationParameters(context.aliases, expression.parameters)]),
     types: types.variables,
+    captureVariables: types.captureVariables,
     erased: types.erased,
     joins: new Map(),
     abortTargets: context.allowFunctionAbort ? new Map([...context.abortTargets, ...received.flatMap(([, type]: Readonly<(typeof received)[number]>) => capturesOf(context.aliases, type).map((scope): [string, number] => [scope, context.boundaries.length - 1]))]) : context.abortTargets,
@@ -49,8 +51,9 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
 // A function value demands nothing where it is written; its body's effects are owed where it is called.
 const elaborateFunction: ComputRule<"function"> = (expression) => ({ context }, checker) => {
   validateTypeParameters(expression.typeParameters);
-  const own = expression.typeParameters.map(({ name }) => name);
-  const types = { variables: new Set([...context.types, ...own]), erased: new Set([...context.erased, ...own]) };
+  const own = expression.typeParameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name);
+  const captures = expression.typeParameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name);
+  const types = { captureVariables: new Set([...(context.captureVariables ?? []), ...captures]), variables: new Set([...context.types, ...own]), erased: new Set([...context.erased, ...own]) };
   validateSignature(checker.environment, expression, types);
   const elaborated = elaborateFunctionBody(expression, functionContext(expression, context, types), checker);
   return { term: { ...expression, body: elaborated.term.body, type: elaborated.term.type, evidenceKeys: elaborated.term.evidenceKeys }, demand: noDemand };

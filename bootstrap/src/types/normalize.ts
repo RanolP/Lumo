@@ -44,13 +44,13 @@ const keying: Cases<Type, (step: Keying) => string> = {
   name: (type) => ({ bound, visit }) => `name:${bound.get(type.name) ?? type.name}[${type.args.map((item) => visit(item, bound)).join(",")}]`,
   tuple: (type) => ({ bound, visit }) => `tuple(${type.items.map((item) => visit(item, bound)).join(",")})`,
   union: (type) => ({ bound, visit }) => `union(${type.items.map((item) => visit(item, bound)).join(",")})`,
-  thunk: (type) => ({ bound, visit }) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${visit(type.computation, bound)})at{${type.captures.join(",")}}`,
+  thunk: (type) => ({ bound, visit }) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${visit(type.computation, bound)})at{${[...new Set(type.captures.map((name) => String(bound.get(name) ?? name)))].toSorted().join(",")}}`,
   return: (type) => ({ bound, visit }) => `return(${visit(type.value, bound)})`,
   function: (type) => ({ bound, visit }) => `fn${type.aborts ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${type.parameters.map((item) => visit(item, bound)).join(",")})->${visit(type.result, bound)}`,
   bundle: (type) => ({ bound, visit }) => `bundle(${type.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`,
-  handler: (type) => ({ bound, visit }) => `handler[${visit(type.result, bound)}]${effectSetKey(type.effects, (item) => visit(item, bound))}for${type.capabilities.map((instance) => instanceKey(instance, (item) => visit(item, bound))).join(",")}at{${type.captures.join(",")}}`,
+  handler: (type) => ({ bound, visit }) => `handler[${visit(type.result, bound)}]${effectSetKey(type.effects, (item) => visit(item, bound))}for${type.capabilities.map((instance) => instanceKey(instance, (item) => visit(item, bound))).join(",")}at{${[...new Set(type.captures.map((name) => String(bound.get(name) ?? name)))].toSorted().join(",")}}`,
   mu: (type) => ({ bound, visit, fresh }) => `mu.${visit(type.body, new Map([...bound, [type.name, fresh()]]))}`,
-  forall: (type) => ({ bound, visit, fresh }) => `forall${type.parameters.length}.${visit(type.body, new Map([...bound, ...type.parameters.map(({ name }): [string, number] => [name, fresh()])]))}`,
+  forall: (type) => ({ bound, visit, fresh }) => `forall${type.parameters.map((parameter) => parameter.kindAnnotation ?? "*").join(",")}.${visit(type.body, new Map([...bound, ...type.parameters.map(({ name }): [string, number] => [name, fresh()])]))}`,
 };
 
 // Keys a type after `expand` resolves each alias it meets.
@@ -60,17 +60,44 @@ const typeKeyWith = (expand: Visit): KeyArgument => (type) => {
     next += 1;
     return next - 1;
   };
-  const visit = (current: Type, bound: Bound): string => dispatch(expand(current), keying)({ bound, visit, fresh });
+  const visit = (current: Type, bound: Bound): string => {
+    const normal = expand(current);
+    const key = dispatch(normal, keying)({ bound, visit, fresh });
+    const captures = "captures" in normal ? normal.captures ?? [] : [];
+    return `${key}captures${JSON.stringify([...new Set(captures.map((name) => String(bound.get(name) ?? name)))].toSorted())}`;
+  };
   return visit(type, new Map());
+};
+
+// Aggregate locality follows its held thunks when the aggregate is unpacked or unrolled.
+const captureValue = (type: Type, captures: readonly string[], expand: Visit): Type => {
+  const normal = expand(type);
+  if (normal.kind === "thunk") {return { ...normal, captures: [...new Set([...normal.captures, ...captures])] };}
+  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, items: normal.items.map((item) => captureValue(item, captures, expand)) };}
+  if (normal.kind === "mu") {return { ...normal, body: captureValue(normal.body, captures, expand) };}
+  return normal;
+};
+
+const expandAlias = (aliases: Aliases, type: Extract<Type, { readonly kind: "name" }>, expand: Visit): Type => {
+  const alias = aliases.get(type.name);
+  if (alias === undefined) {return type;}
+  const substitutions = new Map(alias.parameters.map((parameter, index) => [parameter.name, element(type.args, index, type.loc)]));
+  const expanded = expand(substitute(alias.body, substitutions));
+  if (type.captures === undefined) {return expanded;}
+  if (expanded.kind === "name" || expanded.kind === "tag" || expanded.kind === "tuple" || expanded.kind === "union" || expanded.kind === "mu" || expanded.kind === "thunk" || expanded.kind === "handler") {
+    return expand({ ...expanded, captures: type.captures });
+  }
+  return fail(type.loc, "a capture set on a value type requires it to hold a thunk");
 };
 
 const normalize = (aliases: Aliases, type: Type, depth = 0): Type => {
   if (depth > maxAliasDepth) {fail(type.loc, "type alias expansion is too deep");}
+  if (type.kind === "tuple" || type.kind === "union") {
+    return type.captures === undefined ? type : { ...type, items: type.items.map((item) => captureValue(item, type.captures ?? [], (child) => normalize(aliases, child))) };
+  }
+  if (type.kind === "mu") {return type.captures === undefined ? type : { ...type, body: captureValue(type.body, type.captures, (child) => normalize(aliases, child)) };}
   if (type.kind !== "name") {return type;}
-  const alias = aliases.get(type.name);
-  if (alias === undefined) {return type;}
-  const substitutions = new Map(alias.parameters.map((parameter, index) => [parameter.name, element(type.args, index, type.loc)]));
-  return normalize(aliases, substitute(alias.body, substitutions), depth + 1);
+  return expandAlias(aliases, type, (child) => normalize(aliases, child, depth + 1));
 };
 
 // A handler value's bundles follow this order, so a destructuring finds a cap by its instance whatever order the handler's type lists them in; same-named instances keep their written order.
@@ -105,5 +132,8 @@ const isComputation = (aliases: Aliases, type: Type): boolean => {
   const normalized = normalize(aliases, type);
   return normalized.kind === "return" || normalized.kind === "function" || normalized.kind === "forall" || normalized.kind === "handler" || normalized.kind === "bundle";
 };
+
+export const sameCaptures = (source: readonly string[], target: readonly string[]): boolean => source.length === target.length
+  && source.every((capture) => target.includes(capture));
 
 export { capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, normalize, sameEffect, typeKey };

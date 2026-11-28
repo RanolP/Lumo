@@ -1,0 +1,4 @@
+cap A { `go`: fn () -> return String }
+type Pair = (thunk return String, ())
+fn id[c: capture](v: Pair at {c}): return Pair at {c} := return v
+fn main {a: A, b: A}(): return Pair at {b} := let v = return { (thunk perform a`go`(), ()) : Pair at {a} } in id(v)

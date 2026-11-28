@@ -1,0 +1,113 @@
+import type { CheckContext, Environment } from "#src/typing/context.ts";
+import type { Checker, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
+import { capturesOf, renameCaptures, requireAssignable } from "#src/types/equivalence.ts";
+import { element, fail } from "#src/diagnostic.ts";
+import { instantiate, normalize, sameCaptures } from "#src/types/normalize.ts";
+import { mapChildTypes, substitute, substituteEffects } from "#src/types/substitute.ts";
+import type { Evidence } from "#src/effects/demand.ts";
+import type { Type } from "#src/syntax.ts";
+import type { TypedValue } from "#src/typing/typed.ts";
+import { effectEvidence } from "#src/effects/demand.ts";
+import { elaborateArguments } from "#src/typing/elaboration.ts";
+
+interface Inference {
+  readonly environment: Environment;
+  readonly loc: Of<"call">["loc"];
+  readonly inferred: Readonly<ReadonlyMap<string, { readonly kind: "captureSet"; readonly captures: readonly string[] }>>;
+  readonly remember: (name: string, captures: readonly string[]) => void;
+}
+
+const determine = (name: string, found: Type, scene: Inference): void => {
+  const actual = [...new Set("captures" in found && found.captures !== undefined ? found.captures : capturesOf(scene.environment.aliases, found))];
+  const previous = scene.inferred.get(name);
+  if (previous !== undefined && !sameCaptures(previous.captures, actual)) {fail(scene.loc, `conflicting capture sets for capture variable '${name}'`);}
+  scene.remember(name, actual);
+};
+
+const inferChildren = (expected: Type, found: Type, visit: (parameter: Type, argument: Type) => void): void => {
+  if (expected.kind === "bundle" && found.kind === "bundle") {
+    for (const entry of expected.entries) {
+      const actual = found.entries.find(({ tag }) => tag === entry.tag);
+      if (actual !== undefined) {visit(entry.type, actual.type);}
+    }
+    return;
+  }
+  const children: Type[] = [];
+  mapChildTypes(found, (child) => {children.push(child); return child;});
+  let index = 0;
+  mapChildTypes(expected, (child) => {
+    const actual = children.at(index);
+    index += 1;
+    if (actual !== undefined) {visit(child, actual);}
+    return child;
+  });
+};
+
+const inferPosition = (parameter: Type, argument: Type, scene: Inference & { readonly variables: readonly string[] }): void => {
+  const expected = normalize(scene.environment.aliases, parameter);
+  const found = normalize(scene.environment.aliases, argument);
+  const captures = [...new Set("captures" in expected ? expected.captures : undefined)];
+  const name = captures.at(0);
+  if (captures.length === 1 && name !== undefined && scene.variables.includes(name)) {determine(name, found, scene);}
+  if (expected.kind !== found.kind) {return;}
+  const variables = expected.kind === "forall" ? scene.variables.filter((variable) => !expected.parameters.some((binder) => binder.name === variable)) : scene.variables;
+  inferChildren(expected, found, (child, actual) => {inferPosition(child, actual, { ...scene, variables });});
+};
+
+// Capture binders remain free until the argument types determine their sets.
+const explicitParameters = (type: Type, environment: Environment): Type => {
+  const normal = normalize(environment.aliases, type);
+  return normal.kind === "forall" ? { ...normal, parameters: normal.parameters.filter((parameter) => parameter.kindAnnotation !== "capture") } : normal;
+};
+
+const captureVariables = (callee: Type, environment: Environment): readonly string[] => {
+  const normal = normalize(environment.aliases, callee);
+  return normal.kind === "forall" ? normal.parameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name) : [];
+};
+
+const substitutedParameter = (parameter: Type, argument: TypedValue, scene: Inference): Type => {
+  const result = substitute(parameter, scene.inferred);
+  const written = normalize(scene.environment.aliases, parameter);
+  // An inferred empty set is still exact; only an originally uncaptured thunk uses the call-scope rule.
+  if (written.kind === "thunk" && written.captures.length > 0) {requireAssignable(scene.environment.aliases, argument, result);}
+  return result;
+};
+
+const inferCaptures = (declared: FunctionType, arguments_: readonly TypedValue[], scene: { readonly expression: Of<"call">; readonly callee: Type; readonly environment: Environment }): FunctionType => {
+  const inferred = new Map<string, { readonly kind: "captureSet"; readonly captures: readonly string[] }>();
+  const inference = { environment: scene.environment, loc: scene.expression.loc, inferred, variables: captureVariables(scene.callee, scene.environment), remember: (name: string, captures: readonly string[]): void => { inferred.set(name, { kind: "captureSet", captures }); } };
+  for (const [index, parameter] of declared.parameters.entries()) {inferPosition(parameter, element(arguments_, index, scene.expression.loc).type, inference);}
+  for (const name of inference.variables) {
+    if (!inference.inferred.has(name)) {fail(scene.expression.loc, `cannot infer capture variable '${name}' from argument types`);}
+  }
+  return { ...declared, effects: substituteEffects(declared.effects, inference.inferred), parameters: declared.parameters.map((parameter, index) => substitutedParameter(parameter, element(arguments_, index, scene.expression.loc), inference)), result: substitute(declared.result, inference.inferred) };
+};
+
+// The callee's function type at the call's type arguments.
+const appliedFunction = (expression: Of<"call">, calleeType: Type, environment: Environment): FunctionType => {
+  // Rename formal capabilities before substitutions introduce captures already named in the caller's scope.
+  const signature = renameCaptures(explicitParameters(calleeType, environment), new Map(expression.capabilityArguments.map(({ name, capability }) => [name, capability])));
+  const applied = normalize(environment.aliases, instantiate(environment.aliases, signature, expression));
+  if (applied.kind !== "function") {fail(expression.loc, "only a function can be applied");}
+  if (applied.parameters.length !== expression.arguments.length) {
+    fail(expression.loc, `function expects ${applied.parameters.length} argument(s), found ${expression.arguments.length}`);
+  }
+  return applied;
+};
+
+export const appliedArguments = (expression: Of<"call">, callee: Type, scene: { readonly context: CheckContext; readonly checker: Checker }): { readonly declared: FunctionType; readonly typedArguments: Elaborated<readonly TypedValue[]> } => {
+  const applied = appliedFunction(expression, callee, scene.checker.environment);
+  const typedArguments = elaborateArguments(expression.arguments, { context: scene.context, parameters: applied.parameters, loc: expression.loc }, scene.checker);
+  return { declared: inferCaptures(applied, typedArguments.term, { expression, callee, environment: scene.checker.environment }), typedArguments };
+};
+
+// The callee's effects under the callee's own names, each demanded at the call's written type arguments and resolved in the caller's scope.
+export const calleeEvidence = (expression: Of<"call">, calleeType: Type, scene: { readonly context: CheckContext; readonly environment: Environment}): readonly Evidence[] => {
+  const type = normalize(scene.environment.aliases, calleeType);
+  const body = type.kind === "forall" ? type.body : type;
+  if (body.kind !== "function") {return [];}
+  const names = type.kind === "forall" ? type.parameters.filter((parameter) => parameter.kindAnnotation !== "capture") : [];
+  const substitutions = new Map(names.map(({ name }, index): [string, Type] => [name, element(expression.typeArguments, index, expression.loc)]));
+  return effectEvidence(scene.context, body.effects, substitutions);
+};
+

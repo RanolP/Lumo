@@ -1,0 +1,12 @@
+type Pair = (thunk return String, ())
+type Choice = (`some`, thunk return String) | (`none`)
+type Vec = mu X. (`nil`) | (`cons`, thunk return String, X)
+fn pair[c: capture](v: Pair at {c}): return Pair at {c} := return v
+fn choice[c: capture](v: Choice at {c}): return Choice at {c} := return v
+fn vec[c: capture](v: Vec at {c}): return Vec at {c} := return v
+fn tuple[c: capture](v: (thunk return String, ()) at {c}): return (thunk return String, ()) at {c} := return v
+fn sum[c: capture](v: (`some`, thunk return String) | (`none`) at {c}): return (`some`, thunk return String) | (`none`) at {c} := return v
+fn recursive[c: capture](v: mu X. (`nil`) | (`cons`, thunk return String, X) at {c}): return mu X. (`nil`) | (`cons`, thunk return String, X) at {c} := return v
+type Box[T] = (T, ())
+fn genericAlias[c: capture](v: Box[thunk return String] at {c}): return Box[thunk return String] at {c} := return v
+fn unpack[c: capture](v: Pair at {c}): return thunk return String at {c} := v match { case (t, u) => let _ = return u in return t }

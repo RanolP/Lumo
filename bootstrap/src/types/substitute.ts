@@ -8,7 +8,7 @@ interface Renaming {
   readonly to: string;
 }
 
-type Substitutions = Readonly<ReadonlyMap<string, Type>>;
+type Substitutions = Readonly<ReadonlyMap<string, Type | { readonly kind: "captureSet"; readonly captures: readonly string[] }>>;
 
 const noNames: Readonly<ReadonlySet<string>> = new Set();
 
@@ -62,10 +62,11 @@ const freeTypeVariables = (type: Type, bound: Readonly<ReadonlySet<string>>): re
   const own = type.kind === "name" && !bound.has(type.name) && type.name !== "Int" && type.name !== "String" ? [type.name] : [];
   const binders = boundBy(type);
   const nested = binders.length === 0 ? bound : new Set([...bound, ...binders]);
-  return [...own, ...dispatch(type, childrenOf).flatMap((child) => freeTypeVariables(child, nested))];
+  const captures = "captures" in type ? (type.captures ?? []).filter((name) => !nested.has(name)) : [];
+  return [...own, ...captures, ...dispatch(type, childrenOf).flatMap((child) => freeTypeVariables(child, nested))];
 };
 
-const substitutionFreeVariables = (substitutions: Substitutions): Readonly<ReadonlySet<string>> => new Set([...substitutions.values()].flatMap((replacement) => freeTypeVariables(replacement, noNames)));
+const substitutionFreeVariables = (substitutions: Substitutions): Readonly<ReadonlySet<string>> => new Set([...substitutions.values()].flatMap((replacement) => replacement.kind === "captureSet" ? replacement.captures : freeTypeVariables(replacement, noNames)));
 
 const freshTypeName = (base: string, body: Type, substitutions: Substitutions): string => {
   const used = new Set([...substitutions.keys(), ...freeTypeVariables(body, noNames), ...substitutionFreeVariables(substitutions)]);
@@ -76,7 +77,8 @@ const freshTypeName = (base: string, body: Type, substitutions: Substitutions): 
 
 const renameTypeVariable = (type: Type, renaming: Renaming): Type => {
   if (boundBy(type).includes(renaming.from)) {return type;}
-  const renamed = mapChildTypes(type, (child) => renameTypeVariable(child, renaming));
+  const inner = mapChildTypes(type, (child) => renameTypeVariable(child, renaming));
+  const renamed = "captures" in inner && inner.captures !== undefined ? { ...inner, captures: inner.captures.map((capture) => capture === renaming.from ? renaming.to : capture) } : inner;
   return renamed.kind === "name" && renamed.name === renaming.from ? { ...renamed, name: renaming.to } : renamed;
 };
 
@@ -102,14 +104,23 @@ const substituteForall = (type: Extract<Type, { readonly kind: "forall" }>, subs
   return { ...type, parameters, body: visit(body, nested) };
 };
 
+const substituteName = (type: Extract<Type, { readonly kind: "name" }>, substitutions: Substitutions): Type => {
+  const replacement = substitutions.get(type.name);
+  if (replacement === undefined || replacement.kind === "captureSet") {return type;}
+  if (type.captures !== undefined && (replacement.kind === "name" || replacement.kind === "tag" || replacement.kind === "tuple" || replacement.kind === "union" || replacement.kind === "mu" || replacement.kind === "thunk")) {return { ...replacement, captures: type.captures };}
+  return replacement;
+};
+
 const substitute = (type: Type, substitutions: Substitutions): Type => {
-  if (type.kind === "name" && type.args.length === 0) {
-    const replacement = substitutions.get(type.name);
-    if (replacement !== undefined) {return replacement;}
-  }
-  if (type.kind === "mu") {return substituteMu(type, substitutions, substitute);}
-  if (type.kind === "forall") {return substituteForall(type, substitutions, substitute);}
-  return mapChildTypes(type, (child) => substitute(child, substitutions));
+  const captures = "captures" in type && type.captures !== undefined ? [...new Set(type.captures.flatMap((name) => {
+    const replacement = substitutions.get(name);
+    return replacement?.kind === "captureSet" ? replacement.captures : [name];
+  }))] : undefined;
+  const captured = captures === undefined ? type : { ...type, captures };
+  if (captured.kind === "name" && captured.args.length === 0) {return substituteName(captured, substitutions);}
+  if (captured.kind === "mu") {return substituteMu(captured, substitutions, substitute);}
+  if (captured.kind === "forall") {return substituteForall(captured, substitutions, substitute);}
+  return mapChildTypes(captured, (child) => substitute(child, substitutions));
 };
 
 const substituteEffects = (effects: readonly EffectReference[], substitutions: Substitutions): readonly EffectReference[] => mapEffects(effects, (child) => substitute(child, substitutions));

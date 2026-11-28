@@ -54,9 +54,9 @@ const validateDeclarationBodies = (declarations: Declarations, program: Program)
   const noVariables = new Set<string>();
   for (const declaration of program.declarations) {
     if (isTypeDeclaration(declaration)) {
-      validateType({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.body);
+      validateType({ ...declarations, variables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name)), captureVariables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.body);
     } else if (isCapabilityDeclaration(declaration)) {
-      validateCapabilityEntries({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.entries);
+      validateCapabilityEntries({ ...declarations, variables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name)), captureVariables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.entries);
     }
   }
 };

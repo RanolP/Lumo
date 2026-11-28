@@ -1,0 +1,7 @@
+cap A { `go`: fn () -> return String }
+type Pair = (thunk return String, ())
+fn id[c: capture](v: Pair at {c}): return Pair at {c} := return v
+type Identity = forall c: capture. fn (v: Pair at {c}) -> return Pair at {c}
+fn parameter[d: capture](f: Identity, v: Pair at {d}): return Pair at {d} := f(v)
+fn value[d: capture](f: thunk Identity, v: Pair at {d}): return Pair at {d} := {force f}(v)
+fn member[d: capture](v: Pair at {d}): return Pair at {d} := {bundle { `id`: fn[c: capture](w: Pair at {c}): return Pair at {c} := return w }`id`}(v)

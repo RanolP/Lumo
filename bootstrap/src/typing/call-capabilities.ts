@@ -1,4 +1,4 @@
-import type { CapabilityArgument, CapabilityReference, EffectReference, Type } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityReference, EffectReference } from "#src/syntax.ts";
 import { isUnnamedCapability, resolve } from "#src/effects/demand.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { Evidence } from "#src/effects/demand.ts";
@@ -7,7 +7,6 @@ import type { TypedCapabilityArgument } from "#src/typing/typed.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
-import { renameCaptures } from "#src/types/equivalence.ts";
 
 type NamedCapability = CapabilityReference & { readonly name: string };
 
@@ -60,8 +59,6 @@ interface CallCapabilities {
   readonly required: readonly EffectReference[];
   // A callee evidence entry, replaced by the argument that fills its requirement.
   readonly hand: (entry: Evidence) => Evidence;
-  // The call's result type, at the caller's names for the callee's formal capability names.
-  readonly result: (type: Type) => Type;
 }
 
 const callCapabilities = (expression: Of<"call">, effects: readonly EffectReference[], context: CheckContext): CallCapabilities => {
@@ -69,7 +66,7 @@ const callCapabilities = (expression: Of<"call">, effects: readonly EffectRefere
   const handedNames = new Set(handed.map(({ argument }) => argument.name));
   const own = { ...expression, capabilityArguments: expression.capabilityArguments.filter(({ name }) => !handedNames.has(name)) };
   const named = checkCapabilityArguments(own, effects.filter((effect) => isNamedCapability(effect)), context);
-  return { named, required: effects.filter((effect) => !(isUnnamedCapability(effect) && handedNames.has(effect.capability))), hand: (entry) => handedEvidence(entry, handed, context), result: (type) => renameCaptures(type, new Map([...named, ...handed.map(({ argument }) => argument)].map(({ name, capability }) => [name, capability]))) };
+  return { named, required: effects.filter((effect) => !(isUnnamedCapability(effect) && handedNames.has(effect.capability))), hand: (entry) => handedEvidence(entry, handed, context) };
 };
 
 export { callCapabilities };

@@ -1,0 +1,6 @@
+cap A { `go`: fn () -> return String }
+type Pair = (thunk return String, ())
+fn swap[c: capture, d: capture](x: Pair at {c}, y: Pair at {d}): return (Pair at {d}, Pair at {c}) := return (y, x)
+fn agree[c: capture](x: Pair at {c}, y: Pair at {c}): return Pair at {c} := let _ = return y in return x
+fn main {a: A, b: A}(): return (Pair at {b}, Pair at {a}) := let x = return { (thunk perform a`go`(), ()) : Pair at {a} } in let y = return { (thunk perform b`go`(), ()) : Pair at {b} } in swap(x, y)
+fn order {a: A, b: A}(): return Pair at {a, b} := let x = return { (thunk { let _ = perform a`go`() in perform b`go`() }, ()) : Pair at {a, b} } in let y = return { (thunk { let _ = perform b`go`() in perform a`go`() }, ()) : Pair at {b, a} } in agree(x, y)

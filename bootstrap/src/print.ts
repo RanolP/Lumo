@@ -33,11 +33,11 @@ class LtirPrinter {
   private readonly typeText: TypeText = (type) => this.type(type);
 
   private readonly typeCases: Cases<Type, string> = {
-    tag: (type) => tag(type.value),
-    tuple: (type) => `(${this.types(type.items)})`,
-    union: (type) => type.items.map((item) => this.type(item)).join(" | "),
-    name: (type) => type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`),
-    mu: (type) => `mu ${type.name}. ${this.type(type.body)}`,
+    tag: (type) => `${tag(type.value)}${captures(type.captures ?? [])}`,
+    tuple: (type) => `(${this.types(type.items)})${captures(type.captures ?? [])}`,
+    union: (type) => `${type.items.map((item) => this.type(item)).join(" | ")}${captures(type.captures ?? [])}`,
+    name: (type) => `${type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`)}${captures(type.captures ?? [])}`,
+    mu: (type) => `mu ${type.name}. ${this.type(type.body)}${captures(type.captures ?? [])}`,
     thunk: (type) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures)}`,
     return: (type) => `return ${this.type(type.value)}`,
     function: (type) => `fn${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}(${this.types(type.parameters)}) -> ${this.type(type.result)}`,

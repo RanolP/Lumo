@@ -1,0 +1,1 @@
+fn id[c: capture](v: (String, ()) at {c}): return (String, ()) at {c} := return v

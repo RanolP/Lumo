@@ -1,0 +1,3 @@
+cap A { `go`: fn () -> return String }
+type Pair = (thunk return String, ())
+fn id {a: A}(): return Pair at {a} := return (thunk perform a`go`(), ())

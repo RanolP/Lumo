@@ -32,8 +32,9 @@ const parameterValues = (declaration: FunctionDeclaration, scene: { readonly ali
 };
 
 const checkFunction = (environment: Environment, declaration: FunctionDeclaration): CheckedFunction => {
-  const types = new Set(declaration.typeParameters.map(({ name }) => name));
-  validateSignature(environment, declaration, { variables: types, erased: new Set() });
+  const types = new Set(declaration.typeParameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name));
+  const captureVariables = new Set(declaration.typeParameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name));
+  validateSignature(environment, declaration, { variables: types, captureVariables, erased: new Set() });
   const globals = globalsOf(environment);
   const context: CheckContext = {
     aliases: environment.aliases,
@@ -41,6 +42,7 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
     globals,
     computations: new Set(computationParameters(environment.aliases, declaration.parameters)),
     types,
+    captureVariables,
     erased: new Set(),
     joins: new Map(),
     aborts: [],

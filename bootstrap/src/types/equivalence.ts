@@ -1,5 +1,5 @@
 import type { CapabilityInstance, Cases, Loc, Type } from "#src/syntax.ts";
-import { capabilityKey, normalize, typeKey } from "#src/types/normalize.ts";
+import { capabilityKey, normalize, sameCaptures, typeKey } from "#src/types/normalize.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { describe } from "#src/types/describe.ts";
@@ -49,8 +49,7 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   // A computation that cannot abort may stand where one that may abort is expected, not the other way.
   thunk: (source) => (target, relation) => target.kind === "thunk" && (target.aborts || !source.aborts || ["handler", "bundle"].includes(normalize(relation.aliases, source.computation).kind)) && effectsAssignable(relation.aliases, source.effects, target.effects)
     && relation.assignable(source.computation, target.computation)
-    && source.captures.length === target.captures.length
-    && source.captures.every((capture) => target.captures.includes(capture)),
+    && sameCaptures(source.captures, target.captures),
   return: (source) => (target, relation) => target.kind === "return" && relation.assignable(source.value, target.value),
   function: (source) => (target, relation) => target.kind === "function" && (target.aborts || !source.aborts) && source.parameters.length === target.parameters.length
     && effectsAssignable(relation.aliases, source.effects, target.effects)
@@ -64,13 +63,27 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   handler: (source) => (target, relation) => target.kind === "handler" && bothWays(relation, source.result, target.result)
     && effectsAssignable(relation.aliases, source.effects, target.effects)
     && sameInstances(relation.aliases, source.capabilities, target.capabilities)
-    && source.captures.length === target.captures.length
-    && source.captures.every((capture) => target.captures.includes(capture)),
+    && sameCaptures(source.captures, target.captures),
 };
 
+// Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
+const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
+  const normal = normalize(aliases, type);
+  if (normal.kind === "thunk") {return [...normal.captures, ...capturesOf(aliases, normal.computation)];}
+  if (normal.kind === "handler") {return normal.captures;}
+  if (normal.kind === "tuple" || normal.kind === "union") {return [...(normal.captures ?? []), ...normal.items.flatMap((item) => capturesOf(aliases, item))];}
+  if (normal.kind === "mu") {return [...(normal.captures ?? []), ...capturesOf(aliases, normal.body)];}
+  return normal.kind === "return" ? capturesOf(aliases, normal.value) : [];
+};
+
+const aggregateCapturesAgree = (aliases: Aliases, source: Type, target: Type): boolean => !(
+    (source.kind === "tuple" || source.kind === "union" || source.kind === "mu") && source.kind === target.kind && (source.captures !== undefined || target.captures !== undefined)
+    && !sameCaptures([...new Set(source.captures ?? capturesOf(aliases, source))], [...new Set(target.captures ?? capturesOf(aliases, target))]));
+
 const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boolean => {
-  const source = normalize(aliases, sourceType);
-  const target = normalize(aliases, targetType);
+  const [source, target] = [normalize(aliases, sourceType), normalize(aliases, targetType)];
+  if (!aggregateCapturesAgree(aliases, source, target)) {return false;}
+
   if (source.kind === "name" && source.name === "!") {return true;}
   if (source.kind === "union") {return source.items.every((item) => assignable(aliases, item, target));}
   if (target.kind === "union") {return target.items.some((item) => assignable(aliases, source, item));}
@@ -80,16 +93,6 @@ const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boole
 const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean => source.parameters.length === target.parameters.length
   && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter, element(target.parameters, index, source.loc)))
   && assignable(aliases, source.result, target.result);
-
-// Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
-const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
-  const normal = normalize(aliases, type);
-  if (normal.kind === "thunk") {return [...normal.captures, ...capturesOf(aliases, normal.computation)];}
-  if (normal.kind === "handler") {return normal.captures;}
-  if (normal.kind === "tuple" || normal.kind === "union") {return normal.items.flatMap((item) => capturesOf(aliases, item));}
-  if (normal.kind === "mu") {return capturesOf(aliases, normal.body);}
-  return normal.kind === "return" ? capturesOf(aliases, normal.value) : [];
-};
 
 // Whether running or forcing a value of this type may abort: a `thunk!` or `fn!` anywhere in what it holds.
 const abortsOf = (aliases: Aliases, type: Type, captureAborts: (capture: string) => boolean = (capture) => capture.startsWith("@")): boolean => {
@@ -108,8 +111,8 @@ const scopesOf = (aliases: Aliases, type: Type): readonly string[] => capturesOf
 const freed = (aliases: Aliases, type: Type): Type => {
   const normal = normalize(aliases, type);
   if (normal.kind === "thunk") {return { ...normal, captures: normal.captures.filter((capture) => !capture.startsWith("@")), computation: freed(aliases, normal.computation) };}
-  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, items: normal.items.map((item) => freed(aliases, item)) };}
-  if (normal.kind === "mu") {return { ...normal, body: freed(aliases, normal.body) };}
+  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, captures: normal.captures?.filter((capture) => !capture.startsWith("@")), items: normal.items.map((item) => freed(aliases, item)) };}
+  if (normal.kind === "mu") {return { ...normal, captures: normal.captures?.filter((capture) => !capture.startsWith("@")), body: freed(aliases, normal.body) };}
   if (normal.kind === "handler") {return { ...normal, captures: normal.captures.filter((capture) => !capture.startsWith("@")) };}
   return normal.kind === "return" ? { ...normal, value: freed(aliases, normal.value) } : normal;
 };
@@ -118,7 +121,7 @@ const freed = (aliases: Aliases, type: Type): Type => {
 const renameCaptures = (type: Type, renames: Readonly<ReadonlyMap<string, string>>): Type => {
   const rename = (captures: readonly string[]): readonly string[] => captures.map((capture) => renames.get(capture) ?? capture);
   const inner = mapChildTypes(type, (child) => renameCaptures(child, renames));
-  return inner.kind === "thunk" || inner.kind === "handler" ? { ...inner, captures: rename(inner.captures) } : inner;
+  return "captures" in inner && inner.captures !== undefined ? { ...inner, captures: rename(inner.captures) } : inner;
 };
 
 const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {

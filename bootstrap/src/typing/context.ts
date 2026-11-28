@@ -13,6 +13,7 @@ export interface CheckContext {
   readonly globals: Readonly<ReadonlyMap<string, Type>>;
   // The parameters declared with a computation type: only these are called as f(x); a thunk is used through force.
   readonly computations: Readonly<ReadonlySet<string>>;
+  readonly captureVariables?: Readonly<ReadonlySet<string>>;
   readonly types: Readonly<ReadonlySet<string>>;
   // The type variables that have no runtime form: a function expression's own, which monomorphisation does not copy per instantiation. A cap type argument cannot mention them; a declared function's can.
   readonly erased: Readonly<ReadonlySet<string>>;
