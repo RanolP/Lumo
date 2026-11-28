@@ -107,7 +107,7 @@
 
 / match: `match`는 앞에 쓴다: `match opt { … }`. 대상은 `match`와 `{` 사이의 식 전체다: `match a + b { … }`.
 
-  미정: 대상 식에 이름 붙은 field로 variant를 만드는 식이 들어갈 때 그 `{`와 갈래의 `{`를 가르는 방법. 예: #raw("match Shape.rect { w: 1, h: 2 } { … }").
+  대상 뒤의 `{`는 언제나 갈래를 연다. 대상에서 이름 붙은 field로 variant를 만들려면 괄호로 감싼다: #raw("match (Shape.rect { w: 1, h: 2 }) { … }").
 
   갈래는 `패턴 => 식`이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다: #raw("match opt { Option.some(x) => x + 1, Option.none => 0 }").
 
