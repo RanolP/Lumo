@@ -48,7 +48,7 @@
 
   할당기의 free 연산은 abort할 수 없다.
 
-  이 제약은 LTIR의 builtin cap `Abort`로 타입에 적는다: free operation은 `Abort`를 받지 않는다.
+  이 제약은 LTIR의 operation 타입으로 적는다: free operation은 `fn!`가 아닌 `fn`이다.
 
   미정: 다른 값의 표현.
 
