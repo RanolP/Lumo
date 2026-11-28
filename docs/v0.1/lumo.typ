@@ -90,6 +90,8 @@
 
   variant는 풀네임으로 만든다: `Option.none`, `Option.some(x)`, `Shape.rect { w: 1, h: 2 }`. 축약 `.some(x)`는 이를 허용하는 추론과 함께 나중에 둔다.
 
+  이름 붙은 필드는 LMIR의 위치 필드로 lowering한다. 위치 순서는 컴파일러가 정하며 선언 순서와 다를 수 있다(packing 등).
+
 / match: `match`는 후위로 쓴다: `opt match { … }`. `a + b match { … }`는 `(a + b) match { … }`다.
 
   갈래는 `패턴 => 식`이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다: #raw("opt match { Option.some(x) => x + 1, Option.none => 0 }").
