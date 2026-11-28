@@ -128,6 +128,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   정수 연산 cap은 연산마다 따로 둔다. 차후 operator overloading에서 연산별로 쪼개지는 것과 맞춘다.
 
+  연산 cap은 좌변과 우변 타입을 따로 받는다: `Add[L, R]`. 결과 타입은 연관 타입 `Add[L, R].Output`이다. lowering은 연관 타입을 숨은 타입 매개변수로 바꾼다: #raw("fn f[L, R]{Add[L, R]}(a: L, b: R): Add[L, R].Output")는 LMIR #raw("fn f[L, R, O]{Add[L, R, O]}")가 된다. 연관 타입을 선언하는 문법은 typeclass와 함께 정한다.
+
   미정: 정수 연산 cap과 trap cap의 이름과 선언(trap은 `Unsafe` 같은 이름).
 
 == 함수
