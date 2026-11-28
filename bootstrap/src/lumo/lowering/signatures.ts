@@ -1,22 +1,66 @@
 import type { Cases, Loc, Type } from "#src/syntax.ts";
-import type { FunctionType, Type as LumoType } from "#src/lumo/typing/types.ts";
+import type { EnumDefinition, FunctionType, Type as LumoType } from "#src/lumo/typing/types.ts";
+import { fail, unreachable } from "#src/diagnostic.ts";
+import { containsBox } from "#src/lumo/lowering/captures.ts";
 import { dispatch } from "#src/syntax.ts";
-import { fail } from "#src/diagnostic.ts";
+import { substitute } from "#src/lumo/typing/types.ts";
+import { variantTag } from "#src/lumo/lowering/tags.ts";
 
-export const lowerType = (source: LumoType, loc: Loc, captures: readonly string[] = []): Type => {
+type EnumType = Extract<LumoType, { readonly kind: "enum" }>;
+type EnumLowering = (type: EnumType, loc: Loc) => Type;
+
+const references = (type: LumoType): readonly EnumDefinition[] => {
+  switch (type.kind) {
+    case "enum": { return [type.definition, ...type.arguments.flatMap(references)]; }
+    case "box": { return references(type.type); }
+    case "function": { return [...type.parameters.flatMap(references), ...references(type.result)]; }
+    case "integer": case "unit": case "parameter": { return []; }
+    default: { return unreachable(type); }
+  }
+};
+const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
+  if (visited.has(definition)) { return false; }
+  const nested = new Set([...visited, definition]);
+  return definition.variants.some((variant) => variant.fields.some((field) => references(field.type).some((next) => next === target || reaches(next, target, nested))));
+};
+export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly string[]; readonly enums?: EnumLowering } = {}): Type => {
+  const { captures = [], enums } = options;
   const functionType = (signature: FunctionType): Type => {
     if (signature.effects.length > 0) { return fail(loc, "effect lowering is not yet supported"); }
-    const body: Type = { kind: "function", loc, aborts: false, effects: [], parameters: signature.parameters.map((type) => lowerType(type, loc)), result: { kind: "return", loc, value: lowerType(signature.result, loc) } };
+    const body: Type = { kind: "function", loc, aborts: false, effects: [], parameters: signature.parameters.map((type) => lowerType(type, loc, { enums })), result: { kind: "return", loc, value: lowerType(signature.result, loc, { enums }) } };
     return signature.typeParameters.length === 0 ? body : { kind: "forall", loc, parameters: signature.typeParameters, body };
   };
   const cases: Cases<LumoType, Type> = {
     unit: () => ({ kind: "tuple", loc, items: [] }),
     integer: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     parameter: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    enum: (type) => ({ kind: "name", loc, name: type.definition.name, args: type.arguments.map((argument) => lowerType(argument, loc)), ...(captures.length === 0 ? {} : { captures }) }),
+    enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: type.definition.name, args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !containsBox(type) ? {} : { captures }) }),
     box: (type) => ({ kind: "thunk", loc, aborts: false, effects: [], captures, computation: functionType(type.type) }),
     function: (type) => functionType(type),
   };
   return dispatch(source, cases);
 };
 
+export const isRecursive = (definition: EnumDefinition): boolean => reaches(definition, definition);
+
+export const lowerEnum = (definition: EnumDefinition, moduleName: string, reserved: readonly string[] = []): Type => {
+  const enumBody = (type: EnumType, lower: EnumLowering): Type => {
+    const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
+    const items = type.definition.variants.map((variant): Type => {
+      const tag: Type = { kind: "tag", loc: variant.loc, value: variantTag(moduleName, type.definition.name, variant.name) };
+      return variant.fields.length === 0 ? tag : { kind: "tuple", loc: variant.loc, items: [tag, ...variant.fields.map((field) => lowerType(substitute(field.type, replacements), field.loc, { enums: lower }))] };
+    });
+    return items.length === 1 ? items[0] : { kind: "union", loc: type.definition.loc, items };
+  };
+  const expand = (type: EnumType, path: Readonly<ReadonlyMap<EnumDefinition, string>>): Type => {
+    const name = path.get(type.definition);
+    if (name !== undefined) { return { kind: "name", loc: type.definition.loc, name, args: [] }; }
+    const used = new Set([...reserved, ...path.values(), ...type.definition.typeParameters.map((parameter) => parameter.name), ...[...path.keys()].map((item) => item.name)]);
+    const fresh = (candidate: string): string => used.has(candidate) ? fresh(`${candidate}$`) : candidate;
+    const binder = fresh("l");
+    const nested = new Map([...path, [type.definition, binder]]);
+    const body = enumBody(type, (field, loc) => field.definition.name >= definition.name && reaches(field.definition, definition) ? expand(field, nested) : lowerType(field, loc));
+    return reaches(type.definition, type.definition) ? { kind: "mu", loc: type.definition.loc, name: binder, body } : body;
+  };
+  return expand({ kind: "enum", definition, arguments: definition.typeParameters }, new Map());
+};

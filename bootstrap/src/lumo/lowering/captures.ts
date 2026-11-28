@@ -1,27 +1,34 @@
-import type { Binding, ElaboratedFunction, Expression } from "#src/lumo/typing/elaborated.ts";
+import type { Binding, ElaboratedFunction, Expression, Pattern } from "#src/lumo/typing/elaborated.ts";
 import type { EnumDefinition, Type } from "#src/lumo/typing/types.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
+import type { Cases } from "#src/syntax.ts";
+import { dispatch } from "#src/syntax.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
 
 type Dependencies = Readonly<ReadonlyMap<Binding, readonly Binding[]>>;
 const merge = (items: readonly (readonly Binding[])[]): readonly Binding[] => [...new Set(items.flat())];
-const references = (expression: Expression, bound: Readonly<Set<Binding>>): readonly Binding[] => {
-  const closureReferences = (closure: Extract<Expression, { readonly kind: "closure" }>): readonly Binding[] => {
-    for (const parameter of closure.parameters) { bound.add(parameter); }
-    return references(closure.body, bound);
-  };
-  switch (expression.kind) {
-    case "reference": { return [expression.binding]; }
-    case "unit": case "integer": { return []; }
-    case "closure": { return closureReferences(expression); }
-    case "call": { return merge([references(expression.callee, bound), ...expression.arguments.map((argument) => references(argument.expression, bound))]); }
-    case "variant": { return merge(expression.fields.map((field) => references(field.expression, bound))); }
-    case "block": { return merge([...expression.statements.map((statement) => {
-      if (statement.kind === "let") { bound.add(statement.binding); return references(statement.value, bound); }
-      return references(statement.expression, bound);
-    }), ...(expression.result === undefined ? [] : [references(expression.result, bound)])]); }
-    case "add": case "match": { return fail(expression.loc, `${expression.kind} lowering is not yet supported`); }
-    default: { return unreachable(expression); }
+export const patternBindings = (pattern: Pattern): readonly Binding[] => {
+  switch (pattern.kind) {
+    case "wildcard": { return []; }
+    case "binding": { return [pattern.binding]; }
+    case "variant": { return pattern.fields.flatMap(patternBindings); }
+    default: { return unreachable(pattern); }
+  }
+};
+
+export const containsBox = (type: Type, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
+  switch (type.kind) {
+    case "box": { return true; }
+    case "enum": {
+      const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
+      const nested = new Set([...visited, type.definition]);
+      return !visited.has(type.definition) && type.definition.variants.some((variant) => variant.fields.some((field) => {
+        const fieldType = substitute(field.type, replacements);
+        return containsBox(fieldType, nested);
+      }));
+    }
+    case "function": case "integer": case "unit": case "parameter": { return false; }
+    default: { return unreachable(type); }
   }
 };
 
@@ -44,37 +51,52 @@ export const CaptureAnalysis = class {
     return expression.result === undefined ? [] : this.expression(expression.result, local);
   }
   private call(expression: Extract<Expression, { readonly kind: "call" }>, scope: Dependencies): readonly Binding[] {
+    if (!containsBox(expression.type) && expression.type.kind !== "parameter") { return []; }
     const fn = expression.callee.kind === "reference" ? this.functions.get(expression.callee.binding) : undefined;
     if (fn === undefined) { return fail(expression.loc, "capture inference for indirect calls is not yet supported"); }
     const returned = new Set(this.result(fn));
     return merge(expression.arguments.flatMap((argument, index) => returned.has(fn.parameters[index]) ? [this.expression(argument.expression, scope)] : []));
   }
-  public expression(expression: Expression, scope: Dependencies): readonly Binding[] {
-    switch (expression.kind) {
-      case "reference": { return scope.get(expression.binding) ?? (expression.binding.kind === "function" ? [] : [expression.binding]); }
-      case "integer": case "unit": { return []; }
-      case "block": { return this.block(expression, scope); }
-      case "variant": { return merge(expression.fields.map((field) => this.expression(field.expression, scope))); }
-      case "call": { return this.call(expression, scope); }
-      case "closure": { const bound = new Set(expression.parameters); return merge(references(expression.body, bound).filter((binding) => !bound.has(binding) && binding.kind !== "function").map((binding) => scope.get(binding) ?? [binding])); }
-      case "add": case "match": { return fail(expression.loc, `${expression.kind} lowering is not yet supported`); }
-      default: { return unreachable(expression); }
-    }
+  private static references(expression: Expression, bound: Readonly<Set<Binding>>): readonly Binding[] {
+    const closureReferences = (closure: Extract<Expression, { readonly kind: "closure" }>): readonly Binding[] => {
+      for (const parameter of closure.parameters) { bound.add(parameter); }
+      return CaptureAnalysis.references(closure.body, bound);
+    };
+    const cases: Cases<Expression, readonly Binding[]> = {
+      reference: (node) => [node.binding],
+      unit: () => [], integer: () => [],
+      closure: (node) => closureReferences(node),
+      call: (node) => merge([CaptureAnalysis.references(node.callee, bound), ...node.arguments.map((argument) => CaptureAnalysis.references(argument.expression, bound))]),
+      variant: (node) => merge(node.fields.map((field) => CaptureAnalysis.references(field.expression, bound))),
+      block: (node) => merge([...node.statements.map((statement) => {
+        if (statement.kind === "let") { bound.add(statement.binding); return CaptureAnalysis.references(statement.value, bound); }
+        return CaptureAnalysis.references(statement.expression, bound);
+      }), ...(node.result === undefined ? [] : [CaptureAnalysis.references(node.result, bound)])]),
+      match: (node) => merge([CaptureAnalysis.references(node.subject, bound), ...node.arms.map((arm) => {
+        const local = new Set([...bound, ...patternBindings(arm.pattern)]);
+        return CaptureAnalysis.references(arm.body, local).filter((binding) => !local.has(binding));
+      })]),
+      add: (node) => fail(node.loc, "add lowering is not yet supported"),
+    };
+    return dispatch(expression, cases);
   }
-};
-
-export const containsBox = (type: Type, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
-  switch (type.kind) {
-    case "box": { return true; }
-    case "enum": {
-      const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
-      const nested = new Set([...visited, type.definition]);
-      return !visited.has(type.definition) && type.definition.variants.some((variant) => variant.fields.some((field) => {
-        const fieldType = substitute(field.type, replacements);
-        return containsBox(fieldType, nested);
-      }));
-    }
-    case "function": case "integer": case "unit": case "parameter": { return false; }
-    default: { return unreachable(type); }
+  public expression(expression: Expression, scope: Dependencies): readonly Binding[] {
+    const cases: Cases<Expression, readonly Binding[]> = {
+      reference: (node) => scope.get(node.binding) ?? (node.binding.kind === "function" ? [] : [node.binding]),
+      integer: () => [], unit: () => [],
+      block: (node) => this.block(node, scope),
+      variant: (node) => merge(node.fields.map((field) => this.expression(field.expression, scope))),
+      call: (node) => this.call(node, scope),
+      closure: (node) => {
+        const bound = new Set(node.parameters);
+        return merge(CaptureAnalysis.references(node.body, bound).filter((binding) => !bound.has(binding) && binding.kind !== "function").map((binding) => scope.get(binding) ?? [binding]));
+      },
+      match: (node) => {
+        const subject = this.expression(node.subject, scope);
+        return merge(node.arms.map((arm) => this.expression(arm.body, new Map([...scope, ...patternBindings(arm.pattern).map((binding): [Binding, readonly Binding[]] => [binding, subject])]))));
+      },
+      add: (node) => fail(node.loc, "add lowering is not yet supported"),
+    };
+    return dispatch(expression, cases);
   }
 };
