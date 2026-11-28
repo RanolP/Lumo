@@ -152,7 +152,7 @@
 
   handler의 `for` 목록에는 같은 cap의 두 항목을 타입 인자가 끝내 다를 때만 함께 적는다. `{Raise[String], Raise[Int]}`는 된다. 타입 인자를 넣어 같은 instance가 될 수 있는 `{Raise[String], Raise[E]}`와 `{Raise[E], Raise[F]}`는 타입 오류다. 이런 두 항목은 이름 있는 capability로 넘긴다: #raw("fn swap [A] {a: State[A], b: State[A]} (): return () := let c = perform a`read`() in let d = perform b`read`() in …")
 
-  미정: Lumo 소스에서는 타입 인자를 추론한다. 그 추론을 Lumo와 LMIR 중 어느 층위에서 할지 정하지 않았다.
+  Lumo 소스에서는 타입 인자를 생략할 수 있다. 생략한 타입 인자는 Lumo 층위에서 추론한다. LMIR과 LTIR에는 타입 인자를 모두 적는다.
 / 감금: 감금(Imprisonment)은 계산과 thunk가 어느 scope 밖으로 나갈 수 없는지를 타입과 따로 추적한다.
 
   capability 변수를 묶는 자리마다 scope가 열린다. scope를 여는 자리는 `with` 블록(블록의 바인딩), fn 호출(fn의 capability 매개변수, 호출마다 scope 하나), handler 절 호출(abort를 가진다)이다.
