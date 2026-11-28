@@ -1,6 +1,7 @@
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import assert from "node:assert/strict";
 import { createSourceReader } from "#src/lumo/lex/source-reader.ts";
+import { scanInterpolation } from "#src/lumo/lex/lexer.ts";
 import { scanNumber } from "#src/lumo/lex/numbers.ts";
 import { scanString } from "#src/lumo/lex/strings.ts";
 import { test } from "node:test";
@@ -27,20 +28,20 @@ await test("Lumo spec rejects missing decimal digits and integer suffixes on rea
 await test("Lumo spec ordinary, byte, and UDL strings retain literal fragments", () => {
   for (const prefix of ["", "b", "sql"]) {
     const text = `${prefix}"asdf"`;
-    const literal = scanString(createSourceReader(text));
+    const literal = scanString(createSourceReader(text), scanInterpolation);
     assert.equal(literal.prefix, prefix);
     assert.equal(literal.text, text);
     assert.deepEqual(literal.parts.map((part) => part.kind === "literal" && part.value), ["asdf"]);
   }
-  assert.deepEqual(scanString(createSourceReader('"#fff"')).parts.map((part) => part.kind === "literal" && part.raw), ["#fff"]);
-  const escaped = scanString(createSourceReader(String.raw`"\#(x)"`));
+  assert.deepEqual(scanString(createSourceReader('"#fff"'), scanInterpolation).parts.map((part) => part.kind === "literal" && part.raw), ["#fff"]);
+  const escaped = scanString(createSourceReader(String.raw`"\#(x)"`), scanInterpolation);
   assert.deepEqual(escaped.parts.map((part) => part.kind === "literal" && part.value), ["#(x)"]);
 });
 
 await test("Lumo spec raw delimiters select interpolation width and preserve backslashes", () => {
   for (const hashes of ["#", "##"]) {
     const text = `regex${hashes}"\\n#(literal)${hashes}#(x)end"${hashes}`;
-    const literal = scanString(createSourceReader(text));
+    const literal = scanString(createSourceReader(text), scanInterpolation);
     assert.equal(literal.text, text);
     assert.equal(literal.prefix, "regex");
     assert.equal(literal.hashes, hashes);
@@ -49,8 +50,17 @@ await test("Lumo spec raw delimiters select interpolation width and preserve bac
 });
 
 await test("Lumo interpolation retains expressions with nested parentheses and strings", () => {
-  const literal = scanString(createSourceReader('"before #(call(x, ")")) after"'));
+  const literal = scanString(createSourceReader('"before #(call(x, ")")) after"'), scanInterpolation);
   assert.deepEqual(literal.parts.map((part) => [part.kind, part.kind === "literal" ? part.raw : part.text]), [["literal", "before "], ["interpolation", 'call(x, ")")'], ["literal", " after"]]);
+});
+
+await test("Lumo scanner interpolation recognizes astral identifiers on its shared reader", () => {
+  const source = '"#(𐐀)"';
+  const literal = scanString(createSourceReader(source), scanInterpolation);
+  const [part] = literal.parts;
+  assert.ok(part.kind === "interpolation");
+  assert.equal(literal.text, source);
+  assert.deepEqual(part.tokens.map((token) => [token.kind, token.text, token.loc]), [["identifier", "𐐀", { line: 1, column: '"#('.length + 1 }]]);
 });
 
 await test("Lumo strings reject unterminated single-line forms with Loc", () => {
@@ -61,7 +71,7 @@ await test("Lumo strings reject unterminated single-line forms with Loc", () => 
     ['#"a"', '#"a"'.length + 1, /unterminated/u],
     ['"#(x', '"#(x'.length + 1, /unterminated/u],
   ] satisfies readonly (readonly [string, number, RegExp])[]) {
-    assert.throws(() => scanString(createSourceReader(text)), (error: unknown) => error instanceof LumoSyntaxError && error.loc.line === 1 && error.loc.column === column && message.test(error.message));
+    assert.throws(() => scanString(createSourceReader(text), scanInterpolation), (error: unknown) => error instanceof LumoSyntaxError && error.loc.line === 1 && error.loc.column === column && message.test(error.message));
   }
 });
 
@@ -77,7 +87,7 @@ await test("Lumo scanners preserve token boundaries and reader EOF", () => {
   const tokens = createSourceReader('1u32 "x"');
   assert.equal(scanNumber(tokens).text, "1u32");
   assert.equal(tokens.take(), " ");
-  assert.equal(scanString(tokens).text, '"x"');
+  assert.equal(scanString(tokens, scanInterpolation).text, '"x"');
   assert.equal(tokens.peek(), "");
   assert.equal(tokens.take(), "");
   assert.deepEqual(tokens.loc(), { line: 1, column: '1u32 "x"'.length + 1 });
@@ -85,7 +95,7 @@ await test("Lumo scanners preserve token boundaries and reader EOF", () => {
 
 await test("Lumo only unescapes a hash immediately before an opening parenthesis", () => {
   for (const raw of [String.raw`\#a`, String.raw`\#fff`, String.raw`\#\#(x)`]) {
-    const literal = scanString(createSourceReader(`"${raw}"`));
+    const literal = scanString(createSourceReader(`"${raw}"`), scanInterpolation);
     const [part] = literal.parts;
     assert.ok(part.kind === "literal");
     assert.equal(part.value, undefined);
@@ -97,7 +107,7 @@ await test("Lumo only unescapes a hash immediately before an opening parenthesis
 await test("Lumo unknown escapes preserve raw fragments with no unescape result in every ordinary string form", () => {
   for (const prefix of ["", "b", "sql"]) {
     for (const raw of [String.raw`\t`, String.raw`\d`, String.raw`before\t after`, String.raw`\t\#(x)after`]) {
-      const literal = scanString(createSourceReader(`${prefix}"${raw}"`));
+      const literal = scanString(createSourceReader(`${prefix}"${raw}"`), scanInterpolation);
       const [part] = literal.parts;
       assert.ok(part.kind === "literal");
       assert.equal(part.value, undefined);
@@ -108,9 +118,9 @@ await test("Lumo unknown escapes preserve raw fragments with no unescape result 
 });
 
 await test("Lumo absent fragment values stay absent across interpolation while raw strings keep backslashes", () => {
-  const literal = scanString(createSourceReader(String.raw`sql"before\d#(x)after"`));
+  const literal = scanString(createSourceReader(String.raw`sql"before\d#(x)after"`), scanInterpolation);
   assert.deepEqual(literal.parts.map((part) => part.kind === "literal" ? [part.raw, part.value] : part.text), [[String.raw`before\d`, undefined], "x", ["after", "after"]]);
-  const raw = scanString(createSourceReader(String.raw`#"\t\d\#(x)"#`));
+  const raw = scanString(createSourceReader(String.raw`#"\t\d\#(x)"#`), scanInterpolation);
   assert.deepEqual(raw.parts.map((part) => part.kind === "literal" && [part.raw, part.value]), [[String.raw`\t\d\#(x)`, String.raw`\t\d\#(x)`]]);
 });
 

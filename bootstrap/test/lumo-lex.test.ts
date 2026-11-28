@@ -1,0 +1,116 @@
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
+import assert from "node:assert/strict";
+import { lex } from "#src/lumo/lex/lexer.ts";
+import { test } from "node:test";
+
+await test("Lumo lexes the settled swap signature into parser tokens", () => {
+  const tokens = lex("fn swap[A](a: State[A], b: State[A])");
+  assert.deepEqual(tokens.map((token) => [token.kind, token.text]), [
+    ["keyword", "fn"], ["identifier", "swap"], ["punctuation", "["], ["identifier", "A"], ["punctuation", "]"],
+    ["punctuation", "("], ["identifier", "a"], ["punctuation", ":"], ["identifier", "State"], ["punctuation", "["],
+    ["identifier", "A"], ["punctuation", "]"], ["punctuation", ","], ["identifier", "b"], ["punctuation", ":"],
+    ["identifier", "State"], ["punctuation", "["], ["identifier", "A"], ["punctuation", "]"], ["punctuation", ")"],
+  ]);
+  assert.deepEqual(tokens[1].loc, { line: 1, column: "fn ".length + 1 });
+});
+
+await test("Lumo identifiers use Unicode code points and NFC with UTF-16 locations", () => {
+  assert.deepEqual(lex("a$b 값 가 가 𐐀x $").map((token) => token.text), ["a$b", "값", "가", "가", "𐐀x", "$"]);
+  assert.deepEqual(lex("𐐀x 값")[1].loc, { line: 1, column: "𐐀x ".length + 1 });
+  assert.deepEqual(lex("가 가")[1].loc, { line: 1, column: "가 ".length + 1 });
+});
+
+await test("Lumo skips nested block and line comments while preserving newlines as whitespace", () => {
+  assert.deepEqual(lex("/* a /* b */ c */ let // ignored\n x;\n값").map((token) => token.text), ["let", "x", ";", "값"]);
+  assert.deepEqual(lex("// ignored\n x")[0].loc, { line: "\n".length + 1, column: " ".length + 1 });
+  assert.deepEqual(lex(""), []);
+  assert.throws(() => lex("\n /* outer /* inner */"), (error: unknown) => error instanceof LumoSyntaxError && error.loc.line === "\n".length + 1 && error.loc.column === " ".length + 1);
+});
+
+await test("Lumo distinguishes keywords and wildcard from longer identifiers", () => {
+  assert.deepEqual(lex("fn enum let match import box lets _ _x fn!").map((token) => [token.kind, token.text]), [
+    ["keyword", "fn"], ["keyword", "enum"], ["keyword", "let"], ["keyword", "match"], ["keyword", "import"], ["keyword", "box"],
+    ["identifier", "lets"], ["wildcard", "_"], ["identifier", "_x"], ["keyword", "fn"], ["punctuation", "!"],
+  ]);
+});
+
+await test("Lumo chooses longest punctuation and keeps every settled delimiter", () => {
+  const text = "=> -> .. . = ( ) [ ] { } , ; : + !";
+  assert.deepEqual(lex(text).map((token) => token.text), text.split(" "));
+  assert.ok(lex(text).every((token) => token.kind === "punctuation"));
+});
+
+await test("Lumo string interpolation contains nested tokens at original source locations", () => {
+  const [token] = lex('\n "a#(f(x))b"');
+  assert.ok(token.kind === "string");
+  assert.deepEqual(token.parts.map((part) => part.kind === "literal" ? part.value : part.tokens.map((nested) => nested.text)), ["a", ["f", "(", "x", ")"], "b"]);
+  const [, part] = token.parts;
+  assert.ok(part.kind === "interpolation");
+  assert.deepEqual(part.tokens[0].loc, { line: "\n".length + 1, column: ' "a#('.length + 1 });
+});
+
+await test("Lumo recursively lexes strings inside interpolation at original locations", () => {
+  const [outer] = lex('"#(f("#(x)"))"');
+  assert.ok(outer.kind === "string");
+  const [expression] = outer.parts;
+  assert.ok(expression.kind === "interpolation");
+  const inner = expression.tokens.find((nested) => nested.kind === "string");
+  assert.ok(inner?.kind === "string");
+  const [innerPart] = inner.parts;
+  assert.ok(innerPart.kind === "interpolation");
+  assert.equal(innerPart.tokens[0].text, "x");
+  assert.deepEqual(innerPart.tokens[0].loc, { line: 1, column: '"#(f("#('.length + 1 });
+});
+
+await test("Lumo dispatches numbers and ordinary, prefixed, and raw strings through the scanners", () => {
+  assert.deepEqual(lex('1u32 1e-4f32 "x" b"x" sql"x" regex#"x"# 값"x"').map((token) => token.kind), ["integer", "real", "string", "string", "string", "string", "string"]);
+  const [token] = lex('sql#"a##(x)b"#');
+  assert.ok(token.kind === "string");
+  assert.equal(token.prefix, "sql");
+  assert.equal(token.text, 'sql#"a##(x)b"#');
+  const [, part] = token.parts;
+  assert.ok(part.kind === "interpolation");
+  assert.deepEqual(part.tokens[0].loc, { line: 1, column: 'sql#"a##('.length + 1 });
+  assert.throws(() => lex("1..2"), LumoSyntaxError);
+});
+
+await test("Lumo unknown characters and interpolation errors report original Loc", () => {
+  for (const [source, before] of [["\n  @", "  "], ["\n  𐐀 @", "  𐐀 "], ['\n "a#(@)"', ' "a#(']]) {
+    assert.throws(() => lex(source), (error: unknown) => error instanceof LumoSyntaxError && error.loc.line === "\n".length + 1 && error.loc.column === before.length + 1);
+  }
+});
+
+await test("F1 keywords and wildcard before quotes remain separate from strings", () => {
+  assert.deepEqual(lex('x match"a"').map((token) => token.kind), ["identifier", "keyword", "string"]);
+  for (const word of ["fn", "enum", "let", "match", "import", "box", "_"]) {
+    const tokens = lex(`${word}"x"`);
+    assert.deepEqual(tokens.map((token) => token.kind), [word === "_" ? "wildcard" : "keyword", "string"]);
+    assert.equal(tokens[0].text, word);
+  }
+});
+
+await test("F2 interpolation closes on punctuation tokens outside comments and nested strings", () => {
+  const source = '"#(f(/* ) */ x))"';
+  const [literal] = lex(source);
+  assert.ok(literal.kind === "string");
+  assert.equal(literal.text, source);
+  assert.equal(literal.parts.length, 1);
+  const [part] = literal.parts;
+  assert.ok(part.kind === "interpolation");
+  assert.deepEqual(part.tokens.map((token) => token.text), ["f", "(", "x", ")"]);
+  assert.equal(part.text, "f(/* ) */ x)");
+});
+
+await test("F3 only space tab and newline separate tokens and only newline ends line comments", () => {
+  assert.deepEqual(lex("a \t\nb").map((token) => token.text), ["a", "b"]);
+  for (const character of ["\u00A0", "\u3000", "\uFEFF", "\r", "\u2028"]) {
+    assert.throws(() => lex(`\n a${character}b`), (error: unknown) => error instanceof LumoSyntaxError && error.message.includes("unexpected character") && error.loc.line === "\n".length + 1 && error.loc.column === " a".length + 1);
+  }
+  assert.deepEqual(lex("// c\rb\u2028c\nnext").map((token) => [token.text, token.loc]), [["next", { line: "\n".length + 1, column: 1 }]]);
+});
+
+await test("F4 Unicode and dollar numeric suffixes fail just like ASCII UDL suffixes", () => {
+  for (const suffix of ["abc", "값", "$", "𐐀", "u32값"]) {
+    assert.throws(() => lex(`\n 1${suffix}`), (error: unknown) => error instanceof LumoSyntaxError && error.message.includes("numeric suffix is not yet specified") && error.loc.line === "\n".length + 1 && error.loc.column === " 1".length + 1);
+  }
+});

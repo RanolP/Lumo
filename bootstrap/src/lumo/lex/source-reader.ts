@@ -12,7 +12,10 @@ export const createSourceReader = (source: string): SourceReader => {
   let line = 1;
   let column = 1;
   return {
-    peek: () => source.charAt(offset),
+    peek: (): string => {
+      const code = source.codePointAt(offset);
+      return code === undefined ? "" : String.fromCodePoint(code);
+    },
     startsWith: (text) => source.startsWith(text, offset),
     take: (): string => {
       const character = source.charAt(offset);

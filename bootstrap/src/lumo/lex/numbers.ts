@@ -34,7 +34,7 @@ const exponent = (reader: SourceReader): string => {
 const scanSuffix = (reader: SourceReader, fraction: boolean, power: boolean): string => {
   const loc = reader.loc();
   let suffix = "";
-  while (/[A-Za-z0-9_]/u.test(reader.peek())) {suffix += reader.take();}
+  while (/[\p{XID_Continue}$]/u.test(reader.peek())) {suffix += reader.take();}
   const integer = /^[ui](?:8|16|32|64|size)$/u.test(suffix);
   if (suffix !== "" && ((fraction && !power) || (!integer && (!power || suffix !== "f32")))) {
     throw new LumoSyntaxError(loc, "numeric suffix is not yet specified");

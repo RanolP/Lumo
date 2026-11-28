@@ -1,6 +1,9 @@
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { SourceReader } from "#src/lumo/lex/source-reader.ts";
+import type { Token } from "#src/lumo/lex/tokens.ts";
+
+type ScanInterpolation = (reader: SourceReader) => Token[];
 
 const singleLine = (reader: SourceReader): void => {
   if (reader.peek() === "" || reader.peek() === "\n" || reader.peek() === "\r") {
@@ -28,24 +31,21 @@ const fragment = (reader: SourceReader, hashes: string): { readonly raw: string;
   return { raw: character + escaped, value: specified ? escaped : undefined };
 };
 
-// Quotes and nested parentheses cannot close the surrounding interpolation.
-const scanInterpolation = (reader: SourceReader, nested: (source: SourceReader) => StringLiteral): string => {
-  let depth = 1;
+const captureInterpolation = (reader: SourceReader, interpolate: ScanInterpolation): { readonly text: string; readonly tokens: readonly Token[] } => {
   let text = "";
-  while (depth > 0) {
-    singleLine(reader);
-    if (reader.peek() === '"' || reader.peek() === "#") {
-      text += nested(reader).text;
-    } else {
+  const tokens = interpolate({
+    ...reader,
+    take: (): string => {
+      singleLine(reader);
       const character = reader.take();
-      depth += character === "(" ? 1 : -(character === ")" ? 1 : 0);
-      text += depth > 0 ? character : "";
-    }
-  }
-  return text;
+      text += character;
+      return character;
+    },
+  });
+  return { text: text.slice(0, -1), tokens };
 };
 
-const scanParts = (reader: SourceReader, hashes: string, nested: (source: SourceReader) => StringLiteral): readonly StringPart[] => {
+const scanParts = (reader: SourceReader, hashes: string, interpolate: ScanInterpolation): readonly StringPart[] => {
   const parts: StringPart[] = [];
   const append = (piece: StringPart): void => {
     const last = parts.at(-1);
@@ -58,7 +58,7 @@ const scanParts = (reader: SourceReader, hashes: string, nested: (source: Source
     const loc = reader.loc();
     if (reader.startsWith(`${hashes}#(`)) {
       consume(reader, `${hashes}#(`);
-      parts.push({ kind: "interpolation", text: scanInterpolation(reader, nested), loc });
+      parts.push({ kind: "interpolation", ...captureInterpolation(reader, interpolate), loc });
     } else {
       append({ kind: "literal", loc, ...fragment(reader, hashes) });
     }
@@ -68,7 +68,7 @@ const scanParts = (reader: SourceReader, hashes: string, nested: (source: Source
 
 export type StringPart =
   | { readonly kind: "literal"; readonly raw: string; readonly value: string | undefined; readonly loc: Loc }
-  | { readonly kind: "interpolation"; readonly text: string; readonly loc: Loc };
+  | { readonly kind: "interpolation"; readonly text: string; readonly tokens: readonly Token[]; readonly loc: Loc };
 
 export interface StringLiteral {
   readonly kind: "string";
@@ -79,10 +79,10 @@ export interface StringLiteral {
   readonly loc: Loc;
 }
 
-export const scanString = (reader: SourceReader): StringLiteral => {
+export const scanString = (reader: SourceReader, interpolate: ScanInterpolation): StringLiteral => {
   const loc = reader.loc();
   const start = opening(reader);
-  const parts = scanParts(reader, start.hashes, scanString);
+  const parts = scanParts(reader, start.hashes, interpolate);
   const content = parts.map((part) => part.kind === "literal" ? part.raw : `${start.hashes}#(${part.text})`).join("");
   const text = start.text + content + consume(reader, `"${start.hashes}`);
   return { kind: "string", prefix: start.prefix, hashes: start.hashes, text, parts, loc };
