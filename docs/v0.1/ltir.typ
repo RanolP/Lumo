@@ -169,7 +169,7 @@
 
   최상위 연결이 정적으로 정해지면 lowering은 `import`를 그 모듈의 심볼 참조로 직접 바꾼다. handler를 바꿔 끼우는 경우(예: 테스트의 mock)에만 간접 호출이 남는다.
 
-  이 변환은 LTIR 단계에서 한다. e-graph는 나중에 대상 언어마다 idiomatic한 출력을 만드는 데 쓴다.
+  이 변환은 LTIR 단계에서 한다. 최상위 연결에서 모듈 함수를 정적 `import` bundle에 대해 specialization한 뒤, 알려진 bundle의 operation 호출을 구현 심볼 호출로 바꾸는 패턴 rewrite로 한다. e-graph는 나중에 대상 언어마다 idiomatic한 출력을 만드는 데 쓴다.
 
   미정: `import`가 cap인지 plain bundle인지, 모듈 경로를 적는 방법(예: #raw("import`sys.io`()")), 타입을 내보내는 방법.
 
