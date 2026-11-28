@@ -40,6 +40,8 @@
 
   미정: unsized slice를 담는 방법.
 
+/ 할당: 동적 할당이 가능한 할당기는 cap이다.
+
   미정: 다른 값의 표현.
 
 / pluggable lowering: Lumo의 lowering 규칙은 pluggable하다. 예: Python으로 lowering한다면 수의 기본 타입은 `ibig`이다.
