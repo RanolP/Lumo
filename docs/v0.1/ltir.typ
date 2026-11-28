@@ -18,6 +18,10 @@
   표기: `let y = dup { x }`, `drop x`
 / SSA 이름: 값 이름은 범위 안에서 다시 바인딩할 수 없다. 서로 다른 형제 범위(예: `match`의 두 branch)에서는 같은 이름을 다시 쓸 수 있다.
 / abort: effectful call, `perform`, `force`가 abort하면 그 지점에 남아 있는 모든 소비 의무의 값을 drop한 뒤 abort를 바깥으로 전파한다.
+
+  abort는 builtin cap `Abort[R]`이다(Koka의 `exn`과 같은 방식). cap 선언은 operation마다 그 handler 절이 `Abort`를 받는지 밝힌다. 받는 operation을 perform하는 계산은 돌아오지 않을 수 있고, 이는 effect 집합을 따라 전파된다. 표시가 없는 operation의 절은 abort할 수 없고, abort하는 operation도 perform할 수 없다. 예: 할당기의 free.
+
+  미정: 표시 문법. 이 규칙에 맞춰 operation의 abort(`perform`)와 handler 절의 abort 감금을 다룬 기존 문단을 정리하는 일.
 / effect: LTIR은 Call-by-Push-Value를 기반으로 Capability Passing Style의 Algebraic Effect를 지원한다.
 / continuation: #link("https://www.microsoft.com/en-us/research/wp-content/uploads/2016/11/compiling-without-continuations.pdf")[Compiling without Continuations]에서 제시한 Join Point 방식으로 continuation을 최적화한다.
 
