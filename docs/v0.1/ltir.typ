@@ -167,7 +167,9 @@
   Lumo 소스에서는 타입 인자를 생략할 수 있다. 생략한 타입 인자는 Lumo 층위에서 추론한다. LMIR과 LTIR에는 타입 인자를 모두 적는다.
 / 모듈: 각 모듈은 `import`를 받는 함수 하나만 노출한다. `import`는 다른 모듈이 내보낸 bundle을 `thunk`로 돌려준다.
 
-  미정: `import`가 cap인지 plain bundle인지, 모듈 경로를 적는 방법(예: #raw("import`sys.io`()")), 타입을 내보내는 방법.
+  최상위 연결이 정적으로 정해지면 lowering은 `import`를 그 모듈의 심볼 참조로 직접 바꾼다. handler를 바꿔 끼우는 경우(예: 테스트의 mock)에만 간접 호출이 남는다.
+
+  미정: 이 변환을 하는 단계. `import`가 cap인지 plain bundle인지, 모듈 경로를 적는 방법(예: #raw("import`sys.io`()")), 타입을 내보내는 방법.
 
 / 감금: 감금(Imprisonment)은 계산과 thunk가 어느 scope 밖으로 나갈 수 없는지를 타입과 따로 추적한다.
 
