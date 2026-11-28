@@ -62,7 +62,7 @@ const patternTags = (pattern: Pattern): string[] => {
 
 const addBinders = (scope: Readonly<ReadonlySet<string>>, binders: readonly Binder[]): Set<string> => new Set([...scope, ...binders.map((binder) => binder.name)]);
 
-const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [{ name: effect.name, loc: effect.loc }] : []), joins: [] });
+const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.flatMap((effect) => effect.name === undefined ? [] : [{ name: effect.name, loc: effect.loc }]), joins: [] });
 const letBody = (node: Of<"let">): ComputChild => computChild("body", node.body, { values: [{ name: node.name, loc: node.loc }], capabilities: [], joins: [] });
 const caseBody = (matchCase: MatchCase): ComputChild => computChild("case", matchCase.body, { values: patternBinders(matchCase.pattern), capabilities: [], joins: [] });
 // Every binding of a with block sees the caps and joins of the whole block, so its children share those binders; a join body also binds its parameters.

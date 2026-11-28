@@ -25,7 +25,6 @@ export interface CheckContext {
   readonly abortForbidden: string | undefined;
   // The unnamed caps in the effect set, by identity (capabilityKey).
   readonly effects: Readonly<ReadonlyMap<string, CapabilityReference>>;
-  readonly effectRows: Readonly<ReadonlySet<string>>;
   readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInstance>>;
   // The handler instances a with installed in this function or thunk, by the variable name that binds each; the innermost wins. Any other name is the evidence the function or thunk was called with.
   readonly evidence: Readonly<ReadonlyMap<string, string>>;

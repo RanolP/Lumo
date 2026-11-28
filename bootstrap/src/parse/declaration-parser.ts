@@ -38,12 +38,8 @@ class DeclarationParser {
     const start = this.cursor.take("type");
     const name = this.cursor.identifier();
     const parameters = this.types.typeParameters();
-    const effectParameters = this.types.effects().map((effect) => {
-      if (effect.kind !== "row") {throw new LtirSyntaxError(effect.loc, `type alias '${name.text}' takes only an effect row parameter such as '..e'`);}
-      return effect.row;
-    });
     this.cursor.take("=");
-    return { kind: "typeDeclaration", name: name.text, parameters, effectParameters, body: this.types.type(), loc: start.loc };
+    return { kind: "typeDeclaration", name: name.text, parameters, body: this.types.type(), loc: start.loc };
   }
 
   private capabilityDeclaration(): CapabilityDeclaration {

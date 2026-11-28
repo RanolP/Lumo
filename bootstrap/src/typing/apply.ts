@@ -2,7 +2,7 @@ import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, ComputRule, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
 import type { Comput, EffectReference, Loc, NameValue, Type } from "#src/syntax.ts";
 import type { TypedComput, TypedNameValue } from "#src/typing/typed.ts";
-import { atAvailableEffects, checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
+import { checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, effectEvidence, noDemand, requireEffects } from "#src/effects/demand.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { instantiate, normalize } from "#src/types/normalize.ts";
@@ -18,7 +18,7 @@ interface ElaboratedCallee extends Elaborated<TypedNameValue | TypedComput> {
 
 // A computation parameter is called like a global function; it is held as a thunk made in the caller's scope.
 const calledParameter = (expression: NameValue, type: Extract<Type, { readonly kind: "thunk" }>): ElaboratedCallee => ({
-  term: { kind: "force", value: { ...expression, type }, evidence: [], forwardsRow: false, mayAbort: true, type: type.computation, loc: expression.loc },
+  term: { kind: "force", value: { ...expression, type }, evidence: [], mayAbort: true, type: type.computation, loc: expression.loc },
   type: type.computation,
   demand: noDemand,
 });
@@ -56,19 +56,17 @@ const appliedFunction = (expression: Of<"call">, calleeType: Type, environment: 
 
 // A call at an erased type parameter, a function expression's own, would put it in a cap type argument, which has no instantiation to name the cap's handler by.
 const validateErasedEffects = (effects: readonly EffectReference[], context: CheckContext, loc: Loc): void => {
-  for (const effect of effects.filter((candidate) => candidate.kind === "capability")) {requireNoErased({ ...effect, loc }, context.erased);}
+  for (const effect of effects) {requireNoErased({ ...effect, loc }, context.erased);}
 };
 
 // The callee's effects under the callee's own names, each demanded at the call's written type arguments and resolved in the caller's scope.
-const calleeEvidence = (expression: Of<"call">, calleeType: Type, scene: { readonly context: CheckContext; readonly environment: Environment; readonly instantiated: readonly EffectReference[] }): readonly Evidence[] => {
+const calleeEvidence = (expression: Of<"call">, calleeType: Type, scene: { readonly context: CheckContext; readonly environment: Environment}): readonly Evidence[] => {
   const type = normalize(scene.environment.aliases, calleeType);
   const body = type.kind === "forall" ? type.body : type;
   if (body.kind !== "function") {return [];}
   const names = type.kind === "forall" ? type.parameters : [];
   const substitutions = new Map(names.map(({ name }, index): [string, Type] => [name, element(expression.typeArguments, index, expression.loc)]));
-  const own = effectEvidence(scene.context, body.effects, substitutions);
-  // What a row of the callee stands for travels under the names the instantiated effects have in the caller.
-  return body.effects.some((effect) => effect.kind === "row") ? [...effectEvidence(scene.context, scene.instantiated), ...own] : own;
+  return effectEvidence(scene.context, body.effects, substitutions);
 };
 
 const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker) => {
@@ -76,13 +74,12 @@ const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker)
   const callee = elaborateCallee(expression.callee, context, checker);
   const declared = appliedFunction(expression, callee.type, checker.environment);
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: declared.parameters, loc: expression.loc }, checker);
-  const instantiated = atAvailableEffects(checker.environment, declared, { context, loc: expression.loc });
-  validateErasedEffects(instantiated.effects, context, expression.loc);
-  const capabilities = callCapabilities(expression, instantiated.effects, context);
+  validateErasedEffects(declared.effects, context, expression.loc);
+  const capabilities = callCapabilities(expression, declared.effects, context);
   const owed = requireEffects(capabilities.required, context, expression.loc);
-  checkArguments(checker.environment, typedArguments.term, { parameters: instantiated.parameters, loc: expression.loc });
+  checkArguments(checker.environment, typedArguments.term, { parameters: declared.parameters, loc: expression.loc });
   return {
-    term: { ...expression, callee: callee.term, capabilityArguments: capabilities.named, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context, environment: checker.environment, instantiated: instantiated.effects }).map((entry) => capabilities.hand(entry)), forwardsRow: instantiated.effects.some((effect) => effect.kind === "row"), mayAbort: instantiated.effects.length > 0, type: capabilities.result(instantiated.result) },
+    term: { ...expression, callee: callee.term, capabilityArguments: capabilities.named, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context, environment: checker.environment }).map((entry) => capabilities.hand(entry)), mayAbort: declared.effects.length > 0, type: capabilities.result(declared.result) },
     demand: combineDemands([callee.demand, typedArguments.demand, owed]),
   };
 };

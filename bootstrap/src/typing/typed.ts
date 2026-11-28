@@ -64,7 +64,7 @@ export interface TypedWithJoin extends Node {
 export type TypedWithEntry = TypedWithHandler | TypedWithJoin;
 
 export type TypedComput =
-  | (Typed & { readonly kind: "force"; readonly value: TypedValue; readonly evidence: readonly Evidence[]; readonly forwardsRow: boolean; readonly mayAbort: boolean; readonly abortOwed?: readonly string[] })
+  | (Typed & { readonly kind: "force"; readonly value: TypedValue; readonly evidence: readonly Evidence[]; readonly mayAbort: boolean; readonly abortOwed?: readonly string[] })
   | (Typed & { readonly kind: "return"; readonly value: TypedValue })
   | (Typed & { readonly kind: "dup"; readonly value: TypedValue })
   | (Typed & { readonly kind: "drop"; readonly value: TypedValue })
@@ -79,8 +79,6 @@ export type TypedComput =
     readonly arguments: readonly TypedValue[];
     // The callee's effects, by the callee's names, resolved at the call's written type arguments in the caller's scope.
     readonly evidence: readonly Evidence[];
-    // The callee's effects include a row, so it also receives, as is, the evidence the caller was itself handed.
-    readonly forwardsRow: boolean;
     readonly mayAbort: boolean;
     readonly abortOwed?: readonly string[];
   })
@@ -98,8 +96,6 @@ export type TypedComput =
     readonly operationEffects: readonly EffectReference[];
     // The operation's effects, by the cap declaration's names, resolved in the performer's scope.
     readonly operationEvidence: readonly Evidence[];
-    // The operation's effects include a row, so the handler clause also receives, as is, the evidence the performer was itself handed.
-    readonly forwardsRow: boolean;
     readonly mayAbort: boolean;
     readonly abortOwed?: readonly string[];
   })
@@ -113,7 +109,7 @@ export type TypedComput =
 
 export interface TypedFunctionDeclaration extends FunctionDeclaration {
   readonly body: TypedComput;
-  // The identities the function takes its effect evidence under, with the capabilities its effect rows supplied.
+  // The identities the function takes its effect evidence under.
   readonly evidenceKeys: readonly string[];
 }
 

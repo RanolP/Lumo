@@ -1,0 +1,2 @@
+cap Log { `log`: () -> return () }
+fn f {Log, ..e} (): return () := return ()

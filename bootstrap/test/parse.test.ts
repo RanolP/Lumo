@@ -38,7 +38,7 @@ await test("thunk types parse omitted and explicit effect sets", () => {
   assert.equal(failing.kind, "typeDeclaration");
   assert.ok(failing.body.kind === "thunk");
   const [effect] = failing.body.effects;
-  assert.equal(effect.kind === "capability" && effect.capability, "Fail");
+  assert.equal(effect.capability, "Fail");
 });
 
 await test("handler expression cannot write a requirement or for clause", () => {

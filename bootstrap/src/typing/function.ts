@@ -1,6 +1,6 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, Of } from "#src/typing/elaboration.ts";
-import { capabilityMap, effectRowSet, effectSet } from "#src/effects/reference.ts";
+import { capabilityMap, effectSet } from "#src/effects/reference.ts";
 import { computationParameters, receivedValues } from "#src/typing/parameters.ts";
 import { validateEffectSet, validateType, validateTypeParameters } from "#src/types/validate.ts";
 import type { FunctionShape } from "#src/typing/function-body.ts";
@@ -37,7 +37,6 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
     aborts: context.aborts,
     allowFunctionAbort: false,
     effects: effectSet(context.aliases, expression.effects),
-    effectRows: effectRowSet(expression.effects),
     capabilities: context.allowFunctionAbort ? new Map([...context.capabilities, ...own]) : own,
     evidence: new Map(),
   };

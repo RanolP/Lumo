@@ -14,16 +14,16 @@ const noNames: Readonly<ReadonlySet<string>> = new Set();
 
 const mapInstance = <Instance extends CapabilityInstance>(instance: Instance, visit: Visit): Instance => instance.args === undefined ? instance : { ...instance, args: instance.args.map(visit) };
 
-const mapEffects = (effects: readonly EffectReference[], visit: Visit): readonly EffectReference[] => effects.map((effect) => effect.kind === "row" ? effect : mapInstance(effect, visit));
+const mapEffects = (effects: readonly EffectReference[], visit: Visit): readonly EffectReference[] => effects.map((effect) => mapInstance(effect, visit));
 
 const instanceArguments = (instances: readonly CapabilityInstance[]): readonly Type[] => instances.flatMap((instance) => instance.args ?? []);
 
-const effectArguments = (effects: readonly EffectReference[]): readonly Type[] => instanceArguments(effects.flatMap((effect) => effect.kind === "row" ? [] : [effect]));
+const effectArguments = (effects: readonly EffectReference[]): readonly Type[] => instanceArguments(effects);
 
 // Rebuilds a type with `visit` applied to each type directly inside it, a cap's type arguments included; a binder's body is visited like any other child.
 const mappingChildren: Cases<Type, (visit: Visit) => Type> = {
   tag: (type) => () => type,
-  name: (type) => (visit) => ({ ...type, args: type.args.map(visit), ...(type.effectArgs === undefined ? {} : { effectArgs: mapEffects(type.effectArgs, visit) }) }),
+  name: (type) => (visit) => ({ ...type, args: type.args.map(visit) }),
   tuple: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
   union: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
   mu: (type) => (visit) => ({ ...type, body: visit(type.body) }),
@@ -40,7 +40,7 @@ const mapChildTypes = (type: Type, visit: Visit): Type => dispatch(type, mapping
 // The types directly inside a type, in the order mapChildTypes visits them.
 const childrenOf: Cases<Type, readonly Type[]> = {
   tag: () => [],
-  name: (type) => [...type.args, ...effectArguments(type.effectArgs ?? [])],
+  name: (type) => type.args,
   tuple: (type) => type.items,
   union: (type) => type.items,
   mu: (type) => [type.body],

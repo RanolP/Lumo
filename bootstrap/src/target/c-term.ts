@@ -68,7 +68,7 @@ const perform = (node: TermOf<"perform">): TermEmitter => (scope) => {
   const bundle = scope.environment.get(node.capability) ?? out.take(evidenceValue(performedEvidence(node), scope));
   const operation = out.take(ownedEntry(bundle, node.tag, scope));
   const operands = node.arguments.map((argument) => out.take(scope.program.emitTerm(argument, scope)));
-  const evidence = out.take(handout({ evidence: node.operationEvidence, forwardsRow: node.forwardsRow }, scope));
+  const evidence = out.take(handout({ evidence: node.operationEvidence }, scope));
   return out.done(out.take(call({ callee: operation, operands, evidence: { value: evidence, fresh: evidence !== "capabilities" }, abortOwed: node.abortOwed }, scope)));
 };
 
@@ -96,7 +96,7 @@ const clauseSource = ({ key, operation, required = -1 }: ClauseEvidence): readon
 const clauseEntry = (entry: TypedBundleEntry, scope: CScope): Emitted => {
   if (entry.value.kind !== "function") {throw new Error("internal error: a handler clause is a function");}
   const evidenceKeys = new Map((entry.clauseEvidence ?? []).flatMap((evidence) => clauseSource(evidence)));
-  return closure({ body: entry.value.body, parameters: entry.value.parameters.map((parameter) => parameter.name), effects: entry.value.effects.filter((effect) => effect.kind !== "capability" || effect.name === undefined), evidenceKeys }, scope);
+  return closure({ body: entry.value.body, parameters: entry.value.parameters.map((parameter) => parameter.name), effects: entry.value.effects.filter((effect) => effect.name === undefined), evidenceKeys }, scope);
 };
 
 // A handler is a bundle of its instances, in the order its type lists them, each a bundle of its operations.

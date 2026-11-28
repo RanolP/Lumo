@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-const silentConsole = (): Capabilities => ({ Console: { print: (_capabilities: () => Capabilities, _value: string): [] => [] } });
-const loggedCapabilities = (): Capabilities => ({ Log: { log: (_capabilities: () => Capabilities): string => "logged" } });
 const constantConsole = (): Capabilities => ({ Console: { get: (_capabilities: () => Capabilities): string => "console" } });
 
 await test("an inner with wins when handlers provide the same tag", async () => {
@@ -127,47 +125,6 @@ await test("a clause may use a subset of the operation effects", () => {
   checked(source);
 });
 
-await test("row-polymorphic operation", async () => {
-  const declarations = `type Cb{..e} = {..e} () -> return ()
-cap Log { \`log\`: () -> return String }
-cap Each { \`each\`: {..e} (f: Cb{..e}) -> return () }
-fn pure (): return () := return ()
-fn logged {Log} (): return () := let _ = perform Log\`log\`() in return ()
-`;
-  const valid = `${declarations}fn main (): return () := with { {c14: Each} = handler[()] { Each { \`each\`: fn {..e} (f: Cb{..e}): return () := f() } } } in let _ = perform c14\`each\`(pure) in perform c14\`each\`(logged)`;
-  assert.deepEqual(await run(valid.replace("fn main ()", "fn main {Log} ()"), loggedCapabilities), []);
-  const unavailable = `${declarations}fn main (): return () := with { {c16: Each} = handler[()] { Each { \`each\`: fn {..e} (f: Cb{..e}): return () := f() } } } in perform c16\`each\`(logged)`;
-  assert.throws(() =>{  checked(unavailable); }, /type mismatch: expected thunk Cb, found thunk \{Log\} \(\) -> return \(\)/u);
-  const monomorphicClause = `${declarations}fn main (): return () := with { {c17: Each} = handler[()] { Each { \`each\`: fn(f: Cb{..e}): return () := let _ = drop f in return () } } } in perform c17\`each\`(pure)`;
-  assert.throws(() =>{  checked(monomorphicClause); }, /handler clause must be polymorphic in effect row '\.\.e'/u);
-});
-
-await test("an unconstrained row takes every effect available at the perform site", async () => {
-  const source = `cap Console { \`print\`: (String) -> return () }
-cap Gen { \`gen\`: {..e} () -> return () }
-fn main {Console} (): return () := with { {c18: Gen} = handler[()] { Gen { \`gen\`: fn {..e} (): return () := return () } } } in perform c18\`gen\`() `;
-  assert.deepEqual(await run(source), []);
-});
-
-await test("an unconstrained row takes every effect available at a plain call site", async () => {
-  const source = `cap Console { \`print\`: (String) -> return () }
-fn h {..e} (): return () := return ()
-fn main {Console} (): return () := h()`;
-  assert.deepEqual(await run(source), []);
-});
-
-await test("..e takes every available effect except the explicit ones", async () => {
-  const declarations = `cap Log { \`write\`: (String) -> return () }
-cap Console { \`print\`: (String) -> return () }
-fn k {Log, ..e} (): return () := perform Console\`print\`(\`x\`)
-`;
-  assert.deepEqual(await run(`${declarations}fn main {Log, Console} (): return () := k()`, silentConsole), []);
-  assert.throws(
-    () =>{  checked(`${declarations}fn main {Log} (): return () := k()`); },
-    /capability 'Console' required by call is not available/u,
-  );
-});
-
 await test("with rejects a handler whose required effects are unavailable", () => {
   const declarations = `cap Log { \`log\`: (String) -> return () }
 cap Exc { \`raise\`: {Abort} (String) -> return String }
@@ -195,18 +152,6 @@ cap Log { \`log\`: (String) -> return () }
 cap Exc { \`raise\`: {Abort} (String) -> return String }
 fn make {log: Log} (): handler[String] for Exc, Log at {log} := handler[String] { Exc { \`raise\`: fn {Console} (e: String): return String := let copy = dup e in let _ = perform log\`log\`(copy) in abort e }, Log { \`log\`: fn(message: String): return () := let _ = drop message in return () } }`;
   assert.throws(() =>{  checked(source); }, /found handler\[String\] \{Console\} for Exc, Log at \{log\}/u);
-});
-
-await test("a row-polymorphic higher-order fn accepts callbacks with different effects", async () => {
-  const declarations = `type Cb{..e} = {..e} () -> return String
-cap Log { \`log\`: () -> return String }
-fn apply {..e} (f: Cb{..e}): return String := f()
-fn pure (): return String := return \`pure\`
-fn logged {Log} (): return String := perform Log\`log\`()
-`;
-  const valid = `${declarations}fn main {Log} (): return (String, String) := let a = apply(pure) in let b = apply(logged) in return (a, b)`;
-  assert.deepEqual(await run(valid, loggedCapabilities), ["pure", "logged"]);
-  assert.throws(() =>{  checked(`${declarations}fn main (): return String := apply(logged)`); }, /type mismatch: expected thunk Cb, found thunk \{Log\} \(\) -> return String/u);
 });
 
 await test("a callback with fewer capability parameters is rejected: parameter sets assign only when equal", () => {

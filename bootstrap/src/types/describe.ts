@@ -5,10 +5,7 @@ type Describe = (type: Type) => string;
 
 const describeInstance = (instance: CapabilityInstance, visit: Describe): string => instance.args === undefined ? instance.capability : `${instance.capability}[${instance.args.map(visit).join(", ")}]`;
 
-const describeEffect = (effect: EffectReference, visit: Describe): string => {
-  if (effect.kind === "row") {return `..${effect.row}`;}
-  return effect.name === undefined ? describeInstance(effect, visit) : `${effect.name}: ${describeInstance(effect, visit)}`;
-};
+const describeEffect = (effect: EffectReference, visit: Describe): string => effect.name === undefined ? describeInstance(effect, visit) : `${effect.name}: ${describeInstance(effect, visit)}`;
 
 const describeEffects = (effects: readonly EffectReference[], visit: Describe): string => effects.length === 0 ? "" : `{${effects.map((effect) => describeEffect(effect, visit)).join(", ")}} `;
 
@@ -16,7 +13,7 @@ const describeCaptures = (captures: readonly string[]): string => captures.lengt
 
 const describing: Cases<Type, (visit: Describe) => string> = {
   tag: (type) => () => `\`${type.value}\``,
-  name: (type) => (visit) => type.name + (type.args.length === 0 ? "" : `[${type.args.map(visit).join(", ")}]`) + describeEffects(type.effectArgs ?? [], visit).trimEnd(),
+  name: (type) => (visit) => type.name + (type.args.length === 0 ? "" : `[${type.args.map(visit).join(", ")}]`),
   tuple: (type) => (visit) => `(${type.items.map(visit).join(", ")})`,
   union: (type) => (visit) => type.items.map(visit).join(" | "),
   mu: (type) => (visit) => `mu ${type.name}. ${visit(type.body)}`,

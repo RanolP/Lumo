@@ -1,5 +1,5 @@
 import type { Alias, Aliases, Capabilities } from "#src/types/declarations.ts";
-import type { BundleTypeEntry, CapabilityInstance, CapabilityReference, Cases, EffectReference, Loc, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
+import type { BundleTypeEntry, CapabilityInstance, Cases, EffectReference, Loc, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
 import { capabilityKey, isComputation, normalize } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -41,10 +41,9 @@ const requireCapturesInScope = (captures: readonly string[], scope: TypeScope, l
   }
 };
 
-// Inside a thunk an effect entry is a named capability parameter: a thunk takes its capabilities when it is made or by name when it is forced, never from the forcer's requirement set or a row.
+// Inside a thunk an effect entry is a named capability parameter: a thunk takes its capabilities when it is made or by name when it is forced, never from the forcer's requirement set.
 const requireNamedParameters = (effects: readonly EffectReference[]): void => {
   for (const effect of effects) {
-    if (effect.kind === "row") {fail(effect.loc, `a thunk type cannot carry the effect row '..${effect.row}'; write each capability as 'name: Cap'`);}
     if (effect.name === undefined) {fail(effect.loc, `a thunk type needs each capability named; write '${describeCapability(effect)}' as 'name: ${describeCapability(effect)}'`);}
   }
 };
@@ -93,7 +92,7 @@ const validateCapabilityInstance = (instance: CapabilityInstance, step: Step): v
 // Two caps in one set are the same effect when their names and type arguments agree; a named one is told apart by its name.
 const validateEffectsIn = (effects: readonly EffectReference[], step: Step): void => {
   const seen = new Set<string>();
-  for (const effect of effects.filter((item): item is CapabilityReference => item.kind === "capability")) {
+  for (const effect of effects) {
     validateCapabilityInstance(effect, step);
     const key = effect.name ?? capabilityKey(step.scope.aliases, effect);
     if (seen.has(key)) {fail(effect.loc, `duplicate capability '${effect.name ?? describeCapability(effect)}'`);}
@@ -104,16 +103,12 @@ const validateEffectsIn = (effects: readonly EffectReference[], step: Step): voi
 const isBuiltinOrVariable = (name: string, scope: TypeScope): boolean => name === "Int" || name === "String" || name === "!" || scope.variables.has(name);
 
 const requireNoArguments = (type: Extract<Type, { readonly kind: "name" }>): void => {
-  if (type.args.length > 0 || type.effectArgs !== undefined) {fail(type.loc, `type '${type.name}' does not take arguments`);}
+  if (type.args.length > 0) {fail(type.loc, `type '${type.name}' does not take arguments`);}
 };
 
 const requireAliasArity = (type: Extract<Type, { readonly kind: "name" }>, alias: Alias): void => {
   if (alias.parameters.length !== type.args.length) {
     fail(type.loc, `type '${type.name}' expects ${alias.parameters.length} argument(s), found ${type.args.length}`);
-  }
-  const effectArity = type.effectArgs === undefined ? 0 : 1;
-  if (alias.effectParameters.length !== effectArity) {
-    fail(type.loc, `type '${type.name}' expects ${alias.effectParameters.length} effect set argument(s), found ${effectArity}`);
   }
 };
 
@@ -124,7 +119,6 @@ const validateErasedExpansion = (type: Extract<Type, { readonly kind: "name" }>,
 
 const validateAliasArguments = (type: Extract<Type, { readonly kind: "name" }>, alias: Alias, step: Step): void => {
   requireAliasArity(type, alias);
-  if (type.effectArgs !== undefined) {validateEffectsIn(type.effectArgs, step);}
   validateValues(type.args, "type arguments must be value types", step);
   validateErasedExpansion(type, step);
 };
@@ -141,7 +135,7 @@ const validateName = (type: Extract<Type, { readonly kind: "name" }>, step: Step
 
 const validateFunction = (type: Extract<Type, { readonly kind: "function" }>, { scope, visit }: Step): void => {
   validateEffectsIn(type.effects, { scope, visit });
-  const named = type.effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []);
+  const named = type.effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]);
   const nested = { ...scope, capabilityVariables: new Set([...scope.capabilityVariables, ...named]) };
   for (const parameter of type.parameters) {visit(nested, parameter);}
   visit(nested, type.result);

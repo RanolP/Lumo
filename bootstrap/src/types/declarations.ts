@@ -4,7 +4,6 @@ import { substitute } from "#src/types/substitute.ts";
 
 export interface Alias {
   readonly parameters: readonly TypeParameter[];
-  readonly effectParameters: readonly string[];
   readonly body: Type;
 }
 

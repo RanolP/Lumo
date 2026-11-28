@@ -72,33 +72,6 @@ await test("function effect sets compare as sets", () => {
   assert.equal(effectKey([log, log]), effectKey([log]));
 });
 
-// Regression: `Cb{Log}` must expand to `{Log} () -> return ()`, not leave the row parameter unbound.
-await test("an alias effect parameter given a concrete capability fixes the callback's effect set", () => {
-  const declarations = "cap Log { `log`: () -> return () }\ncap Fail { `fail`: () -> return () }\ntype Cb{..e} = {..e} () -> return ()\nfn use(f: Cb{Log}): return () := let _ = drop f in return ()\n";
-  assert.doesNotThrow(() => { check(parse(`${declarations}fn logged {Log} (): return () := perform Log\`log\`()\nfn main (): return () := use(logged)`)); });
-  assert.throws(() => { check(parse(`${declarations}fn failing {Fail} (): return () := perform Fail\`fail\`()\nfn main (): return () := use(failing)`)); }, /6:30: type mismatch: expected thunk Cb\{Log\}, found thunk \{Fail\} \(\) -> return \(\)/u);
-});
-
-// Regression: a row inside an alias's effect argument in an operation type must take the perform site's effects, and the alias body's own Log merges with the argument's.
-await test("a row variable passed to an alias is instantiated at the perform site", () => {
-  const declarations = "cap Log { `log`: () -> return () }\ncap Fail { `fail`: () -> return () }\ntype LogAnd{..e} = {Log, ..e} () -> return ()\ncap Each { `each`: {..e} (f: LogAnd{Log, ..e}) -> return () }\nfn both {Log, Fail} (): return () := let _ = perform Log`log`() in perform Fail`fail`()\n";
-  const each = "with { {c1: Each} = handler[()] { Each { `each`: fn {..e} (f: LogAnd{Log, ..e}): return () := let _ = drop f in return () } } } in ";
-  assert.doesNotThrow(() => { check(parse(`${declarations}fn main {Log, Fail} (): return () := ${each}perform c1\`each\`(both)`)); });
-  assert.throws(() => { check(parse(`${declarations}fn main {Log} (): return () := ${each}perform c1\`each\`(both)`)); }, /type mismatch: expected thunk LogAnd\{Log\}, found thunk \{Log, Fail\} \(\) -> return \(\)/u);
-});
-
-// Regression: a missing or extra effect set argument would otherwise leave a row unbound or be silently ignored.
-await test("an alias effect set argument count must match its declaration", () => {
-  assert.throws(() => { check(parse("type Cb{..e} = {..e} () -> return ()\nfn use(f: thunk Cb): return () := let _ = drop f in return ()")); }, /type 'Cb' expects 1 effect set argument\(s\), found 0/u);
-  assert.throws(() => { check(parse("type P = () -> return ()\nfn use(f: thunk P{}): return () := let _ = drop f in return ()")); }, /type 'P' expects 0 effect set argument\(s\), found 1/u);
-});
-
-// Regression: a row the alias body leaves free was captured by an argument row of the same name, so `H{..f}` wrongly equalled a type whose rows are all `..f`.
-await test("an alias effect argument does not capture a row the alias body leaves free", () => {
-  const source = "type H{..e} = {..f} ({..f} () -> return (), {..e} () -> return ()) -> return ()\ntype G = {..f} ({..f} () -> return (), {..f} () -> return ()) -> return ()\nfn use (k: G): return () := let _ = drop k in return ()\nfn id {..f} (k: H{..f}): return () := use(k)";
-  assert.throws(() => { check(parse(source)); }, /4:\d+: type mismatch: expected thunk G, found thunk H\{\.\.f\}/u);
-});
-
 // Regression: describe printed alias expansions, so `thunk F` (F = {Log} () -> return ()) and the different type `thunk {Log} () -> return ()` read the same in errors.
 await test("an alias-typed thunk and an inline thunk with the same text are told apart in errors", () => {
   const source = "cap Log { `log`: () -> return () } type F = {l: Log} () -> return () fn use(f: thunk F): return () := let _ = drop f in return () fn pass(g: thunk {m: Log} () -> return ()): return () := use(g)";

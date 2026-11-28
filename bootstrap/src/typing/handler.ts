@@ -50,7 +50,7 @@ const elaborateClause = (entry: BundleEntry, scene: ClauseScene, checker: Checke
   const value = checker.comput(entry.value, site);
   const { clause, operation } = clauseTypes(entry, { written: value.term.type, operation: expected, aliases });
   requireNonAborting(clause.effects, { operation: expected, name, captured: handlerCaptures(entry.value, site.context), context: site.context, environment: checker.environment, loc: entry.loc });
-  return { term: { part: { ...entry, value: value.term, clauseEvidence: clauseEvidence(value.term, entry.tag, { instance: scene.instance, environment: checker.environment }) }, required: requiredBeyondOperation(clause, operation, { aliases, loc: entry.loc }) }, demand: value.demand };
+  return { term: { part: { ...entry, value: value.term, clauseEvidence: clauseEvidence(value.term, entry.tag, { instance: scene.instance, environment: checker.environment }) }, required: requiredBeyondOperation(clause, operation, { aliases }) }, demand: value.demand };
 };
 
 const elaborateImplementation = (implementation: HandlerCapability, site: Site, checker: Checker): Elaborated<WithRequired<TypedHandlerCapability>> => {

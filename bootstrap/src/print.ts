@@ -12,10 +12,7 @@ const typeParameter = ({ name, kindAnnotation }: TypeParameter): string => kindA
 const typeParameters = (parameters: readonly TypeParameter[]): string => parameters.length === 0 ? "" : `[${parameters.map((parameter) => typeParameter(parameter)).join(", ")}]`;
 type TypeText = (type: Type) => string;
 const instance = (item: CapabilityInstance, typeText: TypeText): string => item.args === undefined ? item.capability : `${item.capability}[${item.args.map(typeText).join(", ")}]`;
-const effectReference = (item: EffectReference, typeText: TypeText): string => {
-  if (item.kind === "row") {return `..${item.row}`;}
-  return item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
-};
+const effectReference = (item: EffectReference, typeText: TypeText): string => item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
 const effects = (items: readonly EffectReference[], typeText: TypeText): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item, typeText)).join(", ")}} `;
 // An aborting operation prints the `Abort` that parsing took out of its effect set.
 const withAbort = (type: Type): Type => {
@@ -44,7 +41,7 @@ class LtirPrinter {
     tag: (type) => tag(type.value),
     tuple: (type) => `(${this.types(type.items)})`,
     union: (type) => type.items.map((item) => this.type(item)).join(" | "),
-    name: (type) => type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`) + (type.effectArgs === undefined ? "" : `{${effects(type.effectArgs, this.typeText).trimEnd().slice(1, -1)}}`),
+    name: (type) => type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`),
     mu: (type) => `mu ${type.name}. ${this.type(type.body)}`,
     thunk: (type) => `thunk ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures)}`,
     return: (type) => `return ${this.type(type.value)}`,
@@ -86,7 +83,7 @@ class LtirPrinter {
 
   private declaration(declaration: Declaration): string {
     switch (declaration.kind) {
-      case "typeDeclaration": { return `type ${declaration.name}${typeParameters(declaration.parameters)}${declaration.effectParameters.length === 0 ? "" : `{${declaration.effectParameters.map((row) => `..${row}`).join(", ")}}`} = ${this.type(declaration.body)}`;
+      case "typeDeclaration": { return `type ${declaration.name}${typeParameters(declaration.parameters)} = ${this.type(declaration.body)}`;
       }
       case "capabilityDeclaration": { return `cap ${declaration.name}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.aborts ? withAbort(entry.type) : entry.type)}`).join(", ")} }`;
       }

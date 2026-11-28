@@ -36,19 +36,13 @@ class TypeParser {
     const abortAllowed = this.abortSlot;
     this.abortSlot = false;
     if (!this.cursor.at("{")) {return [];}
-    let sawRow = false;
     const effects: EffectReference[] = [];
     this.cursor.delimited("{", "}", () => {
       if (abortAllowed && this.atAbort()) {
         this.takeAbort();
         return;
       }
-      const effect = this.effectReference();
-      if (effect.kind === "row") {
-        if (sawRow) {throw new LtirSyntaxError(effect.loc, "an effect set can contain at most one row variable");}
-        sawRow = true;
-      }
-      effects.push(effect);
+      effects.push(this.effectReference());
     });
     return effects;
   }
@@ -110,9 +104,7 @@ class TypeParser {
 
   private effectReference(): EffectReference {
     if (this.cursor.at(".")) {
-      const start = this.cursor.take(".");
-      this.cursor.take(".");
-      return { kind: "row", row: this.cursor.identifier().text, loc: start.loc };
+      throw new LtirSyntaxError(this.cursor.take(".").loc, "an effect set holds only caps and named capabilities; there are no effect row variables");
     }
     if (this.cursor.lookahead(1).kind !== "symbol" || this.cursor.lookahead(1).text !== ":") {return { kind: "capability", ...this.capabilityInstance() };}
     const name = this.cursor.identifier();
@@ -230,13 +222,7 @@ class TypeParser {
   private named(): Type {
     const name = this.cursor.identifier();
     const args = this.cursor.at("[") ? this.cursor.delimited("[", "]", () => this.type()) : [];
-    const effectArgs = this.aliasEffectArguments();
-    return { kind: "name", name: name.text, args, ...(effectArgs === undefined ? {} : { effectArgs }), loc: name.loc };
-  }
-
-  // The use-site notation for an alias's effect set argument, `Cb{Log, ..f}`, lives only here so it stays cheap to change.
-  private aliasEffectArguments(): readonly EffectReference[] | undefined {
-    return this.cursor.at("{") ? this.effects() : undefined;
+    return { kind: "name", name: name.text, args, loc: name.loc };
   }
 }
 

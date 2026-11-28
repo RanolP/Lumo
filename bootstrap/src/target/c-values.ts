@@ -78,16 +78,13 @@ const evidenceBundle = (evidence: readonly Evidence[], scope: CScope): Emitted =
   return out.done(own);
 };
 
-// The bundle a callee or an operation is handed: its effects' evidence under the callee's names, and, for a row, everything the caller was handed.
-const handout = (given: { readonly evidence: readonly Evidence[]; readonly forwardsRow: boolean }, scope: CScope): Emitted & { readonly fresh: boolean } => {
+// The bundle a callee or an operation is handed: its effects' evidence under the callee's names.
+const handout = (given: { readonly evidence: readonly Evidence[] }, scope: CScope): Emitted & { readonly fresh: boolean } => {
   const mapped = given.evidence.some((entry) => (scope.evidenceKeys?.get(entry.key) ?? entry.key) !== entry.key);
   if (handsOver(given.evidence) && !mapped) {return { lines: [], definitions: [], value: "capabilities", fresh: false };}
   const out = writer();
   const own = out.take(evidenceBundle(given.evidence, scope));
-  if (!given.forwardsRow) {return { ...out.done(own), fresh: true };}
-  const merged = out.take(temporary(scope, "evidence"));
-  out.line(`${merged} = lumo_bundle_overlay(capabilities, ${own});`, `lumo_drop(${own});`);
-  return { ...out.done(merged), fresh: true };
+  return { ...out.done(own), fresh: true };
 };
 
 const call = (invocation: Invocation, scope: CScope): Emitted => {

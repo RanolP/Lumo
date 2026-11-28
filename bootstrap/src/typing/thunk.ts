@@ -21,9 +21,9 @@ const capturedScopes = (expression: ValueOf<"thunk">, context: CheckContext): re
   return [...new Set([...free.capabilities.filter((name) => context.capabilities.has(name)), ...held, ...clause])];
 };
 
-// A thunk takes its capabilities when it is made, and keeps the creation site's evidence for them: its body may use the capability variables in scope, which it captures, and the named parameters of the function it produces. It has no effect set of its own, so the body gets none from the surrounding requirement or row.
+// A thunk takes its capabilities when it is made, and keeps the creation site's evidence for them: its body may use the capability variables in scope, which it captures, and the named parameters of the function it produces. It has no effect set of its own, so the body gets none from the surrounding requirement.
 const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: Checker): Elaborated<TypedValue> => {
-  const context = { ...isolated(site.context), effects: new Map(), effectRows: new Set<string>() };
+  const context = { ...isolated(site.context), effects: new Map() };
   const body = checker.comput(expression.body, { context, hint: undefined, tail: true });
   const captures = capturedScopes(expression, site.context);
   return { term: { ...expression, body: body.term, evidenceKeys: [], type: { kind: "thunk", effects: [], computation: body.term.type, captures, loc: expression.loc } }, demand: noDemand };
@@ -34,7 +34,7 @@ const elaborateForce: ComputRule<"force"> = (expression) => ({ context }, checke
   const type = normalize(checker.environment.aliases, value.term.type);
   if (type.kind !== "thunk") {fail(expression.loc, "force requires a thunk");}
   // A thunk body may abort through a capability it captured.
-  return { term: { ...expression, value: value.term, evidence: [], forwardsRow: false, mayAbort: type.captures.length > 0, type: type.computation }, demand: value.demand };
+  return { term: { ...expression, value: value.term, evidence: [], mayAbort: type.captures.length > 0, type: type.computation }, demand: value.demand };
 };
 
 export { elaborateForce, elaborateThunk };

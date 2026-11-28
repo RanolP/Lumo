@@ -41,7 +41,7 @@ class Emitter {
     return: (node) => (scope) => this.expression(node.value, scope),
     assertValue: (node) => (scope) => this.expression(node.value, scope),
     assertComput: (node) => (scope) => this.expression(node.value, scope),
-    force: (node) => (scope) => `(${this.expression(node.value, scope)})(${this.evidenceThunk(node.evidence, scope, node.forwardsRow)})`,
+    force: (node) => (scope) => `(${this.expression(node.value, scope)})(${this.evidenceThunk(node.evidence, scope)})`,
     call: (node) => (scope) => this.call(node, scope),
     perform: (node) => (scope) => this.perform(node, scope),
     bundleAccess: (node) => (scope) => `(${this.expression(node.bundle, scope)})[${JSON.stringify(node.tag)}]`,
@@ -145,7 +145,7 @@ class Emitter {
   private call(node: TermOf<"call">, scope: Scope): string {
     const callee = node.callee.kind === "name" ? this.lookup(scope.environment, node.callee.name) : this.expression(node.callee, scope);
     return `(${callee})(${[
-      this.evidenceThunk(node.evidence, scope, node.forwardsRow),
+      this.evidenceThunk(node.evidence, scope),
       ...node.capabilityArguments.map(({ capability, evidence }) => scope.environment.get(capability) ?? this.evidence(evidence, scope)),
       ...node.arguments.map((argument) => this.expression(argument, scope)),
     ].join(", ")})`;
@@ -158,14 +158,13 @@ class Emitter {
   }
 
   // What a callee, a forced thunk or an operation is handed: its effects' evidence, by the names the callee uses.
-  private evidenceThunk(evidence: readonly Evidence[], scope: Scope, forwardsRow = false): string {
-    const forwarded = forwardsRow ? `...${this.lookup(scope.environment, "$capabilities")}(), ` : "";
-    return `() => ({${forwarded}${evidence.map(({ key, evidence: id }) => `${JSON.stringify(key)}: ${this.evidence(id, scope)}`).join(", ")}})`;
+  private evidenceThunk(evidence: readonly Evidence[], scope: Scope): string {
+    return `() => ({${evidence.map(({ key, evidence: id }) => `${JSON.stringify(key)}: ${this.evidence(id, scope)}`).join(", ")}})`;
   }
 
   private perform(node: TermOf<"perform">, scope: Scope): string {
     const capability = scope.environment.get(node.capability) ?? this.evidence(performedEvidence(node), scope);
-    const operands = [this.evidenceThunk(node.operationEvidence, scope, node.forwardsRow), ...node.arguments.map((argument) => this.expression(argument, scope))];
+    const operands = [this.evidenceThunk(node.operationEvidence, scope), ...node.arguments.map((argument) => this.expression(argument, scope))];
     return `((${capability})[${JSON.stringify(node.tag)}])(${operands.join(", ")})`;
   }
 

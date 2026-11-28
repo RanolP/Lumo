@@ -36,12 +36,11 @@ const requireOutOfScope = (type: Type, scene: { readonly opened: CheckContext; r
 const abortSite = (site: Site, operation: OperationEntry, name: string): Site => operation.aborts ? site : { ...site, context: { ...site.context, abortForbidden: name } };
 
 // A clause of an operation without Abort cannot abort, so every cap it can reach, through its effect set or a capability variable it captured, has no aborting operation.
-// Effect rows are not examined: no rule says what an operation without Abort may do with one.
 const requireNonAborting = (effects: readonly EffectReference[], scene: { readonly operation: OperationEntry; readonly name: string; readonly captured: readonly string[]; readonly context: CheckContext; readonly environment: Environment; readonly loc: Loc }): void => {
   if (scene.operation.aborts) {return;}
   const enclosing = scene.captured.find((name) => scene.context.clauses.includes(name));
   if (enclosing !== undefined) {fail(scene.loc, `the clause of ${scene.name} holds a value that aborts to an enclosing clause (scope ${enclosing}), but the operation's effect set lacks Abort`);}
-  const reached = [...effects.flatMap((effect) => effect.kind === "capability" ? [effect.capability] : []), ...scene.captured.flatMap((name) => scene.context.capabilities.get(name)?.capability ?? [])];
+  const reached = [...effects.map((effect) => effect.capability), ...scene.captured.flatMap((name) => scene.context.capabilities.get(name)?.capability ?? [])];
   const aborting = reached.find((capability) => scene.environment.capabilities.get(capability)?.entries.some(({ aborts }) => aborts) === true);
   if (aborting !== undefined) {fail(scene.loc, `the clause of ${scene.name} cannot reach capability '${aborting}', which has an aborting operation, because the operation's effect set lacks Abort`);}
 };

@@ -30,7 +30,7 @@ interface Capture { readonly name: string; readonly outer: string; readonly inne
 // The statements that evaluate a call's arguments, and the C values passed: capability arguments, then value arguments.
 interface CallOperands { readonly fragment: Fragment; readonly operands: readonly string[] }
 
-const capabilityNames = (effects: readonly EffectReference[]): string[] => effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []);
+const capabilityNames = (effects: readonly EffectReference[]): string[] => effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]);
 
 // A C function receives its arguments in argv, in the order the names are given.
 const argumentBindings = (names: readonly string[]): (readonly [string, string])[] => names.map((name, index): readonly [string, string] => [name, `argv[${index}]`]);

@@ -1,6 +1,6 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { FunctionDeclaration, Type } from "#src/syntax.ts";
-import { capabilityMap, effectRowSet, effectSet } from "#src/effects/reference.ts";
+import { capabilityMap, effectSet } from "#src/effects/reference.ts";
 import { computationParameters, receivedValues } from "#src/typing/parameters.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { TypedFunctionDeclaration } from "#src/typing/typed.ts";
@@ -48,7 +48,6 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
     allowFunctionAbort: false,
     abortForbidden: undefined,
     effects: effectSet(environment.aliases, declaration.effects),
-    effectRows: effectRowSet(declaration.effects),
     capabilities: capabilityMap(declaration.effects),
     evidence: new Map(),
   };
@@ -56,27 +55,7 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
   return { declaration: { ...declaration, body: elaborated.term.body, evidenceKeys: elaborated.term.evidenceKeys }, signature: elaborated.term.type };
 };
 
-interface Pass {
-  readonly functions: Readonly<ReadonlyMap<string, Type>>;
-  readonly typed: Readonly<ReadonlyMap<FunctionDeclaration, TypedFunctionDeclaration>>;
-}
-
-// Each function is checked against the signatures settled so far, its own included once it is checked.
-const checkPass = (environment: Environment, functions: readonly FunctionDeclaration[]): Pass => {
-  const signatures = new Map(environment.functions);
-  const typed = new Map<FunctionDeclaration, TypedFunctionDeclaration>();
-  for (const declaration of functions) {
-    const checked = checkFunction({ ...environment, functions: signatures }, declaration);
-    signatures.set(declaration.name, checked.signature);
-    typed.set(declaration, checked.declaration);
-  }
-  return { functions: signatures, typed };
-};
-
-// Effect rows settle over repeated passes; the last pass elaborates against the settled signatures.
-export const checkFunctions = (environment: Environment, functions: readonly FunctionDeclaration[]): Pass["typed"] => {
-  let pass: Pass = { functions: environment.functions, typed: new Map() };
-  for (let count = 0; count <= functions.length; count += 1) {pass = checkPass({ ...environment, functions: pass.functions }, functions);}
-  return pass.typed;
-};
+// Each function is checked against the signatures the environment holds, as written.
+export const checkFunctions = (environment: Environment, functions: readonly FunctionDeclaration[]): ReadonlyMap<FunctionDeclaration, TypedFunctionDeclaration> =>
+  new Map(functions.map((declaration): [FunctionDeclaration, TypedFunctionDeclaration] => [declaration, checkFunction(environment, declaration).declaration]));
 

@@ -6,10 +6,10 @@ import type { TypedBundleEntry, TypedComput } from "#src/typing/typed.ts";
 // The token a with's handler was installed under, and the name its catch clause binds.
 interface AbortCatch { readonly token: string; readonly caught: string }
 
-const capabilityNames = (effects: readonly EffectReference[]): string[] => effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []);
+const capabilityNames = (effects: readonly EffectReference[]): string[] => effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]);
 
 // A handler clause takes its named requirements from its with, as evidence, so they are not parameters of its function.
-const clauseFunction = (clause: TypedComput): TypedComput => clause.kind === "function" ? { ...clause, effects: clause.effects.filter((effect) => effect.kind !== "capability" || effect.name === undefined) } : clause;
+const clauseFunction = (clause: TypedComput): TypedComput => clause.kind === "function" ? { ...clause, effects: clause.effects.filter((effect) => effect.name === undefined) } : clause;
 
 const patternCondition = (pattern: Pattern, value: string): string => {
   if (pattern.kind === "capturePattern") {return "true";}
@@ -24,7 +24,7 @@ const performedEvidence = (node: Extract<TypedComput, { readonly kind: "perform"
   return node.evidence;
 };
 
-// A clause takes the performer's bundle of operation evidence; it runs on one holding each of its own effects' evidence, drawn from that bundle by the cap declaration's key or from the with's required evidence by position, plus, for a row, everything the performer handed.
+// A clause takes the performer's bundle of operation evidence; it runs on one holding each of its own effects' evidence, drawn from that bundle by the cap declaration's key or from the with's required evidence by position.
 interface ClauseNames {
   readonly required: string;
   readonly clause: string;
@@ -33,11 +33,10 @@ interface ClauseNames {
 
 const clauseAdapter = (entry: TypedBundleEntry, { required, clause, names }: ClauseNames): string => {
   const [operation, performer, operands] = names;
-  const forwarded = entry.value.kind === "function" && entry.value.effects.some((effect) => effect.kind === "row") ? `...${performer}(), ` : "";
   const sources = (entry.clauseEvidence ?? [])
     .filter((evidence) => evidence.operation !== undefined || (evidence.required ?? -1) >= 0)
     .map((evidence) => `${JSON.stringify(evidence.key)}: ${evidence.operation === undefined ? `${required}[${evidence.required}]` : `(${performer}())[${JSON.stringify(evidence.operation)}]`}`);
-  return `((${operation}) => (${performer}, ...${operands}) => ${operation}(() => ({${forwarded}${sources.join(", ")}}), ...${operands}))(${clause})`;
+  return `((${operation}) => (${performer}, ...${operands}) => ${operation}(() => ({${sources.join(", ")}}), ...${operands}))(${clause})`;
 };
 
 export { capabilityNames, clauseAdapter, clauseFunction, handlerCatch, patternCondition, performedEvidence };

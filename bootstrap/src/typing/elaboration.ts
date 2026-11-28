@@ -1,7 +1,6 @@
 import type { Cases, Comput, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
-import { availableEffects, instantiateEffectRows } from "#src/effects/row.ts";
 import { isComputation, normalize } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
@@ -75,13 +74,6 @@ const typeScope = (environment: Environment, context: CheckContext): TypeScope =
   erased: context.erased,
 });
 
-// A function type with each effect row replaced by the effects available at the application.
-const atAvailableEffects = (environment: Environment, type: FunctionType, application: Pick<Application, "context" | "loc">): FunctionType => {
-  const instantiated = normalize(environment.aliases, instantiateEffectRows(environment.aliases, type, availableEffects(application.context, application.loc)));
-  if (instantiated.kind !== "function") {throw new Error("internal error: effect-row substitution changed a function type");}
-  return instantiated;
-};
-
 // A computation parameter receives a thunk made where the argument was written.
 const argumentType = (aliases: Aliases, parameter: Type): Type => isComputation(aliases, parameter) ? { kind: "thunk", effects: [], computation: parameter, captures: [], loc: parameter.loc } : parameter;
 
@@ -98,4 +90,4 @@ const checkArguments = (environment: Environment, values: readonly TypedValue[],
 };
 
 export type { Checker, ComputRule, ComputRules, Elaborated, ElaboratedComput, FunctionType, Of, Site, ValueOf, ValueRules, ValueSite };
-export { atAvailableEffects, checkArguments, checked, collect, elaborateArguments, typeScope };
+export { checkArguments, checked, collect, elaborateArguments, typeScope };

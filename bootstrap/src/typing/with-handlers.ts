@@ -22,7 +22,6 @@ const installedEvidence = (entry: WithHandler, handler: HandlerType): readonly s
 
 // A requirement of the handler is filled from the name it carries: a clause's `{l: Log}` from the variable `l` in scope at the destructuring, an unnamed `{Log}` from the name `Log` that an enclosing requirement bound.
 const requiredEvidence = (handler: HandlerType, visible: CheckContext, loc: Loc): readonly string[] => handler.effects.flatMap((effect) => {
-  if (effect.kind !== "capability") {return [];}
   if (effect.name === undefined) {return effectEvidence(visible, [effect]).map(({ evidence }) => evidence);}
   const variable = visible.capabilities.get(effect.name);
   if (variable === undefined) {fail(loc, `capability '${effect.name}' required by the handler is not available`);}

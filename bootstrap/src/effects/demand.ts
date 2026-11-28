@@ -14,37 +14,29 @@ interface Demanded {
 
 // What a term needs from the effect set around it, reported up to the function or thunk that owns that set.
 interface EffectDemand {
-  // Capabilities outside the set, so its effect row must supply them, in use order; they join the owner's signature before the row.
-  readonly viaRow: readonly Demanded[];
   // Capabilities used outside every handler, in use order; a thunk without an expected type infers its effects from them.
   readonly unhandled: readonly Demanded[];
 }
 
-// The diagnostic raised when a capability is outside the effect set and no row can supply it.
+// The diagnostic raised when a capability is outside the effect set.
 interface Unavailable {
   readonly loc: Loc;
   readonly message: string;
 }
 
-const noDemand: EffectDemand = { viaRow: [], unhandled: [] };
+const noDemand: EffectDemand = { unhandled: [] };
 
 const combineDemands = (demands: readonly EffectDemand[]): EffectDemand => ({
-  viaRow: demands.flatMap((demand) => demand.viaRow),
   unhandled: demands.flatMap((demand) => demand.unhandled),
 });
 
 const demandCapability = (context: CheckContext, effect: CapabilityReference, unavailable: Unavailable): EffectDemand => {
   const demanded = { key: capabilityKey(context.aliases, effect), effect };
-  const owedToRow = !context.effects.has(demanded.key);
-  if (owedToRow && context.effectRows.size === 0) {fail(unavailable.loc, unavailable.message);}
-  return { viaRow: owedToRow ? [demanded] : [], unhandled: [demanded] };
+  if (!context.effects.has(demanded.key)) {fail(unavailable.loc, unavailable.message);}
+  return { unhandled: [demanded] };
 };
 
 const demandEffect = (context: CheckContext, effect: EffectReference, loc: Loc): EffectDemand => {
-  if (effect.kind === "row") {
-    if (!context.effectRows.has(effect.row)) {fail(loc, `effect row '..${effect.row}' required by call is not available`);}
-    return noDemand;
-  }
   if (effect.name !== undefined) {return noDemand;}
   return demandCapability(context, effect, { loc, message: `capability '${describeCapability(effect)}' required by call is not available` });
 };
@@ -72,7 +64,7 @@ const atArguments = <Instance extends CapabilityInstance>(instance: Instance, su
 // The innermost handler instance in scope whose written form is `key` (a with shadows its enclosing scope); otherwise the evidence the enclosing function or thunk was called with.
 const resolve = (context: CheckContext, key: string): string => context.evidence.get(key) ?? handedId(key);
 
-const isUnnamedCapability = (effect: EffectReference): effect is CapabilityReference => effect.kind === "capability" && effect.name === undefined;
+const isUnnamedCapability = (effect: EffectReference): effect is CapabilityReference => effect.name === undefined;
 
 // The identities a function, thunk or handler clause takes its effect evidence under, from its completed effect set.
 const evidenceKeys = (aliases: Aliases, effects: readonly EffectReference[]): readonly string[] => [...new Set(effects.filter((effect) => isUnnamedCapability(effect)).map((effect) => capabilityKey(aliases, effect)))];

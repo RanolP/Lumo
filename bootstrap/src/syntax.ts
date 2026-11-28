@@ -15,7 +15,7 @@ export type Type =
   | (Node & { readonly kind: "tag"; readonly value: string })
   | (Node & { readonly kind: "tuple"; readonly items: readonly Type[] })
   | (Node & { readonly kind: "union"; readonly items: readonly Type[] })
-  | (Node & { readonly kind: "name"; readonly name: string; readonly args: readonly Type[]; readonly effectArgs?: readonly EffectReference[] })
+  | (Node & { readonly kind: "name"; readonly name: string; readonly args: readonly Type[] })
   | (Node & { readonly kind: "mu"; readonly name: string; readonly body: Type })
   | (Node & { readonly kind: "thunk"; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly string[] })
   | (Node & { readonly kind: "return"; readonly value: Type })
@@ -31,8 +31,7 @@ export interface CapabilityInstance extends Node {
 }
 
 export type CapabilityReference = CapabilityInstance & { readonly kind: "capability"; readonly name?: string };
-export type EffectRowReference = Node & { readonly kind: "row"; readonly row: string };
-export type EffectReference = CapabilityReference | EffectRowReference;
+export type EffectReference = CapabilityReference;
 
 export interface TypeParameter extends Node {
   readonly name: string;
@@ -142,7 +141,6 @@ export interface TypeDeclaration extends Node {
   readonly kind: "typeDeclaration";
   readonly name: string;
   readonly parameters: readonly TypeParameter[];
-  readonly effectParameters: readonly string[];
   readonly body: Type;
 }
 

@@ -11,7 +11,7 @@ import { renameCaptures } from "#src/types/equivalence.ts";
 
 type NamedCapability = CapabilityReference & { readonly name: string };
 
-const isNamedCapability = (effect: EffectReference): effect is NamedCapability => effect.kind === "capability" && effect.name !== undefined;
+const isNamedCapability = (effect: EffectReference): effect is NamedCapability => effect.name !== undefined;
 
 const checkCapabilityArgument = (parameter: NamedCapability, expression: Of<"call">, context: CheckContext): TypedCapabilityArgument => {
   const argument = expression.capabilityArguments.find(({ name }) => name === parameter.name);

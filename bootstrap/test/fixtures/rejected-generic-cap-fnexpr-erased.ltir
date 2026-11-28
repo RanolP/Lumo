@@ -5,7 +5,7 @@ fn main {Console} (): return () :=
   let result = with { {c1: Raise[String]} = handler[String] {
     Raise[String] { `raise`: fn(e: String): return Int := abort e }
   } } in
-    let h = return thunk fn [A] {..r} (x: A): return Int := f[A](x) in
+    let h = return thunk fn [A] (x: A): return Int := f[A](x) in
     let n = {force h}[String](`erased`) in
     let _ = drop n in return `unreached`
   in perform Console`print`(result)

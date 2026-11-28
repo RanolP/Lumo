@@ -7,7 +7,7 @@ type Pending = Readonly<ReadonlyMap<string, CapabilityInstance>>;
 const withRequirements = (entry: BundleEntry, pending: Pending): BundleEntry => {
   if (entry.value.kind !== "function") {return entry;}
   const { effects } = entry.value;
-  const declared = new Set(effects.flatMap((effect) => effect.kind === "capability" && effect.name !== undefined ? [effect.name] : []));
+  const declared = new Set(effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]));
   const added = freeNames(entry.value).capabilities.flatMap((name): EffectReference[] => {
     const instance = pending.get(name);
     return instance === undefined || declared.has(name) ? [] : [{ ...instance, kind: "capability", name }];

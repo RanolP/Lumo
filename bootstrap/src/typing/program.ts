@@ -28,12 +28,12 @@ const requireUniqueTypesAndCapabilities = (declarations: readonly Declaration[])
 const collectDeclarations = (program: Program): Declarations => {
   requireUniqueTypesAndCapabilities(program.declarations);
   return {
-    aliases: new Map(program.declarations.filter((declaration) => isTypeDeclaration(declaration)).map(({ name, parameters, effectParameters, body }) => [name, { parameters, effectParameters, body }])),
+    aliases: new Map(program.declarations.filter((declaration) => isTypeDeclaration(declaration)).map(({ name, parameters, body }) => [name, { parameters, body }])),
     capabilities: new Map(program.declarations.filter((declaration) => isCapabilityDeclaration(declaration)).map(({ name, parameters, entries }) => [name, { parameters, entries }])),
   };
 };
 
-// A function's type as written, before its body adds the capabilities it takes from effect rows.
+// A function's type as written.
 const signatureOf = (declaration: FunctionDeclaration): Type => {
   const signature: Type = { kind: "function", effects: declaration.effects, parameters: declaration.parameters.map(({ type }) => type), result: declaration.result, loc: declaration.loc };
   return declaration.typeParameters.length === 0 ? signature : { kind: "forall", parameters: declaration.typeParameters, body: signature, loc: declaration.loc };

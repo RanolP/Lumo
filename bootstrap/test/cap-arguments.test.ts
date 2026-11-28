@@ -24,9 +24,9 @@ await test("a cap written with the wrong number of type arguments is rejected wi
   checked(`${declarations}fn f {Raise[Int], Log} (): return () := return ()`);
 });
 
-await test("..e beside Raise[String] takes Raise[Int] as a different effect", () => {
+await test("Raise[String] beside Raise[Int] makes them different effects", () => {
   const declarations = `cap Raise[E] { \`raise\`: (E) -> return Int }
-fn k {Raise[String], ..e} (): return Int := perform Raise[Int]\`raise\`(\`1\`)
+fn k {Raise[String], Raise[Int]} (): return Int := perform Raise[Int]\`raise\`(\`1\`)
 `;
   checked(`${declarations}fn main {Raise[String], Raise[Int]} (): return Int := k()`);
   assert.throws(
@@ -35,14 +35,14 @@ fn k {Raise[String], ..e} (): return Int := perform Raise[Int]\`raise\`(\`1\`)
   );
 });
 
-await test("the spec's Each[Item] cap takes a row-polymorphic callback alias at its type argument", () => {
-  const declarations = `type Cb[A]{..e} = {..e} (A) -> return ()
+await test("the spec's Each[Item] cap takes a callback alias at its type argument", () => {
+  const declarations = `type Cb[A] = {Log} (A) -> return ()
 cap Log { \`log\`: (String) -> return () }
-cap Each[Item] { \`each\`: {..e} (f: Cb[Item]{..e}) -> return () }
+cap Each[Item] { \`each\`: {Log} (f: Cb[Item]) -> return () }
 fn logs {Log} (s: String): return () := perform Log\`log\`(s)
 fn counts {Log} (n: Int): return () := let _ = drop n in return ()
 `;
-  const each = "Each[String] { `each`: fn {..e} (f: Cb[String]{..e}): return () := f(`item`) }";
+  const each = "Each[String] { `each`: fn {Log} (f: Cb[String]): return () := f(`item`) }";
   checked(`${declarations}fn main {Log} (): return () := with { {e: Each[String]} = handler[()] { ${each} } } in perform e\`each\`(logs)`);
   assert.throws(
     () =>{  checked(`${declarations}fn main {Log} (): return () := with { {e: Each[String]} = handler[()] { ${each} } } in perform e\`each\`(counts)`); },
@@ -50,10 +50,14 @@ fn counts {Log} (n: Int): return () := let _ = drop n in return ()
   );
 });
 
-// Regression: a thunk type with an effect row read as a callback that takes whatever the caller has; thunks now take only named capability parameters.
-await test("a thunk type cannot carry an effect row", async () => {
-  const source = await readFile(new URL("fixtures/rejected-thunk-row.ltir", import.meta.url), "utf8");
-  assert.throws(() => { checked(source); }, /a thunk type cannot carry the effect row '\.\.r'/u);
+// Regression: `..e` once named an effect row variable; effect sets now hold only caps, so it is a parse error.
+await test("an effect set rejects a row variable", async () => {
+  const source = await readFile(new URL("fixtures/rejected-effect-row-variable.ltir", import.meta.url), "utf8");
+  assert.throws(() => { checked(source); }, /2:12: an effect set holds only caps and named capabilities; there are no effect row variables/u);
+});
+
+// Regression: an unnamed capability in a thunk type read as a callback that takes whatever the caller has; thunks take only named capability parameters.
+await test("a thunk type needs each capability named", () => {
   assert.throws(() => { checked("cap Log { `log`: () -> return () } fn f (k: thunk {Log} () -> return ()): return () := return ()"); }, /a thunk type needs each capability named/u);
 });
 
@@ -82,7 +86,7 @@ const rejected = async (fixture: string): Promise<void> => {
 };
 
 await test("a function expression's own type parameter cannot reach a cap type argument through a call", async () => {
-  await assert.rejects(rejected("fnexpr-erased"), /capability 'Raise\[A\]' cannot take the type parameter 'A'/u);
+  await assert.rejects(rejected("fnexpr-erased"), /8:55: capability 'Raise\[A\]' cannot take the type parameter 'A'/u);
 });
 
 // These three programs were rejected while a generic function was copied per instantiation; one evidence-passing function needs no copy, so they check.
