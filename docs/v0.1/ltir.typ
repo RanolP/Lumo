@@ -173,7 +173,9 @@
 
   `import`는 plain bundle이다.
 
-  미정: 모듈 경로를 적는 방법(예: #raw("import`sys.io`()")), 타입을 내보내는 방법.
+  모듈 경로는 `import`의 operation 이름으로 적는다: #raw("import`sys.io`()"). 따라서 `import`의 타입은 #raw("{ `sys.io`: () -> return thunk IoBundle, … }")처럼 정해진다.
+
+  모듈이 내보내는 타입은 `import`로 받지 않고, 모듈 경로를 붙인 전역 이름으로 가리킨다: `sys.io#IoError`
 
 / 감금: 감금(Imprisonment)은 계산과 thunk가 어느 scope 밖으로 나갈 수 없는지를 타입과 따로 추적한다.
 
