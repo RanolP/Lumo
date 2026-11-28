@@ -149,7 +149,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
-  미정: `Add` 밖의 정수 연산 cap 이름, 정수 연산 cap과 `Trap`의 선언.
+  LMIR에서 두 cap의 선언은 #raw("cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }")와 #raw("cap Trap { `trap`: fn () -> return ! }")이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
+
+  미정: `Add` 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
 
 == 함수
 
