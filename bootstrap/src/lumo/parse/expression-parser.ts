@@ -1,0 +1,132 @@
+import type { Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
+import type { Cursor } from "#src/lumo/parse/cursor.ts";
+import type { Loc } from "#src/lumo/syntax-error.ts";
+import { PatternParser } from "#src/lumo/parse/pattern-parser.ts";
+import type { StringLiteral } from "#src/lumo/lex/strings.ts";
+import { TypeParser } from "#src/lumo/parse/type-parser.ts";
+import { createCursor } from "#src/lumo/parse/cursor.ts";
+
+export const ExpressionParser = class {
+  private readonly cursor: Cursor;
+  private readonly types: InstanceType<typeof TypeParser>;
+  public constructor(cursor: Cursor) { this.cursor = cursor; this.types = new TypeParser(cursor); }
+
+  public expression(): Expression {
+    let subject = this.add();
+    while (this.cursor.eat("match")) {
+      this.cursor.expect("{");
+      const arms = this.cursor.list("}", () => {
+        const loc = this.cursor.loc();
+        const pattern = new PatternParser(this.cursor).pattern();
+        this.cursor.expect("=>");
+        return { pattern, body: this.expression(), loc };
+      });
+      subject = { kind: "match", subject, arms, loc: subject.loc };
+    }
+    return subject;
+  }
+
+  private add(): Expression {
+    let left = this.postfix();
+    while (this.cursor.eat("+")) { left = { kind: "add", left, right: this.postfix(), loc: left.loc }; }
+    return left;
+  }
+
+  private postfix(): Expression {
+    let expression = this.primary();
+    for (;;) {
+      if (this.cursor.eat("(")) {
+        expression = { kind: "call", callee: expression, arguments: this.cursor.list(")", () => this.expression()), loc: expression.loc };
+      } else if (this.cursor.eat(".")) { expression = this.dotted(expression); }
+      else { return expression; }
+    }
+  }
+
+  private dotted(receiver: Expression): Expression {
+    const { loc } = receiver;
+    const member = this.cursor.identifier().text;
+    if (this.cursor.eat("(")) { return { kind: "dottedCall", receiver, member, arguments: this.cursor.list(")", () => this.expression()), loc }; }
+    if (this.cursor.eat("{")) {
+      const fields = this.cursor.list("}", () => {
+        const name = this.cursor.identifier();
+        this.cursor.expect(":");
+        return { name: name.text, value: this.expression(), loc: name.loc };
+      });
+      return { kind: "recordConstruction", receiver, member, fields, loc };
+    }
+    return { kind: "dottedAccess", receiver, member, loc };
+  }
+
+  private primary(): Expression {
+    const token = this.cursor.peek();
+    if (token?.kind === "integer" || token?.kind === "real") { this.cursor.take(); return token; }
+    if (token?.kind === "string") { return this.string(token); }
+    if (token?.kind === "identifier") { this.cursor.take(); return { kind: "identifier", name: token.text, loc: token.loc }; }
+    return this.compound();
+  }
+
+  private compound(): Expression {
+    if (this.cursor.at("fn")) { return this.closure(); }
+    if (this.cursor.at("(")) { return this.parenthesized(); }
+    if (this.cursor.at("{")) { return this.block(); }
+    return this.cursor.fail("expected an expression");
+  }
+
+  private string(token: StringLiteral): Expression {
+    this.cursor.take();
+    const parts = token.parts.map((part): StringPart => {
+      if (part.kind === "literal") { return part; }
+      // Interpolations are single-line; the retained text excludes the closing parenthesis.
+      const eof = { line: part.loc.line, column: part.loc.column + token.hashes.length + "#(".length + part.text.length };
+      const inner = createCursor(part.tokens, eof);
+      const expression = new ExpressionParser(inner).expression();
+      if (inner.peek() !== undefined) { return inner.fail("expected the end of interpolation"); }
+      return { kind: "interpolation", text: part.text, expression, loc: part.loc };
+    });
+    return { ...token, parts };
+  }
+
+  private closure(): Expression {
+    const { loc } = this.cursor.expect("fn");
+    const signature = this.types.signature(loc, "declaration");
+    this.cursor.expect("=");
+    return { kind: "closure", ...signature, body: this.expression() };
+  }
+
+  private parenthesized(): Expression {
+    const { loc } = this.cursor.expect("(");
+    if (this.cursor.eat(")")) { return { kind: "unit", loc }; }
+    const expression = this.expression();
+    this.cursor.expect(")");
+    return expression;
+  }
+
+  private block(): Expression {
+    const { loc } = this.cursor.expect("{");
+    const statements: Statement[] = [];
+    while (!this.cursor.eat("}")) {
+      if (this.cursor.at("let")) { statements.push(this.binding()); }
+      else {
+        const expression = this.expression();
+        if (!this.cursor.eat(";")) { return this.blockResult(statements, expression, loc); }
+        statements.push({ kind: "expressionStatement", expression, loc: expression.loc });
+      }
+    }
+    return { kind: "block", statements, result: undefined, loc };
+  }
+
+  private blockResult(statements: readonly Statement[], result: Expression, loc: Loc): Expression {
+    this.cursor.expect("}");
+    return { kind: "block", statements, result, loc };
+  }
+
+  private binding(): Extract<Statement, { readonly kind: "let" }> {
+    const { loc } = this.cursor.expect("let");
+    const name = this.cursor.identifier().text;
+    const type = this.cursor.eat(":") ? this.types.type() : undefined;
+    this.cursor.expect("=");
+    const value = this.expression();
+    this.cursor.expect(";");
+    return { kind: "let", name, type, value, loc };
+  }
+};

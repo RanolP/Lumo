@@ -1,0 +1,60 @@
+import type { StringPart as LexStringPart } from "#src/lumo/lex/strings.ts";
+import type { Loc } from "#src/lumo/syntax-error.ts";
+import type { NumberLiteral } from "#src/lumo/lex/numbers.ts";
+
+export interface Node { readonly loc: Loc }
+export interface TypeParameter extends Node { readonly name: string }
+export interface Parameter extends Node { readonly name: string | undefined; readonly type: Type }
+export interface Signature extends Node {
+  readonly typeParameters: readonly TypeParameter[];
+  readonly effects: readonly Type[];
+  readonly parameters: readonly Parameter[];
+  readonly result: Type;
+}
+export type Type =
+  | (Node & { readonly kind: "nameType"; readonly name: string; readonly arguments: readonly Type[] })
+  | (Node & { readonly kind: "projectionType"; readonly base: Type; readonly member: string })
+  | (Node & { readonly kind: "unitType" })
+  | (Node & { readonly kind: "boxType"; readonly type: Type })
+  | (Node & { readonly kind: "arrayType"; readonly element: Type; readonly length: NumberLiteral | undefined })
+  | (Signature & { readonly kind: "functionType" });
+export interface NamedTypeField extends Node { readonly name: string; readonly type: Type }
+export type VariantFields = Node & (
+  | { readonly kind: "unitFields" }
+  | { readonly kind: "positionalFields"; readonly fields: readonly Type[] }
+  | { readonly kind: "namedFields"; readonly fields: readonly NamedTypeField[] });
+export interface Variant extends Node { readonly name: string; readonly fields: VariantFields }
+export type Declaration =
+  | (Signature & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression })
+  | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[] })
+  | (Node & { readonly kind: "importDeclaration"; readonly path: readonly string[] });
+export interface Module extends Node { readonly kind: "module"; readonly declarations: readonly Declaration[] }
+export type StringPart = Extract<LexStringPart, { readonly kind: "literal" }>
+  | (Node & { readonly kind: "interpolation"; readonly text: string; readonly expression: Expression });
+export interface NamedValueField extends Node { readonly name: string; readonly value: Expression }
+export interface MatchArm extends Node { readonly pattern: Pattern; readonly body: Expression }
+export type Statement =
+  | (Node & { readonly kind: "let"; readonly name: string; readonly type: Type | undefined; readonly value: Expression })
+  | (Node & { readonly kind: "expressionStatement"; readonly expression: Expression });
+export type Expression =
+  | NumberLiteral
+  | (Node & { readonly kind: "string"; readonly prefix: string; readonly hashes: string; readonly text: string; readonly parts: readonly StringPart[] })
+  | (Node & { readonly kind: "identifier"; readonly name: string })
+  | (Node & { readonly kind: "unit" })
+  | (Node & { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined })
+  | (Signature & { readonly kind: "closure"; readonly body: Expression })
+  | (Node & { readonly kind: "call"; readonly callee: Expression; readonly arguments: readonly Expression[] })
+  | (Node & { readonly kind: "dottedAccess"; readonly receiver: Expression; readonly member: string })
+  | (Node & { readonly kind: "dottedCall"; readonly receiver: Expression; readonly member: string; readonly arguments: readonly Expression[] })
+  | (Node & { readonly kind: "recordConstruction"; readonly receiver: Expression; readonly member: string; readonly fields: readonly NamedValueField[] })
+  | (Node & { readonly kind: "add"; readonly left: Expression; readonly right: Expression })
+  | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] });
+export interface NamedPatternField extends Node { readonly name: string; readonly pattern: Pattern }
+export type Pattern =
+  | (Node & { readonly kind: "variablePattern"; readonly name: string })
+  | (Node & { readonly kind: "wildcardPattern" })
+  | (Node & { readonly kind: "variantPattern"; readonly path: readonly string[]; readonly fields: PatternFields });
+export type PatternFields = Node & (
+  | { readonly kind: "unitFields" }
+  | { readonly kind: "positionalFields"; readonly fields: readonly Pattern[]; readonly rest: Loc | undefined }
+  | { readonly kind: "namedFields"; readonly fields: readonly NamedPatternField[]; readonly rest: Loc | undefined });
