@@ -24,6 +24,12 @@
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 
+== 호출
+
+/ UFCS: UFCS를 채택한다. `f(a, b)`와 `a.f(b)`는 같은 호출이다.
+
+  미정: Rust식과 D식 중 무엇을 따를지.
+
 == 값과 계산
 
 / 자동 삽입: Lumo 소스에는 값과 계산의 구분을 적지 않는다. #raw("return"), #raw("thunk"), #raw("force")는 Lumo → LMIR lowering이 자동으로 삽입한다.
