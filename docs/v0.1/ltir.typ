@@ -183,7 +183,7 @@
 
   locality가 scope `s`인 것은 `s` 밖으로 탈출할 수 없다. 탈출은 반환, 튜플에 담기, 재개 값으로 perform 자리에 넘기기다. `s` 안에서 thunk로 만들거나 그런 thunk를 튜플에 담는 것은 된다. 그 튜플의 locality도 `s`다.
 
-  캡처한 계산의 locality는 캡처한 것들의 locality의 meet이다. 한 지점에서 보이는 scope는 중첩 사슬을 이루므로, meet는 그중 가장 안쪽 scope다.
+  캡처한 계산의 locality는 캡처한 것들의 locality의 join이다. 한 지점에서 보이는 scope는 중첩 사슬을 이루므로, join은 그중 가장 안쪽 scope다.
 
   locality는 이 기본 규칙에 더해 계산 매개변수, join, handler의 abort에 추가 제약이 붙는다. 제약은 각 항목에 적는다.
 
