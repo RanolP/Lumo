@@ -72,7 +72,7 @@
 
   Lumo에는 untagged union이 없다.
 
-  미정: LMIR tag 이름. #raw("module#A.name")을 검토 중이다. `$`는 Lumo 식별자에 쓸 수 있는 문자이므로 구분자로 `#`을 쓴다.
+  LMIR tag 이름은 #raw("module#name")이다. enum variant의 tag에서 `name`은 `EnumName.variantName`이다: #raw("module#Option.some"). `$`는 Lumo 식별자에 쓸 수 있는 문자이므로 구분자로 `#`을 쓴다.
 
 == 정수 연산
 
