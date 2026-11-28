@@ -20,6 +20,8 @@
 
   `b` 같은 문자열 접두사도 UDL로 정의할 수 있다. 예: `sql"…"`
 
+  문자열 UDL은 원문과 unescape 처리된 문자열을 함께 받는다.
+
   문자열은 interpolation을 지원한다.
 
   미정: interpolation 표기.
