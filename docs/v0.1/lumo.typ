@@ -10,6 +10,8 @@
 
   표기: #raw("enum Name { .variant, .variant(Unnamed, Field, Types), .variant { named: Field, types: Here }, ... }")
 
+  이름 있는 field의 순서는 선언 순서와 상관없이 재배치할 수 있다. field 이름은 값의 시작 주소에 대한 상대 위치를 가리킨다. 이로써 struct packing이 가능하다.
+
   미정: LMIR tag 이름. #raw("module$A.name")을 검토 중이다.
 
 == 값과 계산
