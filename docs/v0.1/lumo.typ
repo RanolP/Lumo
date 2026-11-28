@@ -8,7 +8,13 @@
 
 / tag: Lumo에는 tag 개념이 드러나지 않는다. 수, 문자열, variant 같은 값은 각자의 의미론에 맞는 표현을 쓴다. LMIR로 lowering할 때 tag가 된다.
 
-  미정: 각 값의 표현.
+/ 수: 수는 `1`, `3`, `4`, `6`, `3.1`, `1e-2`, `1e+4`, `1.4`, `10_00_00`처럼 쓰는 것이 기본이다.
+
+  접미사로 타입을 적는다. 당장은 `1u32`, `1i32` 정도까지만 지원한다. UDL(user-defined literal)은 나중에 지원한다.
+
+  미정: 실수. 어떻게 구현할지 정하지 않았다.
+
+  미정: 다른 값의 표현.
 
 / pluggable lowering: Lumo의 lowering 규칙은 pluggable하다. 예: Python으로 lowering한다면 수의 기본 타입은 `ibig`이다.
 
