@@ -44,7 +44,7 @@
 
 / 할당: 동적 할당이 가능한 할당기는 cap이다.
 
-  할당한 값은 자기 할당기 cap을 쥔다. drop은 그 cap으로 free를 부른다. 그래서 drop하는 자리에는 할당기 요구가 생기지 않는다. 할당한 값은 할당기 cap을 캡처하므로 그 scope에 갇힌다. 예: `Vec at {a}`
+  할당한 값은 자기 할당기 cap을 쥔다. drop은 그 cap으로 free를 부른다. 그래서 drop하는 자리에는 할당기 요구가 생기지 않는다. 할당한 값은 할당기 cap을 캡처하므로 locality가 그 scope다. 예: `Vec at {a}`
 
   할당기의 free 연산은 abort할 수 없다.
 
@@ -98,7 +98,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 / given: trait은 Scala 3의 given instance에 가까운 접근으로 간다. coherence는 보장하지 않는다. instance가 필요한 자료 구조는 그 구현체를 받는다. 예: `Set`은 `Ord[Int]` 구현체를 받는다.
 
-  given instance는 `R`에 다형인 handler 값이다. 예: #raw("forall R. thunk handler[R] for Ord[Int]") 쓰는 자리에서 `with`로 구조 분해하므로, 감금되는 것은 그 `with` 안의 capability 변수뿐이다.
+  given instance는 `R`에 다형인 handler 값이다. 예: #raw("forall R. thunk handler[R] for Ord[Int]") 쓰는 자리에서 `with`로 구조 분해하므로, locality가 그 `with` scope인 것은 그 안의 capability 변수뿐이다.
 
   instance가 다른 두 값은 함께 쓸 수 없다. 예: `Ord`가 다른 두 `Set`의 `union`은 불가능하다.
 
@@ -116,6 +116,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   staticity는 축 하나이며 의미는 2LTT를 따른다. comptime과 단계가 있는 macro는 이 축으로 한다.
 
-  축은 일단 locality와 staticity 둘이다. locality는 감금(LTIR의 Imprisonment)을 이 축으로 옮긴 것이다.
+  축은 일단 locality와 staticity 둘이다. locality는 계산과 thunk가 밖으로 나갈 수 없는 scope다. 규칙은 LTIR 설계의 locality 항목에 적는다. 별도 개념이던 감금(Imprisonment)은 이 축으로 대체한다.
+
+  미정: locality 축의 sub-moding. 지금 LTIR은 capture 집합이 같은 타입끼리만 대입한다.
 
   미정: mode 문법, 각 축이 어느 층까지 남는지.

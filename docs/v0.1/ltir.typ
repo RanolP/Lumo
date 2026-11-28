@@ -23,7 +23,7 @@
 
   표시는 operation의 effect 집합에 `Abort`를 적는다: #raw("cap Exc { `raise`: {Abort} (String) -> return ! }"). 이 `Abort`는 perform하는 쪽이 대지 않는다. 이는 operation의 effect 집합을 perform하는 쪽이 댄다는 규칙의 예외다. 절은 `with`가 주는 `Abort[R]`을 받는다. 계산이 돌아오지 않을 수 있는지는 그 effect 집합에 든 cap의 선언에서 정해진다.
 
-  미정: 이 규칙에 맞춰 operation의 abort(`perform`)와 handler 절의 abort 감금을 다룬 기존 문단을 정리하는 일.
+  미정: 이 규칙에 맞춰 operation의 abort(`perform`)와 handler 절 abort의 locality를 다룬 기존 문단을 정리하는 일.
 / effect: LTIR은 Call-by-Push-Value를 기반으로 Capability Passing Style의 Algebraic Effect를 지원한다.
 / continuation: #link("https://www.microsoft.com/en-us/research/wp-content/uploads/2016/11/compiling-without-continuations.pdf")[Compiling without Continuations]에서 제시한 Join Point 방식으로 continuation을 최적화한다.
 
@@ -177,15 +177,15 @@
 
   모듈이 내보내는 타입은 `import`로 받지 않고, 모듈 경로를 붙인 전역 이름으로 가리킨다: `sys.io#IoError`
 
-/ 감금: 감금(Imprisonment)은 계산과 thunk가 어느 scope 밖으로 나갈 수 없는지를 타입과 따로 추적한다.
+/ locality: locality는 mode 축 하나다(Lumo 설계의 mode). 계산과 thunk의 locality는 그것이 밖으로 나갈 수 없는 scope이며, 타입과 따로 추적한다. 아무 scope에도 묶이지 않은 것의 locality는 global이다.
 
   capability 변수를 묶는 자리마다 scope가 열린다. scope를 여는 자리는 `with` 블록(블록의 바인딩), fn 호출(fn의 capability 매개변수, 호출마다 scope 하나), handler 절 호출(abort를 가진다)이다.
 
-  scope에 갇힌 것은 그 scope 밖으로 탈출할 수 없다. 탈출은 반환, 튜플에 담기, 재개 값으로 perform 자리에 넘기기다. scope 안에서 thunk로 만들거나 갇힌 thunk를 튜플에 담는 것은 된다. 그 튜플도 같은 scope에 갇힌다.
+  locality가 scope `s`인 것은 `s` 밖으로 탈출할 수 없다. 탈출은 반환, 튜플에 담기, 재개 값으로 perform 자리에 넘기기다. `s` 안에서 thunk로 만들거나 그런 thunk를 튜플에 담는 것은 된다. 그 튜플의 locality도 `s`다.
 
-  갇힌 것을 캡처한 계산은 같은 scope에 갇힌다. capture 집합에 capability 변수가 여럿이면 가장 안쪽 scope에 갇힌다.
+  캡처한 계산의 locality는 캡처한 것들의 locality의 meet이다. 한 지점에서 보이는 scope는 중첩 사슬을 이루므로, meet는 그중 가장 안쪽 scope다.
 
-  감금은 이 기본 규칙에 더해 계산 매개변수, join, handler의 abort에 추가 제약이 붙는다. 제약은 각 항목에 적는다.
+  locality는 이 기본 규칙에 더해 계산 매개변수, join, handler의 abort에 추가 제약이 붙는다. 제약은 각 항목에 적는다.
 
   사용자가 적는 매개변수로는 scope를 받지 않는다.
 
@@ -201,7 +201,7 @@
   force하는 자리에서는 `R`의 이름 있는 capability 매개변수를 이름으로 넘긴다: `{force t} {y: h} ()`
 
   effect 집합이 E1인 함수 타입은 E1 ⊆ E2이면 effect 집합이 E2인 타입에 대입할 수 있다 (effect를 덜 쓰는 계산은 더 허용하는 자리에 넣을 수 있다). thunk와 thunk에 든 계산 타입의 이름 있는 capability 매개변수는 부분집합 대입을 쓰지 않고 집합이 같을 때만 대입한다.
-/ capture 집합: `at {c, …}`는 thunk나 함수가 반환하는 계산 타입이 갇힌 scope를 적는다. 그 scope는 캡처한 capability 변수의 scope이고, 변수가 여럿이면 가장 안쪽 scope다. cap 이름이 아니라 capability 변수를 적는다.
+/ capture 집합: `at {c, …}`는 thunk나 함수가 반환하는 계산 타입의 locality를 적는다. 그 locality는 캡처한 capability 변수의 scope이고, 변수가 여럿이면 가장 안쪽 scope다. cap 이름이 아니라 capability 변수를 적는다.
 
   thunk 타입과 함수가 반환하는 계산 타입에만 적는다: `thunk R at {c}`, `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
 
@@ -209,14 +209,14 @@
 
   capability 변수 `c`를 언급하는 타입은 `c`의 범위 밖에서 잘못된 타입이다.
 
-  thunk는 캡처한 capability 변수의 scope에 갇힌다. 갇힌 것을 캡처한 계산은 같은 scope에 갇힌다.
+  thunk의 locality는 캡처한 capability 변수의 scope다. 캡처한 계산의 locality도 같은 규칙으로 정해진다.
 
-  scope의 이름은 capability 변수만 지을 수 있다. 호출된 fn은 자기 capability 매개변수로 가리킬 수 없는 scope에 갇힌 thunk를 반환할 수 없다. `mkFail`은 자기 매개변수 `log`의 scope에서 새 handler를 만들므로 반환할 수 있다.
+  scope의 이름은 capability 변수만 지을 수 있다. 호출된 fn은 자기 capability 매개변수로 가리킬 수 없는 scope를 locality로 가진 thunk를 반환할 수 없다. `mkFail`은 자기 매개변수 `log`의 scope에서 새 handler를 만들므로 반환할 수 있다.
 
   capture 집합이 있는 두 타입은 capture 집합이 같을 때만 대입할 수 있다.
 / 계산 매개변수: 타입이 계산 타입인 매개변수(thunk가 아닌 것)는 계산 매개변수다.
 
-  계산 매개변수는 그 fn 호출 한 번에 갇힌다. 받은 fn은 그것을 부를 수 있고, 탈출시킬 수 없다.
+  계산 매개변수의 locality는 그 fn 호출 한 번의 scope다. 받은 fn은 그것을 부를 수 있고, 탈출시킬 수 없다.
 
   계산 매개변수의 타입은 effect 집합을 가질 수 있고, 그 자리가 요구 자리다. 인자 계산은 그 타입에 맞는지 인자를 적은 자리에서 검사한다. 계산 매개변수의 타입에는 capture 집합을 적지 않는다.
 
@@ -268,7 +268,7 @@
     보통 함수와 plain 번들(#raw("{ `op`: … }"), #raw("mod`add`(x, y)"))은 `perform` 없이 부르고, abort할 수 없다.
   - join: `j = join (x: A) := b` \
     `with` 블록의 바인딩으로 join point를 선언한다. `j`는 `jump`로만 쓴다. `b` 안에서 `jump j(…)`로 자기 자신을 부를 수 있다(재귀 join point = 루프). \
-    join은 감금에 더해 thunk로 만들 수 없고 fn 경계를 넘을 수 없다.
+    join은 locality 규칙에 더해 thunk로 만들 수 없고 fn 경계를 넘을 수 없다.
   - jump: `jump j(v)` \
     꼬리 위치에서만 쓸 수 있고, 돌아오지 않으므로 어떤 타입도 가질 수 있다.
   - handler: `handler[R] { Cap { {tag}: {함수표현}, ... }, ... }` \
@@ -278,8 +278,8 @@
     handler는 계산이다. 함수의 반환 자리에 `handler[R] {E} for Cap, …` 계산 타입을 쓸 수 있다. 예: `fn ok_or [R] (...): handler[R] for Cap := handler[R] { Cap { ... } }` \
     handler 절의 함수가 `return v`로 끝나면 들어온 capability 요청을 `v`로 재개한다. \
     handler 절 본문에서 `abort v`를 쓰면 그 handler의 경계 전체가 `v`로 끝난다. handler가 구현한 cap은 모두 이 경계를 함께 쓴다. `v`의 타입은 `R`이고, `abort v`의 타입은 `return !`이다. \
-    handler의 abort 경계는 그 handler를 구조 분해한 `with` 블록이다. abort는 handler 절 호출 scope에 갇히고, 그 `with` 식 전체를 끝낸다. 다른 곳에서 만든 handler(`mkFail`)도 같다. \
-    handler 절 안의 지역 fn이나 thunk도 abort할 수 있다. abort를 쓰는 계산은 그 절 호출 scope에 갇히므로 절 밖으로 나갈 수 없고, 재개 값으로 perform 자리에 넘기는 것도 탈출이다. \
+    handler의 abort 경계는 그 handler를 구조 분해한 `with` 블록이다. abort의 locality는 handler 절 호출 scope이고, abort는 그 `with` 식 전체를 끝낸다. 다른 곳에서 만든 handler(`mkFail`)도 같다. \
+    handler 절 안의 지역 fn이나 thunk도 abort할 수 있다. abort를 쓰는 계산의 locality는 그 절 호출 scope이므로 절 밖으로 나갈 수 없고, 재개 값으로 perform 자리에 넘기는 것도 탈출이다. \
     handler는 `with` 블록의 구조 분해로만 쓴다. 함수 인자로 handler를 넘기지 않는다. 함수와 번들은 계산 매개변수로 넘긴다. 정상 반환을 `R`로 바꾸는 return 절은 두지 않는다. \
     handler 절은 보통 fn이다. 절 본문은 자기 effect 집합의 cap만 암묵 호출로 perform할 수 있고, 둘러싼 범위에서 캡처한 이름 있는 capability를 쓸 수 있으며, abort할 수 있다. 절 fn의 타입은 cap 선언의 operation 타입과 매개변수와 결과가 맞아야 한다. 절 fn의 effect 집합은 operation의 effect 집합과 handler 자신의 요구 effect의 합집합에서 고른 부분집합이면 된다. 같을 필요는 없다. row 다형 operation을 처리하는 절은 그 row 변수에 대해 스스로 다형이어야 한다. 절 본문에서 operation의 effect 집합에 든 cap의 암묵 perform은 perform 자리의 handler(perform하는 쪽이 넘긴 것)에 닿고, handler의 요구에만 든 cap은 `with`를 쓴 자리의 요구가 묶은 이름으로 닿는다. operation의 effect 집합에 든 cap은 절 fn 자신의 매개변수이고 그 이름을 가린다. 정적으로 정해진다. 만드는 자리의 capability를 쓰려면 절에서 이름 있는 capability를 쓴다. 이는 클로저의 보통 값 캡처다.
   - with: `with { {exc: Exc, log: Log} = H, j = join (x: A) := … } in e` \
