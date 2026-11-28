@@ -30,6 +30,8 @@ Target IR → Target Language 과정에서는 패턴에 따라 unlowering할 수
 
 타겟 코드는 그 언어의 idiomatic 코드에 가깝게 낸다. C 타겟은 모든 값을 하나의 word 표현(현재 bootstrap의 `LumoValue`)으로 다루지 않는다.
 
+제네릭 코드는 Swift처럼 evidence 전달을 기본으로 하고, specialization을 함께 한다. 호출되는 instance가 유한하면 instance마다 타겟 함수로 복사한다. 다형 재귀처럼 instance가 끝없이 늘어나면 evidence로 처리한다.
+
 ## 층위 간 번역
 
 번역은 코드로 작성한다. 번역 코드를 정적 분석해 스펙을 생성하는 프레임워크는 long term 골이다.
