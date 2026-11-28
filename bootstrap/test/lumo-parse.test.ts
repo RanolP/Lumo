@@ -148,13 +148,16 @@ await test("match retains rest drops, nested variant patterns and wildcard", () 
   assert.deepEqual(nested.pattern.fields.fields.map((field) => field.kind), ["variantPattern", "wildcardPattern"]);
 });
 
-await test("named patterns preserve shorthand fields and remaining-field drops", () => {
-  const node = expression("s match { Shape.rect { w, .. } => w }");
+await test("named patterns combine nested variants, shorthand and remaining-field drops", () => {
+  const node = expression("xs match { Shape.rect { w: Option.some(x), h, .. } => x }");
   assert.equal(node.kind, "match");
   const [{ pattern }] = node.arms;
   assert.equal(pattern.kind, "variantPattern");
   assert.equal(pattern.fields.kind, "namedFields");
-  assert.equal(pattern.fields.fields[0].name, "w");
+  const [width, height] = pattern.fields.fields;
+  assert.equal(width.pattern.kind, "variantPattern");
+  assert.deepEqual(width.pattern.path, ["Option", "some"]);
+  assert.deepEqual(height.pattern, { kind: "variablePattern", name: "h", loc: height.loc });
   assert.ok(pattern.fields.rest);
 });
 
@@ -267,6 +270,7 @@ const errors: readonly (readonly [string, string, string, string])[] = [
   ["invalid pattern", "\nfn f() = x match { ", "1 => x }", "expected an identifier"],
   ["rest must be last", "\nfn f() = x match { E.v(.., ", "x) => x }", "expected ')'"],
   ["named rest must be last", "\nfn f() = x match { E.v { .., ", "x } => x }", "expected '}'"],
+  ["missing named field pattern", "\nfn f() = xs match { Shape.rect { w: ", "} => x }", "expected an identifier"],
   ["missing closure equals", "\nfn f() = fn(x: i32) ", "x", "expected '='"],
   ["missing dotted member", "\nfn f() = x.", "()", "expected an identifier"],
   ["interpolation trailing tokens", '\nfn f() = "#(x ', 'y)"', "expected the end of interpolation"],

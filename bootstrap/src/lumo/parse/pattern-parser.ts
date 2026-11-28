@@ -24,7 +24,8 @@ export const PatternParser = class {
 
   private namedField(): NamedPatternField {
     const token = this.cursor.identifier();
-    return { name: token.text, pattern: { kind: "variablePattern", name: token.text, loc: token.loc }, loc: token.loc };
+    const pattern: Pattern = this.cursor.eat(":") ? this.pattern() : { kind: "variablePattern", name: token.text, loc: token.loc };
+    return { name: token.text, pattern, loc: token.loc };
   }
 
   private rest(end: string): Loc {
