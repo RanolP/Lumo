@@ -52,6 +52,12 @@
 
   raw string 안에서는 `\n` 같은 escape를 처리하지 않는다.
 
+  escape: lexer는 `\` 다음 한 글자를 escape로 묶는다. 그래서 `\"`는 문자열을 끝내지 않고, `\#(`는 interpolation을 시작하지 않는다. 이 규칙은 접두사와 상관없다.
+
+  기본 unescape 집합은 `\n`, `\r`, `\t`, `\\`, `\"`, `\0`, `\u{…}`, `\#`이다. 접두사 없는 `"…"`에서 이 집합에 없는 escape는 오류다.
+
+  접두사가 붙은 문자열에서는 UDL이 원문으로 escape를 더하거나 뺀다. 예: `b`는 `\x..`를 더한다. `regex`는 원문 `\n`을 regex escape로 읽는다.
+
 / 배열: 배열 타입은 `[Ty; n]`으로 쓴다. `n`이 없는 `[Ty]`는 길이를 모르는 unsized slice다.
 
   미정: unsized slice를 담는 방법.
