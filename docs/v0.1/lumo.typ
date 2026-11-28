@@ -98,7 +98,11 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   `-> Return`을 생략하면 반환 타입은 `()`다. 예: `box fn()`.
 
-  미정: fn 타입의 `Params`에 매개변수 이름을 적는지.
+  fn 타입의 `Params`에는 매개변수 이름을 적지 않아도 된다.
+
+/ 이름 있는 effect: 이름 있는 effect는 보통 매개변수로 받는다: `fn swap[A](a: State[A], b: State[A])`. lowering은 타입이 cap인 매개변수를 LMIR 이름 있는 capability 매개변수로 보낸다: `{a: State[A], b: State[A]}`.
+
+  미정: 이름 없는 effect를 `{Effects}`에 계속 적는지.
 
 == 호출
 
