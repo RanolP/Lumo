@@ -68,7 +68,9 @@
 
 built-in 정수 타입은 `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64`, `isize`이다.
 
-미정: `usize`, `isize`의 크기를 정하는 방법.
+`usize`, `isize`의 크기는 build config가 정한다.
+
+미정: Lumo 타입 검사에서 `usize`, `isize`를 같은 크기의 정수 타입과 별개 타입으로 둘지.
 
 / overflow: 연산자는 `+`만 둔다. `+`는 `trapping_add`이며, overflow를 만나면 build profile과 상관없이 trap한다.
 

@@ -33,7 +33,7 @@
 
   built-in 정수 타입은 `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64`, `isize`이다.
 
-  미정: `usize`, `isize`의 크기를 정하는 방법.
+  `usize`, `isize`는 build config가 정한 크기의 정수 타입(예: `u64`, `i64`)에 대한 alias이며, LTIR은 alias임을 표시한다. C 백엔드는 이 표시를 보고 `size_t`, `ptrdiff_t`를 내보내고, 크기가 맞는지 확인하는 `_Static_assert`(예: `SIZE_MAX == UINT64_MAX`)를 함께 내보낸다.
 
   표기: #raw("`tag`") (표현 절의 값 표현)
 / 튜플: 1급 값으로 튜플이 있다. 튜플은 이름 없는 튜플이다.
