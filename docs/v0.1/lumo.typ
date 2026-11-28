@@ -34,6 +34,8 @@
 
   미정: trait. 받는 값의 타입이 타입 변수일 때의 호출은 trait과 함께 차후 설계한다.
 
+/ given: trait은 Scala 3의 given instance에 가까운 접근으로 간다. coherence는 보장하지 않는다. instance가 필요한 자료 구조는 그 구현체를 받는다. 예: `Set`은 `Ord[Int]` 구현체를 받는다.
+
 == 값과 계산
 
 / 자동 삽입: Lumo 소스에는 값과 계산의 구분을 적지 않는다. #raw("return"), #raw("thunk"), #raw("force")는 Lumo → LMIR lowering이 자동으로 삽입한다.
