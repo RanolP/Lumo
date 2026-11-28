@@ -120,7 +120,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   Lumo 소스에는 capture 집합을 적을 수 없다. Lumo 타입은 `Vec`이고, `Vec at {a}`처럼 capture 집합이 붙은 타입은 LMIR부터 보인다.
 
-  미정: Lumo → LMIR lowering이 시그니처의 capture 집합을 정하는 방법.
+  Lumo → LMIR lowering은 매개변수마다 capture 변수를 하나씩 둔다. 반환 타입의 capture 집합은 본문에서 추론한다. 예: Lumo `fn id(v: Vec): Vec`은 LMIR에서 #raw("forall c. fn (v: Vec at {c}) -> return Vec at {c}")가 된다.
 
   미정: locality 축의 sub-moding. 지금 LTIR은 capture 집합이 같은 타입끼리만 대입한다.
 

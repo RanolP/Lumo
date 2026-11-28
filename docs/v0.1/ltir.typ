@@ -203,9 +203,14 @@
 
   thunk 타입과 함수가 반환하는 계산 타입에만 적는다: `thunk R at {c}`, `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
 
-  생략하면 추론한다. 함수 인자, 지역 fn, handler 절에는 적지 않는다.
+  생략하면 추론한다. 지역 fn, handler 절에는 적지 않는다. 함수 인자 타입의 capture 집합에는 capture 변수만 적는다.
 
   capability 변수 `c`를 언급하는 타입은 `c`의 범위 밖에서 잘못된 타입이다.
+/ capture 변수: `forall`은 타입 인자와 함께 capture 변수를 받는다. capture 변수는 capture 집합에 capability 변수 대신 적는다: #raw("forall c. fn (v: Vec at {c}) -> return Vec at {c}")
+
+  호출하는 자리에서 capture 변수에는 capture 집합이 들어간다.
+
+  미정: capture 변수를 타입 인자와 구분하는 문법(kind).
 
   thunk의 locality는 캡처한 capability 변수의 scope다. 캡처한 계산의 locality도 같은 규칙으로 정해진다.
 
