@@ -88,9 +88,11 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 == 함수
 
-/ fn 선언: fn은 #raw("fn name[TyParams](params): Return = e")로 선언한다. 본문 `e`는 식 하나다.
+/ fn 선언: fn은 #raw("fn name[TyParams]{Effects}(params): Return = e")로 선언한다. 본문 `e`는 식 하나다.
 
-  미정: 반환 타입을 생략한 형태. 예: `fn register(cb: box fn())`.
+  `: Return`을 생략하면 반환 타입은 `()`다. 예: `fn register(cb: box fn())`의 반환 타입은 `()`다.
+
+  시그니처는 추론하지 않는다.
 
 == 호출
 
