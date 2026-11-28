@@ -1,0 +1,4 @@
+cap Console { `print`: (String) -> return () }
+cap A { `a`: {Abort} () -> return String }
+cap Log { `log`: (thunk return String) -> return String }
+fn main {Console} (): return () := let r = with { {c: A} = handler[String] { A { `a`: fn(): return String := let t = return thunk { abort `outer` } in with { {l: Log} = handler[String] { Log { `log`: fn(m: thunk return String): return String := force m } } } in perform l`log`(t) } } } in perform c`a`() in perform Console`print`(r)

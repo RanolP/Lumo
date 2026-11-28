@@ -1,0 +1,4 @@
+cap Console { `print`: (String) -> return () }
+cap Stop { `stop`: {Abort} () -> return String }
+fn g (m: thunk return String): return String := force m
+fn main {Console} (): return () := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in g(thunk perform s`stop`()) in perform Console`print`(r)

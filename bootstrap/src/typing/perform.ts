@@ -4,6 +4,7 @@ import type { ComputRule, FunctionType, Of } from "#src/typing/elaboration.ts";
 import { capabilityKey, instantiate, normalize } from "#src/types/normalize.ts";
 import { checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
+import type { TypedValue } from "#src/typing/typed.ts";
 import { capabilityEffect } from "#src/effects/reference.ts";
 import { capabilityOperations } from "#src/types/validate.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -40,6 +41,30 @@ const operationType = (expression: Of<"perform">, performed: Performed, environm
   return operation;
 };
 
+// A thunk that captured a capability variable of a cap with an aborting operation is an abort-using computation, and an operation without Abort hands its arguments to a clause that may not abort.
+interface ArgumentScene {
+  readonly expression: Of<"perform">;
+  readonly performed: Performed;
+  readonly arguments: readonly TypedValue[];
+}
+
+const requireNonAbortingArguments = (scene: ArgumentScene, context: CheckContext, environment: Environment): void => {
+  if (scene.performed.entries.find(({ tag }) => tag === scene.expression.tag)?.aborts === true) {return;}
+  const thunks = scene.arguments.map(({ type }) => normalize(environment.aliases, type)).filter((type) => type.kind === "thunk");
+  const captured = thunks.flatMap((type) => type.captures);
+  const enclosing = captured.find((name) => context.clauses.includes(name));
+  if (enclosing !== undefined) {
+    fail(scene.expression.loc, `operation '${scene.performed.capability}\`${scene.expression.tag}' lacks Abort, but its argument is a thunk that aborts to an enclosing clause (scope ${enclosing})`);
+  }
+  const variable = captured.find((name) => {
+    const capability = context.capabilities.get(name)?.capability;
+    return capability !== undefined && environment.capabilities.get(capability)?.entries.some(({ aborts }) => aborts) === true;
+  });
+  if (variable !== undefined) {
+    fail(scene.expression.loc, `operation '${scene.performed.capability}\`${scene.expression.tag}' lacks Abort, but its argument is a thunk that captures capability variable '${variable}', whose cap has an aborting operation`);
+  }
+};
+
 // A capability variable stands for a capability passed in by name, so only a direct perform draws on the effect set.
 const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, checker) => {
   const performed = performedCapability(expression, context, checker.environment);
@@ -47,6 +72,7 @@ const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, ch
   const used = performed.viaVariable ? noDemand : demandCapability(context, { ...capabilityEffect(performed.instance), loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
   const operation = operationType(expression, performed, checker.environment);
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: operation.parameters, loc: expression.loc }, checker);
+  requireNonAbortingArguments({ expression, performed, arguments: typedArguments.term }, context, checker.environment);
   const owed = requireEffects(operation.effects, context, expression.loc);
   checkArguments(checker.environment, typedArguments.term, { parameters: operation.parameters, loc: expression.loc });
   return {
