@@ -50,7 +50,9 @@
 
 / 모듈: 모듈 경계는 이름이 `#`로 시작하는 폴더다. `#`가 없는 폴더는 모듈을 나누지 않는다. `src/aa.lumo`, `src/bb/bb1.lumo`, `src/bb/bb2.lumo`는 모두 `import pkg`이고, `src/#inner-module/cc.lumo`는 `import pkg.inner-module`이다.
 
-  미정: 모듈 이름에 든 `-`처럼 식별자가 아닌 글자, 빌드 도구 통합 전 파일 하나의 모듈 이름.
+  manifest가 없으면 package 이름은 매개변수로 넘긴 이름이다. 파일을 여러 개 읽으면 이어 붙여(cat) 모듈 하나로 읽는다.
+
+  미정: 모듈 이름과 package 이름에 든 `-`처럼 식별자가 아닌 글자.
 
   미정: 다른 모듈이 내보낸 bundle의 이름을 범위에 풀어 놓는 문법.
 
