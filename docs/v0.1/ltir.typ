@@ -216,7 +216,7 @@
 
   scope의 이름은 capability 변수만 지을 수 있다. 호출된 fn은 자기 capability 매개변수로 가리킬 수 없는 scope를 locality로 가진 thunk를 반환할 수 없다. `mkFail`은 자기 매개변수 `log`의 scope에서 새 handler를 만들므로 반환할 수 있다.
 
-  capture 집합이 있는 두 타입은 capture 집합이 같을 때만 대입할 수 있다.
+  capture 집합이 S1인 타입은 S1 ⊆ S2이면 capture 집합이 S2인 타입에 대입할 수 있다.
 / 계산 매개변수: 타입이 계산 타입인 매개변수(thunk가 아닌 것)는 계산 매개변수다.
 
   계산 매개변수의 locality는 그 fn 호출 한 번의 scope다. 받은 fn은 그것을 부를 수 있고, 탈출시킬 수 없다.
