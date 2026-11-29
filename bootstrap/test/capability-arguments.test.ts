@@ -22,6 +22,9 @@ await Promise.all((["ltir", "lmir"] satisfies readonly Parameters<typeof toLtir>
     ["perform-value", /unknown capability variable 't'/u],
     ["call-extra", /expects 0 named capability argument/u],
     ["perform-extra", /expects 0 named capability argument/u],
+    // Passing one requirement twice at a site is an error (ltir.typ:61).
+    ["call-duplicate", /capability argument 'Trap' is passed twice/u],
+    ["perform-duplicate", /capability argument 'Trap' is passed twice/u],
     ["instance-mismatch", /capability 'a' has type Add\[i64, i64, i64\], expected Add\[i32, i32, i32\]/u],
   ] satisfies readonly (readonly [string, RegExp])[]).map(async ([name, error]: readonly [string, Readonly<RegExp>]) => { await test(`${dialect}: ${name} rejects an invalid capability argument or scope`, async () => {
       const source = await fixture(name);

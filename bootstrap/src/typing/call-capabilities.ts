@@ -65,7 +65,16 @@ interface CallCapabilities {
   readonly context: CheckContext;
 }
 
+const rejectDuplicateArguments = (expression: CapabilitySite): void => {
+  const seen = new Set<string>();
+  for (const argument of expression.capabilityArguments) {
+    if (seen.has(argument.name)) {fail(argument.loc, `capability argument '${argument.name}' is passed twice`);}
+    seen.add(argument.name);
+  }
+};
+
 const callCapabilities = (expression: CapabilitySite, effects: readonly EffectReference[], context: CheckContext): CallCapabilities => {
+  rejectDuplicateArguments(expression);
   const handed = handedRequirements(expression, effects, context);
   const handedNames = new Set(handed.map(({ argument }) => argument.name));
   const own = { ...expression, capabilityArguments: expression.capabilityArguments.filter(({ name }) => !handedNames.has(name)) };
