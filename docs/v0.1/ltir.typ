@@ -342,3 +342,13 @@
 / 묶음: 묶음은 `{ e }`로 쓰며 식 하나만 담는다.
 
   순차 실행은 묶음이 아니라 `let _ = e in b`로 쓴다.
+
+== 런타임 표현
+
+/ 값의 표현: 타입이 정해진 값은 그 타입의 C 표현으로 내린다. 모든 값을 한 가지 런타임 값 타입으로 다루지 않는다.
+
+/ dup/drop: Perceus 방식의 정확한 참조 계수(precise RC)로 내린다. 힙에 두는 값은 만들 때 `malloc()`하고, `dup`은 참조 계수를 1 올리고, `drop`은 1 내려서 0이 되면 `free()`한다.
+
+/ 타입 매개변수: 타입 매개변수 자리의 값은 Swift의 value witness로 다룬다. 그 타입의 크기, 정렬, dup, drop을 런타임에 받는다.
+
+미정: 타입별 C 표현(정수, 튜플, tag 합, `mu`, thunk, bundle, handler), value witness의 나머지 항목과 전달 방식, 어떤 값을 힙에 두는지, capability와 handler의 전달, abort 경계의 구현.
