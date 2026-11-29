@@ -58,7 +58,7 @@
 
   함수는 값을 복사해 캡처하는 클로저일 수 있다.
 
-  Effect는 함수 시그니처에 effect 집합으로 적는다. effect 집합의 cap 이름에 해당하는 capability는 암묵적으로 전파되므로 소스에 인자로 적지 않는다. 이름 있는 capability 매개변수만 부르는 자리에서 이름으로 넘긴다. LTIR이 lowering할 때 capability를 0번 인자로 넘긴다. 런타임의 capability passing style은 그대로다.
+  Effect는 함수 시그니처에 effect 집합으로 적는다. effect 집합의 cap 이름에 해당하는 capability는 암묵적으로 전파되므로 소스에 인자로 적지 않는다. 이름 있는 capability 매개변수는 부르는 자리에서 이름으로 넘긴다. 이름 없는 요구에도 부르는 자리와 perform 자리에서 capability 변수를 cap 이름으로 넘길 수 있다: #raw("perform add`trapping_add` {Trap: trap} (x, 1)"). 넘기지 않은 이름 없는 요구는 암묵적으로 전파된다. LTIR이 lowering할 때 capability를 0번 인자로 넘긴다. 런타임의 capability passing style은 그대로다.
 
   thunk와 handler는 만들 때 capability를 캡처한다. 지역 fn은 계산이다. `thunk` 바로 안에 있지 않은 지역 fn은 effect 집합을 요구로 가지고, fn 선언처럼 부를 때 capability를 이름으로 받는다. `thunk` 바로 안의 지역 fn은 thunk 규칙을 따른다.
 
