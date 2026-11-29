@@ -371,4 +371,6 @@
 
 / witness 전달: value witness는 타입 매개변수마다 숨은 인자로 하나씩, 0번 evidence 바로 뒤에 넘긴다. 구체 타입의 witness는 컴파일할 때 만든 정적 테이블이다. 타입 매개변수가 든 복합 타입(예: `(T, i32)`, `Result[T, E]`)의 witness는 부르는 쪽이 런타임에 조합한다. 제네릭 값을 캡처한 클로저는 그 witness도 환경 셀에 담는다.
 
-미정: handler 셀의 표현과 abort 경계의 식별 방법, 큰 payload를 수동으로 박스하는 문법.
+/ handler·abort 경계: handler는 bundle 레이아웃의 operation 슬롯과 캡처를 담은 셀의 포인터다. abort 경계는 `with` 프레임의 스택 주소로 식별한다. handler는 만들 때가 아니라 `with`에서 구조 분해할 때 그 경계를 받는다.
+
+미정: 큰 payload를 수동으로 박스하는 문법.
