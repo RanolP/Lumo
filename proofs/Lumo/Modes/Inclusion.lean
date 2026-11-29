@@ -14,7 +14,9 @@ inductive HasTyIncl : Scopes → List (String × CTy) → CExpr → CTy → List
   | var : Γ.lookup x = some T → HasTyIncl Δ Γ (.var x) T []
   | use : (c, false) ∈ Δ → HasTyIncl Δ Γ (.use c) (.thunk [c] .unit) []
   | abort : (a, true) ∈ Δ → TyWF Δ T → HasTyIncl Δ Γ (.abort a) T [a]
-  | thunk : HasTyIncl Δ Γ e T J → HasTyIncl Δ Γ (.thunk e) (.thunk J T) []
+  | thunk : HasTyIncl Δ Γ e T J → HasTyIncl Δ Γ (.thunk e) (.thunk (capt [] J) T) []
+  | thunkFn : HasTyIncl Δ ((x, A) :: Γ) b T J → TyWF Δ A →
+      HasTyIncl Δ Γ (.thunkFn x A b) (.thunk (capt [] J) T) []
   | force : HasTyIncl Δ Γ e (.thunk cs T) J → HasTyIncl Δ Γ (.force e) T (J ++ cs)
   | letE : HasTyIncl Δ Γ e1 T1 J1 → HasTyIncl Δ ((x, T1) :: Γ) e2 T2 J2 →
       HasTyIncl Δ Γ (.letE x e1 e2) T2 (J1 ++ J2)
@@ -24,7 +26,7 @@ inductive HasTyIncl : Scopes → List (String × CTy) → CExpr → CTy → List
   | withS : c ∉ snames Δ → HasTyIncl ((c, false) :: Δ) Γ b T J → TyWF Δ T →
       HasTyIncl Δ Γ (.withS c b) T (J.filter (fun x => decide (x ≠ c)))
   | clause : a ∉ snames Δ → HasTyIncl ((a, true) :: Δ) Γ b T J → TyWF Δ T →
-      HasTyIncl Δ Γ (.clause a b) T (J.filter (fun x => decide (x ≠ a)))
+      HasTyIncl Δ Γ (.clause a b) T (capt [a] J)
   | subsume : HasTyIncl Δ Γ e T J → SameShape T U → T.caps ⊆ U.caps →
       TyWF Δ U → HasTyIncl Δ Γ e U J
 
@@ -59,7 +61,20 @@ theorem escape_free_incl {Δ Γ e T J} (h : HasTyIncl Δ Γ e T J) :
     refine ⟨fun c hc => ?_, by simp⟩
     simp [CTy.caps] at hc
     rcases hc with hc | hc
-    · exact h2 c hc
+    · exact capt_in_scope h2 c hc
+    · exact h1 c hc
+  | thunkFn _ hA ih =>
+    intro hc
+    obtain ⟨h1, h2⟩ := ih (by
+      intro p hp
+      simp at hp
+      rcases hp with rfl | hp
+      · exact hA
+      · exact hc p hp)
+    refine ⟨fun c hc => ?_, by simp⟩
+    simp [CTy.caps] at hc
+    rcases hc with hc | hc
+    · exact capt_in_scope h2 c hc
     · exact h1 c hc
   | force _ ih =>
     intro hc
@@ -120,10 +135,9 @@ theorem escape_free_incl {Δ Γ e T J} (h : HasTyIncl Δ Γ e T J) :
     intro hc
     obtain ⟨_, h2⟩ := ih (CtxWF_mono hc)
     refine ⟨hT, fun x hx => ?_⟩
-    simp at hx
-    obtain ⟨hx1, hx2⟩ := hx
+    obtain ⟨hx1, hx2⟩ := mem_capt.mp hx
     have := h2 x hx1
-    simp [snames] at this ⊢
+    simp [snames] at this hx2 ⊢
     rcases this with h | h
     · exact absurd h hx2
     · exact h
@@ -143,7 +157,7 @@ private theorem binder_safe {Δ Γ e T J} (h : HasTyIncl Δ Γ e T J) :
   | @subsume Δ Γ e T J U _ _ _ hT ih =>
     cases e <;> simp_all [BinderSafe]
   | withS hn _ hT _ => exact ⟨hn, hT⟩
-  | clause hn _ hT _ => exact ⟨hn, hT, by simp⟩
+  | clause hn _ hT _ => exact ⟨hn, hT, fun hm => (mem_capt.mp hm).2 (by simp)⟩
   | _ => trivial
 
 theorem with_result_clean_incl {Δ Γ c b T J}

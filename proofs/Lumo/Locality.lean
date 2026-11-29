@@ -177,7 +177,23 @@ inductive CExpr where
   | fst (e : CExpr)
   | snd (e : CExpr)
   | withS (c : String) (b : CExpr)
+  /-- `thunk { fn (x: A) := b }`: a local fn directly under `thunk`. Under a `thunk` it follows the thunk rule. -/
+  | thunkFn (x : String) (A : CTy) (b : CExpr)
   | clause (a : String) (b : CExpr)
+
+/-- The one capture rule. A closure body that touches the capability variables J captures them by
+value, except the variables the form itself binds (`own`: a handler clause's abort scope; none for a thunk).
+Thunk body, local fn directly under thunk, and handler clause all take their capture set from this. -/
+def capt (own : List String) (J : List String) : List String :=
+  J.filter (fun x => decide (x ∉ own))
+
+theorem mem_capt {own J c} : c ∈ capt own J ↔ c ∈ J ∧ c ∉ own := by simp [capt]
+
+theorem capt_nil (J : List String) : capt [] J = J := by simp [capt]
+
+/-- Whatever scopes the body may touch, its captures are among them: shared by all three capture places. -/
+theorem capt_in_scope {Δ : Scopes} {own J} (h : ∀ c ∈ J, c ∈ snames Δ) :
+    ∀ c ∈ capt own J, c ∈ snames Δ := fun c hc => h c (mem_capt.mp hc).1
 
 /-- `HasTy Δ Γ e T J`: J is what running e touches; a thunk captures exactly J. -/
 inductive HasTy : Scopes → List (String × CTy) → CExpr → CTy → List String → Prop where
@@ -185,7 +201,9 @@ inductive HasTy : Scopes → List (String × CTy) → CExpr → CTy → List Str
   | var : Γ.lookup x = some T → HasTy Δ Γ (.var x) T []
   | use : (c, false) ∈ Δ → HasTy Δ Γ (.use c) (.thunk [c] .unit) []
   | abort : (a, true) ∈ Δ → TyWF Δ T → HasTy Δ Γ (.abort a) T [a]
-  | thunk : HasTy Δ Γ e T J → HasTy Δ Γ (.thunk e) (.thunk J T) []
+  | thunk : HasTy Δ Γ e T J → HasTy Δ Γ (.thunk e) (.thunk (capt [] J) T) []
+  | thunkFn : HasTy Δ ((x, A) :: Γ) b T J → TyWF Δ A →
+      HasTy Δ Γ (.thunkFn x A b) (.thunk (capt [] J) T) []
   | force : HasTy Δ Γ e (.thunk cs T) J → HasTy Δ Γ (.force e) T (J ++ cs)
   | letE : HasTy Δ Γ e1 T1 J1 → HasTy Δ ((x, T1) :: Γ) e2 T2 J2 →
       HasTy Δ Γ (.letE x e1 e2) T2 (J1 ++ J2)
@@ -195,7 +213,7 @@ inductive HasTy : Scopes → List (String × CTy) → CExpr → CTy → List Str
   | withS : c ∉ snames Δ → HasTy ((c, false) :: Δ) Γ b T J → TyWF Δ T →
       HasTy Δ Γ (.withS c b) T (J.filter (fun x => decide (x ≠ c)))
   | clause : a ∉ snames Δ → HasTy ((a, true) :: Δ) Γ b T J → TyWF Δ T →
-      HasTy Δ Γ (.clause a b) T (J.filter (fun x => decide (x ≠ a)))
+      HasTy Δ Γ (.clause a b) T (capt [a] J)
 
 theorem TyWF_mono {Δ : Scopes} {c : String × Bool} {T : CTy} (h : TyWF Δ T) : TyWF (c :: Δ) T :=
   fun x hx => List.mem_cons_of_mem _ (h x hx)
@@ -236,7 +254,20 @@ theorem escape_free {Δ Γ e T J} (h : HasTy Δ Γ e T J) :
     refine ⟨fun c hc => ?_, by simp⟩
     simp [CTy.caps] at hc
     rcases hc with hc | hc
-    · exact h2 c hc
+    · exact capt_in_scope h2 c hc
+    · exact h1 c hc
+  | thunkFn _ hA ih =>
+    intro hc
+    obtain ⟨h1, h2⟩ := ih (by
+      intro p hp
+      simp at hp
+      rcases hp with rfl | hp
+      · exact hA
+      · exact hc p hp)
+    refine ⟨fun c hc => ?_, by simp⟩
+    simp [CTy.caps] at hc
+    rcases hc with hc | hc
+    · exact capt_in_scope h2 c hc
     · exact h1 c hc
   | force _ ih =>
     intro hc
@@ -297,10 +328,9 @@ theorem escape_free {Δ Γ e T J} (h : HasTy Δ Γ e T J) :
     intro hc
     obtain ⟨_, h2⟩ := ih (CtxWF_mono hc)
     refine ⟨hT, fun x hx => ?_⟩
-    simp at hx
-    obtain ⟨hx1, hx2⟩ := hx
+    obtain ⟨hx1, hx2⟩ := mem_capt.mp hx
     have := h2 x hx1
-    simp [snames] at this ⊢
+    simp [snames] at this hx2 ⊢
     rcases this with h | h
     · exact absurd h hx2
     · exact h
@@ -322,7 +352,7 @@ theorem clause_no_abort_escape {Δ Γ a b T J} (h : HasTy Δ Γ (.clause a b) T 
     a ∉ T.caps ∧ a ∉ J := by
   cases h with
   | clause hn _ hT =>
-    exact ⟨fun hm => hn (hT a hm), by simp⟩
+    exact ⟨fun hm => hn (hT a hm), fun hm => (mem_capt.mp hm).2 (by simp)⟩
 
 /-- A global computation: capability requirements Δf, one parameter. -/
 def FnOk (Δf : Scopes) (x : String) (A R : CTy) (body : CExpr) (J : List String) : Prop :=
@@ -372,7 +402,55 @@ theorem clause_thunk_abort_rejected {Δ Γ T J} (hn : "a" ∉ snames Δ) :
     cases hb with
     | thunk h1 =>
       cases h1 with
-      | abort hm _ => exact hn (hT "a" (by simp [CTy.caps]))
+      | abort hm _ => exact hn (hT "a" (by simp [CTy.caps, capt]))
+
+/-! ## Capture: thunk body, local fn directly under thunk, handler clause
+
+All three use `capt`. -/
+
+/-- A thunk over a local fn gets exactly the enclosing capability variables the fn body touches
+(its capture set), and they are scopes in scope. -/
+theorem thunkFn_captures {Δ Γ x A b T J'} (h : HasTy Δ Γ (.thunkFn x A b) T J') :
+    ∃ T0 J, HasTy Δ ((x, A) :: Γ) b T0 J ∧ T = .thunk (capt [] J) T0 ∧
+      (∀ c, c ∈ (capt [] J) ↔ c ∈ J) := by
+  cases h with
+  | thunkFn hb _ => exact ⟨_, _, hb, rfl, fun c => by simp [capt_nil]⟩
+
+/-- Same capture set, through the same `capt`, whether the fn sits directly under thunk or is the thunk body itself. -/
+theorem thunkFn_same_capture {Δ Γ x A b T J} (hb : HasTy Δ ((x, A) :: Γ) b T J) (hA : TyWF Δ A) :
+    HasTy Δ Γ (.thunkFn x A b) (.thunk (capt [] J) T) [] ∧
+    HasTy Δ ((x, A) :: Γ) (.thunk b) (.thunk (capt [] J) T) [] :=
+  ⟨HasTy.thunkFn hb hA, HasTy.thunk hb⟩
+
+/-- Handler clause: what it touches in the enclosing scope are its captures, via the same `capt` (own = its abort scope). -/
+theorem clause_captures {Δ Γ a b T J'} (h : HasTy Δ Γ (.clause a b) T J') :
+    ∃ J, HasTy ((a, true) :: Δ) Γ b T J ∧ J' = capt [a] J := by
+  cases h with
+  | clause _ hb _ => exact ⟨_, hb, rfl⟩
+
+/-- P2 under the unified rule: the captures of a well-typed thunk, local-fn thunk, or clause are in scope. -/
+theorem capture_in_scope_thunk {Δ Γ b T J} (h : HasTy Δ Γ b T J) (hc : CtxWF Δ Γ) :
+    ∀ c ∈ capt [] J, c ∈ snames Δ := capt_in_scope (escape_free h hc).2
+
+theorem capture_in_scope_clause {Δ Γ a b T J} (h : HasTy ((a, true) :: Δ) Γ b T J)
+    (hΓ : CtxWF ((a, true) :: Δ) Γ) :
+    ∀ c ∈ capt [a] J, c ∈ snames ((a, true) :: Δ) := capt_in_scope (escape_free h hΓ).2
+
+/-- The spec example: a local fn under thunk using `add` has capture set {add}. -/
+theorem thunkFn_example :
+    HasTy [("add", false)] [] (.thunkFn "x" .unit (.force (.use "add"))) (.thunk ["add"] .unit) [] :=
+  HasTy.thunkFn (HasTy.force (HasTy.use (by simp))) (fun c hc => by simp [CTy.caps] at hc)
+
+/-- A thunk over a local fn cannot return out of the clause when it captures the abort scope. -/
+theorem clause_thunkFn_abort_rejected {Δ Γ T J} (hn : "a" ∉ snames Δ) :
+    ¬ HasTy Δ Γ (.clause "a" (.thunkFn "x" .unit (.abort "a"))) T J := by
+  intro h
+  cases h with
+  | clause _ hb hT =>
+    cases hb with
+    | thunkFn h1 _ =>
+      cases h1 with
+      | abort hm _ => exact hn (hT "a" (by simp [CTy.caps, capt]))
 
 /-- A local thunk inside the clause may abort, as long as it is forced inside. -/
 theorem clause_force_abort_ok :

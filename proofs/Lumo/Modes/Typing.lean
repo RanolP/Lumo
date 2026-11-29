@@ -18,7 +18,9 @@ inductive HasTyM : Scopes → List (String × CTy) → CExpr → CTy → List St
   | var : Γ.lookup x = some T → HasTyM Δ Γ (.var x) T [] 0
   | use : (c, false) ∈ Δ → HasTyM Δ Γ (.use c) (.thunk [c] .unit) [] 0
   | abort : (a, true) ∈ Δ → TyWF Δ T → HasTyM Δ Γ (.abort a) T [a] (lvlName Δ a)
-  | thunk : HasTyM Δ Γ e T J m → HasTyM Δ Γ (.thunk e) (.thunk J T) [] 0
+  | thunk : HasTyM Δ Γ e T J m → HasTyM Δ Γ (.thunk e) (.thunk (capt [] J) T) [] 0
+  | thunkFn : HasTyM Δ ((x, A) :: Γ) b T J m → TyWF Δ A →
+      HasTyM Δ Γ (.thunkFn x A b) (.thunk (capt [] J) T) [] 0
   | force : HasTyM Δ Γ e (.thunk cs T) J m →
       HasTyM Δ Γ (.force e) T (J ++ cs) (max m (setLvl Δ cs))
   | letE : HasTyM Δ Γ e1 T1 J1 m1 → HasTyM Δ ((x, T1) :: Γ) e2 T2 J2 m2 →
@@ -33,8 +35,7 @@ inductive HasTyM : Scopes → List (String × CTy) → CExpr → CTy → List St
       HasTyM Δ Γ (.withS c b) T (J.filter (fun x => decide (x ≠ c)))
         (setLvl Δ (J.filter (fun x => decide (x ≠ c))))
   | clause : a ∉ snames Δ → HasTyM ((a, true) :: Δ) Γ b T J m → modeT ((a, true) :: Δ) T ≤ Δ.length →
-      HasTyM Δ Γ (.clause a b) T (J.filter (fun x => decide (x ≠ a)))
-        (setLvl Δ (J.filter (fun x => decide (x ≠ a))))
+      HasTyM Δ Γ (.clause a b) T (capt [a] J) (setLvl Δ (capt [a] J))
 
 /-- A type fits below the scope c opens exactly when it does not name c. -/
 theorem modeT_le_iff {Δ : Scopes} {c : String} {b : Bool} {T : CTy} :
@@ -59,6 +60,7 @@ theorem HasTyM_mode {Δ Γ e T J m} (h : HasTyM Δ Γ e T J m) : m = setLvl Δ J
   | use _ => rfl
   | abort _ _ => exact (setLvl_singleton _ _).symm
   | thunk _ _ => rfl
+  | thunkFn _ _ _ => rfl
   | force _ ih => rw [setLvl_append, ih]
   | letE _ _ ih1 ih2 => rw [setLvl_append, ih1, ih2]
   | pair _ _ ih1 ih2 => rw [setLvl_append, ih1, ih2]
@@ -79,6 +81,14 @@ theorem HasTy_of_HasTyM {Δ Γ e T J m} (h : HasTyM Δ Γ e T J m) :
   | use hm => intro _; exact HasTy.use hm
   | abort hm hT => intro _; exact HasTy.abort hm hT
   | thunk _ ih => intro hc; exact HasTy.thunk (ih hc)
+  | thunkFn _ hA ih =>
+    intro hc
+    refine HasTy.thunkFn (ih ?_) hA
+    intro p hp
+    simp at hp
+    rcases hp with rfl | hp
+    · exact hA
+    · exact hc p hp
   | force _ ih => intro hc; exact HasTy.force (ih hc)
   | letE _ _ ih1 ih2 =>
     intro hc
@@ -124,6 +134,14 @@ theorem HasTyM_of_HasTy {Δ Γ e T J} (h : HasTy Δ Γ e T J) :
   | use hm => intro _; exact HasTyM.use hm
   | abort hm hT => intro _; rw [setLvl_singleton]; exact HasTyM.abort hm hT
   | thunk _ ih => intro hc; exact HasTyM.thunk (ih hc)
+  | thunkFn _ hA ih =>
+    intro hc
+    refine HasTyM.thunkFn (ih ?_) hA
+    intro p hp
+    simp at hp
+    rcases hp with rfl | hp
+    · exact hA
+    · exact hc p hp
   | force _ ih => intro hc; rw [setLvl_append]; exact HasTyM.force (ih hc)
   | letE h1 _ ih1 ih2 =>
     intro hc
