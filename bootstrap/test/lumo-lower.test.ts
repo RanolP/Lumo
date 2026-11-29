@@ -198,15 +198,15 @@ await test("Lumo lowering: recursive callers reach the integer effect fixpoint w
   assert.deepEqual(functions.find((fn) => fn.name === "pure")?.effects, []);
 });
 
-await test("Lumo lowering: pointer width maps size types and keeps runtime requirements deduplicated", () => {
+await test("Lumo lowering: pointer width preserves size aliases and keeps runtime requirements deduplicated", () => {
   const pointerWidth = 32;
   const module = elaborate(parse("fn add(x: usize): usize = x + 1 fn apply(f: fn (isize) -> isize, x: isize): isize = f(x)"), { defaultInteger: { kind: "integer", name: "i32" } });
   const program = lowerModule(module, "m", { pointerWidth });
   assert.doesNotThrow(() => check(lowerLmir(checkLmir(program))));
   const printed = print(program);
-  assert.match(printed, /fn add \{Add\[u32, u32, u32\], Trap\} \(x: u32\): return u32/u);
+  assert.match(printed, /fn add \{Add\[u32, u32, u32\], Trap\} \(x: usize\): return usize/u);
   assert.ok(printed.includes(`fn apply {${runtimeSet}}`));
-  assert.match(printed, /f: fn \{[^}]+\} \(i32\) -> return i32/u);
+  assert.match(printed, /f: fn \{[^}]+\} \(isize\) -> return isize/u);
 });
 
 await test("Lumo lowering: an unused computation parameter still declares its type's runtime capabilities", () => {

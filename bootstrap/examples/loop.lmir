@@ -1,9 +1,9 @@
-type Step = (`again`, Int) | (`done`)
+type Step = (`again`, i64) | (`done`)
 cap Console { `print`: fn (String) -> return () }
-cap Loop { `next`: fn (Int) -> return Step }
+cap Loop { `next`: fn (i64) -> return Step }
 
 fn main {Console, Loop} (): return () :=
-  with { loop = join (n: Int) :=
+  with { loop = join (n: i64) :=
     let step = perform Loop`next`(n) in
     step match {
       case (`again`, next) => jump loop(next),

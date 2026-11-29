@@ -1,7 +1,7 @@
 cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn! (E) -> return Int }
+cap Raise[E] { `raise`: fn! (E) -> return i64 }
 
-fn! pick {s: Raise[String], i: Raise[Int]} (): return String :=
+fn! pick {s: Raise[String], i: Raise[i64]} (): return String :=
   let n = perform i`raise`(`7`) in
   let _ = drop n in
   let m = perform s`raise`(`from string`) in
@@ -10,9 +10,9 @@ fn! pick {s: Raise[String], i: Raise[Int]} (): return String :=
 
 fn handled {Console} (after: String): return () :=
   let result = with { {c1: Raise[String]} = handler[String] {
-    Raise[String] { `raise`: fn(e: String): return Int := abort e }
-  } } in with { {c2: Raise[Int]} = handler[String] {
-    Raise[Int] { `raise`: fn {Console} (e: Int): return Int := let _ = drop e in let _ = perform Console`print`(`int handler`) in return `0` }
+    Raise[String] { `raise`: fn(e: String): return i64 := abort e }
+  } } in with { {c2: Raise[i64]} = handler[String] {
+    Raise[i64] { `raise`: fn {Console} (e: i64): return i64 := let _ = drop e in let _ = perform Console`print`(`int handler`) in return `0` }
   } } in pick {s: c1, i: c2} ()
   in let _ = perform Console`print`(result) in
   perform Console`print`(after)

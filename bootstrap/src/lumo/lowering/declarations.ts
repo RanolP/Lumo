@@ -3,7 +3,7 @@ import { CaptureAnalysis, containsBox, patternBindings } from "#src/lumo/lowerin
 import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Program, Type, Value } from "#src/syntax.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { functionEffects, functionRequirements, requiresRuntimeDeclarations, runtimeCaptures, runtimeDeclarations, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
-import { isRecursive, lowerEnum, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { integerName, isRecursive, lowerEnum, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Type as LumoType } from "#src/lumo/typing/types.ts";
 import type { PointerWidth } from "#src/lumo/config.ts";
@@ -272,7 +272,7 @@ const BodyLowering = class {
     return required.flatMap((effect) => named.has(runtimeKey(effect)) || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) ? [{ loc: expression.loc, name: named.has(runtimeKey(effect)) ? runtimeName(effect, this.module.functions.map((candidate) => candidate.binding.name)) : describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
   }
   private addition(expression: Extract<Expression, { readonly kind: "add" }>, scope: CaptureScope): Comput {
-    const type = lowerType(expression.type, expression.loc, { pointerWidth: this.pointerWidth });
+    const type = lowerType(expression.type.kind === "integer" ? { ...expression.type, name: integerName(expression.type.name, this.pointerWidth) } : expression.type, expression.loc, { pointerWidth: this.pointerWidth });
     const operation = (left: Value, right: Value): Comput => {
       const add: EffectReference = { kind: "capability", loc: expression.loc, capability: "Add", args: [type, type, type] };
       const addName = scope.runtime?.get(runtimeKey(add));

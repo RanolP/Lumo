@@ -1,9 +1,9 @@
 cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn (E) -> return Int }
+cap Raise[E] { `raise`: fn (E) -> return i64 }
 type Step = (`again`) | (`done`)
-fn p [E] (e: E): return Int :=
-  with { {c1: Raise[E]} = handler[Int] { Raise[E] { `raise`: fn(x: E): return Int := let _ = drop x in return `0` } } } in
+fn p [E] (e: E): return i64 :=
+  with { {c1: Raise[E]} = handler[i64] { Raise[E] { `raise`: fn(x: E): return i64 := let _ = drop x in return `0` } } } in
   let _ = drop e in return `0`
-fn f [A] (s: Step, a: A): return Int := s match { case (`again`) => g[A]((`done`), a), case (`done`) => p[A](a) }
-fn g [B] (s: Step, b: B): return Int := let b2 = dup b in f[(B, B)](s, (b, b2))
+fn f [A] (s: Step, a: A): return i64 := s match { case (`again`) => g[A]((`done`), a), case (`done`) => p[A](a) }
+fn g [B] (s: Step, b: B): return i64 := let b2 = dup b in f[(B, B)](s, (b, b2))
 fn main {Console} (): return () := let n = f[String]((`again`), `x`) in let _ = drop n in perform Console`print`(`ok`)

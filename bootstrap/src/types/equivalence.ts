@@ -27,7 +27,6 @@ const bothWays = (relation: Relation, left: Type, right: Type): boolean => relat
 // A tag literal also inhabits the primitive its spelling fits.
 const literalWidens = (value: string, target: Type): boolean => {
   if (target.kind !== "name") {return false;}
-  if (target.name === "Int") {return /^\d+$/u.test(value);}
   const range = integerRanges.get(target.name);
   if (range !== undefined) {
     const integer = /^-?\d+$/u.test(value) ? BigInt(value) : undefined;

@@ -12,6 +12,8 @@ const ranges: readonly (readonly [string, string, string])[] = [
   ["i16", "-32768", "32767"],
   ["i32", "-2147483648", "2147483647"],
   ["i64", "-9223372036854775808", "9223372036854775807"],
+  ["usize", "0", "18446744073709551615"],
+  ["isize", "-9223372036854775808", "9223372036854775807"],
 ];
 
 const zero = 0n;
@@ -37,13 +39,11 @@ for (const dialect of ["ltir", "lmir"] satisfies readonly ("ltir" | "lmir")[]) {
       assert.throws(() => toLtir(`fn n(): return i32 := return \`${value}\``, dialect), /type mismatch/u);
     }
     assert.throws(() => toLtir("fn n(): return u8[String] := return `3`", dialect), /does not take arguments/u);
-    for (const name of ["usize", "isize"]) {
-      assert.throws(() => toLtir(`fn n(): return ${name} := return \`3\``, dialect), /unknown type/u);
-    }
   }), test(`${dialect} integer types pass through aliases and function calls`, () => {
     toLtir("type Byte = u8\nfn identity(x: Byte): return Byte := return x\nfn n(): return Byte := identity(`255`)", dialect);
+    toLtir("fn widen(x: usize): return u64 := return x\nfn narrow(x: u64): return usize := return x\nfn signed(x: isize): return i64 := return x", dialect);
   }), test(`${dialect} built-in type names cannot be shadowed by type parameters, mu binders or aliases`, () => {
-    for (const name of ["Int", "String", ...ranges.map(([integer]) => integer)]) {
+    for (const name of ["String", ...ranges.map(([integer]) => integer)]) {
       const parameterError = { message: `1:6: type parameter '${name}' shadows a built-in type` };
       assert.throws(() => toLtir(`fn f[${name}] (x: ${name}): return ${name} := return \`5\``, dialect), parameterError);
       assert.throws(() => toLtir(`type T = mu ${name}. ()`, dialect), new RegExp(`type parameter '${name}' shadows a built-in type`, "u"));

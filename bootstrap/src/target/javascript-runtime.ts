@@ -1,8 +1,8 @@
 import type { EffectReference, Pattern } from "#src/syntax.ts";
 import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration } from "#src/typing/typed.ts";
+import { integerAlias, integerRanges } from "#src/types/integers.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
-import { integerRanges } from "#src/types/integers.ts";
 import { integerRuntime } from "#runtime/io.ts";
 
 // How emitted JavaScript represents LTIR's runtime structures: pattern tests on values, and the catch that ends a with on its own abort.
@@ -66,7 +66,7 @@ export type { AbortCatch };
 
 export const integerLiteral = (node: Extract<TypedComput, { readonly kind: "return" }>["value"]): string | undefined => {
   if (node.kind !== "assertValue" || node.type.kind !== "name" || !integerRanges.has(node.type.name) || node.value.kind !== "tag" || !/^-?\d+$/u.test(node.value.value)) { return undefined; }
-  return node.type.name.endsWith("64") ? `${node.value.value}n` : node.value.value;
+  return integerAlias(node.type).endsWith("64") ? `${node.value.value}n` : node.value.value;
 };
 
 export const integerEntry = (main: TypedFunctionDeclaration | undefined, emitted: string, entry: string): string => {

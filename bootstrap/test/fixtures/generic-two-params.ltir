@@ -1,10 +1,10 @@
 cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn (E) -> return Int }
+cap Raise[E] { `raise`: fn (E) -> return i64 }
 fn h [E, F] {re: Raise[E], rf: Raise[F]} (e: E, f: F): return () :=
   let a = perform re`raise`(e) in let b = perform rf`raise`(f) in
   let _ = drop a in let _ = drop b in return ()
 fn main {Console} (): return () :=
-  with { {c1: Raise[String], c2: Raise[Int]} = handler[()] {
-    Raise[String] { `raise`: fn {Console} (x: String): return Int := let _ = drop x in let _ = perform Console`print`(`string handler`) in return `1` },
-    Raise[Int] { `raise`: fn {Console} (x: Int): return Int := let _ = drop x in let _ = perform Console`print`(`int handler`) in return `2` }
-  } } in h[String, Int] {re: c1, rf: c2} (`a`, `1`)
+  with { {c1: Raise[String], c2: Raise[i64]} = handler[()] {
+    Raise[String] { `raise`: fn {Console} (x: String): return i64 := let _ = drop x in let _ = perform Console`print`(`string handler`) in return `1` },
+    Raise[i64] { `raise`: fn {Console} (x: i64): return i64 := let _ = drop x in let _ = perform Console`print`(`int handler`) in return `2` }
+  } } in h[String, i64] {re: c1, rf: c2} (`a`, `1`)

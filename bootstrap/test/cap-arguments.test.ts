@@ -11,27 +11,27 @@ const printed = async (fixture: string): Promise<readonly string[]> => {
   return output;
 };
 
-await test("performing Raise[String] with an Int argument is a type mismatch", () => {
-  const source = "cap Raise[E] { `raise`: fn (E) -> return Int } fn main {Raise[String]} (n: Int): return Int := perform Raise[String]`raise`(n)";
-  assert.throws(() =>{  checked(source); }, /type mismatch: expected String, found Int/u);
-  checked(source.replace("{Raise[String]} (n: Int)", "{Raise[Int]} (n: Int)").replace("perform Raise[String]", "perform Raise[Int]"));
+await test("performing Raise[String] with an i64 argument is a type mismatch", () => {
+  const source = "cap Raise[E] { `raise`: fn (E) -> return i64 } fn main {Raise[String]} (n: i64): return i64 := perform Raise[String]`raise`(n)";
+  assert.throws(() =>{  checked(source); }, /type mismatch: expected String, found i64/u);
+  checked(source.replace("{Raise[String]} (n: i64)", "{Raise[i64]} (n: i64)").replace("perform Raise[String]", "perform Raise[i64]"));
 });
 
 await test("a cap written with the wrong number of type arguments is rejected with the expected count", () => {
-  const declarations = "cap Raise[E] { `raise`: fn (E) -> return Int } cap Log { `log`: fn (String) -> return () } ";
+  const declarations = "cap Raise[E] { `raise`: fn (E) -> return i64 } cap Log { `log`: fn (String) -> return () } ";
   assert.throws(() =>{  checked(`${declarations}fn f {Raise} (): return () := return ()`); }, /1:\d+: capability 'Raise' expects 1 type argument\(s\), found 0/u);
-  assert.throws(() =>{  checked(`${declarations}fn f {Log[Int]} (): return () := return ()`); }, /1:\d+: capability 'Log' expects 0 type argument\(s\), found 1/u);
-  checked(`${declarations}fn f {Raise[Int], Log} (): return () := return ()`);
+  assert.throws(() =>{  checked(`${declarations}fn f {Log[i64]} (): return () := return ()`); }, /1:\d+: capability 'Log' expects 0 type argument\(s\), found 1/u);
+  checked(`${declarations}fn f {Raise[i64], Log} (): return () := return ()`);
 });
 
-await test("Raise[String] beside Raise[Int] makes them different effects", () => {
-  const declarations = `cap Raise[E] { \`raise\`: fn (E) -> return Int }
-fn k {Raise[String], Raise[Int]} (): return Int := perform Raise[Int]\`raise\`(\`1\`)
+await test("Raise[String] beside Raise[i64] makes them different effects", () => {
+  const declarations = `cap Raise[E] { \`raise\`: fn (E) -> return i64 }
+fn k {Raise[String], Raise[i64]} (): return i64 := perform Raise[i64]\`raise\`(\`1\`)
 `;
-  checked(`${declarations}fn main {Raise[String], Raise[Int]} (): return Int := k()`);
+  checked(`${declarations}fn main {Raise[String], Raise[i64]} (): return i64 := k()`);
   assert.throws(
-    () =>{  checked(`${declarations}fn main {Raise[String]} (): return Int := k()`); },
-    /capability 'Raise\[Int\]' required by call is not available/u,
+    () =>{  checked(`${declarations}fn main {Raise[String]} (): return i64 := k()`); },
+    /capability 'Raise\[i64\]' required by call is not available/u,
   );
 });
 
@@ -40,7 +40,7 @@ await test("the spec's Each[Item] cap takes a callback alias at its type argumen
 cap Log { \`log\`: fn (String) -> return () }
 cap Each[Item] { \`each\`: fn {Log} (f: Cb[Item]) -> return () }
 fn logs {Log} (s: String): return () := perform Log\`log\`(s)
-fn counts {Log} (n: Int): return () := let _ = drop n in return ()
+fn counts {Log} (n: i64): return () := let _ = drop n in return ()
 `;
   const each = "Each[String] { `each`: fn {Log} (f: Cb[String]): return () := f(`item`) }";
   checked(`${declarations}fn main {Log} (): return () := with { {e: Each[String]} = handler[()] { ${each} } } in perform e\`each\`(logs)`);
@@ -62,9 +62,9 @@ await test("a thunk type needs each capability named", () => {
 });
 
 await test("an alias carries a function's type parameter into a cap type argument like the direct form", () => {
-  const source = "cap Console { `print`: fn (String) -> return () }\ncap Raise[E] { `raise`: fn (E) -> return Int }\ntype K[A] = thunk fn {t: Raise[A]} () -> return Int\nfn f[T] {s: Raise[T]} (k: K[T]): return Int := {force k} {t: s} ()";
+  const source = "cap Console { `print`: fn (String) -> return () }\ncap Raise[E] { `raise`: fn (E) -> return i64 }\ntype K[A] = thunk fn {t: Raise[A]} () -> return i64\nfn f[T] {s: Raise[T]} (k: K[T]): return i64 := {force k} {t: s} ()";
   checked(source);
-  checked("cap Raise[E] { `raise`: fn (E) -> return Int }\ntype Box[A] = (A, A)\nfn f[T] {Raise[Box[T]]} (b: Box[T]): return Int := perform Raise[Box[T]]`raise`(b)");
+  checked("cap Raise[E] { `raise`: fn (E) -> return i64 }\ntype Box[A] = (A, A)\nfn f[T] {Raise[Box[T]]} (b: Box[T]): return i64 := perform Raise[Box[T]]`raise`(b)");
 });
 
 await test("a type parameter written as an effect is still an unknown capability", () => {
@@ -75,7 +75,7 @@ await test("a cap type argument that is the function's type parameter reaches th
   assert.deepEqual(await printed("generic-cap-argument"), ["boom"]);
 });
 
-await test("f[String] and f[Int] of one generic function each reach their own handler", async () => {
+await test("f[String] and f[i64] of one generic function each reach their own handler", async () => {
   assert.deepEqual(await printed("generic-cap-two-instantiations"), ["int handler", "from string"]);
 });
 
@@ -115,7 +115,7 @@ await test("h[E, F] {Raise[E], Raise[F]} called at two types reaches each handle
 // The ambiguity error belongs to the rule that matched handlers by their instantiated instance; static resolution by written instance has no ambiguity, so this waits for the user's decision on whether the error stays.
 await test("PENDING DECISION (old overlap rule): h[E, F] {Raise[E], Raise[F]} called at one type for both is ambiguous", { skip: "static resolution by written instance accepts this call; the compile error returns only if the user decides it should" }, async () => {
   const source = await readFile(new URL("fixtures/generic-two-params.ltir", import.meta.url), "utf8");
-  const same = source.replace("h[String, Int](`a`, `1`)", "h[String, String](`a`, `b`)");
+  const same = source.replace("h[String, i64](`a`, `1`)", "h[String, String](`a`, `b`)");
   assert.notEqual(same, source);
   assert.throws(() => { checked(same); }, /Raise\[E\] and Raise\[F\] become the same instance Raise\[String\]; neither is more specific/u);
 });
@@ -133,9 +133,9 @@ await test("cap tag arguments containing a comma stay distinct instances", () =>
 });
 
 await test("a handler with two blocks for the same cap instance is rejected", () => {
-  const typed = "cap Console { `print`: fn (String) -> return () }\ncap Raise[E] { `raise`: fn! (E) -> return Int }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[Int] := handler[String] {\n    Raise[String] { `raise`: fn(e: String): return Int := abort e },\n    Raise[S] { `raise`: fn(e: String): return Int := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with { {r: Raise[Int]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
+  const typed = "cap Console { `print`: fn (String) -> return () }\ncap Raise[E] { `raise`: fn! (E) -> return i64 }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[i64] := handler[String] {\n    Raise[String] { `raise`: fn(e: String): return i64 := abort e },\n    Raise[S] { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with { {r: Raise[i64]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
   assert.throws(() =>{  checked(typed); }, /duplicate capability 'Raise\[S\]'/u);
-  const plain = "cap Console { `print`: fn (String) -> return () }\ncap Exc { `raise`: fn! (String) -> return Int }\ncap Log { `log`: fn (String) -> return Int }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn(e: String): return Int := abort e },\n    Exc { `raise`: fn(e: String): return Int := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
+  const plain = "cap Console { `print`: fn (String) -> return () }\ncap Exc { `raise`: fn! (String) -> return i64 }\ncap Log { `log`: fn (String) -> return i64 }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn(e: String): return i64 := abort e },\n    Exc { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
   assert.throws(() =>{  checked(plain); }, /duplicate capability 'Exc'/u);
 });
 
@@ -145,9 +145,9 @@ await test("a handler type listing equal cap instances is rejected from its fixt
 });
 
 await test("a handler type listing the same cap instance twice is rejected", () => {
-  const source = "cap Raise[E] { `raise`: fn! (E) -> return Int } type S = String fn make (): handler[String] for Raise[String], Raise[S] := handler[String] { Raise[String] { `raise`: fn(e: String): return Int := abort e }, Raise[Int] { `raise`: fn(e: Int): return Int := let _ = drop e in abort `int` } }";
+  const source = "cap Raise[E] { `raise`: fn! (E) -> return i64 } type S = String fn make (): handler[String] for Raise[String], Raise[S] := handler[String] { Raise[String] { `raise`: fn(e: String): return i64 := abort e }, Raise[i64] { `raise`: fn(e: i64): return i64 := let _ = drop e in abort `int` } }";
   assert.throws(() =>{  checked(source); }, /duplicate capability 'Raise\[S\]'/u);
-  checked(source.replace("Raise[S] :=", "Raise[Int] :="));
+  checked(source.replace("Raise[S] :=", "Raise[i64] :="));
 });
 
 await test("static resolution: fixture generic-resolve-closure-outside reaches the handler its written instance names", async () => {

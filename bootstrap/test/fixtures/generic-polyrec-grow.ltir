@@ -1,10 +1,10 @@
 cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn (E) -> return Int }
+cap Raise[E] { `raise`: fn (E) -> return i64 }
 type Step = (`again`) | (`done`)
-type Cb[A] = fn {t: Raise[A]} () -> return Int
-fn h [X] {r: Raise[X]} (k: thunk Cb[X]): return Int := {force k} {t: r} ()
-fn f [A] {Console} (s: Step, a: A): return Int := s match {
+type Cb[A] = fn {t: Raise[A]} () -> return i64
+fn h [X] {r: Raise[X]} (k: thunk Cb[X]): return i64 := {force k} {t: r} ()
+fn f [A] {Console} (s: Step, a: A): return i64 := s match {
   case (`again`) => let a2 = dup a in f[(A, A)]((`done`), (a, a2)),
-  case (`done`) => with { {q: Raise[A]} = handler[Int] { Raise[A] { `raise`: fn(x: A): return Int := let _ = drop x in return `7` } } } in
-    h[A] {r: q} (thunk fn {t: Raise[A]} (): return Int := let _ = perform t`raise`(a) in return `7`) }
+  case (`done`) => with { {q: Raise[A]} = handler[i64] { Raise[A] { `raise`: fn(x: A): return i64 := let _ = drop x in return `7` } } } in
+    h[A] {r: q} (thunk fn {t: Raise[A]} (): return i64 := let _ = perform t`raise`(a) in return `7`) }
 fn main {Console} (): return () := let n = f[String]((`again`), `x`) in let _ = drop n in perform Console`print`(`ok`)

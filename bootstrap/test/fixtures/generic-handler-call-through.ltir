@@ -1,15 +1,15 @@
 cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn (E) -> return Int }
+cap Raise[E] { `raise`: fn (E) -> return i64 }
 fn g [T] {Console, r: Raise[T]} (t: T): return () :=
   let n = perform r`raise`(t) in let _ = drop n in return ()
 fn h [E] {Console, q: Raise[String]} (e: E): return () :=
   with { {c1: Raise[E]} = handler[()] {
-    Raise[E] { `raise`: fn {Console} (x: E): return Int := let _ = drop x in let _ = perform Console`print`(`local E handler`) in return `1` }
+    Raise[E] { `raise`: fn {Console} (x: E): return i64 := let _ = drop x in let _ = perform Console`print`(`local E handler`) in return `1` }
   } } in
     let _ = g[String] {r: q} (`s`) in
     let _ = g[E] {r: c1} (e) in
     perform Console`print`(`after`)
 fn main {Console} (): return () :=
   with { {c2: Raise[String]} = handler[()] {
-    Raise[String] { `raise`: fn {Console} (x: String): return Int := let _ = drop x in let _ = perform Console`print`(`outer String handler`) in return `1` }
+    Raise[String] { `raise`: fn {Console} (x: String): return i64 := let _ = drop x in let _ = perform Console`print`(`outer String handler`) in return `1` }
   } } in h[String] {q: c2} (`x`)

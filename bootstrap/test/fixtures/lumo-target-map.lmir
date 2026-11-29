@@ -3,5 +3,5 @@ fn map[A, B](xs: List[A], f: fn (A) -> return B): return List[B] := let raw = re
   case (`nil`) => return { roll (`nil`) : List[B] },
   case (`cons`, x, tail) => let y = f(x) in let rest = map[A, B](tail, f) in return { roll (`cons`, y, rest) : List[B] }
 }
-fn double(x: Int): return (Int, Int) := return (x, x)
-fn main(): return List[(Int, Int)] := let xs = return { roll (`cons`, `2`, { roll (`nil`) : List[Int] }) : List[Int] } in map[Int, (Int, Int)](xs, double)
+fn double(x: i64): return (i64, i64) := return (x, x)
+fn main(): return List[(i64, i64)] := let xs = return { roll (`cons`, `2`, { roll (`nil`) : List[i64] }) : List[i64] } in map[i64, (i64, i64)](xs, double)

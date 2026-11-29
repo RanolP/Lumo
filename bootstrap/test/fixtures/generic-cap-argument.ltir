@@ -1,11 +1,11 @@
 cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn! (E) -> return Int }
+cap Raise[E] { `raise`: fn! (E) -> return i64 }
 
-fn! f [E] {r: Raise[E]} (e: E): return Int := perform r`raise`(e)
+fn! f [E] {r: Raise[E]} (e: E): return i64 := perform r`raise`(e)
 
 fn main {Console} (): return () :=
   let result = with { {c1: Raise[String]} = handler[String] {
-    Raise[String] { `raise`: fn(e: String): return Int := abort e }
+    Raise[String] { `raise`: fn(e: String): return i64 := abort e }
   } } in
     let n = f[String] {r: c1} (`boom`) in
     let _ = drop n in
