@@ -373,4 +373,4 @@
 
 / handler·abort 경계: handler는 bundle 레이아웃의 operation 슬롯과 캡처를 담은 셀의 포인터다. abort 경계는 `with` 프레임의 스택 주소로 식별한다. handler는 만들 때가 아니라 `with`에서 구조 분해할 때 그 경계를 받는다.
 
-미정: 큰 payload를 수동으로 박스하는 문법.
+미정: 큰 payload를 수동으로 박스하는 문법, C 표현이 다른 멤버끼리의 합(예: `String | i64`)의 표현. C 백엔드는 이런 합을 거부한다.
