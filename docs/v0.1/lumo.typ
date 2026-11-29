@@ -149,6 +149,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   RuntimeCapabilities: runtime이 진입점에서 주는 cap의 집합이다. 구체 정수 타입의 `Add`(예: `Add[i32, i32, i32]`)가 여기에 든다. Lumo의 모든 함수는 RuntimeCapabilities를 암묵적으로 요구하므로 시그니처에 적지 않는다. lowering은 그중 함수가 실제로 요구하는 것(required set)만 LMIR effect 집합에 넣는다. 부르는 함수가 요구하는 것도 required set에 든다. 예: Lumo #raw("fn f(a: i32): i32 = a + 1")은 LMIR #raw("fn f {Add[i32, i32, i32]} (a: i32): return i32")가 된다.
 
+  Lumo fn 타입은 본문이 없으므로 LMIR에서 RuntimeCapabilities 전체를 effect 집합으로 갖는다. required set이 더 작은 함수도 effect 집합의 부분집합 대입(LTIR 설계의 함수 타입 항목)으로 그 자리에 넘길 수 있다. 예: Lumo #raw("fn apply(f: fn(i32) -> i32, x: i32): i32 = f(x)")의 `f`와 `apply`는 RuntimeCapabilities 전체를 요구한다.
+
   미정: `Add` 밖에 RuntimeCapabilities에 드는 cap의 목록.
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
