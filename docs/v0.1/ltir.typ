@@ -60,9 +60,11 @@
 
   Effect는 함수 시그니처에 effect 집합으로 적는다. effect 집합의 cap 이름에 해당하는 capability는 암묵적으로 전파되므로 소스에 인자로 적지 않는다. 이름 있는 capability 매개변수만 부르는 자리에서 이름으로 넘긴다. LTIR이 lowering할 때 capability를 0번 인자로 넘긴다. 런타임의 capability passing style은 그대로다.
 
-  thunk는 만들 때 capability를 캡처한다. 지역 fn은 계산이다. 지역 fn은 effect 집합을 요구로 가지고, fn 선언처럼 부를 때 capability를 이름으로 받는다. 지역 fn을 thunk로 만들면 thunk 규칙을 따른다.
+  thunk와 handler는 만들 때 capability를 캡처한다. 지역 fn은 계산이다. `thunk` 바로 안에 있지 않은 지역 fn은 effect 집합을 요구로 가지고, fn 선언처럼 부를 때 capability를 이름으로 받는다. `thunk` 바로 안의 지역 fn은 thunk 규칙을 따른다.
 
   `thunk e`는 `e`가 쓰는 이름 있는 capability 변수를 캡처하고, 그 변수들을 capture 집합으로 가진다. `e` 안의 이름 없는 요구는 `R`의 이름 있는 매개변수로만 남길 수 있다.
+
+/ capability 캡처: 만드는 자리에서 보이는 이름 있는 capability 변수를 쓰는 것은 클로저의 보통 값 캡처다. 이렇게 캡처하는 곳은 thunk 본문, `thunk` 바로 안의 지역 fn 본문, handler 절 셋이다. 캡처한 변수는 그 thunk나 handler의 capture 집합에 든다. 예: #raw("thunk { fn (x: i32): return i32 := perform add`trapping_add`(x, 1) }")은 `add`를 캡처하므로 capture 집합이 `{add}`다.
 
   요구는 fn 선언, 지역 fn, 계산 매개변수, cap operation, handler 절의 effect 집합에 적은 항목이다. perform과 암묵 slot의 cap 이름은 그 자리에 묶인 이름일 뿐이다. 요구 `{Console}`는 이름 `Console`을 묶는다. `with` 안에서도 #raw("perform Console`print`(…)")는 둘러싼 요구가 묶은 이름으로 하는 이름 있는 perform이다. 블록 바인딩은 cap 이름을 변수 이름으로 쓸 수 없으므로(`{Log: Log} = H`는 오류다) `with`의 handler는 바인딩 이름으로만 닿는다.
 
