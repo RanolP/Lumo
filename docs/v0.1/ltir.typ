@@ -351,4 +351,12 @@
 
 / 타입 매개변수: 타입 매개변수 자리의 값은 Swift의 value witness로 다룬다. 그 타입의 크기, 정렬, dup, drop을 런타임에 받는다.
 
-미정: 타입별 C 표현(정수, 튜플, tag 합, `mu`, thunk, bundle, handler), value witness의 나머지 항목과 전달 방식, 어떤 값을 힙에 두는지, capability와 handler의 전달, abort 경계의 구현.
+/ 튜플: 튜플은 원소를 차례로 담은 C struct로 내리고, 값으로 넘긴다(inline).
+
+/ tag 합: tag 합 타입은 tag에 번호를 매긴 C 정수로 내린다. 정수 타입과 같은 규칙이다.
+
+/ 튜플 합: 튜플 타입의 합은 tag 원소를 판별자로 쓰는 C tagged union으로 내리고, inline으로 둔다. 크기는 가장 큰 경우를 따른다. 예: `Result`인 #raw("(`ok`, T) | (`err`, E)")는 할당 없이 판별자와 `T`, `E` 중 큰 쪽의 공간을 가진다. 제네릭 자리에서는 크기를 `T`, `E`의 value witness로 런타임에 계산한다.
+
+/ 힙: 힙에 두는 것은 `mu` 셀과 thunk·클로저의 캡처 환경이다. 힙 셀은 Perceus 재사용(FBIP)을 한다.
+
+미정: `mu` 셀의 구체 표현, thunk·bundle·handler의 표현, 큰 payload를 수동으로 박스하는 문법, value witness의 나머지 항목과 전달 방식, capability와 handler의 전달, abort 경계의 구현.
