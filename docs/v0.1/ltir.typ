@@ -361,4 +361,6 @@
 
 / `mu`: `mu` 타입의 값은 힙 셀 포인터이고, `roll`이 셀을 만든다. payload 없이 tag만 있는 경우(예: #raw("(`nil`)"))는 할당하지 않고 포인터 자리에 즉시값으로 둔다. dup/drop은 즉시값에 아무것도 하지 않는다.
 
-미정: thunk·bundle·handler의 표현, 큰 payload를 수동으로 박스하는 문법, value witness의 나머지 항목과 전달 방식, capability와 handler의 전달, abort 경계의 구현.
+/ thunk·클로저: thunk와 클로저는 힙 셀 포인터 하나다. 셀에는 코드 포인터와 캡처를 담는다. 캡처가 없으면 refcount를 세지 않는 정적 셀을 가리키므로 할당하지 않는다.
+
+미정: bundle·handler의 표현, 큰 payload를 수동으로 박스하는 문법, value witness의 나머지 항목과 전달 방식, capability와 handler의 전달, abort 경계의 구현.
