@@ -365,4 +365,6 @@
 
 / bundle: bundle은 tag마다 슬롯을 고정한 C struct를 담은 셀의 포인터다. 슬롯 순서는 tag 이름 순이므로 같은 bundle 타입은 어디서나 같은 레이아웃을 가진다. #raw("b`op`")는 슬롯 접근이다. 캡처가 없으면 정적 셀을 쓴다. bundle 값이 정적으로 정해지는 자리에서는 슬롯을 거치지 않고 그 함수를 직접 부를 수 있다(정적 링킹).
 
-미정: handler의 표현, 큰 payload를 수동으로 박스하는 문법, value witness의 나머지 항목과 전달 방식, capability와 handler의 전달, abort 경계의 구현.
+/ capability 전달: `:61`의 0번 인자는 evidence struct다. 함수의 effect 집합의 요구마다 슬롯을 하나 두고, 순서는 요구 이름 순이다. 각 슬롯은 그 cap을 구현한 handler를 가리킨다. handler는 그 cap의 operation 슬롯(bundle 레이아웃)과 abort 경계 정보를 담는다. perform은 슬롯 접근으로 내린다. 부르는 쪽은 callee의 요구 순서에 맞춰 evidence struct를 만든다.
+
+미정: handler의 나머지 표현, 큰 payload를 수동으로 박스하는 문법, value witness의 나머지 항목과 전달 방식, capability와 handler의 전달, abort 경계의 구현.
