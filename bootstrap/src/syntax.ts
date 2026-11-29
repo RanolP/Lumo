@@ -128,6 +128,7 @@ export type Comput =
     readonly capability: string;
     readonly args?: readonly Type[];
     readonly tag: string;
+    readonly capabilityArguments?: readonly CapabilityArgument[];
     readonly arguments: readonly Value[];
   })
   | (Node & { readonly kind: "let"; readonly name: string; readonly value: Comput; readonly body: Comput })

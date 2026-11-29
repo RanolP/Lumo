@@ -1,4 +1,4 @@
-import type { BundleEntry, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
+import type { BundleEntry, CapabilityArgument, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
 
@@ -14,6 +14,7 @@ type TypeText = (type: Type) => string;
 const instance = (item: CapabilityInstance, typeText: TypeText): string => item.args === undefined ? item.capability : `${item.capability}[${item.args.map(typeText).join(", ")}]`;
 const effectReference = (item: EffectReference, typeText: TypeText): string => item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
 const effects = (items: readonly EffectReference[], typeText: TypeText): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item, typeText)).join(", ")}} `;
+const capabilityArguments = (items: readonly CapabilityArgument[]): string => items.length === 0 ? "" : `{${items.map(({ name, capability }) => `${name}: { ${capability} }`).join(", ")}}`;
 const captures = (items: readonly string[]): string => items.length === 0 ? "" : ` at {${items.join(", ")}}`;
 const pattern = (value: Pattern): string => {
   switch (value.kind) {
@@ -59,11 +60,11 @@ class LtirPrinter {
     drop: (expression) => `drop ${this.grouped(expression.value)}`,
     assertValue: (expression) => `${this.grouped(expression.value)} : ${this.type(expression.type)}`,
     assertComput: (expression) => `${this.grouped(expression.value)} : ${this.type(expression.type)}`,
-    call: (expression) => `${expression.callee.kind === "name" ? expression.callee.name : this.grouped(expression.callee)}${expression.typeArguments.length === 0 ? "" : `[${this.types(expression.typeArguments)}]`}${expression.capabilityArguments.length === 0 ? "" : `{${expression.capabilityArguments.map(({ name, capability }) => `${name}: { ${capability} }`).join(", ")}}`}${this.arguments(expression.arguments)}`,
+    call: (expression) => `${expression.callee.kind === "name" ? expression.callee.name : this.grouped(expression.callee)}${expression.typeArguments.length === 0 ? "" : `[${this.types(expression.typeArguments)}]`}${capabilityArguments(expression.capabilityArguments)}${this.arguments(expression.arguments)}`,
     bundleAccess: (expression) => `${this.grouped(expression.bundle)}${tag(expression.tag)}`,
     bundle: (expression) => `bundle { ${this.entries(expression.entries)} }`,
     function: (expression) => `fn${expression.aborts ? "!" : ""}${typeParameters(expression.typeParameters)} ${effects(expression.effects, this.typeText)}${this.parameters(expression.parameters)}: ${this.type(expression.result)} := ${this.expression(expression.body)}`,
-    perform: (expression) => `perform ${instance(expression, this.typeText)}${tag(expression.tag)}${this.arguments(expression.arguments)}`,
+    perform: (expression) => `perform ${instance(expression, this.typeText)}${tag(expression.tag)}${capabilityArguments(expression.capabilityArguments ?? [])}${this.arguments(expression.arguments)}`,
     let: (expression) => `let ${expression.name} = ${this.expression(expression.value)} in ${this.expression(expression.body)}`,
     match: (expression) => `${this.grouped(expression.value)} match { ${expression.cases.map((matchCase) => `case ${pattern(matchCase.pattern)} => ${this.expression(matchCase.body)}`).join(", ")} }`,
     jump: (expression) => `jump ${expression.name}${this.arguments(expression.arguments)}`,

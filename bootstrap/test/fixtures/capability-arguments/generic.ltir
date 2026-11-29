@@ -1,0 +1,11 @@
+cap Echo[T] { `read`: fn () -> return T }
+cap Relay[T] { `relay`: fn {Echo[T]} () -> return T }
+fn read[T] {Echo[T]} (): return T := perform Echo[T]`read`()
+fn main (): return i32 :=
+  with { {echo: Echo[i32]} = handler[i32] {
+    Echo[i32] { `read`: fn (): return i32 := return { {`42`}: i32 } }
+  } } in
+  with { {relay: Relay[i32]} = handler[i32] {
+    Relay[i32] { `relay`: fn {Echo[i32]} (): return i32 := read[i32] {Echo[i32]: Echo[i32]} () }
+  } } in
+  perform relay`relay` {Echo[i32]: echo} ()

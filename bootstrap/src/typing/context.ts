@@ -1,5 +1,5 @@
 import type { Aliases, Capabilities } from "#src/types/declarations.ts";
-import type { CapabilityInstance, CapabilityReference, Loc, Parameter, Type } from "#src/syntax.ts";
+import type { CapabilityInstance, CapabilityReference, Comput, Loc, Parameter, Type } from "#src/syntax.ts";
 
 export interface JoinInfo {
   readonly parameters: readonly Parameter[];
@@ -22,6 +22,7 @@ export interface CheckContext {
   // The scope id of each handler clause in aborts: a thunk that aborts is local to the clause it aborts to.
   readonly clauses: readonly string[];
   readonly allowFunctionAbort: boolean;
+  readonly thunkBody?: Comput;
   readonly boundaries: readonly { readonly marked: boolean; readonly name: string; readonly clause: boolean }[];
   readonly abortTargets: Readonly<ReadonlyMap<string, number>>;
   // The unnamed caps in the effect set, by identity (capabilityKey).

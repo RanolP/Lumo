@@ -1,0 +1,8 @@
+cap Trap { `trap`: fn () -> return ! }
+cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }
+fn add {Add[i32, i32, i32], Trap} (x: i32): return i32 :=
+  perform Add[i32, i32, i32]`trapping_add`(x, {`1`}: i32)
+fn invoke {a: Add[i32, i32, i32], b: Add[i64, i64, i64], t: Trap} (x: i32): return i32 :=
+  add {Add[i32, i32, i32]: a, Trap: t}(x)
+fn main {Add[i32, i32, i32], Add[i64, i64, i64], Trap} (): return i32 :=
+  invoke {a: Add[i32, i32, i32], b: Add[i64, i64, i64], t: Trap}({`41`}: i32)

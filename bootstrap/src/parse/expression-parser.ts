@@ -3,6 +3,7 @@ import { asComput, asValue, callee } from "#src/parse/slots.ts";
 import type { Cursor } from "#src/parse/cursor.ts";
 import type { Token } from "#src/parse/lexer.ts";
 import { TypeParser } from "#src/parse/type-parser.ts";
+import { describeCapability } from "#src/types/describe.ts";
 import { isValue } from "#src/syntax.ts";
 import { parsePattern } from "#src/parse/pattern.ts";
 
@@ -179,15 +180,14 @@ class ExpressionParser {
 
   private capabilityArguments(): readonly CapabilityArgument[] {
     return this.cursor.delimited("{", "}", () => {
-      const name = this.cursor.identifier();
+      const name = this.types.capabilityInstance();
       this.cursor.take(":");
-      return { name: name.text, capability: this.capabilityVariable().text, loc: name.loc };
+      return { name: describeCapability(name), capability: this.capabilityVariable(), loc: name.loc };
     });
   }
-
   // Braces group a capability variable as they group any term, so printed LTIR parses back.
-  private capabilityVariable(): Token {
-    if (!this.cursor.at("{")) {return this.cursor.identifier();}
+  private capabilityVariable(): string {
+    if (!this.cursor.at("{")) { return describeCapability(this.types.capabilityInstance()); }
     this.cursor.take("{");
     const capability = this.capabilityVariable();
     this.cursor.take("}");
@@ -275,7 +275,7 @@ class ExpressionParser {
     const start = this.cursor.take("perform");
     const capability = this.types.capabilityInstance();
     const tag = this.cursor.tag();
-    return { kind: "perform", ...capability, tag: tag.text, arguments: this.arguments("an operation argument"), loc: start.loc };
+    return { kind: "perform", ...capability, tag: tag.text, ...(this.cursor.at("{") ? { capabilityArguments: this.capabilityArguments() } : {}), arguments: this.arguments("an operation argument"), loc: start.loc };
   }
 
   private atom(token: Token): Value | Comput {

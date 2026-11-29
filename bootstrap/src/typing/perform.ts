@@ -5,7 +5,7 @@ import { capabilityKey, instantiate, normalize } from "#src/types/normalize.ts";
 import { checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
 import { requireAbortPath, requireNonAbortingArguments } from "#src/typing/clause.ts";
-import { capabilityEffect } from "#src/effects/reference.ts";
+import { callCapabilities } from "#src/typing/call-capabilities.ts";
 import { capabilityOperations } from "#src/types/validate.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -19,10 +19,11 @@ interface Performed {
 }
 
 const performedCapability = (expression: Of<"perform">, context: CheckContext, environment: Environment): Performed => {
-  const variable = context.capabilities.get(expression.capability);
+  const name = describeCapability(expression);
+  const variable = context.capabilities.get(name) ?? context.capabilities.get(expression.capability);
   // The shorthand variable `Log` of an unnamed `{Log}` is the cap by its identity: written with type arguments, or while the effect set still holds it, it is the direct perform.
-  const shorthand = variable !== undefined && variable.capability === expression.capability && (expression.args !== undefined || context.effects.has(capabilityKey(environment.aliases, variable)));
-  if (variable !== undefined && !shorthand && expression.args !== undefined) {
+  const shorthand = variable !== undefined && describeCapability(variable) === name && context.effects.has(capabilityKey(environment.aliases, variable));
+  if (variable !== undefined && describeCapability(variable) !== name && expression.args !== undefined) {
     fail(expression.loc, `capability variable '${expression.capability}' already names its cap instance; perform through it without type arguments`);
   }
   const instance = shorthand ? expression : variable ?? expression;
@@ -45,20 +46,21 @@ const operationType = (expression: Of<"perform">, performed: Performed, scene: {
 const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, checker) => {
   const performed = performedCapability(expression, context, checker.environment);
   const { capability } = performed;
-  const used = performed.viaVariable ? noDemand : demandCapability(context, { ...capabilityEffect(performed.instance), loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
+  const used = performed.viaVariable ? noDemand : demandCapability(context, { kind: "capability", ...performed.instance, loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
   const operation = operationType(expression, performed, { environment: checker.environment, context });
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: operation.parameters, loc: expression.loc }, checker);
   requireNonAbortingArguments({ target: expression.capability, operation: `${capability}\`${expression.tag}`, aborts: operation.aborts, types: typedArguments.term.map(({ type }) => type), loc: expression.loc }, context, checker.environment);
-  const owed = requireEffects(operation.effects, context, expression.loc);
+  const capabilities = callCapabilities({ ...expression, capabilityArguments: expression.capabilityArguments ?? [] }, operation.effects, context);
+  const owed = requireEffects(capabilities.required, context, expression.loc);
   checkArguments(checker.environment, typedArguments.term, { parameters: operation.parameters, loc: expression.loc });
   return {
     term: {
       ...expression,
       // A perform by a variable finds its bundle in the with body's own locals; inside a handler clause it has none, so it carries the evidence by cap key like any other perform.
-      evidence: resolve(context, performed.viaVariable ? expression.capability : capabilityKey(checker.environment.aliases, performed.instance)),
+      evidence: resolve(context, performed.viaVariable ? describeCapability(expression) : capabilityKey(checker.environment.aliases, performed.instance)),
       arguments: typedArguments.term,
       operationEffects: operation.effects,
-      operationEvidence: demandEvidence(context, operationDemands(checker.environment.capabilities, { instance: performed.instance, tag: expression.tag })),
+      operationEvidence: demandEvidence(capabilities.context, operationDemands(checker.environment.capabilities, { instance: performed.instance, tag: expression.tag })),
       mayAbort: true,
       type: operation.result,
     },

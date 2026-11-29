@@ -1,5 +1,9 @@
 import type { EffectReference, Pattern } from "#src/syntax.ts";
-import type { TypedBundleEntry, TypedComput } from "#src/typing/typed.ts";
+import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration } from "#src/typing/typed.ts";
+import { capabilityKey } from "#src/types/normalize.ts";
+import { describeCapability } from "#src/types/describe.ts";
+import { integerRanges } from "#src/types/integers.ts";
+import { integerRuntime } from "#runtime/io.ts";
 
 // How emitted JavaScript represents LTIR's runtime structures: pattern tests on values, and the catch that ends a with on its own abort.
 
@@ -7,6 +11,24 @@ import type { TypedBundleEntry, TypedComput } from "#src/typing/typed.ts";
 interface AbortCatch { readonly token: string; readonly caught: string }
 
 const capabilityNames = (effects: readonly EffectReference[]): string[] => effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]);
+
+// Bind unnamed requirements as values before a nested function replaces the capabilities parameter.
+const functionSignature = (shape: Readonly<Pick<TypedFunctionDeclaration, "effects" | "parameters" | "evidenceKeys">>, outer: Readonly<ReadonlyMap<string, string>>, fresh: (prefix: string) => string): { readonly parameters: readonly string[]; readonly environment: ReadonlyMap<string, string>; readonly setup: string } => {
+  const capabilities = fresh("capabilities");
+  const named = capabilityNames(shape.effects).map((name): readonly [string, string] => [name, fresh("capability")]);
+  const values = shape.parameters.map(({ name }): readonly [string, string] => [name, fresh("value")]);
+  const unnamed = shape.effects.filter((effect) => effect.name === undefined);
+  const evidence = shape.evidenceKeys.map((key, index) => {
+    const effect = unnamed.at(index);
+    if (effect === undefined) {throw new Error("internal error: requirement evidence has no effect");}
+    return [key, describeCapability(effect), fresh("evidence")] as const;
+  });
+  return {
+    parameters: [capabilities, ...named.map(([, emitted]) => emitted), ...values.map(([, emitted]) => emitted)],
+    environment: new Map([...outer, ["$capabilities", capabilities], ...evidence.flatMap(([key, name, value]): readonly (readonly [string, string])[] => [[key, value], [name, value]]), ...named, ...values]),
+    setup: evidence.map(([key, , value]) => `const ${value} = (${capabilities}())[${JSON.stringify(key)}];`).join(" "),
+  };
+};
 
 // A handler clause takes its named requirements from its with, as evidence, so they are not parameters of its function.
 const clauseFunction = (clause: TypedComput): TypedComput => clause.kind === "function" ? { ...clause, effects: clause.effects.filter((effect) => effect.name === undefined) } : clause;
@@ -39,5 +61,22 @@ const clauseAdapter = (entry: TypedBundleEntry, { required, clause, names }: Cla
   return `((${operation}) => (${performer}, ...${operands}) => ${operation}(() => ({${sources.join(", ")}}), ...${operands}))(${clause})`;
 };
 
-export { capabilityNames, clauseAdapter, clauseFunction, handlerCatch, patternCondition, performedEvidence };
+export { capabilityNames, clauseAdapter, clauseFunction, functionSignature, handlerCatch, patternCondition, performedEvidence };
 export type { AbortCatch };
+
+export const integerLiteral = (node: Extract<TypedComput, { readonly kind: "return" }>["value"]): string | undefined => {
+  if (node.kind !== "assertValue" || node.type.kind !== "name" || !integerRanges.has(node.type.name) || node.value.kind !== "tag" || !/^-?\d+$/u.test(node.value.value)) { return undefined; }
+  return node.type.name.endsWith("64") ? `${node.value.value}n` : node.value.value;
+};
+
+export const integerEntry = (main: TypedFunctionDeclaration | undefined, emitted: string, entry: string): string => {
+  const instances = main?.effects.flatMap((effect): readonly (readonly [string, string, string])[] => {
+    const type = effect.args?.[0];
+    const range = type?.kind === "name" ? integerRanges.get(type.name) : undefined;
+    return effect.capability === "Add" && range !== undefined ? [[capabilityKey(new Map(), effect), String(range[0]), String(range[1])]] : [];
+  }) ?? [];
+  if (main === undefined || (instances.length === 0 && !main.effects.some((effect) => effect.capability === "Trap"))) { return ""; }
+  const runtimeKeys = new Set(["Trap", ...instances.map(([key]) => key)]);
+  const named = main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `runtime[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()");
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}); return ${emitted}(() => ({ ...capabilities(), ...runtime }), ${[...named, "...args"].join(", ")}); };`;
+};

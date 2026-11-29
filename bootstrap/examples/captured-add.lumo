@@ -1,0 +1,5 @@
+enum Cb { .mk(box fn (i32) -> i32) }
+fn inc(): Cb = Cb.mk(fn (x: i32): i32 = x + 1)
+fn same(): Cb = Cb.mk(fn (x: i32): i32 = x)
+fn run(c: Cb, v: i32): i32 = match c { Cb.mk(f) => f(v) }
+fn main(): i32 = run(inc(), 41)

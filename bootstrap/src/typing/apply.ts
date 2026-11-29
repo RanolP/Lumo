@@ -66,7 +66,7 @@ const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker)
   checkArguments(checker.environment, typedArguments.term, { parameters: declared.parameters, loc: expression.loc });
   requireAbortingCall(context, checker.environment, { aborts: declared.aborts, held: heldThunk(callee.term), arguments: typedArguments.term.map(({ type }) => type), effects: declared.effects, capabilityArguments: expression.capabilityArguments, loc: expression.loc });
   return {
-    term: { ...expression, callee: callee.term, capabilityArguments: capabilities.named, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context, environment: checker.environment }).map((entry) => capabilities.hand(entry)), mayAbort: declared.effects.length > 0, type: declared.result },
+    term: { ...expression, callee: callee.term, capabilityArguments: capabilities.arguments, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context: capabilities.context, environment: checker.environment }), mayAbort: declared.effects.length > 0, type: declared.result },
     demand: combineDemands([callee.demand, typedArguments.demand, owed]),
   };
 };

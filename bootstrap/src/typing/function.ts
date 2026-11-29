@@ -26,9 +26,10 @@ const validateSignature = (environment: Environment, shape: FunctionShape, types
   if (!isComputation(environment.aliases, shape.result)) {fail(shape.result.loc, "a function result must be a computation type");}
 };
 
-// A function body sees the enclosing values, and the enclosing aborts and capability variables only as a handler clause.
+// A thunk-local function captures enclosing capability variables; only a handler clause inherits abort permission.
 const functionContext = (expression: Of<"function">, context: CheckContext, types: TypeVariables): CheckContext => {
   const own = capabilityMap(expression.effects);
+  const effects = effectSet(context.aliases, expression.effects);
   const received = receivedValues(expression.parameters, context);
   return {
     ...context,
@@ -42,9 +43,9 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
     aborts: context.aborts,
     allowFunctionAbort: false,
     boundaries: context.allowFunctionAbort ? context.boundaries : [...context.boundaries, { marked: expression.aborts, name: "lambda", clause: false }],
-    effects: effectSet(context.aliases, expression.effects),
-    capabilities: context.allowFunctionAbort ? new Map([...context.capabilities, ...own]) : own,
-    evidence: new Map(),
+    effects,
+    capabilities: context.allowFunctionAbort || context.thunkBody === expression ? new Map([...context.capabilities, ...own]) : own,
+    evidence: context.allowFunctionAbort || context.thunkBody === expression ? new Map([...context.evidence].filter(([key]: readonly [string, string]) => !own.has(key) && !effects.has(key))) : new Map(),
   };
 };
 

@@ -1,3 +1,4 @@
+import type { IntegerOptions } from "#src/lumo/config.ts";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
@@ -5,8 +6,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
 
-const runMain = async (source: string, moduleName: string): Promise<unknown> => {
-  const code = emit(toLtir(source, "lumo", moduleName));
+const runMain = async (source: string, moduleName: string, options: IntegerOptions = {}): Promise<unknown> => {
+  const code = emit(toLtir(source, "lumo", { ...options, moduleName }));
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   if (module === undefined) {throw new Error("the emitted program does not export main");}
   return module.main(() => ({}));
@@ -27,3 +28,76 @@ await test("Lumo: the example's enum computation returns the variant it matches 
 await test("Lumo: a type error carries its line and column", () => {
   assert.throws(() => toLtir("enum C { .a }\nfn f(): C = ()\n", "lumo"), { message: /^2:13: /u });
 });
+
+await test("Lumo: integer-add calls add1 and returns 42 on TS", async () => {
+  const source = await readFile(new URL("../examples/integer-add.lumo", import.meta.url), "utf8");
+  const expected = 42;
+  assert.equal(await runMain(source, "integer-add"), expected);
+});
+
+await test("Lumo: boxed pure and adding callbacks share a type and retain captured capabilities", async () => {
+  const source = await readFile(new URL("../examples/captured-add.lumo", import.meta.url), "utf8");
+  const incremented = 42;
+  const unchanged = 41;
+  assert.equal(await runMain(source, "captured-add"), incremented);
+  assert.equal(await runMain(source.replace("run(inc(), 41)", "run(same(), 41)"), "captured-same"), unchanged);
+});
+
+await test("Lumo: i32 overflow traps instead of wrapping on TS", async () => {
+  await assert.rejects(runMain("fn main(): i32 = 2147483647 + 1", "overflow"), /lumo: integer overflow/u);
+});
+
+await test("Lumo: addition runs for every concrete integer type on TS", async () => {
+  const expected = 42;
+  await Promise.all(["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"].map(async (type) => {
+    const result = await runMain(`fn main(): ${type} = 41${type} + 1${type}`, `add-${type}`);
+    assert.equal(result, /64$|size$/u.test(type) ? BigInt(expected) : expected);
+  }));
+});
+
+await test("Lumo: boxing a global adding function captures its runtime requirements", async () => {
+  const source = await readFile(new URL("../examples/captured-add.lumo", import.meta.url), "utf8");
+  const global = `fn add1(x: i32): i32 = x + 1 ${source.replace("fn (x: i32): i32 = x + 1", "add1")}`;
+  const expected = 42;
+  assert.equal(await runMain(global, "captured-global"), expected);
+  assert.equal(await runMain("fn add1(x: i32): i32 = x + 1 fn main(): i32 = { let f: box fn (i32) -> i32 = add1; f(41) }", "boxed-let"), expected);
+  assert.equal(await runMain("fn add1(x: i32): i32 = x + 1 fn save(): box fn (i32) -> i32 = add1 fn main(): i32 = save()(41)", "boxed-result"), expected);
+});
+
+await test("Lumo: configured 32-bit size integers run as numbers and trap at their boundary", async () => {
+  const pointerWidth = 32;
+  const expected = 42;
+  assert.equal(await runMain("fn main(): usize = 41 + 1", "usize32", { pointerWidth }), expected);
+  await assert.rejects(runMain("fn main(): usize = 4294967295 + 1", "usize32-overflow", { pointerWidth }), /lumo: integer overflow/u);
+});
+
+await test("Lumo: large integer literals remain exact and overflow traps for u64", async () => {
+  const expected = 18_446_744_073_709_551_615n;
+  assert.equal(await runMain("fn main(): u64 = 18446744073709551614u64 + 1", "u64-exact"), expected);
+  await assert.rejects(runMain("fn main(): u64 = 18446744073709551615u64 + 1", "u64-overflow"), /lumo: integer overflow/u);
+  const separated = 42;
+  assert.equal(await runMain("fn main(): i32 = 0_041i32 + 1", "integer-spelling"), separated);
+});
+
+await test("Lumo: captured runtime capabilities avoid source value and global names", async () => {
+  const source = "fn runtimeTrap(): i32 = 0 fn make(runtimeTrap$: i32): box fn (i32) -> i32 = fn (runtimeAddi32i32i32: i32): i32 = runtimeAddi32i32i32 + runtimeTrap$ fn main(): i32 = make(1)(41)";
+  const expected = 42;
+  assert.equal(await runMain(source, "runtime-name-capture"), expected);
+});
+
+const callbackEnum = "enum Cb { .mk(box fn (i32) -> i32) }";
+const capabilityRegressions = [
+  ["named requirements serve addition before closure creation", "fn inc(): Cb = { let z = 0 + 1; Cb.mk(fn (x: i32): i32 = x + z) } fn main(): i32 = match inc() { Cb.mk(f) => f(41) }"],
+  ["named requirements serve calls before closure creation", "fn add1(x: i32): i32 = x + 1 fn inc(): Cb = { let z = add1(0); Cb.mk(fn (x: i32): i32 = x + z) } fn main(): i32 = match inc() { Cb.mk(f) => f(41) }"],
+  ["an unboxed adding closure receives the caller's runtime instances", "fn apply(f: fn (i32) -> i32, x: i32): i32 = f(x) fn main(): i32 = apply(fn (y: i32): i32 = y + 1, 41)"],
+  ["a boxed closure keeps two captured Add instances distinct", "fn inc(): Cb = Cb.mk(fn (x: i32): i32 = { let c = 1i64 + 1i64; x + 1 }) fn main(): i32 = match inc() { Cb.mk(f) => f(41) }"],
+  ["a boxed closure calls a captured boxed parameter", "fn ap(g: box fn (i32) -> i32): Cb = Cb.mk(fn (x: i32): i32 = g(x)) fn main(): i32 = match ap(fn (y: i32): i32 = y + 1) { Cb.mk(f) => f(41) }"],
+  ["a boxed closure hands both Add instances to a two-width callee", "fn two(a: i32, b: i64): i32 = { let c = b + 1; a + 1 } fn inc(): Cb = Cb.mk(fn (x: i32): i32 = two(x, 1i64)) fn main(): i32 = match inc() { Cb.mk(f) => f(41) }"],
+] satisfies readonly (readonly [string, string])[];
+
+await Promise.all(capabilityRegressions.map(async ([name, source]: readonly [string, string]) => {
+  await test(`Lumo: ${name}`, async () => {
+    const expected = 42;
+    assert.equal(await runMain(`${callbackEnum} ${source}`, name), expected);
+  });
+}));

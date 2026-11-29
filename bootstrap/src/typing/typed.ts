@@ -43,7 +43,7 @@ export interface TypedHandlerCapability extends CapabilityInstance {
 // `evidence` names the installed instance the variable stands for.
 export type TypedWithCapability = WithCapability & { readonly evidence: string };
 
-export type TypedCapabilityArgument = CapabilityArgument & { readonly evidence: string };
+export type TypedCapabilityArgument = CapabilityArgument & { readonly evidence: string; readonly parameter: boolean };
 
 // The handler's instances each get an evidence id, and the evidence ids of the effects its clauses require are listed in order.
 export interface TypedWithHandler extends Node {

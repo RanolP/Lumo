@@ -76,7 +76,7 @@ export const CaptureAnalysis = class {
         const local = new Set([...bound, ...patternBindings(arm.pattern)]);
         return CaptureAnalysis.references(arm.body, local).filter((binding) => !local.has(binding));
       })]),
-      add: (node) => fail(node.loc, "add lowering is not yet supported"),
+      add: (node) => merge([CaptureAnalysis.references(node.left, bound), CaptureAnalysis.references(node.right, bound)]),
     };
     return dispatch(expression, cases);
   }
@@ -95,7 +95,7 @@ export const CaptureAnalysis = class {
         const subject = this.expression(node.subject, scope);
         return merge(node.arms.map((arm) => this.expression(arm.body, new Map([...scope, ...patternBindings(arm.pattern).map((binding): [Binding, readonly Binding[]] => [binding, subject])]))));
       },
-      add: (node) => fail(node.loc, "add lowering is not yet supported"),
+      add: (node) => merge([this.expression(node.left, scope), this.expression(node.right, scope)]),
     };
     return dispatch(expression, cases);
   }

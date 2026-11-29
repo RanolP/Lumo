@@ -3,6 +3,7 @@ import { check } from "#src/typing/program.ts";
 import { effectKey } from "#src/types/equivalence.ts";
 import { parse } from "#src/parse.ts";
 import { readFile } from "node:fs/promises";
+import { run } from "./program.ts";
 import { test } from "node:test";
 
 await test("check accepts aliases, mu roll/unroll, bundles, and mutual top-level recursion", async () => {
@@ -57,11 +58,27 @@ await test("a thunk body may perform a captured capability before producing a fu
   assert.doesNotThrow(() => { check(parse(source)); });
 });
 
-// Regression: a function whose call performs Fail passed where only the force may use Fail; the call has no Fail and would leak the effect.
-await test("an effectful function is rejected where the thunk's function type is pure", () => {
+// A direct thunk function captures enclosing capability variables, while its own requirements remain in its type.
+await test("a thunk function captures outer capabilities but retains its own requirements", async () => {
   const declarations = "cap Fail { `fail`: fn () -> return String } fn use(f: thunk fn () -> return ()): return () := let _ = drop f in return () ";
   assert.throws(() => { check(parse(`${declarations}fn main (): return () := use(thunk { fn {l: Fail} (): return () := let x = perform l\`fail\`() in let _ = drop x in return () })`)); }, /type mismatch/u);
-  assert.throws(() => { check(parse(`${declarations}fn main {Fail} (): return () := use(thunk { fn (): return () := let x = perform Fail\`fail\`() in let _ = drop x in return () })`)); }, /capability 'Fail' is not available/u);
+  let calls = 0;
+  const source = "cap Log { `log`: fn () -> return () } fn main {Log} (): return () := let f = return thunk { fn (): return () := perform Log`log`() } in {force f}()";
+  await run(source, () => ({ Log: { log: (): readonly [] => { calls += 1; return []; } } }));
+  assert.equal(calls, 1);
+});
+
+await test("a thunk function captures an unnamed Add instance and its explicit Trap argument", async () => {
+  const source = "cap Trap { `trap`: fn () -> return ! } cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O } fn main {Add[i32, i32, i32], t: Trap} (): return i32 := let f = return thunk {fn (x: i32): return i32 := perform Add[i32, i32, i32]`trapping_add` {Trap: t}(x, {`1`}: i32)} in {force f}({`41`}: i32)";
+  const expected = 42;
+  assert.equal(await run(source, () => ({})), expected);
+});
+
+await test("a handler clause captures an enclosing unnamed requirement at creation", async () => {
+  let calls = 0;
+  const source = "cap Log { `log`: fn () -> return () } cap Run { `run`: fn () -> return () } fn main {Log} (): return () := with {{r: Run} = handler[()] { Run {`run`: fn (): return () := perform Log`log`()} }} in perform r`run`()";
+  await run(source, () => ({ Log: { log: (): readonly [] => { calls += 1; return []; } } }));
+  assert.equal(calls, 1);
 });
 
 // Regression: effect sets were keyed in written order, so a polymorphic {B, A} function did not equal {A, B}.

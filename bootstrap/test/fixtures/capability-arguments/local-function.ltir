@@ -1,0 +1,3 @@
+cap Log { `log`: fn () -> return () }
+fn bad {log: Log} (): return () :=
+  {fn (): return () := perform log`log`()}()

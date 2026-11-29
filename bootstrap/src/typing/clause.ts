@@ -2,8 +2,8 @@ import type { CapabilityArgument, Comput, EffectReference, Loc, Type, Value } fr
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import { abortsOf, capturesOf } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
+import { describe, describeCapability } from "#src/types/describe.ts";
 import type { Site } from "#src/typing/elaboration.ts";
-import { describe } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { nextScope } from "#src/typing/parameters.ts";
 
@@ -108,6 +108,6 @@ export const requireAbortingCall = (context: CheckContext, environment: Environm
   if (!scene.aborts) {return;}
   const held = scene.held === undefined ? [] : capturesOf(context.aliases, scene.held);
   const argumentsHeld = scene.arguments.filter((type) => abortsIn(type, context, environment)).flatMap((type) => capturesOf(context.aliases, type));
-  const effects = scene.effects.filter(({ capability }) => capabilityAborts(environment, capability)).map((effect) => scene.capabilityArguments.find(({ name }) => name === (effect.name ?? effect.capability))?.capability ?? effect.name ?? effect.capability);
+  const effects = scene.effects.filter(({ capability }) => capabilityAborts(environment, capability)).map((effect) => scene.capabilityArguments.find(({ name }) => name === (effect.name ?? describeCapability(effect)))?.capability ?? effect.name ?? describeCapability(effect));
   requireAbortPath(context, [...held, ...argumentsHeld, ...effects], { loc: scene.loc, action: "calls an fn! function" });
 };

@@ -1,5 +1,6 @@
 import { check, checkLmir } from "#src/typing/program.ts";
 import { parse, parseLmir } from "./parse.ts";
+import type { IntegerOptions } from "#src/lumo/config.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { annotateAbortOwed } from "#src/lowering/abort-cleanup.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
@@ -16,12 +17,12 @@ export type Dialect = "ltir" | "lmir" | "lumo";
  * Parses, checks, and for LMIR lowers, re-checks and annotates what each abort owes.
  * @param {string} source The program text.
  * @param {Dialect} dialect Which language the text is written in.
- * @param {string} moduleName The module name Lumo tags use; the CLI passes the file's basename.
+ * @param {IntegerOptions} options Lumo integer options and the module name used in variant tags.
  * @returns {TypedProgram} The checked LTIR program.
  */
-export const toLtir = (source: string, dialect: Dialect, moduleName = defaultModuleName): TypedProgram => {
+export const toLtir = (source: string, dialect: Dialect, options: IntegerOptions & { readonly moduleName?: string } = {}): TypedProgram => {
   if (dialect === "ltir") {return annotateAbortOwed(check(parse(source)));}
-  const program = dialect === "lumo" ? lowerModule(elaborate(parseLumo(source), { defaultInteger: { kind: "integer", name: "i32" } }), moduleName) : parseLmir(source);
+  const program = dialect === "lumo" ? lowerModule(elaborate(parseLumo(source), { defaultInteger: options.defaultInteger ?? { kind: "integer", name: "i32" } }), options.moduleName ?? defaultModuleName, options) : parseLmir(source);
   const lowered = lower(checkLmir(program));
   return annotateAbortOwed(check(lowered));
 };

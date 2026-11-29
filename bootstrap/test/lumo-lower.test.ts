@@ -1,6 +1,7 @@
 import { check, checkLmir } from "#src/typing/program.ts";
 import type { Program } from "#src/syntax.ts";
 import assert from "node:assert/strict";
+import { effectKey } from "#src/types/equivalence.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { lower as lowerLmir } from "#src/lowering/lower.ts";
 import { lowerModule } from "#src/lumo/lowering/declarations.ts";
@@ -8,6 +9,8 @@ import { parse } from "#src/lumo/parse.ts";
 import { print } from "#src/print.ts";
 import { test } from "node:test";
 
+const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Trap";
+const runtimeDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }\n\n";
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
   const program = lowerModule(elaborate(parse(source), { defaultInteger: { kind: "integer", name: "i32" } }), moduleName);
@@ -84,7 +87,7 @@ await test("Lumo lowering: register thunks a callback and forces the boxed calle
 });
 
 await test("Lumo lowering: apply passes an unboxed global callback and calls it directly", () => {
-  assert.equal(print(lower("fn apply(xs: (), cb: fn (()) -> ()) = cb(xs) fn double(x: ()) = x fn main() = apply((), double)")), "fn apply (xs: (), cb: fn (()) -> return ()): return () :=\n  cb({ xs })\n\nfn double (x: ()): return () :=\n  return { x }\n\nfn main (): return () :=\n  apply({ () }, { double })\n");
+  assert.equal(print(lower("fn apply(xs: (), cb: fn (()) -> ()) = cb(xs) fn double(x: ()) = x fn main() = apply((), double)")), `${runtimeDeclarations}fn apply {${runtimeSet}} (xs: (), cb: fn {${runtimeSet}} (()) -> return ()): return () :=\n  cb({ xs })\n\nfn double (x: ()): return () :=\n  return { x }\n\nfn main {${runtimeSet}} (): return () :=\n  apply({ () }, { double })\n`);
 });
 
 await test("Lumo lowering: nested calls sequence with a fresh temporary", () => {
@@ -112,7 +115,7 @@ await test("Lumo lowering: a constructed match subject is named before matching"
 });
 
 await test("Lumo lowering: boxed callbacks pass unchanged to computation parameters", () => {
-  assert.equal(print(lower("fn apply(cb: fn () -> ()) = cb() fn forward(cb: box fn () -> ()) = apply(cb)")), "fn apply (cb: fn () -> return ()): return () :=\n  cb()\n\nfn forward[c: capture] (cb: thunk fn () -> return () at {c}): return () :=\n  apply({ cb })\n");
+  assert.equal(print(lower("fn apply(cb: fn () -> ()) = cb() fn forward(cb: box fn () -> ()) = apply(cb)")), `${runtimeDeclarations}fn apply {${runtimeSet}} (cb: fn {${runtimeSet}} () -> return ()): return () :=\n  cb()\n\nfn forward[c: capture] {${runtimeSet}} (cb: thunk fn () -> return () at {c}): return () :=\n  apply({ cb })\n`);
 });
 
 await test("Lumo lowering: mutual enums nest mu and accept separately constructed fields", () => {
@@ -123,9 +126,9 @@ await test("Lumo lowering: blocks and matches sequence in value argument slots",
   assert.equal(print(lower("enum Token { .token } fn f(x: ()) = x fn use(v: Token) = f({ let x = (); match v { Token.token => x } })")), "type Token = `m#Token.token`\n\nfn f (x: ()): return () :=\n  return { x }\n\nfn use (v: Token): return () :=\n  let t = let x = return { () } in { v } match { case `m#Token.token` => return { x } } in f({ t })\n");
 });
 
-await test("Lumo lowering: integers and addition retain clear unsupported diagnostics", () => {
-  assert.throws(() => lower("fn integer(): i32 = 1"), /integer is not yet supported/u);
-  assert.throws(() => lower("fn add(x: i32, y: i32): i32 = x + y"), /add.*not yet supported/u);
+await test("Lumo lowering: integer addition and its caller require Add and Trap", () => {
+  const source = "fn add1(a: i32): i32 = a + 1 fn main(): i32 = add1(41)";
+  assert.equal(print(lower(source)), `${runtimeDeclarations}fn add1 {Add[i32, i32, i32], Trap} (a: i32): return i32 :=\n  perform Add[i32, i32, i32]\`trapping_add\`({ a }, { { \`1\` } : i32 })\n\nfn main {Add[i32, i32, i32], Trap} (): return i32 :=\n  add1({ { \`41\` } : i32 })\n`);
 });
 
 await test("Lumo lowering: named construction preserves source evaluation order and positional layout", () => {
@@ -171,4 +174,44 @@ await test("Lumo lowering: nested recursive construction inherits its slot captu
 
 await test("Lumo lowering: recursive construction rejects fields with different capture sets", () => {
   assert.throws(() => lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`), /building a recursive enum value from fields with different capture sets is not yet supported/u);
+});
+
+await test("Lumo lowering: computation parameters require eight distinct Adds and Trap", () => {
+  const program = lower("fn apply(f: fn (i32) -> i32, x: i32): i32 = f(x)");
+  assert.ok(print(program).includes(`fn apply {${runtimeSet}}`));
+  const apply = program.declarations.find((declaration) => declaration.kind === "functionDeclaration");
+  assert.equal(apply?.kind, "functionDeclaration");
+  const expectedEffects = 9;
+  assert.equal(apply.effects.length, expectedEffects);
+  const parameter = apply.parameters[0].type;
+  assert.equal(parameter.kind, "function");
+  assert.equal(effectKey(parameter.effects), effectKey(apply.effects));
+});
+
+await test("Lumo lowering: recursive callers reach the integer effect fixpoint without widening unrelated functions", () => {
+  const program = lower("fn first(x: i32): i32 = second(x) fn second(x: i32): i32 = { let y = x + 1; first(y) } fn pure(): i32 = 0");
+  const functions = program.declarations.filter((declaration) => declaration.kind === "functionDeclaration");
+  const first = functions.find((fn) => fn.name === "first");
+  const second = functions.find((fn) => fn.name === "second");
+  assert.equal(effectKey(first?.effects ?? []), effectKey(second?.effects ?? []));
+  assert.match(print(program), /fn first \{Add\[i32, i32, i32\], Trap\}/u);
+  assert.deepEqual(functions.find((fn) => fn.name === "pure")?.effects, []);
+});
+
+await test("Lumo lowering: pointer width maps size types and keeps runtime requirements deduplicated", () => {
+  const pointerWidth = 32;
+  const module = elaborate(parse("fn add(x: usize): usize = x + 1 fn apply(f: fn (isize) -> isize, x: isize): isize = f(x)"), { defaultInteger: { kind: "integer", name: "i32" } });
+  const program = lowerModule(module, "m", { pointerWidth });
+  assert.doesNotThrow(() => check(lowerLmir(checkLmir(program))));
+  const printed = print(program);
+  assert.match(printed, /fn add \{Add\[u32, u32, u32\], Trap\} \(x: u32\): return u32/u);
+  assert.ok(printed.includes(`fn apply {${runtimeSet}}`));
+  assert.match(printed, /f: fn \{[^}]+\} \(i32\) -> return i32/u);
+});
+
+await test("Lumo lowering: an unused computation parameter still declares its type's runtime capabilities", () => {
+  const program = lower("fn ignore(f: fn (i32) -> i32) = ()");
+  assert.ok(print(program).startsWith(runtimeDeclarations));
+  const ignored = program.declarations.find((declaration) => declaration.kind === "functionDeclaration");
+  assert.deepEqual(ignored?.effects, []);
 });

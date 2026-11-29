@@ -78,7 +78,7 @@ const main = async (): Promise<void> => {
   const request = validate(readInvocation(process.argv));
   const source = await readFile(path.resolve(request.file), "utf8");
   const moduleName = path.basename(request.file, path.extname(request.file));
-  await actions[request.command](toLtir(source, request.dialect, moduleName), request);
+  await actions[request.command](toLtir(source, request.dialect, { moduleName }), request);
 };
 
 try {

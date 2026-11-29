@@ -1,0 +1,5 @@
+cap Add[L, R, O] { `trapping_add`: fn (L, R) -> return O }
+fn add {Add[i32, i32, i32]} (x: i32): return i32 :=
+  perform Add[i32, i32, i32]`trapping_add`(x, {`1`}: i32)
+fn bad {a: Add[i64, i64, i64]} (x: i32): return i32 :=
+  add {Add[i32, i32, i32]: a}(x)

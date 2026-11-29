@@ -37,7 +37,7 @@ const argumentBindings = (names: readonly string[]): (readonly [string, string])
 
 const callOperands = (node: TermOf<"call">, scope: CScope): CallOperands => {
   const out = writer();
-  const capabilities = node.capabilityArguments.map(({ capability, evidence }) => scope.environment.get(capability) ?? out.take(evidenceValue(evidence, scope)));
+  const capabilities = node.capabilityArguments.filter(({ parameter }) => parameter).map(({ capability, evidence }) => scope.environment.get(capability) ?? out.take(evidenceValue(evidence, scope)));
   const values = node.arguments.map((argument) => out.take(scope.program.emitTerm(argument, scope)));
   return { fragment: out.fragment(), operands: [...capabilities, ...values] };
 };

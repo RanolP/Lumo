@@ -1,5 +1,6 @@
 import type { BundleEntry, Cases, Comput, Loc, MatchCase, Pattern, Value, WithEntry } from "#src/syntax.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
+import { describeCapability } from "#src/types/describe.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
 type Sort = "value" | "computation";
@@ -62,7 +63,7 @@ const patternTags = (pattern: Pattern): string[] => {
 
 const addBinders = (scope: Readonly<ReadonlySet<string>>, binders: readonly Binder[]): Set<string> => new Set([...scope, ...binders.map((binder) => binder.name)]);
 
-const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.flatMap((effect) => effect.name === undefined ? [] : [{ name: effect.name, loc: effect.loc }]), joins: [] });
+const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.map((effect) => ({ name: effect.name ?? describeCapability(effect), loc: effect.loc })), joins: [] });
 const letBody = (node: Of<"let">): ComputChild => computChild("body", node.body, { values: [{ name: node.name, loc: node.loc }], capabilities: [], joins: [] });
 const caseBody = (matchCase: MatchCase): ComputChild => computChild("case", matchCase.body, { values: patternBinders(matchCase.pattern), capabilities: [], joins: [] });
 // Every binding of a with block sees the caps and joins of the whole block, so its children share those binders; a join body also binds its parameters.
@@ -116,7 +117,7 @@ const unbound = (references: readonly Reference[], scope: Readonly<ReadonlySet<s
 // The references a node makes itself, before those of its children.
 const ownReferences = (node: Term, scope: Scope): Reference[] => {
   if (node.kind === "name") {return unbound([{ namespace: "value", name: node.name }], scope.values);}
-  if (node.kind === "perform") {return unbound([{ namespace: "capability", name: node.capability }], scope.capabilities);}
+  if (node.kind === "perform") {return unbound([{ namespace: "capability", name: describeCapability(node) }, ...(node.capabilityArguments ?? []).map((argument): Reference => ({ namespace: "capability", name: argument.capability }))], scope.capabilities);}
   return node.kind === "jump" ? unbound([{ namespace: "join", name: node.name }], scope.joins) : [];
 };
 

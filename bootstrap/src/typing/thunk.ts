@@ -50,7 +50,7 @@ const thunkType = (expression: ValueOf<"thunk">, scene: { readonly computation: 
 
 // A thunk takes its capabilities when it is made, and keeps the creation site's evidence for them: its body may use the capability variables in scope, which it captures, and the named parameters of the function it produces. It has no effect set of its own, so the body gets none from the surrounding requirement.
 const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: Checker): Elaborated<TypedValue> => {
-  const context = { ...isolated(site.context), effects: new Map() };
+  const context = { ...isolated(site.context), effects: new Map(), thunkBody: expression.body };
   const body = checker.comput(expression.body, { context, hint: undefined, tail: true });
   const captures = capturedScopes(expression, site.context);
   const computation = normalize(checker.environment.aliases, body.term.type);

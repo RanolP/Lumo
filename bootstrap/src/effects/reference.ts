@@ -1,6 +1,7 @@
 import type { CapabilityInstance, CapabilityReference, EffectReference, Loc } from "#src/syntax.ts";
 import { capabilityKey, sameEffect } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
+import { describeCapability } from "#src/types/describe.ts";
 
 // A cap instance as an unnamed effect, such as one a handler implements or a direct perform draws on.
 const capabilityEffect = (instance: CapabilityInstance, loc: Loc = instance.loc): CapabilityReference => ({ kind: "capability", capability: instance.capability, ...(instance.args === undefined ? {} : { args: instance.args }), loc });
@@ -9,7 +10,7 @@ const capabilityEffect = (instance: CapabilityInstance, loc: Loc = instance.loc)
 const effectSet = (aliases: Aliases, effects: readonly EffectReference[]): Readonly<ReadonlyMap<string, CapabilityReference>> => new Map(effects.flatMap((effect): [string, CapabilityReference][] => effect.name === undefined ? [[capabilityKey(aliases, effect), effect]] : []));
 
 // The cap instance each capability parameter stands for, by its name; the shorthand `{Log}` is `{Log: Log}`.
-const capabilityMap = (effects: readonly EffectReference[]): Readonly<ReadonlyMap<string, CapabilityInstance>> => new Map(effects.map((effect): [string, CapabilityInstance] => [effect.name ?? effect.capability, effect]).toReversed());
+const capabilityMap = (effects: readonly EffectReference[]): Readonly<ReadonlyMap<string, CapabilityInstance>> => new Map(effects.map((effect): [string, CapabilityInstance] => [effect.name ?? describeCapability(effect), effect]).toReversed());
 
 const covers = (aliases: Aliases, set: readonly EffectReference[], effect: EffectReference): boolean => set.some((candidate) => sameEffect(aliases, effect, candidate));
 

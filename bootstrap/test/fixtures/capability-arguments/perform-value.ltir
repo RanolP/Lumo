@@ -1,0 +1,3 @@
+cap Trap { `trap`: fn () -> return ! }
+cap Add { `add`: fn {Trap} () -> return () }
+fn bad {a: Add} (t: ()): return () := perform a`add` {Trap: t}()

@@ -1,0 +1,3 @@
+cap Trap { `trap`: fn () -> return ! }
+fn target (): return () := return ()
+fn bad {t: Trap} (): return () := target {Trap: t}()
