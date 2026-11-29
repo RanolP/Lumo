@@ -363,4 +363,6 @@
 
 / thunk·클로저: thunk와 클로저는 힙 셀 포인터 하나다. 셀에는 코드 포인터와 캡처를 담는다. 캡처가 없으면 refcount를 세지 않는 정적 셀을 가리키므로 할당하지 않는다.
 
-미정: bundle·handler의 표현, 큰 payload를 수동으로 박스하는 문법, value witness의 나머지 항목과 전달 방식, capability와 handler의 전달, abort 경계의 구현.
+/ bundle: bundle은 tag마다 슬롯을 고정한 C struct를 담은 셀의 포인터다. 슬롯 순서는 tag 이름 순이므로 같은 bundle 타입은 어디서나 같은 레이아웃을 가진다. #raw("b`op`")는 슬롯 접근이다. 캡처가 없으면 정적 셀을 쓴다. bundle 값이 정적으로 정해지는 자리에서는 슬롯을 거치지 않고 그 함수를 직접 부를 수 있다(정적 링킹).
+
+미정: handler의 표현, 큰 payload를 수동으로 박스하는 문법, value witness의 나머지 항목과 전달 방식, capability와 handler의 전달, abort 경계의 구현.
