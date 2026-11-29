@@ -367,4 +367,6 @@
 
 / capability 전달: `:61`의 0번 인자는 evidence struct다. 함수의 effect 집합의 요구마다 슬롯을 하나 두고, 순서는 요구 이름 순이다. 각 슬롯은 그 cap을 구현한 handler를 가리킨다. handler는 그 cap의 operation 슬롯(bundle 레이아웃)과 abort 경계 정보를 담는다. perform은 슬롯 접근으로 내린다. 부르는 쪽은 callee의 요구 순서에 맞춰 evidence struct를 만든다.
 
+/ abort 전파: abort는 Koka처럼 스레드 로컬 플래그로 전파한다. 정상 반환은 결과값 하나다. abort할 때는 플래그를 세우고, abort 값과 경계를 context에 담고, 반환한다. `fn!`·`thunk!` 호출 뒤에서만 플래그를 확인한다. 확인한 쪽은 `:20`대로 자기 프레임의 소비 의무를 drop한 뒤 반환한다. 경계인 `with`는 자기 경계의 abort이면 플래그를 내리고 그 값으로 끝난다. handler 절은 continuation을 잡지 않으므로 Koka의 `yield_extend`에 해당하는 것은 없다.
+
 미정: handler의 나머지 표현, 큰 payload를 수동으로 박스하는 문법, value witness의 나머지 항목과 전달 방식, capability와 handler의 전달, abort 경계의 구현.
