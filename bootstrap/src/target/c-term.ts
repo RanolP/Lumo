@@ -1,164 +1,133 @@
-import type { CScope, Emitted, Term, TermOf } from "#src/target/c-block.ts";
-import type { ClauseEvidence, TypedBundleEntry } from "#src/typing/typed.ts";
-import { abortResult, assigned, propagate, temporary, writer } from "#src/target/c-block.ts";
-import { bundleOf, call, evidenceValue, globalClosure, globalThunk, handout, ownedEntry, tagValue, unit } from "#src/target/c-values.ts";
-import { callOperands, closure } from "#src/target/c-function.ts";
-import { instanceKey, requiredKey } from "#src/target/c-evidence.ts";
-import { letBinding, match, withTerm } from "#src/target/c-control.ts";
-import type { Cases } from "#src/syntax.ts";
-import { dispatch } from "#src/syntax.ts";
+import type { CEmission, CScope, Emitted, LoopTarget, Term, TermOf } from "#src/target/c-block.ts";
+import { address, drop, duplicate, field, frameDrops, move, storage, unit, witness } from "#src/target/c-values.ts";
+import { aggregateCell, handler } from "#src/target/c-handler.ts";
+import { callTerm, force, perform } from "#src/target/c-call.ts";
+import { closure, globalValue } from "#src/target/c-function.ts";
+import { convert, literal } from "#src/target/c-convert.ts";
+import { letTerm, match } from "#src/target/c-control.ts";
+import { propagate, unreachable, writer } from "#src/target/c-block.ts";
+import type { CType } from "#src/target/c-types.ts";
+import { substitute } from "#src/types/substitute.ts";
+import { withTerm } from "#src/target/c-with.ts";
 
-type TermEmitter = (scope: CScope) => Emitted;
-
-const inner = (node: TermOf<"roll" | "unroll" | "return" | "assertValue" | "assertComput">): TermEmitter => (scope) => scope.program.emitTerm(node.value, scope);
-
-const name = (node: TermOf<"name">): TermEmitter => (scope) => {
-  const local = scope.environment.get(node.name);
-  if (local === undefined) {return globalThunk(node.name, scope);}
-  return scope.captured?.has(local) === true ? assigned(scope, "capture", `lumo_dup(${local})`) : { lines: [], definitions: [], value: local };
-};
-
-const tuple = (node: TermOf<"tuple">): TermEmitter => (scope) => {
+const emitName = (node: TermOf<"name">, scope: Readonly<CScope>): Emitted => {
+  const value = scope.environment.get(node.name);
+  if (value === undefined) {return globalValue(node.name, scope.program.types.lower(node.type), scope);}
   const out = writer();
-  const items = node.items.map((item, index) => out.take(index === 0 && item.kind === "tag" ? tagValue(item.value, "tag", scope) : scope.program.emitTerm(item, scope)));
-  const result = out.take(temporary(scope, "tuple"));
-  const array = scope.program.fresh("items");
-  out.line(`LumoValue ${array}[] = {${items.join(", ")}};`, `${result} = lumo_tuple(${items.length}, ${array});`);
+  return out.done(scope.captured.has(value.expression) ? duplicate(value, { scope, out }) : value);
+};
+const tupleSum = (node: TermOf<"tuple">, type: CType, scope: Readonly<CScope>): Emitted => {
+  const out = writer();
+
+    const tag = node.items.at(0);
+    const variant = type.fields.find((member) => tag?.kind === "tag" && member.tag === tag.value);
+    if (variant === undefined) {throw new Error("missing tuple sum case");}
+    const value = out.take(scope.program.emitTerm(node, scope, variant.type));
+    return out.done(convert(value, type, { scope, out }));
+
+};
+const tuple = (node: TermOf<"tuple">, scope: Readonly<CScope>): Emitted => {
+  const out = writer();
+  const type = scope.program.types.lower(node.type);
+  if (type.kind === "sum") {return tupleSum(node, type, scope);}
+  const result = storage(type, { scope, out }, "tuple");
+  for (const [index, item] of node.items.entries()) {const target = field(result, index, { scope, out }); const value = out.take(scope.program.emitTerm(item, scope, target.type)); move(target, convert(value, target.type, { scope, out }), { scope, out });}
   return out.done(result);
 };
-
-const dup = (node: TermOf<"dup">): TermEmitter => (scope) => {
+const recursive = (node: TermOf<"roll" | "unroll">, scope: Readonly<CScope>): Emitted => {
   const out = writer();
-  const value = out.take(scope.program.emitTerm(node.value, scope));
-  const result = out.take(temporary(scope, "duplicate"));
-  out.line(`${result} = lumo_dup(${value});`);
+  const type = scope.program.types.lower(node.type);
+  const payload = node.kind === "roll" && type.source.kind === "mu" ? scope.program.types.lower(substitute(type.source.body, new Map([[type.source.name, type.source]]))) : undefined;
+  const value = out.take(scope.program.emitTerm(node.value, scope, payload));
+  const result = storage(type, { scope, out }, node.kind);
+  const table = witness(node.kind === "roll" ? value.type : result.type, { scope, out });
+  out.line(node.kind === "roll" ? `${result.expression} = lumo_roll(${table}, ${address(value)});` : `lumo_unroll(${table}, ${address(result)}, ${value.expression});`);
   return out.done(result);
 };
-
-const drop = (node: TermOf<"drop">): TermEmitter => (scope) => {
+const bundle = (node: TermOf<"bundle">, scope: Readonly<CScope>): Emitted => {
   const out = writer();
-  out.line(`lumo_drop(${out.take(scope.program.emitTerm(node.value, scope))});`);
-  return out.done(out.take(unit(scope)));
+  const type = scope.program.types.lower(node.type);
+  const values = type.fields.map((member) => {const entry = node.entries.find((item) => item.tag === member.tag); if (entry === undefined) {throw new Error("missing bundle entry");} return out.take(scope.program.emitTerm(entry.value, scope));});
+  return out.done(aggregateCell(type, values, { scope, out }));
 };
+const assignJump = (node: TermOf<"jump">, target: LoopTarget, { scope, out }: Readonly<CEmission>): void => {
+  const values = node.arguments.map((item) => out.take(scope.program.emitTerm(item, scope)));
+  for (const [index, value] of values.entries()) {const parameter = target.parameters.at(index); if (parameter === undefined) {throw new Error("missing join parameter");} move(parameter, convert(value, parameter.type, { scope, out }), { scope, out });}
 
-const force = (node: TermOf<"force">): TermEmitter => (scope) => {
+};
+const jump = (node: TermOf<"jump">, scope: Readonly<CScope>): Emitted => {
   const out = writer();
-  const callee = out.take(scope.program.emitTerm(node.value, scope));
-  const evidence = out.take(handout(node, scope));
-  return out.done(out.take(call({ callee, operands: [], evidence: { value: evidence, fresh: evidence !== "capabilities" }, abortOwed: node.abortOwed }, scope)));
-};
-
-const callTerm = (node: TermOf<"call">): TermEmitter => (scope) => {
-  const out = writer();
-  const callee = out.take(node.callee.kind === "name" ? globalClosure(node.callee.name, scope) : scope.program.emitTerm(node.callee, scope));
-  const { fragment, operands } = callOperands(node, scope);
-  out.append(fragment);
-  const evidence = out.take(handout(node, scope));
-  return out.done(out.take(call({ callee, operands, evidence: { value: evidence, fresh: evidence !== "capabilities" }, abortOwed: node.abortOwed }, scope)));
-};
-
-const performedEvidence = (node: TermOf<"perform">): string => {
-  if (node.evidence === undefined) {throw new Error("internal error: a perform without a capability variable has no evidence");}
-  return node.evidence;
-};
-
-// A capability bound by a with or a parameter is local; any other is looked up in the capabilities the function was called with.
-const perform = (node: TermOf<"perform">): TermEmitter => (scope) => {
-  const out = writer();
-  const bundle = scope.environment.get(node.capability) ?? out.take(evidenceValue(performedEvidence(node), scope));
-  const operation = out.take(ownedEntry(bundle, node.tag, scope));
-  const operands = node.arguments.map((argument) => out.take(scope.program.emitTerm(argument, scope)));
-  const evidence = out.take(handout({ evidence: node.operationEvidence }, scope));
-  return out.done(out.take(call({ callee: operation, operands, evidence: { value: evidence, fresh: evidence !== "capabilities" }, abortOwed: node.abortOwed }, scope)));
-};
-
-const bundleAccess = (node: TermOf<"bundleAccess">): TermEmitter => (scope) => {
-  const out = writer();
-  const bundle = out.take(scope.program.emitTerm(node.bundle, scope));
-  const result = out.take(ownedEntry(bundle, node.tag, scope));
-  out.line(`lumo_drop(${bundle});`);
-  return out.done(result);
-};
-
-const bundleEntries = (entries: readonly TypedBundleEntry[], scope: CScope): Emitted => {
-  const out = writer();
-  const slots = entries.map((entry): readonly [string, string] => [entry.tag, out.take(scope.program.emitTerm(entry.value, scope))]);
-  return out.done(out.take(bundleOf(slots, scope)));
-};
-
-// The bundle key a clause's effect is drawn from: its operation's own, or the with's required slot; an effect with neither is not handed.
-const clauseSource = ({ key, operation, required = -1 }: ClauseEvidence): readonly (readonly [string, string])[] => {
-  if (operation !== undefined) {return [[key, operation]];}
-  return required < 0 ? [] : [[key, requiredKey(required)]];
-};
-
-// A clause runs on the bundle its performer hands it over the one its with resolved; each effect of its own is found under the key of the source it draws on.
-const clauseEntry = (entry: TypedBundleEntry, scope: CScope): Emitted => {
-  if (entry.value.kind !== "function") {throw new Error("internal error: a handler clause is a function");}
-  const evidenceKeys = new Map((entry.clauseEvidence ?? []).flatMap((evidence) => clauseSource(evidence)));
-  return closure({ body: entry.value.body, parameters: entry.value.parameters.map((parameter) => parameter.name), effects: entry.value.effects.filter((effect) => effect.name === undefined), evidenceKeys }, scope);
-};
-
-// A handler is a bundle of its instances, in the order its type lists them, each a bundle of its operations.
-const handler = (node: TermOf<"handler">): TermEmitter => (scope) => {
-  const out = writer();
-  const slots = node.capabilities.map(({ entries }, index): readonly [string, string] => {
-    const operations = entries.map((entry): readonly [string, string] => [entry.tag, out.take(clauseEntry(entry, scope))]);
-    return [instanceKey(index), out.take(bundleOf(operations, scope))];
-  });
-  return out.done(out.take(bundleOf(slots, scope)));
-};
-
-const letTerm = (node: TermOf<"let">): TermEmitter => (scope) => {
-  const out = writer();
-  const bound = letBinding(node, scope);
-  out.append(bound.fragment);
-  return out.done(out.take(scope.program.emitTerm(node.body, bound.scope)));
-};
-
-const jump = (node: TermOf<"jump">): TermEmitter => (scope) => {
   const target = scope.loops.get(node.name);
-  if (target === undefined) {throw new Error(`internal error: unknown join '${node.name}'`);}
-  const out = writer();
-  const operands = node.arguments.map((argument) => out.take(scope.program.emitTerm(argument, scope)));
-  const leaving = (scope.installed ?? []).slice(target.open);
-  out.line(...operands.map((operand, index) => `${target.parameters[index]} = ${operand};`), ...leaving.map((implementation) => `lumo_drop(${implementation});`), `goto ${target.label};`);
-  return out.done("0");
+  if (target === undefined) {throw new Error(`unknown C join ${node.name}`);}
+  assignJump(node, target, { scope, out });
+  for (const value of scope.installed.slice(target.open)) {drop(value, { scope, out });}
+  out.line(`goto ${target.label};`);
+  return out.done(unit({ scope, out }));
 };
-
-const abort = (node: TermOf<"abort">): TermEmitter => (scope) => {
+const asserted = (node: TermOf<"return" | "assertValue" | "assertComput" | "name">, scope: Readonly<CScope>): Emitted => {
+  const out = writer();
+  const type = scope.program.types.lower(node.type);
+  const value = node.kind === "name" ? out.take(emitName(node, scope)) : out.take(scope.program.emitTerm(node.value, scope, type));
+  return out.done(convert(value, type, { scope, out }));
+};
+const ownership = (node: TermOf<"dup" | "drop">, scope: Readonly<CScope>): Emitted => {
   const out = writer();
   const value = out.take(scope.program.emitTerm(node.value, scope));
-  out.line(`${abortResult} = LUMO_ABORT(boundary, ${value});`, propagate(scope, ""));
-  return out.done("0");
+  if (node.kind === "dup") {return out.done(duplicate(value, { scope, out }));}
+  drop(value, { scope, out });
+  return out.done(unit({ scope, out }));
 };
-
-const terms: Cases<Term, TermEmitter> = {
-  name,
-  tag: (node) => (scope) => tagValue(node.value, "string", scope),
-  tuple,
-  thunk: (node) => (scope) => closure({ body: node.body, parameters: [], effects: [], thunk: true, ...scope.evidenceKeys === undefined ? {} : { evidenceKeys: scope.evidenceKeys } }, scope),
-  roll: inner,
-  unroll: inner,
-  assertValue: inner,
-  return: inner,
-  assertComput: inner,
-  dup,
-  drop,
-  force,
-  call: callTerm,
-  perform,
-  bundleAccess,
-  bundle: (node) => (scope) => bundleEntries(node.entries, scope),
-  function: (node) => (scope) => closure({ body: node.body, parameters: node.parameters.map((parameter) => parameter.name), effects: node.effects }, scope),
-  handler,
-  let: letTerm,
-  match: (node) => (scope) => match(node, scope),
-  jump,
-  with: (node) => (scope) => withTerm(node, scope),
-  abort,
+const access = (node: TermOf<"bundleAccess">, scope: Readonly<CScope>): Emitted => {
+  const out = writer();
+  const value = out.take(scope.program.emitTerm(node.bundle, scope));
+  const index = value.type.fields.findIndex((member) => member.tag === node.tag);
+  const result = duplicate(field(value, index, { scope, out }), { scope, out });
+  drop(value, { scope, out });
+  return out.done(result);
 };
-
-const emitTerm = (node: Term, scope: CScope): Emitted => dispatch(node, terms)(scope);
-
-export { emitTerm };
+const abort = (node: TermOf<"abort">, scope: Readonly<CScope>): Emitted => {
+  const out = writer();
+  const value = out.take(scope.program.emitTerm(node.value, scope));
+  const returned = scope.abortType === undefined ? value : convert(value, scope.abortType, { scope, out });
+  out.line(`lumo_abort_set(boundary, ${address(returned)});`);
+  frameDrops({ scope, out });
+  out.line(propagate(scope));
+  return out.done(storage(scope.program.types.lower(node.type), { scope, out }));
+};
+const emittedControl = (node: TermOf<"call" | "force" | "perform" | "let" | "match" | "with" | "jump" | "abort">, scope: Readonly<CScope>): Emitted => {
+  switch (node.kind) {
+    case "call": {return callTerm(node, scope);}
+    case "force": {return force(node, scope);}
+    case "perform": {return perform(node, scope);}
+    case "let": {return letTerm(node, scope);}
+    case "match": {return match(node, scope);}
+    case "with": {return withTerm(node, scope);}
+    case "jump": {return jump(node, scope);}
+    case "abort": {return abort(node, scope);}
+    default: {return unreachable(node);}
+  }
+};
+const emitTag = (node: TermOf<"tag">, scope: Readonly<CScope>): Emitted => {
+  const out = writer();
+  return out.done(literal(node.value, scope.program.types.lower(node.type), { scope, out }));
+};
+const emitClosure = (node: TermOf<"thunk" | "function">, scope: Readonly<CScope>): Emitted => closure({ type: scope.program.types.lower(node.type), body: node.body, parameters: node.kind === "thunk" ? [] : node.parameters, thunk: node.kind === "thunk" }, scope);
+const emitProduct = (node: TermOf<"tuple" | "roll" | "unroll">, scope: Readonly<CScope>): Emitted => node.kind === "tuple" ? tuple(node, scope) : recursive(node, scope);
+const emittedValue = (node: TermOf<"name" | "tag" | "tuple" | "roll" | "unroll" | "return" | "assertValue" | "assertComput" | "dup" | "drop" | "thunk" | "function" | "bundle" | "bundleAccess" | "handler">, scope: Readonly<CScope>): Emitted => {
+  switch (node.kind) {
+    case "name": case "return": case "assertValue": case "assertComput": {return asserted(node, scope);}
+    case "tag": {return emitTag(node, scope);}
+    case "tuple": case "roll": case "unroll": {return emitProduct(node, scope);}
+    case "dup": case "drop": {return ownership(node, scope);}
+    case "thunk": case "function": {return emitClosure(node, scope);}
+    case "bundle": {return bundle(node, scope);}
+    case "bundleAccess": {return access(node, scope);}
+    case "handler": {return handler(node, scope);}
+    default: {return unreachable(node);}
+  }
+};
+export const emitTerm = (input: Term, scope: Readonly<CScope>, expected?: CType): Emitted => {
+  const node = expected === undefined ? input : { ...input, type: expected.source };
+  if (node.kind === "call" || node.kind === "force" || node.kind === "perform" || node.kind === "let" || node.kind === "match" || node.kind === "with" || node.kind === "jump" || node.kind === "abort") {return emittedControl(node, scope);}
+  return emittedValue(node, scope);
+};

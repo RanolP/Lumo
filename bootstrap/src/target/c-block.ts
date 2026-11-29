@@ -1,111 +1,64 @@
-import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
+import type { CSignature, CType, CTypes } from "#src/target/c-types.ts";
+import type { TypedComput, TypedFunctionDeclaration, TypedValue } from "#src/typing/typed.ts";
+import type { CapabilityDeclaration } from "#src/syntax.ts";
 
-type Term = TypedValue | TypedComput;
-type TermOf<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
-
-// A join point compiles to a label; a jump assigns its arguments to the parameter variables and jumps there.
-// It also records how many installed handlers were open where the join sits, which a jump from deeper inside releases on its way out.
-interface LoopTarget { readonly label: string; readonly parameters: readonly string[]; readonly open: number }
-
-// What every term of one program shares: fresh C identifiers, the number of every tag, the C name of every global function, and the term emitter itself, so the emitters of nested terms recurse through it.
-interface CProgram {
-  readonly fresh: (prefix: string) => string;
-  // Numbers a tag, or a key evidence travels under, at its first use; tagNames lists every one numbered so far, in order.
-  readonly tag: (name: string) => number;
-  readonly tagNames: () => readonly string[];
-  readonly functions: Readonly<ReadonlyMap<string, string>>;
-  readonly emitTerm: (node: Term, scope: CScope) => Emitted;
-}
-
-// Where a term is emitted: the C variable of each visible name and join, and the label an abort jumps to inside a with body.
-// Without an abort label the enclosing C function returns the abort.
-interface CScope {
-  readonly program: CProgram;
-  readonly environment: Readonly<ReadonlyMap<string, string>>;
-  readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>;
-  readonly abortLabel?: string;
-  // The installed handlers of the with blocks around the term, outermost first; a jump out of a block releases the ones it leaves.
-  readonly installed?: readonly string[];
-  // The variables a closure's code loads its captures into; the closure owns them, so a body that consumes one takes a duplicate.
-  readonly captured?: Readonly<ReadonlySet<string>>;
-  // The computation parameters the function's frame owns, which every exit from the function releases.
-  readonly frame?: readonly string[];
-  // Inside a handler clause, the key each of the clause's own effects has in the bundle it is called with, where that differs from the effect's own key.
-  readonly evidenceKeys?: Readonly<ReadonlyMap<string, string>>;
-}
-
-// C statements in order, with the top-level C functions their closures need.
-interface Fragment { readonly lines: readonly string[]; readonly definitions: readonly string[] }
-// A fragment whose statements leave the term's result in the C expression `value`.
-interface Emitted extends Fragment { readonly value: string }
-
-// Statements that bind names, and the scope in which those names are visible.
-interface Binding { readonly fragment: Fragment; readonly scope: CScope }
-
-// Collects one block's statements; each emitter owns its own writer and returns what it wrote.
-interface Writer {
-  readonly line: (...text: readonly string[]) => void;
-  readonly append: (fragment: Fragment, indent?: string) => void;
-  readonly take: (emitted: Emitted) => string;
+export type Term = TypedValue | TypedComput;
+export type TermOf<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
+export interface CValue { readonly expression: string; readonly type: CType; readonly constant?: boolean }
+export interface Emitted { readonly lines: readonly string[]; readonly value: CValue }
+export interface FunctionInfo { readonly name: string; readonly declaration: TypedFunctionDeclaration; readonly type: CType }
+export interface LoopTarget { readonly label: string; readonly parameters: readonly CValue[]; readonly open: number }
+export interface OperationInfo { readonly type: CType; readonly slot: string; readonly capture: string }
+export interface CapabilityInfo { readonly declaration: CapabilityDeclaration; readonly operations: Readonly<ReadonlyMap<string, OperationInfo>> }
+export interface CProgram {
+  readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInfo>>;
+  readonly fresh: Readonly<CTypes>["fresh"];
+  readonly types: Readonly<CTypes>;
+  readonly functions: Readonly<ReadonlyMap<string, FunctionInfo>>;
+  readonly definitions: readonly string[];
   readonly define: (...definitions: readonly string[]) => void;
-  readonly fragment: () => Fragment;
-  readonly done: (value: string) => Emitted;
+  readonly emitTerm: (node: Term, scope: Readonly<CScope>, expected?: CType) => Emitted;
 }
-
-const writer = (): Writer => {
+export interface CScope {
+  readonly program: Readonly<CProgram>;
+  readonly environment: Readonly<ReadonlyMap<string, CValue>>;
+  readonly capabilities: Readonly<ReadonlyMap<string, CValue>>;
+  readonly witnesses: Readonly<ReadonlyMap<string, string>>;
+  readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>;
+  readonly result: CType;
+  readonly boundary: string;
+  readonly abortType?: CType;
+  readonly abortLabel?: string;
+  readonly installed: readonly CValue[];
+  readonly captured: Readonly<ReadonlySet<string>>;
+  readonly frame: readonly CValue[];
+  readonly signature: CSignature;
+}
+export interface Writer {
+  readonly line: (...lines: readonly string[]) => void;
+  readonly append: (lines: readonly string[], indent?: string) => void;
+  readonly take: (emitted: Emitted) => CValue;
+  readonly done: (value: CValue) => Emitted;
+  readonly lines: readonly string[];
+}
+export const writer = (): Writer => {
   const lines: string[] = [];
-  const definitions: string[] = [];
-  const append = (fragment: Fragment, indent = ""): void => {
-    lines.push(...fragment.lines.map((line) => `${indent}${line}`));
-    definitions.push(...fragment.definitions);
-  };
   return {
-    line: (...text): void => { lines.push(...text); },
-    append,
-    take: (emitted): string => {
-      append(emitted);
-      return emitted.value;
-    },
-    define: (...text): void => { definitions.push(...text); },
-    fragment: () => ({ lines, definitions }),
-    done: (value) => ({ lines, definitions, value }),
+    lines,
+    line: (...text): void => {lines.push(...text);},
+    append: (text, indent = ""): void => {lines.push(...text.map((line) => `${indent}${line}`));},
+    take: (emitted): CValue => {lines.push(...emitted.lines); return emitted.value;},
+    done: (value) => ({ lines, value }),
   };
 };
-
-const sequence = (...fragments: readonly Fragment[]): Fragment => ({ lines: fragments.flatMap(({ lines }) => lines), definitions: fragments.flatMap(({ definitions }) => definitions) });
-
-// Every C function of the program has this signature, so any closure can be called through lumo_call.
-const functionHead = (name: string): string => `static LumoResult ${name}(LumoValue capabilities, const LumoValue *captures, size_t boundary, size_t argc, LumoValue *argv)`;
-
-// The C variable holding the abort a call or an abort term propagates.
-const abortResult = "lumo_abort_result";
-
-const tagNumber = (program: CProgram, tag: string): number => program.tag(tag);
-
-const bind = (scope: CScope, name: string, value: string): CScope => ({ ...scope, environment: new Map([...scope.environment, [name, value]]) });
-
-// A temporary is declared zeroed before it is assigned.
-const temporary = (scope: CScope, prefix: string): Emitted => {
-  const name = scope.program.fresh(prefix);
-  return { lines: [`LumoValue ${name} = 0;`], definitions: [], value: name };
+export const bind = (scope: Readonly<CScope>, name: string, value: CValue): Readonly<CScope> => ({ ...scope, environment: new Map([...scope.environment, [name, value]]) });
+export const shapeOf = (type: CType): CSignature => {
+  if (type.signature === undefined) {throw new Error(`internal error: ${type.key} has no C signature`);}
+  return type.signature;
 };
+export const resultZero = (scope: Readonly<CScope>): string => scope.result.native === undefined ? "return;" : `return (${scope.result.native}){0};`;
+export const propagate = (scope: Readonly<CScope>): string => scope.abortLabel === undefined ? resultZero(scope) : `goto ${scope.abortLabel};`;
 
-const assigned = (scope: CScope, prefix: string, initializer: string): Emitted => {
-  const declared = temporary(scope, prefix);
-  return { ...declared, lines: [...declared.lines, `${declared.value} = ${initializer};`] };
-};
+export interface CEmission { readonly scope: Readonly<CScope>; readonly out: Writer }
 
-// Releases what the function's frame owns on its way out.
-const frameDrops = (scope: CScope): string[] => (scope.frame ?? []).map((name) => `lumo_drop(${name});`);
-
-const propagate = (scope: CScope, indent: string): string => scope.abortLabel === undefined ? `${indent}${frameDrops(scope).join(" ")} return ${abortResult};` : `${indent}goto ${scope.abortLabel};`;
-
-// Releases the names an abort leaves behind on its way out.
-const dropOwed = (names: readonly string[] | undefined, scope: CScope, indent: string): string[] => (names ?? []).map((name) => {
-  const value = scope.environment.get(name);
-  if (value === undefined) {throw new Error(`internal error: unwind name '${name}' is not bound`);}
-  return `${indent}lumo_drop(${value});`;
-});
-
-export { abortResult, assigned, bind, dropOwed, frameDrops, functionHead, propagate, sequence, tagNumber, temporary, writer };
-export type { Binding, CProgram, CScope, Emitted, Fragment, LoopTarget, Term, TermOf };
+export const unreachable = (node: never): never => {throw new Error(`internal error: unhandled C term ${JSON.stringify(node)}`);};

@@ -30,11 +30,30 @@ const run = async (target: "ts" | "c", file: string): Promise<{ stdout: string; 
 const zig = await zigAvailable();
 const unlessZig = (reason: string): string | false => zig ? false : `zig is unavailable through mise; skipping ${reason}`;
 
+// Regression: widening a numeral-tag sum copied its interned tag ID instead of the numeral's integer value.
+await test("a numeral-tag sum widens to its integer value on both targets", { skip: unlessZig("C numeral-tag widening test") }, async () => {
+  await Promise.all(["tagwiden2.ltir", "tagwiden-handler.ltir"].map(async (fixture) => {
+    const file = path.resolve(root, "test", "fixtures", fixture);
+    const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+    assert.match(typescript.stdout, /^(?:done\n)+$/u);
+    assert.equal(compiled.stdout, typescript.stdout);
+    assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+  }));
+});
+
+await test("a generic capture keeps its compound witness after its factory returns", { skip: unlessZig("C generic capture test") }, async () => {
+  const compiled = await run("c", path.resolve(root, "test", "fixtures", "generic-capture.ltir"));
+  assert.equal(compiled.stdout, "captured\nwitness survived\n");
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
+await test("overflowing native Add terminates through Trap", { skip: unlessZig("C integer overflow test") }, async () => {
+  await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "integer-overflow.lumo")), /lumo: integer overflow/u);
+});
+
 await suite("C backend matches TypeScript and releases every example value", { skip: unlessZig("C backend integration test") }, async () => {
   const files = await readdir(path.resolve(root, "examples"));
-  // Runtime integers need C tag representation work; these examples currently target TS only.
-  const typescriptOnly = new Set(["integer-add.lumo", "captured-add.lumo"]);
-  const examples = files.filter((file) => !typescriptOnly.has(file)).filter((file) => file.endsWith(".ltir") || file.endsWith(".lmir") || file.endsWith(".lumo")).toSorted();
+  const examples = files.filter((file) => file.endsWith(".ltir") || file.endsWith(".lmir") || file.endsWith(".lumo")).toSorted();
   // Tests inside a suite run one after another, in registration order.
   await Promise.all(examples.map(async (example) => {
     await test(example, async () => {
@@ -121,8 +140,8 @@ await test("a cap op declared return ! is aborted through on both targets", { sk
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
 
-// Regression: keying capabilities by cap name alone sends a Raise[String] perform to the innermost Raise[Int] handler.
-await test("Raise[String] and Raise[Int] in one function each reach their own handler on both targets", { skip: unlessZig("C backend cap instance test") }, async () => {
+// Regression: keying capabilities by cap name alone sends a Raise[String] perform to the innermost Raise[i64] handler.
+await test("Raise[String] and Raise[i64] in one function each reach their own handler on both targets", { skip: unlessZig("C backend cap instance test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "cap-two-instances.ltir");
   const [typescript, compiled] = [await run("ts", file), await run("c", file)];
   assert.equal(typescript.stdout, "int handler\nfrom string\nfirst\nint handler\nfrom string\nsecond\n");

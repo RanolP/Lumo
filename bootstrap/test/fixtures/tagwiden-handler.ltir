@@ -1,0 +1,21 @@
+cap Console { `print`: fn (String) -> return () }
+cap Loop { `next`: fn (i64) -> return Step }
+cap Number[T] { `get`: fn! (`normal` | `abort`) -> return T }
+type Step = (`again`, i64) | (`done`)
+fn number(mode: `normal` | `abort`): return i64 :=
+  with { {c: Number[i64]} = handler[i64] { Number[i64] {
+    `get`: fn (flag: `normal` | `abort`): return `2` | `1` := flag match {
+      case `normal` => return `1`,
+      case `abort` => abort `1`,
+    }
+  } } } in perform c`get`(mode)
+fn main {Console, Loop} (): return () :=
+  let a = number(`normal`) in let first = perform Loop`next`(a) in
+  let _ = first match {
+    case (`done`) => perform Console`print`(`done`),
+    case (`again`, n) => let _ = drop n in perform Console`print`(`again`),
+  } in
+  let b = number(`abort`) in let second = perform Loop`next`(b) in second match {
+    case (`done`) => perform Console`print`(`done`),
+    case (`again`, n) => let _ = drop n in perform Console`print`(`again`),
+  }

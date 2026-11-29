@@ -1,0 +1,9 @@
+cap Console { `print`: fn (String) -> return () }
+cap Loop { `next`: fn (i64) -> return Step }
+type Step = (`again`, i64) | (`done`)
+fn widen(x: `2` | `1`): return i64 := return x
+fn main {Console, Loop} (): return () :=
+  let a = widen(`1`) in let step = perform Loop`next`(a) in step match {
+    case (`done`) => perform Console`print`(`done`),
+    case (`again`, n) => let _ = drop n in perform Console`print`(`again`),
+  }

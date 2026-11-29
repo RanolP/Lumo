@@ -1,340 +1,166 @@
 #include "lumo.h"
-
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { LUMO_STRING = 1, LUMO_TUPLE, LUMO_CLOSURE, LUMO_BUNDLE };
+static size_t live_objects;
+_Thread_local LumoAbortContext lumo_abort;
 
-typedef struct {
-  uint32_t magic;
-  uint32_t references;
-  uint32_t kind;
-} Header;
-
-typedef struct { Header header; char *text; } String;
-typedef struct { Header header; size_t count; LumoValue items[]; } Tuple;
-typedef struct {
-  Header header;
-  LumoCode code;
-  size_t capture_count;
-  size_t boundary;
-  LumoValue bound_capabilities;
-  LumoValue captures[];
-} Closure;
-typedef struct { size_t key; LumoValue value; int borrowed; } Entry;
-typedef struct { Header header; size_t count; Entry entries[]; } Bundle;
-
-static const uint32_t LIVE_MAGIC = 0x4c554d4f;
-static const uint32_t DEAD_MAGIC = 0xdeadc0de;
-static const char *const *tag_names;
-static size_t tag_count;
-static size_t next_boundary = 1;
-#ifdef LUMO_CHECK
-static ptrdiff_t live_objects;
-#endif
-
-static int is_heap(LumoValue value) { return value != 0 && (value & 1u) == 0; }
-
-static Header *header(LumoValue value) {
-  assert(is_heap(value));
-  Header *result = (Header *)value;
-#ifdef LUMO_CHECK
-  assert(result->magic == LIVE_MAGIC);
-#endif
-  return result;
+size_t lumo_align(size_t size, size_t alignment) {
+  return (size + alignment - 1) / alignment * alignment;
 }
 
-static void *allocate(size_t size, uint32_t kind) {
-  Header *result = calloc(1, size);
-  if (result == NULL) abort();
-  result->magic = LIVE_MAGIC;
-  result->references = 1;
-  result->kind = kind;
-#ifdef LUMO_CHECK
-  live_objects += 1;
-#endif
-  return result;
+void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *)) {
+  LumoHeader *header = malloc(size);
+  if (header == NULL) { fputs("lumo: out of memory\n", stderr); exit(1); }
+  memset(header, 0, size);
+  *header = (LumoHeader){1, size, dispose};
+  live_objects++;
+  return header;
 }
 
-static char *copy_text(const char *text) {
-  size_t size = strlen(text) + 1;
-  char *result = malloc(size);
-  if (result == NULL) abort();
-  memcpy(result, text, size);
-  return result;
+static bool counted(const void *cell) {
+  return cell != NULL && ((uintptr_t)cell & 1) == 0 && ((const LumoHeader *)cell)->references != 0;
 }
 
-void lumo_runtime_init(const char *const *tags, size_t count) {
-  tag_names = tags;
-  tag_count = count;
+void lumo_retain(void *cell) {
+  if (counted(cell)) { ((LumoHeader *)cell)->references++; }
 }
 
+void lumo_release(void *cell) {
+  if (!counted(cell)) { return; }
+  LumoHeader *header = cell;
+  assert(header->references != 0);
+  if (--header->references != 0) { return; }
+  if (header->dispose != NULL) { header->dispose(header); }
+  live_objects--;
+  free(header);
+}
+
+void lumo_plain_dup(const LumoWitness *w, void *target, const void *source) { memcpy(target, source, w->size); }
+void lumo_plain_drop(const LumoWitness *w, void *value) { (void)w; (void)value; }
+void lumo_pointer_dup(const LumoWitness *w, void *target, const void *source) {
+  memcpy(target, source, w->size);
+  void *cell; memcpy(&cell, source, sizeof cell); lumo_retain(cell);
+}
+void lumo_pointer_drop(const LumoWitness *w, void *value) {
+  (void)w; void *cell; memcpy(&cell, value, sizeof cell); lumo_release(cell);
+}
+
+#define PLAIN_WITNESS(name, type) const LumoWitness lumo_w_##name = {sizeof(type), _Alignof(type), lumo_plain_dup, lumo_plain_drop, 0, NULL, false}
+PLAIN_WITNESS(i8, int8_t); PLAIN_WITNESS(i16, int16_t); PLAIN_WITNESS(i32, int32_t); PLAIN_WITNESS(i64, int64_t);
+PLAIN_WITNESS(u8, uint8_t); PLAIN_WITNESS(u16, uint16_t); PLAIN_WITNESS(u32, uint32_t); PLAIN_WITNESS(u64, uint64_t);
+PLAIN_WITNESS(usize, size_t); PLAIN_WITNESS(isize, ptrdiff_t); PLAIN_WITNESS(unit, LumoUnit);
+const LumoWitness lumo_w_tag = {sizeof(int), _Alignof(int), lumo_plain_dup, lumo_plain_drop, 0, NULL, false, true};
+const LumoWitness lumo_w_pointer = {sizeof(void *), _Alignof(void *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
+const LumoWitness lumo_w_string = {sizeof(LumoString *), _Alignof(LumoString *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
+
+static bool active(const LumoWitness *w, const LumoField *field, const void *value) {
+  if (!w->sum) { return true; }
+  int tag; memcpy(&tag, value, sizeof tag); return tag == field->tag;
+}
+void lumo_aggregate_dup(const LumoWitness *w, void *target, const void *source) {
+  memcpy(target, source, w->size);
+  for (size_t i = 0; i < w->count; i++) {
+    const LumoField *field = w->fields + i;
+    if (active(w, field, source)) { field->witness->dup(field->witness, (char *)target + field->offset, (const char *)source + field->offset); }
+  }
+}
+void lumo_aggregate_drop(const LumoWitness *w, void *value) {
+  for (size_t i = 0; i < w->count; i++) {
+    const LumoField *field = w->fields + i;
+    if (active(w, field, value)) { field->witness->drop(field->witness, (char *)value + field->offset); }
+  }
+}
+LumoWitness lumo_compound(size_t count, LumoField *fields, bool sum) {
+  size_t size = 0, alignment = 1;
+  for (size_t i = 0; i < count; i++) {
+    const LumoWitness *w = fields[i].witness;
+    if (alignment < w->alignment) { alignment = w->alignment; }
+    fields[i].offset = sum ? 0 : lumo_align(size, w->alignment);
+    size = sum ? (size < w->size ? w->size : size) : fields[i].offset + w->size;
+  }
+  return (LumoWitness){lumo_align(size == 0 ? 1 : size, alignment), alignment, lumo_aggregate_dup, lumo_aggregate_drop, count, fields, sum};
+}
+
+static size_t witness_size(const LumoWitness *w) {
+  size_t size = sizeof *w + w->count * sizeof(LumoField);
+  for (size_t i = 0; i < w->count; i++) { size += witness_size(w->fields[i].witness); }
+  return lumo_align(size, _Alignof(max_align_t));
+}
+static const LumoWitness *copy_witness(const LumoWitness *w, char **cursor) {
+  LumoWitness *copy = (void *)*cursor; *cursor += sizeof *copy; *copy = *w;
+  LumoField *fields = (void *)*cursor; *cursor += w->count * sizeof *fields;
+  copy->fields = fields;
+  for (size_t i = 0; i < w->count; i++) { fields[i] = w->fields[i]; fields[i].witness = copy_witness(w->fields[i].witness, cursor); }
+  *cursor = (char *)lumo_align((uintptr_t)*cursor, _Alignof(max_align_t));
+  return copy;
+}
+static void dispose_environment(LumoHeader *header) {
+  LumoEnv *env = (void *)header;
+  for (size_t i = 0; i < env->count; i++) { const LumoField *f = env->fields + i; f->witness->drop(f->witness, (char *)env + f->offset); }
+}
+LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {
+  size_t size = lumo_align(prefix + count * sizeof(LumoField) + type_count * sizeof(LumoWitness *), _Alignof(max_align_t));
+  for (size_t i = 0; i < count; i++) { size += witness_size(witnesses[i]) + lumo_align(witnesses[i]->size, _Alignof(max_align_t)); }
+  for (size_t i = 0; i < type_count; i++) { size += witness_size(types[i]); }
+  LumoEnv *env = lumo_allocate(size, dispose_environment);
+  LumoField *fields = (void *)((char *)env + prefix);
+  const LumoWitness **copied_types = (void *)(fields + count);
+  char *cursor = (char *)env + lumo_align(prefix + count * sizeof *fields + type_count * sizeof *copied_types, _Alignof(max_align_t));
+  env->boundary = boundary; env->count = count; env->fields = fields; env->type_count = type_count; env->types = copied_types;
+  for (size_t i = 0; i < count; i++) {
+    fields[i].witness = copy_witness(witnesses[i], &cursor);
+    fields[i].offset = (size_t)(cursor - (char *)env);
+    memcpy(cursor, values[i], witnesses[i]->size); cursor += lumo_align(witnesses[i]->size, _Alignof(max_align_t));
+  }
+  for (size_t i = 0; i < type_count; i++) { copied_types[i] = copy_witness(types[i], &cursor); }
+  return env;
+}
+void *lumo_capture(const LumoEnv *env, size_t index) { assert(index < env->count); return (char *)env + env->fields[index].offset; }
+void *lumo_install(const void *cell, const void *boundary, const void *required) {
+  const LumoEnv *source = cell;
+  LumoEnv *copy = lumo_allocate(source->header.size, source->header.dispose);
+  memcpy((char *)copy + sizeof(LumoHeader), (const char *)source + sizeof(LumoHeader), source->header.size - sizeof(LumoHeader));
+  copy->boundary = boundary; copy->required = required;
+  /* Handler layouts contain closure pointers after LumoEnv, retained by their generated installer. */
+  return copy;
+}
+
+struct LumoMu { LumoEnv env; };
+static bool nullary(const LumoWitness *w, const void *value) {
+  if (w->sum) {
+    for (size_t i = 0; i < w->count; i++) { if (active(w, w->fields + i, value)) { return nullary(w->fields[i].witness, value); } }
+    return false;
+  }
+  return w->tag || (w->count == 1 && w->fields[0].witness->tag);
+}
+LumoMu *lumo_roll(const LumoWitness *w, const void *value) {
+  if (nullary(w, value)) { int tag; memcpy(&tag, value, sizeof tag); return (LumoMu *)(((uintptr_t)(unsigned)tag << 1) | 1); }
+  const LumoWitness *witnesses[] = {w}; const void *values[] = {value};
+  return (LumoMu *)lumo_environment(sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL);
+}
+void lumo_unroll(const LumoWitness *w, void *value, LumoMu *cell) {
+  if (((uintptr_t)cell & 1) != 0) { memset(value, 0, w->size); int tag = (int)((uintptr_t)cell >> 1); memcpy(value, &tag, sizeof tag); return; }
+  w->dup(w, value, lumo_capture(&cell->env, 0)); lumo_release(cell);
+}
+void lumo_abort_set(const LumoBoundary *boundary, const void *value) {
+  assert(boundary != NULL); memcpy(boundary->value, value, boundary->witness->size);
+  lumo_abort = (LumoAbortContext){true, boundary, boundary->value};
+}
+LumoString *lumo_string_text(const char *text) {
+  size_t length = strlen(text) + 1;
+  LumoString *value = lumo_allocate(sizeof *value + length, NULL);
+  char *buffer = (void *)(value + 1); memcpy(buffer, text, length); value->text = buffer; return value;
+}
+static LumoUnit print_text(LumoString *value) { puts(value->text); lumo_release(value); return (LumoUnit){0}; }
+static LumoLoopStep next_step(int64_t value) { return (LumoLoopStep){value == 1, value - 1}; }
+const LumoIo *lumo_io(void) { static const LumoIo io = {{0, sizeof(LumoIo), NULL}, print_text, next_step}; return &io; }
+_Noreturn void lumo_trap(void) { fputs("lumo: integer overflow\n", stderr); exit(1); }
 int lumo_runtime_finish(void) {
 #ifdef LUMO_CHECK
-  fprintf(stderr, "lumo: %td live objects\n", live_objects);
+  fprintf(stderr, "lumo: %zu live objects\n", live_objects);
+#endif
   return live_objects == 0 ? 0 : 1;
-#else
-  return 0;
-#endif
-}
-
-LumoValue lumo_tag(size_t id) { return ((LumoValue)id << 1u) | 1u; }
-
-size_t lumo_tag_id(LumoValue value) {
-  if ((value & 1u) != 0) return value >> 1u;
-  Header *value_header = header(value);
-  assert(value_header->kind == LUMO_STRING);
-  const char *text = ((String *)value)->text;
-  for (size_t id = 0; id < tag_count; id += 1) if (strcmp(tag_names[id], text) == 0) return id;
-  assert(!"string is not an interned tag");
-  return 0;
-}
-
-LumoValue lumo_string(size_t id) {
-  String *result = allocate(sizeof(*result), LUMO_STRING);
-  assert(id < tag_count);
-  result->text = copy_text(tag_names[id]);
-  return (LumoValue)result;
-}
-
-LumoValue lumo_string_text(const char *text) {
-  String *result = allocate(sizeof(*result), LUMO_STRING);
-  result->text = copy_text(text);
-  return (LumoValue)result;
-}
-
-const char *lumo_text(LumoValue value) {
-  if ((value & 1u) != 0) {
-    size_t id = value >> 1u;
-    assert(id < tag_count);
-    return tag_names[id];
-  }
-  Header *value_header = header(value);
-  assert(value_header->kind == LUMO_STRING);
-  return ((String *)value)->text;
-}
-
-LumoValue lumo_tuple(size_t count, LumoValue *items) {
-  Tuple *result = allocate(sizeof(*result) + count * sizeof(*items), LUMO_TUPLE);
-  result->count = count;
-  memcpy(result->items, items, count * sizeof(*items));
-  return (LumoValue)result;
-}
-
-size_t lumo_tuple_count(LumoValue value) {
-  Header *value_header = header(value);
-  assert(value_header->kind == LUMO_TUPLE);
-  return ((Tuple *)value)->count;
-}
-
-LumoValue lumo_tuple_take(LumoValue value, size_t index) {
-  Tuple *tuple = (Tuple *)header(value);
-  assert(tuple->header.kind == LUMO_TUPLE && index < tuple->count);
-  LumoValue result = tuple->items[index];
-  tuple->items[index] = 0;
-  return result;
-}
-
-LumoValue lumo_tuple_get(LumoValue value, size_t index) {
-  Tuple *tuple = (Tuple *)header(value);
-  assert(tuple->header.kind == LUMO_TUPLE && index < tuple->count);
-  return tuple->items[index];
-}
-
-void lumo_tuple_finish_take(LumoValue value) {
-  Tuple *tuple = (Tuple *)header(value);
-  assert(tuple->header.kind == LUMO_TUPLE && tuple->header.references == 1);
-  for (size_t index = 0; index < tuple->count; index += 1) assert(tuple->items[index] == 0);
-  tuple->header.magic = DEAD_MAGIC;
-#ifdef LUMO_CHECK
-  live_objects -= 1;
-#endif
-  free(tuple);
-}
-
-// A closure made inside a handler clause aborts to the clause's boundary, so it keeps the boundary it was made under.
-LumoValue lumo_closure_at(LumoCode code, size_t capture_count, LumoValue *captures, size_t boundary) {
-  Closure *result = allocate(sizeof(*result) + capture_count * sizeof(*captures), LUMO_CLOSURE);
-  result->boundary = boundary;
-  result->code = code;
-  result->capture_count = capture_count;
-  memcpy(result->captures, captures, capture_count * sizeof(*captures));
-  return (LumoValue)result;
-}
-
-LumoValue lumo_closure(LumoCode code, size_t capture_count, LumoValue *captures) {
-  return lumo_closure_at(code, capture_count, captures, 0);
-}
-
-LumoResult lumo_call(LumoValue closure_value, LumoValue capabilities, size_t argc, LumoValue *argv) {
-  Closure *closure = (Closure *)header(closure_value);
-  assert(closure->header.kind == LUMO_CLOSURE);
-  LumoValue effective = capabilities;
-  if (closure->bound_capabilities != 0) effective = lumo_bundle_overlay(capabilities, closure->bound_capabilities);
-  LumoResult result = closure->code(effective, closure->captures, closure->boundary, argc, argv);
-  if (effective != capabilities) lumo_drop(effective);
-  lumo_drop(closure_value);
-  return result;
-}
-
-LumoValue lumo_bundle(size_t count, const size_t *keys, LumoValue *values) {
-  Bundle *result = allocate(sizeof(*result) + count * sizeof(Entry), LUMO_BUNDLE);
-  result->count = count;
-  for (size_t index = 0; index < count; index += 1) result->entries[index] = (Entry){keys[index], values[index], 0};
-  return (LumoValue)result;
-}
-
-LumoValue lumo_bundle_get(LumoValue bundle_value, size_t key) {
-  Bundle *bundle = (Bundle *)header(bundle_value);
-  assert(bundle->header.kind == LUMO_BUNDLE);
-  for (size_t index = bundle->count; index > 0; index -= 1) {
-    if (bundle->entries[index - 1].key == key) return bundle->entries[index - 1].value;
-  }
-  assert(!"missing Lumo bundle entry");
-  return 0;
-}
-
-void lumo_bundle_borrow(LumoValue bundle_value, size_t key, LumoValue value) {
-  Bundle *bundle = (Bundle *)header(bundle_value);
-  assert(bundle->header.kind == LUMO_BUNDLE);
-  for (size_t index = 0; index < bundle->count; index += 1) {
-    if (bundle->entries[index].key != key) continue;
-    bundle->entries[index].value = value;
-    bundle->entries[index].borrowed = 1;
-    return;
-  }
-  assert(!"missing Lumo bundle entry");
-}
-
-LumoValue lumo_bundle_overlay(LumoValue outer_value, LumoValue inner_value) {
-  Bundle *outer = (Bundle *)header(outer_value);
-  Bundle *inner = (Bundle *)header(inner_value);
-  assert(outer->header.kind == LUMO_BUNDLE && inner->header.kind == LUMO_BUNDLE);
-  size_t count = outer->count + inner->count;
-  size_t *keys = malloc(count * sizeof(*keys));
-  LumoValue *values = malloc(count * sizeof(*values));
-  if ((count != 0) && (keys == NULL || values == NULL)) abort();
-  for (size_t index = 0; index < outer->count; index += 1) {
-    keys[index] = outer->entries[index].key;
-    values[index] = lumo_dup(outer->entries[index].value);
-  }
-  for (size_t index = 0; index < inner->count; index += 1) {
-    keys[outer->count + index] = inner->entries[index].key;
-    values[outer->count + index] = lumo_dup(inner->entries[index].value);
-  }
-  LumoValue result = lumo_bundle(count, keys, values);
-  free(keys);
-  free(values);
-  return result;
-}
-
-size_t lumo_boundary(void) { return next_boundary++; }
-
-static LumoValue install_value(LumoValue value, size_t boundary, LumoValue outer) {
-  Header *value_header = header(value);
-  if (value_header->kind == LUMO_CLOSURE) {
-    Closure *source = (Closure *)value;
-    LumoValue *captures = malloc(source->capture_count * sizeof(*captures));
-    if (source->capture_count != 0 && captures == NULL) abort();
-    for (size_t index = 0; index < source->capture_count; index += 1) captures[index] = lumo_dup(source->captures[index]);
-    LumoValue installed = lumo_closure(source->code, source->capture_count, captures);
-    free(captures);
-    Closure *closure = (Closure *)installed;
-    closure->boundary = boundary;
-    closure->bound_capabilities = lumo_dup(outer);
-    return installed;
-  }
-  assert(value_header->kind == LUMO_BUNDLE);
-  Bundle *source = (Bundle *)value;
-  size_t *keys = malloc(source->count * sizeof(*keys));
-  LumoValue *values = malloc(source->count * sizeof(*values));
-  if (source->count != 0 && (keys == NULL || values == NULL)) abort();
-  for (size_t index = 0; index < source->count; index += 1) {
-    keys[index] = source->entries[index].key;
-    values[index] = install_value(source->entries[index].value, boundary, outer);
-  }
-  LumoValue installed = lumo_bundle(source->count, keys, values);
-  free(keys);
-  free(values);
-  return installed;
-}
-
-LumoValue lumo_handler_install(LumoValue handler, size_t boundary, LumoValue outer_capabilities) {
-  return install_value(handler, boundary, outer_capabilities);
-}
-
-LumoValue lumo_dup(LumoValue value) {
-  if (is_heap(value)) header(value)->references += 1;
-  return value;
-}
-
-void lumo_drop(LumoValue value) {
-  if (!is_heap(value)) return;
-  Header *value_header = header(value);
-  assert(value_header->references > 0);
-  value_header->references -= 1;
-  if (value_header->references != 0) return;
-  uint32_t kind = value_header->kind;
-  if (kind == LUMO_STRING) {
-    free(((String *)value)->text);
-  } else if (kind == LUMO_TUPLE) {
-    Tuple *tuple = (Tuple *)value;
-    for (size_t index = 0; index < tuple->count; index += 1) lumo_drop(tuple->items[index]);
-  } else if (kind == LUMO_CLOSURE) {
-    Closure *closure = (Closure *)value;
-    for (size_t index = 0; index < closure->capture_count; index += 1) lumo_drop(closure->captures[index]);
-    lumo_drop(closure->bound_capabilities);
-  } else if (kind == LUMO_BUNDLE) {
-    Bundle *bundle = (Bundle *)value;
-    for (size_t index = 0; index < bundle->count; index += 1) {
-      if (!bundle->entries[index].borrowed) lumo_drop(bundle->entries[index].value);
-    }
-  }
-  value_header->magic = DEAD_MAGIC;
-#ifdef LUMO_CHECK
-  live_objects -= 1;
-#endif
-  free((void *)value);
-}
-
-static LumoResult console_print(LumoValue capabilities, const LumoValue *captures, size_t boundary, size_t argc, LumoValue *argv) {
-  (void)capabilities;
-  (void)captures;
-  (void)boundary;
-  assert(argc == 1);
-  puts(lumo_text(argv[0]));
-  lumo_drop(argv[0]);
-  return LUMO_NORMAL(lumo_tuple(0, NULL));
-}
-
-static LumoResult loop_next(LumoValue capabilities, const LumoValue *captures, size_t boundary, size_t argc, LumoValue *argv) {
-  (void)capabilities;
-  (void)captures;
-  (void)boundary;
-  assert(argc == 1);
-  long next = strtol(lumo_text(argv[0]), NULL, 10) - 1;
-  lumo_drop(argv[0]);
-  if (next == 0) {
-    LumoValue items[] = {captures[0]};
-    return LUMO_NORMAL(lumo_tuple(1, items));
-  }
-  char text[32];
-  snprintf(text, sizeof(text), "%ld", next);
-  LumoValue items[] = {captures[1], lumo_string_text(text)};
-  return LUMO_NORMAL(lumo_tuple(2, items));
-}
-
-LumoValue lumo_io(size_t console_key, size_t print_key, size_t loop_key, size_t next_key, size_t done, size_t again) {
-  LumoValue console_values[] = {lumo_closure(console_print, 0, NULL)};
-  const size_t console_keys[] = {print_key};
-  LumoValue console = lumo_bundle(1, console_keys, console_values);
-  LumoValue loop_captures[] = {lumo_tag(done), lumo_tag(again)};
-  LumoValue loop_values[] = {lumo_closure(loop_next, 2, loop_captures)};
-  const size_t loop_keys[] = {next_key};
-  LumoValue loop = lumo_bundle(1, loop_keys, loop_values);
-  const size_t keys[] = {console_key, loop_key};
-  LumoValue values[] = {console, loop};
-  return lumo_bundle(2, keys, values);
 }

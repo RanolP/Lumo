@@ -1,0 +1,14 @@
+cap Console { `print`: fn (String) -> return () }
+
+fn make[A](value: A): return thunk return (A, String) :=
+  return thunk return (value, `witness survived`)
+
+fn main {Console} (): return () :=
+  let work = make[(String, i32)]((`captured`, { `7`: i32 })) in
+  let pair = force work in
+  pair match {
+    case ((text, number), suffix) =>
+      let _ = drop number in
+      let _ = perform Console`print`(text) in
+      perform Console`print`(suffix),
+  }

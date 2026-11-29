@@ -1,30 +1,34 @@
-import type { Binding, CProgram, CScope } from "#src/target/c-block.ts";
-import { assigned, bind, tagNumber, writer } from "#src/target/c-block.ts";
+import type { CEmission, CScope, CValue } from "#src/target/c-block.ts";
+import { drop, field } from "#src/target/c-values.ts";
 import type { Pattern } from "#src/syntax.ts";
+import { bind } from "#src/target/c-block.ts";
 
-const patternCondition = (pattern: Pattern, value: string, program: CProgram): string => {
+const patternTag = (pattern: Pattern): string | undefined => {
+  if (pattern.kind === "tagPattern") {return pattern.value;}
+  if (pattern.kind === "tuplePattern") {const first = pattern.items.at(0); return first?.kind === "tagPattern" ? first.value : undefined;}
+  return undefined;
+};
+const selected = (pattern: Pattern, value: CValue, { scope, out }: Readonly<CEmission>): CValue => {
+  if (value.type.kind !== "sum") {return value;}
+  const tag = patternTag(pattern);
+  const index = value.type.fields.findIndex((member) => member.tag === tag);
+  return index === -1 ? value : field(value, index, { scope, out });
+};
+export const patternCondition = (pattern: Pattern, value: CValue, { scope, out }: Readonly<CEmission>): string => {
   if (pattern.kind === "capturePattern") {return "1";}
-  if (pattern.kind === "tagPattern") {return `lumo_tag_id(${value}) == ${tagNumber(program, pattern.value)}`;}
-  return `lumo_tuple_count(${value}) == ${pattern.items.length}${pattern.items.map((item, index) => ` && (${patternCondition(item, `lumo_tuple_get(${value}, ${index})`, program)})`).join("")}`;
-};
-
-// A capture binds the whole value; a tag pattern has already been tested, so the value is released.
-const bindLeaf = (pattern: Exclude<Pattern, { readonly kind: "tuplePattern" }>, value: string, scope: CScope): Binding => pattern.kind === "capturePattern"
-  ? { fragment: { lines: [], definitions: [] }, scope: bind(scope, pattern.name, value) }
-  : { fragment: { lines: [`lumo_drop(${value});`], definitions: [] }, scope };
-
-// A tuple pattern takes ownership of each field, binds it to its item pattern, then releases the emptied tuple.
-const bindPattern = (pattern: Pattern, value: string, scope: CScope): Binding => {
-  if (pattern.kind !== "tuplePattern") {return bindLeaf(pattern, value, scope);}
-  const out = writer();
-  let current = scope;
-  for (const [index, item] of pattern.items.entries()) {
-    const bound = bindPattern(item, out.take(assigned(current, "field", `lumo_tuple_take(${value}, ${index})`)), current);
-    out.append(bound.fragment);
-    current = bound.scope;
+  if (value.type.kind === "sum") {
+    const tag = patternTag(pattern);
+    if (tag === undefined) {throw new Error("C tuple sum pattern requires a tag");}
+    return `*(const int *)${value.type.native === undefined ? value.expression : `&(${value.expression})`} == ${scope.program.types.tag(tag)}`;
   }
-  out.line(`lumo_tuple_finish_take(${value});`);
-  return { fragment: out.fragment(), scope: current };
+  if (pattern.kind === "tagPattern") {return `${value.expression} == ${scope.program.types.tag(pattern.value)}`;}
+  return pattern.items.map((item, index) => `(${patternCondition(item, field(value, index, { scope, out }), { scope, out })})`).join(" && ") || "1";
 };
-
-export { bindPattern, patternCondition };
+export const bindPattern = (pattern: Pattern, original: CValue, { scope, out }: Readonly<CEmission>): Readonly<CScope> => {
+  if (pattern.kind === "capturePattern") {return pattern.name === "_" ? (drop(original, { scope, out }), scope) : bind(scope, pattern.name, original);}
+  const value = selected(pattern, original, { scope, out });
+  if (pattern.kind === "tagPattern") {drop(value, { scope, out }); return scope;}
+  const current = { scope };
+  for (const [index, item] of pattern.items.entries()) {current.scope = bindPattern(item, field(value, index, { scope: current.scope, out }), { scope: current.scope, out });}
+  return current.scope;
+};

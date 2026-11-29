@@ -1,108 +1,71 @@
-import type { CProgram, CScope, Emitted } from "#src/target/c-block.ts";
-import { abortResult, assigned, dropOwed, functionHead, propagate, tagNumber, temporary, writer } from "#src/target/c-block.ts";
-import { handedId, handedKey } from "#src/effects/demand.ts";
-import type { Evidence } from "#src/effects/demand.ts";
+import type { CEmission, CValue } from "#src/target/c-block.ts";
+import type { CType } from "#src/target/c-types.ts";
+import { propagate } from "#src/target/c-block.ts";
 
-// A call of a C closure with its argument values and the evidence bundle it is handed; the names an abort through it owes are released before it propagates.
-interface Invocation { readonly callee: string; readonly operands: readonly string[]; readonly evidence: Handout; readonly abortOwed?: readonly string[] }
-// The C bundle a callee is handed, and whether the call built it fresh and so releases it.
-interface Handout { readonly value: string; readonly fresh: boolean }
-// One entry of a runtime bundle: its tag and the C value stored under it.
-type BundleSlot = readonly [tag: string, value: string];
-
-const unit = (scope: CScope): Emitted => assigned(scope, "unit", "lumo_tuple(0, NULL)");
-
-// A tag leading a tuple is a constructor tag; anywhere else a tag is a string value.
-const tagValue = (tag: string, role: "tag" | "string", scope: CScope): Emitted => assigned(scope, role, `${role === "tag" ? "lumo_tag" : "lumo_string"}(${tagNumber(scope.program, tag)})`);
-
-const bundleEntry = (bundle: string, tag: string, scope: CScope): string => `lumo_bundle_get(${bundle}, ${tagNumber(scope.program, tag)})`;
-// A borrowed entry stays owned by its bundle; an owned entry is a duplicate the caller releases.
-const borrowedEntry = (bundle: string, tag: string, scope: CScope): Emitted => assigned(scope, "entry", bundleEntry(bundle, tag, scope));
-const borrowSlot = (bundle: string, slot: { readonly tag: string; readonly value: string }, scope: CScope): string => `lumo_bundle_borrow(${bundle}, ${tagNumber(scope.program, slot.tag)}, ${slot.value});`;
-const ownedEntry = (bundle: string, tag: string, scope: CScope): Emitted => assigned(scope, "entry", `lumo_dup(${bundleEntry(bundle, tag, scope)})`);
-
-const bundleOf = (slots: readonly BundleSlot[], scope: CScope): Emitted => {
-  const keys = scope.program.fresh("keys");
-  const array = scope.program.fresh("entries");
-  const out = writer();
-  const result = out.take(temporary(scope, "bundle"));
-  out.line(
-    `const size_t ${keys}[] = {${slots.map(([tag]) => tagNumber(scope.program, tag)).join(", ")}};`,
-    `LumoValue ${array}[] = {${slots.map(([, value]) => value).join(", ")}};`,
-    `${result} = lumo_bundle(${slots.length}, ${keys}, ${array});`,
-  );
-  return out.done(result);
+const genericWitness = (type: CType, { scope }: Readonly<CEmission>): string => {
+  const found = type.source.kind === "name" ? scope.witnesses.get(type.source.name) : undefined;
+  if (found === undefined) {throw new Error(`internal error: missing witness for ${type.key}`);}
+  return found;
 };
-
-const globalFunction = (name: string, program: CProgram): string => {
-  const global = program.functions.get(name);
-  if (global === undefined) {throw new Error(`internal error: unbound '${name}' in C emitter`);}
-  return global;
+export const witness = (type: CType, { scope, out }: Readonly<CEmission>): string => {
+  if (type.witness !== undefined) {return type.witness;}
+  if (type.kind === "generic") {return genericWitness(type, { scope, out });}
+  const children = type.fields.map((member) => `{${witness(member.type, { scope, out })}, 0, ${member.tag === undefined ? 0 : scope.program.types.tag(member.tag)}}`);
+  const fields = scope.program.fresh("fields");
+  const name = scope.program.fresh("witness");
+  out.line(`LumoField ${fields}[] = {${children.join(", ")}};`, `LumoWitness ${name} = lumo_compound(${children.length}, ${fields}, ${type.kind === "sum"});`);
+  return `&${name}`;
 };
-
-const globalClosure = (name: string, scope: CScope): Emitted => assigned(scope, "closure", `lumo_closure(${globalFunction(name, scope.program)}, 0, NULL)`);
-
-// A global function used as a value is a thunk: its code takes no arguments and returns the function closure.
-const globalThunk = (name: string, scope: CScope): Emitted => {
-  const global = globalFunction(name, scope.program);
-  const codeName = scope.program.fresh("closure_code");
-  const out = writer();
-  out.define(`${functionHead(codeName)} {\n  (void)capabilities; (void)captures; (void)boundary; (void)argc; (void)argv;\n  return LUMO_NORMAL(lumo_closure(${global}, 0, NULL));\n}`);
-  return out.done(out.take(assigned(scope, "closure", `lumo_closure(${codeName}, 0, NULL)`)));
+export const address = (value: CValue): string => value.type.native === undefined ? value.expression : `&(${value.expression})`;
+export const storage = (type: CType, { scope, out }: Readonly<CEmission>, prefix = "value"): CValue => {
+  const name = scope.program.fresh(prefix);
+  if (type.native === undefined) {const table = witness(type, { scope, out }); out.line(`_Alignas(max_align_t) unsigned char ${name}[(${table})->size];`, `memset(${name}, 0, sizeof ${name});`);}
+  else {out.line(`${type.native} ${name} = {0};`);}
+  return { expression: name, type };
 };
-
-// The C value of an evidence id: a with's installed instance by its id, any other by the key it is handed under.
-const evidenceValue = (id: string, scope: CScope): Emitted => {
-  const key = handedKey(id);
-  if (key !== undefined) {
-    const variable = scope.environment.get(key);
-    if (variable !== undefined) {return { lines: [], definitions: [], value: variable };}
-    return borrowedEntry("capabilities", scope.evidenceKeys?.get(key) ?? key, scope);
+export const move = (target: CValue, source: CValue, { scope, out }: Readonly<CEmission>): void => {
+  if (target.type.native === undefined || source.type.native === undefined) {out.line(`memcpy(${address(target)}, ${address(source)}, (${witness(target.type, { scope, out })})->size);`);}
+  else {out.line(`${target.expression} = ${source.expression};`);}
+};
+export const drop = (value: CValue, { scope, out }: Readonly<CEmission>): void => {
+  if (value.constant === true || value.type.kind === "plain") {return;}
+  const table = witness(value.type, { scope, out });
+  out.line(`(${table})->drop(${table}, ${address(value)});`);
+};
+export const duplicate = (value: CValue, { scope, out }: Readonly<CEmission>): CValue => {
+  if (value.constant === true) {return value;}
+  const result = storage(value.type, { scope, out }, "duplicate");
+  const table = witness(value.type, { scope, out });
+  out.line(`(${table})->dup(${table}, ${address(result)}, ${address(value)});`);
+  return result;
+};
+export const field = (value: CValue, index: number, { scope, out }: Readonly<CEmission>): CValue => {
+  const member = value.type.fields.at(index);
+  if (member === undefined) {throw new Error(`internal error: field ${index} of ${value.type.key}`);}
+  if (value.type.native !== undefined) {return { expression: `(${value.expression})${value.type.kind === "handler" || value.type.kind === "bundle" ? "->" : "."}${member.name}`, type: member.type };}
+  const table = witness(value.type, { scope, out });
+  const pointer = `((unsigned char *)${address(value)} + (${table})->fields[${index}].offset)`;
+  return { expression: member.type.native === undefined ? pointer : `*(${member.type.native} *)${pointer}`, type: member.type };
+};
+export const unit = ({ scope, out }: Readonly<CEmission>): CValue => storage(scope.program.types.lower({ kind: "tuple", loc: { line: 1, column: 1 }, items: [] }), { scope, out }, "unit");
+export const frameDrops = ({ scope, out }: Readonly<CEmission>): void => {for (const value of scope.frame) {drop(value, { scope, out });}};
+export const dropOwed = (names: readonly string[] | undefined, { scope, out }: Readonly<CEmission>): void => {
+  for (const name of names ?? []) {
+    const value = scope.environment.get(name);
+    if (value === undefined) {throw new Error(`internal error: unbound abort obligation ${name}`);}
+    drop(value, { scope, out });
   }
-  const local = scope.environment.get(`evidence:${id}`);
-  if (local === undefined) {throw new Error(`internal error: unbound evidence '${id}' in C emitter`);}
-  return { lines: [], definitions: [], value: local };
 };
-
-// Evidence that hands the callee exactly what the caller was handed passes the caller's own bundle, so such a call needs no allocation and may stay a tail call.
-const handsOver = (evidence: readonly Evidence[]): boolean => evidence.every((entry) => entry.evidence === handedId(entry.key));
-
-// A fresh bundle of the evidence, each value duplicated under the key the callee names it by.
-const evidenceBundle = (evidence: readonly Evidence[], scope: CScope): Emitted => {
-  const out = writer();
-  const values = evidence.map((entry) => `lumo_dup(${out.take(evidenceValue(entry.evidence, scope))})`);
-  const own = out.take(temporary(scope, "evidence"));
-  const keys = scope.program.fresh("keys");
-  const array = scope.program.fresh("entries");
-  out.line(`const size_t ${keys}[] = {${evidence.map((entry) => tagNumber(scope.program, entry.key)).join(", ")}};`, `LumoValue ${array}[] = {${values.join(", ")}};`, `${own} = lumo_bundle(${values.length}, ${keys}, ${array});`);
-  return out.done(own);
+export const checkAbort = (aborts: boolean, owed: readonly string[] | undefined, { scope, out }: Readonly<CEmission>): void => {
+  if (!aborts) {return;}
+  out.line("if (lumo_abort.flag) {");
+  dropOwed(owed, { scope, out });
+  if (scope.abortLabel === undefined) {frameDrops({ scope, out });}
+  out.line(propagate(scope), "}");
 };
-
-// The bundle a callee or an operation is handed: its effects' evidence under the callee's names.
-const handout = (given: { readonly evidence: readonly Evidence[] }, scope: CScope): Emitted & { readonly fresh: boolean } => {
-  const mapped = given.evidence.some((entry) => (scope.evidenceKeys?.get(entry.key) ?? entry.key) !== entry.key);
-  if (handsOver(given.evidence) && !mapped) {return { lines: [], definitions: [], value: "capabilities", fresh: false };}
-  const out = writer();
-  const own = out.take(evidenceBundle(given.evidence, scope));
-  return { ...out.done(own), fresh: true };
+export const local = (value: CValue, { scope, out }: Readonly<CEmission>): CValue => {
+  if (value.constant !== true) {return value;}
+  const result = storage(value.type, { scope, out }, "local");
+  out.line(`${result.expression} = ${value.expression};`);
+  return result;
 };
-
-const call = (invocation: Invocation, scope: CScope): Emitted => {
-  const array = scope.program.fresh("arguments");
-  const result = scope.program.fresh("call");
-  const out = writer();
-  out.line(
-    `LumoValue ${array}[] = {${invocation.operands.join(", ")}};`,
-    `LumoResult ${result} = lumo_call(${invocation.callee}, ${invocation.evidence.value}, ${invocation.operands.length}, ${array});`,
-    ...invocation.evidence.fresh ? [`lumo_drop(${invocation.evidence.value});`] : [],
-    `if (${result}.status != 0) {`,
-    ...dropOwed(invocation.abortOwed, scope, "  "),
-    `  ${abortResult} = ${result};`,
-    propagate(scope, "  "),
-    "}",
-  );
-  return out.done(`${result}.value`);
-};
-
-export { borrowSlot, borrowedEntry, bundleOf, call, globalClosure, globalFunction, evidenceValue, globalThunk, handout, handsOver, ownedEntry, tagValue, unit };
-export type { BundleSlot, Handout, Invocation };

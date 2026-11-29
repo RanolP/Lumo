@@ -1,89 +1,52 @@
-import type { Comput, Value } from "#src/syntax.ts";
+import type { CProgram, CapabilityInfo, FunctionInfo } from "#src/target/c-block.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { capabilityNames, functionCode, tailArguments } from "#src/target/c-function.ts";
-import { childrenOf, tagsOf } from "#src/scope/traverse.ts";
-import type { CProgram } from "#src/target/c-block.ts";
-import type { CompiledFunction } from "#src/target/c-function.ts";
+import { mainBody, runtimeCapabilities } from "#src/target/c-runtime.ts";
+import { resultC, signatureArguments } from "#src/target/c-signature.ts";
+import { shapeOf, writer } from "#src/target/c-block.ts";
+import type { Type } from "#src/syntax.ts";
+import { compileGlobal } from "#src/target/c-function.ts";
+import { createTypes } from "#src/target/c-types.ts";
+import { declareCapabilities } from "#src/target/c-handler.ts";
 import { emitTerm } from "#src/target/c-term.ts";
-import { globalFunction } from "#src/target/c-values.ts";
-import { tagNumber } from "#src/target/c-block.ts";
 
-type Declaration = TypedProgram["declarations"][number];
-
-// The tags the runtime's io capabilities use come first, so their numbers are fixed.
-const runtimeTags = ["Console", "print", "Loop", "next", "done", "again"];
-
-const termTags = (node: Value | Comput): string[] => [...tagsOf(node), ...childrenOf(node).flatMap((child) => termTags(child.node))];
-
-const declarationTags = (declaration: Declaration): string[] => {
-  if (declaration.kind === "capabilityDeclaration") {return [declaration.name, ...declaration.entries.map((entry) => entry.tag)];}
-  return declaration.kind === "functionDeclaration" ? termTags(declaration.body) : [];
+const functionType = (declaration: TypedFunctionDeclaration): Type => {
+  const body: Type = { kind: "function", aborts: declaration.aborts, parameters: declaration.parameters.map((parameter) => parameter.type), effects: declaration.effects, result: declaration.result, loc: declaration.loc };
+  return declaration.typeParameters.length === 0 ? body : { kind: "forall", parameters: declaration.typeParameters, body, loc: declaration.loc };
 };
-
-// Each tag is numbered by its first use.
-const numberTags = (program: TypedProgram): Map<string, number> => new Map([...new Set([...runtimeTags, ...program.declarations.flatMap((declaration) => declarationTags(declaration))])].map((tag, index) => [tag, index]));
-
-const counter = (): ((prefix: string) => string) => {
-  let next = 0;
-  return (prefix) => {
-    const id = `lumo_${prefix}_${next}`;
-    next += 1;
-    return id;
+const identifiers = (): { readonly fresh: CProgram["fresh"]; readonly tag: CProgram["types"]["tag"] } => {
+  const tags = new Map<string, number>();
+  const counter = { value: 0 };
+  return {
+    fresh: (prefix): string => {const name = `lumo_${prefix}_${counter.value}`; counter.value += 1; return name;},
+    tag: (name): number => {const found = tags.get(name); if (found !== undefined) {return found;} const value = tags.size; tags.set(name, value); return value;},
   };
 };
-
-// A global function takes its named capabilities, then its parameters.
-const argumentNames = (declaration: TypedFunctionDeclaration): string[] => [...capabilityNames(declaration.effects), ...declaration.parameters.map((parameter) => parameter.name)];
-
-// A global function can be entered by a tail call, whose argv is the shared tail argument array, so it binds every argument to a local loaded on entry.
-const declarationCode = (declaration: TypedFunctionDeclaration, program: CProgram): CompiledFunction => {
-  const bindings = argumentNames(declaration).map((name): readonly [string, string] => [name, program.fresh("argument")]);
-  const parameters = bindings.map(([_name, local]) => local);
-  const owned = declaration.parameters.flatMap((parameter) => parameter.type.kind === "function" ? [bindings.find(([name]) => name === parameter.name)?.[1] ?? ""] : []);
-  return functionCode({ name: globalFunction(declaration.name, program), body: declaration.body, captures: [], parameters, environment: new Map(bindings), tailCalls: true, owned }, program);
+const prepareFunctions = (declarations: TypedProgram["declarations"], fresh: CProgram["fresh"], types: CProgram["types"]): Readonly<ReadonlyMap<string, FunctionInfo>> =>
+  new Map(declarations.flatMap((declaration): readonly (readonly [string, FunctionInfo])[] => declaration.kind === "functionDeclaration" ? [[declaration.name, { name: fresh("fn"), declaration, type: types.lower(functionType(declaration)) }]] : []))
+;
+const prepareProgram = ({ declarations }: TypedProgram): Readonly<CProgram> => {
+  const aliases = new Map(declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
+  const caps = new Map(declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? [[declaration.name, declaration] as const] : []));
+  const { fresh, tag } = identifiers();
+  const types = createTypes({ aliases, capabilities: caps }, fresh, tag);
+  const capabilities = new Map<string, CapabilityInfo>();
+  const definitions: string[] = [];
+  for (const [name, declaration] of caps) {
+    const operations = new Map(declaration.entries.toSorted((left, right) => left.tag.localeCompare(right.tag)).map((entry, index) => [entry.tag, { type: types.lower(declaration.parameters.length === 0 ? entry.type : { kind: "forall", parameters: declaration.parameters, body: entry.type, loc: entry.loc }), slot: `slot_${index}`, capture: `capture_${index}` }]));
+    capabilities.set(name, { declaration, operations });
+  }
+  return { capabilities, functions: prepareFunctions(declarations, fresh, types), fresh, types, definitions, define: (...lines): void => {definitions.push(...lines);}, emitTerm };
 };
-
-const mainBody = (program: CProgram): string => {
-  const main = program.functions.get("main");
-  if (main === undefined) {return String.raw`fprintf(stderr, "program does not declare fn main\n"); return 1;`;}
-  return [
-    `LumoValue capabilities = lumo_io(${runtimeTags.map((tag) => tagNumber(program, tag)).join(", ")});`,
-    `LumoResult result = ${main}(capabilities, NULL, 0, 0, NULL);`,
-    "lumo_drop(result.value);",
-    "lumo_drop(capabilities);",
-    "int leaks = lumo_runtime_finish();",
-    "return result.status == 0 ? leaks : 1;",
-  ].join("\n  ");
+const prototype = (info: FunctionInfo): string => {
+  const shape = shapeOf(info.type);
+  return `static ${resultC(shape)} ${info.name}(${signatureArguments(shape, info.type.native ?? "void *").join(", ")});`;
 };
-
-// The C file: the tag names, the tail argument array sized for the widest global function, a prototype per global function, the closure definitions, the global functions, then a main running fn main.
-const layout = (program: CProgram, compiled: readonly CompiledFunction[], arity: number): string => [
-  "/* Generated by lumo-bootstrap. */",
-  "#include \"lumo.h\"",
-  "#include <assert.h>",
-  "#include <stdio.h>",
-  "",
-  `static const char *const lumo_tags[] = {${program.tagNames().map((tag) => JSON.stringify(tag)).join(", ")}};`,
-  `static LumoValue ${tailArguments}[${Math.max(1, arity)}];`,
-  ...[...program.functions.values()].map((name) => `static LumoResult ${name}(LumoValue, const LumoValue *, size_t, size_t, LumoValue *);`),
-  "",
-  ...compiled.flatMap(({ nested }) => nested),
-  ...compiled.map(({ definition }) => definition),
-  `int main(void) {\n  lumo_runtime_init(lumo_tags, ${program.tagNames().length});\n  ${mainBody(program)}\n}`,
-  "",
-].join("\n");
-
 export const emitC = (checked: TypedProgram): string => {
-  const declarations = checked.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration");
-  const fresh = counter();
-  const tags = numberTags(checked);
-  const tag = (name: string): number => {
-    const found = tags.get(name);
-    if (found !== undefined) {return found;}
-    tags.set(name, tags.size);
-    return tags.size - 1;
-  };
-  const program: CProgram = { fresh, tag, tagNames: () => [...tags.keys()], functions: new Map(declarations.map((declaration) => [declaration.name, fresh("fn")])), emitTerm };
-  const arity = Math.max(0, ...declarations.map((declaration) => argumentNames(declaration).length));
-  return layout(program, declarations.map((declaration) => declarationCode(declaration, program)), arity);
+  const program = prepareProgram(checked);
+  declareCapabilities(program);
+  for (const info of program.functions.values()) {compileGlobal(info, program);}
+  const values = runtimeCapabilities(program);
+  const main = writer();
+  mainBody(program.functions.get("main"), values, main);
+  return ["/* Generated by lumo-bootstrap. */", '#include "lumo.h"', "#include <assert.h>", "#include <stdio.h>", "#include <string.h>", ...[...program.capabilities.keys()].map((name) => `struct lumo_cap_${name};`), ...program.types.declarations, ...[...program.functions.values()].map((info) => prototype(info)), ...program.definitions, `int main(void) {\n${main.lines.join("\n")}\n}`, ""].join("\n");
 };
