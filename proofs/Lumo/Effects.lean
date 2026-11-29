@@ -58,14 +58,16 @@ inductive Expr where
   | unit
   | tag (t : String)
   | var (x : String)
-  | perform (i : Inst) (op : String) (arg : Expr)
-  | performN (x : String) (op : String) (arg : Expr)
+  /-- `given` is the explicit `{Cap: var}` list for the op's unnamed requirements (ltir.typ:61). -/
+  | perform (i : Inst) (op : String) (arg : Expr) (passed : List (Inst × String) := [])
+  | performN (x : String) (op : String) (arg : Expr) (passed : List (Inst × String) := [])
   /-- handler literal: a handler value providing several instances, by position -/
   | hlit (provs : Provs)
   | withH (provs : Provs) (names : List (Option String)) (body : Expr)
   /-- `forList` is the value's type as written at the with site (no checker in the model). -/
   | withV (e : Expr) (forList : List Inst) (names : List (Option String)) (body : Expr)
-  | call (f : String) (tyArgs : List Ty) (arg : Expr)
+  /-- `given` passes capability variables for the callee's unnamed requirements, keyed by the full instance. -/
+  | call (f : String) (tyArgs : List Ty) (arg : Expr) (passed : List (Inst × String) := [])
   | thunk (effs : List Inst) (body : Expr)
   /-- `effs` is the thunk type's effect set: the model has no type checker, so the force site states it. -/
   | force (effs : List Inst) (e : Expr)
@@ -139,6 +141,18 @@ def resolve (Γ : Scope) (i : Inst) : Option String :=
 /-- Every route that consumes effects (call, perform's op effects, force, ...) goes through this. -/
 def demand (Γ : Scope) (is : List Inst) : Option (List String) := is.mapM (resolve Γ)
 
+/-- One requirement i with explicit arguments: a passed variable x is accepted only if it is a
+capability variable of Γ bound at exactly the instance i; an unpassed requirement propagates implicitly. -/
+def pick (Γ : Scope) (passed : List (Inst × String)) (i : Inst) : Option String :=
+  match passed.find? (fun p => decide (p.1 = i)) with
+  | none => resolve Γ i
+  | some (_, x) => if decide ((i, x) ∈ Γ) then some x else none
+
+/-- `demand` with explicit capability arguments. A passed entry whose instance is not demanded, or two entries for one instance, is an error. -/
+def demandG (Γ : Scope) (passed : List (Inst × String)) (is : List Inst) : Option (List String) :=
+  if passed.all (fun p => decide (p.1 ∈ is)) && decide ((passed.map (·.1)).Nodup) then
+    is.mapM (pick Γ passed) else none
+
 /-! Core: no types -/
 mutual
 inductive Core where
@@ -186,9 +200,9 @@ def opEffs (P : Prog) (i : Inst) (op : String) : Option (List Inst) := do
   else none
 
 /-- perform on instance i reached through evidence ev: the op's effects are demanded like a call's. -/
-def perf (P : Prog) (Γ : Scope) (i : Inst) (ev op : String) (a : Core) : Option Core := do
+def perf (P : Prog) (Γ : Scope) (passed : List (Inst × String)) (i : Inst) (ev op : String) (a : Core) : Option Core := do
   let oe ← opEffs P i op
-  let evs ← demand Γ oe
+  let evs ← demandG Γ passed oe
   some (.performE ev op evs a)
 
 mutual
@@ -196,14 +210,14 @@ def elabE (P : Prog) (Γ : Scope) : Expr → Option Core
   | .unit => some .unit
   | .tag t => some (.tag t)
   | .var x => some (.var x)
-  | .perform i op a => do
+  | .perform i op a g => do
       let a' ← elabE P Γ a
       let ev ← resolve Γ i
-      perf P Γ i ev op a'
-  | .performN x op a => do
+      perf P Γ g i ev op a'
+  | .performN x op a g => do
       let a' ← elabE P Γ a
       let (i, _) ← Γ.find? (fun p => p.2 == x)
-      perf P Γ i x op a'
+      perf P Γ g i x op a'
   | .hlit ps =>
       if chk P ps.insts then do
         let ps' ← elabP P Γ ps
@@ -227,10 +241,10 @@ def elabE (P : Prog) (Γ : Scope) : Expr → Option Core
         let b' ← elabE P (fl.zip evs ++ Γ) b
         some (.withVE e' evs b')
       else none
-  | .call f tys a => do
+  | .call f tys a g => do
       let fd ← P.fns.lookup f
       if fd.tparams.length = tys.length then
-        let evs ← demand Γ (fd.effs.map (Inst.subst (sig (fd.tparams.zip tys))))
+        let evs ← demandG Γ g (fd.effs.map (Inst.subst (sig (fd.tparams.zip tys))))
         let a' ← elabE P Γ a
         some (.callE f evs a')
       else none
@@ -360,14 +374,14 @@ def evalKey (P : Prog) : Nat → List (String × Ty) → List (String × Val) �
     | .unit => some .unit
     | .tag t => some (.tag t)
     | .var x => ve.lookup x
-    | .perform i op a => do
+    | .perform i op a _ => do
         let v ← evalKey P n σ ve hs a
         let kh ← (hs.find? (fun p => decide (p.1 = i.subst (sig σ)))).map (·.2)
         let (p, b) ← kh.h.find op
         evalKey P n kh.σ ((p, v) :: kh.venv) kh.hs b
     | .withH ps _ b =>
         evalKey P n σ ve (ps.toList.map (fun (i, h) => (i.subst (sig σ), ⟨h, ve, σ, hs⟩)) ++ hs) b
-    | .call f tys a => do
+    | .call f tys a _ => do
         let fd ← P.fns.lookup f
         let v ← evalKey P n σ ve hs a
         evalKey P n (fd.tparams.zip (tys.map (Ty.subst (sig σ)))) [(fd.param, v)] hs fd.body
@@ -921,5 +935,133 @@ theorem no_stable_order (lt : Inst → Inst → Bool) (ht : StrictTotal lt) :
   rcases ht.2 _ _ hne with h | h
   · have := ht.1 _ _ h; rw [hXY] at h; rw [h] at this; cases this
   · have := ht.1 _ _ h; rw [← hXY] at h; rw [h] at this; cases this
+
+/-! ## Explicit capability arguments for unnamed requirements (ltir.typ:61) -/
+
+/-- Passing nothing is the old implicit propagation. -/
+theorem pick_nil (Γ : Scope) (i : Inst) : pick Γ [] i = resolve Γ i := by
+  simp [pick]
+
+theorem demandG_nil (Γ : Scope) (is : List Inst) : demandG Γ [] is = demand Γ is := by
+  have : pick Γ [] = resolve Γ := funext (pick_nil Γ)
+  simp [demandG, demand, this]
+
+theorem mapM_some_mem {α β : Type} {f : α → Option β} :
+    ∀ {l : List α} {out : List β}, l.mapM f = some out → ∀ a ∈ l, ∃ e, f a = some e
+  | [], _, _, a, ha => by simp at ha
+  | b :: l, out, h, a, ha => by
+    simp only [List.mapM_cons, bind_pure_comp] at h
+    cases hb : f b with
+    | none => simp [hb] at h
+    | some e =>
+      cases hl : l.mapM f with
+      | none => simp [hb, hl] at h
+      | some o =>
+        rcases List.mem_cons.mp ha with rfl | ha'
+        · exact ⟨e, hb⟩
+        · exact mapM_some_mem hl a ha'
+
+theorem mapM_some_getElem {α β : Type} {f : α → Option β} :
+    ∀ {l : List α} {out : List β}, l.mapM f = some out →
+      ∀ (k : Nat) a, l[k]? = some a → out[k]? = f a
+  | [], _, _, k, a, ha => by simp at ha
+  | b :: l, out, h, k, a, ha => by
+    simp only [List.mapM_cons, bind_pure_comp] at h
+    cases hb : f b with
+    | none => simp [hb] at h
+    | some e =>
+      cases hl : l.mapM f with
+      | none => simp [hb, hl] at h
+      | some o =>
+        simp [hb, hl] at h
+        subst h
+        cases k with
+        | zero => simp at ha; subst ha; simp [hb]
+        | succ k => simpa using mapM_some_getElem hl k a (by simpa using ha)
+
+/-- The first passed entry for i is (i, x): x is used iff it is a capability variable bound at i. -/
+theorem pick_given {Γ : Scope} {passed : List (Inst × String)} {i : Inst} {x : String}
+    (hf : passed.find? (fun p => decide (p.1 = i)) = some (i, x)) :
+    pick Γ passed i = if (i, x) ∈ Γ then some x else none := by
+  simp [pick, hf]
+
+/-- Theorem 2: when the elaboration succeeds, the evidence at every position demanding i is the passed x. -/
+theorem demandG_given {Γ : Scope} {passed : List (Inst × String)} {is : List Inst} {evs : List String}
+    {i : Inst} {x : String}
+    (hf : passed.find? (fun p => decide (p.1 = i)) = some (i, x))
+    (h : demandG Γ passed is = some evs) :
+    (i, x) ∈ Γ ∧ ∀ k : Nat, is[k]? = some i → evs[k]? = some x := by
+  have hc : (passed.all (fun p => decide (p.1 ∈ is)) && decide ((passed.map (·.1)).Nodup)) = true := by
+    cases hb : (passed.all (fun p => decide (p.1 ∈ is)) && decide ((passed.map (·.1)).Nodup))
+    · unfold demandG at h; rw [hb] at h; simp at h
+    · rfl
+  have hm : is.mapM (pick Γ passed) = some evs := by
+    unfold demandG at h; rw [hc] at h; simpa using h
+  have hall : passed.all (fun p => decide (p.1 ∈ is)) = true := by
+    simp only [Bool.and_eq_true] at hc; exact hc.1
+  have hi : i ∈ is := by
+    have hmemp := List.mem_of_find?_eq_some hf
+    have := List.all_eq_true.mp hall _ hmemp
+    simpa using this
+  have hp := pick_given (Γ := Γ) hf
+  have hmem : (i, x) ∈ Γ := by
+    refine Classical.byContradiction fun hn => ?_
+    rw [if_neg hn] at hp
+    obtain ⟨e, he⟩ := mapM_some_mem hm i hi
+    rw [hp] at he; cases he
+  refine ⟨hmem, fun k hk => ?_⟩
+  rw [mapM_some_getElem hm k i hk, hp, if_pos hmem]
+
+/-- Theorem 3: a passed x that is not a capability variable bound at i is rejected. -/
+theorem demandG_reject_value {Γ : Scope} {passed : List (Inst × String)} {is : List Inst}
+    {i : Inst} {x : String}
+    (hf : passed.find? (fun p => decide (p.1 = i)) = some (i, x)) (hx : (i, x) ∉ Γ) :
+    demandG Γ passed is = none := by
+  cases h : demandG Γ passed is with
+  | none => rfl
+  | some evs => exact absurd (demandG_given hf h).1 hx
+
+/-- Theorem 4: passing for an instance that is not demanded is rejected. -/
+theorem demandG_reject_extra {Γ : Scope} {passed : List (Inst × String)} {is : List Inst}
+    {j : Inst} {x : String} (hp : (j, x) ∈ passed) (hj : j ∉ is) :
+    demandG Γ passed is = none := by
+  unfold demandG
+  have : passed.all (fun p => decide (p.1 ∈ is)) = false := by
+    cases hb : passed.all (fun p => decide (p.1 ∈ is))
+    · rfl
+    · exact absurd (by simpa using List.all_eq_true.mp hb _ hp) hj
+  simp [this]
+
+/-- Two entries for one instance are rejected: the rule does not say which one wins. -/
+theorem demandG_reject_dup {Γ : Scope} {i : Inst} {x y : String} {is : List Inst} :
+    demandG Γ [(i, x), (i, y)] is = none := by
+  simp [demandG]
+
+/-! Example: perform of Add[i32,i32,i32]`trapping_add` passing {Trap: t}. The scope binds Trap twice
+(u inner, t outer); the implicit route reaches u, the explicit {Trap: t} reaches t. -/
+def i32 : Ty := .con "i32" []
+def addI : Inst := ⟨"Add", [i32, i32, i32]⟩
+def trapI : Inst := ⟨"Trap", []⟩
+
+def tg : Prog where
+  caps := [("Trap", ⟨[], [("trap", [])]⟩),
+           ("Add", ⟨["A", "B", "C"], [("trapping_add", [trapI])]⟩)]
+  fns := []
+
+def trapH (t : String) : Handler := .cons "trap" "p" (.tag t) .nil
+def addH : Handler := .cons "trapping_add" "p" (.perform trapI "trap" .unit) .nil
+
+def tgMain (passed : List (Inst × String)) : Expr :=
+  .withH (.cons trapI (trapH "T") .nil) [some "t"]
+    (.withH (.cons trapI (trapH "U") .nil) [some "u"]
+      (.withH (.cons addI addH .nil) []
+        (.perform addI "trapping_add" .unit passed)))
+
+theorem explicit_cap_example :
+    (run tg (tgMain [])).map (fun v => match v with | .tag t => t | _ => "?") = some "U" ∧
+    (run tg (tgMain [(trapI, "t")])).map (fun v => match v with | .tag t => t | _ => "?") = some "T" ∧
+    run tg (tgMain [(trapI, "nope")]) = none ∧
+    run tg (tgMain [(addI, "t")]) = none := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> rfl
 
 end Lumo.Effects
