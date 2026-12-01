@@ -162,6 +162,27 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 
 다형성, 효과, capability, handler, with, perform, abort, join/jump, locality와 capture 집합, 참조 카운팅은 제외한다. 타입 인자는 실행 전에 소거하므로 구문에 포함하지 않는다. 기존 exactly-once 및 mode 증명과는 독립된 모델이다. `Lumo/Soundness/Checks.lean`의 실행 검사는 두 변수 공간의 바인더 보존, 계산 인자의 비평가 치환, 중첩 패턴 캡처 순서, 재귀 타입 변수의 가림, 재귀 인자 치환 뒤 unroll 소거를 확인한다. 같은 파일의 `length_typed`와 `length_program_typed`는 `unroll xs`를 nil·cons 패턴으로 검사하고 꼬리에 재귀 호출하는 `len` 선언과 프로그램의 타입을 증명한다. 길이는 iso-recursive 자연수로 반환하며, 이 예제의 전수성 전제도 `lengthExhaustive`에서 증명한다. 두 soundness 정리의 의존 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이며 외부 패키지를 사용하지 않는다.
 
+## 언어 soundness (2단계: capability와 handler)
+
+`Lumo/Soundness/Effects.lean`의 `Lumo.Soundness.Effects` 이름 공간에 capability와 handler의 구문, scope를 인덱스로 받는 타입 판정, small-step 관계를 정의한다. `Lumo/Soundness/EffectsTheorems.lean`에서 다음 두 정리를 증명한다. 1단계 Core의 두 정리와 구문은 그대로 유지한다.
+
+- `progress`: 빈 scope·abort 환경·변수 문맥·effect 집합에서 타입을 받고 `RuntimeOK`를 만족하는 계산은 끝난 계산이거나 한 단계 축약한다.
+- `preservation`: operation 이름의 유일성과 닫힌 매개변수·결과 타입을 요구하는 `Signature.WellFormed` 아래, 같은 타입 판정과 `RuntimeOK`, 한 단계 축약으로부터 축약 결과의 같은 타입과 `RuntimeOK`를 함께 증명한다.
+
+capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `fn!` 여부를 기록한다. 계산은 return, let, force, 값 매개변수 함수와 적용, handler, with, perform, abort 및 실행 중 경계 프레임을 포함한다. `pure`는 닫힌 Core 값과 `return T` 타입의 닫힌 Core 계산을 포함하는 자리다. Core 구문과 효과 구문을 임의로 섞는 일반화, 계산 매개변수, operation의 추가 요구 effect, join과 jump, main의 runtime capability는 이 정의에 포함하지 않는다. `fn!` 여부는 선언에 기록하지만 타입 규칙에서 별도로 구분하지 않는다. 이후 단계에서 Core와 Effects를 하나의 계산 체계로 통합한다.
+
+`ValTy`, `ValsTy`, `CompTy`는 scope, abort 경계 환경, 값 변수 문맥을 받는다. `CompTy`는 사용 가능한 capability 집합도 받는다. `perform`은 capability의 타입, 집합 소속, operation 시그니처, 인자 타입을 요구한다. `SubC.fn`은 같은 매개변수와 결과에서 effect 집합의 포함 관계를 허용한다. thunk는 capture 목록 안에서 본문을 검사하며, 결과 타입은 그 목록 안에서 형성 가능해야 한다. `with`의 결과 타입은 바깥 scope에서 형성 가능해야 한다. 재개 값의 결과 타입은 abort resource를 제거한 scope에서 검사한다. capability 값은 해당 resource가 scope 안에 있을 때만 타입을 받으므로 with 밖의 결과 타입에는 그 경계의 capability나 이를 담는 튜플·thunk capture를 허용하지 않는다. 타입 보존은 경계 제거 뒤에도 바깥 scope의 결과 타입을 유지한다.
+
+`BlockHandlersIndependent`는 같은 블록의 capability를 handler 식에서 참조하지 않는 제한을 한 판정으로 표현한다. handler 식은 바깥 문맥에서 검사하고, 블록 본문은 capability 값을 대입하여 검사한다. `Context.binding`과 `Active.binding`은 앞선 handler 식들이 모두 리터럴일 때 다음 식을 평가한다. `Ready`가 모든 리터럴을 모으면 블록 전체에 경계 하나를 만들고, capability 값을 대입하며 절의 abort에 경계를 붙인다. 중첩 handler의 abort는 그 handler가 구조 분해될 때 붙인다.
+
+`Step allocated c c'`의 `allocated`는 이미 사용 중인 경계 이름 목록이다. 문맥 안의 축약에는 둘러싼 식의 경계 이름도 전달한다. perform은 경계 프레임에서 절을 찾아 perform 자리에 본문을 대입한다. continuation을 저장하지 않는다. 경계 안의 return은 경계를 제거하고, 해당 경계를 가리키는 abort는 활성 평가 문맥을 버리고 return으로 바뀐다. handler 리터럴도 끝난 계산이다.
+
+값 치환은 Core의 de Bruijn 인덱스 규약과 `Core.upRen`을 재사용한다. 절과 바인딩은 `Clause`, `Binding` 생성자로 표현하며 리스트 순회는 명시적 구조적 재귀를 사용한다. `Lumo/Soundness/EffectsChecks.lean`은 절 매개변수의 가림, with 본문의 capability 바인더와 handler 식의 바깥 문맥 구분, 중첩 handler의 abort 라벨링을 실행 검사한다. `program_typed`와 `program_frameFree`는 Log를 수행한 다음 Exc의 절에서 abort하는 with 프로그램의 타입과 소스 불변식을 증명한다.
+
+`Lumo/Soundness/EffectsRuntime.lean`의 `FrameFree`는 소스의 모든 하위 구문에 실행 중 프레임이 없음을 뜻한다. `RuntimeOK`는 프레임을 활성 평가 경로에만 허용하고 값·thunk·함수·절 본문, let 본문, 인자, 대기 중인 바인딩과 아직 열지 않은 with 본문에는 프레임이 없도록 한다. 실행 의미가 `with_ℓ`을 평가 문맥 안의 축약으로만 생성하고 이 본문들 안에서는 축약하지 않으므로 이 불변식은 명세의 도달 가능한 상태를 따른다. `frameFree_runtimeOK`와 `runtimeOK_step`은 소스가 불변식을 만족하고 한 단계 축약이 불변식을 보존함을 증명한다. `instantiate_frameFree`, `labelAbort_frameFree_comp`, `install_frameFree`는 값 대입, abort 라벨링, 절 설치가 소스의 프레임 부재를 보존함을 증명한다. `Lumo/Soundness/EffectsCounterexample.lean`은 `frame 0 [] (force (thunk (frame 0 [] (return unit))))`의 축약이 타입 보존을 깨는 예를 유지하며, `before_not_runtimeOK`는 이 예가 thunk 안의 프레임 때문에 실행 중 불변식에서 제외됨을 증명한다.
+
+두 soundness 정리의 의존 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이며 외부 패키지를 사용하지 않는다.
+
 ## 빌드
 
 저장소 루트에서 실행한다.
