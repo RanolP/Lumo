@@ -95,3 +95,9 @@ await Promise.all(["ltir", "lmir"].map(async (dialect) => {
     });
   }));
 }));
+
+// Regression: a function whose parameter accepts only `at {c}` cannot stand where one whose parameter accepts `at {c, d}` is expected. A change that compared parameter capture sets covariantly would accept it and let a {c, d} thunk reach a body that assumed only {c}.
+await test("ltir: a function parameter cannot narrow its capture set", async () => {
+  const source = await readFile(new URL("fixtures/rejected-capture-parameter-narrowing.ltir", import.meta.url), "utf8");
+  assert.throws(() => { checked(source); }, /type mismatch/u);
+});
