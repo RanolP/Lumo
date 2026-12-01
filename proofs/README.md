@@ -114,6 +114,22 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 
 모델 밖: 쌍, abort, effect, union, 정수 확장, 여러 매개변수는 다루지 않는다. thunk 안쪽 타입은 의미에서 무시하고, 함수 값은 유한 표본으로 추상화한다.
 
+### 매개변수 반공변의 일반 축 (Lumo/Modes/ParamGeneral.lean)
+
+`Contravariance.lean`이 locality 축을 다룬 데 이어 union, 정수 리터럴 확장, abort 플래그, effect 집합 축에서 매개변수 반공변이 건전함을 증명한다. 타입은 원자, `union`, `fn P E ab r`(effect 집합 `E`, abort 플래그 `ab`)이다. 원자는 전순서와 단조 의미를 묶은 `AtomSys`로 추상화하고, 정수 확장은 `lit n ≤ i64`인 구체 인스턴스 `intSys`로 실현한다. `Sub`는 매개변수를 반공변, 결과를 공변으로 비교하고 `E1 ⊆ E2`와 `ab1 → ab2`를 요구한다. `SubInv`는 매개변수를 양방향으로 요구하던 옛 불변 규칙이다. 함수 값은 (인자, 결과) 표본의 유한 목록에 실제 effect 집합과 abort 여부를 더한 것이다.
+
+- `sub_sound`: `Sub`는 값 의미를 보존한다. `S`에 맞는 값은 `T`에도 맞는다. 네 축 모두 한 번에 증명한다.
+- `sub_refl`: 원자 순서가 반사적이면 `Sub`도 반사적이다.
+- `sub_trans`: 원자 순서가 추이적이면 `Sub`도 추이적이다. 세 타입의 크기 합에 대한 귀납으로 증명하며, union 왼쪽 규칙의 역전과 매개변수 비교의 방향 뒤집힘을 함께 다룬다.
+- `inv_sub`: 옛 불변 규칙이 받는 쌍은 새 규칙도 받는다.
+- `union_flip`: `fn (lit 1 | lit 2)`는 `fn (lit 1)`의 부분 타입이고 그 역은 거부된다.
+- `int_flip`: `fn (i64)`는 `fn (lit 5)`의 부분 타입이고 그 역은 거부된다.
+- `abort_flip`: `fn (fn! ...)`을 받는 함수는 `fn (fn ...)`을 받는 자리에 쓸 수 있고 그 역은 거부된다.
+- `effect_flip`: effect를 가진 함수를 받는 함수는 순수 함수를 받는 자리에 쓸 수 있고 그 역은 거부된다.
+- `invariance_rejects`: 옛 불변 규칙은 위 네 쌍을 모두 거부한다.
+
+모델 밖: capability 연산 시그니처 비교(`operationAssignable`)는 불변으로 남아 있어 다루지 않는다. 매개변수 하나, 다형성, 쌍, locality 축은 다루지 않으며, 함수 값은 유한 표본으로 추상화한다.
+
 ### staticity 축 (Lumo/Modes/Staticity.lean)
 
 2LTT식 두 단계의 최소 계산이다. mode는 `static`/`dynamic`이고 `static ≤ dynamic`이다. 변수는 타입과 mode를 갖는다. 항은 변수, 자연수 리터럴, `+`, `bool` 리터럴, `if`, `λ`/적용, `lift`다. `λ`가 묶는 변수의 mode는 `λ` 자신의 mode다. static 값이 dynamic 자리에 쓰이는 길은 `lift`뿐이다. `if`는 scrutinee mode가 결과 mode 이하여야 한다.
