@@ -41,12 +41,20 @@ export const TypeParser = class {
   }
 
   private atom(loc: Loc): Type {
-    if (this.cursor.eat("(")) { this.cursor.expect(")"); return { kind: "unitType", loc }; }
+    if (this.cursor.eat("(")) { return this.parenthesized(loc); }
     const name = this.cursor.identifier().text;
     const args = this.cursor.eat("[") ? this.cursor.list("]", () => this.type()) : [];
     let type: Type = { kind: "nameType", name, arguments: args, loc };
     while (this.cursor.eat(".")) { type = { kind: "projectionType", base: type, member: this.cursor.identifier().text, loc }; }
     return type;
+  }
+
+  private parenthesized(loc: Loc): Type {
+    if (this.cursor.eat(")")) { return { kind: "unitType", loc }; }
+    const first = this.type();
+    if (this.cursor.eat(",")) { return { kind: "tupleType", elements: [first, ...this.cursor.list(")", () => this.type())], loc }; }
+    this.cursor.expect(")");
+    return first;
   }
 
   private array(loc: Loc): Type {

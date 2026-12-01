@@ -8,7 +8,22 @@ export const PatternParser = class {
 
   public pattern(): Pattern {
     const loc = this.cursor.loc();
+    if (this.cursor.eat("(")) { return this.parenthesized(loc); }
     if (this.cursor.eat("_")) { return { kind: "wildcardPattern", loc }; }
+    return this.variantOrVariable(loc);
+  }
+
+  private parenthesized(loc: Loc): Pattern {
+    if (this.cursor.eat(")")) { return { kind: "tuplePattern", fields: [], rest: undefined, loc }; }
+    if (this.cursor.at("..")) { return { kind: "tuplePattern", fields: [], rest: this.rest(")"), loc }; }
+    const first = this.pattern();
+    if (this.cursor.eat(")")) { return first; }
+    this.cursor.expect(",");
+    const tail = this.cursor.eat(")") ? { fields: [], rest: undefined } : this.items(")", () => this.pattern());
+    return { kind: "tuplePattern", fields: [first, ...tail.fields], rest: tail.rest, loc };
+  }
+
+  private variantOrVariable(loc: Loc): Pattern {
     const first = this.cursor.identifier();
     const path = [first.text];
     while (this.cursor.eat(".")) { path.push(this.cursor.identifier().text); }

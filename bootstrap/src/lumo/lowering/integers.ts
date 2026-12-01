@@ -32,7 +32,7 @@ const children = (expression: Expression): readonly Expression[] => {
     case "closure": { return [expression.body]; }
     case "add": { return [expression.left, expression.right]; }
     case "call": { return [expression.callee, ...expression.arguments.map((argument) => argument.expression)]; }
-    case "variant": { return expression.fields.map((field) => field.expression); }
+    case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
     case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...(expression.result === undefined ? [] : [expression.result])]; }
     case "match": { return [expression.subject, ...expression.arms.map((arm) => arm.body)]; }
     case "integer": case "unit": case "reference": { return []; }
@@ -47,7 +47,7 @@ const calleeEffects = (callee: Expression, effects: Requirements, pointerWidth: 
 };
 
 const boxedSlots = (expression: Expression): readonly Argument[] => {
-  if (expression.kind === "variant") { return expression.fields; }
+  if (expression.kind === "variant" || expression.kind === "tuple") { return expression.fields; }
   if (expression.kind === "call") { return expression.arguments; }
   return expression.kind === "block" ? expression.statements.flatMap((statement) => statement.kind === "let" ? [{ slotType: statement.binding.type, slotMode: statement.slotMode, expression: statement.value }] : []) : [];
 };
@@ -83,7 +83,7 @@ export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, act
   switch (expression.kind) {
     case "closure": { return requiredEffects(expression.body, scope.effects, scope.pointerWidth); }
     case "reference": { return expression.binding.kind === "function" ? scope.effects.get(expression.binding) ?? [] : []; }
-    case "variant": { return expression.fields.flatMap((field) => containsBox(field.slotType) ? visit(field.expression) : []); }
+    case "tuple": case "variant": { return expression.fields.flatMap((field) => containsBox(field.slotType) ? visit(field.expression) : []); }
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
     case "call": { return callCaptures(expression, scope, { active, visit: (body, next) => runtimeCaptures(body, scope, next) }); }

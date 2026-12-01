@@ -215,3 +215,12 @@ await test("Lumo lowering: an unused computation parameter still declares its ty
   const ignored = program.declarations.find((declaration) => declaration.kind === "functionDeclaration");
   assert.deepEqual(ignored?.effects, []);
 });
+
+await test("Lumo lowering: aliases expand and tuple positions and lets use tuple matches", () => {
+  const program = lower("type One[A] = (A,) fn one(x: i64): One[i64] = (x,) fn first(x: One[i64]): i64 = { let (a,) = x; (a,).0 } fn unit() = ()");
+  const text = print(program);
+  assert.doesNotMatch(text, /type One|One\[/u);
+  assert.match(text, /fn one \(x: i64\): return \(i64\)/u);
+  assert.match(text, /match \{ case \(/u);
+  assert.match(text, /fn unit \(\): return \(\) :=\n {2}return \{ \(\) \}/u);
+});

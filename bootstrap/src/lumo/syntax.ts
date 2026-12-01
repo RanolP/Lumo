@@ -15,6 +15,7 @@ export type Type =
   | (Node & { readonly kind: "nameType"; readonly name: string; readonly arguments: readonly Type[] })
   | (Node & { readonly kind: "projectionType"; readonly base: Type; readonly member: string })
   | (Node & { readonly kind: "unitType" })
+  | (Node & { readonly kind: "tupleType"; readonly elements: readonly Type[] })
   | (Node & { readonly kind: "boxType"; readonly type: Type })
   | (Node & { readonly kind: "arrayType"; readonly element: Type; readonly length: NumberLiteral | undefined })
   | (Signature & { readonly kind: "functionType" });
@@ -25,6 +26,7 @@ export type VariantFields = Node & (
   | { readonly kind: "namedFields"; readonly fields: readonly NamedTypeField[] });
 export interface Variant extends Node { readonly name: string; readonly fields: VariantFields }
 export type Declaration =
+  | (Node & { readonly kind: "aliasDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly type: Type })
   | (Signature & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression })
   | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[] })
   | (Node & { readonly kind: "importDeclaration"; readonly path: readonly string[]; readonly alias: string | undefined });
@@ -34,13 +36,15 @@ export type StringPart = Extract<LexStringPart, { readonly kind: "literal" }>
 export interface NamedValueField extends Node { readonly name: string; readonly value: Expression }
 export interface MatchArm extends Node { readonly pattern: Pattern; readonly body: Expression }
 export type Statement =
-  | (Node & { readonly kind: "let"; readonly name: string; readonly type: Type | undefined; readonly value: Expression })
+  | (Node & { readonly kind: "let"; readonly pattern: Pattern; readonly type: Type | undefined; readonly value: Expression })
   | (Node & { readonly kind: "expressionStatement"; readonly expression: Expression });
 export type Expression =
   | NumberLiteral
   | (Node & { readonly kind: "string"; readonly prefix: string; readonly hashes: string; readonly text: string; readonly parts: readonly StringPart[] })
   | (Node & { readonly kind: "identifier"; readonly name: string })
   | (Node & { readonly kind: "unit" })
+  | (Node & { readonly kind: "tuple"; readonly elements: readonly Expression[] })
+  | (Node & { readonly kind: "position"; readonly receiver: Expression; readonly index: number })
   | (Node & { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined })
   | (Signature & { readonly kind: "closure"; readonly body: Expression })
   | (Node & { readonly kind: "call"; readonly callee: Expression; readonly arguments: readonly Expression[] })
@@ -51,6 +55,7 @@ export type Expression =
   | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] });
 export interface NamedPatternField extends Node { readonly name: string; readonly pattern: Pattern }
 export type Pattern =
+  | (Node & { readonly kind: "tuplePattern"; readonly fields: readonly Pattern[]; readonly rest: Loc | undefined })
   | (Node & { readonly kind: "variablePattern"; readonly name: string })
   | (Node & { readonly kind: "wildcardPattern" })
   | (Node & { readonly kind: "variantPattern"; readonly path: readonly string[]; readonly fields: PatternFields });

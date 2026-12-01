@@ -11,13 +11,14 @@ export const patternBindings = (pattern: Pattern): readonly Binding[] => {
   switch (pattern.kind) {
     case "wildcard": { return []; }
     case "binding": { return [pattern.binding]; }
-    case "variant": { return pattern.fields.flatMap(patternBindings); }
+    case "tuple": case "variant": { return pattern.fields.flatMap(patternBindings); }
     default: { return unreachable(pattern); }
   }
 };
 
 export const containsBox = (type: Type, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
   switch (type.kind) {
+    case "tuple": { return type.elements.some((element) => containsBox(element, visited)); }
     case "box": { return true; }
     case "enum": {
       const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
@@ -67,6 +68,7 @@ export const CaptureAnalysis = class {
       unit: () => [], integer: () => [],
       closure: (node) => closureReferences(node),
       call: (node) => merge([CaptureAnalysis.references(node.callee, bound), ...node.arguments.map((argument) => CaptureAnalysis.references(argument.expression, bound))]),
+      tuple: (node) => merge(node.fields.map((field) => CaptureAnalysis.references(field.expression, bound))),
       variant: (node) => merge(node.fields.map((field) => CaptureAnalysis.references(field.expression, bound))),
       block: (node) => merge([...node.statements.map((statement) => {
         if (statement.kind === "let") { bound.add(statement.binding); return CaptureAnalysis.references(statement.value, bound); }
@@ -85,6 +87,7 @@ export const CaptureAnalysis = class {
       reference: (node) => scope.get(node.binding) ?? (node.binding.kind === "function" ? [] : [node.binding]),
       integer: () => [], unit: () => [],
       block: (node) => this.block(node, scope),
+      tuple: (node) => merge(node.fields.map((field) => this.expression(field.expression, scope))),
       variant: (node) => merge(node.fields.map((field) => this.expression(field.expression, scope))),
       call: (node) => this.call(node, scope),
       closure: (node) => {

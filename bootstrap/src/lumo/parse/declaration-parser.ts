@@ -13,10 +13,19 @@ export const DeclarationParser = class {
   public constructor(cursor: Cursor) { this.cursor = cursor; this.types = new TypeParser(cursor); }
 
   public declaration(): Declaration {
+    if (this.cursor.at("type")) { return this.alias(); }
     if (this.cursor.at("fn")) { return this.fn(); }
     if (this.cursor.at("enum")) { return this.enum(); }
     if (this.cursor.at("import")) { return this.import(); }
     return this.cursor.fail("expected a declaration");
+  }
+
+  private alias(): Declaration {
+    const { loc } = this.cursor.expect("type");
+    const name = this.cursor.identifier().text;
+    const typeParameters = this.types.typeParameters();
+    this.cursor.expect("=");
+    return { kind: "aliasDeclaration", name, typeParameters, type: this.types.type(), loc };
   }
 
   private fn(): Declaration {

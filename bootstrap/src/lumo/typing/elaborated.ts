@@ -16,6 +16,7 @@ export interface Argument {
 export type Pattern = { readonly loc: Loc; readonly type: Type } & (
   | { readonly kind: "wildcard" }
   | { readonly kind: "binding"; readonly binding: Binding }
+  | { readonly kind: "tuple"; readonly fields: readonly Pattern[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Pattern[] });
 export type Statement = { readonly loc: Loc } & (
   | { readonly kind: "let"; readonly binding: Binding; readonly value: Expression; readonly slotMode: "computation" }
@@ -23,6 +24,7 @@ export type Statement = { readonly loc: Loc } & (
 export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode: Mode } & (
   | { readonly kind: "integer"; readonly text: string }
   | { readonly kind: "unit" }
+  | { readonly kind: "tuple"; readonly fields: readonly Argument[] }
   | { readonly kind: "reference"; readonly binding: Binding }
   | { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined }
   | { readonly kind: "closure"; readonly signature: FunctionType; readonly parameters: readonly Binding[]; readonly body: Expression }
@@ -71,7 +73,7 @@ export const TreeResolver = class {
       case "integer": case "unit": case "reference": { return expression.kind === "reference" ? { ...expression, binding: this.binding(expression.binding) } : expression; }
       case "add": { return { ...expression, left: this.expression(expression.left), right: this.expression(expression.right) }; }
       case "call": { return { ...expression, callee: this.expression(expression.callee), arguments: expression.arguments.map((arg) => this.argument(arg)), typeArguments: expression.typeArguments.map((type) => this.inference.resolve(type)) }; }
-      case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }
+      case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }
       case "block": { return { ...expression, statements: expression.statements.map((statement) => statement.kind === "let" ? { ...statement, binding: this.binding(statement.binding), value: this.expression(statement.value) } : { ...statement, expression: this.expression(statement.expression) }), result: expression.result === undefined ? undefined : this.expression(expression.result) }; }
       case "closure": { return { ...expression, parameters: expression.parameters.map((parameter) => this.binding(parameter)), body: this.expression(expression.body) }; }
       case "match": { return { ...expression, subject: this.expression(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, pattern: this.finishPattern(arm.pattern), body: this.expression(arm.body) })) }; }
@@ -84,7 +86,7 @@ export const TreeResolver = class {
     switch (pattern.kind) {
       case "wildcard": { return { ...pattern, type }; }
       case "binding": { return { ...pattern, type, binding: this.binding(pattern.binding) }; }
-      case "variant": { return { ...pattern, type, fields: pattern.fields.map((field) => this.finishPattern(field)) }; }
+      case "tuple": case "variant": { return { ...pattern, type, fields: pattern.fields.map((field) => this.finishPattern(field)) }; }
       default: { const exhaustive: never = pattern; return exhaustive; }
     }
   }

@@ -1,15 +1,16 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern as LumoPattern, Statement } from "#src/lumo/typing/elaborated.ts";
 import { CaptureAnalysis, containsBox, patternBindings } from "#src/lumo/lowering/captures.ts";
 import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Program, Type, Value } from "#src/syntax.ts";
+import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { functionEffects, functionRequirements, requiresRuntimeDeclarations, runtimeCaptures, runtimeDeclarations, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
-import { integerName, isRecursive, lowerEnum, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { integerName, isRecursive, lowerEnum, lowerType, runtimeEffects, variantTag } from "#src/lumo/lowering/signatures.ts";
+import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Type as LumoType } from "#src/lumo/typing/types.ts";
 import type { PointerWidth } from "#src/lumo/config.ts";
 import { defaultPointerWidth } from "#src/lumo/config.ts";
 import { describeCapability } from "#src/types/describe.ts";
-import { variantTag } from "#src/lumo/lowering/tags.ts";
 
 type FunctionSource = Pick<ElaboratedFunction, "signature" | "parameters" | "body" | "loc">;
 interface CaptureScope {
@@ -28,18 +29,7 @@ interface BodySlot {
   readonly slot: LumoType;
   readonly resultCaptures?: readonly string[];
 }
-interface MatchSubject {
-  readonly value: NameValue;
-  readonly type: LumoType;
-  readonly captures: readonly string[];
-}
-interface MatchRow {
-  readonly loc: Expression["loc"];
-  readonly patterns: readonly LumoPattern[];
-  readonly body: Expression;
-  readonly bindings: readonly (readonly [Binding, MatchSubject])[];
-}
-const needsDecision = (pattern: LumoPattern): boolean => pattern.kind === "variant" && pattern.fields.some((field) => field.kind === "variant" && (field.type.kind === "enum" && (field.type.definition.variants.length > 1 || isRecursive(field.type.definition)) || needsDecision(field)));
+const needsDecision = (pattern: LumoPattern): boolean => pattern.kind === "tuple" || pattern.kind === "variant" && pattern.fields.some((field) => field.kind === "tuple" || field.kind === "variant" && (field.type.kind === "enum" && (field.type.definition.variants.length > 1 || isRecursive(field.type.definition)) || needsDecision(field)));
 const distinct = (items: readonly string[]): readonly string[] => [...new Set(items)];
 const freshName = (name: string, used: Readonly<Set<string>>): string => {
   const candidate = used.has(name) ? freshName(`${name}$`, used) : name;
@@ -96,6 +86,9 @@ const BodyLowering = class {
     const result: Type = { kind: "return", loc: source.body.loc, value: lowerType(source.signature.result, source.body.loc, { pointerWidth: this.pointerWidth, captures: this.captures(source.body, scope) }) };
     return { kind: "function", loc: source.loc, aborts: false, effects: runtime.effects, typeParameters: [...source.signature.typeParameters, ...captured], parameters, result, body: this.computation(source.body, scope, source.signature.result) };
   }
+  private tuple(expression: Extract<Expression, { readonly kind: "tuple" }>, scope: CaptureScope, insertion: ValueInsertion): Comput {
+    return this.arguments(expression.fields, expression.fields.map((_field, index) => index), { scope, captures: insertion.captures, next: (items) => insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tuple", loc: expression.loc, items }, type: lowerType(expression.type, expression.loc, { pointerWidth: this.pointerWidth, captures: insertion.captures ?? this.captures(expression, scope) }) }) });
+  }
   private variant(expression: Extract<Expression, { readonly kind: "variant" }>, scope: CaptureScope, insertion: ValueInsertion): Comput {
     const definition = this.module.enums.find((candidate) => candidate.variants.includes(expression.variant));
     if (definition === undefined) { return fail(expression.loc, "variant has no enum declaration"); }
@@ -130,17 +123,17 @@ const BodyLowering = class {
     return { kind: "thunk", loc: expression.loc, body: this.function(expression, { ...scope, boxed: true }) };
   }
   private value(expression: Expression, scope: CaptureScope, insertion: ValueInsertion): Comput {
-    const { next, slot = expression.type } = insertion;
     switch (expression.kind) {
-      case "reference": { return next(this.reference(expression, slot, scope)); }
-      case "unit": { return next({ kind: "tuple", loc: expression.loc, items: [] }); }
+      case "reference": { return insertion.next(this.reference(expression, insertion.slot ?? expression.type, scope)); }
+      case "unit": { return insertion.next({ kind: "tuple", loc: expression.loc, items: [] }); }
+      case "tuple": { return this.tuple(expression, scope, insertion); }
       case "variant": { return this.variant(expression, scope, insertion); }
-      case "closure": { return next(this.closure(expression, scope)); }
-      case "integer": { return next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: BigInt(expression.text.replace(/[ui](?:8|16|32|64|size)$/u, "").replaceAll("_", "")).toString() }, type: lowerType(expression.type, expression.loc, { pointerWidth: this.pointerWidth }) }); }
+      case "closure": { return insertion.next(this.closure(expression, scope)); }
+      case "integer": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: BigInt(expression.text.replace(/[ui](?:8|16|32|64|size)$/u, "").replaceAll("_", "")).toString() }, type: lowerType(expression.type, expression.loc, { pointerWidth: this.pointerWidth }) }); }
       case "add":
       case "call": case "block": case "match": {
         const name = freshName("t", this.used);
-        return { kind: "let", loc: expression.loc, name, value: this.computation(expression, scope, slot), body: next({ kind: "name", loc: expression.loc, name }) };
+        return { kind: "let", loc: expression.loc, name, value: this.computation(expression, scope, insertion.slot ?? expression.type), body: insertion.next({ kind: "name", loc: expression.loc, name }) };
       }
       default: { return unreachable(expression); }
     }
@@ -156,6 +149,7 @@ const BodyLowering = class {
     switch (source.kind) {
       case "wildcard": { return { kind: "capturePattern", loc: source.loc, name: freshName("_", this.used) }; }
       case "binding": { return { kind: "capturePattern", loc: source.loc, name: this.name(source.binding) }; }
+      case "tuple": { return { kind: "tuplePattern", loc: source.loc, items: source.fields.map((field) => this.pattern(field)) }; }
       case "variant": {
         if (source.type.kind !== "enum") { return fail(source.loc, "variant pattern requires an enum"); }
         const tag: Pattern = { kind: "tagPattern", loc: source.loc, value: variantTag(this.moduleName, source.type.definition.name, source.variant.name) };
@@ -181,9 +175,14 @@ const BodyLowering = class {
   private matrix(rows: readonly MatchRow[], subjects: readonly MatchSubject[], context: BodySlot & Pick<Expression, "loc">): Comput {
     const row = rows.at(0);
     if (row === undefined) { return fail(subjects[0].value.loc, "non-exhaustive lowered match"); }
-    const column = row.patterns.findIndex((pattern) => pattern.kind === "variant");
+    const column = row.patterns.findIndex((pattern) => pattern.kind === "variant" || pattern.kind === "tuple");
     if (column === -1) { return this.matrixLeaf(row, subjects, context); }
+    return this.matrixColumn(rows, subjects, { ...context, column });
+  }
+  private matrixColumn(rows: readonly MatchRow[], subjects: readonly MatchSubject[], context: BodySlot & { readonly loc: Expression["loc"]; readonly column: number }): Comput {
+    const { column } = context;
     const subject = subjects[column];
+    if (subject.type.kind === "tuple" || subject.type.kind === "unit") { return matchTuple(rows, subjects, { column, loc: context.loc, fresh: () => freshName("p", this.used), next: (specialized, fields) => this.matrix(specialized, fields, context) }); }
     if (subject.type.kind !== "enum") { return fail(subject.value.loc, "variant pattern requires an enum"); }
     return this.matrixEnum(rows, subjects, { ...context, column, subject: { ...subject, type: subject.type } });
   }
@@ -239,7 +238,7 @@ const BodyLowering = class {
     return { kind: "let", loc: value.loc, name, value: { kind: "return", loc: value.loc, value: { kind: "unroll", loc: value.loc, value } }, body: next({ kind: "name", loc: value.loc, name }) };
   }
   private match(expression: Extract<Expression, { readonly kind: "match" }>, scope: CaptureScope, slot: LumoType): Comput {
-    return this.value(expression.subject, scope, { next: (value) => this.matchValue(expression, { scope, slot, value, resultCaptures: this.captures(expression, scope) }) });
+    return this.value(expression.subject, scope, { next: (value) => this.matchValue(expression, { scope, slot, value: tuplePattern(expression.arms.map((arm) => arm.pattern)) ? { kind: "assertValue", loc: value.loc, value, type: lowerType(expression.subject.type, value.loc, { pointerWidth: this.pointerWidth, captures: this.captures(expression.subject, scope) }) } : value, resultCaptures: this.captures(expression, scope) }) });
   }
   private statements(statements: readonly Statement[], block: Pick<Extract<Expression, { readonly kind: "block" }>, "result" | "loc">, context: BodySlot): Comput {
     const { scope, slot } = context;

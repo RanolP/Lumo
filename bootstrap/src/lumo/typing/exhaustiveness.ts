@@ -36,10 +36,18 @@ const coverage = {
   missing(matrix: readonly (readonly Pattern[])[], types: readonly Type[]): readonly string[] | undefined {
     const type = types.at(0);
     if (type === undefined) { return matrix.length === 0 ? [] : undefined; }
+    if (type.kind === "tuple" || type.kind === "unit") {
+      return this.tupleWitness(matrix, type.kind === "unit" ? [] : type.elements, types.slice(1));
+    }
     const available = constructors(type);
     const present = new Set(matrix.flatMap(([head]) => head.kind === "variant" ? [head.variant] : []));
     if (available?.every((constructor) => present.has(constructor.variant)) === true) { return this.completeWitness(matrix, available, types.slice(1)); }
     return this.defaultWitness(matrix, types.slice(1), available?.find((constructor) => !present.has(constructor.variant)));
+  },
+  tupleWitness(matrix: readonly (readonly Pattern[])[], elements: readonly Type[], tail: readonly Type[]): readonly string[] | undefined {
+    const expanded = matrix.map(([head, ...rest]) => [...(head.kind === "tuple" ? head.fields : elements.map((element) => wildcard(element))), ...rest]);
+    const witness = this.missing(expanded, [...elements, ...tail]);
+    return witness === undefined ? undefined : [`(${witness.slice(0, elements.length).join(", ")}${elements.length === 1 ? "," : ""})`, ...witness.slice(elements.length)];
   },
   defaultWitness(matrix: readonly (readonly Pattern[])[], types: readonly Type[], absent: Constructor | undefined): readonly string[] | undefined {
     const witness = this.missing(matrix.flatMap(([head, ...tail]) => head.kind === "variant" ? [] : [tail]), types);
@@ -87,7 +95,25 @@ export const PatternElaborator = class {
       environment.bindUnique(binding);
       return { kind: "binding", loc: source.loc, type: resolved, binding };
     }
+    if (source.kind === "tuplePattern") { return this.tuple(source, resolved, environment); }
     return this.variant(source, resolved, environment);
+  }
+  private tuple(source: Extract<SourcePattern, { readonly kind: "tuplePattern" }>, type: Type, environment: Scope): Pattern {
+    if (type.kind !== "tuple" && type.kind !== "unit") { return fail(source.loc, "tuple pattern requires a tuple"); }
+    const types = type.kind === "tuple" ? type.elements : [];
+    if (source.fields.length > types.length || (source.rest === undefined && source.fields.length !== types.length)) { return fail(source.loc, "wrong tuple pattern arity"); }
+    return { kind: "tuple", type, loc: source.loc, fields: types.map((fieldType, index) => {
+      const field = source.fields.at(index);
+      return field === undefined ? { kind: "wildcard", type: fieldType, loc: source.loc } : this.pattern(field, fieldType, environment);
+    }) };
+  }
+  public irrefutable(source: SourcePattern, type: Type, environment: Scope): Pattern {
+    const validate = (pattern: SourcePattern): void => {
+      if (pattern.kind === "variantPattern") { fail(pattern.loc, "variant pattern is not allowed in let; expected an irrefutable pattern"); }
+      if (pattern.kind === "tuplePattern") { for (const field of pattern.fields) { validate(field); } }
+    };
+    validate(source);
+    return this.pattern(source, type, environment);
   }
   private variant(source: Extract<SourcePattern, { readonly kind: "variantPattern" }>, type: Type, environment: Scope): Pattern {
     const variant = variantFor(source, type);

@@ -1,0 +1,16 @@
+type Pair[A] = (A, A)
+type Point = Pair[i64]
+enum Option[T] { .none, .some(T) }
+enum Wrapped { .value((i64, Option[i64])) }
+fn pair(): Point = (20, 21,)
+fn main(): i64 = {
+  let single: (i64,) = (1,);
+  let t = (pair(), single);
+  let (a, b) = pair();
+  let _ = t.1.0;
+  let nested = Wrapped.value((a, Option.some(b)));
+  match (t.0.0, nested, t.0.1) {
+    (x, Wrapped.value((y, Option.some(z))), ..) => x + y + z + single.0,
+    (_, Wrapped.value((_, Option.none)), ..) => 0
+  }
+}

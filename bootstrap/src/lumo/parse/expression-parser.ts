@@ -24,7 +24,13 @@ export const ExpressionParser = class {
     for (;;) {
       if (this.cursor.eat("(")) {
         expression = { kind: "call", callee: expression, arguments: this.cursor.list(")", () => this.expression()), loc: expression.loc };
-      } else if (this.cursor.eat(".")) { expression = this.dotted(expression, allowRecordConstruction); }
+      } else if (this.cursor.eat(".")) {
+        const position = this.cursor.peek();
+        if (position?.kind === "position") {
+          this.cursor.take();
+          expression = { kind: "position", receiver: expression, index: Number(position.text), loc: expression.loc };
+        } else { expression = this.dotted(expression, allowRecordConstruction); }
+      }
       else { return expression; }
     }
   }
@@ -99,6 +105,7 @@ export const ExpressionParser = class {
     const { loc } = this.cursor.expect("(");
     if (this.cursor.eat(")")) { return { kind: "unit", loc }; }
     const expression = this.expression();
+    if (this.cursor.eat(",")) { return { kind: "tuple", elements: [expression, ...this.cursor.list(")", () => this.expression())], loc }; }
     this.cursor.expect(")");
     return expression;
   }
@@ -124,11 +131,11 @@ export const ExpressionParser = class {
 
   private binding(): Extract<Statement, { readonly kind: "let" }> {
     const { loc } = this.cursor.expect("let");
-    const name = this.cursor.identifier().text;
+    const pattern = new PatternParser(this.cursor).pattern();
     const type = this.cursor.eat(":") ? this.types.type() : undefined;
     this.cursor.expect("=");
     const value = this.expression();
     this.cursor.expect(";");
-    return { kind: "let", name, type, value, loc };
+    return { kind: "let", pattern, type, value, loc };
   }
 };

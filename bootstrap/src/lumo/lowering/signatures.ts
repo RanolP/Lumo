@@ -6,13 +6,13 @@ import type { PointerWidth } from "#src/lumo/config.ts";
 import { containsBox } from "#src/lumo/lowering/captures.ts";
 import { defaultPointerWidth } from "#src/lumo/config.ts";
 import { dispatch } from "#src/syntax.ts";
-import { variantTag } from "#src/lumo/lowering/tags.ts";
 
 type EnumType = Extract<LumoType, { readonly kind: "enum" }>;
 type EnumLowering = (type: EnumType, loc: Loc) => Type;
 
 const references = (type: LumoType): readonly EnumDefinition[] => {
   switch (type.kind) {
+    case "tuple": { return type.elements.flatMap(references); }
     case "enum": { return [type.definition, ...type.arguments.flatMap(references)]; }
     case "box": { return references(type.type); }
     case "function": { return [...type.parameters.flatMap(references), ...references(type.result)]; }
@@ -26,6 +26,8 @@ const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Re
   return definition.variants.some((variant) => variant.fields.some((field) => references(field.type).some((next) => next === target || reaches(next, target, nested))));
 };
 const sizeIntegerNames = { usize: { 32: "u32", 64: "u64" }, isize: { 32: "i32", 64: "i64" } } as const;
+
+export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 
 export const integerName = <Name extends string>(name: Name, pointerWidth: PointerWidth): Name | (typeof sizeIntegerNames)["usize" | "isize"][PointerWidth] => {
   if (name === "usize") {return sizeIntegerNames.usize[pointerWidth];}
@@ -42,6 +44,7 @@ export const lowerType = (source: LumoType, loc: Loc, options: { readonly captur
     return signature.typeParameters.length === 0 ? body : { kind: "forall", loc, parameters: signature.typeParameters, body };
   };
   const cases: Cases<LumoType, Type> = {
+    tuple: (type) => ({ kind: "tuple", loc, items: type.elements.map((element) => lowerType(element, loc, options)) }),
     unit: () => ({ kind: "tuple", loc, items: [] }),
     integer: (type) => ({ kind: "name", loc, name: type.name, args: [], ...type.name === "usize" || type.name === "isize" ? { integerAlias: sizeIntegerNames[type.name][pointerWidth] } : {} }),
     parameter: (type) => ({ kind: "name", loc, name: type.name, args: [] }),

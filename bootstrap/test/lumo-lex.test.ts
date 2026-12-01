@@ -144,3 +144,15 @@ await test("Lumo lex preserves unknown UDL escapes and decodes known byte escape
   assert.deepEqual(regex.parts, [{ kind: "literal", raw: String.raw`\d\n`, value: undefined, loc: { line: 1, column: 7 } }]);
   assert.deepEqual(bytes.parts.map((part) => part.kind === "literal" && part.value), ["\n"]);
 });
+
+await test("Lumo chained tuple positions stay separate from real literals and UFCS", () => {
+  assert.deepEqual(lex("t.0.1 0.1 a.f(b) Option.some").map((token) => [token.kind, token.text]), [
+    ["identifier", "t"], ["punctuation", "."], ["position", "0"], ["punctuation", "."], ["position", "1"],
+    ["real", "0.1"], ["identifier", "a"], ["punctuation", "."], ["identifier", "f"], ["punctuation", "("], ["identifier", "b"], ["punctuation", ")"],
+    ["identifier", "Option"], ["punctuation", "."], ["identifier", "some"],
+  ]);
+  for (const source of ["t.0_1", "t.0i32", "t.1e2"]) {
+    assert.throws(() => lex(source), /tuple position requires an unsuffixed decimal integer without separators/u);
+  }
+  assert.equal(lex("type")[0].kind, "keyword");
+});

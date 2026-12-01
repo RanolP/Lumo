@@ -1,6 +1,6 @@
 import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
 import type { EnumDefinition, FunctionType, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { fail, integerType, valueTypeArgument } from "#src/lumo/typing/types.ts";
+import { fail, integerType, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 
@@ -34,10 +34,16 @@ export const Environment = class EnvironmentScope {
   public readonly enums: Readonly<Map<string, EnumDefinition>>;
   public readonly functions: Readonly<Map<string, Binding>>;
   public readonly types: Readonly<Map<string, TypeParameter>> = new Map();
+  public readonly aliases: Readonly<Map<string, { readonly source: Extract<Declaration, { readonly kind: "aliasDeclaration" }>; readonly environment: Scope; readonly parameters: readonly TypeParameter[] }>>;
+  public readonly resolvedAliases: Readonly<Map<string, Type>>;
+  public readonly expanding: Readonly<Set<string>>;
   private readonly locals: Readonly<Map<string, Binding>> = new Map();
   private readonly parent: Readonly<EnvironmentScope> | undefined;
   public constructor(parent?: Readonly<EnvironmentScope>) {
     this.parent = parent;
+    this.aliases = parent?.aliases ?? new Map();
+    this.resolvedAliases = parent?.resolvedAliases ?? new Map();
+    this.expanding = parent?.expanding ?? new Set();
     this.enums = parent?.enums ?? new Map<string, EnumDefinition>();
     this.functions = parent?.functions ?? new Map<string, Binding>();
   }
@@ -60,14 +66,43 @@ export const Environment = class EnvironmentScope {
   private namedType(source: Extract<SyntaxType, { readonly kind: "nameType" }>, environment: Scope): Type {
     const simple = environment.typeParameter(source.name) ?? integerType(source.name);
     if (simple !== undefined) { return source.arguments.length > 0 ? fail(source.loc, `wrong type arity for ${source.name}`) : simple; }
+    const alias = this.aliases.get(source.name);
+    if (alias !== undefined) {
+      return this.applyAlias(source, environment, alias.parameters);
+    }
+    return this.enumType(source, environment);
+  }
+  private enumType(source: Extract<SyntaxType, { readonly kind: "nameType" }>, environment: Scope): Type {
     const definition = environment.enums.get(source.name);
     if (definition === undefined) { return fail(source.loc, `unknown type ${source.name}`); }
     if (source.arguments.length !== definition.typeParameters.length) { fail(source.loc, `wrong type arity for ${source.name}`); }
     return { kind: "enum", definition, arguments: source.arguments.map((argument) => valueTypeArgument(this.resolveType(argument, environment), argument.loc)) };
   }
+  private applyAlias(source: Extract<SyntaxType, { readonly kind: "nameType" }>, environment: Scope, parameters: readonly TypeParameter[]): Type {
+    if (source.arguments.length !== parameters.length) { return fail(source.loc, `wrong type arity for ${source.name}`); }
+    const type = this.aliasType(source.name);
+    const args = source.arguments.map((argument) => valueTypeArgument(this.resolveType(argument, environment), argument.loc));
+    return substitute(type, new Map(parameters.map((parameter, index) => [parameter, args[index]])));
+  }
+  private aliasType(name: string): Type {
+    const alias = this.aliases.get(name);
+    if (alias === undefined) { throw new Error("missing alias declaration"); }
+    const resolved = this.resolvedAliases.get(name);
+    if (resolved !== undefined) { return resolved; }
+    return this.expandAlias(name, alias);
+  }
+  private expandAlias(name: string, alias: NonNullable<ReturnType<typeof this.aliases.get>>): Type {
+    if (this.expanding.has(name)) { return fail(alias.source.loc, `recursive type alias ${name}`); }
+    this.expanding.add(name);
+    const type = this.resolveType(alias.source.type, alias.environment);
+    this.expanding.delete(name);
+    this.resolvedAliases.set(name, type);
+    return type;
+  }
   public resolveType(source: SyntaxType, environment: Scope): Type {
     switch (source.kind) {
       case "unitType": { return { kind: "unit" }; }
+      case "tupleType": { return { kind: "tuple", elements: source.elements.map((element) => valueTypeArgument(this.resolveType(element, environment), element.loc)) }; }
       case "arrayType": case "projectionType": { return fail(source.loc, `${source.kind === "arrayType" ? "arrays" : "associated-type projection"} not yet supported in elaboration`); }
       case "boxType": { return this.box(source, environment); }
       case "functionType": { return this.resolveSignature(source, new Environment(environment)); }
@@ -114,6 +149,11 @@ export const Environment = class EnvironmentScope {
     this.enums.set(source.name, definition);
     return { source, environment: scope, definition, addVariant: (variant: VariantDefinition): void => { variants.push(variant); } };
   }
+  private aliasHeader(source: Extract<Declaration, { readonly kind: "aliasDeclaration" }>): void {
+    const environment = new Environment(this);
+    const parameters = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
+    this.aliases.set(source.name, { source, environment, parameters });
+  }
   private functionHeader(source: FunctionHeader["source"], environment: Scope): FunctionHeader {
     const scope = new Environment(environment);
     const signature = this.resolveSignature(source, scope);
@@ -130,6 +170,8 @@ export const Environment = class EnvironmentScope {
       return declaration;
     });
     const enums = declarations.filter((declaration) => declaration.kind === "enumDeclaration").map((source) => this.enumHeader(source));
+    for (const source of declarations.filter((declaration) => declaration.kind === "aliasDeclaration")) { this.aliasHeader(source); }
+    for (const name of this.aliases.keys()) { this.aliasType(name); }
     for (const header of enums) { this.completeEnum(header); }
     return { enums: enums.map((header) => header.definition), functions: declarations.filter((declaration) => declaration.kind === "functionDeclaration").map((source) => this.functionHeader(source, this)) };
   }

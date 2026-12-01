@@ -95,3 +95,24 @@ await Promise.all(capabilityRegressions.map(async ([name, source]: readonly [str
     assert.equal(await runMain(`${callbackEnum} ${source}`, name), expected);
   });
 }));
+
+await test("Lumo: tuple-alias example runs nested patterns, let destructuring and positions", async () => {
+  const source = await readFile(new URL("../examples/tuple-alias.lumo", import.meta.url), "utf8");
+  const expected = 62n;
+  assert.equal(await runMain(source, "tuple-alias"), expected);
+});
+
+await test("Lumo: tuple patterns retain shadowing, rest drops, unit and generic positions", async () => {
+  const expected = 42;
+  const source = "fn first[A, B](p: (A, B)): A = p.0 fn main(): i32 = { let x = 1; let (x, (_, ..)) = (41, (0, 2)); let () = (); first((x + 1, ())) }";
+  assert.equal(await runMain(source, "tuple-scope"), expected);
+});
+await test("Lumo: tuple patterns dispatch inside a constructed multi-variant enum", async () => {
+  const expected = 42;
+  assert.equal(await runMain("enum E { .a((i32,)), .b } fn main(): i32 = match E.a((42,)) { E.a((x,)) => x, E.b => 0 }", "tuple-variant"), expected);
+});
+await test("Lumo: tuples preserve captured adding callbacks through positional access", async () => {
+  const expected = 42;
+  const source = "type Call[A] = (box fn(A) -> A,) fn make(x: i32): Call[i32] = (fn (y: i32): i32 = x + y,) fn main(): i32 = { let (f,) = make(1); f(41) }";
+  assert.equal(await runMain(source, "tuple-capture"), expected);
+});

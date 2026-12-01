@@ -37,7 +37,7 @@ const skipTrivia = (reader: SourceReader): boolean => {
 
 const wordToken = (text: string, loc: Loc): Token => {
   if (text === "_") {return { kind: "wildcard", text, loc };}
-  if (text === "fn" || text === "enum" || text === "let" || text === "match" || text === "import" || text === "box" || text === "as") {
+  if (text === "type" || text === "fn" || text === "enum" || text === "let" || text === "match" || text === "import" || text === "box" || text === "as") {
     return { kind: "keyword", text, loc };
   }
   return { kind: "identifier", text, loc };
@@ -80,7 +80,13 @@ const tokenLoop = (reader: SourceReader, interpolate: ScanInterpolation, finishe
   const tokens: Token[] = [];
   while (reader.peek() !== "") {
     if (!skipTrivia(reader)) {
-      const token = nextToken(reader, interpolate);
+      const token = tokens.at(-1)?.text === "." && /[0-9]/u.test(reader.peek()) ? ((): Token => {
+        const loc = reader.loc();
+        let text = "";
+        while (/[0-9]/u.test(reader.peek())) { text += reader.take(); }
+        if (/[\p{XID_Continue}$]/u.test(reader.peek())) { throw new LumoSyntaxError(reader.loc(), "tuple position requires an unsuffixed decimal integer without separators"); }
+        return { kind: "position", text, loc } satisfies Token;
+      })() : nextToken(reader, interpolate);
       if (finished(token)) {return tokens;}
       tokens.push(token);
     }

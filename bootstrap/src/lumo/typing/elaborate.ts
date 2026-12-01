@@ -1,12 +1,14 @@
-import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
+import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { EnumDefinition, FunctionType, IntegerType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
 import { Environment, bindParameters } from "#src/lumo/typing/environment.ts";
 import type { FunctionHeader, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, missingPattern, namedFields } from "#src/lumo/typing/exhaustiveness.ts";
-import { TypeInference, fail, integerType, modeOf, substitute, typeName } from "#src/lumo/typing/types.ts";
+import { TypeInference, fail, integerType, modeOf, substitute, typeName, valueTypeArgument } from "#src/lumo/typing/types.ts";
+import type { Cases } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
+import { dispatch } from "#src/syntax.ts";
 
 interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc }
 interface Context { readonly environment: Scope; readonly effects: readonly Type[] }
@@ -61,16 +63,44 @@ const Elaborator = class {
     return result;
   }
   private infer(source: SourceExpression, context: Context, expected: Type | undefined): Expression {
-    switch (source.kind) {
-      case "block": { return this.block(source, context, expected); }
-      case "closure": { return this.closure(source, context); }
-      case "add": { return this.add(source, context, expected); }
-      case "call": { return this.call(source, context, expected); }
-      case "dottedAccess": case "dottedCall": case "recordConstruction": { return this.construction(source, context, expected); }
-      case "match": { return this.match(source, context, expected); }
-      case "real": case "string": case "integer": case "unit": case "identifier": { return this.leaf(source, context); }
-      default: { const exhaustive: never = source; return exhaustive; }
-    }
+    const cases: Cases<SourceExpression, Expression> = {
+      tuple: (node) => this.tuple(node, context, expected),
+      position: (node) => this.position(node, context),
+      block: (node) => this.block(node, context, expected),
+      match: (node) => this.match(node, context, expected),
+      closure: (node) => this.closure(node, context),
+      add: (node) => this.add(node, context, expected),
+      call: (node) => this.call(node, context, expected),
+      dottedAccess: (node) => this.construction(node, context, expected),
+      dottedCall: (node) => this.construction(node, context, expected),
+      recordConstruction: (node) => this.construction(node, context, expected),
+      real: (node) => this.leaf(node, context),
+      string: (node) => this.leaf(node, context),
+      integer: (node) => this.leaf(node, context),
+      unit: (node) => this.leaf(node, context),
+      identifier: (node) => this.leaf(node, context),
+    };
+    return dispatch(source, cases);
+  }
+
+  private tuple(source: Extract<SourceExpression, { readonly kind: "tuple" }>, context: Context, expected: Type | undefined): Expression {
+    const fields = source.elements.map((element, index): Argument => {
+      const slot = expected?.kind === "tuple" ? expected.elements.at(index) : undefined;
+      const expression = this.expression(element, context, slot);
+      const slotType = valueTypeArgument(slot ?? expression.type, element.loc);
+      return { expression, slotType, slotMode: modeOf(slotType) };
+    });
+    return { ...this.node(source.loc, { kind: "tuple", elements: fields.map((field) => field.slotType) }), kind: "tuple", fields };
+  }
+  private position(source: Extract<SourceExpression, { readonly kind: "position" }>, context: Context): Expression {
+    const subject = this.expression(source.receiver, context);
+    const type = this.inference.resolve(subject.type);
+    if (type.kind !== "tuple") { return fail(source.loc, "positional access requires a tuple"); }
+    const element = type.elements.at(source.index);
+    if (element === undefined) { return fail(source.loc, `tuple position ${source.index} out of range for arity ${type.elements.length}`); }
+    const binding: Binding = { kind: "pattern", name: "element", type: element, loc: source.loc };
+    const pattern: Pattern = { kind: "tuple", loc: source.loc, type, fields: type.elements.map((field, index) => index === source.index ? { kind: "binding", type: field, binding, loc: source.loc } : { kind: "wildcard", type: field, loc: source.loc }) };
+    return { ...this.node(source.loc, element), kind: "match", subject, arms: [{ loc: source.loc, pattern, body: { ...this.node(source.loc, element), kind: "reference", binding }, slotMode: "computation" }] };
   }
   private leaf(source: Extract<SourceExpression, { readonly kind: "real" | "string" | "integer" | "unit" | "identifier" }>, context: Context): Expression {
     switch (source.kind) {
@@ -93,15 +123,32 @@ const Elaborator = class {
   }
   private block(source: Extract<SourceExpression, { readonly kind: "block" }>, context: Context, expected: Type | undefined): Expression {
     const scope: Context = { environment: new Environment(context.environment), effects: context.effects };
-    const statements = source.statements.map((statement) => this.statement(statement, scope));
+    const statements: Statement[] = [];
+    for (const [index, statement] of source.statements.entries()) {
+      if (statement.kind === "let" && statement.pattern.kind !== "variablePattern") {
+        const result = this.patternLet(statement, { ...source, statements: source.statements.slice(index + 1) }, { context: scope, expected });
+        return { ...this.node(source.loc, result.type), kind: "block", statements, result };
+      }
+      statements.push(this.statement(statement, scope));
+    }
     const result = source.result === undefined ? undefined : this.expression(source.result, scope, expected);
     return { ...this.node(source.loc, result?.type ?? { kind: "unit" }), kind: "block", statements, result };
+  }
+  private patternLet(source: Extract<SourceStatement, { readonly kind: "let" }>, rest: Extract<SourceExpression, { readonly kind: "block" }>, options: { readonly context: Context; readonly expected: Type | undefined }): Expression {
+    const { context, expected } = options;
+    const annotation = source.type === undefined ? undefined : context.environment.resolveType(source.type, context.environment);
+    const subject = this.expression(source.value, context, annotation);
+    const environment = new Environment(context.environment);
+    const pattern = this.patterns.irrefutable(source.pattern, annotation ?? subject.type, environment);
+    const body = this.block(rest, { ...context, environment }, expected);
+    return { ...this.node(source.loc, body.type), kind: "match", subject, arms: [{ loc: source.loc, pattern, body, slotMode: "computation" }] };
   }
   private statement(source: SourceStatement, context: Context): Statement {
     if (source.kind === "expressionStatement") { return { kind: "expressionStatement", loc: source.loc, expression: this.expression(source.expression, context) }; }
     const annotation = source.type === undefined ? undefined : context.environment.resolveType(source.type, context.environment);
     const value = this.expression(source.value, context, annotation);
-    const binding = { kind: "local", name: source.name, loc: source.loc, type: annotation ?? value.type } satisfies Binding;
+    if (source.pattern.kind !== "variablePattern") { return fail(source.loc, "expected a variable let pattern"); }
+    const binding = { kind: "local", name: source.pattern.name, loc: source.loc, type: annotation ?? value.type } satisfies Binding;
     context.environment.bindLocal(binding);
     return { kind: "let", loc: source.loc, binding, value, slotMode: "computation" };
   }

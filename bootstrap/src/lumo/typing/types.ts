@@ -8,6 +8,7 @@ const computationType = (type: Type): FunctionType => {
 const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Type): Type => {
   switch (type.kind) {
     case "parameter": { return replace(type); }
+    case "tuple": { return { kind: "tuple", elements: type.elements.map((element) => mapTypeParameters(element, replace)) }; }
     case "enum": { return { ...type, arguments: type.arguments.map((argument) => mapTypeParameters(argument, replace)) }; }
     case "function": { return { ...type, parameters: type.parameters.map((parameter) => mapTypeParameters(parameter, replace)), effects: type.effects.map((effect) => mapTypeParameters(effect, replace)), result: mapTypeParameters(type.result, replace) }; }
     case "box": { return { kind: "box", type: computationType(mapTypeParameters(type.type, replace)) }; }
@@ -39,7 +40,7 @@ export interface VariantDefinition {
   readonly style: "unitFields" | "positionalFields" | "namedFields";
   readonly fields: readonly { readonly name: string | undefined; readonly type: Type; readonly loc: Loc }[];
 }
-export type Type = IntegerType | { readonly kind: "unit" } | TypeParameter
+export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | { readonly kind: "unit" } | TypeParameter
   | { readonly kind: "enum"; readonly definition: EnumDefinition; readonly arguments: readonly Type[] }
   | FunctionType | { readonly kind: "box"; readonly type: FunctionType };
 
@@ -52,6 +53,7 @@ export const typeName = (type: Type): string => {
   switch (type.kind) {
     case "integer": case "parameter": { return type.name; }
     case "unit": { return "()"; }
+    case "tuple": { return `(${type.elements.map(typeName).join(", ")}${type.elements.length === 1 ? "," : ""})`; }
     case "enum": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
     case "box": { return `box ${typeName(type.type)}`; }
     case "function": { return `fn(${type.parameters.map(typeName).join(", ")}) -> ${typeName(type.result)}`; }
@@ -123,7 +125,8 @@ export const TypeInference = class {
     this.substitutions.set(parameter, valueTypeArgument(type, loc));
   }
   private unifyStructure(expected: Type, actual: Type, loc: Loc): void {
-    if (expected.kind === "box" && actual.kind === "box") { this.unify(expected.type, actual.type, loc); }
+    if (expected.kind === "tuple" && actual.kind === "tuple") { this.unifyList(expected.elements, actual.elements, loc); }
+    else if (expected.kind === "box" && actual.kind === "box") { this.unify(expected.type, actual.type, loc); }
     else if (expected.kind === "enum" && actual.kind === "enum" && expected.definition === actual.definition) { this.unifyList(expected.arguments, actual.arguments, loc); }
     else if (expected.kind === "function" && actual.kind === "function") { this.unifyFunctions(expected, actual, loc); }
     else { fail(loc, `type mismatch: expected ${typeName(expected)}, got ${typeName(actual)}`); }
@@ -145,9 +148,12 @@ export const TypeInference = class {
   }
   public equal(left: Type, right: Type): boolean {
     const expected = this.resolve(left);
-    const actual = this.resolve(right);
+    return this.equalStructure(expected, this.resolve(right));
+  }
+  private equalStructure(expected: Type, actual: Type): boolean {
     switch (expected.kind) {
       case "unit": { return actual.kind === "unit"; }
+      case "tuple": { return actual.kind === "tuple" && expected.elements.length === actual.elements.length && expected.elements.every((element, index) => this.equal(element, actual.elements[index])); }
       case "integer": { return actual.kind === "integer" && expected.name === actual.name; }
       case "enum": { return actual.kind === "enum" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
       case "box": { return actual.kind === "box" && this.equal(expected.type, actual.type); }
@@ -159,6 +165,7 @@ export const TypeInference = class {
     const resolved = this.resolve(type);
     switch (resolved.kind) {
       case "parameter": { return resolved === parameter; }
+      case "tuple": { return resolved.elements.some((element) => this.occurs(parameter, element)); }
       case "enum": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
       case "box": { return this.occurs(parameter, resolved.type); }
       case "function": { return [...resolved.parameters, ...resolved.effects, resolved.result].some((part) => this.occurs(parameter, part)); }
