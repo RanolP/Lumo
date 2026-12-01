@@ -24,6 +24,14 @@ interface Found {
 
 const bothWays = (relation: Relation, left: Type, right: Type): boolean => relation.assignable(left, right) && relation.assignable(right, left);
 
+// A thunk parameter with no written capture set takes a thunk of any locality and holds it in the call scope (elaboration.ts checkArguments), so only another such parameter accepts everything it does.
+const callScoped = (aliases: Aliases, type: Type): boolean => {
+  const normal = normalize(aliases, type);
+  return normal.kind === "thunk" && normal.captures.length === 0;
+};
+const parameterAssignable = (relation: Relation, target: Type, source: Type): boolean =>
+  (!callScoped(relation.aliases, target) || callScoped(relation.aliases, source)) && relation.assignable(target, source);
+
 // A tag literal also inhabits the primitive its spelling fits.
 const literalWidens = (value: string, target: Type): boolean => {
   if (target.kind !== "name") {return false;}
@@ -58,7 +66,8 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   return: (source) => (target, relation) => target.kind === "return" && relation.assignable(source.value, target.value),
   function: (source) => (target, relation) => target.kind === "function" && (target.aborts || !source.aborts) && source.parameters.length === target.parameters.length
     && effectsAssignable(relation.aliases, source.effects, target.effects)
-    && source.parameters.every((parameter, index) => bothWays(relation, parameter, element(target.parameters, index, source.loc)))
+    // Parameters are contravariant: the target's parameter must be assignable to the source's.
+    && source.parameters.every((parameter, index) => parameterAssignable(relation, element(target.parameters, index, source.loc), parameter))
     && relation.assignable(source.result, target.result),
   forall: (source) => (target, relation) => target.kind === "forall" && typeKey(relation.aliases, source) === typeKey(relation.aliases, target),
   bundle: (source) => (target, relation) => target.kind === "bundle" && target.entries.every((entry) => {

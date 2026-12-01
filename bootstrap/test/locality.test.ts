@@ -101,3 +101,15 @@ await test("ltir: a function parameter cannot narrow its capture set", async () 
   const source = await readFile(new URL("fixtures/rejected-capture-parameter-narrowing.ltir", import.meta.url), "utf8");
   assert.throws(() => { checked(source); }, /type mismatch/u);
 });
+
+// Regression: a function whose parameter accepts `at {c, d}` takes every thunk a parameter `at {c}` would, so it stands where that function is expected (ltir.typ: parameter capture sets assign in the reverse direction). Comparing parameters invariantly rejected it.
+await test("ltir: a function parameter may widen its capture set", async () => {
+  const source = await readFile(new URL("fixtures/capture-parameter-widening.ltir", import.meta.url), "utf8");
+  checked(source);
+});
+
+// Regression: a thunk parameter with no capture set takes a thunk of any locality for one call, so a function whose parameter is `at {c}` must not stand for it. Treating the empty set as the narrowest let a thunk local to an inner `with` escape at `{c}` and abort to a dead boundary (C: stack-use-after-scope).
+await test("ltir: a captured thunk parameter cannot stand for an uncaptured one", async () => {
+  const source = await readFile(new URL("fixtures/rejected-capture-parameter-uncaptured-widening.ltir", import.meta.url), "utf8");
+  assert.throws(() => { checked(source); }, /type mismatch/u);
+});

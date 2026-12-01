@@ -1,0 +1,9 @@
+cap Console { `print`: fn (String) -> return () }
+cap Stop { `stop`: fn! () -> return String }
+fn run[c: capture] (seed: thunk return String at {c}): return thunk! return String at {c} :=
+  let keep = return thunk fn (m: thunk! return String at {c}): return thunk! return String at {c} := return m in
+  let weak = return { keep : thunk fn (thunk! return String) -> return thunk! return String at {c} } in
+  let _ = drop seed in
+  with { {s: Stop} = handler[thunk! return String at {c}] { Stop { `stop`: fn (): return String := let v = return thunk return `aborted` in abort v } } } in {force weak}(thunk perform s`stop`())
+fn! go (t: thunk! return String): return String := force t
+fn! main {Console} (): return () := let t = run(thunk return `seed`) in let s = go(t) in perform Console`print`(s)
