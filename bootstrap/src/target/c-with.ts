@@ -1,6 +1,6 @@
 import type { CEmission, CScope, CValue, Emitted, LoopTarget, TermOf } from "#src/target/c-block.ts";
 import type { TypedWithHandler, TypedWithJoin } from "#src/typing/typed.ts";
-import { drop, dropOwed, field, frameDrops, move, storage, witness } from "#src/target/c-values.ts";
+import { drop, dropOwed, field, frameDrops, move, reuseDrops, storage, witness } from "#src/target/c-values.ts";
 import { handlersOf, joinsOf } from "#src/with-entries.ts";
 import { propagate, writer } from "#src/target/c-block.ts";
 import type { CType } from "#src/target/c-types.ts";
@@ -14,6 +14,7 @@ interface WithFrame {
   readonly caught: string;
   readonly done: string;
   readonly result: CValue;
+  readonly reuseOpen: number;
   readonly entries: readonly HandlerEntry[];
   readonly instances: readonly (readonly CValue[])[];
   readonly requirements: readonly string[];
@@ -60,6 +61,7 @@ const emitBody = (body: TermOf<"with">["body"], frame: WithFrame, { scope, out }
   out.line("{");
   const value = out.take(scope.program.emitTerm(body, scope, frame.result.type));
   move(frame.result, convert(value, frame.result.type, { scope, out }), { scope, out });
+  reuseDrops({ scope, out }, frame.reuseOpen);
   out.line(`goto ${frame.done};`, "}");
 };
 const emitJoins = (joins: readonly JoinEntry[], frame: WithFrame, { scope, out }: Readonly<CEmission>): void => {
@@ -75,6 +77,7 @@ const emitAbort = (node: TermOf<"with">, frame: WithFrame, { scope, out }: Reado
   dropOwed(node.abortOwed, { scope, out });
   for (const value of frame.instances.flat()) {drop(value, { scope, out });}
   if (scope.abortLabel === undefined) {frameDrops({ scope, out });}
+  reuseDrops({ scope, out }, 0, true);
   out.line(propagate(scope), `${frame.done}:;`);
   for (const value of frame.instances.flat()) {drop(value, { scope, out });}
 };
@@ -85,7 +88,7 @@ const prepareFrame = (node: TermOf<"with">, { scope, out }: Readonly<CEmission>)
   const entries = handlersOf(node.entries).map((entry): HandlerEntry => ({ entry, type: scope.program.types.lower(entry.handler.type) }));
   const instances = entries.map(({ type }) => type.fields.map((member) => storage(member.type, { scope, out }, "instance")));
   const requirements = entries.map(({ type }) => {const name = scope.program.fresh("required"); out.line(`${type.required} ${name} = {0};`); return name;});
-  return { result, boundary, entries, instances, requirements, caught: scope.program.fresh("with_abort"), done: scope.program.fresh("with_done") };
+  return { result, boundary, entries, instances, requirements, reuseOpen: scope.reuse.tokens.length, caught: scope.program.fresh("with_abort"), done: scope.program.fresh("with_done") };
 };
 const emitBodies = (input: { readonly node: TermOf<"with">; readonly frame: WithFrame; readonly joins: readonly JoinEntry[] }, context: Readonly<CEmission>): void => {
   emitBody(input.node.body, input.frame, context);
@@ -97,7 +100,7 @@ export const withTerm = (node: TermOf<"with">, scope: Readonly<CScope>): Emitted
   const current = frameScope(frame, scope);
   installHandlers(frame, { scope: current, out });
   connectRequirements(frame, { scope: current, out });
-  const joins = joinsOf(node.entries).map((join): JoinEntry => ({ join, target: { label: scope.program.fresh("join"), parameters: join.parameters.map((parameter) => storage(scope.program.types.lower(parameter.type), { scope: current, out }, "join_arg")), open: current.installed.length } }));
+  const joins = joinsOf(node.entries).map((join): JoinEntry => ({ join, target: { label: scope.program.fresh("join"), parameters: join.parameters.map((parameter) => storage(scope.program.types.lower(parameter.type), { scope: current, out }, "join_arg")), open: current.installed.length, reuseOpen: current.reuse.tokens.length } }));
   const inner: Readonly<CScope> = { ...current, loops: new Map([...current.loops, ...joins.map(({ join, target }): readonly [string, LoopTarget] => [join.name, target])]) };
   emitBodies({ node, frame, joins }, { scope: inner, out });
   emitAbort(node, frame, { scope, out });

@@ -1,6 +1,6 @@
 import type { CEmission, CScope, Term, TermOf } from "#src/target/c-block.ts";
 import { bind, shapeOf } from "#src/target/c-block.ts";
-import { drop, frameDrops } from "#src/target/c-values.ts";
+import { drop, frameDrops, reuseDrops } from "#src/target/c-values.ts";
 import { convert } from "#src/target/c-convert.ts";
 import { evidenceValue } from "#src/target/c-evidence.ts";
 
@@ -24,6 +24,7 @@ const tailCall = (node: TermOf<"call">, { scope, out }: Readonly<CEmission>): vo
     return convert(value, type, { scope, out }).expression;
   });
   frameDrops({ scope, out });
+  reuseDrops({ scope, out });
   out.line(`LUMO_MUSTTAIL return ${global.name}(${["evidence", "NULL", "NULL", ...operands].join(", ")});`);
 };
 const tailLet = (node: TermOf<"let">, { scope, out }: Readonly<CEmission>, next: (node: Term, context: Readonly<CEmission>) => void): void => {

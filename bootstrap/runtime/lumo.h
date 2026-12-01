@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define LUMO_MUSTTAIL __attribute__((musttail))
+#define LUMO_ALIGN_CONSTANT(size) (((size) + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t))
 
 typedef struct LumoHeader LumoHeader;
 struct LumoHeader {
@@ -81,7 +82,8 @@ LumoWitness lumo_compound(size_t count, LumoField *fields, bool sum);
 LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary);
 void *lumo_capture(const LumoEnv *env, size_t index);
 void *lumo_install(const void *cell, const void *boundary, const void *required);
-LumoMu *lumo_roll(const LumoWitness *witness, const void *value);
+LumoMu *lumo_roll(const LumoWitness *witness, const void *value, LumoHeader **reuse);
+LumoHeader *lumo_unroll_reuse(const LumoWitness *witness, void *value, LumoMu *cell);
 void lumo_unroll(const LumoWitness *witness, void *value, LumoMu *cell);
 void lumo_abort_set(const LumoBoundary *boundary, const void *value);
 LumoString *lumo_string_text(const char *text);

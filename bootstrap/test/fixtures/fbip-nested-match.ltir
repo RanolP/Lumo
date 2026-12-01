@@ -1,0 +1,30 @@
+type List = mu X. (`nil`) | (`cons`, Flag, X)
+type Flag = `yes` | `no`
+cap Console { `print`: fn (String) -> return () }
+cap Loop { `next`: fn (i64) -> return Step }
+type Step = (`again`, i64) | (`done`)
+
+fn build {Loop} (n: i64): return List :=
+  let step = perform Loop`next`(n) in
+  step match {
+    case (`done`) => return { roll (`nil`) : List },
+    case (`again`, next) =>
+      let tail = build(next) in
+      return { roll (`cons`, `yes`, tail) : List },
+  }
+
+fn flip(list: List): return List :=
+  let raw = return unroll list in
+  raw match {
+    case (`nil`) => return { roll (`nil`) : List },
+    case (`cons`, head, tail) =>
+      let flipped = head match { case `yes` => return { `no` : Flag }, case `no` => return { `yes` : Flag } } in
+      let rest = flip(tail) in
+      return { roll (`cons`, flipped, rest) : List },
+  }
+
+fn main {Console, Loop} (): return () :=
+  let list = build(`11`) in
+  let flipped = flip(list) in
+  let _ = drop flipped in
+  perform Console`print`(`ok`)

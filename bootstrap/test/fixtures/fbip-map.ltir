@@ -1,0 +1,37 @@
+type List = mu X. (`nil`) | (`cons`, String, X)
+type Step = (`again`, i64) | (`done`)
+cap Console { `print`: fn (String) -> return () }
+cap Loop { `next`: fn (i64) -> return Step }
+
+fn build {Loop} (n: i64): return List :=
+  let step = perform Loop`next`(n) in
+  step match {
+    case (`done`) => return { roll (`nil`) : List },
+    case (`again`, next) =>
+      let tail = build(next) in
+      return { roll (`cons`, `original`, tail) : List },
+  }
+
+fn map (list: List): return List :=
+  let raw = return unroll list in
+  raw match {
+    case (`nil`) => return { roll (`nil`) : List },
+    case (`cons`, head, tail) =>
+      let _ = drop head in
+      let mapped = map(tail) in
+      return { roll (`cons`, `mapped`, mapped) : List },
+  }
+
+fn print {Console} (list: List): return () :=
+  let raw = return unroll list in
+  raw match {
+    case (`nil`) => return (),
+    case (`cons`, head, tail) =>
+      let _ = perform Console`print`(head) in
+      print(tail),
+  }
+
+fn main {Console, Loop} (): return () :=
+  let list = build(`101`) in
+  let mapped = map(list) in
+  print(mapped)

@@ -24,6 +24,13 @@ const nativeIntegers = new Map([
 ]);
 const primitive = (source: Type, native: string, witness: string): CType => ({ source, key: keyOf(source), kind: witness === "pointer" || witness === "string" ? "pointer" : "plain", native, witness: `&lumo_w_${witness}`, fields: [] });
 
+const witnessStorage = (type: CType): string | undefined => {
+  if (type.native === undefined) {return undefined;}
+  const fields = type.kind === "tuple" || type.kind === "sum" ? type.fields : [];
+  const children = fields.map((member) => witnessStorage(member.type));
+  return children.includes(undefined) ? undefined : `LUMO_ALIGN_CONSTANT(sizeof(LumoWitness) + ${fields.length} * sizeof(LumoField)${children.map((child) => ` + ${child}`).join("")})`;
+};
+
 const compound = (source: Type, fields: readonly CField[], types: Readonly<CTypes>): CType => {
   const name = types.fresh(source.kind === "union" ? "sum" : "tuple");
   const sum = source.kind === "union";
@@ -141,6 +148,12 @@ export const createTypes = ({ aliases, capabilities }: { readonly aliases: Alias
     effect: (effect) => ({ name: requirementName(effect), key: capabilityKey(aliases, effect), capability: effect.capability, arguments: effect.args ?? [], field: `slot_${fresh("requirement")}` }),
   };
   return types;
+};
+
+// Mirror environment() and witness_size() with C constants, including metadata and padding.
+export const muLayout = (type: CType): string | undefined => {
+  const copiedWitness = witnessStorage(type);
+  return copiedWitness === undefined ? undefined : `(LUMO_ALIGN_CONSTANT(sizeof(LumoEnv) + sizeof(LumoField)) + ${copiedWitness} + LUMO_ALIGN_CONSTANT(sizeof(${type.native})))`;
 };
 
 export interface CField { readonly name: string; readonly type: CType; readonly tag?: string }

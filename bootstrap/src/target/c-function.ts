@@ -1,19 +1,22 @@
-import type { CEmission, CProgram, CScope, CValue, Emitted, FunctionInfo, Term } from "#src/target/c-block.ts";
-import { address, duplicate, frameDrops, local, witness } from "#src/target/c-values.ts";
+import type { CEmission, CProgram, CScope, CValue, Emitted, FunctionInfo, Term, TermOf } from "#src/target/c-block.ts";
+import { address, duplicate, frameDrops, local, reuseDrops, witness } from "#src/target/c-values.ts";
 import { canTail, emitTail } from "#src/target/c-tail.ts";
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
-import { shapeOf, writer } from "#src/target/c-block.ts";
+import { reuseTokens, shapeOf, unreachable, writer } from "#src/target/c-block.ts";
 import type { CType } from "#src/target/c-types.ts";
 import type { Parameter } from "#src/syntax.ts";
 import { convert } from "#src/target/c-convert.ts";
 import { freeReferences } from "#src/scope/traverse.ts";
+import { muLayout } from "#src/target/c-types.ts";
 import { receivedEvidence } from "#src/target/c-evidence.ts";
+import { substitute } from "#src/types/substitute.ts";
 
 interface Capture { readonly key: string; readonly value: CValue; readonly capability: boolean }
 
 const bodyReturn = (value: CValue, { scope, out }: Readonly<CEmission>): void => {
   const returned = convert(value, scope.result, { scope, out });
   frameDrops({ scope, out });
+  reuseDrops({ scope, out });
   if (scope.result.native === undefined) {out.line(`memcpy(output, ${address(returned)}, (${witness(scope.result, { scope, out })})->size);`, "return;");}
   else {out.line(`return ${returned.expression};`);}
 };
@@ -28,17 +31,44 @@ const setupArguments = (parameters: readonly Parameter[], scope: Readonly<CScope
 };
 const baseScope = (program: Readonly<CProgram>, type: CType): Readonly<CScope> => {
   const shape = shapeOf(type);
-  return { program, environment: new Map(), capabilities: new Map(), witnesses: new Map(shape.types.map((parameter, index) => [parameter.name, `type_${index}`])), loops: new Map(), result: shape.result, boundary: "boundary", installed: [], captured: new Set(), frame: [], signature: shape };
+  return { program, environment: new Map(), capabilities: new Map(), witnesses: new Map(shape.types.map((parameter, index) => [parameter.name, `type_${index}`])), loops: new Map(), result: shape.result, boundary: "boundary", installed: [], captured: new Set(), frame: [], reuse: reuseTokens(), reuseLayouts: new Set(), signature: shape };
+};
+const controlChildren = (node: TermOf<"let" | "match" | "call" | "perform" | "jump" | "bundleAccess" | "bundle" | "with">): readonly Term[] => {
+  switch (node.kind) {
+    case "let": {return [node.value, node.body];}
+    case "match": {return [node.value, ...node.cases.map((branch) => branch.body)];}
+    case "call": {return [node.callee, ...node.arguments];}
+    case "perform": case "jump": {return node.arguments;}
+    case "bundleAccess": {return [node.bundle];}
+    case "bundle": {return node.entries.map((entry) => entry.value);}
+    case "with": {return [node.body, ...node.entries.map((entry) => entry.kind === "joinEntry" ? entry.joinBody : entry.handler)];}
+    default: {return unreachable(node);}
+  }
+};
+const reuseChildren = (node: Term): readonly Term[] => {
+  if (node.kind === "tag" || node.kind === "name" || node.kind === "thunk" || node.kind === "function" || node.kind === "handler") {return [];}
+  if ("value" in node && node.kind !== "let" && node.kind !== "match") {return [node.value];}
+  return node.kind === "tuple" ? node.items : controlChildren(node);
+};
+const rollLayouts = (node: Term, scope: Readonly<CScope>): readonly string[] => {
+  const children = reuseChildren(node).flatMap((child) => rollLayouts(child, scope));
+  if (node.kind !== "roll") {return children;}
+  const { source } = scope.program.types.lower(node.type);
+  if (source.kind !== "mu") {return children;}
+  const payload = substitute(source.body, new Map([[source.name, source]]));
+  const layout = muLayout(scope.program.types.lower(payload));
+  return layout === undefined ? children : [layout, ...children];
 };
 const defineFunction = (name: string, input: ClosureInput, initial: Readonly<CScope>): void => {
   const { type, parameters, body } = input;
   const { program } = initial;
   const shape = shapeOf(type);
-  const scope = setupArguments(parameters, initial);
+  const scope = setupArguments(parameters, { ...initial, reuseLayouts: new Set(rollLayouts(body, initial)) });
   const out = writer();
   if (input.global === true && canTail(body, scope)) {emitTail(body, { scope, out });}
   else {bodyReturn(out.take(program.emitTerm(body, scope, scope.result)), { scope, out });}
-  program.define(`static ${resultC(shape)} ${name}(${signatureArguments(shape, type.native ?? "void *").join(", ")}) {\n${out.lines.map((line) => `  ${line}`).join("\n")}\n}`);
+  const declarations = scope.reuse.tokens.map((token) => `LumoHeader *${token.expression} = NULL;`);
+  program.define(`static ${resultC(shape)} ${name}(${signatureArguments(shape, type.native ?? "void *").join(", ")}) {\n${[...declarations, ...out.lines].map((line) => `  ${line}`).join("\n")}\n}`);
 };
 const capturesOf = (input: ClosureInput, scope: Readonly<CScope>): readonly Capture[] => {
   const boundCapabilities = input.type.signature?.effects.map((effect) => effect.name) ?? [];

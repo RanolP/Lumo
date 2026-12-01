@@ -1,5 +1,5 @@
-import type { CEmission, CScope, Emitted, LoopTarget, Term, TermOf } from "#src/target/c-block.ts";
-import { address, drop, duplicate, field, frameDrops, move, storage, unit, witness } from "#src/target/c-values.ts";
+import type { CEmission, CScope, CValue, Emitted, LoopTarget, ReuseToken, Term, TermOf } from "#src/target/c-block.ts";
+import { address, drop, duplicate, field, frameDrops, move, reuseDrops, storage, unit, witness } from "#src/target/c-values.ts";
 import { aggregateCell, handler } from "#src/target/c-handler.ts";
 import { callTerm, force, perform } from "#src/target/c-call.ts";
 import { closure, globalValue } from "#src/target/c-function.ts";
@@ -7,6 +7,7 @@ import { convert, literal } from "#src/target/c-convert.ts";
 import { letTerm, match } from "#src/target/c-control.ts";
 import { propagate, unreachable, writer } from "#src/target/c-block.ts";
 import type { CType } from "#src/target/c-types.ts";
+import { muLayout } from "#src/target/c-types.ts";
 import { substitute } from "#src/types/substitute.ts";
 import { withTerm } from "#src/target/c-with.ts";
 
@@ -34,14 +35,33 @@ const tuple = (node: TermOf<"tuple">, scope: Readonly<CScope>): Emitted => {
   for (const [index, item] of node.items.entries()) {const target = field(result, index, { scope, out }); const value = out.take(scope.program.emitTerm(item, scope, target.type)); move(target, convert(value, target.type, { scope, out }), { scope, out });}
   return out.done(result);
 };
+const reusePointer = (tokens: readonly ReuseToken[], layout: string): string => {
+  const token = tokens.at(0);
+  if (token === undefined) {return "NULL";}
+  const remaining = tokens.slice(1);
+  const eligible = `__builtin_choose_expr((${token.layout}) == (${layout}), &${token.expression}, NULL)`;
+  return remaining.length === 0 ? eligible : `(${eligible} != NULL && ${token.expression} != NULL ? &${token.expression} : ${reusePointer(remaining, layout)})`;
+};
+const recursiveCell = ({ kind, value, result }: { readonly kind: "roll" | "unroll"; readonly value: CValue; readonly result: CValue }, { scope, out }: Readonly<CEmission>): void => {
+  const payload = kind === "roll" ? value.type : result.type;
+  const table = witness(payload, { scope, out });
+  const layout = muLayout(payload);
+  if (kind === "unroll" && layout !== undefined && scope.reuseLayouts.size > 0) {
+    const token = scope.reuse.add({ expression: scope.program.fresh("reuse"), layout, abortLabel: scope.abortLabel });
+    const eligible = [...scope.reuseLayouts].map((allocation) => `(${layout}) == (${allocation})`).join(" || ");
+    out.line(`${token.expression} = __builtin_choose_expr(${eligible}, lumo_unroll_reuse(${table}, ${address(result)}, ${value.expression}), (lumo_unroll(${table}, ${address(result)}, ${value.expression}), NULL));`);
+  } else if (kind === "roll") {
+    const reuse = layout === undefined ? "NULL" : reusePointer(scope.reuse.tokens.toReversed(), layout);
+    out.line(`${result.expression} = lumo_roll(${table}, ${address(value)}, ${reuse});`);
+  } else {out.line(`lumo_unroll(${table}, ${address(result)}, ${value.expression});`);}
+};
 const recursive = (node: TermOf<"roll" | "unroll">, scope: Readonly<CScope>): Emitted => {
   const out = writer();
   const type = scope.program.types.lower(node.type);
   const payload = node.kind === "roll" && type.source.kind === "mu" ? scope.program.types.lower(substitute(type.source.body, new Map([[type.source.name, type.source]]))) : undefined;
   const value = out.take(scope.program.emitTerm(node.value, scope, payload));
   const result = storage(type, { scope, out }, node.kind);
-  const table = witness(node.kind === "roll" ? value.type : result.type, { scope, out });
-  out.line(node.kind === "roll" ? `${result.expression} = lumo_roll(${table}, ${address(value)});` : `lumo_unroll(${table}, ${address(result)}, ${value.expression});`);
+  recursiveCell({ kind: node.kind, value, result }, { scope, out });
   return out.done(result);
 };
 const bundle = (node: TermOf<"bundle">, scope: Readonly<CScope>): Emitted => {
@@ -61,6 +81,7 @@ const jump = (node: TermOf<"jump">, scope: Readonly<CScope>): Emitted => {
   if (target === undefined) {throw new Error(`unknown C join ${node.name}`);}
   assignJump(node, target, { scope, out });
   for (const value of scope.installed.slice(target.open)) {drop(value, { scope, out });}
+  reuseDrops({ scope, out }, target.reuseOpen);
   out.line(`goto ${target.label};`);
   return out.done(unit({ scope, out }));
 };
@@ -91,6 +112,7 @@ const abort = (node: TermOf<"abort">, scope: Readonly<CScope>): Emitted => {
   const returned = scope.abortType === undefined ? value : convert(value, scope.abortType, { scope, out });
   out.line(`lumo_abort_set(boundary, ${address(returned)});`);
   frameDrops({ scope, out });
+  reuseDrops({ scope, out }, 0, true);
   out.line(propagate(scope));
   return out.done(storage(scope.program.types.lower(node.type), { scope, out }));
 };

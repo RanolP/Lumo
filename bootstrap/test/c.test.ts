@@ -18,10 +18,10 @@ const zigAvailable = async (): Promise<boolean> => {
   }
 };
 
-const run = async (target: "ts" | "c", file: string): Promise<{ stdout: string; stderr: string }> => {
+const run = async (target: "ts" | "c", file: string, statistics = false): Promise<{ stdout: string; stderr: string }> => {
   const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], {
     cwd: root,
-    env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined },
+    env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined, LUMO_STATS: statistics ? "1" : undefined },
   });
   return { stdout, stderr };
 };
@@ -29,6 +29,48 @@ const run = async (target: "ts" | "c", file: string): Promise<{ stdout: string; 
 // The C backend tests compile through zig; without it they are skipped with the reason.
 const zig = await zigAvailable();
 const unlessZig = (reason: string): string | false => zig ? false : `zig is unavailable through mise; skipping ${reason}`;
+
+// Regression: consuming each unique list node must move its tail, so mapping reuses all 100 cells instead of allocating another 100.
+await test("mapping a unique 100-element list reuses every cell", { skip: unlessZig("C FBIP map test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "fbip-map.ltir");
+  const length = 100;
+  const typescript = await run("ts", file);
+  const compiled = await run("c", file, true);
+  assert.equal(typescript.stdout, "mapped\n".repeat(length));
+  assert.equal(compiled.stdout, typescript.stdout);
+  // Strings, capabilities and the nil terminator are static: only the 100 cons cells allocate.
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 100 allocations\n");
+});
+
+// Regression: shared extraction must retain its tail, and unused tokens must be freed on every control-flow exit; only equal concrete sizes may reuse.
+await test("mu reuse preserves sharing and frees unused tokens on normal, abort, tail and jump exits", { skip: unlessZig("C FBIP exits test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "fbip-exits.ltir");
+  const typescript = await run("ts", file);
+  const compiled = await run("c", file, true);
+  assert.equal(typescript.stdout, "reuse exits\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 14 allocations\n");
+});
+
+// Regression: a token left behind by a normally completed with leaked when a later abort skipped its obsolete boundary.
+await test("a completed with releases its reuse tokens before a later abort", { skip: unlessZig("C FBIP with abort test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "fbip-with-abort.ltir");
+  const typescript = await run("ts", file);
+  const compiled = await run("c", file);
+  assert.equal(typescript.stdout, "done\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.equal(compiled.stderr, "lumo: 0 live objects\n");
+});
+
+// Regression: an inner match freed the outer cons arm's token, doubling allocations while mapping a unique list.
+await test("a nested match preserves the outer arm's reuse token", { skip: unlessZig("C FBIP nested match test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "fbip-nested-match.ltir");
+  const typescript = await run("ts", file);
+  const compiled = await run("c", file, true);
+  assert.equal(typescript.stdout, "ok\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 10 allocations\n");
+});
 
 // Regression: widening a numeral-tag sum copied its interned tag ID instead of the numeral's integer value.
 await test("a numeral-tag sum widens to its integer value on both targets", { skip: unlessZig("C numeral-tag widening test") }, async () => {

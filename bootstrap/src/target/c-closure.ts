@@ -2,7 +2,7 @@ import type { CEmission, CValue } from "#src/target/c-block.ts";
 import type { CSignature, CType } from "#src/target/c-types.ts";
 import { address, checkAbort, local, move, storage } from "#src/target/c-values.ts";
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
-import { shapeOf, writer } from "#src/target/c-block.ts";
+import { reuseTokens, shapeOf, writer } from "#src/target/c-block.ts";
 
 interface Conversion extends CEmission { readonly convert: (value: CValue, target: CType, context?: Readonly<CEmission>) => CValue }
 interface Adapter { readonly value: CValue; readonly target: CType; readonly source: CSignature; readonly shape: CSignature }
@@ -31,7 +31,7 @@ const returnValue = (value: CValue, target: CType, context: Readonly<Conversion>
 const adapterCode = (input: Readonly<Adapter>, names: readonly string[], context: Readonly<Conversion>): string => {
   const [code, out] = [context.scope.program.fresh("closure_adapter"), writer()] as const;
   const witnesses = new Map([...names.map((name, index) => [name, `self->env.types[${index}]`] as const), ...input.shape.types.map((parameter, index) => [parameter.name, `type_${index}`] as const), ...input.source.types.map((parameter, index) => [parameter.name, `type_${index}`] as const)]);
-  const current = { ...context, out, scope: { ...context.scope, witnesses, result: input.shape.result, signature: input.shape, abortLabel: undefined, frame: [], installed: [] } };
+  const current = { ...context, out, scope: { ...context.scope, witnesses, result: input.shape.result, signature: input.shape, abortLabel: undefined, frame: [], installed: [], reuse: reuseTokens() } };
   const result = storage(input.source.result, current, "adapted_result");
   const args = [evidence(input, current), ...input.source.types.map((_parameter, index) => `type_${index}`), "original", "boundary", ...input.source.result.native === undefined ? [address(result)] : [], ...operands(input, current)];
   out.line(`${input.value.type.native} original = ${input.value.constant === true ? input.value.expression : `*(${input.value.type.native} *)lumo_capture(&self->env, 0)`};`, `${input.source.result.native === undefined ? "" : `${result.expression} = `}original->code(${args.join(", ")});`);

@@ -5,6 +5,7 @@
 #include <string.h>
 
 static size_t live_objects;
+static size_t allocations;
 _Thread_local LumoAbortContext lumo_abort;
 
 size_t lumo_align(size_t size, size_t alignment) {
@@ -17,6 +18,7 @@ void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *)) {
   memset(header, 0, size);
   *header = (LumoHeader){1, size, dispose};
   live_objects++;
+  allocations++;
   return header;
 }
 
@@ -101,11 +103,18 @@ static void dispose_environment(LumoHeader *header) {
   LumoEnv *env = (void *)header;
   for (size_t i = 0; i < env->count; i++) { const LumoField *f = env->fields + i; f->witness->drop(f->witness, (char *)env + f->offset); }
 }
-LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {
+static LumoEnv *environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary, LumoHeader *token) {
   size_t size = lumo_align(prefix + count * sizeof(LumoField) + type_count * sizeof(LumoWitness *), _Alignof(max_align_t));
   for (size_t i = 0; i < count; i++) { size += witness_size(witnesses[i]) + lumo_align(witnesses[i]->size, _Alignof(max_align_t)); }
   for (size_t i = 0; i < type_count; i++) { size += witness_size(types[i]); }
-  LumoEnv *env = lumo_allocate(size, dispose_environment);
+  LumoEnv *env;
+  if (token == NULL) { env = lumo_allocate(size, dispose_environment); }
+  else {
+    assert(token->size == size);
+    env = (void *)token;
+    memset(env, 0, size);
+    env->header = (LumoHeader){1, size, dispose_environment};
+  }
   LumoField *fields = (void *)((char *)env + prefix);
   const LumoWitness **copied_types = (void *)(fields + count);
   char *cursor = (char *)env + lumo_align(prefix + count * sizeof *fields + type_count * sizeof *copied_types, _Alignof(max_align_t));
@@ -117,6 +126,9 @@ LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const 
   }
   for (size_t i = 0; i < type_count; i++) { copied_types[i] = copy_witness(types[i], &cursor); }
   return env;
+}
+LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {
+  return environment(prefix, count, witnesses, values, type_count, types, boundary, NULL);
 }
 void *lumo_capture(const LumoEnv *env, size_t index) { assert(index < env->count); return (char *)env + env->fields[index].offset; }
 void *lumo_install(const void *cell, const void *boundary, const void *required) {
@@ -136,10 +148,21 @@ static bool nullary(const LumoWitness *w, const void *value) {
   }
   return w->tag || (w->count == 1 && w->fields[0].witness->tag);
 }
-LumoMu *lumo_roll(const LumoWitness *w, const void *value) {
+LumoMu *lumo_roll(const LumoWitness *w, const void *value, LumoHeader **reuse) {
   if (nullary(w, value)) { int tag; memcpy(&tag, value, sizeof tag); return (LumoMu *)(((uintptr_t)(unsigned)tag << 1) | 1); }
   const LumoWitness *witnesses[] = {w}; const void *values[] = {value};
-  return (LumoMu *)lumo_environment(sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL);
+  LumoHeader *token = reuse == NULL ? NULL : *reuse;
+  if (reuse != NULL) { *reuse = NULL; }
+  return (LumoMu *)environment(sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL, token);
+}
+LumoHeader *lumo_unroll_reuse(const LumoWitness *w, void *value, LumoMu *cell) {
+  if (((uintptr_t)cell & 1) != 0 || cell->env.header.references != 1) {
+    lumo_unroll(w, value, cell);
+    return NULL;
+  }
+  memcpy(value, lumo_capture(&cell->env, 0), w->size);
+  cell->env.header.dispose = NULL;
+  return &cell->env.header;
 }
 void lumo_unroll(const LumoWitness *w, void *value, LumoMu *cell) {
   if (((uintptr_t)cell & 1) != 0) { memset(value, 0, w->size); int tag = (int)((uintptr_t)cell >> 1); memcpy(value, &tag, sizeof tag); return; }
@@ -162,5 +185,7 @@ int lumo_runtime_finish(void) {
 #ifdef LUMO_CHECK
   fprintf(stderr, "lumo: %zu live objects\n", live_objects);
 #endif
+  const char *stats = getenv("LUMO_STATS");
+  if (stats != NULL && strcmp(stats, "1") == 0) { fprintf(stderr, "lumo: %zu allocations\n", allocations); }
   return live_objects == 0 ? 0 : 1;
 }

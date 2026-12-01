@@ -48,6 +48,11 @@ export const field = (value: CValue, index: number, { scope, out }: Readonly<CEm
   return { expression: member.type.native === undefined ? pointer : `*(${member.type.native} *)${pointer}`, type: member.type };
 };
 export const unit = ({ scope, out }: Readonly<CEmission>): CValue => storage(scope.program.types.lower({ kind: "tuple", loc: { line: 1, column: 1 }, items: [] }), { scope, out }, "unit");
+export const reuseDrops = ({ scope, out }: Readonly<CEmission>, start = 0, abort = false): void => {
+  for (const token of scope.reuse.tokens.slice(start)) {
+    if (!abort || token.abortLabel === scope.abortLabel) {out.line(`lumo_release(${token.expression});`, `${token.expression} = NULL;`);}
+  }
+};
 export const frameDrops = ({ scope, out }: Readonly<CEmission>): void => {for (const value of scope.frame) {drop(value, { scope, out });}};
 export const dropOwed = (names: readonly string[] | undefined, { scope, out }: Readonly<CEmission>): void => {
   for (const name of names ?? []) {
@@ -61,6 +66,7 @@ export const checkAbort = (aborts: boolean, owed: readonly string[] | undefined,
   out.line("if (lumo_abort.flag) {");
   dropOwed(owed, { scope, out });
   if (scope.abortLabel === undefined) {frameDrops({ scope, out });}
+  reuseDrops({ scope, out }, 0, true);
   out.line(propagate(scope), "}");
 };
 export const local = (value: CValue, { scope, out }: Readonly<CEmission>): CValue => {

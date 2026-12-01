@@ -7,7 +7,8 @@ export type TermOf<Kind extends Term["kind"]> = Extract<Term, { readonly kind: K
 export interface CValue { readonly expression: string; readonly type: CType; readonly constant?: boolean }
 export interface Emitted { readonly lines: readonly string[]; readonly value: CValue }
 export interface FunctionInfo { readonly name: string; readonly declaration: TypedFunctionDeclaration; readonly type: CType }
-export interface LoopTarget { readonly label: string; readonly parameters: readonly CValue[]; readonly open: number }
+export interface LoopTarget { readonly label: string; readonly parameters: readonly CValue[]; readonly open: number; readonly reuseOpen: number }
+export interface ReuseToken { readonly expression: string; readonly layout: string; readonly abortLabel: string | undefined }
 export interface OperationInfo { readonly type: CType; readonly slot: string; readonly capture: string }
 export interface CapabilityInfo { readonly declaration: CapabilityDeclaration; readonly operations: Readonly<ReadonlyMap<string, OperationInfo>> }
 export interface CProgram {
@@ -32,6 +33,8 @@ export interface CScope {
   readonly installed: readonly CValue[];
   readonly captured: Readonly<ReadonlySet<string>>;
   readonly frame: readonly CValue[];
+  readonly reuse: { readonly tokens: readonly ReuseToken[]; readonly add: (token: ReuseToken) => ReuseToken };
+  readonly reuseLayouts: Readonly<ReadonlySet<string>>;
   readonly signature: CSignature;
 }
 export interface Writer {
@@ -52,6 +55,10 @@ export const writer = (): Writer => {
   };
 };
 export const bind = (scope: Readonly<CScope>, name: string, value: CValue): Readonly<CScope> => ({ ...scope, environment: new Map([...scope.environment, [name, value]]) });
+export const reuseTokens = (): CScope["reuse"] => {
+  const tokens: ReuseToken[] = [];
+  return { tokens, add: (token): ReuseToken => {tokens.push(token); return token;} };
+};
 export const shapeOf = (type: CType): CSignature => {
   if (type.signature === undefined) {throw new Error(`internal error: ${type.key} has no C signature`);}
   return type.signature;
