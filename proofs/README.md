@@ -98,6 +98,22 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 - `call_result_scopes_union`: 위 치환 뒤 호출 결과의 scope는 두 인자 집합과 함수 자신의 capability 매개변수 치환 결과의 합집합 안에 있다. 기존 `call_result_scopes`는 결과가 함수 자신의 매개변수 치환 결과 안에 있다는 더 강한 성질을 제공한다.
 - `call_result_free_of_union_scopes`: 인자 합집합에만 있고 함수 자신의 매개변수 치환 결과에는 없는 scope는 호출 결과에 나타나지 않는다.
 
+### 함수 매개변수 반공변 (Lumo/Modes/Contravariance.lean)
+
+`Locality.lean`과 독립인 작은 모델이다. 타입은 `unit`, capture 집합을 가진 `thunk`, 매개변수 하나를 받는 `fn P r`이고 매개변수는 임의의 타입이다. callScoped 매개변수는 `thunk []`다. `Sub strict`는 함수의 매개변수를 반공변으로, 결과를 공변으로 비교한다. `strict = true`가 실제 규칙이고 `strict = false`는 callScoped 예외를 뺀 느슨한 규칙이다. 예외(`ParamOk`)는 대상 매개변수가 `thunk []`이면 원본 매개변수도 `thunk []`이어야 한다는 것이다. 인자는 callScoped 매개변수에 어떤 thunk든 넘길 수 있고, 그 밖에는 `Sub`로 매개변수 타입에 맞아야 한다. 값 의미(`Sem`)는 값이 실제로 쥐는 capture를 기록하고, 함수 값은 (인자, 결과) 표본의 유한 목록이다.
+
+- `sub_refl`, `sub_trans`: `Sub`는 두 규칙 모두에서 반사적이고 추이적이다. 추이성은 가운데 타입에 대한 귀납으로 증명하며, 예외 조건도 추이적이다.
+- `escape_free_contra`: 반공변 subsumption이 있어도 형성 가능한 문맥에서 결과 타입의 이름은 현재 scope 안에 있다.
+- `with_result_clean_contra`: 반공변 subsumption이 있어도 `with`가 연 scope는 결과 타입에 나타나지 않는다.
+- `call_scope_not_in_result`: 검사한 함수의 호출 scope는 결과 타입에 나타나지 않는다.
+- `sub_sound`: 엄격한 `Sub`는 값 의미를 보존한다. `S`에 맞는 값은 `T`에도 맞는다.
+- `sem_param_sound`: 매개변수 자리의 값에 대해 반공변과 예외가 건전하다. 대상 매개변수가 `thunk []`이면 인자는 어떤 thunk든 받고, 예외가 원본 매개변수도 `thunk []`로 묶는다.
+- `callscoped_exception_needed`: 예외를 뺀 규칙에서는 `with s` 안에서 `s`를 캡처한 thunk를 `keep`에 넘기는 식이 결과 `thunk {c}`로 검사를 통과한다. 엄격한 규칙은 같은 식을 거부한다. 타입에는 `s`가 나타나지 않지만 `keep`이 인자를 그대로 돌려주므로 `s`가 탈출한다.
+- `callscoped_loose_unsound`: 느슨한 규칙은 `fn (thunk {c}) -> thunk {c}`를 `fn (thunk []) -> thunk {c}`에 허용하고 엄격한 규칙은 거부한다. 인자를 돌려주는 함수 값은 앞의 타입에는 맞지만 뒤의 타입에는 맞지 않는다. 호출 scope의 thunk를 받으면 `{c}` 밖의 capture를 돌려주기 때문이다.
+- `higher_order_flip`: 매개변수 자체가 함수일 때 반공변이 두 번 뒤집힌다. `fn (fn (thunk {c}) unit) unit`은 `fn (fn (thunk {c,d}) unit) unit`에 맞고 그 역은 거부된다.
+
+모델 밖: 쌍, abort, effect, union, 정수 확장, 여러 매개변수는 다루지 않는다. thunk 안쪽 타입은 의미에서 무시하고, 함수 값은 유한 표본으로 추상화한다.
+
 ### staticity 축 (Lumo/Modes/Staticity.lean)
 
 2LTT식 두 단계의 최소 계산이다. mode는 `static`/`dynamic`이고 `static ≤ dynamic`이다. 변수는 타입과 mode를 갖는다. 항은 변수, 자연수 리터럴, `+`, `bool` 리터럴, `if`, `λ`/적용, `lift`다. `λ`가 묶는 변수의 mode는 `λ` 자신의 mode다. static 값이 dynamic 자리에 쓰이는 길은 `lift`뿐이다. `if`는 scrutinee mode가 결과 mode 이하여야 한다.
