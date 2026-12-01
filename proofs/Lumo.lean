@@ -8,3 +8,6 @@ import Lumo.T2Unfinished
 import Lumo.Effects
 import Lumo.Locality
 import Lumo.Modes
+import Lumo.Soundness.Core
+import Lumo.Soundness.Theorems
+import Lumo.Soundness.Checks
