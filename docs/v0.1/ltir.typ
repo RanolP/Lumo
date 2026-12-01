@@ -373,7 +373,8 @@
   - abort: `with_ℓ E[abort_ℓ v] ⟶ return v`. `E`에 든 소비 의무는 `:20`대로 drop한다.
   - jump: `with_ℓ E[jump j(v, …)] ⟶ with_ℓ b[x := v, …]`. `j = join (x: A, …) := b`는 그 `with_ℓ`의 블록 바인딩이다. jump는 꼬리 위치에만 있으므로 `E`에는 `with` 프레임만 있다.
   - runtime cap: `fn main`의 요구는 runtime의 capability 값이다. 그 operation의 perform은 operation 결과 타입의 값 `w`에 대해 `return w`로 축약한다. `w`는 runtime이 정한다.
-/ 안전성: 타입이 맞는 닫힌 계산은 `return v`이거나 한 단계 축약된다(progress). 축약은 타입을 보존한다(preservation). 따라서 맞는 case가 없는 match, 경계 밖의 abort, 처리되지 않은 perform은 일어나지 않는다. 증명은 `proofs/`에 Lean 4로 둔다.
+/ 끝난 계산: `return v`, fn 식, bundle 식, handler 식은 더 축약하지 않는 끝난 계산이다. fn 식과 bundle 식은 호출이나 BundleApp이 소비하고, handler 식은 `with`가 소비한다.
+/ 안전성: 타입이 맞는 닫힌 계산은 끝난 계산이거나 한 단계 축약된다(progress). 축약은 타입을 보존한다(preservation). 따라서 맞는 case가 없는 match, 경계 밖의 abort, 처리되지 않은 perform은 일어나지 않는다. 증명은 `proofs/`에 Lean 4로 둔다.
 
 == 런타임 표현
 
