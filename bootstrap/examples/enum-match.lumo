@@ -6,13 +6,20 @@ fn next(c: Color): Color = match c {
   Color.blue => Color.red,
 }
 
-fn apply(f: fn (Color) -> Color, c: Color): Color = f(c)
+fn code(c: Color): i64 = match c { Color.red => 0, Color.green => 1, Color.blue => 2 }
+
+fn inc(x: i64): i64 = x + 1
+
+fn twice_color(f: fn (Color) -> Color, c: Color): Color = f(f(c))
+
+fn twice_int(f: fn (i64) -> i64, x: i64): i64 = f(f(x))
 
 fn keep(cb: box fn () -> ()) = cb()
 
 fn unit() = ()
 
-fn main() = {
+fn main(): Color = {
   keep(unit);
-  match apply(next, Color.red) { Color.red => (), Color.green => (), Color.blue => () }
+  twice_int(inc, code(Color.green));
+  twice_color(next, Color.red)
 }

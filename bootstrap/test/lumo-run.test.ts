@@ -15,14 +15,8 @@ const runMain = async (source: string, moduleName: string, options: IntegerOptio
 
 const exampleSource = await readFile(new URL("../examples/enum-match.lumo", import.meta.url), "utf8");
 
-await test("Lumo: examples/enum-match.lumo emits JS whose main returns the unit value", async () => {
-  assert.deepEqual(await runMain(exampleSource, "enum-match"), []);
-});
-
-// The example's main returns (), since the C backend does not release a value main returns; this variant returns the enum itself.
-await test("Lumo: the example's enum computation returns the variant it matches to", async () => {
-  const source = exampleSource.replace("fn main() = {", "fn main(): Color = {").replace(/match apply\(next, Color.red\) \{[^}]*\}/u, "apply(next, Color.red)");
-  assert.equal(await runMain(source, "enum-match"), "enum-match#Color.green");
+await test("Lumo: examples/enum-match.lumo emits JS whose main returns the enum variant it computes", async () => {
+  assert.equal(await runMain(exampleSource, "enum-match"), "enum-match#Color.blue");
 });
 
 await test("Lumo: a type error carries its line and column", () => {
