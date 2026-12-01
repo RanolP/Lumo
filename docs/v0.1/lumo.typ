@@ -215,7 +215,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   #raw("thunk")는 계산이 `box` 자리에 들어가는 곳에 삽입한다. 예: `register(double)`의 `double`에는 #raw("thunk")가 삽입되고, `map(xs, double)`의 `double`과 `f(g(x))`의 `g(x)`에는 삽입되지 않는다.
 
-  #raw("force")는 `box` 값을 부르는 곳, `box` 값을 `box`가 없는 fn 타입 매개변수에 넘기는 곳, `box`에 든 번들의 멤버를 꺼내는 곳, `box`에 든 handler를 `with`로 쓰는 곳에 삽입한다.
+  #raw("force")는 `box` 값을 부르는 곳, `box`에 든 번들의 멤버를 꺼내는 곳, `box`에 든 handler를 `with`로 쓰는 곳에 삽입한다.
+
+  `box` 값을 `box`가 없는 fn 타입 매개변수에 넘기는 곳에는 아무것도 삽입하지 않고 그대로 넘긴다. `box` 값은 이미 계산 매개변수가 받는 thunk다.
 
   #raw("return")은 값이 계산 자리에 오는 곳에 삽입한다. 함수 본문의 결과, `let`의 우변, match 갈래가 계산 자리다.
 
