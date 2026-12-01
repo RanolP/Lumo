@@ -366,7 +366,7 @@
   - force: `force (thunk c) ⟶ c`
   - 함수 호출: `(fn {r: C, …} (x: T, …): R := b) {r: a, …} (v, …) ⟶ b[r := a, …, x := v, …]`. 계산 매개변수 자리의 인자는 계산 그대로 대입한다. 최상위 fn 이름은 그 선언의 fn 식으로 바꾼다.
   - BundleApp: #raw("bundle { `t`: c, … }`t` ⟶ c")
-  - match: `v match { case p => b, … }`는 `v`에 맞는 case `p => b`를 골라 `b[σ]`로 축약한다. `σ`는 `p`의 원소 캡처가 묶은 값이다. 미정: 맞는 case가 여럿일 때 무엇을 고르는지.
+  - match: `v match { case p => b, … }`는 `v`에 맞는 case 중 위에서부터 처음 맞는 case `p => b`를 골라 `b[σ]`로 축약한다. `σ`는 `p`의 원소 캡처가 묶은 값이다.
   - with 결과: `with_ℓ (return v) ⟶ return v`
   - 구조 분해: 블록의 handler 식이 모두 handler 식 `handler[R] { … }`이면, 블록에 새 경계 이름 `ℓ` 하나를 만든다. `with { {a: A, …} = H, … } in e ⟶ with_ℓ e[a := cap ℓ.a, …]`. 블록의 handler는 모두 이 경계를 쓴다(`:306`). 이때 절 본문의 `abort`는 `abort_ℓ`이 되고, handler의 요구는 `:303`대로 채운다. 미정: handler 식이 아직 handler 식이 아닐 때(예: `traceableError { log: log } ()`) 블록 바인딩을 어떤 순서로 실행하는지, 그리고 아직 만들어지지 않은 handler의 capability를 그 실행 중에 perform하면 어떻게 되는지.
   - perform: #raw("with_ℓ E[perform (cap ℓ.a)`op` {e: c, …} (v, …)] ⟶ with_ℓ E[b[e := c, …, x := v, …]]"). `b`와 `x`는 `with_ℓ` 블록에서 `a`를 묶은 handler가 `op`를 구현한 절의 본문과 매개변수다. 절은 continuation을 잡지 않는다: 절 본문이 perform 자리에서 실행되고, 절의 `return v`가 perform의 결과다.
