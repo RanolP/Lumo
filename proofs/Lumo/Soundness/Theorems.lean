@@ -634,6 +634,33 @@ theorem cases_pattern {sig Γ Δ t bs r} (h : CasesTy sig Γ Δ t bs r) :
   all_goals simp_all only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq]
   all_goals grind
 
+theorem first_matching_case {bs : List (Pat × Comp)} {v : Val}
+    (h : ∃ pat body captures, (pat, body) ∈ bs ∧ Matches pat v captures) :
+    ∃ pre pat body post captures, bs = pre ++ (pat, body) :: post ∧
+      (∀ p c, (p, c) ∈ pre → ¬ ∃ caps, Matches p v caps) ∧ Matches pat v captures := by
+  classical
+  induction bs with
+  | nil => simp at h
+  | cons head tail ih =>
+    rcases head with ⟨pat, body⟩
+    by_cases hm : ∃ captures, Matches pat v captures
+    · obtain ⟨captures, hmatch⟩ := hm
+      exact ⟨[], pat, body, tail, captures, rfl, by simp, hmatch⟩
+    · have htail : ∃ p b caps, (p, b) ∈ tail ∧ Matches p v caps := by
+        obtain ⟨p, b, caps, hmem, hmatch⟩ := h
+        rcases List.mem_cons.mp hmem with heq | hmem
+        · cases heq
+          exact False.elim (hm ⟨caps, hmatch⟩)
+        · exact ⟨p, b, caps, hmem, hmatch⟩
+      obtain ⟨pre, p, b, post, caps, heq, hpre, hmatch⟩ := ih htail
+      refine ⟨(pat, body) :: pre, p, b, post, caps, ?_, ?_, hmatch⟩
+      · simp only [List.cons_append, heq]
+      · intro p c hmem hmatches
+        rcases List.mem_cons.mp hmem with heq | hmem
+        · cases heq
+          exact hm hmatches
+        · exact hpre p c hmem hmatches
+
 theorem progress_general {p : Program} (_hp : p.WellTyped) {Γ Δ c r}
     (h : CompTy p.signature Γ Δ c r) :
     Γ = [] → Δ = [] → Terminal c ∨ ∃ c', Step p c c' := by
@@ -697,9 +724,11 @@ theorem progress_general {p : Program} (_hp : p.WellTyped) {Γ Δ c r}
     obtain ⟨w, heval, ht, hs⟩ := normalize_val hv rfl rfl
     by_cases eq : v = w
     · subst eq
-      obtain ⟨pat, body, captures, hm, hmatches⟩ := he v hs
+      obtain ⟨pre, pat, body, post, captures, hcases, hpre, hmatches⟩ :=
+        first_matching_case (he v hs)
+      have hm : (pat, body) ∈ bs := by rw [hcases]; simp
       have hpat := cases_pattern hc pat body hm
-      exact .inr ⟨_, .matchCase heval hm hpat hmatches⟩
+      exact .inr ⟨_, .matchCase heval hcases hpre hpat hmatches⟩
     · exact .inr ⟨_, .matchValue heval eq⟩
   case dup => intros; exact .inr ⟨_, .dup⟩
   case drop => intros; exact .inr ⟨_, .drop⟩
@@ -1335,8 +1364,14 @@ theorem preservation_general {p : Program} (hp : p.WellTyped) {Γ Δ c r}
     intro hg hd c' hs
     subst hg; subst hd
     cases hs with
-    | matchCase heval hm hp hmatch =>
-      exact instantiate_typed (by simpa only [List.append_nil] using cases_member hc _ _ hm) (matches_typed hmatch _ (valueEval_preservation hv heval)) .nil
+    | matchCase heval hcases hpre hp hmatch =>
+      rename_i w pre pat body post captures
+      have hm : (pat, body) ∈ pre ++ (pat, body) :: post :=
+        List.mem_append_right pre List.mem_cons_self
+      rw [← hcases] at hm
+      have hbody := cases_member hc pat body hm
+      exact instantiate_typed (by simpa only [List.append_nil] using hbody)
+        (matches_typed hmatch _ (valueEval_preservation hv heval)) .nil
     | matchValue heval hn => exact .matchE (valueEval_preservation hv heval) he hc
   case dup hv hb ihv ihb =>
     intro hg hd c' hs

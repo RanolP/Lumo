@@ -34,6 +34,41 @@ open Lumo.Soundness.Core
 
 namespace Lumo.Soundness.Core.Checks
 
+/- Overlapping cases must select the first body and cannot step to the second body. -/
+theorem overlapping_cases_first (p : Program) :
+    Step p (.matchE (.tag "hit")
+      [(.tag "hit", .ret (.tag "first")), (.tag "hit", .ret (.tag "second"))])
+      (.ret (.tag "first")) ∧
+    ∀ c, Step p (.matchE (.tag "hit")
+      [(.tag "hit", .ret (.tag "first")), (.tag "hit", .ret (.tag "second"))]) c →
+      c = .ret (.tag "first") := by
+  constructor
+  · have hs : Step p (.matchE (.tag "hit")
+        [(.tag "hit", .ret (.tag "first")), (.tag "hit", .ret (.tag "second"))])
+        (instantiate (.ret (.tag "first")) [] []) :=
+      .matchCase .tag (pre := []) rfl (by simp) .tag .tag
+    simpa only [instantiate, Comp.subst, Val.subst] using hs
+  · intro c hstep
+    cases hstep with
+    | matchCase heval hcases hpre hpat hmatch =>
+      rename_i w pre pat body post captures
+      cases heval
+      cases hmatch with
+      | tag =>
+        cases pre with
+        | nil =>
+          simp only [List.nil_append, List.cons.injEq, Prod.mk.injEq] at hcases
+          rcases hcases with ⟨⟨_, rfl⟩, _⟩
+          simp only [instantiate, Comp.subst, Val.subst]
+        | cons head pre =>
+          have hhead := (List.cons.inj hcases).1
+          exact False.elim (hpre (.tag "hit") (.ret (.tag "first"))
+            (by rw [hhead]; exact List.mem_cons_self) ⟨[], .tag⟩)
+      | capture => cases hpat
+    | matchValue heval hne =>
+      cases heval
+      exact False.elim (hne rfl)
+
 def listBody : VTy := .union (.tuple [.tag "nil"]) (.tuple [.tag "cons", .tag "unit", .var "List"])
 def listTy : VTy := .mu "List" listBody
 def natBody : VTy := .union (.tag "zero") (.tuple [.tag "succ", .var "Nat"])

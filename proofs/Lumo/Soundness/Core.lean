@@ -439,7 +439,9 @@ inductive Step (p : Program) : Comp → Comp → Prop where
       Step p (.app (.fn ts rs b) vs cs) (instantiate b vs cs)
   | global : d ∈ p → Step p (.global d.name) (.fn d.values d.computations d.body)
   | bundleApp : (tag, c) ∈ fs → Step p (.bundleApp (.bundle fs) tag) c
-  | matchCase : ValueEval v w → (pat, b) ∈ bs → CasePattern pat → Matches pat w captures →
+  | matchCase : ValueEval v w → bs = pre ++ (pat, b) :: post →
+      (∀ p c, (p, c) ∈ pre → ¬ ∃ caps, Matches p w caps) →
+      CasePattern pat → Matches pat w captures →
       Step p (.matchE v bs) (instantiate b captures [])
   | dup : Step p (.dup v b) (instantiate b [v] [])
   | drop : Step p (.drop v) (.ret (.tuple []))

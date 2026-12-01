@@ -158,7 +158,7 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 
 `Val.unroll`은 변수에 든 재귀 값도 펼칠 수 있게 한다. 타입 규칙은 `v : mu X. T`와 그 mu 타입의 닫힘으로부터 `unroll v : T[X := mu X. T]`를 얻는다. `instantiate`가 사용하는 값 치환은 smart constructor `unrollValue`로 `unroll (roll v)`를 즉시 `v`로 소거한다. 값 표현이 남아 있으면 `ValueEval`이 튜플·roll 내부까지 정규화하며 thunk 본문은 평가하지 않는다. force와 match에는 이 소거를 수행하는 행정적 small-step 규칙을 둔다. match의 case 선택도 정규화된 값에 대해서만 패턴을 검사한다. `normalize_val`은 닫힌 값의 정규화 결과가 같은 타입과 `Shape`를 가진다는 사실을 증명하고, `normalized_no_unroll`은 그 결과의 맨 앞에 unroll이 남지 않음을 증명한다. mu는 이름 있는 타입 변수를 사용하며 닫힌 mu 타입만 타입 치환에 대입한다.
 
-패턴은 정확한 태그, 튜플 원소 캡처, 중첩 튜플을 허용하고 전체 값 캡처를 거부한다. `Matches`는 캡처 값을 왼쪽부터 나열한다. 여러 case가 맞으면 어느 case든 선택할 수 있다. `Exhaustive`는 대상 타입의 값 형태마다 맞는 case가 존재한다는 의미적 전제다. 값 형태 판정 `Shape`는 패턴이 관찰할 수 없는 thunk 내부 코드의 타입을 지워 보수적으로 검사한다. 전수성 검사 알고리즘은 증명 범위 밖이다.
+패턴은 정확한 태그, 튜플 원소 캡처, 중첩 튜플을 허용하고 전체 값 캡처를 거부한다. `Matches`는 캡처 값을 왼쪽부터 나열한다. 여러 case가 맞으면 위에서부터 처음 맞는 case를 선택한다. `Exhaustive`는 대상 타입의 값 형태마다 맞는 case가 존재한다는 의미적 전제다. 값 형태 판정 `Shape`는 패턴이 관찰할 수 없는 thunk 내부 코드의 타입을 지워 보수적으로 검사한다. 전수성 검사 알고리즘은 증명 범위 밖이다.
 
 다형성, 효과, capability, handler, with, perform, abort, join/jump, locality와 capture 집합, 참조 카운팅은 제외한다. 타입 인자는 실행 전에 소거하므로 구문에 포함하지 않는다. 기존 exactly-once 및 mode 증명과는 독립된 모델이다. `Lumo/Soundness/Checks.lean`의 실행 검사는 두 변수 공간의 바인더 보존, 계산 인자의 비평가 치환, 중첩 패턴 캡처 순서, 재귀 타입 변수의 가림, 재귀 인자 치환 뒤 unroll 소거를 확인한다. 같은 파일의 `length_typed`와 `length_program_typed`는 `unroll xs`를 nil·cons 패턴으로 검사하고 꼬리에 재귀 호출하는 `len` 선언과 프로그램의 타입을 증명한다. 길이는 iso-recursive 자연수로 반환하며, 이 예제의 전수성 전제도 `lengthExhaustive`에서 증명한다. 두 soundness 정리의 의존 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이며 외부 패키지를 사용하지 않는다.
 
