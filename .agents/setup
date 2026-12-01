@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Prepares a fresh orb: mise with the tools in mise.toml (Lean, Zig),
+# bootstrap npm dependencies, and a prebuilt Lean proof library.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+step() {
+  local name="$1"
+  shift
+  local start=$SECONDS
+  echo "==> $name"
+  "$@"
+  echo "<== $name ($((SECONDS - start))s)"
+}
+
+install_mise() {
+  if ! command -v mise >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/mise" ]]; then
+    curl --compressed -fsSL https://mise.run | sh
+  fi
+}
+
+persist_mise() {
+  local marker="# lumo: mise shims"
+  if ! grep -Fqx "$marker" "$HOME/.bash_profile" 2>/dev/null; then
+    cat >>"$HOME/.bash_profile" <<'EOF'
+
+# lumo: mise shims
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+EOF
+  fi
+}
+
+install_tools() {
+  mise trust --yes "$repo_root/mise.toml"
+  mise install --yes
+}
+
+install_bootstrap_deps() {
+  # npm ci deletes node_modules every time; skip it when the lockfile and Node are unchanged.
+  local stamp="bootstrap/node_modules/.lumo-setup-stamp"
+  local want
+  want="$(node --version) $(sha256sum bootstrap/package-lock.json | cut -d' ' -f1)"
+  if [[ "$(cat "$stamp" 2>/dev/null)" != "$want" ]]; then
+    (cd bootstrap && npm ci --no-audit --no-fund)
+    echo "$want" >"$stamp"
+  fi
+}
+
+build_proofs() {
+  mise exec -- lake -d proofs build
+}
+
+step "install mise" install_mise
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+step "persist mise on PATH" persist_mise
+step "install mise tools" install_tools
+step "install bootstrap dependencies" install_bootstrap_deps
+step "build Lean proofs" build_proofs
