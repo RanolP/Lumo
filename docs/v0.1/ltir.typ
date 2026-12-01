@@ -295,7 +295,7 @@
     handler 절은 보통 fn이다. 절 본문은 자기 effect 집합의 cap만 암묵 호출로 perform할 수 있고, 둘러싼 범위에서 캡처한 이름 있는 capability를 쓸 수 있으며, abort할 수 있다. 절 fn의 타입은 cap 선언의 operation 타입과 매개변수와 결과가 맞아야 한다. 절 fn의 effect 집합은 operation의 effect 집합과 handler 자신의 요구 effect의 합집합에서 고른 부분집합이면 된다. 같을 필요는 없다. 절 본문에서 operation의 effect 집합에 든 cap의 암묵 perform은 perform 자리의 handler(perform하는 쪽이 넘긴 것)에 닿고, handler의 요구에만 든 cap은 `with`를 쓴 자리의 요구가 묶은 이름으로 닿는다. operation의 effect 집합에 든 cap은 절 fn 자신의 매개변수이고 그 이름을 가린다. 정적으로 정해진다. 만드는 자리의 capability를 쓰려면 절에서 이름 있는 capability를 쓴다. 이는 클로저의 보통 값 캡처다.
   - with: `with { {exc: Exc, log: Log} = H, j = join (x: A) := … } in e` \
     `with`는 scope를 열고 블록의 바인딩을 그 scope에 둔다. 블록 바인딩을 두는 식은 `with` 하나뿐이다. \
-    한 블록의 바인딩은 서로 재귀할 수 있다. \
+    join 바인딩은 서로 재귀할 수 있다. handler 바인딩의 식은 블록에서 자기보다 앞에 적은 handler 바인딩이 묶은 capability만 쓸 수 있다. \
     블록의 handler는 구조 분해 할당 `{exc: Exc, log: Log} = H`로만 묶는다. `h = H`는 오류다. \
     구조 분해는 `H`의 `for` 목록의 cap을 모두 적어야 한다. 계산이 선형이라 `H`가 소비되므로 cap을 버릴 수 없기 때문이다. \
     블록의 handler는 언제나 이름이 있고, 쓰는 쪽이 이름으로 고른다. \
@@ -368,7 +368,7 @@
   - BundleApp: #raw("bundle { `t`: c, … }`t` ⟶ c")
   - match: `v match { case p => b, … }`는 `v`에 맞는 case 중 위에서부터 처음 맞는 case `p => b`를 골라 `b[σ]`로 축약한다. `σ`는 `p`의 원소 캡처가 묶은 값이다.
   - with 결과: `with_ℓ (return v) ⟶ return v`
-  - 구조 분해: 블록의 handler 식이 모두 handler 식 `handler[R] { … }`이면, 블록에 새 경계 이름 `ℓ` 하나를 만든다. `with { {a: A, …} = H, … } in e ⟶ with_ℓ e[a := cap ℓ.a, …]`. 블록의 handler는 모두 이 경계를 쓴다(`:306`). 이때 절 본문의 `abort`는 `abort_ℓ`이 되고, handler의 요구는 `:303`대로 채운다. 미정: handler 식이 아직 handler 식이 아닐 때(예: `traceableError { log: log } ()`) 블록 바인딩을 어떤 순서로 실행하는지, 그리고 아직 만들어지지 않은 handler의 capability를 그 실행 중에 perform하면 어떻게 되는지.
+  - 구조 분해: `with` 블록을 실행하면 새 경계 이름 `ℓ` 하나를 만들고, 블록의 handler 바인딩을 적은 순서대로 처리한다. 바인딩 식이 아직 handler 식 `handler[R] { … }`이 아니면(예: `traceableError { log: log } ()`) 먼저 그 식을 축약한다. 이 축약은 앞의 handler가 설치된 `with_ℓ` 프레임 안에서 일어나므로, 그 식은 앞의 바인딩이 묶은 capability를 perform할 수 있다. 바인딩 식이 handler 식이 되면 그 handler를 `ℓ`에 설치하고, 그 바인딩이 묶은 이름을 뒤의 바인딩 식과 `e`에서 `cap ℓ.a`로 대입한다(`a := cap ℓ.a, …`). handler를 모두 설치하면 `with_ℓ e`가 된다. 블록의 handler는 모두 이 경계를 쓴다(`:306`). 이때 절 본문의 `abort`는 `abort_ℓ`이 되고, handler의 요구는 `:303`대로 채운다.
   - perform: #raw("with_ℓ E[perform (cap ℓ.a)`op` {e: c, …} (v, …)] ⟶ with_ℓ E[b[e := c, …, x := v, …]]"). `b`와 `x`는 `with_ℓ` 블록에서 `a`를 묶은 handler가 `op`를 구현한 절의 본문과 매개변수다. 절은 continuation을 잡지 않는다: 절 본문이 perform 자리에서 실행되고, 절의 `return v`가 perform의 결과다.
   - abort: `with_ℓ E[abort_ℓ v] ⟶ return v`. `E`에 든 소비 의무는 `:20`대로 drop한다.
   - jump: `with_ℓ E[jump j(v, …)] ⟶ with_ℓ b[x := v, …]`. `j = join (x: A, …) := b`는 그 `with_ℓ`의 블록 바인딩이다. jump는 꼬리 위치에만 있으므로 `E`에는 `with` 프레임만 있다.
