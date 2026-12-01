@@ -359,7 +359,7 @@
 / 실행 중 값: 실행 중 값은 tag, 값의 튜플, `thunk c`, `roll v`, capability 값 `cap ℓ.a`이다. `ℓ`은 `with` 블록이 실행될 때 새로 만드는 경계 이름이고, `a`는 그 블록에서 capability를 묶은 이름이다. capability 값은 소스에 적을 수 없다.
 
   값 표현 `unroll (roll v)`는 `v`와 같다. 축약은 값 표현의 `unroll`을 먼저 이렇게 지운다.
-/ 평가 문맥: `E ::= □ | let x = E in b | with_ℓ E`. `with_ℓ`는 경계 `ℓ`의 handler 절과 블록의 join을 가진 `with` 프레임이다. `c ⟶ c'`이면 `E[c] ⟶ E[c']`이다.
+/ 평가 문맥: #raw("E ::= □ | let x = E in b | E {r: a, …} (v, …) | E`t` | with_ℓ E"). 호출과 BundleApp은 대상 계산을 먼저 끝난 계산까지 축약한다. `with_ℓ`는 경계 `ℓ`의 handler 절과 블록의 join을 가진 `with` 프레임이다. `c ⟶ c'`이면 `E[c] ⟶ E[c']`이다.
 / 축약 규칙:
 
   - let: `let x = return v in b ⟶ b[x := v]`
