@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `let`, `match`, `import`, `box`, `as`. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `type`, `let`, `match`, `import`, `box`, `as`. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / 줄바꿈: 순차 실행은 `;`로 구분한다. 줄바꿈은 공백이다.
 
@@ -93,6 +93,26 @@
 
 == 데이터 정의
 
+/ 튜플: 튜플은 이름 없는 원소를 차례로 담은 값이다. 식은 `(a, b)`, 타입은 `(A, B)`로 쓴다. `()`는 원소가 없는 튜플이고 그 타입도 `()`다.
+
+  원소가 하나인 튜플은 `,`를 붙인다: 식 `(a,)`, 타입 `(A,)`. `,` 없는 `(a)`는 괄호로 묶은 식 `a`이고, `(A)`는 타입 `A`다. 원소가 둘 이상이면 마지막 `,`는 생략할 수 있다: `(a, b,)`는 `(a, b)`다.
+
+  원소는 위치로 꺼낸다: `t.0`, `t.1`. `.` 뒤의 위치는 접미사와 `_`가 없는 10진 정수다. lexer는 `.` 바로 뒤의 수를 위치로 읽는다: `t.0.1`은 `(t.0).1`이고 수 `0.1`이 아니다. 위치가 원소 수 이상이면 오류다.
+
+  튜플은 패턴으로도 푼다: #raw("match t { (x, Option.some(y)) => …, (_, Option.none) => … }"). `..`는 남은 원소를 drop한다: `(x, ..)`.
+
+  `let`은 실패할 수 없는 패턴을 받는다: `let (x, y) = pair;`. 실패할 수 없는 패턴은 변수 패턴, `_`, 원소가 모두 실패할 수 없는 튜플 패턴이다. variant 패턴은 `let`에 쓸 수 없다.
+
+  lowering은 Lumo 튜플을 같은 원소의 LMIR 튜플로 보낸다: `(a, b)`는 `(a, b)`, `(a,)`는 `(a)`, `()`는 `()`가 된다. 위치로 꺼내기와 `let` 패턴은 LMIR `match`의 튜플 패턴이 된다.
+
+/ 타입 별칭: `type Name[TyParams] = T`는 타입 `T`에 이름을 준다: `type Pair[A] = (A, A)`, `type Cb[A] = box fn(A)`. 타입 매개변수가 없으면 `[]`를 생략한다: `type Point = (i64, i64)`.
+
+  별칭은 새 타입이 아니다. `Point`와 `(i64, i64)`는 같은 타입이고 서로 대입할 수 있다. 새 타입이 필요하면 variant 하나짜리 `enum`을 쓴다.
+
+  별칭은 자기 자신을 직접이든 다른 별칭을 거쳐서든 가리킬 수 없다. 재귀 타입은 `enum`으로 정의한다.
+
+  lowering은 별칭을 쓴 자리마다 정의로 펼친다. LMIR에는 Lumo 별칭이 남지 않는다.
+
 / enum: 데이터는 `enum`으로 정의한다. 타입 매개변수를 넣을 수 있다.
 
   표기: #raw("enum Name { .variant, .variant(Unnamed, Field, Types), .variant { named: Field, types: Here }, ... }")
@@ -111,7 +131,7 @@
 
   갈래는 `패턴 => 식`이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다: #raw("match opt { Option.some(x) => x + 1, Option.none => 0 }").
 
-  패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 변수 패턴(`x`), 와일드카드 `_`다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
+  패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 튜플 패턴(`(x, y)`), 변수 패턴(`x`), 와일드카드 `_`다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
 
   이름 붙은 field 패턴은 `field: 패턴`과 축약 `field`를 받는다: `Shape.rect { w: Option.some(x), h }`. 축약 `h`는 `h: h`다.
 
