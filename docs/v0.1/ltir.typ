@@ -285,7 +285,7 @@
   - handler: `handler[R] { Cap { {tag}: {함수표현}, ... }, ... }` \
     handler 식 하나가 cap 여럿을 구현한다. 식에는 `{…}`도 `for …`도 적는 자리가 없다. 예: #raw("handler[String] { Exc { `raise`: fn (e: String): return String := abort e }, Log { `log`: fn {Console} (m: String): return () := … } }")의 타입은 `handler[String] {Console} for Exc, Log`이다. \
     handler의 타입은 `handler[R] {E} for Cap, …`이고 식에서 유도한다. `for` 뒤는 제공하는 cap으로 블록에 적은 cap 이름이다. `{E}`는 handler가 요구하는 effect로, 절 fn들의 effect 집합에서 그 operation의 effect 집합이 덮는 cap을 뺀 나머지의 합집합이다. 비면 다른 빈 effect 집합처럼 생략한다. capture 집합은 절이 쓰는 이름 있는 capability 변수로 정해지고, 타입에는 ` at {log}`로 덧붙일 수 있다. \
-    handler는 구현하는 cap의 연산을 모두 구현해야 한다. \
+    handler는 구현하는 cap의 연산을 모두 구현해야 한다. 각 연산은 절 하나로만 구현한다. 같은 cap의 같은 연산에 절이 둘이면 오류다. \
     handler는 계산이다. 함수의 반환 자리에 `handler[R] {E} for Cap, …` 계산 타입을 쓸 수 있다. 예: `fn ok_or [R] (...): handler[R] for Cap := handler[R] { Cap { ... } }` \
     handler 절의 함수가 `return v`로 끝나면 들어온 capability 요청을 `v`로 재개한다. \
     handler 절 본문에서 `abort v`를 쓰면 그 handler의 경계 전체가 `v`로 끝난다. handler가 구현한 cap은 모두 이 경계를 함께 쓴다. `v`의 타입은 `R`이고, `abort v`의 타입은 `return !`이다. \
