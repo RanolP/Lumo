@@ -39,7 +39,7 @@ theorem subC_effects (h : SubC a b) : Included a.effects b.effects := by
   all_goals grind
 
 theorem comp_var_scope (h : CompTy sig s A Γ Δ es c r) :
-    ∀ i depth t, c = .var i → Δ[i]? = some (depth, t) → Resource.call depth ∈ s := by
+    ∀ i sc t, c = .var i → Δ[i]? = some (sc, t) → Included sc s := by
   comp_induction h
   all_goals first | trivial | (intros; simp_all)
 
@@ -113,31 +113,31 @@ theorem returnsClosedThunk_shift (r : CTy) :
   all_goals exact False.elim
 
 theorem closed_thunk_computation_var_absurd (h : ValTy sig s A Γ Δ v t) :
-    ∀ i depth r, v = .thunk (.var i) → Δ[i]? = some (depth, r) → ClosedThunk t → False := by
+    ∀ i depth rest r, v = .thunk (.var i) → Δ[i]? = some (.call depth :: rest, r) → ClosedThunk t → False := by
   val_induction h
   all_goals try trivial
   case thunk hi hw hb ih =>
-    intro i depth r eq hd hc
+    intro i depth rest r eq hd hc
     cases eq
     change _ = [] at hc
-    have hm := comp_var_scope hb i depth r rfl hd
+    have hm := comp_var_scope hb i _ r rfl hd
     rw [hc] at hm
-    exact List.not_mem_nil hm
+    exact List.not_mem_nil (hm _ List.mem_cons_self)
   case sub h hs wf ih =>
-    intro i depth r eq hi hc
-    exact ih i depth r eq hi (subV_closedThunk hs hc)
+    intro i depth rest r eq hi hc
+    exact ih i depth rest r eq hi (subV_closedThunk hs hc)
   all_goals intros
   all_goals simp_all
 
 theorem ret_closed_thunk_var_absurd (h : CompTy sig s A Γ Δ es c r) :
-    ∀ i depth t, c = .ret (.thunk (.var i)) → Δ[i]? = some (depth, t) →
+    ∀ i depth rest t, c = .ret (.thunk (.var i)) → Δ[i]? = some (.call depth :: rest, t) →
       ReturnsClosedThunk r → False := by
   comp_induction h
   all_goals try trivial
   all_goals intros
   all_goals simp_all
   all_goals first
-    | exact closed_thunk_computation_var_absurd (by assumption) _ _ _ rfl
+    | exact closed_thunk_computation_var_absurd (by assumption) _ _ _ _ rfl
         (by assumption) (by assumption)
     | solve_by_elim (maxDepth := 8) [subC_returnsClosedThunk]
 
@@ -149,7 +149,7 @@ theorem closed_thunk_fn_absurd (h : CompTy sig s A Γ Δ es c r) :
   all_goals intros
   all_goals simp_all
   all_goals first
-    | exact ret_closed_thunk_var_absurd (by assumption) 0 0 _ rfl rfl
+    | exact ret_closed_thunk_var_absurd (by assumption) 0 0 _ _ rfl rfl
         (returnsClosedThunk_shift _ (by assumption))
     | solve_by_elim (maxDepth := 8) [subC_fnReturnsClosedThunk]
 

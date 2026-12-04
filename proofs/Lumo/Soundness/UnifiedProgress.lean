@@ -53,7 +53,7 @@ theorem shape_mu_inv (h : Shape T v) :
     ∀ x t, OnlyMu x t T → ∃ w, v = .roll w ∧ Shape (t.subst x (.mu x t)) w := by
   induction h using Shape.rec (motive_2 := fun _ _ _ => True)
   all_goals try trivial
-  case roll wf hv ih =>
+  case roll hv ih =>
     intro x t hm
     rcases hm with ⟨rfl, rfl⟩
     exact ⟨_, rfl, hv⟩
@@ -94,9 +94,9 @@ theorem normalize_val (h : ValTy sig s A Γ Δ v t) :
   case refine_6 =>
     rename_i wf hv ih hg hd
     obtain ⟨w, he, ht, hs⟩ := ih hg hd
-    exact ⟨_, .roll he, .roll wf ht, .roll wf hs⟩
+    exact ⟨_, .roll he, .roll wf ht, .roll hs⟩
   case refine_7 =>
-    rename_i hv wf ih hg hd
+    rename_i hv wf hwu ih hg hd
     obtain ⟨w, he, ht, hs⟩ := ih hg hd
     obtain ⟨payload, rfl, hp⟩ := shape_mu_inv hs _ _ ⟨rfl, rfl⟩
     exact ⟨_, .unroll he, val_roll_inv ht _ _ _ rfl ⟨rfl, rfl⟩, hp⟩
@@ -403,7 +403,7 @@ theorem frame_pending
     rcases hm with hm | hm
     · obtain ⟨rfl, hns⟩ := capScope_mem hm
       cases hc with
-      | intro complete _ _ =>
+      | intro complete _ _ _ =>
         obtain ⟨body, hb⟩ := complete a cap hns op o ho
         exact .inl fun _ => ⟨_, Step.perform he hb hl⟩
     · exact .inr (.perform (.frame he) hm ho hl)
@@ -508,7 +508,7 @@ theorem progress_general (h : CompTy p.signature s A Γ Δ es c r) :
   case refine_20 => exact .inr (.inl fun _ => ⟨_, .drop⟩)
   case refine_21 => exact .inl .handler
   case refine_22 =>
-    rename_i s0 r0 bs0 A0 Γ0 Δ0 es0 b0 hw hn hh hb ihh ihb hΓ hΔ hok
+    rename_i s0 r0 bs0 A0 Γ0 Δ0 es0 b0 hw hn hh L hb ihh ihb hΓ hΔ hok
     rcases ihh hΓ hΔ hok.1 with hr | ⟨done, ns, hc, rest, heq, hd, ha⟩
     · right; left
       intro allocated
@@ -522,7 +522,7 @@ theorem progress_general (h : CompTy p.signature s A Γ Δ es c r) :
       exact .inr (advances_context (e := .binding done ns .hole rest b0)
         (.binding hd .hole) rfl ha)
   case refine_23 =>
-    rename_i ha hm hv hw ih hΓ hΔ hok
+    rename_i ha hm hv ih hΓ hΔ hok
     exact .inr (.inr (.abort .hole hm))
   case refine_24 =>
     rename_i s0 A0 Γ0 Δ0 v0 ref0 op0 o0 vs0 es0 hv ho hvs hw ihv ihvs hΓ hΔ hok

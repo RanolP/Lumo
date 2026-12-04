@@ -22,9 +22,30 @@ Core와 Effects 전체를 한 타입 판정으로 섞는 계산 체계다. 파�
 - match는 처음 맞는 case만 고른다(`first_match_exists`).
 - `Unified.progress`(`UnifiedProgress.lean`)가 증명되었다. 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이다.
 
+preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨):
+
+- 규칙 정리: `withE`는 `Fresh` 전제 없이 capability 이름을 값 변수(`capTypes`)로 묶어 본문을 검사한다. `abortAt`은 `A.lookup l`(처음 맞는 항목)을 쓰고 재개 scope 조건을 뺐다. thunk 본문은 capture에 든 경계만 보는 `AbortEnv.restrict A captures`에서 검사한다. `unroll`은 펼친 타입의 형성을 요구한다. `Shape.roll`은 형성 전제를 뺐다. 계산 문맥 항목은 `(Scope × CTy)`로, 변수 사용에 필요한 resource 집합을 기록한다(`openCall` 뒤에는 호출자 scope).
+- `UnifiedSubst`/`UnifiedTypes`: scope 대입의 합성·항등, `openCall`∘shift = 항등, 형성·부분 타입·`Shape`의 scope 대입 불변.
+- `UnifiedSyntax*`, `UnifiedIdentity`, `UnifiedRenameId`, `UnifiedScopeTerms`: labelAbort·rename·scopeSubst·subst의 교환, `FrameFree` 보존. 생성 스크립트는 `.amp/in/orb-backup/gen_syntax.py`.
+- `UnifiedRename`: `CompTy.ren` — 변수 rename과 scope 대입을 함께 해도 frame 없는 항의 타입이 보존된다(`RenOK`, abort 조건은 원래 scope에 든 경계에만). 약화, call 진입 shift, `openCall`을 모두 이것으로 얻는다.
+- `UnifiedTransport`: `CompTy.weaken`, `ValTy.regular`, `ValTy.transport`(타입이 형성되는 다른 scope로 값을 옮김; abort 단계에 쓴다).
+
+- 경계 이름의 포획은 relabel 대신 cofinite 규칙으로 푼다: `withE`와 handler 절 본문은 유한 집합 `L` 밖의 모든 새 경계에서 검사한다.
+- `UnifiedSubstTyping`: 값·계산 대입 보조정리 `CompTy.subst`(`SubOK`), 인자 instantiate.
+- `UnifiedRemap*`: capability 참조와 경계 이름을 함께 옮기는 `remap`으로 타입이 따라감(`CompTy.remap`). 경계 swap과 capability 매개변수 특수화가 그 특수한 경우다. `UnifiedSwap`: 두 이름이 안 나오는 항은 swap에 고정된다.
+- `UnifiedSignature`: `Program.WellTyped`이면 최상위 함수 타입이 매개변수 scope에서 형성되고(`SigFormed`), 따라서 call이 없고 remap에 안정적이다.
+- `UnifiedInversion`, `UnifiedFocus`, `UnifiedValues`: `expose` 역전, 활성 문맥 초점(`focus_typing`), 실행 불변식 `RunInv`(effect = scope의 capability, abort 환경 항목은 scope 안), thunk 역전, 패턴 capture 타입.
+- `UnifiedPreservation`, `UnifiedDestructure`, `UnifiedSoundness`: 축약 규칙마다 보존, 그리고 `Unified.preservation`(2026-12-02 완료). 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이다.
+- `UnifiedSoundness`: `Steps`와 `type_safety`(닫힌 well-typed 프로그램은 몇 걸음 뒤에도 끝났거나 한 걸음 더 간다).
+- `UnifiedIncompleteness`: 의미적 완전성은 거짓이다. 도달 못하는 case 안의 타입 오류(`unreachableBad`)는 실행되지만 타입이 없다.
+- `UnifiedDeterminism`(결정성, 2026-12-04): `typed_step_deterministic`. well-typed 항의 두 `Step`은 같거나, 같은 `with` 블록을 서로 다른 새 경계 레이블로 구조 분해한 것뿐이다. 이를 위해 `Step.matchCase`는 정규형 scrutinee(`ValueEval v v`, 명세 :363)를 요구하고, `ClausesTy`/`FrameClausesTy`는 (cap 또는 slot, op)마다 절 하나(`Clauses.keys` Nodup, 명세 :285/:288/:372에서 끌어낸 모델링 선택)를 요구한다.
+- `UnifiedInterpreter`(의미 일치, 2026-12-04): 실행 가능한 `step?`과 연료 기반 `run`. `step?_iff`: `Step`이 있음 ⇔ `step?`이 결과를 낸다. `step?_sound`, `step?_agrees`(well-typed 항에서 `step?`은 모든 `Step` 결과와 레이블만 빼고 같다), `run_steps`, `run_terminal`.
+
 남은 일, 순서대로:
 
-1. `Unified.preservation`: 닫힌 계산, `Program.WellTyped`, `RuntimeOK`, 한 단계 축약으로부터 같은 타입과 `RuntimeOK`를 증명한다.
+1. (완료) `Unified.preservation`, 결정성, `step?` 인터프리터와 일치.
+1a. 명세 대응표: `ltir.typ` 실행 규칙(:352–377)과 타이핑 규칙(:118–252)을 Lean 생성자에 대응시키고, 생략(jump, runtime cap, join)을 적는다.
+1b. 최종 목표(사용자 지정): `CompTy`에 대해 건전하고 완전한 알고리즘 타입 검사기("Verifiable Lumo").
 2. `UnifiedChecks.lean`에 혼합 프로그램 검사: 재귀 리스트 타입, Log capability를 값 인자로 받아 `unroll xs`로 match하는 최상위 재귀 fn, Exc 절이 abort하는 `with` 블록 안에서 실행한다. 타입과 `FrameFree`를 증명한다.
 3. `README.md`에 "## 언어 soundness (3단계: 통합 계산)" 절과 2단계 절에서 가리키는 문장 하나를 쓴다.
 4. `with` 블록 handler 규칙을 새 명세에 맞춘다. 명세 :298과 구조 분해 규칙(:371 부근)은 이제 "handler 바인딩을 적은 순서대로 실행하고, handler 식은 같은 블록에서 앞에 적은 handler 바인딩이 묶은 capability만 쓴다"이다. Lean의 `BlockHandlersIndependent`는 아직 "블록 capability를 전혀 못 쓴다"로 더 좁다. 경계 `ℓ`을 먼저 만들고, 앞의 handler가 설치된 부분 `with_ℓ` 프레임 안에서 다음 handler 식을 축약하도록 넓힌다.

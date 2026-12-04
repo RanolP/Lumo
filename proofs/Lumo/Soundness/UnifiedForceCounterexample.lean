@@ -77,9 +77,13 @@ theorem inner_wf (s : Scope) : CWF s [] innerType :=
 
 theorem outer_typed (A : AbortEnv) : CompTy signature scope A [] [] [logRef] outer
     (.fn [] [] [unitResult] innerType) := by
-  apply CompTy.fn
+  apply CompTy.fn []
+  · intro _ h; cases h
+  · exact .cons (.ret (unit_wf _)) .nil
   · exact .fn (by simp) .nil (.cons (.ret (unit_wf _)) .nil) (inner_wf _)
-  · apply CompTy.fn
+  · apply CompTy.fn []
+    · intro _ h; cases h
+    · exact .nil
     · exact inner_wf _
     · apply CompTy.force (captures := [.call 1])
       · apply ValTy.thunk
@@ -87,7 +91,7 @@ theorem outer_typed (A : AbortEnv) : CompTy signature scope A [] [] [logRef] out
         · exact .ret (unit_wf _)
         · apply CompTy.var
           · rfl
-          · simp
+          · simp [Effects.Included, Scope.shift, Resource.shift]
           · simp [Effects.Included, CTy.effects, CTy.shift, CTy.scopeSubst, unitResult, unitType]
           · exact .ret (unit_wf _)
 
@@ -102,7 +106,9 @@ theorem beta_step : Step program scope [] before after := by
 
 theorem after_typed (A : AbortEnv) :
     CompTy signature scope A [] [] [logRef] after innerType := by
-  apply CompTy.fn
+  apply CompTy.fn []
+  · intro _ h; cases h
+  · exact .nil
   · exact inner_wf _
   · apply CompTy.force (captures := [.capability logRef])
     apply ValTy.thunk
@@ -129,6 +135,7 @@ theorem frame_clauses : FrameClausesTy signature (capScope 0 names) [] [] []
     exact False.elim (no_operation ho)
   · simp
   · simp
+  · simp [Clauses.keys]
 
 theorem closed_before_typed :
     CompTy program.signature [] [] [] [] [] closedBefore unitResult := by

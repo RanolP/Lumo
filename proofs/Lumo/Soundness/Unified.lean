@@ -621,6 +621,10 @@ def capScope (l : Nat) (ns : List (String × String)) : Scope :=
 def capValues (l : Nat) (ns : List (String × String)) : List Val :=
   ns.map fun (a, c) => .cap l a c
 
+/- The block body binds its capability names as values, in the order of `capValues`. -/
+def capTypes (l : Nat) (ns : List (String × String)) : List VTy :=
+  ns.map fun (a, c) => .cap (.local l a c)
+
 def parameterRefs (caps : List String) : EffectSet :=
   caps.zipIdx |>.map fun (c, i) => .parameter i c
 
@@ -675,6 +679,66 @@ def Decl.toFn (d : Decl) (refs : EffectSet) : Comp :=
 
 abbrev AbortEnv := List (Nat × VTy)
 
+/- A thunk body sees the abort boundaries among its captures. -/
+noncomputable def AbortEnv.restrict (A : AbortEnv) (captures : Scope) : AbortEnv := by
+  classical exact A.filter fun e => decide (Resource.abort e.1 ∈ captures)
+
+theorem AbortEnv.lookup_cons_self (A : AbortEnv) (l : Nat) (r : VTy) :
+    ((l, r) :: A).lookup l = some r := by
+  simp [List.lookup]
+
+theorem AbortEnv.lookup_cons_ne (A : AbortEnv) {k l : Nat} (r : VTy) (h : k ≠ l) :
+    ((l, r) :: A).lookup k = A.lookup k := by
+  have : (k == l) = false := by simpa using h
+  simp [List.lookup, this]
+
+theorem AbortEnv.lookup_mem {A : AbortEnv} {l : Nat} {t : VTy} (h : A.lookup l = some t) :
+    (l, t) ∈ A := by
+  induction A with
+  | nil => simp [List.lookup] at h
+  | cons e A ih =>
+    obtain ⟨k, u⟩ := e
+    by_cases hk : l = k
+    · subst hk; rw [AbortEnv.lookup_cons_self] at h; cases h; exact List.mem_cons_self
+    · rw [AbortEnv.lookup_cons_ne A u hk] at h; exact List.mem_cons_of_mem _ (ih h)
+
+theorem AbortEnv.mem_restrict {A : AbortEnv} {captures : Scope} {e : Nat × VTy} :
+    e ∈ AbortEnv.restrict A captures ↔ e ∈ A ∧ Resource.abort e.1 ∈ captures := by
+  classical
+  unfold AbortEnv.restrict
+  simp
+
+theorem AbortEnv.restrict_cons_mem (A : AbortEnv) {c : Scope} {e : Nat × VTy}
+    (h : Resource.abort e.1 ∈ c) : AbortEnv.restrict (e :: A) c = e :: AbortEnv.restrict A c := by
+  classical
+  unfold AbortEnv.restrict
+  simp [h]
+
+theorem AbortEnv.restrict_cons_not (A : AbortEnv) {c : Scope} {e : Nat × VTy}
+    (h : Resource.abort e.1 ∉ c) : AbortEnv.restrict (e :: A) c = AbortEnv.restrict A c := by
+  classical
+  unfold AbortEnv.restrict
+  simp [h]
+
+theorem AbortEnv.lookup_restrict {A : AbortEnv} {c : Scope} {l : Nat} (hl : Resource.abort l ∈ c) :
+    (AbortEnv.restrict A c).lookup l = A.lookup l := by
+  induction A with
+  | nil => rfl
+  | cons e A ih =>
+    obtain ⟨k, u⟩ := e
+    by_cases hk : l = k
+    · subst hk
+      rw [AbortEnv.restrict_cons_mem A hl, AbortEnv.lookup_cons_self, AbortEnv.lookup_cons_self]
+    · rw [AbortEnv.lookup_cons_ne A u hk]
+      by_cases hm : Resource.abort k ∈ c
+      · rw [AbortEnv.restrict_cons_mem A hm, AbortEnv.lookup_cons_ne _ u hk, ih]
+      · rw [AbortEnv.restrict_cons_not A hm, ih]
+
+theorem AbortEnv.lookup_restrict_some {A : AbortEnv} {c : Scope} {l : Nat} {t : VTy}
+    (h : (AbortEnv.restrict A c).lookup l = some t) : A.lookup l = some t ∧ Resource.abort l ∈ c := by
+  have hm := (AbortEnv.mem_restrict.mp (AbortEnv.lookup_mem h)).2
+  exact ⟨by rw [← AbortEnv.lookup_restrict hm]; exact h, hm⟩
+
 def OperationAt (sig : Signature) (cap op : String) (o : Operation) : Prop :=
   ∃ d ∈ sig.capabilities, d.name = cap ∧ o ∈ d.operations ∧ o.name = op
 
@@ -685,11 +749,14 @@ def Signature.WellFormed (sig : Signature) : Prop :=
     (d.operations.map Operation.name).Nodup ∧ ∀ o ∈ d.operations,
       VWFs [] [] o.params ∧ VWF [] [] o.result
 
-abbrev ComputationContext := List (Nat × CTy)
+/- Each computation variable records the resources its use requires: the call scope it
+was bound in, or after `openCall` the caller's scope. -/
+abbrev ComputationContext := List (Scope × CTy)
 
-def enterContext (params : List CTy) (outer : ComputationContext) : ComputationContext :=
-  params.map (fun r => (0, r.shift)) ++
-    outer.map (fun (depth, r) => (depth + 1, r.shift))
+def enterContext (pc : Scope) (params : List CTy) (outer : ComputationContext) :
+    ComputationContext :=
+  params.map (fun r => (.call 0 :: Scope.shift pc, r.shift)) ++
+    outer.map (fun (sc, r) => (Scope.shift sc, r.shift))
 
 def shiftAbortEnv (A : AbortEnv) : AbortEnv := A.map fun (l, r) => (l, r.shift)
 
@@ -711,8 +778,7 @@ inductive Shape : VTy → Val → Prop where
   | tuple : Shapes ts vs → Shape (.tuple ts) (.tuple vs)
   | thunk : Shape (.thunk captures r) (.thunk c)
   | cap : Shape (.cap ref) (.cap l a c)
-  | roll : VWF s [] (.mu x t) → Shape (t.subst x (.mu x t)) v →
-      Shape (.mu x t) (.roll v)
+  | roll : Shape (t.subst x (.mu x t)) v → Shape (.mu x t) (.roll v)
   | sub : Shape t v → SubV t u → Shape u v
 inductive Shapes : List VTy → List Val → Prop where
   | nil : Shapes [] []
@@ -738,6 +804,12 @@ def patternFields : List Pat → VTy → Nat → List VTy
   | p :: ps, t, i => patternBindings p (t.field i) ++ patternFields ps t (i + 1)
 end
 
+/- A handler implements each operation of each cap by one clause (spec :285, :372). -/
+def Clause.key : Clause → String × String
+  | .mk cap op _ _ => (cap, op)
+
+def Clauses.keys (cs : List Clause) : List (String × String) := cs.map Clause.key
+
 mutual
 inductive ValTy (sig : Signature) :
     Scope → AbortEnv → List VTy → ComputationContext → Val → VTy → Prop where
@@ -747,26 +819,27 @@ inductive ValTy (sig : Signature) :
       ValTy sig s A Γ Δ (.cap l a c) (.cap (.local l a c))
   | tuple : ValsTy sig s A Γ Δ vs ts → ValTy sig s A Γ Δ (.tuple vs) (.tuple ts)
   | thunk : Included captures s → CWF captures [] r →
-      CompTy sig captures A Γ Δ (captures.filterMap fun r =>
+      CompTy sig captures (AbortEnv.restrict A captures) Γ Δ (captures.filterMap fun r =>
         match r with | .capability c => some c | _ => none) c r →
       ValTy sig s A Γ Δ (.thunk c) (.thunk captures r)
   | roll : VWF s [] (.mu x t) → ValTy sig s A Γ Δ v (t.subst x (.mu x t)) →
       ValTy sig s A Γ Δ (.roll v) (.mu x t)
   | unroll : ValTy sig s A Γ Δ v (.mu x t) → VWF s [] (.mu x t) →
+      VWF s [] (t.subst x (.mu x t)) →
       ValTy sig s A Γ Δ (.unroll v) (t.subst x (.mu x t))
   | sub : ValTy sig s A Γ Δ v t → SubV t u → VWF s [] u → ValTy sig s A Γ Δ v u
 inductive CompTy (sig : Signature) :
     Scope → AbortEnv → List VTy → ComputationContext → EffectSet → Comp → CTy → Prop where
-  | var : Δ[i]? = some (depth, r) → Resource.call depth ∈ s →
+  | var : Δ[i]? = some (sc, r) → Included sc s →
       Included r.effects es → CWF s [] r → CompTy sig s A Γ Δ es (.var i) r
   | ret : ValTy sig s A Γ Δ v t → CompTy sig s A Γ Δ es (.ret v) (.ret t)
   | letE : CompTy sig s A Γ Δ es c (.ret t) → CompTy sig s A (t :: Γ) Δ es b r →
       CompTy sig s A Γ Δ es (.letE c b) r
   | force : ValTy sig s A Γ Δ v (.thunk captures r) →
       CompTy sig s A Γ Δ es (.force v) r
-  | fn : CWF s [] (.fn fs vs cs r) →
+  | fn (pc : Scope) : Included pc s → CWFs pc [] cs → CWF s [] (.fn fs vs cs r) →
       CompTy sig (Resource.call 0 :: Scope.shift s) (shiftAbortEnv A)
-        ((vs ++ Γ).map VTy.shift) (enterContext cs Δ) fs b r.shift →
+        ((vs ++ Γ).map VTy.shift) (enterContext pc cs Δ) fs b r.shift →
       CompTy sig s A Γ Δ es (.fn fs vs cs b) (.fn fs vs cs r)
   | app : CompTy sig s A Γ Δ es f (.fn fs ts rs r) → Included fs es →
       ValsTy sig s A Γ Δ vs ts → CompsTy sig s A Γ Δ cs rs →
@@ -786,15 +859,14 @@ inductive CompTy (sig : Signature) :
   | drop : ValTy sig s A Γ Δ v t → CompTy sig s A Γ Δ es (.drop v) (.ret (.tuple []))
   | handler : VWF s [] r → caps.Nodup → ClausesTy sig s A Γ Δ es r cs caps →
       CompTy sig s A Γ Δ es (.handler r cs) (.handler r caps)
-  | withE : VWF s [] r → ((Bindings.names bs).map Prod.fst).Nodup →
+  | withE (L : List Nat) : VWF s [] r → ((Bindings.names bs).map Prod.fst).Nodup →
       BlockHandlersIndependent sig s A Γ Δ es r bs →
-      (∀ l, Fresh l (.withE bs b) → l ∉ Scope.labels s →
-        CompTy sig (capScope l (Bindings.names bs) ++ s) A Γ Δ
-          (capRefs l (Bindings.names bs) ++ es)
-          (instantiate b (capValues l (Bindings.names bs)) []) (.ret r)) →
+      (∀ l, l ∉ L → l ∉ Scope.labels s →
+        CompTy sig (capScope l (Bindings.names bs) ++ s) A
+          (capTypes l (Bindings.names bs) ++ Γ) Δ
+          (capRefs l (Bindings.names bs) ++ es) b (.ret r)) →
       CompTy sig s A Γ Δ es (.withE bs b) (.ret r)
-  | abortAt : (l, r) ∈ A → Resource.abort l ∈ s →
-      ValTy sig s A Γ Δ v r → VWF (ResumptionScope s) [] r →
+  | abortAt : A.lookup l = some r → Resource.abort l ∈ s → ValTy sig s A Γ Δ v r →
       CompTy sig s A Γ Δ es (.abortAt l v) (.ret t)
   | perform : ValTy sig s A Γ Δ c (.cap ref) →
       OperationAt sig ref.cap op o → ValsTy sig s A Γ Δ vs o.params →
@@ -833,16 +905,17 @@ inductive CasesTy (sig : Signature) :
 inductive ClausesTy (sig : Signature) :
     Scope → AbortEnv → List VTy → ComputationContext → EffectSet →
       VTy → List Clause → List String → Prop where
-  | intro :
+  | mk (L : List Nat) :
       (∀ cap ∈ caps, ∃ d ∈ sig.capabilities, d.name = cap) →
       (∀ cap op ts b, Clause.mk cap op ts b ∈ cs →
         cap ∈ caps ∧ ∃ o, OperationAt sig cap op o ∧ ts = o.params) →
       (∀ cap ∈ caps, ∀ op o, OperationAt sig cap op o →
         ∃ b, Clause.mk cap op o.params b ∈ cs) →
       (∀ cap op o b, cap ∈ caps → OperationAt sig cap op o →
-        Clause.mk cap op o.params b ∈ cs → ∀ l, l ∉ Scope.labels s →
+        Clause.mk cap op o.params b ∈ cs → ∀ l, l ∉ L → l ∉ Scope.labels s →
           CompTy sig (Resource.abort l :: s) ((l, r) :: A) (o.params ++ Γ) Δ es
             (b.labelAbort l) (.ret o.result)) →
+      (Clauses.keys cs).Nodup →
       ClausesTy sig s A Γ Δ es r cs caps
 inductive BlockHandlersIndependent (sig : Signature) :
     Scope → AbortEnv → List VTy → ComputationContext → EffectSet → VTy → List Binding → Prop where
@@ -861,6 +934,7 @@ inductive FrameClausesTy (sig : Signature) :
       (∀ a cap op o b, (a, cap) ∈ ns → OperationAt sig cap op o →
         Clause.mk a op o.params b ∈ cs →
           CompTy sig (Resource.abort l :: s) ((l, r) :: A) (o.params ++ Γ) Δ es b (.ret o.result)) →
+      (Clauses.keys cs).Nodup →
       FrameClausesTy sig s A Γ Δ es l r cs ns
 end
 
@@ -949,9 +1023,10 @@ inductive Step (p : Program) : Scope → List Nat → Comp → Comp → Prop whe
   | globalValues : ValuesEval caps caps' → caps ≠ caps' →
       Step p s allocated (.global n caps) (.global n caps')
   | bundleApp : (tag, c) ∈ fs → Step p s allocated (.bundleApp (.bundle fs) tag) c
-  | matchCase : ValueEval v w → bs = pre ++ (pat, b) :: post →
-      (∀ p body, (p, body) ∈ pre → ¬ ∃ caps, Matches p w caps) →
-      CasePattern pat → Matches pat w captures →
+  /- The scrutinee is already normal: `unroll (roll v)` is erased first (spec :363). -/
+  | matchCase : ValueEval v v → bs = pre ++ (pat, b) :: post →
+      (∀ p body, (p, body) ∈ pre → ¬ ∃ caps, Matches p v caps) →
+      CasePattern pat → Matches pat v captures →
       Step p s allocated (.matchE v bs) (instantiate b captures [])
   | dup : Step p s allocated (.dup v b) (instantiate b [v] [])
   | drop : Step p s allocated (.drop v) (.ret (.tuple []))
