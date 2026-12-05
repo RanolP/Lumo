@@ -42,3 +42,6 @@ import Lumo.Soundness.UnifiedSoundness
 import Lumo.Soundness.UnifiedIncompleteness
 import Lumo.Soundness.UnifiedDeterminism
 import Lumo.Soundness.UnifiedInterpreter
+import Lumo.Soundness.UnifiedSubtype
+import Lumo.Soundness.UnifiedDecide
+import Lumo.Soundness.UnifiedExhaustive

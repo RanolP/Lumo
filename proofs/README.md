@@ -169,7 +169,7 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 - `progress`: 빈 scope·abort 환경·변수 문맥·effect 집합에서 타입을 받고 `RuntimeOK`를 만족하는 계산은 끝난 계산이거나 한 단계 축약한다.
 - `preservation`: operation 이름의 유일성과 닫힌 매개변수·결과 타입을 요구하는 `Signature.WellFormed` 아래, 같은 타입 판정과 `RuntimeOK`, 한 단계 축약으로부터 축약 결과의 같은 타입과 `RuntimeOK`를 함께 증명한다.
 
-capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `fn!` 여부를 기록한다. 계산은 return, let, force, 값 매개변수 함수와 적용, handler, with, perform, abort 및 실행 중 경계 프레임을 포함한다. `pure`는 닫힌 Core 값과 `return T` 타입의 닫힌 Core 계산을 포함하는 자리다. Core 구문과 효과 구문을 임의로 섞는 일반화, 계산 매개변수, operation의 추가 요구 effect, join과 jump, main의 runtime capability는 이 정의에 포함하지 않는다. `fn!` 여부는 선언에 기록하지만 타입 규칙에서 별도로 구분하지 않는다. 이후 단계에서 Core와 Effects를 하나의 계산 체계로 통합한다.
+capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `fn!` 여부를 기록한다. 계산은 return, let, force, 값 매개변수 함수와 적용, handler, with, perform, abort 및 실행 중 경계 프레임을 포함한다. `pure`는 닫힌 Core 값과 `return T` 타입의 닫힌 Core 계산을 포함하는 자리다. Core 구문과 효과 구문을 임의로 섞는 일반화, 계산 매개변수, operation의 추가 요구 effect, join과 jump, main의 runtime capability는 이 정의에 포함하지 않는다. `fn!` 여부는 선언에 기록하지만 타입 규칙에서 별도로 구분하지 않는다. Core와 Effects를 하나로 합친 계산은 3단계 절에서 다룬다.
 
 `ValTy`, `ValsTy`, `CompTy`는 scope, abort 경계 환경, 값 변수 문맥을 받는다. `CompTy`는 사용 가능한 capability 집합도 받는다. `perform`은 capability의 타입, 집합 소속, operation 시그니처, 인자 타입을 요구한다. `SubC.fn`은 같은 매개변수와 결과에서 effect 집합의 포함 관계를 허용한다. thunk는 capture 목록 안에서 본문을 검사하며, 결과 타입은 그 목록 안에서 형성 가능해야 한다. `with`의 결과 타입은 바깥 scope에서 형성 가능해야 한다. 재개 값의 결과 타입은 abort resource를 제거한 scope에서 검사한다. capability 값은 해당 resource가 scope 안에 있을 때만 타입을 받으므로 with 밖의 결과 타입에는 그 경계의 capability나 이를 담는 튜플·thunk capture를 허용하지 않는다. 타입 보존은 경계 제거 뒤에도 바깥 scope의 결과 타입을 유지한다.
 
@@ -182,6 +182,64 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 `Lumo/Soundness/EffectsRuntime.lean`의 `FrameFree`는 소스의 모든 하위 구문에 실행 중 프레임이 없음을 뜻한다. `RuntimeOK`는 프레임을 활성 평가 경로에만 허용하고 값·thunk·함수·절 본문, let 본문, 인자, 대기 중인 바인딩과 아직 열지 않은 with 본문에는 프레임이 없도록 한다. 실행 의미가 `with_ℓ`을 평가 문맥 안의 축약으로만 생성하고 이 본문들 안에서는 축약하지 않으므로 이 불변식은 명세의 도달 가능한 상태를 따른다. `frameFree_runtimeOK`와 `runtimeOK_step`은 소스가 불변식을 만족하고 한 단계 축약이 불변식을 보존함을 증명한다. `instantiate_frameFree`, `labelAbort_frameFree_comp`, `install_frameFree`는 값 대입, abort 라벨링, 절 설치가 소스의 프레임 부재를 보존함을 증명한다. `Lumo/Soundness/EffectsCounterexample.lean`은 `frame 0 [] (force (thunk (frame 0 [] (return unit))))`의 축약이 타입 보존을 깨는 예를 유지하며, `before_not_runtimeOK`는 이 예가 thunk 안의 프레임 때문에 실행 중 불변식에서 제외됨을 증명한다.
 
 두 soundness 정리의 의존 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이며 외부 패키지를 사용하지 않는다.
+
+## 언어 soundness (3단계: 통합 계산)
+
+`Lumo/Soundness/Unified*.lean`의 `Lumo.Soundness.Unified` 이름 공간은 1단계 핵심 계산과 2단계 capability·handler를 한 계산 체계로 합친다. 실행 의미는 `docs/v0.1/ltir.typ`의 "== 실행 의미"(:352–377)를 그대로 옮긴 `Step`이다. 증명된 정리는 다음과 같다. 의존 공리는 모두 `propext`, `Classical.choice`, `Quot.sound`뿐이다.
+
+- `progress` (`UnifiedProgress`): 닫힌 well-typed 실행 중 계산은 끝났거나 한 걸음 간다.
+- `preservation`, `steps_preservation`, `type_safety` (`UnifiedSoundness`): 축약은 타입과 `RuntimeOK`를 보존하고, 몇 걸음 뒤에도 끝났거나 한 걸음 더 간다.
+- `unreachableBad_runs`, `unreachableBad_untyped` (`UnifiedIncompleteness`): 의미적 완전성은 거짓이다. 도달하지 않는 case 안의 타입 오류도 거부된다.
+- `typed_step_deterministic` (`UnifiedDeterminism`): well-typed 항의 두 `Step`은 같거나, 같은 `with` 블록을 서로 다른 새 경계 레이블로 구조 분해한 것뿐이다.
+- `step?_iff`, `step?_agrees`, `run_steps`, `run_terminal` (`UnifiedInterpreter`): 실행 가능한 한 걸음 함수 `step?`은 `Step`과 일치하고, 연료 기반 `run`이 연료가 남았는데 멈추면 끝난 계산이다.
+
+### 명세 대응표
+
+실행 규칙(`Step`, `Unified.lean`):
+
+| 명세 | Lean |
+|---|---|
+| :361 `unroll (roll v)`를 먼저 지운다 | `ValueEval`, `forceValue`, `matchValue`, `performValue`, `globalValues` |
+| :362 평가 문맥 `E` | `Context`, `Active`, `Step.context` (`binding`은 :371의 앞 handler가 끝난 바인딩 자리) |
+| :365 let | `letReturn` |
+| :366 force | `forceThunk` |
+| :367 함수 호출, 최상위 fn 이름 | `beta`, `global` |
+| :368 BundleApp | `bundleApp` |
+| :369 match, 위에서부터 처음 맞는 case | `matchCase` (정규형 scrutinee, 앞 case가 안 맞음) |
+| :358 dup/drop | `dup`, `drop` |
+| :370 with 결과 | `withReturn` |
+| :371 구조 분해, 새 경계 `ℓ` | `destructure`, `Ready`, `install`, `labelAbort` |
+| :372 perform, 절 하나(:288) | `perform`, `Clauses.keys` Nodup |
+| :373 abort | `abort` |
+| :376 끝난 계산 | `Terminal` |
+
+타이핑 규칙(`ValTy`, `CompTy`, `Unified.lean`):
+
+| 명세 | Lean |
+|---|---|
+| :338 tag, :340 튜플, :342 thunk, :343 roll, :345 unroll | `ValTy.tag`, `tuple`, `thunk`, `roll`, `unroll` |
+| :359 capability 값 `cap ℓ.a` | `ValTy.cap` |
+| :274 return, :334 let, :273 force | `CompTy.ret`, `letE`, `force` |
+| :51 fn, :268 App, :228 계산 매개변수 | `CompTy.fn`, `app`, `CompsTy` |
+| 최상위 fn과 capability 매개변수 | `CompTy.global`, `References`, `Program.WellTyped` |
+| :108 bundle, :270 BundleApp | `CompTy.bundle`, `bundleApp` |
+| :259 match, 전수 검사 | `CompTy.matchE`, `CasesTy`, `Exhaustive`, `Shape` |
+| :16 dup/drop | `CompTy.dup`, `drop` |
+| :285 handler, 연산마다 절 하나 | `CompTy.handler`, `ClausesTy` |
+| :296 with, :300 cap을 모두 적는다 | `CompTy.withE`, `BlockHandlersIndependent` |
+| :275 perform | `CompTy.perform`, `OperationAt` |
+| :291 handler 절 abort | `CompTy.abortAt`, `AbortEnv` |
+| :371 실행 중 `with_ℓ` 프레임 | `CompTy.frame`, `FrameClausesTy` |
+| :180 locality와 scope | `Scope`, `Resource`, `VWF`/`CWF`, `openCall` |
+| :203, :221, :223, :238 부분 타입(effect 포함, capture 포함, 반공변, never) | `SubV`, `SubC`, `CompTy.sub`, `CompTy.effects` |
+
+생략하거나 좁힌 것:
+
+- join과 jump(:280, :283, :374), main의 runtime cap(:375), 다형성·타입 인자·capture 변수(:124, :211), 모듈(:168)은 모델에 없다.
+- handler 바인딩 식은 같은 블록의 capability를 쓸 수 없다(`BlockHandlersIndependent`). 명세 :298은 앞에 적은 바인딩의 capability를 허용하므로 Lean이 더 좁다.
+- operation의 effect 집합(:145)과 `fn!` 구분(:120)은 타입 규칙에서 따로 다루지 않는다.
+- 전수 검사는 의미적 전제 `Exhaustive`다. 판정 알고리즘은 아직 없다.
+- 참조 계수(:379 이후)는 실행에 영향이 없으므로(:358) 이 모델 밖이다.
 
 ## 빌드
 
