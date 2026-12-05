@@ -192,6 +192,12 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 - `unreachableBad_runs`, `unreachableBad_untyped` (`UnifiedIncompleteness`): 의미적 완전성은 거짓이다. 도달하지 않는 case 안의 타입 오류도 거부된다.
 - `typed_step_deterministic` (`UnifiedDeterminism`): well-typed 항의 두 `Step`은 같거나, 같은 `with` 블록을 서로 다른 새 경계 레이블로 구조 분해한 것뿐이다.
 - `step?_iff`, `step?_agrees`, `run_steps`, `run_terminal` (`UnifiedInterpreter`): 실행 가능한 한 걸음 함수 `step?`은 `Step`과 일치하고, 연료 기반 `run`이 연료가 남았는데 멈추면 끝난 계산이다.
+- 결정 절차 (`UnifiedSubtype`, `UnifiedDecide`, `UnifiedExhaustive`): `subV_iff_SubV`, `subC_iff_SubC`, `vwf_iff`, `cwf_iff`, `exhaustive_iff`. 부분 타입, 형성, 전수 검사를 실행 가능한 `Bool` 함수로 판정한다.
+- 타입 검사기 (`UnifiedChecker`, `UnifiedCheckerComplete`): 주석 달린 LTIR(`AVal`, `AComp`)을 검사하는 `okC`. 주석은 `Comp`에서 지워진 타입(thunk capture와 결과, `roll`/`unroll`의 mu 타입, `let`·`app`·`match`의 중간 타입)과 `with` 본문·handler 절을 검사할 경계 레이블이다. `erase`로 주석을 지우면 `Comp`가 된다.
+  - `okC_sound`: 검사기가 받은 항은 지운 뒤 `CompTy`로 타입이 붙는다. 검사한 경계 하나에서 cofinite 규칙의 모든 새 경계로 swap(`CompTy.remap`)으로 옮긴다.
+  - `okC_complete`: frame 없는 항의 모든 `CompTy` 유도에는 검사기가 받는 주석이 있고, 그 머리 타입은 유도된 타입으로 넓어진다(`Widen`). 합치면 `okC_iff`.
+  - `checkProgram_sound`, `checkProgram_complete`, `wellTyped_iff_checkProgram`: 프로그램 수준. `Program.WellTyped p ⇔ ∃ 주석 선언, 지우면 p이고 checkProgram이 true`.
+  - `UnifiedCheckerChecks`: 항등 함수와 `with`·handler 프로그램을 커널 평가(`decide +kernel`)로 받고, 묶이지 않은 변수와 절이 빠진 handler를 거부한다.
 
 ### 명세 대응표
 
@@ -238,7 +244,8 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 - join과 jump(:280, :283, :374), main의 runtime cap(:375), 다형성·타입 인자·capture 변수(:124, :211), 모듈(:168)은 모델에 없다.
 - handler 바인딩 식은 같은 블록의 capability를 쓸 수 없다(`BlockHandlersIndependent`). 명세 :298은 앞에 적은 바인딩의 capability를 허용하므로 Lean이 더 좁다.
 - operation의 effect 집합(:145)과 `fn!` 구분(:120)은 타입 규칙에서 따로 다루지 않는다.
-- 전수 검사는 의미적 전제 `Exhaustive`다. 판정 알고리즘은 아직 없다.
+- 전수 검사는 의미적 전제 `Exhaustive`이고, 패턴 행렬 알고리즘 `covers`로 판정한다(`exhaustive_iff`).
+- 검사기는 주석 달린 항을 검사한다. 주석 없는 `Comp`에서 타입을 추론하는 것(주 타입)은 아직 없다.
 - 참조 계수(:379 이후)는 실행에 영향이 없으므로(:358) 이 모델 밖이다.
 
 ## 빌드

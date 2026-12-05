@@ -1,4 +1,4 @@
-# 언어 soundness 작업 인계 (2026-12-02)
+# 언어 soundness 작업 인계 (2026-12-05)
 
 LTIR 명세 `docs/v0.1/ltir.typ`의 "== 실행 의미"를 기준 의미로 삼아, Lean으로 진행(progress)과 보존(preservation)을 증명하는 작업이다. Lean 모델은 명세를 그대로 옮긴다. 명세와 다르게 넓거나 좁은 규칙(예: 여러 case 중 아무거나 고르기)을 두지 않는다.
 
@@ -45,7 +45,9 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
 
 1. (완료) `Unified.preservation`, 결정성, `step?` 인터프리터와 일치.
 1a. (완료) 명세 대응표: README "## 언어 soundness (3단계: 통합 계산)"의 "명세 대응표".
-1b. 최종 목표(사용자 지정): `CompTy`에 대해 건전하고 완전한 알고리즘 타입 검사기("Verifiable Lumo"). 부분 타입 판정은 완료(`UnifiedSubtype`: `subV_iff_SubV`, `subC_iff_SubC`). 남은 것: `VWF`/`CWF` 판정, 전수 검사 판정, 검사기 입력 형태 결정(thunk capture·결과 타입, `roll`의 mu 타입은 `Comp`에서 지워져 있다).
+1b. 최종 목표(사용자 지정): `CompTy`에 대해 건전하고 완전한 알고리즘 타입 검사기("Verifiable Lumo").
+   - A (완료, 2026-12-05): 주석 달린 LTIR 검사기. `UnifiedChecker`(`okC`, `okC_sound`), `UnifiedCheckerComplete`(`okC_complete`, `okC_iff`, `checkProgram_sound`/`_complete`, `wellTyped_iff_checkProgram`), 예제 `UnifiedCheckerChecks`. 완전성은 "모든 더 큰 effect 집합에서" 주석이 있다는 강화된 진술을 9개 motive 상호 귀납(`CompTy.rec`)으로 증명한다. `with`·절 경계는 cofinite 집합 밖에서 `fresh_exists`로 고른다.
+   - B (다음): 주석 없는 `Comp`에서 추론. 주 타입(principal type)이 필요하다. 주 타입이 없는 경우(예: 서로 다른 handler 타입의 match 분기)가 나오면 명세를 바꾸기 전에 사용자에게 한국어로 묻는다.
 2. `UnifiedChecks.lean`에 혼합 프로그램 검사: 재귀 리스트 타입, Log capability를 값 인자로 받아 `unroll xs`로 match하는 최상위 재귀 fn, Exc 절이 abort하는 `with` 블록 안에서 실행한다. 타입과 `FrameFree`를 증명한다.
 3. (완료) `README.md`의 3단계 절.
 4. `with` 블록 handler 규칙을 새 명세에 맞춘다. 명세 :298과 구조 분해 규칙(:371 부근)은 이제 "handler 바인딩을 적은 순서대로 실행하고, handler 식은 같은 블록에서 앞에 적은 handler 바인딩이 묶은 capability만 쓴다"이다. Lean의 `BlockHandlersIndependent`는 아직 "블록 capability를 전혀 못 쓴다"로 더 좁다. 경계 `ℓ`을 먼저 만들고, 앞의 handler가 설치된 부분 `with_ℓ` 프레임 안에서 다음 handler 식을 축약하도록 넓힌다.

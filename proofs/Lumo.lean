@@ -45,3 +45,7 @@ import Lumo.Soundness.UnifiedInterpreter
 import Lumo.Soundness.UnifiedSubtype
 import Lumo.Soundness.UnifiedDecide
 import Lumo.Soundness.UnifiedExhaustive
+import Lumo.Soundness.UnifiedUnlabel
+import Lumo.Soundness.UnifiedChecker
+import Lumo.Soundness.UnifiedCheckerComplete
+import Lumo.Soundness.UnifiedCheckerChecks
