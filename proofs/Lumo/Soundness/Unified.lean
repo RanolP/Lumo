@@ -748,8 +748,10 @@ def Signature.WellFormed (sig : Signature) : Prop :=
   (sig.capabilities.map Capability.name).Nodup ∧
   (sig.functions.map FunctionSig.name).Nodup ∧
   ∀ d ∈ sig.capabilities,
-    (d.operations.map Operation.name).Nodup ∧ ∀ o ∈ d.operations,
-      VWFs [] [] o.params ∧ VWF [] [] o.result
+    (d.operations.map Operation.name).Nodup ∧ (∀ o ∈ d.operations,
+      VWFs [] [] o.params ∧ VWF [] [] o.result) ∧
+    /- A cap declares at least one operation (spec :138). -/
+    d.operations ≠ []
 
 /- Each computation variable records the resources its use requires: the call scope it
 was bound in, or after `openCall` the caller's scope. -/

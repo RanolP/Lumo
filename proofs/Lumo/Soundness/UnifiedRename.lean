@@ -13,7 +13,7 @@ def SigClosed (sig : Signature) : Prop :=
 theorem operation_closed (hsig : sig.WellFormed) (ho : OperationAt sig cap op o) :
     VWFs [] [] o.params ∧ VWF [] [] o.result := by
   obtain ⟨d, hd, _, hm, _⟩ := ho
-  exact (hsig.2.2 d hd).2 o hm
+  exact (hsig.2.2 d hd).2.1 o hm
 
 theorem callFree_nil : CallFree [] := fun _ h => List.not_mem_nil h
 

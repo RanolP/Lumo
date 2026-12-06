@@ -41,3 +41,34 @@ theorem h_orders_equal : SubC (.handler unitType ["A", "B"]) (.handler unitType 
   ⟨.handler (.swap _ _ _), .handler (.swap _ _ _)⟩
 
 end Lumo.Soundness.Unified.HandlerPrincipal
+
+namespace Lumo.Soundness.Unified
+
+/-- The caps a handler provides are exactly the caps its clauses name: every declared cap
+has an operation (spec :138), so it has a clause. -/
+theorem ClausesTy.mem_caps (hsig : sig.WellFormed) (h : ClausesTy sig s A Γ Δ es r cs caps) :
+    ∀ cap, cap ∈ caps ↔ ∃ op ts b, Clause.mk cap op ts b ∈ cs := by
+  cases h with
+  | mk L h1 h2 h3 _ _ =>
+    intro cap
+    constructor
+    · intro hc
+      obtain ⟨d, hd, hn⟩ := h1 cap hc
+      obtain ⟨o, ho⟩ := List.exists_mem_of_ne_nil _ (hsig.2.2 d hd).2.2
+      obtain ⟨b, hb⟩ := h3 cap hc o.name o ⟨d, hd, hn, ho, rfl⟩
+      exact ⟨_, _, _, hb⟩
+    · rintro ⟨op, ts, b, hm⟩
+      exact (h2 cap op ts b hm).1
+
+/-- Handler types are principal: two types of one handler expression have the same result
+and the same `for` set, so each is a subtype of the other. -/
+theorem handler_type_unique (hsig : sig.WellFormed)
+    (h : CompTy sig s A Γ Δ es (.handler t cs) (.handler r caps))
+    (h' : CompTy sig s A Γ Δ es (.handler t cs) (.handler r' caps')) :
+    r = r' ∧ caps.Perm caps' := by
+  obtain ⟨rfl, -, hn, hc⟩ := handler_inv h
+  obtain ⟨rfl, -, hn', hc'⟩ := handler_inv h'
+  refine ⟨rfl, (List.perm_ext_iff_of_nodup hn hn').mpr fun cap => ?_⟩
+  rw [hc.mem_caps hsig, hc'.mem_caps hsig]
+
+end Lumo.Soundness.Unified

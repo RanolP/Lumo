@@ -53,11 +53,12 @@ theorem thunk_drop_cap_absurd (h : ValTy sig s A Γ Δ v t) :
 
 namespace ForceCounterexample
 
-open Checks (unitType unitResult logRef)
+open Checks (unitType unitResult logRef logOperation)
 
 def names : List (String × String) := [("log", "Log")]
 def scope : Scope := .abort 0 :: capScope 0 names
-def signature : Signature := ⟨[⟨"Log", []⟩], []⟩
+def signature : Signature := ⟨[⟨"Log", [logOperation]⟩], []⟩
+def clauses : List Clause := [.mk "log" "log" [] (.ret (.tuple []))]
 def program : Program := ⟨signature.capabilities, []⟩
 
 def outer : Comp := .fn [] [] [unitResult]
@@ -67,8 +68,8 @@ def innerType : CTy := .fn [] [] [] unitResult
 
 def before : Comp := .app outer [] [argument]
 def after : Comp := .fn [] [] [] (.force (.thunk argument))
-def closedBefore : Comp := .frame 0 names [] (.app before [] [])
-def closedAfter : Comp := .frame 0 names [] (.app after [] [])
+def closedBefore : Comp := .frame 0 names clauses (.app before [] [])
+def closedAfter : Comp := .frame 0 names clauses (.app after [] [])
 
 theorem unit_wf (s : Scope) : VWF s [] unitType := .tuple .nil
 
@@ -118,24 +119,40 @@ theorem after_typed (A : AbortEnv) :
     · exact .drop (.cap (by simp [logRef]))
 
 theorem signature_wf : signature.WellFormed := by
-  simp [Signature.WellFormed, signature]
+  simp [Signature.WellFormed, signature, logOperation]
+  exact ⟨.nil, unit_wf _⟩
 
 theorem program_typed : program.WellTyped := by
   constructor
   · exact signature_wf
   · simp [program]
 
-theorem no_operation (h : OperationAt signature cap op o) : False := by
-  simp [OperationAt, signature] at h
+theorem only_log (h : OperationAt signature cap op o) : cap = "Log" ∧ op = "log" ∧ o = logOperation := by
+  obtain ⟨d, hd, rfl, ho, rfl⟩ := h
+  simp only [signature, List.mem_cons, List.not_mem_nil, or_false] at hd
+  subst hd
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ho
+  subst ho
+  exact ⟨rfl, rfl, rfl⟩
 
 theorem frame_clauses : FrameClausesTy signature (capScope 0 names) [] [] []
-    [logRef] 0 unitType [] names := by
+    [logRef] 0 unitType clauses names := by
   constructor
   · intro a cap hn op o ho
-    exact False.elim (no_operation ho)
-  · simp
-  · simp
-  · simp [Clauses.keys]
+    obtain ⟨rfl, rfl, rfl⟩ := only_log ho
+    simp only [names, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at hn
+    obtain ⟨rfl, -⟩ := hn
+    exact ⟨.ret (.tuple []), by simp [clauses, logOperation]⟩
+  · intro a op ts b hm
+    simp only [clauses, List.mem_cons, Clause.mk.injEq, List.not_mem_nil, or_false] at hm
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hm
+    exact ⟨"Log", logOperation, by simp [names], ⟨⟨"Log", [logOperation]⟩, by simp [signature], rfl, by simp, rfl⟩, rfl⟩
+  · intro a cap op o b _ ho hm
+    obtain ⟨rfl, rfl, rfl⟩ := only_log ho
+    simp only [clauses, List.mem_cons, Clause.mk.injEq, List.not_mem_nil, or_false] at hm
+    obtain ⟨-, -, -, rfl⟩ := hm
+    exact .ret (.tuple .nil)
+  · simp [Clauses.keys, clauses, Clause.key]
 
 theorem closed_before_typed :
     CompTy program.signature [] [] [] [] [] closedBefore unitResult := by
@@ -150,7 +167,7 @@ theorem closed_before_runtimeOK : RuntimeOK closedBefore := by
   trivial
 
 theorem closed_step : Step program [] [] closedBefore closedAfter := by
-  apply Step.context (e := .frame 0 names [] (.app .hole [] []))
+  apply Step.context (e := .frame 0 names clauses (.app .hole [] []))
   · exact .frame (.app .hole)
   · exact .beta rfl rfl
 

@@ -135,7 +135,7 @@
 / 타입 별칭: 타입은 `type X[A, B, C, ...] = T`로 별칭을 줄 수 있다.
 
   타입 매개변수는 fn과 같은 순서로 적는다: `type X[A] = T`. 별칭을 쓰는 자리에서도 같은 순서로 넘긴다: `X[Int]`
-/ cap: capability는 최상위에서 `cap`으로 선언한다. 본문에는 번들 타입처럼 operation의 타입만 `tag: 타입`으로 적는다.
+/ cap: capability는 최상위에서 `cap`으로 선언한다. 본문에는 번들 타입처럼 operation의 타입만 `tag: 타입`으로 적는다. cap은 operation을 하나 이상 가져야 한다. 그래서 handler가 제공하는 cap은 그 절에 나온 cap과 같고, handler 타입의 `for` 집합은 식에서 하나로 정해진다(:287).
 
   ```
   cap Log { `log`: fn (String) -> return () }

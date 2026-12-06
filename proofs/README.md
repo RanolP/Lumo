@@ -246,7 +246,7 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 - operation의 effect 집합(:145)과 `fn!` 구분(:120)은 타입 규칙에서 따로 다루지 않는다.
 - 전수 검사는 의미적 전제 `Exhaustive`이고, 패턴 행렬 알고리즘 `covers`로 판정한다(`exhaustive_iff`).
 - 검사기는 주석 달린 항을 검사한다. 주석 없는 `Comp`에서 타입을 추론하는 것(주 타입)은 아직 없다.
-- handler 타입의 `for` 목록은 집합이다(:287). `SubC.handler`가 순서만 다른 목록을 같게 본다. `UnifiedHandlerPrincipal`의 `h_orders_equal`이 예다.
+- handler 타입의 `for` 목록은 집합이다(:287). `SubC.handler`가 순서만 다른 목록을 같게 본다. `UnifiedHandlerPrincipal`의 `h_orders_equal`이 예다. cap은 operation을 하나 이상 가지므로(:138, `Signature.WellFormed`) `for` 집합은 절에 나온 cap과 같고, `handler_type_unique`로 handler 식의 타입은 하나로 정해진다.
 - 참조 계수(:379 이후)는 실행에 영향이 없으므로(:358) 이 모델 밖이다.
 
 ## 빌드

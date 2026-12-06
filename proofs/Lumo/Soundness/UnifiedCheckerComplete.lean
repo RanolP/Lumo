@@ -327,7 +327,7 @@ def ADecl.ann (d : ADecl) : AComp := .fn d.pc d.effects d.values d.computations 
 def sigWF (sig : Signature) : Bool :=
   decide (sig.capabilities.map Capability.name).Nodup && decide (sig.functions.map FunctionSig.name).Nodup &&
   sig.capabilities.all fun d => decide (d.operations.map Operation.name).Nodup &&
-    d.operations.all fun o => vwfs [] [] o.params && vwf [] [] o.result
+    (d.operations.all fun o => vwfs [] [] o.params && vwf [] [] o.result) && !d.operations.isEmpty
 
 theorem sigWF_iff : sigWF sig = true ↔ sig.WellFormed := by
   simp [sigWF, Signature.WellFormed, vwfs_iff, vwf_iff, and_assoc]

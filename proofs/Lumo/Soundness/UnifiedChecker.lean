@@ -454,7 +454,7 @@ theorem checkV_sound (hv : ValTy sig s A Γ Δ v q) (hs : subV q t = true) (hw :
 
 theorem op_closed (ho : OperationAt sig cap op o) : VWFs [] [] o.params ∧ VWF [] [] o.result := by
   obtain ⟨d, hd, _, ho, _⟩ := ho
-  exact (hsig.2.2 d hd).2 o ho
+  exact (hsig.2.2 d hd).2.1 o ho
 
 mutual
 theorem okV_sound : ∀ {s : Scope} {A : AbortEnv} {Γ : List VTy} {Δ : ComputationContext} (v : AVal),
