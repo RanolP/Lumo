@@ -47,6 +47,8 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
 1a. (완료) 명세 대응표: README "## 언어 soundness (3단계: 통합 계산)"의 "명세 대응표".
 1b. 최종 목표(사용자 지정): `CompTy`에 대해 건전하고 완전한 알고리즘 타입 검사기("Verifiable Lumo").
    - A (완료, 2026-12-05): 주석 달린 LTIR 검사기. `UnifiedChecker`(`okC`, `okC_sound`), `UnifiedCheckerComplete`(`okC_complete`, `okC_iff`, `checkProgram_sound`/`_complete`, `wellTyped_iff_checkProgram`), 예제 `UnifiedCheckerChecks`. 완전성은 "모든 더 큰 effect 집합에서" 주석이 있다는 강화된 진술을 9개 motive 상호 귀납(`CompTy.rec`)으로 증명한다. `with`·절 경계는 cofinite 집합 밖에서 `fresh_exists`로 고른다.
+   - B 결정 (2026-12-06, 사용자): (가) `roll`에 mu 타입 주석, never 제거는 ⊥(아무 타입) 결과, thunk capture와 match 분기 합류는 증명으로 푼다. handler `for` 목록은 집합이다(명세 :287, `SubC.handler`, 순열).
+   - 남은 질문: operation이 없는 cap은 절 없이 `for`에 넣을 수 있어 handler 타입이 아직 주 타입이 아니다.
    - B (다음): 주석 없는 `Comp`에서 추론. 주 타입(principal type)이 필요하다. 주 타입이 없는 경우(예: 서로 다른 handler 타입의 match 분기)가 나오면 명세를 바꾸기 전에 사용자에게 한국어로 묻는다.
 2. `UnifiedChecks.lean`에 혼합 프로그램 검사: 재귀 리스트 타입, Log capability를 값 인자로 받아 `unroll xs`로 match하는 최상위 재귀 fn, Exc 절이 abort하는 `with` 블록 안에서 실행한다. 타입과 `FrameFree`를 증명한다.
 3. (완료) `README.md`의 3단계 절.

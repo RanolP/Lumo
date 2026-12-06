@@ -55,13 +55,13 @@ def SubCShape : CTy → CTy → Prop
   | .fn es vs cs r, b => ∃ es' vs' cs' r', b = .fn es' vs' cs' r' ∧ Included es es' ∧
       SubVs vs' vs ∧ SubCs cs' cs ∧ SubC r r'
   | .bundle fs, b => ∃ gs, b = .bundle gs ∧ SubFields fs gs
-  | .handler r caps, b => b = .handler r caps
+  | .handler r caps, b => ∃ caps', b = .handler r caps' ∧ caps.Perm caps'
 
 theorem SubCShape.refl : ∀ a : CTy, SubCShape a a
   | .ret _ => ⟨_, rfl, .refl⟩
   | .fn es vs cs r => ⟨es, vs, cs, r, rfl, fun _ h => h, SubVs.refl' vs, SubCs.refl' cs, .refl⟩
   | .bundle fs => ⟨fs, rfl, SubFields.refl' fs⟩
-  | .handler _ _ => rfl
+  | .handler _ caps => ⟨caps, rfl, .refl caps⟩
 
 theorem subC_shape (h : SubC a b) : SubCShape a b := by
   induction h using SubC.rec
@@ -86,10 +86,13 @@ theorem subC_shape (h : SubC a b) : SubCShape a b := by
       obtain ⟨hs, rfl, hh⟩ := ihb
       exact ⟨hs, rfl, hg.trans' hh⟩
     | handler r caps =>
-      change _ = _ at iha; subst iha; exact ihb
+      obtain ⟨c1, rfl, h1⟩ := iha
+      obtain ⟨c2, rfl, h2⟩ := ihb
+      exact ⟨c2, rfl, h1.trans h2⟩
   case ret a b h _ => exact ⟨b, rfl, h⟩
   case fn he hv hc hr _ _ _ => exact ⟨_, _, _, _, rfl, he, hv, hc, hr⟩
   case bundle h _ => exact ⟨_, rfl, h⟩
+  case handler h => exact ⟨_, rfl, h⟩
 
 /- A head type reaches the judged type by subtyping, and then the judged type is formed. -/
 def Widen (s : Scope) (q r : CTy) : Prop := q = r ∨ (SubC q r ∧ CWF s [] r)
@@ -256,12 +259,22 @@ theorem ret_inv (h : CompTy sig s A Γ Δ es (.ret v) (.ret t)) : ValTy sig s A 
     cases hy
     cases hwf with | ret hwf => exact .sub hv hsub hwf
 
+/-- Clause typing only asks which caps a handler provides, not their order. -/
+theorem ClausesTy.perm (h : ClausesTy sig s A Γ Δ es r cs caps) (hp : caps.Perm caps') :
+    ClausesTy sig s A Γ Δ es r cs caps' := by
+  cases h with
+  | mk L h1 h2 h3 h4 h5 =>
+    refine .mk L (fun cap hc => h1 cap (hp.mem_iff.mpr hc)) (fun cap op ts b hm => ?_)
+      (fun cap hc => h3 cap (hp.mem_iff.mpr hc))
+      (fun cap op o b hc => h4 cap op o b (hp.mem_iff.mpr hc)) h5
+    obtain ⟨hc, ho⟩ := h2 cap op ts b hm
+    exact ⟨hp.mem_iff.mp hc, ho⟩
+
 theorem handler_inv (h : CompTy sig s A Γ Δ es (.handler t cs) (.handler r caps)) :
     t = r ∧ VWF s [] r ∧ caps.Nodup ∧ ClausesTy sig s A Γ Δ es r cs caps := by
   obtain ⟨q, ⟨caps0, rfl, hw, hn, hc⟩, hwd⟩ := expose h
-  have := subC_shape hwd.sub
-  change _ = _ at this
-  cases this
-  exact ⟨rfl, hw, hn, hc⟩
+  obtain ⟨caps1, he, hp⟩ := subC_shape hwd.sub
+  cases he
+  exact ⟨rfl, hw, hp.nodup_iff.mp hn, hc.perm hp⟩
 
 end Lumo.Soundness.Unified

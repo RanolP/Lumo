@@ -90,7 +90,7 @@ theorem SubV.topRes (h : SubV a b) : ∀ r, TopRes a r → TopRes b r := by
     (motive_2 := fun _ _ _ => True)
     (motive_3 := fun as bs _ => ∀ t ∈ as, ∀ r, TopRes t r → ∃ u ∈ bs, TopRes u r)
     (motive_4 := fun _ _ _ => True) (motive_5 := fun _ _ _ => True)
-    ?refl ?trans ?never ?ul ?ur ?ue ?tup ?thk ?_ ?_ ?_ ?_ ?_ ?nil ?cons ?_ ?_ ?_ ?_ h
+    ?refl ?trans ?never ?ul ?ur ?ue ?tup ?thk ?_ ?_ ?_ ?_ ?_ ?_ ?nil ?cons ?_ ?_ ?_ ?_ h
   all_goals try (intros; exact True.intro)
   case refl => intros; rename_i hr; exact hr
   case trans => intros; rename_i iha ihb r hr; exact ihb r (iha r hr)

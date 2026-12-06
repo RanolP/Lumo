@@ -76,7 +76,7 @@ theorem subV_field (h : SubV a b) : ∀ i, SubV (a.field i) (b.field i) := by
     (motive_3 := fun as bs _ => ∀ i : Nat, SubV ((as[i]?).getD .never) ((bs[i]?).getD .never))
     (motive_4 := fun _ _ _ => True)
     (motive_5 := fun _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals try (intros; exact True.intro)
   · intro t i; exact .refl
   · intro a b c _ _ iha ihb i; exact .trans (iha i) (ihb i)

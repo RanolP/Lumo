@@ -204,6 +204,8 @@ inductive SubC : CTy → CTy → Prop where
   | fn : Included es fs → SubVs vs₂ vs₁ → SubCs cs₂ cs₁ → SubC r₁ r₂ →
       SubC (.fn es vs₁ cs₁ r₁) (.fn fs vs₂ cs₂ r₂)
   | bundle : SubFields fs gs → SubC (.bundle fs) (.bundle gs)
+  /- A handler's `for` list is a set: the order of its caps does not matter (spec :287). -/
+  | handler : caps.Perm caps' → SubC (.handler r caps) (.handler r caps')
 inductive SubVs : List VTy → List VTy → Prop where
   | nil : SubVs [] []
   | cons : SubV a b → SubVs as bs → SubVs (a :: as) (b :: bs)

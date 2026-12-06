@@ -149,6 +149,7 @@ def subC : CTy → CTy → Bool
   | .ret a, .ret b => subV a b
   | .fn es vs cs r, .fn fs ws ds q => effInclb es fs && subVs ws vs && subCs ds cs && subC r q
   | .bundle fs, .bundle gs => subFields fs gs
+  | .handler r cs, .handler q ds => r.eqb q && cs.isPerm ds
   | a, b => a.eqb b
   termination_by a b => a.size + b.size
   decreasing_by all_goals simp only [CTy.size]; omega
@@ -199,6 +200,7 @@ theorem subC_eq (a b : CTy) : subC a b = match a, b with
     | .ret a, .ret b => subV a b
     | .fn es vs cs r, .fn fs ws ds q => effInclb es fs && subVs ws vs && subCs ds cs && subC r q
     | .bundle fs, .bundle gs => subFields fs gs
+    | .handler r cs, .handler q ds => r.eqb q && cs.isPerm ds
     | a, b => a.eqb b := by
   cases a <;> cases b <;> simp [subC]
 
@@ -235,8 +237,13 @@ theorem subC_iff (a b : CTy) : subC a b = true ↔
     (∃ es vs cs r fs ws ds q, a = .fn es vs cs r ∧ b = .fn fs ws ds q ∧ Included es fs ∧
       subVs ws vs = true ∧ subCs ds cs = true ∧ subC r q = true) ∨
     (∃ fs gs, a = .bundle fs ∧ b = .bundle gs ∧ subFields fs gs = true) ∨
-    (a = b ∧ ∃ r cs, a = .handler r cs) := by
+    (∃ r cs ds, a = .handler r cs ∧ b = .handler r ds ∧ cs.Perm ds) := by
   cases a <;> cases b <;> simp [subC, CTy.eqb_iff, effInclb_iff, and_assoc]
+  case handler.handler r cs q ds =>
+    simp only [VTy.eqb_iff, List.isPerm_iff]
+    constructor
+    · rintro ⟨rfl, h⟩; exact ⟨rfl, h⟩
+    · rintro ⟨rfl, h⟩; exact ⟨rfl, h⟩
 
 /-! Soundness: the algorithm accepts only declarative subtypes. -/
 
@@ -280,14 +287,14 @@ theorem sub_sound_all : ∀ n,
       · simp only [VTys.size] at hn
         exact .cons (ihV _ _ (by omega) h.1) (ihVs _ _ (by omega) h.2)
     · rcases (subC_iff a b).mp h with ⟨x, y, rfl, rfl, h1⟩ |
-        ⟨es, vs, cs, r, fs, ws, ds, q, rfl, rfl, he, h1, h2, h3⟩ | ⟨fs, gs, rfl, rfl, h1⟩ | ⟨rfl, _⟩
+        ⟨es, vs, cs, r, fs, ws, ds, q, rfl, rfl, he, h1, h2, h3⟩ | ⟨fs, gs, rfl, rfl, h1⟩ | ⟨_, _, _, rfl, rfl, hp⟩
       · simp only [CTy.size] at hn
         exact .ret (ihV _ _ (by omega) h1)
       · simp only [CTy.size] at hn
         exact .fn he (ihVs _ _ (by omega) h1) (ihCs _ _ (by omega) h2) (ihC _ _ (by omega) h3)
       · simp only [CTy.size] at hn
         exact .bundle (ihF _ _ (by omega) h1)
-      · exact .refl
+      · exact .handler hp
     · rw [subCs_eq] at h
       rcases as with _ | ⟨a, as⟩ <;> rcases bs with _ | ⟨b, bs⟩ <;> simp at h
       · exact .nil
@@ -362,7 +369,7 @@ theorem sub_refl_all : ∀ n,
         simp only [CTy.size] at hn; rw [subC_eq]
         simp [effInclb_iff, Included, ihVs vs (by omega), ihCs cs (by omega), ihC r (by omega)]
       | bundle fs => simp only [CTy.size] at hn; rw [subC_eq]; exact ihF _ (by omega)
-      | handler r cs => rw [subC_eq]; simp [CTy.eqb_iff]
+      | handler r cs => rw [subC_eq]; simp [VTy.eqb_iff, List.isPerm_iff]
     · rw [subCs_eq]
       rcases as with _ | ⟨a, as⟩
       · rfl
@@ -438,9 +445,9 @@ theorem sub_trans_all : ∀ n,
       simp only [VTys.size] at hn
       exact ⟨ihV _ _ _ (by omega) hab.1 hbc.1, ihVs _ _ _ (by omega) hab.2 hbc.2⟩
     · rcases (subC_iff a b).mp hab with ⟨x, y, rfl, rfl, h1⟩ |
-        ⟨es, vs, cs, r, fs, ws, ds, q, rfl, rfl, he, h1, h2, h3⟩ | ⟨fs, gs, rfl, rfl, h1⟩ | ⟨rfl, _⟩
+        ⟨es, vs, cs, r, fs, ws, ds, q, rfl, rfl, he, h1, h2, h3⟩ | ⟨fs, gs, rfl, rfl, h1⟩ | ⟨r, cs, ds, rfl, rfl, hp⟩
       · rcases (subC_iff _ c).mp hbc with ⟨_, z, he, rfl, h2⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
-          ⟨_, _, he, _⟩ | ⟨rfl, _, _, he⟩
+          ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩
         · cases he
           simp only [CTy.size] at hn
           rw [subC_eq]; exact ihV _ _ _ (by omega) h1 h2
@@ -448,7 +455,7 @@ theorem sub_trans_all : ∀ n,
         · cases he
         · cases he
       · rcases (subC_iff _ c).mp hbc with ⟨_, _, he, _⟩ |
-          ⟨_, _, _, _, gs, us, ks, t, he, rfl, he2, h4, h5, h6⟩ | ⟨_, _, he, _⟩ | ⟨rfl, _, _, he⟩
+          ⟨_, _, _, _, gs, us, ks, t, he, rfl, he2, h4, h5, h6⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩
         · cases he
         · cases he
           simp only [CTy.size] at hn
@@ -459,14 +466,20 @@ theorem sub_trans_all : ∀ n,
         · cases he
         · cases he
       · rcases (subC_iff _ c).mp hbc with ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
-          ⟨_, hs, he, rfl, h2⟩ | ⟨rfl, _, _, he⟩
+          ⟨_, hs, he, rfl, h2⟩ | ⟨_, _, _, he, _⟩
         · cases he
         · cases he
         · cases he
           simp only [CTy.size] at hn
           rw [subC_eq]; exact ihF _ _ _ (by omega) h1 h2
         · cases he
-      · exact hbc
+      · rcases (subC_iff _ c).mp hbc with ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+          ⟨_, _, he, _⟩ | ⟨_, _, es, he, rfl, hp'⟩
+        · cases he
+        · cases he
+        · cases he
+        · cases he
+          rw [subC_eq]; simp [VTy.eqb_iff, List.isPerm_iff, hp.trans hp']
     · rw [subCs_eq] at hab hbc ⊢
       rcases as with _ | ⟨a, as⟩ <;> rcases bs with _ | ⟨b, bs⟩ <;> rcases cs with _ | ⟨c, cs⟩ <;>
         simp at hab hbc ⊢
@@ -502,6 +515,7 @@ theorem sub_complete_all :
     (fun _ ih => by rw [subC_eq]; exact ih)
     (fun he _ _ _ ih1 ih2 ih3 => by rw [subC_eq]; simp [effInclb_iff, he, ih1, ih2, ih3])
     (fun _ ih => by rw [subC_eq]; exact ih)
+    (fun hp => by rw [subC_eq]; simp [VTy.eqb_iff, List.isPerm_iff, hp])
     (by simp [subVs]) (fun _ _ ih1 ih2 => by rw [subVs_eq]; simp [ih1, ih2])
     (by simp [subCs]) (fun _ _ ih1 ih2 => by rw [subCs_eq]; simp [ih1, ih2])
     (by simp [subFields]) (fun _ _ ih1 ih2 => by rw [subFields_eq]; simp [ih1, ih2]) h
@@ -521,6 +535,7 @@ theorem sub_complete_all :
     (fun _ ih => by rw [subC_eq]; exact ih)
     (fun he _ _ _ ih1 ih2 ih3 => by rw [subC_eq]; simp [effInclb_iff, he, ih1, ih2, ih3])
     (fun _ ih => by rw [subC_eq]; exact ih)
+    (fun hp => by rw [subC_eq]; simp [VTy.eqb_iff, List.isPerm_iff, hp])
     (by simp [subVs]) (fun _ _ ih1 ih2 => by rw [subVs_eq]; simp [ih1, ih2])
     (by simp [subCs]) (fun _ _ ih1 ih2 => by rw [subCs_eq]; simp [ih1, ih2])
     (by simp [subFields]) (fun _ _ ih1 ih2 => by rw [subFields_eq]; simp [ih1, ih2]) h

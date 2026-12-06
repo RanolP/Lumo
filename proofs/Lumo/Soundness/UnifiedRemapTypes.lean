@@ -370,6 +370,7 @@ theorem SubC.remap : SubC a b → SubC (a.remap g f) (b.remap g f)
   | .ret h => .ret (SubV.remap h)
   | .fn he hv hc hr => .fn (Included.map' g he) (SubVs.remap hv) (SubCs.remap hc) (SubC.remap hr)
   | .bundle h => .bundle (SubFields.remap h)
+  | .handler h => .handler h
 theorem SubVs.remap : SubVs a b → SubVs (VTys.remap g f a) (VTys.remap g f b)
   | .nil => .nil
   | .cons h hs => .cons (SubV.remap h) (SubVs.remap hs)
