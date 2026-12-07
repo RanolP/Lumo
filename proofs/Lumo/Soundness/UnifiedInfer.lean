@@ -19,11 +19,6 @@ def Scope.tailsUp : Scope → List Scope
   | [] => [[]]
   | r :: s => Scope.tailsUp s ++ [r :: s]
 
-/-- The longest of a list of suffixes of one scope: the innermost locality. -/
-def Scope.longest : List Scope → Scope
-  | [] => []
-  | m :: ms => let n := Scope.longest ms; if n.length ≤ m.length then m else n
-
 /-- The capability a value type stands for: `some none` for `bot_v`, which is no capability. -/
 def VTy.capOf : VTy → Option (Option CapRef)
   | .cap c => some (some c)
@@ -102,19 +97,15 @@ environment, the term) is collected once, in the list `L` that inference threads
 def ctxTypeLabels (Γ : ValueContext) (Δ : ComputationContext) : List Nat :=
   (Γ.map Prod.fst).flatMap VTy.labels ++ (Δ.map Prod.snd).flatMap CTy.labels
 
-/-- An abort to boundary `l`: its value is checked at the shortest locality where the boundary's
-type is formed and that fits the boundary. -/
-def abortAnn (s : Scope) (A : AbortEnv) (l : Nat) (aw : AVal) : Option AComp :=
-  match A.lookup l with
-  | some (r, mb) => ((Scope.tailsUp s).find? fun m => wideV s aw.ty aw.loc r m && decide (m <:+ mb)).map
-      fun m => .abortAt l m aw
-  | none => none
+/-- The node `mk m` at the shortest locality `m` (a suffix of the scope) the checker accepts.
+Every locality annotation is chosen this way, so the one a typing derivation uses is never
+shorter than the chosen one. -/
+def pick {α : Type} (s : Scope) (ok : Scope → Bool) (mk : Scope → α) : Option α :=
+  ((Scope.tailsUp s).find? ok).map mk
 
-theorem abortAnn_erase (h : abortAnn s A l aw = some a) : a.erase = .abortAt l aw.erase ∧ a.ty = .ret .bot_v := by
-  unfold abortAnn at h
-  split at h
-  · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h; exact ⟨rfl, rfl⟩
-  · cases h
+theorem pick_some {α : Type} {s : Scope} {ok : Scope → Bool} {mk : Scope → α} {a : α} (h : pick s ok mk = some a) : ∃ m, ok m = true ∧ a = mk m := by
+  obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨m, List.find?_some hm, rfl⟩
 
 /-- Rename aborts to a clause boundary when there is one. -/
 def Comp.labelAbortOpt : Option Nat → Comp → Comp
@@ -128,20 +119,17 @@ def inferV (sig : Signature) (L : List Nat) (ab : Option Nat) :
     | some (t, m) => some (.var i t (if t.plain then [] else m))
     | none => none
   | _, _, _, _, .tag n => some (.tag n)
-  | s, A, Γ, Δ, .tuple vs => (inferVs sig L ab s A Γ Δ vs).map fun avs =>
-      .tuple (Scope.longest (avs.map AVal.loc)) avs
+  | s, A, Γ, Δ, .tuple vs => (inferVs sig L ab s A Γ Δ vs).bind fun avs =>
+      pick s (fun m => okV sig s A Γ Δ (.tuple m avs)) (.tuple · avs)
   | s, A, Γ, Δ, .thunk b => (Scope.tailsUp s).findSome? fun m =>
       (inferC sig L ab m (restrictb A m) Γ Δ (Scope.capabilities m) b).bind fun a =>
         let cand := AVal.thunk m a.ty a
         if okV sig s A Γ Δ cand then some cand else none
   | s, A, Γ, Δ, .roll x t w => (inferV sig L ab s A Γ Δ w).bind fun aw =>
-      ((Scope.tailsUp s).find? fun m => vwf m [] (.mu x t)).map fun mt =>
-        .roll x t (Scope.longest [aw.loc, mt]) aw
+      pick s (fun m => okV sig s A Γ Δ (.roll x t m aw)) (.roll x t · aw)
   | s, A, Γ, Δ, .unroll w => (inferV sig L ab s A Γ Δ w).bind fun aw =>
-      aw.ty.muOf.map fun (x, t) => .unroll x t aw.loc aw
-  | s, _, _, _, .cap l a c =>
-      ((Scope.tailsUp s).find? fun m => memb (Resource.capability (.local l a c)) m).map
-        (.cap l a c)
+      aw.ty.muOf.bind fun (x, t) => pick s (fun m => okV sig s A Γ Δ (.unroll x t m aw)) (.unroll x t · aw)
+  | s, A, Γ, Δ, .cap l a c => pick s (fun m => okV sig s A Γ Δ (.cap l a c m)) (.cap l a c)
 def inferVs (sig : Signature) (L : List Nat) (ab : Option Nat) :
     Scope → AbortEnv → ValueContext → ComputationContext → List Val → Option (List AVal)
   | _, _, _, _, [] => some []
@@ -156,8 +144,8 @@ def inferC (sig : Signature) (L : List Nat) (ab : Option Nat) :
   | s, A, Γ, Δ, es, .letE c b => (inferC sig L ab s A Γ Δ es c).bind fun ac =>
       ac.ty.retOf.bind fun t =>
         (inferC sig L ab s A ((t, ac.effLoc) :: Γ) Δ es b).map fun ab' => .letE t ac.effLoc ac ab'
-  | s, A, Γ, Δ, _, .force v => (inferV sig L ab s A Γ Δ v).bind fun av =>
-      av.ty.thunkOf.map fun r => .force r av.loc av
+  | s, A, Γ, Δ, es, .force v => (inferV sig L ab s A Γ Δ v).bind fun av =>
+      av.ty.thunkOf.bind fun r => pick s (fun m => okC sig s A Γ Δ es (.force r m av)) (.force r · av)
   | s, A, Γ, Δ, es, .fn fs vs cs b => (Scope.tailsUp s).findSome? fun m =>
       (inferC sig L ab (.call 0 :: Scope.shift m) (shiftAbortEnv (restrictb A m)) (enterValues m vs Γ)
         (enterContext m cs Δ) fs b).bind fun a =>
@@ -172,13 +160,15 @@ def inferC (sig : Signature) (L : List Nat) (ab : Option Nat) :
             .app [] (avs.map AVal.ty) (acs.map fun a => a.ty.atEffects (Scope.capabilities s)) .bot_c
               s af avs acs
         | _ => none
-  | s, A, Γ, Δ, _, .global n caps => (sig.functions.find? (·.name = n)).bind fun f =>
+  | s, A, Γ, Δ, es, .global n caps => (sig.functions.find? (·.name = n)).bind fun f =>
       (inferVs sig L ab s A Γ Δ caps).bind fun acs =>
-        ((acs.map fun a : AVal => a.ty.capOf).mapM id).map fun ks =>
-          if ks.all Option.isSome then .global f (ks.filterMap id) (Scope.longest (acs.map AVal.loc)) acs
-          else .globalBot f (ks.map fun k => match k with | some c => .cap c | none => .bot_v) acs
-  | s, A, Γ, Δ, es, .bundle fs => (inferFields sig L ab s A Γ Δ es fs).map fun afs =>
-      .bundle (Scope.longest (AFields.comps afs |>.map AComp.effLoc)) afs
+        ((acs.map fun a : AVal => a.ty.capOf).mapM id).bind fun ks =>
+          if ks.all Option.isSome then
+            pick s (fun m => okC sig s A Γ Δ es (.global f (ks.filterMap id) m acs))
+              (.global f (ks.filterMap id) · acs)
+          else some (.globalBot f (ks.map fun k => match k with | some c => .cap c | none => .bot_v) acs)
+  | s, A, Γ, Δ, es, .bundle fs => (inferFields sig L ab s A Γ Δ es fs).bind fun afs =>
+      pick s (fun m => okC sig s A Γ Δ es (.bundle m afs)) (.bundle · afs)
   | s, A, Γ, Δ, es, .bundleApp c tag => (inferC sig L ab s A Γ Δ es c).bind fun ac =>
       match ac.ty with
       | .bundle ts => (ts.lookup tag).map fun r => .bundleApp ts r ac.loc ac tag
@@ -186,8 +176,8 @@ def inferC (sig : Signature) (L : List Nat) (ab : Option Nat) :
       | _ => none
   | s, A, Γ, Δ, es, .matchE v bs => (inferV sig L ab s A Γ Δ v).bind fun av =>
       (inferCases sig L ab s A Γ Δ es av.ty av.loc bs).bind fun acs =>
-        (joinAll (ACases.comps acs |>.map AComp.ty)).map fun r =>
-          .matchE av.ty av.loc r (Scope.longest (ACases.comps acs |>.map AComp.effLoc)) av acs
+        (joinAll (ACases.comps acs |>.map AComp.ty)).bind fun r =>
+          pick s (fun m => okC sig s A Γ Δ es (.matchE av.ty av.loc r m av acs)) (.matchE av.ty av.loc r · av acs)
   | s, A, Γ, Δ, es, .dup v b => (inferV sig L ab s A Γ Δ v).bind fun av =>
       (inferC sig L ab s A ((av.ty, av.loc) :: Γ) Δ es b).map fun ab' => .dup av.ty av.loc av ab'
   | s, A, Γ, Δ, _, .drop v => (inferV sig L ab s A Γ Δ v).map .drop
@@ -203,15 +193,17 @@ def inferC (sig : Signature) (L : List Nat) (ab : Option Nat) :
         let hr := (ABindings.handlers abs).findSome? fun h => match h.ty with
           | .handler r _ => some r
           | _ => none
-        (hr.orElse fun _ => ab'.ty.retOf).map fun r =>
-          .withE r (Scope.longest (ab'.effLoc :: (ABindings.handlers abs).map AComp.effLoc)) l abs ab'
+        (hr.orElse fun _ => ab'.ty.retOf).bind fun r =>
+          pick s (fun m => okC sig s A Γ Δ es (.withE r m l abs ab')) (.withE r · l abs ab')
   | s, A, Γ, Δ, _, .perform v op vs => (inferV sig L ab s A Γ Δ v).bind fun av =>
       (inferVs sig L ab s A Γ Δ vs).bind fun avs =>
         av.ty.capOf.bind fun k => match k with
           | some ref => (findOp sig ref.cap op).map fun o => .perform ref o av.loc av op avs
           | none => some (.performBot av op avs)
-  | s, A, Γ, Δ, _, .abort w => ab.bind fun l => (inferV sig L ab s A Γ Δ w).bind (abortAnn s A l)
-  | s, A, Γ, Δ, _, .abortAt l w => (inferV sig L ab s A Γ Δ w).bind (abortAnn s A l)
+  | s, A, Γ, Δ, es, .abort w => ab.bind fun l => (inferV sig L ab s A Γ Δ w).bind fun aw =>
+      pick s (fun m => okC sig s A Γ Δ es (.abortAt l m aw)) (.abortAt l · aw)
+  | s, A, Γ, Δ, es, .abortAt l w => (inferV sig L ab s A Γ Δ w).bind fun aw =>
+      pick s (fun m => okC sig s A Γ Δ es (.abortAt l m aw)) (.abortAt l · aw)
   | _, _, _, _, _, .frame _ _ _ _ => none
 /-- Computation arguments checked against known parameter types, each under its own effects. -/
 def inferArgsAt (sig : Signature) (L : List Nat) (ab : Option Nat) :
@@ -305,18 +297,19 @@ mutual
 theorem inferV_erase : ∀ {L ab s A Γ Δ} (v : Val) {a : AVal}, inferV sig L ab s A Γ Δ v = some a →
     a.erase = Val.labelOpt ab v
   | _, _, _, _, Γ, _, .var i, a, h => by
-    simp only [inferV] at h
+    simp only [inferV, pick] at h
     split at h
     · cases h; erase_close
     · cases h
   | _, _, _, _, _, _, .tag _, _, h => by simp only [inferV, Option.some.injEq] at h; subst h; erase_close
   | _, _, _, _, _, _, .tuple vs, _, h => by
-    simp only [inferV, Option.map_eq_some_iff] at h
-    obtain ⟨avs, h1, rfl⟩ := h
+    simp only [inferV, pick] at h
+    obtain ⟨avs, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     have := inferVs_erase vs h1
     erase_close
   | _, _, _, _, _, _, .thunk b, _, h => by
-    simp only [inferV] at h
+    simp only [inferV, pick] at h
     obtain ⟨m, -, h⟩ := List.exists_of_findSome?_eq_some h
     obtain ⟨ac, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     split at h2
@@ -325,19 +318,20 @@ theorem inferV_erase : ∀ {L ab s A Γ Δ} (v : Val) {a : AVal}, inferV sig L a
       erase_close
     · cases h2
   | _, _, _, _, _, _, .roll x t w, _, h => by
-    simp only [inferV] at h
+    simp only [inferV, pick] at h
     obtain ⟨aw, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     have := inferV_erase w h1
     erase_close
   | _, _, _, _, _, _, .unroll w, _, h => by
-    simp only [inferV] at h
+    simp only [inferV, pick] at h
     obtain ⟨aw, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     have := inferV_erase w h1
     erase_close
   | _, _, _, _, _, _, .cap _ _ _, _, h => by
-    simp only [inferV] at h
+    simp only [inferV, pick] at h
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h
     erase_close
 theorem inferVs_erase : ∀ {L ab s A Γ Δ} (vs : List Val) {as : List AVal}, inferVs sig L ab s A Γ Δ vs = some as →
@@ -353,17 +347,17 @@ theorem inferVs_erase : ∀ {L ab s A Γ Δ} (vs : List Val) {as : List AVal}, i
 theorem inferC_erase : ∀ {L ab s A Γ Δ es} (c : Comp) {a : AComp}, inferC sig L ab s A Γ Δ es c = some a →
     a.erase = Comp.labelOpt ab c
   | _, _, _, _, _, Δ, _, .var i, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     split at h
     · cases h; erase_close
     · cases h
   | _, _, _, _, _, _, _, .ret v, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨_, h1, rfl⟩ := Option.map_eq_some_iff.mp h
     have := inferV_erase v h1
     erase_close
   | _, _, _, _, _, _, _, .letE c b, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨ac, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨t, -, h3⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨ab', h4, rfl⟩ := Option.map_eq_some_iff.mp h3
@@ -371,13 +365,14 @@ theorem inferC_erase : ∀ {L ab s A Γ Δ es} (c : Comp) {a : AComp}, inferC si
     have e2 := inferC_erase b h4
     erase_close
   | _, _, _, _, _, _, _, .force v, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨av, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     have := inferV_erase v h1
     erase_close
   | _, _, _, _, _, _, _, .fn fs vs cs b, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨m, -, h⟩ := List.exists_of_findSome?_eq_some h
     obtain ⟨ac, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     split at h2
@@ -386,7 +381,7 @@ theorem inferC_erase : ∀ {L ab s A Γ Δ es} (c : Comp) {a : AComp}, inferC si
       erase_close
     · cases h2
   | _, _, _, _, _, _, _, .app f vs cs, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨af, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨avs, h3, h4⟩ := Option.bind_eq_some_iff.mp h2
     have e1 := inferC_erase f h1
@@ -400,21 +395,25 @@ theorem inferC_erase : ∀ {L ab s A Γ Δ es} (c : Comp) {a : AComp}, inferC si
       erase_close
     · cases h4
   | _, _, _, _, _, _, _, .global n caps, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨f, hf, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨acs, h3, h4⟩ := Option.bind_eq_some_iff.mp h2
-    obtain ⟨ks, -, rfl⟩ := Option.map_eq_some_iff.mp h4
+    obtain ⟨ks, -, h5⟩ := Option.bind_eq_some_iff.mp h4
     have hn := List.find?_some hf
     simp only [decide_eq_true_eq] at hn
     have e := inferVs_erase caps h3
-    split <;> erase_close
+    split at h5
+    · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h5
+      erase_close
+    · cases h5; erase_close
   | _, _, _, _, _, _, _, .bundle fs, _, h => by
-    simp only [inferC] at h
-    obtain ⟨afs, h1, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [inferC, pick] at h
+    obtain ⟨afs, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     have := inferFields_erase fs h1
     erase_close
   | _, _, _, _, _, _, _, .bundleApp c tag, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨ac, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     have := inferC_erase c h1
     split at h2
@@ -423,27 +422,28 @@ theorem inferC_erase : ∀ {L ab s A Γ Δ es} (c : Comp) {a : AComp}, inferC si
     · cases h2; erase_close
     · cases h2
   | _, _, _, _, _, _, _, .matchE v bs, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨av, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨acs, h3, h4⟩ := Option.bind_eq_some_iff.mp h2
+    obtain ⟨_, -, h4⟩ := Option.bind_eq_some_iff.mp h4
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h4
     have e1 := inferV_erase v h1
     have e2 := inferCases_erase bs h3
     erase_close
   | _, _, _, _, _, _, _, .dup v b, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨av, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨ab', h3, rfl⟩ := Option.map_eq_some_iff.mp h2
     have e1 := inferV_erase v h1
     have e2 := inferC_erase b h3
     erase_close
   | _, _, _, _, _, _, _, .drop v, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨_, h1, rfl⟩ := Option.map_eq_some_iff.mp h
     have := inferV_erase v h1
     erase_close
   | _, _, _, _, _, _, _, .handler r cs, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨m, -, h⟩ := List.exists_of_findSome?_eq_some h
     obtain ⟨acs, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     split at h2
@@ -452,15 +452,16 @@ theorem inferC_erase : ∀ {L ab s A Γ Δ es} (c : Comp) {a : AComp}, inferC si
       erase_close
     · cases h2
   | _, _, _, _, _, _, _, .withE bs b, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨abs, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨ab', h3, h4⟩ := Option.bind_eq_some_iff.mp h2
+    obtain ⟨_, -, h4⟩ := Option.bind_eq_some_iff.mp h4
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h4
     have e1 := inferBindings_erase bs h1
     have e2 := inferC_erase b h3
     erase_close
   | _, _, _, _, _, _, _, .perform v op vs, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨av, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨avs, h3, h4⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨k, -, h5⟩ := Option.bind_eq_some_iff.mp h4
@@ -471,16 +472,17 @@ theorem inferC_erase : ∀ {L ab s A Γ Δ es} (c : Comp) {a : AComp}, inferC si
       erase_close
     · cases h5; erase_close
   | _, ab, _, _, _, _, _, .abort w, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨l, rfl, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨aw, h3, h4⟩ := Option.bind_eq_some_iff.mp h2
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h4
     have := inferV_erase w h3
-    simp_all [Val.labelOpt, Comp.labelOpt, Comp.labelAbort, (abortAnn_erase h4).1]
+    simp_all [Val.labelOpt, Comp.labelOpt, Comp.labelAbort, AComp.erase]
   | _, _, _, _, _, _, _, .abortAt l w, _, h => by
-    simp only [inferC] at h
+    simp only [inferC, pick] at h
     obtain ⟨aw, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     have := inferV_erase w h1
-    rw [(abortAnn_erase h2).1]
     erase_close
   | _, _, _, _, _, _, _, .frame _ _ _ _, _, h => by simp only [inferC, reduceCtorEq] at h
 theorem inferArgsAt_erase : ∀ {L ab s A Γ Δ} (cs : List Comp) (rs : List CTy) {as : List AComp},
@@ -609,11 +611,14 @@ theorem inferV_ty : ∀ {L ab s1 A1 Γ1 Δ1 s2 A2 Γ2 Δ2} (v : Val) {a1 a2 : AV
   | _, _, _, _, _, _, _, _, _, _, .tag _, _, _, _, _, h1, h2 => by
     simp only [inferV, Option.some.injEq] at h1 h2; subst h1 h2; rfl
   | _, _, _, _, _, _, _, _, _, _, .tuple vs, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferV, Option.map_eq_some_iff] at h1 h2
-    obtain ⟨_, h1, rfl⟩ := h1; obtain ⟨_, h2, rfl⟩ := h2
-    simp only [AVal.ty, inferVs_ty vs hΓ hΔ h1 h2]
+    simp only [inferV, pick] at h1 h2
+    obtain ⟨_, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
+    obtain ⟨_, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
+    simp only [AVal.ty, inferVs_ty vs hΓ hΔ e1 e2]
   | _, _, _, _, _, _, _, _, _, _, .thunk b, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferV] at h1 h2
+    simp only [inferV, pick] at h1 h2
     obtain ⟨_, -, h1⟩ := List.exists_of_findSome?_eq_some h1
     obtain ⟨_, -, h2⟩ := List.exists_of_findSome?_eq_some h2
     obtain ⟨c1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
@@ -621,22 +626,25 @@ theorem inferV_ty : ∀ {L ab s1 A1 Γ1 Δ1 s2 A2 Γ2 Δ2} (v : Val) {a1 a2 : AV
     split at h1 <;> split at h2 <;> cases h1 <;> cases h2
     simp only [AVal.ty, inferC_ty b hΓ hΔ e1 e2]
   | _, _, _, _, _, _, _, _, _, _, .roll x t w, _, _, _, _, h1, h2 => by
-    simp only [inferV] at h1 h2
+    simp only [inferV, pick] at h1 h2
     obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     rfl
   | _, _, _, _, _, _, _, _, _, _, .unroll w, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferV] at h1 h2
+    simp only [inferV, pick] at h1 h2
     obtain ⟨w1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨w2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     rw [inferV_ty w hΓ hΔ e1 e2] at h1
-    obtain ⟨⟨x, t⟩, k1, rfl⟩ := Option.map_eq_some_iff.mp h1
-    obtain ⟨⟨y, u⟩, k2, rfl⟩ := Option.map_eq_some_iff.mp h2
-    rw [k1] at k2; cases k2; rfl
+    obtain ⟨⟨x, t⟩, k1, h1⟩ := Option.bind_eq_some_iff.mp h1
+    obtain ⟨⟨y, u⟩, k2, h2⟩ := Option.bind_eq_some_iff.mp h2
+    rw [k1] at k2; cases k2
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
+    rfl
   | _, _, _, _, _, _, _, _, _, _, .cap _ _ _, _, _, _, _, h1, h2 => by
-    simp only [inferV] at h1 h2
+    simp only [inferV, pick] at h1 h2
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     rfl
@@ -666,7 +674,7 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     obtain ⟨_, e1, rfl⟩ := h1; obtain ⟨_, e2, rfl⟩ := h2
     simp only [AComp.ty, inferV_ty v hΓ hΔ e1 e2]
   | _, _, _, _, _, _, _, _, _, _, _, _, .letE c b, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨c1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨c2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     have hc := inferC_ty c hΓ hΔ e1 e2
@@ -679,15 +687,18 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     refine inferC_ty b ?_ hΔ f1 f2
     simp [hΓ]
   | _, _, _, _, _, _, _, _, _, _, _, _, .force v, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨w1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨w2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     rw [inferV_ty v hΓ hΔ e1 e2] at h1
-    obtain ⟨_, k1, rfl⟩ := Option.map_eq_some_iff.mp h1
-    obtain ⟨_, k2, rfl⟩ := Option.map_eq_some_iff.mp h2
-    rw [k1] at k2; cases k2; rfl
+    obtain ⟨_, k1, h1⟩ := Option.bind_eq_some_iff.mp h1
+    obtain ⟨_, k2, h2⟩ := Option.bind_eq_some_iff.mp h2
+    rw [k1] at k2; cases k2
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
+    rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .fn fs vs cs b, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨_, -, h1⟩ := List.exists_of_findSome?_eq_some h1
     obtain ⟨_, -, h2⟩ := List.exists_of_findSome?_eq_some h2
     obtain ⟨c1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
@@ -698,7 +709,7 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     · simp only [enterValues_fst, hΓ]
     · simp only [enterContext_snd, hΔ]
   | _, _, _, _, _, _, _, _, _, _, _, _, .app f vs cs, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨f1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨f2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     have hf := inferC_ty f hΓ hΔ e1 e2
@@ -713,7 +724,7 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
       obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
       rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .global n caps, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨f1, d1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨f2, d2, h2⟩ := Option.bind_eq_some_iff.mp h2
     rw [d1] at d2; cases d2
@@ -727,16 +738,25 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
         | cons x xs ih => simp [AVals.ty, ih]
       rw [l1, l1, this]
     rw [hc] at h1
-    obtain ⟨k1, g1, rfl⟩ := Option.map_eq_some_iff.mp h1
-    obtain ⟨k2, g2, rfl⟩ := Option.map_eq_some_iff.mp h2
+    obtain ⟨k1, g1, h1⟩ := Option.bind_eq_some_iff.mp h1
+    obtain ⟨k2, g2, h2⟩ := Option.bind_eq_some_iff.mp h2
     rw [g1] at g2; cases g2
-    split <;> rfl
+    split at h1
+    · rw [if_pos ‹_›] at h2
+      obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+      obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
+      rfl
+    · rw [if_neg ‹_›] at h2
+      cases h1; cases h2; rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .bundle fs, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC, Option.map_eq_some_iff] at h1 h2
-    obtain ⟨_, e1, rfl⟩ := h1; obtain ⟨_, e2, rfl⟩ := h2
+    simp only [inferC, pick] at h1 h2
+    obtain ⟨_, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
+    obtain ⟨_, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     simp only [AComp.ty, inferFields_ty fs hΓ hΔ e1 e2]
   | _, _, _, _, _, _, _, _, _, _, _, _, .bundleApp c tag, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨c1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨c2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     rw [inferC_ty c hΓ hΔ e1 e2] at h1
@@ -746,7 +766,7 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
       rw [k1] at k2; cases k2; rfl
     · subst h1 h2; rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .matchE v bs, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨w1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨w2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     have hv := inferV_ty v hΓ hΔ e1 e2
@@ -754,11 +774,14 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     obtain ⟨k2, f2, h2⟩ := Option.bind_eq_some_iff.mp h2
     rw [hv] at f1
     have hk := inferCases_ty bs hΓ hΔ f1 f2
-    obtain ⟨_, g1, rfl⟩ := Option.map_eq_some_iff.mp h1
-    obtain ⟨_, g2, rfl⟩ := Option.map_eq_some_iff.mp h2
-    rw [hk, g2] at g1; cases g1; rfl
+    obtain ⟨_, g1, h1⟩ := Option.bind_eq_some_iff.mp h1
+    obtain ⟨_, g2, h2⟩ := Option.bind_eq_some_iff.mp h2
+    rw [hk, g2] at g1; cases g1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
+    rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .dup v b, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨w1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨w2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     have hv := inferV_ty v hΓ hΔ e1 e2
@@ -771,7 +794,7 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     simp only [inferC, Option.map_eq_some_iff] at h1 h2
     obtain ⟨_, -, rfl⟩ := h1; obtain ⟨_, -, rfl⟩ := h2; rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .handler r cs, _, _, _, _, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨_, -, h1⟩ := List.exists_of_findSome?_eq_some h1
     obtain ⟨_, -, h2⟩ := List.exists_of_findSome?_eq_some h2
     obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
@@ -780,7 +803,7 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     rfl
   | _, _, _, _, Γ1, Δ1, _, _, _, Γ2, Δ2, _, .withE bs b, _, _, hΓ, hΔ, h1, h2 => by
     have hct : ctxTypeLabels Γ1 Δ1 = ctxTypeLabels Γ2 Δ2 := by simp only [ctxTypeLabels, hΓ, hΔ]
-    simp only [inferC, hct] at h1 h2
+    simp only [inferC, pick, hct] at h1 h2
     obtain ⟨b1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨b2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     have hb := inferBindings_ty bs hΓ hΔ e1 e2
@@ -789,8 +812,10 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     have hd := inferC_ty b ?_ hΔ f1 f2
     rotate_left
     · simp only [bind_fst, hΓ]
-    obtain ⟨r1, g1, rfl⟩ := Option.map_eq_some_iff.mp h1
-    obtain ⟨r2, g2, rfl⟩ := Option.map_eq_some_iff.mp h2
+    obtain ⟨r1, g1, h1⟩ := Option.bind_eq_some_iff.mp h1
+    obtain ⟨r2, g2, h2⟩ := Option.bind_eq_some_iff.mp h2
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
     have hh : ∀ xs : List ABinding, ((ABindings.handlers xs).findSome? fun h => match h.ty with
         | .handler r _ => some r
         | _ => none) = (((ABindings.handlers xs).map AComp.ty).findSome? fun t => match t with
@@ -800,7 +825,7 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     rw [hh, hb, hd, ← hh] at g1
     rw [g1] at g2; cases g2; rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .perform v op vs, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨w1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨w2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     have hv := inferV_ty v hΓ hΔ e1 e2
@@ -815,17 +840,21 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
       rw [o1] at o2; cases o2; rfl
     · cases h1; cases h2; rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .abort _, _, _, _, _, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
-    rw [(abortAnn_erase h1).2, (abortAnn_erase h2).2]
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
+    rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .abortAt _ _, _, _, _, _, h1, h2 => by
-    simp only [inferC] at h1 h2
+    simp only [inferC, pick] at h1 h2
     obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
-    rw [(abortAnn_erase h1).2, (abortAnn_erase h2).2]
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
+    rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .frame _ _ _ _, _, _, _, _, h1, _ => by
     simp only [inferC, reduceCtorEq] at h1
 theorem inferFields_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (fs : List (String × Comp))
