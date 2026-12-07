@@ -61,13 +61,6 @@ def CTy.retOf : CTy → Option VTy
   | .bot_c => some .bot_v
   | _ => none
 
-/-- A computation argument's type when the callee never runs: a function or `bot_c` takes the
-effects `E` it was inferred under. -/
-def CTy.atEffects (E : EffectSet) : CTy → CTy
-  | .fn _ vs cs r => .fn E vs cs r
-  | .bot_c => .fn E [] [] .bot_c
-  | r => r
-
 /-- The locality a computation reaches: a global result reaches the global locality. -/
 def AComp.effLoc (a : AComp) : Scope := if a.ty.global then [] else a.loc
 
@@ -149,7 +142,7 @@ def inferC (sig : Signature) (ab : Option Nat) :
         | .fn fs ts rs r => (inferArgsAt sig ab s A Γ Δ cs rs).map fun acs =>
             .app fs ts rs r af.loc af avs acs
         | .bot_c => (inferArgs sig ab s A Γ Δ cs).map fun acs =>
-            .app [] (avs.map AVal.ty) (acs.map fun a => a.ty.atEffects (Scope.capabilities s)) .bot_c
+            .app [] (avs.map AVal.ty) (acs.map AComp.ty) .bot_c
               af.loc af avs acs
         | _ => none
   | s, A, Γ, Δ, _, .global n caps => (sig.functions.find? (·.name = n)).bind fun f =>
@@ -201,16 +194,14 @@ def inferArgsAt (sig : Signature) (ab : Option Nat) :
   | s, A, Γ, Δ, c :: cs, r :: rs => (inferC sig ab s A Γ Δ r.effects c).bind fun a =>
       (inferArgsAt sig ab s A Γ Δ cs rs).map (a :: ·)
   | _, _, _, _, _, _ => none
-/-- Computation arguments of a callee that never runs. A function argument is inferred under
-every capability in scope; any other argument needs no effects. -/
+/-- Computation arguments of a callee that never runs: each is typed at its own inferred type,
+under that type's effects (first inferred under every capability in scope). -/
 def inferArgs (sig : Signature) (ab : Option Nat) :
     Scope → AbortEnv → ValueContext → ComputationContext → List Comp → Option (List AComp)
   | _, _, _, _, [] => some []
   | s, A, Γ, Δ, c :: cs => (inferC sig ab s A Γ Δ (Scope.capabilities s) c).bind fun a =>
-      let a' := match a.ty with
-        | .fn _ _ _ _ | .bot_c => some a
-        | _ => inferC sig ab s A Γ Δ [] c
-      a'.bind fun a' => (inferArgs sig ab s A Γ Δ cs).map (a' :: ·)
+      (inferC sig ab s A Γ Δ a.ty.effects c).bind fun a' =>
+        (inferArgs sig ab s A Γ Δ cs).map (a' :: ·)
 def inferFields (sig : Signature) (ab : Option Nat) :
     Scope → AbortEnv → ValueContext → ComputationContext → EffectSet → List (String × Comp) →
       Option (List AField)
@@ -483,11 +474,7 @@ theorem inferArgs_erase : ∀ {ab s A Γ Δ} (cs : List Comp) {as : List AComp},
     obtain ⟨a', h3, h4⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨as, h5, rfl⟩ := Option.map_eq_some_iff.mp h4
     have e2 := inferArgs_erase cs h5
-    have e1 : a'.erase = Comp.labelOpt ab c := by
-      split at h3
-      · cases h3; exact inferC_erase c h1
-      · cases h3; exact inferC_erase c h1
-      · exact inferC_erase c h3
+    have e1 := inferC_erase c h3
     erase_close
 theorem inferFields_erase : ∀ {ab s A Γ Δ es} (fs : List (String × Comp)) {as : List AField},
     inferFields sig ab s A Γ Δ es fs = some as → AFields.erase as = Fields.labelOpt ab fs
@@ -545,5 +532,16 @@ theorem infer_sound (hsig : sig.WellFormed) (hst : SigFormed sig)
   exact ⟨he, he ▸ okC_sound hsig hst a h2⟩
 
 end
+
+/-! Examples, checked by the kernel. -/
+
+example : (infer ⟨[], []⟩ [] [] [] [] [] (.matchE (.tag "a")
+    [(.tag "a", .ret (.tag "x")), (.tag "b", .ret (.tag "y"))])).map AComp.ty =
+    some (.ret (.union (.tag "x") (.tag "y"))) := by decide +kernel
+example : (infer ⟨[], []⟩ [] [] [] [] [] (.force (.thunk (.ret (.tag "a"))))).map AComp.ty =
+    some (.ret (.tag "a")) := by decide +kernel
+/- Dead code eliminating `bot_v` has the principal type `bot_c`. -/
+example : (infer ⟨[], []⟩ [] [] [] [] [] (.fn [] [.bot_v] [] (.force (.var 0)))).map AComp.ty =
+    some (.fn [] [.bot_v] [] .bot_c) := by decide +kernel
 
 end Lumo.Soundness.Unified
