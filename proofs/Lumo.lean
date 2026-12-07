@@ -51,3 +51,4 @@ import Lumo.Soundness.UnifiedCheckerChecks
 import Lumo.Soundness.UnifiedHandlerPrincipal
 import Lumo.Soundness.UnifiedLattice
 import Lumo.Soundness.UnifiedNarrow
+import Lumo.Soundness.UnifiedPatterns

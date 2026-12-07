@@ -52,7 +52,7 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
    - B 계획(2026-12-06 시작). 건전성은 공짜로 얻는다: 추론기는 주석 달린 항 `AComp`를 만들고 `okC`로 다시 검사한다(`okC_sound`). 남는 것은 완전성, 곧 "타입이 있으면 추론기가 주 타입을 낸다"이다. 필요한 부품:
      1. 격자 `UnifiedLattice`: `joinV`(union), `meetV`(전체, 최악 never), `meetC`/`joinC`(부분). 상계·하계 `lattice_bounds`, 최대 하계·최소 상계 `meetV_glb`, `meetC_glb`, `joinC_lub`(2026-12-07, `lattice_principal_all`) 완료. locality 분리 뒤 thunk 타입에 capture가 없어 thunk meet은 결과 타입의 meet일 뿐이다.
      2. (완료, 2026-12-07) 좁히기 `UnifiedNarrow`: `Narrow Γ Γ'`(점별로 부분 타입, 바깥 locality, 원래 타입이 형성되는 곳에서 형성)이면 같은 판정이 `Γ'`에서도 선다(`CompTy.narrow`). 항등 대입은 `unroll (roll v)`를 줄이므로 `CompTy.subst`로 얻지 않고 직접 귀납한다.
-     3. 전수 검사와 `patternBindings`의 단조성(작은 scrutinee 타입).
+     3. (완료, 2026-12-07) `UnifiedPatterns`: `Exhaustive.sub`, `SubV.field`, `patternBindings_sub`, `patternBindings_wf`, `Narrow.bindings`, `CasesTy.narrowScrutinee`(작은 scrutinee 타입·바깥 locality에서도 case들이 검사된다).
      4. thunk capture와 fn `pc`의 최소성(강화 보조정리).
      5. ⊥: `force`/`match`/`perform`의 never 값, `abortAt`(→ `ret never`). 추론 결과를 `typed a | bot (r ↦ AComp)`로 둔다.
      6. 양방향: 계산 인자, 선언 본문, handler 절 본문은 검사 모드.
