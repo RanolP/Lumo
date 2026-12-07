@@ -48,7 +48,7 @@ theorem shapeS_inh (h : ShapeS t v) : t.inh = true := by
   | right _ ih => simp [VTy.inh, ih]
   | thunk => rfl
   | cap => rfl
-  | @roll w x t _ ih =>
+  | @roll w x t _ _ _ ih =>
     simp only [VTy.inh]
     cases hti : t.inh
     · have hm : (VTy.mu x t).inh = false := by simp [VTy.inh, hti]
@@ -125,7 +125,7 @@ theorem inh_values : ∀ (t : VTy), t.inh = true → ∀ σ, ∃ v, ShapeS (subs
     rw [he]
     obtain ⟨v, hv⟩ := inh_values t (by simpa [VTy.inh] using h) (σ' ++ [(y, .mu y (substAll σ' t))])
     rw [substAll_append] at hv
-    exact ⟨_, .roll hv⟩
+    exact ⟨_, .roll (y := y) (u := substAll σ' t) hv⟩
   | .thunk r, _, σ => by
     obtain ⟨r', he⟩ := substAll_thunk σ r
     exact ⟨.thunk (.ret (.tag "")), by rw [he]; exact .thunk⟩

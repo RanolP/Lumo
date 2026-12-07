@@ -14,7 +14,7 @@ theorem Val.rename_id : ∀ x : Val, Val.rename (fun i => i) (fun i => i) x = x
   | .tag t => by simp only [Val.rename, Vals.rename, Comp.rename, Comps.rename, Fields.rename, Cases.rename, Clauses.rename, Bindings.rename, upRen_id']
   | .tuple vs => by simp only [Val.rename, Vals.rename, Comp.rename, Comps.rename, Fields.rename, Cases.rename, Clauses.rename, Bindings.rename, upRen_id', Vals.rename_id vs]
   | .thunk b => by simp only [Val.rename, Vals.rename, Comp.rename, Comps.rename, Fields.rename, Cases.rename, Clauses.rename, Bindings.rename, upRen_id', Comp.rename_id b]
-  | .roll w => by simp only [Val.rename, Vals.rename, Comp.rename, Comps.rename, Fields.rename, Cases.rename, Clauses.rename, Bindings.rename, upRen_id', Val.rename_id w]
+  | .roll x t w => by simp only [Val.rename, Vals.rename, Comp.rename, Comps.rename, Fields.rename, Cases.rename, Clauses.rename, Bindings.rename, upRen_id', Val.rename_id w]
   | .unroll w => by simp only [Val.rename, Vals.rename, Comp.rename, Comps.rename, Fields.rename, Cases.rename, Clauses.rename, Bindings.rename, upRen_id', Val.rename_id w]
   | .cap k n t => by simp only [Val.rename, Vals.rename, Comp.rename, Comps.rename, Fields.rename, Cases.rename, Clauses.rename, Bindings.rename, upRen_id']
 theorem Vals.rename_id : ∀ x : List Val, Vals.rename (fun i => i) (fun i => i) x = x

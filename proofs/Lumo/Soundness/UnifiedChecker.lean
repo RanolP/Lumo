@@ -64,7 +64,7 @@ def AVal.erase : AVal → Val
   | .tag n => .tag n
   | .tuple _ vs => .tuple (AVals.erase vs)
   | .thunk _ _ b => .thunk b.erase
-  | .roll _ _ _ v => .roll v.erase
+  | .roll x t _ v => .roll x t v.erase
   | .unroll _ _ _ v => .unroll v.erase
   | .cap l a c _ => .cap l a c
 def AVals.erase : List AVal → List Val

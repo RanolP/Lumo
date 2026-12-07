@@ -7,7 +7,7 @@ def Val.FrameFree : Val → Prop
   | .var _ | .tag _ | .cap _ _ _ => True
   | .tuple vs => Vals.FrameFree vs
   | .thunk c => FrameFree c
-  | .roll v | .unroll v => v.FrameFree
+  | .roll _ _ v | .unroll v => v.FrameFree
 def Vals.FrameFree : List Val → Prop
   | [] => True
   | v :: vs => v.FrameFree ∧ Vals.FrameFree vs

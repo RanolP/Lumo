@@ -17,7 +17,7 @@ inductive ShapeS : VTy → Val → Prop where
   | right : ShapeS b v → ShapeS (.union a b) v
   | thunk : ShapeS (.thunk r) (.thunk c)
   | cap : ShapeS (.cap ref) (.cap l a c)
-  | roll : ShapeS (t.subst x (.mu x t)) v → ShapeS (.mu x t) (.roll v)
+  | roll : ShapeS (t.subst x (.mu x t)) v → ShapeS (.mu x t) (.roll y u v)
 inductive ShapesS : List VTy → List Val → Prop where
   | nil : ShapesS [] []
   | cons : ShapeS t v → ShapesS ts vs → ShapesS (t :: ts) (v :: vs)

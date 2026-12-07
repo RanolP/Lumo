@@ -29,30 +29,30 @@ theorem subV_onlyMu (h : SubV a b) : ∀ x t, OnlyMu x t b → OnlyMu x t a := b
   all_goals grind
 
 theorem val_roll_inv (h : ValTy sig s A Γ Δ v T m) :
-    ∀ w x t, v = .roll w → OnlyMu x t T → ValTy sig s A Γ Δ w (t.subst x (.mu x t)) m := by
-  val_rec (fun s A Γ Δ v T m _ => ∀ w x t, v = .roll w → OnlyMu x t T →
+    ∀ w x t y b, v = .roll y b w → OnlyMu x t T → ValTy sig s A Γ Δ w (t.subst x (.mu x t)) m := by
+  val_rec (fun s A Γ Δ v T m _ => ∀ w x t y b, v = .roll y b w → OnlyMu x t T →
       ValTy sig s A Γ Δ w (t.subst x (.mu x t)) m)
     (fun _ _ _ _ _ _ _ _ _ => True) h
   case vroll =>
-    intros; rename_i hv _ w x t he hm
+    intros; rename_i hv _ w x t y b he hm
     cases he
     rcases hm with ⟨rfl, rfl⟩
     exact hv
   case vsub =>
-    intros; rename_i hv hs wf hmm hm' ih w x t he hm
-    have hw := ih w x t he (subV_onlyMu hs x t hm)
+    intros; rename_i hv hs wf hmm hm' ih w x t y b he hm
+    have hw := ih w x t y b he (subV_onlyMu hs x t hm)
     exact .sub hw .refl (VWF.suffix hmm (ValTy.regular hw)) hmm hm'
   all_goals intros
   all_goals first | trivial | simp_all
 
 theorem shape_mu_inv (h : Shape T v) :
-    ∀ x t, OnlyMu x t T → ∃ w, v = .roll w ∧ Shape (t.subst x (.mu x t)) w := by
+    ∀ x t, OnlyMu x t T → ∃ y u w, v = .roll y u w ∧ Shape (t.subst x (.mu x t)) w := by
   induction h using Shape.rec (motive_2 := fun _ _ _ => True)
   all_goals try trivial
   case roll hv ih =>
     intro x t hm
     rcases hm with ⟨rfl, rfl⟩
-    exact ⟨_, rfl, hv⟩
+    exact ⟨_, _, _, rfl, hv⟩
   case sub hv hs ih =>
     intro x t hm
     exact ih x t (subV_onlyMu hs x t hm)
@@ -94,8 +94,8 @@ theorem normalize_val (h : ValTy sig s A Γ Δ v t m) :
   case refine_7 =>
     rename_i hv wf hwu ih hg hd
     obtain ⟨w, he, ht, hs⟩ := ih hg hd
-    obtain ⟨payload, rfl, hp⟩ := shape_mu_inv hs _ _ ⟨rfl, rfl⟩
-    exact ⟨_, .unroll he, val_roll_inv ht _ _ _ rfl ⟨rfl, rfl⟩, hp⟩
+    obtain ⟨_, _, payload, rfl, hp⟩ := shape_mu_inv hs _ _ ⟨rfl, rfl⟩
+    exact ⟨_, .unroll he, val_roll_inv ht _ _ _ _ _ rfl ⟨rfl, rfl⟩, hp⟩
   case refine_8 =>
     rename_i hv hs wf hmm hm' ih hg hd
     obtain ⟨w, he, ht, hp⟩ := ih hg hd

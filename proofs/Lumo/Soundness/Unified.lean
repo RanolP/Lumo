@@ -204,7 +204,8 @@ inductive Val where
   | tag (name : String)
   | tuple (fields : List Val)
   | thunk (body : Comp)
-  | roll (payload : Val)
+  /- `roll` carries the mu type it builds, from the type ascription (spec :346). -/
+  | roll (x : String) (body : VTy) (payload : Val)
   | unroll (value : Val)
   | cap (boundary : Nat) (slot cap : String)
   deriving Repr, BEq
@@ -244,7 +245,7 @@ def Bindings.names : List Binding → List (String × String)
   | b :: bs => b.names ++ Bindings.names bs
 
 def unrollValue : Val → Val
-  | .roll v => v
+  | .roll _ _ v => v
   | v => .unroll v
 
 mutual
@@ -253,7 +254,7 @@ def Val.rename (ρv ρc : Nat → Nat) : Val → Val
   | .tag t => .tag t
   | .tuple vs => .tuple (Vals.rename ρv ρc vs)
   | .thunk b => .thunk (b.rename ρv ρc)
-  | .roll w => .roll (w.rename ρv ρc)
+  | .roll x t w => .roll x t (w.rename ρv ρc)
   | .unroll w => .unroll (w.rename ρv ρc)
   | .cap k n t => .cap k n t
 def Vals.rename (ρv ρc : Nat → Nat) : List Val → List Val
@@ -312,7 +313,7 @@ def Val.subst (σv : Nat → Val) (σc : Nat → Comp) : Val → Val
   | .tag t => .tag t
   | .tuple vs => .tuple (Vals.subst σv σc vs)
   | .thunk b => .thunk (b.subst σv σc)
-  | .roll w => .roll (w.subst σv σc)
+  | .roll x t w => .roll x t (w.subst σv σc)
   | .unroll w => unrollValue (w.subst σv σc)
   | .cap k n t => .cap k n t
 def Vals.subst (σv : Nat → Val) (σc : Nat → Comp) : List Val → List Val
@@ -362,7 +363,7 @@ def Val.labelAbort (l : Nat) : Val → Val
   | .tag t => .tag t
   | .tuple vs => .tuple (Vals.labelAbort l vs)
   | .thunk b => .thunk (b.labelAbort l)
-  | .roll w => .roll (w.labelAbort l)
+  | .roll x t w => .roll x t (w.labelAbort l)
   | .unroll w => .unroll (w.labelAbort l)
   | .cap k n t => .cap k n t
 def Vals.labelAbort (l : Nat) : List Val → List Val
@@ -412,7 +413,7 @@ def Val.specialize (refs : List CapRef) : Val → Val
   | .tag t => .tag t
   | .tuple vs => .tuple (Vals.specialize refs vs)
   | .thunk b => .thunk (b.specialize refs)
-  | .roll w => .roll (w.specialize refs)
+  | .roll x t w => .roll x (t.specialize refs) (w.specialize refs)
   | .unroll w => .unroll (w.specialize refs)
   | .cap k n t => .cap k n t
 def Vals.specialize (refs : List CapRef) : List Val → List Val
@@ -511,7 +512,8 @@ def Val.labels : Val → List Nat
   | .var _ | .tag _ => []
   | .tuple vs => Vals.labels vs
   | .thunk c => c.labels
-  | .roll v | .unroll v => v.labels
+  | .roll _ t v => t.labels ++ v.labels
+  | .unroll v => v.labels
   | .cap l _ _ => [l]
 def Vals.labels : List Val → List Nat
   | [] => []
@@ -731,7 +733,8 @@ inductive Shape : VTy → Val → Prop where
   | tuple : Shapes ts vs → Shape (.tuple ts) (.tuple vs)
   | thunk : Shape (.thunk r) (.thunk c)
   | cap : Shape (.cap ref) (.cap l a c)
-  | roll : Shape (t.subst x (.mu x t)) v → Shape (.mu x t) (.roll v)
+  /- The annotation is erased at run time (spec :397). -/
+  | roll : Shape (t.subst x (.mu x t)) v → Shape (.mu x t) (.roll y u v)
   | sub : Shape t v → SubV t u → Shape u v
 inductive Shapes : List VTy → List Val → Prop where
   | nil : Shapes [] []
@@ -781,7 +784,7 @@ inductive ValTy (sig : Signature) :
       CompTy sig m (AbortEnv.restrict A m) Γ Δ (Scope.capabilities m) c r m' →
       ValTy sig s A Γ Δ (.thunk c) (.thunk r) m
   | roll : VWF m [] (.mu x t) → ValTy sig s A Γ Δ v (t.subst x (.mu x t)) m →
-      ValTy sig s A Γ Δ (.roll v) (.mu x t) m
+      ValTy sig s A Γ Δ (.roll x t v) (.mu x t) m
   | unroll : ValTy sig s A Γ Δ v (.mu x t) m → VWF m [] (.mu x t) →
       VWF m [] (t.subst x (.mu x t)) →
       ValTy sig s A Γ Δ (.unroll v) (t.subst x (.mu x t)) m
@@ -957,8 +960,8 @@ inductive ValueEval : Val → Val → Prop where
   | tag : ValueEval (.tag t) (.tag t)
   | tuple : ValuesEval vs ws → ValueEval (.tuple vs) (.tuple ws)
   | thunk : ValueEval (.thunk c) (.thunk c)
-  | roll : ValueEval v w → ValueEval (.roll v) (.roll w)
-  | unroll : ValueEval v (.roll w) → ValueEval (.unroll v) w
+  | roll : ValueEval v w → ValueEval (.roll x t v) (.roll x t w)
+  | unroll : ValueEval v (.roll x t w) → ValueEval (.unroll v) w
   | cap : ValueEval (.cap l a c) (.cap l a c)
 inductive ValuesEval : List Val → List Val → Prop where
   | nil : ValuesEval [] []

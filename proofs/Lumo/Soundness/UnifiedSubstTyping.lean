@@ -233,7 +233,7 @@ theorem unrollValue_typed (h : ValTy sig s A Γ Δ u (.mu x t) m) (hw : VWF m []
     (hwu : VWF m [] (t.subst x (.mu x t))) :
     ValTy sig s A Γ Δ (unrollValue u) (t.subst x (.mu x t)) m := by
   cases u with
-  | roll w => exact val_roll_inv h w x t rfl ⟨rfl, rfl⟩
+  | roll y b w => exact val_roll_inv h w x t y b rfl ⟨rfl, rfl⟩
   | _ => exact .unroll h hw hwu
 
 theorem Fields.fst_subst (σv : Nat → Val) (σc : Nat → Comp) (fs : List (String × Comp)) :

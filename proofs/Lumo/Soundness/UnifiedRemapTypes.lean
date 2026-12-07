@@ -48,7 +48,7 @@ def Val.remap (g : CapRef → CapRef) (f : Nat → Nat) : Val → Val
   | .tag t => .tag t
   | .tuple vs => .tuple (Vals.remap g f vs)
   | .thunk b => .thunk (b.remap g f)
-  | .roll w => .roll (w.remap g f)
+  | .roll x t w => .roll x (t.remap g) (w.remap g f)
   | .unroll w => .unroll (w.remap g f)
   | .cap k n t => .cap (f k) n t
 def Vals.remap (g : CapRef → CapRef) (f : Nat → Nat) : List Val → List Val

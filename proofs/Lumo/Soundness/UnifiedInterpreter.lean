@@ -12,7 +12,7 @@ namespace Lumo.Soundness.Unified
 mutual
 def Val.normal : Val → Bool
   | .tuple vs => Vals.normal vs
-  | .roll v => v.normal
+  | .roll _ _ v => v.normal
   | .unroll _ => false
   | _ => true
 def Vals.normal : List Val → Bool
@@ -23,9 +23,9 @@ end
 mutual
 def Val.eval? : Val → Option Val
   | .tuple vs => (Vals.eval? vs).map .tuple
-  | .roll v => (v.eval?).map .roll
+  | .roll x t v => (v.eval?).map (.roll x t)
   | .unroll v => match v.eval? with
-    | some (.roll w) => some w
+    | some (.roll _ _ w) => some w
     | _ => none
   | v => some v
 def Vals.eval? : List Val → Option (List Val)
@@ -44,7 +44,7 @@ theorem Val.eval?_sound : ∀ {v w : Val}, v.eval? = some w → ValueEval v w
     obtain ⟨ws, h1, rfl⟩ := h
     exact .tuple (Vals.eval?_sound h1)
   | .thunk _, _, h => by simp [Val.eval?] at h; subst h; exact .thunk
-  | .roll v, _, h => by
+  | .roll _ _ v, _, h => by
     simp [Val.eval?] at h
     obtain ⟨w, h1, rfl⟩ := h
     exact .roll (Val.eval?_sound h1)
@@ -89,7 +89,7 @@ theorem Val.eval_normal : ∀ {v : Val}, v.normal = true → v.eval? = some v
     simp only [Val.normal] at h
     simp [Val.eval?, Vals.eval_normal h]
   | .thunk _, _ => rfl
-  | .roll v, h => by
+  | .roll _ _ v, h => by
     simp only [Val.normal] at h
     simp [Val.eval?, Val.eval_normal h]
   | .unroll _, h => by simp [Val.normal] at h
@@ -152,9 +152,9 @@ theorem matchPat_sound : ∀ {p : Pat} {v : Val} {xs : List Val}, matchPat p v =
     simp [matchPat] at h; obtain ⟨rfl, rfl⟩ := h; exact .tag
   | .capture, v, xs, h => by simp [matchPat] at h; subst h; exact .capture
   | .tuple ps, .tuple vs, xs, h => by simp only [matchPat] at h; exact .tuple (matchFields_sound h)
-  | .tag _, .var _, _, h | .tag _, .tuple _, _, h | .tag _, .thunk _, _, h | .tag _, .roll _, _, h
+  | .tag _, .var _, _, h | .tag _, .tuple _, _, h | .tag _, .thunk _, _, h | .tag _, .roll _ _ _, _, h
   | .tag _, .unroll _, _, h | .tag _, .cap _ _ _, _, h => by simp [matchPat] at h
-  | .tuple _, .var _, _, h | .tuple _, .tag _, _, h | .tuple _, .thunk _, _, h | .tuple _, .roll _, _, h
+  | .tuple _, .var _, _, h | .tuple _, .tag _, _, h | .tuple _, .thunk _, _, h | .tuple _, .roll _ _ _, _, h
   | .tuple _, .unroll _, _, h | .tuple _, .cap _ _ _, _, h => by simp [matchPat] at h
 theorem matchFields_sound : ∀ {ps : List Pat} {vs xs : List Val}, matchFields ps vs = some xs → MatchFields ps vs xs
   | [], [], xs, h => by simp [matchFields] at h; subst h; exact .nil
@@ -326,7 +326,7 @@ theorem capRefs?_sound : ∀ {vs : List Val} {refs}, capRefs? vs = some refs →
     obtain ⟨refs, h, rfl⟩ := h
     exact .cons (capRefs?_sound h)
   | .var _ :: _, _, h | .tag _ :: _, _, h | .tuple _ :: _, _, h | .thunk _ :: _, _, h
-  | .roll _ :: _, _, h | .unroll _ :: _, _, h => by simp [capRefs?] at h
+  | .roll _ _ _ :: _, _, h | .unroll _ :: _, _, h => by simp [capRefs?] at h
 
 theorem ready?_sound : ∀ {bs : List Binding} {cs}, ready? l bs = some cs → Ready l bs cs
   | [], _, h => by simp [ready?] at h; subst h; exact .nil
