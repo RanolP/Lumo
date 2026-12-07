@@ -864,6 +864,9 @@ inductive CompTy (sig : Signature) :
   | globalBot : f ∈ sig.functions → ValsTy sig s A Γ Δ caps ts m →
       ts.length = f.capabilities.length → (∀ t ∈ ts, t = .bot_v ∨ ∃ c, t = .cap c) → .bot_v ∈ ts →
       CompTy sig s A Γ Δ es (.global f.name caps) .bot_c []
+  /- A computation of type `bot_c` returns nothing that could escape, so it is global, like
+  plain data (spec :180, :238). -/
+  | botGlobal : CompTy sig s A Γ Δ es c .bot_c m → CompTy sig s A Γ Δ es c .bot_c []
 inductive ValsTy (sig : Signature) :
     Scope → AbortEnv → ValueContext → ComputationContext → List Val → List VTy → Scope → Prop where
   | nil : ValsTy sig s A Γ Δ [] [] []

@@ -121,7 +121,7 @@ theorem okC_complete_all (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → �
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain
     ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler
-    ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot
+    ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot
     ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm h
   case vvar =>
     intro Γ i t m s A Δ hi hm hw _
@@ -321,6 +321,10 @@ theorem okC_complete_all (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → �
   case ceff =>
     intro s A Γ Δ es c r m fs _ hinc ih ff es' hes
     exact ih ff es' (fun x h => hes x (hinc x h))
+  case cbot =>
+    intro s A Γ Δ es c m _ ih ff es' hes
+    obtain ⟨a, he, hok, hwa⟩ := ih ff es' hes
+    exact ⟨a, he, hok, hwa.bot⟩
   case cplain =>
     intro s A Γ Δ es c t m _ hp ih ff es' hes
     obtain ⟨a, he, hok, hwa⟩ := ih ff es' hes

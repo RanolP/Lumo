@@ -808,6 +808,7 @@ theorem CompTy.ren : CompTy sig s A Γ Δ es c r m → FrameFree c → RenOK f �
       (h.reloc.suf hm')
   | .effects hc he, ff, h => .effects (CompTy.ren hc ff h) he
   | .plain hc hp, ff, h => by rw [h.reloc.nil]; exact .plain (CompTy.ren hc ff h) hp
+  | .botGlobal hc, ff, h => by rw [h.reloc.nil]; exact .botGlobal (CompTy.ren hc ff h)
   | .performBot hv hvs, ff, h => by
     rw [h.reloc.nil]; exact .performBot (ValTy.ren hv ff.1 h) (ValsTy.ren hvs ff.2 h)
   | .globalBot hf hv hl ht hb, ff, h => by

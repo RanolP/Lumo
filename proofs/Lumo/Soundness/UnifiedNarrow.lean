@@ -96,6 +96,7 @@ theorem CompTy.narrow : CompTy sig s A Γ Δ es c r m → Narrow Γ Γ' → Comp
   | .plain hc hp, h => .plain (CompTy.narrow hc h) hp
   | .performBot hv hvs, h => .performBot (ValTy.narrow hv h) (ValsTy.narrow hvs h)
   | .globalBot hf hv hl ht hb, h => .globalBot hf (ValsTy.narrow hv h) hl ht hb
+  | .botGlobal hc, h => .botGlobal (CompTy.narrow hc h)
 theorem CompsTy.narrow : CompsTy sig s A Γ Δ cs rs m → Narrow Γ Γ' → CompsTy sig s A Γ' Δ cs rs m
   | .nil, _ => .nil
   | .cons hc hs hm, h => .cons (CompTy.narrow hc h) (CompsTy.narrow hs h) hm

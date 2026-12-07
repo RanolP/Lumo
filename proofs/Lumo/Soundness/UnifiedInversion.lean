@@ -97,32 +97,25 @@ theorem subC_shape (h : SubC a b) : SubCShape a b := by
   case bundle h _ => exact ⟨_, rfl, h⟩
   case handler h => exact ⟨_, rfl, h⟩
 
-/- A computation returning plain data, which is global (spec :180). -/
-def CTy.plainRet : CTy → Bool
+/- A computation that returns nothing local: it returns plain data (spec :180), or never
+returns (`bot_c`). Either is global. -/
+def CTy.global : CTy → Bool
   | .ret t => t.plain
-  | _ => false
-
-/- A head of type `q` widens to `r` through plain data, which is global: `q` returns plain
-data, or never returns, and `r` returns. -/
-def CTy.plainVia (q r : CTy) : Bool :=
-  match r with
-  | .ret _ => (match q with
-    | .ret a => a.plain
-    | .bot_c => true
-    | _ => false)
+  | .bot_c => true
   | _ => false
 
 /- A head type and locality reach the judged ones by subtyping and widening the locality,
-and then the judged type is formed in the judged locality. Plain data reaches every
+and then the judged type is formed in the judged locality. A global head reaches every
 locality. -/
 def Widen (s : Scope) (q : CTy) (mq : Scope) (r : CTy) (m : Scope) : Prop :=
-  (q = r ∧ (mq = m ∨ (q.plainRet = true ∧ m = []))) ∨
-  (SubC q r ∧ CWF m [] r ∧ (mq <:+ m ∨ q.plainVia r = true) ∧ m <:+ s)
+  (q = r ∧ (mq = m ∨ (q.global = true ∧ m = []))) ∨
+  (SubC q r ∧ CWF m [] r ∧ (mq <:+ m ∨ q.global = true) ∧ m <:+ s)
 
-theorem CompTy.toGlobal (hc : CompTy sig s A Γ Δ es c q mq) (hq : q.plainRet = true) :
+theorem CompTy.toGlobal (hc : CompTy sig s A Γ Δ es c q mq) (hq : q.global = true) :
     CompTy sig s A Γ Δ es c q [] := by
-  cases q <;> simp only [CTy.plainRet, Bool.false_eq_true] at hq
-  exact .plain hc hq
+  cases q <;> simp only [CTy.global, Bool.false_eq_true] at hq
+  · exact .plain hc hq
+  · exact .botGlobal hc
 
 theorem Widen.cast (h : Widen s q mq r m) (hc : CompTy sig s A Γ Δ es c q mq) :
     CompTy sig s A Γ Δ es c r m := by
@@ -130,32 +123,27 @@ theorem Widen.cast (h : Widen s q mq r m) (hc : CompTy sig s A Γ Δ es c q mq) 
   · exact hc
   · exact hc.toGlobal hq
   · exact .sub hc hs hw hmm hm
-  · cases r <;> simp only [CTy.plainVia, Bool.false_eq_true] at hq
-    cases q <;> simp only [Bool.false_eq_true] at hq
-    · have hp := hq
-      exact .sub (.plain hc hp) hs hw List.nil_suffix hm
-    · have hc' := CompTy.sub hc .bot_c (.ret .bot_v) (List.suffix_refl _) hc.locality
-      exact .sub (.plain hc' rfl) (.ret .bot_v) hw List.nil_suffix hm
+  · exact .sub (hc.toGlobal hq) hs hw List.nil_suffix hm
 
 theorem Widen.sub (h : Widen s q mq r m) : SubC q r := by
   rcases h with ⟨rfl, -⟩ | ⟨hs, _⟩
   · exact .refl
   · exact hs
 
-theorem Widen.reach (h : Widen s q mq r m) : mq <:+ m ∨ q.plainVia r = true := by
+theorem Widen.reach (h : Widen s q mq r m) : mq <:+ m ∨ q.global = true := by
   rcases h with ⟨rfl, rfl | ⟨hq, -⟩⟩ | ⟨_, _, hmm, _⟩
   · exact .inl (List.suffix_refl _)
-  · right; cases q <;> simp_all [CTy.plainRet, CTy.plainVia]
+  · exact .inr hq
   · exact hmm
 
-theorem Widen.loc (h : Widen s q mq r m) (hq : q.plainVia r = false) : mq <:+ m := by
+theorem Widen.loc (h : Widen s q mq r m) (hq : q.global = false) : mq <:+ m := by
   rcases h.reach with h | h
   · exact h
   · simp [hq] at h
 
 /- Plain data reaches the global locality. -/
 theorem Widen.plain (h : Widen s q mq (.ret t) m) (hp : t.plain = true) : Widen s q mq (.ret t) [] := by
-  have hpr : CTy.plainRet (.ret t) = true := hp
+  have hpr : CTy.global (.ret t) = true := hp
   rcases h with ⟨rfl, -⟩ | ⟨hs, hw, -, -⟩
   · exact .inl ⟨rfl, .inr ⟨hpr, rfl⟩⟩
   · cases hw with
@@ -165,18 +153,18 @@ theorem Widen.plain (h : Widen s q mq (.ret t) m) (hp : t.plain = true) : Widen 
       · rfl
       · exact hp0
 
-/- Widening through plain data survives a larger target. -/
-theorem CTy.plainVia_sub {q r t : CTy} (h : q.plainVia r = true) (hs : SubC r t) : q.plainVia t = true := by
-  cases r <;> simp only [CTy.plainVia, Bool.false_eq_true] at h
-  obtain ⟨y, rfl, _⟩ := subC_shape hs
-  exact h
+/- A never-returning computation reaches the global locality. -/
+theorem Widen.bot (h : Widen s q mq .bot_c m) : Widen s q mq .bot_c [] := by
+  have hq := SubC.bot_inv h.sub
+  subst hq
+  exact .inl ⟨rfl, .inr ⟨rfl, rfl⟩⟩
 
 theorem Widen.up (h : Widen s q mq r m) (hm : m <:+ m') (hs : m' <:+ s) (hw : CWF m' [] r) :
     Widen s q mq r m' := .inr ⟨h.sub, hw, h.reach.imp (·.trans hm) id, hs⟩
 
 theorem Widen.trans_sub (h : Widen s q mq r m) (hs : SubC r t) (hw : CWF m' [] t) (hmm : m <:+ m')
     (hm' : m' <:+ s) : Widen s q mq t m' :=
-  .inr ⟨.trans h.sub hs, hw, h.reach.imp (·.trans hmm) (CTy.plainVia_sub · hs), hm'⟩
+  .inr ⟨.trans h.sub hs, hw, h.reach.imp (·.trans hmm) id, hm'⟩
 
 def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ : ComputationContext)
     (es : EffectSet) : Comp → CTy → Scope → Prop
@@ -349,6 +337,10 @@ theorem expose (h : CompTy sig s A Γ Δ es c r m) : Exposed sig s A Γ Δ es c 
     intros; rename_i he ih
     obtain ⟨q, mq, hq, hw0⟩ := ih
     exact ⟨q, mq, head_effects hq he, hw0⟩
+  case cbot =>
+    intros; rename_i ih
+    obtain ⟨q, mq, hq, hw0⟩ := ih
+    exact ⟨q, mq, hq, hw0.bot⟩
 
 theorem ret_inv (h : CompTy sig s A Γ Δ es (.ret v) (.ret t) m) : ValTy sig s A Γ Δ v t m := by
   obtain ⟨q, mq, ⟨t0, rfl, hv⟩, hw⟩ := expose h

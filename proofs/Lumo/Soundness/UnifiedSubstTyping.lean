@@ -386,6 +386,7 @@ theorem CompTy.subst : CompTy sig s A Γ Δ es c r m → FrameFree c → SubOK s
   | .plain hc hp, ff, h => .plain (CompTy.subst hc ff h) hp
   | .performBot hv hvs, ff, h => .performBot (ValTy.subst hv ff.1 h) (ValsTy.subst hvs ff.2 h)
   | .globalBot hf hv hl ht hb, ff, h => .globalBot hf (ValsTy.subst hv ff h) hl ht hb
+  | .botGlobal hc, ff, h => .botGlobal (CompTy.subst hc ff h)
 theorem CompsTy.subst : CompsTy sig s A Γ Δ cs rs m → Comps.FrameFree cs →
     SubOK sig σv σc s A Γ Δ Γ' Δ' → CompsTy sig s A Γ' Δ' (Comps.subst σv σc cs) rs m
   | .nil, _, _ => .nil

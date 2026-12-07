@@ -179,8 +179,8 @@ def wideV (s : Scope) (q : VTy) (mq : Scope) (t : VTy) (m : Scope) : Bool :=
 
 /-- The head type and locality reach the expected ones: equal, or widened to a formed one. -/
 def wideC (s : Scope) (q : CTy) (mq : Scope) (r : CTy) (m : Scope) : Bool :=
-  decide (q = r) && (decide (mq = m) || q.plainRet && decide (m = [])) ||
-  (subC q r && cwf m [] r && (decide (mq <:+ m) || q.plainVia r) && decide (m <:+ s))
+  decide (q = r) && (decide (mq = m) || q.global && decide (m = [])) ||
+  (subC q r && cwf m [] r && (decide (mq <:+ m) || q.global) && decide (m <:+ s))
 
 theorem wideC_iff : wideC s q mq r m = true ↔ Widen s q mq r m := by
   simp [wideC, Widen, subC_iff_SubC, cwf_iff, and_assoc]

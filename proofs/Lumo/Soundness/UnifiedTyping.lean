@@ -57,6 +57,7 @@ theorem CompTy.stable (l : Nat) : CompTy sig s A Γ Δ es c r m → Comp.labelAb
   | .plain h _ => CompTy.stable l h
   | .performBot h hv => by simp only [Comp.labelAbort, ValTy.stable l h, ValsTy.stable l hv]
   | .globalBot _ hv _ _ _ => by simp only [Comp.labelAbort, ValsTy.stable l hv]
+  | .botGlobal h => CompTy.stable l h
 theorem CompsTy.stable (l : Nat) : CompsTy sig s A Γ Δ cs rs m → Comps.labelAbort l cs = cs
   | .nil => rfl
   | .cons h hs _ => by simp only [Comps.labelAbort, CompTy.stable l h, CompsTy.stable l hs]

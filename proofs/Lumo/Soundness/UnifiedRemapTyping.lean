@@ -360,6 +360,7 @@ theorem CompTy.remap : CompTy sig s A Γ Δ es c r m → FrameFree c → CapOK g
       (Scope.remap_suffix hm')
   | .effects hc he, ff, hk => .effects (CompTy.remap hc ff hk) (Included.map' g he)
   | .plain hc hp, ff, hk => .plain (CompTy.remap hc ff hk) (by rw [VTy.plain_remap]; exact hp)
+  | .botGlobal hc, ff, hk => .botGlobal (CompTy.remap hc ff hk)
   | .performBot hv hvs, ff, hk => .performBot (ValTy.remap hv ff.1 hk) (ValsTy.remap hvs ff.2 hk)
   | .globalBot hf hv hl ht hb, ff, hk => by
     have hv' := ValsTy.remap hv ff hk
