@@ -17,12 +17,11 @@ def log : Comp := .perform (.cap 0 "log" "Log") "log" []
 def thunkEscape : Comp := .fn [] [] [unitResult] (.ret (.thunk (.var 0)))
 def effectOuter : Comp := .fn [] [] [unitResult] (.fn [] [] [] (.var 0))
 
-/- A computation parameter cannot escape its call inside a capture-free thunk. -/
-theorem thunk_escape_rejected (s : Scope) (es : EffectSet) :
-    ¬ CompTy signature s [] [] [] es thunkEscape
-      (.fn [] [] [unitResult] (.ret (.thunk [] unitResult))) := by
+/- A computation parameter cannot escape its call inside a thunk, at any type and locality. -/
+theorem thunk_escape_rejected (s : Scope) (es : EffectSet) (r : CTy) (m : Scope) :
+    ¬ CompTy signature s [] [] [] es thunkEscape r m := by
   intro h
-  exact closed_thunk_fn_absurd h unitResult rfl rfl
+  exact thunk_param_escape_absurd h unitResult rfl
 
 /- The requirement discipline rejects a Log requirement for a return parameter.
 The locality kernel deliberately checks named perform independently of es. -/
@@ -32,9 +31,9 @@ theorem effect_argument_requirement_rejected :
   exact List.not_mem_nil (h logRef (by simp))
 
 theorem named_perform_locally_typed :
-    CompTy signature logScope [] [] [] [] log unitResult := by
+    CompTy signature logScope [] [] [] [] log unitResult logScope := by
   apply CompTy.perform (ref := logRef) (o := logOperation)
-  · exact .cap (by simp [logScope, logRef])
+  · exact .cap (by simp [logScope, logRef]) (List.suffix_refl _)
   · exact ⟨⟨"Log", [logOperation]⟩, by simp [signature], rfl, by simp, rfl⟩
   · exact .nil
   · exact .tuple .nil

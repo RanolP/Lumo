@@ -42,7 +42,7 @@ theorem runtimeOK_step (hp : p.WellTyped) (hs : Step p s allocated c c') (hok : 
   | letReturn => exact frameFree_runtimeOK _ (instantiate_frameFree hok.2 ⟨hok.1, trivial⟩ trivial)
   | forceThunk => exact frameFree_runtimeOK _ hok
   | beta =>
-    exact frameFree_runtimeOK _ (instantiate_frameFree ((Comp.frameFree_scopeSubst _ _).mpr hok.1) hok.2.1 hok.2.2)
+    exact frameFree_runtimeOK _ (instantiate_frameFree hok.1 hok.2.1 hok.2.2)
   | global hd =>
     exact frameFree_runtimeOK _ ((Comp.frameFree_specialize _ _).mpr (hp.2 _ hd).1)
   | globalValues he => exact valuesEval_frameFree he hok
@@ -69,42 +69,42 @@ theorem runtimeOK_step (hp : p.WellTyped) (hs : Step p s allocated c c') (hok : 
     exact rep _ (ih hc)
 
 theorem preservation_typing (hp : p.WellTyped) (hs : Step p s allocated c c') :
-    ∀ A es r, CompTy p.signature s A [] [] es c r → RuntimeOK c → RunInv s A es →
-      Included (Scope.labels s) allocated → CompTy p.signature s A [] [] es c' r := by
+    ∀ A es r m, CompTy p.signature s A [] [] es c r m → RuntimeOK c → RunInv s A es →
+      Included (Scope.labels s) allocated → CompTy p.signature s A [] [] es c' r m := by
   induction hs with
-  | letReturn => intro A es r h hok _ _; exact preserve_letReturn hp h hok
-  | forceThunk => intro A es r h hok hinv _; exact preserve_forceThunk hp h hok hinv
-  | beta => intro A es r h hok _ _; exact preserve_beta hp h hok
-  | global hd hr hc => intro A es r h _ _ _; exact preserve_global hp h hd hr hc
-  | globalValues he => intro A es r h _ _ _; exact preserve_globalValues hp h he
-  | bundleApp hm => intro A es r h _ _ _; exact preserve_bundleApp hp h hm
+  | letReturn => intro A es r m h hok hinv _; exact preserve_letReturn hp h hok hinv
+  | forceThunk => intro A es r m h hok hinv _; exact preserve_forceThunk hp h hok hinv
+  | beta => intro A es r m h hok hinv _; exact preserve_beta hp h hok hinv
+  | global hd hr hc => intro A es r m h _ _ _; exact preserve_global hp h hd hr hc
+  | globalValues he => intro A es r m h _ _ _; exact preserve_globalValues hp h he
+  | bundleApp hm => intro A es r m h _ _ _; exact preserve_bundleApp hp h hm
   | matchCase he hbs _ _ hmatch =>
-    intro A es r h hok _ _
+    intro A es r m h hok hinv _
     subst hbs
-    exact preserve_matchCase hp h hok he (List.mem_append_right _ List.mem_cons_self) hmatch
-  | dup => intro A es r h hok _ _; exact preserve_dup hp h hok
-  | drop => intro A es r h _ _ _; exact preserve_drop hp h
-  | forceValue he => intro A es r h _ _ _; exact preserve_forceValue hp h he
-  | matchValue he => intro A es r h _ _ _; exact preserve_matchValue hp h he
-  | destructure _ hls hfr hr => intro A es r h hok hinv _; exact preserve_destructure hp h hok hinv hls hfr hr
-  | perform he hm => intro A es r h hok _ _; exact preserve_perform hp h hok he hm
-  | performValue he => intro A es r h _ _ _; exact preserve_performValue hp h he
-  | withReturn => intro A es r h hok _ _; exact preserve_withReturn hp h hok
-  | abort he => intro A es r h hok _ _; exact preserve_abort hp h hok he
+    exact preserve_matchCase hp h hok hinv he (List.mem_append_right _ List.mem_cons_self) hmatch
+  | dup => intro A es r m h hok hinv _; exact preserve_dup hp h hok hinv
+  | drop => intro A es r m h _ _ _; exact preserve_drop hp h
+  | forceValue he => intro A es r m h _ _ _; exact preserve_forceValue hp h he
+  | matchValue he => intro A es r m h _ _ _; exact preserve_matchValue hp h he
+  | destructure _ hls hfr hr => intro A es r m h hok hinv _; exact preserve_destructure hp h hok hinv hls hfr hr
+  | perform he hm => intro A es r m h hok hinv _; exact preserve_perform hp h hok he hm hinv
+  | performValue he => intro A es r m h _ _ _; exact preserve_performValue hp h he
+  | withReturn => intro A es r m h _ _ _; exact preserve_withReturn hp h
+  | abort he => intro A es r m h _ _ _; exact preserve_abort hp h
   | @context e s c allocated c' he hs ih =>
-    intro A es r h hok hinv halloc
+    intro A es r m h hok hinv halloc
     obtain ⟨hcok, _⟩ := context_runtimeOK_inv he (step_notHandler hs) hok
-    obtain ⟨B, fs, q, hc, _, _, _, _, hbd, hinvB, replace⟩ := focus_typing h (e := e)
-    refine replace _ (ih B fs q hc hcok (hinvB hinv) ?_)
+    obtain ⟨B, fs, q, mq, hc, _, _, _, _, hbd, hinvB, replace⟩ := focus_typing h (e := e)
+    refine replace _ (ih B fs q mq hc hcok (hinvB hinv) ?_)
     intro k hk
     rcases List.mem_append.mp (hbd k hk) with hk | hk
     · exact List.mem_append_left _ (context_boundaries_labels e c k hk)
     · exact List.mem_append_right _ (halloc k hk)
 
 theorem preservation (hp : p.WellTyped)
-    (h : CompTy p.signature [] [] [] [] [] c r) (hok : RuntimeOK c) (hs : Step p [] [] c c') :
-    CompTy p.signature [] [] [] [] [] c' r ∧ RuntimeOK c' :=
-  ⟨preservation_typing hp hs [] [] r h hok ⟨fun _ => by simp, fun _ _ h => by cases h⟩
+    (h : CompTy p.signature [] [] [] [] [] c r m) (hok : RuntimeOK c) (hs : Step p [] [] c c') :
+    CompTy p.signature [] [] [] [] [] c' r m ∧ RuntimeOK c' :=
+  ⟨preservation_typing hp hs [] [] r m h hok ⟨fun _ => by simp, fun _ _ _ h => by cases h⟩
     (fun _ h => by simp [Scope.labels] at h), runtimeOK_step hp hs hok⟩
 
 end Lumo.Soundness.Unified
@@ -119,8 +119,8 @@ inductive Steps (p : Program) : Comp → Comp → Prop where
 /- Every computation reachable from a well-typed closed run-time computation keeps its type
 and run-time invariant. -/
 theorem steps_preservation (hp : p.WellTyped) (hs : Steps p c c')
-    (h : CompTy p.signature [] [] [] [] [] c r) (hok : RuntimeOK c) :
-    CompTy p.signature [] [] [] [] [] c' r ∧ RuntimeOK c' := by
+    (h : CompTy p.signature [] [] [] [] [] c r m) (hok : RuntimeOK c) :
+    CompTy p.signature [] [] [] [] [] c' r m ∧ RuntimeOK c' := by
   induction hs with
   | refl => exact ⟨h, hok⟩
   | step hs _ ih =>
@@ -128,7 +128,7 @@ theorem steps_preservation (hp : p.WellTyped) (hs : Steps p c c')
     exact ih h' hok'
 
 /- Type safety: a well-typed closed program never gets stuck. -/
-theorem type_safety (hp : p.WellTyped) (h : CompTy p.signature [] [] [] [] [] c r) (hok : RuntimeOK c)
+theorem type_safety (hp : p.WellTyped) (h : CompTy p.signature [] [] [] [] [] c r m) (hok : RuntimeOK c)
     (hs : Steps p c c') : Terminal c' ∨ ∃ c'', Step p [] [] c' c'' := by
   obtain ⟨h', hok'⟩ := steps_preservation hp hs h hok
   exact progress hp h' hok'

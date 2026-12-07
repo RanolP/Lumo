@@ -271,7 +271,7 @@ def step? (p : Program) (s : Scope) (al : List Nat) : Comp → Option Comp
   | .force v => if v.normal then none else (v.eval?).map .force
   | .app (.fn _ ts rs b) vs cs =>
     if vs.length = ts.length ∧ cs.length = rs.length then
-      some (instantiate (b.scopeSubst (openCall s)) vs cs)
+      some (instantiate b vs cs)
     else none
   | .app c vs cs => (step? p s ((Comp.app c vs cs).labels ++ al) c).map (.app · vs cs)
   | .global n caps =>
@@ -762,7 +762,7 @@ theorem step?_iff : (∃ c', Step p s al c c') ↔ step? p s al c ≠ none := by
 
 /-- On a well-typed term, `step?` returns the result of every `Step`, except that a `with`
 block may be given a different fresh boundary label. -/
-theorem step?_agrees (hp : p.WellTyped) (ht : CompTy p.signature s0 A Γ Δ es c r) (hs : Step p s al c c') :
+theorem step?_agrees (hp : p.WellTyped) (ht : CompTy p.signature s0 A Γ Δ es c r m) (hs : Step p s al c c') :
     ∃ c'', step? p s al c = some c'' ∧ (c'' = c' ∨ ∃ e bs b l1 l2 cs1 cs2, Active e ∧
       c = e.plug (.withE bs b) ∧ Ready l1 bs cs1 ∧ Ready l2 bs cs2 ∧
       c'' = e.plug (destructured l1 bs cs1 b) ∧ c' = e.plug (destructured l2 bs cs2 b)) := by
@@ -788,7 +788,7 @@ theorem run_steps : ∀ n c, Steps p c (run p n c)
 
 /-- When `run` stops before its fuel runs out on a well-typed closed program, it has
 reached a terminal computation. -/
-theorem run_terminal (hp : p.WellTyped) (ht : CompTy p.signature [] [] [] [] [] c (.ret t)) (hok : RuntimeOK c)
+theorem run_terminal (hp : p.WellTyped) (ht : CompTy p.signature [] [] [] [] [] c (.ret t) m) (hok : RuntimeOK c)
     (hstop : step? p [] [] (run p n c) = none) : Terminal (run p n c) := by
   rcases type_safety hp ht hok (run_steps n c) with h | ⟨c'', hs⟩
   · exact h

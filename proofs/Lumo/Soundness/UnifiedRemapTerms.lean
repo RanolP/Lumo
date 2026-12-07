@@ -122,27 +122,27 @@ end
 section
 variable (refs : List CapRef)
 mutual
-theorem VTy.specialize_eq : ∀ x : VTy, VTy.specialize refs x = VTy.remap (specializeRef refs) (fun k => k) x
+theorem VTy.specialize_eq : ∀ x : VTy, VTy.specialize refs x = VTy.remap (specializeRef refs) x
   | .tag t => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq]
   | .tuple ts => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, VTys.specialize_eq ts]
   | .union a b => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, VTy.specialize_eq a, VTy.specialize_eq b]
   | .never => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq]
   | .var x => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq]
   | .mu x t => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, VTy.specialize_eq t]
-  | .thunk s r => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, CTy.specialize_eq r]
+  | .thunk r => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, CTy.specialize_eq r]
   | .cap c => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq]
-theorem VTys.specialize_eq : ∀ x : List VTy, VTys.specialize refs x = VTys.remap (specializeRef refs) (fun k => k) x
+theorem VTys.specialize_eq : ∀ x : List VTy, VTys.specialize refs x = VTys.remap (specializeRef refs) x
   | [] => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq]
   | t :: ts => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, VTy.specialize_eq t, VTys.specialize_eq ts]
-theorem CTy.specialize_eq : ∀ x : CTy, CTy.specialize refs x = CTy.remap (specializeRef refs) (fun k => k) x
+theorem CTy.specialize_eq : ∀ x : CTy, CTy.specialize refs x = CTy.remap (specializeRef refs) x
   | .ret t => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, VTy.specialize_eq t]
   | .fn es vs cs r => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, VTys.specialize_eq vs, CTys.specialize_eq cs, CTy.specialize_eq r]
   | .bundle fs => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, TypeFields.specialize_eq fs]
   | .handler r caps => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, VTy.specialize_eq r]
-theorem CTys.specialize_eq : ∀ x : List CTy, CTys.specialize refs x = CTys.remap (specializeRef refs) (fun k => k) x
+theorem CTys.specialize_eq : ∀ x : List CTy, CTys.specialize refs x = CTys.remap (specializeRef refs) x
   | [] => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq]
   | r :: rs => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, CTy.specialize_eq r, CTys.specialize_eq rs]
-theorem TypeFields.specialize_eq : ∀ x : List (String × CTy), TypeFields.specialize refs x = TypeFields.remap (specializeRef refs) (fun k => k) x
+theorem TypeFields.specialize_eq : ∀ x : List (String × CTy), TypeFields.specialize refs x = TypeFields.remap (specializeRef refs) x
   | [] => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq]
   | (t, r) :: fs => by simp only [VTy.specialize, VTys.specialize, CTy.specialize, CTys.specialize, TypeFields.specialize, VTy.remap, VTys.remap, CTy.remap, CTys.remap, TypeFields.remap, Scope.remap, specializeResource_eq, CTy.specialize_eq r, TypeFields.specialize_eq fs]
 end

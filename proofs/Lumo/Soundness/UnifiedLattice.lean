@@ -27,8 +27,8 @@ def meetV : VTy → VTy → VTy
   | .tuple as, .tuple bs => match meetVs as bs with
     | some ms => .tuple ms
     | none => .never
-  | .thunk c r, .thunk d q => match meetC r q with
-    | some m => if cwf (inter c d) [] m then .thunk (inter c d) m else .never
+  | .thunk r, .thunk q => match meetC r q with
+    | some m => .thunk m
     | none => .never
   | a, b => if a = b then a else .never
   termination_by a b => a.size + b.size
@@ -161,11 +161,9 @@ theorem lattice_bounds :
   · intro as bs ms h ih; rw [meetV]; simp only [h]
     exact ⟨.tuple (ih ms h).1, .tuple (ih ms h).2⟩
   · intro as bs h _; rw [meetV]; simp only [h]; exact ⟨.never, .never⟩
-  · intro c r d q m h hw ih; rw [meetV]; simp only [h, hw, ↓reduceIte]
-    exact ⟨.thunk (inter_incl c d).1 (ih m h).1, .thunk (inter_incl c d).2 (ih m h).2⟩
-  · intro c r d q m h hw _; rw [meetV]; simp only [h, hw, ↓reduceIte, Bool.false_eq_true]
-    exact ⟨.never, .never⟩
-  · intro c r d q h _; rw [meetV]; simp only [h]; exact ⟨.never, .never⟩
+  · intro r q m h ih; rw [meetV]; simp only [h]
+    exact ⟨.thunk (ih m h).1, .thunk (ih m h).2⟩
+  · intro r q h _; rw [meetV]; simp only [h]; exact ⟨.never, .never⟩
   · intro b _ _ _ _ _; rw [meetV] <;> try assumption
     simp only [↓reduceIte]; exact ⟨.refl, .refl⟩
   · intro a b _ _ _ _ _ hne; rw [meetV] <;> try assumption

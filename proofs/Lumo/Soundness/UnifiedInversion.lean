@@ -94,187 +94,255 @@ theorem subC_shape (h : SubC a b) : SubCShape a b := by
   case bundle h _ => exact ⟨_, rfl, h⟩
   case handler h => exact ⟨_, rfl, h⟩
 
-/- A head type reaches the judged type by subtyping, and then the judged type is formed. -/
-def Widen (s : Scope) (q r : CTy) : Prop := q = r ∨ (SubC q r ∧ CWF s [] r)
+/- A computation returning plain data, which is global (spec :180). -/
+def CTy.plainRet : CTy → Bool
+  | .ret t => t.plain
+  | _ => false
 
-theorem Widen.cast (h : Widen s q r) (hc : CompTy sig s A Γ Δ es c q) : CompTy sig s A Γ Δ es c r := by
-  rcases h with rfl | ⟨hs, hw⟩
+/- A head type and locality reach the judged ones by subtyping and widening the locality,
+and then the judged type is formed in the judged locality. Plain data reaches every
+locality. -/
+def Widen (s : Scope) (q : CTy) (mq : Scope) (r : CTy) (m : Scope) : Prop :=
+  (q = r ∧ (mq = m ∨ (q.plainRet = true ∧ m = []))) ∨
+  (SubC q r ∧ CWF m [] r ∧ (mq <:+ m ∨ q.plainRet = true) ∧ m <:+ s)
+
+theorem CompTy.toGlobal (hc : CompTy sig s A Γ Δ es c q mq) (hq : q.plainRet = true) :
+    CompTy sig s A Γ Δ es c q [] := by
+  cases q <;> simp only [CTy.plainRet, Bool.false_eq_true] at hq
+  exact .plain hc hq
+
+theorem Widen.cast (h : Widen s q mq r m) (hc : CompTy sig s A Γ Δ es c q mq) :
+    CompTy sig s A Γ Δ es c r m := by
+  rcases h with ⟨rfl, rfl | ⟨hq, rfl⟩⟩ | ⟨hs, hw, hmm | hq, hm⟩
   · exact hc
-  · exact .sub hc hs hw
+  · exact hc.toGlobal hq
+  · exact .sub hc hs hw hmm hm
+  · exact .sub (hc.toGlobal hq) hs hw List.nil_suffix hm
 
-theorem Widen.sub (h : Widen s q r) : SubC q r := by
-  rcases h with rfl | ⟨hs, _⟩
+theorem Widen.sub (h : Widen s q mq r m) : SubC q r := by
+  rcases h with ⟨rfl, -⟩ | ⟨hs, _⟩
   · exact .refl
   · exact hs
 
-def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : List VTy) (Δ : ComputationContext)
-    (es : EffectSet) : Comp → CTy → Prop
-  | .var i, r => ∃ sc, Δ[i]? = some (sc, r) ∧ Included sc s ∧ Included r.effects es ∧ CWF s [] r
-  | .ret v, r => ∃ t, r = .ret t ∧ ValTy sig s A Γ Δ v t
-  | .letE c b, r => ∃ t, CompTy sig s A Γ Δ es c (.ret t) ∧ CompTy sig s A (t :: Γ) Δ es b r
-  | .force v, r => ∃ captures, ValTy sig s A Γ Δ v (.thunk captures r)
-  | .fn fs vs cs b, r => ∃ q pc, r = .fn fs vs cs q ∧ Included pc s ∧ CWFs pc [] cs ∧
-      CWF s [] (.fn fs vs cs q) ∧
-      CompTy sig (Resource.call 0 :: Scope.shift s) (shiftAbortEnv A)
-        ((vs ++ Γ).map VTy.shift) (enterContext pc cs Δ) fs b q.shift
-  | .app f vs cs, r => ∃ fs ts rs, CompTy sig s A Γ Δ es f (.fn fs ts rs r) ∧ Included fs es ∧
-      ValsTy sig s A Γ Δ vs ts ∧ CompsTy sig s A Γ Δ cs rs
-  | .global n caps, r => ∃ f refs, n = f.name ∧ r = f.type refs ∧ f ∈ sig.functions ∧
-      References f.capabilities refs ∧ ValsTy sig s A Γ Δ caps (refs.map VTy.cap) ∧
-      Included (refScope refs) s ∧ CWF s [] (f.type refs)
-  | .bundle fs, r => ∃ ts, r = .bundle ts ∧ FieldsTy sig s A Γ Δ es fs ts ∧ (fs.map Prod.fst).Nodup
-  | .bundleApp c tag, r => ∃ ts, CompTy sig s A Γ Δ es c (.bundle ts) ∧ (tag, r) ∈ ts
-  | .matchE v bs, r => ∃ t, ValTy sig s A Γ Δ v t ∧ Exhaustive t bs ∧ CasesTy sig s A Γ Δ es t bs r
-  | .dup v b, r => ∃ t, ValTy sig s A Γ Δ v t ∧ CompTy sig s A (t :: Γ) Δ es b r
-  | .drop v, r => ∃ t, r = .ret (.tuple []) ∧ ValTy sig s A Γ Δ v t
-  | .handler t cs, r => ∃ caps, r = .handler t caps ∧ VWF s [] t ∧ caps.Nodup ∧
-      ClausesTy sig s A Γ Δ es t cs caps
-  | .withE bs b, r => ∃ (t : VTy) (L : List Nat), r = .ret t ∧ VWF s [] t ∧ ((Bindings.names bs).map Prod.fst).Nodup ∧
-      BlockHandlersIndependent sig s A Γ Δ es t bs ∧
+theorem Widen.reach (h : Widen s q mq r m) : mq <:+ m ∨ q.plainRet = true := by
+  rcases h with ⟨-, rfl | ⟨hq, -⟩⟩ | ⟨_, _, hmm, _⟩
+  · exact .inl (List.suffix_refl _)
+  · exact .inr hq
+  · exact hmm
+
+theorem Widen.loc (h : Widen s q mq r m) (hq : q.plainRet = false) : mq <:+ m := by
+  rcases h.reach with h | h
+  · exact h
+  · simp [hq] at h
+
+theorem CTy.plainRet_of_sub (hs : SubC q r) (hr : r.plainRet = true) : q.plainRet = true := by
+  cases r <;> simp only [CTy.plainRet, Bool.false_eq_true] at hr
+  obtain ⟨t0, rfl, hp⟩ := SubC.plain_of hs hr
+  exact hp
+
+/- Plain data reaches the global locality. -/
+theorem Widen.plain (h : Widen s q mq (.ret t) m) (hp : t.plain = true) : Widen s q mq (.ret t) [] := by
+  have hpr : CTy.plainRet (.ret t) = true := hp
+  rcases h with ⟨rfl, -⟩ | ⟨hs, hw, -, -⟩
+  · exact .inl ⟨rfl, .inr ⟨hpr, rfl⟩⟩
+  · cases hw with
+    | ret hw => exact .inr ⟨hs, .ret (VWF.plain hw hp), .inr (CTy.plainRet_of_sub hs hpr), List.nil_suffix⟩
+
+theorem Widen.up (h : Widen s q mq r m) (hm : m <:+ m') (hs : m' <:+ s) (hw : CWF m' [] r) :
+    Widen s q mq r m' := .inr ⟨h.sub, hw, h.reach.imp (·.trans hm) id, hs⟩
+
+def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ : ComputationContext)
+    (es : EffectSet) : Comp → CTy → Scope → Prop
+  | .var i, r, m => Δ[i]? = some (m, r) ∧ m <:+ s ∧ Included r.effects es ∧ CWF m [] r
+  | .ret v, r, m => ∃ t, r = .ret t ∧ ValTy sig s A Γ Δ v t m
+  | .letE c b, r, m => ∃ t m₁, CompTy sig s A Γ Δ es c (.ret t) m₁ ∧
+      CompTy sig s A ((t, m₁) :: Γ) Δ es b r m
+  | .force v, r, m => ValTy sig s A Γ Δ v (.thunk r) m
+  | .fn fs vs cs b, r, m => ∃ q m', r = .fn fs vs cs q ∧ m <:+ s ∧ CWF m [] (.fn fs vs cs q) ∧
+      CompTy sig (Resource.call 0 :: Scope.shift m) (shiftAbortEnv (AbortEnv.restrict A m))
+        (enterValues m vs Γ) (enterContext m cs Δ) fs b q m' ∧ m' <:+ Scope.shift m
+  | .app f vs cs, r, m => ∃ fs ts rs mv mc, CompTy sig s A Γ Δ es f (.fn fs ts rs r) m ∧
+      Included fs es ∧ ValsTy sig s A Γ Δ vs ts mv ∧ CompsTy sig s A Γ Δ cs rs mc
+  | .global n caps, r, m => ∃ f refs, n = f.name ∧ r = f.type refs ∧ f ∈ sig.functions ∧
+      References f.capabilities refs ∧ ValsTy sig s A Γ Δ caps (refs.map VTy.cap) m ∧
+      Included (refScope refs) s ∧ CWF m [] (f.type refs)
+  | .bundle fs, r, m => ∃ ts, r = .bundle ts ∧ FieldsTy sig s A Γ Δ es fs ts m ∧
+      (fs.map Prod.fst).Nodup
+  | .bundleApp c tag, r, m => ∃ ts, CompTy sig s A Γ Δ es c (.bundle ts) m ∧ (tag, r) ∈ ts
+  | .matchE v bs, r, m => ∃ t mv, ValTy sig s A Γ Δ v t mv ∧ Exhaustive t bs ∧
+      CasesTy sig s A Γ Δ es t mv bs r m ∧ CWF m [] r
+  | .dup v b, r, m => ∃ t mv, ValTy sig s A Γ Δ v t mv ∧ CompTy sig s A ((t, mv) :: Γ) Δ es b r m
+  | .drop v, r, m => ∃ t mv, r = .ret (.tuple []) ∧ m = [] ∧ ValTy sig s A Γ Δ v t mv
+  | .handler t cs, r, m => ∃ caps, r = .handler t caps ∧ m <:+ s ∧ VWF m [] t ∧ caps.Nodup ∧
+      ClausesTy sig m (AbortEnv.restrict A m) Γ Δ es t cs caps
+  | .withE bs b, r, m => ∃ (t : VTy) (L : List Nat), r = .ret t ∧ VWF m [] t ∧
+      ((Bindings.names bs).map Prod.fst).Nodup ∧
+      BlockHandlersIndependent sig s A Γ Δ es t m bs ∧ m <:+ s ∧
       (∀ l, l ∉ L → l ∉ Scope.labels s →
         CompTy sig (capScope l (Bindings.names bs) ++ s) A
-          (capTypes l (Bindings.names bs) ++ Γ) Δ
-          (capRefs l (Bindings.names bs) ++ es) b (.ret t))
-  | .perform c op vs, r => ∃ ref o, r = .ret o.result ∧ ValTy sig s A Γ Δ c (.cap ref) ∧
-      OperationAt sig ref.cap op o ∧ ValsTy sig s A Γ Δ vs o.params ∧
+          ((capTypes l (Bindings.names bs)).map (·, capScope l (Bindings.names bs) ++ s) ++ Γ) Δ
+          (capRefs l (Bindings.names bs) ++ es) b (.ret t) m)
+  | .perform c op vs, r, m => ∃ ref o mv, r = .ret o.result ∧ ValTy sig s A Γ Δ c (.cap ref) m ∧
+      OperationAt sig ref.cap op o ∧ ValsTy sig s A Γ Δ vs o.params mv ∧
       VWF (ResumptionScope s) [] o.result
-  | .abort _, _ => False
-  | .abortAt l v, q => ∃ t r, q = .ret t ∧ A.lookup l = some r ∧ Resource.abort l ∈ s ∧
-      ValTy sig s A Γ Δ v r
-  | .frame l ns cs b, q => ∃ r, q = .ret r ∧ l ∉ Scope.labels s ∧ VWF s [] r ∧ (ns.map Prod.fst).Nodup ∧
-      FrameClausesTy sig (capScope l ns ++ s) A Γ Δ (capRefs l ns ++ es) l r cs ns ∧
-      CompTy sig (Resource.abort l :: (capScope l ns ++ s)) ((l, r) :: A) Γ Δ
-        (capRefs l ns ++ es) b (.ret r)
+  | .abort _, _, _ => False
+  | .abortAt l v, q, m => ∃ r mb mv, q = .ret .never ∧ m = [] ∧ A.lookup l = some (r, mb) ∧
+      Resource.abort l ∈ s ∧ ValTy sig s A Γ Δ v r mv ∧ mv <:+ mb
+  | .frame l ns cs b, q, m => ∃ r, q = .ret r ∧ l ∉ Scope.labels s ∧ VWF m [] r ∧
+      (ns.map Prod.fst).Nodup ∧ FrameClausesTy sig s A Γ Δ (capRefs l ns ++ es) l r m cs ns ∧
+      m <:+ s ∧
+      CompTy sig (Resource.abort l :: (capScope l ns ++ s)) ((l, (r, m)) :: A) Γ Δ
+        (capRefs l ns ++ es) b (.ret r) m
 
 theorem ClausesTy.effects (h : ClausesTy sig s A Γ Δ es r cs caps) (he : Included es fs) :
     ClausesTy sig s A Γ Δ fs r cs caps := by
   cases h with
-  | mk L d sd cp bd k => exact .mk L d sd cp (fun cap op o b hc ho hm l hl hs => .effects (bd cap op o b hc ho hm l hl hs) he) k
+  | mk L loc d sd cp hl bd k =>
+    exact .mk L loc d sd cp hl (fun cap op o b hc ho hm l hl hs => .effects (bd cap op o b hc ho hm l hl hs) he) k
 
-theorem BlockHandlersIndependent.effects (h : BlockHandlersIndependent sig s A Γ Δ es r bs)
-    (he : Included es fs) : BlockHandlersIndependent sig s A Γ Δ fs r bs := by
+theorem BlockHandlersIndependent.effects (h : BlockHandlersIndependent sig s A Γ Δ es r m bs)
+    (he : Included es fs) : BlockHandlersIndependent sig s A Γ Δ fs r m bs := by
   induction bs with
   | nil => cases h; exact .nil
-  | cons b bs ih => cases h with | cons hh hb => exact .cons (.effects hh he) (ih hb)
+  | cons b bs ih => cases h with | cons hh hm hb => exact .cons (.effects hh he) hm (ih hb)
 
-theorem FrameClausesTy.effects (h : FrameClausesTy sig s A Γ Δ es l r cs ns) (he : Included es fs) :
-    FrameClausesTy sig s A Γ Δ fs l r cs ns := by
+theorem FrameClausesTy.effects (h : FrameClausesTy sig s A Γ Δ es l r m cs ns) (he : Included es fs) :
+    FrameClausesTy sig s A Γ Δ fs l r m cs ns := by
   cases h with
-  | intro cp sd bd k => exact .intro cp sd (fun a cap op o b hn ho hm => .effects (bd a cap op o b hn ho hm) he) k
+  | intro sc loc cp sd hsc hms hl bd k =>
+    exact .intro sc loc cp sd hsc hms hl (fun a cap op o b hn ho hm => .effects (bd a cap op o b hn ho hm) he) k
 
-theorem FieldsTy.effects {fs0 : List (String × Comp)} (h : FieldsTy sig s A Γ Δ es fs0 ts)
-    (he : Included es fs) : FieldsTy sig s A Γ Δ fs fs0 ts := by
-  induction fs0 generalizing ts with
+theorem FieldsTy.effects {fs0 : List (String × Comp)} (h : FieldsTy sig s A Γ Δ es fs0 ts m)
+    (he : Included es fs) : FieldsTy sig s A Γ Δ fs fs0 ts m := by
+  induction fs0 generalizing ts m with
   | nil => cases h; exact .nil
-  | cons x xs ih => cases h with | cons hc hs => exact .cons (.effects hc he) (ih hs)
+  | cons x xs ih => cases h with | cons hc hs hm => exact .cons (.effects hc he) (ih hs) hm
 
-theorem CasesTy.effects {bs : List (Pat × Comp)} (h : CasesTy sig s A Γ Δ es t bs r)
-    (he : Included es fs) : CasesTy sig s A Γ Δ fs t bs r := by
-  induction bs with
+theorem CasesTy.effects {bs : List (Pat × Comp)} (h : CasesTy sig s A Γ Δ es t mv bs r m)
+    (he : Included es fs) : CasesTy sig s A Γ Δ fs t mv bs r m := by
+  induction bs generalizing m with
   | nil => cases h; exact .nil
-  | cons x xs ih => cases h with | cons hp hb hs => exact .cons hp (.effects hb he) (ih hs)
+  | cons x xs ih => cases h with | cons hp hb hs hm => exact .cons hp (.effects hb he) (ih hs) hm
 
-theorem head_effects (h : HeadTy sig s A Γ Δ es c r) (he : Included es fs) : HeadTy sig s A Γ Δ fs c r := by
+theorem head_effects (h : HeadTy sig s A Γ Δ es c r m) (he : Included es fs) :
+    HeadTy sig s A Γ Δ fs c r m := by
   cases c with
-  | var i => obtain ⟨sc, h1, h2, h3, h4⟩ := h; exact ⟨sc, h1, h2, fun x hx => he x (h3 x hx), h4⟩
+  | var i => obtain ⟨h1, h2, h3, h4⟩ := h; exact ⟨h1, h2, fun x hx => he x (h3 x hx), h4⟩
   | ret v => simpa only [HeadTy] using h
-  | letE c b => obtain ⟨t, hc, hb⟩ := h; exact ⟨t, .effects hc he, .effects hb he⟩
+  | letE c b => obtain ⟨t, m₁, hc, hb⟩ := h; exact ⟨t, m₁, .effects hc he, .effects hb he⟩
   | force v => simpa only [HeadTy] using h
   | fn => simpa only [HeadTy] using h
   | app f vs cs =>
-    obtain ⟨fs0, ts, rs, hf, hi, hv, hc⟩ := h
-    exact ⟨fs0, ts, rs, .effects hf he, fun x hx => he x (hi x hx), hv, hc⟩
+    obtain ⟨fs0, ts, rs, mv, mc, hf, hi, hv, hc⟩ := h
+    exact ⟨fs0, ts, rs, mv, mc, .effects hf he, fun x hx => he x (hi x hx), hv, hc⟩
   | global => simpa only [HeadTy] using h
   | bundle fs =>
     obtain ⟨ts, rfl, hf, hn⟩ := h
     exact ⟨ts, rfl, hf.effects he, hn⟩
   | bundleApp c tag => obtain ⟨ts, hc, hm⟩ := h; exact ⟨ts, .effects hc he, hm⟩
   | matchE v bs =>
-    obtain ⟨t, hv, hx, hc⟩ := h
-    exact ⟨t, hv, hx, hc.effects he⟩
-  | dup v b => obtain ⟨t, hv, hb⟩ := h; exact ⟨t, hv, .effects hb he⟩
+    obtain ⟨t, mv, hv, hx, hc, hw⟩ := h
+    exact ⟨t, mv, hv, hx, hc.effects he, hw⟩
+  | dup v b => obtain ⟨t, mv, hv, hb⟩ := h; exact ⟨t, mv, hv, .effects hb he⟩
   | drop v => simpa only [HeadTy] using h
   | handler t cs =>
-    obtain ⟨caps, rfl, hw, hn, hc⟩ := h
-    exact ⟨caps, rfl, hw, hn, hc.effects he⟩
+    obtain ⟨caps, rfl, hms, hw, hn, hc⟩ := h
+    exact ⟨caps, rfl, hms, hw, hn, hc.effects he⟩
   | withE bs b =>
-    obtain ⟨t, L, rfl, hw, hn, hh, hb⟩ := h
-    exact ⟨t, L, rfl, hw, hn, hh.effects he, fun l hl hs => .effects (hb l hl hs) (Included.append_left' he _)⟩
+    obtain ⟨t, L, rfl, hw, hn, hh, hms, hb⟩ := h
+    exact ⟨t, L, rfl, hw, hn, hh.effects he, hms,
+      fun l hl hs => .effects (hb l hl hs) (Included.append_left' he _)⟩
   | perform => simpa only [HeadTy] using h
   | abort => simp only [HeadTy] at h
   | abortAt => simpa only [HeadTy] using h
   | frame l ns cs b =>
-    obtain ⟨r, rfl, hf, hw, hn, hc, hb⟩ := h
-    exact ⟨r, rfl, hf, hw, hn, hc.effects (Included.append_left' he _), .effects hb (Included.append_left' he _)⟩
+    obtain ⟨r, rfl, hf, hw, hn, hc, hms, hb⟩ := h
+    exact ⟨r, rfl, hf, hw, hn, hc.effects (Included.append_left' he _), hms,
+      .effects hb (Included.append_left' he _)⟩
 
-def Exposed (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : List VTy) (Δ : ComputationContext)
-    (es : EffectSet) (c : Comp) (r : CTy) : Prop :=
-  ∃ q, HeadTy sig s A Γ Δ es c q ∧ Widen s q r
+def Exposed (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ : ComputationContext)
+    (es : EffectSet) (c : Comp) (r : CTy) (m : Scope) : Prop :=
+  ∃ q mq, HeadTy sig s A Γ Δ es c q mq ∧ Widen s q mq r m
 
-theorem expose (h : CompTy sig s A Γ Δ es c r) : Exposed sig s A Γ Δ es c r := by
-  refine CompTy.rec
-    (motive_1 := fun _ _ _ _ _ _ _ => True)
-    (motive_2 := fun s A Γ Δ es c r _ => Exposed sig s A Γ Δ es c r)
-    (motive_3 := fun _ _ _ _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ _ _ => True)
-    (motive_5 := fun _ _ _ _ _ _ _ _ => True) (motive_6 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ => True)
-    (motive_9 := fun _ _ _ _ _ _ _ _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?var ?ret ?letE ?force ?fn ?app ?global ?bundle ?bundleApp ?matchE ?dup ?drop
-    ?handler ?withE ?abortAt ?perform ?frame ?sub ?effects ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+theorem expose (h : CompTy sig s A Γ Δ es c r m) : Exposed sig s A Γ Δ es c r m := by
+  comp_rec (fun _ _ _ _ _ _ _ _ => True)
+    (fun s A Γ Δ es c r m _ => Exposed sig s A Γ Δ es c r m) h
   all_goals try (intros; exact True.intro)
-  case var => intros; exact ⟨_, ⟨_, by assumption, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case ret => intros; exact ⟨_, ⟨_, rfl, by assumption⟩, .inl rfl⟩
-  case letE => intros; exact ⟨_, ⟨_, by assumption, by assumption⟩, .inl rfl⟩
-  case force => intros; exact ⟨_, ⟨_, by assumption⟩, .inl rfl⟩
-  case fn => intros; exact ⟨_, ⟨_, _, rfl, by assumption, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case app => intros; exact ⟨_, ⟨_, _, _, by assumption, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case global =>
-    intros; exact ⟨_, ⟨_, _, rfl, rfl, by assumption, by assumption, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case bundle => intros; exact ⟨_, ⟨_, rfl, by assumption, by assumption⟩, .inl rfl⟩
-  case bundleApp => intros; exact ⟨_, ⟨_, by assumption, by assumption⟩, .inl rfl⟩
-  case matchE => intros; exact ⟨_, ⟨_, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case dup => intros; exact ⟨_, ⟨_, by assumption, by assumption⟩, .inl rfl⟩
-  case drop => intros; exact ⟨_, ⟨_, rfl, by assumption⟩, .inl rfl⟩
-  case handler => intros; exact ⟨_, ⟨_, rfl, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case withE =>
-    intros; rename_i hb _ _
-    exact ⟨_, ⟨_, _, rfl, by assumption, by assumption, by assumption, hb⟩, .inl rfl⟩
-  case abortAt => intros; exact ⟨_, ⟨_, _, rfl, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case perform => intros; exact ⟨_, ⟨_, _, rfl, by assumption, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case frame => intros; exact ⟨_, ⟨_, rfl, by assumption, by assumption, by assumption, by assumption, by assumption⟩, .inl rfl⟩
-  case sub =>
-    intros; rename_i hs hw ih
-    obtain ⟨q, hq, hw0⟩ := ih
-    exact ⟨q, hq, .inr ⟨.trans hw0.sub hs, hw⟩⟩
-  case effects =>
+  case cvar => intros; exact ⟨_, _, ⟨by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cret => intros; exact ⟨_, _, ⟨_, rfl, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case clet => intros; exact ⟨_, _, ⟨_, _, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cforce => intros; exact ⟨_, _, by assumption, .inl ⟨rfl, .inl rfl⟩⟩
+  case cfn =>
+    intro m s fs vs cs r A Γ Δ b m' es hms hw hb hm' _
+    exact ⟨_, _, ⟨_, _, rfl, hms, hw, hb, hm'⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case capp =>
+    intros; exact ⟨_, _, ⟨_, _, _, _, _, by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cglobal =>
+    intros
+    exact ⟨_, _, ⟨_, _, rfl, rfl, by assumption, by assumption, by assumption, by assumption, by assumption⟩,
+      .inl ⟨rfl, .inl rfl⟩⟩
+  case cbundle => intros; exact ⟨_, _, ⟨_, rfl, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cbapp => intros; exact ⟨_, _, ⟨_, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cmatch =>
+    intros; exact ⟨_, _, ⟨_, _, by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cdup => intros; exact ⟨_, _, ⟨_, _, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cdrop => intros; exact ⟨_, _, ⟨_, _, rfl, rfl, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case chandler =>
+    intro m s r caps A Γ Δ es cs hms hw hn hc _
+    exact ⟨_, _, ⟨_, rfl, hms, hw, hn, hc⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cwith =>
+    intro m r bs s A Γ Δ es b L hw hn hh hms hb _ _
+    exact ⟨_, _, ⟨_, _, rfl, hw, hn, hh, hms, hb⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cabort =>
+    intros; exact ⟨_, _, ⟨_, _, _, rfl, rfl, by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cperform =>
+    intros; exact ⟨_, _, ⟨_, _, _, rfl, by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cframe =>
+    intro l s m r ns es A Γ Δ cs b hl hw hn hc hms hb _ _
+    exact ⟨_, _, ⟨_, rfl, hl, hw, hn, hc, hms, hb⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case csub =>
+    intros; rename_i hs hw hmm hm' ih
+    obtain ⟨q, mq, hq, hw0⟩ := ih
+    exact ⟨q, mq, hq, .inr ⟨.trans hw0.sub hs, hw, hw0.reach.imp (·.trans hmm) id, hm'⟩⟩
+  case cplain =>
+    intros; rename_i hp ih
+    obtain ⟨q, mq, hq, hw0⟩ := ih
+    exact ⟨q, mq, hq, hw0.plain hp⟩
+  case ceff =>
     intros; rename_i he ih
-    obtain ⟨q, hq, hw0⟩ := ih
-    exact ⟨q, head_effects hq he, hw0⟩
+    obtain ⟨q, mq, hq, hw0⟩ := ih
+    exact ⟨q, mq, head_effects hq he, hw0⟩
 
-theorem ret_inv (h : CompTy sig s A Γ Δ es (.ret v) (.ret t)) : ValTy sig s A Γ Δ v t := by
-  obtain ⟨q, ⟨t0, rfl, hv⟩, hw⟩ := expose h
-  rcases hw with he | ⟨hs, hwf⟩
+theorem ret_inv (h : CompTy sig s A Γ Δ es (.ret v) (.ret t) m) : ValTy sig s A Γ Δ v t m := by
+  obtain ⟨q, mq, ⟨t0, rfl, hv⟩, hw⟩ := expose h
+  rcases hw with ⟨he, rfl | ⟨hp, rfl⟩⟩ | ⟨hs, hwf, hmm | hp, hms⟩
   · cases he; exact hv
+  · cases he; exact (hv.global hp).of_global
   · obtain ⟨y, hy, hsub⟩ := subC_shape hs
     cases hy
-    cases hwf with | ret hwf => exact .sub hv hsub hwf
+    cases hwf with | ret hwf => exact .sub hv hsub hwf hmm hms
+  · obtain ⟨y, hy, hsub⟩ := subC_shape hs
+    cases hy
+    cases hwf with | ret hwf => exact .sub (hv.global hp).of_global hsub hwf List.nil_suffix hms
 
 /-- Clause typing only asks which caps a handler provides, not their order. -/
 theorem ClausesTy.perm (h : ClausesTy sig s A Γ Δ es r cs caps) (hp : caps.Perm caps') :
     ClausesTy sig s A Γ Δ es r cs caps' := by
   cases h with
-  | mk L h1 h2 h3 h4 h5 =>
-    refine .mk L (fun cap hc => h1 cap (hp.mem_iff.mpr hc)) (fun cap op ts b hm => ?_)
-      (fun cap hc => h3 cap (hp.mem_iff.mpr hc))
+  | mk L loc h1 h2 h3 hl h4 h5 =>
+    refine .mk L loc (fun cap hc => h1 cap (hp.mem_iff.mpr hc)) (fun cap op ts b hm => ?_)
+      (fun cap hc => h3 cap (hp.mem_iff.mpr hc)) hl
       (fun cap op o b hc => h4 cap op o b (hp.mem_iff.mpr hc)) h5
     obtain ⟨hc, ho⟩ := h2 cap op ts b hm
     exact ⟨hp.mem_iff.mp hc, ho⟩
 
-theorem handler_inv (h : CompTy sig s A Γ Δ es (.handler t cs) (.handler r caps)) :
-    t = r ∧ VWF s [] r ∧ caps.Nodup ∧ ClausesTy sig s A Γ Δ es r cs caps := by
-  obtain ⟨q, ⟨caps0, rfl, hw, hn, hc⟩, hwd⟩ := expose h
+/- A handler is formed at some locality inside the judged one. -/
+theorem handler_inv (h : CompTy sig s A Γ Δ es (.handler t cs) (.handler r caps) m) :
+    t = r ∧ ∃ mh, mh <:+ m ∧ mh <:+ s ∧ VWF mh [] r ∧ caps.Nodup ∧
+      ClausesTy sig mh (AbortEnv.restrict A mh) Γ Δ es r cs caps := by
+  obtain ⟨q, mq, ⟨caps0, rfl, hms, hw, hn, hc⟩, hwd⟩ := expose h
   obtain ⟨caps1, he, hp⟩ := subC_shape hwd.sub
   cases he
-  exact ⟨rfl, hw, hp.nodup_iff.mp hn, hc.perm hp⟩
+  exact ⟨rfl, mq, hwd.loc rfl, hms, hw, hp.nodup_iff.mp hn, hc.perm hp⟩
 
 end Lumo.Soundness.Unified

@@ -13,8 +13,9 @@ def signature : Signature := ⟨[⟨"A", [opA]⟩, ⟨"B", [opB]⟩], []⟩
 def h : Comp := .handler unitType [.mk "A" "a" [] (.ret (.tuple [])), .mk "B" "b" [] (.ret (.tuple []))]
 
 theorem h_typed (caps : List String) (hc : caps = ["A", "B"] ∨ caps = ["B", "A"]) :
-    CompTy signature [] [] [] [] [] h (.handler unitType caps) := by
-  refine .handler (.tuple .nil) (by rcases hc with rfl | rfl <;> decide) (.mk [] ?_ ?_ ?_ ?_ (by decide))
+    CompTy signature [] [] [] [] [] h (.handler unitType caps) [] := by
+  refine .handler (List.suffix_refl _) (.tuple .nil) (by rcases hc with rfl | rfl <;> decide)
+    (.mk [] (fun _ _ => []) ?_ ?_ ?_ (fun _ _ => List.suffix_refl _) ?_ (by decide))
   · intro cap hm
     rcases hc with rfl | rfl <;> simp at hm <;> rcases hm with rfl | rfl <;> simp [signature]
   · intro cap op ts b hm
@@ -49,7 +50,7 @@ has an operation (spec :138), so it has a clause. -/
 theorem ClausesTy.mem_caps (hsig : sig.WellFormed) (h : ClausesTy sig s A Γ Δ es r cs caps) :
     ∀ cap, cap ∈ caps ↔ ∃ op ts b, Clause.mk cap op ts b ∈ cs := by
   cases h with
-  | mk L h1 h2 h3 _ _ =>
+  | mk L loc h1 h2 h3 _ _ _ =>
     intro cap
     constructor
     · intro hc
@@ -63,11 +64,11 @@ theorem ClausesTy.mem_caps (hsig : sig.WellFormed) (h : ClausesTy sig s A Γ Δ 
 /-- Handler types are principal: two types of one handler expression have the same result
 and the same `for` set, so each is a subtype of the other. -/
 theorem handler_type_unique (hsig : sig.WellFormed)
-    (h : CompTy sig s A Γ Δ es (.handler t cs) (.handler r caps))
-    (h' : CompTy sig s A Γ Δ es (.handler t cs) (.handler r' caps')) :
+    (h : CompTy sig s A Γ Δ es (.handler t cs) (.handler r caps) m)
+    (h' : CompTy sig s A Γ Δ es (.handler t cs) (.handler r' caps') m') :
     r = r' ∧ caps.Perm caps' := by
-  obtain ⟨rfl, -, hn, hc⟩ := handler_inv h
-  obtain ⟨rfl, -, hn', hc'⟩ := handler_inv h'
+  obtain ⟨rfl, _, -, -, -, hn, hc⟩ := handler_inv h
+  obtain ⟨rfl, _, -, -, -, hn', hc'⟩ := handler_inv h'
   refine ⟨rfl, (List.perm_ext_iff_of_nodup hn hn').mpr fun cap => ?_⟩
   rw [hc.mem_caps hsig, hc'.mem_caps hsig]
 

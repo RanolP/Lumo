@@ -13,7 +13,7 @@ variable is inhabited exactly when its body is inhabited with the variable empty
 
 mutual
 def VTy.inh : VTy → Bool
-  | .tag _ | .thunk _ _ | .cap _ => true
+  | .tag _ | .thunk _ | .cap _ => true
   | .tuple ts => VTys.inh ts
   | .union a b => a.inh || b.inh
   | .never | .var _ => false
@@ -32,7 +32,7 @@ theorem VTy.inh_subst (x : String) {u : VTy} (hu : u.inh = false) :
   | .never => by simp [VTy.subst, VTy.inh]
   | .var y => by by_cases h : x = y <;> simp [VTy.subst, h, VTy.inh, hu]
   | .mu y t => by by_cases h : x = y <;> simp [VTy.subst, h, VTy.inh, VTy.inh_subst x hu t]
-  | .thunk _ _ => by simp [VTy.subst, VTy.inh]
+  | .thunk _ => by simp [VTy.subst, VTy.inh]
   | .cap _ => by simp [VTy.subst, VTy.inh]
 theorem VTys.inh_subst (x : String) {u : VTy} (hu : u.inh = false) :
     ∀ ts : List VTy, VTys.inh (VTys.subst x u ts) = VTys.inh ts
@@ -79,9 +79,9 @@ theorem substAll_cap (c : Effects.CapRef) : ∀ σ, substAll σ (.cap c) = .cap 
   | [] => rfl
   | (x, u) :: σ => by rw [substAll_cons]; simp only [VTy.subst]; exact substAll_cap c σ
 
-theorem substAll_thunk (c : Scope) : ∀ σ (r : CTy), ∃ r', substAll σ (.thunk c r) = .thunk c r'
+theorem substAll_thunk : ∀ σ (r : CTy), ∃ r', substAll σ (.thunk r) = .thunk r'
   | [], r => ⟨r, rfl⟩
-  | (x, u) :: σ, r => by rw [substAll_cons]; simp only [VTy.subst]; exact substAll_thunk c σ _
+  | (x, u) :: σ, r => by rw [substAll_cons]; simp only [VTy.subst]; exact substAll_thunk σ _
 
 theorem substAll_union : ∀ σ (a b : VTy), substAll σ (.union a b) = .union (substAll σ a) (substAll σ b)
   | [], _, _ => rfl
@@ -126,8 +126,8 @@ theorem inh_values : ∀ (t : VTy), t.inh = true → ∀ σ, ∃ v, ShapeS (subs
     obtain ⟨v, hv⟩ := inh_values t (by simpa [VTy.inh] using h) (σ' ++ [(y, .mu y (substAll σ' t))])
     rw [substAll_append] at hv
     exact ⟨_, .roll hv⟩
-  | .thunk c r, _, σ => by
-    obtain ⟨r', he⟩ := substAll_thunk c σ r
+  | .thunk r, _, σ => by
+    obtain ⟨r', he⟩ := substAll_thunk σ r
     exact ⟨.thunk (.ret (.tag "")), by rw [he]; exact .thunk⟩
   | .cap c, _, σ => ⟨.cap 0 "" "", by rw [substAll_cap]; exact .cap⟩
 theorem inhs_values : ∀ (ts : List VTy), VTys.inh ts = true → ∀ σ, ∃ vs, ShapesS (ts.map (substAll σ)) vs
@@ -321,7 +321,7 @@ def covers : Rows → List VTy → Bool
     | .union a b => covers rows (a :: rest) && covers rows (b :: rest)
     | .tag n => covers (specTag n rows) rest
     | .tuple us => covers (specTuple us.length rows) (us ++ rest)
-    | .mu _ _ | .thunk _ _ | .cap _ => !t.inh || covers (specOther rows) rest
+    | .mu _ _ | .thunk _ | .cap _ => !t.inh || covers (specOther rows) rest
   termination_by _ tys => tysSize tys
   decreasing_by
     all_goals simp only [tysSize, List.map_cons, List.sum_cons, List.map_append, List.sum_append, VTy.size]
@@ -464,7 +464,7 @@ theorem covers_iff : ∀ n (rows : Rows) (tys : List VTy), tysSize tys ≤ n →
           rw [shapesS_length hw, covered_specTuple ws]
           exact h _ (.cons (.tuple hw) hr)
       | mu x u => exact opaqueCase (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (by rw [covers])
-      | thunk c r => exact opaqueCase (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (by rw [covers])
+      | thunk r => exact opaqueCase (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (by rw [covers])
       | cap c => exact opaqueCase (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (by rw [covers])
 
 /-- The coverage check decides `Exhaustive`. -/

@@ -18,7 +18,7 @@ Core와 Effects 전체를 한 타입 판정으로 섞는 계산 체계다. 파�
 - 호출 scope resource `Resource.call`: 계산 매개변수는 그 호출 한 번의 scope에 묶이고 thunk로 탈출하지 못한다(명세 :230). 반례 `UnifiedCallScopeCounterexample.lean`.
 - capability는 값이다: `Comp.global name caps`는 capability 값 인자를 받는다.
 - 계산 인자는 매개변수 타입의 effect 집합으로 인자를 적은 자리에서 검사한다(명세 :232, `CTy.effects`).
-- force는 thunk가 capture한 capability를 effect로 요구하지 않는다. capture는 locality이고 effect가 아니다(명세 :206, :210). 예전 반례는 `UnifiedForceCounterexample.lean`에서 축약 전후 모두 타입을 받는 검사로 바뀌었다.
+- force는 thunk가 capture한 capability를 effect로 요구하지 않는다. capture는 locality이고 effect가 아니다(명세 :206, :210). `UnifiedForceCounterexample.lean`은 축약 전후 모두 타입을 받는 검사다. 예전 beta 반례 `before`(계산 매개변수를 capture한 함수를 반환)는 locality 축이 거부한다: 호출 결과는 호출 scope에 locality를 둘 수 없다(명세 :182).
 - match는 처음 맞는 case만 고른다(`first_match_exists`).
 - `Unified.progress`(`UnifiedProgress.lean`)가 증명되었다. 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이다.
 
@@ -60,6 +60,42 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
 2. `UnifiedChecks.lean`에 혼합 프로그램 검사: 재귀 리스트 타입, Log capability를 값 인자로 받아 `unroll xs`로 match하는 최상위 재귀 fn, Exc 절이 abort하는 `with` 블록 안에서 실행한다. 타입과 `FrameFree`를 증명한다.
 3. (완료) `README.md`의 3단계 절.
 4. `with` 블록 handler 규칙을 새 명세에 맞춘다. 명세 :298과 구조 분해 규칙(:371 부근)은 이제 "handler 바인딩을 적은 순서대로 실행하고, handler 식은 같은 블록에서 앞에 적은 handler 바인딩이 묶은 capability만 쓴다"이다. Lean의 `BlockHandlersIndependent`는 아직 "블록 capability를 전혀 못 쓴다"로 더 좁다. 경계 `ℓ`을 먼저 만들고, 앞의 handler가 설치된 부분 `with_ℓ` 프레임 안에서 다음 handler 식을 축약하도록 넓힌다.
+
+## 완료: locality를 타입에서 분리 (브랜치 `locality-axis`, 2026-12-06 사용자 결정, 2026-12-07 완료)
+
+모든 파일이 빌드되고 `sorry`가 없다. `type_safety`, `checkProgram_sound`/`_complete`, `wellTyped_iff_checkProgram`, `typed_step_deterministic`, `step?_agrees`의 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이다. 아래는 설계 기록이다. 계획과 달라진 점:
+
+- plain data는 global이다(명세 :180에 문장 추가). `VTy.plain`(thunk·cap이 없음)인 값을 묶은 변수는 locality와 무관하게 `[]`로 쓴다(`ValTy.plainVar`), plain 결과를 내는 계산은 `[]`로 옮긴다(`CompTy.plain`). 이것이 없으면 `with` 본문의 perform 결과(cap의 locality, 명세 :278에 문장 추가)를 블록 밖으로 반환할 수 없다. 일반 값의 plain 규칙은 `ValTy.global`로 유도된다. `RenOK.plain`, `SubOK.plain`이 이를 옮기고, `Widen`은 "머리 타입이 plain이면 아무 locality로"를 포함한다(`CTy.plainRet`).
+- 검사기 주석: 모든 `AVal`/`AComp`가 locality를 적는다(`AVal.loc`, `AComp.loc`). 변수 주석은 plain이면 `[]`를 고를 수 있다. `wideC ↔ Widen`.
+- `Step.beta`는 scope 대입 없이 `instantiate b vs cs`다.
+- abort 결과는 `return !`(명세 :291), fn은 thunk처럼 자기 locality scope를 capture한다(명세 :186).
+
+명세 :180 "locality는 mode 축 하나다 … 타입과 따로 추적한다". 지금까지의 Lean은 thunk 타입 `VTy.thunk captures r`에 capture를 넣어 locality와 "`r`의 형성 scope"를 함께 맡겼다. 이를 분리한다. 순서는 scope 사슬(명세 :221 개정): locality는 scope 사슬의 위치이고 join은 가장 안쪽 scope다.
+
+Lean 표현: locality `m : Scope`는 현재 scope `s`의 접미사(`m <:+ s`)다. 접미사끼리는 전순서이고, 이 표현은 `shift`·`Scope.subst`·`remap`(원소별, flatMap)에 보존된다. resource 단위 사슬이라 명세(같은 블록의 cap은 같은 scope)보다 촘촘하지만, 탈출 검사는 블록 경계에서만 하므로 받는 프로그램은 같다(값은 필요한 가장 긴 접미사를 고르면 된다).
+
+규칙(새 판정, `m`은 결과의 locality):
+
+- 타입: `VTy.thunk r`(capture 없음). `SubV.thunk : SubC r r' → …`. `VWF.thunk : CWF s B r → …`(:210만 검사).
+- 값 문맥 `Γ : List (VTy × Scope)`. 값 판정 `ValTy sig s A Γ Δ v t m`.
+  - var: `Γ[i]? = some (t, m)`, `m <:+ s`, `VWF s [] t`.
+  - tag: `[]`(global). cap: resource ∈ `m`, `m <:+ s`. tuple·roll·unroll: 같은 `m`.
+  - thunk: `m <:+ s`, `CWF s [] r`, 본문은 scope `m`, abort 환경 `A.restrict m`, effect `capEffects m`에서 `r`로 검사(:199, :217).
+  - sub: `SubV t u`, `VWF s [] u`, `m <:+ m'`, `m' <:+ s`.
+- 계산 판정 `CompTy sig s A Γ Δ es c r m`.
+  - var: `Δ[i]? = some (sc, r)`, `sc <:+ s`; locality `sc`.
+  - ret, force, bundleApp: 값·대상의 locality. let·dup·match: 묶는 변수에 앞 계산·값의 locality를 붙인다.
+  - fn: 본문은 `call 0 :: shift s`, 값 매개변수 locality는 호출 scope 전체(:227), 계산 매개변수의 기록 scope도 호출 scope(:230, `pc` 삭제). 본문 결과 locality는 `shift s`의 접미사(호출 scope 탈출 금지). fn 계산의 locality는 `s`.
+  - app: 결과 locality는 callee의 locality. 값·계산 인자는 아무 locality.
+  - global: cap 인자들의 locality `m`(:219).
+  - handler: `m <:+ s`를 고르고 절 본문을 `abort l :: m`에서 검사, 재개 값은 `m` 안(:293).
+  - with: 본문 결과 locality가 `s`의 접미사(:184 반환 탈출). abort 환경 항목은 `(l, r, 경계 밖 locality)`.
+  - abortAt: 값 locality ≤ 항목의 경계 밖 locality. perform: 결과 locality는 cap 값의 locality.
+- 핵심 보조정리: 접미사 폐포로 옮기는 약화(relocation). scope `X`에서의 판정을, `X`의 resource가 모두 든 접미사 `M <:+ Y`로 옮기며 locality `L`을 `Y`에서의 폐포(그 resource를 모두 담는 가장 짧은 접미사)로 바꾼다. 기존 `CompTy.weaken`(집합 포함)을 대신하고, 최상위 함수 특수화와 perform 절 본문 삽입에 쓴다.
+
+진행: `Unified.lean` 정의 완료(2026-12-06, 커밋됨, 하위 파일은 아직 깨짐). 타입·항에서 capture가 빠지면서 타입과 항이 scope와 무관해졌다. 그래서 `VTy/CTy/Val/Comp.scopeSubst`, 타입 `shift`, `upCallVal`/`upCallComp`, beta의 `openCall` 항 치환을 지웠다. 호출 scope 치환은 이제 판정의 scope·locality·`Δ`에만 남는다. 하위 파일에서 이들에 관한 보조정리(`UnifiedTypes`, `UnifiedScopeTerms`, `UnifiedSyntax*`의 scopeSubst 교환)는 고치지 말고 지운다. 절과 frame 절의 locality는 상호 귀납 안에서 `∃`/`∧`를 쓸 수 없어 생성자 인자 함수(`loc`, `scope : String → String → Scope`)로 받는다.
+
+순서: `Unified.lean` 정의 → `UnifiedTyping`/`Rename`/`Transport`(약화·relocation) → `SubstTyping`·`Remap*` → `Inversion`·`Focus`·`Values` → `Progress`·`Preservation`·`Destructure`·`Soundness` → 예제·반례 → `Determinism`·`Interpreter` → 검사기 A(thunk 주석에서 capture 대신 locality) → 격자(thunk meet 단순화) → B.
 
 ## 이후 단계
 

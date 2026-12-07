@@ -19,19 +19,20 @@ theorem unreachableBad_runs : Steps emptyProgram unreachableBad (.ret (.tag "a")
     (captures := []) .tag rfl (fun _ _ h => by cases h) .tag .tag
   exact this
 
-theorem ret_not_fn (h : CompTy sig s A Γ Δ es (.ret v) (.fn fs ts rs r)) : False := by
-  obtain ⟨q, ⟨t, rfl, _⟩, hw⟩ := expose h
+theorem ret_not_fn (h : CompTy sig s A Γ Δ es (.ret v) (.fn fs ts rs r) m) : False := by
+  obtain ⟨q, mq, ⟨t, rfl, _⟩, hw⟩ := expose h
   obtain ⟨y, hy, _⟩ := subC_shape hw.sub
   cases hy
 
-theorem unreachableBad_untyped : ¬ ∃ s A es r, CompTy emptyProgram.signature s A [] [] es unreachableBad r := by
-  rintro ⟨s, A, es, r, h⟩
-  obtain ⟨q, ⟨t, _, _, hc⟩, _⟩ := expose h
+theorem unreachableBad_untyped :
+    ¬ ∃ s A es r m, CompTy emptyProgram.signature s A [] [] es unreachableBad r m := by
+  rintro ⟨s, A, es, r, m, h⟩
+  obtain ⟨q, mq, ⟨t, mv, _, _, hc, _⟩, _⟩ := expose h
   cases hc with
   | cons _ _ hc =>
     cases hc with
     | cons _ hb _ =>
-      obtain ⟨_, ⟨fs, ts, rs, hf, _⟩, _⟩ := expose hb
+      obtain ⟨_, _, ⟨fs, ts, rs, _, _, hf, _⟩, _⟩ := expose hb
       exact ret_not_fn hf
 
 end Lumo.Soundness.Unified

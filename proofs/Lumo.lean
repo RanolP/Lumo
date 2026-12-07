@@ -26,7 +26,6 @@ import Lumo.Soundness.UnifiedProgress
 import Lumo.Soundness.UnifiedTyping
 import Lumo.Soundness.UnifiedRename
 import Lumo.Soundness.UnifiedTransport
-import Lumo.Soundness.UnifiedScopeTerms
 import Lumo.Soundness.UnifiedSubstTyping
 import Lumo.Soundness.UnifiedRemapTypes
 import Lumo.Soundness.UnifiedRemapTerms

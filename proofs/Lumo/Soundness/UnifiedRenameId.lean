@@ -1,4 +1,4 @@
-import Lumo.Soundness.UnifiedIdentity
+import Lumo.Soundness.UnifiedRename
 
 set_option linter.unusedSimpArgs false
 

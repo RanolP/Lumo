@@ -177,7 +177,7 @@
 
   모듈이 내보내는 타입은 `import`로 받지 않고, 모듈 경로를 붙인 전역 이름으로 가리킨다: `sys.io#IoError`
 
-/ locality: locality는 mode 축 하나다(Lumo 설계의 mode). 계산과 thunk의 locality는 그것이 밖으로 나갈 수 없는 scope이며, 타입과 따로 추적한다. 아무 scope에도 묶이지 않은 것의 locality는 global이다.
+/ locality: locality는 mode 축 하나다(Lumo 설계의 mode). 계산과 thunk의 locality는 그것이 밖으로 나갈 수 없는 scope이며, 타입과 따로 추적한다. 아무 scope에도 묶이지 않은 것의 locality는 global이다. thunk도 capability도 담지 않은 값(plain data: tag, 튜플, `!`, 그리고 그런 것만 담은 합 타입과 재귀 타입의 값)은 아무 scope에도 묶이지 않으므로 locality가 global이다. 그래서 plain data는 만든 scope 밖으로 반환할 수 있고, plain data를 묶은 변수는 thunk, 지역 fn, handler 절 안에서도 쓸 수 있다.
 
   capability 변수를 묶는 자리마다 scope가 열린다. scope를 여는 자리는 `with` 블록(블록의 바인딩), fn 호출(fn의 capability 매개변수, 호출마다 scope 하나), handler 절 호출(abort를 가진다)이다.
 
@@ -218,9 +218,9 @@
 
   scope의 이름은 capability 변수만 지을 수 있다. 호출된 fn은 자기 capability 매개변수로 가리킬 수 없는 scope를 locality로 가진 thunk를 반환할 수 없다. `mkFail`은 자기 매개변수 `log`의 scope에서 새 handler를 만들므로 반환할 수 있다.
 
-  capture 집합이 S1인 타입은 S1 ⊆ S2이면 capture 집합이 S2인 타입에 대입할 수 있다.
+  locality는 scope 사슬의 위치로 비교한다. capture 집합으로 적은 locality는 그 집합의 가장 안쪽 scope다(:204). locality가 L1인 것은 L1이 L2와 같거나 L2보다 바깥 scope이면 locality가 L2인 자리에 대입할 수 있다. 같은 scope에 묶인 `a`와 `b`에 대해 `at {a}`와 `at {b}`는 같은 locality다. locality는 타입의 부분 타입 관계와 따로 비교한다(:180).
 
-  함수 타입의 매개변수 자리에서는 대입 방향이 반대다. 매개변수 타입이 P2인 함수 타입은 P1을 P2에 대입할 수 있으면 매개변수 타입이 P1인 함수 타입에 대입할 수 있다 (더 넓게 받는 함수는 좁게 받는 자리에 넣을 수 있다). 매개변수 타입 전체에 이 규칙을 쓴다. 예를 들어 매개변수의 capture 집합이 S2인 함수 타입은 S1 ⊆ S2이면 매개변수의 capture 집합이 S1인 함수 타입에 대입할 수 있다.
+  함수 타입의 매개변수 자리에서는 대입 방향이 반대다. 매개변수 타입이 P2인 함수 타입은 P1을 P2에 대입할 수 있으면 매개변수 타입이 P1인 함수 타입에 대입할 수 있다 (더 넓게 받는 함수는 좁게 받는 자리에 넣을 수 있다). 매개변수 타입 전체에 이 규칙을 쓴다. 예를 들어 매개변수의 locality가 L2인 함수 타입은 L1이 L2와 같거나 L2보다 바깥이면 매개변수의 locality가 L1인 함수 타입에 대입할 수 있다.
 
   cap 선언의 operation 시그니처에서는 매개변수 타입에 이 규칙을 쓰지 않는다. 매개변수 타입이 서로 같을 때만 대입한다.
 
@@ -275,7 +275,7 @@
   - perform: #raw("perform Log`log`(args)") \
     capability의 operation을 부른다. operation은 handler 경계 밖으로 abort할 수 있으므로, capability의 operation은 암묵이든 이름 있든 언제나 `perform`으로 부른다. \
     #raw("perform Log`log`(e)")는 범위에 묶인 이름 `Log`의 operation을 부른다. cap 이름은 요구만 묶으므로 둘러싼 요구의 `Log`를 쓴다. `with` 안에서도 같다. \
-    #raw("perform log`log`(e)")는 이름 있는 capability `log`의 operation을 부른다. 그 인스턴스에 고정되고, 부르는 자리에서는 아무것도 요구하지 않는다. \
+    #raw("perform log`log`(e)")는 이름 있는 capability `log`의 operation을 부른다. 그 인스턴스에 고정되고, 부르는 자리에서는 아무것도 요구하지 않는다. perform의 결과는 그 capability 변수의 locality에 놓인다. 결과가 plain data이면 global이다(:180). \
     보통 함수와 plain 번들(#raw("{ `op`: … }"), #raw("mod`add`(x, y)"))은 `perform` 없이 부르고, abort할 수 없다.
   - join: `j = join (x: A) := b` \
     `with` 블록의 바인딩으로 join point를 선언한다. `j`는 `jump`로만 쓴다. `b` 안에서 `jump j(…)`로 자기 자신을 부를 수 있다(재귀 join point = 루프). \

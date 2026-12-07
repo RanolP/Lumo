@@ -72,7 +72,7 @@ def Program.WellTyped (p : Program) : Prop :=
     FrameFree d.body ∧
     CompTy p.signature (refScope (parameterRefs d.capabilities)) [] [] [] []
       (.fn d.effects d.values d.computations d.body)
-      (.fn d.effects d.values d.computations d.result)
+      (.fn d.effects d.values d.computations d.result) (refScope (parameterRefs d.capabilities))
 
 mutual
 theorem frameFree_runtimeOK (c : Comp) (h : FrameFree c) : RuntimeOK c := by

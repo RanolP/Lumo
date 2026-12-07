@@ -28,8 +28,8 @@ inductive Typing (sig : Signature) (s : Scope) :
   | app : Typing sig s calls Δ es f (.fn fs [] rs r) → Included fs es →
       Arguments sig s calls Δ es cs rs →
       Typing sig s calls Δ es (.app f [] cs) r
-  | perform : ValTy sig s [] [] [] cap (.cap ref) → ref ∈ es →
-      OperationAt sig ref.cap op o → ValsTy sig s [] [] [] vs o.params →
+  | perform : ValTy sig s [] [] [] cap (.cap ref) m → ref ∈ es →
+      OperationAt sig ref.cap op o → ValsTy sig s [] [] [] vs o.params mv →
       VWF (ResumptionScope s) [] o.result →
       Typing sig s calls Δ es (.perform cap op vs) (.ret o.result)
   | sub : Typing sig s calls Δ es c r → SubC r t → CWF s [] t →
@@ -104,7 +104,7 @@ theorem outer_typed : Typing signature scope [] [] [logRef] outer
 
 theorem log_typed : Typing signature scope [] [] [logRef] log result := by
   apply Typing.perform (ref := logRef) (o := logOperation)
-  · exact .cap (by simp [scope, logRef])
+  · exact .cap (m := scope) (by simp [scope, logRef]) (List.suffix_refl _)
   · simp
   · exact ⟨⟨"Log", [logOperation]⟩, by simp [signature], rfl,
       by simp, rfl⟩

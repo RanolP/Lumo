@@ -1,55 +1,13 @@
 import Lumo.Soundness.UnifiedChecks
 
-/-! The former force/capture counterexample now checks both sides of beta.
-Capturing a named capability controls locality, independently of caller effects. -/
+/-! Capture is locality, not effect: a thunk that uses a named capability is forced in a
+function whose effect set is empty. The former beta counterexample `before` returned a
+function that captured a computation parameter; the locality axis now rejects it, since a
+call's result cannot be local to the call (spec :182). -/
 
 namespace Lumo.Soundness.Unified
 
 open Effects (CapRef EffectSet Included)
-
-theorem cap_literal_scope (h : ValTy sig s A Γ Δ v t) :
-    ∀ l a cap, v = .cap l a cap → Resource.capability (.local l a cap) ∈ s := by
-  val_induction h
-  all_goals first | trivial | (intros; simp_all)
-
-theorem drop_cap_scope (h : CompTy sig s A Γ Δ es c r) :
-    ∀ l a cap, c = .drop (.cap l a cap) → Resource.capability (.local l a cap) ∈ s := by
-  comp_induction h
-  all_goals try trivial
-  all_goals intros
-  all_goals simp_all
-  all_goals exact cap_literal_scope (by assumption) _ _ _ rfl
-
-def ThunkAvoids (resource : Resource) : VTy → Prop
-  | .never => True
-  | .union a b => ThunkAvoids resource a ∧ ThunkAvoids resource b
-  | .thunk captures _ => resource ∉ captures
-  | _ => False
-
-theorem subV_thunkAvoids (h : SubV a b) : ThunkAvoids resource b → ThunkAvoids resource a := by
-  induction h using SubV.rec
-    (motive_2 := fun _ _ _ => True)
-    (motive_3 := fun _ _ _ => True)
-    (motive_4 := fun _ _ _ => True)
-    (motive_5 := fun _ _ _ => True)
-  all_goals try trivial
-  all_goals simp_all [ThunkAvoids, Effects.Included]
-  all_goals grind
-
-theorem thunk_drop_cap_absurd (h : ValTy sig s A Γ Δ v t) :
-    ∀ l a cap, v = .thunk (.drop (.cap l a cap)) →
-      ThunkAvoids (.capability (.local l a cap)) t → False := by
-  val_induction h
-  all_goals try trivial
-  case thunk hi hw hb ih =>
-    intro l a cap he ha
-    cases he
-    exact ha (drop_cap_scope hb l a cap rfl)
-  case sub h hs hw ih =>
-    intro l a cap he ha
-    exact ih l a cap he (subV_thunkAvoids hs ha)
-  all_goals intros
-  all_goals simp_all
 
 namespace ForceCounterexample
 
@@ -61,62 +19,25 @@ def signature : Signature := ⟨[⟨"Log", [logOperation]⟩], []⟩
 def clauses : List Clause := [.mk "log" "log" [] (.ret (.tuple []))]
 def program : Program := ⟨signature.capabilities, []⟩
 
-def outer : Comp := .fn [] [] [unitResult]
-  (.fn [] [] [] (.force (.thunk (.var 0))))
 def argument : Comp := .drop (.cap 0 "log" "Log")
 def innerType : CTy := .fn [] [] [] unitResult
 
-def before : Comp := .app outer [] [argument]
 def after : Comp := .fn [] [] [] (.force (.thunk argument))
-def closedBefore : Comp := .frame 0 names clauses (.app before [] [])
-def closedAfter : Comp := .frame 0 names clauses (.app after [] [])
+def closedAfter : Comp := .frame 0 names clauses (.letE (.app after [] []) (.ret (.tuple [])))
 
 theorem unit_wf (s : Scope) : VWF s [] unitType := .tuple .nil
 
 theorem inner_wf (s : Scope) : CWF s [] innerType :=
   .fn (by simp) .nil .nil (.ret (unit_wf _))
 
-theorem outer_typed (A : AbortEnv) : CompTy signature scope A [] [] [logRef] outer
-    (.fn [] [] [unitResult] innerType) := by
-  apply CompTy.fn []
-  · intro _ h; cases h
-  · exact .cons (.ret (unit_wf _)) .nil
-  · exact .fn (by simp) .nil (.cons (.ret (unit_wf _)) .nil) (inner_wf _)
-  · apply CompTy.fn []
-    · intro _ h; cases h
-    · exact .nil
-    · exact inner_wf _
-    · apply CompTy.force (captures := [.call 1])
-      · apply ValTy.thunk
-        · simp [Effects.Included, Scope.shift, Resource.shift, scope]
-        · exact .ret (unit_wf _)
-        · apply CompTy.var
-          · rfl
-          · simp [Effects.Included, Scope.shift, Resource.shift]
-          · simp [Effects.Included, CTy.effects, CTy.shift, CTy.scopeSubst, unitResult, unitType]
-          · exact .ret (unit_wf _)
-
-theorem argument_typed (A : AbortEnv) : CompTy signature scope A [] [] [] argument unitResult := by
-  exact .drop (.cap (by simp [scope, names, capScope, capRefs, Effects.capRefs]))
-
-theorem before_typed (A : AbortEnv) : CompTy signature scope A [] [] [logRef] before innerType :=
-  .app (outer_typed A) (by simp [Effects.Included]) .nil (.cons (argument_typed A) .nil)
-
-theorem beta_step : Step program scope [] before after := by
-  exact .beta rfl rfl
-
-theorem after_typed (A : AbortEnv) :
-    CompTy signature scope A [] [] [logRef] after innerType := by
-  apply CompTy.fn []
-  · intro _ h; cases h
-  · exact .nil
-  · exact inner_wf _
-  · apply CompTy.force (captures := [.capability logRef])
-    apply ValTy.thunk
-    · simp [Effects.Included, Scope.shift, Resource.shift, scope, logRef,
-        capScope, capRefs, Effects.capRefs, names]
-    · exact .ret (unit_wf _)
-    · exact .drop (.cap (by simp [logRef]))
+/- The function captures its scope; the thunk inside it captures the capability. -/
+theorem after_typed (A : AbortEnv) (es : EffectSet) :
+    CompTy signature scope A [] [] es after innerType scope := by
+  refine CompTy.fn (List.suffix_refl _) (inner_wf _) ?_ (List.suffix_refl _)
+  refine .force (.thunk (m' := []) (List.suffix_cons _ _) (.ret (unit_wf _)) ?_)
+  exact .drop (.cap (m := Scope.shift scope)
+    (by simp [scope, names, capScope, capRefs, Effects.capRefs, Scope.shift, Resource.shift])
+    (List.suffix_refl _))
 
 theorem signature_wf : signature.WellFormed := by
   simp [Signature.WellFormed, signature, logOperation]
@@ -135,9 +56,10 @@ theorem only_log (h : OperationAt signature cap op o) : cap = "Log" ∧ op = "lo
   subst ho
   exact ⟨rfl, rfl, rfl⟩
 
-theorem frame_clauses : FrameClausesTy signature (capScope 0 names) [] [] []
-    [logRef] 0 unitType clauses names := by
-  constructor
+theorem frame_clauses : FrameClausesTy signature [] [] [] []
+    (capRefs 0 names ++ []) 0 unitType [] clauses names := by
+  refine .intro (fun _ _ => []) (fun _ _ => []) ?_ ?_ (fun _ _ => List.suffix_refl _)
+    (List.suffix_refl _) (fun _ _ => List.suffix_refl _) ?_ ?_
   · intro a cap hn op o ho
     obtain ⟨rfl, rfl, rfl⟩ := only_log ho
     simp only [names, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at hn
@@ -154,39 +76,16 @@ theorem frame_clauses : FrameClausesTy signature (capScope 0 names) [] [] []
     exact .ret (.tuple .nil)
   · simp [Clauses.keys, clauses, Clause.key]
 
-theorem closed_before_typed :
-    CompTy program.signature [] [] [] [] [] closedBefore unitResult := by
-  apply CompTy.frame (ns := names)
-  · simp [Scope.labels]
-  · exact unit_wf _
-  · decide
-  · exact frame_clauses
-  · exact .app (before_typed [(0, unitType)]) (by simp [Effects.Included]) .nil .nil
-
-theorem closed_before_runtimeOK : RuntimeOK closedBefore := by
-  trivial
-
-theorem closed_step : Step program [] [] closedBefore closedAfter := by
-  apply Step.context (e := .frame 0 names clauses (.app .hole [] []))
-  · exact .frame (.app .hole)
-  · exact .beta rfl rfl
-
+/- The call's result is local to the function; `let` returns a fresh unit instead. -/
 theorem closed_after_typed :
-    CompTy program.signature [] [] [] [] [] closedAfter unitResult := by
-  apply CompTy.frame (ns := names)
-  · simp [Scope.labels]
-  · exact unit_wf _
-  · decide
-  · exact frame_clauses
-  · exact .app (after_typed [(0, unitType)]) (by simp [Effects.Included]) .nil .nil
+    CompTy program.signature [] [] [] [] [] closedAfter unitResult [] := by
+  refine CompTy.frame (ns := names) (by simp [Scope.labels]) (unit_wf _) (by decide) frame_clauses
+    (List.suffix_refl _) ?_
+  refine .letE (.app (after_typed _ _) (by simp [Effects.Included]) .nil .nil) ?_
+  exact .ret (.tuple .nil)
 
 theorem closed_after_runtimeOK : RuntimeOK closedAfter := by
   trivial
-
-#eval show IO Unit from do
-  assert! instantiate
-    ((Comp.fn [] [] [] (.force (.thunk (.var 0)))).scopeSubst (openCall scope))
-    [] [argument] == after
 
 end ForceCounterexample
 end Lumo.Soundness.Unified

@@ -27,7 +27,7 @@ def vwf : Scope → List String → VTy → Bool
   | s, B, .union a b => vwf s B a && vwf s B b
   | _, B, .var x => decide (x ∈ B)
   | s, B, .mu x t => vwf s (x :: B) t
-  | s, B, .thunk c r => inclb c s && cwf c B r
+  | s, B, .thunk r => cwf s B r
   | s, _, .cap c => memb (Resource.capability c) s
 def vwfs : Scope → List String → List VTy → Bool
   | _, _, [] => true
@@ -59,9 +59,8 @@ theorem vwf_iff : ∀ (s : Scope) (B : List String) (t : VTy), vwf s B t = true 
     simp only [vwf, decide_eq_true_eq]; exact ⟨.var, fun h => by cases h; assumption⟩
   | s, B, .mu x t => by
     rw [vwf, vwf_iff]; exact ⟨.mu, fun h => by cases h; assumption⟩
-  | s, B, .thunk c r => by
-    rw [vwf, Bool.and_eq_true, inclb_iff, cwf_iff]
-    exact ⟨fun h => .thunk h.1 h.2, fun h => by cases h; exact ⟨by assumption, by assumption⟩⟩
+  | s, B, .thunk r => by
+    rw [vwf, cwf_iff]; exact ⟨.thunk, fun h => by cases h; assumption⟩
   | s, _, .cap c => by
     simp only [vwf, memb_iff]; exact ⟨.cap, fun h => by cases h; assumption⟩
 theorem vwfs_iff : ∀ (s : Scope) (B : List String) (ts : List VTy), vwfs s B ts = true ↔ VWFs s B ts

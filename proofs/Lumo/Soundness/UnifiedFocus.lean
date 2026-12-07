@@ -8,18 +8,23 @@ namespace Lumo.Soundness.Unified
 
 open Effects (CapRef EffectSet Included)
 
-/- At run time the effects are exactly the capabilities in scope, and every abort
-boundary in scope answers with a type formed in that scope. -/
+/- At run time the effects are exactly the capabilities in scope, and every abort boundary
+is in scope, with its value's locality outside it and the value's type formed there. -/
 def RunInv (s : Scope) (A : AbortEnv) (es : EffectSet) : Prop :=
   (∀ c, c ∈ es ↔ Resource.capability c ∈ s) ∧
-  (∀ k t, (k, t) ∈ A → Resource.abort k ∈ s ∧ VWF s [] t)
+  (∀ k t mb, (k, (t, mb)) ∈ A →
+    Resource.abort k ∈ s ∧ mb <:+ s ∧ Resource.abort k ∉ mb ∧ VWF mb [] t)
+
+theorem RunInv.wf (h : RunInv s A es) : AbortEnv.WF s A := fun l t mb hA _ =>
+  let ⟨_, h2, h3, _⟩ := h.2 l t mb (AbortEnv.lookup_mem hA)
+  ⟨h2, h3⟩
 
 def Context.boundaries : Context → List Nat
   | .hole => []
   | .letE e _ | .app e _ _ | .bundleApp e _ | .binding _ _ e _ _ => e.boundaries
   | .frame l _ _ e => l :: e.boundaries
 
-theorem capScope_labels (hm : k ∈ Scope.labels (capScope l ns)) : k = l := by
+theorem capScope_label_eq (hm : k ∈ Scope.labels (capScope l ns)) : k = l := by
   obtain ⟨r, hr, hk⟩ := List.mem_flatMap.mp hm
   simp only [capScope, capRefs, Effects.capRefs, List.map_map, List.mem_map] at hr
   obtain ⟨⟨a, c⟩, _, rfl⟩ := hr
@@ -31,33 +36,38 @@ theorem frame_scope_labels (hm : k ∈ Scope.labels (.abort l :: (capScope l ns 
     List.mem_append, List.mem_singleton] at hm
   rcases hm with hm | hm | hm
   · exact .inl hm
-  · exact .inl (capScope_labels hm)
+  · exact .inl (capScope_label_eq hm)
   · exact .inr hm
 
-theorem frame_scope_included (s : Scope) (l : Nat) (ns : List (String × String)) :
-    Included s (.abort l :: (capScope l ns ++ s)) :=
-  fun _ hx => List.mem_cons_of_mem _ (List.mem_append_right _ hx)
+theorem frame_scope_suffix (s : Scope) (l : Nat) (ns : List (String × String)) :
+    s <:+ .abort l :: (capScope l ns ++ s) :=
+  (List.suffix_append _ _).trans (List.suffix_cons _ _)
 
-theorem frame_lookup {A : AbortEnv} {r : VTy} (hf : l ∉ Scope.labels s) (hk : Resource.abort k ∈ s) :
-    ((l, r) :: A).lookup k = A.lookup k := by
+theorem labels_of_suffix {a b : Scope} (h : a <:+ b) (hk : k ∈ Scope.labels a) : k ∈ Scope.labels b := by
+  obtain ⟨r, hr, hk⟩ := List.mem_flatMap.mp hk
+  exact List.mem_flatMap.mpr ⟨r, h.subset hr, hk⟩
+
+theorem frame_lookup {A : AbortEnv} {e : VTy × Scope} (hf : l ∉ Scope.labels s)
+    (hk : Resource.abort k ∈ s) : ((l, e) :: A).lookup k = A.lookup k := by
   have : k ≠ l := fun he => hf (he ▸ abort_mem_labels hk)
   exact AbortEnv.lookup_cons_ne _ _ this
 
 theorem capScope_refs_mem {c : CapRef} : Resource.capability c ∈ capScope l ns ↔ c ∈ capRefs l ns := by
   simp [capScope]
 
-theorem RunInv.frame (h : RunInv s A es) (hf : l ∉ Scope.labels s) (hw : VWF s [] r)
+theorem RunInv.frame (h : RunInv s A es) (hf : l ∉ Scope.labels s) (hw : VWF m [] r) (hm : m <:+ s)
     (ns : List (String × String)) :
-    RunInv (.abort l :: (capScope l ns ++ s)) ((l, r) :: A) (capRefs l ns ++ es) := by
+    RunInv (.abort l :: (capScope l ns ++ s)) ((l, (r, m)) :: A) (capRefs l ns ++ es) := by
+  have hs0 := frame_scope_suffix s l ns
   constructor
   · intro c
     simp only [List.mem_append, List.mem_cons, reduceCtorEq, false_or, capScope_refs_mem, h.1 c]
-  · intro k t hm
-    rcases List.mem_cons.mp hm with he | hm
+  · intro k t mb hmem
+    rcases List.mem_cons.mp hmem with he | hmem
     · cases he
-      exact ⟨List.mem_cons_self, VWF.mono (frame_scope_included s l ns) (fun _ h => h) hw⟩
-    · obtain ⟨hk, hw'⟩ := h.2 k t hm
-      exact ⟨frame_scope_included s l ns _ hk, VWF.mono (frame_scope_included s l ns) (fun _ h => h) hw'⟩
+      exact ⟨List.mem_cons_self, hm.trans hs0, fun h => hf (abort_mem_labels (hm.subset h)), hw⟩
+    · obtain ⟨hk, hmb, hn, hw'⟩ := h.2 k t mb hmem
+      exact ⟨hs0.subset hk, hmb.trans hs0, hn, hw'⟩
 
 theorem Bindings.names_append (xs ys : List Binding) :
     Bindings.names (xs ++ ys) = Bindings.names xs ++ Bindings.names ys := by
@@ -70,56 +80,65 @@ theorem Bindings.names_change (done rest : List Binding) (ns : List (String × S
   simp only [Bindings.names_append, Bindings.names, Binding.names]
 
 theorem bindings_focus {done : List Binding}
-    (h : BlockHandlersIndependent sig s A Γ Δ es r (done ++ (.mk ns c :: rest))) :
-    CompTy sig s A Γ Δ es c (.handler r (ns.map Prod.snd)) ∧
-    (∀ d, CompTy sig s A Γ Δ es d (.handler r (ns.map Prod.snd)) →
-      BlockHandlersIndependent sig s A Γ Δ es r (done ++ (.mk ns d :: rest))) := by
+    (h : BlockHandlersIndependent sig s A Γ Δ es r m (done ++ (.mk ns c :: rest))) :
+    ∃ mh, CompTy sig s A Γ Δ es c (.handler r (ns.map Prod.snd)) mh ∧ mh <:+ m ∧
+    (∀ d md, CompTy sig s A Γ Δ es d (.handler r (ns.map Prod.snd)) md → md <:+ m →
+      BlockHandlersIndependent sig s A Γ Δ es r m (done ++ (.mk ns d :: rest))) := by
   induction done with
-  | nil => cases h with | cons hc hr => exact ⟨hc, fun d hd => .cons hd hr⟩
+  | nil => cases h with | cons hc hm hr => exact ⟨_, hc, hm, fun d md hd hmd => .cons hd hmd hr⟩
   | cons b done ih =>
     cases h with
-    | cons hb hr =>
-      obtain ⟨hc, replace⟩ := ih hr
-      exact ⟨hc, fun d hd => .cons hb (replace d hd)⟩
+    | cons hb hmb hr =>
+      obtain ⟨mh, hc, hm, replace⟩ := ih hr
+      exact ⟨mh, hc, hm, fun d md hd hmd => .cons hb hmb (replace d md hd hmd)⟩
 
-inductive Focused (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : List VTy) (Δ : ComputationContext)
-    (es : EffectSet) (e : Context) (c : Comp) (r : CTy) : Prop where
-  | mk (B : AbortEnv) (fs : EffectSet) (q : CTy)
-      (typing : CompTy sig (e.scope s) B Γ Δ fs c q)
-      (scopeGrow : Included s (e.scope s)) (effectsGrow : Included es fs)
-      (lookup : ∀ k, Resource.abort k ∈ s → B.lookup k = A.lookup k)
+/- Equal restrictions to the whole scope give equal lookups of its boundaries. -/
+theorem lookup_of_restricts (h : ∀ n, n <:+ s → AbortEnv.restrict B n = AbortEnv.restrict A n)
+    (hk : Resource.abort k ∈ s) : B.lookup k = A.lookup k := by
+  rw [← AbortEnv.lookup_restrict hk, h s (List.suffix_refl _), AbortEnv.lookup_restrict hk]
+
+/- A computation in an active context is typed in the context's scope, and any computation
+with that typing plugs back in with the whole typing. -/
+inductive Focused (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ : ComputationContext)
+    (es : EffectSet) (e : Context) (c : Comp) (r : CTy) (m : Scope) : Prop where
+  | mk (B : AbortEnv) (fs : EffectSet) (q : CTy) (mq : Scope)
+      (typing : CompTy sig (e.scope s) B Γ Δ fs c q mq)
+      (scopeGrow : s <:+ e.scope s) (effectsGrow : Included es fs)
+      (restricts : ∀ n, n <:+ s → AbortEnv.restrict B n = AbortEnv.restrict A n)
       (capBack : ∀ k a cap, k ∈ Scope.labels s →
         Resource.capability (.local k a cap) ∈ e.scope s → Resource.capability (.local k a cap) ∈ s)
       (bounds : Included (Scope.labels (e.scope s)) (e.boundaries ++ Scope.labels s))
       (inv : RunInv s A es → RunInv (e.scope s) B fs)
-      (replace : ∀ d, CompTy sig (e.scope s) B Γ Δ fs d q → CompTy sig s A Γ Δ es (e.plug d) r) :
-      Focused sig s A Γ Δ es e c r
+      (replace : ∀ d, CompTy sig (e.scope s) B Γ Δ fs d q mq → CompTy sig s A Γ Δ es (e.plug d) r m) :
+      Focused sig s A Γ Δ es e c r m
 
-theorem focus_typing (h : CompTy sig s A Γ Δ es (e.plug c) r) : Focused sig s A Γ Δ es e c r := by
-  induction e generalizing s A es r with
+theorem focus_typing (h : CompTy sig s A Γ Δ es (e.plug c) r m) : Focused sig s A Γ Δ es e c r m := by
+  induction e generalizing s A es r m with
   | hole =>
-    exact .mk A es r h (fun _ h => h) (fun _ h => h) (fun _ _ => rfl) (fun _ _ _ _ h => h) (fun _ h => h) id (fun _ h => h)
+    exact .mk A es r m h (List.suffix_refl _) (fun _ h => h) (fun _ _ => rfl) (fun _ _ _ _ h => h)
+      (fun _ h => h) id (fun _ h => h)
   | letE e b ih =>
-    obtain ⟨q, ⟨t, hc, hb⟩, hw⟩ := expose h
-    obtain ⟨B, fs, q', hc, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hc
-    exact .mk B fs q' hc hs hfe hl hcap hbd hinv (fun d hd => hw.cast (.letE (replace d hd) hb))
+    obtain ⟨q, mq, ⟨t, m₁, hc, hb⟩, hw⟩ := expose h
+    obtain ⟨B, fs, q', mq', hc, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hc
+    exact .mk B fs q' mq' hc hs hfe hl hcap hbd hinv (fun d hd => hw.cast (.letE (replace d hd) hb))
   | app e vs cs ih =>
-    obtain ⟨q, ⟨fs0, ts, rs, hf, hi, hv, hc⟩, hw⟩ := expose h
-    obtain ⟨B, fs, q', hf, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hf
-    exact .mk B fs q' hf hs hfe hl hcap hbd hinv (fun d hd => hw.cast (.app (replace d hd) hi hv hc))
+    obtain ⟨q, mq, ⟨fs0, ts, rs, mv, mc, hf, hi, hv, hc⟩, hw⟩ := expose h
+    obtain ⟨B, fs, q', mq', hf, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hf
+    exact .mk B fs q' mq' hf hs hfe hl hcap hbd hinv (fun d hd => hw.cast (.app (replace d hd) hi hv hc))
   | bundleApp e t ih =>
-    obtain ⟨q, ⟨ts, hc, hm⟩, hw⟩ := expose h
-    obtain ⟨B, fs, q', hc, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hc
-    exact .mk B fs q' hc hs hfe hl hcap hbd hinv (fun d hd => hw.cast (.bundleApp (replace d hd) hm))
+    obtain ⟨q, mq, ⟨ts, hc, hm⟩, hw⟩ := expose h
+    obtain ⟨B, fs, q', mq', hc, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hc
+    exact .mk B fs q' mq' hc hs hfe hl hcap hbd hinv (fun d hd => hw.cast (.bundleApp (replace d hd) hm))
   | frame l ns cs e ih =>
-    obtain ⟨q, ⟨t, rfl, hf, hwt, hn, hcs, hb⟩, hw⟩ := expose h
-    obtain ⟨B, fs, q', hc, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hb
-    have hs0 := frame_scope_included s l ns
-    refine .mk B fs q' hc (fun x hx => hs _ (hs0 x hx)) (fun x hx => hfe x (List.mem_append_right _ hx)) ?_ ?_ ?_ ?_ ?_
-    · intro k hk
-      rw [hl k (hs0 _ hk), frame_lookup hf hk]
+    obtain ⟨q, mq, ⟨t, rfl, hf, hwt, hn, hcs, hms, hb⟩, hw⟩ := expose h
+    obtain ⟨B, fs, q', mq', hc, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hb
+    have hs0 := frame_scope_suffix s l ns
+    refine .mk B fs q' mq' hc (hs0.trans hs) (fun x hx => hfe x (List.mem_append_right _ hx)) ?_ ?_ ?_ ?_ ?_
+    · intro n hn
+      rw [hl n (hn.trans hs0)]
+      exact AbortEnv.restrict_cons_fresh A fun h => hf (labels_of_suffix hn h)
     · intro k a cap hk hm
-      have hm' := hcap k a cap (Scope.labels_mono hs0 k hk) hm
+      have hm' := hcap k a cap (labels_of_suffix hs0 hk) hm
       rcases List.mem_cons.mp hm' with hm' | hm'
       · cases hm'
       · rcases List.mem_append.mp hm' with hm' | hm'
@@ -132,17 +151,17 @@ theorem focus_typing (h : CompTy sig s A Γ Δ es (e.plug c) r) : Focused sig s 
       · rcases frame_scope_labels hk with rfl | hk
         · exact List.mem_append_left _ List.mem_cons_self
         · exact List.mem_append_right _ hk
-    · exact fun h => hinv (h.frame hf hwt ns)
-    · exact fun d hd => hw.cast (.frame hf hwt hn hcs (replace d hd))
+    · exact fun h => hinv (h.frame hf hwt hms ns)
+    · exact fun d hd => hw.cast (.frame hf hwt hn hcs hms (replace d hd))
   | binding done ns e rest b ih =>
-    obtain ⟨q, ⟨t, L, rfl, hwt, hn, hh, hb⟩, hw⟩ := expose h
-    obtain ⟨hc, replaceBindings⟩ := bindings_focus hh
-    obtain ⟨B, fs, q', hc, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hc
-    refine .mk B fs q' hc hs hfe hl hcap hbd hinv ?_
+    obtain ⟨q, mq, ⟨t, L, rfl, hwt, hn, hh, hms, hb⟩, hw⟩ := expose h
+    obtain ⟨mh, hc, hmh, replaceBindings⟩ := bindings_focus hh
+    obtain ⟨B, fs, q', mq', hc, hs, hfe, hl, hcap, hbd, hinv, replace⟩ := ih hc
+    refine .mk B fs q' mq' hc hs hfe hl hcap hbd hinv ?_
     intro d hd
     apply hw.cast
     have hnames := Bindings.names_change done rest ns (e.plug c) (e.plug d)
-    refine .withE L hwt (by rw [← hnames]; exact hn) (replaceBindings _ (replace d hd)) ?_
+    refine .withE L hwt (by rw [← hnames]; exact hn) (replaceBindings _ _ (replace d hd) hmh) hms ?_
     intro l hl hs'
     rw [← hnames]
     exact hb l hl hs'

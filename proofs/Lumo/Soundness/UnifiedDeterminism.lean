@@ -14,7 +14,7 @@ inductive Head (p : Program) : Scope → List Nat → Comp → Comp → Prop whe
   | forceThunk : Head p s allocated (.force (.thunk c)) c
   | beta : vs.length = ts.length → cs.length = rs.length →
       Head p s allocated (.app (.fn es ts rs b) vs cs)
-        (instantiate (b.scopeSubst (openCall s)) vs cs)
+        (instantiate b vs cs)
   | global : d ∈ p.declarations → References d.capabilities refs → CapValues caps refs →
       Head p s allocated (.global d.name caps) (d.toFn refs)
   | globalValues : ValuesEval caps caps' → caps ≠ caps' →
@@ -479,23 +479,23 @@ theorem step_deterministic (hp : p.WellTyped) (hu : Unambiguous c)
 /-! Typed terms are unambiguous: bundle and frame typing require distinct tags and
 clause keys, and a frame's boundary is fresh for its scope (spec frame rule). -/
 
-theorem typed_unambiguous (h : CompTy sig s A Γ Δ es c r) : Unambiguous c := by
+theorem typed_unambiguous (h : CompTy sig s A Γ Δ es c r m) : Unambiguous c := by
   intro e x _ hc
   subst hc
-  obtain ⟨B, fs, q, hx, _, _, _, _, _, _, _⟩ := focus_typing h
-  obtain ⟨q', hh, -⟩ := expose hx
+  obtain ⟨B, fs, q, mq, hx, _, _, _, _, _, _, _⟩ := focus_typing h
+  obtain ⟨q', mq', hh, -⟩ := expose hx
   refine ⟨?_, ?_, ?_⟩
   · intro l ns cs f ns' cs' y _ heq
     subst heq
-    obtain ⟨r, -, -, -, -, -, hb⟩ := hh
-    obtain ⟨B', fs', q'', hy, hgrow, _, _, _, _, _, _⟩ := focus_typing hb
-    obtain ⟨_, hh', -⟩ := expose hy
+    obtain ⟨r, -, -, -, -, -, -, hb⟩ := hh
+    obtain ⟨B', fs', q'', mq'', hy, hgrow, _, _, _, _, _, _⟩ := focus_typing hb
+    obtain ⟨_, _, hh', -⟩ := expose hy
     obtain ⟨_, -, hl, -⟩ := hh'
-    exact hl (List.mem_flatMap.mpr ⟨.abort l, hgrow _ List.mem_cons_self, by simp [Resource.labels]⟩)
+    exact hl (List.mem_flatMap.mpr ⟨.abort l, hgrow.subset List.mem_cons_self, by simp [Resource.labels]⟩)
   · intro fs tag heq
     subst heq
     obtain ⟨ts, hb, -⟩ := hh
-    obtain ⟨_, hh', -⟩ := expose hb
+    obtain ⟨_, _, hh', -⟩ := expose hb
     obtain ⟨_, -, -, hn⟩ := hh'
     exact hn
   · intro l ns cs b heq
@@ -505,7 +505,7 @@ theorem typed_unambiguous (h : CompTy sig s A Γ Δ es c r) : Unambiguous c := b
     assumption
 
 /-- Determinism for well-typed run-time terms. -/
-theorem typed_step_deterministic (hp : p.WellTyped) (h : CompTy p.signature s0 A Γ Δ es c r)
+theorem typed_step_deterministic (hp : p.WellTyped) (h : CompTy p.signature s0 A Γ Δ es c r m)
     (h1 : Step p s al c c1) (h2 : Step p s al' c c2) :
     c1 = c2 ∨ ∃ e bs b l1 l2 cs1 cs2, Active e ∧ c = e.plug (.withE bs b) ∧
       Ready l1 bs cs1 ∧ Ready l2 bs cs2 ∧

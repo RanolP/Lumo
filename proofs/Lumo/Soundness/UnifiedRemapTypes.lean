@@ -16,29 +16,29 @@ def Resource.remap (g : CapRef → CapRef) (f : Nat → Nat) : Resource → Reso
 def Scope.remap (g : CapRef → CapRef) (f : Nat → Nat) (s : Scope) : Scope := s.map (Resource.remap g f)
 
 mutual
-def VTy.remap (g : CapRef → CapRef) (f : Nat → Nat) : VTy → VTy
+def VTy.remap (g : CapRef → CapRef) : VTy → VTy
   | .tag t => .tag t
-  | .tuple ts => .tuple (VTys.remap g f ts)
-  | .union a b => .union (a.remap g f) (b.remap g f)
+  | .tuple ts => .tuple (VTys.remap g ts)
+  | .union a b => .union (a.remap g) (b.remap g)
   | .never => .never
   | .var x => .var x
-  | .mu x t => .mu x (t.remap g f)
-  | .thunk s r => .thunk (Scope.remap g f s) (r.remap g f)
+  | .mu x t => .mu x (t.remap g)
+  | .thunk r => .thunk (r.remap g)
   | .cap c => .cap (g c)
-def VTys.remap (g : CapRef → CapRef) (f : Nat → Nat) : List VTy → List VTy
+def VTys.remap (g : CapRef → CapRef) : List VTy → List VTy
   | [] => []
-  | t :: ts => t.remap g f :: VTys.remap g f ts
-def CTy.remap (g : CapRef → CapRef) (f : Nat → Nat) : CTy → CTy
-  | .ret t => .ret (t.remap g f)
-  | .fn es vs cs r => .fn (es.map g) (VTys.remap g f vs) (CTys.remap g f cs) (r.remap g f)
-  | .bundle fs => .bundle (TypeFields.remap g f fs)
-  | .handler r caps => .handler (r.remap g f) caps
-def CTys.remap (g : CapRef → CapRef) (f : Nat → Nat) : List CTy → List CTy
+  | t :: ts => t.remap g :: VTys.remap g ts
+def CTy.remap (g : CapRef → CapRef) : CTy → CTy
+  | .ret t => .ret (t.remap g)
+  | .fn es vs cs r => .fn (es.map g) (VTys.remap g vs) (CTys.remap g cs) (r.remap g)
+  | .bundle fs => .bundle (TypeFields.remap g fs)
+  | .handler r caps => .handler (r.remap g) caps
+def CTys.remap (g : CapRef → CapRef) : List CTy → List CTy
   | [] => []
-  | r :: rs => r.remap g f :: CTys.remap g f rs
-def TypeFields.remap (g : CapRef → CapRef) (f : Nat → Nat) : List (String × CTy) → List (String × CTy)
+  | r :: rs => r.remap g :: CTys.remap g rs
+def TypeFields.remap (g : CapRef → CapRef) : List (String × CTy) → List (String × CTy)
   | [] => []
-  | (t, r) :: fs => (t, r.remap g f) :: TypeFields.remap g f fs
+  | (t, r) :: fs => (t, r.remap g) :: TypeFields.remap g fs
 end
 
 mutual
@@ -58,7 +58,7 @@ def Comp.remap (g : CapRef → CapRef) (f : Nat → Nat) : Comp → Comp
   | .ret w => .ret (w.remap g f)
   | .letE b d => .letE (b.remap g f) (d.remap g f)
   | .force w => .force (w.remap g f)
-  | .fn es ts rs b => .fn (es.map g) (VTys.remap g f ts) (CTys.remap g f rs) (b.remap g f)
+  | .fn es ts rs b => .fn (es.map g) (VTys.remap g ts) (CTys.remap g rs) (b.remap g f)
   | .app h ws ds => .app (h.remap g f) (Vals.remap g f ws) (Comps.remap g f ds)
   | .global n gs => .global n (Vals.remap g f gs)
   | .bundle fs => .bundle (Fields.remap g f fs)
@@ -66,7 +66,7 @@ def Comp.remap (g : CapRef → CapRef) (f : Nat → Nat) : Comp → Comp
   | .matchE w bs => .matchE (w.remap g f) (Cases.remap g f bs)
   | .dup w b => .dup (w.remap g f) (b.remap g f)
   | .drop w => .drop (w.remap g f)
-  | .handler r cs => .handler (r.remap g f) (Clauses.remap g f cs)
+  | .handler r cs => .handler (r.remap g) (Clauses.remap g f cs)
   | .withE bs b => .withE (Bindings.remap g f bs) (b.remap g f)
   | .perform w op ws => .perform (w.remap g f) op (Vals.remap g f ws)
   | .abort w => .abort (w.remap g f)
@@ -83,18 +83,21 @@ def Cases.remap (g : CapRef → CapRef) (f : Nat → Nat) : List (Pat × Comp) �
   | (p, b) :: bs => (p, b.remap g f) :: Cases.remap g f bs
 def Clauses.remap (g : CapRef → CapRef) (f : Nat → Nat) : List Clause → List Clause
   | [] => []
-  | .mk n op ts b :: cs => .mk n op (VTys.remap g f ts) (b.remap g f) :: Clauses.remap g f cs
+  | .mk n op ts b :: cs => .mk n op (VTys.remap g ts) (b.remap g f) :: Clauses.remap g f cs
 def Bindings.remap (g : CapRef → CapRef) (f : Nat → Nat) : List Binding → List Binding
   | [] => []
   | .mk ns b :: bs => .mk ns (b.remap g f) :: Bindings.remap g f bs
 end
 
 def AbortEnv.remap (g : CapRef → CapRef) (f : Nat → Nat) (A : AbortEnv) : AbortEnv :=
-  A.map fun e => (f e.1, e.2.remap g f)
+  A.map fun e => (f e.1, e.2.1.remap g, Scope.remap g f e.2.2)
 
 def ComputationContext.remap (g : CapRef → CapRef) (f : Nat → Nat) (Δ : ComputationContext) :
     ComputationContext :=
-  Δ.map fun e => (Scope.remap g f e.1, e.2.remap g f)
+  Δ.map fun e => (Scope.remap g f e.1, e.2.remap g)
+
+def ValueContext.remap (g : CapRef → CapRef) (f : Nat → Nat) (Γ : ValueContext) : ValueContext :=
+  Γ.map fun e => (e.1.remap g, Scope.remap g f e.2)
 
 /- The conditions a resource map needs for typing to follow it. -/
 structure RemapOK (g : CapRef → CapRef) (f : Nat → Nat) : Prop where
@@ -105,37 +108,26 @@ structure RemapOK (g : CapRef → CapRef) (f : Nat → Nat) : Prop where
 /- The map keeps the capability name of each reference in scope. -/
 def CapOK (g : CapRef → CapRef) (s : Scope) : Prop := ∀ c, Resource.capability c ∈ s → (g c).cap = c.cap
 
-theorem VTys.remap_eq_map (g : CapRef → CapRef) (f : Nat → Nat) (ts : List VTy) :
-    VTys.remap g f ts = ts.map (VTy.remap g f) := by
+theorem VTys.remap_eq_map (g : CapRef → CapRef) (ts : List VTy) :
+    VTys.remap g ts = ts.map (VTy.remap g) := by
   induction ts with
   | nil => rfl
   | cons t ts ih => simp [VTys.remap, ih]
 
-theorem CTys.remap_eq_map (g : CapRef → CapRef) (f : Nat → Nat) (rs : List CTy) :
-    CTys.remap g f rs = rs.map (CTy.remap g f) := by
+theorem CTys.remap_eq_map (g : CapRef → CapRef) (rs : List CTy) :
+    CTys.remap g rs = rs.map (CTy.remap g) := by
   induction rs with
   | nil => rfl
   | cons r rs ih => simp [CTys.remap, ih]
 
-theorem TypeFields.remap_eq_map (g : CapRef → CapRef) (f : Nat → Nat) (fs : List (String × CTy)) :
-    TypeFields.remap g f fs = fs.map (fun e => (e.1, e.2.remap g f)) := by
+theorem TypeFields.remap_eq_map (g : CapRef → CapRef) (fs : List (String × CTy)) :
+    TypeFields.remap g fs = fs.map (fun e => (e.1, e.2.remap g)) := by
   induction fs with
   | nil => rfl
   | cons e fs ih => obtain ⟨t, r⟩ := e; simp [TypeFields.remap, ih]
 
 theorem Scope.remap_append (g : CapRef → CapRef) (f : Nat → Nat) (a b : Scope) :
     Scope.remap g f (a ++ b) = Scope.remap g f a ++ Scope.remap g f b := List.map_append
-
-theorem Scope.remap_subst (g : CapRef → CapRef) (f : Nat → Nat) (σ : Nat → Scope) (s : Scope) :
-    Scope.remap g f (Scope.subst σ s) = Scope.subst (fun k => Scope.remap g f (σ k)) (Scope.remap g f s) := by
-  induction s with
-  | nil => rfl
-  | cons r s ih =>
-    rw [Scope.subst_cons, Scope.remap_append, ih]
-    simp only [Scope.remap, List.map_cons]
-    rw [Scope.subst_cons]
-    congr 1
-    cases r <;> simp [Scope.subst, Resource.remap]
 
 theorem Scope.remap_shift (g : CapRef → CapRef) (f : Nat → Nat) (s : Scope) :
     Scope.remap g f (Scope.shift s) = Scope.shift (Scope.remap g f s) := by
@@ -158,116 +150,68 @@ theorem Included.map' {α β : Type} (g : α → β) {a b : List α} (h : Includ
   exact List.mem_map_of_mem (h r hr)
 
 mutual
-theorem VTy.remap_scopeSubst (g : CapRef → CapRef) (f : Nat → Nat) (σ : Nat → Scope) : ∀ t : VTy,
-    (t.scopeSubst σ).remap g f = (t.remap g f).scopeSubst (fun k => Scope.remap g f (σ k))
-  | .tag _ | .never | .var _ | .cap _ => rfl
-  | .tuple ts => by simp only [VTy.scopeSubst, VTy.remap, VTys.remap_scopeSubst g f σ ts]
-  | .union a b => by
-    simp only [VTy.scopeSubst, VTy.remap, VTy.remap_scopeSubst g f σ a, VTy.remap_scopeSubst g f σ b]
-  | .mu x t => by simp only [VTy.scopeSubst, VTy.remap, VTy.remap_scopeSubst g f σ t]
-  | .thunk s r => by
-    simp only [VTy.scopeSubst, VTy.remap, CTy.remap_scopeSubst g f σ r, Scope.remap_subst]
-theorem VTys.remap_scopeSubst (g : CapRef → CapRef) (f : Nat → Nat) (σ : Nat → Scope) : ∀ ts : List VTy,
-    VTys.remap g f (VTys.scopeSubst σ ts) = VTys.scopeSubst (fun k => Scope.remap g f (σ k)) (VTys.remap g f ts)
-  | [] => rfl
-  | t :: ts => by
-    simp only [VTys.scopeSubst, VTys.remap, VTy.remap_scopeSubst g f σ t, VTys.remap_scopeSubst g f σ ts]
-theorem CTy.remap_scopeSubst (g : CapRef → CapRef) (f : Nat → Nat) (σ : Nat → Scope) : ∀ r : CTy,
-    (r.scopeSubst σ).remap g f = (r.remap g f).scopeSubst (fun k => Scope.remap g f (σ k))
-  | .ret t => by simp only [CTy.scopeSubst, CTy.remap, VTy.remap_scopeSubst g f σ t]
-  | .fn es vs cs r => by
-    simp only [CTy.scopeSubst, CTy.remap, VTys.remap_scopeSubst g f σ vs,
-      CTys.remap_scopeSubst g f σ cs, CTy.remap_scopeSubst g f σ r]
-  | .bundle fs => by simp only [CTy.scopeSubst, CTy.remap, TypeFields.remap_scopeSubst g f σ fs]
-  | .handler r caps => by simp only [CTy.scopeSubst, CTy.remap, VTy.remap_scopeSubst g f σ r]
-theorem CTys.remap_scopeSubst (g : CapRef → CapRef) (f : Nat → Nat) (σ : Nat → Scope) : ∀ rs : List CTy,
-    CTys.remap g f (CTys.scopeSubst σ rs) = CTys.scopeSubst (fun k => Scope.remap g f (σ k)) (CTys.remap g f rs)
-  | [] => rfl
-  | r :: rs => by
-    simp only [CTys.scopeSubst, CTys.remap, CTy.remap_scopeSubst g f σ r, CTys.remap_scopeSubst g f σ rs]
-theorem TypeFields.remap_scopeSubst (g : CapRef → CapRef) (f : Nat → Nat) (σ : Nat → Scope) :
-    ∀ fs : List (String × CTy), TypeFields.remap g f (TypeFields.scopeSubst σ fs) =
-      TypeFields.scopeSubst (fun k => Scope.remap g f (σ k)) (TypeFields.remap g f fs)
-  | [] => rfl
-  | (t, r) :: fs => by
-    simp only [TypeFields.scopeSubst, TypeFields.remap, CTy.remap_scopeSubst g f σ r,
-      TypeFields.remap_scopeSubst g f σ fs]
-end
-
-theorem shiftScope_remap (g : CapRef → CapRef) (f : Nat → Nat) :
-    (fun k => Scope.remap g f [Resource.call (k + 1)]) = fun k => [Resource.call (k + 1)] := rfl
-
-theorem VTy.remap_shift (g : CapRef → CapRef) (f : Nat → Nat) (t : VTy) :
-    t.shift.remap g f = (t.remap g f).shift := by
-  unfold VTy.shift; rw [VTy.remap_scopeSubst]; rfl
-
-theorem CTy.remap_shift (g : CapRef → CapRef) (f : Nat → Nat) (r : CTy) :
-    r.shift.remap g f = (r.remap g f).shift := by
-  unfold CTy.shift; rw [CTy.remap_scopeSubst]; rfl
-
-mutual
-theorem VTy.remap_subst (g : CapRef → CapRef) (f : Nat → Nat) (x : String) (u : VTy) : ∀ t : VTy,
-    (t.subst x u).remap g f = (t.remap g f).subst x (u.remap g f)
+theorem VTy.remap_subst (g : CapRef → CapRef) (x : String) (u : VTy) : ∀ t : VTy,
+    (t.subst x u).remap g = (t.remap g).subst x (u.remap g)
   | .tag _ | .never | .cap _ => rfl
   | .var y => by by_cases h : x = y <;> simp [VTy.subst, VTy.remap, h]
-  | .tuple ts => by simp only [VTy.subst, VTy.remap, VTys.remap_subst g f x u ts]
+  | .tuple ts => by simp only [VTy.subst, VTy.remap, VTys.remap_subst g x u ts]
   | .union a b => by
-    simp only [VTy.subst, VTy.remap, VTy.remap_subst g f x u a, VTy.remap_subst g f x u b]
+    simp only [VTy.subst, VTy.remap, VTy.remap_subst g x u a, VTy.remap_subst g x u b]
   | .mu y t => by
     by_cases h : x = y
     · simp [VTy.subst, VTy.remap, h]
-    · simp [VTy.subst, VTy.remap, h, VTy.remap_subst g f x u t]
-  | .thunk s r => by simp only [VTy.subst, VTy.remap, CTy.remap_subst g f x u r]
-theorem VTys.remap_subst (g : CapRef → CapRef) (f : Nat → Nat) (x : String) (u : VTy) : ∀ ts : List VTy,
-    VTys.remap g f (VTys.subst x u ts) = VTys.subst x (u.remap g f) (VTys.remap g f ts)
+    · simp [VTy.subst, VTy.remap, h, VTy.remap_subst g x u t]
+  | .thunk r => by simp only [VTy.subst, VTy.remap, CTy.remap_subst g x u r]
+theorem VTys.remap_subst (g : CapRef → CapRef) (x : String) (u : VTy) : ∀ ts : List VTy,
+    VTys.remap g (VTys.subst x u ts) = VTys.subst x (u.remap g) (VTys.remap g ts)
   | [] => rfl
   | t :: ts => by
-    simp only [VTys.subst, VTys.remap, VTy.remap_subst g f x u t, VTys.remap_subst g f x u ts]
-theorem CTy.remap_subst (g : CapRef → CapRef) (f : Nat → Nat) (x : String) (u : VTy) : ∀ r : CTy,
-    (r.subst x u).remap g f = (r.remap g f).subst x (u.remap g f)
-  | .ret t => by simp only [CTy.subst, CTy.remap, VTy.remap_subst g f x u t]
+    simp only [VTys.subst, VTys.remap, VTy.remap_subst g x u t, VTys.remap_subst g x u ts]
+theorem CTy.remap_subst (g : CapRef → CapRef) (x : String) (u : VTy) : ∀ r : CTy,
+    (r.subst x u).remap g = (r.remap g).subst x (u.remap g)
+  | .ret t => by simp only [CTy.subst, CTy.remap, VTy.remap_subst g x u t]
   | .fn es vs cs r => by
-    simp only [CTy.subst, CTy.remap, VTys.remap_subst g f x u vs,
-      CTys.remap_subst g f x u cs, CTy.remap_subst g f x u r]
-  | .bundle fs => by simp only [CTy.subst, CTy.remap, TypeFields.remap_subst g f x u fs]
-  | .handler r caps => by simp only [CTy.subst, CTy.remap, VTy.remap_subst g f x u r]
-theorem CTys.remap_subst (g : CapRef → CapRef) (f : Nat → Nat) (x : String) (u : VTy) : ∀ rs : List CTy,
-    CTys.remap g f (CTys.subst x u rs) = CTys.subst x (u.remap g f) (CTys.remap g f rs)
+    simp only [CTy.subst, CTy.remap, VTys.remap_subst g x u vs,
+      CTys.remap_subst g x u cs, CTy.remap_subst g x u r]
+  | .bundle fs => by simp only [CTy.subst, CTy.remap, TypeFields.remap_subst g x u fs]
+  | .handler r caps => by simp only [CTy.subst, CTy.remap, VTy.remap_subst g x u r]
+theorem CTys.remap_subst (g : CapRef → CapRef) (x : String) (u : VTy) : ∀ rs : List CTy,
+    CTys.remap g (CTys.subst x u rs) = CTys.subst x (u.remap g) (CTys.remap g rs)
   | [] => rfl
   | r :: rs => by
-    simp only [CTys.subst, CTys.remap, CTy.remap_subst g f x u r, CTys.remap_subst g f x u rs]
-theorem TypeFields.remap_subst (g : CapRef → CapRef) (f : Nat → Nat) (x : String) (u : VTy) :
-    ∀ fs : List (String × CTy), TypeFields.remap g f (TypeFields.subst x u fs) =
-      TypeFields.subst x (u.remap g f) (TypeFields.remap g f fs)
+    simp only [CTys.subst, CTys.remap, CTy.remap_subst g x u r, CTys.remap_subst g x u rs]
+theorem TypeFields.remap_subst (g : CapRef → CapRef) (x : String) (u : VTy) :
+    ∀ fs : List (String × CTy), TypeFields.remap g (TypeFields.subst x u fs) =
+      TypeFields.subst x (u.remap g) (TypeFields.remap g fs)
   | [] => rfl
   | (t, r) :: fs => by
-    simp only [TypeFields.subst, TypeFields.remap, CTy.remap_subst g f x u r,
-      TypeFields.remap_subst g f x u fs]
+    simp only [TypeFields.subst, TypeFields.remap, CTy.remap_subst g x u r,
+      TypeFields.remap_subst g x u fs]
 end
 
-theorem CTy.effects_remap (g : CapRef → CapRef) (f : Nat → Nat) (r : CTy) :
-    (r.remap g f).effects = r.effects.map g := by
+theorem CTy.effects_remap (g : CapRef → CapRef) (r : CTy) :
+    (r.remap g).effects = r.effects.map g := by
   cases r <;> simp [CTy.remap, CTy.effects]
 
-theorem VTy.field_remap (g : CapRef → CapRef) (f : Nat → Nat) : ∀ (t : VTy) (i : Nat),
-    (t.remap g f).field i = (t.field i).remap g f
+theorem VTy.field_remap (g : CapRef → CapRef) : ∀ (t : VTy) (i : Nat),
+    (t.remap g).field i = (t.field i).remap g
   | .tuple ts, i => by
     simp only [VTy.remap, VTy.field, VTys.remap_eq_map, List.getElem?_map]
     cases ts[i]? <;> rfl
-  | .union a b, i => by simp only [VTy.remap, VTy.field, VTy.field_remap g f a i, VTy.field_remap g f b i]
-  | .tag _, _ | .never, _ | .var _, _ | .mu _ _, _ | .thunk _ _, _ | .cap _, _ => rfl
+  | .union a b, i => by simp only [VTy.remap, VTy.field, VTy.field_remap g a i, VTy.field_remap g b i]
+  | .tag _, _ | .never, _ | .var _, _ | .mu _ _, _ | .thunk _, _ | .cap _, _ => rfl
 
 mutual
-theorem patternBindings_remap (g : CapRef → CapRef) (f : Nat → Nat) : ∀ (p : Pat) (t : VTy),
-    patternBindings p (t.remap g f) = (patternBindings p t).map (VTy.remap g f)
+theorem patternBindings_remap (g : CapRef → CapRef) : ∀ (p : Pat) (t : VTy),
+    patternBindings p (t.remap g) = (patternBindings p t).map (VTy.remap g)
   | .tag _, _ => rfl
   | .capture, _ => rfl
-  | .tuple ps, t => by simp only [patternBindings]; exact patternFields_remap g f ps t 0
-theorem patternFields_remap (g : CapRef → CapRef) (f : Nat → Nat) : ∀ (ps : List Pat) (t : VTy) (i : Nat),
-    patternFields ps (t.remap g f) i = (patternFields ps t i).map (VTy.remap g f)
+  | .tuple ps, t => by simp only [patternBindings]; exact patternFields_remap g ps t 0
+theorem patternFields_remap (g : CapRef → CapRef) : ∀ (ps : List Pat) (t : VTy) (i : Nat),
+    patternFields ps (t.remap g) i = (patternFields ps t i).map (VTy.remap g)
   | [], _, _ => rfl
   | p :: ps, t, i => by
-    simp only [patternFields, VTy.field_remap, patternBindings_remap g f p, patternFields_remap g f ps t (i + 1),
+    simp only [patternFields, VTy.field_remap, patternBindings_remap g p, patternFields_remap g ps t (i + 1),
       List.map_append]
 end
 
@@ -281,23 +225,20 @@ theorem map_fixed' {α : Type} {h : α → α} {xs : List α} (hx : ∀ x ∈ xs
 section
 variable (g : CapRef → CapRef) (f : Nat → Nat)
 mutual
-theorem VWF.remap_fixed : VWF s B t → (∀ r ∈ s, Resource.remap g f r = r) → t.remap g f = t
+theorem VWF.remap_fixed : VWF s B t → (∀ r ∈ s, Resource.remap g f r = r) → t.remap g = t
   | .tag, _ | .never, _ | .var _, _ => rfl
   | .tuple h, hs => by simp only [VTy.remap, VWFs.remap_fixed h hs]
   | .union ha hb, hs => by simp only [VTy.remap, VWF.remap_fixed ha hs, VWF.remap_fixed hb hs]
   | .mu h, hs => by simp only [VTy.remap, VWF.remap_fixed h hs]
-  | .thunk hi hr, hs => by
-    simp only [VTy.remap, CWF.remap_fixed hr (fun r h => hs r (hi r h))]
-    congr 1
-    exact map_fixed' fun r hr => hs r (hi r hr)
+  | .thunk hr, hs => by simp only [VTy.remap, CWF.remap_fixed hr hs]
   | .cap hm, hs => by
     have := hs _ hm
     simp only [Resource.remap, Resource.capability.injEq] at this
     simp only [VTy.remap, this]
-theorem VWFs.remap_fixed : VWFs s B ts → (∀ r ∈ s, Resource.remap g f r = r) → VTys.remap g f ts = ts
+theorem VWFs.remap_fixed : VWFs s B ts → (∀ r ∈ s, Resource.remap g f r = r) → VTys.remap g ts = ts
   | .nil, _ => rfl
   | .cons h hs, hr => by simp only [VTys.remap, VWF.remap_fixed h hr, VWFs.remap_fixed hs hr]
-theorem CWF.remap_fixed : CWF s B r → (∀ r ∈ s, Resource.remap g f r = r) → r.remap g f = r
+theorem CWF.remap_fixed : CWF s B r → (∀ r ∈ s, Resource.remap g f r = r) → r.remap g = r
   | .ret h, hs => by simp only [CTy.remap, VWF.remap_fixed h hs]
   | .fn he hv hc hr, hs => by
     simp only [CTy.remap, VWFs.remap_fixed hv hs, CWFs.remap_fixed hc hs, CWF.remap_fixed hr hs]
@@ -307,35 +248,35 @@ theorem CWF.remap_fixed : CWF s B r → (∀ r ∈ s, Resource.remap g f r = r) 
     simpa only [Resource.remap, Resource.capability.injEq] using this
   | .bundle h _, hs => by simp only [CTy.remap, TypeFieldsWF.remap_fixed h hs]
   | .handler h, hs => by simp only [CTy.remap, VWF.remap_fixed h hs]
-theorem CWFs.remap_fixed : CWFs s B rs → (∀ r ∈ s, Resource.remap g f r = r) → CTys.remap g f rs = rs
+theorem CWFs.remap_fixed : CWFs s B rs → (∀ r ∈ s, Resource.remap g f r = r) → CTys.remap g rs = rs
   | .nil, _ => rfl
   | .cons h hs, hr => by simp only [CTys.remap, CWF.remap_fixed h hr, CWFs.remap_fixed hs hr]
 theorem TypeFieldsWF.remap_fixed : TypeFieldsWF s B fs → (∀ r ∈ s, Resource.remap g f r = r) →
-    TypeFields.remap g f fs = fs
+    TypeFields.remap g fs = fs
   | .nil, _ => rfl
   | .cons h hs, hr => by simp only [TypeFields.remap, CWF.remap_fixed h hr, TypeFieldsWF.remap_fixed hs hr]
 end
 
-theorem VTy.remap_closed (h : VWF [] [] t) : t.remap g f = t :=
-  VWF.remap_fixed g f h (fun _ h => (List.not_mem_nil h).elim)
+theorem VTy.remap_closed (h : VWF [] [] t) : t.remap g = t :=
+  VWF.remap_fixed g id h (fun _ h => (List.not_mem_nil h).elim)
 
-theorem VTys.remap_closed (h : VWFs [] [] ts) : VTys.remap g f ts = ts :=
-  VWFs.remap_fixed g f h (fun _ h => (List.not_mem_nil h).elim)
+theorem VTys.remap_closed (h : VWFs [] [] ts) : VTys.remap g ts = ts :=
+  VWFs.remap_fixed g id h (fun _ h => (List.not_mem_nil h).elim)
 
 mutual
-theorem VWF.remap : VWF s B t → VWF (Scope.remap g f s) B (t.remap g f)
+theorem VWF.remap : VWF s B t → VWF (Scope.remap g f s) B (t.remap g)
   | .tag => .tag
   | .tuple h => .tuple (VWFs.remap h)
   | .union ha hb => .union (VWF.remap ha) (VWF.remap hb)
   | .never => .never
   | .var hx => .var hx
   | .mu h => .mu (VWF.remap h)
-  | .thunk hi hr => .thunk (Included.remap hi) (CWF.remap hr)
+  | .thunk hr => .thunk (CWF.remap hr)
   | .cap hm => .cap (Scope.mem_remap (r := .capability _) hm)
-theorem VWFs.remap : VWFs s B ts → VWFs (Scope.remap g f s) B (VTys.remap g f ts)
+theorem VWFs.remap : VWFs s B ts → VWFs (Scope.remap g f s) B (VTys.remap g ts)
   | .nil => .nil
   | .cons h hs => .cons (VWF.remap h) (VWFs.remap hs)
-theorem CWF.remap : CWF s B r → CWF (Scope.remap g f s) B (r.remap g f)
+theorem CWF.remap : CWF s B r → CWF (Scope.remap g f s) B (r.remap g)
   | .ret h => .ret (VWF.remap h)
   | @CWF.fn _ es _ _ _ _ he hv hc hr => by
     refine .fn ?_ (VWFs.remap hv) (CWFs.remap hc) (CWF.remap hr)
@@ -346,16 +287,16 @@ theorem CWF.remap : CWF s B r → CWF (Scope.remap g f s) B (r.remap g f)
     refine .bundle (TypeFieldsWF.remap h) ?_
     rw [TypeFields.remap_eq_map, List.map_map]; exact hn
   | .handler h => .handler (VWF.remap h)
-theorem CWFs.remap : CWFs s B rs → CWFs (Scope.remap g f s) B (CTys.remap g f rs)
+theorem CWFs.remap : CWFs s B rs → CWFs (Scope.remap g f s) B (CTys.remap g rs)
   | .nil => .nil
   | .cons h hs => .cons (CWF.remap h) (CWFs.remap hs)
-theorem TypeFieldsWF.remap : TypeFieldsWF s B fs → TypeFieldsWF (Scope.remap g f s) B (TypeFields.remap g f fs)
+theorem TypeFieldsWF.remap : TypeFieldsWF s B fs → TypeFieldsWF (Scope.remap g f s) B (TypeFields.remap g fs)
   | .nil => .nil
   | .cons h hs => .cons (CWF.remap h) (TypeFieldsWF.remap hs)
 end
 
 mutual
-theorem SubV.remap : SubV a b → SubV (a.remap g f) (b.remap g f)
+theorem SubV.remap : SubV a b → SubV (a.remap g) (b.remap g)
   | .refl => .refl
   | .trans ha hb => .trans (SubV.remap ha) (SubV.remap hb)
   | .never => .never
@@ -363,28 +304,28 @@ theorem SubV.remap : SubV a b → SubV (a.remap g f) (b.remap g f)
   | .unionRight => .unionRight
   | .unionElim ha hb => .unionElim (SubV.remap ha) (SubV.remap hb)
   | .tuple h => .tuple (SubVs.remap h)
-  | .thunk hi h => .thunk (Included.remap hi) (SubC.remap h)
-theorem SubC.remap : SubC a b → SubC (a.remap g f) (b.remap g f)
+  | .thunk h => .thunk (SubC.remap h)
+theorem SubC.remap : SubC a b → SubC (a.remap g) (b.remap g)
   | .refl => .refl
   | .trans ha hb => .trans (SubC.remap ha) (SubC.remap hb)
   | .ret h => .ret (SubV.remap h)
   | .fn he hv hc hr => .fn (Included.map' g he) (SubVs.remap hv) (SubCs.remap hc) (SubC.remap hr)
   | .bundle h => .bundle (SubFields.remap h)
   | .handler h => .handler h
-theorem SubVs.remap : SubVs a b → SubVs (VTys.remap g f a) (VTys.remap g f b)
+theorem SubVs.remap : SubVs a b → SubVs (VTys.remap g a) (VTys.remap g b)
   | .nil => .nil
   | .cons h hs => .cons (SubV.remap h) (SubVs.remap hs)
-theorem SubCs.remap : SubCs a b → SubCs (CTys.remap g f a) (CTys.remap g f b)
+theorem SubCs.remap : SubCs a b → SubCs (CTys.remap g a) (CTys.remap g b)
   | .nil => .nil
   | .cons h hs => .cons (SubC.remap h) (SubCs.remap hs)
-theorem SubFields.remap : SubFields a b → SubFields (TypeFields.remap g f a) (TypeFields.remap g f b)
+theorem SubFields.remap : SubFields a b → SubFields (TypeFields.remap g a) (TypeFields.remap g b)
   | .nil => .nil
   | .cons h hs => .cons (SubC.remap h) (SubFields.remap hs)
 end
 
-theorem shapeS_remap (h : ShapeS u v) : ∀ t, u = t.remap g f → ShapeS t v := by
+theorem shapeS_remap (h : ShapeS u v) : ∀ t, u = t.remap g → ShapeS t v := by
   induction h using ShapeS.rec
-    (motive_2 := fun us vs _ => ∀ ts, us = VTys.remap g f ts → ShapesS ts vs)
+    (motive_2 := fun us vs _ => ∀ ts, us = VTys.remap g ts → ShapesS ts vs)
   case tag => intro t ht; cases t <;> simp [VTy.remap] at ht; subst ht; exact .tag
   case tuple ih =>
     intro t ht; cases t <;> simp [VTy.remap] at ht; exact .tuple (ih _ ht)
@@ -405,8 +346,8 @@ theorem shapeS_remap (h : ShapeS u v) : ∀ t, u = t.remap g f → ShapeS t v :=
     cases ts <;> simp [VTys.remap] at hts
     exact .cons (ihh _ hts.1) (iht _ hts.2)
 
-theorem shape_remap (h : Shape (t.remap g f) v) : Shape t v :=
-  shapeS_shape (shapeS_remap g f (shape_shapeS h) t rfl)
+theorem shape_remap (h : Shape (t.remap g) v) : Shape t v :=
+  shapeS_shape (shapeS_remap g (shape_shapeS h) t rfl)
 end
 
 end Lumo.Soundness.Unified
