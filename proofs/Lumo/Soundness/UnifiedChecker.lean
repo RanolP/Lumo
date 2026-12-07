@@ -44,6 +44,10 @@ inductive AComp where
   | withE (result : VTy) (loc : Scope) (boundary : Nat) (bindings : List ABinding) (body : AComp)
   | perform (ref : CapRef) (o : Operation) (loc : Scope) (cap : AVal) (op : String) (args : List AVal)
   | abortAt (boundary : Nat) (valueLoc : Scope) (value : AVal)
+  /-- A perform on a `bot_v` capability: dead code, typed `bot_c`. -/
+  | performBot (cap : AVal) (op : String) (args : List AVal)
+  /-- A call whose capability arguments include a `bot_v` one, at the recorded types. -/
+  | globalBot (f : FunctionSig) (types : List VTy) (caps : List AVal)
 inductive AField where
   | mk (tag : String) (type : CTy) (body : AComp)
 inductive ACase where
@@ -83,6 +87,8 @@ def AComp.erase : AComp → Comp
   | .withE _ _ _ bs b => .withE (ABindings.erase bs) b.erase
   | .perform _ _ _ c op vs => .perform c.erase op (AVals.erase vs)
   | .abortAt l _ v => .abortAt l v.erase
+  | .performBot c op vs => .perform c.erase op (AVals.erase vs)
+  | .globalBot f _ caps => .global f.name (AVals.erase caps)
 def AComps.erase : List AComp → List Comp
   | [] => []
   | c :: cs => c.erase :: AComps.erase cs
@@ -140,6 +146,7 @@ def AComp.ty : AComp → CTy
   | .withE r _ _ _ _ => .ret r
   | .perform _ o _ _ _ _ => .ret o.result
   | .abortAt _ _ _ => .ret .bot_v
+  | .performBot _ _ _ | .globalBot _ _ _ => .bot_c
 
 /-- The locality a checked computation is typed at. -/
 def AComp.loc : AComp → Scope
@@ -148,7 +155,7 @@ def AComp.loc : AComp → Scope
   | .perform _ _ m _ _ _ => m
   | .ret v => v.loc
   | .letE _ _ _ b | .dup _ _ _ b => b.loc
-  | .drop _ | .abortAt _ _ _ => []
+  | .drop _ | .abortAt _ _ _ | .performBot _ _ _ | .globalBot _ _ _ => []
 
 /-- The locality of a list typed at `m`: a list's typing records `m` exactly, and an empty
 list is typed at `[]`. -/
@@ -158,6 +165,14 @@ def nilOr {α : Type} : List α → Scope → Scope
 
 /-! Decidable pieces. -/
 
+/-- A capability argument type a call on dead code accepts: `bot_v` or a capability. -/
+def VTy.botOrCap : VTy → Bool
+  | .bot_v | .cap _ => true
+  | _ => false
+
+theorem VTy.botOrCap_iff {t : VTy} : t.botOrCap = true ↔ t = .bot_v ∨ ∃ c, t = .cap c := by
+  cases t <;> simp [VTy.botOrCap]
+
 /-- A value typed at `q, mq` also has type `t` at locality `m`. -/
 def wideV (s : Scope) (q : VTy) (mq : Scope) (t : VTy) (m : Scope) : Bool :=
   subV q t && decide (mq <:+ m) && decide (m <:+ s) && vwf m [] t
@@ -165,7 +180,7 @@ def wideV (s : Scope) (q : VTy) (mq : Scope) (t : VTy) (m : Scope) : Bool :=
 /-- The head type and locality reach the expected ones: equal, or widened to a formed one. -/
 def wideC (s : Scope) (q : CTy) (mq : Scope) (r : CTy) (m : Scope) : Bool :=
   decide (q = r) && (decide (mq = m) || q.plainRet && decide (m = [])) ||
-  (subC q r && cwf m [] r && (decide (mq <:+ m) || q.plainRet) && decide (m <:+ s))
+  (subC q r && cwf m [] r && (decide (mq <:+ m) || q.plainVia r) && decide (m <:+ s))
 
 theorem wideC_iff : wideC s q mq r m = true ↔ Widen s q mq r m := by
   simp [wideC, Widen, subC_iff_SubC, cwf_iff, and_assoc]
@@ -269,6 +284,11 @@ def okC (sig : Signature) : Scope → AbortEnv → ValueContext → ComputationC
     | some (r, mb) => memb (Resource.abort l) s && okV sig s A Γ Δ v && wideV s v.ty v.loc r mv &&
         decide (mv <:+ mb)
     | none => false
+  | s, A, Γ, Δ, _, .performBot c _ vs => okV sig s A Γ Δ c && wideV s c.ty c.loc .bot_v s &&
+      okVs sig s A Γ Δ s vs
+  | s, A, Γ, Δ, _, .globalBot f ts caps => memb f sig.functions &&
+      decide (ts.length = f.capabilities.length) && ts.all VTy.botOrCap && memb .bot_v ts &&
+      checkVs sig s A Γ Δ caps ts s
 def checkCs (sig : Signature) : Scope → AbortEnv → ValueContext → ComputationContext → List AComp →
     List CTy → Scope → Bool
   | _, _, _, _, [], [], _ => true
@@ -466,7 +486,8 @@ theorem AComp.erase_frameFree : ∀ c : AComp, FrameFree c.erase
   | .dup _ _ v b => ⟨AVal.erase_frameFree v, AComp.erase_frameFree b⟩
   | .handler _ _ _ cs => AClauses.erase_frameFree cs
   | .withE _ _ _ bs b => ⟨ABindings.erase_frameFree bs, AComp.erase_frameFree b⟩
-  | .perform _ _ _ c _ vs => ⟨AVal.erase_frameFree c, AVals.erase_frameFree vs⟩
+  | .perform _ _ _ c _ vs | .performBot c _ vs => ⟨AVal.erase_frameFree c, AVals.erase_frameFree vs⟩
+  | .globalBot _ _ caps => AVals.erase_frameFree caps
 theorem AComps.erase_frameFree : ∀ cs : List AComp, Comps.FrameFree (AComps.erase cs)
   | [] => trivial
   | c :: cs => ⟨AComp.erase_frameFree c, AComps.erase_frameFree cs⟩
@@ -643,6 +664,15 @@ theorem okC_sound : ∀ {s : Scope} {A : AbortEnv} {Γ : ValueContext} {Δ : Com
       obtain ⟨⟨⟨hm, hv⟩, hs⟩, hmv⟩ := h
       exact .abortAt hl hm (wideV_sound (okV_sound v hv) hs) hmv
     · cases h
+  | _, _, _, _, _, .performBot c op vs, h => by
+    simp only [okC, Bool.and_eq_true] at h
+    obtain ⟨⟨hc, hs⟩, hvs⟩ := h
+    exact .performBot (wideV_sound (okV_sound c hc) hs) (okVs_sound vs (List.suffix_refl _) hvs)
+  | _, _, _, _, _, .globalBot f ts caps, h => by
+    simp only [okC, Bool.and_eq_true, memb_iff, decide_eq_true_eq, List.all_eq_true,
+      VTy.botOrCap_iff] at h
+    obtain ⟨⟨⟨⟨hf, hn⟩, hts⟩, hb⟩, hc⟩ := h
+    exact .globalBot hf (checkVs_sound caps ts _ hc) hn hts hb
 theorem checkCs_sound : ∀ {s : Scope} {A : AbortEnv} {Γ : ValueContext} {Δ : ComputationContext}
     (cs : List AComp) (rs : List CTy) (m : Scope), checkCs sig s A Γ Δ cs rs m = true →
       CompsTy sig s A Γ Δ (AComps.erase cs) rs (nilOr cs m)

@@ -121,7 +121,7 @@ theorem okC_complete_all (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → �
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain
     ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler
-    ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain
+    ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot
     ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm h
   case vvar =>
     intro Γ i t m s A Δ hi hm hw _
@@ -295,13 +295,29 @@ theorem okC_complete_all (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → �
     exact ⟨⟨⟨⟨hokc, wideV_of hsc hlc hc.locality hc.regular⟩, ho⟩,
       checkVs_of avs _ (hokvs mv (List.suffix_refl _)) hsvs
         (VWFs.caps (fun _ h => hmv.subset h) (ValsTy.regular' hvs)) hmv (List.suffix_refl _)⟩, hr⟩
+  case cpbot =>
+    intro s A Γ Δ c m vs ts mv es op hc hvs ihc ihvs ff es' _
+    obtain ⟨ac, hec, hokc, hsc, hlc⟩ := ihc ff.1
+    obtain ⟨avs, hevs, _, hokvs⟩ := ihvs ff.2
+    refine ⟨.performBot ac op avs, by simp [AComp.erase, hec, hevs], ?_, .inl ⟨rfl, .inl rfl⟩⟩
+    simp only [okC, Bool.and_eq_true]
+    exact ⟨⟨hokc, wideV_of hsc (hlc.trans hc.locality) (List.suffix_refl _) (VWF.suffix List.nil_suffix .bot_v)⟩,
+      hokvs s hvs.locality⟩
+  case cgbot =>
+    intro f s A Γ Δ caps ts m es hf hcaps hn hts hb ih ff es' _
+    obtain ⟨acs, he, hs, hok⟩ := ih ff
+    have hm := hcaps.locality
+    refine ⟨.globalBot f ts acs, by simp [AComp.erase, he], ?_, .inl ⟨rfl, .inl rfl⟩⟩
+    simp only [okC, Bool.and_eq_true, memb_iff, decide_eq_true_eq, List.all_eq_true, VTy.botOrCap_iff]
+    exact ⟨⟨⟨⟨hf, hn⟩, hts⟩, hb⟩, checkVs_of acs ts (hok m (List.suffix_refl _)) hs
+      (VWFs.caps (fun _ h => hm.subset h) (ValsTy.regular' hcaps)) hm (List.suffix_refl _)⟩
   case cframe =>
     intros; rename_i ff _ _
     exact ff.elim
   case csub =>
     intro s A Γ Δ es c r m t m' _ hs hw hmm hms ih ff es' hes
     obtain ⟨a, he, hok, hwa⟩ := ih ff es' hes
-    exact ⟨a, he, hok, .inr ⟨.trans hwa.sub hs, hw, hwa.reach.imp (·.trans hmm) id, hms⟩⟩
+    exact ⟨a, he, hok, hwa.trans_sub hs hw hmm hms⟩
   case ceff =>
     intro s A Γ Δ es c r m fs _ hinc ih ff es' hes
     exact ih ff es' (fun x h => hes x (hinc x h))

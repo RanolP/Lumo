@@ -33,6 +33,7 @@ def CTy.remap (g : CapRef → CapRef) : CTy → CTy
   | .fn es vs cs r => .fn (es.map g) (VTys.remap g vs) (CTys.remap g cs) (r.remap g)
   | .bundle fs => .bundle (TypeFields.remap g fs)
   | .handler r caps => .handler (r.remap g) caps
+  | .bot_c => .bot_c
 def CTys.remap (g : CapRef → CapRef) : List CTy → List CTy
   | [] => []
   | r :: rs => r.remap g :: CTys.remap g rs
@@ -175,6 +176,7 @@ theorem CTy.remap_subst (g : CapRef → CapRef) (x : String) (u : VTy) : ∀ r :
       CTys.remap_subst g x u cs, CTy.remap_subst g x u r]
   | .bundle fs => by simp only [CTy.subst, CTy.remap, TypeFields.remap_subst g x u fs]
   | .handler r caps => by simp only [CTy.subst, CTy.remap, VTy.remap_subst g x u r]
+  | .bot_c => rfl
 theorem CTys.remap_subst (g : CapRef → CapRef) (x : String) (u : VTy) : ∀ rs : List CTy,
     CTys.remap g (CTys.subst x u rs) = CTys.subst x (u.remap g) (CTys.remap g rs)
   | [] => rfl
@@ -248,6 +250,7 @@ theorem CWF.remap_fixed : CWF s B r → (∀ r ∈ s, Resource.remap g f r = r) 
     simpa only [Resource.remap, Resource.capability.injEq] using this
   | .bundle h _, hs => by simp only [CTy.remap, TypeFieldsWF.remap_fixed h hs]
   | .handler h, hs => by simp only [CTy.remap, VWF.remap_fixed h hs]
+  | .bot_c, _ => rfl
 theorem CWFs.remap_fixed : CWFs s B rs → (∀ r ∈ s, Resource.remap g f r = r) → CTys.remap g rs = rs
   | .nil, _ => rfl
   | .cons h hs, hr => by simp only [CTys.remap, CWF.remap_fixed h hr, CWFs.remap_fixed hs hr]
@@ -287,6 +290,7 @@ theorem CWF.remap : CWF s B r → CWF (Scope.remap g f s) B (r.remap g)
     refine .bundle (TypeFieldsWF.remap h) ?_
     rw [TypeFields.remap_eq_map, List.map_map]; exact hn
   | .handler h => .handler (VWF.remap h)
+  | .bot_c => .bot_c
 theorem CWFs.remap : CWFs s B rs → CWFs (Scope.remap g f s) B (CTys.remap g rs)
   | .nil => .nil
   | .cons h hs => .cons (CWF.remap h) (CWFs.remap hs)
@@ -312,6 +316,7 @@ theorem SubC.remap : SubC a b → SubC (a.remap g) (b.remap g)
   | .fn he hv hc hr => .fn (Included.map' g he) (SubVs.remap hv) (SubCs.remap hc) (SubC.remap hr)
   | .bundle h => .bundle (SubFields.remap h)
   | .handler h => .handler h
+  | .bot_c => .bot_c
 theorem SubVs.remap : SubVs a b → SubVs (VTys.remap g a) (VTys.remap g b)
   | .nil => .nil
   | .cons h hs => .cons (SubV.remap h) (SubVs.remap hs)

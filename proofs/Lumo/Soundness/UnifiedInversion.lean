@@ -56,12 +56,14 @@ def SubCShape : CTy → CTy → Prop
       SubVs vs' vs ∧ SubCs cs' cs ∧ SubC r r'
   | .bundle fs, b => ∃ gs, b = .bundle gs ∧ SubFields fs gs
   | .handler r caps, b => ∃ caps', b = .handler r caps' ∧ caps.Perm caps'
+  | .bot_c, _ => True
 
 theorem SubCShape.refl : ∀ a : CTy, SubCShape a a
   | .ret _ => ⟨_, rfl, .refl⟩
   | .fn es vs cs r => ⟨es, vs, cs, r, rfl, fun _ h => h, SubVs.refl' vs, SubCs.refl' cs, .refl⟩
   | .bundle fs => ⟨fs, rfl, SubFields.refl' fs⟩
   | .handler _ caps => ⟨caps, rfl, .refl caps⟩
+  | .bot_c => trivial
 
 theorem subC_shape (h : SubC a b) : SubCShape a b := by
   induction h using SubC.rec
@@ -89,6 +91,7 @@ theorem subC_shape (h : SubC a b) : SubCShape a b := by
       obtain ⟨c1, rfl, h1⟩ := iha
       obtain ⟨c2, rfl, h2⟩ := ihb
       exact ⟨c2, rfl, h1.trans h2⟩
+    | bot_c => trivial
   case ret a b h _ => exact ⟨b, rfl, h⟩
   case fn he hv hc hr _ _ _ => exact ⟨_, _, _, _, rfl, he, hv, hc, hr⟩
   case bundle h _ => exact ⟨_, rfl, h⟩
@@ -99,12 +102,22 @@ def CTy.plainRet : CTy → Bool
   | .ret t => t.plain
   | _ => false
 
+/- A head of type `q` widens to `r` through plain data, which is global: `q` returns plain
+data, or never returns, and `r` returns. -/
+def CTy.plainVia (q r : CTy) : Bool :=
+  match r with
+  | .ret _ => (match q with
+    | .ret a => a.plain
+    | .bot_c => true
+    | _ => false)
+  | _ => false
+
 /- A head type and locality reach the judged ones by subtyping and widening the locality,
 and then the judged type is formed in the judged locality. Plain data reaches every
 locality. -/
 def Widen (s : Scope) (q : CTy) (mq : Scope) (r : CTy) (m : Scope) : Prop :=
   (q = r ∧ (mq = m ∨ (q.plainRet = true ∧ m = []))) ∨
-  (SubC q r ∧ CWF m [] r ∧ (mq <:+ m ∨ q.plainRet = true) ∧ m <:+ s)
+  (SubC q r ∧ CWF m [] r ∧ (mq <:+ m ∨ q.plainVia r = true) ∧ m <:+ s)
 
 theorem CompTy.toGlobal (hc : CompTy sig s A Γ Δ es c q mq) (hq : q.plainRet = true) :
     CompTy sig s A Γ Δ es c q [] := by
@@ -117,28 +130,28 @@ theorem Widen.cast (h : Widen s q mq r m) (hc : CompTy sig s A Γ Δ es c q mq) 
   · exact hc
   · exact hc.toGlobal hq
   · exact .sub hc hs hw hmm hm
-  · exact .sub (hc.toGlobal hq) hs hw List.nil_suffix hm
+  · cases r <;> simp only [CTy.plainVia, Bool.false_eq_true] at hq
+    cases q <;> simp only [Bool.false_eq_true] at hq
+    · have hp := hq
+      exact .sub (.plain hc hp) hs hw List.nil_suffix hm
+    · have hc' := CompTy.sub hc .bot_c (.ret .bot_v) (List.suffix_refl _) hc.locality
+      exact .sub (.plain hc' rfl) (.ret .bot_v) hw List.nil_suffix hm
 
 theorem Widen.sub (h : Widen s q mq r m) : SubC q r := by
   rcases h with ⟨rfl, -⟩ | ⟨hs, _⟩
   · exact .refl
   · exact hs
 
-theorem Widen.reach (h : Widen s q mq r m) : mq <:+ m ∨ q.plainRet = true := by
-  rcases h with ⟨-, rfl | ⟨hq, -⟩⟩ | ⟨_, _, hmm, _⟩
+theorem Widen.reach (h : Widen s q mq r m) : mq <:+ m ∨ q.plainVia r = true := by
+  rcases h with ⟨rfl, rfl | ⟨hq, -⟩⟩ | ⟨_, _, hmm, _⟩
   · exact .inl (List.suffix_refl _)
-  · exact .inr hq
+  · right; cases q <;> simp_all [CTy.plainRet, CTy.plainVia]
   · exact hmm
 
-theorem Widen.loc (h : Widen s q mq r m) (hq : q.plainRet = false) : mq <:+ m := by
+theorem Widen.loc (h : Widen s q mq r m) (hq : q.plainVia r = false) : mq <:+ m := by
   rcases h.reach with h | h
   · exact h
   · simp [hq] at h
-
-theorem CTy.plainRet_of_sub (hs : SubC q r) (hr : r.plainRet = true) : q.plainRet = true := by
-  cases r <;> simp only [CTy.plainRet, Bool.false_eq_true] at hr
-  obtain ⟨t0, rfl, hp⟩ := SubC.plain_of hs hr
-  exact hp
 
 /- Plain data reaches the global locality. -/
 theorem Widen.plain (h : Widen s q mq (.ret t) m) (hp : t.plain = true) : Widen s q mq (.ret t) [] := by
@@ -146,10 +159,24 @@ theorem Widen.plain (h : Widen s q mq (.ret t) m) (hp : t.plain = true) : Widen 
   rcases h with ⟨rfl, -⟩ | ⟨hs, hw, -, -⟩
   · exact .inl ⟨rfl, .inr ⟨hpr, rfl⟩⟩
   · cases hw with
-    | ret hw => exact .inr ⟨hs, .ret (VWF.plain hw hp), .inr (CTy.plainRet_of_sub hs hpr), List.nil_suffix⟩
+    | ret hw =>
+      refine .inr ⟨hs, .ret (VWF.plain hw hp), .inr ?_, List.nil_suffix⟩
+      rcases SubC.plain_of hs hp with rfl | ⟨t0, rfl, hp0⟩
+      · rfl
+      · exact hp0
+
+/- Widening through plain data survives a larger target. -/
+theorem CTy.plainVia_sub {q r t : CTy} (h : q.plainVia r = true) (hs : SubC r t) : q.plainVia t = true := by
+  cases r <;> simp only [CTy.plainVia, Bool.false_eq_true] at h
+  obtain ⟨y, rfl, _⟩ := subC_shape hs
+  exact h
 
 theorem Widen.up (h : Widen s q mq r m) (hm : m <:+ m') (hs : m' <:+ s) (hw : CWF m' [] r) :
     Widen s q mq r m' := .inr ⟨h.sub, hw, h.reach.imp (·.trans hm) id, hs⟩
+
+theorem Widen.trans_sub (h : Widen s q mq r m) (hs : SubC r t) (hw : CWF m' [] t) (hmm : m <:+ m')
+    (hm' : m' <:+ s) : Widen s q mq t m' :=
+  .inr ⟨.trans h.sub hs, hw, h.reach.imp (·.trans hmm) (CTy.plainVia_sub · hs), hm'⟩
 
 def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ : ComputationContext)
     (es : EffectSet) : Comp → CTy → Scope → Prop
@@ -163,9 +190,11 @@ def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ 
         (enterValues m vs Γ) (enterContext m cs Δ) fs b q m' ∧ m' <:+ Scope.shift m
   | .app f vs cs, r, m => ∃ fs ts rs mv mc, CompTy sig s A Γ Δ es f (.fn fs ts rs r) m ∧
       Included fs es ∧ ValsTy sig s A Γ Δ vs ts mv ∧ CompsTy sig s A Γ Δ cs rs mc
-  | .global n caps, r, m => ∃ f refs, n = f.name ∧ r = f.type refs ∧ f ∈ sig.functions ∧
+  | .global n caps, r, m => (∃ f refs, n = f.name ∧ r = f.type refs ∧ f ∈ sig.functions ∧
       References f.capabilities refs ∧ ValsTy sig s A Γ Δ caps (refs.map VTy.cap) m ∧
-      Included (refScope refs) s ∧ CWF m [] (f.type refs)
+      Included (refScope refs) s ∧ CWF m [] (f.type refs)) ∨
+      (r = .bot_c ∧ m = [] ∧ ∃ f ts mc, n = f.name ∧ f ∈ sig.functions ∧ ValsTy sig s A Γ Δ caps ts mc ∧
+        ts.length = f.capabilities.length ∧ (∀ t ∈ ts, t = .bot_v ∨ ∃ c, t = .cap c) ∧ .bot_v ∈ ts)
   | .bundle fs, r, m => ∃ ts, r = .bundle ts ∧ FieldsTy sig s A Γ Δ es fs ts m ∧
       (fs.map Prod.fst).Nodup
   | .bundleApp c tag, r, m => ∃ ts, CompTy sig s A Γ Δ es c (.bundle ts) m ∧ (tag, r) ∈ ts
@@ -182,9 +211,10 @@ def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ 
         CompTy sig (capScope l (Bindings.names bs) ++ s) A
           ((capTypes l (Bindings.names bs)).map (·, capScope l (Bindings.names bs) ++ s) ++ Γ) Δ
           (capRefs l (Bindings.names bs) ++ es) b (.ret t) m)
-  | .perform c op vs, r, m => ∃ ref o mv, r = .ret o.result ∧ ValTy sig s A Γ Δ c (.cap ref) m ∧
+  | .perform c op vs, r, m => (∃ ref o mv, r = .ret o.result ∧ ValTy sig s A Γ Δ c (.cap ref) m ∧
       OperationAt sig ref.cap op o ∧ ValsTy sig s A Γ Δ vs o.params mv ∧
-      VWF (ResumptionScope s) [] o.result
+      VWF (ResumptionScope s) [] o.result) ∨
+      (r = .bot_c ∧ m = [] ∧ ∃ mc ts mv, ValTy sig s A Γ Δ c .bot_v mc ∧ ValsTy sig s A Γ Δ vs ts mv)
   | .abort _, _, _ => False
   | .abortAt l v, q, m => ∃ r mb mv, q = .ret .bot_v ∧ m = [] ∧ A.lookup l = some (r, mb) ∧
       Resource.abort l ∈ s ∧ ValTy sig s A Γ Δ v r mv ∧ mv <:+ mb
@@ -279,8 +309,8 @@ theorem expose (h : CompTy sig s A Γ Δ es c r m) : Exposed sig s A Γ Δ es c 
     intros; exact ⟨_, _, ⟨_, _, _, _, _, by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cglobal =>
     intros
-    exact ⟨_, _, ⟨_, _, rfl, rfl, by assumption, by assumption, by assumption, by assumption, by assumption⟩,
-      .inl ⟨rfl, .inl rfl⟩⟩
+    exact ⟨_, _, .inl ⟨_, _, rfl, rfl, by assumption, by assumption, by assumption, by assumption,
+      by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cbundle => intros; exact ⟨_, _, ⟨_, rfl, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cbapp => intros; exact ⟨_, _, ⟨_, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cmatch =>
@@ -296,14 +326,21 @@ theorem expose (h : CompTy sig s A Γ Δ es c r m) : Exposed sig s A Γ Δ es c 
   case cabort =>
     intros; exact ⟨_, _, ⟨_, _, _, rfl, rfl, by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cperform =>
-    intros; exact ⟨_, _, ⟨_, _, _, rfl, by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+    intros; exact ⟨_, _, .inl ⟨_, _, _, rfl, by assumption, by assumption, by assumption, by assumption⟩,
+      .inl ⟨rfl, .inl rfl⟩⟩
+  case cpbot =>
+    intros; exact ⟨_, _, .inr ⟨rfl, rfl, _, _, _, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
+  case cgbot =>
+    intros
+    exact ⟨_, _, .inr ⟨rfl, rfl, _, _, _, rfl, by assumption, by assumption, by assumption, by assumption,
+      by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cframe =>
     intro l s m r ns es A Γ Δ cs b hl hw hn hc hms hb _ _
     exact ⟨_, _, ⟨_, rfl, hl, hw, hn, hc, hms, hb⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case csub =>
     intros; rename_i hs hw hmm hm' ih
     obtain ⟨q, mq, hq, hw0⟩ := ih
-    exact ⟨q, mq, hq, .inr ⟨.trans hw0.sub hs, hw, hw0.reach.imp (·.trans hmm) id, hm'⟩⟩
+    exact ⟨q, mq, hq, hw0.trans_sub hs hw hmm hm'⟩
   case cplain =>
     intros; rename_i hp ih
     obtain ⟨q, mq, hq, hw0⟩ := ih

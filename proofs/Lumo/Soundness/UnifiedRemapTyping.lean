@@ -360,6 +360,16 @@ theorem CompTy.remap : CompTy sig s A Γ Δ es c r m → FrameFree c → CapOK g
       (Scope.remap_suffix hm')
   | .effects hc he, ff, hk => .effects (CompTy.remap hc ff hk) (Included.map' g he)
   | .plain hc hp, ff, hk => .plain (CompTy.remap hc ff hk) (by rw [VTy.plain_remap]; exact hp)
+  | .performBot hv hvs, ff, hk => .performBot (ValTy.remap hv ff.1 hk) (ValsTy.remap hvs ff.2 hk)
+  | .globalBot hf hv hl ht hb, ff, hk => by
+    have hv' := ValsTy.remap hv ff hk
+    rw [VTys.remap_eq_map] at hv'
+    refine .globalBot hf hv' (by rw [List.length_map]; exact hl) ?_ (List.mem_map.mpr ⟨_, hb, rfl⟩)
+    intro t ht'
+    obtain ⟨t0, ht0, rfl⟩ := List.mem_map.mp ht'
+    rcases ht t0 ht0 with rfl | ⟨c, rfl⟩
+    · exact .inl rfl
+    · exact .inr ⟨g c, rfl⟩
 theorem CompsTy.remap : CompsTy sig s A Γ Δ cs rs m → Comps.FrameFree cs → CapOK g s →
     CompsTy sig (Scope.remap g f s) (AbortEnv.remap g f A) (ValueContext.remap g f Γ)
       (ComputationContext.remap g f Δ) (Comps.remap g f cs) (CTys.remap g rs) (Scope.remap g f m)

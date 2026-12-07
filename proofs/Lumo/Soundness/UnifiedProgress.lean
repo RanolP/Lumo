@@ -10,14 +10,7 @@ def CTy.kind : CTy → Nat
   | .fn .. => 1
   | .bundle _ => 2
   | .handler _ _ => 3
-
-theorem subC_kind (h : SubC a b) : a.kind = b.kind := by
-  induction h using SubC.rec
-    (motive_1 := fun _ _ _ => True)
-    (motive_3 := fun _ _ _ => True)
-    (motive_4 := fun _ _ _ => True)
-    (motive_5 := fun _ _ _ => True)
-  all_goals simp_all [CTy.kind]
+  | .bot_c => 5
 
 def OnlyMu (x : String) (body : VTy) : VTy → Prop
   | .bot_v => True
@@ -80,7 +73,7 @@ theorem normalize_val (h : ValTy sig s A Γ Δ v t m) :
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals try trivial
   case refine_1 => simp_all
@@ -108,8 +101,8 @@ theorem normalize_val (h : ValTy sig s A Γ Δ v t m) :
     obtain ⟨w, he, ht, hp⟩ := ih hg hd
     exact ⟨_, he, .sub ht hs wf hmm hm', .sub hp hs⟩
   case refine_9 => subst_vars; simp_all
-  case refine_30 => exact ⟨[], .nil, .nil, .nil⟩
-  case refine_31 =>
+  case refine_32 => exact ⟨[], .nil, .nil, .nil⟩
+  case refine_33 =>
     rename_i hv ht hm ihv iht hg hd
     obtain ⟨w, he, ht, hp⟩ := ihv hg hd
     obtain ⟨ws, hes, hts, hps⟩ := iht hg hd
@@ -162,6 +155,23 @@ theorem shape_cap (h : Shape t v) : HasKind 4 t → ∃ l a cap, v = .cap l a ca
   all_goals try trivial
   case sub hv hs ih => exact fun hk => ih (subV_kind hs 4 hk)
   all_goals simp_all [HasKind]
+
+/- No closed value has the value bottom. -/
+theorem closed_bot_v_absurd (h : ValTy sig s A [] [] v .bot_v m) : False := by
+  obtain ⟨w, _, _, hs⟩ := normalize_val h rfl rfl
+  obtain ⟨c, rfl⟩ := shape_thunk hs trivial
+  obtain ⟨_, _, _, he⟩ := shape_cap hs trivial
+  cases he
+
+theorem closed_vals_bot_v_absurd (h : ValsTy sig s A [] [] vs ts m) (hb : .bot_v ∈ ts) : False := by
+  induction vs generalizing ts m with
+  | nil => cases h; cases hb
+  | cons v vs ih =>
+    cases h with
+    | cons hv hs _ =>
+      rcases List.mem_cons.mp hb with rfl | hb
+      · exact closed_bot_v_absurd hv
+      · exact ih hs hb
 
 def OnlyCap (ref : CapRef) : VTy → Prop
   | .bot_v => True
@@ -228,14 +238,25 @@ def CTy.bundleTags : CTy → List String
   | .bundle fs => fs.map Prod.fst
   | _ => []
 
-theorem subC_layout (h : SubC a b) :
+/- Above anything but the computation bottom, subtyping keeps the layout. -/
+theorem subC_layout (h : SubC a b) (ha : a ≠ .bot_c) :
     a.kind = b.kind ∧ a.valueArity = b.valueArity ∧
       a.compArity = b.compArity ∧ a.bundleTags = b.bundleTags := by
-  induction h using SubC.rec
+  refine SubC.rec
     (motive_1 := fun _ _ _ => True)
+    (motive_2 := fun a b _ => a ≠ .bot_c → a.kind = b.kind ∧ a.valueArity = b.valueArity ∧
+      a.compArity = b.compArity ∧ a.bundleTags = b.bundleTags)
     (motive_3 := fun as bs _ => as.length = bs.length)
     (motive_4 := fun as bs _ => as.length = bs.length)
     (motive_5 := fun as bs _ => as.map Prod.fst = bs.map Prod.fst)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?trans ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h ha
+  case trans =>
+    intro _ b _ h1 _ ih1 ih2 ha
+    have hb : b ≠ CTy.bot_c := fun hb => ha (by subst hb; exact h1.bot_inv)
+    obtain ⟨a1, a2, a3, a4⟩ := ih1 ha
+    obtain ⟨b1, b2, b3, b4⟩ := ih2 hb
+    exact ⟨a1.trans b1, a2.trans b2, a3.trans b3, a4.trans b4⟩
+  all_goals intros
   all_goals simp_all [CTy.kind, CTy.valueArity, CTy.compArity, CTy.bundleTags]
 
 def Comp.kind : Comp → Nat
@@ -262,25 +283,28 @@ theorem fields_labels (h : FieldsTy sig s A Γ Δ es fs ts m) :
   refine FieldsTy.rec (motive_1 := fun _ _ _ _ _ _ _ _ => True) (motive_2 := fun _ _ _ _ _ _ _ _ _ => True) (motive_3 := fun _ _ _ _ _ _ _ _ => True)
     (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ fs ts _ _ => fs.map Prod.fst = ts.map Prod.fst)
     (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals simp_all
 
-theorem terminal_layout (h : CompTy sig s A Γ Δ es c r m) :
-    Terminal c → c.kind = r.kind ∧ c.valueArity = r.valueArity ∧
+theorem terminal_layout' (h : CompTy sig s A Γ Δ es c r m) :
+    Terminal c → r ≠ .bot_c ∧ c.kind = r.kind ∧ c.valueArity = r.valueArity ∧
       c.compArity = r.compArity ∧ c.bundleTags = r.bundleTags := by
-  comp_rec (fun _ _ _ _ _ _ _ _ => True) (fun _ _ _ _ _ c r _ _ => Terminal c → c.kind = r.kind ∧
-      c.valueArity = r.valueArity ∧ c.compArity = r.compArity ∧ c.bundleTags = r.bundleTags) h
-  case cret => intros; exact ⟨rfl, rfl, rfl, rfl⟩
-  case cfn => intros; exact ⟨rfl, rfl, rfl, rfl⟩
+  comp_rec (fun _ _ _ _ _ _ _ _ => True) (fun _ _ _ _ _ c r _ _ => Terminal c → r ≠ .bot_c ∧
+      c.kind = r.kind ∧ c.valueArity = r.valueArity ∧ c.compArity = r.compArity ∧
+      c.bundleTags = r.bundleTags) h
+  case cret => intros; exact ⟨by simp, rfl, rfl, rfl, rfl⟩
+  case cfn => intros; exact ⟨by simp, rfl, rfl, rfl, rfl⟩
   case cbundle =>
     intros
-    exact ⟨rfl, rfl, rfl, fields_labels (by assumption)⟩
-  case chandler => intros; exact ⟨rfl, rfl, rfl, rfl⟩
+    exact ⟨by simp, rfl, rfl, rfl, fields_labels (by assumption)⟩
+  case chandler => intros; exact ⟨by simp, rfl, rfl, rfl, rfl⟩
   case csub =>
-    intros
-    have hs := subC_layout (by assumption)
-    simp_all
+    intros; rename_i hs _ _ _ ih ht
+    obtain ⟨hq, h1, h2, h3, h4⟩ := ih ht
+    obtain ⟨k1, k2, k3, k4⟩ := subC_layout hs hq
+    exact ⟨fun hb => hq (by subst hb; exact hs.bot_inv), h1.trans k1, h2.trans k2, h3.trans k3,
+      h4.trans k4⟩
   case ceff => intros; rename_i ih ht; exact ih ht
   case cplain => intros; rename_i ih ht; exact ih ht
   all_goals intros
@@ -288,12 +312,17 @@ theorem terminal_layout (h : CompTy sig s A Γ Δ es c r m) :
   all_goals rename_i ht
   all_goals cases ht
 
+theorem terminal_layout (h : CompTy sig s A Γ Δ es c r m) (ht : Terminal c) :
+    c.kind = r.kind ∧ c.valueArity = r.valueArity ∧
+      c.compArity = r.compArity ∧ c.bundleTags = r.bundleTags :=
+  (terminal_layout' h ht).2
+
 theorem vals_length (h : ValsTy sig s A Γ Δ vs ts m) : vs.length = ts.length := by
   refine ValsTy.rec (motive_1 := fun _ _ _ _ _ _ _ _ => True) (motive_2 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_3 := fun _ _ _ _ vs ts _ _ => vs.length = ts.length)
     (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals simp_all
 
@@ -301,7 +330,7 @@ theorem comps_length (h : CompsTy sig s A Γ Δ cs rs m) : cs.length = rs.length
   refine CompsTy.rec (motive_1 := fun _ _ _ _ _ _ _ _ => True) (motive_2 := fun _ _ _ _ _ _ _ _ _ => True) (motive_3 := fun _ _ _ _ _ _ _ _ => True)
     (motive_4 := fun _ _ _ _ cs rs _ _ => cs.length = rs.length) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals simp_all
 
@@ -311,7 +340,7 @@ theorem cases_pattern (h : CasesTy sig s A Γ Δ es t mv bs r m) :
     (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_6 := fun _ _ _ _ _ _ _ bs _ _ _ => ∀ pat body, (pat, body) ∈ bs → CasePattern pat)
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals try (intros; trivial)
   all_goals intros
   all_goals simp_all only [List.mem_cons, Prod.mk.injEq]
@@ -431,7 +460,7 @@ theorem progress_general (h : CompTy p.signature s A Γ Δ es c r m) :
     (motive_8 := fun s _ Γ Δ _ _ _ bs _ =>
       Γ = [] → Δ = [] → Bindings.RuntimeOK bs → BindingsAdvance p s bs)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals try trivial
   case refine_10 => subst_vars; simp_all
@@ -542,8 +571,11 @@ theorem progress_general (h : CompTy p.signature s A Γ Δ es c r m) :
   case refine_27 => rename_i hc hs hw hmm hm' ih hΓ hΔ hok; exact ih hΓ hΔ hok
   case refine_28 => rename_i hc hi ih hΓ hΔ hok; exact ih hΓ hΔ hok
   case refine_29 => rename_i ih hΓ hΔ hok; exact ih hΓ hΔ hok
-  case refine_39 => exact .inl fun _ => ⟨[], .nil⟩
-  case refine_40 =>
+  case refine_30 => rename_i hc _ _ _ hΓ hΔ _; subst hΓ hΔ; exact (closed_bot_v_absurd hc).elim
+  case refine_31 =>
+    rename_i hv _ _ hb _ hΓ hΔ _; subst hΓ hΔ; exact (closed_vals_bot_v_absurd hv hb).elim
+  case refine_41 => exact .inl fun _ => ⟨[], .nil⟩
+  case refine_42 =>
     rename_i h0 r0 mh0 m0 bs0 ns0 hh hmh hb ihh ihb hΓ hΔ hok
     rcases ihh hΓ hΔ (bindings_runtimeOK_head hok) with ht | ha
     · have hk := terminal_layout hh ht

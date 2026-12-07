@@ -399,13 +399,15 @@ theorem preserve_matchValue (h : CompTy p.signature s A [] [] es (.matchE v bs) 
 
 theorem preserve_performValue (h : CompTy p.signature s A [] [] es (.perform v op vs) r m)
     (he : ValueEval v w) : CompTy p.signature s A [] [] es (.perform w op vs) r m := by
-  obtain ⟨q, mq, ⟨ref, o, mv, rfl, hv, ho, hvs, hwr⟩, hw⟩ := expose h
-  exact hw.cast (.perform (valueEval_preservation hv he) ho hvs hwr)
+  obtain ⟨q, mq, ⟨ref, o, mv, rfl, hv, ho, hvs, hwr⟩ | ⟨_, _, _, _, _, hbv, _⟩, hw⟩ := expose h
+  · exact hw.cast (.perform (valueEval_preservation hv he) ho hvs hwr)
+  · exact (closed_bot_v_absurd hbv).elim
 
 theorem preserve_globalValues (h : CompTy p.signature s A [] [] es (.global n caps) r m)
     (he : ValuesEval caps caps') : CompTy p.signature s A [] [] es (.global n caps') r m := by
-  obtain ⟨q, mq, ⟨f, refs, rfl, rfl, hf, hr, hv, hi, hwf⟩, hw⟩ := expose h
-  exact hw.cast (.global hf hr (valuesEval_preservation hv he) hi hwf)
+  obtain ⟨q, mq, ⟨f, refs, rfl, rfl, hf, hr, hv, hi, hwf⟩ | ⟨_, _, _, _, _, _, _, hbv, _, _, hbm⟩, hw⟩ := expose h
+  · exact hw.cast (.global hf hr (valuesEval_preservation hv he) hi hwf)
+  · exact (closed_vals_bot_v_absurd hbv hbm).elim
 
 /- Captures live in the scrutinee's locality, as the case body's bindings do. -/
 theorem preserve_matchCase (h : CompTy p.signature s A [] [] es (.matchE v bs) r m)
@@ -479,7 +481,9 @@ theorem preserve_perform {e : Context} (h : CompTy p.signature s A [] [] es (.fr
   obtain ⟨hpok, _⟩ := context_runtimeOK_inv he (by intro _ _ h; cases h) hok.2
   obtain ⟨B, fs, q', mq', hc, hgrow, hfe, hres, hcap, _, hinvB, replace⟩ := focus_typing hb (e := e)
   have hinvT := hinvB (hinv.frame hf hwr hms ns)
-  obtain ⟨_, mh, ⟨ref, o, mv, rfl, hv, ho, hvs, _⟩, hwd⟩ := expose hc
+  obtain ⟨_, mh, ⟨ref, o, mv, rfl, hv, ho, hvs, _⟩ | ⟨_, _, _, _, _, hbv, _⟩, hwd⟩ := expose hc
+  rotate_left
+  · exact (closed_bot_v_absurd hbv).elim
   obtain ⟨rfl, hrm⟩ := val_cap_ref hv l a cap ref rfl rfl
   have hrF := hcap l a cap (abort_mem_labels List.mem_cons_self) hrm
   have hlab : ∀ {x : Scope}, Resource.capability (.local l a cap) ∈ x → l ∈ Scope.labels x :=
@@ -521,7 +525,9 @@ theorem preserve_perform {e : Context} (h : CompTy p.signature s A [] [] es (.fr
 theorem preserve_global (h : CompTy p.signature s A [] [] es (.global d.name caps) r m)
     (hd : d ∈ p.declarations) (hr : References d.capabilities refs) (hc : CapValues caps refs) :
     CompTy p.signature s A [] [] es (d.toFn refs) r m := by
-  obtain ⟨q, mq, ⟨f, refs', hname, rfl, hf, _, hv, _, hwq⟩, hw⟩ := expose h
+  obtain ⟨q, mq, ⟨f, refs', hname, rfl, hf, _, hv, _, hwq⟩ | ⟨_, _, _, _, _, _, _, hbv, _, _, hbm⟩, hw⟩ := expose h
+  rotate_left
+  · exact (closed_vals_bot_v_absurd hbv hbm).elim
   have hfd : f = d.toFunctionSig := by
     have hm : d.toFunctionSig ∈ p.signature.functions := List.mem_map_of_mem hd
     exact Core.named_unique FunctionSig.name hp.1.2.1 hf hm hname.symm

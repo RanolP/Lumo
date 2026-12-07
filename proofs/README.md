@@ -152,7 +152,7 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 - `progress`: `p.WellTyped`와 `CompTy p.signature [] [] c r`로부터 `Terminal c ∨ ∃ c', Step p c c'`를 증명한다. 끝난 계산은 `return`, fn 리터럴, bundle 리터럴이다.
 - `preservation`: 같은 두 전제와 `Step p c c'`로부터 `CompTy p.signature [] [] c' r`를 증명한다. 축약은 계산 타입을 보존한다.
 
-값 표현은 태그, 튜플, thunk, roll, unroll, 변수로 구성한다. 계산은 return, let, force, 값·계산 매개변수를 받는 fn과 호출, 상호 재귀 최상위 함수 참조, bundle과 BundleApp, match, dup, drop을 포함한다. 타입은 단일 태그, 튜플, untagged union, never, iso-recursive mu, thunk와 return·함수·bundle 계산 타입을 포함한다. 부분 타입은 반사성·추이성, never, union 도입·제거, 튜플·thunk·결과의 공변성, 함수 매개변수의 반공변성을 포함하며 값·계산 판정 모두 subsumption을 허용한다. bundle 부분 타입은 같은 순서의 같은 태그마다 계산 타입을 공변으로 비교한다.
+값 표현은 태그, 튜플, thunk, roll, unroll, 변수로 구성한다. 계산은 return, let, force, 값·계산 매개변수를 받는 fn과 호출, 상호 재귀 최상위 함수 참조, bundle과 BundleApp, match, dup, drop을 포함한다. 타입은 단일 태그, 튜플, untagged union, 값 바닥 `bot_v`, iso-recursive mu, thunk와 return·함수·bundle 계산 타입, 계산 바닥 `bot_c`를 포함한다. 부분 타입은 반사성·추이성, 두 바닥, union 도입·제거, 튜플·thunk·결과의 공변성, 함수 매개변수의 반공변성을 포함하며 값·계산 판정 모두 subsumption을 허용한다. bundle 부분 타입은 같은 순서의 같은 태그마다 계산 타입을 공변으로 비교한다.
 
 값 변수와 계산 변수는 별도의 de Bruijn 인덱스를 사용한다. 함수의 매개변수와 패턴의 캡처는 왼쪽부터 문맥의 앞부분을 차지한다. 호출은 계산 인자를 평가하지 않고 그대로 동시에 치환한다. 최상위 선언 전체의 시그니처를 각 본문 검사에 사용하여 상호 재귀를 허용하며 선언 이름과 bundle 태그의 중복을 거부한다. 평가 문맥은 let의 첫 계산, 호출 대상, BundleApp 대상으로 구성한다. fn 본문, thunk 본문, bundle 항목, 계산 인자 내부에서는 축약하지 않는다.
 
@@ -241,7 +241,8 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 | :186, :199, :217 thunk와 지역 fn은 자기 locality의 scope를 capture | `ValTy.thunk`, `CompTy.fn` |
 | :221 locality는 scope 사슬 위치로 비교 | `ValTy.sub`/`CompTy.sub`의 접미사 조건 |
 | :278 perform 결과는 capability 변수의 locality | `CompTy.perform` |
-| :203, :221, :223, :238 부분 타입(effect 포함, capture 포함, 반공변, never) | `SubV`, `SubC`, `CompTy.sub`, `CompTy.effects` |
+| :203, :221, :223, :238 부분 타입(effect 포함, capture 포함, 반공변, 값 바닥 `!`) | `SubV`, `SubC`, `CompTy.sub`, `CompTy.effects` |
+| :238 계산 바닥 `!`: 모든 계산 타입 아래, `!` 값의 perform·최상위 호출 | `CTy.bot_c`, `SubC.bot_c`, `CompTy.performBot`, `CompTy.globalBot`, `AComp.performBot`, `AComp.globalBot` |
 
 생략하거나 좁힌 것:
 

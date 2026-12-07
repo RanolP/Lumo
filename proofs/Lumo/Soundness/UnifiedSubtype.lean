@@ -30,6 +30,7 @@ def CTy.eqb : CTy → CTy → Bool
   | .fn es vs cs r, .fn fs ws ds q => decide (es = fs) && VTys.eqb vs ws && CTys.eqb cs ds && r.eqb q
   | .bundle fs, .bundle gs => TypeFields.eqb fs gs
   | .handler r cs, .handler q ds => r.eqb q && decide (cs = ds)
+  | .bot_c, .bot_c => true
   | _, _ => false
 def CTys.eqb : List CTy → List CTy → Bool
   | [], [] => true
@@ -77,6 +78,9 @@ theorem CTy.eqb_iff : ∀ (a b : CTy), a.eqb b = true ↔ a = b
     simp [CTy.eqb, VTys.eqb_iff vs ws, CTys.eqb_iff cs ds, CTy.eqb_iff r q, and_assoc]
   | .bundle fs, .bundle gs => by simp [CTy.eqb, TypeFields.eqb_iff fs gs]
   | .handler r cs, .handler q ds => by simp [CTy.eqb, VTy.eqb_iff r q]
+  | .bot_c, .bot_c => by simp [CTy.eqb]
+  | .ret _, .bot_c | .fn _ _ _ _, .bot_c | .bundle _, .bot_c | .handler _ _, .bot_c
+  | .bot_c, .ret _ | .bot_c, .fn _ _ _ _ | .bot_c, .bundle _ | .bot_c, .handler _ _ => by simp [CTy.eqb]
   | .ret _, .fn _ _ _ _ | .ret _, .bundle _ | .ret _, .handler _ _
   | .fn _ _ _ _, .ret _ | .fn _ _ _ _, .bundle _ | .fn _ _ _ _, .handler _ _
   | .bundle _, .ret _ | .bundle _, .fn _ _ _ _ | .bundle _, .handler _ _
@@ -118,6 +122,7 @@ def CTy.size : CTy → Nat
   | .fn _ vs cs r => VTys.size vs + CTys.size cs + r.size + 1
   | .bundle fs => TypeFields.size fs + 1
   | .handler r _ => r.size + 1
+  | .bot_c => 1
 def CTys.size : List CTy → Nat
   | [] => 1
   | c :: cs => c.size + CTys.size cs + 1
@@ -146,6 +151,7 @@ def subVs : List VTy → List VTy → Bool
   termination_by a b => VTys.size a + VTys.size b
   decreasing_by all_goals simp only [VTys.size]; omega
 def subC : CTy → CTy → Bool
+  | .bot_c, _ => true
   | .ret a, .ret b => subV a b
   | .fn es vs cs r, .fn fs ws ds q => effInclb es fs && subVs ws vs && subCs ds cs && subC r q
   | .bundle fs, .bundle gs => subFields fs gs
@@ -197,6 +203,7 @@ theorem subVs_eq : subVs as bs = match as, bs with
   cases as <;> cases bs <;> simp [subVs]
 
 theorem subC_eq (a b : CTy) : subC a b = match a, b with
+    | .bot_c, _ => true
     | .ret a, .ret b => subV a b
     | .fn es vs cs r, .fn fs ws ds q => effInclb es fs && subVs ws vs && subCs ds cs && subC r q
     | .bundle fs, .bundle gs => subFields fs gs
@@ -233,6 +240,7 @@ theorem subV_iff (a b : VTy) : subV a b = true ↔
   cases a <;> cases b <;> simp [subV, VTy.structural, VTy.atom, VTy.eqb_iff, inclb_iff, and_assoc]
 
 theorem subC_iff (a b : CTy) : subC a b = true ↔
+    a = .bot_c ∨
     (∃ x y, a = .ret x ∧ b = .ret y ∧ subV x y = true) ∨
     (∃ es vs cs r fs ws ds q, a = .fn es vs cs r ∧ b = .fn fs ws ds q ∧ Included es fs ∧
       subVs ws vs = true ∧ subCs ds cs = true ∧ subC r q = true) ∨
@@ -286,8 +294,9 @@ theorem sub_sound_all : ∀ n,
       · exact .nil
       · simp only [VTys.size] at hn
         exact .cons (ihV _ _ (by omega) h.1) (ihVs _ _ (by omega) h.2)
-    · rcases (subC_iff a b).mp h with ⟨x, y, rfl, rfl, h1⟩ |
+    · rcases (subC_iff a b).mp h with rfl | ⟨x, y, rfl, rfl, h1⟩ |
         ⟨es, vs, cs, r, fs, ws, ds, q, rfl, rfl, he, h1, h2, h3⟩ | ⟨fs, gs, rfl, rfl, h1⟩ | ⟨_, _, _, rfl, rfl, hp⟩
+      · exact .bot_c
       · simp only [CTy.size] at hn
         exact .ret (ihV _ _ (by omega) h1)
       · simp only [CTy.size] at hn
@@ -370,6 +379,7 @@ theorem sub_refl_all : ∀ n,
         simp [effInclb_iff, Included, ihVs vs (by omega), ihCs cs (by omega), ihC r (by omega)]
       | bundle fs => simp only [CTy.size] at hn; rw [subC_eq]; exact ihF _ (by omega)
       | handler r cs => rw [subC_eq]; simp [VTy.eqb_iff, List.isPerm_iff]
+      | bot_c => rw [subC_eq]
     · rw [subCs_eq]
       rcases as with _ | ⟨a, as⟩
       · rfl
@@ -444,18 +454,21 @@ theorem sub_trans_all : ∀ n,
         simp at hab hbc ⊢
       simp only [VTys.size] at hn
       exact ⟨ihV _ _ _ (by omega) hab.1 hbc.1, ihVs _ _ _ (by omega) hab.2 hbc.2⟩
-    · rcases (subC_iff a b).mp hab with ⟨x, y, rfl, rfl, h1⟩ |
+    · rcases (subC_iff a b).mp hab with rfl | ⟨x, y, rfl, rfl, h1⟩ |
         ⟨es, vs, cs, r, fs, ws, ds, q, rfl, rfl, he, h1, h2, h3⟩ | ⟨fs, gs, rfl, rfl, h1⟩ | ⟨r, cs, ds, rfl, rfl, hp⟩
-      · rcases (subC_iff _ c).mp hbc with ⟨_, z, he, rfl, h2⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+      · rw [subC_eq]
+      · rcases (subC_iff _ c).mp hbc with he0 | ⟨_, z, he, rfl, h2⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
           ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩
+        · cases he0
         · cases he
           simp only [CTy.size] at hn
           rw [subC_eq]; exact ihV _ _ _ (by omega) h1 h2
         · cases he
         · cases he
         · cases he
-      · rcases (subC_iff _ c).mp hbc with ⟨_, _, he, _⟩ |
+      · rcases (subC_iff _ c).mp hbc with he0 | ⟨_, _, he, _⟩ |
           ⟨_, _, _, _, gs, us, ks, t, he, rfl, he2, h4, h5, h6⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩
+        · cases he0
         · cases he
         · cases he
           simp only [CTy.size] at hn
@@ -465,16 +478,18 @@ theorem sub_trans_all : ∀ n,
             ihCs _ _ _ (by omega) h5 h2⟩, ihC _ _ _ (by omega) h3 h6⟩
         · cases he
         · cases he
-      · rcases (subC_iff _ c).mp hbc with ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+      · rcases (subC_iff _ c).mp hbc with he0 | ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
           ⟨_, hs, he, rfl, h2⟩ | ⟨_, _, _, he, _⟩
+        · cases he0
         · cases he
         · cases he
         · cases he
           simp only [CTy.size] at hn
           rw [subC_eq]; exact ihF _ _ _ (by omega) h1 h2
         · cases he
-      · rcases (subC_iff _ c).mp hbc with ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+      · rcases (subC_iff _ c).mp hbc with he0 | ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
           ⟨_, _, he, _⟩ | ⟨_, _, es, he, rfl, hp'⟩
+        · cases he0
         · cases he
         · cases he
         · cases he
@@ -516,6 +531,7 @@ theorem sub_complete_all :
     (fun he _ _ _ ih1 ih2 ih3 => by rw [subC_eq]; simp [effInclb_iff, he, ih1, ih2, ih3])
     (fun _ ih => by rw [subC_eq]; exact ih)
     (fun hp => by rw [subC_eq]; simp [VTy.eqb_iff, List.isPerm_iff, hp])
+    (fun {_} => by rw [subC_eq])
     (by simp [subVs]) (fun _ _ ih1 ih2 => by rw [subVs_eq]; simp [ih1, ih2])
     (by simp [subCs]) (fun _ _ ih1 ih2 => by rw [subCs_eq]; simp [ih1, ih2])
     (by simp [subFields]) (fun _ _ ih1 ih2 => by rw [subFields_eq]; simp [ih1, ih2]) h
@@ -536,6 +552,7 @@ theorem sub_complete_all :
     (fun he _ _ _ ih1 ih2 ih3 => by rw [subC_eq]; simp [effInclb_iff, he, ih1, ih2, ih3])
     (fun _ ih => by rw [subC_eq]; exact ih)
     (fun hp => by rw [subC_eq]; simp [VTy.eqb_iff, List.isPerm_iff, hp])
+    (fun {_} => by rw [subC_eq])
     (by simp [subVs]) (fun _ _ ih1 ih2 => by rw [subVs_eq]; simp [ih1, ih2])
     (by simp [subCs]) (fun _ _ ih1 ih2 => by rw [subCs_eq]; simp [ih1, ih2])
     (by simp [subFields]) (fun _ _ ih1 ih2 => by rw [subFields_eq]; simp [ih1, ih2]) h

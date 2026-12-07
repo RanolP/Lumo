@@ -30,7 +30,7 @@ theorem shapeS_sub (h : SubV a b) : ∀ v, ShapeS a v → ShapeS b v := by
     (motive_3 := fun as bs _ => ∀ vs, ShapesS as vs → ShapesS bs vs)
     (motive_4 := fun _ _ _ => True)
     (motive_5 := fun _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals try (intros; exact True.intro)
   · intro t v hv; exact hv
   · intro a b c ha hb iha ihb v hv; exact ihb v (iha v hv)

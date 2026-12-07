@@ -37,6 +37,7 @@ theorem CWF.remap_congr : CWF s B r → (∀ c, Resource.capability c ∈ s → 
     exact List.map_congr_left fun c hc => hs c (he c hc)
   | .bundle h _, hs => by simp only [CTy.remap, TypeFieldsWF.remap_congr h hs]
   | .handler h, hs => by simp only [CTy.remap, VWF.remap_congr h hs]
+  | .bot_c, _ => rfl
 theorem CWFs.remap_congr : CWFs s B rs → (∀ c, Resource.capability c ∈ s → g₁ c = g₂ c) →
     CTys.remap g₁ rs = CTys.remap g₂ rs
   | .nil, _ => rfl
@@ -65,6 +66,7 @@ theorem CTy.remap_remap : ∀ r : CTy, (r.remap g₁).remap g₂ = r.remap (g₂
     simp only [CTy.remap, VTys.remap_remap vs, CTys.remap_remap cs, CTy.remap_remap r, List.map_map]
   | .bundle fs => by simp only [CTy.remap, TypeFields.remap_remap fs]
   | .handler r caps => by simp only [CTy.remap, VTy.remap_remap r]
+  | .bot_c => rfl
 theorem CTys.remap_remap : ∀ rs : List CTy,
     CTys.remap g₂ (CTys.remap g₁ rs) = CTys.remap (g₂ ∘ g₁) rs
   | [] => rfl

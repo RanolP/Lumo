@@ -58,12 +58,15 @@ inductive CTy where
   | fn (effects : EffectSet) (values : List VTy) (computations : List CTy) (result : CTy)
   | bundle (fields : List (String × CTy))
   | handler (result : VTy) (provides : List String)
+  /- The computation bottom: a computation that eliminates a `bot_v` value never runs, so
+  it has every computation type. -/
+  | bot_c
   deriving Repr, BEq
 end
 
 def CTy.effects : CTy → EffectSet
   | .fn fs _ _ _ => fs
-  | .ret _ | .bundle _ | .handler _ _ => []
+  | .ret _ | .bundle _ | .handler _ _ | .bot_c => []
 
 mutual
 def VTy.subst (self : VTy) (x : String) (replacement : VTy) : VTy :=
@@ -86,6 +89,7 @@ def CTy.subst (self : CTy) (x : String) (replacement : VTy) : CTy :=
       (CTys.subst x replacement cs) (r.subst x replacement)
   | .bundle fs => .bundle (TypeFields.subst x replacement fs)
   | .handler r caps => .handler (r.subst x replacement) caps
+  | .bot_c => .bot_c
 def CTys.subst (x : String) (replacement : VTy) : List CTy → List CTy
   | [] => []
   | r :: rs => r.subst x replacement :: CTys.subst x replacement rs
@@ -122,6 +126,7 @@ def CTy.specialize (refs : List CapRef) : CTy → CTy
       (CTys.specialize refs cs) (r.specialize refs)
   | .bundle fs => .bundle (TypeFields.specialize refs fs)
   | .handler r caps => .handler (r.specialize refs) caps
+  | .bot_c => .bot_c
 def CTys.specialize (refs : List CapRef) : List CTy → List CTy
   | [] => []
   | r :: rs => r.specialize refs :: CTys.specialize refs rs
@@ -150,6 +155,7 @@ inductive CWF : Scope → List String → CTy → Prop where
       CWFs s bound cs → CWF s bound r → CWF s bound (.fn es vs cs r)
   | bundle : TypeFieldsWF s bound fs → (fs.map Prod.fst).Nodup → CWF s bound (.bundle fs)
   | handler : VWF s bound r → CWF s bound (.handler r caps)
+  | bot_c : CWF s bound .bot_c
 inductive CWFs : Scope → List String → List CTy → Prop where
   | nil : CWFs s bound []
   | cons : CWF s bound r → CWFs s bound rs → CWFs s bound (r :: rs)
@@ -177,6 +183,7 @@ inductive SubC : CTy → CTy → Prop where
   | bundle : SubFields fs gs → SubC (.bundle fs) (.bundle gs)
   /- A handler's `for` list is a set: the order of its caps does not matter (spec :287). -/
   | handler : caps.Perm caps' → SubC (.handler r caps) (.handler r caps')
+  | bot_c : SubC .bot_c r
 inductive SubVs : List VTy → List VTy → Prop where
   | nil : SubVs [] []
   | cons : SubV a b → SubVs as bs → SubVs (a :: as) (b :: bs)
@@ -490,6 +497,7 @@ def CTy.labels : CTy → List Nat
       CTys.labels cs ++ r.labels
   | .bundle fs => TypeFields.labels fs
   | .handler r _ => r.labels
+  | .bot_c => []
 def CTys.labels : List CTy → List Nat
   | [] => []
   | r :: rs => r.labels ++ CTys.labels rs
@@ -845,6 +853,14 @@ inductive CompTy (sig : Signature) :
   /- A computation returning plain data returns it globally (spec :180): the result of a
   perform, or of calling a computation parameter, may leave the scope it ran in. -/
   | plain : CompTy sig s A Γ Δ es c (.ret t) m → t.plain = true → CompTy sig s A Γ Δ es c (.ret t) []
+  /- Eliminating a `bot_v` capability never runs: a perform on it, or a top-level call that
+  takes it, has the computation bottom (`force`, application, and bundle access on `bot_v`
+  reach `bot_c` by subtyping). -/
+  | performBot : ValTy sig s A Γ Δ c .bot_v m → ValsTy sig s A Γ Δ vs ts mv →
+      CompTy sig s A Γ Δ es (.perform c op vs) .bot_c []
+  | globalBot : f ∈ sig.functions → ValsTy sig s A Γ Δ caps ts m →
+      ts.length = f.capabilities.length → (∀ t ∈ ts, t = .bot_v ∨ ∃ c, t = .cap c) → .bot_v ∈ ts →
+      CompTy sig s A Γ Δ es (.global f.name caps) .bot_c []
 inductive ValsTy (sig : Signature) :
     Scope → AbortEnv → ValueContext → ComputationContext → List Val → List VTy → Scope → Prop where
   | nil : ValsTy sig s A Γ Δ [] [] []

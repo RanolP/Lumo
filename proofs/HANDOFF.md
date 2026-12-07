@@ -50,11 +50,11 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
    - B 결정 (2026-12-06, 사용자): (가) `roll`에 mu 타입 주석, never 제거는 ⊥(아무 타입) 결과, thunk capture와 match 분기 합류는 증명으로 푼다. handler `for` 목록은 집합이다(명세 :287, `SubC.handler`, 순열).
    - op 없는 cap은 금지한다(사용자 결정, 명세 :138, `Signature.WellFormed`의 `d.operations ≠ []`). `handler_type_unique`: handler 식의 타입은 순열을 빼면 하나다.
    - B 계획(2026-12-06 시작). 건전성은 공짜로 얻는다: 추론기는 주석 달린 항 `AComp`를 만들고 `okC`로 다시 검사한다(`okC_sound`). 남는 것은 완전성, 곧 "타입이 있으면 추론기가 주 타입을 낸다"이다. 필요한 부품:
-     1. 격자 `UnifiedLattice`: `joinV`(union), `meetV`(전체, 최악 never), `meetC`/`joinC`(부분). 상계·하계 `lattice_bounds`, 최대 하계·최소 상계 `meetV_glb`, `meetC_glb`, `joinC_lub`(2026-12-07, `lattice_principal_all`) 완료. locality 분리 뒤 thunk 타입에 capture가 없어 thunk meet은 결과 타입의 meet일 뿐이다.
+     1. 격자 `UnifiedLattice`: `joinV`(union), `meetV`(전체, 최악 `bot_v`), `meetC`(전체, 최악 `bot_c`), `joinC`(부분: 계산 타입에는 최대 원소가 없다). 상계·하계 `lattice_bounds`, 최대 하계·최소 상계 `meetV_glb`, `meetC_glb`, `joinC_lub`(2026-12-07, `lattice_principal_all`) 완료. locality 분리 뒤 thunk 타입에 capture가 없어 thunk meet은 결과 타입의 meet일 뿐이다.
      2. (완료, 2026-12-07) 좁히기 `UnifiedNarrow`: `Narrow Γ Γ'`(점별로 부분 타입, 바깥 locality, 원래 타입이 형성되는 곳에서 형성)이면 같은 판정이 `Γ'`에서도 선다(`CompTy.narrow`). 항등 대입은 `unroll (roll v)`를 줄이므로 `CompTy.subst`로 얻지 않고 직접 귀납한다.
      3. (완료, 2026-12-07) `UnifiedPatterns`: `Exhaustive.sub`, `SubV.field`, `patternBindings_sub`, `patternBindings_wf`, `Narrow.bindings`, `CasesTy.narrowScrutinee`(작은 scrutinee 타입·바깥 locality에서도 case들이 검사된다).
      4. thunk capture와 fn `pc`의 최소성(강화 보조정리).
-     5. ⊥: `force`/`match`/`perform`의 never 값, `abortAt`(→ `ret never`). 추론 결과를 `typed a | bot (r ↦ AComp)`로 둔다.
+     5. (완료, 2026-12-07) ⊥: 값 바닥 `bot_v`(옛 `never`)와 계산 바닥 `bot_c`(사용자 결정, 명세 :238). `SubC.bot_c`, `CWF.bot_c`. `x : bot_v`이면 `force x : bot_c`(`bot_v ≤ thunk bot_c`), `perform`(`CompTy.performBot`)과 capability 인자에 `bot_v`가 있는 최상위 호출(`CompTy.globalBot`)도 `bot_c`다. 닫힌 `bot_v` 값은 없으므로(`closed_bot_v_absurd`) 진행·보존은 이 규칙들을 모순으로 버린다. 검사기 주석 `AComp.performBot`, `AComp.globalBot`. `Widen`의 plain 분기는 `CTy.plainVia`(머리가 plain을 반환하거나 `bot_c`). 그래서 추론 결과에 따로 `bot` 경우를 두지 않고 `bot_c`/`thunk bot_c`가 주 타입이 된다.
      6. 양방향: 계산 인자, 선언 본문, handler 절 본문은 검사 모드.
    - B (다음): 주석 없는 `Comp`에서 추론. 주 타입(principal type)이 필요하다. 주 타입이 없는 경우(예: 서로 다른 handler 타입의 match 분기)가 나오면 명세를 바꾸기 전에 사용자에게 한국어로 묻는다.
 2. `UnifiedChecks.lean`에 혼합 프로그램 검사: 재귀 리스트 타입, Log capability를 값 인자로 받아 `unroll xs`로 match하는 최상위 재귀 fn, Exc 절이 abort하는 `with` 블록 안에서 실행한다. 타입과 `FrameFree`를 증명한다.

@@ -15,7 +15,7 @@ macro "comp_rec " m1:term:max m2:term:max h:term:max : tactic => `(tactic|
     (motive_5 := fun _ _ _ _ _ _ _ _ _ => True) (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm $h)
+    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm $h)
 
 set_option hygiene false in
 macro "val_rec " m1:term:max m2:term:max h:term:max : tactic => `(tactic|
@@ -24,7 +24,7 @@ macro "val_rec " m1:term:max m2:term:max h:term:max : tactic => `(tactic|
     (motive_5 := fun _ _ _ _ _ _ _ _ _ => True) (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm $h)
+    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm $h)
 
 theorem included_nil {α : Type} {xs : List α} (h : Included xs []) : xs = [] :=
   List.eq_nil_iff_forall_not_mem.mpr fun x hx => List.not_mem_nil (h x hx)
@@ -49,7 +49,7 @@ theorem locality_suffix :
       (motive_5 := fun s _ _ _ _ _ _ m _ => m <:+ s)
       (motive_6 := fun s _ _ _ _ _ _ _ _ m _ => m <:+ s)
       (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
-      (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+      (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
     all_goals intros
     all_goals first | trivial | assumption | exact List.nil_suffix | skip
     all_goals first | (rename_i h1 h2; exact h2.trans h1) | (rename_i h; exact h)
@@ -59,7 +59,7 @@ theorem locality_suffix :
       (motive_5 := fun s _ _ _ _ _ _ m _ => m <:+ s)
       (motive_6 := fun s _ _ _ _ _ _ _ _ m _ => m <:+ s)
       (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
-      (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+      (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
     all_goals intros
     all_goals first | trivial | assumption | exact List.nil_suffix | skip
     all_goals first | (rename_i h1 h2; exact h2.trans h1) | (rename_i h; exact h)
@@ -72,7 +72,7 @@ theorem ValsTy.locality (h : ValsTy sig s A Γ Δ vs ts m) : m <:+ s := by
     (motive_6 := fun s _ _ _ _ _ _ _ _ m _ => m <:+ s)
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals first | trivial | assumption | exact List.nil_suffix | skip
   all_goals first | (rename_i h1 h2; exact h2.trans h1) | (rename_i h; exact h)
@@ -102,6 +102,7 @@ theorem CWF.caps (hi : ∀ c, Resource.capability c ∈ s → Resource.capabilit
       (CWF.caps hi hr)
   | .bundle h hn => .bundle (TypeFieldsWF.caps hi h) hn
   | .handler h => .handler (VWF.caps hi h)
+  | .bot_c => .bot_c
 theorem CWFs.caps (hi : ∀ c, Resource.capability c ∈ s → Resource.capability c ∈ s') :
     CWFs s B rs → CWFs s' B rs
   | .nil => .nil
@@ -142,7 +143,7 @@ theorem ValTy.regular (h : ValTy sig s A Γ Δ v t m) : VWF m [] t := by
     (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?nil ?cons ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?nil ?cons ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals try trivial
   all_goals try assumption
@@ -176,7 +177,7 @@ theorem CompTy.regular (hsig : sig.WellFormed) (h : CompTy sig s A Γ Δ es c r 
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal
-    ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?vsnil
+    ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?vsnil
     ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm h
   all_goals intros
   all_goals try trivial
@@ -195,6 +196,8 @@ theorem CompTy.regular (hsig : sig.WellFormed) (h : CompTy sig s A Γ Δ es c r 
     obtain ⟨d, hd, _, hm, _⟩ := ho
     exact .ret (VWF.suffix List.nil_suffix ((hsig.2.2 d hd).2.1 _ hm).2)
   case cplain => rename_i hp ih; cases ih with | ret h => exact .ret (VWF.plain h hp)
+  case cpbot => exact .bot_c
+  case cgbot => exact .bot_c
   case fnil => exact ⟨.nil, rfl⟩
   case fcons =>
     rename_i hm ih ihs
@@ -223,26 +226,37 @@ theorem thunk_var_locality (h : ValTy sig s A Γ Δ v t m) :
   all_goals intros
   all_goals first | trivial | simp_all
 
+/- Only the computation bottom is below the computation bottom. -/
+theorem SubC.bot_inv (h : SubC r .bot_c) : r = .bot_c := by
+  refine SubC.rec (motive_1 := fun _ _ _ => True)
+    (motive_2 := fun r q _ => q = .bot_c → r = .bot_c)
+    (motive_3 := fun _ _ _ => True) (motive_4 := fun _ _ _ => True) (motive_5 := fun _ _ _ => True)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h rfl
+  all_goals intros
+  all_goals simp_all
+
 /- A supertype of plain data is reached only from plain data. -/
 theorem SubV.plain_of (h : SubV a b) : b.plain = true → a.plain = true := by
   refine SubV.rec (motive_1 := fun a b _ => b.plain = true → a.plain = true)
-    (motive_2 := fun r q _ => ∀ t, q = .ret t → t.plain = true → ∃ t0, r = .ret t0 ∧ t0.plain = true)
+    (motive_2 := fun r q _ => ∀ t, q = .ret t → t.plain = true → r = .bot_c ∨ ∃ t0, r = .ret t0 ∧ t0.plain = true)
     (motive_3 := fun as bs _ => VTys.plain bs = true → VTys.plain as = true)
     (motive_4 := fun _ _ _ => True) (motive_5 := fun _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    ?_ ?_ ?_ ?_ ?_ ?_ h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals simp_all [VTy.plain, VTys.plain]
-  all_goals grind
+  all_goals grind [SubC.bot_inv]
 
-theorem SubC.plain_of (h : SubC r (.ret t)) (hp : t.plain = true) : ∃ t0, r = .ret t0 ∧ t0.plain = true := by
+/- A subtype of plain data is plain data or the computation bottom. -/
+theorem SubC.plain_of (h : SubC r (.ret t)) (hp : t.plain = true) :
+    r = .bot_c ∨ ∃ t0, r = .ret t0 ∧ t0.plain = true := by
   refine SubC.rec (motive_1 := fun a b _ => b.plain = true → a.plain = true)
-    (motive_2 := fun r q _ => ∀ t, q = .ret t → t.plain = true → ∃ t0, r = .ret t0 ∧ t0.plain = true)
+    (motive_2 := fun r q _ => ∀ t, q = .ret t → t.plain = true → r = .bot_c ∨ ∃ t0, r = .ret t0 ∧ t0.plain = true)
     (motive_3 := fun as bs _ => VTys.plain bs = true → VTys.plain as = true)
     (motive_4 := fun _ _ _ => True) (motive_5 := fun _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    ?_ ?_ ?_ ?_ ?_ ?_ h t rfl hp
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ h t rfl hp
   all_goals intros
   all_goals simp_all [VTy.plain, VTys.plain]
-  all_goals grind
+  all_goals grind [SubC.bot_inv]
 
 /- A thunk is never plain data. -/
 theorem ValTy.thunk_not_plain (h : ValTy sig s A Γ Δ (.thunk c) t m) : t.plain = false := by
@@ -317,7 +331,7 @@ theorem ValTy.global (h : ValTy sig s A Γ Δ v t m) (hp : t.plain = true) :
     (motive_5 := fun _ _ _ _ _ _ _ _ _ => True) (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm h hp
+    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm h hp
   case vvar =>
     intros; rename_i hi _ hw hp
     exact .plainVar hi hp (VWF.plain hw hp)
@@ -350,28 +364,32 @@ theorem ValTy.global (h : ValTy sig s A Γ Δ v t m) (hp : t.plain = true) :
 theorem ret_thunk_var_locality (h : CompTy sig s A Γ Δ es c r m) :
     ∀ i sc t, c = .ret (.thunk (.var i)) → Δ[i]? = some (sc, t) → sc <:+ m := by
   suffices key : (∀ i sc t, c = .ret (.thunk (.var i)) → Δ[i]? = some (sc, t) → sc <:+ m) ∧
-      (∀ c' t, c = .ret (.thunk c') → r = .ret t → t.plain = false) from key.1
+      (∀ c' t, c = .ret (.thunk c') → r = .ret t → t.plain = false) ∧
+      (∀ v, c = .ret v → r ≠ .bot_c) from key.1
   comp_rec (fun _ _ _ _ _ _ _ _ => True)
     (fun _ _ _ Δ _ c r m _ => (∀ i sc t, c = .ret (.thunk (.var i)) → Δ[i]? = some (sc, t) → sc <:+ m) ∧
-      (∀ c' t, c = .ret (.thunk c') → r = .ret t → t.plain = false)) h
+      (∀ c' t, c = .ret (.thunk c') → r = .ret t → t.plain = false) ∧
+      (∀ v, c = .ret v → r ≠ .bot_c)) h
   case cret =>
     intros; rename_i hv _
-    refine ⟨fun i sc t he hd => ?_, fun c' t he hr => ?_⟩
+    refine ⟨fun i sc t he hd => ?_, fun c' t he hr => ?_, fun _ _ h => by cases h⟩
     · cases he
       exact thunk_var_locality hv i sc t rfl hd
     · cases he; cases hr; exact hv.thunk_not_plain
   case csub =>
     intros; rename_i hs _ hm _ ih
-    refine ⟨fun i sc t he hd => (ih.1 i sc t he hd).trans hm, fun c' t he hr => ?_⟩
+    refine ⟨fun i sc t he hd => (ih.1 i sc t he hd).trans hm, fun c' t he hr => ?_,
+      fun v he hb => ih.2.2 v he (by subst hb; exact hs.bot_inv)⟩
     subst hr
     cases hp : t.plain
     · rfl
-    · obtain ⟨t0, rfl, hp0⟩ := hs.plain_of hp
-      exact absurd (ih.2 c' t0 he rfl) (by simp [hp0])
+    · rcases hs.plain_of hp with rfl | ⟨t0, rfl, hp0⟩
+      · exact absurd rfl (ih.2.2 _ he)
+      · exact absurd (ih.2.1 c' t0 he rfl) (by simp [hp0])
   case cplain =>
     intros; rename_i hp ih
-    refine ⟨fun i sc t he hd => by subst he; exact absurd (ih.2 _ _ rfl rfl) (by simp [hp]),
-      fun c' t he hr => absurd (ih.2 c' _ he rfl) (by cases hr; simp [hp])⟩
+    refine ⟨fun i sc t he hd => by subst he; exact absurd (ih.2.1 _ _ rfl rfl) (by simp [hp]),
+      fun c' t he hr => absurd (ih.2.1 c' _ he rfl) (by cases hr; simp [hp]), fun _ _ h => by cases h⟩
   all_goals intros
   all_goals first | trivial | simp_all
 

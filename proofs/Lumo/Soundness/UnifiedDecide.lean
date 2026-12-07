@@ -38,6 +38,7 @@ def cwf : Scope → List String → CTy → Bool
       cwfs s B cs && cwf s B r
   | s, B, .bundle fs => fieldsWF s B fs && decide ((fs.map Prod.fst).Nodup)
   | s, B, .handler r _ => vwf s B r
+  | _, _, .bot_c => true
 def cwfs : Scope → List String → List CTy → Bool
   | _, _, [] => true
   | s, B, r :: rs => cwf s B r && cwfs s B rs
@@ -78,6 +79,7 @@ theorem cwf_iff : ∀ (s : Scope) (B : List String) (r : CTy), cwf s B r = true 
     simp only [cwf, Bool.and_eq_true, decide_eq_true_eq, fieldsWF_iff]
     exact ⟨fun h => .bundle h.1 h.2, fun h => by cases h; exact ⟨by assumption, by assumption⟩⟩
   | s, B, .handler r _ => by rw [cwf, vwf_iff]; exact ⟨.handler, fun h => by cases h; assumption⟩
+  | _, _, .bot_c => by simp only [cwf, true_iff]; exact .bot_c
 theorem cwfs_iff : ∀ (s : Scope) (B : List String) (rs : List CTy), cwfs s B rs = true ↔ CWFs s B rs
   | _, _, [] => by simp only [cwfs, true_iff]; exact .nil
   | s, B, r :: rs => by

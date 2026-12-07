@@ -121,6 +121,7 @@ theorem CWF.scopeSubst (σ : Nat → Scope) : CWF s B r → CWF (Scope.subst σ 
       (VWFs.scopeSubst σ hv) (CWFs.scopeSubst σ hc) (CWF.scopeSubst σ hr)
   | .bundle h hn => .bundle (TypeFieldsWF.scopeSubst σ h) hn
   | .handler h => .handler (VWF.scopeSubst σ h)
+  | .bot_c => .bot_c
 theorem CWFs.scopeSubst (σ : Nat → Scope) :
     CWFs s B rs → CWFs (Scope.subst σ s) B rs
   | .nil => .nil
@@ -153,6 +154,7 @@ theorem CWF.mono (hi : Included s s') (hb : ∀ x ∈ B, x ∈ B') : CWF s B r �
       (CWFs.mono hi hb hc) (CWF.mono hi hb hr)
   | .bundle h hn => .bundle (TypeFieldsWF.mono hi hb h) hn
   | .handler h => .handler (VWF.mono hi hb h)
+  | .bot_c => .bot_c
 theorem CWFs.mono (hi : Included s s') (hb : ∀ x ∈ B, x ∈ B') : CWFs s B rs → CWFs s' B' rs
   | .nil => .nil
   | .cons h hs => .cons (CWF.mono hi hb h) (CWFs.mono hi hb hs)
