@@ -50,7 +50,7 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
    - B 결정 (2026-12-06, 사용자): (가) `roll`에 mu 타입 주석, never 제거는 ⊥(아무 타입) 결과, thunk capture와 match 분기 합류는 증명으로 푼다. handler `for` 목록은 집합이다(명세 :287, `SubC.handler`, 순열).
    - op 없는 cap은 금지한다(사용자 결정, 명세 :138, `Signature.WellFormed`의 `d.operations ≠ []`). `handler_type_unique`: handler 식의 타입은 순열을 빼면 하나다.
    - B 계획(2026-12-06 시작). 건전성은 공짜로 얻는다: 추론기는 주석 달린 항 `AComp`를 만들고 `okC`로 다시 검사한다(`okC_sound`). 남는 것은 완전성, 곧 "타입이 있으면 추론기가 주 타입을 낸다"이다. 필요한 부품:
-     1. 격자 `UnifiedLattice`: `joinV`(union), `meetV`(전체, 최악 never), `meetC`/`joinC`(부분). 상계·하계 `lattice_bounds` 완료. 남은 것: 최대 하계·최소 상계. thunk meet은 capture 교집합에서 형성될 때만 thunk이고 아니면 never다. 최대 하계 증명에는 "하계가 형성되면 meet도 교집합에서 형성된다"는 보조정리가 필요하다(값 타입은 `TopRes`로 쉽고, fn 매개변수 자리는 하계의 매개변수로 막는다).
+     1. 격자 `UnifiedLattice`: `joinV`(union), `meetV`(전체, 최악 never), `meetC`/`joinC`(부분). 상계·하계 `lattice_bounds`, 최대 하계·최소 상계 `meetV_glb`, `meetC_glb`, `joinC_lub`(2026-12-07, `lattice_principal_all`) 완료. locality 분리 뒤 thunk 타입에 capture가 없어 thunk meet은 결과 타입의 meet일 뿐이다.
      2. 좁히기(narrowing): `Γ'`가 `Γ`보다 점별로 작으면 같은 타입으로 검사된다(`let`, `dup`, match 패턴 변수의 주 타입용). `ValTy.var`의 형성 전제는 `VWF.sub_of`로 옮긴다.
      3. 전수 검사와 `patternBindings`의 단조성(작은 scrutinee 타입).
      4. thunk capture와 fn `pc`의 최소성(강화 보조정리).

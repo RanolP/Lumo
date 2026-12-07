@@ -269,6 +269,462 @@ theorem lattice_bounds :
   · intro x y _ _ ms h; rw [meetVs] at h <;> try assumption
     cases h
 
+/-! Meets are greatest lower bounds and joins are least upper bounds. -/
+
+/-- The outermost constructor of a computation type. -/
+def CTy.head : CTy → Nat
+  | .ret _ => 0
+  | .fn _ _ _ _ => 1
+  | .bundle _ => 2
+  | .handler _ _ => 3
+
+theorem subC_head (h : subC a b = true) : a.head = b.head := by
+  rcases (subC_iff a b).mp h with ⟨_, _, rfl, rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, rfl, rfl, _⟩ |
+    ⟨_, _, rfl, rfl, _⟩ | ⟨_, _, _, rfl, rfl, _⟩ <;> rfl
+
+theorem subV_structural_inv (ht : t.structural) (ha : ∀ a1 a2, a ≠ .union a1 a2)
+    (h : subV t a = true) :
+    (∃ ts as, t = .tuple ts ∧ a = .tuple as ∧ subVs ts as = true) ∨
+    (∃ r q, t = .thunk r ∧ a = .thunk q ∧ subC r q = true) ∨ (t = a ∧ t.atom) := by
+  rcases (subV_iff t a).mp h with rfl | ⟨_, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, h⟩
+  · exact ht.elim
+  · exact ht.elim
+  · exact (ha _ _ rfl).elim
+  · exact h
+
+theorem lift_structural {a b m : VTy}
+    (h : ∀ t, t.structural → subV t a = true → subV t b = true → subV t m = true) :
+    ∀ t, subV t a = true → subV t b = true → subV t m = true
+  | .never, _, _ => subV_never _
+  | .union t1 t2, h1, h2 => by
+    rw [subV_union, Bool.and_eq_true] at h1 h2 ⊢
+    exact ⟨lift_structural h t1 h1.1 h2.1, lift_structural h t2 h1.2 h2.2⟩
+  | .tag _, h1, h2 | .tuple _, h1, h2 | .var _, h1, h2 | .mu _ _, h1, h2 | .thunk _, h1, h2
+  | .cap _, h1, h2 => h _ trivial h1 h2
+
+theorem joinVs_lub : ∀ (as bs us : List VTy), subVs as us = true → subVs bs us = true →
+    ∃ js, joinVs as bs = some js ∧ subVs js us = true := by
+  intro as
+  induction as with
+  | nil =>
+    intro bs us h1 h2
+    cases us <;> cases bs <;> simp [subVs, joinVs] at h1 h2 ⊢
+  | cons a as ih =>
+    intro bs us h1 h2
+    rcases us with _ | ⟨u, us⟩ <;> rcases bs with _ | ⟨b, bs⟩ <;> simp only [subVs, Bool.and_eq_true,
+      Bool.false_eq_true] at h1 h2
+    obtain ⟨js, hj, hs⟩ := ih bs us h1.2 h2.2
+    refine ⟨joinV a b :: js, by simp [joinVs, hj], ?_⟩
+    simp only [subVs, Bool.and_eq_true]
+    exact ⟨subV_complete (joinV_lub (subV_sound h1.1) (subV_sound h2.1)), hs⟩
+
+theorem lattice_principal_all :
+    (∀ a b : VTy, ∀ t, t.structural → subV t a = true → subV t b = true → subV t (meetV a b) = true) ∧
+    (∀ a b : CTy, ∀ r, subC r a = true → subC r b = true → ∃ m, meetC a b = some m ∧ subC r m = true) ∧
+    (∀ as bs, ∀ rs, subFields rs as = true → subFields rs bs = true →
+      ∃ ms, meetFields as bs = some ms ∧ subFields rs ms = true) ∧
+    (∀ as bs, ∀ us, subCs as us = true → subCs bs us = true →
+      ∃ ms, joinCs as bs = some ms ∧ subCs ms us = true) ∧
+    (∀ a b : CTy, ∀ u, subC a u = true → subC b u = true → ∃ m, joinC a b = some m ∧ subC m u = true) ∧
+    (∀ as bs, ∀ us, subFields as us = true → subFields bs us = true →
+      ∃ ms, joinFields as bs = some ms ∧ subFields ms us = true) ∧
+    (∀ as bs, ∀ rs, subCs rs as = true → subCs rs bs = true →
+      ∃ ms, meetCs as bs = some ms ∧ subCs rs ms = true) ∧
+    (∀ as bs, ∀ ts, subVs ts as = true → subVs ts bs = true →
+      ∃ ms, meetVs as bs = some ms ∧ subVs ts ms = true) := by
+  apply meetV.mutual_induct
+    (motive1 := fun a b => ∀ t, t.structural → subV t a = true → subV t b = true →
+      subV t (meetV a b) = true)
+    (motive2 := fun a b => ∀ r, subC r a = true → subC r b = true →
+      ∃ m, meetC a b = some m ∧ subC r m = true)
+    (motive3 := fun as bs => ∀ rs, subFields rs as = true → subFields rs bs = true →
+      ∃ ms, meetFields as bs = some ms ∧ subFields rs ms = true)
+    (motive4 := fun as bs => ∀ us, subCs as us = true → subCs bs us = true →
+      ∃ ms, joinCs as bs = some ms ∧ subCs ms us = true)
+    (motive5 := fun a b => ∀ u, subC a u = true → subC b u = true →
+      ∃ m, joinC a b = some m ∧ subC m u = true)
+    (motive6 := fun as bs => ∀ us, subFields as us = true → subFields bs us = true →
+      ∃ ms, joinFields as bs = some ms ∧ subFields ms us = true)
+    (motive7 := fun as bs => ∀ rs, subCs rs as = true → subCs rs bs = true →
+      ∃ ms, meetCs as bs = some ms ∧ subCs rs ms = true)
+    (motive8 := fun as bs => ∀ ts, subVs ts as = true → subVs ts bs = true →
+      ∃ ms, meetVs as bs = some ms ∧ subVs ts ms = true)
+  -- meetV
+  · intro x t ht h1 _
+    rcases subV_structural_inv ht (by intro _ _ h; cases h) h1 with
+      ⟨_, _, _, h, _⟩ | ⟨_, _, _, h, _⟩ | ⟨rfl, _⟩
+    · cases h
+    · cases h
+    · exact ht.elim
+  · intro a1 a2 b ih1 ih2 t ht h1 h2
+    rw [meetV]
+    rw [subV_plain_union ht, Bool.or_eq_true] at h1
+    rcases h1 with h1 | h1
+    · exact subV_trans (ih1 t ht h1 h2) (subV_complete (joinV_ub _ _).1)
+    · exact subV_trans (ih2 t ht h1 h2) (subV_complete (joinV_ub _ _).2)
+  · intro a b1 b2 hn hu ih1 ih2 t ht h1 h2
+    rw [meetV] <;> try assumption
+    rw [subV_plain_union ht, Bool.or_eq_true] at h2
+    rcases h2 with h2 | h2
+    · exact subV_trans (ih1 t ht h1 h2) (subV_complete (joinV_ub _ _).1)
+    · exact subV_trans (ih2 t ht h1 h2) (subV_complete (joinV_ub _ _).2)
+  · intro as bs ms h ih t ht h1 h2
+    rw [meetV]; simp only [h]
+    rcases subV_structural_inv ht (by intro _ _ h; cases h) h1 with
+      ⟨ts, _, rfl, he, hs1⟩ | ⟨_, _, _, he, _⟩ | ⟨rfl, hat⟩
+    · cases he
+      simp only [subV] at h2
+      obtain ⟨ms', hm, hs⟩ := ih ts hs1 h2
+      rw [h] at hm; cases hm
+      simpa [subV] using hs
+    · cases he
+    · simp [VTy.atom] at hat
+  · intro as bs h ih t ht h1 h2
+    rcases subV_structural_inv ht (by intro _ _ h; cases h) h1 with
+      ⟨ts, _, rfl, he, hs1⟩ | ⟨_, _, _, he, _⟩ | ⟨rfl, hat⟩
+    · cases he
+      simp only [subV] at h2
+      obtain ⟨ms', hm, _⟩ := ih ts hs1 h2
+      rw [h] at hm; cases hm
+    · cases he
+    · simp [VTy.atom] at hat
+  · intro r q m h ih t ht h1 h2
+    rw [meetV]; simp only [h]
+    rcases subV_structural_inv ht (by intro _ _ h; cases h) h1 with
+      ⟨_, _, _, he, _⟩ | ⟨r0, _, rfl, he, hs1⟩ | ⟨rfl, hat⟩
+    · cases he
+    · cases he
+      simp only [subV] at h2
+      obtain ⟨m', hm, hs⟩ := ih r0 hs1 h2
+      rw [h] at hm; cases hm
+      simpa [subV] using hs
+    · simp [VTy.atom] at hat
+  · intro r q h ih t ht h1 h2
+    rcases subV_structural_inv ht (by intro _ _ h; cases h) h1 with
+      ⟨_, _, _, he, _⟩ | ⟨r0, _, rfl, he, hs1⟩ | ⟨rfl, hat⟩
+    · cases he
+    · cases he
+      simp only [subV] at h2
+      obtain ⟨m', hm, _⟩ := ih r0 hs1 h2
+      rw [h] at hm; cases hm
+    · simp [VTy.atom] at hat
+  · intro b _ _ _ _ _ t _ h1 _
+    rw [meetV] <;> try assumption
+    simpa using h1
+  · intro a b _ hu hub htt hth hne t ht h1 h2
+    exfalso
+    rcases subV_structural_inv ht hu h1 with ⟨ts, as, rfl, rfl, _⟩ | ⟨r, q, rfl, rfl, _⟩ | ⟨rfl, hat⟩
+    · rcases subV_structural_inv ht hub h2 with ⟨_, bs, he, rfl, _⟩ | ⟨_, _, he, _⟩ | ⟨he, _⟩
+      · exact htt _ _ rfl rfl
+      · cases he
+      · exact htt _ _ rfl he.symm
+    · rcases subV_structural_inv ht hub h2 with ⟨_, _, he, _⟩ | ⟨_, q', he, rfl, _⟩ | ⟨he, _⟩
+      · cases he
+      · exact hth _ _ rfl rfl
+      · exact hth _ _ rfl he.symm
+    · rcases subV_structural_inv ht hub h2 with ⟨_, _, he, _⟩ | ⟨_, _, he, _⟩ | ⟨he, _⟩
+      · subst he; simp [VTy.atom] at hat
+      · subst he; simp [VTy.atom] at hat
+      · exact hne he
+  -- meetC
+  · intro a b ih r h1 h2
+    rw [meetC]
+    rcases (subC_iff r (.ret a)).mp h1 with ⟨x, _, rfl, he, hx⟩ | ⟨_, _, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨_, _, _, he, _⟩ | ⟨_, _, _, _, he, _⟩ <;> cases he
+    simp only [subC] at h2
+    exact ⟨_, rfl, (subC_iff _ _).mpr (.inl ⟨_, _, rfl, rfl, lift_structural ih x hx h2⟩)⟩
+  · intro es vs cs r fs ws ds q us ks m hm hks hus ihcs ihr r0 h1 h2
+    rw [meetC]; simp only [hus, hks, hm]
+    rcases (subC_iff r0 _).mp h1 with ⟨_, _, _, he, _⟩ |
+      ⟨e0, v0, c0, q0, _, _, _, _, rfl, he, hi1, hv1, hc1, hq1⟩ | ⟨_, _, _, he, _⟩ | ⟨_, _, _, _, he, _⟩ <;>
+      cases he
+    simp only [subC, Bool.and_eq_true, effInclb_iff] at h2
+    obtain ⟨⟨⟨hi2, hv2⟩, hc2⟩, hq2⟩ := h2
+    obtain ⟨js, hj, hjs⟩ := joinVs_lub vs ws v0 hv1 hv2
+    rw [hus] at hj; cases hj
+    obtain ⟨ks', hk, hks'⟩ := ihcs c0 hc1 hc2
+    rw [hks] at hk; cases hk
+    obtain ⟨m', hm', hq⟩ := ihr q0 hq1 hq2
+    rw [hm] at hm'; cases hm'
+    refine ⟨_, rfl, ?_⟩
+    simp only [subC, Bool.and_eq_true, effInclb_iff]
+    refine ⟨⟨⟨fun x hx => ?_, hjs⟩, hks'⟩, hq⟩
+    simp [inter, List.mem_filter, memb_iff, hi1 x hx, hi2 x hx]
+  · intro es vs cs r fs ws ds q hno ihcs ihr r0 h1 h2
+    exfalso
+    rcases (subC_iff r0 _).mp h1 with ⟨_, _, _, he, _⟩ |
+      ⟨e0, v0, c0, q0, _, _, _, _, rfl, he, hi1, hv1, hc1, hq1⟩ | ⟨_, _, _, he, _⟩ | ⟨_, _, _, _, he, _⟩ <;>
+      cases he
+    simp only [subC, Bool.and_eq_true, effInclb_iff] at h2
+    obtain ⟨⟨⟨_, hv2⟩, hc2⟩, hq2⟩ := h2
+    obtain ⟨js, hj, _⟩ := joinVs_lub vs ws v0 hv1 hv2
+    obtain ⟨ks', hk, _⟩ := ihcs c0 hc1 hc2
+    obtain ⟨m', hm', _⟩ := ihr q0 hq1 hq2
+    exact hno _ _ _ hj hk hm'
+  · intro fs gs ih r h1 h2
+    rw [meetC]
+    rcases (subC_iff r _).mp h1 with ⟨_, _, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨f0, _, rfl, he, hf1⟩ | ⟨_, _, _, _, he, _⟩ <;> cases he
+    simp only [subC] at h2
+    obtain ⟨ms, hm, hs⟩ := ih f0 hf1 h2
+    exact ⟨.bundle ms, by simp [hm], (subC_iff _ _).mpr (.inr (.inr (.inl ⟨_, _, rfl, rfl, hs⟩)))⟩
+  · intro r cs q ds hc r0 h1 _
+    obtain ⟨rfl, hp0⟩ := hc
+    rw [meetC]; simp only [hp0, and_self, ↓reduceIte]
+    refine ⟨_, rfl, ?_⟩
+    rcases (subC_iff r0 _).mp h1 with ⟨_, _, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨_, _, _, he, _⟩ | ⟨_, c0, _, rfl, he, hp⟩ <;> cases he
+    exact (subC_iff _ _).mpr (.inr (.inr (.inr ⟨_, _, _, rfl, rfl, hp⟩)))
+  · intro r cs q ds hc r0 h1 h2
+    exfalso
+    rcases (subC_iff r0 _).mp h1 with ⟨_, _, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨_, _, _, he, _⟩ | ⟨_, c0, _, rfl, he, hp⟩ <;> cases he
+    rcases (subC_iff _ _).mp h2 with ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨_, _, he, _⟩ | ⟨_, _, _, he, he', hp'⟩ <;> cases he
+    cases he'
+    exact hc ⟨rfl, List.isPerm_iff.mpr (hp.symm.trans hp')⟩
+  · intro x y hr hf hb hh r h1 h2
+    exfalso
+    have := (subC_head h1).symm.trans (subC_head h2)
+    cases x <;> cases y <;> simp only [CTy.head] at this <;> first
+      | exact hr _ _ rfl rfl | exact hf _ _ _ _ _ _ _ _ rfl rfl | exact hb _ _ rfl rfl
+      | exact hh _ _ _ _ rfl rfl | omega
+  -- meetFields
+  · intro rs h1 _
+    cases rs with
+    | nil => exact ⟨[], by simp [meetFields], by simp [subFields]⟩
+    | cons _ _ => simp [subFields] at h1
+  · intro a as u b bs m ms hms hm iha ihas rs h1 h2
+    rcases rs with _ | ⟨⟨t0, r0⟩, rs⟩
+    · simp [subFields] at h1
+    · simp only [subFields, Bool.and_eq_true, beq_iff_eq] at h1 h2
+      obtain ⟨⟨rfl, hr1⟩, hs1⟩ := h1
+      obtain ⟨⟨_, hr2⟩, hs2⟩ := h2
+      obtain ⟨m', hm', hr⟩ := iha r0 hr1 hr2
+      obtain ⟨ms', hms', hs⟩ := ihas rs hs1 hs2
+      rw [hm] at hm'; cases hm'; rw [hms] at hms'; cases hms'
+      refine ⟨(t0, m) :: ms, by simp [meetFields, hm, hms], ?_⟩
+      simp [subFields, hr, hs]
+  · intro a as u b bs hno iha ihas rs h1 h2
+    exfalso
+    rcases rs with _ | ⟨⟨t0, r0⟩, rs⟩
+    · simp [subFields] at h1
+    · simp only [subFields, Bool.and_eq_true, beq_iff_eq] at h1 h2
+      obtain ⟨m', hm', _⟩ := iha r0 h1.1.2 h2.1.2
+      obtain ⟨ms', hms', _⟩ := ihas rs h1.2 h2.2
+      exact hno _ _ hm' hms'
+  · intro t a as u b bs hne rs h1 h2
+    exfalso
+    rcases rs with _ | ⟨⟨t0, r0⟩, rs⟩
+    · simp [subFields] at h1
+    · simp only [subFields, Bool.and_eq_true, beq_iff_eq] at h1 h2
+      exact hne (h1.1.1.symm.trans h2.1.1)
+  · intro x y hn hc rs h1 h2
+    exfalso
+    rcases x with _ | ⟨⟨t, a⟩, x⟩ <;> rcases y with _ | ⟨⟨u, b⟩, y⟩
+    · exact hn rfl rfl
+    · rcases rs with _ | ⟨⟨_, _⟩, _⟩ <;> simp [subFields] at h1 h2
+    · rcases rs with _ | ⟨⟨_, _⟩, _⟩ <;> simp [subFields] at h1 h2
+    · exact hc _ _ _ _ _ _ rfl rfl
+  -- joinCs
+  · intro us h1 _
+    cases us with
+    | nil => exact ⟨[], by simp [joinCs], by simp [subCs]⟩
+    | cons _ _ => simp [subCs] at h1
+  · intro a as b bs m ms hms hm iha ihas us h1 h2
+    rcases us with _ | ⟨u, us⟩
+    · simp [subCs] at h1
+    · simp only [subCs, Bool.and_eq_true] at h1 h2
+      obtain ⟨m', hm', hr⟩ := iha u h1.1 h2.1
+      obtain ⟨ms', hms', hs⟩ := ihas us h1.2 h2.2
+      rw [hm] at hm'; cases hm'; rw [hms] at hms'; cases hms'
+      refine ⟨m :: ms, by simp [joinCs, hm, hms], ?_⟩
+      simp [subCs, hr, hs]
+  · intro a as b bs hno iha ihas us h1 h2
+    exfalso
+    rcases us with _ | ⟨u, us⟩
+    · simp [subCs] at h1
+    · simp only [subCs, Bool.and_eq_true] at h1 h2
+      obtain ⟨m', hm', _⟩ := iha u h1.1 h2.1
+      obtain ⟨ms', hms', _⟩ := ihas us h1.2 h2.2
+      exact hno _ _ hm' hms'
+  · intro x y hn hc us h1 h2
+    exfalso
+    rcases x with _ | ⟨a, x⟩ <;> rcases y with _ | ⟨b, y⟩
+    · exact hn rfl rfl
+    · rcases us with _ | ⟨_, _⟩ <;> simp [subCs] at h1 h2
+    · rcases us with _ | ⟨_, _⟩ <;> simp [subCs] at h1 h2
+    · exact hc _ _ _ _ rfl rfl
+  -- joinC
+  · intro a b u h1 h2
+    rw [joinC]
+    rcases (subC_iff _ u).mp h1 with ⟨_, y, he, rfl, hy⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ <;> cases he
+    simp only [subC] at h2
+    exact ⟨_, rfl, by simpa [subC] using subV_complete (joinV_lub (subV_sound hy) (subV_sound h2))⟩
+  · intro es vs cs r fs ws ds q us ks m hm hks hus ihvs ihcs ihr u h1 h2
+    rw [joinC]; simp only [hus, hks, hm]
+    rcases (subC_iff _ u).mp h1 with ⟨_, _, he, _⟩ |
+      ⟨_, _, _, _, eu, vu, cu, qu, he, rfl, hi1, hv1, hc1, hq1⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ <;>
+      cases he
+    simp only [subC, Bool.and_eq_true, effInclb_iff] at h2
+    obtain ⟨⟨⟨hi2, hv2⟩, hc2⟩, hq2⟩ := h2
+    obtain ⟨us', hu, hus'⟩ := ihvs vu hv1 hv2
+    rw [hus] at hu; cases hu
+    obtain ⟨ks', hk, hks'⟩ := ihcs cu hc1 hc2
+    rw [hks] at hk; cases hk
+    obtain ⟨m', hm', hq⟩ := ihr qu hq1 hq2
+    rw [hm] at hm'; cases hm'
+    refine ⟨_, rfl, ?_⟩
+    simp only [subC, Bool.and_eq_true, effInclb_iff]
+    refine ⟨⟨⟨fun x hx => ?_, hus'⟩, hks'⟩, hq⟩
+    rcases List.mem_append.mp hx with hx | hx
+    · exact hi1 x hx
+    · exact hi2 x hx
+  · intro es vs cs r fs ws ds q hno ihvs ihcs ihr u h1 h2
+    exfalso
+    rcases (subC_iff _ u).mp h1 with ⟨_, _, he, _⟩ |
+      ⟨_, _, _, _, eu, vu, cu, qu, he, rfl, hi1, hv1, hc1, hq1⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ <;>
+      cases he
+    simp only [subC, Bool.and_eq_true, effInclb_iff] at h2
+    obtain ⟨⟨⟨_, hv2⟩, hc2⟩, hq2⟩ := h2
+    obtain ⟨_, hu, _⟩ := ihvs vu hv1 hv2
+    obtain ⟨_, hk, _⟩ := ihcs cu hc1 hc2
+    obtain ⟨_, hm', _⟩ := ihr qu hq1 hq2
+    exact hno _ _ _ hu hk hm'
+  · intro fs gs ih u h1 h2
+    rw [joinC]
+    rcases (subC_iff _ u).mp h1 with ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨_, g0, he, rfl, hf1⟩ | ⟨_, _, _, he, _⟩ <;> cases he
+    simp only [subC] at h2
+    obtain ⟨ms, hm, hs⟩ := ih g0 hf1 h2
+    exact ⟨.bundle ms, by simp [hm], (subC_iff _ _).mpr (.inr (.inr (.inl ⟨_, _, rfl, rfl, hs⟩)))⟩
+  · intro r cs q ds hc u h1 _
+    obtain ⟨rfl, hp0⟩ := hc
+    rw [joinC]; simp only [hp0, and_self, ↓reduceIte]
+    exact ⟨_, rfl, h1⟩
+  · intro r cs q ds hc u h1 h2
+    exfalso
+    rcases (subC_iff _ u).mp h1 with ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨_, _, he, _⟩ | ⟨_, _, e0, he, rfl, hp⟩ <;> cases he
+    rcases (subC_iff _ _).mp h2 with ⟨_, _, he, _⟩ | ⟨_, _, _, _, _, _, _, _, he, _⟩ |
+      ⟨_, _, he, _⟩ | ⟨_, _, _, he, he', hp'⟩ <;> cases he
+    cases he'
+    exact hc ⟨rfl, List.isPerm_iff.mpr (hp.trans hp'.symm)⟩
+  · intro x y hr hf hb hh u h1 h2
+    exfalso
+    have := (subC_head h1).trans (subC_head h2).symm
+    cases x <;> cases y <;> simp only [CTy.head] at this <;> first
+      | exact hr _ _ rfl rfl | exact hf _ _ _ _ _ _ _ _ rfl rfl | exact hb _ _ rfl rfl
+      | exact hh _ _ _ _ rfl rfl | omega
+  -- joinFields
+  · intro us h1 _
+    cases us with
+    | nil => exact ⟨[], by simp [joinFields], by simp [subFields]⟩
+    | cons _ _ => simp [subFields] at h1
+  · intro a as u b bs m ms hms hm iha ihas us h1 h2
+    rcases us with _ | ⟨⟨t0, u0⟩, us⟩
+    · simp [subFields] at h1
+    · simp only [subFields, Bool.and_eq_true, beq_iff_eq] at h1 h2
+      obtain ⟨⟨rfl, hr1⟩, hs1⟩ := h1
+      obtain ⟨⟨_, hr2⟩, hs2⟩ := h2
+      obtain ⟨m', hm', hr⟩ := iha u0 hr1 hr2
+      obtain ⟨ms', hms', hs⟩ := ihas us hs1 hs2
+      rw [hm] at hm'; cases hm'; rw [hms] at hms'; cases hms'
+      refine ⟨(u, m) :: ms, by simp [joinFields, hm, hms], ?_⟩
+      simp [subFields, hr, hs]
+  · intro a as u b bs hno iha ihas us h1 h2
+    exfalso
+    rcases us with _ | ⟨⟨t0, u0⟩, us⟩
+    · simp [subFields] at h1
+    · simp only [subFields, Bool.and_eq_true, beq_iff_eq] at h1 h2
+      obtain ⟨m', hm', _⟩ := iha u0 h1.1.2 h2.1.2
+      obtain ⟨ms', hms', _⟩ := ihas us h1.2 h2.2
+      exact hno _ _ hm' hms'
+  · intro t a as u b bs hne us h1 h2
+    exfalso
+    rcases us with _ | ⟨⟨t0, u0⟩, us⟩
+    · simp [subFields] at h1
+    · simp only [subFields, Bool.and_eq_true, beq_iff_eq] at h1 h2
+      exact hne (h1.1.1.trans h2.1.1.symm)
+  · intro x y hn hc us h1 h2
+    exfalso
+    rcases x with _ | ⟨⟨t, a⟩, x⟩ <;> rcases y with _ | ⟨⟨u, b⟩, y⟩
+    · exact hn rfl rfl
+    · rcases us with _ | ⟨⟨_, _⟩, _⟩ <;> simp [subFields] at h1 h2
+    · rcases us with _ | ⟨⟨_, _⟩, _⟩ <;> simp [subFields] at h1 h2
+    · exact hc _ _ _ _ _ _ rfl rfl
+  -- meetCs
+  · intro rs h1 _
+    cases rs with
+    | nil => exact ⟨[], by simp [meetCs], by simp [subCs]⟩
+    | cons _ _ => simp [subCs] at h1
+  · intro a as b bs m ms hms hm iha ihas rs h1 h2
+    rcases rs with _ | ⟨r0, rs⟩
+    · simp [subCs] at h1
+    · simp only [subCs, Bool.and_eq_true] at h1 h2
+      obtain ⟨m', hm', hr⟩ := iha r0 h1.1 h2.1
+      obtain ⟨ms', hms', hs⟩ := ihas rs h1.2 h2.2
+      rw [hm] at hm'; cases hm'; rw [hms] at hms'; cases hms'
+      refine ⟨m :: ms, by simp [meetCs, hm, hms], ?_⟩
+      simp [subCs, hr, hs]
+  · intro a as b bs hno iha ihas rs h1 h2
+    exfalso
+    rcases rs with _ | ⟨r0, rs⟩
+    · simp [subCs] at h1
+    · simp only [subCs, Bool.and_eq_true] at h1 h2
+      obtain ⟨m', hm', _⟩ := iha r0 h1.1 h2.1
+      obtain ⟨ms', hms', _⟩ := ihas rs h1.2 h2.2
+      exact hno _ _ hm' hms'
+  · intro x y hn hc rs h1 h2
+    exfalso
+    rcases x with _ | ⟨a, x⟩ <;> rcases y with _ | ⟨b, y⟩
+    · exact hn rfl rfl
+    · rcases rs with _ | ⟨_, _⟩ <;> simp [subCs] at h1 h2
+    · rcases rs with _ | ⟨_, _⟩ <;> simp [subCs] at h1 h2
+    · exact hc _ _ _ _ rfl rfl
+  -- meetVs
+  · intro ts h1 _
+    cases ts with
+    | nil => exact ⟨[], by simp [meetVs], by simp [subVs]⟩
+    | cons _ _ => simp [subVs] at h1
+  · intro a as b bs ms hms ihas iha ts h1 h2
+    rcases ts with _ | ⟨t0, ts⟩
+    · simp [subVs] at h1
+    · simp only [subVs, Bool.and_eq_true] at h1 h2
+      obtain ⟨ms', hms', hs⟩ := ihas ts h1.2 h2.2
+      rw [hms] at hms'; cases hms'
+      refine ⟨meetV a b :: ms, by simp [meetVs, hms], ?_⟩
+      simp [subVs, lift_structural iha t0 h1.1 h2.1, hs]
+  · intro a as b bs hms ihas rs h1 h2
+    exfalso
+    rcases rs with _ | ⟨r0, rs⟩
+    · simp [subVs] at h1
+    · simp only [subVs, Bool.and_eq_true] at h1 h2
+      obtain ⟨ms', hms', _⟩ := ihas rs h1.2 h2.2
+      rw [hms] at hms'; cases hms'
+  · intro x y hn hc ts h1 h2
+    exfalso
+    rcases x with _ | ⟨a, x⟩ <;> rcases y with _ | ⟨b, y⟩
+    · exact hn rfl rfl
+    · rcases ts with _ | ⟨_, _⟩ <;> simp [subVs] at h1 h2
+    · rcases ts with _ | ⟨_, _⟩ <;> simp [subVs] at h1 h2
+    · exact hc _ _ _ _ rfl rfl
+
+/-- `meetV` is the greatest lower bound of value types. -/
+theorem meetV_glb (h1 : SubV t a) (h2 : SubV t b) : SubV t (meetV a b) :=
+  subV_sound (lift_structural (lattice_principal_all.1 a b) t (subV_complete h1) (subV_complete h2))
+
+/-- Two computation types with a common subtype have a meet, and it is the greatest one. -/
+theorem meetC_glb (h1 : SubC r a) (h2 : SubC r b) : ∃ m, meetC a b = some m ∧ SubC r m :=
+  let ⟨m, hm, hs⟩ := lattice_principal_all.2.1 a b r (subC_complete h1) (subC_complete h2)
+  ⟨m, hm, subC_sound hs⟩
+
+/-- Two computation types with a common supertype have a join, and it is the least one. -/
+theorem joinC_lub (h1 : SubC a u) (h2 : SubC b u) : ∃ j, joinC a b = some j ∧ SubC j u :=
+  let ⟨j, hj, hs⟩ := lattice_principal_all.2.2.2.2.1 a b u (subC_complete h1) (subC_complete h2)
+  ⟨j, hj, subC_sound hs⟩
+
 example : meetV (.union (.tag "a") (.tag "b")) (.union (.tag "b") (.tag "c")) = .tag "b" := by decide +kernel
 example : joinC (.fn [] [.union (.tag "a") (.tag "b")] [] (.ret (.tag "x")))
     (.fn [] [.union (.tag "b") (.tag "c")] [] (.ret (.tag "y"))) =
