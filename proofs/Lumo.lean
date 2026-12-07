@@ -53,3 +53,4 @@ import Lumo.Soundness.UnifiedLattice
 import Lumo.Soundness.UnifiedNarrow
 import Lumo.Soundness.UnifiedPatterns
 import Lumo.Soundness.UnifiedInfer
+import Lumo.Soundness.UnifiedInferComplete

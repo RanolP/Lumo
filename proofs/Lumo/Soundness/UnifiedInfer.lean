@@ -50,6 +50,21 @@ def VTy.thunkOf : VTy → Option CTy
     | _, _ => none
   | _ => none
 
+/-- The type of a capability argument: `bot_v` when it stands for no capability. -/
+def VTy.ofCap : Option CapRef → VTy
+  | some c => .cap c
+  | none => .bot_v
+
+/-- The result type of a handler type. -/
+def CTy.handlerResult? : CTy → Option VTy
+  | .handler r _ => some r
+  | _ => none
+
+/-- A function, or `bot_c`, whose type records effects; any other computation performs nothing. -/
+def CTy.hasEffects : CTy → Bool
+  | .fn _ _ _ _ | .bot_c => true
+  | _ => false
+
 /-- The value a computation type returns: `bot_c` returns nothing. -/
 def CTy.retOf : CTy → Option VTy
   | .ret t => some t
@@ -166,7 +181,7 @@ def inferC (sig : Signature) (L : List Nat) (ab : Option Nat) :
           if ks.all Option.isSome then
             pick s (fun m => okC sig s A Γ Δ es (.global f (ks.filterMap id) m acs))
               (.global f (ks.filterMap id) · acs)
-          else some (.globalBot f (ks.map fun k => match k with | some c => .cap c | none => .bot_v) acs)
+          else some (.globalBot f (ks.map VTy.ofCap) acs)
   | s, A, Γ, Δ, es, .bundle fs => (inferFields sig L ab s A Γ Δ es fs).bind fun afs =>
       pick s (fun m => okC sig s A Γ Δ es (.bundle m afs)) (.bundle · afs)
   | s, A, Γ, Δ, es, .bundleApp c tag => (inferC sig L ab s A Γ Δ es c).bind fun ac =>
@@ -190,9 +205,7 @@ def inferC (sig : Signature) (L : List Nat) (ab : Option Nat) :
       let l := freshLabel (L ++ ctxTypeLabels Γ Δ ++ b.labels)
       let s' := capScope l ns ++ s
       (inferC sig (l :: L) ab s' A ((capTypes l ns).map (·, s') ++ Γ) Δ (capRefs l ns ++ es) b).bind fun ab' =>
-        let hr := (ABindings.handlers abs).findSome? fun h => match h.ty with
-          | .handler r _ => some r
-          | _ => none
+        let hr := (ABindings.handlers abs).findSome? fun h => h.ty.handlerResult?
         (hr.orElse fun _ => ab'.ty.retOf).bind fun r =>
           pick s (fun m => okC sig s A Γ Δ es (.withE r m l abs ab')) (.withE r · l abs ab')
   | s, A, Γ, Δ, _, .perform v op vs => (inferV sig L ab s A Γ Δ v).bind fun av =>
@@ -219,10 +232,7 @@ def inferArgs (sig : Signature) (L : List Nat) (ab : Option Nat) :
     Scope → AbortEnv → ValueContext → ComputationContext → List Comp → Option (List AComp)
   | _, _, _, _, [] => some []
   | s, A, Γ, Δ, c :: cs => (inferC sig L ab s A Γ Δ (Scope.capabilities s) c).bind fun a =>
-      let a' := match a.ty with
-        | .fn _ _ _ _ | .bot_c => some a
-        | _ => inferC sig L ab s A Γ Δ [] c
-      a'.bind fun a' => (inferArgs sig L ab s A Γ Δ cs).map (a' :: ·)
+      (if a.ty.hasEffects then some a else inferC sig L ab s A Γ Δ [] c).bind fun a' => (inferArgs sig L ab s A Γ Δ cs).map (a' :: ·)
 def inferFields (sig : Signature) (L : List Nat) (ab : Option Nat) :
     Scope → AbortEnv → ValueContext → ComputationContext → EffectSet → List (String × Comp) →
       Option (List AField)
@@ -508,7 +518,6 @@ theorem inferArgs_erase : ∀ {L ab s A Γ Δ} (cs : List Comp) {as : List AComp
     have e2 := inferArgs_erase cs h5
     have e1 : a'.erase = Comp.labelOpt ab c := by
       split at h3
-      · cases h3; exact inferC_erase c h1
       · cases h3; exact inferC_erase c h1
       · exact inferC_erase c h3
     erase_close
@@ -816,11 +825,8 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     obtain ⟨r2, g2, h2⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
-    have hh : ∀ xs : List ABinding, ((ABindings.handlers xs).findSome? fun h => match h.ty with
-        | .handler r _ => some r
-        | _ => none) = (((ABindings.handlers xs).map AComp.ty).findSome? fun t => match t with
-        | .handler r _ => some r
-        | _ => none) := by
+    have hh : ∀ xs : List ABinding, ((ABindings.handlers xs).findSome? fun h => h.ty.handlerResult?) =
+        (((ABindings.handlers xs).map AComp.ty).findSome? CTy.handlerResult?) := by
       intro xs; simp only [List.findSome?_map, Function.comp_def]
     rw [hh, hb, hd, ← hh] at g1
     rw [g1] at g2; cases g2; rfl

@@ -198,6 +198,9 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
   - `okC_complete`: frame 없는 항의 모든 `CompTy` 유도에는 검사기가 받는 주석이 있고, 그 머리 타입은 유도된 타입으로 넓어진다(`Widen`). 합치면 `okC_iff`.
   - `checkProgram_sound`, `checkProgram_complete`, `wellTyped_iff_checkProgram`: 프로그램 수준. `Program.WellTyped p ⇔ ∃ 주석 선언, 지우면 p이고 checkProgram이 true`.
   - `UnifiedCheckerChecks`: 항등 함수와 `with`·handler 프로그램을 커널 평가(`decide +kernel`)로 받고, 묶이지 않은 변수와 절이 빠진 handler를 거부한다.
+- 타입 추론 (`UnifiedInfer`, `UnifiedInferComplete`): 주석 없는 `Comp`에서 주석 달린 항을 만든다. locality는 `pick`이 scope의 접미사 중 검사기가 받는 가장 짧은 것을 고르고, match 분기는 `joinC`로 합치고, `force`/`unroll`/`perform`은 `thunkOf`/`muOf`/`capOf`로 주 원소를 읽는다(`bot_v`·union 포함). `with`·절 경계는 `freshLabel`.
+  - `infer_sound`: 추론 결과는 입력으로 지워지고 `CompTy`로 타입이 붙는다.
+  - `infer_complete`: frame 없는 항의 모든 유도 `CompTy … c r m`에 대해 추론이 성공하고, 추론한 머리 타입·locality가 `Widen`으로 `r`, `m`에 닿는다. 곧 추론 결과가 주 타입이다. 합치면 `compTy_iff_infer`.
 
 ### 명세 대응표
 
