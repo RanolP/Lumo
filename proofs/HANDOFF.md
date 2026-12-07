@@ -56,7 +56,12 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
      4. thunk capture와 fn `pc`의 최소성(강화 보조정리).
      5. (완료, 2026-12-07) ⊥: 값 바닥 `bot_v`(옛 `never`)와 계산 바닥 `bot_c`(사용자 결정, 명세 :238). `SubC.bot_c`, `CWF.bot_c`. `x : bot_v`이면 `force x : bot_c`(`bot_v ≤ thunk bot_c`), `perform`(`CompTy.performBot`)과 capability 인자에 `bot_v`가 있는 최상위 호출(`CompTy.globalBot`)도 `bot_c`다. 닫힌 `bot_v` 값은 없으므로(`closed_bot_v_absurd`) 진행·보존은 이 규칙들을 모순으로 버린다. 검사기 주석 `AComp.performBot`, `AComp.globalBot`. `Widen`의 plain 분기는 `CTy.plainVia`(머리가 plain을 반환하거나 `bot_c`). 그래서 추론 결과에 따로 `bot` 경우를 두지 않고 `bot_c`/`thunk bot_c`가 주 타입이 된다.
      6. 양방향: 계산 인자, 선언 본문, handler 절 본문은 검사 모드.
-     7. (진행, 2026-12-07) 추론기 `UnifiedInfer`: `inferV`/`inferC`가 주석 달린 항을 만든다. locality(thunk·fn capture, handler scope)는 `Scope.tailsUp`에서 가장 짧은 것부터 `okV`/`okC`로 시험하고, match 분기는 `joinAll`(`joinC`)로 합친다. `roll`은 이제 mu 타입을 항에 들고 있다(명세 :346). `bot_c` 계산은 global이다(`CompTy.botGlobal`, `CTy.global`). 완료: `inferC_erase`(추론 결과는 입력으로 지워진다, 절 경계는 `freshLabel`), `infer_sound`. 남음: 완전성 `CompTy … → ∃ a, infer … = some a ∧ Widen …`.
+     7. (진행, 2026-12-07) 추론기 `UnifiedInfer`: `inferV`/`inferC`가 주석 달린 항을 만든다. locality(thunk·fn capture, handler scope)는 `Scope.tailsUp`에서 가장 짧은 것부터 `okV`/`okC`로 시험하고, match 분기는 `joinAll`(`joinC`)로 합친다. `roll`은 이제 mu 타입을 항에 들고 있다(명세 :346). `bot_c` 계산은 global이다(`CompTy.botGlobal`, `CTy.global`). 완료: `inferC_erase`(추론 결과는 입력으로 지워진다, 절 경계는 `freshLabel`), `infer_sound`. 남음: 완전성 `CompTy … → FrameFree c → ∃ a, infer … = some a ∧ Widen s a.ty a.loc r m`. 계획:
+       - 문맥은 `CompTy.narrow`로 먼저 주 타입 문맥으로 옮긴다(let·dup·match 바인딩).
+       - 핵심 보조정리 (a) scope 단조성: `inferC`가 `m' <:+ m`인 두 scope에서 모두 성공하면 같은 타입을 낸다(타입은 주석과 문맥에서만 오고, scope는 성공 여부와 `with` 경계만 바꾼다). 이것으로 "가장 짧은 capture locality"가 주 타입을 준다.
+       - (b) effect 단조성: `es ⊆ es'`이면 성공이 유지되고 타입이 같다(`okC_complete_all`처럼 "모든 더 큰 effect 집합"으로 강화).
+       - (c) 경계 이름: `with`/절 경계는 `freshLabel`이 고르므로 `UnifiedSwap`의 교환으로 derivation의 cofinite 경계에서 옮긴다(`with_transport`, `clause_transport`).
+       - match는 `joinC_lub`, `CasesTy.narrowScrutinee`, `Exhaustive.sub`; force/unroll/perform/global은 `thunkOf`/`muOf`/`capOf`가 부분 타입의 주 원소임을 보인다(`bot_v`·union 포함).
    - B (다음): 주석 없는 `Comp`에서 추론. 주 타입(principal type)이 필요하다. 주 타입이 없는 경우(예: 서로 다른 handler 타입의 match 분기)가 나오면 명세를 바꾸기 전에 사용자에게 한국어로 묻는다.
 2. `UnifiedChecks.lean`에 혼합 프로그램 검사: 재귀 리스트 타입, Log capability를 값 인자로 받아 `unroll xs`로 match하는 최상위 재귀 fn, Exc 절이 abort하는 `with` 블록 안에서 실행한다. 타입과 `FrameFree`를 증명한다.
 3. (완료) `README.md`의 3단계 절.
