@@ -86,7 +86,7 @@ theorem VWF.caps (hi : ∀ c, Resource.capability c ∈ s → Resource.capabilit
   | .tag => .tag
   | .tuple h => .tuple (VWFs.caps hi h)
   | .union a b => .union (VWF.caps hi a) (VWF.caps hi b)
-  | .never => .never
+  | .bot_v => .bot_v
   | .var h => .var h
   | .mu h => .mu (VWF.caps hi h)
   | .thunk h => .thunk (CWF.caps hi h)
@@ -122,7 +122,7 @@ theorem VWF.plain : VWF m B t → t.plain = true → VWF [] B t
   | .tuple h, hp => .tuple (VWFs.plain h (by simpa [VTy.plain] using hp))
   | .union a b, hp => by
     simp only [VTy.plain, Bool.and_eq_true] at hp; exact .union (VWF.plain a hp.1) (VWF.plain b hp.2)
-  | .never, _ => .never
+  | .bot_v, _ => .bot_v
   | .var h, _ => .var h
   | .mu h, hp => .mu (VWF.plain h (by simpa [VTy.plain] using hp))
   | .thunk _, hp => by simp [VTy.plain] at hp
@@ -189,7 +189,7 @@ theorem CompTy.regular (hsig : sig.WellFormed) (h : CompTy sig s A Γ Δ es c r 
   case cdrop => exact .ret (.tuple .nil)
   case chandler => rename_i hw _ _ _; exact .handler hw
   case cwith => rename_i hw _ _ _ _ _ _; exact .ret hw
-  case cabort => exact .ret .never
+  case cabort => exact .ret .bot_v
   case cperform =>
     rename_i ho _ _ _ _
     obtain ⟨d, hd, _, hm, _⟩ := ho
@@ -264,7 +264,7 @@ theorem VTy.plain_of_subst : ∀ (t : VTy), (t.subst x u).plain = true → t.pla
   | .union a b, h => by
     simp only [VTy.subst, VTy.plain, Bool.and_eq_true] at h ⊢
     exact ⟨VTy.plain_of_subst a h.1, VTy.plain_of_subst b h.2⟩
-  | .never, _ => rfl
+  | .bot_v, _ => rfl
   | .var _, _ => rfl
   | .mu y t, h => by
     simp only [VTy.subst] at h
@@ -289,7 +289,7 @@ theorem VTy.plain_subst (hu : u.plain = true) : ∀ (t : VTy), t.plain = true �
   | .union a b, h => by
     simp only [VTy.subst, VTy.plain, Bool.and_eq_true] at h ⊢
     exact ⟨VTy.plain_subst hu a h.1, VTy.plain_subst hu b h.2⟩
-  | .never, _ => rfl
+  | .bot_v, _ => rfl
   | .var y, _ => by simp only [VTy.subst]; split <;> simp_all [VTy.plain]
   | .mu y t, h => by
     simp only [VTy.subst]

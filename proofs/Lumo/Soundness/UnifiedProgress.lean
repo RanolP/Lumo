@@ -20,7 +20,7 @@ theorem subC_kind (h : SubC a b) : a.kind = b.kind := by
   all_goals simp_all [CTy.kind]
 
 def OnlyMu (x : String) (body : VTy) : VTy → Prop
-  | .never => True
+  | .bot_v => True
   | .union a b => OnlyMu x body a ∧ OnlyMu x body b
   | .mu y t => y = x ∧ t = body
   | _ => False
@@ -132,7 +132,7 @@ theorem valueEval_preservation (h : ValTy sig s A [] [] v t m) (he : ValueEval v
   simpa only [eq] using ht
 
 def HasKind (k : Nat) : VTy → Prop
-  | .never => True
+  | .bot_v => True
   | .union a b => HasKind k a ∧ HasKind k b
   | .thunk _ => k = 0
   | .mu .. => k = 1
@@ -164,7 +164,7 @@ theorem shape_cap (h : Shape t v) : HasKind 4 t → ∃ l a cap, v = .cap l a ca
   all_goals simp_all [HasKind]
 
 def OnlyCap (ref : CapRef) : VTy → Prop
-  | .never => True
+  | .bot_v => True
   | .union a b => OnlyCap ref a ∧ OnlyCap ref b
   | .cap c => c = ref
   | _ => False

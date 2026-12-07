@@ -20,7 +20,7 @@ def VTy.remap (g : CapRef → CapRef) : VTy → VTy
   | .tag t => .tag t
   | .tuple ts => .tuple (VTys.remap g ts)
   | .union a b => .union (a.remap g) (b.remap g)
-  | .never => .never
+  | .bot_v => .bot_v
   | .var x => .var x
   | .mu x t => .mu x (t.remap g)
   | .thunk r => .thunk (r.remap g)
@@ -152,7 +152,7 @@ theorem Included.map' {α β : Type} (g : α → β) {a b : List α} (h : Includ
 mutual
 theorem VTy.remap_subst (g : CapRef → CapRef) (x : String) (u : VTy) : ∀ t : VTy,
     (t.subst x u).remap g = (t.remap g).subst x (u.remap g)
-  | .tag _ | .never | .cap _ => rfl
+  | .tag _ | .bot_v | .cap _ => rfl
   | .var y => by by_cases h : x = y <;> simp [VTy.subst, VTy.remap, h]
   | .tuple ts => by simp only [VTy.subst, VTy.remap, VTys.remap_subst g x u ts]
   | .union a b => by
@@ -199,7 +199,7 @@ theorem VTy.field_remap (g : CapRef → CapRef) : ∀ (t : VTy) (i : Nat),
     simp only [VTy.remap, VTy.field, VTys.remap_eq_map, List.getElem?_map]
     cases ts[i]? <;> rfl
   | .union a b, i => by simp only [VTy.remap, VTy.field, VTy.field_remap g a i, VTy.field_remap g b i]
-  | .tag _, _ | .never, _ | .var _, _ | .mu _ _, _ | .thunk _, _ | .cap _, _ => rfl
+  | .tag _, _ | .bot_v, _ | .var _, _ | .mu _ _, _ | .thunk _, _ | .cap _, _ => rfl
 
 mutual
 theorem patternBindings_remap (g : CapRef → CapRef) : ∀ (p : Pat) (t : VTy),
@@ -226,7 +226,7 @@ section
 variable (g : CapRef → CapRef) (f : Nat → Nat)
 mutual
 theorem VWF.remap_fixed : VWF s B t → (∀ r ∈ s, Resource.remap g f r = r) → t.remap g = t
-  | .tag, _ | .never, _ | .var _, _ => rfl
+  | .tag, _ | .bot_v, _ | .var _, _ => rfl
   | .tuple h, hs => by simp only [VTy.remap, VWFs.remap_fixed h hs]
   | .union ha hb, hs => by simp only [VTy.remap, VWF.remap_fixed ha hs, VWF.remap_fixed hb hs]
   | .mu h, hs => by simp only [VTy.remap, VWF.remap_fixed h hs]
@@ -268,7 +268,7 @@ theorem VWF.remap : VWF s B t → VWF (Scope.remap g f s) B (t.remap g)
   | .tag => .tag
   | .tuple h => .tuple (VWFs.remap h)
   | .union ha hb => .union (VWF.remap ha) (VWF.remap hb)
-  | .never => .never
+  | .bot_v => .bot_v
   | .var hx => .var hx
   | .mu h => .mu (VWF.remap h)
   | .thunk hr => .thunk (CWF.remap hr)
@@ -299,7 +299,7 @@ mutual
 theorem SubV.remap : SubV a b → SubV (a.remap g) (b.remap g)
   | .refl => .refl
   | .trans ha hb => .trans (SubV.remap ha) (SubV.remap hb)
-  | .never => .never
+  | .bot_v => .bot_v
   | .unionLeft => .unionLeft
   | .unionRight => .unionRight
   | .unionElim ha hb => .unionElim (SubV.remap ha) (SubV.remap hb)

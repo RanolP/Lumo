@@ -22,7 +22,7 @@ def memb {α : Type} [DecidableEq α] (x : α) (l : List α) : Bool := l.any fun
 
 mutual
 def vwf : Scope → List String → VTy → Bool
-  | _, _, .tag _ | _, _, .never => true
+  | _, _, .tag _ | _, _, .bot_v => true
   | s, B, .tuple ts => vwfs s B ts
   | s, B, .union a b => vwf s B a && vwf s B b
   | _, B, .var x => decide (x ∈ B)
@@ -49,7 +49,7 @@ end
 mutual
 theorem vwf_iff : ∀ (s : Scope) (B : List String) (t : VTy), vwf s B t = true ↔ VWF s B t
   | _, _, .tag _ => by simp only [vwf, true_iff]; exact .tag
-  | _, _, .never => by simp only [vwf, true_iff]; exact .never
+  | _, _, .bot_v => by simp only [vwf, true_iff]; exact .bot_v
   | s, B, .tuple ts => by
     rw [vwf, vwfs_iff]; exact ⟨.tuple, fun h => by cases h; assumption⟩
   | s, B, .union a b => by

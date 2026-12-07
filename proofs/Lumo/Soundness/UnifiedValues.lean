@@ -10,7 +10,7 @@ open Effects (CapRef EffectSet Included)
 
 /- The larger side of a value subtype that a thunk can reach. -/
 def ThunkBound (r : CTy) : VTy → Prop
-  | .never => True
+  | .bot_v => True
   | .union a b => ThunkBound r a ∧ ThunkBound r b
   | .thunk q => SubC q r
   | _ => False
@@ -24,7 +24,7 @@ theorem subV_thunkBound (h : SubV a b) : ∀ R, ThunkBound R b → ThunkBound R 
   all_goals try trivial
   case refl => exact fun _ h => h
   case trans iha ihb => exact fun R h => iha R (ihb R h)
-  case never => exact fun _ _ => trivial
+  case bot_v => exact fun _ _ => trivial
   case unionLeft => exact fun _ h => h.1
   case unionRight => exact fun _ h => h.2
   case unionElim iha ihb => exact fun R h => ⟨iha R h, ihb R h⟩
@@ -77,14 +77,14 @@ theorem subV_field (h : SubV a b) : ∀ i, SubV (a.field i) (b.field i) := by
   refine SubV.rec
     (motive_1 := fun a b _ => ∀ i, SubV (a.field i) (b.field i))
     (motive_2 := fun _ _ _ => True)
-    (motive_3 := fun as bs _ => ∀ i : Nat, SubV ((as[i]?).getD .never) ((bs[i]?).getD .never))
+    (motive_3 := fun as bs _ => ∀ i : Nat, SubV ((as[i]?).getD .bot_v) ((bs[i]?).getD .bot_v))
     (motive_4 := fun _ _ _ => True)
     (motive_5 := fun _ _ _ => True)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals try (intros; exact True.intro)
   · intro t i; exact .refl
   · intro a b c _ _ iha ihb i; exact .trans (iha i) (ihb i)
-  · intro t i; exact .never
+  · intro t i; exact .bot_v
   · intro a b i; exact .unionLeft
   · intro a b i; exact .unionRight
   · intro a b t _ _ iha ihb i; exact .unionElim (iha i) (ihb i)
@@ -107,10 +107,10 @@ theorem VWF.field : ∀ {t : VTy}, VWF s [] t → ∀ i, VWF s [] (t.field i)
   | .tuple ts, .tuple hs, i => by
     simp only [VTy.field]
     cases hi : ts[i]? with
-    | none => exact .never
+    | none => exact .bot_v
     | some t => exact VWFs.mem hs (List.mem_of_getElem? hi)
   | .union a b, .union ha hb, i => .union (VWF.field ha i) (VWF.field hb i)
-  | .tag _, _, _ | .never, _, _ | .var _, _, _ | .mu _ _, _, _ | .thunk _, _, _ | .cap _, _, _ => .never
+  | .tag _, _, _ | .bot_v, _, _ | .var _, _, _ | .mu _ _, _, _ | .thunk _, _, _ | .cap _, _, _ => .bot_v
 
 theorem ValsTy.get_val (h : ValsTy sig s A Γ Δ vs ts m) :
     ∀ (i : Nat) (w : Val), vs[i]? = some w →

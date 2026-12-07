@@ -18,7 +18,7 @@ variable (g₁ g₂ : CapRef → CapRef)
 mutual
 theorem VWF.remap_congr : VWF s B t → (∀ c, Resource.capability c ∈ s → g₁ c = g₂ c) →
     t.remap g₁ = t.remap g₂
-  | .tag, _ | .never, _ | .var _, _ => rfl
+  | .tag, _ | .bot_v, _ | .var _, _ => rfl
   | .tuple h, hs => by simp only [VTy.remap, VWFs.remap_congr h hs]
   | .union ha hb, hs => by simp only [VTy.remap, VWF.remap_congr ha hs, VWF.remap_congr hb hs]
   | .mu h, hs => by simp only [VTy.remap, VWF.remap_congr h hs]
@@ -50,7 +50,7 @@ end
 
 mutual
 theorem VTy.remap_remap : ∀ t : VTy, (t.remap g₁).remap g₂ = t.remap (g₂ ∘ g₁)
-  | .tag _ | .never | .var _ | .cap _ => rfl
+  | .tag _ | .bot_v | .var _ | .cap _ => rfl
   | .tuple ts => by simp only [VTy.remap, VTys.remap_remap ts]
   | .union a b => by simp only [VTy.remap, VTy.remap_remap a, VTy.remap_remap b]
   | .mu x t => by simp only [VTy.remap, VTy.remap_remap t]

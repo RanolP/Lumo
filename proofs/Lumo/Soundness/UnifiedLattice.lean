@@ -3,7 +3,7 @@ import Lumo.Soundness.UnifiedDecide
 set_option linter.unusedSimpArgs false
 
 /-! Joins and meets of types, for inference. Value types always have a join (`union`) and
-a meet (at worst `never`). Computation types have no least element, so their joins and
+a meet (at worst `bot_v`). Computation types have no least element, so their joins and
 meets are partial: `none` means the two types have no common supertype (or subtype). -/
 namespace Lumo.Soundness.Unified
 
@@ -21,16 +21,16 @@ def joinVs : List VTy → List VTy → Option (List VTy)
 
 mutual
 def meetV : VTy → VTy → VTy
-  | .never, _ => .never
+  | .bot_v, _ => .bot_v
   | .union a1 a2, b => joinV (meetV a1 b) (meetV a2 b)
   | a, .union b1 b2 => joinV (meetV a b1) (meetV a b2)
   | .tuple as, .tuple bs => match meetVs as bs with
     | some ms => .tuple ms
-    | none => .never
+    | none => .bot_v
   | .thunk r, .thunk q => match meetC r q with
     | some m => .thunk m
-    | none => .never
-  | a, b => if a = b then a else .never
+    | none => .bot_v
+  | a, b => if a = b then a else .bot_v
   termination_by a b => a.size + b.size
   decreasing_by all_goals simp only [VTy.size]; omega
 def meetVs : List VTy → List VTy → Option (List VTy)
@@ -153,21 +153,21 @@ theorem lattice_bounds :
     (motive7 := fun as bs => ∀ ms, meetCs as bs = some ms → SubCs ms as ∧ SubCs ms bs)
     (motive8 := fun as bs => ∀ ms, meetVs as bs = some ms → SubVs ms as ∧ SubVs ms bs)
   -- meetV
-  · intro x; rw [meetV]; exact ⟨.refl, .never⟩
+  · intro x; rw [meetV]; exact ⟨.refl, .bot_v⟩
   · intro a1 a2 b ih1 ih2; rw [meetV]
     exact ⟨joinV_lub (.trans ih1.1 .unionLeft) (.trans ih2.1 .unionRight), joinV_lub ih1.2 ih2.2⟩
   · intro a b1 b2 hn hu ih1 ih2; rw [meetV] <;> try assumption
     exact ⟨joinV_lub ih1.1 ih2.1, joinV_lub (.trans ih1.2 .unionLeft) (.trans ih2.2 .unionRight)⟩
   · intro as bs ms h ih; rw [meetV]; simp only [h]
     exact ⟨.tuple (ih ms h).1, .tuple (ih ms h).2⟩
-  · intro as bs h _; rw [meetV]; simp only [h]; exact ⟨.never, .never⟩
+  · intro as bs h _; rw [meetV]; simp only [h]; exact ⟨.bot_v, .bot_v⟩
   · intro r q m h ih; rw [meetV]; simp only [h]
     exact ⟨.thunk (ih m h).1, .thunk (ih m h).2⟩
-  · intro r q h _; rw [meetV]; simp only [h]; exact ⟨.never, .never⟩
+  · intro r q h _; rw [meetV]; simp only [h]; exact ⟨.bot_v, .bot_v⟩
   · intro b _ _ _ _ _; rw [meetV] <;> try assumption
     simp only [↓reduceIte]; exact ⟨.refl, .refl⟩
   · intro a b _ _ _ _ _ hne; rw [meetV] <;> try assumption
-    simp only [hne, ↓reduceIte]; exact ⟨.never, .never⟩
+    simp only [hne, ↓reduceIte]; exact ⟨.bot_v, .bot_v⟩
   -- meetC
   · intro a b ih m hm; rw [meetC] at hm; cases hm; exact ⟨.ret ih.1, .ret ih.2⟩
   · intro es vs cs r fs ws ds q us ks m hm hks hus ihcs ihr m' h
@@ -295,7 +295,7 @@ theorem subV_structural_inv (ht : t.structural) (ha : ∀ a1 a2, a ≠ .union a1
 theorem lift_structural {a b m : VTy}
     (h : ∀ t, t.structural → subV t a = true → subV t b = true → subV t m = true) :
     ∀ t, subV t a = true → subV t b = true → subV t m = true
-  | .never, _, _ => subV_never _
+  | .bot_v, _, _ => subV_bot_v _
   | .union t1 t2, h1, h2 => by
     rw [subV_union, Bool.and_eq_true] at h1 h2 ⊢
     exact ⟨lift_structural h t1 h1.1 h2.1, lift_structural h t2 h1.2 h2.2⟩

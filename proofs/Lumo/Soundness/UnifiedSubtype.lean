@@ -15,7 +15,7 @@ def VTy.eqb : VTy → VTy → Bool
   | .tag a, .tag b => a == b
   | .tuple as, .tuple bs => VTys.eqb as bs
   | .union a b, .union c d => a.eqb c && b.eqb d
-  | .never, .never => true
+  | .bot_v, .bot_v => true
   | .var a, .var b => a == b
   | .mu x a, .mu y b => x == y && a.eqb b
   | .thunk r, .thunk q => r.eqb q
@@ -46,26 +46,26 @@ theorem VTy.eqb_iff : ∀ (a b : VTy), a.eqb b = true ↔ a = b
   | .tag a, .tag b => by simp [VTy.eqb]
   | .tuple as, .tuple bs => by simp [VTy.eqb, VTys.eqb_iff as bs]
   | .union a b, .union c d => by simp [VTy.eqb, VTy.eqb_iff a c, VTy.eqb_iff b d]
-  | .never, .never => by simp [VTy.eqb]
+  | .bot_v, .bot_v => by simp [VTy.eqb]
   | .var a, .var b => by simp [VTy.eqb]
   | .mu x a, .mu y b => by simp [VTy.eqb, VTy.eqb_iff a b]
   | .thunk r, .thunk q => by simp [VTy.eqb, CTy.eqb_iff r q]
   | .cap a, .cap b => by simp [VTy.eqb]
-  | .tag _, .tuple _ | .tag _, .union _ _ | .tag _, .never | .tag _, .var _ | .tag _, .mu _ _
+  | .tag _, .tuple _ | .tag _, .union _ _ | .tag _, .bot_v | .tag _, .var _ | .tag _, .mu _ _
   | .tag _, .thunk _ | .tag _, .cap _
-  | .tuple _, .tag _ | .tuple _, .union _ _ | .tuple _, .never | .tuple _, .var _ | .tuple _, .mu _ _
+  | .tuple _, .tag _ | .tuple _, .union _ _ | .tuple _, .bot_v | .tuple _, .var _ | .tuple _, .mu _ _
   | .tuple _, .thunk _ | .tuple _, .cap _
-  | .union _ _, .tag _ | .union _ _, .tuple _ | .union _ _, .never | .union _ _, .var _
+  | .union _ _, .tag _ | .union _ _, .tuple _ | .union _ _, .bot_v | .union _ _, .var _
   | .union _ _, .mu _ _ | .union _ _, .thunk _ | .union _ _, .cap _
-  | .never, .tag _ | .never, .tuple _ | .never, .union _ _ | .never, .var _ | .never, .mu _ _
-  | .never, .thunk _ | .never, .cap _
-  | .var _, .tag _ | .var _, .tuple _ | .var _, .union _ _ | .var _, .never | .var _, .mu _ _
+  | .bot_v, .tag _ | .bot_v, .tuple _ | .bot_v, .union _ _ | .bot_v, .var _ | .bot_v, .mu _ _
+  | .bot_v, .thunk _ | .bot_v, .cap _
+  | .var _, .tag _ | .var _, .tuple _ | .var _, .union _ _ | .var _, .bot_v | .var _, .mu _ _
   | .var _, .thunk _ | .var _, .cap _
-  | .mu _ _, .tag _ | .mu _ _, .tuple _ | .mu _ _, .union _ _ | .mu _ _, .never | .mu _ _, .var _
+  | .mu _ _, .tag _ | .mu _ _, .tuple _ | .mu _ _, .union _ _ | .mu _ _, .bot_v | .mu _ _, .var _
   | .mu _ _, .thunk _ | .mu _ _, .cap _
-  | .thunk _, .tag _ | .thunk _, .tuple _ | .thunk _, .union _ _ | .thunk _, .never
+  | .thunk _, .tag _ | .thunk _, .tuple _ | .thunk _, .union _ _ | .thunk _, .bot_v
   | .thunk _, .var _ | .thunk _, .mu _ _ | .thunk _, .cap _
-  | .cap _, .tag _ | .cap _, .tuple _ | .cap _, .union _ _ | .cap _, .never | .cap _, .var _
+  | .cap _, .tag _ | .cap _, .tuple _ | .cap _, .union _ _ | .cap _, .bot_v | .cap _, .var _
   | .cap _, .mu _ _ | .cap _, .thunk _ => by simp [VTy.eqb]
 theorem VTys.eqb_iff : ∀ (as bs : List VTy), VTys.eqb as bs = true ↔ as = bs
   | [], [] => by simp [VTys.eqb]
@@ -131,7 +131,7 @@ theorem CTy.size_pos (t : CTy) : 0 < t.size := by cases t <;> simp [CTy.size]
 
 mutual
 def subV : VTy → VTy → Bool
-  | .never, _ => true
+  | .bot_v, _ => true
   | .union a1 a2, b => subV a1 b && subV a2 b
   | .tuple ss, .tuple ts => subVs ss ts
   | .thunk r, .thunk q => subC r q
@@ -170,12 +170,12 @@ end
 
 /-! Unfolding `subV` by the shape of its arguments. -/
 
-/-- Neither `never` nor a union: the types `subV` compares structurally. -/
+/-- Neither `bot_v` nor a union: the types `subV` compares structurally. -/
 def VTy.structural : VTy → Prop
-  | .never | .union _ _ => False
+  | .bot_v | .union _ _ => False
   | _ => True
 
-theorem subV_never (b : VTy) : subV .never b = true := by cases b <;> simp [subV]
+theorem subV_bot_v (b : VTy) : subV .bot_v b = true := by cases b <;> simp [subV]
 
 theorem subV_union (a1 a2 b : VTy) : subV (.union a1 a2) b = (subV a1 b && subV a2 b) := by
   cases b <;> simp [subV]
@@ -223,7 +223,7 @@ def VTy.atom : VTy → Prop
 
 /-- One unfolding of `subV`, in every case at once. -/
 theorem subV_iff (a b : VTy) : subV a b = true ↔
-    a = .never ∨
+    a = .bot_v ∨
     (∃ a1 a2, a = .union a1 a2 ∧ subV a1 b = true ∧ subV a2 b = true) ∨
     (a.structural ∧ ∃ b1 b2, b = .union b1 b2 ∧ (subV a b1 = true ∨ subV a b2 = true)) ∨
     (a.structural ∧ b.structural ∧
@@ -269,7 +269,7 @@ theorem sub_sound_all : ∀ n,
       fun as bs hn h => ?_⟩
     · rcases (subV_iff a b).mp h with rfl | ⟨a1, a2, rfl, h1, h2⟩ | ⟨_, b1, b2, rfl, h1 | h1⟩ |
         ⟨_, _, ⟨ss, ts, rfl, rfl, h1⟩ | ⟨r, q, rfl, rfl, h1⟩ | ⟨rfl, _⟩⟩
-      · exact .never
+      · exact .bot_v
       · simp only [VTy.size] at hn
         exact .unionElim (ihV _ _ (by omega) h1) (ihV _ _ (by omega) h2)
       · simp only [VTy.size] at hn
@@ -313,7 +313,7 @@ theorem subC_sound (h : subC a b = true) : SubC a b := (sub_sound_all _).2.2.1 a
 /-! Completeness: every declarative subtype is accepted. -/
 
 theorem subV_union_left : ∀ (a b1 b2 : VTy), subV a b1 = true → subV a (.union b1 b2) = true
-  | .never, _, _, _ => subV_never _
+  | .bot_v, _, _, _ => subV_bot_v _
   | .union a1 a2, b1, b2, h => by
     rw [subV_union, Bool.and_eq_true] at h ⊢
     exact ⟨subV_union_left a1 b1 b2 h.1, subV_union_left a2 b1 b2 h.2⟩
@@ -321,7 +321,7 @@ theorem subV_union_left : ∀ (a b1 b2 : VTy), subV a b1 = true → subV a (.uni
   | .cap _, _, _, h => by simp [subV, h]
 
 theorem subV_union_right : ∀ (a b1 b2 : VTy), subV a b2 = true → subV a (.union b1 b2) = true
-  | .never, _, _, _ => subV_never _
+  | .bot_v, _, _, _ => subV_bot_v _
   | .union a1 a2, b1, b2, h => by
     rw [subV_union, Bool.and_eq_true] at h ⊢
     exact ⟨subV_union_right a1 b1 b2 h.1, subV_union_right a2 b1 b2 h.2⟩
@@ -351,7 +351,7 @@ theorem sub_refl_all : ∀ n,
         simp only [VTy.size] at hn
         rw [subV_union, Bool.and_eq_true]
         exact ⟨subV_union_left _ _ _ (ihV _ (by omega)), subV_union_right _ _ _ (ihV _ (by omega))⟩
-      | never => exact subV_never _
+      | bot_v => exact subV_bot_v _
       | tuple ts =>
         simp only [VTy.size] at hn
         simp only [subV]; exact ihVs _ (by omega)
@@ -406,7 +406,7 @@ theorem sub_trans_all : ∀ n,
       fun as bs cs hn hab hbc => ?_, fun as bs cs hn hab hbc => ?_⟩
     · rcases (subV_iff a b).mp hab with rfl | ⟨a1, a2, rfl, h1, h2⟩ | ⟨ha, b1, b2, rfl, h1 | h1⟩ |
         ⟨ha, hb, hab'⟩
-      · exact subV_never _
+      · exact subV_bot_v _
       · simp only [VTy.size] at hn
         rw [subV_union, Bool.and_eq_true]
         exact ⟨ihV _ _ _ (by omega) h1 hbc, ihV _ _ _ (by omega) h2 hbc⟩
@@ -506,7 +506,7 @@ theorem sub_complete_all :
     (motive_3 := fun as bs _ => subVs as bs = true)
     (motive_4 := fun as bs _ => subCs as bs = true)
     (motive_5 := fun as bs _ => subFields as bs = true)
-    (fun {_} => subV_refl _) (fun _ _ ih1 ih2 => subV_trans ih1 ih2) (fun {_} => subV_never _)
+    (fun {_} => subV_refl _) (fun _ _ ih1 ih2 => subV_trans ih1 ih2) (fun {_} => subV_bot_v _)
     (fun {_ _} => subV_union_left _ _ _ (subV_refl _)) (fun {_ _} => subV_union_right _ _ _ (subV_refl _))
     (fun _ _ ih1 ih2 => by rw [subV_union, ih1, ih2]; rfl)
     (fun _ ih => by simp only [subV]; exact ih)
@@ -526,7 +526,7 @@ theorem sub_complete_all :
     (motive_3 := fun as bs _ => subVs as bs = true)
     (motive_4 := fun as bs _ => subCs as bs = true)
     (motive_5 := fun as bs _ => subFields as bs = true)
-    (fun {_} => subV_refl _) (fun _ _ ih1 ih2 => subV_trans ih1 ih2) (fun {_} => subV_never _)
+    (fun {_} => subV_refl _) (fun _ _ ih1 ih2 => subV_trans ih1 ih2) (fun {_} => subV_bot_v _)
     (fun {_ _} => subV_union_left _ _ _ (subV_refl _)) (fun {_ _} => subV_union_right _ _ _ (subV_refl _))
     (fun _ _ ih1 ih2 => by rw [subV_union, ih1, ih2]; rfl)
     (fun _ ih => by simp only [subV]; exact ih)

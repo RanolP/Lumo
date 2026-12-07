@@ -186,7 +186,7 @@ def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ 
       OperationAt sig ref.cap op o ∧ ValsTy sig s A Γ Δ vs o.params mv ∧
       VWF (ResumptionScope s) [] o.result
   | .abort _, _, _ => False
-  | .abortAt l v, q, m => ∃ r mb mv, q = .ret .never ∧ m = [] ∧ A.lookup l = some (r, mb) ∧
+  | .abortAt l v, q, m => ∃ r mb mv, q = .ret .bot_v ∧ m = [] ∧ A.lookup l = some (r, mb) ∧
       Resource.abort l ∈ s ∧ ValTy sig s A Γ Δ v r mv ∧ mv <:+ mb
   | .frame l ns cs b, q, m => ∃ r, q = .ret r ∧ l ∉ Scope.labels s ∧ VWF m [] r ∧
       (ns.map Prod.fst).Nodup ∧ FrameClausesTy sig s A Γ Δ (capRefs l ns ++ es) l r m cs ns ∧

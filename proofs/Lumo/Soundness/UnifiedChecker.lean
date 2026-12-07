@@ -139,7 +139,7 @@ def AComp.ty : AComp → CTy
   | .handler r caps _ _ => .handler r caps
   | .withE r _ _ _ _ => .ret r
   | .perform _ o _ _ _ _ => .ret o.result
-  | .abortAt _ _ _ => .ret .never
+  | .abortAt _ _ _ => .ret .bot_v
 
 /-- The locality a checked computation is typed at. -/
 def AComp.loc : AComp → Scope

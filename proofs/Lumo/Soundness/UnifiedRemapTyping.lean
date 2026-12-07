@@ -10,7 +10,7 @@ open Effects (CapRef EffectSet Included)
 
 mutual
 theorem VTy.plain_remap (g : CapRef → CapRef) : ∀ t : VTy, (t.remap g).plain = t.plain
-  | .tag _ | .never | .var _ | .thunk _ | .cap _ => rfl
+  | .tag _ | .bot_v | .var _ | .thunk _ | .cap _ => rfl
   | .tuple ts => by simp only [VTy.remap, VTy.plain]; exact VTys.plain_remap g ts
   | .union a b => by simp only [VTy.remap, VTy.plain, VTy.plain_remap g a, VTy.plain_remap g b]
   | .mu _ t => by simp only [VTy.remap, VTy.plain]; exact VTy.plain_remap g t

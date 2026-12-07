@@ -47,7 +47,7 @@ inductive VTy where
   | tag (name : String)
   | tuple (fields : List VTy)
   | union (left right : VTy)
-  | never
+  | bot_v
   | var (name : String)
   | mu (name : String) (body : VTy)
   | thunk (result : CTy)
@@ -71,7 +71,7 @@ def VTy.subst (self : VTy) (x : String) (replacement : VTy) : VTy :=
   | .tag t => .tag t
   | .tuple ts => .tuple (VTys.subst x replacement ts)
   | .union t u => .union (t.subst x replacement) (u.subst x replacement)
-  | .never => .never
+  | .bot_v => .bot_v
   | .var y => if x = y then replacement else .var y
   | .mu y t => if x = y then .mu y t else .mu y (t.subst x replacement)
   | .cap c => .cap c
@@ -108,7 +108,7 @@ def VTy.specialize (refs : List CapRef) : VTy → VTy
   | .tag t => .tag t
   | .tuple ts => .tuple (VTys.specialize refs ts)
   | .union t u => .union (t.specialize refs) (u.specialize refs)
-  | .never => .never
+  | .bot_v => .bot_v
   | .var y => .var y
   | .mu y t => .mu y (t.specialize refs)
   | .cap c => .cap (specializeRef refs c)
@@ -135,7 +135,7 @@ inductive VWF : Scope → List String → VTy → Prop where
   | tag : VWF s bound (.tag t)
   | tuple : VWFs s bound ts → VWF s bound (.tuple ts)
   | union : VWF s bound a → VWF s bound b → VWF s bound (.union a b)
-  | never : VWF s bound .never
+  | bot_v : VWF s bound .bot_v
   | var : x ∈ bound → VWF s bound (.var x)
   | mu : VWF s (x :: bound) t → VWF s bound (.mu x t)
   /- A thunk type names no locality: capture is a mode, tracked by the typing judgments (spec :180). -/
@@ -162,7 +162,7 @@ mutual
 inductive SubV : VTy → VTy → Prop where
   | refl : SubV t t
   | trans : SubV a b → SubV b c → SubV a c
-  | never : SubV .never t
+  | bot_v : SubV .bot_v t
   | unionLeft : SubV a (.union a b)
   | unionRight : SubV b (.union a b)
   | unionElim : SubV a t → SubV b t → SubV (.union a b) t
@@ -463,7 +463,7 @@ def instantiate (body : Comp) (vs : List Val) (cs : List Comp) : Comp :=
 global (spec :180). -/
 mutual
 def VTy.plain : VTy → Bool
-  | .tag _ | .never | .var _ => true
+  | .tag _ | .bot_v | .var _ => true
   | .tuple ts => VTys.plain ts
   | .union a b => a.plain && b.plain
   | .mu _ t => t.plain
@@ -475,7 +475,7 @@ end
 
 mutual
 def VTy.labels : VTy → List Nat
-  | .tag _ | .never | .var _ => []
+  | .tag _ | .bot_v | .var _ => []
   | .tuple ts => VTys.labels ts
   | .union a b => a.labels ++ b.labels
   | .mu _ t => t.labels
@@ -735,9 +735,9 @@ def Exhaustive (t : VTy) (cases : List (Pat × Comp)) : Prop :=
 
 def VTy.field (t : VTy) (i : Nat) : VTy :=
   match t with
-  | .tuple ts => (ts[i]?).getD .never
+  | .tuple ts => (ts[i]?).getD .bot_v
   | .union a b => .union (a.field i) (b.field i)
-  | _ => .never
+  | _ => .bot_v
 
 mutual
 def patternBindings : Pat → VTy → List VTy
@@ -827,7 +827,7 @@ inductive CompTy (sig : Signature) :
       CompTy sig s A Γ Δ es (.withE bs b) (.ret r) m
   /- An abort does not return (spec :373). -/
   | abortAt : A.lookup l = some (r, mb) → Resource.abort l ∈ s → ValTy sig s A Γ Δ v r mv → mv <:+ mb →
-      CompTy sig s A Γ Δ es (.abortAt l v) (.ret .never) []
+      CompTy sig s A Γ Δ es (.abortAt l v) (.ret .bot_v) []
   /- Arguments may have any locality: a clause parameter is local to the clause call, the
   innermost scope (spec :182). The result is as local as the capability. -/
   | perform : ValTy sig s A Γ Δ c (.cap ref) m →

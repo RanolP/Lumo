@@ -20,13 +20,13 @@ mutual
 theorem SubV.field : SubV a b → ∀ i, SubV (a.field i) (b.field i)
   | .refl, _ => .refl
   | .trans h1 h2, i => .trans (SubV.field h1 i) (SubV.field h2 i)
-  | .never, _ => .never
+  | .bot_v, _ => .bot_v
   | .unionLeft, _ => .unionLeft
   | .unionRight, _ => .unionRight
   | .unionElim h1 h2, i => .unionElim (SubV.field h1 i) (SubV.field h2 i)
   | .tuple hs, i => by simp only [VTy.field]; exact SubVs.getD hs i
   | .thunk _, _ => .refl
-theorem SubVs.getD : SubVs as bs → ∀ i : Nat, SubV ((as[i]?).getD .never) ((bs[i]?).getD .never)
+theorem SubVs.getD : SubVs as bs → ∀ i : Nat, SubV ((as[i]?).getD .bot_v) ((bs[i]?).getD .bot_v)
   | .nil, _ => .refl
   | .cons h _, 0 => h
   | .cons _ hs, i + 1 => SubVs.getD hs i

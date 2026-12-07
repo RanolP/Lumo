@@ -16,7 +16,7 @@ def VTy.inh : VTy → Bool
   | .tag _ | .thunk _ | .cap _ => true
   | .tuple ts => VTys.inh ts
   | .union a b => a.inh || b.inh
-  | .never | .var _ => false
+  | .bot_v | .var _ => false
   | .mu _ t => t.inh
 def VTys.inh : List VTy → Bool
   | [] => true
@@ -29,7 +29,7 @@ theorem VTy.inh_subst (x : String) {u : VTy} (hu : u.inh = false) :
   | .tag _ => by simp [VTy.subst, VTy.inh]
   | .tuple ts => by simp [VTy.subst, VTy.inh, VTys.inh_subst x hu ts]
   | .union a b => by simp [VTy.subst, VTy.inh, VTy.inh_subst x hu a, VTy.inh_subst x hu b]
-  | .never => by simp [VTy.subst, VTy.inh]
+  | .bot_v => by simp [VTy.subst, VTy.inh]
   | .var y => by by_cases h : x = y <;> simp [VTy.subst, h, VTy.inh, hu]
   | .mu y t => by by_cases h : x = y <;> simp [VTy.subst, h, VTy.inh, VTy.inh_subst x hu t]
   | .thunk _ => by simp [VTy.subst, VTy.inh]
@@ -118,7 +118,7 @@ theorem inh_values : ∀ (t : VTy), t.inh = true → ∀ σ, ∃ v, ShapeS (subs
     rcases h with h | h
     · obtain ⟨v, hv⟩ := inh_values a h σ; exact ⟨v, .left hv⟩
     · obtain ⟨v, hv⟩ := inh_values b h σ; exact ⟨v, .right hv⟩
-  | .never, h, _ => by simp [VTy.inh] at h
+  | .bot_v, h, _ => by simp [VTy.inh] at h
   | .var _, h, _ => by simp [VTy.inh] at h
   | .mu y t, h, σ => by
     obtain ⟨σ', he⟩ := substAll_mu y σ t
@@ -317,7 +317,7 @@ theorem tysSize_lt : ∀ us : List VTy, tysSize us < VTys.size us
 def covers : Rows → List VTy → Bool
   | rows, [] => rows.any (·.isEmpty)
   | rows, t :: rest => match t with
-    | .never | .var _ => true
+    | .bot_v | .var _ => true
     | .union a b => covers rows (a :: rest) && covers rows (b :: rest)
     | .tag n => covers (specTag n rows) rest
     | .tuple us => covers (specTuple us.length rows) (us ++ rest)
@@ -417,7 +417,7 @@ theorem covers_iff : ∀ n (rows : Rows) (tys : List VTy), tysSize tys ≤ n →
           · intro h vs hr
             exact (covered_specOther (hop v0 hv0) rows vs).mpr (h _ (.cons hv0 hr))
       cases t with
-      | never => simp only [covers, true_iff]; exact none fun v h => by cases h
+      | bot_v => simp only [covers, true_iff]; exact none fun v h => by cases h
       | var _ => simp only [covers, true_iff]; exact none fun v h => by cases h
       | union a b =>
         simp only [tysSize, List.map_cons, List.sum_cons, VTy.size] at hn

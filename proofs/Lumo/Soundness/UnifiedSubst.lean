@@ -106,7 +106,7 @@ theorem VWF.scopeSubst (σ : Nat → Scope) : VWF s B t → VWF (Scope.subst σ 
   | .tag => .tag
   | .tuple h => .tuple (VWFs.scopeSubst σ h)
   | .union a b => .union (VWF.scopeSubst σ a) (VWF.scopeSubst σ b)
-  | .never => .never
+  | .bot_v => .bot_v
   | .var h => .var h
   | .mu h => .mu (VWF.scopeSubst σ h)
   | .thunk h => .thunk (CWF.scopeSubst σ h)
@@ -136,7 +136,7 @@ theorem VWF.mono (hi : Included s s') (hb : ∀ x ∈ B, x ∈ B') : VWF s B t �
   | .tag => .tag
   | .tuple h => .tuple (VWFs.mono hi hb h)
   | .union a b => .union (VWF.mono hi hb a) (VWF.mono hi hb b)
-  | .never => .never
+  | .bot_v => .bot_v
   | .var h => .var (hb _ h)
   | .mu h => .mu (VWF.mono hi (fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
