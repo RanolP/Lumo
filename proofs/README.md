@@ -209,7 +209,7 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 | 명세 | Lean |
 |---|---|
 | :361 `unroll (roll v)`를 먼저 지운다 | `ValueEval`, `forceValue`, `matchValue`, `performValue`, `globalValues` |
-| :362 평가 문맥 `E` | `Context`, `Active`, `Step.context` (`binding`은 :371의 앞 handler가 끝난 바인딩 자리) |
+| :364 평가 문맥 `E` | `Context`, `Active`, `Step.context` (`Context.frame`의 `Spot`은 실행 중 블록의 첫 대기 바인딩 또는 본문) |
 | :365 let | `letReturn` |
 | :366 force | `forceThunk` |
 | :367 함수 호출, 최상위 fn 이름 | `beta`, `global` |
@@ -217,7 +217,7 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 | :369 match, 위에서부터 처음 맞는 case | `matchCase` (정규형 scrutinee, 앞 case가 안 맞음) |
 | :358 dup/drop | `dup`, `drop` |
 | :370 with 결과 | `withReturn` |
-| :371 구조 분해, 새 경계 `ℓ` | `destructure`, `Ready`, `install`, `labelAbort` |
+| :373 구조 분해: 경계 `ℓ`을 먼저 만들고 바인딩을 적은 순서대로 설치 | `destructure`(`with k ⟶ with_ℓ [] k`), `install`(handler 식이 된 첫 바인딩을 `ℓ`에 설치하고 뒤 바인딩과 본문에 `cap ℓ.a` 대입), `labelAbort` |
 | :372 perform, 절 하나(:288) | `perform`, `Clauses.keys` Nodup |
 | :373 abort | `abort` |
 | :376 끝난 계산 | `Terminal` |
@@ -235,10 +235,10 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 | :259 match, 전수 검사 | `CompTy.matchE`, `CasesTy`, `Exhaustive`, `Shape` |
 | :16 dup/drop | `CompTy.dup`, `drop` |
 | :285 handler, 연산마다 절 하나, :287 `for`는 집합 | `CompTy.handler`, `ClausesTy`, `SubC.handler`(순열) |
-| :296 with, :300 cap을 모두 적는다 | `CompTy.withE`, `BlockHandlersIndependent` |
+| :298 with, :300 handler 식은 앞 바인딩의 capability만 쓴다, :302 cap을 모두 적는다 | `CompTy.withE`, `Block`(바인딩 telescope), `BlockTy` |
 | :275 perform | `CompTy.perform`, `OperationAt` |
 | :291 handler 절 abort | `CompTy.abortAt`, `AbortEnv` |
-| :371 실행 중 `with_ℓ` 프레임 | `CompTy.frame`, `FrameClausesTy` |
+| :373 실행 중 `with_ℓ` 프레임(설치된 절 + 남은 블록) | `CompTy.frame`, `FrameClausesTy`, `BlockTy`의 `top = [abort ℓ]` |
 | :180 locality는 타입과 따로 추적하는 mode 축 | 판정의 locality 인자 `m <:+ s`, 값 문맥 `(VTy × Scope)`, `Scope`, `Resource` |
 | :180 plain data는 global | `VTy.plain`, `ValTy.plainVar`, `CompTy.plain`, `ValTy.global` |
 | :186, :199, :217 thunk와 지역 fn은 자기 locality의 scope를 capture | `ValTy.thunk`, `CompTy.fn` |
@@ -250,7 +250,6 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 생략하거나 좁힌 것:
 
 - join과 jump(:280, :283, :374), main의 runtime cap(:375), 다형성·타입 인자·capture 변수(:124, :211), 모듈(:168)은 모델에 없다.
-- handler 바인딩 식은 같은 블록의 capability를 쓸 수 없다(`BlockHandlersIndependent`). 명세 :298은 앞에 적은 바인딩의 capability를 허용하므로 Lean이 더 좁다.
 - operation의 effect 집합(:145)과 `fn!` 구분(:120)은 타입 규칙에서 따로 다루지 않는다.
 - 전수 검사는 의미적 전제 `Exhaustive`이고, 패턴 행렬 알고리즘 `covers`로 판정한다(`exhaustive_iff`).
 - 검사기는 주석 달린 항을 검사한다. 주석 없는 `Comp`에서 타입을 추론하는 것(주 타입)은 아직 없다.

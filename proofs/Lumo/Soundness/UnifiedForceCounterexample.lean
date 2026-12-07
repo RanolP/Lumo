@@ -23,7 +23,7 @@ def argument : Comp := .drop (.cap 0 "log" "Log")
 def innerType : CTy := .fn [] [] [] unitResult
 
 def after : Comp := .fn [] [] [] (.force (.thunk argument))
-def closedAfter : Comp := .frame 0 names clauses (.letE (.app after [] []) (.ret (.tuple [])))
+def closedAfter : Comp := .frame 0 names clauses (.body (.letE (.app after [] []) (.ret (.tuple []))))
 
 theorem unit_wf (s : Scope) : VWF s [] unitType := .tuple .nil
 
@@ -58,7 +58,8 @@ theorem only_log (h : OperationAt signature cap op o) : cap = "Log" ∧ op = "lo
 
 theorem frame_clauses : FrameClausesTy signature [] [] [] []
     (capRefs 0 names ++ []) 0 unitType [] clauses names := by
-  refine .intro (fun _ _ => []) (fun _ _ => []) ?_ ?_ (fun _ _ => List.suffix_refl _)
+  refine .intro (fun _ _ => []) (fun _ _ => []) ?_ ?_ (fun _ _ => List.nil_suffix)
+    (fun _ _ _ _ => List.not_mem_nil) (fun _ _ => .inl List.nil_suffix)
     (List.suffix_refl _) (fun _ _ => List.suffix_refl _) ?_ ?_
   · intro a cap hn op o ho
     obtain ⟨rfl, rfl, rfl⟩ := only_log ho
@@ -80,12 +81,13 @@ theorem frame_clauses : FrameClausesTy signature [] [] [] []
 theorem closed_after_typed :
     CompTy program.signature [] [] [] [] [] closedAfter unitResult [] := by
   refine CompTy.frame (ns := names) (by simp [Scope.labels]) (unit_wf _) (by decide) frame_clauses
-    (List.suffix_refl _) ?_
+    (List.suffix_refl _) (.body ?_)
   refine .letE (.app (after_typed _ _) (by simp [Effects.Included]) .nil .nil) ?_
   exact .ret (.tuple .nil)
 
 theorem closed_after_runtimeOK : RuntimeOK closedAfter := by
-  trivial
+  simp [closedAfter, clauses, after, argument, RuntimeOK, Block.RuntimeOK, FrameFree, Val.FrameFree,
+    Vals.FrameFree, Comps.FrameFree, Clauses.FrameFree]
 
 end ForceCounterexample
 end Lumo.Soundness.Unified

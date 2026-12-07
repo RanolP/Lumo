@@ -31,11 +31,14 @@ theorem Clauses.frameFree_of_mem {cs : List Clause}
     obtain ⟨a, op, ts, b⟩ := c
     exact ⟨h a op ts b List.mem_cons_self, ih fun a op ts b hm => h a op ts b (List.mem_cons_of_mem _ hm)⟩
 
-theorem ready_clauses_frameFree (hr : Ready l bs cs) (ff : Bindings.FrameFree bs) : Clauses.FrameFree cs := by
+theorem install_frameFree (ff : Clauses.FrameFree cs') (ff0 : Clauses.FrameFree cs) :
+    Clauses.FrameFree (install l ns' cs' ++ cs) := by
   apply Clauses.frameFree_of_mem
   intro a op ts b hm
-  obtain ⟨ns, t, hcs, cap, b0, hbind, _, hclause, rfl⟩ := ready_origin hr hm
-  exact (Comp.frameFree_labelAbort b0 l).mpr (Clauses.frameFree_mem (bindings_frameFree_mem ff hbind) hclause)
+  rcases List.mem_append.mp hm with hm | hm
+  · obtain ⟨_, b0, _, hc, rfl⟩ := install_origin hm
+    exact (Comp.frameFree_labelAbort b0 l).mpr (Clauses.frameFree_mem ff hc)
+  · exact Clauses.frameFree_mem ff0 hm
 
 theorem runtimeOK_step (hp : p.WellTyped) (hs : Step p s allocated c c') (hok : RuntimeOK c) : RuntimeOK c' := by
   induction hs with
@@ -55,15 +58,19 @@ theorem runtimeOK_step (hp : p.WellTyped) (hs : Step p s allocated c c') (hok : 
   | drop => trivial
   | forceValue he => exact valueEval_frameFree he hok
   | matchValue he => exact ⟨valueEval_frameFree he hok.1, hok.2⟩
-  | destructure _ _ _ hr =>
-    exact ⟨ready_clauses_frameFree hr (ready_frameFree hr hok.1),
-      frameFree_runtimeOK _ (instantiate_frameFree hok.2 (capValues_frameFree _ _) trivial)⟩
+  | destructure => exact ⟨trivial, block_frameFree_runtimeOK _ hok⟩
+  | install =>
+    exact ⟨install_frameFree hok.2.1 hok.1, block_frameFree_runtimeOK _
+      ((Block.frameFree_subst _ _ _ (valueArgs_frameFree (capValues_frameFree _ _))
+        (compArgs_frameFree (cs := []) trivial)).mpr hok.2.2)⟩
   | perform he hm =>
-    obtain ⟨hpok, rep⟩ := context_runtimeOK_inv he (by intro _ _ h; cases h) hok.2
-    exact ⟨hok.1, rep _ (frameFree_runtimeOK _ (instantiate_frameFree (Clauses.frameFree_mem hok.1 hm) hpok.2 trivial))⟩
+    obtain ⟨hs1, hs2⟩ := Spot.runtimeOK_fill _ hok.2
+    obtain ⟨hpok, rep⟩ := context_runtimeOK_inv he (by intro _ _ h; cases h) hs1
+    exact ⟨hok.1, hs2 _ (rep _ (frameFree_runtimeOK _ (instantiate_frameFree (Clauses.frameFree_mem hok.1 hm) hpok.2 trivial)))⟩
   | performValue he => exact ⟨valueEval_frameFree he hok.1, hok.2⟩
   | withReturn => exact hok.2
-  | abort he => exact (context_runtimeOK_inv he (by intro _ _ h; cases h) hok.2).1
+  | abort he =>
+    exact (context_runtimeOK_inv he (by intro _ _ h; cases h) (Spot.runtimeOK_fill _ hok.2).1).1
   | context he hs ih =>
     obtain ⟨hc, rep⟩ := context_runtimeOK_inv he (step_notHandler hs) hok
     exact rep _ (ih hc)
@@ -86,7 +93,8 @@ theorem preservation_typing (hp : p.WellTyped) (hs : Step p s allocated c c') :
   | drop => intro A es r m h _ _ _; exact preserve_drop hp h
   | forceValue he => intro A es r m h _ _ _; exact preserve_forceValue hp h he
   | matchValue he => intro A es r m h _ _ _; exact preserve_matchValue hp h he
-  | destructure _ hls hfr hr => intro A es r m h hok hinv _; exact preserve_destructure hp h hok hinv hls hfr hr
+  | destructure _ hls hfr => intro A es r m h hok hinv _; exact preserve_destructure hp h hok hinv hls hfr
+  | install => intro A es r m h hok hinv _; exact preserve_install hp h hok hinv
   | perform he hm => intro A es r m h hok hinv _; exact preserve_perform hp h hok he hm hinv
   | performValue he => intro A es r m h _ _ _; exact preserve_performValue hp h he
   | withReturn => intro A es r m h _ _ _; exact preserve_withReturn hp h

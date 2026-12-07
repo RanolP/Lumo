@@ -96,7 +96,7 @@ theorem clauses_complete {cs : List Clause} {caps : List String} {L : List Nat} 
 
 /-- Completeness: a typed frame-free computation has an accepted annotation whose head type
 and locality widen to the derived ones, under every larger effect set. -/
-theorem okC_complete_all (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → ∀ es', Included es es' →
+theorem okC_complete_all (hst : SigFormed sig) (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → ∀ es', Included es es' →
     ∃ a : AComp, a.erase = c ∧ okC sig s A Γ Δ es' a = true ∧ Widen s a.ty a.loc r m := by
   refine CompTy.rec
     (motive_1 := fun s A Γ Δ v t m _ => v.FrameFree →
@@ -116,13 +116,13 @@ theorem okC_complete_all (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → �
         ∀ m', m <:+ m' → m' <:+ s → okCases sig s A Γ Δ es' t mv r m' as = true)
     (motive_7 := fun s A Γ Δ es r cs _ _ => Clauses.FrameFree cs → ∀ es', Included es es' →
       ∃ as : List AClause, AClauses.erase as = cs ∧ okClauses sig s A Γ Δ es' r as = true)
-    (motive_8 := fun s A Γ Δ es r m bs _ => Bindings.FrameFree bs → m <:+ s → ∀ es', Included es es' →
-      ∃ as : List ABinding, ABindings.erase as = bs ∧ okBindings sig s A Γ Δ es' r m as = true)
+    (motive_8 := fun top s A Γ Δ es l r m k _ => top = [] → VWF m [] r → m <:+ s → Block.FrameFree k → ∀ es', Included es es' →
+      ∃ ak : ABlock, ABlock.erase ak = k ∧ okBlock sig s A Γ Δ es' l r m ak = true)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain
     ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler
     ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot
-    ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm h
+    ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bbody ?bbind ?frm h
   case vvar =>
     intro Γ i t m s A Δ hi hm hw _
     exact ⟨.var i t m, rfl, by simp [okV, hi, hm, vwf_iff, hw], .refl, List.suffix_refl _⟩
@@ -266,19 +266,15 @@ theorem okC_complete_all (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → �
     rw [← restrict_eq]
     exact ⟨⟨⟨⟨hm, hw⟩, hnd⟩, hshape⟩, hok⟩
   case cwith =>
-    intro m r bs s A Γ Δ es b L hw hnd _ hm _ ihbs ihb ff es' hes
-    obtain ⟨abs, hebs, hokbs⟩ := ihbs ff.1 hm es' hes
-    obtain ⟨l, hl⟩ := fresh_exists (L ++ checkLabels s A Γ Δ es' ++ b.labels)
+    intro m r k s A Γ Δ es L hw hnd hm _ ihk ff es' hes
+    obtain ⟨l, hl⟩ := fresh_exists (L ++ checkLabels s A Γ Δ es' ++ k.labels)
     simp only [List.mem_append, not_or] at hl
     have hls : l ∉ Scope.labels s := fun h => hl.1.2 (by simp [checkLabels, h])
-    obtain ⟨a, he, hok, hwa⟩ := ihb l hl.1.1 hls ff.2 (capRefs l (Bindings.names bs) ++ es')
-      (fun x h => by
-        simp only [List.mem_append] at h ⊢
-        exact h.imp_right (hes x))
-    refine ⟨.withE r m l abs a, by simp [AComp.erase, hebs, he], ?_, .inl ⟨rfl, .inl rfl⟩⟩
+    obtain ⟨ak, he, hok⟩ := ihk l hl.1.1 hls rfl hw hm ff es' hes
+    refine ⟨.withE r m l ak, by simp [AComp.erase, he], ?_, .inl ⟨rfl, .inl rfl⟩⟩
     simp only [okC, Bool.and_eq_true, decide_eq_true_eq, vwf_iff, Bool.not_eq_true', memb_eq_false,
-      wideC_iff, hebs, he, List.mem_append, not_or]
-    exact ⟨⟨⟨⟨⟨⟨hw, hnd⟩, hokbs⟩, hm⟩, hl.1.2, hl.2⟩, hok⟩, hwa⟩
+      he, List.mem_append, not_or]
+    exact ⟨⟨⟨⟨hw, hnd⟩, hm⟩, hl.1.2, hl.2⟩, hok⟩
   case cabort =>
     intro r mb s l A Γ Δ v mv es hl hm hv hmv ihv ff es' _
     obtain ⟨a, he, hok, hs, hla⟩ := ihv ff
@@ -367,25 +363,36 @@ theorem okC_complete_all (h : CompTy sig s A Γ Δ es c r m) : FrameFree c → �
   case clmk =>
     intro caps cs s r A Γ Δ es L loc _ h2 _ hloc _ _ ih ff es' hes
     exact clauses_complete hsig h2 hloc ih hes cs (fun _ h => h) ff
-  case bnil => intros; exact ⟨[], rfl, by simp [okBindings]⟩
-  case bcons =>
-    intro s A Γ Δ es hd r mh m bs ns hh hmh _ ihh ihbs ff hm es' hes
+  case bbody =>
+    intro top s A Γ Δ es b r m l _ ihb htop _ _ ff es' hes
+    subst htop
+    obtain ⟨a, he, hok, hw⟩ := ihb ff es' hes
+    refine ⟨.body a, by simp [ABlock.erase, he], ?_⟩
+    simp only [okBlock, Bool.and_eq_true, wideC_iff]
+    exact ⟨hok, hw⟩
+  case bbind =>
+    intro top s A Γ Δ es hd r mh m l ns k _ _ hfit _ ihh ihk htop hwr hms ff es' hes
+    subst htop
     obtain ⟨a, he, hok, hw⟩ := ihh ff.1 es' hes
-    obtain ⟨as, hebs, hoks⟩ := ihbs ff.2 hm es' hes
-    refine ⟨.mk ns a :: as, by simp [ABindings.erase, he, hebs], ?_⟩
-    simp only [okBindings, Bool.and_eq_true, wideC_iff]
-    exact ⟨⟨hok, hw.up hmh hm (CWF.suffix hmh (CompTy.regular hsig hh))⟩, hoks⟩
+    obtain ⟨ak, hek, hokk⟩ := ihk rfl hwr (hms.trans (List.suffix_append _ _)) ff.2 (capRefs l ns ++ es') (fun x h => by
+      simp only [List.mem_append] at h ⊢
+      exact h.imp_right (hes x))
+    refine ⟨.bind ns a ak, by simp [ABlock.erase, he, hek], ?_⟩
+    have hreg := okC_sound hsig hst a hok
+    obtain ⟨hw', hfit'⟩ := bindLoc_complete hw (CompTy.regular hsig hreg) hreg.locality hwr hms hfit
+    simp only [okBlock, Bool.and_eq_true, wideC_iff, Bool.or_eq_true, decide_eq_true_eq]
+    exact ⟨⟨⟨hok, hw'⟩, hfit'⟩, hokk⟩
   case frm => intros; trivial
 
-theorem okC_complete (h : CompTy sig s A Γ Δ es c r m) (hff : FrameFree c) :
+theorem okC_complete (hst : SigFormed sig) (h : CompTy sig s A Γ Δ es c r m) (hff : FrameFree c) :
     ∃ a : AComp, a.erase = c ∧ okC sig s A Γ Δ es a = true ∧ Widen s a.ty a.loc r m :=
-  okC_complete_all hsig h hff es (fun _ h => h)
+  okC_complete_all hsig hst h hff es (fun _ h => h)
 
 /-- The checker decides typing of frame-free computations up to annotation. -/
 theorem okC_iff (hst : SigFormed sig) (hff : FrameFree c) :
     CompTy sig s A Γ Δ es c r m ↔
       ∃ a : AComp, a.erase = c ∧ okC sig s A Γ Δ es a = true ∧ Widen s a.ty a.loc r m :=
-  ⟨fun h => okC_complete hsig h hff,
+  ⟨fun h => okC_complete hsig hst h hff,
    fun ⟨a, he, hok, hw⟩ => he ▸ hw.cast (okC_sound hsig hst a hok)⟩
 
 end
@@ -463,7 +470,7 @@ theorem checkProgram_complete {p : Program} (hp : p.WellTyped) :
       Widen (refScope (parameterRefs d.capabilities)) d.ann.ty d.ann.loc d.toFunctionSig.base
         (refScope (parameterRefs d.capabilities))) (fun d hd => by
     obtain ⟨hff, ht⟩ := hp.2 d hd
-    obtain ⟨a, hea, hok, hw⟩ := okC_complete hsig ht hff
+    obtain ⟨a, hea, hok, hw⟩ := okC_complete hsig hst ht hff
     cases a <;> simp only [AComp.erase, reduceCtorEq] at hea
     rename_i pc fs vs cs r ab
     simp only [Comp.fn.injEq] at hea

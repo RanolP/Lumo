@@ -84,13 +84,12 @@ theorem CompTy.narrow : CompTy sig s A Γ Δ es c r m → Narrow Γ Γ' → Comp
   | .dup hv hb, h => .dup (ValTy.narrow hv h) (CompTy.narrow hb (h.append [_]))
   | .drop hv, h => .drop (ValTy.narrow hv h)
   | .handler hms hw hn hc, h => .handler hms hw hn (ClausesTy.narrow hc h)
-  | .withE L hw hn hh hms hb, h =>
-    .withE L hw hn (BlockHandlersIndependent.narrow hh h) hms
-      (fun l hL hl => CompTy.narrow (hb l hL hl) (h.append _))
+  | .withE L hw hn hms hb, h =>
+    .withE L hw hn hms (fun l hL hl => BlockTy.narrow (hb l hL hl) h)
   | .abortAt ha hm hv hmv, h => .abortAt ha hm (ValTy.narrow hv h) hmv
   | .perform hv ho hvs hw, h => .perform (ValTy.narrow hv h) ho (ValsTy.narrow hvs h) hw
   | .frame hl hw hn hc hms hb, h =>
-    .frame hl hw hn (FrameClausesTy.narrow hc h) hms (CompTy.narrow hb h)
+    .frame hl hw hn (FrameClausesTy.narrow hc h) hms (BlockTy.narrow hb h)
   | .sub hc hs hw hmm hm', h => .sub (CompTy.narrow hc h) hs hw hmm hm'
   | .effects hc he, h => .effects (CompTy.narrow hc h) he
   | .plain hc hp, h => .plain (CompTy.narrow hc h) hp
@@ -116,13 +115,13 @@ theorem ClausesTy.narrow : ClausesTy sig s A Γ Δ es r cs caps → Narrow Γ Γ
       keys
 theorem FrameClausesTy.narrow : FrameClausesTy sig s A Γ Δ es l r m cs ns → Narrow Γ Γ' →
     FrameClausesTy sig s A Γ' Δ es l r m cs ns
-  | .intro scope loc complete sound hsc hms hloc bodies keys, h =>
-    .intro scope loc complete sound hsc hms hloc
+  | .intro scope loc complete sound hsc hfr hfit hms hloc bodies keys, h =>
+    .intro scope loc complete sound hsc hfr hfit hms hloc
       (fun a cap op o b hn ho hm => CompTy.narrow (bodies a cap op o b hn ho hm) (h.append _)) keys
-theorem BlockHandlersIndependent.narrow : BlockHandlersIndependent sig s A Γ Δ es r m bs →
-    Narrow Γ Γ' → BlockHandlersIndependent sig s A Γ' Δ es r m bs
-  | .nil, _ => .nil
-  | .cons hh hm hb, h => .cons (CompTy.narrow hh h) hm (BlockHandlersIndependent.narrow hb h)
+theorem BlockTy.narrow : BlockTy sig top s A Γ Δ es l r m k → Narrow Γ Γ' →
+    BlockTy sig top s A Γ' Δ es l r m k
+  | .body hb, h => .body (CompTy.narrow hb h)
+  | .bind hh hmh hfit hb, h => .bind (CompTy.narrow hh h) hmh hfit (BlockTy.narrow hb (h.append _))
 end
 
 end Lumo.Soundness.Unified

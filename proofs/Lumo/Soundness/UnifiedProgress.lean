@@ -71,7 +71,7 @@ theorem normalize_val (h : ValTy sig s A Γ Δ v t m) :
     (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
@@ -282,7 +282,7 @@ theorem fields_labels (h : FieldsTy sig s A Γ Δ es fs ts m) :
     fs.map Prod.fst = ts.map Prod.fst := by
   refine FieldsTy.rec (motive_1 := fun _ _ _ _ _ _ _ _ => True) (motive_2 := fun _ _ _ _ _ _ _ _ _ => True) (motive_3 := fun _ _ _ _ _ _ _ _ => True)
     (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ fs ts _ _ => fs.map Prod.fst = ts.map Prod.fst)
-    (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
+    (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals simp_all
@@ -322,7 +322,7 @@ theorem vals_length (h : ValsTy sig s A Γ Δ vs ts m) : vs.length = ts.length :
   refine ValsTy.rec (motive_1 := fun _ _ _ _ _ _ _ _ => True) (motive_2 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_3 := fun _ _ _ _ vs ts _ _ => vs.length = ts.length)
     (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
+    (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals simp_all
@@ -330,7 +330,7 @@ theorem vals_length (h : ValsTy sig s A Γ Δ vs ts m) : vs.length = ts.length :
 theorem comps_length (h : CompsTy sig s A Γ Δ cs rs m) : cs.length = rs.length := by
   refine CompsTy.rec (motive_1 := fun _ _ _ _ _ _ _ _ => True) (motive_2 := fun _ _ _ _ _ _ _ _ _ => True) (motive_3 := fun _ _ _ _ _ _ _ _ => True)
     (motive_4 := fun _ _ _ _ cs rs _ _ => cs.length = rs.length) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
+    (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals simp_all
@@ -340,7 +340,7 @@ theorem cases_pattern (h : CasesTy sig s A Γ Δ es t mv bs r m) :
   refine CasesTy.rec (motive_1 := fun _ _ _ _ _ _ _ _ => True) (motive_2 := fun _ _ _ _ _ _ _ _ _ => True) (motive_3 := fun _ _ _ _ _ _ _ _ => True)
     (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_6 := fun _ _ _ _ _ _ _ bs _ _ _ => ∀ pat body, (pat, body) ∈ bs → CasePattern pat)
-    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
+    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals try (intros; trivial)
   all_goals intros
@@ -358,8 +358,7 @@ def Context.comp : Context → Context → Context
   | .letE e b, f => .letE (e.comp f) b
   | .app e vs cs, f => .app (e.comp f) vs cs
   | .bundleApp e t, f => .bundleApp (e.comp f) t
-  | .frame l ns cs e, f => .frame l ns cs (e.comp f)
-  | .binding done ns e rest b, f => .binding done ns (e.comp f) rest b
+  | .frame l ns cs k e, f => .frame l ns cs k (e.comp f)
 
 theorem Context.comp_plug (e f : Context) (c : Comp) :
     (e.comp f).plug c = e.plug (f.plug c) := by
@@ -380,10 +379,12 @@ theorem Pending.context (hp : Pending sig s c) (he : Active e) : Pending sig s (
 def Advances (p : Program) (s : Scope) (c : Comp) : Prop :=
   Terminal c ∨ (∀ allocated, ∃ c', Step p s allocated c c') ∨ Pending p.signature s c
 
-def BindingsAdvance (p : Program) (s : Scope) (bs : List Binding) : Prop :=
-  (∀ l, ∃ cs, Ready l bs cs) ∨
-  ∃ done ns h rest, bs = done ++ (.mk ns h :: rest) ∧ HandlersDone done ∧
-    ((∀ allocated, ∃ h', Step p s allocated h h') ∨ Pending p.signature s h)
+/- The active part of a block advances: the body, or the first binding, which either
+reached its handler or advances. -/
+def BlockAdvance (p : Program) (s : Scope) : Block → Prop
+  | .body b => Advances p s b
+  | .bind _ h _ => (∃ r cs, h = .handler r cs) ∨
+      (∀ allocated, ∃ h', Step p s allocated h h') ∨ Pending p.signature s h
 
 theorem advances_context (he : Active e) (hs : e.scope s = t)
     (h : (∀ allocated, ∃ c', Step p t allocated c c') ∨ Pending p.signature s c) :
@@ -417,9 +418,9 @@ theorem capScope_mem (h : Resource.capability (.local k a cap) ∈ capScope l ns
 
 theorem frame_pending
     (hc : FrameClausesTy p.signature s A [] [] es l r m cs ns)
-    (hp : Pending p.signature (Resource.abort l :: (capScope l ns ++ s)) b) :
-    (∀ allocated, ∃ c', Step p s allocated (.frame l ns cs b) c') ∨
-      Pending p.signature s (.frame l ns cs b) := by
+    (hp : Pending p.signature (Resource.abort l :: (capScope l ns ++ s)) b) (sp : Spot) :
+    (∀ allocated, ∃ c', Step p s allocated (.frame l ns cs (sp.fill b)) c') ∨
+      Pending p.signature s (.frame l ns cs (sp.fill b)) := by
   cases hp with
   | @perform e k a cap op o vs he hm ho hl =>
     simp only [List.mem_cons, reduceCtorEq, false_or,
@@ -430,23 +431,13 @@ theorem frame_pending
       | intro _ _ complete =>
         obtain ⟨body, hb⟩ := complete a cap hns op o ho
         exact .inl fun _ => ⟨_, Step.perform he hb hl⟩
-    · exact .inr (.perform (.frame he) hm ho hl)
+    · exact .inr (.perform (e := .frame l ns cs sp e) (.frame he) hm ho hl)
   | @abort e k v he hm =>
     simp only [List.mem_cons, Resource.abort.injEq, List.mem_append] at hm
     rcases hm with rfl | hm | hm
     · exact .inl fun _ => ⟨_, Step.abort he⟩
     · simp [capScope, List.mem_map] at hm
-    · exact .inr (.abort (.frame he) hm)
-
-theorem bindings_runtimeOK_head (h : Bindings.RuntimeOK (.mk ns c :: bs)) : RuntimeOK c := by
-  cases c <;> exact h.1
-
-theorem handlersDone_cons (h : HandlersDone bs) :
-    HandlersDone (.mk ns (.handler r cs) :: bs) := by
-  intro b hb
-  rcases List.mem_cons.mp hb with rfl | hb
-  · exact ⟨_, _, _, rfl⟩
-  · exact h b hb
+    · exact .inr (.abort (e := .frame l ns cs sp e) (.frame he) hm)
 
 theorem progress_general (h : CompTy p.signature s A Γ Δ es c r m) :
     Γ = [] → Δ = [] → RuntimeOK c → Advances p s c := by
@@ -458,8 +449,8 @@ theorem progress_general (h : CompTy p.signature s A Γ Δ es c r m) :
     (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_7 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_8 := fun s _ Γ Δ _ _ _ bs _ =>
-      Γ = [] → Δ = [] → Bindings.RuntimeOK bs → BindingsAdvance p s bs)
+    (motive_8 := fun top s _ Γ Δ _ _ _ _ k _ =>
+      Γ = [] → Δ = [] → Block.RuntimeOK k → BlockAdvance p (top ++ s) k)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
@@ -532,19 +523,14 @@ theorem progress_general (h : CompTy p.signature s A Γ Δ es c r m) :
   case refine_21 => exact .inr (.inl fun _ => ⟨_, .drop⟩)
   case refine_22 => exact .inl .handler
   case refine_23 =>
-    rename_i bs0 s0 A0 Γ0 Δ0 es0 b0 L hw hn hh hms hb ihh ihb hΓ hΔ hok
-    rcases ihh hΓ hΔ hok.1 with hr | ⟨done, ns, hc, rest, heq, hd, ha⟩
-    · right; left
-      intro allocated
-      obtain ⟨l, hl⟩ := fresh_exists (allocated ++ Scope.labels s0 ++ (Comp.withE bs0 b0).labels)
-      have hla : l ∉ allocated := fun hm => hl (by simp [hm])
-      have hls : l ∉ Scope.labels s0 := fun hm => hl (by simp [hm])
-      have hlf : Fresh l (.withE bs0 b0) := fun hm => hl (by simp [hm])
-      obtain ⟨cs, hcs⟩ := hr l
-      exact ⟨_, .destructure hla hls hlf hcs⟩
-    · subst bs0
-      exact .inr (advances_context (e := .binding done ns .hole rest b0)
-        (.binding hd .hole) rfl ha)
+    rename_i k0 s0 _ _ _ _ _ _ _ _ _ _ hΓ hΔ hok
+    right; left
+    intro allocated
+    obtain ⟨l, hl⟩ := fresh_exists (allocated ++ Scope.labels s0 ++ (Comp.withE k0).labels)
+    have hla : l ∉ allocated := fun hm => hl (by simp [hm])
+    have hls : l ∉ Scope.labels s0 := fun hm => hl (by simp [hm])
+    have hlf : Fresh l (.withE k0) := fun hm => hl (by simp [hm])
+    exact ⟨_, .destructure hla hls hlf⟩
   case refine_24 =>
     rename_i ha hm hv hmv ih hΓ hΔ hok
     exact .inr (.inr (.abort .hole hm))
@@ -558,17 +544,28 @@ theorem progress_general (h : CompTy p.signature s A Γ Δ es c r m) :
       exact .inr (.inr (.perform .hole hm ho (vals_length hvs)))
     · exact .inr (.inl fun _ => ⟨_, .performValue he eq⟩)
   case refine_26 =>
-    rename_i hf hw hn hc hms hb ihc ihb hΓ hΔ hok
-    rcases ihb hΓ hΔ hok.2 with ht | hs | hp
-    · have hk := terminal_layout hb ht
-      cases ht <;> simp_all [Comp.kind, CTy.kind]
-      exact .inr (.inl fun _ => ⟨_, .withReturn⟩)
-    · right; left
-      intro allocated
-      obtain ⟨b', hs⟩ := hs ((_ : Comp).labels ++ allocated)
-      exact ⟨_, .context (.frame .hole) hs⟩
-    · subst_vars
-      exact .inr (frame_pending hc hp)
+    rename_i s0 l0 m0 r0 ns0 k0 A0 Γ0 Δ0 es0 cs0 hf hw hn hc hms hb ihc ihb hΓ hΔ hok
+    have ha := ihb hΓ hΔ hok.2
+    subst_vars
+    cases hb with
+    | body hb =>
+      rcases ha with ht | hs | hp
+      · have hk := terminal_layout hb ht
+        cases ht <;> simp_all [Comp.kind, CTy.kind]
+        exact .inr (.inl fun _ => ⟨_, .withReturn⟩)
+      · right; left
+        intro allocated
+        obtain ⟨b', hs⟩ := hs ((_ : Comp).labels ++ allocated)
+        exact ⟨_, .context (e := .frame l0 ns0 cs0 .body .hole) (.frame .hole) hs⟩
+      · exact .inr (frame_pending hc hp .body)
+    | bind hh _ _ _ =>
+      rcases ha with ⟨r1, cs1, rfl⟩ | hs | hp
+      · exact .inr (.inl fun _ => ⟨_, .install⟩)
+      · right; left
+        intro allocated
+        obtain ⟨h', hs⟩ := hs ((_ : Comp).labels ++ allocated)
+        exact ⟨_, .context (e := .frame l0 ns0 cs0 (.bind _ _) .hole) (.frame .hole) hs⟩
+      · exact .inr (frame_pending hc hp (.bind _ _))
   case refine_27 => rename_i hc hs hw hmm hm' ih hΓ hΔ hok; exact ih hΓ hΔ hok
   case refine_28 => rename_i hc hi ih hΓ hΔ hok; exact ih hΓ hΔ hok
   case refine_29 => rename_i ih hΓ hΔ hok; exact ih hΓ hΔ hok
@@ -576,21 +573,14 @@ theorem progress_general (h : CompTy p.signature s A Γ Δ es c r m) :
   case refine_31 =>
     rename_i hv _ _ hb _ hΓ hΔ _; subst hΓ hΔ; exact (closed_vals_bot_v_absurd hv hb).elim
   case refine_32 => rename_i ih hΓ hΔ hok; exact ih hΓ hΔ hok
-  case refine_42 => exact .inl fun _ => ⟨[], .nil⟩
+  case refine_42 => rename_i ih hΓ hΔ hok; exact ih hΓ hΔ hok
   case refine_43 =>
-    rename_i h0 r0 mh0 m0 bs0 ns0 hh hmh hb ihh ihb hΓ hΔ hok
-    rcases ihh hΓ hΔ (bindings_runtimeOK_head hok) with ht | ha
+    rename_i hh _ _ _ ihh _ hΓ hΔ hok
+    rcases ihh hΓ hΔ hok.1 with ht | ha
     · have hk := terminal_layout hh ht
       cases ht <;> simp_all [Comp.kind, CTy.kind]
-      rename_i hr cs
-      rcases ihb hok.2 with hb | ⟨done, ns', hc', rest, heq, hd, ha⟩
-      · exact .inl fun l => by
-          obtain ⟨cs', hcs⟩ := hb l
-          exact ⟨_, .cons hcs⟩
-      · right
-        refine ⟨.mk ns0 (.handler hr cs) :: done, ns', hc', rest, ?_, handlersDone_cons hd, ha⟩
-        simp only [List.cons_append, heq]
-    · exact .inr ⟨[], ns0, h0, bs0, rfl, by simp [HandlersDone], ha⟩
+      exact .inl ⟨_, _, rfl⟩
+    · exact .inr ha
 
 theorem progress (_hp : p.WellTyped)
     (h : CompTy p.signature [] [] [] [] [] c r m) (hok : RuntimeOK c) :

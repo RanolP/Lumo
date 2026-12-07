@@ -164,7 +164,7 @@ theorem RenOK.collapse (hwf : AbortEnv.WF s A) (hm : m <:+ s) (ts : List VTy) (r
       obtain ⟨h1, h2⟩ := hwf.below hm hA0 hlm
       exact ⟨(Scope.shift_suffix h1).trans (List.suffix_cons _ _),
         fun h => h2 ((Scope.mem_shift_noncall (by intro k hk; cases hk)).mp h),
-        mb0, rfl, by rw [collapseLoc_shift] <;> exact List.suffix_refl _⟩
+        mb0, rfl, .inl (by rw [collapseLoc_shift] <;> exact List.suffix_refl _)⟩
   vals := by
     intro i t n hi _
     simp only [enterValues, List.map_nil, List.append_nil, List.getElem?_map] at hi ⊢
@@ -224,8 +224,8 @@ theorem Reloc.pin (h0 : S0 <:+ T) (hmem : ∀ r ∈ x :: S0, (∀ k, r ≠ .call
     · rw [pinLoc_of_ne (ne_of_suffix_tail hn)]; exact hr
 
 theorem RenOK.pin (hsc : sc <:+ s) (hsT : s <:+ T) (hlT : Resource.abort l ∈ T)
-    (hls : l ∉ Scope.labels s) (hwf : AbortEnv.WF s A) (hBl : B.lookup l = some (r0, mq))
-    (hscq : sc <:+ mq) (hBk : ∀ k, Resource.abort k ∈ s → B.lookup k = A.lookup k) (ts : List VTy) :
+    (hls : Resource.abort l ∉ s) (hwf : AbortEnv.WF s A) (hBl : B.lookup l = some (r0, mq))
+    (hscq : sc <:+ mq ∨ r0.plain = true) (hBk : ∀ k, Resource.abort k ∈ s → B.lookup k = A.lookup k) (ts : List VTy) :
     RenOK (pinLoc (.abort l :: sc) T) (fun i => i) (fun i => i) (.abort l :: sc)
       ((l, (r0, sc)) :: AbortEnv.restrict A sc) (ts.map (·, .abort l :: sc) ++ []) []
       T B (ts.map (·, T) ++ []) [] where
@@ -239,7 +239,7 @@ theorem RenOK.pin (hsc : sc <:+ s) (hsT : s <:+ T) (hlT : Resource.abort l ∈ T
     by_cases hkl : k = l
     · subst hkl
       rw [AbortEnv.lookup_cons_self] at hA; cases hA
-      exact ⟨List.suffix_cons _ _, fun h => hls (labels_of_suffix hsc (abort_mem_labels h)), mq, hBl,
+      exact ⟨List.suffix_cons _ _, fun h => hls (hsc.subset h), mq, hBl,
         by rw [pinLoc_of_ne (ne_of_suffix_tail (List.suffix_refl _))] <;> exact hscq⟩
     · rw [AbortEnv.lookup_cons_ne _ _ hkl] at hA
       have hk' : Resource.abort k ∈ sc := by
@@ -249,7 +249,7 @@ theorem RenOK.pin (hsc : sc <:+ s) (hsT : s <:+ T) (hlT : Resource.abort l ∈ T
       rw [AbortEnv.lookup_restrict hk'] at hA
       obtain ⟨h1, h2⟩ := hwf.below hsc hA hk'
       exact ⟨h1.trans (List.suffix_cons _ _), h2, mb, by rw [hBk k (hsc.subset hk'), hA],
-        by rw [pinLoc_of_ne (ne_of_suffix_tail h1)] <;> exact List.suffix_refl _⟩
+        .inl (by rw [pinLoc_of_ne (ne_of_suffix_tail h1)] <;> exact List.suffix_refl _)⟩
   vals := by
     intro i t n hi _
     simp only [List.append_nil, List.getElem?_map] at hi ⊢
@@ -450,16 +450,18 @@ theorem preserve_beta (h : CompTy p.signature s A [] [] es (.app (.fn es0 ts rs 
   exact hw.cast (.sub (.effects hbody (fun x hx => hfs x (hes x hx))) hq hwq (hm0.trans hmf) hf.locality)
 
 /- The returned value fits the block's locality, outside the frame. -/
-theorem preserve_withReturn (h : CompTy p.signature s A [] [] es (.frame l ns cs (.ret v)) r m) :
+theorem preserve_withReturn (h : CompTy p.signature s A [] [] es (.frame l ns cs (.body (.ret v))) r m) :
     CompTy p.signature s A [] [] es (.ret v) r m := by
   obtain ⟨q, mq, ⟨r0, rfl, hf, hwr, _, _, hms, hb⟩, hw⟩ := expose h
+  cases hb with | body hb =>
   have hv := ValTy.transport (ret_inv hb) s A hms fun n hn =>
     (AbortEnv.restrict_cons_fresh A fun h => hf (labels_of_suffix (hn.trans hms) h)).symm
   exact hw.cast (.ret hv)
 
-theorem preserve_abort {e : Context} (h : CompTy p.signature s A [] [] es (.frame l ns cs (e.plug (.abortAt l v))) r m) :
+theorem preserve_abort {e : Context} (h : CompTy p.signature s A [] [] es (.frame l ns cs (Spot.fill sp (e.plug (.abortAt l v)))) r m) :
     CompTy p.signature s A [] [] es (.ret v) r m := by
   obtain ⟨q, mq, ⟨r0, rfl, hf, hwr, _, _, hms, hb⟩, hw⟩ := expose h
+  obtain ⟨_, _, hb, -⟩ := spot_focus sp hb
   obtain ⟨B, fs, q', mq', hc, _, _, hres, _, _, _, _⟩ := focus_typing hb (e := e)
   obtain ⟨_, _, ⟨r', mb, mv, rfl, rfl, hlk, _, hv, hmv⟩, _⟩ := expose hc
   have hlF : Resource.abort l ∈ (Resource.abort l :: (capScope l ns ++ s)) := List.mem_cons_self
@@ -473,19 +475,24 @@ theorem preserve_abort {e : Context} (h : CompTy p.signature s A [] [] es (.fram
 /- Perform: the installed clause runs at the perform site. Its call scope is pinned there,
 so its parameters take the arguments where they are; its result fits the capability's
 locality, which lies inside the frame. -/
-theorem preserve_perform {e : Context} (h : CompTy p.signature s A [] [] es (.frame l ns cs (e.plug (.perform (.cap l a cap) op vs))) r m)
-    (hok : RuntimeOK (.frame l ns cs (e.plug (.perform (.cap l a cap) op vs)))) (he : Active e)
+theorem preserve_perform {e : Context}
+    (h : CompTy p.signature s A [] [] es (.frame l ns cs (Spot.fill sp (e.plug (.perform (.cap l a cap) op vs)))) r m)
+    (hok : RuntimeOK (.frame l ns cs (Spot.fill sp (e.plug (.perform (.cap l a cap) op vs))))) (he : Active e)
     (hm : Clause.mk a op ts b ∈ cs) (hinv : RunInv s A es) :
-    CompTy p.signature s A [] [] es (.frame l ns cs (e.plug (instantiate b vs []))) r m := by
+    CompTy p.signature s A [] [] es (.frame l ns cs (Spot.fill sp (e.plug (instantiate b vs [])))) r m := by
   obtain ⟨q, mq, ⟨r0, rfl, hf, hwr, hn, hcs, hms, hb⟩, hw⟩ := expose h
-  obtain ⟨hpok, _⟩ := context_runtimeOK_inv he (by intro _ _ h; cases h) hok.2
+  obtain ⟨_, _, hb, replaceSpot⟩ := spot_focus sp hb
+  obtain ⟨hpok, _⟩ := context_runtimeOK_inv he (by intro _ _ h; cases h) (Spot.runtimeOK_fill sp hok.2).1
   obtain ⟨B, fs, q', mq', hc, hgrow, hfe, hres, hcap, _, hinvB, replace⟩ := focus_typing hb (e := e)
   have hinvT := hinvB (hinv.frame hf hwr hms ns)
   obtain ⟨_, mh, ⟨ref, o, mv, rfl, hv, ho, hvs, _⟩ | ⟨_, _, _, _, _, hbv, _⟩, hwd⟩ := expose hc
   rotate_left
   · exact (closed_bot_v_absurd hbv).elim
   obtain ⟨rfl, hrm⟩ := val_cap_ref hv l a cap ref rfl rfl
-  have hrF := hcap l a cap (abort_mem_labels List.mem_cons_self) hrm
+  have hrF : Resource.capability (.local l a cap) ∈ Resource.abort l :: (capScope l ns ++ s) :=
+    hcap l a cap (abort_mem_labels List.mem_cons_self) hrm
+  have hn0 : (ns.map Prod.fst).Nodup := by
+    have := hn; rw [List.map_append] at this; exact (List.nodup_append.mp this).1
   have hlab : ∀ {x : Scope}, Resource.capability (.local l a cap) ∈ x → l ∈ Scope.labels x :=
     fun h => List.mem_flatMap.mpr ⟨_, h, by simp [Resource.labels, Effects.CapRef.labels]⟩
   have hname : (a, cap) ∈ ns := by
@@ -495,32 +502,44 @@ theorem preserve_perform {e : Context} (h : CompTy p.signature s A [] [] es (.fr
       · exact (capScope_mem hrF).2
       · exact absurd (hlab hrF) hf
   have hsT : s <:+ (e.scope (.abort l :: (capScope l ns ++ s))) := (frame_scope_suffix s l ns).trans hgrow
-  have hsmh : s <:+ mh := by
-    have hcm : Resource.capability (.local l a cap) ∈ mh := by cases hv.regular with | cap h => exact h
-    rcases List.suffix_or_suffix_of_suffix hsT hv.locality with h | h
-    · exact h
-    · exact absurd (hlab (h.subset hcm)) hf
+  have hcm : Resource.capability (.local l a cap) ∈ mh := by cases hv.regular with | cap h => exact h
   cases hcs with
-  | intro sc loc complete sound hsc hms' hloc bodies keys =>
+  | intro sc loc complete sound hsc hfr hfit hms' hloc bodies keys =>
     obtain ⟨cap', o', hn', ho', rfl⟩ := sound a op ts b hm
-    have := Core.pair_unique hn hn' hname
+    have := Core.pair_unique hn0 hn' hname
     subst this
     have := operation_unique hp.1 ho' ho
     subst this
     have hbody := bodies a cap' op o' b hname ho hm
     have hff := Clauses.frameFree_mem hok.1 hm
-    have hren := CompTy.ren hbody hff (RenOK.pin ((hsc a op).trans hms') hsT
-      (hgrow.subset List.mem_cons_self) hf hinv.wf
-      (by rw [lookup_of_restricts hres List.mem_cons_self, AbortEnv.lookup_cons_self]) (hsc a op)
-      (fun k hk => by rw [lookup_of_restricts hres ((frame_scope_suffix s l ns).subset hk), frame_lookup hf hk])
+    have hsT' : capScope l ns ++ s <:+ e.scope (.abort l :: (capScope l ns ++ s)) :=
+      (List.suffix_cons _ _).trans hgrow
+    have hren := CompTy.ren hbody hff (RenOK.pin (hsc a op) hsT'
+      (hgrow.subset List.mem_cons_self) (fun hl => by
+        rcases List.mem_append.mp hl with hl | hl
+        · exact capScope_no_abort l l ns hl
+        · exact hf (abort_mem_labels hl)) (hinv.wf.front (capScope_no_abort l · ns))
+      (by rw [lookup_of_restricts hres List.mem_cons_self, AbortEnv.lookup_cons_self]) (hfit a op)
+      (fun k hk => by
+        have hk' : Resource.abort k ∈ s := by
+          rcases List.mem_append.mp hk with hk | hk
+          · exact absurd hk (capScope_no_abort l k ns)
+          · exact hk
+        rw [lookup_of_restricts hres ((frame_scope_suffix s l ns).subset hk'), frame_lookup hf hk'])
       o'.params)
     rw [Comp.rename_id, pinLoc_of_ne (ne_of_suffix_tail (hloc a op))] at hren
     have hinst := CompTy.instantiate_vals hinvT.wf (List.suffix_refl _) hren hff hvs hvs.locality hpok.2
     have hwo : CWF mh [] (.ret o'.result) := .ret (VWF.suffix List.nil_suffix (operation_closed hp.1 ho).2)
-    have hd := hwd.cast (.sub (.effects hinst hfe) .refl hwo
-      ((((hloc a op).trans (hsc a op)).trans hms').trans hsmh) hv.locality)
-    exact hw.cast (.frame hf hwr hn (.intro sc loc complete sound hsc hms' hloc bodies keys) hms
-      (replace _ hd))
+    /- The clause's scope lies in the block's chain below the capability's own slot, so
+    inside the capability value's locality. -/
+    have hscmh : sc a op <:+ mh := by
+      rcases List.suffix_or_suffix_of_suffix ((hsc a op).trans hsT') hv.locality with h | h
+      · exact h
+      · exact absurd (h.subset hcm) (hfr a cap' op hname)
+    have hd := hwd.cast (.sub (.effects hinst hfe) .refl hwo ((hloc a op).trans hscmh) hv.locality)
+    exact hw.cast (.frame hf hwr (by rw [Spot.names_fill sp _ (e.plug (.perform (.cap l a cap') op vs))]; exact hn)
+      (.intro sc loc complete sound hsc hfr hfit hms' hloc bodies keys) hms
+      (replaceSpot _ (replace _ hd)))
 
 theorem preserve_global (h : CompTy p.signature s A [] [] es (.global d.name caps) r m)
     (hd : d ∈ p.declarations) (hr : References d.capabilities refs) (hc : CapValues caps refs) :

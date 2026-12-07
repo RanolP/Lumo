@@ -131,20 +131,42 @@ theorem swapLabel_swapLabel (a b k : Nat) : swapLabel a b (swapLabel a b k) = k 
   unfold swapLabel
   by_cases h1 : k = a <;> by_cases h2 : k = b <;> by_cases h3 : a = b <;> simp_all
 
-theorem swap_remapOK (a b : Nat) : RemapOK (swapRef a b) (swapLabel a b) where
-  loc := fun _ _ _ => rfl
-  inj := fun x y h => by
+theorem swap_remapOK (a b : Nat) : RemapOK (swapRef a b) (swapLabel a b) (swapLabel a b) :=
+  RemapOK.same (fun _ _ _ => rfl) (fun x y h => by
     have := congrArg (swapLabel a b) h
+    rwa [swapLabel_swapLabel, swapLabel_swapLabel] at this)
+    (fun L => ⟨L.map (swapLabel a b), fun l hl =>
+      ⟨swapLabel a b l, swapLabel_swapLabel a b l, fun hm => hl (List.mem_map.mpr ⟨_, hm, swapLabel_swapLabel a b l⟩)⟩⟩)
+
+/- Swapping two abort boundaries only, keeping every capability. -/
+theorem abortSwap_remapOK (a b : Nat) : RemapOK (fun c => c) (fun k => k) (swapLabel a b) := by
+  have key : ∀ L : List Nat, ∃ L' : List Nat, ∀ l, l ∉ L' → ∀ s : Scope,
+      l ∉ Scope.labels (Scope.remap (fun c => c) (swapLabel a b) s) → l ∉ L ∧ l ∉ Scope.labels s ∧
+        swapLabel a b l = l := by
+    intro L
+    refine ⟨a :: b :: L, fun l hl s hs => ?_⟩
+    simp only [List.mem_cons, not_or] at hl
+    obtain ⟨hla, hlb, hlL⟩ := hl
+    have hsw : swapLabel a b l = l := by simp [swapLabel, hla, hlb]
+    refine ⟨hlL, fun hm => hs ?_, hsw⟩
+    obtain ⟨r, hr, hl⟩ := List.mem_flatMap.mp hm
+    refine List.mem_flatMap.mpr ⟨_, List.mem_map_of_mem hr, ?_⟩
+    cases r with
+    | capability c => simpa [Resource.remap] using hl
+    | abort k => simp [Resource.labels] at hl; subst hl; simp [Resource.remap, Resource.labels, hsw]
+    | call k => simp [Resource.labels] at hl
+  refine ⟨fun _ _ _ => rfl, fun x y h => ?_, fun L => ?_, fun L => ?_⟩
+  · have := congrArg (swapLabel a b) h
     rwa [swapLabel_swapLabel, swapLabel_swapLabel] at this
-  fresh := fun L => ⟨L.map (swapLabel a b), fun l hl =>
-    ⟨swapLabel a b l, swapLabel_swapLabel a b l, fun hm => hl (List.mem_map.mpr ⟨_, hm, swapLabel_swapLabel a b l⟩)⟩⟩
+  · obtain ⟨L', h⟩ := key L
+    exact ⟨L', fun l hl s hs => let ⟨h1, h2, h3⟩ := h l hl s hs; ⟨l, h3, h1, h2⟩⟩
+  · obtain ⟨L', h⟩ := key L
+    exact ⟨L', fun l hl s hs => let ⟨h1, h2, _⟩ := h l hl s hs; ⟨l, rfl, h1, h2⟩⟩
 
 theorem swap_capOK (a b : Nat) (s : Scope) : CapOK (swapRef a b) s := by
   intro c _; cases c <;> rfl
 
-theorem spec_remapOK (refs : EffectSet) : RemapOK (specializeRef refs) (fun k => k) where
-  loc := fun _ _ _ => rfl
-  inj := fun _ _ h => h
-  fresh := fun L => ⟨L, fun l hl => ⟨l, rfl, hl⟩⟩
+theorem spec_remapOK (refs : EffectSet) : RemapOK (specializeRef refs) (fun k => k) (fun k => k) :=
+  RemapOK.same (fun _ _ _ => rfl) (fun _ _ h => h) (fun L => ⟨L, fun l hl => ⟨l, rfl, hl⟩⟩)
 
 end Lumo.Soundness.Unified

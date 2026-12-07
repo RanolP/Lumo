@@ -23,7 +23,7 @@ def FrameFree : Comp → Prop
   | .matchE v bs => v.FrameFree ∧ Cases.FrameFree bs
   | .dup v b => v.FrameFree ∧ FrameFree b
   | .handler _ cs => Clauses.FrameFree cs
-  | .withE bs b => Bindings.FrameFree bs ∧ FrameFree b
+  | .withE k => Block.FrameFree k
   | .perform c _ vs => c.FrameFree ∧ Vals.FrameFree vs
   | .frame _ _ _ _ => False
 def Comps.FrameFree : List Comp → Prop
@@ -38,9 +38,9 @@ def Cases.FrameFree : List (Pat × Comp) → Prop
 def Clauses.FrameFree : List Clause → Prop
   | [] => True
   | .mk _ _ _ b :: cs => FrameFree b ∧ Clauses.FrameFree cs
-def Bindings.FrameFree : List Binding → Prop
-  | [] => True
-  | .mk _ h :: bs => FrameFree h ∧ Bindings.FrameFree bs
+def Block.FrameFree : Block → Prop
+  | .body b => FrameFree b
+  | .bind _ h k => FrameFree h ∧ Block.FrameFree k
 end
 
 mutual
@@ -56,13 +56,13 @@ def RuntimeOK : Comp → Prop
   | .matchE v bs => v.FrameFree ∧ Cases.FrameFree bs
   | .dup v b => v.FrameFree ∧ FrameFree b
   | .handler _ cs => Clauses.FrameFree cs
-  | .withE bs b => Bindings.RuntimeOK bs ∧ FrameFree b
+  | .withE k => Block.FrameFree k
   | .perform c _ vs => c.FrameFree ∧ Vals.FrameFree vs
-  | .frame _ _ cs b => Clauses.FrameFree cs ∧ RuntimeOK b
-def Bindings.RuntimeOK : List Binding → Prop
-  | [] => True
-  | .mk _ (.handler _ cs) :: bs => Clauses.FrameFree cs ∧ Bindings.RuntimeOK bs
-  | .mk _ h :: bs => RuntimeOK h ∧ Bindings.FrameFree bs
+  | .frame _ _ cs k => Clauses.FrameFree cs ∧ Block.RuntimeOK k
+/- Only the active part of a running block may hold frames. -/
+def Block.RuntimeOK : Block → Prop
+  | .body b => RuntimeOK b
+  | .bind _ h k => RuntimeOK h ∧ Block.FrameFree k
 end
 
 /- Global declarations are checked with the complete mutually recursive signature.
@@ -80,19 +80,11 @@ theorem frameFree_runtimeOK (c : Comp) (h : FrameFree c) : RuntimeOK c := by
   case letE c b => exact ⟨frameFree_runtimeOK c h.1, h.2⟩
   case app f vs cs => exact ⟨frameFree_runtimeOK f h.1, h.2⟩
   case bundleApp c tag => exact frameFree_runtimeOK c h
-  case withE bs b => exact ⟨bindings_frameFree_runtimeOK bs h.1, h.2⟩
   all_goals assumption
-theorem bindings_frameFree_runtimeOK (bs : List Binding) (h : Bindings.FrameFree bs) :
-    Bindings.RuntimeOK bs := by
-  cases bs with
-  | nil => trivial
-  | cons b bs =>
-    cases b with
-    | mk ns c =>
-      obtain ⟨hc, hbs⟩ := h
-      cases c <;> simp only [Bindings.RuntimeOK]
-      case handler r cs => exact ⟨hc, bindings_frameFree_runtimeOK bs hbs⟩
-      all_goals exact ⟨frameFree_runtimeOK _ hc, hbs⟩
+theorem block_frameFree_runtimeOK (k : Block) (h : Block.FrameFree k) : Block.RuntimeOK k := by
+  cases k with
+  | body b => exact frameFree_runtimeOK b h
+  | bind ns c k => exact ⟨frameFree_runtimeOK c h.1, h.2⟩
 end
 
 end Lumo.Soundness.Unified

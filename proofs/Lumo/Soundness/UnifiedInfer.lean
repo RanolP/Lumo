@@ -102,9 +102,10 @@ def ACases.comps : List ACase → List AComp
   | [] => []
   | .mk _ c :: cs => c :: ACases.comps cs
 
-def ABindings.handlers : List ABinding → List AComp
-  | [] => []
-  | .mk _ h :: bs => h :: ABindings.handlers bs
+/-- A block's result type: its first handler's, or else the type its body returns. -/
+def ABlock.result? : ABlock → Option VTy
+  | .body b => b.ty.retOf
+  | .bind _ h k => h.ty.handlerResult?.orElse fun _ => k.result?
 
 /-- The labels of the variables' types. A boundary chosen for a block or clause avoids them;
 the rest of what the checker's freshness test covers (scopes, localities, effects, the abort
@@ -200,14 +201,11 @@ def inferC (sig : Signature) (L : List Nat) (ab : Option Nat) :
       (inferClauses sig L m (restrictb A m) Γ Δ es r cs).bind fun acs =>
         let cand := AComp.handler r (cs.map Clause.cap).eraseDups m acs
         if okC sig s A Γ Δ es cand then some cand else none
-  | s, A, Γ, Δ, es, .withE bs b => (inferBindings sig L ab s A Γ Δ es bs).bind fun abs =>
-      let ns := Bindings.names bs
-      let l := freshLabel (L ++ ctxTypeLabels Γ Δ ++ b.labels)
-      let s' := capScope l ns ++ s
-      (inferC sig (l :: L) ab s' A ((capTypes l ns).map (·, s') ++ Γ) Δ (capRefs l ns ++ es) b).bind fun ab' =>
-        let hr := (ABindings.handlers abs).findSome? fun h => h.ty.handlerResult?
-        (hr.orElse fun _ => ab'.ty.retOf).bind fun r =>
-          pick s (fun m => okC sig s A Γ Δ es (.withE r m l abs ab')) (.withE r · l abs ab')
+  | s, A, Γ, Δ, es, .withE k =>
+      let l := freshLabel (L ++ ctxTypeLabels Γ Δ ++ k.labels)
+      (inferBlock sig (l :: L) ab l s A Γ Δ es k).bind fun ak =>
+        ak.result?.bind fun r =>
+          pick s (fun m => okC sig s A Γ Δ es (.withE r m l ak)) (.withE r · l ak)
   | s, A, Γ, Δ, _, .perform v op vs => (inferV sig L ab s A Γ Δ v).bind fun av =>
       (inferVs sig L ab s A Γ Δ vs).bind fun avs =>
         av.ty.capOf.bind fun k => match k with
@@ -256,12 +254,13 @@ def inferClauses (sig : Signature) (L : List Nat) :
       let l := freshLabel (L ++ ctxTypeLabels Γ Δ ++ r.labels ++ b.labels)
       (inferC sig (l :: L) (some l) (.abort l :: s) ((l, (r, s)) :: A) (o.params.map (·, .abort l :: s) ++ Γ) Δ es
         b).bind fun a => (inferClauses sig L s A Γ Δ es r cs).map (.mk cap op ts l a :: ·)
-def inferBindings (sig : Signature) (L : List Nat) (ab : Option Nat) :
-    Scope → AbortEnv → ValueContext → ComputationContext → EffectSet → List Binding →
-      Option (List ABinding)
-  | _, _, _, _, _, [] => some []
-  | s, A, Γ, Δ, es, .mk ns h :: bs => (inferC sig L ab s A Γ Δ es h).bind fun a =>
-      (inferBindings sig L ab s A Γ Δ es bs).map (.mk ns a :: ·)
+/-- A block at boundary `l`: each handler with the capabilities bound before it. -/
+def inferBlock (sig : Signature) (L : List Nat) (ab : Option Nat) (l : Nat) :
+    Scope → AbortEnv → ValueContext → ComputationContext → EffectSet → Block → Option ABlock
+  | s, A, Γ, Δ, es, .body b => (inferC sig L ab s A Γ Δ es b).map .body
+  | s, A, Γ, Δ, es, .bind ns h k => (inferC sig L ab s A Γ Δ es h).bind fun a =>
+      (inferBlock sig L ab l (capScope l ns ++ s) A ((capTypes l ns).map (·, capScope l ns ++ s) ++ Γ) Δ
+        (capRefs l ns ++ es) k).map (.bind ns a ·)
 end
 
 /-- Inference: the annotated term, when the checker accepts it. -/
@@ -290,15 +289,15 @@ def Fields.labelOpt : Option Nat → List (String × Comp) → List (String × C
 def Cases.labelOpt : Option Nat → List (Pat × Comp) → List (Pat × Comp)
   | none, v => v
   | some l, v => Cases.labelAbort l v
-def Bindings.labelOpt : Option Nat → List Binding → List Binding
+def Block.labelOpt : Option Nat → Block → Block
   | none, v => v
-  | some l, v => Bindings.labelAbort l v
+  | some l, v => Block.labelAbort l v
 
 macro "erase_close" : tactic => `(tactic| (cases ‹Option Nat› <;> simp_all [Val.labelOpt, Vals.labelOpt,
-  Comp.labelOpt, Comps.labelOpt, Fields.labelOpt, Cases.labelOpt, Bindings.labelOpt, Val.labelAbort,
+  Comp.labelOpt, Comps.labelOpt, Fields.labelOpt, Cases.labelOpt, Block.labelOpt, Val.labelAbort,
   Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort,
-  Bindings.labelAbort, AVal.erase, AVals.erase, AComp.erase, AComps.erase, AFields.erase, ACases.erase,
-  ABindings.erase]))
+  Block.labelAbort, AVal.erase, AVals.erase, AComp.erase, AComps.erase, AFields.erase, ACases.erase,
+  ABlock.erase]))
 
 section
 variable {sig : Signature}
@@ -461,14 +460,12 @@ theorem inferC_erase : ∀ {L ab s A Γ Δ es} (c : Comp) {a : AComp}, inferC si
       have := inferClauses_erase cs h1
       erase_close
     · cases h2
-  | _, _, _, _, _, _, _, .withE bs b, _, h => by
+  | _, _, _, _, _, _, _, .withE k, _, h => by
     simp only [inferC, pick] at h
-    obtain ⟨abs, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨ab', h3, h4⟩ := Option.bind_eq_some_iff.mp h2
-    obtain ⟨_, -, h4⟩ := Option.bind_eq_some_iff.mp h4
+    obtain ⟨ak, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, -, h4⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h4
-    have e1 := inferBindings_erase bs h1
-    have e2 := inferC_erase b h3
+    have e1 := inferBlock_erase k h1
     erase_close
   | _, _, _, _, _, _, _, .perform v op vs, _, h => by
     simp only [inferC, pick] at h
@@ -555,15 +552,19 @@ theorem inferClauses_erase : ∀ {L s A Γ Δ es r} (cs : List Clause) {as : Lis
     simp only [List.mem_append, not_or] at hl
     simp only [Comp.labelOpt] at e1
     simp only [AClauses.erase, e1, e2, Comp.unlabel_labelAbort b _ hl.2]
-theorem inferBindings_erase : ∀ {L ab s A Γ Δ es} (bs : List Binding) {as : List ABinding},
-    inferBindings sig L ab s A Γ Δ es bs = some as → ABindings.erase as = Bindings.labelOpt ab bs
-  | _, _, _, _, _, _, _, [], _, h => by simp only [inferBindings, Option.some.injEq] at h; subst h; erase_close
-  | _, _, _, _, _, _, _, .mk ns hd :: bs, _, h => by
-    simp only [inferBindings] at h
+theorem inferBlock_erase : ∀ {L ab l s A Γ Δ es} (k : Block) {a : ABlock},
+    inferBlock sig L ab l s A Γ Δ es k = some a → ABlock.erase a = Block.labelOpt ab k
+  | _, _, _, _, _, _, _, _, .body b, _, h => by
+    simp only [inferBlock] at h
+    obtain ⟨a, h1, rfl⟩ := Option.map_eq_some_iff.mp h
+    have e1 := inferC_erase b h1
+    erase_close
+  | _, _, _, _, _, _, _, _, .bind ns hd k, _, h => by
+    simp only [inferBlock] at h
     obtain ⟨a, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨as, h3, rfl⟩ := Option.map_eq_some_iff.mp h2
     have e1 := inferC_erase hd h1
-    have e2 := inferBindings_erase bs h3
+    have e2 := inferBlock_erase k h3
     erase_close
 end
 
@@ -810,26 +811,17 @@ theorem inferC_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (c : Comp) {a
     obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
     split at h1 <;> split at h2 <;> cases h1 <;> cases h2
     rfl
-  | _, _, _, _, Γ1, Δ1, _, _, _, Γ2, Δ2, _, .withE bs b, _, _, hΓ, hΔ, h1, h2 => by
+  | _, _, _, _, Γ1, Δ1, _, _, _, Γ2, Δ2, _, .withE k, _, _, hΓ, hΔ, h1, h2 => by
     have hct : ctxTypeLabels Γ1 Δ1 = ctxTypeLabels Γ2 Δ2 := by simp only [ctxTypeLabels, hΓ, hΔ]
     simp only [inferC, pick, hct] at h1 h2
     obtain ⟨b1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨b2, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
-    have hb := inferBindings_ty bs hΓ hΔ e1 e2
-    obtain ⟨d1, f1, h1⟩ := Option.bind_eq_some_iff.mp h1
-    obtain ⟨d2, f2, h2⟩ := Option.bind_eq_some_iff.mp h2
-    have hd := inferC_ty b ?_ hΔ f1 f2
-    rotate_left
-    · simp only [bind_fst, hΓ]
+    have hb := inferBlock_ty k hΓ hΔ e1 e2
     obtain ⟨r1, g1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨r2, g2, h2⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h1
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h2
-    have hh : ∀ xs : List ABinding, ((ABindings.handlers xs).findSome? fun h => h.ty.handlerResult?) =
-        (((ABindings.handlers xs).map AComp.ty).findSome? CTy.handlerResult?) := by
-      intro xs; simp only [List.findSome?_map, Function.comp_def]
-    rw [hh, hb, hd, ← hh] at g1
-    rw [g1] at g2; cases g2; rfl
+    rw [hb, g2] at g1; cases g1; rfl
   | _, _, _, _, _, _, _, _, _, _, _, _, .perform v op vs, _, _, hΓ, hΔ, h1, h2 => by
     simp only [inferC, pick] at h1 h2
     obtain ⟨w1, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
@@ -892,19 +884,23 @@ theorem inferCases_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 t mv1 s2 A2 Γ2 Δ2 es2 mv2}
     have hb := inferC_ty b ?_ hΔ e1 e2
     · simp only [ACases.comps, List.map_cons, hb, inferCases_ty bs hΓ hΔ f1 f2]
     · simp only [bind_fst, hΓ]
-theorem inferBindings_ty : ∀ {L ab s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (bs : List Binding)
-    {a1 a2 : List ABinding}, Γ1.map Prod.fst = Γ2.map Prod.fst → Δ1.map Prod.snd = Δ2.map Prod.snd →
-    inferBindings sig L ab s1 A1 Γ1 Δ1 es1 bs = some a1 → inferBindings sig L ab s2 A2 Γ2 Δ2 es2 bs = some a2 →
-    (ABindings.handlers a1).map AComp.ty = (ABindings.handlers a2).map AComp.ty
-  | _, _, _, _, _, _, _, _, _, _, _, _, [], _, _, _, _, h1, h2 => by
-    simp only [inferBindings, Option.some.injEq] at h1 h2; subst h1 h2; rfl
-  | _, _, _, _, _, _, _, _, _, _, _, _, .mk ns hd :: bs, _, _, hΓ, hΔ, h1, h2 => by
-    simp only [inferBindings] at h1 h2
+theorem inferBlock_ty : ∀ {L ab l s1 A1 Γ1 Δ1 es1 s2 A2 Γ2 Δ2 es2} (k : Block)
+    {a1 a2 : ABlock}, Γ1.map Prod.fst = Γ2.map Prod.fst → Δ1.map Prod.snd = Δ2.map Prod.snd →
+    inferBlock sig L ab l s1 A1 Γ1 Δ1 es1 k = some a1 → inferBlock sig L ab l s2 A2 Γ2 Δ2 es2 k = some a2 →
+    a1.result? = a2.result?
+  | _, _, _, _, _, _, _, _, _, _, _, _, _, .body b, _, _, hΓ, hΔ, h1, h2 => by
+    simp only [inferBlock] at h1 h2
+    obtain ⟨_, e1, rfl⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨_, e2, rfl⟩ := Option.map_eq_some_iff.mp h2
+    simp only [ABlock.result?, inferC_ty b hΓ hΔ e1 e2]
+  | _, _, _, _, _, _, _, _, _, _, _, _, _, .bind ns hd k, _, _, hΓ, hΔ, h1, h2 => by
+    simp only [inferBlock] at h1 h2
     obtain ⟨a, e1, h1⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨b, e2, h2⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨_, f1, rfl⟩ := Option.map_eq_some_iff.mp h1
     obtain ⟨_, f2, rfl⟩ := Option.map_eq_some_iff.mp h2
-    simp only [ABindings.handlers, List.map_cons, inferC_ty hd hΓ hΔ e1 e2, inferBindings_ty bs hΓ hΔ f1 f2]
+    simp only [ABlock.result?, inferC_ty hd hΓ hΔ e1 e2,
+      inferBlock_ty k (by simp only [bind_fst, hΓ]) hΔ f1 f2]
 end
 
 end

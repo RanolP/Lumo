@@ -382,122 +382,122 @@ theorem thunkOf_wf : ∀ (a : VTy) {q : CTy}, a.thunkOf = some q → VWF m B a �
 mutual
 theorem Val.labels_labelAbort : ∀ (x : Val) (l y : Nat), y ∈ (x.labelAbort l).labels → y = l ∨ y ∈ x.labels
   | .var _, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
   | .tag _, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
   | .tuple vs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Vals.labels_labelAbort vs l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Vals.labels_labelAbort vs l y
     grind
   | .thunk b, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y
     grind
   | .roll _ _ w, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
     grind
   | .unroll w, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
     grind
   | .cap _ _ _, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
 theorem Vals.labels_labelAbort : ∀ (x : List Val) (l y : Nat), y ∈ Vals.labels (Vals.labelAbort l x) → y = l ∨ y ∈ Vals.labels x
   | [], l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
   | w :: ws, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y; have := Vals.labels_labelAbort ws l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y; have := Vals.labels_labelAbort ws l y
     grind
 theorem Comp.labels_labelAbort : ∀ (x : Comp) (l y : Nat), y ∈ (x.labelAbort l).labels → y = l ∨ y ∈ x.labels
   | .var _, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
   | .ret w, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
     grind
   | .letE c b, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort c l y; have := Comp.labels_labelAbort b l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort c l y; have := Comp.labels_labelAbort b l y
     grind
   | .force w, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
     grind
   | .fn _ _ _ b, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y
     grind
   | .app f ws ds, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort f l y; have := Vals.labels_labelAbort ws l y; have := Comps.labels_labelAbort ds l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort f l y; have := Vals.labels_labelAbort ws l y; have := Comps.labels_labelAbort ds l y
     grind
   | .global _ gs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Vals.labels_labelAbort gs l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Vals.labels_labelAbort gs l y
     grind
   | .bundle fs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Fields.labels_labelAbort fs l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Fields.labels_labelAbort fs l y
     grind
   | .bundleApp b _, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y
     grind
   | .matchE w bs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y; have := Cases.labels_labelAbort bs l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y; have := Cases.labels_labelAbort bs l y
     grind
   | .dup w b, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y; have := Comp.labels_labelAbort b l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y; have := Comp.labels_labelAbort b l y
     grind
   | .drop w, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
     grind
   | .handler _ _, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
-  | .withE bs b, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Bindings.labels_labelAbort bs l y; have := Comp.labels_labelAbort b l y
+  | .withE bs, l, y, hy => by
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Block.labels_labelAbort bs l y
     grind
   | .perform w _ ws, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y; have := Vals.labels_labelAbort ws l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y; have := Vals.labels_labelAbort ws l y
     grind
   | .abort w, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
     grind
   | .abortAt _ w, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Val.labels_labelAbort w l y
     grind
   | .frame _ _ cs b, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Clauses.labels_labelAbort cs l y; have := Comp.labels_labelAbort b l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Clauses.labels_labelAbort cs l y; have := Block.labels_labelAbort b l y
     grind
 theorem Comps.labels_labelAbort : ∀ (x : List Comp) (l y : Nat), y ∈ Comps.labels (Comps.labelAbort l x) → y = l ∨ y ∈ Comps.labels x
   | [], l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
   | c :: cs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort c l y; have := Comps.labels_labelAbort cs l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort c l y; have := Comps.labels_labelAbort cs l y
     grind
 theorem Fields.labels_labelAbort : ∀ (x : List (String × Comp)) (l y : Nat), y ∈ Fields.labels (Fields.labelAbort l x) → y = l ∨ y ∈ Fields.labels x
   | [], l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
   | (_, c) :: fs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort c l y; have := Fields.labels_labelAbort fs l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort c l y; have := Fields.labels_labelAbort fs l y
     grind
 theorem Cases.labels_labelAbort : ∀ (x : List (Pat × Comp)) (l y : Nat), y ∈ Cases.labels (Cases.labelAbort l x) → y = l ∨ y ∈ Cases.labels x
   | [], l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
   | (_, c) :: bs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort c l y; have := Cases.labels_labelAbort bs l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort c l y; have := Cases.labels_labelAbort bs l y
     grind
 theorem Clauses.labels_labelAbort : ∀ (x : List Clause) (l y : Nat), y ∈ Clauses.labels (Clauses.labelAbort l x) → y = l ∨ y ∈ Clauses.labels x
   | [], l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢
     grind
   | .mk _ _ _ b :: cs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y; have := Clauses.labels_labelAbort cs l y
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y; have := Clauses.labels_labelAbort cs l y
     grind
-theorem Bindings.labels_labelAbort : ∀ (x : List Binding) (l y : Nat), y ∈ Bindings.labels (Bindings.labelAbort l x) → y = l ∨ y ∈ Bindings.labels x
-  | [], l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢
+theorem Block.labels_labelAbort : ∀ (x : Block) (l y : Nat), y ∈ Block.labels (Block.labelAbort l x) → y = l ∨ y ∈ Block.labels x
+  | .body b, l, y, hy => by
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort b l y
     grind
-  | .mk _ h :: bs, l, y, hy => by
-    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Bindings.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort h l y; have := Bindings.labels_labelAbort bs l y
+  | .bind _ h bs, l, y, hy => by
+    simp only [Val.labelAbort, Vals.labelAbort, Comp.labelAbort, Comps.labelAbort, Fields.labelAbort, Cases.labelAbort, Clauses.labelAbort, Block.labelAbort, Val.labels, Vals.labels, Comp.labels, Comps.labels, Fields.labels, Cases.labels, Clauses.labels, Block.labels, List.mem_append, List.mem_cons] at hy ⊢; have := Comp.labels_labelAbort h l y; have := Block.labels_labelAbort bs l y
     grind
 end
 
@@ -589,7 +589,7 @@ theorem Widen.trans (h1 : Widen s a la q mq) (h2 : Widen s q mq r m) : Widen s a
 @[simp] theorem Comp.labelOpt_dup : Comp.labelOpt ab (.dup v b : Comp) = .dup (Val.labelOpt ab v) (Comp.labelOpt ab b) := by cases ab <;> rfl
 @[simp] theorem Comp.labelOpt_drop : Comp.labelOpt ab (.drop v : Comp) = .drop (Val.labelOpt ab v) := by cases ab <;> rfl
 @[simp] theorem Comp.labelOpt_handler : Comp.labelOpt ab (.handler r cs : Comp) = .handler r cs := by cases ab <;> rfl
-@[simp] theorem Comp.labelOpt_withE : Comp.labelOpt ab (.withE bs b : Comp) = .withE (Bindings.labelOpt ab bs) (Comp.labelOpt ab b) := by cases ab <;> rfl
+@[simp] theorem Comp.labelOpt_withE : Comp.labelOpt ab (.withE k : Comp) = .withE (Block.labelOpt ab k) := by cases ab <;> rfl
 @[simp] theorem Comp.labelOpt_perform : Comp.labelOpt ab (.perform v op vs : Comp) = .perform (Val.labelOpt ab v) op (Vals.labelOpt ab vs) := by cases ab <;> rfl
 @[simp] theorem Comp.labelOpt_abortAt : Comp.labelOpt ab (.abortAt k w : Comp) = .abortAt k (Val.labelOpt ab w) := by cases ab <;> rfl
 @[simp] theorem Comp.labelOpt_abort_none : Comp.labelOpt none (.abort w) = .abort w := rfl
@@ -602,12 +602,12 @@ theorem Widen.trans (h1 : Widen s a la q mq) (h2 : Widen s q mq r m) : Widen s a
 @[simp] theorem Fields.labelOpt_cons : Fields.labelOpt ab ((t, c) :: fs) = (t, Comp.labelOpt ab c) :: Fields.labelOpt ab fs := by cases ab <;> rfl
 @[simp] theorem Cases.labelOpt_nil : Cases.labelOpt ab [] = [] := by cases ab <;> rfl
 @[simp] theorem Cases.labelOpt_cons : Cases.labelOpt ab ((p, c) :: bs) = (p, Comp.labelOpt ab c) :: Cases.labelOpt ab bs := by cases ab <;> rfl
-@[simp] theorem Bindings.labelOpt_nil : Bindings.labelOpt ab [] = [] := by cases ab <;> rfl
-@[simp] theorem Bindings.labelOpt_cons : Bindings.labelOpt ab (.mk ns h :: bs) = .mk ns (Comp.labelOpt ab h) :: Bindings.labelOpt ab bs := by cases ab <;> rfl
-@[simp] theorem Bindings.names_labelOpt : Bindings.names (Bindings.labelOpt ab bs) = Bindings.names bs := by
+@[simp] theorem Block.labelOpt_body : Block.labelOpt ab (.body b) = .body (Comp.labelOpt ab b) := by cases ab <;> rfl
+@[simp] theorem Block.labelOpt_bind : Block.labelOpt ab (.bind ns h k) = .bind ns (Comp.labelOpt ab h) (Block.labelOpt ab k) := by cases ab <;> rfl
+@[simp] theorem Block.names_labelOpt : Block.names (Block.labelOpt ab k) = Block.names k := by
   cases ab
   · rfl
-  · exact Bindings.names_labelAbort _ _
+  · exact Block.names_labelAbort _ _
 theorem Comp.labels_labelOpt (h : y ∈ (Comp.labelOpt ab c).labels) : (∃ l, ab = some l ∧ y = l) ∨ y ∈ c.labels := by
   cases ab with
   | none => exact .inr h
@@ -618,6 +618,16 @@ theorem Comp.frameFree_labelOpt : FrameFree (Comp.labelOpt ab c) ↔ FrameFree c
   cases ab
   · rfl
   · exact Comp.frameFree_labelAbort _ _
+theorem Block.labels_labelOpt (h : y ∈ (Block.labelOpt ab k).labels) : (∃ l, ab = some l ∧ y = l) ∨ y ∈ k.labels := by
+  cases ab with
+  | none => exact .inr h
+  | some l => rcases Block.labels_labelAbort k l y h with h | h
+              · exact .inl ⟨l, rfl, h⟩
+              · exact .inr h
+theorem Block.frameFree_labelOpt : Block.FrameFree (Block.labelOpt ab k) ↔ Block.FrameFree k := by
+  cases ab
+  · rfl
+  · exact Block.frameFree_labelAbort _ _
 
 /-! The labels inference must avoid: every scope label of the context is in `L`. -/
 
@@ -1129,7 +1139,7 @@ theorem Widen.fn_res (h : Widen s (.fn fs' ts' rs' r') mq (.fn fs ts rs r) m) : 
 
 set_option hygiene false in
 macro "sublab" : term => `(fun x hx => hl x (by simp [Comp.labels, Val.labels, Vals.labels, Comps.labels,
-  Fields.labels, Cases.labels, Clauses.labels, Bindings.labels, hx]))
+  Fields.labels, Cases.labels, Clauses.labels, Block.labels, hx]))
 
 /-! Completeness, by recursion on the unannotated term. Inference runs on `c`, which may hold
 unlabelled aborts; the derivation types `c` with them renamed to the clause boundary `ab`. -/
@@ -1520,53 +1530,35 @@ theorem inferC_complete : ∀ {L ab s A Γ Δ es R M} (c : Comp), CompTy sig s A
     · cases hx
       exact ⟨‹_›, Widen.trans (.inr ⟨.handler hperm, .handler hw, .inl h1', hm⟩) hW⟩
     · cases hx
-  | L, ab, s, A, Γ, Δ, es, R, M, .withE bs b, h, ff, hC, hE, hl, hAb => by
+  | L, ab, s, A, Γ, Δ, es, R, M, .withE k, h, ff, hC, hE, hl, hAb => by
     simp only [Comp.labelOpt_withE] at h
     obtain ⟨q, mq, hh, hW⟩ := expose h
-    simp only [HeadTy, Bindings.names_labelOpt] at hh
-    obtain ⟨t, L', rfl, hwt, hnd, hbi, hms, hbody⟩ := hh
-    obtain ⟨abs, habs, hres, hokb⟩ := inferBindings_complete bs hbi hms ff.1 hC hE sublab hAb
+    simp only [HeadTy, Block.names_labelOpt] at hh
+    obtain ⟨t, L', rfl, hwt, hnd, hms, hbody⟩ := hh
     simp only [inferC]
-    generalize hgen : freshLabel (L ++ ctxTypeLabels Γ Δ ++ b.labels) = l
-    have hlf : l ∉ L ++ ctxTypeLabels Γ Δ ++ b.labels := hgen ▸ freshLabel_not_mem _
+    generalize hgen : freshLabel (L ++ ctxTypeLabels Γ Δ ++ k.labels) = l
+    have hlf : l ∉ L ++ ctxTypeLabels Γ Δ ++ k.labels := hgen ▸ freshLabel_not_mem _
     simp only [List.mem_append, not_or] at hlf
     have hlc := hC.fresh hE hlf.1.1 hlf.1.2
-    have hlb : l ∉ (Comp.labelOpt ab b).labels := fun hx => by
-      rcases Comp.labels_labelOpt hx with ⟨l', rfl, rfl⟩ | hx
+    have hlb : l ∉ (Block.labelOpt ab k).labels := fun hx => by
+      rcases Block.labels_labelOpt hx with ⟨l', rfl, rfl⟩ | hx
       · exact hlf.1.1 (hAb _ rfl)
       · exact hlf.2 hx
-    obtain ⟨l0, hl0⟩ := fresh_exists (L' ++ checkLabels s A Γ Δ es ++ (Comp.labelOpt ab b).labels)
+    obtain ⟨l0, hl0⟩ := fresh_exists (L' ++ checkLabels s A Γ Δ es ++ (Block.labelOpt ab k).labels)
     simp only [List.mem_append, not_or] at hl0
     have hl0s : l0 ∉ Scope.labels s := fun hx => hl0.1.2 (by simp [checkLabels, hx])
-    have hd := with_transport (l := l) hsig hst hwt hms (hbody l0 hl0.1.1 hl0s) (Comp.frameFree_labelOpt.mpr ff.2)
+    have hd := block_transport (l := l) hsig hst hwt hms (hbody l0 hl0.1.1 hl0s) (Block.frameFree_labelOpt.mpr ff)
       (by simp [hl0.1.2, hl0.2]) (by simp [hlc, hlb])
-    obtain ⟨a, ha, hoka, hwa⟩ := inferC_complete (L := l :: L) b hd ff.2 (hC.withE l _) (hE.withE l _)
-      (fun x hx => .tail _ (hl x (by simp [Comp.labels, hx]))) (fun l' h' => .tail _ (hAb l' h'))
-    have hreg := okC_reg hsig hst hoka
-    have hms' : mq <:+ capScope l (Bindings.names bs) ++ s := hms.trans (List.suffix_append _ _)
-    have key : ∃ r, ((ABindings.handlers abs).findSome? fun h => h.ty.handlerResult?).orElse
-          (fun _ => a.ty.retOf) = some r ∧ SubV r t ∧ VWF mq [] r ∧ okBindings sig s A Γ Δ es r mq abs = true ∧
-          Widen (capScope l (Bindings.names bs) ++ s) a.ty a.loc (.ret r) mq := by
-      rcases hfs : (ABindings.handlers abs).findSome? (fun h => h.ty.handlerResult?) with _ | r0
-      · obtain ⟨t', hret, hsv, hwt', hwc', hm1, -⟩ := retOf_widen hwa hreg.1
-        have hnone := List.findSome?_eq_none_iff.mp hfs
-        exact ⟨t', by simp [hfs, hret], hsv, VWF.suffix hm1 hwt', hokb t' (VWF.suffix hm1 hwt') (.inl hnone),
-          hwc'.up hm1 hms' (.ret (VWF.suffix hm1 hwt'))⟩
-      · obtain ⟨x, hx, hxr⟩ := List.exists_of_findSome?_eq_some hfs
-        have : r0 = t := by
-          rcases hres x hx with h0 | h0 <;> rw [h0] at hxr
-          · cases hxr
-          · cases hxr; rfl
-        subst this
-        exact ⟨r0, by simp [hfs], .refl, hwt, hokb r0 hwt (.inr rfl), hwa⟩
-    obtain ⟨r, hr, hsr, hwr, hokbr, hwar⟩ := key
-    simp only [habs, ha, hr, Option.bind_some]
+    have hsub : ∀ x ∈ L, x ∈ l :: L := fun x hx => .tail _ hx
+    obtain ⟨ak, hak, -, r, hr, hsr, hwr, hokr⟩ := inferBlock_complete (L := l :: L) k hd hwt hms ff
+      (hC.mono hsub) (hE.mono hsub) (fun x hx => .tail _ (hl x (by simpa [Comp.labels] using hx)))
+      (fun l' h' => .tail _ (hAb l' h')) List.mem_cons_self
+    simp only [hak, hr, Option.bind_some]
     refine exists_pick hms ?_ fun m1 h1 _ hok1 => ⟨hok1, Widen.trans (.inr ⟨.ret hsr, .ret hwt, .inl h1, hms⟩) hW⟩
-    have heb := inferBindings_erase bs habs
-    have hea := inferC_erase b ha
-    simp only [okC, Bool.and_eq_true, decide_eq_true_eq, vwf_iff, Bool.not_eq_true', memb_eq_false, wideC_iff,
-      heb, hea, Bindings.names_labelOpt, List.mem_append, not_or]
-    exact ⟨⟨⟨⟨⟨⟨hwr, hnd⟩, hokbr⟩, hms⟩, hlc, hlb⟩, hoka⟩, hwar⟩
+    have hea := inferBlock_erase k hak
+    simp only [okC, Bool.and_eq_true, decide_eq_true_eq, vwf_iff, Bool.not_eq_true', memb_eq_false,
+      hea, Block.names_labelOpt, List.mem_append, not_or]
+    exact ⟨⟨⟨⟨hwr, hnd⟩, hms⟩, hlc, hlb⟩, hokr⟩
   | L, ab, s, A, Γ, Δ, es, R, M, .perform v op vs, h, ff, hC, hE, hl, hAb => by
     simp only [Comp.labelOpt_perform] at h
     obtain ⟨q, mq, hh, hW⟩ := expose h
@@ -1792,46 +1784,63 @@ theorem inferClauses_complete : ∀ {L s A Γ Δ es r} (cs : List Clause),
         · exact .inr (fun h2 => hm ⟨h1, h2⟩)
         · exact .inl h1
     · exact .inl hn
-theorem inferBindings_complete : ∀ {L ab s A Γ Δ es t m} (bs : List Binding),
-    BlockHandlersIndependent sig s A Γ Δ es t m (Bindings.labelOpt ab bs) → m <:+ s → Bindings.FrameFree bs →
-    Covers L s A Γ Δ → EffCovers L es → (∀ x ∈ Bindings.labels bs, x ∈ L) → (∀ l, ab = some l → l ∈ L) →
-    ∃ as, inferBindings sig L ab s A Γ Δ es bs = some as ∧
-      (∀ h ∈ ABindings.handlers as, h.ty.handlerResult? = none ∨ h.ty.handlerResult? = some t) ∧
-      ∀ r', VWF m [] r' → ((∀ h ∈ ABindings.handlers as, h.ty.handlerResult? = none) ∨ r' = t) →
-        okBindings sig s A Γ Δ es r' m as = true
-  | _, _, _, _, _, _, _, _, _, [], _, _, _, _, _, _, _ => ⟨[], rfl, by simp [ABindings.handlers], fun _ _ _ => rfl⟩
-  | L, ab, s, A, Γ, Δ, es, t, m, .mk ns hd :: bs, h, hms, ff, hC, hE, hl, hAb => by
-    simp only [Bindings.labelOpt_cons] at h
+/-- A typed block is inferred. Its inferred result is the first handler's, or the body's when
+every handler never returns; the block is accepted at that result and at the derived one. -/
+theorem inferBlock_complete : ∀ {L ab l s A Γ Δ es t m} (k : Block),
+    BlockTy sig [] s A Γ Δ es l t m (Block.labelOpt ab k) → VWF m [] t → m <:+ s → Block.FrameFree k →
+    Covers L s A Γ Δ → EffCovers L es → (∀ x ∈ k.labels, x ∈ L) → (∀ l', ab = some l' → l' ∈ L) → l ∈ L →
+    ∃ ak, inferBlock sig L ab l s A Γ Δ es k = some ak ∧ okBlock sig s A Γ Δ es l t m ak = true ∧
+      ∃ r, ak.result? = some r ∧ SubV r t ∧ VWF m [] r ∧ okBlock sig s A Γ Δ es l r m ak = true
+  | L, ab, l, s, A, Γ, Δ, es, t, m, .body b, h, hwt, hms, ff, hC, hE, hl, hAb, _ => by
+    simp only [Block.labelOpt_body] at h
     cases h with
-    | cons hh hmh hrest =>
+    | body hb =>
+      rw [List.nil_append] at hb
+      obtain ⟨a, ha, hok, hwa⟩ := inferC_complete b hb ff hC hE sublab hAb
+      have hreg := okC_reg hsig hst hok
+      obtain ⟨t', hret, hsv, hwt', hwc', hm1, -⟩ := retOf_widen hwa hreg.1
+      refine ⟨.body a, by simp [inferBlock, ha], ?_, t', by simp [ABlock.result?, hret], hsv,
+        VWF.suffix hm1 hwt', ?_⟩
+      · simp only [okBlock, Bool.and_eq_true, wideC_iff]; exact ⟨hok, hwa⟩
+      · simp only [okBlock, Bool.and_eq_true, wideC_iff]
+        exact ⟨hok, hwc'.up hm1 hms (.ret (VWF.suffix hm1 hwt'))⟩
+  | L, ab, l, s, A, Γ, Δ, es, t, m, .bind ns hd k, h, hwt, hms, ff, hC, hE, hl, hAb, hlL => by
+    simp only [Block.labelOpt_bind] at h
+    cases h with
+    | bind hh _ hfit hrest =>
+      rw [List.nil_append] at hh
       obtain ⟨a, ha, hok, hwa⟩ := inferC_complete hd hh ff.1 hC hE sublab hAb
-      obtain ⟨as, has, hres, hokb⟩ := inferBindings_complete bs hrest hms ff.2 hC hE sublab hAb
+      have hsub : ∀ x ∈ l :: L, x ∈ L := fun x hx => by
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact hlL
+        · exact hx
+      obtain ⟨ak, hak, hokt, r, hr, hsr, hwr, hokr⟩ := inferBlock_complete k hrest hwt
+        (hms.trans (List.suffix_append _ _)) ff.2 ((hC.withE l ns).mono hsub) ((hE.withE l ns).mono hsub)
+        sublab hAb hlL
+      have hreg := okC_reg hsig hst hok
+      have hbt := bindLoc_complete hwa hreg.1 hreg.2 hwt hms hfit
+      have okt : okBlock sig s A Γ Δ es l t m (.bind ns a ak) = true := by
+        simp only [okBlock, Bool.and_eq_true, wideC_iff, Bool.or_eq_true, decide_eq_true_eq]
+        exact ⟨⟨⟨hok, hbt.1⟩, hbt.2⟩, hokt⟩
+      refine ⟨.bind ns a ak, by simp [inferBlock, ha, hak], okt, ?_⟩
       have hsh := subC_shape hwa.sub
-      have hty : a.ty = .bot_c ∨ ∃ caps, a.ty = .handler t caps := by
-        cases hT : a.ty <;> rw [hT] at hsh
-        · obtain ⟨_, he, _⟩ := hsh; cases he
-        · obtain ⟨_, _, _, _, he, _⟩ := hsh; cases he
-        · obtain ⟨_, he, _⟩ := hsh; cases he
-        · obtain ⟨_, he, _⟩ := hsh; cases he; exact .inr ⟨_, rfl⟩
-        · exact .inl rfl
-      refine ⟨.mk ns a :: as, by simp [inferBindings, ha, has], ?_, ?_⟩
-      · intro x hx
-        simp only [ABindings.handlers, List.mem_cons] at hx
-        rcases hx with rfl | hx
-        · rcases hty with h | ⟨caps, h⟩ <;> simp [h, CTy.handlerResult?]
-        · exact hres x hx
-      · intro r' hr' hor
-        simp only [okBindings, Bool.and_eq_true, wideC_iff]
-        refine ⟨⟨hok, ?_⟩, hokb r' hr' ?_⟩
-        · rcases hor with hn | rfl
-          · have := hn a (by simp [ABindings.handlers])
-            rcases hty with h | ⟨caps, h⟩
-            · rw [h]; exact .inr ⟨.bot_c, .handler hr', .inr rfl, hms⟩
-            · rw [h] at this; simp [CTy.handlerResult?] at this
-          · exact hwa.up hmh hms (.handler hr')
-        · rcases hor with hn | rfl
-          · exact .inl fun x hx => hn x (by simp [ABindings.handlers, hx])
-          · exact .inr rfl
+      cases hT : a.ty with
+      | handler r0 caps =>
+        rw [hT] at hsh
+        obtain ⟨_, he, _⟩ := hsh
+        cases he
+        refine ⟨_, ?_, .refl, hwt, okt⟩
+        simp [ABlock.result?, hT, CTy.handlerResult?]
+      | bot_c =>
+        have hw0 : Widen s a.ty a.loc (.handler r (ns.map Prod.snd)) m := by
+          rw [hT]; exact .inr ⟨.bot_c, .handler hwr, .inr rfl, hms⟩
+        have hb := bindLoc_complete hw0 hreg.1 hreg.2 hwr hms (.inl (List.suffix_refl _))
+        refine ⟨r, by simp [ABlock.result?, hT, CTy.handlerResult?, hr], hsr, hwr, ?_⟩
+        simp only [okBlock, Bool.and_eq_true, wideC_iff, Bool.or_eq_true, decide_eq_true_eq]
+        exact ⟨⟨⟨hok, hb.1⟩, hb.2⟩, hokr⟩
+      | ret => rw [hT] at hsh; obtain ⟨_, he, _⟩ := hsh; cases he
+      | fn => rw [hT] at hsh; obtain ⟨_, _, _, _, he, _⟩ := hsh; cases he
+      | bundle => rw [hT] at hsh; obtain ⟨_, he, _⟩ := hsh; cases he
 end
 
 end

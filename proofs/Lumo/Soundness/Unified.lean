@@ -223,26 +223,28 @@ inductive Comp where
   | dup (value : Val) (body : Comp)
   | drop (value : Val)
   | handler (result : VTy) (clauses : List Clause)
-  | withE (bindings : List Binding) (body : Comp)
+  /- A block binds handlers in written order; each binding and the body see the
+  capabilities of the bindings before them (spec :298). -/
+  | withE (block : Block)
   | perform (cap : Val) (operation : String) (args : List Val)
   | abort (value : Val)
   | abortAt (boundary : Nat) (value : Val)
-  | frame (boundary : Nat) (names : List (String × String)) (clauses : List Clause) (body : Comp)
+  /- A running block: the boundary, the installed slots and clauses, and the rest of the
+  block (spec :373). -/
+  | frame (boundary : Nat) (names : List (String × String)) (clauses : List Clause) (block : Block)
   deriving Repr, BEq
 inductive Clause where
   | mk (cap op : String) (params : List VTy) (body : Comp)
   deriving Repr, BEq
-inductive Binding where
-  | mk (names : List (String × String)) (handler : Comp)
+inductive Block where
+  | body (body : Comp)
+  | bind (names : List (String × String)) (handler : Comp) (rest : Block)
   deriving Repr, BEq
 end
 
-def Binding.names : Binding → List (String × String)
-  | .mk ns _ => ns
-
-def Bindings.names : List Binding → List (String × String)
-  | [] => []
-  | b :: bs => b.names ++ Bindings.names bs
+def Block.names : Block → List (String × String)
+  | .body _ => []
+  | .bind ns _ k => ns ++ k.names
 
 def unrollValue : Val → Val
   | .roll _ _ v => v
@@ -274,12 +276,11 @@ def Comp.rename (ρv ρc : Nat → Nat) : Comp → Comp
   | .dup w b => .dup (w.rename ρv ρc) (b.rename (upRen 1 ρv) (upRen 0 ρc))
   | .drop w => .drop (w.rename ρv ρc)
   | .handler r cs => .handler r (Clauses.rename ρv ρc cs)
-  | .withE bs b => .withE (Bindings.rename ρv ρc bs)
-      (b.rename (upRen (Bindings.names bs).length ρv) (upRen 0 ρc))
+  | .withE k => .withE (k.rename ρv ρc)
   | .perform w op ws => .perform (w.rename ρv ρc) op (Vals.rename ρv ρc ws)
   | .abort w => .abort (w.rename ρv ρc)
   | .abortAt k w => .abortAt k (w.rename ρv ρc)
-  | .frame k ns cs b => .frame k ns (Clauses.rename ρv ρc cs) (b.rename ρv ρc)
+  | .frame l ns cs k => .frame l ns (Clauses.rename ρv ρc cs) (k.rename ρv ρc)
 def Comps.rename (ρv ρc : Nat → Nat) : List Comp → List Comp
   | [] => []
   | b :: bs => (b.rename ρv ρc) :: Comps.rename ρv ρc bs
@@ -293,9 +294,9 @@ def Clauses.rename (ρv ρc : Nat → Nat) : List Clause → List Clause
   | [] => []
   | .mk n op ts b :: cs =>
       .mk n op ts (b.rename (upRen ts.length ρv) (upRen 0 ρc)) :: Clauses.rename ρv ρc cs
-def Bindings.rename (ρv ρc : Nat → Nat) : List Binding → List Binding
-  | [] => []
-  | .mk ns b :: bs => .mk ns (b.rename ρv ρc) :: Bindings.rename ρv ρc bs
+def Block.rename (ρv ρc : Nat → Nat) : Block → Block
+  | .body b => .body (b.rename ρv ρc)
+  | .bind ns h k => .bind ns (h.rename ρv ρc) (k.rename (upRen ns.length ρv) (upRen 0 ρc))
 end
 
 
@@ -333,12 +334,11 @@ def Comp.subst (σv : Nat → Val) (σc : Nat → Comp) : Comp → Comp
   | .dup w b => .dup (w.subst σv σc) (b.subst (upVal 1 0 σv) (upComp 1 0 σc))
   | .drop w => .drop (w.subst σv σc)
   | .handler r cs => .handler r (Clauses.subst σv σc cs)
-  | .withE bs b => .withE (Bindings.subst σv σc bs)
-      (b.subst (upVal (Bindings.names bs).length 0 σv) (upComp (Bindings.names bs).length 0 σc))
+  | .withE k => .withE (k.subst σv σc)
   | .perform w op ws => .perform (w.subst σv σc) op (Vals.subst σv σc ws)
   | .abort w => .abort (w.subst σv σc)
   | .abortAt k w => .abortAt k (w.subst σv σc)
-  | .frame k ns cs b => .frame k ns (Clauses.subst σv σc cs) (b.subst σv σc)
+  | .frame l ns cs k => .frame l ns (Clauses.subst σv σc cs) (k.subst σv σc)
 def Comps.subst (σv : Nat → Val) (σc : Nat → Comp) : List Comp → List Comp
   | [] => []
   | b :: bs => (b.subst σv σc) :: Comps.subst σv σc bs
@@ -352,9 +352,9 @@ def Clauses.subst (σv : Nat → Val) (σc : Nat → Comp) : List Clause → Lis
   | [] => []
   | .mk n op ts b :: cs =>
       .mk n op ts (b.subst (upVal ts.length 0 σv) (upComp ts.length 0 σc)) :: Clauses.subst σv σc cs
-def Bindings.subst (σv : Nat → Val) (σc : Nat → Comp) : List Binding → List Binding
-  | [] => []
-  | .mk ns b :: bs => .mk ns (b.subst σv σc) :: Bindings.subst σv σc bs
+def Block.subst (σv : Nat → Val) (σc : Nat → Comp) : Block → Block
+  | .body b => .body (b.subst σv σc)
+  | .bind ns h k => .bind ns (h.subst σv σc) (k.subst (upVal ns.length 0 σv) (upComp ns.length 0 σc))
 end
 
 mutual
@@ -383,8 +383,7 @@ def Comp.labelAbort (l : Nat) : Comp → Comp
   | .dup w b => .dup (w.labelAbort l) (b.labelAbort l)
   | .drop w => .drop (w.labelAbort l)
   | .handler r cs => .handler r cs
-  | .withE bs b => .withE (Bindings.labelAbort l bs)
-      (b.labelAbort l)
+  | .withE k => .withE (k.labelAbort l)
   | .perform w op ws => .perform (w.labelAbort l) op (Vals.labelAbort l ws)
   | .abort w => .abortAt l (w.labelAbort l)
   | .abortAt k w => .abortAt k (w.labelAbort l)
@@ -402,9 +401,9 @@ def Clauses.labelAbort (l : Nat) : List Clause → List Clause
   | [] => []
   | .mk n op ts b :: cs =>
       .mk n op ts (b.labelAbort l) :: Clauses.labelAbort l cs
-def Bindings.labelAbort (l : Nat) : List Binding → List Binding
-  | [] => []
-  | .mk ns b :: bs => .mk ns (b.labelAbort l) :: Bindings.labelAbort l bs
+def Block.labelAbort (l : Nat) : Block → Block
+  | .body b => .body (b.labelAbort l)
+  | .bind ns h k => .bind ns (h.labelAbort l) (k.labelAbort l)
 end
 
 mutual
@@ -433,8 +432,7 @@ def Comp.specialize (refs : List CapRef) : Comp → Comp
   | .dup w b => .dup (w.specialize refs) (b.specialize refs)
   | .drop w => .drop (w.specialize refs)
   | .handler r cs => .handler (r.specialize refs) (Clauses.specialize refs cs)
-  | .withE bs b => .withE (Bindings.specialize refs bs)
-      (b.specialize refs)
+  | .withE k => .withE (k.specialize refs)
   | .perform w op ws => .perform (w.specialize refs) op (Vals.specialize refs ws)
   | .abort w => .abort (w.specialize refs)
   | .abortAt k w => .abortAt k (w.specialize refs)
@@ -452,9 +450,9 @@ def Clauses.specialize (refs : List CapRef) : List Clause → List Clause
   | [] => []
   | .mk n op ts b :: cs =>
       .mk n op (VTys.specialize refs ts) (b.specialize refs) :: Clauses.specialize refs cs
-def Bindings.specialize (refs : List CapRef) : List Binding → List Binding
-  | [] => []
-  | .mk ns b :: bs => .mk ns (b.specialize refs) :: Bindings.specialize refs bs
+def Block.specialize (refs : List CapRef) : Block → Block
+  | .body b => .body (b.specialize refs)
+  | .bind ns h k => .bind ns (h.specialize refs) (k.specialize refs)
 end
 
 def valueArgs (vs : List Val) (i : Nat) : Val :=
@@ -531,10 +529,10 @@ def Comp.labels : Comp → List Nat
   | .matchE v bs => v.labels ++ Cases.labels bs
   | .dup v b => v.labels ++ b.labels
   | .handler r cs => r.labels ++ Clauses.labels cs
-  | .withE bs b => Bindings.labels bs ++ b.labels
+  | .withE k => k.labels
   | .perform c _ vs => c.labels ++ Vals.labels vs
   | .abortAt l v => l :: v.labels
-  | .frame l _ cs b => l :: (Clauses.labels cs ++ b.labels)
+  | .frame l _ cs k => l :: (Clauses.labels cs ++ k.labels)
 def Comps.labels : List Comp → List Nat
   | [] => []
   | c :: cs => c.labels ++ Comps.labels cs
@@ -547,9 +545,9 @@ def Cases.labels : List (Pat × Comp) → List Nat
 def Clauses.labels : List Clause → List Nat
   | [] => []
   | .mk _ _ ts b :: cs => VTys.labels ts ++ b.labels ++ Clauses.labels cs
-def Bindings.labels : List Binding → List Nat
-  | [] => []
-  | .mk _ c :: bs => c.labels ++ Bindings.labels bs
+def Block.labels : Block → List Nat
+  | .body b => b.labels
+  | .bind _ h k => h.labels ++ k.labels
 end
 
 def Fresh (l : Nat) (c : Comp) : Prop := l ∉ c.labels
@@ -827,15 +825,11 @@ inductive CompTy (sig : Signature) :
   /- A handler at locality `m` captures the scope `m`, like a thunk (spec :63, :67). -/
   | handler : m <:+ s → VWF m [] r → caps.Nodup → ClausesTy sig m (AbortEnv.restrict A m) Γ Δ es r cs caps →
       CompTy sig s A Γ Δ es (.handler r cs) (.handler r caps) m
-  /- The block result returns out of the block's scope (spec :184). It may be a value a
-  handler clause aborts with, so it is at least as local as each handler (spec :186). -/
-  | withE (L : List Nat) : VWF m [] r → ((Bindings.names bs).map Prod.fst).Nodup →
-      BlockHandlersIndependent sig s A Γ Δ es r m bs → m <:+ s →
-      (∀ l, l ∉ L → l ∉ Scope.labels s →
-        CompTy sig (capScope l (Bindings.names bs) ++ s) A
-          ((capTypes l (Bindings.names bs)).map (·, capScope l (Bindings.names bs) ++ s) ++ Γ) Δ
-          (capRefs l (Bindings.names bs) ++ es) b (.ret r) m) →
-      CompTy sig s A Γ Δ es (.withE bs b) (.ret r) m
+  /- The block result returns out of the block's scope (spec :184). The block is checked
+  for every boundary name outside a finite set. -/
+  | withE (L : List Nat) : VWF m [] r → ((Block.names k).map Prod.fst).Nodup → m <:+ s →
+      (∀ l, l ∉ L → l ∉ Scope.labels s → BlockTy sig [] s A Γ Δ es l r m k) →
+      CompTy sig s A Γ Δ es (.withE k) (.ret r) m
   /- An abort does not return (spec :373). -/
   | abortAt : A.lookup l = some (r, mb) → Resource.abort l ∈ s → ValTy sig s A Γ Δ v r mv → mv <:+ mb →
       CompTy sig s A Γ Δ es (.abortAt l v) (.ret .bot_v) []
@@ -845,11 +839,12 @@ inductive CompTy (sig : Signature) :
       OperationAt sig ref.cap op o → ValsTy sig s A Γ Δ vs o.params mv →
       VWF (ResumptionScope s) [] o.result →
       CompTy sig s A Γ Δ es (.perform c op vs) (.ret o.result) m
-  | frame : l ∉ Scope.labels s → VWF m [] r → (ns.map Prod.fst).Nodup →
+  /- A running block keeps its abort boundary above the capabilities it has bound. -/
+  | frame : l ∉ Scope.labels s → VWF m [] r → ((ns ++ Block.names k).map Prod.fst).Nodup →
       FrameClausesTy sig s A Γ Δ (capRefs l ns ++ es) l r m cs ns → m <:+ s →
-      CompTy sig (Resource.abort l :: (capScope l ns ++ s)) ((l, (r, m)) :: A) Γ Δ
-        (capRefs l ns ++ es) b (.ret r) m →
-      CompTy sig s A Γ Δ es (.frame l ns cs b) (.ret r) m
+      BlockTy sig [.abort l] (capScope l ns ++ s) ((l, (r, m)) :: A) Γ Δ
+        (capRefs l ns ++ es) l r m k →
+      CompTy sig s A Γ Δ es (.frame l ns cs k) (.ret r) m
   | sub : CompTy sig s A Γ Δ es c r m → SubC r t → CWF m' [] t → m <:+ m' → m' <:+ s →
       CompTy sig s A Γ Δ es c t m'
   | effects : CompTy sig s A Γ Δ es c r m → Included es fs → CompTy sig s A Γ Δ fs c r m
@@ -910,15 +905,24 @@ inductive ClausesTy (sig : Signature) :
             (b.labelAbort l) (.ret o.result) (loc cap op)) →
       (Clauses.keys cs).Nodup →
       ClausesTy sig s A Γ Δ es r cs caps
-inductive BlockHandlersIndependent (sig : Signature) :
-    Scope → AbortEnv → ValueContext → ComputationContext → EffectSet → VTy → Scope →
-      List Binding → Prop where
-  | nil : BlockHandlersIndependent sig s A Γ Δ es r m []
-  | cons : CompTy sig s A Γ Δ es h (.handler r (ns.map Prod.snd)) mh → mh <:+ m →
-      BlockHandlersIndependent sig s A Γ Δ es r m bs →
-      BlockHandlersIndependent sig s A Γ Δ es r m (.mk ns h :: bs)
-/- An installed clause keeps the scope of the handler it came from, inside the block's
-result locality `m`. -/
+/- A block runs in the scope `top ++ s`: `s` holds the capabilities bound so far, and a
+running block keeps its abort boundary in `top`. Each handler binding is checked with the
+capabilities of the bindings before it (spec :298) and binds its names in a scope inside
+them; the handler captures no more than `s`. A clause abort ends the block with its value
+(spec :306), so the handler is outside the block result's locality `m`, or its result
+type is plain data, which is global (spec :180). -/
+inductive BlockTy (sig : Signature) :
+    Scope → Scope → AbortEnv → ValueContext → ComputationContext → EffectSet → Nat → VTy → Scope →
+      Block → Prop where
+  | body : CompTy sig (top ++ s) A Γ Δ es b (.ret r) m → BlockTy sig top s A Γ Δ es l r m (.body b)
+  | bind : CompTy sig (top ++ s) A Γ Δ es h (.handler r (ns.map Prod.snd)) mh → mh <:+ s →
+      (mh <:+ m ∨ r.plain = true) →
+      BlockTy sig top (capScope l ns ++ s) A ((capTypes l ns).map (·, capScope l ns ++ s) ++ Γ) Δ
+        (capRefs l ns ++ es) l r m k →
+      BlockTy sig top s A Γ Δ es l r m (.bind ns h k)
+/- An installed clause keeps the scope of the handler it came from. That scope lies in the
+block's capability chain below the clause's own slot, and is outside the block result's
+locality unless the result type is plain. -/
 inductive FrameClausesTy (sig : Signature) :
     Scope → AbortEnv → ValueContext → ComputationContext → EffectSet → Nat → VTy → Scope →
       List Clause → List (String × String) → Prop where
@@ -927,7 +931,9 @@ inductive FrameClausesTy (sig : Signature) :
         ∃ b, Clause.mk a op o.params b ∈ cs) →
       (∀ a op ts b, Clause.mk a op ts b ∈ cs →
         ∃ cap o, (a, cap) ∈ ns ∧ OperationAt sig cap op o ∧ ts = o.params) →
-      (∀ a op, scope a op <:+ m) → m <:+ s →
+      (∀ a op, scope a op <:+ capScope l ns ++ s) →
+      (∀ a cap op, (a, cap) ∈ ns → Resource.capability (.local l a cap) ∉ scope a op) →
+      (∀ a op, scope a op <:+ m ∨ r.plain = true) → m <:+ s →
       (∀ a op, loc a op <:+ scope a op) →
       (∀ a cap op o b, (a, cap) ∈ ns → OperationAt sig cap op o →
         Clause.mk a op o.params b ∈ cs →
@@ -946,10 +952,9 @@ def install (l : Nat) (ns : List (String × String)) : List Clause → List Clau
   | [] => []
   | c :: cs => installClause l ns c ++ install l ns cs
 
-inductive Ready (l : Nat) : List Binding → List Clause → Prop where
-  | nil : Ready l [] []
-  | cons : Ready l bs rest →
-      Ready l (.mk ns (.handler r cs) :: bs) (install l ns cs ++ rest)
+/- A block whose first binding is done takes the capability values of its names. -/
+def Block.instantiate (k : Block) (vs : List Val) : Block :=
+  k.subst (valueArgs vs) (compArgs [])
 
 inductive Terminal : Comp → Prop where
   | ret : Terminal (.ret v)
@@ -971,40 +976,43 @@ inductive ValuesEval : List Val → List Val → Prop where
   | cons : ValueEval v w → ValuesEval vs ws → ValuesEval (v :: vs) (w :: ws)
 end
 
+/- The active part of a running block: its first pending binding, or its body once every
+handler is installed (spec :373). -/
+inductive Spot where
+  | body
+  | bind (names : List (String × String)) (rest : Block)
+
+def Spot.fill : Spot → Comp → Block
+  | .body, c => .body c
+  | .bind ns k, c => .bind ns c k
+
 /- Outer operations can cross inner frames on the active evaluation spine. -/
 inductive Context where
   | hole
   | letE (inner : Context) (body : Comp)
   | app (inner : Context) (values : List Val) (computations : List Comp)
   | bundleApp (inner : Context) (tag : String)
-  | frame (boundary : Nat) (names : List (String × String)) (clauses : List Clause) (inner : Context)
-  | binding (done : List Binding) (names : List (String × String))
-      (inner : Context) (rest : List Binding) (body : Comp)
+  | frame (boundary : Nat) (names : List (String × String)) (clauses : List Clause) (spot : Spot)
+      (inner : Context)
 
 def Context.plug : Context → Comp → Comp
   | .hole, c => c
   | .letE e b, c => .letE (e.plug c) b
   | .app e vs cs, c => .app (e.plug c) vs cs
   | .bundleApp e t, c => .bundleApp (e.plug c) t
-  | .frame l ns cs e, c => .frame l ns cs (e.plug c)
-  | .binding done ns e rest b, c => .withE (done ++ (.mk ns (e.plug c) :: rest)) b
-
-def HandlersDone (bs : List Binding) : Prop :=
-  ∀ b ∈ bs, ∃ ns r cs, b = .mk ns (.handler r cs)
+  | .frame l ns cs k e, c => .frame l ns cs (k.fill (e.plug c))
 
 inductive Active : Context → Prop where
   | hole : Active .hole
   | letE : Active e → Active (.letE e b)
   | app : Active e → Active (.app e vs cs)
   | bundleApp : Active e → Active (.bundleApp e t)
-  | frame : Active e → Active (.frame l ns cs e)
-  | binding : HandlersDone done → Active e → Active (.binding done ns e rest b)
+  | frame : Active e → Active (.frame l ns cs k e)
 
 def Context.scope (s : Scope) : Context → Scope
   | .hole => s
   | .letE e _ | .app e _ _ | .bundleApp e _ => e.scope s
-  | .frame l ns _ e => e.scope (Resource.abort l :: (capScope l ns ++ s))
-  | .binding _ _ e _ _ => e.scope s
+  | .frame l ns _ _ e => e.scope (Resource.abort l :: (capScope l ns ++ s))
 
 inductive CapValues : List Val → EffectSet → Prop where
   | nil : CapValues [] []
@@ -1031,16 +1039,20 @@ inductive Step (p : Program) : Scope → List Nat → Comp → Comp → Prop whe
   | drop : Step p s allocated (.drop v) (.ret (.tuple []))
   | forceValue : ValueEval v w → v ≠ w → Step p s allocated (.force v) (.force w)
   | matchValue : ValueEval v w → v ≠ w → Step p s allocated (.matchE v bs) (.matchE w bs)
-  | destructure : l ∉ allocated → l ∉ Scope.labels s → Fresh l (.withE bs b) → Ready l bs cs →
-      Step p s allocated (.withE bs b)
-        (.frame l (Bindings.names bs) cs (instantiate b (capValues l (Bindings.names bs)) []))
+  /- A block run makes its boundary first, with nothing installed (spec :373). -/
+  | destructure : l ∉ allocated → l ∉ Scope.labels s → Fresh l (.withE k) →
+      Step p s allocated (.withE k) (.frame l [] [] k)
+  /- A binding that reached its handler installs it at the block's boundary; the rest of the
+  block takes the capability values of its names (spec :373). -/
+  | install : Step p s allocated (.frame l ns cs (.bind ns' (.handler r cs') k))
+      (.frame l (ns' ++ ns) (install l ns' cs' ++ cs) (k.instantiate (capValues l ns')))
   | perform : Active e → Clause.mk a op ts b ∈ cs → vs.length = ts.length →
-      Step p s allocated (.frame l ns cs (e.plug (.perform (.cap l a cap) op vs)))
-        (.frame l ns cs (e.plug (instantiate b vs [])))
+      Step p s allocated (.frame l ns cs (Spot.fill sp (e.plug (.perform (.cap l a cap) op vs))))
+        (.frame l ns cs (Spot.fill sp (e.plug (instantiate b vs []))))
   | performValue : ValueEval v w → v ≠ w →
       Step p s allocated (.perform v op vs) (.perform w op vs)
-  | withReturn : Step p s allocated (.frame l ns cs (.ret v)) (.ret v)
-  | abort : Active e → Step p s allocated (.frame l ns cs (e.plug (.abortAt l v))) (.ret v)
+  | withReturn : Step p s allocated (.frame l ns cs (.body (.ret v))) (.ret v)
+  | abort : Active e → Step p s allocated (.frame l ns cs (Spot.fill sp (e.plug (.abortAt l v)))) (.ret v)
   | context : Active e → Step p (e.scope s) ((e.plug c).labels ++ allocated) c c' →
       Step p s allocated (e.plug c) (e.plug c')
 

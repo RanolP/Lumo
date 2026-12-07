@@ -65,7 +65,12 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
    - B (다음): 주석 없는 `Comp`에서 추론. 주 타입(principal type)이 필요하다. 주 타입이 없는 경우(예: 서로 다른 handler 타입의 match 분기)가 나오면 명세를 바꾸기 전에 사용자에게 한국어로 묻는다.
 2. `UnifiedChecks.lean`에 혼합 프로그램 검사: 재귀 리스트 타입, Log capability를 값 인자로 받아 `unroll xs`로 match하는 최상위 재귀 fn, Exc 절이 abort하는 `with` 블록 안에서 실행한다. 타입과 `FrameFree`를 증명한다.
 3. (완료) `README.md`의 3단계 절.
-4. `with` 블록 handler 규칙을 새 명세에 맞춘다. 명세 :298과 구조 분해 규칙(:371 부근)은 이제 "handler 바인딩을 적은 순서대로 실행하고, handler 식은 같은 블록에서 앞에 적은 handler 바인딩이 묶은 capability만 쓴다"이다. Lean의 `BlockHandlersIndependent`는 아직 "블록 capability를 전혀 못 쓴다"로 더 좁다. 경계 `ℓ`을 먼저 만들고, 앞의 handler가 설치된 부분 `with_ℓ` 프레임 안에서 다음 handler 식을 축약하도록 넓힌다.
+4. (완료, 2026-12-07) `with` 블록 handler 규칙을 명세 :300/:373에 맞췄다. 블록은 telescope `Block := body c | bind ns h k`다.
+   - 타이핑 `BlockTy`: 각 handler 식은 앞 바인딩의 capability가 든 scope에서 검사하고, handler의 locality는 블록 scope `s` 안이며, 블록 결과 locality 밖이거나 결과 타입이 plain이어야 한다(절의 abort가 결과를 들고 경계를 넘으므로, :306/:180).
+   - 실행: `destructure`가 경계를 먼저 만들고(`with k ⟶ with_ℓ [] k`), `install`이 handler 식이 된 첫 바인딩을 `ℓ`에 설치하며 뒤 바인딩과 본문에 `cap ℓ.a`를 대입한다. 대기 중인 바인딩 식은 부분 프레임 안에서 축약된다(`Spot`, `Context.frame`).
+   - `FrameClausesTy`: 설치된 절은 원래 handler의 scope를 지니며, 그 scope는 블록 capability 사슬에서 자기 slot 아래에 있다.
+   - remap은 capability 레이블과 abort 레이블을 따로 옮긴다(`RemapOK g cl f`). 설치 때 절 본문은 abort 레이블만 바꾼다(`abortSwap_remapOK`).
+   - 검사기 `ABlock`/`okBlock`, 추론 `inferBlock`. 바인딩 locality는 주석하지 않고 `bindLoc`(handler의 locality, `bot_c`면 블록 결과 locality)로 계산한다. 예제 `chainedBody`: trace handler가 앞 바인딩의 `log`를 perform한다(`chained_accepted`, 순서를 바꾸면 `chained_early_rejected`).
 
 ## 완료: locality를 타입에서 분리 (브랜치 `locality-axis`, 2026-12-06 사용자 결정, 2026-12-07 완료)
 

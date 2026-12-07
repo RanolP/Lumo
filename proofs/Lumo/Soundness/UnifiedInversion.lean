@@ -192,13 +192,9 @@ def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ 
   | .drop v, r, m => ∃ t mv, r = .ret (.tuple []) ∧ m = [] ∧ ValTy sig s A Γ Δ v t mv
   | .handler t cs, r, m => ∃ caps, r = .handler t caps ∧ m <:+ s ∧ VWF m [] t ∧ caps.Nodup ∧
       ClausesTy sig m (AbortEnv.restrict A m) Γ Δ es t cs caps
-  | .withE bs b, r, m => ∃ (t : VTy) (L : List Nat), r = .ret t ∧ VWF m [] t ∧
-      ((Bindings.names bs).map Prod.fst).Nodup ∧
-      BlockHandlersIndependent sig s A Γ Δ es t m bs ∧ m <:+ s ∧
-      (∀ l, l ∉ L → l ∉ Scope.labels s →
-        CompTy sig (capScope l (Bindings.names bs) ++ s) A
-          ((capTypes l (Bindings.names bs)).map (·, capScope l (Bindings.names bs) ++ s) ++ Γ) Δ
-          (capRefs l (Bindings.names bs) ++ es) b (.ret t) m)
+  | .withE k, r, m => ∃ (t : VTy) (L : List Nat), r = .ret t ∧ VWF m [] t ∧
+      ((Block.names k).map Prod.fst).Nodup ∧ m <:+ s ∧
+      (∀ l, l ∉ L → l ∉ Scope.labels s → BlockTy sig [] s A Γ Δ es l t m k)
   | .perform c op vs, r, m => (∃ ref o mv, r = .ret o.result ∧ ValTy sig s A Γ Δ c (.cap ref) m ∧
       OperationAt sig ref.cap op o ∧ ValsTy sig s A Γ Δ vs o.params mv ∧
       VWF (ResumptionScope s) [] o.result) ∨
@@ -206,11 +202,10 @@ def HeadTy (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ 
   | .abort _, _, _ => False
   | .abortAt l v, q, m => ∃ r mb mv, q = .ret .bot_v ∧ m = [] ∧ A.lookup l = some (r, mb) ∧
       Resource.abort l ∈ s ∧ ValTy sig s A Γ Δ v r mv ∧ mv <:+ mb
-  | .frame l ns cs b, q, m => ∃ r, q = .ret r ∧ l ∉ Scope.labels s ∧ VWF m [] r ∧
-      (ns.map Prod.fst).Nodup ∧ FrameClausesTy sig s A Γ Δ (capRefs l ns ++ es) l r m cs ns ∧
+  | .frame l ns cs k, q, m => ∃ r, q = .ret r ∧ l ∉ Scope.labels s ∧ VWF m [] r ∧
+      ((ns ++ Block.names k).map Prod.fst).Nodup ∧ FrameClausesTy sig s A Γ Δ (capRefs l ns ++ es) l r m cs ns ∧
       m <:+ s ∧
-      CompTy sig (Resource.abort l :: (capScope l ns ++ s)) ((l, (r, m)) :: A) Γ Δ
-        (capRefs l ns ++ es) b (.ret r) m
+      BlockTy sig [.abort l] (capScope l ns ++ s) ((l, (r, m)) :: A) Γ Δ (capRefs l ns ++ es) l r m k
 
 theorem ClausesTy.effects (h : ClausesTy sig s A Γ Δ es r cs caps) (he : Included es fs) :
     ClausesTy sig s A Γ Δ fs r cs caps := by
@@ -218,17 +213,17 @@ theorem ClausesTy.effects (h : ClausesTy sig s A Γ Δ es r cs caps) (he : Inclu
   | mk L loc d sd cp hl bd k =>
     exact .mk L loc d sd cp hl (fun cap op o b hc ho hm l hl hs => .effects (bd cap op o b hc ho hm l hl hs) he) k
 
-theorem BlockHandlersIndependent.effects (h : BlockHandlersIndependent sig s A Γ Δ es r m bs)
-    (he : Included es fs) : BlockHandlersIndependent sig s A Γ Δ fs r m bs := by
-  induction bs with
-  | nil => cases h; exact .nil
-  | cons b bs ih => cases h with | cons hh hm hb => exact .cons (.effects hh he) hm (ih hb)
+theorem BlockTy.effects {k : Block} : BlockTy sig top s A Γ Δ es l r m k →
+    Included es fs → BlockTy sig top s A Γ Δ fs l r m k
+  | .body hb, he => .body (.effects hb he)
+  | .bind hh hm hfit hb, he => .bind (.effects hh he) hm hfit (BlockTy.effects hb (Included.append_left' he _))
+termination_by sizeOf k
 
 theorem FrameClausesTy.effects (h : FrameClausesTy sig s A Γ Δ es l r m cs ns) (he : Included es fs) :
     FrameClausesTy sig s A Γ Δ fs l r m cs ns := by
   cases h with
-  | intro sc loc cp sd hsc hms hl bd k =>
-    exact .intro sc loc cp sd hsc hms hl (fun a cap op o b hn ho hm => .effects (bd a cap op o b hn ho hm) he) k
+  | intro sc loc cp sd hsc hfr hfit hms hl bd k =>
+    exact .intro sc loc cp sd hsc hfr hfit hms hl (fun a cap op o b hn ho hm => .effects (bd a cap op o b hn ho hm) he) k
 
 theorem FieldsTy.effects {fs0 : List (String × Comp)} (h : FieldsTy sig s A Γ Δ es fs0 ts m)
     (he : Included es fs) : FieldsTy sig s A Γ Δ fs fs0 ts m := by
@@ -266,17 +261,16 @@ theorem head_effects (h : HeadTy sig s A Γ Δ es c r m) (he : Included es fs) :
   | handler t cs =>
     obtain ⟨caps, rfl, hms, hw, hn, hc⟩ := h
     exact ⟨caps, rfl, hms, hw, hn, hc.effects he⟩
-  | withE bs b =>
-    obtain ⟨t, L, rfl, hw, hn, hh, hms, hb⟩ := h
-    exact ⟨t, L, rfl, hw, hn, hh.effects he, hms,
-      fun l hl hs => .effects (hb l hl hs) (Included.append_left' he _)⟩
+  | withE k =>
+    obtain ⟨t, L, rfl, hw, hn, hms, hb⟩ := h
+    exact ⟨t, L, rfl, hw, hn, hms, fun l hl hs => (hb l hl hs).effects he⟩
   | perform => simpa only [HeadTy] using h
   | abort => simp only [HeadTy] at h
   | abortAt => simpa only [HeadTy] using h
   | frame l ns cs b =>
     obtain ⟨r, rfl, hf, hw, hn, hc, hms, hb⟩ := h
     exact ⟨r, rfl, hf, hw, hn, hc.effects (Included.append_left' he _), hms,
-      .effects hb (Included.append_left' he _)⟩
+      hb.effects (Included.append_left' he _)⟩
 
 def Exposed (sig : Signature) (s : Scope) (A : AbortEnv) (Γ : ValueContext) (Δ : ComputationContext)
     (es : EffectSet) (c : Comp) (r : CTy) (m : Scope) : Prop :=
@@ -309,8 +303,8 @@ theorem expose (h : CompTy sig s A Γ Δ es c r m) : Exposed sig s A Γ Δ es c 
     intro m s r caps A Γ Δ es cs hms hw hn hc _
     exact ⟨_, _, ⟨_, rfl, hms, hw, hn, hc⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cwith =>
-    intro m r bs s A Γ Δ es b L hw hn hh hms hb _ _
-    exact ⟨_, _, ⟨_, _, rfl, hw, hn, hh, hms, hb⟩, .inl ⟨rfl, .inl rfl⟩⟩
+    intro m r k s A Γ Δ es L hw hn hms hb _
+    exact ⟨_, _, ⟨_, _, rfl, hw, hn, hms, hb⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cabort =>
     intros; exact ⟨_, _, ⟨_, _, _, rfl, rfl, by assumption, by assumption, by assumption, by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cperform =>
@@ -323,7 +317,7 @@ theorem expose (h : CompTy sig s A Γ Δ es c r m) : Exposed sig s A Γ Δ es c 
     exact ⟨_, _, .inr ⟨rfl, rfl, _, _, _, rfl, by assumption, by assumption, by assumption, by assumption,
       by assumption⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case cframe =>
-    intro l s m r ns es A Γ Δ cs b hl hw hn hc hms hb _ _
+    intro s l m r ns k A Γ Δ es cs hl hw hn hc hms hb _ _
     exact ⟨_, _, ⟨_, rfl, hl, hw, hn, hc, hms, hb⟩, .inl ⟨rfl, .inl rfl⟩⟩
   case csub =>
     intros; rename_i hs hw hmm hm' ih

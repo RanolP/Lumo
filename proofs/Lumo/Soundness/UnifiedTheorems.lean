@@ -13,18 +13,18 @@ macro "comp_rec " m1:term:max m2:term:max h:term:max : tactic => `(tactic|
   refine CompTy.rec (motive_1 := $m1) (motive_2 := $m2)
     (motive_3 := fun _ _ _ _ _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ _ _ _ => True)
     (motive_5 := fun _ _ _ _ _ _ _ _ _ => True) (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm $h)
+    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bbody ?bbind ?frm $h)
 
 set_option hygiene false in
 macro "val_rec " m1:term:max m2:term:max h:term:max : tactic => `(tactic|
   refine ValTy.rec (motive_1 := $m1) (motive_2 := $m2)
     (motive_3 := fun _ _ _ _ _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ _ _ _ => True)
     (motive_5 := fun _ _ _ _ _ _ _ _ _ => True) (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm $h)
+    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bbody ?bbind ?frm $h)
 
 theorem included_nil {α : Type} {xs : List α} (h : Included xs []) : xs = [] :=
   List.eq_nil_iff_forall_not_mem.mpr fun x hx => List.not_mem_nil (h x hx)
@@ -48,7 +48,7 @@ theorem locality_suffix :
       (motive_3 := fun s _ _ _ _ _ m _ => m <:+ s) (motive_4 := fun s _ _ _ _ _ m _ => m <:+ s)
       (motive_5 := fun s _ _ _ _ _ _ m _ => m <:+ s)
       (motive_6 := fun s _ _ _ _ _ _ _ _ m _ => m <:+ s)
-      (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
+      (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
       (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
     all_goals intros
     all_goals first | trivial | assumption | exact List.nil_suffix | skip
@@ -58,7 +58,7 @@ theorem locality_suffix :
       (motive_3 := fun s _ _ _ _ _ m _ => m <:+ s) (motive_4 := fun s _ _ _ _ _ m _ => m <:+ s)
       (motive_5 := fun s _ _ _ _ _ _ m _ => m <:+ s)
       (motive_6 := fun s _ _ _ _ _ _ _ _ m _ => m <:+ s)
-      (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
+      (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
       (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
     all_goals intros
     all_goals first | trivial | assumption | exact List.nil_suffix | skip
@@ -70,7 +70,7 @@ theorem ValsTy.locality (h : ValsTy sig s A Γ Δ vs ts m) : m <:+ s := by
     (motive_3 := fun s _ _ _ _ _ m _ => m <:+ s) (motive_4 := fun s _ _ _ _ _ m _ => m <:+ s)
     (motive_5 := fun s _ _ _ _ _ _ m _ => m <:+ s)
     (motive_6 := fun s _ _ _ _ _ _ _ _ m _ => m <:+ s)
-    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
@@ -142,7 +142,7 @@ theorem ValTy.regular (h : ValTy sig s A Γ Δ v t m) : VWF m [] t := by
     (motive_3 := fun _ _ _ _ _ ts m _ => VWFs m [] ts)
     (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
     (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
+    (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?nil ?cons ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   all_goals intros
   all_goals try trivial
@@ -174,11 +174,11 @@ theorem CompTy.regular (hsig : sig.WellFormed) (h : CompTy sig s A Γ Δ es c r 
     (motive_3 := fun _ _ _ _ _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ _ _ _ => True)
     (motive_5 := fun _ _ _ _ _ fs ts m _ => TypeFieldsWF m [] ts ∧ fs.map Prod.fst = ts.map Prod.fst)
     (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal
     ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot ?vsnil
-    ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm h
+    ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bbody ?bbind ?frm h
   all_goals intros
   all_goals try trivial
   all_goals try assumption
@@ -189,7 +189,8 @@ theorem CompTy.regular (hsig : sig.WellFormed) (h : CompTy sig s A Γ Δ es c r 
   case cbapp => rename_i hm ih; cases ih with | bundle h _ => exact h.mem hm
   case cdrop => exact .ret (.tuple .nil)
   case chandler => rename_i hw _ _ _; exact .handler hw
-  case cwith => rename_i hw _ _ _ _ _ _; exact .ret hw
+  case cwith => rename_i hw _ _ _ _; exact .ret hw
+  case cframe => rename_i hw _ _ _ _ _ _; exact .ret hw
   case cabort => exact .ret .bot_v
   case cperform =>
     rename_i ho _ _ _ _
@@ -330,9 +331,9 @@ theorem ValTy.global (h : ValTy sig s A Γ Δ v t m) (hp : t.plain = true) :
     (motive_3 := fun _ _ Γ Δ vs ts _ _ => VTys.plain ts = true → ValsTy sig [] [] Γ Δ vs ts [])
     (motive_4 := fun _ _ _ _ _ _ _ _ => True)
     (motive_5 := fun _ _ _ _ _ _ _ _ _ => True) (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_7 := fun _ _ _ _ _ _ _ _ _ => True) (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
     (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bnil ?bcons ?frm h hp
+    ?vvar ?vtag ?vcap ?vtuple ?vthunk ?vroll ?vunroll ?vsub ?vplain ?cvar ?cret ?clet ?cforce ?cfn ?capp ?cglobal ?cbundle ?cbapp ?cmatch ?cdup ?cdrop ?chandler ?cwith ?cabort ?cperform ?cframe ?csub ?ceff ?cplain ?cpbot ?cgbot ?cbot ?vsnil ?vscons ?csnil ?cscons ?fnil ?fcons ?knil ?kcons ?clmk ?bbody ?bbind ?frm h hp
   case vvar =>
     intros; rename_i hi _ hw hp
     exact .plainVar hi hp (VWF.plain hw hp)

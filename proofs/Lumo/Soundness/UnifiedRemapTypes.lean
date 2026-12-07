@@ -42,6 +42,13 @@ def TypeFields.remap (g : CapRef → CapRef) : List (String × CTy) → List (St
   | (t, r) :: fs => (t, r.remap g) :: TypeFields.remap g fs
 end
 
+/- A capability value follows its reference: its boundary moves with `g`, independently of
+how abort boundaries move. -/
+def capLabel (g : CapRef → CapRef) (k : Nat) (a c : String) : Nat :=
+  match g (.local k a c) with
+  | .local k' _ _ => k'
+  | .parameter _ _ => k
+
 mutual
 def Val.remap (g : CapRef → CapRef) (f : Nat → Nat) : Val → Val
   | .var i => .var i
@@ -50,7 +57,7 @@ def Val.remap (g : CapRef → CapRef) (f : Nat → Nat) : Val → Val
   | .thunk b => .thunk (b.remap g f)
   | .roll x t w => .roll x (t.remap g) (w.remap g f)
   | .unroll w => .unroll (w.remap g f)
-  | .cap k n t => .cap (f k) n t
+  | .cap k n t => .cap (capLabel g k n t) n t
 def Vals.remap (g : CapRef → CapRef) (f : Nat → Nat) : List Val → List Val
   | [] => []
   | w :: ws => w.remap g f :: Vals.remap g f ws
@@ -68,7 +75,7 @@ def Comp.remap (g : CapRef → CapRef) (f : Nat → Nat) : Comp → Comp
   | .dup w b => .dup (w.remap g f) (b.remap g f)
   | .drop w => .drop (w.remap g f)
   | .handler r cs => .handler (r.remap g) (Clauses.remap g f cs)
-  | .withE bs b => .withE (Bindings.remap g f bs) (b.remap g f)
+  | .withE k => .withE (k.remap g f)
   | .perform w op ws => .perform (w.remap g f) op (Vals.remap g f ws)
   | .abort w => .abort (w.remap g f)
   | .abortAt k w => .abortAt (f k) (w.remap g f)
@@ -85,9 +92,9 @@ def Cases.remap (g : CapRef → CapRef) (f : Nat → Nat) : List (Pat × Comp) �
 def Clauses.remap (g : CapRef → CapRef) (f : Nat → Nat) : List Clause → List Clause
   | [] => []
   | .mk n op ts b :: cs => .mk n op (VTys.remap g ts) (b.remap g f) :: Clauses.remap g f cs
-def Bindings.remap (g : CapRef → CapRef) (f : Nat → Nat) : List Binding → List Binding
-  | [] => []
-  | .mk ns b :: bs => .mk ns (b.remap g f) :: Bindings.remap g f bs
+def Block.remap (g : CapRef → CapRef) (f : Nat → Nat) : Block → Block
+  | .body b => .body (b.remap g f)
+  | .bind ns h k => .bind ns (h.remap g f) (k.remap g f)
 end
 
 def AbortEnv.remap (g : CapRef → CapRef) (f : Nat → Nat) (A : AbortEnv) : AbortEnv :=
@@ -100,11 +107,45 @@ def ComputationContext.remap (g : CapRef → CapRef) (f : Nat → Nat) (Δ : Com
 def ValueContext.remap (g : CapRef → CapRef) (f : Nat → Nat) (Γ : ValueContext) : ValueContext :=
   Γ.map fun e => (e.1.remap g, Scope.remap g f e.2)
 
-/- The conditions a resource map needs for typing to follow it. -/
-structure RemapOK (g : CapRef → CapRef) (f : Nat → Nat) : Prop where
-  loc : ∀ l a c, g (.local l a c) = .local (f l) a c
+/- The conditions a resource map needs for typing to follow it. Capability boundaries move
+by `cl` and abort boundaries by `f`; each fresh boundary of the image comes from a fresh
+boundary of the source. -/
+structure RemapOK (g : CapRef → CapRef) (cl f : Nat → Nat) : Prop where
+  loc : ∀ l a c, g (.local l a c) = .local (cl l) a c
   inj : ∀ a b, f a = f b → a = b
-  fresh : ∀ L : List Nat, ∃ L' : List Nat, ∀ l, l ∉ L' → ∃ l0, f l0 = l ∧ l0 ∉ L
+  chooseAbort : ∀ L : List Nat, ∃ L' : List Nat, ∀ l, l ∉ L' → ∀ s : Scope,
+    l ∉ Scope.labels (Scope.remap g f s) → ∃ l0, f l0 = l ∧ l0 ∉ L ∧ l0 ∉ Scope.labels s
+  chooseCap : ∀ L : List Nat, ∃ L' : List Nat, ∀ l, l ∉ L' → ∀ s : Scope,
+    l ∉ Scope.labels (Scope.remap g f s) → ∃ l0, cl l0 = l ∧ l0 ∉ L ∧ l0 ∉ Scope.labels s
+
+theorem RemapOK.capLabel_eq (hg : RemapOK g cl f) (k : Nat) (a c : String) : capLabel g k a c = cl k := by
+  simp [capLabel, hg.loc]
+
+/- When capability and abort boundaries move together, labels move with them. -/
+theorem labels_remap_same (loc : ∀ l a c, g (.local l a c) = .local (f l) a c) {s : Scope} {l : Nat}
+    (h : l ∈ Scope.labels s) : f l ∈ Scope.labels (Scope.remap g f s) := by
+  obtain ⟨r, hr, hl⟩ := List.mem_flatMap.mp h
+  refine List.mem_flatMap.mpr ⟨_, List.mem_map_of_mem hr, ?_⟩
+  cases r with
+  | capability c =>
+    cases c with
+    | parameter => simp [Resource.labels, Effects.CapRef.labels] at hl
+    | «local» k a c =>
+      simp [Resource.labels, Effects.CapRef.labels] at hl; subst hl
+      simp [Resource.remap, loc, Resource.labels, Effects.CapRef.labels]
+  | abort k => simp [Resource.labels] at hl; subst hl; simp [Resource.remap, Resource.labels]
+  | call k => simp [Resource.labels] at hl
+
+theorem RemapOK.same (loc : ∀ l a c, g (.local l a c) = .local (f l) a c) (inj : ∀ a b, f a = f b → a = b)
+    (fresh : ∀ L : List Nat, ∃ L' : List Nat, ∀ l, l ∉ L' → ∃ l0, f l0 = l ∧ l0 ∉ L) : RemapOK g f f where
+  loc := loc
+  inj := inj
+  chooseAbort := fun L => let ⟨L', h⟩ := fresh L
+    ⟨L', fun l hl s hs => let ⟨l0, he, hl0⟩ := h l hl
+      ⟨l0, he, hl0, fun hm => hs (he ▸ labels_remap_same loc hm)⟩⟩
+  chooseCap := fun L => let ⟨L', h⟩ := fresh L
+    ⟨L', fun l hl s hs => let ⟨l0, he, hl0⟩ := h l hl
+      ⟨l0, he, hl0, fun hm => hs (he ▸ labels_remap_same loc hm)⟩⟩
 
 /- The map keeps the capability name of each reference in scope. -/
 def CapOK (g : CapRef → CapRef) (s : Scope) : Prop := ∀ c, Resource.capability c ∈ s → (g c).cap = c.cap

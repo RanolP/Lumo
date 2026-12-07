@@ -294,8 +294,10 @@ structure RenOK (f : Scope → Scope) (ρv ρc : Nat → Nat) (s : Scope) (A : A
     (Γ : ValueContext) (Δ : ComputationContext) (s' : Scope) (A' : AbortEnv)
     (Γ' : ValueContext) (Δ' : ComputationContext) : Prop where
   reloc : Reloc f s s'
+  /- A boundary's value keeps fitting its entry; plain data fits every entry (spec :180). -/
   abort : ∀ l t mb, A.lookup l = some (t, mb) → Resource.abort l ∈ s →
-    mb <:+ s ∧ Resource.abort l ∉ mb ∧ ∃ mb', A'.lookup l = some (t, mb') ∧ f mb <:+ mb'
+    mb <:+ s ∧ Resource.abort l ∉ mb ∧ ∃ mb', A'.lookup l = some (t, mb') ∧
+      (f mb <:+ mb' ∨ t.plain = true)
   vals : ∀ (i : Nat) t m, Γ[i]? = some (t, m) → m <:+ s → Γ'[ρv i]? = some (t, f m)
   comps : ∀ (i : Nat) sc q, Δ[i]? = some (sc, q) → sc <:+ s → Δ'[ρc i]? = some (f sc, q)
   /- A variable holding plain data may be used anywhere, so it keeps some binding. -/
@@ -405,7 +407,7 @@ theorem RenOK.clause (h : RenOK f ρv ρc s A Γ Δ s' A' Γ' Δ') (l : Nat) (r 
     by_cases hkl : k = l
     · subst hkl
       rw [AbortEnv.lookup_cons_self] at hA; cases hA
-      refine ⟨List.suffix_cons _ _, fun hm => hl ?_, s', AbortEnv.lookup_cons_self _ _ _, ?_⟩
+      refine ⟨List.suffix_cons _ _, fun hm => hl ?_, s', AbortEnv.lookup_cons_self _ _ _, .inl ?_⟩
       · exact List.mem_flatMap.mpr ⟨_, hm, by simp [Resource.labels]⟩
       · rw [frontLoc_of_suffix (List.suffix_refl _)]; exact h.reloc.top
     · rw [AbortEnv.lookup_cons_ne _ _ hkl] at hA
@@ -532,7 +534,7 @@ theorem RenOK.fn (h : RenOK f ρv ρc s A Γ Δ s' A' Γ' Δ') (vs : List VTy) (
       refine ⟨(Scope.shift_suffix hmb).trans (List.suffix_cons _ _),
         fun hm => hn ((Scope.mem_shift_noncall (by intro k hk; cases hk)).mp hm),
         Scope.shift mb', by rw [shiftAbortEnv_lookup, h1]; rfl, ?_⟩
-      rw [liftLoc_shift]; exact Scope.shift_suffix h2
+      rw [liftLoc_shift]; exact h2.imp_left Scope.shift_suffix
   vals := by
     intro i t m hi hm
     rcases enterValues_lookup hi with ⟨hn, rfl, hv⟩ | ⟨hn, m0, hg, rfl⟩
@@ -715,6 +717,61 @@ theorem operation_unique (hsig : sig.WellFormed) (h : OperationAt sig cap op o)
   exact Core.named_unique Operation.name (hsig.2.2 d hd).1 ho ho' (hop.trans hop'.symm)
 
 
+/- A value depends only on its locality: it keeps its type in any scope containing that
+locality, given the same abort boundaries inside it. -/
+theorem ValTy.transport (h : ValTy sig s A Γ Δ v t m) :
+    ∀ s' A', m <:+ s' → (∀ n, n <:+ m → AbortEnv.restrict A' n = AbortEnv.restrict A n) →
+      ValTy sig s' A' Γ Δ v t m := by
+  refine ValTy.rec
+    (motive_1 := fun _ A Γ Δ v t m _ => ∀ s' A', m <:+ s' →
+      (∀ n, n <:+ m → AbortEnv.restrict A' n = AbortEnv.restrict A n) → ValTy sig s' A' Γ Δ v t m)
+    (motive_2 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_3 := fun _ A Γ Δ vs ts m _ => ∀ s' A', m <:+ s' →
+      (∀ n, n <:+ m → AbortEnv.restrict A' n = AbortEnv.restrict A n) → ValsTy sig s' A' Γ Δ vs ts m)
+    (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True)
+    (motive_8 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
+    ?var ?tag ?cap ?tuple ?thunk ?roll ?unroll ?sub ?vplain ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?nil ?cons ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+  all_goals try (intros; exact True.intro)
+  case var =>
+    intros; rename_i hi _ hw s' A' hm _
+    exact .var hi hm hw
+  case tag => intros; exact .tag
+  case cap =>
+    intros; rename_i hc _ s' A' hm _
+    exact .cap hc hm
+  case tuple =>
+    intros; rename_i ih s' A' hm ha
+    exact .tuple (ih s' A' hm ha)
+  case thunk =>
+    intros; rename_i hw hb _ s' A' hm ha
+    rw [← ha _ (List.suffix_refl _)] at hb
+    exact .thunk hm hw hb
+  case roll =>
+    intros; rename_i hw _ ih s' A' hm ha
+    exact .roll hw (ih s' A' hm ha)
+  case unroll =>
+    intros; rename_i hw hwu ih s' A' hm ha
+    exact .unroll (ih s' A' hm ha) hw hwu
+  case sub =>
+    intros; rename_i hs hw hmm _ ih s' A' hm ha
+    exact .sub (ih s' A' (hmm.trans hm) fun n hn => ha n (hn.trans hmm)) hs hw hmm hm
+  case vplain =>
+    intros; rename_i hi hp hw _ _ _ _
+    exact .plainVar hi hp hw
+  case nil => intros; exact .nil
+  case cons =>
+    intros; rename_i hm' ihv ihs s' A' hm ha
+    exact .cons (ihv s' A' hm ha) (ihs s' A' (hm'.trans hm) fun n hn => ha n (hn.trans hm')) hm'
+
+theorem AbortEnv.restrict_nil (A : AbortEnv) : AbortEnv.restrict A [] = [] := by
+  simp [AbortEnv.restrict]
+
+/- A global value transports to any scope. -/
+theorem ValTy.of_global (h : ValTy sig [] [] Γ Δ v t []) : ValTy sig s A Γ Δ v t [] :=
+  ValTy.transport h s A List.nil_suffix fun n hn => by
+    rw [List.suffix_nil.mp hn, AbortEnv.restrict_nil, AbortEnv.restrict_nil]
+
 /-! The relocation theorem. -/
 
 mutual
@@ -776,29 +833,27 @@ theorem CompTy.ren : CompTy sig s A Γ Δ es c r m → FrameFree c → RenOK f �
   | .handler hms hw hn hc, ff, h =>
     .handler (h.reloc.suf hms) (VWF.caps (h.reloc.capsAt hms) hw) hn
       (ClausesTy.ren hc ff (h.restrict hms))
-  | @CompTy.withE _ m r bs s A Γ Δ es b L hw hn hh hms hb, ff, h => by
-    simp only [Comp.rename, upRen_zero]
+  | @CompTy.withE _ m r k s A Γ Δ es L hw hn hms hb, ff, h => by
+    simp only [Comp.rename]
     refine .withE (L ++ ctxLabels Γ Δ) (VWF.caps (h.reloc.capsAt hms) hw)
-      (by rw [Bindings.names_rename]; exact hn) (BlockHandlersIndependent.ren hh ff.1 hms h)
-      (h.reloc.suf hms) ?_
+      (by rw [Block.names_rename]; exact hn) (h.reloc.suf hms) ?_
     intro l hL hl
-    rw [Bindings.names_rename]
     have hL1 : l ∉ L := fun hm => hL (List.mem_append_left _ hm)
     have hL2 : l ∉ ctxLabels Γ Δ := fun hm => hL (List.mem_append_right _ hm)
     have hl0 : l ∉ Scope.labels s := fun hm => hl (h.reloc.labels _ hm)
-    have hf := capScope_labels l (Bindings.names bs)
-    have hren := (h.front (capScope l (Bindings.names bs)) (fun k => capScope_no_abort l k _)
-      (ctx_front_vals hf hL2) (ctx_front_comps hf hL2)).append_map' (capTypes l (Bindings.names bs))
-      (capScope l (Bindings.names bs) ++ s) (capScope l (Bindings.names bs) ++ s')
-      (fun hne => frontLoc_split (capScope_ne_nil hne))
-    have := CompTy.ren (hb l hL1 hl0) ff.2 hren
-    rw [frontLoc_of_suffix hms, capTypes_length] at this
-    exact this
+    exact BlockTy.ren (hb l hL1 hl0) rfl ff hms
+      (fun i t n hi => .inr fun hn => hL2 (List.mem_append_left _
+        (List.mem_flatMap.mpr ⟨(t, n), List.mem_of_getElem? hi, hn⟩)))
+      (fun i sc q hi hn => hL2 (List.mem_append_right _
+        (List.mem_flatMap.mpr ⟨(sc, q), List.mem_of_getElem? hi, hn⟩))) h
   | .abortAt ha hl hv hmv, ff, h => by
     obtain ⟨hmb, _, mb', h1, h2⟩ := h.abort _ _ _ ha hl
     rw [h.reloc.nil]
-    exact .abortAt h1 (h.reloc.memS hl (by intro k hk; cases hk)) (ValTy.ren hv ff h)
-      ((h.reloc.mono hmv hmb).trans h2)
+    have hv' := ValTy.ren hv ff h
+    rcases h2 with h2 | hp
+    · exact .abortAt h1 (h.reloc.memS hl (by intro k hk; cases hk)) hv' ((h.reloc.mono hmv hmb).trans h2)
+    · exact .abortAt h1 (h.reloc.memS hl (by intro k hk; cases hk))
+        (ValTy.of_global (ValTy.global hv' hp)) List.nil_suffix
   | .perform hv ho hvs hw, ff, h =>
     .perform (ValTy.ren hv ff.1 h) ho (ValsTy.ren hvs ff.2 h)
       (VWF.caps (resumptionScope_caps h.reloc.caps) hw)
@@ -858,12 +913,34 @@ theorem ClausesTy.ren : ClausesTy sig s A Γ Δ es r cs caps → Clauses.FrameFr
         ((Comp.frameFree_labelAbort b0 l).mpr (Clauses.frameFree_mem ff hm0)) hren
       rw [frontLoc_of_suffix (hloc cap op), ← Comp.labelAbort_rename] at this
       simpa only [upRen_zero] using this
-theorem BlockHandlersIndependent.ren : BlockHandlersIndependent sig s A Γ Δ es r m bs →
-    Bindings.FrameFree bs → m <:+ s → RenOK f ρv ρc s A Γ Δ s' A' Γ' Δ' →
-    BlockHandlersIndependent sig s' A' Γ' Δ' es r (f m) (Bindings.rename ρv ρc bs)
-  | .nil, _, _, _ => .nil
-  | .cons hh hm hb, ff, hms, h =>
-    .cons (CompTy.ren hh ff.1 h) (h.reloc.mono hm hms) (BlockHandlersIndependent.ren hb ff.2 hms h)
+/- A block's boundary label `l` names only the capabilities the block binds; variables of
+the outer context avoid it. -/
+theorem BlockTy.ren : BlockTy sig top s A Γ Δ es l r m k → top = [] → Block.FrameFree k → m <:+ s →
+    (∀ (i : Nat) t n, Γ[i]? = some (t, n) → n <:+ s ∨ l ∉ Scope.labels n) →
+    (∀ (i : Nat) sc q, Δ[i]? = some (sc, q) → l ∉ Scope.labels sc) →
+    RenOK f ρv ρc s A Γ Δ s' A' Γ' Δ' →
+    BlockTy sig [] s' A' Γ' Δ' es l r (f m) (k.rename ρv ρc)
+  | .body hb, ht, ff, _, _, _, h => .body (CompTy.ren hb ff (by subst ht; exact h))
+  | @BlockTy.bind _ _ s A Γ Δ es h0 r mh m l ns k hh hmh hfit hb, ht, ff, hms, hΓ, hΔ, h => by
+    have hf := capScope_labels l ns
+    have hren := (h.front (capScope l ns) (fun k => capScope_no_abort l k _)
+      (fun i t n hi hn => (hΓ i t n hi).elim id fun hl => front_fresh hf hn hl)
+      (fun i sc q hi hn => front_fresh hf hn (hΔ i sc q hi))).append_map' (capTypes l ns)
+      (capScope l ns ++ s) (capScope l ns ++ s') (fun hne => frontLoc_split (capScope_ne_nil hne))
+    have hrest := BlockTy.ren hb ht ff.2 (hms.trans (List.suffix_append _ _)) (by
+      intro i t n hi
+      rw [List.getElem?_append] at hi
+      split at hi
+      · rw [List.getElem?_map] at hi
+        cases hx : (capTypes l ns)[i]? with
+        | none => simp [hx] at hi
+        | some x => simp only [hx, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hi
+                    exact .inl (hi.2 ▸ List.suffix_refl _)
+      · exact (hΓ _ t n hi).imp (fun h => h.trans (List.suffix_append _ _)) id) hΔ hren
+    rw [frontLoc_of_suffix hms, capTypes_length] at hrest
+    simp only [Block.rename, upRen_zero]
+    exact .bind (CompTy.ren hh ff.1 (by subst ht; exact h)) (h.reloc.suf hmh)
+      (hfit.imp (fun x => h.reloc.mono x hms) id) hrest
 end
 
 end Lumo.Soundness.Unified

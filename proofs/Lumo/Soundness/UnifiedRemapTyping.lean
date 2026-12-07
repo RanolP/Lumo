@@ -25,33 +25,20 @@ def SigStable (sig : Signature) (g : CapRef → CapRef) : Prop :=
     (fn.type refs).remap g = fn.type (refs.map g)
 
 section
-variable {g : CapRef → CapRef} {f : Nat → Nat} (hg : RemapOK g f)
+variable {g : CapRef → CapRef} {cl f : Nat → Nat} (hg : RemapOK g cl f)
 include hg
 
 theorem capRefs_remap (l : Nat) (ns : List (String × String)) :
-    (capRefs l ns).map g = capRefs (f l) ns := by
+    (capRefs l ns).map g = capRefs (cl l) ns := by
   simp [capRefs, Effects.capRefs, hg.loc]
 
 theorem capScope_remap (l : Nat) (ns : List (String × String)) :
-    Scope.remap g f (capScope l ns) = capScope (f l) ns := by
+    Scope.remap g f (capScope l ns) = capScope (cl l) ns := by
   simp [capScope, Scope.remap, Resource.remap, capRefs, Effects.capRefs, hg.loc]
 
 theorem capTypes_remap (l : Nat) (ns : List (String × String)) :
-    (capTypes l ns).map (VTy.remap g) = capTypes (f l) ns := by
+    (capTypes l ns).map (VTy.remap g) = capTypes (cl l) ns := by
   simp [capTypes, VTy.remap, hg.loc]
-
-theorem labels_remap {s : Scope} {l : Nat} (h : l ∈ Scope.labels s) : f l ∈ Scope.labels (Scope.remap g f s) := by
-  obtain ⟨r, hr, hl⟩ := List.mem_flatMap.mp h
-  refine List.mem_flatMap.mpr ⟨_, Scope.mem_remap hr, ?_⟩
-  cases r with
-  | capability c =>
-    cases c with
-    | parameter => simp [Resource.labels, Effects.CapRef.labels] at hl
-    | «local» k a c =>
-      simp [Resource.labels, Effects.CapRef.labels] at hl; subst hl
-      simp [Resource.remap, hg.loc, Resource.labels, Effects.CapRef.labels]
-  | abort k => simp [Resource.labels] at hl; subst hl; simp [Resource.remap, Resource.labels]
-  | call k => simp [Resource.labels] at hl
 
 theorem abort_mem_remap {s : Scope} {l : Nat} :
     Resource.abort (f l) ∈ Scope.remap g f s ↔ Resource.abort l ∈ s := by
@@ -199,14 +186,6 @@ theorem Clauses.mem_remap_of {g : CapRef → CapRef} {f : Nat → Nat} {cs : Lis
     · cases he; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (ih h)
 
-theorem RemapOK.choose (hg : RemapOK g f) (L : List Nat) :
-    ∃ L' : List Nat, ∀ l, l ∉ L' → ∀ s : Scope, l ∉ Scope.labels (Scope.remap g f s) →
-      ∃ l0, f l0 = l ∧ l0 ∉ L ∧ l0 ∉ Scope.labels s := by
-  obtain ⟨L', hL'⟩ := hg.fresh L
-  refine ⟨L', fun l hl s hs => ?_⟩
-  obtain ⟨l0, rfl, hl0⟩ := hL' l hl
-  exact ⟨l0, rfl, hl0, fun h => hs (labels_remap hg h)⟩
-
 theorem cap_ref_mem (h : ValTy sig s A Γ Δ v (.cap ref) m) : Resource.capability ref ∈ s := by
   cases h.regular with | cap hm => exact h.locality.subset hm
 
@@ -228,7 +207,7 @@ theorem CapOK.abort (h : CapOK g s) (l : Nat) : CapOK g (.abort l :: s) := by
   · cases hc
   · exact h c hc
 
-theorem CapOK.capScope (hg : RemapOK g f) (h : CapOK g s) (l : Nat) (ns : List (String × String)) :
+theorem CapOK.capScope (hg : RemapOK g cl f) (h : CapOK g s) (l : Nat) (ns : List (String × String)) :
     CapOK g (capScope l ns ++ s) := by
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
@@ -241,8 +220,8 @@ theorem CapOK.capScope (hg : RemapOK g f) (h : CapOK g s) (l : Nat) (ns : List (
 
 set_option linter.unusedSectionVars false in
 section
-variable {sig : Signature} {g : CapRef → CapRef} {f : Nat → Nat}
-  (hg : RemapOK g f) (hsig : sig.WellFormed) (hst : SigStable sig g)
+variable {sig : Signature} {g : CapRef → CapRef} {cl f : Nat → Nat}
+  (hg : RemapOK g cl f) (hsig : sig.WellFormed) (hst : SigStable sig g)
 include hg hsig hst
 
 mutual
@@ -255,7 +234,7 @@ theorem ValTy.remap : ValTy sig s A Γ Δ v t m → v.FrameFree → CapOK g s �
   | @ValTy.cap _ l a c m _ _ _ _ hc hm, _, _ => by
     have := Scope.mem_remap (g := g) (f := f) hc
     simp only [Resource.remap, hg.loc] at this
-    simp only [Val.remap, VTy.remap, hg.loc]
+    simp only [Val.remap, VTy.remap, hg.loc, hg.capLabel_eq]
     exact .cap this (Scope.remap_suffix hm)
   | .tuple hv, ff, hk => .tuple (ValsTy.remap hv ff hk)
   | .thunk hm hw hb, ff, hk => by
@@ -329,18 +308,14 @@ theorem CompTy.remap : CompTy sig s A Γ Δ es c r m → FrameFree c → CapOK g
     have := ClausesTy.remap hc ff (hk.mono fun _ h => hms.subset h)
     rw [← restrict_remap hg] at this
     exact .handler (Scope.remap_suffix hms) (VWF.remap g f hw) hn this
-  | @CompTy.withE _ m r bs s A Γ Δ es b L hw hn hh hms hb, ff, hk => by
-    obtain ⟨L', hL'⟩ := hg.choose L
+  | @CompTy.withE _ m r k s A Γ Δ es L hw hn hms hb, ff, hk => by
+    obtain ⟨L', hL'⟩ := hg.chooseCap L
     simp only [Comp.remap, CTy.remap]
-    refine .withE L' (VWF.remap g f hw) (by rw [Bindings.names_remap]; exact hn)
-      (BlockHandlersIndependent.remap hh ff.1 hk) (Scope.remap_suffix hms) ?_
+    refine .withE L' (VWF.remap g f hw) (by rw [Block.names_remap]; exact hn)
+      (Scope.remap_suffix hms) ?_
     intro l hl hs
     obtain ⟨l0, rfl, hl0, hs0⟩ := hL' l hl s hs
-    have := CompTy.remap (hb l0 hl0 hs0) ff.2 (hk.capScope hg l0 _)
-    rw [ValueContext.remap_append_map, Scope.remap_append, capScope_remap hg, capTypes_remap hg,
-      List.map_append, capRefs_remap hg] at this
-    rw [Bindings.names_remap]
-    exact this
+    exact BlockTy.remap (hb l0 hl0 hs0) ff hk
   | .abortAt ha hl hv hmv, ff, hk => by
     refine .abortAt ?_ ((abort_mem_remap hg).mpr hl) (ValTy.remap hv ff hk) (Scope.remap_suffix hmv)
     rw [lookup_remap hg, ha]; rfl
@@ -399,7 +374,7 @@ theorem ClausesTy.remap : ClausesTy sig s A Γ Δ es r cs caps → Clauses.Frame
     ClausesTy sig (Scope.remap g f s) (AbortEnv.remap g f A) (ValueContext.remap g f Γ)
       (ComputationContext.remap g f Δ) (es.map g) (r.remap g) (Clauses.remap g f cs) caps
   | .mk L loc declared sound complete hloc bodies keys, ff, hk => by
-    obtain ⟨L', hL'⟩ := hg.choose L
+    obtain ⟨L', hL'⟩ := hg.chooseAbort L
     refine .mk L' (fun cap op => Scope.remap g f (loc cap op)) declared ?_ ?_
       (fun cap op => Scope.remap_suffix (hloc cap op)) ?_ (by rw [Clauses.keys_remap]; exact keys)
     · intro cap op ts b hm
@@ -423,13 +398,27 @@ theorem ClausesTy.remap : ClausesTy sig s A Γ Δ es r cs caps → Clauses.Frame
         VTys.remap_closed g (operation_closed hsig ho).1] at this
       simp only [CTy.remap, VTy.remap_closed g (operation_closed hsig ho).2] at this
       exact this
-theorem BlockHandlersIndependent.remap : BlockHandlersIndependent sig s A Γ Δ es r m bs →
-    Bindings.FrameFree bs → CapOK g s →
-    BlockHandlersIndependent sig (Scope.remap g f s) (AbortEnv.remap g f A) (ValueContext.remap g f Γ)
-      (ComputationContext.remap g f Δ) (es.map g) (r.remap g) (Scope.remap g f m) (Bindings.remap g f bs)
-  | .nil, _, _ => .nil
-  | .cons hh hm hb, ff, hk =>
-    .cons (CompTy.remap hh ff.1 hk) (Scope.remap_suffix hm) (BlockHandlersIndependent.remap hb ff.2 hk)
+theorem BlockTy.remap : BlockTy sig top s A Γ Δ es l r m k → Block.FrameFree k → CapOK g (top ++ s) →
+    BlockTy sig (Scope.remap g f top) (Scope.remap g f s) (AbortEnv.remap g f A) (ValueContext.remap g f Γ)
+      (ComputationContext.remap g f Δ) (es.map g) (cl l) (r.remap g) (Scope.remap g f m) (k.remap g f)
+  | .body hb, ff, hk => .body (by
+      have := CompTy.remap hb ff hk
+      rwa [Scope.remap_append] at this)
+  | @BlockTy.bind _ top s A Γ Δ es h0 r mh m l ns k hh hmh hfit hb, ff, hk => by
+    have hk' : CapOK g (top ++ (capScope l ns ++ s)) := by
+      intro c hc
+      rcases List.mem_append.mp hc with hc | hc
+      · exact hk c (List.mem_append_left _ hc)
+      · exact (CapOK.capScope hg (fun c hc => hk c (List.mem_append_right _ hc)) l ns) c hc
+    have hrest := BlockTy.remap hb ff.2 hk'
+    rw [ValueContext.remap_append_map, Scope.remap_append, capScope_remap hg, capTypes_remap hg,
+      List.map_append, capRefs_remap hg] at hrest
+    have hh' := CompTy.remap hh ff.1 hk
+    simp only [CTy.remap] at hh'
+    rw [Scope.remap_append] at hh'
+    simp only [Block.remap]
+    exact .bind hh' (Scope.remap_suffix hmh)
+      (hfit.imp Scope.remap_suffix (fun hp => by rw [VTy.plain_remap]; exact hp)) hrest
 end
 end
 

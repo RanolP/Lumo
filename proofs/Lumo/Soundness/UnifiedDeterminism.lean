@@ -28,16 +28,20 @@ inductive Head (p : Program) : Scope → List Nat → Comp → Comp → Prop whe
   | drop : Head p s allocated (.drop v) (.ret (.tuple []))
   | forceValue : ValueEval v w → v ≠ w → Head p s allocated (.force v) (.force w)
   | matchValue : ValueEval v w → v ≠ w → Head p s allocated (.matchE v bs) (.matchE w bs)
-  | destructure : l ∉ allocated → l ∉ Scope.labels s → Fresh l (.withE bs b) → Ready l bs cs →
-      Head p s allocated (.withE bs b)
-        (.frame l (Bindings.names bs) cs (instantiate b (capValues l (Bindings.names bs)) []))
+  | destructure : l ∉ allocated → l ∉ Scope.labels s → Fresh l (.withE k) →
+      Head p s allocated (.withE k) (.frame l [] [] k)
+  | install : Head p s allocated (.frame l ns cs (.bind ns' (.handler r cs') k))
+      (.frame l (ns' ++ ns) (install l ns' cs' ++ cs) (k.instantiate (capValues l ns')))
   | perform : Active e → Clause.mk a op ts b ∈ cs → vs.length = ts.length →
-      Head p s allocated (.frame l ns cs (e.plug (.perform (.cap l a cap) op vs)))
-        (.frame l ns cs (e.plug (instantiate b vs [])))
+      Head p s allocated (.frame l ns cs (Spot.fill sp (e.plug (.perform (.cap l a cap) op vs))))
+        (.frame l ns cs (Spot.fill sp (e.plug (instantiate b vs []))))
   | performValue : ValueEval v w → v ≠ w →
       Head p s allocated (.perform v op vs) (.perform w op vs)
-  | withReturn : Head p s allocated (.frame l ns cs (.ret v)) (.ret v)
-  | abort : Active e → Head p s allocated (.frame l ns cs (e.plug (.abortAt l v))) (.ret v)
+  | withReturn : Head p s allocated (.frame l ns cs (.body (.ret v))) (.ret v)
+  | abort : Active e → Head p s allocated (.frame l ns cs (Spot.fill sp (e.plug (.abortAt l v)))) (.ret v)
+
+theorem Spot.fill_inj {sp sp' : Spot} {c d : Comp} (h : sp.fill c = sp'.fill d) : sp = sp' ∧ c = d := by
+  cases sp <;> cases sp' <;> simp_all [Spot.fill]
 
 theorem Context.comp_scope (e f : Context) (s : Scope) : (e.comp f).scope s = f.scope (e.scope s) := by
   induction e generalizing s <;> simp_all [Context.comp, Context.scope]
@@ -59,7 +63,8 @@ theorem step_decompose (h : Step p s allocated c c') :
   | drop => exact ⟨.hole, _, _, [], .hole, rfl, rfl, .drop⟩
   | forceValue h1 h2 => exact ⟨.hole, _, _, [], .hole, rfl, rfl, .forceValue h1 h2⟩
   | matchValue h1 h2 => exact ⟨.hole, _, _, [], .hole, rfl, rfl, .matchValue h1 h2⟩
-  | destructure h1 h2 h3 h4 => exact ⟨.hole, _, _, _, .hole, rfl, rfl, .destructure h1 h2 h3 h4⟩
+  | destructure h1 h2 h3 => exact ⟨.hole, _, _, _, .hole, rfl, rfl, .destructure h1 h2 h3⟩
+  | install => exact ⟨.hole, _, _, [], .hole, rfl, rfl, .install⟩
   | perform h1 h2 h3 => exact ⟨.hole, _, _, [], .hole, rfl, rfl, .perform h1 h2 h3⟩
   | performValue h1 h2 => exact ⟨.hole, _, _, [], .hole, rfl, rfl, .performValue h1 h2⟩
   | withReturn => exact ⟨.hole, _, _, [], .hole, rfl, rfl, .withReturn⟩
@@ -73,7 +78,7 @@ theorem step_decompose (h : Step p s allocated c c') :
 
 /-- The term formers an active context can plug into. -/
 def Comp.layer : Comp → Bool
-  | .letE .. | .app .. | .bundleApp .. | .frame .. | .withE .. => true
+  | .letE .. | .app .. | .bundleApp .. | .frame .. => true
   | _ => false
 
 theorem plug_layer {e : Context} (h : (e.plug c).layer = false) : e = .hole := by
@@ -82,33 +87,6 @@ theorem plug_layer {e : Context} (h : (e.plug c).layer = false) : e = .hole := b
 theorem plug_eq_nonlayer {e : Context} (h : e.plug c = d) (hd : d.layer = false) : e = .hole ∧ c = d := by
   have he : e = .hole := plug_layer (by rw [h]; exact hd)
   subst he; exact ⟨rfl, h⟩
-
-theorem handlersDone_append_cons (h : HandlersDone (xs ++ b :: ys)) : ∃ ns r cs, b = .mk ns (.handler r cs) :=
-  h b (List.mem_append_right _ List.mem_cons_self)
-
-theorem bindings_split {done done' rest rest' : List Binding}
-    (hd : HandlersDone done) (hd' : HandlersDone done') (hc : NotHandler c) (hc' : NotHandler c')
-    (h : done ++ .mk ns c :: rest = done' ++ .mk ns' c' :: rest') :
-    done = done' ∧ ns = ns' ∧ c = c' ∧ rest = rest' := by
-  induction done generalizing done' with
-  | nil =>
-    cases done' with
-    | nil => simp at h; exact ⟨rfl, h.1.1, h.1.2, h.2⟩
-    | cons d ds =>
-      simp at h; obtain ⟨rfl, -⟩ := h
-      obtain ⟨_, r, cs, he⟩ := hd' _ List.mem_cons_self
-      cases he; exact absurd rfl (hc r cs)
-  | cons d ds ih =>
-    cases done' with
-    | nil =>
-      simp at h; obtain ⟨rfl, -⟩ := h
-      obtain ⟨_, r, cs, he⟩ := hd _ List.mem_cons_self
-      cases he; exact absurd rfl (hc' r cs)
-    | cons d' ds' =>
-      simp at h; obtain ⟨rfl, h⟩ := h
-      obtain ⟨h1, h2, h3, h4⟩ := ih (fun b hb => hd b (List.mem_cons_of_mem _ hb))
-        (fun b hb => hd' b (List.mem_cons_of_mem _ hb)) h
-      exact ⟨by rw [h1], h2, h3, h4⟩
 
 /-- Two decompositions of one term nest: one context extends the other. -/
 theorem plug_prefix (he : Active e) (hf : Active f) (hc : NotHandler c) (hd : NotHandler d)
@@ -148,20 +126,10 @@ theorem plug_prefix (he : Active e) (hf : Active f) (hc : NotHandler c) (hd : No
     | hole => exact .inr ⟨_, .frame he, rfl, h.symm⟩
     | frame hf =>
       simp [Context.plug] at h; obtain ⟨rfl, rfl, rfl, h1⟩ := h
-      rcases ih hf h1 with ⟨g, hg, rfl, h2⟩ | ⟨g, hg, rfl, h2⟩
+      obtain ⟨rfl, h1'⟩ := Spot.fill_inj h1
+      rcases ih hf h1' with ⟨g, hg, rfl, h2⟩ | ⟨g, hg, rfl, h2⟩
       · exact .inl ⟨g, hg, rfl, h2⟩
       · exact .inr ⟨g, hg, rfl, h2⟩
-    | _ => simp [Context.plug] at h
-  | binding hdone he ih =>
-    cases hf with
-    | hole => exact .inr ⟨_, .binding hdone he, rfl, h.symm⟩
-    | binding hdone' hf =>
-      simp [Context.plug] at h; obtain ⟨h1, rfl⟩ := h
-      obtain ⟨rfl, rfl, h2, rfl⟩ := bindings_split hdone hdone'
-        (context_nonhandler he hc) (context_nonhandler hf hd) h1
-      rcases ih hf h2 with ⟨g, hg, rfl, h3⟩ | ⟨g, hg, rfl, h3⟩
-      · exact .inl ⟨g, hg, rfl, h3⟩
-      · exact .inr ⟨g, hg, rfl, h3⟩
     | _ => simp [Context.plug] at h
 
 /-! Escaping operations: a `perform` on a boundary's capability or an `abortAt` it. -/
@@ -183,7 +151,7 @@ theorem plug_escapes_eq (he : Active e) (hf : Active f) (hx : Escapes l x) (hy :
   · obtain ⟨rfl, rfl⟩ := plug_eq_nonlayer h2.symm hy.layer
     exact ⟨Context.comp_hole _, rfl⟩
 
-theorem Active.frame_inv (h : Active (.frame l ns cs e)) : Active e := by
+theorem Active.frame_inv (h : Active (.frame l ns cs sp e)) : Active e := by
   cases h; assumption
 
 theorem head_notHandler (h : Head p s al c c') : NotHandler c := by
@@ -198,19 +166,10 @@ theorem head_not_escapes (h : Head p s al c c') : ¬ Escapes l c := by
     | performValue he hne => cases he; exact hne rfl
   · cases h
 
-theorem ready_handlers (h : Ready l bs cs) : HandlersDone bs := by
-  induction h with
-  | nil => intro _ h; cases h
-  | cons _ ih =>
-    intro b hb
-    rcases List.mem_cons.mp hb with rfl | hb
-    · exact ⟨_, _, _, rfl⟩
-    · exact ih b hb
-
 /-- A head redex below a proper context sits under a frame that catches an escaping
 operation of that frame's boundary. -/
 theorem head_inner (h : Head p s al (k.plug x) r) (hk : Active k) (hne : k ≠ .hole) (hx : ¬ Terminal x) :
-    ∃ l ns cs k' e y, k = .frame l ns cs k' ∧ Active e ∧ k'.plug x = e.plug y ∧ Escapes l y := by
+    ∃ l ns cs sp k' e y, k = .frame l ns cs sp k' ∧ Active e ∧ k'.plug x = e.plug y ∧ Escapes l y := by
   have shallow : ∀ {k' : Context} {d : Comp}, k'.plug x = d → d.layer = false → Terminal d → False := by
     intro k' d hd hl ht
     obtain ⟨-, rfl⟩ := plug_eq_nonlayer hd hl
@@ -229,28 +188,25 @@ theorem head_inner (h : Head p s al (k.plug x) r) (hk : Active k) (hne : k ≠ .
     generalize hc : (Context.bundleApp _ _).plug x = c at h
     cases h <;> simp [Context.plug] at hc
     exact (shallow hc.1 rfl .bundle).elim
-  | binding hdone hk =>
-    generalize hc : (Context.binding _ _ _ _ _).plug x = c at h
-    cases h <;> simp [Context.plug] at hc
-    obtain ⟨hc, rfl⟩ := hc
-    subst hc
-    obtain ⟨_, r, cs, hb⟩ := handlersDone_append_cons (ready_handlers ‹Ready _ _ _›)
-    simp at hb
-    exact (shallow hb.2 rfl .handler).elim
   | frame hk =>
-    generalize hc : (Context.frame _ _ _ _).plug x = c at h
+    generalize hc : (Context.frame _ _ _ _ _).plug x = c at h
     cases h <;> simp [Context.plug] at hc
     · obtain ⟨rfl, rfl, rfl, hc⟩ := hc
-      exact ⟨_, _, _, _, _, _, rfl, by assumption, hc, .inl ⟨_, _, _, _, rfl⟩⟩
-    · exact (shallow hc.2.2.2 rfl .ret).elim
+      exact (shallow (Spot.fill_inj (sp' := .bind _ _) hc).2 rfl .handler).elim
     · obtain ⟨rfl, rfl, rfl, hc⟩ := hc
-      exact ⟨_, _, _, _, _, _, rfl, by assumption, hc, .inr ⟨_, rfl⟩⟩
+      obtain ⟨rfl, hc'⟩ := Spot.fill_inj hc
+      exact ⟨_, _, _, _, _, _, _, rfl, by assumption, hc', .inl ⟨_, _, _, _, rfl⟩⟩
+    · obtain ⟨rfl, rfl, rfl, hc⟩ := hc
+      exact (shallow (Spot.fill_inj (sp' := .body) hc).2 rfl .ret).elim
+    · obtain ⟨rfl, rfl, rfl, hc⟩ := hc
+      obtain ⟨rfl, hc'⟩ := Spot.fill_inj hc
+      exact ⟨_, _, _, _, _, _, _, rfl, by assumption, hc', .inr ⟨_, rfl⟩⟩
 
 /-! Unambiguous terms. -/
 
 /-- No active frame encloses another active frame with the same boundary. -/
 def NoShadow (x : Comp) : Prop :=
-  ∀ l ns cs f ns' cs' y, Active f → x ≠ .frame l ns cs (f.plug (.frame l ns' cs' y))
+  ∀ l ns cs sp f ns' cs' y, Active f → x ≠ .frame l ns cs (Spot.fill sp (f.plug (.frame l ns' cs' y)))
 
 /-- Each redex position has distinct bundle tags and one handler clause per operation. -/
 def HeadOK (x : Comp) : Prop :=
@@ -268,14 +224,14 @@ theorem Unambiguous.context (h : Unambiguous (e.plug x)) (he : Active e) : Unamb
 theorem head_minimal (h1 : Head p s al (g.plug r) r1) (h2 : Head p s' al' r r2) (hg : Active g)
     (hns : NoShadow (g.plug r)) : g = .hole := by
   refine Classical.byContradiction fun hne => ?_
-  obtain ⟨l, ns, cs, g', e, y, rfl, he, heq, hy⟩ := head_inner h1 hg hne (head_not_terminal h2)
+  obtain ⟨l, ns, cs, sp, g', e, y, rfl, he, heq, hy⟩ := head_inner h1 hg hne (head_not_terminal h2)
   cases hg with
   | frame hg' =>
   rcases plug_prefix hg' he (head_notHandler h2) hy.notHandler heq with ⟨k, hk, rfl, hr⟩ | ⟨k, hk, rfl, hr⟩
   · by_cases hk0 : k = .hole
     · subst hk0; simp [Context.plug] at hr; subst hr; exact head_not_escapes h2 hy
     · rw [hr] at h2
-      obtain ⟨l', ns', cs', k', e', y', rfl, he', heq', hy'⟩ :=
+      obtain ⟨l', ns', cs', sp', k', e', y', rfl, he', heq', hy'⟩ :=
         head_inner h2 hk hk0 (fun ht => by
           rcases hy with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩ <;> cases ht)
       obtain ⟨rfl, rfl⟩ := plug_escapes_eq hk.frame_inv he' hy hy' heq'
@@ -283,7 +239,7 @@ theorem head_minimal (h1 : Head p s al (g.plug r) r1) (h2 : Head p s' al' r r2) 
         rcases hy with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩ <;>
           rcases hy' with ⟨_, _, _, _, h⟩ | ⟨_, h⟩ <;> cases h <;> rfl
       subst hll
-      exact hns l ns cs g' ns' cs' (k'.plug y) hg' (by rw [hr]; simp [Context.plug])
+      exact hns l ns cs sp g' ns' cs' (sp'.fill (k'.plug y)) hg' (by rw [hr]; simp [Context.plug])
   · obtain ⟨rfl, rfl⟩ := plug_eq_nonlayer hr.symm hy.layer
     exact head_not_escapes h2 hy
 
@@ -353,14 +309,9 @@ theorem decl_unique {p : Program} {d d' : Decl} (hp : p.WellTyped) (hd : d ∈ p
   simp only [Program.signature, List.map_map] at hn
   exact nodup_map_inj hn hd hd' h
 
-/-- The result of destructuring `with bs b` at boundary `l`. -/
-def destructured (l : Nat) (bs : List Binding) (cs : List Clause) (b : Comp) : Comp :=
-  .frame l (Bindings.names bs) cs (instantiate b (capValues l (Bindings.names bs)) [])
-
 theorem head_deterministic (hp : p.WellTyped) (hok : HeadOK r)
     (h1 : Head p s al r r1) (h2 : Head p s al' r r2) :
-    r1 = r2 ∨ ∃ bs b l1 l2 cs1 cs2, r = .withE bs b ∧ Ready l1 bs cs1 ∧ Ready l2 bs cs2 ∧
-      r1 = destructured l1 bs cs1 b ∧ r2 = destructured l2 bs cs2 b := by
+    r1 = r2 ∨ ∃ k l1 l2, r = .withE k ∧ r1 = .frame l1 [] [] k ∧ r2 = .frame l2 [] [] k := by
   generalize hx : r = x at h2
   cases h1 with
   | letReturn => cases h2 <;> simp at hx; obtain ⟨rfl, rfl⟩ := hx; exact .inl rfl
@@ -415,22 +366,34 @@ theorem head_deterministic (hp : p.WellTyped) (hok : HeadOK r)
     · rename_i he' _
       obtain ⟨rfl, rfl⟩ := hx
       rw [valueEval_deterministic he _ he']; exact .inl rfl
-  | destructure _ _ _ hr =>
+  | destructure =>
     cases h2 <;> simp at hx
-    obtain ⟨rfl, rfl⟩ := hx
-    exact .inr ⟨_, _, _, _, _, _, rfl, hr, ‹_›, rfl, rfl⟩
+    subst hx; exact .inr ⟨_, _, _, rfl, rfl, rfl⟩
+  | install =>
+    cases h2 <;> simp at hx
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      obtain ⟨rfl, ⟨rfl, rfl⟩, rfl⟩ := hx; exact .inl rfl
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      cases (plug_eq_nonlayer (Spot.fill_inj (sp := .bind _ _) hx).2.symm rfl).2
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      cases (plug_eq_nonlayer (Spot.fill_inj (sp := .bind _ _) hx).2.symm rfl).2
   | perform he hm _ =>
     cases h2 <;> simp at hx
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      cases (plug_eq_nonlayer (Spot.fill_inj (sp' := .bind _ _) hx).2 rfl).2
     · rename_i he' hm' _
       obtain ⟨rfl, rfl, rfl, hx⟩ := hx
-      obtain ⟨rfl, hP⟩ := plug_escapes_eq he he' (.inl ⟨_, _, _, _, rfl⟩) (.inl ⟨_, _, _, _, rfl⟩) hx
+      obtain ⟨rfl, hx'⟩ := Spot.fill_inj hx
+      obtain ⟨rfl, hP⟩ := plug_escapes_eq he he' (.inl ⟨_, _, _, _, rfl⟩) (.inl ⟨_, _, _, _, rfl⟩) hx'
       simp only [Comp.perform.injEq, Val.cap.injEq] at hP
       obtain ⟨⟨-, rfl, rfl⟩, rfl, rfl⟩ := hP
       have := nodup_map_inj (f := Clause.key) (hok.2 _ _ _ _ rfl) hm hm' rfl
       cases this; exact .inl rfl
-    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx; cases (plug_eq_nonlayer hx rfl).2
     · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
-      cases (plug_escapes_eq he ‹_› (.inl ⟨_, _, _, _, rfl⟩) (.inr ⟨_, rfl⟩) hx).2
+      cases (plug_eq_nonlayer (Spot.fill_inj (sp' := .body) hx).2 rfl).2
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      obtain ⟨rfl, hx'⟩ := Spot.fill_inj hx
+      cases (plug_escapes_eq he ‹_› (.inl ⟨_, _, _, _, rfl⟩) (.inr ⟨_, rfl⟩) hx').2
   | performValue he hne =>
     cases h2 <;> simp at hx
     rename_i he' _
@@ -438,16 +401,23 @@ theorem head_deterministic (hp : p.WellTyped) (hok : HeadOK r)
     rw [valueEval_deterministic he _ he']; exact .inl rfl
   | withReturn =>
     cases h2 <;> simp at hx
-    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx; cases (plug_eq_nonlayer hx.symm rfl).2
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      cases (plug_eq_nonlayer (Spot.fill_inj (sp := .body) hx).2.symm rfl).2
     · obtain ⟨rfl, rfl, rfl, rfl⟩ := hx; exact .inl rfl
-    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx; cases (plug_eq_nonlayer hx.symm rfl).2
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      cases (plug_eq_nonlayer (Spot.fill_inj (sp := .body) hx).2.symm rfl).2
   | abort he =>
     cases h2 <;> simp at hx
     · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
-      cases (plug_escapes_eq he ‹_› (.inr ⟨_, rfl⟩) (.inl ⟨_, _, _, _, rfl⟩) hx).2
-    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx; cases (plug_eq_nonlayer hx rfl).2
+      cases (plug_eq_nonlayer (Spot.fill_inj (sp' := .bind _ _) hx).2 rfl).2
     · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
-      obtain ⟨rfl, hP⟩ := plug_escapes_eq he ‹_› (.inr ⟨_, rfl⟩) (.inr ⟨_, rfl⟩) hx
+      obtain ⟨rfl, hx'⟩ := Spot.fill_inj hx
+      cases (plug_escapes_eq he ‹_› (.inr ⟨_, rfl⟩) (.inl ⟨_, _, _, _, rfl⟩) hx').2
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      cases (plug_eq_nonlayer (Spot.fill_inj (sp' := .body) hx).2 rfl).2
+    · obtain ⟨rfl, rfl, rfl, hx⟩ := hx
+      obtain ⟨rfl, hx'⟩ := Spot.fill_inj hx
+      obtain ⟨rfl, hP⟩ := plug_escapes_eq he ‹_› (.inr ⟨_, rfl⟩) (.inr ⟨_, rfl⟩) hx'
       simp at hP
       obtain ⟨-, rfl⟩ := hP
       exact .inl rfl
@@ -456,9 +426,8 @@ theorem head_deterministic (hp : p.WellTyped) (hok : HeadOK r)
 `with` block may choose different fresh boundary labels at the same redex. -/
 theorem step_deterministic (hp : p.WellTyped) (hu : Unambiguous c)
     (h1 : Step p s al c c1) (h2 : Step p s al' c c2) :
-    c1 = c2 ∨ ∃ e bs b l1 l2 cs1 cs2, Active e ∧ c = e.plug (.withE bs b) ∧
-      Ready l1 bs cs1 ∧ Ready l2 bs cs2 ∧
-      c1 = e.plug (destructured l1 bs cs1 b) ∧ c2 = e.plug (destructured l2 bs cs2 b) := by
+    c1 = c2 ∨ ∃ e k l1 l2, Active e ∧ c = e.plug (.withE k) ∧
+      c1 = e.plug (.frame l1 [] [] k) ∧ c2 = e.plug (.frame l2 [] [] k) := by
   obtain ⟨e1, r1, r1', a1, he1, rfl, rfl, hh1⟩ := step_decompose h1
   obtain ⟨e2, r2, r2', a2, he2, heq, rfl, hh2⟩ := step_decompose h2
   have key : e1 = e2 ∧ r1 = r2 := by
@@ -472,9 +441,9 @@ theorem step_deterministic (hp : p.WellTyped) (hu : Unambiguous c)
       exact ⟨Context.comp_hole _, rfl⟩
   obtain ⟨rfl, rfl⟩ := key
   rcases head_deterministic hp (hu e1 r1 he1 rfl).2 hh1 hh2 with
-    h | ⟨bs, b, l1, l2, cs1, cs2, rfl, hr1, hr2, rfl, rfl⟩
+    h | ⟨k, l1, l2, rfl, rfl, rfl⟩
   · exact .inl (by rw [h])
-  · exact .inr ⟨e1, bs, b, l1, l2, cs1, cs2, he1, rfl, hr1, hr2, rfl, rfl⟩
+  · exact .inr ⟨e1, k, l1, l2, he1, rfl, rfl, rfl⟩
 
 /-! Typed terms are unambiguous: bundle and frame typing require distinct tags and
 clause keys, and a frame's boundary is fresh for its scope (spec frame rule). -/
@@ -485,9 +454,10 @@ theorem typed_unambiguous (h : CompTy sig s A Γ Δ es c r m) : Unambiguous c :=
   obtain ⟨B, fs, q, mq, hx, _, _, _, _, _, _, _⟩ := focus_typing h
   obtain ⟨q', mq', hh, -⟩ := expose hx
   refine ⟨?_, ?_, ?_⟩
-  · intro l ns cs f ns' cs' y _ heq
+  · intro l ns cs sp f ns' cs' y _ heq
     subst heq
     obtain ⟨r, -, -, -, -, -, -, hb⟩ := hh
+    obtain ⟨_, _, hb, -⟩ := spot_focus sp hb
     obtain ⟨B', fs', q'', mq'', hy, hgrow, _, _, _, _, _, _⟩ := focus_typing hb
     obtain ⟨_, _, hh', -⟩ := expose hy
     obtain ⟨_, -, hl, -⟩ := hh'
@@ -507,9 +477,8 @@ theorem typed_unambiguous (h : CompTy sig s A Γ Δ es c r m) : Unambiguous c :=
 /-- Determinism for well-typed run-time terms. -/
 theorem typed_step_deterministic (hp : p.WellTyped) (h : CompTy p.signature s0 A Γ Δ es c r m)
     (h1 : Step p s al c c1) (h2 : Step p s al' c c2) :
-    c1 = c2 ∨ ∃ e bs b l1 l2 cs1 cs2, Active e ∧ c = e.plug (.withE bs b) ∧
-      Ready l1 bs cs1 ∧ Ready l2 bs cs2 ∧
-      c1 = e.plug (destructured l1 bs cs1 b) ∧ c2 = e.plug (destructured l2 bs cs2 b) :=
+    c1 = c2 ∨ ∃ e k l1 l2, Active e ∧ c = e.plug (.withE k) ∧
+      c1 = e.plug (.frame l1 [] [] k) ∧ c2 = e.plug (.frame l2 [] [] k) :=
   step_deterministic hp (typed_unambiguous h) h1 h2
 
 end Lumo.Soundness.Unified

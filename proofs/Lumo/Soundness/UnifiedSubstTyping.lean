@@ -29,14 +29,6 @@ structure SubOK (sig : Signature) (σv : Nat → Val) (σc : Nat → Comp)
 
 theorem AbortEnv.WF_nil : AbortEnv.WF s [] := fun _ _ _ h => by simp at h
 
-theorem AbortEnv.restrict_nil (A : AbortEnv) : AbortEnv.restrict A [] = [] := by
-  simp [AbortEnv.restrict]
-
-/- A global value transports to any scope. -/
-theorem ValTy.of_global (h : ValTy sig [] [] Γ Δ v t []) : ValTy sig s A Γ Δ v t [] :=
-  ValTy.transport h s A List.nil_suffix fun n hn => by
-    rw [List.suffix_nil.mp hn, AbortEnv.restrict_nil, AbortEnv.restrict_nil]
-
 theorem SubOK.append (h : SubOK sig σv σc s A Γ Δ Γ' Δ') (ts : ValueContext) :
     SubOK sig (upVal ts.length 0 σv) (upComp ts.length 0 σc) s A (ts ++ Γ) Δ (ts ++ Γ') Δ' where
   wf := h.wf
@@ -123,6 +115,29 @@ theorem SubOK.front (h : SubOK sig σv σc s A Γ Δ Γ' Δ') (front : Scope)
     (hΔ : ∀ (i : Nat) sc q, Δ[i]? = some (sc, q) → sc <:+ front ++ s → sc <:+ s) :
     SubOK sig σv σc (front ++ s) A Γ Δ Γ' Δ' where
   wf := h.wf.front hna
+  vals := fun i t k hi hk => h.vals i t k hi (hΓ i t k hi hk)
+  comps := fun i sc q hi hsc => h.comps i sc q hi (hΔ i sc q hi hsc)
+  plain := h.plain
+  vstable := h.vstable
+  cstable := h.cstable
+
+/- Capabilities of a block pushed under the top of the scope; no variable lives among them. -/
+theorem SubOK.mid (h : SubOK sig σv σc (top ++ s) A Γ Δ Γ' Δ') (front : Scope)
+    (hA : ∀ k t mb, A.lookup k = some (t, mb) → Resource.abort k ∈ top ++ s →
+      mb <:+ s ∧ Resource.abort k ∉ mb)
+    (hna : ∀ k, Resource.abort k ∉ front)
+    (hΓ : ∀ (i : Nat) t k, Γ[i]? = some (t, k) → k <:+ top ++ (front ++ s) → k <:+ top ++ s)
+    (hΔ : ∀ (i : Nat) sc q, Δ[i]? = some (sc, q) → sc <:+ top ++ (front ++ s) → sc <:+ top ++ s) :
+    SubOK sig σv σc (top ++ (front ++ s)) A Γ Δ Γ' Δ' where
+  wf := fun k t mb hk hm => by
+    have hm' : Resource.abort k ∈ top ++ s := by
+      rcases List.mem_append.mp hm with hm | hm
+      · exact List.mem_append_left _ hm
+      · rcases List.mem_append.mp hm with hm | hm
+        · exact absurd hm (hna k)
+        · exact List.mem_append_right _ hm
+    obtain ⟨h1, h2⟩ := hA k t mb hk hm'
+    exact ⟨(h1.trans (List.suffix_append _ _)).trans (List.suffix_append _ _), h2⟩
   vals := fun i t k hi hk => h.vals i t k hi (hΓ i t k hi hk)
   comps := fun i sc q hi hsc => h.comps i sc q hi (hΔ i sc q hi hsc)
   plain := h.plain
@@ -364,20 +379,17 @@ theorem CompTy.subst : CompTy sig s A Γ Δ es c r m → FrameFree c → SubOK s
   | .dup hv hb, ff, h => .dup (ValTy.subst hv ff.1 h) (CompTy.subst hb ff.2 (h.append [_]))
   | .drop hv, ff, h => .drop (ValTy.subst hv ff h)
   | .handler hms hw hn hc, ff, h => .handler hms hw hn (ClausesTy.subst hc ff (h.restrict hms))
-  | @CompTy.withE _ m r bs s A Γ Δ es b L hw hn hh hms hb, ff, h => by
+  | @CompTy.withE _ m r k s A Γ Δ es L hw hn hms hb, ff, h => by
     simp only [Comp.subst]
-    refine .withE (L ++ ctxLabels Γ Δ) hw (by rw [Bindings.names_subst]; exact hn)
-      (BlockHandlersIndependent.subst hh ff.1 h) hms ?_
+    refine .withE (L ++ ctxLabels Γ Δ) hw (by rw [Block.names_subst]; exact hn) hms ?_
     intro l hL hl
-    rw [Bindings.names_subst]
     have hL1 : l ∉ L := fun hm => hL (List.mem_append_left _ hm)
     have hL2 : l ∉ ctxLabels Γ Δ := fun hm => hL (List.mem_append_right _ hm)
-    have hf := capScope_labels l (Bindings.names bs)
-    have := CompTy.subst (hb l hL1 hl) ff.2
-      ((h.front (capScope l (Bindings.names bs)) (fun k => capScope_no_abort l k _)
-        (ctx_front_vals hf hL2) (ctx_front_comps hf hL2)).append
-        ((capTypes l (Bindings.names bs)).map (·, capScope l (Bindings.names bs) ++ s)))
-    rwa [List.length_map, capTypes_length] at this
+    exact BlockTy.subst (hb l hL1 hl) ff (fun _ h => by cases h) h.wf
+      (fun i t n hi => .inr fun hn => hL2 (List.mem_append_left _
+        (List.mem_flatMap.mpr ⟨(t, n), List.mem_of_getElem? hi, hn⟩)))
+      (fun i sc q hi => .inr fun hn => hL2 (List.mem_append_right _
+        (List.mem_flatMap.mpr ⟨(sc, q), List.mem_of_getElem? hi, hn⟩))) h
   | .abortAt ha hm hv hmv, ff, h => .abortAt ha hm (ValTy.subst hv ff h) hmv
   | .perform hv ho hvs hw, ff, h => .perform (ValTy.subst hv ff.1 h) ho (ValsTy.subst hvs ff.2 h) hw
   | .frame _ _ _ _ _ _, ff, _ => ff.elim
@@ -427,12 +439,52 @@ theorem ClausesTy.subst : ClausesTy sig s A Γ Δ es r cs caps → Clauses.Frame
       rw [List.length_map] at this
       rwa [← Comp.labelAbort_subst b0 l _ _ (upVal_labelAbort _ _ _ l (h.vstable l))
         (upComp_labelAbort _ _ _ l (h.cstable l))] at this
-theorem BlockHandlersIndependent.subst : BlockHandlersIndependent sig s A Γ Δ es r m bs →
-    Bindings.FrameFree bs → SubOK sig σv σc s A Γ Δ Γ' Δ' →
-    BlockHandlersIndependent sig s A Γ' Δ' es r m (Bindings.subst σv σc bs)
-  | .nil, _, _ => .nil
-  | .cons hh hm hb, ff, h =>
-    .cons (CompTy.subst hh ff.1 h) hm (BlockHandlersIndependent.subst hb ff.2 h)
+/- The top of a block's scope holds only its own boundary, so no outer variable lives
+there. -/
+theorem BlockTy.subst : BlockTy sig top s A Γ Δ es l r m k → Block.FrameFree k →
+    (∀ x ∈ top, l ∈ Resource.labels x) →
+    (∀ k t mb, A.lookup k = some (t, mb) → Resource.abort k ∈ top ++ s → mb <:+ s ∧ Resource.abort k ∉ mb) →
+    (∀ (i : Nat) t n, Γ[i]? = some (t, n) → n <:+ s ∨ l ∉ Scope.labels n) →
+    (∀ (i : Nat) sc q, Δ[i]? = some (sc, q) → sc <:+ s ∨ l ∉ Scope.labels sc) →
+    SubOK sig σv σc (top ++ s) A Γ Δ Γ' Δ' →
+    BlockTy sig top s A Γ' Δ' es l r m (k.subst σv σc)
+  | .body hb, ff, _, _, _, _, h => .body (CompTy.subst hb ff h)
+  | @BlockTy.bind _ top s A Γ Δ es h0 r mh m l ns k hh hmh hfit hb, ff, htop, hA, hΓ, hΔ, h => by
+    have hf : ∀ x ∈ top ++ capScope l ns, l ∈ Resource.labels x := by
+      intro x hx
+      rcases List.mem_append.mp hx with hx | hx
+      · exact htop x hx
+      · exact capScope_labels l ns x hx
+    have hback : ∀ n, (n <:+ s ∨ l ∉ Scope.labels n) → n <:+ top ++ (capScope l ns ++ s) → n <:+ top ++ s :=
+      fun n hn hm => hn.elim (fun h => h.trans (List.suffix_append _ _)) fun hl =>
+        (front_fresh hf (by rwa [List.append_assoc]) hl).trans (List.suffix_append _ _)
+    have hsub := (h.mid (capScope l ns) hA (fun k => capScope_no_abort l k _)
+      (fun i t n hi hn => hback n (hΓ i t n hi) hn)
+      (fun i sc q hi hn => hback sc (hΔ i sc q hi) hn)).append
+      ((capTypes l ns).map (·, capScope l ns ++ s))
+    have hrest := BlockTy.subst hb ff.2 htop (by
+      intro k t mb hk hm
+      have hm' : Resource.abort k ∈ top ++ s := by
+        rcases List.mem_append.mp hm with hm | hm
+        · exact List.mem_append_left _ hm
+        · rcases List.mem_append.mp hm with hm | hm
+          · exact absurd hm (capScope_no_abort l k ns)
+          · exact List.mem_append_right _ hm
+      obtain ⟨h1, h2⟩ := hA k t mb hk hm'
+      exact ⟨h1.trans (List.suffix_append _ _), h2⟩) (by
+      intro i t n hi
+      rw [List.getElem?_append] at hi
+      split at hi
+      · rw [List.getElem?_map] at hi
+        cases hx : (capTypes l ns)[i]? with
+        | none => simp [hx] at hi
+        | some x => simp only [hx, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hi
+                    exact .inl (hi.2 ▸ List.suffix_refl _)
+      · exact (hΓ _ t n hi).imp (fun h => h.trans (List.suffix_append _ _)) id)
+      (fun i sc q hi => (hΔ i sc q hi).imp (fun h => h.trans (List.suffix_append _ _)) id) hsub
+    rw [List.length_map, capTypes_length] at hrest
+    simp only [Block.subst]
+    exact .bind (CompTy.subst hh ff.1 h) hmh hfit hrest
 end
 
 theorem ValsTy.get (h : ValsTy sig s A Γ Δ vs ts m) :

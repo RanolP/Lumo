@@ -15,7 +15,7 @@ theorem RenOK.extend (hs : s <:+ s') (ha : AbortEnv.Keeps s A A') :
   reloc := Reloc.extend hs
   abort := fun l t mb hA hl =>
     let ⟨h1, h2, h3⟩ := ha l t mb hA hl
-    ⟨h1, h2, mb, h3, List.suffix_refl _⟩
+    ⟨h1, h2, mb, h3, .inl (List.suffix_refl _)⟩
   vals := fun _ _ _ hi _ => hi
   comps := fun _ _ _ hi _ => hi
   plain := fun _ _ _ hi _ => ⟨_, hi⟩
@@ -41,53 +41,6 @@ theorem AbortEnv.restrict_restrict (A : AbortEnv) (h : n <:+ m) :
   by_cases hn : Resource.abort e.1 ∈ n
   · simp [hn, h.subset hn]
   · simp [hn]
-
-/- A value depends only on its locality: it keeps its type in any scope containing that
-locality, given the same abort boundaries inside it. -/
-theorem ValTy.transport (h : ValTy sig s A Γ Δ v t m) :
-    ∀ s' A', m <:+ s' → (∀ n, n <:+ m → AbortEnv.restrict A' n = AbortEnv.restrict A n) →
-      ValTy sig s' A' Γ Δ v t m := by
-  refine ValTy.rec
-    (motive_1 := fun _ A Γ Δ v t m _ => ∀ s' A', m <:+ s' →
-      (∀ n, n <:+ m → AbortEnv.restrict A' n = AbortEnv.restrict A n) → ValTy sig s' A' Γ Δ v t m)
-    (motive_2 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_3 := fun _ A Γ Δ vs ts m _ => ∀ s' A', m <:+ s' →
-      (∀ n, n <:+ m → AbortEnv.restrict A' n = AbortEnv.restrict A n) → ValsTy sig s' A' Γ Δ vs ts m)
-    (motive_4 := fun _ _ _ _ _ _ _ _ => True) (motive_5 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_6 := fun _ _ _ _ _ _ _ _ _ _ _ => True) (motive_7 := fun _ _ _ _ _ _ _ _ _ => True)
-    (motive_8 := fun _ _ _ _ _ _ _ _ _ => True) (motive_9 := fun _ _ _ _ _ _ _ _ _ _ _ => True)
-    ?var ?tag ?cap ?tuple ?thunk ?roll ?unroll ?sub ?vplain ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?nil ?cons ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
-  all_goals try (intros; exact True.intro)
-  case var =>
-    intros; rename_i hi _ hw s' A' hm _
-    exact .var hi hm hw
-  case tag => intros; exact .tag
-  case cap =>
-    intros; rename_i hc _ s' A' hm _
-    exact .cap hc hm
-  case tuple =>
-    intros; rename_i ih s' A' hm ha
-    exact .tuple (ih s' A' hm ha)
-  case thunk =>
-    intros; rename_i hw hb _ s' A' hm ha
-    rw [← ha _ (List.suffix_refl _)] at hb
-    exact .thunk hm hw hb
-  case roll =>
-    intros; rename_i hw _ ih s' A' hm ha
-    exact .roll hw (ih s' A' hm ha)
-  case unroll =>
-    intros; rename_i hw hwu ih s' A' hm ha
-    exact .unroll (ih s' A' hm ha) hw hwu
-  case sub =>
-    intros; rename_i hs hw hmm _ ih s' A' hm ha
-    exact .sub (ih s' A' (hmm.trans hm) fun n hn => ha n (hn.trans hmm)) hs hw hmm hm
-  case vplain =>
-    intros; rename_i hi hp hw _ _ _ _
-    exact .plainVar hi hp hw
-  case nil => intros; exact .nil
-  case cons =>
-    intros; rename_i hm' ihv ihs s' A' hm ha
-    exact .cons (ihv s' A' hm ha) (ihs s' A' (hm'.trans hm) fun n hn => ha n (hn.trans hm')) hm'
 
 end Lumo.Soundness.Unified
 
@@ -178,7 +131,7 @@ theorem RenOK.reindex (hwf : AbortEnv.WF s A)
     (hp : ∀ (i : Nat) t k, Γ[i]? = some (t, k) → t.plain = true → ∃ k', Γ'[ρv i]? = some (t, k')) :
     RenOK (fun m => m) ρv ρc s A Γ Δ s A Γ' Δ' where
   reloc := Reloc.extend (List.suffix_refl _)
-  abort := fun l t mb hA hl => let ⟨h1, h2⟩ := hwf l t mb hA hl; ⟨h1, h2, mb, hA, List.suffix_refl _⟩
+  abort := fun l t mb hA hl => let ⟨h1, h2⟩ := hwf l t mb hA hl; ⟨h1, h2, mb, hA, .inl (List.suffix_refl _)⟩
   vals := hv
   comps := hc
   plain := hp
@@ -195,7 +148,7 @@ theorem RenOK.shiftIn (hwf : AbortEnv.WF s A)
   reloc := Reloc.shift s
   abort := fun l t mb hA' hl =>
     let ⟨h1, h2⟩ := hwf l t mb hA' hl
-    ⟨h1, h2, _, hA l t mb hA' hl, List.suffix_refl _⟩
+    ⟨h1, h2, _, hA l t mb hA' hl, .inl (List.suffix_refl _)⟩
   vals := hv
   comps := hc
   plain := hp

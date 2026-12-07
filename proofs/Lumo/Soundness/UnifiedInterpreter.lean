@@ -223,47 +223,32 @@ def capRefs? : List Val → Option Effects.EffectSet
   | .cap l a c :: vs => (capRefs? vs).map (Effects.CapRef.local l a c :: ·)
   | _ => none
 
-def ready? (l : Nat) : List Binding → Option (List Clause)
-  | [] => some []
-  | .mk ns (.handler _ cs) :: bs => (ready? l bs).map (install l ns cs ++ ·)
-  | _ => none
-
 def freshLabel (xs : List Nat) : Nat := xs.foldr max 0 + 1
 
 def clauseFits (a op : String) (n : Nat) : Clause → Bool
   | .mk a' op' ts _ => a' == a && op' == op && ts.length == n
 
 /- The innermost active `perform` on boundary `l`'s capability, or `abortAt l`. -/
-mutual
 def escape? (l : Nat) : Comp → Option (Context × Comp)
   | .perform (.cap k a cap) op vs => if k = l then some (.hole, .perform (.cap k a cap) op vs) else none
   | .abortAt k v => if k = l then some (.hole, .abortAt k v) else none
   | .letE c b => (escape? l c).map fun (e, x) => (.letE e b, x)
   | .app c vs cs => (escape? l c).map fun (e, x) => (.app e vs cs, x)
   | .bundleApp c t => (escape? l c).map fun (e, x) => (.bundleApp e t, x)
-  | .frame k ns cs c => (escape? l c).map fun (e, x) => (.frame k ns cs e, x)
-  | .withE bs b => escapeBindings l [] b bs
+  | .frame k ns cs (.body c) => (escape? l c).map fun (e, x) => (.frame k ns cs .body e, x)
+  | .frame k ns cs (.bind ns' c b) => (escape? l c).map fun (e, x) => (.frame k ns cs (.bind ns' b) e, x)
   | _ => none
-def escapeBindings (l : Nat) (done : List Binding) (body : Comp) : List Binding → Option (Context × Comp)
-  | [] => none
-  | .mk ns (.handler r cs) :: rest => escapeBindings l (done ++ [.mk ns (.handler r cs)]) body rest
-  | .mk ns c :: rest => (escape? l c).map fun (e, x) => (.binding done ns e rest body, x)
-end
 
-def frameEscape (l : Nat) (ns : List (String × String)) (cs : List Clause) (b : Comp) : Option Comp :=
+/- An operation escaping to the frame at `l` from the block's active spot. -/
+def frameEscape (l : Nat) (ns : List (String × String)) (cs : List Clause) (sp : Spot) (b : Comp) :
+    Option Comp :=
   match escape? l b with
   | some (e, .perform (.cap _ a _) op vs) => match cs.find? (clauseFits a op vs.length) with
-    | some (.mk _ _ _ body) => some (.frame l ns cs (e.plug (instantiate body vs [])))
+    | some (.mk _ _ _ body) => some (.frame l ns cs (sp.fill (e.plug (instantiate body vs []))))
     | none => none
   | some (_, .abortAt _ v) => some (.ret v)
   | _ => none
 
-inductive BStep where
-  | done
-  | stuck
-  | stepped (bindings : List Binding)
-
-mutual
 def step? (p : Program) (s : Scope) (al : List Nat) : Comp → Option Comp
   | .letE (.ret v) b => some (instantiate b [v] [])
   | .letE c b => (step? p s ((Comp.letE c b).labels ++ al) c).map (.letE · b)
@@ -292,30 +277,20 @@ def step? (p : Program) (s : Scope) (al : List Nat) : Comp → Option Comp
     else (v.eval?).map (.matchE · bs)
   | .dup v b => some (instantiate b [v] [])
   | .drop _ => some (.ret (.tuple []))
-  | .withE bs b => match stepBindings p s ((Comp.withE bs b).labels ++ al) bs with
-    | .stepped bs' => some (.withE bs' b)
-    | .stuck => none
-    | .done =>
-      let l := freshLabel (al ++ Scope.labels s ++ (Comp.withE bs b).labels)
-      (ready? l bs).map fun cs =>
-        .frame l (Bindings.names bs) cs (instantiate b (capValues l (Bindings.names bs)) [])
+  | .withE k => some (.frame (freshLabel (al ++ Scope.labels s ++ (Comp.withE k).labels)) [] [] k)
   | .perform v op vs => if v.normal then none else (v.eval?).map (.perform · op vs)
-  | .frame _ _ _ (.ret v) => some (.ret v)
-  | .frame l ns cs b => match frameEscape l ns cs b with
+  | .frame _ _ _ (.body (.ret v)) => some (.ret v)
+  | .frame l ns cs (.bind ns' (.handler _ cs') k) =>
+    some (.frame l (ns' ++ ns) (install l ns' cs' ++ cs) (k.instantiate (capValues l ns')))
+  | .frame l ns cs (.body c) => match frameEscape l ns cs .body c with
     | some c' => some c'
-    | none => (step? p (Resource.abort l :: (capScope l ns ++ s)) ((Comp.frame l ns cs b).labels ++ al) b).map
-        (.frame l ns cs ·)
+    | none => (step? p (Resource.abort l :: (capScope l ns ++ s))
+        ((Comp.frame l ns cs (.body c)).labels ++ al) c).map fun c' => .frame l ns cs (.body c')
+  | .frame l ns cs (.bind ns' c k) => match frameEscape l ns cs (.bind ns' k) c with
+    | some c' => some c'
+    | none => (step? p (Resource.abort l :: (capScope l ns ++ s))
+        ((Comp.frame l ns cs (.bind ns' c k)).labels ++ al) c).map fun c' => .frame l ns cs (.bind ns' c' k)
   | _ => none
-def stepBindings (p : Program) (s : Scope) (al : List Nat) : List Binding → BStep
-  | [] => .done
-  | .mk ns (.handler r cs) :: rest => match stepBindings p s al rest with
-    | .stepped rest' => .stepped (.mk ns (.handler r cs) :: rest')
-    | x => x
-  | .mk ns c :: rest => match step? p s al c with
-    | some c' => .stepped (.mk ns c' :: rest)
-    | none => .stuck
-end
-
 
 /-! Soundness: every result of `step?` is a `Step`. -/
 
@@ -327,13 +302,6 @@ theorem capRefs?_sound : ∀ {vs : List Val} {refs}, capRefs? vs = some refs →
     exact .cons (capRefs?_sound h)
   | .var _ :: _, _, h | .tag _ :: _, _, h | .tuple _ :: _, _, h | .thunk _ :: _, _, h
   | .roll _ _ _ :: _, _, h | .unroll _ :: _, _, h => by simp [capRefs?] at h
-
-theorem ready?_sound : ∀ {bs : List Binding} {cs}, ready? l bs = some cs → Ready l bs cs
-  | [], _, h => by simp [ready?] at h; subst h; exact .nil
-  | .mk ns c :: bs, cs, h => by
-    cases c <;> simp [ready?] at h
-    obtain ⟨rest, h, rfl⟩ := h
-    exact .cons (ready?_sound h)
 
 theorem freshLabel_not_mem (xs : List Nat) : freshLabel xs ∉ xs := by
   have : ∀ x ∈ xs, x < freshLabel xs := by
@@ -358,7 +326,6 @@ theorem lookup_mem : ∀ {fs : List (String × Comp)}, fs.lookup tag = some c �
       simp at he; subst he; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (lookup_mem h)
 
-mutual
 theorem escape?_sound : ∀ {c : Comp} {e x}, escape? l c = some (e, x) → Active e ∧ c = e.plug x ∧ Escapes l x
   | .perform v op vs, e, x, h => by
     cases v <;> simp [escape?] at h
@@ -383,42 +350,19 @@ theorem escape?_sound : ∀ {c : Comp} {e x}, escape? l c = some (e, x) → Acti
     obtain ⟨e', h, rfl⟩ := h
     obtain ⟨he, rfl, hx⟩ := escape?_sound h
     exact ⟨.bundleApp he, rfl, hx⟩
-  | .frame k ns cs c, e, x, h => by
+  | .frame k ns cs (.body c), e, x, h => by
     simp [escape?] at h
     obtain ⟨e', h, rfl⟩ := h
     obtain ⟨he, rfl, hx⟩ := escape?_sound h
-    exact ⟨.frame he, rfl, hx⟩
-  | .withE bs b, e, x, h => by
-    simp only [escape?] at h
-    obtain ⟨he, hc, hx⟩ := escapeBindings_sound (done := []) (fun _ h => by cases h) h
-    exact ⟨he, hc, hx⟩
+    exact ⟨.frame (k := .body) he, rfl, hx⟩
+  | .frame k ns cs (.bind ns' c b), e, x, h => by
+    simp [escape?] at h
+    obtain ⟨e', h, rfl⟩ := h
+    obtain ⟨he, rfl, hx⟩ := escape?_sound h
+    exact ⟨.frame (k := .bind ns' b) he, rfl, hx⟩
   | .var _, _, _, h | .ret _, _, _, h | .force _, _, _, h | .fn _ _ _ _, _, _, h | .global _ _, _, _, h
   | .bundle _, _, _, h | .matchE _ _, _, _, h | .dup _ _, _, _, h | .drop _, _, _, h
-  | .handler _ _, _, _, h | .abort _, _, _, h => by simp [escape?] at h
-theorem escapeBindings_sound : ∀ {bs : List Binding} {done e x}, HandlersDone done →
-    escapeBindings l done body bs = some (e, x) →
-      Active e ∧ Comp.withE (done ++ bs) body = e.plug x ∧ Escapes l x
-  | [], _, _, _, _, h => by simp [escapeBindings] at h
-  | .mk ns c :: rest, done, e, x, hd, h => by
-    by_cases hc : ∃ r cs, c = .handler r cs
-    · obtain ⟨r, cs, rfl⟩ := hc
-      simp only [escapeBindings] at h
-      have hd' : HandlersDone (done ++ [.mk ns (.handler r cs)]) := by
-        intro b hb
-        rcases List.mem_append.mp hb with hb | hb
-        · exact hd b hb
-        · simp at hb; subst hb; exact ⟨_, _, _, rfl⟩
-      obtain ⟨he, hc, hx⟩ := escapeBindings_sound hd' h
-      exact ⟨he, by simpa using hc, hx⟩
-    · have : escapeBindings l done body (.mk ns c :: rest) =
-          (escape? l c).map fun (e, x) => (.binding done ns e rest body, x) := by
-        cases c <;> simp [escapeBindings] at hc ⊢
-      rw [this] at h
-      simp at h
-      obtain ⟨e', h, rfl⟩ := h
-      obtain ⟨he, rfl, hx⟩ := escape?_sound h
-      exact ⟨.binding hd he, rfl, hx⟩
-end
+  | .handler _ _, _, _, h | .abort _, _, _, h | .withE _, _, _, h => by simp [escape?] at h
 
 theorem clauseFits_mem {cs : List Clause} {cl : Clause} (h : cs.find? (clauseFits a op n) = some cl) :
     ∃ ts b, cl = .mk a op ts b ∧ Clause.mk a op ts b ∈ cs ∧ ts.length = n := by
@@ -429,8 +373,8 @@ theorem clauseFits_mem {cs : List Clause} {cl : Clause} (h : cs.find? (clauseFit
   obtain ⟨⟨rfl, rfl⟩, hn⟩ := hp
   exact ⟨ts, b, rfl, hm, hn⟩
 
-theorem frameEscape_sound (h : frameEscape l ns cs b = some c') :
-    Step p s al (.frame l ns cs b) c' := by
+theorem frameEscape_sound (h : frameEscape l ns cs sp b = some c') :
+    Step p s al (.frame l ns cs (sp.fill b)) c' := by
   unfold frameEscape at h
   split at h
   · rename_i e a op vs _ he
@@ -451,11 +395,8 @@ theorem frameEscape_sound (h : frameEscape l ns cs b = some c') :
   · cases h
 
 theorem step?_sound_all (p : Program) :
-    (∀ s al c, ∀ c', step? p s al c = some c' → Step p s al c c') ∧
-    (∀ s al bs, ∀ bs', stepBindings p s al bs = .stepped bs' →
-      ∃ done ns c c' rest, HandlersDone done ∧ NotHandler c ∧ bs = done ++ .mk ns c :: rest ∧
-        bs' = done ++ .mk ns c' :: rest ∧ Step p s al c c') := by
-  apply step?.mutual_induct p
+    ∀ s al c, ∀ c', step? p s al c = some c' → Step p s al c c' := by
+  apply step?.induct p
   all_goals intros
   all_goals (try (rename_i h; rw [step?] at h))
   all_goals (try assumption)
@@ -520,79 +461,40 @@ theorem step?_sound_all (p : Program) :
   case case19 => cases h; exact .dup
   case case20 => cases h; exact .drop
   case case21 =>
-    rename_i hx ih _
-    rw [hx] at h
+    rename_i s al k _
     cases h
-    obtain ⟨done, ns, c, c'', rest, hd, _, rfl, rfl, hs⟩ := ih _ hx
-    exact Step.context (e := .binding done ns .hole rest _) (.binding hd .hole) hs
-  case case22 => rename_i hx _ _; rw [hx] at h; cases h
-  case case23 =>
-    rename_i s al bs b hx _ _
-    rw [hx] at h
-    simp only [Option.map_eq_some_iff] at h
-    obtain ⟨cs, hr, rfl⟩ := h
-    have hf := freshLabel_not_mem (al ++ Scope.labels s ++ (Comp.withE bs b).labels)
+    have hf := freshLabel_not_mem (al ++ Scope.labels s ++ (Comp.withE k).labels)
     simp only [List.mem_append, not_or] at hf
-    exact .destructure hf.1.1 hf.1.2 hf.2 (ready?_sound hr)
-  case case24 => rename_i hn _; rw [ite_eq_left hn] at h; cases h
-  case case25 =>
+    exact .destructure hf.1.1 hf.1.2 hf.2
+  case case22 => rename_i hn _; rw [ite_eq_left hn] at h; cases h
+  case case23 =>
     rename_i hn _
     rw [ite_eq_right hn, Option.map_eq_some_iff] at h
     obtain ⟨w, hw, rfl⟩ := h
     have he := Val.eval?_sound hw
     exact .performValue he ((Val.changes_iff he).mpr (by simpa using hn))
-  case case26 => cases h; exact .withReturn
-  case case27 => rename_i hfe _; rw [hfe] at h; cases h; exact frameEscape_sound hfe
-  case case28 =>
+  case case24 => cases h; exact .withReturn
+  case case25 => cases h; exact .install
+  case case26 => rename_i hfe _; rw [hfe] at h; cases h; exact frameEscape_sound (sp := .body) hfe
+  case case27 =>
     rename_i hfe ih _
     rw [hfe, Option.map_eq_some_iff] at h
     obtain ⟨d, h1, rfl⟩ := h
-    exact Step.context (e := .frame _ _ _ .hole) (.frame .hole) (ih _ h1)
-  case case29 => cases h
-  case case30 => rename_i h; simp [stepBindings] at h
-  case case31 =>
-    rename_i ns r cs rest rest' hx ih bs' h
-    simp only [stepBindings, hx] at h
-    cases h
-    obtain ⟨done, ns', c, c', rest'', hd, hn, rfl, rfl, hs⟩ := ih _ hx
-    refine ⟨.mk ns (.handler r cs) :: done, ns', c, c', rest'', ?_, hn, rfl, rfl, hs⟩
-    intro b hb
-    rcases List.mem_cons.mp hb with rfl | hb
-    · exact ⟨_, _, _, rfl⟩
-    · exact hd b hb
-  case case32 =>
-    rename_i hx ih bs' h
-    simp only [stepBindings] at h
-    generalize hq : stepBindings _ _ _ _ = q at h
-    cases q <;> simp at h <;> exact (hx _ hq).elim
-  case case33 =>
-    rename_i ns c rest hne c' hstep ih bs' h
-    rw [stepBindings.eq_3 _ _ _ _ _ _ hne, hstep] at h
-    cases h
-    exact ⟨[], ns, c, c', rest, (fun _ h => by cases h), (fun r cs he => hne r cs he), rfl, rfl, ih _ hstep⟩
-  case case34 =>
-    rename_i hne hstep ih bs' h
-    rw [stepBindings.eq_3 _ _ _ _ _ _ hne, hstep] at h
-    cases h
+    exact Step.context (e := .frame _ _ _ .body .hole) (.frame .hole) (ih _ h1)
+  case case28 => rename_i hfe _; rw [hfe] at h; cases h; exact frameEscape_sound (sp := .bind _ _) hfe
+  case case29 =>
+    rename_i hfe ih _
+    rw [hfe, Option.map_eq_some_iff] at h
+    obtain ⟨d, h1, rfl⟩ := h
+    exact Step.context (e := .frame _ _ _ (.bind _ _) .hole) (.frame .hole) (ih _ h1)
+  case case30 => cases h
 
 theorem step?_sound (h : step? p s al c = some c') : Step p s al c c' :=
-  (step?_sound_all p).1 s al c c' h
-
+  step?_sound_all p s al c c' h
 /-! Completeness: `step?` returns a result whenever some `Step` exists. -/
 
 theorem not_terminal_plug (he : Active e) (hc : ¬ Terminal c) : ¬ Terminal (e.plug c) := by
   cases he <;> intro h <;> simp only [Context.plug] at h <;> first | exact hc h | cases h
-
-theorem escapeBindings_plug : ∀ {done acc : List Binding}, HandlersDone done → NotHandler c →
-    escapeBindings l acc body (done ++ .mk ns c :: rest) =
-      (escape? l c).map fun (e, x) => (.binding (acc ++ done) ns e rest body, x)
-  | [], acc, _, hc => by
-    cases c <;> simp [escapeBindings, NotHandler] at hc ⊢
-  | d :: done, acc, hd, hc => by
-    obtain ⟨ns', r, cs, rfl⟩ := hd d List.mem_cons_self
-    simp only [List.cons_append, escapeBindings]
-    rw [escapeBindings_plug (fun b hb => hd b (List.mem_cons_of_mem _ hb)) hc]
-    simp
 
 theorem escape?_plug (he : Active e) (hx : Escapes l x) : escape? l (e.plug x) = some (e, x) := by
   induction he with
@@ -600,14 +502,10 @@ theorem escape?_plug (he : Active e) (hx : Escapes l x) : escape? l (e.plug x) =
   | letE _ ih => simp [Context.plug, escape?, ih]
   | app _ ih => simp [Context.plug, escape?, ih]
   | bundleApp _ ih => simp [Context.plug, escape?, ih]
-  | frame _ ih => simp [Context.plug, escape?, ih]
-  | binding hd he ih =>
-    simp only [Context.plug, escape?]
-    rw [escapeBindings_plug hd (context_nonhandler he hx.notHandler), ih]
-    simp
+  | @frame e l ns cs k _ ih => cases k <;> simp [Context.plug, Spot.fill, escape?, ih]
 
 theorem frameEscape_perform (he : Active e) (hm : Clause.mk a op ts b ∈ cs) (hl : vs.length = ts.length) :
-    frameEscape l ns cs (e.plug (.perform (.cap l a cap) op vs)) ≠ none := by
+    frameEscape l ns cs sp (e.plug (.perform (.cap l a cap) op vs)) ≠ none := by
   unfold frameEscape
   rw [escape?_plug he (.inl ⟨_, _, _, _, rfl⟩)]
   have hs := (List.find?_isSome (p := clauseFits a op vs.length)).mpr ⟨_, hm, by simp [clauseFits, hl]⟩
@@ -616,35 +514,35 @@ theorem frameEscape_perform (he : Active e) (hm : Clause.mk a op ts b ∈ cs) (h
   | none => rw [hf] at hs; cases hs
   | some cl => rcases cl with ⟨_, _, _, _⟩; simp
 
-theorem frameEscape_abort (he : Active e) : frameEscape l ns cs (e.plug (.abortAt l v)) ≠ none := by
+theorem frameEscape_abort (he : Active e) : frameEscape l ns cs sp (e.plug (.abortAt l v)) ≠ none := by
   unfold frameEscape
   rw [escape?_plug he (.inr ⟨_, rfl⟩)]
   simp
 
-theorem step?_frame (hb : ∀ v, b = .ret v → False)
-    (h : frameEscape l ns cs b ≠ none ∨ ∀ al, step? p (Resource.abort l :: (Unified.capScope l ns ++ s)) al b ≠ none) :
-    step? p s al (.frame l ns cs b) ≠ none := by
-  rw [step?.eq_16 _ _ _ _ _ _ _ hb]
-  cases hf : frameEscape l ns cs b with
-  | some c' => simp
-  | none =>
-    simp only
-    rcases h with h | h
-    · exact absurd hf h
-    · simpa [Option.map_eq_none_iff] using h _
-
-theorem stepBindings_plug : ∀ {done : List Binding}, HandlersDone done → NotHandler c → step? p s al c ≠ none →
-    ∃ bs', stepBindings p s al (done ++ .mk ns c :: rest) = .stepped bs'
-  | [], _, hc, h => by
-    simp only [List.nil_append]
-    rw [stepBindings.eq_3 _ _ _ _ _ _ (fun r cs he => hc r cs he)]
-    cases hs : step? p s al c with
-    | none => exact absurd hs h
-    | some c' => exact ⟨_, rfl⟩
-  | d :: done, hd, hc, h => by
-    obtain ⟨ns', r, cs, rfl⟩ := hd d List.mem_cons_self
-    obtain ⟨bs', hb⟩ := stepBindings_plug (rest := rest) (ns := ns) (fun b hb => hd b (List.mem_cons_of_mem _ hb)) hc h
-    exact ⟨.mk ns' (.handler r cs) :: bs', by simp only [List.cons_append, stepBindings, hb]⟩
+theorem step?_frame (hr : ∀ v, b = .ret v → False) (hh : NotHandler b)
+    (h : frameEscape l ns cs sp b ≠ none ∨ ∀ al, step? p (Resource.abort l :: (Unified.capScope l ns ++ s)) al b ≠ none) :
+    step? p s al (.frame l ns cs (sp.fill b)) ≠ none := by
+  cases sp with
+  | body =>
+    simp only [Spot.fill]
+    rw [step?.eq_17 _ _ _ _ _ _ _ hr]
+    cases hf : frameEscape l ns cs .body b with
+    | some c' => simp
+    | none =>
+      simp only
+      rcases h with h | h
+      · exact absurd hf h
+      · simpa [Option.map_eq_none_iff] using h _
+  | bind ns' k =>
+    simp only [Spot.fill]
+    rw [step?.eq_18 _ _ _ _ _ _ _ _ _ (fun r cs he => hh r cs he)]
+    cases hf : frameEscape l ns cs (.bind ns' k) b with
+    | some c' => simp
+    | none =>
+      simp only
+      rcases h with h | h
+      · exact absurd hf h
+      · simpa [Option.map_eq_none_iff] using h _
 
 theorem step?_plug (he : Active e) (hc : ¬ Terminal c) (hnh : NotHandler c)
     (h : ∀ al, step? p (e.scope s) al c ≠ none) : ∀ al, step? p s al (e.plug c) ≠ none := by
@@ -670,14 +568,8 @@ theorem step?_plug (he : Active e) (hc : ¬ Terminal c) (hnh : NotHandler c)
     · exact fun _ hv => not_terminal_plug he hc (by rw [hv]; exact .bundle)
   | frame he ih =>
     intro al
-    exact step?_frame (fun v hv => not_terminal_plug he hc (by rw [hv]; exact .ret)) (.inr (ih h))
-  | binding hd he ih =>
-    intro al
-    simp only [Context.plug]
-    rw [step?.eq_13]
-    obtain ⟨bs', hb⟩ := stepBindings_plug (rest := _) (ns := _) hd (context_nonhandler he hnh) (ih h _)
-    rw [hb]
-    simp
+    exact step?_frame (fun v hv => not_terminal_plug he hc (by rw [hv]; exact .ret))
+      (context_nonhandler he hnh) (.inr (ih h))
 
 theorem capRefs?_complete (h : CapValues caps refs) : capRefs? caps = some refs := by
   induction h with
@@ -694,16 +586,6 @@ theorem lookup_ne_none : ∀ {fs : List (String × Comp)}, (tag, c) ∈ fs → f
       rcases List.mem_cons.mp h with he | h
       · cases he; simp at hne
       · exact lookup_ne_none h
-
-theorem stepBindings_ready (h : Ready l bs cs) : stepBindings p s al bs = .done := by
-  induction h with
-  | nil => rfl
-  | cons _ ih => simp [stepBindings, ih]
-
-theorem ready?_ne_none (h : Ready l bs cs) (k : Nat) : ready? k bs ≠ none := by
-  induction h with
-  | nil => simp [ready?]
-  | cons _ ih => simpa [ready?, Option.map_eq_none_iff] using ih
 
 theorem head_step? (h : Head p s al r r') : ∀ al', step? p s al' r ≠ none := by
   intro al'
@@ -735,17 +617,18 @@ theorem head_step? (h : Head p s al r r') : ∀ al', step? p s al' r ≠ none :=
   | matchValue he hne =>
     rw [step?.eq_10, ite_eq_right (by simp [(Val.changes_iff he).mp hne]), Val.eval?_complete he]
     simp
-  | destructure _ _ _ hr =>
-    rw [step?.eq_13, stepBindings_ready hr]
-    simp [Option.map_eq_none_iff, ready?_ne_none hr]
+  | destructure => rw [step?.eq_13]; simp
+  | install => rw [step?.eq_16]; simp
   | perform he hm hl =>
-    exact step?_frame (fun v hv => by cases (plug_eq_nonlayer hv rfl).2) (.inl (frameEscape_perform he hm hl))
+    exact step?_frame (fun v hv => by cases (plug_eq_nonlayer hv rfl).2)
+      (fun r cs hv => by cases (plug_eq_nonlayer hv rfl).2) (.inl (frameEscape_perform he hm hl))
   | performValue he hne =>
     rw [step?.eq_14, ite_eq_right (by simp [(Val.changes_iff he).mp hne]), Val.eval?_complete he]
     simp
   | withReturn => simp [step?]
   | abort he =>
-    exact step?_frame (fun v hv => by cases (plug_eq_nonlayer hv rfl).2) (.inl (frameEscape_abort he))
+    exact step?_frame (fun v hv => by cases (plug_eq_nonlayer hv rfl).2)
+      (fun r cs hv => by cases (plug_eq_nonlayer hv rfl).2) (.inl (frameEscape_abort he))
 
 theorem step?_complete (h : Step p s al c c') : ∀ al', step? p s al' c ≠ none := by
   obtain ⟨e, r, r', a, he, rfl, -, hh⟩ := step_decompose h
@@ -763,9 +646,8 @@ theorem step?_iff : (∃ c', Step p s al c c') ↔ step? p s al c ≠ none := by
 /-- On a well-typed term, `step?` returns the result of every `Step`, except that a `with`
 block may be given a different fresh boundary label. -/
 theorem step?_agrees (hp : p.WellTyped) (ht : CompTy p.signature s0 A Γ Δ es c r m) (hs : Step p s al c c') :
-    ∃ c'', step? p s al c = some c'' ∧ (c'' = c' ∨ ∃ e bs b l1 l2 cs1 cs2, Active e ∧
-      c = e.plug (.withE bs b) ∧ Ready l1 bs cs1 ∧ Ready l2 bs cs2 ∧
-      c'' = e.plug (destructured l1 bs cs1 b) ∧ c' = e.plug (destructured l2 bs cs2 b)) := by
+    ∃ c'', step? p s al c = some c'' ∧ (c'' = c' ∨ ∃ e k l1 l2, Active e ∧ c = e.plug (.withE k) ∧
+      c'' = e.plug (.frame l1 [] [] k) ∧ c' = e.plug (.frame l2 [] [] k)) := by
   cases hq : step? p s al c with
   | none => exact absurd hq (step?_complete hs al)
   | some c'' => exact ⟨c'', rfl, typed_step_deterministic hp ht (step?_sound hq) hs⟩
@@ -796,6 +678,6 @@ theorem run_terminal (hp : p.WellTyped) (ht : CompTy p.signature [] [] [] [] [] 
 
 /- The interpreter runs inside the kernel: a `with` block with no handlers, then a match. -/
 example : run ⟨[], []⟩ 10 (.letE (.ret (.tag "x"))
-    (.withE [] (.matchE (.var 0) [(.tag "x", .ret (.tag "ok"))]))) = .ret (.tag "ok") := by rfl
+    (.withE (.body (.matchE (.var 0) [(.tag "x", .ret (.tag "ok"))])))) = .ret (.tag "ok") := by rfl
 
 end Lumo.Soundness.Unified

@@ -41,7 +41,7 @@ inductive AComp where
   | dup (type : VTy) (loc : Scope) (value : AVal) (body : AComp)
   | drop (value : AVal)
   | handler (result : VTy) (caps : List String) (loc : Scope) (clauses : List AClause)
-  | withE (result : VTy) (loc : Scope) (boundary : Nat) (bindings : List ABinding) (body : AComp)
+  | withE (result : VTy) (loc : Scope) (boundary : Nat) (block : ABlock)
   | perform (ref : CapRef) (o : Operation) (loc : Scope) (cap : AVal) (op : String) (args : List AVal)
   | abortAt (boundary : Nat) (valueLoc : Scope) (value : AVal)
   /-- A perform on a `bot_v` capability: dead code, typed `bot_c`. -/
@@ -54,8 +54,10 @@ inductive ACase where
   | mk (pat : Pat) (body : AComp)
 inductive AClause where
   | mk (cap op : String) (params : List VTy) (boundary : Nat) (body : AComp)
-inductive ABinding where
-  | mk (names : List (String × String)) (handler : AComp)
+/-- A block; each binding records the locality its handler is used at. -/
+inductive ABlock where
+  | body (body : AComp)
+  | bind (names : List (String × String)) (handler : AComp) (rest : ABlock)
 end
 
 mutual
@@ -84,7 +86,7 @@ def AComp.erase : AComp → Comp
   | .dup _ _ v b => .dup v.erase b.erase
   | .drop v => .drop v.erase
   | .handler r _ _ cs => .handler r (AClauses.erase cs)
-  | .withE _ _ _ bs b => .withE (ABindings.erase bs) b.erase
+  | .withE _ _ _ k => .withE (ABlock.erase k)
   | .perform _ _ _ c op vs => .perform c.erase op (AVals.erase vs)
   | .abortAt l _ v => .abortAt l v.erase
   | .performBot c op vs => .perform c.erase op (AVals.erase vs)
@@ -101,9 +103,9 @@ def ACases.erase : List ACase → List (Pat × Comp)
 def AClauses.erase : List AClause → List Clause
   | [] => []
   | .mk cap op ts l b :: cs => .mk cap op ts (b.erase.unlabel l) :: AClauses.erase cs
-def ABindings.erase : List ABinding → List Binding
-  | [] => []
-  | .mk ns h :: bs => .mk ns h.erase :: ABindings.erase bs
+def ABlock.erase : ABlock → Block
+  | .body b => .body b.erase
+  | .bind ns h k => .bind ns h.erase k.erase
 end
 
 mutual
@@ -143,7 +145,7 @@ def AComp.ty : AComp → CTy
   | .dup _ _ _ b => b.ty
   | .drop _ => .ret (.tuple [])
   | .handler r caps _ _ => .handler r caps
-  | .withE r _ _ _ _ => .ret r
+  | .withE r _ _ _ => .ret r
   | .perform _ o _ _ _ _ => .ret o.result
   | .abortAt _ _ _ => .ret .bot_v
   | .performBot _ _ _ | .globalBot _ _ _ => .bot_c
@@ -151,7 +153,7 @@ def AComp.ty : AComp → CTy
 /-- The locality a checked computation is typed at. -/
 def AComp.loc : AComp → Scope
   | .var _ _ m | .force _ m _ | .fn m _ _ _ _ _ | .app _ _ _ _ m _ _ _ | .global _ _ m _ | .bundle m _
-  | .bundleApp _ _ m _ _ | .matchE _ _ _ m _ _ | .handler _ _ m _ | .withE _ m _ _ _
+  | .bundleApp _ _ m _ _ | .matchE _ _ _ m _ _ | .handler _ _ m _ | .withE _ m _ _
   | .perform _ _ m _ _ _ => m
   | .ret v => v.loc
   | .letE _ _ _ b | .dup _ _ _ b => b.loc
@@ -214,6 +216,32 @@ def clausesShape (sig : Signature) (caps : List String) (cs : List Clause) : Boo
       | .mk cap' op ts _ => decide (cap' = cap) && decide (op = o.name) && decide (ts = o.params)) &&
   decide (Clauses.keys cs).Nodup
 
+/-- The locality a block binding is typed at: its own, or the block result's when the handler
+never returns, since a global head reaches every locality. -/
+def bindLoc (q : CTy) (mq m : Scope) : Scope := if q.global then m else mq
+
+/-- Any locality a handler binding is typed at fits the block when `bindLoc` does. -/
+theorem bindLoc_complete (hw : Widen s q mq (.handler r cs) mh) (hreg : CWF mq [] q) (hls : mq <:+ s)
+    (hwr : VWF m [] r) (hm : m <:+ s) (hfit : mh <:+ m ∨ r.plain = true) :
+    Widen s q mq (.handler r cs) (bindLoc q mq m) ∧ (bindLoc q mq m <:+ m ∨ r.plain = true) := by
+  unfold bindLoc
+  by_cases hg : q.global = true
+  · simp only [hg, ite_true]
+    exact ⟨.inr ⟨hw.sub, .handler hwr, .inr hg, hm⟩, .inl (List.suffix_refl _)⟩
+  · simp only [hg, Bool.false_eq_true, ite_false]
+    have hsh := subC_shape hw.sub
+    cases q with
+    | handler r0 caps0 =>
+      obtain ⟨_, he, _⟩ := hsh
+      cases he
+      cases hreg with
+      | handler hv => exact ⟨.inr ⟨hw.sub, .handler hv, .inl (List.suffix_refl _), hls⟩,
+          hfit.imp_left ((hw.loc (by simpa using hg)).trans)⟩
+    | ret _ => obtain ⟨_, he, _⟩ := hsh; cases he
+    | fn => obtain ⟨_, _, _, _, he, _⟩ := hsh; cases he
+    | bundle => obtain ⟨_, he, _⟩ := hsh; cases he
+    | bot_c => simp [CTy.global] at hg
+
 /-! The checker. `okV`/`okC` check a term at its recorded head type and locality. -/
 
 mutual
@@ -268,15 +296,10 @@ def okC (sig : Signature) : Scope → AbortEnv → ValueContext → ComputationC
   | s, A, Γ, Δ, _, .drop v => okV sig s A Γ Δ v
   | s, A, Γ, Δ, es, .handler r caps m cs => decide (m <:+ s) && vwf m [] r && decide caps.Nodup &&
       clausesShape sig caps (AClauses.erase cs) && okClauses sig m (restrictb A m) Γ Δ es r cs
-  | s, A, Γ, Δ, es, .withE r m l bs b => vwf m [] r &&
-      decide ((Bindings.names (ABindings.erase bs)).map Prod.fst).Nodup &&
-      okBindings sig s A Γ Δ es r m bs && decide (m <:+ s) &&
-      !memb l (checkLabels s A Γ Δ es ++ b.erase.labels) &&
-      okC sig (capScope l (Bindings.names (ABindings.erase bs)) ++ s) A
-        ((capTypes l (Bindings.names (ABindings.erase bs))).map
-          (·, capScope l (Bindings.names (ABindings.erase bs)) ++ s) ++ Γ) Δ
-        (capRefs l (Bindings.names (ABindings.erase bs)) ++ es) b &&
-      wideC (capScope l (Bindings.names (ABindings.erase bs)) ++ s) b.ty b.loc (.ret r) m
+  | s, A, Γ, Δ, es, .withE r m l k => vwf m [] r &&
+      decide ((Block.names (ABlock.erase k)).map Prod.fst).Nodup && decide (m <:+ s) &&
+      !memb l (checkLabels s A Γ Δ es ++ (ABlock.erase k).labels) &&
+      okBlock sig s A Γ Δ es l r m k
   | s, A, Γ, Δ, _, .perform ref o m c op vs => okV sig s A Γ Δ c && wideV s c.ty c.loc (.cap ref) m &&
       opAt sig ref.cap op o && checkVs sig s A Γ Δ vs o.params s &&
       vwf (ResumptionScope s) [] o.result
@@ -317,11 +340,15 @@ def okClauses (sig : Signature) : Scope → AbortEnv → ValueContext → Comput
         (okC sig (.abort l :: s) ((l, (r, s)) :: A) (o.params.map (·, .abort l :: s) ++ Γ) Δ es b &&
           wideC (.abort l :: s) b.ty b.loc (.ret o.result) s)) &&
       okClauses sig s A Γ Δ es r cs
-def okBindings (sig : Signature) : Scope → AbortEnv → ValueContext → ComputationContext → EffectSet →
-    VTy → Scope → List ABinding → Bool
-  | _, _, _, _, _, _, _, [] => true
-  | s, A, Γ, Δ, es, r, m, .mk ns h :: bs => okC sig s A Γ Δ es h &&
-      wideC s h.ty h.loc (.handler r (ns.map Prod.snd)) m && okBindings sig s A Γ Δ es r m bs
+/-- Each binding is checked with the capabilities of the bindings before it (spec :298). -/
+def okBlock (sig : Signature) : Scope → AbortEnv → ValueContext → ComputationContext → EffectSet →
+    Nat → VTy → Scope → ABlock → Bool
+  | s, A, Γ, Δ, es, _, r, m, .body b => okC sig s A Γ Δ es b && wideC s b.ty b.loc (.ret r) m
+  | s, A, Γ, Δ, es, l, r, m, .bind ns h k => okC sig s A Γ Δ es h &&
+      wideC s h.ty h.loc (.handler r (ns.map Prod.snd)) (bindLoc h.ty h.loc m) &&
+      (decide (bindLoc h.ty h.loc m <:+ m) || r.plain) &&
+      okBlock sig (capScope l ns ++ s) A ((capTypes l ns).map (·, capScope l ns ++ s) ++ Γ) Δ
+        (capRefs l ns ++ es) l r m k
 end
 
 /-! Moving a derivation from the boundary the checker used to any other fresh one. -/
@@ -395,26 +422,20 @@ theorem clause_transport {b : Comp} (hsig : sig.WellFormed) (hst : SigFormed sig
     CTy.remap, VTy.remap_closed _ hres] at this
   exact this
 
-/-- A `with` body checked at boundary `l0` is typed at every boundary fresh like `l0`. -/
-theorem with_transport {b : Comp} (hsig : sig.WellFormed) (hst : SigFormed sig) (hr : VWF m [] r)
-    (hm : m <:+ s)
-    (h : CompTy sig (capScope l0 ns ++ s) A ((capTypes l0 ns).map (·, capScope l0 ns ++ s) ++ Γ) Δ
-      (capRefs l0 ns ++ es) b (.ret r) m)
-    (hff : FrameFree b)
-    (h0 : l0 ∉ checkLabels s A Γ Δ es ++ b.labels)
-    (h1 : l ∉ checkLabels s A Γ Δ es ++ b.labels) :
-    CompTy sig (capScope l ns ++ s) A ((capTypes l ns).map (·, capScope l ns ++ s) ++ Γ) Δ
-      (capRefs l ns ++ es) b (.ret r) m := by
+/-- A block checked at boundary `l0` is typed at every boundary fresh like `l0`. -/
+theorem block_transport {k : Block} (hsig : sig.WellFormed) (hst : SigFormed sig) (hr : VWF m [] r)
+    (hm : m <:+ s) (h : BlockTy sig [] s A Γ Δ es l0 r m k) (hff : Block.FrameFree k)
+    (h0 : l0 ∉ checkLabels s A Γ Δ es ++ k.labels)
+    (h1 : l ∉ checkLabels s A Γ Δ es ++ k.labels) :
+    BlockTy sig [] s A Γ Δ es l r m k := by
   simp only [List.mem_append, not_or] at h0 h1
   obtain ⟨hs, hA, hΓ, hΔ, hes⟩ := ctx_swap_fixed h0.1 h1.1
   have hsl : l0 ∉ Scope.labels s := fun h => h0.1 (by simp [checkLabels, h])
   have hsl' : l ∉ Scope.labels s := fun h => h1.1 (by simp [checkLabels, h])
   have hml : l0 ∉ Scope.labels m := fun h => hsl (labels_of_suffix hm h)
   have hml' : l ∉ Scope.labels m := fun h => hsl' (labels_of_suffix hm h)
-  have := CompTy.remap (swap_remapOK l0 l) hsig (hst.stable _) h hff (swap_capOK _ _ _)
-  simp only [ValueContext.remap_append_map, Scope.remap_append, capScope_remap (swap_remapOK l0 l),
-    swapLabel_left, hs, hA, hΓ, hΔ, List.map_append, capTypes_remap (swap_remapOK l0 l),
-    capRefs_remap (swap_remapOK l0 l), hes, Comp.swap_fixed b l0 l h0.2 h1.2, CTy.remap,
+  have := BlockTy.remap (swap_remapOK l0 l) hsig (hst.stable _) h hff (swap_capOK _ _ _)
+  simp only [swapLabel_left, hs, hA, hΓ, hΔ, hes, Block.swap_fixed k l0 l h0.2 h1.2,
     VTy.swap_fixed_of hr hml hml', Scope.remap_swap_fixed hml hml'] at this
   exact this
 
@@ -485,7 +506,7 @@ theorem AComp.erase_frameFree : ∀ c : AComp, FrameFree c.erase
   | .matchE _ _ _ _ v cs => ⟨AVal.erase_frameFree v, ACases.erase_frameFree cs⟩
   | .dup _ _ v b => ⟨AVal.erase_frameFree v, AComp.erase_frameFree b⟩
   | .handler _ _ _ cs => AClauses.erase_frameFree cs
-  | .withE _ _ _ bs b => ⟨ABindings.erase_frameFree bs, AComp.erase_frameFree b⟩
+  | .withE _ _ _ k => ABlock.erase_frameFree k
   | .perform _ _ _ c _ vs | .performBot c _ vs => ⟨AVal.erase_frameFree c, AVals.erase_frameFree vs⟩
   | .globalBot _ _ caps => AVals.erase_frameFree caps
 theorem AComps.erase_frameFree : ∀ cs : List AComp, Comps.FrameFree (AComps.erase cs)
@@ -500,9 +521,9 @@ theorem ACases.erase_frameFree : ∀ cs : List ACase, Cases.FrameFree (ACases.er
 theorem AClauses.erase_frameFree : ∀ cs : List AClause, Clauses.FrameFree (AClauses.erase cs)
   | [] => trivial
   | .mk _ _ _ l b :: cs => ⟨Comp.frameFree_unlabel _ l (AComp.erase_frameFree b), AClauses.erase_frameFree cs⟩
-theorem ABindings.erase_frameFree : ∀ bs : List ABinding, Bindings.FrameFree (ABindings.erase bs)
-  | [] => trivial
-  | .mk _ h :: bs => ⟨AComp.erase_frameFree h, ABindings.erase_frameFree bs⟩
+theorem ABlock.erase_frameFree : ∀ k : ABlock, Block.FrameFree (ABlock.erase k)
+  | .body b => AComp.erase_frameFree b
+  | .bind _ h k => ⟨AComp.erase_frameFree h, ABlock.erase_frameFree k⟩
 end
 
 /-! Soundness: every accepted term is typed by `CompTy` at its head type and locality. -/
@@ -645,13 +666,11 @@ theorem okC_sound : ∀ {s : Scope} {A : AbortEnv} {Γ : ValueContext} {Δ : Com
     rw [← restrict_eq] at h4
     exact .handler hm hw hn (.mk L (fun _ _ => m) h1 h2 h3 (fun _ _ => List.suffix_refl _)
       (fun cap op o b _ ho hm l hl hls => h4 cap op o b ho hm l hl hls) h5)
-  | s, A, Γ, Δ, es, .withE r m l0 bs b, h => by
+  | s, A, Γ, Δ, es, .withE r m l0 k, h => by
     simp only [okC, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', memb_eq_false, vwf_iff] at h
-    obtain ⟨⟨⟨⟨⟨⟨hw, hn⟩, hbs⟩, hm⟩, hfresh⟩, hb⟩, hwd⟩ := h
-    have hb' := (wideC_iff.mp hwd).cast (okC_sound b hb)
-    refine .withE (checkLabels s A Γ Δ es ++ b.erase.labels) hw hn (okBindings_sound bs hbs) hm
-      fun l hl _ => ?_
-    exact with_transport hsig hst hw hm hb' (AComp.erase_frameFree b) hfresh hl
+    obtain ⟨⟨⟨⟨hw, hn⟩, hm⟩, hfresh⟩, hk⟩ := h
+    refine .withE (checkLabels s A Γ Δ es ++ (ABlock.erase k).labels) hw hn hm fun l hl _ => ?_
+    exact block_transport hsig hst hw hm (okBlock_sound k hk) (ABlock.erase_frameFree k) hfresh hl
   | _, _, _, _, _, .perform ref o m c op vs, h => by
     simp only [okC, Bool.and_eq_true, vwf_iff] at h
     obtain ⟨⟨⟨⟨hc, hs⟩, ho⟩, hvs⟩, hr⟩ := h
@@ -735,14 +754,17 @@ theorem okClauses_sound : ∀ {s : Scope} {A : AbortEnv} {Γ : ValueContext} {Δ
           exact clause_transport hsig hst hcl.1 hcl.2 hty (by rw [hst']; exact AComp.erase_frameFree b)
             (by simpa only [List.mem_append, not_or] using hfresh) (by simp only [List.mem_append, not_or]; exact hl.1)
     · exact hL _ _ _ _ ho hm l hl.2 hls
-theorem okBindings_sound : ∀ {s : Scope} {A : AbortEnv} {Γ : ValueContext} {Δ : ComputationContext}
-    {es : EffectSet} {r : VTy} {m : Scope} (bs : List ABinding), okBindings sig s A Γ Δ es r m bs = true →
-      BlockHandlersIndependent sig s A Γ Δ es r m (ABindings.erase bs)
-  | _, _, _, _, _, _, _, [], _ => .nil
-  | _, _, _, _, _, _, _, .mk ns hd :: bs, h => by
-    simp only [okBindings, Bool.and_eq_true] at h
-    obtain ⟨⟨hh, hw⟩, hbs⟩ := h
-    exact .cons ((wideC_iff.mp hw).cast (okC_sound hd hh)) (List.suffix_refl _) (okBindings_sound bs hbs)
+theorem okBlock_sound : ∀ {s : Scope} {A : AbortEnv} {Γ : ValueContext} {Δ : ComputationContext}
+    {es : EffectSet} {l : Nat} {r : VTy} {m : Scope} (k : ABlock), okBlock sig s A Γ Δ es l r m k = true →
+      BlockTy sig [] s A Γ Δ es l r m (ABlock.erase k)
+  | _, _, _, _, _, _, _, _, .body b, h => by
+    simp only [okBlock, Bool.and_eq_true] at h
+    exact .body ((wideC_iff.mp h.2).cast (okC_sound b h.1))
+  | _, _, _, _, _, _, _, _, .bind ns hd k, h => by
+    simp only [okBlock, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨hh, hw⟩, hfit⟩, hk⟩ := h
+    have hh' := (wideC_iff.mp hw).cast (okC_sound hd hh)
+    exact .bind hh' hh'.locality hfit (okBlock_sound k hk)
 end
 end
 
