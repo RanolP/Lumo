@@ -2,12 +2,15 @@ import type { PointerWidth } from "#src/types/integers.ts";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
+import { readCore } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
 
+const core = await readCore();
+
 const runMain = async (source: string, moduleName: string, options: { readonly pointerWidth?: PointerWidth } = {}): Promise<unknown> => {
-  const code = emit(toLtir(source, "lumo", { moduleName }), options);
+  const code = emit(toLtir(source, "lumo", { core, moduleName }), options);
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   if (module === undefined) {throw new Error("the emitted program does not export main");}
   return module.main(() => ({}));
@@ -20,7 +23,7 @@ await test("Lumo: examples/enum-match.lumo emits JS whose main returns the enum 
 });
 
 await test("Lumo: a type error carries its line and column", () => {
-  assert.throws(() => toLtir("enum C { .a }\nfn f(): C = ()\n", "lumo"), { message: /^2:13: /u });
+  assert.throws(() => toLtir("enum C { .a }\nfn f(): C = ()\n", "lumo", { core }), { message: /^2:13: /u });
 });
 
 await test("Lumo: integer-add calls add1 and returns 42 on TS", async () => {
@@ -59,7 +62,7 @@ await test("Lumo: boxing a global adding function captures its runtime requireme
 });
 
 await test("Lumo: one LTIR program gives usize the width of each JS target it is emitted for", async () => {
-  const program = toLtir("fn main(): usize = 4294967295 + 1", "lumo", { moduleName: "usize-width" });
+  const program = toLtir("fn main(): usize = 4294967295 + 1", "lumo", { core, moduleName: "usize-width" });
   const runWith = async (pointerWidth: PointerWidth): Promise<unknown> => {
     const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { pointerWidth }))}`);
     return module?.main(() => ({}));
@@ -71,7 +74,7 @@ await test("Lumo: one LTIR program gives usize the width of each JS target it is
   await assert.rejects(runWith(narrow), /lumo: integer overflow/u);
   const expected = 42;
   assert.equal(await runMain("fn main(): usize = 41 + 1", "usize32", { pointerWidth: narrow }), expected);
-  assert.throws(() => emit(toLtir(`fn main(): usize = ${u32Overflow}`, "lumo"), { pointerWidth: narrow }), /does not fit usize on a 32-bit target/u);
+  assert.throws(() => emit(toLtir(`fn main(): usize = ${u32Overflow}`, "lumo", { core }), { pointerWidth: narrow }), /does not fit usize on a 32-bit target/u);
 });
 
 await test("Lumo: large integer literals remain exact and overflow traps for u64", async () => {

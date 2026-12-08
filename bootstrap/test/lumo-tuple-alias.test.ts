@@ -4,9 +4,12 @@ import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
 import { parse } from "#src/lumo/parse.ts";
+import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
 import { typeName } from "#src/lumo/typing/types.ts";
+
+const core = await readCore();
 
 const check = (source: string): ElaboratedModule => elaborate(parse(source), { defaultInteger: { kind: "integer", name: "i32" } });
 const rejects = (source: string, message: Readonly<RegExp>): void => { assert.throws(() => check(source), message); };
@@ -55,7 +58,7 @@ await Promise.all(([
   ["grouped match patterns accept scalar scrutinees", "fn main(): i32 = match 1 { (x) => x }", 1],
 ] as const).map(async ([name, source, expected]) => {
   await test(name, async () => {
-    const code = emit(toLtir(source, "lumo", { moduleName: "pattern-grouping" }));
+    const code = emit(toLtir(source, "lumo", { core, moduleName: "pattern-grouping" }));
     const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
     assert.notEqual(module, undefined);
     assert.equal(module?.main(() => ({})), expected);

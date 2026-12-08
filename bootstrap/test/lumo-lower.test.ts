@@ -1,20 +1,20 @@
-import { check, checkLmir } from "#src/typing/program.ts";
 import type { Program } from "#src/syntax.ts";
 import assert from "node:assert/strict";
 import { effectKey } from "#src/types/equivalence.ts";
-import { elaborate } from "#src/lumo/typing/elaborate.ts";
-import { lower as lowerLmir } from "#src/lowering/lower.ts";
-import { lowerModule } from "#src/lumo/lowering/declarations.ts";
-import { parse } from "#src/lumo/parse.ts";
+import { finishLmir } from "#src/finish.ts";
+import { linkLmir } from "#src/link.ts";
 import { print } from "#src/print.ts";
+import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
+
+const core = await readCore();
 
 const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Trap";
 const runtimeDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }\n\n";
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
-  const program = lowerModule(elaborate(parse(source), { defaultInteger: { kind: "integer", name: "i32" } }), moduleName);
-  assert.doesNotThrow(() => check(lowerLmir(checkLmir(program))));
+  const program = linkLmir([{ name: moduleName, source }, { name: "core", source: core }], moduleName);
+  assert.doesNotThrow(() => finishLmir(program));
   return program;
 };
 
@@ -45,28 +45,23 @@ await test("Lumo lowering: a wrapper call propagates only the callee result depe
 });
 
 await test("Lumo lowering: declarations, parameters and expressions retain source locations", () => {
-  const source = elaborate(parse(`${boxedEnum}\nfn id(v: T): T = v`), { defaultInteger: { kind: "integer", name: "i32" } });
-  const program = lowerModule(source, "m");
-  const [type, fn] = program.declarations;
-  assert.equal(type.loc, source.enums[0].loc);
-  assert.equal(fn.loc, source.functions[0].loc);
+  const [type, fn] = lower(`${boxedEnum}\nfn id(v: T): T = v`).declarations;
+  assert.deepEqual(type.loc, { line: 1, column: 1 });
+  assert.deepEqual(fn.loc, { line: 2, column: 1 });
   assert.equal(fn.kind, "functionDeclaration");
-  assert.equal(fn.parameters[0].loc, source.functions[0].parameters[0].loc);
-  assert.equal(fn.body.loc, source.functions[0].body.loc);
-  assert.doesNotThrow(() => check(lowerLmir(checkLmir(program))));
+  assert.deepEqual(fn.parameters[0].loc, { line: 2, column: 7 });
+  assert.deepEqual(fn.body.loc, { line: 2, column: 18 });
 });
 
 await test("Lumo lowering: closures with box-containing results fail at the closure", () => {
   assert.throws(() => lower(`${boxedEnum}\nfn mk(t: T): box fn () -> T = fn (): T = t`), {
     message: "2:31: closures with box-containing parameters or results are not yet supported",
-    loc: { line: 2, column: 31 },
   });
 });
 
 await test("Lumo lowering: closures with box-containing parameters fail at the closure", () => {
   assert.throws(() => lower(`${boxedEnum}\nfn mk(): box fn (T) -> () = fn (t: T) = ()`), {
     message: "2:29: closures with box-containing parameters or results are not yet supported",
-    loc: { line: 2, column: 29 },
   });
 });
 
@@ -199,9 +194,7 @@ await test("Lumo lowering: recursive callers reach the integer effect fixpoint w
 });
 
 await test("Lumo lowering: size integers stay abstract in LTIR with their own Add instance", () => {
-  const module = elaborate(parse("fn add(x: usize): usize = x + 1 fn apply(f: fn (isize) -> isize, x: isize): isize = f(x)"), { defaultInteger: { kind: "integer", name: "i32" } });
-  const program = lowerModule(module, "m");
-  assert.doesNotThrow(() => check(lowerLmir(checkLmir(program))));
+  const program = lower("fn add(x: usize): usize = x + 1 fn apply(f: fn (isize) -> isize, x: isize): isize = f(x)");
   const printed = print(program);
   assert.match(printed, /fn add \{Add\[usize, usize, usize\], Trap\} \(x: usize\): return usize/u);
   assert.ok(printed.includes(`fn apply {${runtimeSet}}`));
@@ -222,4 +215,13 @@ await test("Lumo lowering: aliases expand and tuple positions and lets use tuple
   assert.match(text, /fn one \(x: i64\): return \(i64\)/u);
   assert.match(text, /match \{ case \(/u);
   assert.match(text, /fn unit \(\): return \(\) :=\n {2}return \{ \(\) \}/u);
+});
+
+await test("Lumo lowering: discriminants follow Rust's numbering and end their variants' tags", () => {
+  assert.match(print(lower("enum S { .a = -1, .b, .c = 5, .d } fn f(s: S): S = s")), /^type S = `m#S\.a=-1` \| `m#S\.b=0` \| `m#S\.c=5` \| `m#S\.d=6`$/mu);
+  assert.match(print(lower("enum S { .a, .b } fn f(s: S): S = s")), /^type S = `m#S\.a` \| `m#S\.b`$/mu);
+  assert.throws(() => lower("enum S { .a(i32) = 1, .b }"), /only an enum whose variants have no fields takes discriminants/u);
+  assert.throws(() => lower("enum S { .a = 1, .b = 0, .c }"), /discriminant 1 is already a's/u);
+  assert.throws(() => lower("enum S { .a = 2147483648 }"), /discriminant 2147483648 does not fit i32/u);
+  assert.throws(() => lower("enum S { .a = 1u8 }"), /expected an integer without a suffix/u);
 });

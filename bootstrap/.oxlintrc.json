@@ -57,6 +57,7 @@
     {
       "files": [
         "src/cli.ts",
+        "src/core-files.ts",
         "src/run.ts",
         "test/*.test.ts"
       ],

@@ -1,5 +1,6 @@
 import type { CProgram, CapabilityInfo, FunctionInfo } from "#src/target/c-block.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
+import { defaultPointerWidth, tagDiscriminant } from "#src/types/integers.ts";
 import { mainBody, runtimeCapabilities } from "#src/target/c-runtime.ts";
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
 import { shapeOf, writer } from "#src/target/c-block.ts";
@@ -8,7 +9,6 @@ import type { Type } from "#src/syntax.ts";
 import { compileGlobal } from "#src/target/c-function.ts";
 import { createTypes } from "#src/target/c-types.ts";
 import { declareCapabilities } from "#src/target/c-handler.ts";
-import { defaultPointerWidth } from "#src/types/integers.ts";
 import { emitTerm } from "#src/target/c-term.ts";
 
 const functionType = (declaration: TypedFunctionDeclaration): Type => {
@@ -20,7 +20,12 @@ const identifiers = (): { readonly fresh: CProgram["fresh"]; readonly tag: CProg
   const counter = { value: 0 };
   return {
     fresh: (prefix): string => {const name = `lumo_${prefix}_${counter.value}`; counter.value += 1; return name;},
-    tag: (name): number => {const found = tags.get(name); if (found !== undefined) {return found;} const value = tags.size; tags.set(name, value); return value;},
+    // A tag with a discriminant is that integer; LTIR keeps such tags out of unions with any other tag.
+    tag: (name): number => {
+      const discriminant = tagDiscriminant(name);
+      if (discriminant !== undefined) {return Number(discriminant);}
+      const found = tags.get(name); if (found !== undefined) {return found;} const value = tags.size; tags.set(name, value); return value;
+    },
   };
 };
 const prepareFunctions = (declarations: TypedProgram["declarations"], fresh: CProgram["fresh"], types: CProgram["types"]): Readonly<ReadonlyMap<string, FunctionInfo>> =>

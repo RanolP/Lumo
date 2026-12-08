@@ -1,0 +1,10 @@
+// The caps that integer `+` lowers to. Every function requires them without writing them, and the platform the program
+// runs on implements them; a platform that has no Trap takes an implementation from the build like any other cap.
+
+// Trap ends the program instead of returning; no Lumo handler can catch it.
+#[builtins.implicit]
+cap Trap { #[builtins.trap] fn trap() }
+
+// `a + b` performs trapping_add, which traps on overflow. O stands for the associated type Add[L, R].Output.
+#[builtins.implicit]
+cap Add[L, R, O] { fn trapping_add{Trap}(left: L, right: R): O }

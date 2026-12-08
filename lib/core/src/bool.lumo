@@ -1,0 +1,7 @@
+enum Bool { .false, .true }
+
+fn not(b: Bool): Bool = match b { Bool.false => Bool.true, Bool.true => Bool.false }
+
+fn and(a: Bool, b: Bool): Bool = match a { Bool.false => Bool.false, Bool.true => b }
+
+fn or(a: Bool, b: Bool): Bool = match a { Bool.false => b, Bool.true => Bool.true }

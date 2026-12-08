@@ -110,3 +110,11 @@ await test("LTIR accepts the same name in sibling match branches", () => {
   const source = "fn choose(x: (`a`, `x`) | (`b`, `x`)): return `x` := x match { case (`a`, value) => return value, case (`b`, value) => return value }";
   assert.doesNotThrow(() => { check(parse(source)); });
 });
+
+await test("a union of tags with discriminants holds only such tags, each with its own value", () => {
+  assert.doesNotThrow(() => { check(parse("type S = `m#S.a=-1` | `m#S.b=0`\nfn f(s: S): return S := return s")); });
+  assert.throws(() => { check(parse("type S = `m#S.a=-1` | `m#S.b`")); }, /holds only such tags/u);
+  assert.throws(() => { check(parse("type T = `m#S.a=0` | `1`\ntype S = `m#S.b=1` | T")); }, /holds only such tags/u);
+  assert.throws(() => { check(parse("type S = `m#S.a=1` | `m#S.b=1`")); }, /tags `m#S\.a=1` and `m#S\.b=1` have the same discriminant/u);
+  assert.throws(() => { check(parse("type S = `m#S.a=2147483648` | `m#S.b=0`")); }, /does not fit i32/u);
+});

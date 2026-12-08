@@ -1,0 +1,8 @@
+// Ordering stands for -1, 0 and 1 outside the program, as C's comparisons and Rust's Ordering do.
+enum Ordering { .less = -1, .equal = 0, .greater = 1 }
+
+fn reverse(o: Ordering): Ordering = match o {
+  Ordering.less => Ordering.greater,
+  Ordering.equal => Ordering.equal,
+  Ordering.greater => Ordering.less,
+}

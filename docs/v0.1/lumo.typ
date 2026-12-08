@@ -10,6 +10,8 @@
 
 / 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `cap`, `type`, `let`, `match`, `import`, `box`, `as`. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
+/ attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation)뿐이다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
+
 / 줄바꿈: 순차 실행은 `;`로 구분한다. 줄바꿈은 공백이다.
 
 / 공백: 공백은 UAX #31의 `Pattern_White_Space`다. 줄끝은 `\n`과 `\r\n`뿐이다: `//` 주석은 줄끝에서 끝나고, 줄 번호는 줄끝으로 센다. U+2028, U+0085, 홀로 나온 `\r`은 공백이지만 줄을 끝내지 않는다. 그 밖의 공백 문자(NBSP, U+3000 등)는 오류다.
@@ -69,6 +71,26 @@
   manifest가 없으면 package 이름은 매개변수로 넘긴 이름이다. 파일을 여러 개 읽으면 이어 붙여(cat) 모듈 하나로 읽는다.
   미정: 다른 모듈이 내보낸 bundle의 이름을 범위에 풀어 놓는 문법.
 
+/ core: 표준 라이브러리는 Rust처럼 `core`와 `std` 두 층이다. `core`는 OS 없이 runtime만으로 되는 것을 담고, `std`는 그 위에 IO 같은 것을 얹는다. 지금은 `core`만 있다.
+
+  `core`는 toolchain과 함께 배포되는 모듈이다. package 이름 `core`는 쓸 수 없다. 모든 프로그램은 `core`를 링크하며, 프로그램이 닿지 않는 `core`의 선언은 LTIR에 남지 않는다.
+
+  `core`의 함수는 `import core`로 쓴다: `core.not(b)`.
+
+  prelude: `core`가 선언한 타입은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다.
+
+  `core`는 #raw("enum Bool { .false, .true }")와 #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }")를 선언한다. 분기는 `match`로 한다: #raw("match b { Bool.true => …, Bool.false => … }").
+
+  implicit cap: `#[builtins.implicit]`를 붙인 cap은 `{Effects}`에 적지 않아도 요구된다(정수 연산의 RuntimeCapabilities). 이것은 언어의 성질이므로 core가 정하고, 플랫폼마다 달라지지 않는다. 그래서 같은 소스는 어느 플랫폼에서나 같은 LTIR 타입을 갖는다. implicit cap은 LTIR에서 모듈 이름을 붙이지 않은 자기 이름을 쓴다: `Trap`, `Add`. 소스는 implicit cap을 `{Effects}`에 적을 수 없다.
+
+  implicit cap만 타입 매개변수와 operation effect를 가질 수 있다: #raw("#[builtins.implicit] cap Add[L, R, O] { fn trapping_add{Trap}(left: L, right: R): O }").
+
+  `#[builtins.trap]`을 붙인 operation은 돌아오지 않고 프로그램을 끝낸다. 결과 타입은 적지 않고, LMIR에서 결과가 `!`인 `fn`이 된다: #raw("#[builtins.implicit] cap Trap { #[builtins.trap] fn trap() }"). Lumo에는 `!`를 적는 문법이 없다. 발산은 trap으로만 생긴다.
+
+  미정: 소스에서 trap operation을 직접 수행하는 것. 그 호출식에만 붙는, 적을 수 없는 바닥 타입으로 정할 예정이다. 그때까지 implicit cap의 operation은 소스에서 수행할 수 없다.
+
+  공급: 어떤 cap을 플랫폼이 직접 주는지는 core가 아니라 플랫폼이 정한다. 예: OS 개발용 플랫폼은 `Trap`을 주지 않을 수 있다. 플랫폼이 주지 않는 cap은 다른 cap처럼 build가 외부 구현을 넣는다(외부 구현 항목). 미정: 플랫폼이 공급하는 cap을 적는 자리.
+
 / 할당: 동적 할당이 가능한 할당기는 cap이다.
 
   할당한 값은 자기 할당기 cap을 쥔다. drop은 그 cap으로 free를 부른다. 그래서 drop하는 자리에는 할당기 요구가 생기지 않는다. 할당한 값은 할당기 cap을 캡처하므로 locality가 그 scope다. 예: `Vec at {a}`
@@ -85,7 +107,7 @@
 
   build config가 고른 기본 타입은 LTIR에 구체 타입으로 남는다. 다른 build config로 빌드한 LTIR과는 그 구체 타입으로 interop한다. 예: `i32`가 기본인 config로 빌드한 LTIR의 값은 다른 config에서도 `i32`로 받는다.
 
-  build config에는 `RuntimeCapabilities`를 둔다. 플랫폼별 capability 구현을 주입하는 창구다.
+  build config에는 `RuntimeCapabilities`를 둔다. 플랫폼별 capability 구현을 주입하는 창구다. 어떤 cap이 RuntimeCapabilities인지는 core의 implicit cap이 정하고, 플랫폼은 그 구현을 준다.
 
   `RuntimeCapabilities`가 주는 cap은 Lumo 소스의 `{Effects}`에 적지 않는다. lowering이 LMIR 시그니처에 채운다.
 
@@ -118,6 +140,10 @@
   표기: #raw("enum Name { .variant, .variant(Unnamed, Field, Types), .variant { named: Field, types: Here }, ... }")
 
   필드 없는 variant는 `.b`로만 쓴다. 선언, 생성, 패턴에서 `.b()`와 `.b {}`는 오류다.
+
+  판별값: field 없는 variant만으로 된 enum은 variant마다 정수 판별값을 적을 수 있다: #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"). 판별값은 프로그램 밖과 주고받을 때의 표현이다. Rust처럼 하나라도 적으면 모든 variant가 판별값을 가지며, 적지 않은 variant는 앞 variant의 값에 1을 더한 값이고 첫 variant는 0이다. 판별값은 서로 달라야 하고 `i32`에 들어가야 한다. 값은 접미사 없는 정수이고 앞에 `-`를 붙일 수 있다. lowering은 판별값을 tag 철자 끝에 붙인다: #raw("`core#Ordering.less=-1`"). 판별값을 적지 않은 enum의 tag는 지금처럼 이름뿐이다. Lumo 소스에서 enum 값을 정수로 바꾸는 방법은 아직 없다.
+
+  미정: 문자열 판별값.
 
   variant는 풀네임으로 만든다: `Option.none`, `Option.some(x)`, `Shape.rect { w: 1, h: 2 }`. 축약 `.some(x)`는 이를 허용하는 추론과 함께 나중에 둔다.
 
@@ -177,7 +203,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
-  LMIR에서 두 cap의 선언은 #raw("cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }")와 #raw("cap Trap { `trap`: fn () -> return ! }")이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
+  두 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 두 cap의 선언은 #raw("cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }")와 #raw("cap Trap { `trap`: fn () -> return ! }")이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
 
   미정: `Add` 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
 
@@ -201,7 +227,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   이름 없는 effect는 선언과 fn 타입의 `{Effects}`에 적는다: `{Log}`.
 
-/ cap 선언: cap은 #raw("cap Name { fn op(params): Return, ... }")로 선언한다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
+/ cap 선언: cap은 #raw("cap Name { fn op(params): Return, ... }")로 선언한다. 타입 매개변수(`cap Name[T]`)와 operation effect는 core의 implicit cap만 쓴다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
 
   operation은 `Cap.op(args)`로 수행한다: `Clock.now()`. import한 모듈의 cap은 `util.Clock.now()`로 쓰고, effect로는 `{util.Clock}`로 적는다.
 

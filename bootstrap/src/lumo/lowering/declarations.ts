@@ -5,7 +5,7 @@ import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.t
 import { capabilityDeclaration, operationEffect } from "#src/lumo/lowering/capabilities.ts";
 import { enumName, enumTag, isRecursive, lowerEnum, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
-import { functionEffects, functionRequirements, importedCapabilities, importedEffects, requiresRuntimeDeclarations, runtimeCaptures, runtimeDeclarations, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
+import { functionEffects, functionRequirements, importedCapabilities, importedEffects, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Type as LumoType } from "#src/lumo/typing/types.ts";
@@ -296,5 +296,5 @@ export const lowerModule = (module: ElaboratedModule, moduleName: string, option
   const analysis = new CaptureAnalysis(module.functions);
   const typeNames = module.enums.flatMap((item) => [enumName(item), ...item.typeParameters.map((parameter) => parameter.name)]);
   const declarations: Program["declarations"] = [ ...module.capabilities.map((definition) => capabilityDeclaration(definition)), ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: enumName(definition), parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames }) } satisfies Program["declarations"][number])), ...module.functions.map((fn) => ({ ...new BodyLowering(module, moduleName, { analysis, effects, imported }).function(fn, { captures: new Map(), typeNames: [] }), kind: "functionDeclaration", name: fn.binding.name } satisfies Program["declarations"][number]))];
-  return { declarations: requiresRuntimeDeclarations(declarations) ? [...runtimeDeclarations(module.loc), ...declarations] : declarations };
+  return { declarations };
 };

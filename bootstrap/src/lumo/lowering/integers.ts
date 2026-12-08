@@ -1,5 +1,5 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityArgument, EffectReference, Loc, Program, Type } from "#src/syntax.ts";
+import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { containsBox } from "#src/lumo/lowering/captures.ts";
@@ -14,20 +14,6 @@ interface RuntimeScope {
   readonly module: ElaboratedModule;
   readonly effects: Requirements;
 }
-
-const runtimeType = (type: Type): boolean => {
-  switch (type.kind) {
-    case "tag": case "name": { return type.kind === "name" && type.args.some(runtimeType); }
-    case "mu": case "forall": { return runtimeType(type.body); }
-    case "tuple": case "union": { return type.items.some(runtimeType); }
-    case "return": { return runtimeType(type.value); }
-    case "thunk": { return type.effects.length > 0 || runtimeType(type.computation); }
-    case "function": { return type.effects.length > 0 || type.parameters.some(runtimeType) || runtimeType(type.result); }
-    case "bundle": { return type.entries.some((entry) => runtimeType(entry.type)); }
-    case "handler": { return type.effects.length > 0 || runtimeType(type.result); }
-    default: { return unreachable(type); }
-  }
-};
 
 const children = (expression: Expression): readonly Expression[] => {
   switch (expression.kind) {
@@ -134,14 +120,4 @@ export const functionEffects = (module: ElaboratedModule, imported: Requirements
     // Requirements only grow, including across recursive call cycles.
   }
   return effects;
-};
-
-export const requiresRuntimeDeclarations = (declarations: Program["declarations"]): boolean => declarations.some((declaration) => declaration.kind === "typeDeclaration" ? runtimeType(declaration.body) : declaration.kind === "functionDeclaration" && (declaration.effects.length > 0 || declaration.parameters.some((parameter) => runtimeType(parameter.type)) || runtimeType(declaration.result)));
-
-export const runtimeDeclarations = (loc: Loc): Program["declarations"] => {
-  const name = (value: string): Type => ({ kind: "name", loc, name: value, args: [] });
-  return [
-    { kind: "capabilityDeclaration", loc, name: "Trap", parameters: [], entries: [{ loc, tag: "trap", type: { kind: "function", loc, aborts: false, effects: [], parameters: [], result: { kind: "return", loc, value: name("!") } } }] },
-    { kind: "capabilityDeclaration", loc, name: "Add", parameters: ["L", "R", "O"].map((parameter) => ({ loc, name: parameter })), entries: [{ loc, tag: "trapping_add", type: { kind: "function", loc, aborts: false, effects: [{ kind: "capability", loc, capability: "Trap" }], parameters: [name("L"), name("R")], result: { kind: "return", loc, value: name("O") } } }] },
-  ];
 };

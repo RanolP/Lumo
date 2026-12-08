@@ -7,6 +7,6 @@ export type Token =
   | { readonly kind: "identifier"; readonly text: string; readonly loc: Loc }
   | { readonly kind: "keyword"; readonly text: "fn" | "enum" | "cap" | "type" | "let" | "match" | "import" | "box" | "as"; readonly loc: Loc }
   | { readonly kind: "wildcard"; readonly text: "_"; readonly loc: Loc }
-  | { readonly kind: "punctuation"; readonly text: "(" | ")" | "[" | "]" | "{" | "}" | "," | ";" | ":" | "=" | "=>" | "->" | "+" | "." | ".." | "!"; readonly loc: Loc }
+  | { readonly kind: "punctuation"; readonly text: "(" | ")" | "[" | "]" | "{" | "}" | "," | ";" | ":" | "=" | "=>" | "->" | "+" | "-" | "." | ".." | "!" | "#["; readonly loc: Loc }
   | NumberLiteral
   | StringLiteral;

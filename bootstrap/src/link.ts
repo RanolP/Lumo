@@ -4,11 +4,15 @@ import type { Module } from "#src/lumo/syntax.ts";
 import { ModuleError } from "#src/module-error.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
-import { finishLmir } from "#src/compile.ts";
+import { finishLmir } from "#src/finish.ts";
 import { lowerModule } from "#src/lumo/lowering/declarations.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
 
 type Declaration = Program["declarations"][number];
+
+// Core ships with the toolchain, like Rust's. The caller passes it as the module named core; every other module sees its
+// Prelude, integer `+` performs its implicit caps, and the program keeps only the core declarations it reaches.
+const coreName = "core";
 type Elaborated = ReturnType<typeof elaborate>;
 
 const hexadecimal = 16;
@@ -78,6 +82,7 @@ const Linker = class {
   private readonly options: IntegerOptions;
   private readonly elaborated = new Map<string, Elaborated>();
   private readonly declarations: Declaration[] = [];
+  private readonly core = new Set<Declaration>();
   private readonly resolve: Resolve;
   public constructor(root: string, options: IntegerOptions, resolve: Resolve) {
     this.root = root;
@@ -89,24 +94,39 @@ const Linker = class {
       defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" },
       naming: { module: name, global: (declared) => name === this.root ? declared : globalName(name, declared) },
       resolveImport: (imported) => this.scope(this.resolve(name, imported)),
+      ...name === coreName ? {} : { prelude: this.scope(coreName) },
     });
     this.elaborated.set(name, elaborated);
-    const program = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
-    // Every module declares the runtime capabilities it uses; the program declares each once.
-    const fresh = program.declarations.filter((declaration) => declaration.kind !== "capabilityDeclaration" || !this.declares(declaration.name));
-    this.declarations.push(...fresh);
+    const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
+    if (name === coreName) { for (const declaration of declarations) { this.core.add(declaration); } }
+    this.declarations.push(...declarations);
   }
   public program(): Program {
     const seen = new Set<string>();
-    for (const declaration of this.declarations) {
+    const declarations = this.used();
+    for (const declaration of declarations) {
       if (seen.has(declaration.name)) { throw new ModuleError(this.root, new Error(`linking defines ${declaration.name} twice; rename the root module's ${declaration.name}`)); }
       seen.add(declaration.name);
     }
-    const capabilities = this.declarations.filter((declaration) => declaration.kind === "capabilityDeclaration");
-    return { declarations: [...capabilities, ...this.declarations.filter((declaration) => declaration.kind !== "capabilityDeclaration")] };
+    const capabilities = declarations.filter((declaration) => declaration.kind === "capabilityDeclaration");
+    return { declarations: [...capabilities, ...declarations.filter((declaration) => declaration.kind !== "capabilityDeclaration")] };
   }
-  private declares(name: string): boolean {
-    return this.declarations.some((known) => known.kind === "capabilityDeclaration" && known.name === name);
+  // A program keeps only the core declarations the rest of it reaches. LTIR refers to a declaration by its name, which
+  // Appears as a string somewhere in the referring declaration.
+  private used(): readonly Declaration[] {
+    const kept = new Set(this.declarations.filter((declaration) => !this.core.has(declaration)));
+    const strings = (node: unknown): readonly string[] => {
+      if (typeof node === "string") { return [node]; }
+      return typeof node === "object" && node !== null ? Object.values(node).flatMap((child) => strings(child)) : [];
+    };
+    const reached = new Set([...kept].flatMap((declaration) => strings(declaration)));
+    let found = [...this.core].find((declaration) => !kept.has(declaration) && reached.has(declaration.name));
+    while (found !== undefined) {
+      kept.add(found);
+      for (const name of strings(found)) { reached.add(name); }
+      found = [...this.core].find((declaration) => !kept.has(declaration) && reached.has(declaration.name));
+    }
+    return this.declarations.filter((declaration) => kept.has(declaration));
   }
   private scope(name: string): Elaborated["scope"] {
     const module = this.elaborated.get(name);
@@ -116,27 +136,38 @@ const Linker = class {
 };
 
 /**
- * Elaborates the root module and every module it imports, and links them into one checked LTIR program.
+ * Elaborates the root module, core and every module the root imports, and links them into one LMIR program.
  * The root keeps its own names, so its main stays main; other modules' declarations get module-qualified LTIR names.
- * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name.
+ * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
  * @param {string} root The module to compile.
  * @param {IntegerOptions} options Lumo integer options.
- * @returns {TypedProgram} The linked, checked LTIR program.
+ * @returns {Program} The linked LMIR program, not yet checked.
  */
-const linkLumo = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): TypedProgram => {
+const linkLmir = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): Program => {
   const parsed = new Map(modules.map((module) => [module.name, inModule(module.name, () => parseLumo(module.source))] as const));
+  if (!parsed.has(coreName)) { throw new Error(`internal error: linking ${root} without the core library`); }
   const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
   const resolve: Resolve = (importer, imported) => {
     const [first = "", ...rest] = imported.split(".");
     return [scopes.get(importer)?.[first] ?? first, ...rest].join(".");
   };
   const linker = new Linker(root, options, resolve);
-  for (const name of dependencyOrder(parsed, root, resolve)) {
+  // Every module sees core's prelude, so core comes first.
+  for (const name of [coreName, ...dependencyOrder(parsed, root, resolve).filter((module) => module !== coreName)]) {
     inModule(name, () => { linker.add(name, parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } }); });
   }
-  return finishLmir(linker.program());
+  return linker.program();
 };
 
-export { globalName, linkLumo };
+/**
+ * Links Lumo modules as linkLmir does, then checks the program, lowers it to LTIR and checks it again.
+ * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
+ * @param {string} root The module to compile.
+ * @param {IntegerOptions} options Lumo integer options.
+ * @returns {TypedProgram} The linked, checked LTIR program.
+ */
+const linkLumo = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): TypedProgram => finishLmir(linkLmir(modules, root, options));
+
+export { coreName, globalName, linkLmir, linkLumo };
 export { ModuleError } from "#src/module-error.ts";
 export type { ModuleSource };

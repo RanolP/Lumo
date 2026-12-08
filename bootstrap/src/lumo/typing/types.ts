@@ -43,11 +43,17 @@ export interface CapabilityDefinition {
   // Its LTIR name; defaults to the name.
   readonly global?: string;
   readonly loc: Loc;
-  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType }[];
+  // An implicit cap (core's Trap and Add) is required without being written in effects; only core declares one.
+  readonly implicit: boolean;
+  readonly typeParameters: readonly TypeParameter[];
+  // A trap operation ends the process instead of returning.
+  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly trap: boolean }[];
 }
 export interface VariantDefinition {
   readonly name: string;
   readonly loc: Loc;
+  // Set on every variant of an enum that writes a discriminant on any of them.
+  readonly discriminant?: bigint;
   readonly style: "unitFields" | "positionalFields" | "namedFields";
   readonly fields: readonly { readonly name: string | undefined; readonly type: Type; readonly loc: Loc }[];
 }

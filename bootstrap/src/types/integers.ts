@@ -47,3 +47,20 @@ export const checkTargetLiteral = (value: bigint, name: string, pointerWidth: Po
 };
 
 export const builtinTypeNames: ReadonlySet<string> = new Set(["String", "!", ...integerRanges.keys()]);
+
+/**
+ * The integer a tag stands for outside the program: a tag spelled with `=` and a decimal integer at its end, as in
+ * `m#Ordering.less=-1`. Other tags, number tags such as `1` included, have none.
+ * @param {string} tag The tag's spelling.
+ * @returns {bigint | undefined} The integer, or undefined.
+ */
+export const tagDiscriminant = (tag: string): bigint | undefined => {
+  const value = /[^=]=(?<value>-?[0-9]+)$/u.exec(tag)?.groups?.value;
+  return value === undefined ? undefined : BigInt(value);
+};
+
+// A discriminant fits i32, which a C enum also holds.
+export const discriminantFits = (value: bigint): boolean => {
+  const range = integerRanges.get("i32");
+  return range !== undefined && value >= range[0] && value <= range[1];
+};

@@ -56,8 +56,8 @@ const Elaborator = class {
   private readonly patterns = new PatternElaborator(this.inference);
   private readonly tree = new TreeResolver(this.inference);
   private readonly effectRequirements: { readonly required: readonly Type[]; readonly allowed: readonly Type[]; readonly loc: Loc }[] = [];
-  private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver };
-  public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver }) {
+  private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
+  public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }) {
     this.defaultInteger = defaultInteger;
     this.options = options;
   }
@@ -209,6 +209,7 @@ const Elaborator = class {
     const operation = capability.operations.find((candidate) => candidate.name === source.member);
     if (operation === undefined) { return fail(source.loc, `unknown operation ${capability.name}.${source.member}`); }
     if (source.kind === "dottedAccess") { return fail(source.loc, `operation ${capability.name}.${source.member} is performed by calling it`); }
+    if (capability.implicit) { return fail(source.loc, `operation ${capability.name}.${source.member} of an implicit cap is not yet performed directly`); }
     const binding: Binding = { kind: "operation", name: operation.name, type: operation.signature, loc: operation.loc, capability };
     return this.apply({ ...this.node(source.loc, operation.signature), kind: "reference", binding }, source.arguments, { loc: source.loc, context, expected });
   }
@@ -268,4 +269,4 @@ const Elaborator = class {
     });
   }
 };
-export const elaborate = (module: Module, options: { readonly defaultInteger: IntegerType; readonly naming?: Naming; readonly resolveImport?: ImportResolver }): ElaboratedModule => new Elaborator(options.defaultInteger, options).module(module);
+export const elaborate = (module: Module, options: { readonly defaultInteger: IntegerType; readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }): ElaboratedModule => new Elaborator(options.defaultInteger, options).module(module);

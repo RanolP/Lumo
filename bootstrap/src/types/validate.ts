@@ -1,7 +1,7 @@
 import type { Alias, Aliases, Capabilities } from "#src/types/declarations.ts";
 import type { BundleTypeEntry, CapabilityInstance, Cases, EffectReference, Loc, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
+import { builtinTypeNames, discriminantFits, tagDiscriminant } from "#src/types/integers.ts";
 import { capabilityKey, isComputation, normalize } from "#src/types/normalize.ts";
-import { builtinTypeNames } from "#src/types/integers.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -162,6 +162,34 @@ const validateHandledInstances = (instances: readonly CapabilityInstance[], step
   }
 };
 
+// The cases a union holds, through aliases and nested unions.
+const unionCases = (aliases: Aliases, type: Type): readonly Type[] => {
+  const expanded = type.kind === "name" && aliases.has(type.name) ? normalize(aliases, type) : type;
+  return expanded.kind === "union" ? expanded.items.flatMap((item) => unionCases(aliases, item)) : [expanded];
+};
+const discriminantOf = (item: Type): bigint => {
+  const value = item.kind === "tag" ? tagDiscriminant(item.value) : undefined;
+  if (value === undefined) {return fail(item.loc, "a union with a tag that has a discriminant holds only such tags");}
+  if (!discriminantFits(value)) {fail(item.loc, `discriminant ${value} does not fit i32`);}
+  return value;
+};
+// Records a case's discriminant; another tag of the union may not have it too.
+const claimDiscriminant = (item: Type, seen: Readonly<Map<bigint, string>>): void => {
+  const value = discriminantOf(item);
+  const spelling = item.kind === "tag" ? item.value : "";
+  const earlier = seen.get(value);
+  if (earlier !== undefined && earlier !== spelling) {fail(item.loc, `tags \`${earlier}\` and \`${spelling}\` have the same discriminant`);}
+  seen.set(value, spelling);
+};
+// A union with a tag that has a discriminant holds only such tags, with distinct values that fit i32, so a target can
+// Represent it by those integers alone.
+const validateDiscriminants = (type: Extract<Type, { readonly kind: "union" }>, aliases: Aliases): void => {
+  const cases = unionCases(aliases, type);
+  if (!cases.some((item) => item.kind === "tag" && tagDiscriminant(item.value) !== undefined)) {return;}
+  const seen = new Map<bigint, string>();
+  for (const item of cases) {claimDiscriminant(item, seen);}
+};
+
 const validating: Cases<Type, (step: Step) => void> = {
   tag: () => () => {
     // A tag literal refers to nothing.
@@ -171,6 +199,7 @@ const validating: Cases<Type, (step: Step) => void> = {
   },
   union: (type) => (step) => {
     validateValues(type.items, "union items must be value types", step);
+    validateDiscriminants(type, step.scope.aliases);
   },
   name: (type) => (step) => {
     validateName(type, step);

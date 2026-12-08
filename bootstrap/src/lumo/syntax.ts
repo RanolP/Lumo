@@ -4,6 +4,8 @@ import type { NumberLiteral } from "#src/lumo/lex/numbers.ts";
 
 export interface Node { readonly loc: Loc }
 export interface TypeParameter extends Node { readonly name: string }
+// `#[builtins.implicit]`: an attribute names what it marks by a dotted path.
+export interface Attribute extends Node { readonly path: readonly string[] }
 export interface Parameter extends Node { readonly name: string | undefined; readonly type: Type }
 export interface Signature extends Node {
   readonly typeParameters: readonly TypeParameter[];
@@ -24,12 +26,13 @@ export type VariantFields = Node & (
   | { readonly kind: "unitFields" }
   | { readonly kind: "positionalFields"; readonly fields: readonly Type[] }
   | { readonly kind: "namedFields"; readonly fields: readonly NamedTypeField[] });
-export interface Variant extends Node { readonly name: string; readonly fields: VariantFields }
+// `.less = -1`: the integer a field-less variant stands for outside the program.
+export interface Variant extends Node { readonly name: string; readonly fields: VariantFields; readonly discriminant: (Node & { readonly value: bigint }) | undefined }
 export type Declaration =
   | (Node & { readonly kind: "aliasDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly type: Type })
   | (Signature & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression })
   | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[] })
-  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly operations: readonly (Signature & { readonly name: string })[] })
+  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly attributes: readonly Attribute[]; readonly typeParameters: readonly TypeParameter[]; readonly operations: readonly (Signature & { readonly name: string; readonly attributes: readonly Attribute[] })[] })
   | (Node & { readonly kind: "importDeclaration"; readonly path: readonly string[]; readonly alias: string | undefined });
 export interface Module extends Node { readonly kind: "module"; readonly declarations: readonly Declaration[] }
 export type StringPart = Extract<LexStringPart, { readonly kind: "literal" }>

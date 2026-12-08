@@ -1,4 +1,4 @@
-import type { Declaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
+import type { Attribute, Declaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ExpressionParser } from "#src/lumo/parse/expression-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -13,7 +13,9 @@ export const DeclarationParser = class {
   public constructor(cursor: Cursor) { this.cursor = cursor; this.types = new TypeParser(cursor); }
 
   public declaration(): Declaration {
-    const parsers: Readonly<Record<"type" | "fn" | "enum" | "cap" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), cap: () => this.cap(), import: () => this.import() };
+    const attributes = this.attributes();
+    if (attributes.length > 0) { return this.cursor.at("cap") ? this.cap(attributes) : this.cursor.fail("only a cap or its operations take attributes"); }
+    const parsers: Readonly<Record<"type" | "fn" | "enum" | "cap" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), cap: () => this.cap([]), import: () => this.import() };
     const keyword = (["type", "fn", "enum", "cap", "import"] as const).find((candidate) => this.cursor.at(candidate));
     return keyword === undefined ? this.cursor.fail("expected a declaration") : parsers[keyword]();
   }
@@ -43,22 +45,37 @@ export const DeclarationParser = class {
     const variants = this.cursor.list<Variant>("}", () => {
       const start = this.cursor.expect(".").loc;
       const variant = this.cursor.identifier().text;
-      return { name: variant, fields: this.variantFields(start), loc: start };
+      return { name: variant, fields: this.variantFields(start), discriminant: this.discriminant(), loc: start };
     });
     return { kind: "enumDeclaration", name, typeParameters, variants, loc };
   }
 
-  // `cap Name { fn op(params): Result, ... }`: each operation is a fn signature without a body.
-  private cap(): Declaration {
+  // `#[a.b] #[c]`: the attributes before a declaration or an operation.
+  private attributes(): readonly Attribute[] {
+    const attributes: Attribute[] = [];
+    while (this.cursor.at("#[")) {
+      const { loc } = this.cursor.expect("#[");
+      const path = [this.cursor.identifier().text];
+      while (this.cursor.eat(".")) { path.push(this.cursor.identifier().text); }
+      this.cursor.expect("]");
+      attributes.push({ path, loc });
+    }
+    return attributes;
+  }
+
+  // `cap Name[T] { fn op(params): Result, ... }`: each operation is a fn signature without a body.
+  private cap(attributes: readonly Attribute[]): Declaration {
     const { loc } = this.cursor.expect("cap");
     const name = this.cursor.identifier().text;
+    const typeParameters = this.types.typeParameters();
     this.cursor.expect("{");
     const operations = this.cursor.list("}", () => {
+      const marks = this.attributes();
       const start = this.cursor.expect("fn").loc;
       const operation = this.cursor.identifier().text;
-      return { name: operation, ...this.types.signature(start, "declaration") };
+      return { name: operation, attributes: marks, ...this.types.signature(start, "declaration") };
     });
-    return { kind: "capDeclaration", name, operations, loc };
+    return { kind: "capDeclaration", name, attributes, typeParameters, operations, loc };
   }
 
   private import(): Declaration {
@@ -84,6 +101,18 @@ export const DeclarationParser = class {
     const alias = this.cursor.eat("as") ? this.cursor.identifier().text : undefined;
     if (aliasRequired && alias === undefined) {return this.cursor.fail("an import path ending in a non-identifier requires 'as'");}
     return { kind: "importDeclaration", path, alias, loc };
+  }
+
+  // `= -1` after a variant; only `-` and an unsuffixed integer, since Lumo has no subtraction to fold.
+  private discriminant(): Variant["discriminant"] {
+    if (!this.cursor.eat("=")) { return undefined; }
+    const loc = this.cursor.loc();
+    const negative = this.cursor.eat("-");
+    const token = this.cursor.peek();
+    if (token?.kind !== "integer" || token.suffix !== "") { return this.cursor.fail("expected an integer without a suffix"); }
+    this.cursor.take();
+    const magnitude = BigInt(token.text.replaceAll("_", ""));
+    return { value: negative ? -magnitude : magnitude, loc };
   }
 
   private variantFields(loc: Loc): VariantFields {

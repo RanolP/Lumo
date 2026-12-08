@@ -2,8 +2,11 @@ import { readFile, readdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { ltirInterface } from "#src/interface.ts";
 import { print } from "#src/print.ts";
+import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
+
+const core = await readCore();
 
 type Dialect = "ltir" | "lmir" | "lumo";
 
@@ -16,9 +19,9 @@ const dialectOf = (file: string): Dialect => {
 };
 const canonical = async (file: string): Promise<string> => {
   const source = await readFile(new URL(file, examples), "utf8");
-  return print(toLtir(source, dialectOf(file), { moduleName: "m" }));
+  return print(toLtir(source, dialectOf(file), { core, moduleName: "m" }));
 };
-const interfaceTexts = (source: string): ReadonlyMap<string, string> => new Map(ltirInterface(toLtir(source, "lumo")).map((entry) => [entry.name, entry.text]));
+const interfaceTexts = (source: string): ReadonlyMap<string, string> => new Map(ltirInterface(toLtir(source, "lumo", { core })).map((entry) => [entry.name, entry.text]));
 
 // Vesta keys caches on printed LTIR, so it must not depend on what the process compiled before.
 await test("printed LTIR of every example is the same in any compile order and reads back to itself", async () => {

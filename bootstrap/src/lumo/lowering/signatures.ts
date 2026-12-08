@@ -27,7 +27,12 @@ const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Re
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 // An enum's LTIR type name, and its tags, which name the module that declares it.
 export const enumName = (definition: EnumDefinition): string => definition.global ?? definition.name;
-export const enumTag = (definition: EnumDefinition, variantName: string, moduleName: string): string => variantTag(definition.module ?? moduleName, definition.name, variantName);
+// A variant with a discriminant spells it at the end of its tag, `m#Ordering.less=-1`, which LTIR gives that integer.
+export const enumTag = (definition: EnumDefinition, variantName: string, moduleName: string): string => {
+  const tag = variantTag(definition.module ?? moduleName, definition.name, variantName);
+  const discriminant = definition.variants.find((variant) => variant.name === variantName)?.discriminant;
+  return discriminant === undefined ? tag : `${tag}=${discriminant}`;
+};
 
 // Size integers keep their own Add instances: LTIR leaves their width to the target.
 export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...integerNames.map((name): EffectReference => ({ kind: "capability", loc, capability: "Add", args: [name, name, name].map((integer) => ({ kind: "name", loc, name: integer, args: [] })) })), { kind: "capability", loc, capability: "Trap" }];

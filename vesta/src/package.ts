@@ -1,6 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { parse as parseLumo } from "../../bootstrap/src/lumo/parse.ts";
-import { globalName } from "../../bootstrap/src/link.ts";
+import { coreName, globalName } from "../../bootstrap/src/link.ts";
 import path from "node:path";
 
 // Code outside the program that implements a cap, per backend: `key` is how [caps.*] names it, `module` the module that
@@ -139,6 +139,7 @@ const readManifest = async (root: string): Promise<Manifest> => {
   const name = values.get("package.name");
   const targets = values.get("package.targets") ?? ["c"];
   if (typeof name !== "string" || !/^[a-z][\w-]*$/u.test(name)) {throw new Error(`${file}: [package] name must be a lowercase identifier`);}
+  if (name === coreName) {throw new Error(`${file}: [package] name ${coreName} is the core library's`);}
   if (typeof targets === "string") {throw new Error(`${file}: [package] targets must be an array`);}
   return { name, targets, externs: readExterns(values, name, file), dependencies: readDependencies(values, file) };
 };

@@ -21,6 +21,8 @@ targets = ["c", "js"]   # used when no --target is given
 
 Every `.lumo` file under `src/` outside a `#`-folder belongs to module `demo`, and each `#name` folder is module `demo.name`. A module's files are read as their concatenation in path order. Errors name the original file and line. The root module `demo` is the program, built to `.vesta/out/<target>/demo`. `import demo.util` gives a module the members of `demo.util` as `util.twice(x)`, `util.Color` and `util.Color.red`. A module rebuilds when any file of a module it reaches changes.
 
+Every program links `core`, the library in `lib/core` that ships with the toolchain, so no package may be named `core`. Its types (`Bool`, `Ordering`) are in scope everywhere without an import, and `import core` reaches its functions, as in `core.not(b)`. The program keeps only the core declarations it reaches, and an edit to core reruns elaboration like an edit to any module.
+
 Dependencies follow Cargo's form, and their resolution follows Yarn Berry's split between what a manifest asks for and what it resolved to:
 
 ```toml

@@ -63,7 +63,7 @@ const identifierToken = (reader: SourceReader, interpolate: ScanInterpolation): 
 
 const punctuationToken = (reader: SourceReader): Token => {
   const loc = reader.loc();
-  const text = (["=>", "->", "..", "(", ")", "[", "]", "{", "}", ",", ";", ":", "=", "+", ".", "!"] satisfies Extract<Token, { readonly kind: "punctuation" }>["text"][]).find((candidate) => reader.startsWith(candidate));
+  const text = (["#[", "=>", "->", "..", "(", ")", "[", "]", "{", "}", ",", ";", ":", "=", "+", "-", ".", "!"] satisfies Extract<Token, { readonly kind: "punctuation" }>["text"][]).find((candidate) => reader.startsWith(candidate));
   if (text === undefined) {throw new LumoSyntaxError(loc, `unexpected character ${reader.peek()}`);}
   consume(reader, text);
   return { kind: "punctuation", text, loc };
@@ -71,6 +71,8 @@ const punctuationToken = (reader: SourceReader): Token => {
 
 const nextToken = (reader: SourceReader, interpolate: ScanInterpolation): Token => {
   if (/[0-9]/u.test(reader.peek())) {return scanNumber(reader);}
+  // `#[` opens an attribute; a raw string's `#`s are always followed by more `#`s or a quote.
+  if (reader.startsWith("#[")) {return punctuationToken(reader);}
   if (reader.peek() === '"' || reader.peek() === "#") {return scanString(reader, interpolate);}
   if (/[\p{XID_Start}_$]/u.test(reader.peek())) {return identifierToken(reader, interpolate);}
   return punctuationToken(reader);
