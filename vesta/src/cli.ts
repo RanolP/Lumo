@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { type Built, type Profile, buildFile } from "#vesta/pipeline.ts";
+import { type Built, type Profile, buildModule } from "#vesta/pipeline.ts";
+import { readPackage } from "#vesta/package.ts";
 import { Engine, type TraceEntry } from "#vesta/engine.ts";
 import { type Target, parseTarget, targetName } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
@@ -13,15 +14,16 @@ import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 
 const usage = `usage:
-  vesta build <file>... [--target js|c|c:<triple>]... [--release] [--check] [--no-sandbox]
-  vesta run <file> [--target ...] [--release] [--no-sandbox]
+  vesta build [<file>...] [--target js|c|c:<triple>]... [--release] [--check] [--no-sandbox]
+  vesta run [<file>] [--target ...] [--release] [--no-sandbox]
+  Without files, vesta builds the package whose vesta.toml is in the current directory.
   vesta why       explain the actions the last build ran
   vesta gc [--max-mb N] [--max-days N]`;
 
 interface Options {
   readonly command: string;
   readonly files: readonly string[];
-  readonly targets: readonly Target[];
+  readonly targets: readonly Target[] | undefined;
   readonly profile: Profile;
   readonly check: boolean;
   readonly sandbox: boolean;
@@ -59,7 +61,7 @@ const parse = (argv: readonly string[]): Options => {
     else if (argument.startsWith("--")) {throw new Error(`unknown option ${argument}\n${usage}`);}
     else {files.push(argument);}
   }
-  return { command, files, targets: targets.length === 0 ? [parseTarget("c")] : targets, ...flags };
+  return { command, files, targets: targets.length === 0 ? undefined : targets, ...flags };
 };
 
 const readTrace = async (): Promise<readonly TraceEntry[]> => {
@@ -77,15 +79,28 @@ const report = (trace: readonly TraceEntry[]): string => {
   return `${trace.length} actions, ${ran.length} ran, ${trace.length - ran.length} cached\n${lines.join("\n")}${lines.length > 0 ? "\n" : ""}`;
 };
 
-const artifactPath = (file: string, target: Target): string => {
-  const name = path.basename(file, path.extname(file));
-  return path.join(workspace, "out", targetName(target), target.backend === "js" ? `${name}.mjs` : name);
+const artifactPath = (name: string, target: Target): string => path.join(workspace, "out", targetName(target), target.backend === "js" ? `${name}.mjs` : name);
+
+// What to build: each named file as its own program, or else the package in the working directory, whose root module is the program.
+interface Job { readonly output: string; readonly module: string; readonly files: readonly (readonly [string, string])[]; readonly program: boolean }
+const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; readonly targets: readonly Target[] }> => {
+  if (options.files.length > 0) {
+    const jobs = options.files.map((file): Job => {
+      const name = path.basename(file, path.extname(file));
+      return { output: name, module: name, files: [[path.basename(file), path.resolve(file)]], program: true };
+    });
+    return { jobs, targets: options.targets ?? [parseTarget("c")] };
+  }
+  const found = await readPackage(process.cwd());
+  const jobs = found.modules.map((module): Job => ({ output: found.manifest.name, module: module.name, files: module.files.map((file) => [path.relative(found.root, file).split(path.sep).join("/"), file]), program: module.name === found.manifest.name }));
+  return { jobs, targets: options.targets ?? found.manifest.targets.map((target) => parseTarget(target)) };
 };
 
 const build = async (options: Options): Promise<{ readonly store: Store; readonly built: readonly (readonly [string, Target, Built])[] }> => {
-  if (options.files.length === 0) {throw new Error(usage);}
+  const { jobs, targets: planned } = await plan(options);
+  const targets = options.command === "run" ? planned.slice(0, 1) : planned;
   const store = await Store.open(storeRoot);
-  const sandboxed = options.sandbox && options.targets.some((target) => target.backend === "c");
+  const sandboxed = options.sandbox && targets.some((target) => target.backend === "c");
   if (sandboxed && !await sandboxAvailable()) {throw new Error("vesta cannot isolate C actions here (it needs Linux user namespaces through unshare); pass --no-sandbox to build without isolation");}
   const engine = new Engine(store, { check: options.check, previous: await readTrace() });
   let zig: Promise<Zig> | undefined = undefined;
@@ -96,10 +111,10 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
     return resolved;
   } };
   try {
-    const built = await Promise.all(options.files.flatMap((file) => options.targets.map(async (target): Promise<readonly [string, Target, Built]> => {
-      const result = await buildFile(context, path.resolve(file), { target, profile: options.profile });
-      await store.materialize(result.artifact, artifactPath(file, target), result.executable);
-      return [file, target, result];
+    const built = await Promise.all(jobs.flatMap((job) => targets.map(async (target): Promise<readonly [string, Target, Built]> => {
+      const result = await buildModule(context, { name: job.module, files: job.files }, { target, profile: options.profile, program: job.program });
+      if (result.artifact !== undefined) {await store.materialize(result.artifact, artifactPath(job.output, target), result.executable);}
+      return [job.output, target, result];
     })));
     return { store, built };
   } finally {
@@ -109,11 +124,11 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   }
 };
 
-const execute = async (file: string, target: Target): Promise<number> => {
-  const artifact = artifactPath(file, target);
+const execute = async (name: string, target: Target): Promise<number> => {
+  const artifact = artifactPath(name, target);
   if (target.backend === "js") {
     const module = await importEmitted(`${pathToFileURL(artifact).href}?v=${Date.now()}`);
-    if (module === undefined) {throw new Error(`${file} does not declare fn main`);}
+    if (module === undefined) {throw new Error(`${name} does not declare fn main`);}
     module.main(io);
     return 0;
   }
@@ -132,16 +147,19 @@ const main = async (): Promise<number> => {
     case "build": {
       const { store, built } = await build(options);
       store.close();
-      for (const [file, target, result] of built) {process.stdout.write(`${artifactPath(file, target)} (ltir ${result.ltir.slice(0, 12)}, artifact ${result.artifact.slice(0, 12)})\n`);}
+      for (const [name, target, result] of built) {
+        if (result.artifact !== undefined) {process.stdout.write(`${artifactPath(name, target)} (ltir ${result.ltir.slice(0, 12)}, artifact ${result.artifact.slice(0, 12)})\n`);}
+      }
       return 0;
     }
     case "run": {
-      if (options.files.length !== 1) {throw new Error(usage);}
-      const { store } = await build({ ...options, targets: options.targets.slice(0, 1) });
+      if (options.files.length > 1) {throw new Error(usage);}
+      const { store, built } = await build(options);
       store.close();
-      const [file = ""] = options.files;
-      const [target] = options.targets;
-      return target === undefined ? 1 : execute(file, target);
+      const program = built.find(([, , result]) => result.artifact !== undefined);
+      if (program === undefined) {throw new Error("nothing to run: the package has no root module");}
+      const [name, target] = program;
+      return execute(name, target);
     }
     case "why": {
       process.stdout.write(report(await readTrace()));

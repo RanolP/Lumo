@@ -54,6 +54,24 @@ await test("a compile error names the file and line, and leaves the store usable
   }
 });
 
+await test("a package's #-folders are modules, the files of a module are read together, and errors name the file they are in", async () => {
+  const { vesta, directory, done } = await session();
+  try {
+    await executeFile("mkdir", ["-p", path.join(directory, "src", "parts"), path.join(directory, "src", "#util")]);
+    await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n');
+    await writeFile(path.join(directory, "src", "parts", "color.lumo"), "enum Color { .red, .blue }\n");
+    await writeFile(path.join(directory, "src", "main.lumo"), "fn main(): Color = Color.blue\n");
+    await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\n");
+    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); console.log(m.main(() => ({})))`]);
+    assert.equal(stdout.trim(), "demo#Color.blue");
+    await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\nfn broken(): i32 = ()\n");
+    await assert.rejects(vesta("build"), /src\/#util\/math\.lumo:2:20: type mismatch/u);
+  } finally {
+    await done();
+  }
+});
+
 const canIsolate = async (): Promise<boolean> => {
   try {
     await executeFile("unshare", ["-rnm", "true"]);

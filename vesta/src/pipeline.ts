@@ -25,7 +25,7 @@ interface Context {
   readonly runtime: { readonly source: string; readonly header: string };
 }
 
-interface Built { readonly ltir: string; readonly artifact: string; readonly executable: boolean }
+interface Built { readonly ltir: string; readonly artifact: string | undefined; readonly executable: boolean }
 
 const dialectOf = (file: string): Dialect => {
   const extension = path.extname(file).slice(1);
@@ -41,19 +41,42 @@ const text = (inputs: ReadonlyMap<string, Buffer>, name: string): string => {
 
 const optimization: Readonly<Record<Profile, readonly string[]>> = { dev: ["-O1", "-g"], release: ["-O2"] };
 
+// The files of one module, in the order they are concatenated, each as its display name and blob hash.
+interface Sources { readonly moduleName: string; readonly dialect: Dialect; readonly files: readonly (readonly [string, string])[] }
+
+// A module of several files is read as their concatenation (lumo.typ, 모듈); an error's line is mapped back to its file.
+const concatenate = (files: readonly (readonly [string, string])[]): { readonly text: string; readonly locate: (message: string) => string } => {
+  const starts: (readonly [string, number])[] = [];
+  let line = 1;
+  const joined = files.map(([name, content]) => {
+    starts.push([name, line]);
+    const terminated = content.endsWith("\n") ? content : `${content}\n`;
+    line += terminated.split("\n").length - 1;
+    return terminated;
+  }).join("");
+  const locate = (message: string): string => {
+    const match = /^(\d+):(\d+): ([\s\S]*)$/u.exec(message);
+    if (match === null) {return `${starts[0]?.[0] ?? "module"}: ${message}`;}
+    const [, at = "1", column = "1", rest = ""] = match;
+    const [name, first] = starts.findLast(([, begin]) => begin <= Number(at)) ?? ["module", 1];
+    return `${name}:${Number(at) - first + 1}:${column}: ${rest}`;
+  };
+  return { text: joined, locate };
+};
+
 // Lumo source to canonical LTIR and its interface. Only this action reads source text, so everything after it keys on LTIR.
-const elaborate = async (context: Context, file: string, source: string): Promise<Hashes> => {
-  const dialect = dialectOf(file);
-  const moduleName = path.basename(file, path.extname(file));
+const elaborate = async (context: Context, { moduleName, dialect, files }: Sources): Promise<Hashes> => {
   const outputs = await context.engine.run({
-    kind: "lumo.ltir", label: `ltir ${moduleName}`, tool: context.compiler, args: { dialect, moduleName }, inputs: { source },
+    kind: "lumo.ltir", label: `ltir ${moduleName}`, tool: context.compiler, args: { dialect, moduleName, files: files.map(([name]) => name) },
+    inputs: Object.fromEntries(files),
     run: async (inputs) => {
       await Promise.resolve();
+      const { text: source, locate } = concatenate(files.map(([name]) => [name, text(inputs, name)]));
       try {
-        const program = toLtir(text(inputs, "source"), dialect, { moduleName });
+        const program = toLtir(source, dialect, { moduleName });
         return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n` };
       } catch (error) {
-        throw new Error(`${file}:${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        throw new Error(locate(error instanceof Error ? error.message : String(error)), { cause: error });
       }
     },
   });
@@ -103,21 +126,28 @@ const buildJs = async (context: Context, ltir: string, moduleName: string, point
   return outputs.module ?? "";
 };
 
-/**
- * Builds one source file for one target through the store and returns the LTIR and the artifact by hash.
- * @param {Context} context The engine, store and tools.
- * @param {string} file The source file.
- * @param {{ target: Target, profile: Profile }} options The target and build profile.
- * @returns {Promise<Built>} The LTIR hash, the artifact hash and whether the artifact is an executable.
- */
-const buildFile = async (context: Context, file: string, { target, profile }: { readonly target: Target; readonly profile: Profile }): Promise<Built> => {
-  // The stat hint usually gives the hash without reading the file; the file is read only when its blob is not stored yet.
-  const known = await context.store.fileHash(file);
-  const source = await exists(context.store.blobPath(known)) ? known : await context.store.put(await readFile(file));
-  const moduleName = path.basename(file, path.extname(file));
-  const { ltir = "" } = await elaborate(context, file, source);
-  if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, moduleName, target.pointerWidth), executable: false };}
-  return { ltir, artifact: await buildC(context, ltir, moduleName, { target, profile }), executable: true };
+// The stat hint usually gives the hash without reading the file; the file is read only when its blob is not stored yet.
+const storeFile = async (store: Store, file: string): Promise<string> => {
+  const known = await store.fileHash(file);
+  if (await exists(store.blobPath(known))) {return known;}
+  const hash = await store.put(await readFile(file));
+  return hash;
 };
 
-export { type Built, type Context, type Profile, buildFile };
+/**
+ * Builds one module for one target through the store: LTIR always, and the target's artifact when the module is a program.
+ * @param {Context} context The engine, store and tools.
+ * @param {{ name: string, files: readonly (readonly [string, string])[] }} module The module name and its files as display name and path.
+ * @param {{ target: Target, profile: Profile, program: boolean }} options The target, the build profile, and whether to emit an artifact.
+ * @returns {Promise<Built>} The LTIR hash, and the artifact hash when one was built.
+ */
+const buildModule = async (context: Context, module: { readonly name: string; readonly files: readonly (readonly [string, string])[] }, { target, profile, program }: { readonly target: Target; readonly profile: Profile; readonly program: boolean }): Promise<Built> => {
+  const [first = ["", ""]] = module.files;
+  const files = await Promise.all(module.files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
+  const { ltir = "" } = await elaborate(context, { moduleName: module.name, dialect: dialectOf(first[1]), files });
+  if (!program) {return { ltir, artifact: undefined, executable: false };}
+  if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, module.name, target.pointerWidth), executable: false };}
+  return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile }), executable: true };
+};
+
+export { type Built, type Context, type Profile, buildModule };
