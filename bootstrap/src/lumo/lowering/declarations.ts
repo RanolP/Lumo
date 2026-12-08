@@ -1,7 +1,7 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern as LumoPattern, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
-import { calleeEffects, functionRequirements, importedCapabilities, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
+import { calleeEffects, functionRequirements, importedCapabilities, instantiated, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
 import { containsBox, patternBindings } from "#src/lumo/lowering/captures.ts";
 import { enumName, enumTag, isRecursive, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
@@ -271,7 +271,7 @@ const BodyLowering = class {
   }
   private callCapabilities(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Extract<Comput, { readonly kind: "call" }>["capabilityArguments"] {
     const {callee} = expression;
-    if (callee.kind === "reference" && this.imported.has(callee.binding)) { return importedCapabilities(this.imported.get(callee.binding) ?? [], scope.runtime, expression.loc); }
+    if (callee.kind === "reference" && this.imported.has(callee.binding)) { return importedCapabilities(instantiated(expression, this.imported.get(callee.binding) ?? []), scope.runtime, expression.loc); }
     const fn = callee.kind === "reference" ? this.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
     const required = fn === undefined ? runtimeEffects(expression.loc) : calleeEffects(expression, this.effects);
     if (callee.type.kind === "box") { return []; }

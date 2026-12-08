@@ -31,14 +31,16 @@ const children = (expression: Expression): readonly Expression[] => {
 };
 
 
+// A generic callee's requirements at the call's type arguments.
+const instantiated = (call: Extract<Expression, { readonly kind: "call" }>, required: readonly EffectReference[]): readonly EffectReference[] => {
+  const { callee } = call;
+  const parameters = callee.kind === "reference" && callee.binding.type.kind === "function" ? callee.binding.type.typeParameters : [];
+  return parameters.length === 0 ? required : substituteEffects(required, new Map(parameters.map((parameter, index) => [parameter.name, lowerType(call.typeArguments[index] ?? parameter, call.loc)])));
+};
 // What a call requires: a generic function's requirements at the call's type arguments, or the cap instance it performs.
 const calleeEffects = (call: Extract<Expression, { readonly kind: "call" }>, effects: Requirements): readonly EffectReference[] => {
   const { callee } = call;
-  if (callee.kind === "reference" && callee.binding.kind === "function") {
-    const required = effects.get(callee.binding) ?? [];
-    const parameters = callee.binding.type.kind === "function" ? callee.binding.type.typeParameters : [];
-    return parameters.length === 0 ? required : substituteEffects(required, new Map(parameters.map((parameter, index) => [parameter.name, lowerType(call.typeArguments[index] ?? parameter, call.loc)])));
-  }
+  if (callee.kind === "reference" && callee.binding.kind === "function") { return instantiated(call, effects.get(callee.binding) ?? []); }
   if (callee.kind === "reference" && callee.binding.kind === "operation") { return [operationEffect(callee.binding, call.typeArguments, callee.loc)]; }
   if (callee.kind === "closure") { return []; }
   return callee.type.kind === "box" ? [] : runtimeEffects(callee.loc);
@@ -132,4 +134,4 @@ export const functionEffects = (module: ElaboratedModule, imported: Requirements
   return effects;
 };
 
-export { calleeEffects };
+export { calleeEffects, instantiated };
