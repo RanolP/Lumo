@@ -1,16 +1,14 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { EffectReference, Loc, Program, Type } from "#src/syntax.ts";
-import { integerName, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
-import type { PointerWidth } from "#src/lumo/config.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { containsBox } from "#src/lumo/lowering/captures.ts";
+import { runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
 interface RuntimeScope {
   readonly module: ElaboratedModule;
   readonly effects: Requirements;
-  readonly pointerWidth: PointerWidth;
 }
 
 const runtimeType = (type: Type): boolean => {
@@ -40,10 +38,10 @@ const children = (expression: Expression): readonly Expression[] => {
   }
 };
 
-const calleeEffects = (callee: Expression, effects: Requirements, pointerWidth: PointerWidth): readonly EffectReference[] => {
+const calleeEffects = (callee: Expression, effects: Requirements): readonly EffectReference[] => {
   if (callee.kind === "reference" && callee.binding.kind === "function") { return effects.get(callee.binding) ?? []; }
   if (callee.kind === "closure") { return []; }
-  return callee.type.kind === "box" ? [] : runtimeEffects(callee.loc, pointerWidth);
+  return callee.type.kind === "box" ? [] : runtimeEffects(callee.loc);
 };
 
 const boxedSlots = (expression: Expression): readonly Argument[] => {
@@ -53,11 +51,11 @@ const boxedSlots = (expression: Expression): readonly Argument[] => {
 };
 const boxedReferences = (expression: Expression, effects: Requirements): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => slot.slotType.kind === "box" && slot.expression.kind === "reference" ? effects.get(slot.expression.binding) ?? [] : []);
 
-const ownEffects = (expression: Expression, effects: Requirements, pointerWidth: PointerWidth): readonly EffectReference[] => {
-  if (expression.kind === "call") { return [...calleeEffects(expression.callee, effects, pointerWidth), ...boxedReferences(expression, effects)]; }
+const ownEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
+  if (expression.kind === "call") { return [...calleeEffects(expression.callee, effects), ...boxedReferences(expression, effects)]; }
   if (expression.kind !== "add" || expression.type.kind !== "integer") { return boxedReferences(expression, effects); }
-  const name = integerName(expression.type.name, pointerWidth);
-  return runtimeEffects(expression.loc, pointerWidth).filter((effect) => effect.capability === "Trap" || effect.args?.every((type) => type.kind === "name" && type.name === name) === true);
+  const { name } = expression.type;
+  return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || effect.args?.every((type) => type.kind === "name" && type.name === name) === true);
 };
 
 const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>, scope: RuntimeScope, recursion: { readonly active: Readonly<ReadonlySet<Binding>>; readonly visit: (body: Expression, active: Readonly<ReadonlySet<Binding>>) => readonly EffectReference[] }): readonly EffectReference[] => {
@@ -73,15 +71,15 @@ export const runtimeName = (effect: EffectReference, reserved: readonly string[]
 };
 export const effectSet = (effects: readonly EffectReference[]): readonly EffectReference[] => [...new Map(effects.map((effect) => [runtimeKey(effect), effect])).values()];
 
-export const requiredEffects = (expression: Expression, effects: Requirements, pointerWidth: PointerWidth): readonly EffectReference[] => [
-  ...ownEffects(expression, effects, pointerWidth), ...children(expression).flatMap((child) => requiredEffects(child, effects, pointerWidth)),
+export const requiredEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => [
+  ...ownEffects(expression, effects), ...children(expression).flatMap((child) => requiredEffects(child, effects)),
 ];
 
 // Only returned closures carry runtime locality; evaluating an integer computation does not.
 export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, active: Readonly<ReadonlySet<Binding>> = new Set()): readonly EffectReference[] => {
   const visit = (node: Expression): readonly EffectReference[] => runtimeCaptures(node, scope, active);
   switch (expression.kind) {
-    case "closure": { return requiredEffects(expression.body, scope.effects, scope.pointerWidth); }
+    case "closure": { return requiredEffects(expression.body, scope.effects); }
     case "reference": { return expression.binding.kind === "function" ? scope.effects.get(expression.binding) ?? [] : []; }
     case "tuple": case "variant": { return expression.fields.flatMap((field) => containsBox(field.slotType) ? visit(field.expression) : []); }
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
@@ -92,22 +90,22 @@ export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, act
   }
 };
 
-export const capturedRequirements = (expression: Expression, effects: Requirements, pointerWidth: PointerWidth): readonly EffectReference[] => {
-  if (expression.kind === "closure") { return requiredEffects(expression.body, effects, pointerWidth); }
+export const capturedRequirements = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
+  if (expression.kind === "closure") { return requiredEffects(expression.body, effects); }
   const boxed = boxedReferences(expression, effects);
-  return [...boxed, ...children(expression).flatMap((child) => capturedRequirements(child, effects, pointerWidth))];
+  return [...boxed, ...children(expression).flatMap((child) => capturedRequirements(child, effects))];
 };
 
 export const functionRequirements = (source: Pick<ElaboratedFunction, "signature" | "body">, scope: RuntimeScope): { readonly required: readonly EffectReference[]; readonly captured: readonly EffectReference[] } => {
   const resultCaptures = containsBox(source.signature.result) ? runtimeCaptures(source.body, scope) : [];
-  return { required: effectSet([...requiredEffects(source.body, scope.effects, scope.pointerWidth), ...resultCaptures]), captured: effectSet([...capturedRequirements(source.body, scope.effects, scope.pointerWidth), ...resultCaptures]) };
+  return { required: effectSet([...requiredEffects(source.body, scope.effects), ...resultCaptures]), captured: effectSet([...capturedRequirements(source.body, scope.effects), ...resultCaptures]) };
 };
 
-export const functionEffects = (module: ElaboratedModule, pointerWidth: PointerWidth): Requirements => {
+export const functionEffects = (module: ElaboratedModule): Requirements => {
   const effects = new Map<Binding, readonly EffectReference[]>(module.functions.map((fn) => [fn.binding, []]));
   const update = (): boolean => {
     const changes = module.functions.map((fn) => {
-      const { required } = functionRequirements(fn, { module, effects, pointerWidth });
+      const { required } = functionRequirements(fn, { module, effects });
       const changed = required.length !== effects.get(fn.binding)?.length;
       effects.set(fn.binding, required);
       return changed;

@@ -41,7 +41,10 @@ for (const dialect of ["ltir", "lmir"] satisfies readonly ("ltir" | "lmir")[]) {
     assert.throws(() => toLtir("fn n(): return u8[String] := return `3`", dialect), /does not take arguments/u);
   }), test(`${dialect} integer types pass through aliases and function calls`, () => {
     toLtir("type Byte = u8\nfn identity(x: Byte): return Byte := return x\nfn n(): return Byte := identity(`255`)", dialect);
-    toLtir("fn widen(x: usize): return u64 := return x\nfn narrow(x: u64): return usize := return x\nfn signed(x: isize): return i64 := return x", dialect);
+  }), test(`${dialect} size integers are distinct from every fixed width, since the target picks their width`, () => {
+    for (const source of ["fn widen(x: usize): return u64 := return x", "fn narrow(x: u32): return usize := return x", "fn signed(x: isize): return i64 := return x"]) {
+      assert.throws(() => toLtir(source, dialect), /type mismatch/u);
+    }
   }), test(`${dialect} built-in type names cannot be shadowed by type parameters, mu binders or aliases`, () => {
     for (const name of ["String", ...ranges.map(([integer]) => integer)]) {
       const parameterError = { message: `1:6: type parameter '${name}' shadows a built-in type` };

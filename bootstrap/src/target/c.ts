@@ -3,10 +3,12 @@ import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.t
 import { mainBody, runtimeCapabilities } from "#src/target/c-runtime.ts";
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
 import { shapeOf, writer } from "#src/target/c-block.ts";
+import type { PointerWidth } from "#src/types/integers.ts";
 import type { Type } from "#src/syntax.ts";
 import { compileGlobal } from "#src/target/c-function.ts";
 import { createTypes } from "#src/target/c-types.ts";
 import { declareCapabilities } from "#src/target/c-handler.ts";
+import { defaultPointerWidth } from "#src/types/integers.ts";
 import { emitTerm } from "#src/target/c-term.ts";
 
 const functionType = (declaration: TypedFunctionDeclaration): Type => {
@@ -24,11 +26,11 @@ const identifiers = (): { readonly fresh: CProgram["fresh"]; readonly tag: CProg
 const prepareFunctions = (declarations: TypedProgram["declarations"], fresh: CProgram["fresh"], types: CProgram["types"]): Readonly<ReadonlyMap<string, FunctionInfo>> =>
   new Map(declarations.flatMap((declaration): readonly (readonly [string, FunctionInfo])[] => declaration.kind === "functionDeclaration" ? [[declaration.name, { name: fresh("fn"), declaration, type: types.lower(functionType(declaration)) }]] : []))
 ;
-const prepareProgram = ({ declarations }: TypedProgram): Readonly<CProgram> => {
+const prepareProgram = ({ declarations }: TypedProgram, pointerWidth: PointerWidth): Readonly<CProgram> => {
   const aliases = new Map(declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
   const caps = new Map(declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? [[declaration.name, declaration] as const] : []));
   const { fresh, tag } = identifiers();
-  const types = createTypes({ aliases, capabilities: caps }, fresh, tag);
+  const types = createTypes({ aliases, capabilities: caps, pointerWidth }, fresh, tag);
   const capabilities = new Map<string, CapabilityInfo>();
   const definitions: string[] = [];
   for (const [name, declaration] of caps) {
@@ -41,8 +43,9 @@ const prototype = (info: FunctionInfo): string => {
   const shape = shapeOf(info.type);
   return `static ${resultC(shape)} ${info.name}(${signatureArguments(shape, info.type.native ?? "void *").join(", ")});`;
 };
-export const emitC = (checked: TypedProgram): string => {
-  const program = prepareProgram(checked);
+// The target fixes the width of usize and isize; LTIR leaves it open.
+export const emitC = (checked: TypedProgram, options: { readonly pointerWidth?: PointerWidth } = {}): string => {
+  const program = prepareProgram(checked, options.pointerWidth ?? defaultPointerWidth);
   declareCapabilities(program);
   for (const info of program.functions.values()) {compileGlobal(info, program);}
   const values = runtimeCapabilities(program);

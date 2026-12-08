@@ -9,7 +9,7 @@ import { parse } from "#src/lumo/parse.ts";
 import { print } from "#src/print.ts";
 import { test } from "node:test";
 
-const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Trap";
+const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Trap";
 const runtimeDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }\n\n";
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
@@ -176,12 +176,12 @@ await test("Lumo lowering: recursive construction rejects fields with different 
   assert.throws(() => lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`), /building a recursive enum value from fields with different capture sets is not yet supported/u);
 });
 
-await test("Lumo lowering: computation parameters require eight distinct Adds and Trap", () => {
+await test("Lumo lowering: computation parameters require ten distinct Adds and Trap", () => {
   const program = lower("fn apply(f: fn (i32) -> i32, x: i32): i32 = f(x)");
   assert.ok(print(program).includes(`fn apply {${runtimeSet}}`));
   const apply = program.declarations.find((declaration) => declaration.kind === "functionDeclaration");
   assert.equal(apply?.kind, "functionDeclaration");
-  const expectedEffects = 9;
+  const expectedEffects = 11;
   assert.equal(apply.effects.length, expectedEffects);
   const parameter = apply.parameters[0].type;
   assert.equal(parameter.kind, "function");
@@ -198,13 +198,12 @@ await test("Lumo lowering: recursive callers reach the integer effect fixpoint w
   assert.deepEqual(functions.find((fn) => fn.name === "pure")?.effects, []);
 });
 
-await test("Lumo lowering: pointer width preserves size aliases and keeps runtime requirements deduplicated", () => {
-  const pointerWidth = 32;
+await test("Lumo lowering: size integers stay abstract in LTIR with their own Add instance", () => {
   const module = elaborate(parse("fn add(x: usize): usize = x + 1 fn apply(f: fn (isize) -> isize, x: isize): isize = f(x)"), { defaultInteger: { kind: "integer", name: "i32" } });
-  const program = lowerModule(module, "m", { pointerWidth });
+  const program = lowerModule(module, "m");
   assert.doesNotThrow(() => check(lowerLmir(checkLmir(program))));
   const printed = print(program);
-  assert.match(printed, /fn add \{Add\[u32, u32, u32\], Trap\} \(x: usize\): return usize/u);
+  assert.match(printed, /fn add \{Add\[usize, usize, usize\], Trap\} \(x: usize\): return usize/u);
   assert.ok(printed.includes(`fn apply {${runtimeSet}}`));
   assert.match(printed, /f: fn \{[^}]+\} \(isize\) -> return isize/u);
 });

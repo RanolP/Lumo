@@ -3,11 +3,17 @@ import { emitC } from "#src/target/c.ts";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
 
-await test("usize is equivalent to u64 while C preserves its native size_t representation", () => {
-  const program = toLtir("fn widen(x: usize): return u64 := return x\nfn narrow(x: u64): return usize := return x\nfn main(): return () := return ()", "ltir");
-  const source = emitC(program);
-  assert.match(source, /size_t arg_0/u);
-  assert.match(source, /_Static_assert\(SIZE_MAX == UINT64_MAX/u);
+await test("C emits usize as size_t and asserts the width of the target it emits for", () => {
+  const program = toLtir("fn id(x: usize): return usize := return x\nfn main(): return () := return ()", "ltir");
+  assert.match(emitC(program), /size_t arg_0/u);
+  assert.match(emitC(program), /_Static_assert\(SIZE_MAX == UINT64_MAX/u);
+  assert.match(emitC(program, { pointerWidth: 32 }), /_Static_assert\(SIZE_MAX == UINT32_MAX/u);
+});
+
+await test("C rejects a usize literal that does not fit a 32-bit target", () => {
+  const program = toLtir("fn main(): return usize := return `4294967296`", "ltir");
+  assert.doesNotThrow(() => emitC(program));
+  assert.throws(() => emitC(program, { pointerWidth: 32 }), /does not fit usize on a 32-bit target/u);
 });
 
 await test("C rejects mixed sums with an undecided representation while the checker accepts them", () => {

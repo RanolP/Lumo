@@ -33,6 +33,6 @@ export const integerCapabilities = (program: Readonly<CProgram>): Readonly<Reado
   const trap = trapCapability(program);
   if (trap !== undefined) {values.set("Trap", trap);}
   const add = program.capabilities.get("Add")?.operations.get("trapping_add");
-  if (add !== undefined) {for (const name of ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64"]) {values.set(...addCapability(name, add, program));}}
+  if (add !== undefined) {for (const name of ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"]) {values.set(...addCapability(name, add, program));}}
   return values;
 };

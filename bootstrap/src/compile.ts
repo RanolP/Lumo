@@ -22,7 +22,7 @@ export type Dialect = "ltir" | "lmir" | "lumo";
  */
 export const toLtir = (source: string, dialect: Dialect, options: IntegerOptions & { readonly moduleName?: string } = {}): TypedProgram => {
   if (dialect === "ltir") {return annotateAbortOwed(check(parse(source)));}
-  const program = dialect === "lumo" ? lowerModule(elaborate(parseLumo(source), { defaultInteger: options.defaultInteger ?? { kind: "integer", name: "i32" } }), options.moduleName ?? defaultModuleName, options) : parseLmir(source);
+  const program = dialect === "lumo" ? lowerModule(elaborate(parseLumo(source), { defaultInteger: options.defaultInteger ?? { kind: "integer", name: "i32" } }), options.moduleName ?? defaultModuleName) : parseLmir(source);
   const lowered = lower(checkLmir(program));
   return annotateAbortOwed(check(lowered));
 };

@@ -4,12 +4,10 @@ import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Program, T
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { functionEffects, functionRequirements, requiresRuntimeDeclarations, runtimeCaptures, runtimeDeclarations, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
-import { integerName, isRecursive, lowerEnum, lowerType, runtimeEffects, variantTag } from "#src/lumo/lowering/signatures.ts";
+import { isRecursive, lowerEnum, lowerType, runtimeEffects, variantTag } from "#src/lumo/lowering/signatures.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Type as LumoType } from "#src/lumo/typing/types.ts";
-import type { PointerWidth } from "#src/lumo/config.ts";
-import { defaultPointerWidth } from "#src/lumo/config.ts";
 import { describeCapability } from "#src/types/describe.ts";
 
 type FunctionSource = Pick<ElaboratedFunction, "signature" | "parameters" | "body" | "loc">;
@@ -41,12 +39,10 @@ const BodyLowering = class {
   private readonly moduleName: string;
   private readonly analysis: Readonly<InstanceType<typeof CaptureAnalysis>>;
   private readonly effects: ReadonlyMap<Binding, readonly EffectReference[]>;
-  private readonly pointerWidth: PointerWidth;
   private readonly names = new Map<Binding, string>();
   private readonly used: Set<string>;
-  public constructor(module: ElaboratedModule, moduleName: string, options: { readonly analysis: Readonly<InstanceType<typeof CaptureAnalysis>>; readonly effects: Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>; readonly pointerWidth: PointerWidth; }) {
+  public constructor(module: ElaboratedModule, moduleName: string, options: { readonly analysis: Readonly<InstanceType<typeof CaptureAnalysis>>; readonly effects: Readonly<ReadonlyMap<Binding, readonly EffectReference[]>> }) {
     this.effects = options.effects;
-    this.pointerWidth = options.pointerWidth;
     this.module = module;
     this.moduleName = moduleName;
     this.analysis = options.analysis;
@@ -61,11 +57,11 @@ const BodyLowering = class {
     return name;
   }
   private captures(expression: Expression, scope: CaptureScope): readonly string[] {
-    return distinct([...this.analysis.expression(expression, new Map()).flatMap((binding) => scope.captures.get(binding) ?? []), ...runtimeCaptures(expression, { module: this.module, effects: this.effects, pointerWidth: this.pointerWidth }).map((effect) => scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect))]);
+    return distinct([...this.analysis.expression(expression, new Map()).flatMap((binding) => scope.captures.get(binding) ?? []), ...runtimeCaptures(expression, { module: this.module, effects: this.effects }).map((effect) => scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect))]);
   }
   private functionRuntime(source: FunctionSource, outer: CaptureScope): { readonly scope: CaptureScope; readonly effects: readonly EffectReference[] } {
     const typeNames = [...outer.typeNames, ...source.signature.typeParameters.map((parameter) => parameter.name)];
-    const { required, captured } = functionRequirements(source, { module: this.module, effects: this.effects, pointerWidth: this.pointerWidth });
+    const { required, captured } = functionRequirements(source, { module: this.module, effects: this.effects });
     const named = new Set(captured.map((effect) => runtimeKey(effect)));
     const effects = outer.boxed === true ? [] : required.map((effect) => named.has(runtimeKey(effect)) ? { kind: effect.kind, loc: effect.loc, capability: effect.capability, args: effect.args, name: runtimeName(effect, this.module.functions.map((fn) => fn.binding.name)) } : effect);
     for (const effect of effects) { if (effect.name !== undefined) { this.used.add(effect.name); } }
@@ -82,12 +78,12 @@ const BodyLowering = class {
       scope.captures.set(parameter, [name]);
       return { name, kindAnnotation: "capture", loc: parameter.loc };
     });
-    const parameters = source.parameters.map((parameter) => ({ loc: parameter.loc, name: this.name(parameter), type: lowerType(parameter.type, parameter.loc, { pointerWidth: this.pointerWidth, captures: scope.captures.get(parameter) }) }));
-    const result: Type = { kind: "return", loc: source.body.loc, value: lowerType(source.signature.result, source.body.loc, { pointerWidth: this.pointerWidth, captures: this.captures(source.body, scope) }) };
+    const parameters = source.parameters.map((parameter) => ({ loc: parameter.loc, name: this.name(parameter), type: lowerType(parameter.type, parameter.loc, { captures: scope.captures.get(parameter) }) }));
+    const result: Type = { kind: "return", loc: source.body.loc, value: lowerType(source.signature.result, source.body.loc, { captures: this.captures(source.body, scope) }) };
     return { kind: "function", loc: source.loc, aborts: false, effects: runtime.effects, typeParameters: [...source.signature.typeParameters, ...captured], parameters, result, body: this.computation(source.body, scope, source.signature.result) };
   }
   private tuple(expression: Extract<Expression, { readonly kind: "tuple" }>, scope: CaptureScope, insertion: ValueInsertion): Comput {
-    return this.arguments(expression.fields, expression.fields.map((_field, index) => index), { scope, captures: insertion.captures, next: (items) => insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tuple", loc: expression.loc, items }, type: lowerType(expression.type, expression.loc, { pointerWidth: this.pointerWidth, captures: insertion.captures ?? this.captures(expression, scope) }) }) });
+    return this.arguments(expression.fields, expression.fields.map((_field, index) => index), { scope, captures: insertion.captures, next: (items) => insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tuple", loc: expression.loc, items }, type: lowerType(expression.type, expression.loc, { captures: insertion.captures ?? this.captures(expression, scope) }) }) });
   }
   private variant(expression: Extract<Expression, { readonly kind: "variant" }>, scope: CaptureScope, insertion: ValueInsertion): Comput {
     const definition = this.module.enums.find((candidate) => candidate.variants.includes(expression.variant));
@@ -96,7 +92,7 @@ const BodyLowering = class {
     const tag: Value = { kind: "tag", loc: expression.loc, value: variantTag(this.moduleName, definition.name, expression.variant.name) };
     return this.arguments(expression.fields, expression.fieldEvaluationOrder, { scope, captures: isRecursive(definition) ? captures : undefined, next: (fields) => {
       const value: Value = fields.length === 0 ? tag : { kind: "tuple", loc: expression.loc, items: [tag, ...fields] };
-      return insertion.next(isRecursive(definition) ? { kind: "assertValue", loc: expression.loc, value: { kind: "roll", loc: expression.loc, value }, type: lowerType(expression.type, expression.loc, { pointerWidth: this.pointerWidth, captures }) } : value);
+      return insertion.next(isRecursive(definition) ? { kind: "assertValue", loc: expression.loc, value: { kind: "roll", loc: expression.loc, value }, type: lowerType(expression.type, expression.loc, { captures }) } : value);
     } });
   }
   private variantCaptures(expression: Extract<Expression, { readonly kind: "variant" }>, scope: CaptureScope, expected?: readonly string[]): readonly string[] {
@@ -129,7 +125,7 @@ const BodyLowering = class {
       case "tuple": { return this.tuple(expression, scope, insertion); }
       case "variant": { return this.variant(expression, scope, insertion); }
       case "closure": { return insertion.next(this.closure(expression, scope)); }
-      case "integer": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: BigInt(expression.text.replace(/[ui](?:8|16|32|64|size)$/u, "").replaceAll("_", "")).toString() }, type: lowerType(expression.type, expression.loc, { pointerWidth: this.pointerWidth }) }); }
+      case "integer": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: BigInt(expression.text.replace(/[ui](?:8|16|32|64|size)$/u, "").replaceAll("_", "")).toString() }, type: lowerType(expression.type, expression.loc) }); }
       case "add":
       case "call": case "block": case "match": {
         const name = freshName("t", this.used);
@@ -220,7 +216,7 @@ const BodyLowering = class {
     const body = this.computation(expression, context.scope, context.slot);
     const own = this.captures(expression, context.scope);
     const captures = context.resultCaptures ?? own;
-    return containsBox(context.slot) && captures.some((capture) => !own.includes(capture)) ? this.pinResult(body, lowerType(context.slot, expression.loc, { pointerWidth: this.pointerWidth, captures })) : body;
+    return containsBox(context.slot) && captures.some((capture) => !own.includes(capture)) ? this.pinResult(body, lowerType(context.slot, expression.loc, { captures })) : body;
   }
   private pinResult(expression: Comput, type: Type): Comput {
     if (expression.kind === "return") {
@@ -238,7 +234,7 @@ const BodyLowering = class {
     return { kind: "let", loc: value.loc, name, value: { kind: "return", loc: value.loc, value: { kind: "unroll", loc: value.loc, value } }, body: next({ kind: "name", loc: value.loc, name }) };
   }
   private match(expression: Extract<Expression, { readonly kind: "match" }>, scope: CaptureScope, slot: LumoType): Comput {
-    return this.value(expression.subject, scope, { next: (value) => this.matchValue(expression, { scope, slot, value: tuplePattern(expression.arms.map((arm) => arm.pattern)) ? { kind: "assertValue", loc: value.loc, value, type: lowerType(expression.subject.type, value.loc, { pointerWidth: this.pointerWidth, captures: this.captures(expression.subject, scope) }) } : value, resultCaptures: this.captures(expression, scope) }) });
+    return this.value(expression.subject, scope, { next: (value) => this.matchValue(expression, { scope, slot, value: tuplePattern(expression.arms.map((arm) => arm.pattern)) ? { kind: "assertValue", loc: value.loc, value, type: lowerType(expression.subject.type, value.loc, { captures: this.captures(expression.subject, scope) }) } : value, resultCaptures: this.captures(expression, scope) }) });
   }
   private statements(statements: readonly Statement[], block: Pick<Extract<Expression, { readonly kind: "block" }>, "result" | "loc">, context: BodySlot): Comput {
     const { scope, slot } = context;
@@ -256,7 +252,7 @@ const BodyLowering = class {
     const typeArguments = expression.typeArguments.map((type, index) => {
       const parameter = signature.typeParameters[index];
       const captures = distinct(expression.arguments.flatMap((argument, argumentIndex) => signature.parameters[argumentIndex] === parameter ? this.captures(argument.expression, scope) : []));
-      return lowerType(type, expression.loc, { pointerWidth: this.pointerWidth, captures });
+      return lowerType(type, expression.loc, { captures });
     });
     return this.value(expression.callee, scope, { next: (callee) => this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({
       kind: "call", loc: expression.loc, callee: expression.callee.type.kind === "function" && callee.kind === "name" ? callee : { kind: "force", loc: expression.callee.loc, value: callee }, typeArguments, capabilityArguments: this.callCapabilities(expression, scope), arguments: args,
@@ -265,13 +261,13 @@ const BodyLowering = class {
   private callCapabilities(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Extract<Comput, { readonly kind: "call" }>["capabilityArguments"] {
     const {callee} = expression;
     const fn = callee.kind === "reference" ? this.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
-    const required = fn === undefined ? runtimeEffects(expression.loc, this.pointerWidth) : this.effects.get(fn.binding) ?? [];
+    const required = fn === undefined ? runtimeEffects(expression.loc) : this.effects.get(fn.binding) ?? [];
     if (callee.type.kind === "box") { return []; }
-    const named = new Set(fn === undefined ? [] : functionRequirements(fn, { module: this.module, effects: this.effects, pointerWidth: this.pointerWidth }).captured.map((effect) => runtimeKey(effect)));
+    const named = new Set(fn === undefined ? [] : functionRequirements(fn, { module: this.module, effects: this.effects }).captured.map((effect) => runtimeKey(effect)));
     return required.flatMap((effect) => named.has(runtimeKey(effect)) || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) ? [{ loc: expression.loc, name: named.has(runtimeKey(effect)) ? runtimeName(effect, this.module.functions.map((candidate) => candidate.binding.name)) : describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
   }
   private addition(expression: Extract<Expression, { readonly kind: "add" }>, scope: CaptureScope): Comput {
-    const type = lowerType(expression.type.kind === "integer" ? { ...expression.type, name: integerName(expression.type.name, this.pointerWidth) } : expression.type, expression.loc, { pointerWidth: this.pointerWidth });
+    const type = lowerType(expression.type, expression.loc);
     const operation = (left: Value, right: Value): Comput => {
       const add: EffectReference = { kind: "capability", loc: expression.loc, capability: "Add", args: [type, type, type] };
       const addName = scope.runtime?.get(runtimeKey(add));
@@ -289,11 +285,10 @@ const BodyLowering = class {
   }
 };
 
-export const lowerModule = (module: ElaboratedModule, moduleName: string, options: { readonly pointerWidth?: PointerWidth } = {}): Program => {
-  const pointerWidth = options.pointerWidth ?? defaultPointerWidth;
-  const effects = functionEffects(module, pointerWidth);
+export const lowerModule = (module: ElaboratedModule, moduleName: string): Program => {
+  const effects = functionEffects(module);
   const analysis = new CaptureAnalysis(module.functions);
   const typeNames = module.enums.flatMap((item) => [item.name, ...item.typeParameters.map((parameter) => parameter.name)]);
-  const declarations: Program["declarations"] = [ ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: definition.name, parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames, pointerWidth }) } satisfies Program["declarations"][number])), ...module.functions.map((fn) => ({ ...new BodyLowering(module, moduleName, { analysis, effects, pointerWidth }).function(fn, { captures: new Map(), typeNames: [] }), kind: "functionDeclaration", name: fn.binding.name } satisfies Program["declarations"][number]))];
+  const declarations: Program["declarations"] = [ ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: definition.name, parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames }) } satisfies Program["declarations"][number])), ...module.functions.map((fn) => ({ ...new BodyLowering(module, moduleName, { analysis, effects }).function(fn, { captures: new Map(), typeNames: [] }), kind: "functionDeclaration", name: fn.binding.name } satisfies Program["declarations"][number]))];
   return { declarations: requiresRuntimeDeclarations(declarations) ? [...runtimeDeclarations(module.loc), ...declarations] : declarations };
 };

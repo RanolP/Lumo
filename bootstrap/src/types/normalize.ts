@@ -2,7 +2,6 @@ import type { CapabilityInstance, Cases, EffectReference, Loc, Type } from "#src
 import { element, fail } from "#src/diagnostic.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { dispatch } from "#src/syntax.ts";
-import { integerAlias } from "#src/types/integers.ts";
 import { substitute } from "#src/types/substitute.ts";
 
 // The type arguments a use site supplies to a polymorphic function, and where it supplies them.
@@ -81,7 +80,7 @@ const captureValue = (type: Type, captures: readonly string[], expand: Visit): T
 
 const expandAlias = (aliases: Aliases, type: Extract<Type, { readonly kind: "name" }>, expand: Visit): Type => {
   const alias = aliases.get(type.name);
-  if (alias === undefined) {return { ...type, name: integerAlias(type) };}
+  if (alias === undefined) {return type;}
   const substitutions = new Map(alias.parameters.map((parameter, index) => [parameter.name, element(type.args, index, type.loc)]));
   const expanded = expand(substitute(alias.body, substitutions));
   if (type.captures === undefined) {return expanded;}

@@ -4,6 +4,7 @@ import { capabilityKey, inCapabilityOrder } from "#src/types/normalize.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
 import { mapChildTypes, substitute } from "#src/types/substitute.ts";
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
+import type { PointerWidth } from "#src/types/integers.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
 const withoutCaptures = (type: Type): Type => {
@@ -86,7 +87,7 @@ const pointerSlots = (source: Extract<Type, { readonly kind: "handler" | "bundle
 const lowerName = (source: Extract<Type, { readonly kind: "name" }>, types: Readonly<CTypes>): CType => {
   const native = nativeIntegers.get(source.name);
   if (native !== undefined) {
-    if (source.name === "usize" || source.name === "isize") {types.declare(`_Static_assert(${source.name === "usize" ? "SIZE_MAX == UINT64_MAX" : "PTRDIFF_MAX == INT64_MAX"}, "Lumo pointer width must be 64");`);}
+    if (source.name === "usize" || source.name === "isize") {types.declare(`_Static_assert(${source.name === "usize" ? `SIZE_MAX == UINT${types.pointerWidth}_MAX` : `PTRDIFF_MAX == INT${types.pointerWidth}_MAX`}, "Lumo pointer width must be ${types.pointerWidth}");`);}
     return primitive(source, native, source.name);
   }
   if (source.name === "String") {return primitive(source, "LumoString *", "string");}
@@ -124,7 +125,7 @@ const aliasArguments = (alias: NonNullable<ReturnType<Aliases["get"]>>, type: Ex
   const argument = type.args.at(index);
   return argument === undefined ? [] : [[parameter.name, argument]];
 }));
-export const createTypes = ({ aliases, capabilities }: { readonly aliases: Aliases; readonly capabilities: Capabilities }, fresh: Readonly<CTypes>["fresh"], tag: Readonly<CTypes>["tag"]): Readonly<CTypes> => {
+export const createTypes = ({ aliases, capabilities, pointerWidth }: { readonly aliases: Aliases; readonly capabilities: Capabilities; readonly pointerWidth: PointerWidth }, fresh: Readonly<CTypes>["fresh"], tag: Readonly<CTypes>["tag"]): Readonly<CTypes> => {
   const cache = new Map<string, CType>();
   const declarations: string[] = [];
   const expand = (type: Type): Type => {
@@ -134,7 +135,7 @@ export const createTypes = ({ aliases, capabilities }: { readonly aliases: Alias
     return alias === undefined ? type : expand(substitute(alias.body, aliasArguments(alias, type)));
   };
   const types: Readonly<CTypes> = {
-    aliases, capabilities, declarations, fresh, tag, expand, cap,
+    aliases, capabilities, pointerWidth, declarations, fresh, tag, expand, cap,
     declare: (...lines): void => {declarations.push(...lines);},
     lower: (type): CType => {
       const source = expand(type);
@@ -180,6 +181,8 @@ export interface CType {
 export interface CTypes {
   readonly aliases: Aliases;
   readonly capabilities: Capabilities;
+  // The width the target gives usize and isize.
+  readonly pointerWidth: PointerWidth;
   readonly declarations: readonly string[];
   readonly declare: (...declarations: readonly string[]) => void;
   readonly lower: (type: Type) => CType;

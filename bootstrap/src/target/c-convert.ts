@@ -1,11 +1,11 @@
 import type { CEmission, CScope, CValue } from "#src/target/c-block.ts";
+import { checkTargetLiteral, integerRanges } from "#src/types/integers.ts";
 import { field, move, storage } from "#src/target/c-values.ts";
 import type { CType } from "#src/target/c-types.ts";
 import type { Type } from "#src/syntax.ts";
 import { adaptClosure } from "#src/target/c-closure.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { integerLiteral } from "#src/target/c-literal.ts";
-import { integerRanges } from "#src/types/integers.ts";
 
 const stringLiteral = (text: string, scope: Readonly<CScope>): CValue => {
   const name = scope.program.fresh("text");
@@ -62,6 +62,7 @@ const numeralTags = (source: Type, scope: Readonly<CScope>): readonly string[] =
 };
 const numeralInteger = (value: CValue, target: CType, context: Readonly<CEmission>): CValue => {
   const tags = [...new Set(numeralTags(value.type.source, context.scope))];
+  if (target.source.kind === "name") {for (const text of tags) {checkTargetLiteral(BigInt(text), target.source.name, context.scope.program.types.pointerWidth);}}
   const result = storage(target, context, "numeral");
   const cases = tags.map((text) => `case ${context.scope.program.types.tag(text)}: ${result.expression} = (${target.native})${integerLiteral(BigInt(text).toString())}; break;`);
   context.out.line(`switch (${value.expression}) {`, ...cases, "default: __builtin_unreachable();", "}");
