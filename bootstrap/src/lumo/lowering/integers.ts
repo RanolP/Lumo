@@ -1,11 +1,14 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
-import type { EffectReference, Loc, Program, Type } from "#src/syntax.ts";
+import type { CapabilityArgument, EffectReference, Loc, Program, Type } from "#src/syntax.ts";
+import { fail, unreachable } from "#src/diagnostic.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { containsBox } from "#src/lumo/lowering/captures.ts";
+import { describeCapability } from "#src/types/describe.ts";
 import { runtimeEffects } from "#src/lumo/lowering/signatures.ts";
-import { unreachable } from "#src/diagnostic.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
+// A requirement as its callers' callers see it: the name it is passed by belongs to the declaring function.
+const withoutName = (effect: EffectReference): EffectReference => ({ kind: "capability", loc: effect.loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args } });
 interface RuntimeScope {
   readonly module: ElaboratedModule;
   readonly effects: Requirements;
@@ -61,6 +64,7 @@ const ownEffects = (expression: Expression, effects: Requirements): readonly Eff
 const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>, scope: RuntimeScope, recursion: { readonly active: Readonly<ReadonlySet<Binding>>; readonly visit: (body: Expression, active: Readonly<ReadonlySet<Binding>>) => readonly EffectReference[] }): readonly EffectReference[] => {
   const { callee } = expression;
   const fn = callee.kind === "reference" ? scope.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
+  if (callee.kind === "reference" && containsBox(expression.type) && scope.module.imported.includes(callee.binding)) { return fail(expression.loc, "calling an imported function that returns box is not yet supported"); }
   return containsBox(expression.type) && fn !== undefined && !recursion.active.has(fn.binding) ? recursion.visit(fn.body, new Set([...recursion.active, fn.binding])) : [];
 };
 
@@ -101,8 +105,20 @@ export const functionRequirements = (source: Pick<ElaboratedFunction, "signature
   return { required: effectSet([...requiredEffects(source.body, scope.effects), ...resultCaptures]), captured: effectSet([...capturedRequirements(source.body, scope.effects), ...resultCaptures]) };
 };
 
-export const functionEffects = (module: ElaboratedModule): Requirements => {
-  const effects = new Map<Binding, readonly EffectReference[]>(module.functions.map((fn) => [fn.binding, []]));
+// The effects each imported function's LTIR declaration requires, from the effects of every LTIR function by name.
+export const importedEffects = (module: ElaboratedModule, declared: Readonly<ReadonlyMap<string, readonly EffectReference[]>> = new Map()): Requirements => new Map(module.imported.map((binding) => [binding, declared.get(binding.name) ?? fail(binding.loc, `internal error: no effects for imported function ${binding.name}`)] as const));
+
+// An imported function declares its requirements in LTIR already, named ones with the name its callers pass them by.
+export const importedCapabilities = (required: readonly EffectReference[], runtime: Readonly<ReadonlyMap<string, string>> | undefined, loc: Loc): readonly CapabilityArgument[] => required.flatMap((effect) => {
+  const unnamed = describeCapability({ capability: effect.capability, args: effect.args, loc: effect.loc });
+  const passed = runtime?.get(runtimeKey(effect));
+  return effect.name !== undefined || passed !== unnamed ? [{ loc, name: effect.name ?? unnamed, capability: passed ?? unnamed }] : [];
+});
+
+// Imported functions start with their declared requirements, unnamed; the module's own functions grow to a fixpoint.
+export const functionEffects = (module: ElaboratedModule, imported: Requirements = new Map()): Requirements => {
+  const known = module.imported.map((binding): readonly [Binding, readonly EffectReference[]] => [binding, (imported.get(binding) ?? []).map((effect) => withoutName(effect))]);
+  const effects = new Map<Binding, readonly EffectReference[]>([...known, ...module.functions.map((fn): readonly [Binding, readonly EffectReference[]] => [fn.binding, []])]);
   const update = (): boolean => {
     const changes = module.functions.map((fn) => {
       const { required } = functionRequirements(fn, { module, effects });

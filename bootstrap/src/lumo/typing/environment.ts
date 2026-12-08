@@ -37,10 +37,16 @@ export const Environment = class EnvironmentScope {
   public readonly aliases: Readonly<Map<string, { readonly source: Extract<Declaration, { readonly kind: "aliasDeclaration" }>; readonly environment: Scope; readonly parameters: readonly TypeParameter[] }>>;
   public readonly resolvedAliases: Readonly<Map<string, Type>>;
   public readonly expanding: Readonly<Set<string>>;
+  // Imported modules by the name the source uses for them: the last segment of the path or its `as` name.
+  public readonly imports: Readonly<Map<string, Readonly<EnvironmentScope>>>;
+  // The resolver returns the top-level scope of the module an import names.
+  public readonly options: { readonly naming?: Naming; readonly resolveImport?: (moduleName: string, loc: Loc) => Readonly<EnvironmentScope> };
   private readonly locals: Readonly<Map<string, Binding>> = new Map();
   private readonly parent: Readonly<EnvironmentScope> | undefined;
-  public constructor(parent?: Readonly<EnvironmentScope>) {
+  public constructor(parent?: Readonly<EnvironmentScope>, options: EnvironmentScope["options"] = {}) {
     this.parent = parent;
+    this.options = parent?.options ?? options;
+    this.imports = parent?.imports ?? new Map<string, Readonly<EnvironmentScope>>();
     this.aliases = parent?.aliases ?? new Map();
     this.resolvedAliases = parent?.resolvedAliases ?? new Map();
     this.expanding = parent?.expanding ?? new Set();
@@ -48,6 +54,25 @@ export const Environment = class EnvironmentScope {
     this.functions = parent?.functions ?? new Map<string, Binding>();
   }
   public local(name: string): Binding | undefined { return this.locals.get(name) ?? this.parent?.local(name) ?? this.functions.get(name); }
+  public imported(name: string): Readonly<EnvironmentScope> | undefined { return this.local(name) === undefined && this.typeParameter(name) === undefined ? this.imports.get(name) : undefined; }
+  // A type another module refers to by name, with its arguments already resolved in that module's scope.
+  public exportedType(name: string, args: readonly Type[], loc: Loc): Type {
+    if (this.aliases.has(name)) { return this.exportedAlias(name, args, loc); }
+    const definition = this.enums.get(name);
+    if (definition === undefined) { return fail(loc, `unknown type ${name}`); }
+    if (args.length !== definition.typeParameters.length) { fail(loc, `wrong type arity for ${name}`); }
+    return { kind: "enum", definition, arguments: args };
+  }
+  private exportedAlias(name: string, args: readonly Type[], loc: Loc): Type {
+    const parameters = this.aliases.get(name)?.parameters ?? [];
+    if (args.length !== parameters.length) { return fail(loc, `wrong type arity for ${name}`); }
+    return substitute(this.aliasType(name), new Map(parameters.map((parameter, index) => [parameter, args[index]])));
+  }
+  private projection(source: Extract<SyntaxType, { readonly kind: "projectionType" }>, environment: Scope): Type {
+    const module = source.base.kind === "nameType" && source.base.arguments.length === 0 && this.aliases.get(source.base.name) === undefined && environment.enums.get(source.base.name) === undefined ? environment.imported(source.base.name) : undefined;
+    if (module === undefined) { return fail(source.loc, "associated-type projection not yet supported in elaboration"); }
+    return module.exportedType(source.member, source.arguments.map((argument) => valueTypeArgument(this.resolveType(argument, environment), argument.loc)), source.loc);
+  }
   public typeParameter(name: string): TypeParameter | undefined { return this.types.get(name) ?? this.parent?.typeParameter(name); }
   public bindLocal(binding: Binding): void {
     // Sequential lets shadow parameters and earlier lets; binding identity preserves earlier references.
@@ -103,7 +128,8 @@ export const Environment = class EnvironmentScope {
     switch (source.kind) {
       case "unitType": { return { kind: "unit" }; }
       case "tupleType": { return { kind: "tuple", elements: source.elements.map((element) => valueTypeArgument(this.resolveType(element, environment), element.loc)) }; }
-      case "arrayType": case "projectionType": { return fail(source.loc, `${source.kind === "arrayType" ? "arrays" : "associated-type projection"} not yet supported in elaboration`); }
+      case "arrayType": { return fail(source.loc, "arrays not yet supported in elaboration"); }
+      case "projectionType": { return this.projection(source, environment); }
       case "boxType": { return this.box(source, environment); }
       case "functionType": { return this.resolveSignature(source, new Environment(environment)); }
       case "nameType": { return this.namedType(source, environment); }
@@ -145,7 +171,8 @@ export const Environment = class EnvironmentScope {
     const scope = new Environment(this);
     const typeParameters = source.typeParameters.map((parameter) => scope.bindType(parameter.name, parameter.loc));
     const variants: VariantDefinition[] = [];
-    const definition: EnumDefinition = { name: source.name, loc: source.loc, typeParameters, variants };
+    const { naming } = this.options;
+    const definition: EnumDefinition = { name: source.name, loc: source.loc, typeParameters, variants, ...naming === undefined ? {} : { module: naming.module, global: naming.global(source.name) } };
     this.enums.set(source.name, definition);
     return { source, environment: scope, definition, addVariant: (variant: VariantDefinition): void => { variants.push(variant); } };
   }
@@ -157,17 +184,26 @@ export const Environment = class EnvironmentScope {
   private functionHeader(source: FunctionHeader["source"], environment: Scope): FunctionHeader {
     const scope = new Environment(environment);
     const signature = this.resolveSignature(source, scope);
-    const binding: Binding = { kind: "function", name: source.name, type: signature, loc: source.loc };
+    // A function binding's name is its LTIR name; the scope still finds it by its source name.
+    const binding: Binding = { kind: "function", name: this.options.naming?.global(source.name) ?? source.name, type: signature, loc: source.loc };
     environment.functions.set(source.name, binding);
     return { source, environment: scope, signature, binding };
   }
+  private bindImport(declaration: Extract<Declaration, { readonly kind: "importDeclaration" }>, names: Readonly<Set<string>>): readonly [] {
+    const name = declaration.alias ?? declaration.path.at(-1) ?? "";
+    uniqueName(names, { name, loc: declaration.loc }, "top-level name");
+    const { resolveImport } = this.options;
+    if (resolveImport === undefined) { return fail(declaration.loc, "imports need a package; build it with vesta"); }
+    this.imports.set(name, resolveImport(declaration.path.join("."), declaration.loc));
+    return [];
+  }
   public module(module: Module): { readonly enums: readonly EnumDefinition[]; readonly functions: readonly FunctionHeader[] } {
     const names = new Set<string>();
-    const declarations = module.declarations.map((declaration) => {
-      if (declaration.kind === "importDeclaration") { return fail(declaration.loc, "imports are not yet supported in elaboration"); }
+    const declarations = module.declarations.flatMap((declaration) => {
+      if (declaration.kind === "importDeclaration") { return this.bindImport(declaration, names); }
       uniqueName(names, declaration, "top-level name");
       if (integerType(declaration.name) !== undefined) { fail(declaration.loc, `redefining built-in type ${declaration.name} is not yet specified`); }
-      return declaration;
+      return [declaration];
     });
     const enums = declarations.filter((declaration) => declaration.kind === "enumDeclaration").map((source) => this.enumHeader(source));
     for (const source of declarations.filter((declaration) => declaration.kind === "aliasDeclaration")) { this.aliasHeader(source); }
@@ -177,6 +213,9 @@ export const Environment = class EnvironmentScope {
   }
 };
 export type Scope = Readonly<InstanceType<typeof Environment>>;
+// How a module names its declarations in LTIR, so that several modules can be linked into one program.
+export interface Naming { readonly module: string; readonly global: (name: string) => string }
+export type ImportResolver = (moduleName: string, loc: Loc) => Scope;
 export interface FunctionHeader {
   readonly source: Extract<Declaration, { readonly kind: "functionDeclaration" }>;
   readonly environment: Scope;

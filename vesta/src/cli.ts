@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { type Built, type Profile, buildModule } from "#vesta/pipeline.ts";
-import { readPackage } from "#vesta/package.ts";
+import { closureOf, readPackage } from "#vesta/package.ts";
 import { Engine, type TraceEntry } from "#vesta/engine.ts";
 import { type Target, parseTarget, targetName } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
@@ -82,17 +82,22 @@ const report = (trace: readonly TraceEntry[]): string => {
 const artifactPath = (name: string, target: Target): string => path.join(workspace, "out", targetName(target), target.backend === "js" ? `${name}.mjs` : name);
 
 // What to build: each named file as its own program, or else the package in the working directory, whose root module is the program.
-interface Job { readonly output: string; readonly module: string; readonly files: readonly (readonly [string, string])[]; readonly program: boolean }
+type Files = readonly (readonly [string, string])[];
+interface Job { readonly output: string; readonly module: string; readonly files: Files; readonly imports: readonly { readonly name: string; readonly files: Files }[]; readonly program: boolean }
 const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; readonly targets: readonly Target[] }> => {
   if (options.files.length > 0) {
     const jobs = options.files.map((file): Job => {
       const name = path.basename(file, path.extname(file));
-      return { output: name, module: name, files: [[path.basename(file), path.resolve(file)]], program: true };
+      return { output: name, module: name, files: [[path.basename(file), path.resolve(file)]], imports: [], program: true };
     });
     return { jobs, targets: options.targets ?? [parseTarget("c")] };
   }
   const found = await readPackage(process.cwd());
-  const jobs = found.modules.map((module): Job => ({ output: found.manifest.name, module: module.name, files: module.files.map((file) => [path.relative(found.root, file).split(path.sep).join("/"), file]), program: module.name === found.manifest.name }));
+  const files = (module: { readonly files: readonly string[] }): Files => module.files.map((file) => [path.relative(found.root, file).split(path.sep).join("/"), file]);
+  const jobs = found.modules.map((module): Job => ({
+    output: found.manifest.name, module: module.name, files: files(module), program: module.name === found.manifest.name,
+    imports: closureOf(found.modules, module.name).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported) })),
+  }));
   return { jobs, targets: options.targets ?? found.manifest.targets.map((target) => parseTarget(target)) };
 };
 
@@ -112,7 +117,7 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   } };
   try {
     const built = await Promise.all(jobs.flatMap((job) => targets.map(async (target): Promise<readonly [string, Target, Built]> => {
-      const result = await buildModule(context, { name: job.module, files: job.files }, { target, profile: options.profile, program: job.program });
+      const result = await buildModule(context, { name: job.module, files: job.files, imports: job.imports }, { target, profile: options.profile, program: job.program });
       if (result.artifact !== undefined) {await store.materialize(result.artifact, artifactPath(job.output, target), result.executable);}
       return [job.output, target, result];
     })));

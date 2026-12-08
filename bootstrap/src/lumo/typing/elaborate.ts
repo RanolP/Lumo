@@ -1,7 +1,7 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { EnumDefinition, FunctionType, IntegerType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
 import { Environment, bindParameters } from "#src/lumo/typing/environment.ts";
-import type { FunctionHeader, Scope } from "#src/lumo/typing/environment.ts";
+import type { FunctionHeader, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, missingPattern, namedFields } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, substitute, typeName, valueTypeArgument } from "#src/lumo/typing/types.ts";
@@ -27,12 +27,23 @@ const constructionValues = (source: Dotted, variant: VariantDefinition): readonl
     default: { const exhaustive: never = source; return exhaustive; }
   }
 };
+// The enum a construction names: `Color` in this module, or `util.Color` in an imported one.
+const enumOf = (receiver: SourceExpression, environment: Scope): EnumDefinition | undefined => {
+  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.enums.get(receiver.name) : undefined; }
+  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.enums.get(receiver.member) : undefined;
+};
 const variantFor = (source: Dotted, context: Context): { readonly definition: EnumDefinition; readonly variant: VariantDefinition } => {
-  const definition = source.receiver.kind === "identifier" && context.environment.local(source.receiver.name) === undefined && context.environment.typeParameter(source.receiver.name) === undefined ? context.environment.enums.get(source.receiver.name) : undefined;
+  const definition = enumOf(source.receiver, context.environment);
   if (definition === undefined) { return fail(source.loc, "type-associated functions are not yet specified"); }
   const variant = definition.variants.find((candidate) => candidate.name === source.member);
   if (variant === undefined) { return fail(source.loc, `unknown variant ${definition.name}.${source.member}; type-associated functions are not yet specified`); }
   return { definition, variant };
+};
+// Every function of the modules a module imports, by the binding the module refers to it with.
+const importedFunctions = (root: Scope): readonly Binding[] => {
+  const bindings: Binding[] = [];
+  for (const module of root.imports.values()) { bindings.push(...module.functions.values()); }
+  return bindings;
 };
 const Elaborator = class {
   private readonly defaultInteger: IntegerType;
@@ -40,13 +51,20 @@ const Elaborator = class {
   private readonly patterns = new PatternElaborator(this.inference);
   private readonly tree = new TreeResolver(this.inference);
   private readonly effectRequirements: { readonly required: readonly Type[]; readonly allowed: readonly Type[]; readonly loc: Loc }[] = [];
-  public constructor(defaultInteger: IntegerType) { this.defaultInteger = defaultInteger; }
+  private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver };
+  public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver }) {
+    this.defaultInteger = defaultInteger;
+    this.options = options;
+  }
   public module(source: Module): ElaboratedModule {
-    const environment = new Environment().module(source);
+    const root = new Environment(undefined, this.options);
+    const environment = root.module(source);
     const functions = environment.functions.map((header) => this.function(header));
     this.inference.complete(this.defaultInteger);
     for (const requirement of this.effectRequirements) { this.requireEffects(requirement.required, requirement.allowed, requirement.loc); }
-    return { kind: "module", loc: source.loc, enums: environment.enums, functions: functions.map((fn) => this.finishFunction(fn)) };
+    const finished = functions.map((fn) => this.finishFunction(fn));
+    const imported = importedFunctions(root).map((binding) => this.tree.binding(binding));
+    return { kind: "module", loc: source.loc, enums: environment.enums, functions: finished, imported, scope: root };
   }
   private function(header: FunctionHeader): ElaboratedFunction {
     const parameters = bindParameters(header.source, header.signature, header.environment);
@@ -71,8 +89,8 @@ const Elaborator = class {
       closure: (node) => this.closure(node, context),
       add: (node) => this.add(node, context, expected),
       call: (node) => this.call(node, context, expected),
-      dottedAccess: (node) => this.construction(node, context, expected),
-      dottedCall: (node) => this.construction(node, context, expected),
+      dottedAccess: (node) => this.dotted(node, context, expected),
+      dottedCall: (node) => this.dotted(node, context, expected),
       recordConstruction: (node) => this.construction(node, context, expected),
       real: (node) => this.leaf(node, context),
       string: (node) => this.leaf(node, context),
@@ -118,6 +136,7 @@ const Elaborator = class {
   }
   private reference(source: Extract<SourceExpression, { readonly kind: "identifier" }>, context: Context): Expression {
     const binding = context.environment.local(source.name);
+    if (binding === undefined && context.environment.imported(source.name) !== undefined) { return fail(source.loc, `module ${source.name} is not a value; name one of its functions, such as ${source.name}.f`); }
     if (binding === undefined) { return fail(source.loc, `unknown name ${source.name}`); }
     return { ...this.node(source.loc, binding.type), kind: "reference", binding };
   }
@@ -167,8 +186,20 @@ const Elaborator = class {
     this.inference.requireInteger(type, source.loc);
     return { ...this.node(source.loc, type), kind: "add", left, right };
   }
+  // `util.f` and `util.f(x)` name a function of an imported module; any other dotted form constructs an enum variant.
+  private dotted(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
+    const module = source.receiver.kind === "identifier" ? context.environment.imported(source.receiver.name) : undefined;
+    if (module === undefined) { return this.construction(source, context, expected); }
+    const binding = module.functions.get(source.member);
+    if (binding === undefined) { return fail(source.loc, module.enums.has(source.member) ? `${source.member} is a type; name one of its variants` : `unknown function ${source.member} in the imported module`); }
+    const callee: Expression = { ...this.node(source.loc, binding.type), kind: "reference", binding };
+    return source.kind === "dottedCall" ? this.apply(callee, source.arguments, { loc: source.loc, context, expected }) : callee;
+  }
   private call(source: Extract<SourceExpression, { readonly kind: "call" }>, context: Context, expected: Type | undefined): Expression {
-    const callee = this.expression(source.callee, context);
+    return this.apply(this.expression(source.callee, context), source.arguments, { loc: source.loc, context, expected });
+  }
+  private apply(callee: Expression, sourceArguments: readonly SourceExpression[], { loc, context, expected }: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
+    const source = { loc, arguments: sourceArguments };
     const signature = callable(this.inference.resolve(callee.type), source.loc);
     const replacements = this.inference.instantiate(signature.typeParameters, source.loc);
     const instantiated = callable(substitute(signature, replacements), source.loc);
@@ -220,4 +251,4 @@ const Elaborator = class {
     });
   }
 };
-export const elaborate = (module: Module, options: { readonly defaultInteger: IntegerType }): ElaboratedModule => new Elaborator(options.defaultInteger).module(module);
+export const elaborate = (module: Module, options: { readonly defaultInteger: IntegerType; readonly naming?: Naming; readonly resolveImport?: ImportResolver }): ElaboratedModule => new Elaborator(options.defaultInteger, options).module(module);

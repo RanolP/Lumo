@@ -55,9 +55,12 @@ const coverage = {
     return [absent === undefined ? "_" : render(absent, absent.fields.map(() => "_")), ...witness];
   },
 };
-const variantFor = (source: Extract<SourcePattern, { readonly kind: "variantPattern" }>, type: Type): VariantDefinition => {
-  const [enumName, variantName, ...tail] = source.path;
-  if (type.kind !== "enum" || tail.length > 0 || enumName !== type.definition.name) { return fail(source.loc, `unknown variant ${source.path.join(".")} for ${typeName(type)}`); }
+// A variant pattern names its enum as `Color.red`, or as `util.Color.red` for an enum of an imported module.
+const importedVariantPathLength = 3;
+const variantFor = (source: Extract<SourcePattern, { readonly kind: "variantPattern" }>, type: Type, environment: Scope): VariantDefinition => {
+  const imported = source.path.length === importedVariantPathLength ? environment.imported(source.path[0] ?? "")?.enums.get(source.path[1] ?? "") : undefined;
+  const [enumName, variantName, ...tail] = imported === undefined ? source.path : source.path.slice(1);
+  if (type.kind !== "enum" || tail.length > 0 || enumName !== type.definition.name || (imported !== undefined && imported !== type.definition)) { return fail(source.loc, `unknown variant ${source.path.join(".")} for ${typeName(type)}`); }
   const variant = type.definition.variants.find((candidate) => candidate.name === variantName);
   if (variant === undefined) { return fail(source.loc, `unknown variant ${source.path.join(".")}`); }
   if (source.fields.kind !== variant.style) { fail(source.loc, `wrong pattern field form for ${source.path.join(".")}`); }
@@ -116,7 +119,7 @@ export const PatternElaborator = class {
     return this.pattern(source, type, environment);
   }
   private variant(source: Extract<SourcePattern, { readonly kind: "variantPattern" }>, type: Type, environment: Scope): Pattern {
-    const variant = variantFor(source, type);
+    const variant = variantFor(source, type, environment);
     if (type.kind !== "enum") { return fail(source.loc, "variant pattern requires an enum"); }
     const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
     const types = variant.fields.map((field) => substitute(field.type, replacements));

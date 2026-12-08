@@ -1,5 +1,6 @@
 import type { EnumDefinition, FunctionType, Mode, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import type { Scope } from "#src/lumo/typing/environment.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
 
 export interface Binding {
@@ -46,6 +47,10 @@ export interface ElaboratedModule {
   readonly loc: Loc;
   readonly enums: readonly EnumDefinition[];
   readonly functions: readonly ElaboratedFunction[];
+  // The function bindings of imported modules, whose names are their LTIR names.
+  readonly imported: readonly Binding[];
+  // The module's top-level scope, which modules that import it resolve names in.
+  readonly scope: Scope;
 }
 
 export const TreeResolver = class {

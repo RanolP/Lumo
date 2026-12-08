@@ -45,7 +45,10 @@ export const TypeParser = class {
     const name = this.cursor.identifier().text;
     const args = this.cursor.eat("[") ? this.cursor.list("]", () => this.type()) : [];
     let type: Type = { kind: "nameType", name, arguments: args, loc };
-    while (this.cursor.eat(".")) { type = { kind: "projectionType", base: type, member: this.cursor.identifier().text, loc }; }
+    while (this.cursor.eat(".")) {
+      const member = this.cursor.identifier().text;
+      type = { kind: "projectionType", base: type, member, arguments: this.cursor.eat("[") ? this.cursor.list("]", () => this.type()) : [], loc };
+    }
     return type;
   }
 

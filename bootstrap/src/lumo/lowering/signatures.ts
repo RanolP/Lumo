@@ -25,6 +25,9 @@ const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Re
 };
 
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
+// An enum's LTIR type name, and its tags, which name the module that declares it.
+export const enumName = (definition: EnumDefinition): string => definition.global ?? definition.name;
+export const enumTag = (definition: EnumDefinition, variantName: string, moduleName: string): string => variantTag(definition.module ?? moduleName, definition.name, variantName);
 
 // Size integers keep their own Add instances: LTIR leaves their width to the target.
 export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...integerNames.map((name): EffectReference => ({ kind: "capability", loc, capability: "Add", args: [name, name, name].map((integer) => ({ kind: "name", loc, name: integer, args: [] })) })), { kind: "capability", loc, capability: "Trap" }];
@@ -41,7 +44,7 @@ export const lowerType = (source: LumoType, loc: Loc, options: { readonly captur
     unit: () => ({ kind: "tuple", loc, items: [] }),
     integer: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     parameter: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: type.definition.name, args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !containsBox(type) ? {} : { captures }) }),
+    enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: enumName(type.definition), args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !containsBox(type) ? {} : { captures }) }),
     box: (type) => ({ kind: "thunk", loc, aborts: false, effects: [], captures, computation: functionType(type.type, true) }),
     function: (type) => functionType(type),
   };
@@ -55,7 +58,7 @@ export const lowerEnum = (definition: EnumDefinition, moduleName: string, option
   const enumBody = (type: EnumType, lower: EnumLowering): Type => {
     const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
     const items = type.definition.variants.map((variant): Type => {
-      const tag: Type = { kind: "tag", loc: variant.loc, value: variantTag(moduleName, type.definition.name, variant.name) };
+      const tag: Type = { kind: "tag", loc: variant.loc, value: enumTag(type.definition, variant.name, moduleName) };
       return variant.fields.length === 0 ? tag : { kind: "tuple", loc: variant.loc, items: [tag, ...variant.fields.map((field) => lowerType(substitute(field.type, replacements), field.loc, { enums: lower }))] };
     });
     return items.length === 1 ? items[0] : { kind: "union", loc: type.definition.loc, items };

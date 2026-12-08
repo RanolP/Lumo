@@ -1,0 +1,39 @@
+import { ModuleError, linkLumo } from "#src/link.ts";
+import assert from "node:assert/strict";
+import { emit } from "#src/target/javascript.ts";
+import { importEmitted } from "#src/target/emitted-module.ts";
+import { print } from "#src/print.ts";
+import { test } from "node:test";
+import { toLtir } from "#src/compile.ts";
+
+const util = { name: "demo.util", source: "enum Color { .red, .blue }\nfn score(c: Color): i32 = match c { Color.red => 20, Color.blue => 1 }\nfn twice(x: i32): i32 = x + x + 2\n" };
+const failsIn = (module: string, pattern: Readonly<RegExp>) => (error: unknown): boolean => error instanceof ModuleError && error.module === module && pattern.test(error.message);
+const runLinked = async (root: string): Promise<unknown> => {
+  const program = linkLumo([{ name: "demo", source: root }, util], "demo");
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  return module?.main(() => ({}));
+};
+
+await test("an imported module's functions, enum type, variants and patterns are reached through its name", async () => {
+  const expected = 42;
+  assert.equal(await runLinked("import demo.util\nfn main(): i32 = util.twice(util.score(util.Color.red))\n"), expected);
+  assert.equal(await runLinked("import demo.util\nfn own(c: util.Color): i32 = match c { util.Color.red => 20, util.Color.blue => 0 }\nfn main(): i32 = util.twice(own(util.Color.red))\n"), expected);
+  assert.equal(await runLinked("import \"demo.util\" as u\nfn main(): i32 = u.twice(u.score(u.Color.red))\n"), expected);
+});
+
+await test("linked LTIR keeps the root's names, qualifies the imported module's, and tags variants with their own module", () => {
+  const printed = print(linkLumo([{ name: "demo", source: "import demo.util\nfn twice(x: i32): i32 = util.twice(x)\nfn main(): i32 = twice(1)\n" }, util], "demo"));
+  assert.match(printed, /^fn main /mu);
+  assert.match(printed, /^fn twice /mu);
+  assert.match(printed, /^fn _L4demo4util5twice /mu);
+  assert.match(printed, /`demo\.util#Color\.red`/u);
+  assert.equal(print(toLtir(printed, "ltir")), printed);
+});
+
+await test("import errors name the module they are in", () => {
+  assert.throws(() => linkLumo([{ name: "demo", source: "import demo.nope\nfn main(): i32 = 1\n" }], "demo"), failsIn("demo", /unknown module demo\.nope/u));
+  assert.throws(() => linkLumo([{ name: "demo", source: "import demo.util\nfn main(): i32 = util.missing(1)\n" }, util], "demo"), failsIn("demo", /^2:18: unknown function missing/u));
+  assert.throws(() => linkLumo([{ name: "demo", source: "import demo.util\nfn main(): i32 = util(1)\n" }, util], "demo"), failsIn("demo", /module util is not a value/u));
+  assert.throws(() => linkLumo([{ name: "demo", source: "import demo.util\nfn main(): i32 = 1\n" }, { name: "demo.util", source: "import demo\nfn f(): i32 = 1\n" }], "demo"), failsIn("demo", /import cycle: demo -> demo\.util -> demo/u));
+  assert.throws(() => toLtir("import demo.util\nfn main(): i32 = 1\n", "lumo"), /imports need a package/u);
+});

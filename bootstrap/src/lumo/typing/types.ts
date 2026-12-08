@@ -30,6 +30,9 @@ export interface FunctionType {
 }
 export interface EnumDefinition {
   readonly name: string;
+  // The module that declares the enum, which its variant tags name, and its LTIR type name; both default to the module being lowered and the enum's name.
+  readonly module?: string;
+  readonly global?: string;
   readonly loc: Loc;
   readonly typeParameters: readonly TypeParameter[];
   readonly variants: readonly VariantDefinition[];

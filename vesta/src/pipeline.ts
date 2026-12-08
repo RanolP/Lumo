@@ -10,6 +10,7 @@ import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { print } from "../../bootstrap/src/print.ts";
 import { runZig } from "#vesta/toolchain.ts";
+import { ModuleError, linkLumo } from "../../bootstrap/src/link.ts";
 import { toLtir } from "../../bootstrap/src/compile.ts";
 
 type Dialect = "ltir" | "lmir" | "lumo";
@@ -41,8 +42,10 @@ const text = (inputs: ReadonlyMap<string, Buffer>, name: string): string => {
 
 const optimization: Readonly<Record<Profile, readonly string[]>> = { dev: ["-O1", "-g"], release: ["-O2"] };
 
-// The files of one module, in the order they are concatenated, each as its display name and blob hash.
-interface Sources { readonly moduleName: string; readonly dialect: Dialect; readonly files: readonly (readonly [string, string])[] }
+type Files = readonly (readonly [string, string])[];
+// The files of one module, in the order they are concatenated, each as its display name and blob hash, and in a package
+// the files of every module it imports.
+interface Sources { readonly moduleName: string; readonly dialect: Dialect; readonly files: Files; readonly imports: readonly { readonly name: string; readonly files: Files }[] }
 
 // A module of several files is read as their concatenation (lumo.typ, 모듈); an error's line is mapped back to its file.
 const concatenate = (files: readonly (readonly [string, string])[]): { readonly text: string; readonly locate: (message: string) => string } => {
@@ -65,18 +68,22 @@ const concatenate = (files: readonly (readonly [string, string])[]): { readonly 
 };
 
 // Lumo source to canonical LTIR and its interface. Only this action reads source text, so everything after it keys on LTIR.
-const elaborate = async (context: Context, { moduleName, dialect, files }: Sources): Promise<Hashes> => {
+// A package module links with the modules it imports; a single file compiles alone in its own dialect.
+const elaborate = async (context: Context, { moduleName, dialect, files, imports }: Sources): Promise<Hashes> => {
+  const modules = [{ name: moduleName, files }, ...imports];
   const outputs = await context.engine.run({
-    kind: "lumo.ltir", label: `ltir ${moduleName}`, tool: context.compiler, args: { dialect, moduleName, files: files.map(([name]) => name) },
-    inputs: Object.fromEntries(files),
+    kind: "lumo.ltir", label: `ltir ${moduleName}`, tool: context.compiler,
+    args: { dialect, moduleName, modules: modules.map((module) => ({ name: module.name, files: module.files.map(([name]) => name) })) },
+    inputs: Object.fromEntries(modules.flatMap((module) => module.files)),
     run: async (inputs) => {
       await Promise.resolve();
-      const { text: source, locate } = concatenate(files.map(([name]) => [name, text(inputs, name)]));
+      const joined = new Map(modules.map((module) => [module.name, concatenate(module.files.map(([name]) => [name, text(inputs, name)]))]));
+      const locate = (module: string, error: unknown): string => joined.get(module)?.locate(error instanceof Error ? error.message : String(error)) ?? String(error);
       try {
-        const program = toLtir(source, dialect, { moduleName });
+        const program = imports.length === 0 && dialect !== "lumo" ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo([...joined].map(([name, { text: source }]) => ({ name, source })), moduleName);
         return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n` };
       } catch (error) {
-        throw new Error(locate(error instanceof Error ? error.message : String(error)), { cause: error });
+        throw new Error(locate(error instanceof ModuleError ? error.module : moduleName, error), { cause: error });
       }
     },
   });
@@ -141,10 +148,11 @@ const storeFile = async (store: Store, file: string): Promise<string> => {
  * @param {{ target: Target, profile: Profile, program: boolean }} options The target, the build profile, and whether to emit an artifact.
  * @returns {Promise<Built>} The LTIR hash, and the artifact hash when one was built.
  */
-const buildModule = async (context: Context, module: { readonly name: string; readonly files: readonly (readonly [string, string])[] }, { target, profile, program }: { readonly target: Target; readonly profile: Profile; readonly program: boolean }): Promise<Built> => {
+const buildModule = async (context: Context, module: { readonly name: string; readonly files: Files; readonly imports?: readonly { readonly name: string; readonly files: Files }[] }, { target, profile, program }: { readonly target: Target; readonly profile: Profile; readonly program: boolean }): Promise<Built> => {
   const [first = ["", ""]] = module.files;
-  const files = await Promise.all(module.files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
-  const { ltir = "" } = await elaborate(context, { moduleName: module.name, dialect: dialectOf(first[1]), files });
+  const store = async (files: Files): Promise<Files> => Promise.all(files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
+  const imports = await Promise.all((module.imports ?? []).map(async (imported) => ({ name: imported.name, files: await store(imported.files) })));
+  const { ltir = "" } = await elaborate(context, { moduleName: module.name, dialect: dialectOf(first[1]), files: await store(module.files), imports });
   if (!program) {return { ltir, artifact: undefined, executable: false };}
   if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, module.name, target.pointerWidth), executable: false };}
   return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile }), executable: true };

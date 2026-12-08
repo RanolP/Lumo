@@ -72,6 +72,27 @@ await test("a package's #-folders are modules, the files of a module are read to
   }
 });
 
+await test("a module imports another by its path, and editing the imported body rebuilds the importer", async () => {
+  const { vesta, directory, done } = await session();
+  const output = async (): Promise<string> => {
+    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); console.log(m.main(() => ({})))`]);
+    return stdout.trim();
+  };
+  try {
+    await executeFile("mkdir", ["-p", path.join(directory, "src", "#util")]);
+    await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n');
+    await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\nfn pick(c: util.Color): i32 = match c { util.Color.red => util.twice(20), util.Color.blue => 0 }\nfn main(): i32 = pick(util.Color.red)\n");
+    await writeFile(path.join(directory, "src", "#util", "util.lumo"), "enum Color { .red, .blue }\nfn twice(x: i32): i32 = x + x + 2\n");
+    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    assert.equal(await output(), "42");
+    await writeFile(path.join(directory, "src", "#util", "util.lumo"), "enum Color { .red, .blue }\nfn twice(x: i32): i32 = x + x + 3\n");
+    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    assert.equal(await output(), "43");
+  } finally {
+    await done();
+  }
+});
+
 const canIsolate = async (): Promise<boolean> => {
   try {
     await executeFile("unshare", ["-rnm", "true"]);

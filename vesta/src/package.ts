@@ -1,9 +1,10 @@
 import { readFile, readdir } from "node:fs/promises";
+import { parse as parseLumo } from "../../bootstrap/src/lumo/parse.ts";
 import path from "node:path";
 
 interface Manifest { readonly name: string; readonly targets: readonly string[] }
 // A module is every .lumo file under one #-folder, outside any #-folder nested deeper (lumo.typ, 모듈).
-interface Module { readonly name: string; readonly files: readonly string[] }
+interface Module { readonly name: string; readonly files: readonly string[]; readonly imports: readonly string[] }
 interface Package { readonly root: string; readonly manifest: Manifest; readonly modules: readonly Module[] }
 
 type Value = string | readonly string[];
@@ -52,7 +53,34 @@ const discoverModules = async (root: string, packageName: string): Promise<reado
     modules.set(name, [...modules.get(name) ?? [], file]);
   }
   if (modules.size === 0) {throw new Error(`${source} holds no .lumo files`);}
-  return [...modules].map(([name, files]) => ({ name, files: files.toSorted() })).toSorted((left, right) => (left.name < right.name ? -1 : Number(left.name > right.name)));
+  const found = await Promise.all([...modules].map(async ([name, files]): Promise<Module> => {
+    const sorted = files.toSorted();
+    return { name, files: sorted, imports: await importsOf(sorted) };
+  }));
+  return found.toSorted((left, right) => (left.name < right.name ? -1 : Number(left.name > right.name)));
+};
+
+// The modules a module imports. A file that does not parse imports nothing here; building it reports the error.
+const importsOf = async (files: readonly string[]): Promise<readonly string[]> => {
+  const texts = await Promise.all(files.map(async (file) => readFile(file, "utf8")));
+  try {
+    return parseLumo(texts.join("\n")).declarations.flatMap((declaration) => declaration.kind === "importDeclaration" ? [declaration.path.join(".")] : []);
+  } catch {
+    return [];
+  }
+};
+
+// A module and every module it reaches through imports; names no module declares are left for the compiler to report.
+const closureOf = (modules: readonly Module[], root: string): readonly Module[] => {
+  const reached = new Map<string, Module>();
+  const visit = (name: string): void => {
+    const module = modules.find((candidate) => candidate.name === name);
+    if (module === undefined || reached.has(name)) {return;}
+    reached.set(name, module);
+    for (const imported of module.imports) {visit(imported);}
+  };
+  visit(root);
+  return [...reached.values()];
 };
 
 const readPackage = async (root: string): Promise<Package> => {
@@ -60,4 +88,4 @@ const readPackage = async (root: string): Promise<Package> => {
   return { root, manifest, modules: await discoverModules(root, manifest.name) };
 };
 
-export { type Manifest, type Module, type Package, parseToml, readPackage };
+export { type Manifest, type Module, type Package, closureOf, parseToml, readPackage };
