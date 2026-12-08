@@ -65,9 +65,12 @@ const diverges = (aliases: Aliases, type: Type): boolean => {
 
 // The first case that does not diverge (`return !`) sets the result type, and a later case may only widen it: a case
 // Returning `(some, x)` narrows to that variant, and a later `none` of the whole enum widens the result to the enum.
-const mergedResult = (aliases: Aliases, previous: Type | undefined, body: Pick<MatchCase, "loc"> & { readonly type: Type }): Type => {
+// Two cases that return different variants widen it to the expected type, when the match has one and both fit it.
+const mergedResult = (aliases: Aliases, previous: Type | undefined, body: Pick<MatchCase, "loc"> & { readonly type: Type; readonly hint: Type | undefined }): Type => {
   if (previous === undefined || diverges(aliases, previous)) {return body.type;}
-  if (!assignable(aliases, body.type, previous) && assignable(aliases, previous, body.type)) {return body.type;}
+  if (assignable(aliases, body.type, previous)) {return previous;}
+  if (assignable(aliases, previous, body.type)) {return body.type;}
+  if (body.hint !== undefined && assignable(aliases, previous, body.hint) && assignable(aliases, body.type, body.hint)) {return body.hint;}
   requireAssignable(aliases, body, previous);
   return previous;
 };
@@ -93,7 +96,7 @@ const elaborateCase = (state: MatchState, matchCase: MatchCase, scene: MatchScen
   const matches = matchedVariants(matchCase, scene);
   const values = new Map([...site.context.values, ...matches.flatMap(({ bindings }) => [...bindings])]);
   const body = checker.comput(matchCase.body, { context: { ...site.context, values }, hint: site.hint ?? state.result, tail: site.tail });
-  const result = mergedResult(aliases, state.result, { type: body.term.type, loc: matchCase.body.loc });
+  const result = mergedResult(aliases, state.result, { type: body.term.type, loc: matchCase.body.loc, hint: site.hint });
   if (!checker.environment.lmir) {checkCaseLinearity(matchCase, matches[0].bindings, scene);}
   return {
     covered: new Set([...state.covered, ...matches.map(({ index }) => index)]),
