@@ -19,6 +19,13 @@ await test("check rejects a located non-exhaustive match", async () => {
   assert.throws(() => { check(parse(source)); }, /5:10: non-exhaustive match/u);
 });
 
+// Regression: a case returning one variant set the match's type, so a later case returning the whole union was rejected.
+await test("a later match case widens the result type an earlier case narrowed to one variant", () => {
+  const source = "type O = `none` | (`some`, `a`)\nfn widen(x: O): return O := x match { case (`some`, o) => return (`some`, o), case `none` => return `none` }";
+  assert.doesNotThrow(() => { check(parse(source)); });
+  assert.throws(() => { check(parse("fn bad(x: `a` | `b`): return `a` := x match { case `a` => return `a`, case `b` => return `b` }")); }, /type mismatch/u);
+});
+
 await test("using a name twice without dup is rejected", () => {
   const source = "fn bad(x: `x`): return (`x`, `x`) := return (x, x)";
   assert.throws(() => { check(parse(source)); }, /linear value 'x' must be consumed exactly once, found 2 uses/u);

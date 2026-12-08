@@ -1,5 +1,6 @@
 import type { Checker, ComputRule, Site } from "#src/typing/elaboration.ts";
 import type { MatchCase, Pattern, Type } from "#src/syntax.ts";
+import { assignable, requireAssignable } from "#src/types/equivalence.ts";
 import { combineDemands, noDemand } from "#src/effects/demand.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
@@ -7,7 +8,6 @@ import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypedMatchCase } from "#src/typing/typed.ts";
 import { normalize } from "#src/types/normalize.ts";
-import { requireAssignable } from "#src/types/equivalence.ts";
 
 // One alternative of the scrutinee's type, by its position among the alternatives.
 interface Variant {
@@ -63,9 +63,11 @@ const diverges = (aliases: Aliases, type: Type): boolean => {
   return normalized.kind === "return" && normalized.value.kind === "name" && normalized.value.name === "!";
 };
 
-// The first case that does not diverge (`return !`) sets the result type; every later one must fit it.
+// The first case that does not diverge (`return !`) sets the result type, and a later case may only widen it: a case
+// Returning `(some, x)` narrows to that variant, and a later `none` of the whole enum widens the result to the enum.
 const mergedResult = (aliases: Aliases, previous: Type | undefined, body: Pick<MatchCase, "loc"> & { readonly type: Type }): Type => {
   if (previous === undefined || diverges(aliases, previous)) {return body.type;}
+  if (!assignable(aliases, body.type, previous) && assignable(aliases, previous, body.type)) {return body.type;}
   requireAssignable(aliases, body, previous);
   return previous;
 };

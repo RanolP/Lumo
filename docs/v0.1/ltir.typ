@@ -261,6 +261,7 @@
 / 계산 표현: 계산 표현으로는 match가 있다.
 
   - match: match 구문은 tuple destructuring이며 exact match of tag 혹은 capture of name만 가능하다. nested match도 가능하다. 전수 검사를 한다. \
+    match의 결과 타입은 case 결과 타입의 상한이다. 발산하지 않는 첫 case가 결과 타입을 정하고, 뒤의 case는 그 타입에 들거나 그 타입을 포함해야 한다. 포함하면 결과 타입이 그 case의 타입으로 넓어진다. 예: `(`some`, o)`를 돌려주는 case 뒤에 `O = `none` | (`some`, `a`)`를 돌려주는 case가 오면 결과 타입은 `O`다. \
     표기 예:
 
     ```
