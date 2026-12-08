@@ -143,8 +143,8 @@ await test("a path dependency's git dependencies resolve once into vesta.lock, s
     await vesta("build");
     assert.equal(await output(), "42");
     const lock = await readFile(path.join(directory, "vesta.lock"), "utf8");
-    assert.match(lock, /\[package\.mathx\]\ndescriptor = "path:deps\/mathx"/u);
-    assert.match(lock, /\[package\.clock\]\ndescriptor = "git:file:\/\/.*#branch=main"\nresolution = "git:file:\/\/.*#commit=[\da-f]{40}"\nchecksum = "[\da-f]{64}"/u);
+    assert.match(lock, /\[\[package\]\]\nname = "app"\nresolution = "path:\."\ndependencies = \["mathx@path:deps\/mathx"\]/u);
+    assert.match(lock, /name = "clock"\nresolution = "git:file:\/\/.*#commit=[\da-f]{40}"\ndescriptors = \["git:file:\/\/.*#branch=main"\]\nchecksum = "[\da-f]{64}"/u);
     await write("deps/clock/native/clock.mjs", "export const now = () => 31;\n");
     await git(clock, "commit", "-qam", "two");
     assert.deepEqual(ran(await vesta("build")), []);
@@ -156,6 +156,11 @@ await test("a path dependency's git dependencies resolve once into vesta.lock, s
     await write("deps/other/src/other.lumo", "fn one(): i32 = 1\n");
     await write("vesta.toml", `${manifest}other = { path = "deps/other" }\n`);
     await assert.rejects(vesta("build", "--locked"), /vesta\.lock does not match vesta\.toml/u);
+    // The app's own clock at the first commit and mathx's at the branch are two packages, each seen by its own dependents.
+    await write("vesta.toml", `${manifest}clock = { git = ${JSON.stringify(`file://${clock}`)}, rev = ${JSON.stringify(lock.match(/commit=([\da-f]{40})/u)?.[1])} }\n`);
+    await write("src/main.lumo", "import mathx\nimport clock\nfn main{clock.Clock}(): i32 = clock.read()\n");
+    await vesta("build");
+    assert.equal((await readFile(path.join(directory, "vesta.lock"), "utf8")).match(/name = "clock"/gu)?.length, 2);
   } finally {
     await done();
   }

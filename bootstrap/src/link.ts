@@ -13,7 +13,10 @@ type Elaborated = ReturnType<typeof elaborate>;
 
 const hexadecimal = 16;
 
-interface ModuleSource { readonly name: string; readonly source: string }
+// A module's scope maps the first segment of an import path to the module-name prefix it stands for, so two packages can
+// Each import their own clock. A segment the scope does not name is a module name as written.
+interface ModuleSource { readonly name: string; readonly source: string; readonly scope?: Readonly<Record<string, string>> }
+type Resolve = (importer: string, imported: string) => string;
 
 // Runs one module's step and blames its errors on that module, unless they already name one.
 const inModule = <Result>(module: string, step: () => Result): Result => {
@@ -47,14 +50,14 @@ const cycleError = (path: readonly string[], name: string): Error => {
 };
 
 // Modules the root reaches through imports, dependencies first.
-const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: string): readonly string[] => {
+const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: string, resolve: Resolve): readonly string[] => {
   const order: string[] = [];
   const visit = (name: string, path: readonly string[]): void => {
     if (path.includes(name)) { throw cycleError(path, name); }
     if (order.includes(name)) { return; }
     const module = parsed.get(name);
     if (module === undefined) { throw new ModuleError(path.at(-1) ?? name, new Error(`unknown module ${name}`)); }
-    for (const imported of importsOf(module)) { visit(imported, [...path, name]); }
+    for (const imported of importsOf(module)) { visit(resolve(name, imported), [...path, name]); }
     order.push(name);
   };
   visit(root, []);
@@ -75,15 +78,17 @@ const Linker = class {
   private readonly options: IntegerOptions;
   private readonly elaborated = new Map<string, Elaborated>();
   private readonly declarations: Declaration[] = [];
-  public constructor(root: string, options: IntegerOptions) {
+  private readonly resolve: Resolve;
+  public constructor(root: string, options: IntegerOptions, resolve: Resolve) {
     this.root = root;
     this.options = options;
+    this.resolve = resolve;
   }
   public add(name: string, module: Readonly<Module>): void {
     const elaborated = elaborate(module, {
       defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" },
       naming: { module: name, global: (declared) => name === this.root ? declared : globalName(name, declared) },
-      resolveImport: (imported) => this.scope(imported),
+      resolveImport: (imported) => this.scope(this.resolve(name, imported)),
     });
     this.elaborated.set(name, elaborated);
     const program = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
@@ -120,8 +125,13 @@ const Linker = class {
  */
 const linkLumo = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): TypedProgram => {
   const parsed = new Map(modules.map((module) => [module.name, inModule(module.name, () => parseLumo(module.source))] as const));
-  const linker = new Linker(root, options);
-  for (const name of dependencyOrder(parsed, root)) {
+  const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
+  const resolve: Resolve = (importer, imported) => {
+    const [first = "", ...rest] = imported.split(".");
+    return [scopes.get(importer)?.[first] ?? first, ...rest].join(".");
+  };
+  const linker = new Linker(root, options, resolve);
+  for (const name of dependencyOrder(parsed, root, resolve)) {
     inModule(name, () => { linker.add(name, parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } }); });
   }
   return finishLmir(linker.program());

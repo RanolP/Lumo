@@ -36,10 +36,20 @@ const parseInline = (body: string, where: string): readonly (readonly [string, s
 const parseToml = (text: string, file: string): ReadonlyMap<string, Value> => {
   const values = new Map<string, Value>();
   let table = "";
+  const counts = new Map<string, number>();
   for (const [index, raw] of text.split("\n").entries()) {
     const line = raw.replace(/(?:^|\s)#.*$/u, "").trim();
     const where = `${file}:${index + 1}`;
     if (line === "") {continue;}
+    // `[[package]]` starts the next element of an array of tables: its keys are package.0.name, package.1.name, …
+    const element = /^\[\[([\w.-]+)\]\]$/u.exec(line);
+    if (element !== null) {
+      const name = element[1] ?? "";
+      const position = counts.get(name) ?? 0;
+      counts.set(name, position + 1);
+      table = `${name}.${position}.`;
+      continue;
+    }
     const header = /^\[([\w.-]+)\]$/u.exec(line);
     if (header !== null) {
       table = `${header[1] ?? ""}.`;
