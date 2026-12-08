@@ -77,6 +77,12 @@ class LtirPrinter {
     return `${program.declarations.map((declaration) => this.declaration(declaration)).join("\n\n")}\n`;
   }
 
+  // What an importer can see of a declaration: everything except a function's body.
+  public header(declaration: Declaration): string {
+    if (declaration.kind !== "functionDeclaration") {return this.declaration(declaration);}
+    return `fn${declaration.aborts ? "!" : ""} ${declaration.name}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)}`;
+  }
+
   private declaration(declaration: Declaration): string {
     switch (declaration.kind) {
       case "typeDeclaration": { return `type ${declaration.name}${typeParameters(declaration.parameters)} = ${this.type(declaration.body)}`;
@@ -127,3 +133,4 @@ class LtirPrinter {
 const printer = new LtirPrinter();
 
 export const print = (program: Program): string => printer.program(program);
+export const printHeader = (declaration: Declaration): string => printer.header(declaration);
