@@ -40,7 +40,7 @@ const literalWidens = (value: string, target: Type): boolean => {
     const integer = /^-?\d+$/u.test(value) ? BigInt(value) : undefined;
     return integer !== undefined && range[0] <= integer && integer <= range[1];
   }
-  // STAND-IN: String semantics undecided (may become &str-like).
+  // Every string tag is a String: a sequence of Unicode scalar values whose layout the target chooses.
   return target.name === "String";
 };
 

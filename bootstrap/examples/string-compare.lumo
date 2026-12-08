@@ -1,0 +1,17 @@
+// Strings compare by Unicode scalar values in order, without normalization.
+cap Console { fn print(s: String) }
+
+fn show(b: Bool): String = match b { Bool.true => "true", Bool.false => "false" }
+
+fn main{Console}() = {
+  Console.print(show("abc" == "abc"));
+  Console.print(show("abc" != "abd"));
+  Console.print(show("ab" < "abc"));
+  // UTF-16 code units put U+E000 after U+1F600; scalar values put it before.
+  Console.print(show("\u{E000}" < "\u{1F600}"));
+  // A NUL is a scalar like any other, so it neither ends the String nor sorts it as shorter.
+  Console.print(show("a\0b" > "a"));
+  Console.print(show("é" == "e\u{301}"));
+  Console.print(#"raw \n and \#(kept)"#);
+  Console.print("tab\there, quote \" and `ticks`");
+}

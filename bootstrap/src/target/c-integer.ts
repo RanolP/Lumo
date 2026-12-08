@@ -28,6 +28,11 @@ const addCapability = (name: string, add: OperationInfo, program: Readonly<CProg
   program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Add *").join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_add_overflow(left, right, &result)) { ${overflowTrap(add, program)} } memcpy(output, &result, sizeof result); }`, `static struct lumo_cap_Add ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${add.slot} = ${code}};`);
   return [capabilityKey(program.types.aliases, { capability: "Add", args: [type, type, type], loc: type.loc }), `&${cell}`];
 };
+// The sign of left - right for two operands of a native type, and for Strings, whose UTF-8 bytes order them by scalar value.
+// Operations own their operands, so the String comparison releases both.
+const sign = (native: string): string => native === "LumoString *"
+  ? "size_t shorter = left->length < right->length ? left->length : right->length; int order = memcmp(left->bytes, right->bytes, shorter); int sign = order != 0 ? (order > 0) - (order < 0) : (left->length > right->length) - (left->length < right->length); lumo_release(left); lumo_release(right);"
+  : "int sign = (left > right) - (left < right);";
 // Compare returns the Ordering tag whose discriminant is the sign of left - right: Ordering's tags, sorted, stand for -1, 0 and 1.
 const compareCapability = (name: string, compare: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
   const shape = shapeOf(compare.type);
@@ -37,18 +42,18 @@ const compareCapability = (name: string, compare: OperationInfo, program: Readon
   const tags = (source.kind === "union" ? source.items : []).flatMap((item) => item.kind === "tag" ? [program.types.tag(item.value)] : []).toSorted((left, right) => left - right);
   const code = program.fresh(`compare_${name}`);
   const cell = program.fresh(`compare_${name}_cell`);
-  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Compare *").join(", ")}) { ${native} left, right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); return ((int[]){${tags.join(", ")}})[(left > right) - (left < right) + 1]; }`, `static struct lumo_cap_Compare ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${compare.slot} = ${code}};`);
+  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Compare *").join(", ")}) { ${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} return ((int[]){${tags.join(", ")}})[sign + 1]; }`, `static struct lumo_cap_Compare ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${compare.slot} = ${code}};`);
   return [capabilityKey(program.types.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
 };
 const integers = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
-const integerOperations = [["Add", "trapping_add", addCapability], ["Compare", "compare", compareCapability]] as const;
+const integerOperations = [["Add", "trapping_add", addCapability, integers], ["Compare", "compare", compareCapability, [...integers, "String"]]] as const;
 export const integerCapabilities = (program: Readonly<CProgram>): Readonly<ReadonlyMap<string, string>> => {
   const values = new Map<string, string>();
   const trap = trapCapability(program);
   if (trap !== undefined) {values.set("Trap", trap);}
-  for (const [capability, tag, instance] of integerOperations) {
+  for (const [capability, tag, instance, names] of integerOperations) {
     const operation = program.capabilities.get(capability)?.operations.get(tag);
-    if (operation !== undefined) {for (const name of integers) {values.set(...instance(name, operation, program));}}
+    if (operation !== undefined) {for (const name of names) {values.set(...instance(name, operation, program));}}
   }
   return values;
 };

@@ -1,8 +1,8 @@
 import type { CapabilityDefinition, CapabilityType, EnumDefinition, FunctionType, ImplDefinition, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
 import { associatedProjection, hiddenParameters } from "#src/lumo/typing/associated.ts";
+import { builtinType, fail, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, parameterNames, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
-import { fail, integerType, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
@@ -88,7 +88,7 @@ export const Environment = class EnvironmentScope {
     return parameter;
   }
   private namedType(source: Extract<SyntaxType, { readonly kind: "nameType" }>, environment: Scope): Type {
-    const simple = environment.typeParameter(source.name) ?? integerType(source.name);
+    const simple = environment.typeParameter(source.name) ?? builtinType(source.name);
     if (simple !== undefined) { return source.arguments.length > 0 ? fail(source.loc, `wrong type arity for ${source.name}`) : simple; }
     const alias = this.aliases.get(source.name);
     if (alias !== undefined) {
@@ -237,7 +237,7 @@ export const Environment = class EnvironmentScope {
     const declarations = module.declarations.flatMap((declaration) => {
       if (declaration.kind === "importDeclaration") { return this.bindImport(declaration, names); }
       if (declaration.name !== undefined) { uniqueName(names, { name: declaration.name, loc: declaration.loc }, "top-level name"); }
-      if (integerType(declaration.name ?? "") !== undefined) { fail(declaration.loc, `redefining built-in type ${declaration.name} is not yet specified`); }
+      if (builtinType(declaration.name ?? "") !== undefined) { fail(declaration.loc, `redefining built-in type ${declaration.name} is not yet specified`); }
       return [declaration];
     });
     const enums = this.typeDeclarations(declarations);

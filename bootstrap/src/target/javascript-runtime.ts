@@ -78,6 +78,10 @@ const integerKey = (effect: EffectReference, capability: string, pointerWidth: P
   return effect.capability === capability && range !== undefined ? [[capabilityKey(new Map(), effect), String(range[0]), String(range[1])]] : [];
 };
 
+const stringKey = (effect: EffectReference, capability: string): readonly string[] => {
+  const type = effect.args?.[0];
+  return effect.capability === capability && type?.kind === "name" && type.name === "String" ? [capabilityKey(new Map(), effect)] : [];
+};
 
 export { capabilityNames, clauseAdapter, clauseFunction, functionSignature, handlerCatch, patternCondition, performedEvidence };
 export type { AbortCatch };
@@ -91,9 +95,9 @@ export const integerLiteral = (node: Extract<TypedComput, { readonly kind: "retu
 export const integerEntry = (program: TypedProgram, emitted: string, { entry, pointerWidth }: { readonly entry: string; readonly pointerWidth: PointerWidth }): string => {
   const main = program.declarations.find((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration" && declaration.name === "main");
   const instances = main?.effects.flatMap((effect) => integerKey(effect, "Add", pointerWidth)) ?? [];
-  const compared = main?.effects.flatMap((effect) => integerKey(effect, "Compare", pointerWidth).map(([key]) => key)) ?? [];
+  const compared = main?.effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]) ?? [];
   if (main === undefined || (instances.length === 0 && compared.length === 0 && !main.effects.some((effect) => effect.capability === "Trap"))) { return ""; }
-  const runtimeKeys = new Set(["Trap", ...compared, ...instances.map(([key]) => key)]);
+  const runtimeKeys = new Set(["Trap", ...compared.map(([key]) => key), ...instances.map(([key]) => key)]);
   const named = main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `runtime[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()");
   return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program) })}); return ${emitted}(() => ({ ...capabilities(), ...runtime }), ${[...named, "...args"].join(", ")}); };`;
 };

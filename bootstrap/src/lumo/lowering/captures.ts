@@ -28,7 +28,7 @@ export const containsBox = (type: Type, visited: Readonly<ReadonlySet<EnumDefini
         return containsBox(fieldType, nested);
       }));
     }
-    case "function": case "integer": case "unit": case "parameter": case "capability": { return false; }
+    case "function": case "integer": case "string": case "unit": case "parameter": case "capability": { return false; }
     default: { return unreachable(type); }
   }
 };
@@ -67,7 +67,7 @@ export const CaptureAnalysis = class {
     };
     const cases: Cases<Expression, readonly Binding[]> = {
       reference: (node) => [node.binding],
-      unit: () => [], integer: () => [],
+      unit: () => [], integer: () => [], string: () => [],
       closure: (node) => closureReferences(node),
       call: (node) => merge([CaptureAnalysis.references(node.callee, bound), ...node.arguments.map((argument) => CaptureAnalysis.references(argument.expression, bound))]),
       tuple: (node) => merge(node.fields.map((field) => CaptureAnalysis.references(field.expression, bound))),
@@ -87,7 +87,7 @@ export const CaptureAnalysis = class {
   public expression(expression: Expression, scope: Dependencies): readonly Binding[] {
     const cases: Cases<Expression, readonly Binding[]> = {
       reference: (node) => scope.get(node.binding) ?? (node.binding.kind === "function" ? [] : [node.binding]),
-      integer: () => [], unit: () => [],
+      integer: () => [], string: () => [], unit: () => [],
       block: (node) => this.block(node, scope),
       tuple: (node) => merge(node.fields.map((field) => this.expression(field.expression, scope))),
       variant: (node) => merge(node.fields.map((field) => this.expression(field.expression, scope))),

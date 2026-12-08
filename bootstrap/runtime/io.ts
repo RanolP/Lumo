@@ -3,6 +3,7 @@ interface IntegerHandler {
 }
 interface TrapHandler { readonly trap: () => never }
 interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => string | undefined }
+type Comparable = string | number | bigint;
 
 export interface RuntimeIo {
   Console: {
@@ -30,7 +31,8 @@ export const io = (): RuntimeIo => ({
 
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
 // Compare returns the tag of Ordering whose discriminant is the sign of left - right; tags lists them for -1, 0 and 1.
-export const integerRuntime = (instances: readonly (readonly [string, string, string])[], { compared, tags }: { readonly compared: readonly string[]; readonly tags: readonly string[] }): Readonly<Record<string, IntegerHandler | TrapHandler | CompareHandler>> => {
+// Integers arrive as numbers or numeral strings and Strings as JavaScript strings; compared lists the keys of each kind.
+export const integerRuntime = (instances: readonly (readonly [string, string, string])[], { compared, tags }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly tags: readonly string[] }): Readonly<Record<string, IntegerHandler | TrapHandler | CompareHandler>> => {
   const maximumNumberInteger = 4_294_967_295n;
   const Trap = { trap: (): never => { throw new Error("lumo: integer overflow"); } };
   const additions = Object.fromEntries(instances.map(([key, minimum, maximum]) => [key, {
@@ -40,10 +42,18 @@ export const integerRuntime = (instances: readonly (readonly [string, string, st
       return BigInt(maximum) <= maximumNumberInteger ? Number(result) : result;
     },
   }]));
-  const comparisons = Object.fromEntries(compared.map((key) => [key, {
-    compare: (_capabilities: unknown, left: string | number | bigint, right: string | number | bigint): string | undefined => {
-      const [first, second] = [BigInt(left), BigInt(right)];
-      return tags[Number(first > second) - Number(first < second) + 1];
+  // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
+  // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
+  const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
+    compare: (_capabilities: unknown, left: Comparable, right: Comparable): string | undefined => {
+      if (kind === "integer") { return tags[Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
+      const [first, second] = [String(left), String(right)];
+      for (let index = 0; index < first.length && index < second.length;) {
+        const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
+        if (one !== other) { return tags[Math.sign(one - other) + 1]; }
+        index += String.fromCodePoint(one).length;
+      }
+      return tags[Math.sign(first.length - second.length) + 1];
     },
   }]));
   return { ...additions, ...comparisons, Trap };

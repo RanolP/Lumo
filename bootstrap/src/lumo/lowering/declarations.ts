@@ -129,7 +129,8 @@ const BodyLowering = class {
       case "tuple": { return this.tuple(expression, scope, insertion); }
       case "variant": { return this.variant(expression, scope, insertion); }
       case "closure": { return insertion.next(this.closure(expression, scope)); }
-      case "integer": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: BigInt(expression.text.replace(/[ui](?:8|16|32|64|size)$/u, "").replaceAll("_", "")).toString() }, type: lowerType(expression.type, expression.loc) }); }
+      // A literal becomes its tag: an integer's tag is its value in decimal, a string's its text.
+      case "integer": case "string": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: expression.kind === "string" ? expression.value : BigInt(expression.text.replace(/[ui](?:8|16|32|64|size)$/u, "").replaceAll("_", "")).toString() }, type: lowerType(expression.type, expression.loc) }); }
       case "add":
       case "call": case "block": case "match": {
         const name = freshName("t", this.used);

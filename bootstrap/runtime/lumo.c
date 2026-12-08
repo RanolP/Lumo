@@ -173,11 +173,11 @@ void lumo_abort_set(const LumoBoundary *boundary, const void *value) {
   lumo_abort = (LumoAbortContext){true, boundary, boundary->value};
 }
 LumoString *lumo_string_text(const char *text) {
-  size_t length = strlen(text) + 1;
+  size_t length = strlen(text);
   LumoString *value = lumo_allocate(sizeof *value + length, NULL);
-  char *buffer = (void *)(value + 1); memcpy(buffer, text, length); value->text = buffer; return value;
+  char *buffer = (void *)(value + 1); memcpy(buffer, text, length); value->length = length; value->bytes = buffer; return value;
 }
-static LumoUnit print_text(LumoString *value) { puts(value->text); lumo_release(value); return (LumoUnit){0}; }
+static LumoUnit print_text(LumoString *value) { fwrite(value->bytes, 1, value->length, stdout); putchar('\n'); lumo_release(value); return (LumoUnit){0}; }
 static LumoLoopStep next_step(int64_t value) { return (LumoLoopStep){value == 1, value - 1}; }
 const LumoIo *lumo_io(void) { static const LumoIo io = {{0, sizeof(LumoIo), NULL}, print_text, next_step}; return &io; }
 _Noreturn void lumo_trap(void) { fputs("lumo: integer overflow\n", stderr); exit(1); }

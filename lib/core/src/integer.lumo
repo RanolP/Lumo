@@ -9,6 +9,7 @@ cap Trap { #[builtins.trap] fn trap() }
 #[builtins.implicit]
 cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }
 
-// The comparison of two integers of one type; core's integer impls of PartialEq and PartialOrd perform it.
+// The comparison of two integers of one type, or of two Strings by their scalar values in order; core's impls of
+// PartialEq and PartialOrd for them perform it.
 #[builtins.implicit]
 cap Compare { fn compare(left: Self, right: Self): Ordering }

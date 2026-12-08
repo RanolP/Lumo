@@ -26,6 +26,7 @@ export type Statement = { readonly loc: Loc } & (
   | { readonly kind: "expressionStatement"; readonly expression: Expression });
 export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode: Mode } & (
   | { readonly kind: "integer"; readonly text: string }
+  | { readonly kind: "string"; readonly value: string }
   | { readonly kind: "unit" }
   | { readonly kind: "tuple"; readonly fields: readonly Argument[] }
   | { readonly kind: "reference"; readonly binding: Binding }
@@ -81,7 +82,7 @@ export const TreeResolver = class {
   }
   private contents(expression: Expression): Expression {
     switch (expression.kind) {
-      case "integer": case "unit": case "reference": { return expression.kind === "reference" ? { ...expression, binding: this.binding(expression.binding) } : expression; }
+      case "integer": case "string": case "unit": case "reference": { return expression.kind === "reference" ? { ...expression, binding: this.binding(expression.binding) } : expression; }
       case "add": { return { ...expression, left: this.expression(expression.left), right: this.expression(expression.right) }; }
       case "call": { return { ...expression, callee: this.expression(expression.callee), arguments: expression.arguments.map((arg) => this.argument(arg)), typeArguments: expression.typeArguments.map((type) => this.inference.resolve(type)) }; }
       case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }

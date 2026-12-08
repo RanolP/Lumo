@@ -35,6 +35,8 @@
 
   문자열도 tag 하나로 본다. 예: #raw("`hello`")
 
+  `String`은 built-in이다. 문자열 tag는 `String`으로 넓혀진다. 값은 Unicode scalar 값의 나열이고, 표현은 타겟이 정한다.
+
   `u64`, `i64` 같은 정수 타입은 built-in이다. 각 타입은 그 범위에 있는 수 tag의 합 타입이다. C 백엔드는 이 tag에 매칭해 `uint64_t`, `int64_t`처럼 C의 정수 타입으로 unlowering한다.
 
   built-in 정수 타입은 `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64`, `isize`이다.
@@ -394,6 +396,8 @@
 / tag 합: tag 합 타입은 tag에 번호를 매긴 C 정수로 내린다. 정수 타입과 같은 규칙이다.
 
 / 튜플 합: 튜플 타입의 합은 tag 원소를 판별자로 쓰는 C tagged union으로 내리고, inline으로 둔다. 크기는 가장 큰 경우를 따른다. 예: `Result`인 #raw("(`ok`, T) | (`err`, E)")는 할당 없이 판별자와 `T`, `E` 중 큰 쪽의 공간을 가진다. 제네릭 자리에서는 크기를 `T`, `E`의 value witness로 런타임에 계산한다.
+
+/ String: `String`은 셀 포인터이고, 셀은 UTF-8 바이트와 바이트 길이를 담는다. 바이트에 NUL이 들 수 있으므로 NUL로 끝내지 않는다. 문자열 tag는 refcount를 세지 않는 정적 셀이다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
 
 / 힙: 힙에 두는 것은 `mu` 셀과 thunk·클로저의 캡처 환경이다. 힙 셀은 Perceus 재사용(FBIP)을 한다.
 

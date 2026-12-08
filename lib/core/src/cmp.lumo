@@ -38,6 +38,11 @@ impl i64: PartialOrd { fn partial_cmp(left: i64, right: i64): Option[Ordering] =
 impl isize: PartialEq { fn eq(left: isize, right: isize): Bool = is_equal(Compare.compare(left, right)) }
 impl isize: PartialOrd { fn partial_cmp(left: isize, right: isize): Option[Ordering] = Option.some(Compare.compare(left, right)) }
 
+// Strings compare scalar by scalar, and a String before every longer String that starts with it. Equal Strings hold the
+// same scalars: no normalization, so "é" as one scalar differs from "e" and a combining accent.
+impl String: PartialEq { fn eq(left: String, right: String): Bool = is_equal(Compare.compare(left, right)) }
+impl String: PartialOrd { fn partial_cmp(left: String, right: String): Option[Ordering] = Option.some(Compare.compare(left, right)) }
+
 // Bool and Ordering compare by rank, as Rust's derived impls compare by declaration order: false < true, less < equal < greater.
 fn bool_rank(b: Bool): u8 = match b { Bool.false => 0, Bool.true => 1 }
 fn ordering_rank(o: Ordering): u8 = match o { Ordering.less => 0, Ordering.equal => 1, Ordering.greater => 2 }

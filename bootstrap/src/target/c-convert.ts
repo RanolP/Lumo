@@ -7,9 +7,16 @@ import { adaptClosure } from "#src/target/c-closure.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { integerLiteral } from "#src/target/c-literal.ts";
 
+// A C string literal of the text's UTF-8 bytes. Octal escapes take at most three digits, so a following digit stays a character.
+const octal = 8;
+const octalDigits = 3;
+const cBytes = (text: string): string => [...Buffer.from(text, "utf8")].map((byte) => {
+  const character = String.fromCodePoint(byte);
+  return /[ -~]/u.test(character) && !String.raw`"\?`.includes(character) ? character : `\\${byte.toString(octal).padStart(octalDigits, "0")}`;
+}).join("");
 const stringLiteral = (text: string, scope: Readonly<CScope>): CValue => {
   const name = scope.program.fresh("text");
-  scope.program.define(`static LumoString ${name} = {{0, sizeof(LumoString), NULL}, ${JSON.stringify(text)}};`);
+  scope.program.define(`static LumoString ${name} = {{0, sizeof(LumoString), NULL}, ${Buffer.byteLength(text, "utf8")}, "${cBytes(text)}"};`);
   const type = scope.program.types.lower({ kind: "name", loc: { line: 1, column: 1 }, name: "String", args: [] });
   return { expression: `&${name}`, type, constant: true };
 };

@@ -38,7 +38,8 @@ extern const LumoWitness lumo_w_usize, lumo_w_isize, lumo_w_tag, lumo_w_pointer;
 extern const LumoWitness lumo_w_string, lumo_w_unit;
 
 typedef struct { unsigned char unused; } LumoUnit;
-typedef struct { LumoHeader header; const char *text; } LumoString;
+/* A String's UTF-8 bytes, which may hold NUL, so the length counts them. */
+typedef struct { LumoHeader header; size_t length; const char *bytes; } LumoString;
 typedef struct LumoMu LumoMu;
 typedef struct {
   LumoHeader header;

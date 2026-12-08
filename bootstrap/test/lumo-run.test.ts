@@ -128,3 +128,13 @@ await test("Lumo: tuples preserve captured adding callbacks through positional a
   const source = "type Call[A] = (box fn(A) -> A,) fn make(x: i32): Call[i32] = (fn (y: i32): i32 = x + y,) fn main(): i32 = { let (f,) = make(1); f(41) }";
   assert.equal(await runMain(source, "tuple-capture"), expected);
 });
+
+await test("Lumo: string literals are Strings that compare by scalar value on TS", async () => {
+  const source = await readFile(new URL("../examples/string-compare.lumo", import.meta.url), "utf8");
+  const code = emit(toLtir(source, "lumo", { core, moduleName: "string-compare" }));
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
+  const output: string[] = [];
+  module?.main(() => ({ Console: { print: (_capabilities: unknown, value: string): void => { output.push(value); } } }));
+  assert.deepEqual(output, ["true", "true", "true", "true", "true", "false", String.raw`raw \n and \#(kept)`, 'tab\there, quote " and `ticks`']);
+});
+
