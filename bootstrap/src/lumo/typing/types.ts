@@ -105,6 +105,11 @@ export const typeName = (type: Type): string => {
     default: { const exhaustive: never = type; return exhaustive; }
   }
 };
+export const parametersIn = (type: Type): readonly TypeParameter[] => {
+  const found: TypeParameter[] = [];
+  mapTypeParameters(type, (parameter) => { found.push(parameter); return parameter; });
+  return found;
+};
 export const substitute = (type: Type, substitutions: Readonly<ReadonlyMap<TypeParameter, Type>>): Type => mapTypeParameters(type, (parameter) => substitutions.get(parameter) ?? parameter);
 export const fail = (loc: Loc, message: string): never => { throw new LumoSyntaxError(loc, message); };
 export const valueTypeArgument = (type: Type, loc: Loc): Type => {
@@ -140,10 +145,11 @@ export const TypeInference = class {
     }));
   }
   // Whether inference has fixed every part of the type.
-  public settled(type: Type): boolean {
-    let open = false;
-    mapTypeParameters(this.resolve(type), (parameter) => { open ||= this.flexible.has(parameter); return parameter; });
-    return !open;
+  public settled(type: Type): boolean { return !parametersIn(this.resolve(type)).some((parameter) => this.flexible.has(parameter)); }
+  // Whether an unfixed type may become the given one: an integer literal's type only becomes an integer type.
+  public accepts(variable: Type, type: Type): boolean {
+    const resolved = this.resolve(variable);
+    return type.kind === "integer" || ![...this.literals].some((literal) => this.resolve(literal) === resolved);
   }
   public defaultLiterals(defaultInteger: IntegerType): void {
     for (const literal of this.literals) {

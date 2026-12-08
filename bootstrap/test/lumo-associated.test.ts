@@ -74,3 +74,12 @@ await test("a projection names the one bound in scope that gives its member", ()
   assert.throws(() => lower(`${plus}${minus}fn f[T: Plus[T] + Minus[T]](x: T): T.Output = x\n`), /Output is ambiguous: Plus\[T, T, _Output0\] and Minus\[T, T, _Output1\] both give it/u);
   assert.match(lower(`${plus}${minus}fn f[T: Plus[T] + Minus[T]](x: T): Minus[T, T].Output = Minus.minus(x, x)\n`), /^fn f\[T, _Output0, _Output1\] .*: return _Output1 :=$/mu);
 });
+
+await test("the enclosing bound, then the one impl that fits, fixes an integer literal before it takes its default type", () => {
+  const printed = lower(`${plus}${plusI64}fn shift[T: Plus[i64]](x: T): T.Output = Plus.plus(x, 10)\nfn main(): i64 = Plus.plus(21, 21) + shift(1)\n`);
+  assert.match(printed, /`plus`\(\{ %0 \}, \{ \{ `10` \} : i64 \}\)/u);
+  assert.match(printed, /`plus`\(\{ \{ `21` \} : i64 \}, \{ \{ `21` \} : i64 \}\)/u);
+  const i32Impl = "impl i32: Plus[i32] { type Output = i32; fn plus(left: i32, right: i32): i32 = left + right }\n";
+  assert.match(lower(`${plus}${i32Impl}fn f{Plus[i64, i64]}(): Plus[i64, i64].Output = Plus.plus(1, 2)\n`), /`plus`\(\{ \{ `1` \} : i64 \}/u);
+  assert.match(lower("fn main(): Bool = 1 < 2\n"), /\{ `1` \} : i32/u);
+});

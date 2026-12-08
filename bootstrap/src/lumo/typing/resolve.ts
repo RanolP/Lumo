@@ -3,6 +3,7 @@ import { fail, substitute, typeName } from "#src/lumo/typing/types.ts";
 import { inputs, outputs } from "#src/lumo/typing/associated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
+import { applyBound } from "#src/lumo/typing/fit.ts";
 
 type Inference = Readonly<InstanceType<typeof TypeInference>>;
 type Called = Readonly<Omit<Requirement, "instances">>;
@@ -129,31 +130,31 @@ const requireEffects = (requirement: Called, inference: Inference): readonly Res
   });
 };
 
-// A required instance whose associated types can be inferred now: its other arguments are known.
-const ready = (effect: Type, inference: Inference): CapabilityType | undefined => {
+// Advances one requirement: once its cap arguments are known, its associated types come from what meets it; until then,
+// The one bound or impl that can meet it fixes them. Reports whether it fixed anything.
+const advance = (effect: Type, search: Readonly<Search>, inference: Inference): boolean => {
   const resolved = inference.resolve(effect);
-  return resolved.kind === "capability" && resolved.definition.associated.length > 0 && inputs(resolved).every((argument) => inference.settled(argument)) ? resolved : undefined;
+  if (resolved.kind !== "capability" || resolved.definition.implicit) { return false; }
+  if (!inputs(resolved).every((argument) => inference.settled(argument))) { return applyBound(resolved, search, inference); }
+  if (outputs(resolved).every((argument) => inference.settled(argument))) { return false; }
+  meet(resolved, search);
+  return true;
 };
-// A call's associated types are inferred from what meets its requirements, once the other cap arguments are known. One
-// Call's associated types may fix another's arguments, so this repeats until no requirement becomes ready.
-const inferOutputs = (requirements: readonly Called[], inference: Inference): void => {
+// Requirements fix each other's types, so this repeats until none fixes anything more.
+const settle = (requirements: readonly Called[], inference: Inference): void => {
   const pending = requirements.flatMap((requirement) => requirement.required.map((effect) => ({ effect, search: searchFor(requirement, inference) })));
-  const done = new Set<number>();
   for (let progress = true; progress;) {
     progress = false;
-    for (const [index, { effect, search }] of pending.entries()) {
-      const instance = done.has(index) ? undefined : ready(effect, inference);
-      if (instance !== undefined) { meet(instance, search); done.add(index); progress = true; }
-    }
+    for (const { effect, search } of pending) { progress = advance(effect, search, inference) || progress; }
   }
 };
 
-// Completes inference and meets every call's requirements. Associated types are inferred before and after integer literals
-// Take their default type, so that a literal fixed by an inferred associated type keeps that type.
+// Completes inference and meets every call's requirements. Bounds and impls fix types before integer literals take their
+// Default type, as in Rust, and again after, for the requirements a defaulted literal made known.
 const resolveRequirements = (requirements: readonly Called[], inference: Inference, defaultInteger: IntegerType): readonly (readonly Resolution[])[] => {
-  inferOutputs(requirements, inference);
+  settle(requirements, inference);
   inference.defaultLiterals(defaultInteger);
-  inferOutputs(requirements, inference);
+  settle(requirements, inference);
   inference.complete();
   return requirements.map((requirement) => requireEffects(requirement, inference));
 };
