@@ -1,4 +1,4 @@
-import type { Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
+import type { ComparisonOperator, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { PatternParser } from "#src/lumo/parse/pattern-parser.ts";
@@ -6,12 +6,25 @@ import type { StringLiteral } from "#src/lumo/lex/strings.ts";
 import { TypeParser } from "#src/lumo/parse/type-parser.ts";
 import { createCursor } from "#src/lumo/parse/cursor.ts";
 
+const comparisonOperators: readonly ComparisonOperator[] = ["==", "!=", "<=", ">=", "<", ">"];
+
 export const ExpressionParser = class {
   private readonly cursor: Cursor;
   private readonly types: InstanceType<typeof TypeParser>;
   public constructor(cursor: Cursor) { this.cursor = cursor; this.types = new TypeParser(cursor); }
 
-  public expression(allowRecordConstruction = true): Expression { return this.add(allowRecordConstruction); }
+  public expression(allowRecordConstruction = true): Expression { return this.comparison(allowRecordConstruction); }
+
+  // Comparisons bind looser than `+` and do not chain: `a < b < c` is an error, as in Rust.
+  private comparison(allowRecordConstruction: boolean): Expression {
+    const left = this.add(allowRecordConstruction);
+    const operator = comparisonOperators.find((candidate) => this.cursor.at(candidate));
+    if (operator === undefined) { return left; }
+    this.cursor.take();
+    const right = this.add(allowRecordConstruction);
+    if (comparisonOperators.some((candidate) => this.cursor.at(candidate))) { return this.cursor.fail("comparisons do not chain; use parentheses"); }
+    return { kind: "comparison", operator, left, right, loc: left.loc };
+  }
 
   private add(allowRecordConstruction: boolean): Expression {
     let left = this.postfix(allowRecordConstruction);

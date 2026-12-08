@@ -14,6 +14,7 @@ import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { dispatch } from "#src/syntax.ts";
 import { requireEffects } from "#src/lumo/typing/resolve.ts";
 
+const comparisonFunctions = { "==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" } as const;
 interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc }
 interface Context { readonly environment: Scope; readonly effects: readonly Type[] }
 type Dotted = Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" | "recordConstruction" }>;
@@ -53,7 +54,7 @@ const capabilityOf = (receiver: SourceExpression, environment: Scope): Capabilit
 const importedFunctions = (root: Scope): readonly Binding[] => {
   const bindings = new Set<Binding>();
   const visible = new Set([...root.imports.values(), ...root.options.prelude === undefined ? [] : [root.options.prelude]]);
-  for (const module of root.imports.values()) { for (const binding of module.functions.values()) { bindings.add(binding); } }
+  for (const module of visible) { for (const binding of module.functions.values()) { bindings.add(binding); } }
   for (const module of visible) { for (const impl of module.impls.values()) { for (const method of impl.methods) { bindings.add(method.binding); } } }
   return [...bindings];
 };
@@ -106,6 +107,7 @@ const Elaborator = class {
       match: (node) => this.match(node, context, expected),
       closure: (node) => this.closure(node, context),
       add: (node) => this.add(node, context, expected),
+      comparison: (node) => this.comparison(node, context, expected),
       call: (node) => this.call(node, context, expected),
       dottedAccess: (node) => this.member(node, context, expected),
       dottedCall: (node) => this.member(node, context, expected),
@@ -203,6 +205,13 @@ const Elaborator = class {
     const type = this.inference.resolve(left.type);
     this.inference.requireInteger(type, source.loc);
     return { ...this.node(source.loc, type), kind: "add", left, right };
+  }
+  // `a < b` is `lt(a, b)` for core's lt, which core's prelude holds; within core it is core's own.
+  private comparison(source: Extract<SourceExpression, { readonly kind: "comparison" }>, context: Context, expected: Type | undefined): Expression {
+    const name = comparisonFunctions[source.operator];
+    const { environment } = context;
+    const binding = environment.options.prelude?.functions.get(name) ?? environment.functions.get(name) ?? fail(source.loc, `internal error: core has no ${name}`);
+    return this.apply({ ...this.node(source.loc, binding.type), kind: "reference", binding }, [source.left, source.right], { loc: source.loc, context, expected });
   }
   private member(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
     const capability = capabilityOf(source.receiver, context.environment);

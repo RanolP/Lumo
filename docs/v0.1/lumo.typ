@@ -83,6 +83,10 @@
 
   `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering] }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 operation 없는 cap과 상위 cap이 생기면 넣는다. 분기는 `match`로 한다: #raw("match b { Bool.true => …, Bool.false => … }").
 
+  비교 연산자: `a == b`, `a != b`, `a < b`, `a <= b`, `a > b`, `a >= b`는 `core`의 함수 `eq`, `ne`, `lt`, `le`, `gt`, `ge`를 부른다(Rust의 `PartialEq`, `PartialOrd` 메서드 이름). `eq`와 `ne`는 `PartialEq`를, 나머지는 `PartialOrd`의 `partial_cmp`를 쓰고, `partial_cmp`가 `.none`이면 거짓이다. 비교는 `+`보다 나중에 계산하고 이어 쓸 수 없다: `a < b < c`는 오류다.
+
+  `core`는 정수 타입마다, 그리고 `Bool`, `Ordering`, `Option[T]`에 `PartialEq`와 `PartialOrd`를 구현한다. 정수는 `Compare`로 비교한다. `Bool`과 `Ordering`은 선언 순서로(`false < true`, `less < equal < greater`), `Option`은 `none`이 모든 `some`보다 작다.
+
   implicit cap: `#[builtins.implicit]`를 붙인 cap은 `{Effects}`에 적지 않아도 요구된다(정수 연산의 RuntimeCapabilities). 이것은 언어의 성질이므로 core가 정하고, 플랫폼마다 달라지지 않는다. 그래서 같은 소스는 어느 플랫폼에서나 같은 LTIR 타입을 갖는다. implicit cap은 LTIR에서 모듈 이름을 붙이지 않은 자기 이름을 쓴다: `Trap`, `Add`, `Compare`. 소스는 implicit cap을 `{Effects}`에 적을 수 없다.
 
   implicit cap만 operation effect를 가질 수 있다: #raw("#[builtins.implicit] cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }").
@@ -183,7 +187,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 정수 타입 사이에는 암묵 변환이 없다: `u8` 값은 `u16` 자리에 들어가지 않는다. 변환은 함수로 적는다.
 
-/ overflow: 연산자는 `+`만 둔다. `+`는 `trapping_add`이며, overflow를 만나면 build profile과 상관없이 trap한다.
+/ overflow: 산술 연산자는 `+`만 둔다. `+`는 `trapping_add`이며, overflow를 만나면 build profile과 상관없이 trap한다.
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 

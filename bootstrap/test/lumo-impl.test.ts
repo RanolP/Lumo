@@ -13,18 +13,26 @@ const run = async (source: string): Promise<unknown> => {
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   return module?.main(() => ({}));
 };
-const boolEq = "impl Bool: PartialEq { fn eq(left: Bool, right: Bool): Bool = left }\n";
+// Core implements PartialEq and PartialOrd for its own types, so these tests use types of their own.
+const light = "enum Light { .off, .on }\n";
+const lightEq = `${light}impl Light: PartialEq { fn eq(left: Light, right: Light): Bool = match (left, right) { (Light.off, Light.off) => Bool.true, (Light.on, Light.on) => Bool.true, _ => Bool.false } }\n`;
+const maybe = `${lightEq}enum Maybe[T] { .nothing, .just(T) }
+fn maybe_eq[T: PartialEq](l: Maybe[T], r: Maybe[T]): Bool = match (l, r) { (Maybe.nothing, Maybe.nothing) => Bool.true, (Maybe.just(x), Maybe.just(y)) => PartialEq.eq(x, y), _ => Bool.false }
+impl[T: PartialEq] Maybe[T]: PartialEq { fn eq(left: Maybe[T], right: Maybe[T]): Bool = maybe_eq(left, right) }
+fn same[T: PartialEq](a: T, b: T): Bool = PartialEq.eq(a, b)
+fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 10 }
+`;
 
 await test("an impl lowers to a function that builds a handler for any result type, whose clauses call its methods", () => {
-  const printed = lower(`${boolEq}fn option_eq[T: PartialEq](l: Option[T], r: Option[T]): Bool = match (l, r) { (Option.some(x), Option.some(y)) => PartialEq.eq(x, y), _ => Bool.false }\nimpl[T: PartialEq] Option[T]: PartialEq { fn eq(left: Option[T], right: Option[T]): Bool = option_eq(left, right) }\n`);
-  assert.match(printed, /^fn _I0\[R\] \(\): handler\[R\] for _L4core9PartialEq\[_L4core4Bool\] :=$/mu);
+  const printed = lower(maybe);
+  assert.match(printed, /^fn _I0\[R\] \(\): handler\[R\] for _L4core9PartialEq\[Light\] :=$/mu);
   assert.match(printed, /^fn _I1_eq\[T\] \{_L4core9PartialEq\[T\]\} /mu);
-  assert.match(printed, /^fn _I1\[T, R\] \{e0: _L4core9PartialEq\[T\]\} \(\): handler\[R\] for _L4core9PartialEq\[_L4core6Option\[T\]\] at \{e0\} :=\n {2}handler\[R\] .*_I1_eq\[T\]\{_L4core9PartialEq\[T\]: \{ e0 \}\}/mu);
+  assert.match(printed, /^fn _I1\[T, R\] \{e0: _L4core9PartialEq\[T\]\} \(\): handler\[R\] for _L4core9PartialEq\[Maybe\[T\]\] at \{e0\} :=\n {2}handler\[R\] .*_I1_eq\[T\]\{_L4core9PartialEq\[T\]: \{ e0 \}\}/mu);
 });
 
 await test("a handler captures the implicit caps its methods perform", () => {
-  const printed = lower("impl i64: PartialOrd { fn partial_cmp(left: i64, right: i64): Option[Ordering] = { let s = left + right; Option.none } }\n");
-  assert.match(printed, /^fn _I0\[R\] \{e0: Add\[i64, i64, i64\], e1: Trap\} \(\): handler\[R\] for _L4core10PartialOrd\[i64\] at \{e0, e1\} :=$/mu);
+  const printed = lower(`${light}impl Light: PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = { let s = 1i64 + 2i64; Option.none } }\n`);
+  assert.match(printed, /^fn _I0\[R\] \{e0: Add\[i64, i64, i64\], e1: Trap\} \(\): handler\[R\] for _L4core10PartialOrd\[Light\] at \{e0, e1\} :=$/mu);
 });
 
 await test("a named impl lowers like an unnamed one", () => {
@@ -33,35 +41,39 @@ await test("a named impl lowers like an unnamed one", () => {
 });
 
 await test("an impl implements each operation of its cap once, at the operation's signature", () => {
-  assert.throws(() => lower("impl Bool: PartialEq { }\n"), /impl lacks fn eq of PartialEq/u);
-  assert.throws(() => lower("impl Bool: PartialEq { fn eq(a: Bool, b: Bool): Bool = a, fn ne(a: Bool, b: Bool): Bool = a }\n"), /PartialEq has no operation ne/u);
-  assert.throws(() => lower("impl Bool: PartialEq { fn eq(a: Bool, b: i64): Bool = a }\n"), /fn eq does not match its operation's signature/u);
-  assert.throws(() => lower("impl Bool: Bool { }\n"), /the name after `:` in a bound or impl must be a cap/u);
-  assert.throws(() => lower("impl Bool: PartialEq { fn eq{PartialEq[i64]}(a: Bool, b: Bool): Bool = a }\n"), /an impl's fn takes no type parameters or effects; write bounds on the impl/u);
+  assert.throws(() => lower(`${light}impl Light: PartialEq { }\n`), /impl lacks fn eq of PartialEq/u);
+  assert.throws(() => lower(`${light}impl Light: PartialEq { fn eq(a: Light, b: Light): Bool = Bool.true, fn ne(a: Light, b: Light): Bool = Bool.true }\n`), /PartialEq has no operation ne/u);
+  assert.throws(() => lower(`${light}impl Light: PartialEq { fn eq(a: Light, b: i64): Bool = Bool.true }\n`), /fn eq does not match its operation's signature/u);
+  assert.throws(() => lower(`${light}impl Light: Bool { }\n`), /the name after `:` in a bound or impl must be a cap/u);
+  assert.throws(() => lower(`${light}impl Light: PartialEq { fn eq{PartialEq[i64]}(a: Light, b: Light): Bool = Bool.true }\n`), /an impl's fn takes no type parameters or effects; write bounds on the impl/u);
 });
-
-const optionEq = `${boolEq}fn option_eq[T: PartialEq](l: Option[T], r: Option[T]): Bool = match (l, r) { (Option.none, Option.none) => Bool.true, (Option.some(x), Option.some(y)) => PartialEq.eq(x, y), _ => Bool.false }
-impl[T: PartialEq] Option[T]: PartialEq { fn eq(left: Option[T], right: Option[T]): Bool = option_eq(left, right) }
-fn same[T: PartialEq](a: T, b: T): Bool = PartialEq.eq(a, b)
-fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 10 }
-`;
 
 // The helper code is 1 for true and 10 for false, so the sum tells which comparisons came out true.
 const oneTrueTwoFalse = 21n;
 
 await test("a call whose enclosing function lacks a requirement builds the unnamed impl, and the impls that impl requires", async () => {
-  assert.equal(await run(`${optionEq}fn main(): i64 = code(same(Option.some(Bool.true), Option.some(Bool.true))) + code(same(Option.some(Bool.true), Option.none)) + code(PartialEq.eq(Bool.false, Bool.true))\n`), oneTrueTwoFalse);
-  const printed = lower(optionEq.replace("fn code", "fn f(): Bool = same(Option.some(Bool.true), Option.none)\nfn code"));
-  assert.match(printed, /^fn f \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core9PartialEq\[_L4core4Bool\]\} = _I0\[_L4core4Bool\]\(\), \{impl1: _L4core9PartialEq\[_L4core6Option\[_L4core4Bool\]\]\} = _I1\[_L4core4Bool, _L4core4Bool\]\{e0: \{ impl0 \}\}\(\) \} in same/mu);
+  assert.equal(await run(`${maybe}fn main(): i64 = code(same(Maybe.just(Light.on), Maybe.just(Light.on))) + code(same(Maybe.just(Light.on), Maybe.nothing)) + code(PartialEq.eq(Light.off, Light.on))\n`), oneTrueTwoFalse);
+  const printed = lower(`${maybe}fn f(): Bool = same(Maybe.just(Light.on), Maybe.nothing)\n`);
+  assert.match(printed, /^fn f \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core9PartialEq\[Light\]\} = _I0\[_L4core4Bool\]\(\), \{impl1: _L4core9PartialEq\[Maybe\[Light\]\]\} = _I1\[Light, _L4core4Bool\]\{e0: \{ impl0 \}\}\(\) \} in same/mu);
 });
 
 await test("a requirement of the enclosing function comes before any impl", () => {
-  assert.match(lower(`${boolEq}fn g[T: PartialEq](a: T): Bool = PartialEq.eq(a, a)\nfn f{PartialEq[Bool]}(): Bool = g(Bool.true)\n`), /^fn f \{_L4core9PartialEq\[_L4core4Bool\]\} \(\): return _L4core4Bool :=\n {2}g\[/mu);
+  assert.match(lower(`${lightEq}fn g[T: PartialEq](a: T): Bool = PartialEq.eq(a, a)\nfn f{PartialEq[Light]}(): Bool = g(Light.on)\n`), /^fn f \{_L4core9PartialEq\[Light\]\} \(\): return _L4core4Bool :=\n {2}g\[/mu);
 });
 
 await test("only one unnamed impl may meet a requirement, and it may not require itself", () => {
-  assert.throws(() => lower("fn f(): Bool = PartialEq.eq(1, 2)\n"), /call requires unnamed effect \{PartialEq\[i32\]\} in enclosing function, and no impl implements it/u);
-  assert.throws(() => lower(`${boolEq}${boolEq}fn f(): Bool = PartialEq.eq(Bool.true, Bool.true)\n`), /two impls implement \{PartialEq\[Bool\]\}/u);
-  assert.throws(() => lower("impl[T: PartialOrd] T: PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = PartialOrd.partial_cmp(left, right) }\nfn f(): Option[Ordering] = PartialOrd.partial_cmp(1, 2)\n"), /the impl for \{PartialOrd\[i32\]\} requires itself/u);
-  assert.throws(() => lower("impl[T: PartialOrd] descending(T): PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = Option.none }\nfn f(): Option[Ordering] = PartialOrd.partial_cmp(1, 2)\n"), /no impl implements it/u);
+  assert.throws(() => lower(`${light}fn f(): Bool = PartialEq.eq(Light.on, Light.off)\n`), /call requires unnamed effect \{PartialEq\[Light\]\} in enclosing function, and no impl implements it/u);
+  assert.throws(() => lower(`${lightEq}${lightEq.slice(light.length)}fn f(): Bool = PartialEq.eq(Light.on, Light.on)\n`), /two impls implement \{PartialEq\[Light\]\}/u);
+  const step = "cap Step { fn next(it: Self): Self }\n";
+  assert.throws(() => lower(`${step}impl[T: Step] T: Step { fn next(it: T): T = Step.next(it) }\nfn f(): i64 = Step.next(1i64)\n`), /the impl for \{Step\[i64\]\} requires itself/u);
+  assert.throws(() => lower(`${light}impl[T: PartialOrd] descending(T): PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = Option.none }\nfn f(): Option[Ordering] = PartialOrd.partial_cmp(Light.on, Light.off)\n`), /no impl implements it/u);
+});
+
+await test("comparison operators call core's eq, ne, lt, le, gt and ge, through core's impls", async () => {
+  const source = "fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 0 }\nfn main(): i64 = code(1 < 2) + code(3 <= 3) + code(5 > 9) + code(2 >= 7) + code(4 == 4) + code(4 != 4) + code(Bool.false < Bool.true) + code(Ordering.less >= Ordering.equal) + code(Option.some(2) > Option.none) + code(Option.some(Option.some(1)) == Option.some(Option.some(2)))\n";
+  const trueOnes = 5n;
+  const oneTrue = 1n;
+  assert.equal(await run(source), trueOnes);
+  assert.equal(await run("fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 0 }\nfn main(): i64 = code(1 + 1 == 2)\n"), oneTrue);
+  assert.throws(() => lower("fn f(): Bool = 1 < 2 < 3\n"), /comparisons do not chain; use parentheses/u);
 });

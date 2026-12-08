@@ -63,7 +63,7 @@ const identifierToken = (reader: SourceReader, interpolate: ScanInterpolation): 
 
 const punctuationToken = (reader: SourceReader): Token => {
   const loc = reader.loc();
-  const text = (["#[", "=>", "->", "..", "(", ")", "[", "]", "{", "}", ",", ";", ":", "=", "+", "-", ".", "!"] satisfies Extract<Token, { readonly kind: "punctuation" }>["text"][]).find((candidate) => reader.startsWith(candidate));
+  const text = (["#[", "=>", "->", "==", "!=", "<=", ">=", "..", "(", ")", "[", "]", "{", "}", ",", ";", ":", "=", "<", ">", "+", "-", ".", "!"] satisfies Extract<Token, { readonly kind: "punctuation" }>["text"][]).find((candidate) => reader.startsWith(candidate));
   if (text === undefined) {throw new LumoSyntaxError(loc, `unexpected character ${reader.peek()}`);}
   consume(reader, text);
   return { kind: "punctuation", text, loc };

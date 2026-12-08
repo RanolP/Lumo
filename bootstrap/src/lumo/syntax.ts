@@ -47,6 +47,7 @@ export interface ImplDeclaration extends Node {
   readonly capability: Type;
   readonly methods: readonly MethodDeclaration[];
 }
+export type ComparisonOperator = "==" | "!=" | "<" | "<=" | ">" | ">=";
 export interface Module extends Node { readonly kind: "module"; readonly declarations: readonly Declaration[] }
 export type StringPart = Extract<LexStringPart, { readonly kind: "literal" }>
   | (Node & { readonly kind: "interpolation"; readonly text: string; readonly expression: Expression });
@@ -69,6 +70,8 @@ export type Expression =
   | (Node & { readonly kind: "dottedCall"; readonly receiver: Expression; readonly member: string; readonly arguments: readonly Expression[] })
   | (Node & { readonly kind: "recordConstruction"; readonly receiver: Expression; readonly member: string; readonly fields: readonly NamedValueField[] })
   | (Node & { readonly kind: "add"; readonly left: Expression; readonly right: Expression })
+  // `a < b` calls core's lt; each operator calls the core function Rust names it by.
+  | (Node & { readonly kind: "comparison"; readonly operator: ComparisonOperator; readonly left: Expression; readonly right: Expression })
   | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] });
 export interface NamedPatternField extends Node { readonly name: string; readonly pattern: Pattern }
 export type Pattern =
