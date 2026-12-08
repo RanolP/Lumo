@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares a fresh orb: mise with the tools in mise.toml (Lean, Zig),
-# bootstrap npm dependencies, and a prebuilt Lean proof library.
+# bootstrap and vesta npm dependencies, and a prebuilt Lean proof library.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,15 +37,18 @@ install_tools() {
   mise install --yes
 }
 
-install_bootstrap_deps() {
+install_node_deps() {
   # npm ci deletes node_modules every time; skip it when the lockfile and Node are unchanged.
-  local stamp="bootstrap/node_modules/.lumo-setup-stamp"
-  local want
-  want="$(node --version) $(sha256sum bootstrap/package-lock.json | cut -d' ' -f1)"
-  if [[ "$(cat "$stamp" 2>/dev/null)" != "$want" ]]; then
-    (cd bootstrap && npm ci --no-audit --no-fund)
-    echo "$want" >"$stamp"
-  fi
+  local package
+  for package in bootstrap vesta; do
+    local stamp="$package/node_modules/.lumo-setup-stamp"
+    local want
+    want="$(node --version) $(sha256sum "$package/package-lock.json" | cut -d' ' -f1)"
+    if [[ "$(cat "$stamp" 2>/dev/null)" != "$want" ]]; then
+      (cd "$package" && npm ci --no-audit --no-fund)
+      echo "$want" >"$stamp"
+    fi
+  done
 }
 
 build_proofs() {
@@ -56,5 +59,5 @@ step "install mise" install_mise
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
 step "persist mise on PATH" persist_mise
 step "install mise tools" install_tools
-step "install bootstrap dependencies" install_bootstrap_deps
+step "install bootstrap and vesta dependencies" install_node_deps
 step "build Lean proofs" build_proofs

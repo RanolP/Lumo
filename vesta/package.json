@@ -1,0 +1,18 @@
+{
+  "name": "vesta",
+  "private": true,
+  "type": "module",
+  "imports": { "#vesta/*": "./src/*" },
+  "bin": { "vesta": "./src/cli.ts" },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware src test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "oxlint": "^1.95.0",
+    "oxlint-tsgolint": "^7.0.2008",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,87 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { test } from "node:test";
+
+const executeFile = promisify(execFile);
+const cli = path.resolve(import.meta.dirname, "..", "src", "cli.ts");
+const program = "fn add1(a: i32): i32 = a + 1\nfn main(): i32 = add1(41)\n";
+
+interface Trace { readonly label: string; readonly cached: boolean }
+
+const session = async (): Promise<{ readonly vesta: (...args: string[]) => Promise<readonly Trace[]>; readonly directory: string; readonly done: () => Promise<void> }> => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "vesta-cli-"));
+  const vesta = async (...args: string[]): Promise<readonly Trace[]> => {
+    await executeFile(process.execPath, [cli, ...args], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    const trace: unknown = JSON.parse(await readFile(path.join(directory, ".vesta", "trace.json"), "utf8"));
+    return Array.isArray(trace) ? trace.filter((entry): entry is Trace => typeof entry === "object" && entry !== null && "label" in entry) : [];
+  };
+  return { vesta, directory, done: async () => {
+    await rm(directory, { recursive: true, force: true });
+  } };
+};
+const ran = (trace: readonly Trace[]): readonly string[] => trace.filter((entry) => !entry.cached).map((entry) => entry.label).toSorted();
+
+await test("a comment edit reruns only elaboration, because the LTIR it produces is unchanged", async () => {
+  const { vesta, directory, done } = await session();
+  try {
+    await writeFile(path.join(directory, "add.lumo"), program);
+    assert.deepEqual(ran(await vesta("build", "add.lumo", "--target", "js")), ["js add", "ltir add"]);
+    assert.deepEqual(ran(await vesta("build", "add.lumo", "--target", "js")), []);
+    await writeFile(path.join(directory, "add.lumo"), `// one more line\n${program}`);
+    assert.deepEqual(ran(await vesta("build", "add.lumo", "--target", "js")), ["ltir add"]);
+    await writeFile(path.join(directory, "add.lumo"), program.replace("a + 1", "a + 2"));
+    assert.deepEqual(ran(await vesta("build", "add.lumo", "--target", "js")), ["js add", "ltir add"]);
+    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "add.mjs"))}); console.log(m.main(() => ({})))`]);
+    assert.equal(stdout.trim(), "43");
+  } finally {
+    await done();
+  }
+});
+
+await test("a compile error names the file and line, and leaves the store usable", async () => {
+  const { vesta, directory, done } = await session();
+  try {
+    await writeFile(path.join(directory, "bad.lumo"), "enum C { .a }\nfn f(): C = ()\n");
+    await assert.rejects(vesta("build", "bad.lumo", "--target", "js"), /bad\.lumo:2:13: /u);
+    await writeFile(path.join(directory, "bad.lumo"), program);
+    assert.deepEqual(ran(await vesta("build", "bad.lumo", "--target", "js")), ["js bad", "ltir bad"]);
+  } finally {
+    await done();
+  }
+});
+
+const canIsolate = async (): Promise<boolean> => {
+  try {
+    await executeFile("unshare", ["-rnm", "true"]);
+    await executeFile("mise", ["-C", path.resolve(import.meta.dirname, "..", ".."), "which", "zig"]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const isolation = await canIsolate();
+
+// Each store builds zig's libc once, so this test takes about a minute.
+await test("two stores at different paths build the same C binary, and it runs", { skip: isolation ? false : "needs zig through mise and Linux user namespaces" }, async () => {
+  const sessions = await Promise.all([session(), session()]);
+  try {
+    const built = await Promise.all(sessions.map(async ({ vesta, directory }, index) => {
+      const source = path.join(directory, ...Array.from({ length: index }, () => "nested"), "add.lumo");
+      await executeFile("mkdir", ["-p", path.dirname(source)]);
+      await writeFile(source, program);
+      await vesta("build", path.relative(directory, source), "--target", "c:x86_64-linux-musl");
+      return readFile(path.join(directory, ".vesta", "out", "x86_64-linux-musl", "add"));
+    }));
+    assert.ok(built[0]?.equals(built[1] ?? Buffer.alloc(0)));
+    assert.ok(!built[0]?.includes(sessions[0]?.directory ?? "unreachable"));
+    if (process.arch === "x64") {await executeFile(path.join(sessions[0]?.directory ?? "", ".vesta", "out", "x86_64-linux-musl", "add"));}
+  } finally {
+    await Promise.all(sessions.map(async ({ done }) => {
+      await done();
+    }));
+  }
+});
