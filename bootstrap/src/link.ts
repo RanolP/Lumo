@@ -5,7 +5,7 @@ import { ModuleError } from "#src/module-error.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { finishLmir } from "#src/finish.ts";
-import { lowerModule } from "#src/lumo/lowering/declarations.ts";
+import { lowerModule } from "#src/lumo/lowering/module.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
 
 type Declaration = Program["declarations"][number];

@@ -1,13 +1,14 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern as LumoPattern, Statement } from "#src/lumo/typing/elaborated.ts";
-import { CaptureAnalysis, containsBox, patternBindings } from "#src/lumo/lowering/captures.ts";
-import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Program, Type, Value } from "#src/syntax.ts";
+import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
-import { calleeEffects, functionEffects, functionRequirements, importedCapabilities, importedEffects, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
-import { capabilityDeclaration, implDeclaration, performedInstance } from "#src/lumo/lowering/capabilities.ts";
-import { enumName, enumTag, isRecursive, lowerEnum, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { calleeEffects, functionRequirements, importedCapabilities, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
+import { containsBox, patternBindings } from "#src/lumo/lowering/captures.ts";
+import { enumName, enumTag, isRecursive, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
+import { performTarget, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
+import type { CaptureAnalysis } from "#src/lumo/lowering/captures.ts";
 import type { Type as LumoType } from "#src/lumo/typing/types.ts";
 import { describeCapability } from "#src/types/describe.ts";
 
@@ -113,7 +114,7 @@ const BodyLowering = class {
     if (expression.mode === "computation" && slot.kind === "box" && (this.effects.get(expression.binding)?.length ?? 0) > 0) {
       const parameters = slot.type.parameters.map((type): Binding => ({ kind: "parameter", loc: expression.loc, name: freshName("arg", this.used), type }));
       const args = parameters.map((binding): Argument => ({ expression: { kind: "reference", loc: binding.loc, binding, type: binding.type, mode: modeOf(binding.type) }, slotType: binding.type, slotMode: modeOf(binding.type) }));
-      return this.closure({ kind: "closure", loc: expression.loc, mode: "value", type: slot, signature: slot.type, parameters, body: { kind: "call", loc: expression.loc, mode: modeOf(slot.type.result), type: slot.type.result, callee: expression, typeArguments: slot.type.typeParameters, arguments: args } }, scope);
+      return this.closure({ kind: "closure", loc: expression.loc, mode: "value", type: slot, signature: slot.type, parameters, body: { kind: "call", loc: expression.loc, mode: modeOf(slot.type.result), type: slot.type.result, callee: expression, typeArguments: slot.type.typeParameters, arguments: args, instances: [] } }, scope);
     }
     return expression.mode === "computation" && slot.kind === "box" ? { kind: "thunk", loc: expression.loc, body: { kind: "force", loc: expression.loc, value } } : value;
   }
@@ -249,8 +250,14 @@ const BodyLowering = class {
     const local = { ...scope, captures: new Map([...scope.captures, [first.binding, this.captures(first.value, scope)]]) };
     return { kind: "let", loc: first.loc, name, value, body: this.statements(statements.slice(1), block, { scope: local, slot }) };
   }
-  private call(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Comput {
-    if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performedInstance(binding, expression.typeArguments, loc), tag: binding.name, arguments: args }) }); }
+  // A call whose requirements impls meet runs inside the with that builds them, and passes each by its variable.
+  private call(expression: Extract<Expression, { readonly kind: "call" }>, outer: CaptureScope): Comput {
+    const supplied = suppliedCall(expression, { effects: this.effects, runtime: outer.runtime, used: this.used });
+    const scope = { ...outer, runtime: supplied.runtime };
+    return supplied.wrap(this.plainCall(expression, scope));
+  }
+  private plainCall(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Comput {
+    if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performTarget(binding, expression.typeArguments, { loc, runtime: scope.runtime }), tag: binding.name, arguments: args }) }); }
     const signature = expression.callee.type.kind === "box" ? expression.callee.type.type : expression.callee.type;
     if (signature.kind !== "function") { return fail(expression.loc, "call requires a function"); }
     const typeArguments = expression.typeArguments.map((type, index) => {
@@ -289,12 +296,4 @@ const BodyLowering = class {
     return this.value(expression, scope, { next: (value) => ({ kind: "return", loc: expression.loc, value }), slot });
   }
 };
-// Lowers an elaborated module to LMIR; options.imported has the LTIR effects of every function it may import, by LTIR name.
-export const lowerModule = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>> } = {}): Program => {
-  const imported = importedEffects(module, options.imported);
-  const effects = functionEffects(module, imported);
-  const analysis = new CaptureAnalysis(module.functions);
-  const typeNames = module.enums.flatMap((item) => [enumName(item), ...item.typeParameters.map((parameter) => parameter.name)]);
-  const declarations: Program["declarations"] = [ ...module.capabilities.map((definition) => capabilityDeclaration(definition)), ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: enumName(definition), parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames }) } satisfies Program["declarations"][number])), ...module.functions.map((fn) => ({ ...new BodyLowering(module, moduleName, { analysis, effects, imported }).function(fn, { captures: new Map(), typeNames: [] }), kind: "functionDeclaration", name: fn.binding.name } satisfies Program["declarations"][number])), ...module.impls.map((impl) => implDeclaration(impl, effects))];
-  return { declarations };
-};
+export { BodyLowering };

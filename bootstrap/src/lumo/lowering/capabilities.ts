@@ -18,10 +18,18 @@ const operationEffects = (definition: CapabilityDefinition, effects: readonly Ty
 
 const nameType = (name: string, loc: Loc): SyntaxType => ({ kind: "name", loc, name, args: [] });
 
+// A method of an imported impl is known by the binding its importer elaborated, so it is found by its LTIR name.
+const methodEffects = (effects: Requirements, binding: Binding): readonly EffectReference[] => {
+  const own = effects.get(binding);
+  if (own !== undefined) { return own; }
+  for (const [candidate, required] of effects) { if (candidate.name === binding.name) { return required; } }
+  return [];
+};
+
 // What the impl's methods require together, each once, by the name the handler captures it under.
 const capturedRequirements = (impl: ImplDefinition, effects: Requirements): readonly (readonly [string, EffectReference])[] => {
   const keyed = new Map<string, EffectReference>();
-  for (const method of impl.methods) { for (const effect of effects.get(method.binding) ?? []) { keyed.set(describeCapability(effect), effect); } }
+  for (const method of impl.methods) { for (const effect of methodEffects(effects, method.binding)) { keyed.set(describeCapability(effect), effect); } }
   return [...keyed.values()].map((effect, index) => [`e${index}`, effect]);
 };
 
@@ -76,3 +84,5 @@ export const implDeclaration = (impl: ImplDefinition, effects: Requirements): De
   const type: SyntaxType = { kind: "handler", loc, result: nameType(result, loc), effects: [], capabilities: [instance], captures: captured.map(([name]) => name) };
   return { kind: "functionDeclaration", loc, aborts: false, name: impl.global, typeParameters: [...impl.typeParameters.map((parameter) => ({ loc, name: parameter.name })), { loc, name: result }], effects: captured.map(([name, effect]) => ({ kind: effect.kind, loc: effect.loc, capability: effect.capability, args: effect.args, name })), parameters: [], result: type, body: handler };
 };
+
+export { capturedRequirements };

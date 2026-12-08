@@ -1,4 +1,4 @@
-import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Mode, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Mode, Resolution, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
@@ -31,7 +31,8 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   | { readonly kind: "reference"; readonly binding: Binding }
   | { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined }
   | { readonly kind: "closure"; readonly signature: FunctionType; readonly parameters: readonly Binding[]; readonly body: Expression }
-  | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[] }
+  // The requirements the enclosing function lacks, each met by an impl.
+  | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[]; readonly instances: readonly Resolution[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[] }
   | { readonly kind: "add"; readonly left: Expression; readonly right: Expression }
   | { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly { readonly loc: Loc; readonly pattern: Pattern; readonly body: Expression; readonly slotMode: "computation" }[] });

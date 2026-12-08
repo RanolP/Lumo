@@ -1,5 +1,5 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Statement } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, IntegerType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, missingPattern, namedFields } from "#src/lumo/typing/exhaustiveness.ts";
@@ -8,9 +8,11 @@ import type { Cases } from "#src/syntax.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import type { Requirement } from "#src/lumo/typing/resolve.ts";
 import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { dispatch } from "#src/syntax.ts";
+import { requireEffects } from "#src/lumo/typing/resolve.ts";
 
 interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc }
 interface Context { readonly environment: Scope; readonly effects: readonly Type[] }
@@ -60,7 +62,9 @@ const Elaborator = class {
   private readonly inference = new TypeInference();
   private readonly patterns = new PatternElaborator(this.inference);
   private readonly tree = new TreeResolver(this.inference);
-  private readonly effectRequirements: { readonly required: readonly Type[]; readonly allowed: readonly Type[]; readonly loc: Loc }[] = [];
+  // Each call's requirements, checked once inference is complete; a requirement the enclosing function lacks is met by an
+  // Impl, whose resolution the call's instances receive.
+  private readonly effectRequirements: Requirement[] = [];
   private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
   public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }) {
     this.defaultInteger = defaultInteger;
@@ -71,7 +75,7 @@ const Elaborator = class {
     const environment = root.module(source);
     const functions = environment.functions.map((header) => this.function(header));
     this.inference.complete(this.defaultInteger);
-    for (const requirement of this.effectRequirements) { this.requireEffects(requirement.required, requirement.allowed, requirement.loc); }
+    for (const requirement of this.effectRequirements) { requirement.instances.push(...requireEffects(requirement, this.inference)); }
     const finished = functions.map((fn) => this.finishFunction(fn));
     const imported = importedFunctions(root).map((binding) => this.tree.binding(binding));
     const impls = [...root.impls.values()].map((impl) => this.finishImpl(impl));
@@ -240,14 +244,9 @@ const Elaborator = class {
     const instantiated = callable(substitute(signature, replacements), source.loc);
     if (expected !== undefined) { this.inference.compatible(expected, instantiated.result, source.loc); }
     const args = this.arguments(source.arguments, { types: instantiated.parameters, loc: source.loc }, context);
-    this.effectRequirements.push({ required: instantiated.effects, allowed: context.effects, loc: source.loc });
-    return { ...this.node(source.loc, this.inference.resolve(instantiated.result)), kind: "call", callee, arguments: args, typeArguments: signature.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter) };
-  }
-  private requireEffects(required: readonly Type[], allowed: readonly Type[], loc: Loc): void {
-    // Every function requires the implicit caps without writing them.
-    for (const effect of required.filter((candidate) => candidate.kind !== "capability" || !candidate.definition.implicit)) {
-      if (!allowed.some((candidate) => this.inference.equal(effect, candidate))) { fail(loc, `call requires unnamed effect {${typeName(this.inference.resolve(effect))}} in enclosing function`); }
-    }
+    const instances: Resolution[] = [];
+    this.effectRequirements.push({ required: instantiated.effects, allowed: context.effects, environment: context.environment, loc: source.loc, instances });
+    return { ...this.node(source.loc, this.inference.resolve(instantiated.result)), kind: "call", callee, arguments: args, typeArguments: signature.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter), instances };
   }
   private construction(source: Dotted, context: Context, expected: Type | undefined): Expression {
     const { definition, variant } = variantFor(source, context);

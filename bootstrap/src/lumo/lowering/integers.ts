@@ -2,6 +2,7 @@ import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expressio
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { callerEffects } from "#src/lumo/lowering/resolutions.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { containsBox } from "#src/lumo/lowering/captures.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -51,7 +52,7 @@ const boxedSlots = (expression: Expression): readonly Argument[] => {
 const boxedReferences = (expression: Expression, effects: Requirements): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => slot.slotType.kind === "box" && slot.expression.kind === "reference" ? effects.get(slot.expression.binding) ?? [] : []);
 
 const ownEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
-  if (expression.kind === "call") { return [...calleeEffects(expression, effects), ...boxedReferences(expression, effects)]; }
+  if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, effects)]; }
   if (expression.kind !== "add" || expression.type.kind !== "integer") { return boxedReferences(expression, effects); }
   const { name } = expression.type;
   return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || (effect.capability === "Add" && effect.args?.every((type) => type.kind === "name" && type.name === name) === true));

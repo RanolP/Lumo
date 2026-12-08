@@ -63,6 +63,15 @@ export interface ImplDefinition {
   readonly instance: Extract<Type, { readonly kind: "capability" }>;
   readonly methods: readonly { readonly operation: string; readonly binding: Binding }[];
 }
+export type CapabilityType = Extract<Type, { readonly kind: "capability" }>;
+// How a call meets a requirement its enclosing function lacks: an unnamed impl at type arguments. Each of the impl's
+// Requirements comes from the enclosing function (undefined) or from another resolution.
+export interface Resolution {
+  readonly impl: ImplDefinition;
+  readonly instance: CapabilityType;
+  readonly typeArguments: readonly Type[];
+  readonly requirements: readonly (Resolution | undefined)[];
+}
 export interface VariantDefinition {
   readonly name: string;
   readonly loc: Loc;
