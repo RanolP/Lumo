@@ -197,7 +197,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   정수 연산 cap은 연산마다 따로 둔다. 차후 operator overloading에서 연산별로 쪼개지는 것과 맞춘다.
 
-  연산 cap은 좌변과 우변 타입을 따로 받는다: `Add[L, R]`. 결과 타입은 연관 타입 `Add[L, R].Output`이다. lowering은 연관 타입을 숨은 타입 매개변수로 바꾼다: #raw("fn f[L, R]{Add[L, R]}(a: L, b: R): Add[L, R].Output")는 LMIR #raw("fn f[L, R, O]{Add[L, R, O]}")가 된다. 연관 타입을 선언하는 문법은 typeclass와 함께 정한다.
+  연산 cap은 좌변과 우변 타입을 따로 받는다: `Add[L, R]`. 결과 타입은 연관 타입 `Add[L, R].Output`이다. lowering은 연관 타입을 숨은 타입 매개변수로 바꾼다: #raw("fn f[L, R]{Add[L, R]}(a: L, b: R): Add[L, R].Output")는 LMIR #raw("fn f[L, R, O]{Add[L, R, O]}")가 된다. 연관 타입 문법은 cap 선언에 있다. core의 `Add`는 아직 연관 타입 대신 결과 타입을 인자로 받는다: `Add[R, O]`.
 
   RuntimeCapabilities: runtime이 진입점에서 주는 cap의 집합이다. 구체 정수 타입의 `Add`(예: `Add[i32, i32, i32]`)가 여기에 든다. Lumo의 모든 함수는 RuntimeCapabilities를 암묵적으로 요구하므로 시그니처에 적지 않는다. lowering은 그중 함수가 실제로 요구하는 것(required set)만 LMIR effect 집합에 넣는다. 부르는 함수가 요구하는 것도 required set에 든다. 예: Lumo #raw("fn f(a: i32): i32 = a + 1")은 LMIR #raw("fn f {Add[i32, i32, i32]} (a: i32): return i32")가 된다.
 
@@ -237,21 +237,27 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   Self: operation 시그니처에 `Self`를 쓴 cap은 숨은 첫 타입 매개변수 `Self`를 가진다: #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool }")은 LMIR #raw("cap PartialEq[Self]")이다. `Self`를 쓰지 않은 cap(`Clock`, `Trap`)은 `Self`가 없다. effect에는 `Self`를 첫 인자로 적는다: `{PartialEq[i64]}`.
 
+  연관 타입: cap 본문에 #raw("type Output;")을 적는다. 연관 타입은 `Self`와 선언한 타입 매개변수 뒤에 오는 숨은 타입 매개변수다: #raw("cap Add[R] { type Output; fn add(left: Self, right: R): Output }")은 LMIR #raw("cap Add[Self, R, Output]")이다. cap은 연관 타입의 기본값을 주지 않는다. `type` 멤버는 `;`로 끝나고 fn 멤버는 `,`로 구분한다.
+
+  bound와 effect는 연관 타입을 적지 않아도 된다. 적지 않으면 함수에 숨은 타입 매개변수가 생긴다: #raw("fn twice[T: Add[T]](x: T): Add[T, T].Output")는 LMIR #raw("fn twice[T, _Output0]{Add[T, T, _Output0]}")이다. 적으면 그 타입으로 정한다: `T: Add[T, i64]`.
+
+  projection `Add[L, R].Output`은 둘러싼 함수나 impl의 bound 중 그 instance가 주는 연관 타입이다. `T.Output`은 `Self`가 `T`인 bound 중 `Output`을 주는 것이 하나일 때만 쓴다. 맞는 bound가 없거나 둘 이상이면 오류다.
+
   bound: fn의 타입 매개변수에 `T: Cap[A, …]`로 bound를 적는다. bound는 effect `Cap[T, A, …]`와 같다: #raw("fn max[T: PartialOrd](a: T, b: T): T")는 #raw("fn max[T]{PartialOrd[T]}(a: T, b: T): T")이다. 여럿은 `T: A + B`로 적는다. bound의 cap은 `Self`가 있어야 하고, implicit cap은 bound가 될 수 없다. enum, 별칭, cap의 타입 매개변수에는 bound를 적지 않는다. 부르는 쪽은 callee의 요구를 타입 인자를 넣은 instance로 채운다.
 
   operation 수행 `PartialEq.eq(x, y)`의 cap 타입 인자는 인자에서 추론한다.
 
   impl: cap instance 하나를 구현한다. 최상위에만 쓴다. 이름 없는 impl #raw("impl[T: PartialEq] Option[T]: PartialEq { fn eq(left: Option[T], right: Option[T]): Bool = … }")은 그 instance(`PartialEq[Option[T]]`)의 기본 구현이다. 이름 있는 impl #raw("impl[T: PartialOrd] descending(T): PartialOrd { … }")은 이름으로만 고른다. `X: Cap[A, …]`는 bound처럼 instance `Cap[X, A, …]`이다.
 
-  impl은 cap의 operation마다 fn을 하나씩 적는다. fn의 매개변수와 결과는 instance의 타입 인자를 넣은 operation의 것과 같아야 한다. fn은 타입 매개변수와 effect를 적지 않는다. impl의 bound가 모든 fn의 요구다. 재귀는 보통 fn에 두고 impl의 fn이 그것을 부른다.
+  impl은 cap의 operation마다 fn을 하나씩 적는다. fn의 매개변수와 결과는 instance의 타입 인자를 넣은 operation의 것과 같아야 한다. fn은 타입 매개변수와 effect를 적지 않는다. impl의 bound가 모든 fn의 요구다. 재귀는 보통 fn에 두고 impl의 fn이 그것을 부른다. impl은 cap의 연관 타입마다 #raw("type Output = i64;")를 한 번씩 적는다: #raw("impl i64: Add[i64] { type Output = i64; fn add(left: i64, right: i64): i64 = … }"). 빠지거나, cap에 없거나, 두 번 적으면 오류다.
 
   lowering은 impl마다 handler를 만드는 최상위 함수를 둔다: #raw("fn _I1[T, R] {e0: PartialEq[T]} (): handler[R] for PartialEq[Option[T]] at {e0}"). 함수는 결과 타입 `R`에 다형이고, fn들이 쓰는 요구(implicit cap 포함)를 캡처한다. 각 절은 그 fn을 lowering한 함수를 부른다. 절은 abort하지 않는다.
 
-  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 bound도 같은 방법으로 채운다. 보이는 impl은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. 이름 있는 impl은 후보가 아니다. 후보가 없거나 둘이면 오류이고, 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다.
+  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 bound도 같은 방법으로 채운다. 보이는 impl은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. 이름 있는 impl은 후보가 아니다. 후보가 없거나 둘이면 오류이고, 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다.
 
   lowering은 찾은 impl을 그 호출을 감싼 `with`에서 만든다: #raw("with { {impl0: PartialEq[Bool]} = _I0[Bool](), {impl1: PartialEq[Option[Bool]]} = _I1[Bool, Bool]{e0: impl0}() } in same[Option[Bool]]{PartialEq[Option[Bool]]: impl1}(…)"). handler의 결과 타입은 호출의 결과 타입이다. 절은 abort하지 않으므로 이 `with`는 호출의 결과를 그대로 돌려준다.
 
-  미정: `with`로 이름 있는 impl을 고르는 것, 연관 타입(`type Output;`). 설계는 "Bound와 instance 설계" 문서에 있다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
+  미정: `with`로 이름 있는 impl을 고르는 것. 설계는 "Bound와 instance 설계" 문서에 있다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
 
   operation은 `Cap.op(args)`로 수행한다: `Clock.now()`. import한 모듈의 cap은 `util.Clock.now()`로 쓰고, effect로는 `{util.Clock}`로 적는다.
 

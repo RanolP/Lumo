@@ -127,7 +127,7 @@ await Promise.all(([
   ["missing pattern fields", "enum A { .a { x: u8, y: u8 } } fn run(x: A) = match x { A.a { x } => () }", /missing named fields/u],
   ["arrays", "fn run(x: [u8; 1]) = ()", /not yet supported in elaboration/u],
   ["strings", 'fn run() = { "hello"; }', /not yet supported in elaboration/u],
-  ["projections", "fn run(x: A.B) = ()", /not yet supported in elaboration/u],
+  ["projections", "fn run(x: A.B) = ()", /unknown type A/u],
   ["data computations", "enum A { .a(fn()) }", /requires box/u],
   ["unconstrained generics", "enum Option[T] { .none } fn run() = { let x = Option.none; }", /cannot infer type argument/u],
 ] as const).map(async ([name, source, message]: readonly [string, string, Readonly<RegExp>]) => { await test(`located errors for ${name}`, () => { rejects(source, message); }); }));

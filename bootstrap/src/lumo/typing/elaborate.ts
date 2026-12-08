@@ -12,7 +12,7 @@ import type { Requirement } from "#src/lumo/typing/resolve.ts";
 import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { dispatch } from "#src/syntax.ts";
-import { requireEffects } from "#src/lumo/typing/resolve.ts";
+import { resolveRequirements } from "#src/lumo/typing/resolve.ts";
 
 const comparisonFunctions = { "==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" } as const;
 interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc }
@@ -75,8 +75,7 @@ const Elaborator = class {
     const root = new Environment(undefined, this.options);
     const environment = root.module(source);
     const functions = environment.functions.map((header) => this.function(header));
-    this.inference.complete(this.defaultInteger);
-    for (const requirement of this.effectRequirements) { requirement.instances.push(...requireEffects(requirement, this.inference)); }
+    for (const [index, found] of resolveRequirements(this.effectRequirements, this.inference, this.defaultInteger).entries()) { this.effectRequirements[index].instances.push(...found); }
     const finished = functions.map((fn) => this.finishFunction(fn));
     const imported = importedFunctions(root).map((binding) => this.tree.binding(binding));
     const impls = [...root.impls.values()].map((impl) => this.finishImpl(impl));

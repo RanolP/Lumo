@@ -54,6 +54,8 @@ export const CaptureAnalysis = class {
   private call(expression: Extract<Expression, { readonly kind: "call" }>, scope: Dependencies): readonly Binding[] {
     if (!containsBox(expression.type) && expression.type.kind !== "parameter") { return []; }
     const fn = expression.callee.kind === "reference" ? this.functions.get(expression.callee.binding) : undefined;
+    // A handler may return any argument of the operation it handles.
+    if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { return merge(expression.arguments.map((argument) => this.expression(argument.expression, scope))); }
     if (fn === undefined) { return fail(expression.loc, "capture inference for indirect calls is not yet supported"); }
     const returned = new Set(this.result(fn));
     return merge(expression.arguments.flatMap((argument, index) => returned.has(fn.parameters[index]) ? [this.expression(argument.expression, scope)] : []));

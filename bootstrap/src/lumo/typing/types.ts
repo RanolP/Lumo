@@ -48,6 +48,8 @@ export interface CapabilityDefinition {
   // An implicit cap (core's Trap and Add) is required without being written in effects; only core declares one.
   readonly implicit: boolean;
   readonly typeParameters: readonly TypeParameter[];
+  // The last of its type parameters, `type Output;`: an impl gives them, and a caller infers them from the others.
+  readonly associated: readonly TypeParameter[];
   // A trap operation ends the process instead of returning.
   readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly trap: boolean }[];
 }
@@ -137,12 +139,20 @@ export const TypeInference = class {
       return [parameter, fresh];
     }));
   }
-  public complete(defaultInteger: IntegerType): void {
+  // Whether inference has fixed every part of the type.
+  public settled(type: Type): boolean {
+    let open = false;
+    mapTypeParameters(this.resolve(type), (parameter) => { open ||= this.flexible.has(parameter); return parameter; });
+    return !open;
+  }
+  public defaultLiterals(defaultInteger: IntegerType): void {
     for (const literal of this.literals) {
       const resolved = this.resolve(literal);
       if (resolved.kind === "parameter" && this.flexible.has(resolved)) { this.assign(resolved, defaultInteger, literal.loc); }
       else if (resolved.kind !== "integer") { fail(literal.loc, `integer literal requires an integer type, got ${typeName(resolved)}`); }
     }
+  }
+  public complete(): void {
     for (const parameter of this.flexible) {
       const resolved = this.resolve(parameter);
       if (resolved.kind === "parameter" && this.flexible.has(resolved)) { fail(parameter.loc, `cannot infer type argument ${parameter.name}; unconstrained type arguments are not yet specified`); }

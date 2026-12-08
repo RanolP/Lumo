@@ -33,9 +33,11 @@ export type Declaration =
   | (Node & { readonly kind: "aliasDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly type: Type })
   | (Signature & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression })
   | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[] })
-  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly attributes: readonly Attribute[]; readonly typeParameters: readonly TypeParameter[]; readonly operations: readonly (Signature & { readonly name: string; readonly attributes: readonly Attribute[] })[] })
+  // `type Output;` in a cap declares an associated type, which each impl gives with `type Output = …;`.
+  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly attributes: readonly Attribute[]; readonly typeParameters: readonly TypeParameter[]; readonly associated: readonly AssociatedType[]; readonly operations: readonly (Signature & { readonly name: string; readonly attributes: readonly Attribute[] })[] })
   | (Node & { readonly kind: "importDeclaration"; readonly path: readonly string[]; readonly alias: string | undefined })
   | ImplDeclaration;
+export interface AssociatedType extends Node { readonly name: string; readonly type: Type | undefined }
 export type MethodDeclaration = Signature & { readonly name: string; readonly body: Expression };
 // `impl[T: PartialEq] Option[T]: PartialEq { … }` is the default implementation for its type; a named impl
 // `impl[T: Ord] descending(T): Ord { … }` is chosen only by its name.
@@ -45,6 +47,7 @@ export interface ImplDeclaration extends Node {
   readonly typeParameters: readonly TypeParameter[];
   readonly self: Type;
   readonly capability: Type;
+  readonly associated: readonly AssociatedType[];
   readonly methods: readonly MethodDeclaration[];
 }
 export type ComparisonOperator = "==" | "!=" | "<" | "<=" | ">" | ">=";

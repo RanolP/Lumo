@@ -1,9 +1,11 @@
 import type { CapabilityDefinition, FunctionType, ImplDefinition, Type, TypeParameter } from "#src/lumo/typing/types.ts";
-import type { Declaration, MethodDeclaration } from "#src/lumo/syntax.ts";
+import type { Declaration, MethodDeclaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
 import { TypeInference, fail, substitute } from "#src/lumo/typing/types.ts";
+import { capabilityProjection, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
+import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import { uniqueName } from "#src/lumo/typing/signature-syntax.ts";
+import { hiddenParameters } from "#src/lumo/typing/associated.ts";
 
 type ImplSource = Extract<Declaration, { readonly kind: "implDeclaration" }>;
 type Instance = ImplDefinition["instance"];
@@ -61,18 +63,36 @@ const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<Met
   return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding };
 };
 
+// The impl gives each of the cap's associated types once, `type Output = i64;`, and no other.
+const associatedTypes = (source: Readonly<ImplSource>, definition: Readonly<CapabilityDefinition>, resolve: (type: SyntaxType) => Type): Fill => {
+  const names = new Set<string>();
+  for (const member of source.associated) {
+    uniqueName(names, member, "associated type");
+    if (!definition.associated.some((parameter) => parameter.name === member.name)) { fail(member.loc, `${definition.name} has no associated type ${member.name}`); }
+  }
+  return (parameter) => {
+    const member = source.associated.find((candidate) => candidate.name === parameter.name);
+    return member?.type === undefined ? fail(member?.loc ?? source.loc, `impl lacks type ${parameter.name} of ${definition.name}`) : resolve(member.type);
+  };
+};
+
 // The instance `Option[T]: PartialEq` names, PartialEq[Option[T]].
 const implInstance = (source: Readonly<ImplSource>, scope: Scope, environment: Scope): Instance => {
-  const instance = scope.resolveEffect(source.capability, environment, scope.resolveType(source.self, environment));
+  const definition = capabilityProjection(source.capability, environment) ?? (source.capability.kind === "nameType" ? scope.capabilities.get(source.capability.name) : undefined);
+  const fill = definition === undefined ? undefined : associatedTypes(source, definition, (type) => scope.resolveType(type, environment));
+  const instance = scope.resolveEffect(source.capability, environment, { self: scope.resolveType(source.self, environment), fill });
   if (instance.kind !== "capability") { return fail(source.capability.loc, "an impl names a cap"); }
   checkOperations(source, instance.definition);
   return instance;
 };
 
+// A bound that leaves an associated type unwritten adds a hidden type parameter to the impl, which resolution infers.
 const implBounds = (source: Readonly<ImplSource>, scope: Scope, environment: Scope): Pick<MethodScope, "typeParameters" | "requirements"> => {
-  const typeParameters = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
-  const requirements = source.typeParameters.flatMap((parameter, position) => parameter.bounds.map((bound) => scope.resolveEffect(bound, environment, typeParameters[position])));
-  return { typeParameters, requirements };
+  const declared = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
+  const { fill, hidden } = hiddenParameters(source.loc);
+  const requirements = source.typeParameters.flatMap((parameter, position) => parameter.bounds.map((bound) => scope.resolveEffect(bound, environment, { self: declared[position], fill })));
+  for (const requirement of requirements) { environment.bindInstance(requirement); }
+  return { typeParameters: [...declared, ...hidden], requirements };
 };
 
 // `impl[T: PartialEq] Option[T]: PartialEq { … }`: the bounds become requirements of every method.

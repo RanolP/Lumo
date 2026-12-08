@@ -1,4 +1,4 @@
-import type { Attribute, Declaration, ImplDeclaration, MethodDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
+import type { AssociatedType, Attribute, Declaration, ImplDeclaration, MethodDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ExpressionParser } from "#src/lumo/parse/expression-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -48,8 +48,8 @@ export const DeclarationParser = class {
     const { name, self } = this.implSelf();
     this.cursor.expect(":");
     const capability = this.types.type();
-    this.cursor.expect("{");
-    return { kind: "implDeclaration", name, typeParameters, self, capability, methods: this.cursor.list("}", () => this.method()), loc };
+    const { items: methods, associated } = this.members(() => this.method());
+    return { kind: "implDeclaration", name, typeParameters, self, capability, associated, methods, loc };
   }
   private implSelf(): Pick<ImplDeclaration, "name" | "self"> {
     if (this.cursor.peek()?.kind !== "identifier" || this.cursor.peek(1)?.text !== "(") { return { name: undefined, self: this.types.type() }; }
@@ -91,14 +91,33 @@ export const DeclarationParser = class {
     const { loc } = this.cursor.expect("cap");
     const name = this.cursor.identifier().text;
     const typeParameters = this.types.typeParameters();
-    this.cursor.expect("{");
-    const operations = this.cursor.list("}", () => {
+    const { items: operations, associated } = this.members(() => {
       const marks = this.attributes();
       const start = this.cursor.expect("fn").loc;
       const operation = this.cursor.identifier().text;
       return { name: operation, attributes: marks, ...this.types.signature(start, "declaration") };
     });
-    return { kind: "capDeclaration", name, attributes, typeParameters, operations, loc };
+    return { kind: "capDeclaration", name, attributes, typeParameters, associated, operations, loc };
+  }
+
+  // A cap or impl body: `type Output;` or `type Output = T;` members end with `;`, fn members are separated by `,`.
+  private members<Item>(item: () => Item): { readonly items: readonly Item[]; readonly associated: readonly AssociatedType[] } {
+    this.cursor.expect("{");
+    const items: Item[] = [];
+    const associated: AssociatedType[] = [];
+    let open = true;
+    while (open && !this.cursor.eat("}")) {
+      if (this.cursor.at("type")) { associated.push(this.associatedType()); }
+      else { items.push(item()); open = this.cursor.eat(",") || (this.cursor.expect("}"), false); }
+    }
+    return { items, associated };
+  }
+  private associatedType(): AssociatedType {
+    const { loc } = this.cursor.expect("type");
+    const name = this.cursor.identifier().text;
+    const type = this.cursor.eat("=") ? this.types.type() : undefined;
+    this.cursor.expect(";");
+    return { name, type, loc };
   }
 
   private import(): Declaration {
