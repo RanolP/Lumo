@@ -8,3 +8,7 @@ cap Trap { #[builtins.trap] fn trap() }
 // `a + b` performs trapping_add, which traps on overflow. O stands for the associated type Output.
 #[builtins.implicit]
 cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }
+
+// The comparison of two integers of one type; core's integer impls of PartialEq and PartialOrd perform it.
+#[builtins.implicit]
+cap Compare { fn compare(left: Self, right: Self): Ordering }

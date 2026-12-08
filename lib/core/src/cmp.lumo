@@ -1,0 +1,7 @@
+// The caps behind `==` and `<`, as Rust's core::cmp. Eq and Ord join them once caps without operations and supercaps exist.
+
+// `a == b` performs eq; `a != b` is its negation.
+cap PartialEq { fn eq(left: Self, right: Self): Bool }
+
+// `a < b` performs partial_cmp, which returns none when the two cannot be compared, as NaN cannot.
+cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering] }

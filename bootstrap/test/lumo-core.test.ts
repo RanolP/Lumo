@@ -39,7 +39,29 @@ await test("core declares Trap and Add, which keep their names and stay out of s
   const printed = lower("fn main(): i32 = 1 + 2\n");
   assert.ok(printed.startsWith("cap Trap { `trap`: fn () -> return ! }\n\ncap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n"));
   assert.throws(() => lower("import core\nfn f{core.Trap}() = ()\nfn main(): i32 = 1\n"), /cap Trap is implicit and is not written in effects/u);
-  assert.throws(() => lower("import core\nfn main() = core.Trap.trap()\n"), /of an implicit cap is not yet performed directly/u);
+  assert.throws(() => lower("import core\nfn main() = core.Trap.trap()\n"), /of an implicit cap is performed only in core/u);
+});
+
+await test("core performs Compare, which the runtime gives each integer type as Ordering", async () => {
+  const comparing = `${core}fn cmp64(left: i64, right: i64): Ordering = Compare.compare(left, right)\nfn cmp8(left: u8, right: u8): Ordering = Compare.compare(left, right)\n`;
+  const ordering = async (call: string): Promise<unknown> => {
+    const code = emit(toLtir(`import core\nfn main(): Ordering = ${call}\n`, "lumo", { moduleName: "demo", core: comparing }));
+    const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
+    return module?.main(() => ({}));
+  };
+  assert.equal(await ordering("core.cmp64(3, 5)"), "core#Ordering.less=-1");
+  assert.equal(await ordering("core.cmp64(5, 5)"), "core#Ordering.equal=0");
+  assert.equal(await ordering("core.cmp64(9223372036854775807, 0)"), "core#Ordering.greater=1");
+  assert.equal(await ordering("core.cmp8(255, 254)"), "core#Ordering.greater=1");
+  assert.throws(misplaced("fn stop() = Trap.trap()\n"), /trap operation Trap\.trap is not yet performed directly/u);
+  // Outside core, Compare is not in scope, so `Compare.compare` reads as an associated function of a type.
+  assert.throws(() => lower("fn main(): i32 = { Compare.compare(1, 2); 0 }\n"), /type-associated functions are not yet specified/u);
+});
+
+await test("the prelude holds core's caps, so a bound names PartialEq without an import", () => {
+  const printed = lower("fn same[T: PartialEq](a: T, b: T): Bool = PartialEq.eq(a, b)\nfn main{PartialEq[i32]}(): Bool = same(1, 2)\n");
+  assert.match(printed, /^cap _L4core9PartialEq\[Self\] \{ `eq`: fn \(Self, Self\) -> return _L4core4Bool \}$/mu);
+  assert.match(printed, /^fn main \{_L4core9PartialEq\[i32\]\} /mu);
 });
 
 await test("builtins attributes belong to core, each on its own kind of declaration", () => {

@@ -171,7 +171,9 @@ export const Environment = class EnvironmentScope {
     return attributes.length > 0;
   }
   // Every cap is named before any operation's signature is resolved, so operations may mention each other's caps' types.
+  // The prelude's caps come first, as its types do; implicit caps stay out, since only operators reach them.
   private caps(declarations: readonly Declaration[]): readonly CapabilityDefinition[] {
+    for (const [name, definition] of this.options.prelude?.capabilities ?? []) { if (!definition.implicit) { this.capabilities.set(name, definition); } }
     const headers = declarations.filter((declaration) => declaration.kind === "capDeclaration").map((source) => this.capHeader(source));
     for (const header of headers) { this.completeCap(header); }
     return headers.map((header) => header.definition);

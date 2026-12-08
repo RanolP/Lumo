@@ -2,6 +2,7 @@ interface IntegerHandler {
   readonly trapping_add: (capabilities: () => { readonly Trap: TrapHandler }, left: string | number | bigint, right: string | number | bigint) => number | bigint;
 }
 interface TrapHandler { readonly trap: () => never }
+interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => string | undefined }
 
 export interface RuntimeIo {
   Console: {
@@ -28,7 +29,8 @@ export const io = (): RuntimeIo => ({
 });
 
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
-export const integerRuntime = (instances: readonly (readonly [string, string, string])[]): Readonly<Record<string, IntegerHandler | TrapHandler>> => {
+// Compare returns the tag of Ordering whose discriminant is the sign of left - right; tags lists them for -1, 0 and 1.
+export const integerRuntime = (instances: readonly (readonly [string, string, string])[], { compared, tags }: { readonly compared: readonly string[]; readonly tags: readonly string[] }): Readonly<Record<string, IntegerHandler | TrapHandler | CompareHandler>> => {
   const maximumNumberInteger = 4_294_967_295n;
   const Trap = { trap: (): never => { throw new Error("lumo: integer overflow"); } };
   const additions = Object.fromEntries(instances.map(([key, minimum, maximum]) => [key, {
@@ -38,5 +40,11 @@ export const integerRuntime = (instances: readonly (readonly [string, string, st
       return BigInt(maximum) <= maximumNumberInteger ? Number(result) : result;
     },
   }]));
-  return { ...additions, Trap };
+  const comparisons = Object.fromEntries(compared.map((key) => [key, {
+    compare: (_capabilities: unknown, left: string | number | bigint, right: string | number | bigint): string | undefined => {
+      const [first, second] = [BigInt(left), BigInt(right)];
+      return tags[Number(first > second) - Number(first < second) + 1];
+    },
+  }]));
+  return { ...additions, ...comparisons, Trap };
 };

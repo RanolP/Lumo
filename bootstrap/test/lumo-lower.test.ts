@@ -9,8 +9,10 @@ import { test } from "node:test";
 
 const core = await readCore();
 
-const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Trap";
-const runtimeDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n";
+const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Trap, Compare[u8], Compare[u16], Compare[u32], Compare[u64], Compare[usize], Compare[i8], Compare[i16], Compare[i32], Compare[i64], Compare[isize]";
+const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n";
+// A function value may compare integers too, so it also links Compare and its Ordering.
+const runtimeDeclarations = `${additionDeclarations}cap Compare[Self] { \`compare\`: fn (Self, Self) -> return _L4core8Ordering }\n\ntype _L4core8Ordering = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
   const program = linkLmir([{ name: moduleName, source }, { name: "core", source: core }], moduleName);
@@ -123,7 +125,7 @@ await test("Lumo lowering: blocks and matches sequence in value argument slots",
 
 await test("Lumo lowering: integer addition and its caller require Add and Trap", () => {
   const source = "fn add1(a: i32): i32 = a + 1 fn main(): i32 = add1(41)";
-  assert.equal(print(lower(source)), `${runtimeDeclarations}fn add1 {Add[i32, i32, i32], Trap} (a: i32): return i32 :=\n  perform Add[i32, i32, i32]\`trapping_add\`({ a }, { { \`1\` } : i32 })\n\nfn main {Add[i32, i32, i32], Trap} (): return i32 :=\n  add1({ { \`41\` } : i32 })\n`);
+  assert.equal(print(lower(source)), `${additionDeclarations}fn add1 {Add[i32, i32, i32], Trap} (a: i32): return i32 :=\n  perform Add[i32, i32, i32]\`trapping_add\`({ a }, { { \`1\` } : i32 })\n\nfn main {Add[i32, i32, i32], Trap} (): return i32 :=\n  add1({ { \`41\` } : i32 })\n`);
 });
 
 await test("Lumo lowering: named construction preserves source evaluation order and positional layout", () => {
@@ -171,12 +173,12 @@ await test("Lumo lowering: recursive construction rejects fields with different 
   assert.throws(() => lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`), /building a recursive enum value from fields with different capture sets is not yet supported/u);
 });
 
-await test("Lumo lowering: computation parameters require ten distinct Adds and Trap", () => {
+await test("Lumo lowering: computation parameters require ten distinct Adds, Trap and ten Compares", () => {
   const program = lower("fn apply(f: fn (i32) -> i32, x: i32): i32 = f(x)");
   assert.ok(print(program).includes(`fn apply {${runtimeSet}}`));
   const apply = program.declarations.find((declaration) => declaration.kind === "functionDeclaration");
   assert.equal(apply?.kind, "functionDeclaration");
-  const expectedEffects = 11;
+  const expectedEffects = 21;
   assert.equal(apply.effects.length, expectedEffects);
   const parameter = apply.parameters[0].type;
   assert.equal(parameter.kind, "function");

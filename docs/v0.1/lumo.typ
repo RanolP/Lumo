@@ -77,17 +77,19 @@
 
   `core`의 함수는 `import core`로 쓴다: `core.not(b)`.
 
-  prelude: `core`가 선언한 타입은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다.
+  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
 
-  `core`는 #raw("enum Bool { .false, .true }")와 #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }")를 선언한다. 분기는 `match`로 한다: #raw("match b { Bool.true => …, Bool.false => … }").
+  `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }")를 선언한다.
 
-  implicit cap: `#[builtins.implicit]`를 붙인 cap은 `{Effects}`에 적지 않아도 요구된다(정수 연산의 RuntimeCapabilities). 이것은 언어의 성질이므로 core가 정하고, 플랫폼마다 달라지지 않는다. 그래서 같은 소스는 어느 플랫폼에서나 같은 LTIR 타입을 갖는다. implicit cap은 LTIR에서 모듈 이름을 붙이지 않은 자기 이름을 쓴다: `Trap`, `Add`. 소스는 implicit cap을 `{Effects}`에 적을 수 없다.
+  `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering] }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 operation 없는 cap과 상위 cap이 생기면 넣는다. 분기는 `match`로 한다: #raw("match b { Bool.true => …, Bool.false => … }").
+
+  implicit cap: `#[builtins.implicit]`를 붙인 cap은 `{Effects}`에 적지 않아도 요구된다(정수 연산의 RuntimeCapabilities). 이것은 언어의 성질이므로 core가 정하고, 플랫폼마다 달라지지 않는다. 그래서 같은 소스는 어느 플랫폼에서나 같은 LTIR 타입을 갖는다. implicit cap은 LTIR에서 모듈 이름을 붙이지 않은 자기 이름을 쓴다: `Trap`, `Add`, `Compare`. 소스는 implicit cap을 `{Effects}`에 적을 수 없다.
 
   implicit cap만 operation effect를 가질 수 있다: #raw("#[builtins.implicit] cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }").
 
   `#[builtins.trap]`을 붙인 operation은 돌아오지 않고 프로그램을 끝낸다. 결과 타입은 적지 않고, LMIR에서 결과가 `!`인 `fn`이 된다: #raw("#[builtins.implicit] cap Trap { #[builtins.trap] fn trap() }"). Lumo에는 `!`를 적는 문법이 없다. 발산은 trap으로만 생긴다.
 
-  미정: 소스에서 trap operation을 직접 수행하는 것. 그 호출식에만 붙는, 적을 수 없는 바닥 타입으로 정할 예정이다. 그때까지 implicit cap의 operation은 소스에서 수행할 수 없다.
+  implicit cap의 operation은 `core` 안에서만 수행한다: #raw("Compare.compare(left, right)"). 다른 모듈에서는 연산자가 그 operation으로 내려간다. 미정: 소스에서 trap operation을 직접 수행하는 것. 그 호출식에만 붙는, 적을 수 없는 바닥 타입으로 정할 예정이다. 그때까지 trap operation은 `core`에서도 수행할 수 없다.
 
   공급: 어떤 cap을 플랫폼이 직접 주는지는 core가 아니라 플랫폼이 정한다. 예: OS 개발용 플랫폼은 `Trap`을 주지 않을 수 있다. 플랫폼이 주지 않는 cap은 다른 cap처럼 build가 외부 구현을 넣는다(외부 구현 항목). 미정: 플랫폼이 공급하는 cap을 적는 자리.
 
@@ -199,11 +201,11 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   `box` fn 타입은 예외다. `box`에 든 fn은 쓰는 RuntimeCapabilities를 만들 때 캡처한다. 그래서 LMIR thunk 타입의 effect 집합에는 RuntimeCapabilities가 들지 않는다. 캡처한 RuntimeCapabilities는 그 fn을 만드는 함수의 required set에 든다.
 
-  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `Add[T, T, T]`와 `Trap`이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
+  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `Add[T, T, T]`와 `Compare[T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
-  두 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 두 cap의 선언은 #raw("cap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }")와 #raw("cap Trap { `trap`: fn () -> return ! }")이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
+  세 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 세 cap의 선언은 #raw("cap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }"), #raw("cap Compare[Self] { `compare`: fn (Self, Self) -> return Ordering }"), #raw("cap Trap { `trap`: fn () -> return ! }")이다. `Ordering`은 core의 `Ordering`이 LTIR에서 갖는 이름이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
 
   미정: `Add` 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
 

@@ -18,6 +18,9 @@ const references = (type: LumoType): readonly EnumDefinition[] => {
     default: { return unreachable(type); }
   }
 };
+// Add[Self, R, O] takes the integer type three times; Compare[Self] once.
+const additionArguments = 3;
+const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => integerNames.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
 const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
   if (visited.has(definition)) { return false; }
   const nested = new Set([...visited, definition]);
@@ -34,8 +37,8 @@ export const enumTag = (definition: EnumDefinition, variantName: string, moduleN
   return discriminant === undefined ? tag : `${tag}=${discriminant}`;
 };
 
-// Size integers keep their own Add instances: LTIR leaves their width to the target.
-export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...integerNames.map((name): EffectReference => ({ kind: "capability", loc, capability: "Add", args: [name, name, name].map((integer) => ({ kind: "name", loc, name: integer, args: [] })) })), { kind: "capability", loc, capability: "Trap" }];
+// The implicit caps a function value may perform. Size integers keep their own instances: LTIR leaves their width to the target.
+export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...integerInstances("Add", additionArguments, loc), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc)];
 
 export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly string[]; readonly enums?: EnumLowering } = {}): Type => {
   const { captures = [], enums } = options;

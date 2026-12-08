@@ -54,7 +54,7 @@ const ownEffects = (expression: Expression, effects: Requirements): readonly Eff
   if (expression.kind === "call") { return [...calleeEffects(expression, effects), ...boxedReferences(expression, effects)]; }
   if (expression.kind !== "add" || expression.type.kind !== "integer") { return boxedReferences(expression, effects); }
   const { name } = expression.type;
-  return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || effect.args?.every((type) => type.kind === "name" && type.name === name) === true);
+  return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || (effect.capability === "Add" && effect.args?.every((type) => type.kind === "name" && type.name === name) === true));
 };
 
 const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>, scope: RuntimeScope, recursion: { readonly active: Readonly<ReadonlySet<Binding>>; readonly visit: (body: Expression, active: Readonly<ReadonlySet<Binding>>) => readonly EffectReference[] }): readonly EffectReference[] => {
@@ -68,7 +68,7 @@ const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>
 export const runtimeKey = (effect: EffectReference): string => capabilityKey(new Map(), effect);
 export const runtimeName = (effect: EffectReference, reserved: readonly string[]): string => {
   const fresh = (name: string): string => reserved.includes(name) ? fresh(`${name}$`) : name;
-  return fresh(effect.capability === "Trap" ? "runtimeTrap" : `runtimeAdd${effect.args?.map((type) => type.kind === "name" ? type.name : "").join("")}`);
+  return fresh(`runtime${effect.capability}${effect.args?.map((type) => type.kind === "name" ? type.name : "").join("") ?? ""}`);
 };
 export const effectSet = (effects: readonly EffectReference[]): readonly EffectReference[] => [...new Map(effects.map((effect) => [runtimeKey(effect), effect])).values()];
 

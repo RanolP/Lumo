@@ -22,7 +22,7 @@ const ltirInterface = (program: Program): readonly InterfaceEntry[] => program.d
   .toSorted((left, right) => left.section.localeCompare(right.section) || left.name.localeCompare(right.name));
 
 // The runtime implements these caps on every target; the build supplies any other cap main requires.
-const runtimeProvided: ReadonlySet<string> = new Set(["Add", "Trap", "Console", "Loop"]);
+const runtimeProvided: ReadonlySet<string> = new Set(["Add", "Compare", "Trap", "Console", "Loop"]);
 
 // The caps main requires that code outside the program implements: main's effects, less the caps the runtime provides.
 const externCapabilities = (program: Program): readonly string[] => {

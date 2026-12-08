@@ -1,5 +1,5 @@
 import type { EffectReference, Pattern } from "#src/syntax.ts";
-import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration } from "#src/typing/typed.ts";
+import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { checkTargetLiteral, integerRanges, targetInteger, targetIntegerRange } from "#src/types/integers.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
@@ -62,6 +62,23 @@ const clauseAdapter = (entry: TypedBundleEntry, { required, clause, names }: Cla
   return `((${operation}) => (${performer}, ...${operands}) => ${operation}(() => ({${sources.join(", ")}}), ...${operands}))(${clause})`;
 };
 
+// The tags of the Ordering that Compare returns, in discriminant order: less, equal and greater.
+const orderingTags = (program: TypedProgram): readonly string[] => {
+  const compare = program.declarations.find((declaration) => declaration.kind === "capabilityDeclaration" && declaration.name === "Compare");
+  const operation = compare?.kind === "capabilityDeclaration" ? compare.entries[0]?.type : undefined;
+  const result = operation?.kind === "function" && operation.result.kind === "return" ? operation.result.value : undefined;
+  const ordering = program.declarations.find((declaration) => declaration.kind === "typeDeclaration" && result?.kind === "name" && declaration.name === result.name);
+  const items = ordering?.kind === "typeDeclaration" && ordering.body.kind === "union" ? ordering.body.items : [];
+  const tags = items.flatMap((item) => item.kind === "tag" ? [item.value] : []);
+  return tags.toSorted((left, right) => Number(left.split("=").at(-1)) - Number(right.split("=").at(-1)));
+};
+const integerKey = (effect: EffectReference, capability: string, pointerWidth: PointerWidth): readonly (readonly [string, string, string])[] => {
+  const type = effect.args?.[0];
+  const range = type?.kind === "name" ? targetIntegerRange(type.name, pointerWidth) : undefined;
+  return effect.capability === capability && range !== undefined ? [[capabilityKey(new Map(), effect), String(range[0]), String(range[1])]] : [];
+};
+
+
 export { capabilityNames, clauseAdapter, clauseFunction, functionSignature, handlerCatch, patternCondition, performedEvidence };
 export type { AbortCatch };
 
@@ -71,14 +88,12 @@ export const integerLiteral = (node: Extract<TypedComput, { readonly kind: "retu
   return targetInteger(node.type.name, pointerWidth).endsWith("64") ? `${node.value.value}n` : node.value.value;
 };
 
-export const integerEntry = (main: TypedFunctionDeclaration | undefined, emitted: string, { entry, pointerWidth }: { readonly entry: string; readonly pointerWidth: PointerWidth }): string => {
-  const instances = main?.effects.flatMap((effect): readonly (readonly [string, string, string])[] => {
-    const type = effect.args?.[0];
-    const range = type?.kind === "name" ? targetIntegerRange(type.name, pointerWidth) : undefined;
-    return effect.capability === "Add" && range !== undefined ? [[capabilityKey(new Map(), effect), String(range[0]), String(range[1])]] : [];
-  }) ?? [];
-  if (main === undefined || (instances.length === 0 && !main.effects.some((effect) => effect.capability === "Trap"))) { return ""; }
-  const runtimeKeys = new Set(["Trap", ...instances.map(([key]) => key)]);
+export const integerEntry = (program: TypedProgram, emitted: string, { entry, pointerWidth }: { readonly entry: string; readonly pointerWidth: PointerWidth }): string => {
+  const main = program.declarations.find((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration" && declaration.name === "main");
+  const instances = main?.effects.flatMap((effect) => integerKey(effect, "Add", pointerWidth)) ?? [];
+  const compared = main?.effects.flatMap((effect) => integerKey(effect, "Compare", pointerWidth).map(([key]) => key)) ?? [];
+  if (main === undefined || (instances.length === 0 && compared.length === 0 && !main.effects.some((effect) => effect.capability === "Trap"))) { return ""; }
+  const runtimeKeys = new Set(["Trap", ...compared, ...instances.map(([key]) => key)]);
   const named = main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `runtime[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()");
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}); return ${emitted}(() => ({ ...capabilities(), ...runtime }), ${[...named, "...args"].join(", ")}); };`;
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program) })}); return ${emitted}(() => ({ ...capabilities(), ...runtime }), ${[...named, "...args"].join(", ")}); };`;
 };

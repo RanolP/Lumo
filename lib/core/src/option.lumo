@@ -1,0 +1,2 @@
+// A value that may be missing, as Rust's Option.
+enum Option[T] { .none, .some(T) }
