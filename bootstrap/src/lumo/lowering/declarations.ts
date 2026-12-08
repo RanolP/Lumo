@@ -2,6 +2,7 @@ import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expressio
 import { CaptureAnalysis, containsBox, patternBindings } from "#src/lumo/lowering/captures.ts";
 import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Program, Type, Value } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
+import { capabilityDeclaration, operationEffect } from "#src/lumo/lowering/capabilities.ts";
 import { enumName, enumTag, isRecursive, lowerEnum, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { functionEffects, functionRequirements, importedCapabilities, importedEffects, requiresRuntimeDeclarations, runtimeCaptures, runtimeDeclarations, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
@@ -71,7 +72,7 @@ const BodyLowering = class {
     return { scope: { captures: new Map(outer.captures), typeNames, runtime, boxed: outer.boxed }, effects };
   }
   public function(source: FunctionSource, outer: CaptureScope): Extract<Comput, { readonly kind: "function" }> {
-    if (source.signature.effects.length > 0) { return fail(source.loc, "effect lowering is not yet supported"); }
+    if (source.signature.effects.some((effect) => effect.kind !== "capability")) { return fail(source.loc, "effect lowering is not yet supported"); }
     const runtime = this.functionRuntime(source, outer);
     const scope = { ...runtime.scope, captures: new Map(runtime.scope.captures) };
     const usedCaptures = new Set([...this.module.enums.map((definition) => enumName(definition)), ...scope.typeNames, ...[...outer.captures.values()].flat()]);
@@ -249,6 +250,7 @@ const BodyLowering = class {
     return { kind: "let", loc: first.loc, name, value, body: this.statements(statements.slice(1), block, { scope: local, slot }) };
   }
   private call(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Comput {
+    if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, capability: operationEffect(binding, loc).capability, tag: binding.name, arguments: args }) }); }
     const signature = expression.callee.type.kind === "box" ? expression.callee.type.type : expression.callee.type;
     if (signature.kind !== "function") { return fail(expression.loc, "call requires a function"); }
     const typeArguments = expression.typeArguments.map((type, index) => {
@@ -287,13 +289,12 @@ const BodyLowering = class {
     return this.value(expression, scope, { next: (value) => ({ kind: "return", loc: expression.loc, value }), slot });
   }
 };
-
 // Lowers an elaborated module to LMIR; options.imported has the LTIR effects of every function it may import, by LTIR name.
 export const lowerModule = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>> } = {}): Program => {
   const imported = importedEffects(module, options.imported);
   const effects = functionEffects(module, imported);
   const analysis = new CaptureAnalysis(module.functions);
   const typeNames = module.enums.flatMap((item) => [enumName(item), ...item.typeParameters.map((parameter) => parameter.name)]);
-  const declarations: Program["declarations"] = [ ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: enumName(definition), parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames }) } satisfies Program["declarations"][number])), ...module.functions.map((fn) => ({ ...new BodyLowering(module, moduleName, { analysis, effects, imported }).function(fn, { captures: new Map(), typeNames: [] }), kind: "functionDeclaration", name: fn.binding.name } satisfies Program["declarations"][number]))];
+  const declarations: Program["declarations"] = [ ...module.capabilities.map((definition) => capabilityDeclaration(definition)), ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: enumName(definition), parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames }) } satisfies Program["declarations"][number])), ...module.functions.map((fn) => ({ ...new BodyLowering(module, moduleName, { analysis, effects, imported }).function(fn, { captures: new Map(), typeNames: [] }), kind: "functionDeclaration", name: fn.binding.name } satisfies Program["declarations"][number]))];
   return { declarations: requiresRuntimeDeclarations(declarations) ? [...runtimeDeclarations(module.loc), ...declarations] : declarations };
 };

@@ -12,7 +12,7 @@ const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Ty
     case "enum": { return { ...type, arguments: type.arguments.map((argument) => mapTypeParameters(argument, replace)) }; }
     case "function": { return { ...type, parameters: type.parameters.map((parameter) => mapTypeParameters(parameter, replace)), effects: type.effects.map((effect) => mapTypeParameters(effect, replace)), result: mapTypeParameters(type.result, replace) }; }
     case "box": { return { kind: "box", type: computationType(mapTypeParameters(type.type, replace)) }; }
-    case "integer": case "unit": { return type; }
+    case "integer": case "unit": case "capability": { return type; }
     default: { const exhaustive: never = type; return exhaustive; }
   }
 };
@@ -37,6 +37,14 @@ export interface EnumDefinition {
   readonly typeParameters: readonly TypeParameter[];
   readonly variants: readonly VariantDefinition[];
 }
+// A cap declared in Lumo. No Lumo handler exists yet, so code the build supplies for each target implements it.
+export interface CapabilityDefinition {
+  readonly name: string;
+  // Its LTIR name; defaults to the name.
+  readonly global?: string;
+  readonly loc: Loc;
+  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType }[];
+}
 export interface VariantDefinition {
   readonly name: string;
   readonly loc: Loc;
@@ -45,7 +53,9 @@ export interface VariantDefinition {
 }
 export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | { readonly kind: "unit" } | TypeParameter
   | { readonly kind: "enum"; readonly definition: EnumDefinition; readonly arguments: readonly Type[] }
-  | FunctionType | { readonly kind: "box"; readonly type: FunctionType };
+  | FunctionType | { readonly kind: "box"; readonly type: FunctionType }
+  // A cap, which appears only as an unnamed effect: `{Clock}`.
+  | { readonly kind: "capability"; readonly definition: CapabilityDefinition };
 
 export const modeOf = (type: Type): Mode => type.kind === "function" ? "computation" : "value";
 export const integerType = (name: string): IntegerType | undefined => {
@@ -59,6 +69,7 @@ export const typeName = (type: Type): string => {
     case "tuple": { return `(${type.elements.map(typeName).join(", ")}${type.elements.length === 1 ? "," : ""})`; }
     case "enum": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
     case "box": { return `box ${typeName(type.type)}`; }
+    case "capability": { return type.definition.name; }
     case "function": { return `fn(${type.parameters.map(typeName).join(", ")}) -> ${typeName(type.result)}`; }
     default: { const exhaustive: never = type; return exhaustive; }
   }
@@ -160,6 +171,7 @@ export const TypeInference = class {
       case "integer": { return actual.kind === "integer" && expected.name === actual.name; }
       case "enum": { return actual.kind === "enum" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
       case "box": { return actual.kind === "box" && this.equal(expected.type, actual.type); }
+      case "capability": { return actual.kind === "capability" && expected.definition === actual.definition; }
       case "parameter": case "function": { return expected === actual; }
       default: { const exhaustive: never = expected; return exhaustive; }
     }
@@ -172,7 +184,7 @@ export const TypeInference = class {
       case "enum": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
       case "box": { return this.occurs(parameter, resolved.type); }
       case "function": { return [...resolved.parameters, ...resolved.effects, resolved.result].some((part) => this.occurs(parameter, part)); }
-      case "integer": case "unit": { return false; }
+      case "integer": case "unit": case "capability": { return false; }
       default: { const exhaustive: never = resolved; return exhaustive; }
     }
   }

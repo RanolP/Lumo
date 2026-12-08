@@ -21,4 +21,14 @@ const ltirInterface = (program: Program): readonly InterfaceEntry[] => program.d
   .map((declaration): InterfaceEntry => ({ name: declaration.name, section: sectionOf(declaration.kind), text: printHeader(declaration) }))
   .toSorted((left, right) => left.section.localeCompare(right.section) || left.name.localeCompare(right.name));
 
-export { type InterfaceEntry, ltirInterface };
+// The runtime implements these caps on every target; the build supplies any other cap main requires.
+const runtimeProvided: ReadonlySet<string> = new Set(["Add", "Trap", "Console", "Loop"]);
+
+// The caps main requires that code outside the program implements: main's effects, less the caps the runtime provides.
+const externCapabilities = (program: Program): readonly string[] => {
+  const main = program.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "main");
+  const effects = main?.kind === "functionDeclaration" ? main.effects : [];
+  return [...new Set(effects.map((effect) => effect.capability))].filter((name) => !runtimeProvided.has(name)).toSorted();
+};
+
+export { type InterfaceEntry, externCapabilities, ltirInterface, runtimeProvided };

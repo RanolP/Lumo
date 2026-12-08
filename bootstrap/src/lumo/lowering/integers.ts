@@ -4,6 +4,7 @@ import { fail, unreachable } from "#src/diagnostic.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { containsBox } from "#src/lumo/lowering/captures.ts";
 import { describeCapability } from "#src/types/describe.ts";
+import { operationEffect } from "#src/lumo/lowering/capabilities.ts";
 import { runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
@@ -43,6 +44,7 @@ const children = (expression: Expression): readonly Expression[] => {
 
 const calleeEffects = (callee: Expression, effects: Requirements): readonly EffectReference[] => {
   if (callee.kind === "reference" && callee.binding.kind === "function") { return effects.get(callee.binding) ?? []; }
+  if (callee.kind === "reference" && callee.binding.kind === "operation") { return [operationEffect(callee.binding, callee.loc)]; }
   if (callee.kind === "closure") { return []; }
   return callee.type.kind === "box" ? [] : runtimeEffects(callee.loc);
 };

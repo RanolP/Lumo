@@ -13,11 +13,9 @@ export const DeclarationParser = class {
   public constructor(cursor: Cursor) { this.cursor = cursor; this.types = new TypeParser(cursor); }
 
   public declaration(): Declaration {
-    if (this.cursor.at("type")) { return this.alias(); }
-    if (this.cursor.at("fn")) { return this.fn(); }
-    if (this.cursor.at("enum")) { return this.enum(); }
-    if (this.cursor.at("import")) { return this.import(); }
-    return this.cursor.fail("expected a declaration");
+    const parsers: Readonly<Record<"type" | "fn" | "enum" | "cap" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), cap: () => this.cap(), import: () => this.import() };
+    const keyword = (["type", "fn", "enum", "cap", "import"] as const).find((candidate) => this.cursor.at(candidate));
+    return keyword === undefined ? this.cursor.fail("expected a declaration") : parsers[keyword]();
   }
 
   private alias(): Declaration {
@@ -48,6 +46,19 @@ export const DeclarationParser = class {
       return { name: variant, fields: this.variantFields(start), loc: start };
     });
     return { kind: "enumDeclaration", name, typeParameters, variants, loc };
+  }
+
+  // `cap Name { fn op(params): Result, ... }`: each operation is a fn signature without a body.
+  private cap(): Declaration {
+    const { loc } = this.cursor.expect("cap");
+    const name = this.cursor.identifier().text;
+    this.cursor.expect("{");
+    const operations = this.cursor.list("}", () => {
+      const start = this.cursor.expect("fn").loc;
+      const operation = this.cursor.identifier().text;
+      return { name: operation, ...this.types.signature(start, "declaration") };
+    });
+    return { kind: "capDeclaration", name, operations, loc };
   }
 
   private import(): Declaration {

@@ -29,6 +29,7 @@ export type Declaration =
   | (Node & { readonly kind: "aliasDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly type: Type })
   | (Signature & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression })
   | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[] })
+  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly operations: readonly (Signature & { readonly name: string })[] })
   | (Node & { readonly kind: "importDeclaration"; readonly path: readonly string[]; readonly alias: string | undefined });
 export interface Module extends Node { readonly kind: "module"; readonly declarations: readonly Declaration[] }
 export type StringPart = Extract<LexStringPart, { readonly kind: "literal" }>

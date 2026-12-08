@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `type`, `let`, `match`, `import`, `box`, `as`. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `cap`, `type`, `let`, `match`, `import`, `box`, `as`. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / 줄바꿈: 순차 실행은 `;`로 구분한다. 줄바꿈은 공백이다.
 
@@ -200,6 +200,18 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   미정: 이름 있는 effect 매개변수에 넘길 수 있는 인자. State를 effect로 구현할 때 함께 정한다.
 
   이름 없는 effect는 선언과 fn 타입의 `{Effects}`에 적는다: `{Log}`.
+
+/ cap 선언: cap은 #raw("cap Name { fn op(params): Return, ... }")로 선언한다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
+
+  operation은 `Cap.op(args)`로 수행한다: `Clock.now()`. import한 모듈의 cap은 `util.Clock.now()`로 쓰고, effect로는 `{util.Clock}`로 적는다.
+
+  operation을 수행하는 fn은 그 cap을 `{Effects}`에 적는다: #raw("fn wait{Clock}(ms: u32) = Clock.sleep(ms)"). 그 fn을 부르는 fn도 같다. operation은 값이 아니다: `let f = Clock.now`는 오류다.
+
+  lowering은 cap 선언을 같은 이름의 LMIR cap으로, operation 수행을 `perform`으로 보낸다. operation의 LMIR 타입은 `fn`이다. 프로그램 밖의 코드가 낸 abort는 Lumo handler가 받을 수 없으므로 operation은 abort하지 않는다.
+
+/ 외부 구현: foreign 코드를 따로 선언하는 문법은 두지 않는다. 프로그램 밖의 코드는 cap을 구현한다. `main`이 요구하는 cap 가운데 runtime이 주지 않는 것은 build가 타겟마다 진입점에 넣는다. 어떤 코드가 구현하는지는 build config가 타겟마다 정한다. 선택한 타겟에 구현이 없으면 build는 실패한다.
+
+  미정: operation의 타입 매개변수와 effect, Lumo 안에서 cap을 구현하는 handler 문법, 프로그램 밖과 주고받을 수 있는 값의 표현. bootstrap은 정수와 `()`만 넘긴다.
 
 / 클로저: 클로저는 fn 선언에서 이름을 뺀 식이다: `fn[TyParams]{Effects}(params): Return = e`. 예: `map(xs, fn(x: i32): i32 = x + 1)`. 지역 fn은 `let f = fn(x: i32): i32 = e;`로 쓴다. 타입을 빼는 축약은 이를 허용하는 추론과 함께 나중에 둔다.
 

@@ -1,5 +1,5 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Statement } from "#src/lumo/typing/elaborated.ts";
-import type { EnumDefinition, FunctionType, IntegerType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, IntegerType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
 import { Environment, bindParameters } from "#src/lumo/typing/environment.ts";
 import type { FunctionHeader, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
@@ -39,6 +39,11 @@ const variantFor = (source: Dotted, context: Context): { readonly definition: En
   if (variant === undefined) { return fail(source.loc, `unknown variant ${definition.name}.${source.member}; type-associated functions are not yet specified`); }
   return { definition, variant };
 };
+// The cap an operation names: `Clock` in this module, or `util.Clock` in an imported one.
+const capabilityOf = (receiver: SourceExpression, environment: Scope): CapabilityDefinition | undefined => {
+  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.capabilities.get(receiver.name) : undefined; }
+  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.capabilities.get(receiver.member) : undefined;
+};
 // Every function of the modules a module imports, by the binding the module refers to it with.
 const importedFunctions = (root: Scope): readonly Binding[] => {
   const bindings: Binding[] = [];
@@ -64,7 +69,7 @@ const Elaborator = class {
     for (const requirement of this.effectRequirements) { this.requireEffects(requirement.required, requirement.allowed, requirement.loc); }
     const finished = functions.map((fn) => this.finishFunction(fn));
     const imported = importedFunctions(root).map((binding) => this.tree.binding(binding));
-    return { kind: "module", loc: source.loc, enums: environment.enums, functions: finished, imported, scope: root };
+    return { kind: "module", loc: source.loc, enums: environment.enums, capabilities: environment.capabilities, functions: finished, imported, scope: root };
   }
   private function(header: FunctionHeader): ElaboratedFunction {
     const parameters = bindParameters(header.source, header.signature, header.environment);
@@ -89,8 +94,8 @@ const Elaborator = class {
       closure: (node) => this.closure(node, context),
       add: (node) => this.add(node, context, expected),
       call: (node) => this.call(node, context, expected),
-      dottedAccess: (node) => this.dotted(node, context, expected),
-      dottedCall: (node) => this.dotted(node, context, expected),
+      dottedAccess: (node) => this.member(node, context, expected),
+      dottedCall: (node) => this.member(node, context, expected),
       recordConstruction: (node) => this.construction(node, context, expected),
       real: (node) => this.leaf(node, context),
       string: (node) => this.leaf(node, context),
@@ -186,6 +191,10 @@ const Elaborator = class {
     this.inference.requireInteger(type, source.loc);
     return { ...this.node(source.loc, type), kind: "add", left, right };
   }
+  private member(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
+    const capability = capabilityOf(source.receiver, context.environment);
+    return capability === undefined ? this.dotted(source, context, expected) : this.perform(source, capability, { context, expected });
+  }
   // `util.f` and `util.f(x)` name a function of an imported module; any other dotted form constructs an enum variant.
   private dotted(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
     const module = source.receiver.kind === "identifier" ? context.environment.imported(source.receiver.name) : undefined;
@@ -194,6 +203,14 @@ const Elaborator = class {
     if (binding === undefined) { return fail(source.loc, module.enums.has(source.member) ? `${source.member} is a type; name one of its variants` : `unknown function ${source.member} in the imported module`); }
     const callee: Expression = { ...this.node(source.loc, binding.type), kind: "reference", binding };
     return source.kind === "dottedCall" ? this.apply(callee, source.arguments, { loc: source.loc, context, expected }) : callee;
+  }
+  // `Clock.now(x)` performs an operation; its binding requires the cap, so the call checks the enclosing effects.
+  private perform(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, capability: CapabilityDefinition, { context, expected }: { readonly context: Context; readonly expected: Type | undefined }): Expression {
+    const operation = capability.operations.find((candidate) => candidate.name === source.member);
+    if (operation === undefined) { return fail(source.loc, `unknown operation ${capability.name}.${source.member}`); }
+    if (source.kind === "dottedAccess") { return fail(source.loc, `operation ${capability.name}.${source.member} is performed by calling it`); }
+    const binding: Binding = { kind: "operation", name: operation.name, type: operation.signature, loc: operation.loc, capability };
+    return this.apply({ ...this.node(source.loc, operation.signature), kind: "reference", binding }, source.arguments, { loc: source.loc, context, expected });
   }
   private call(source: Extract<SourceExpression, { readonly kind: "call" }>, context: Context, expected: Type | undefined): Expression {
     return this.apply(this.expression(source.callee, context), source.arguments, { loc: source.loc, context, expected });

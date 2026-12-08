@@ -127,6 +127,6 @@ const linkLumo = (modules: readonly ModuleSource[], root: string, options: Integ
   return finishLmir(linker.program());
 };
 
-export { linkLumo };
+export { globalName, linkLumo };
 export { ModuleError } from "#src/module-error.ts";
 export type { ModuleSource };

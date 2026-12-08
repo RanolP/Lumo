@@ -1,5 +1,5 @@
+import type { CapabilityDefinition, EnumDefinition, FunctionType, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
-import type { EnumDefinition, FunctionType, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import { fail, integerType, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -30,8 +30,20 @@ interface EnumHeader {
   readonly addVariant: (variant: VariantDefinition) => void;
 }
 
+interface CapHeader {
+  readonly source: Extract<Declaration, { readonly kind: "capDeclaration" }>;
+  readonly definition: CapabilityDefinition;
+  readonly addOperation: (operation: CapabilityDefinition["operations"][number]) => void;
+}
+// `util.Clock` names a cap of an imported module.
+const capabilityProjection = (source: SyntaxType, environment: Readonly<{ readonly imported: (name: string) => { readonly capabilities: ReadonlyMap<string, CapabilityDefinition> } | undefined }>): CapabilityDefinition | undefined => {
+  if (source.kind !== "projectionType" || source.base.kind !== "nameType" || source.base.arguments.length > 0 || source.arguments.length > 0) { return undefined; }
+  return environment.imported(source.base.name)?.capabilities.get(source.member);
+};
+
 export const Environment = class EnvironmentScope {
   public readonly enums: Readonly<Map<string, EnumDefinition>>;
+  public readonly capabilities: Readonly<Map<string, CapabilityDefinition>>;
   public readonly functions: Readonly<Map<string, Binding>>;
   public readonly types: Readonly<Map<string, TypeParameter>> = new Map();
   public readonly aliases: Readonly<Map<string, { readonly source: Extract<Declaration, { readonly kind: "aliasDeclaration" }>; readonly environment: Scope; readonly parameters: readonly TypeParameter[] }>>;
@@ -51,6 +63,7 @@ export const Environment = class EnvironmentScope {
     this.resolvedAliases = parent?.resolvedAliases ?? new Map();
     this.expanding = parent?.expanding ?? new Set();
     this.enums = parent?.enums ?? new Map<string, EnumDefinition>();
+    this.capabilities = parent?.capabilities ?? new Map<string, CapabilityDefinition>();
     this.functions = parent?.functions ?? new Map<string, Binding>();
   }
   public local(name: string): Binding | undefined { return this.locals.get(name) ?? this.parent?.local(name) ?? this.functions.get(name); }
@@ -145,10 +158,38 @@ export const Environment = class EnvironmentScope {
     const typeParameters = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
     parameterNames(source);
     const parameters = source.parameters.map((parameter) => this.resolveType(parameter.type, environment));
-    const effects = source.effects.map((effect) => this.resolveType(effect, environment));
+    const effects = source.effects.map((effect) => this.resolveEffect(effect, environment));
     const result = this.resolveType(source.result, environment);
     if (result.kind === "function") { fail(source.result.loc, "returning a computation requires box"); }
     return { kind: "function", typeParameters, parameters, effects, result };
+  }
+  // An effect names a cap, `{Clock}` or `{util.Clock}`; any other effect is read as a type, which lowering rejects.
+  private resolveEffect(source: SyntaxType, environment: Scope): Type {
+    const definition = source.kind === "nameType" && source.arguments.length === 0 && environment.typeParameter(source.name) === undefined ? this.capabilities.get(source.name) : capabilityProjection(source, environment);
+    return definition === undefined ? this.resolveType(source, environment) : { kind: "capability", definition };
+  }
+  // Every cap is named before any operation's signature is resolved, so operations may mention each other's caps' types.
+  private caps(declarations: readonly Declaration[]): readonly CapabilityDefinition[] {
+    const headers = declarations.filter((declaration) => declaration.kind === "capDeclaration").map((source) => this.capHeader(source));
+    for (const header of headers) { this.completeCap(header); }
+    return headers.map((header) => header.definition);
+  }
+  private capHeader(source: CapHeader["source"]): CapHeader {
+    const operations: CapabilityDefinition["operations"][number][] = [];
+    const global = this.options.naming?.global(source.name);
+    const definition: CapabilityDefinition = { name: source.name, loc: source.loc, operations, ...global === undefined ? {} : { global } };
+    this.capabilities.set(source.name, definition);
+    return { source, definition, addOperation: (operation): void => { operations.push(operation); } };
+  }
+  // An operation requires its own cap, so performing it needs the cap in the enclosing function's effects.
+  private completeCap({ source, definition, addOperation }: CapHeader): void {
+    const names = new Set<string>();
+    for (const operation of source.operations) {
+      uniqueName(names, operation, "operation");
+      if (operation.typeParameters.length > 0 || operation.effects.length > 0) { fail(operation.loc, "operations with type parameters or effects are not yet supported"); }
+      const signature = this.resolveSignature(operation, new Environment(this));
+      addOperation({ name: operation.name, loc: operation.loc, signature: { ...signature, effects: [{ kind: "capability", definition }] } });
+    }
   }
   private fieldsOf(source: VariantFields, environment: Scope): VariantDefinition["fields"] {
     switch (source.kind) {
@@ -197,7 +238,7 @@ export const Environment = class EnvironmentScope {
     this.imports.set(name, resolveImport(declaration.path.join("."), declaration.loc));
     return [];
   }
-  public module(module: Module): { readonly enums: readonly EnumDefinition[]; readonly functions: readonly FunctionHeader[] } {
+  public module(module: Module): { readonly enums: readonly EnumDefinition[]; readonly capabilities: readonly CapabilityDefinition[]; readonly functions: readonly FunctionHeader[] } {
     const names = new Set<string>();
     const declarations = module.declarations.flatMap((declaration) => {
       if (declaration.kind === "importDeclaration") { return this.bindImport(declaration, names); }
@@ -209,7 +250,7 @@ export const Environment = class EnvironmentScope {
     for (const source of declarations.filter((declaration) => declaration.kind === "aliasDeclaration")) { this.aliasHeader(source); }
     for (const name of this.aliases.keys()) { this.aliasType(name); }
     for (const header of enums) { this.completeEnum(header); }
-    return { enums: enums.map((header) => header.definition), functions: declarations.filter((declaration) => declaration.kind === "functionDeclaration").map((source) => this.functionHeader(source, this)) };
+    return { enums: enums.map((header) => header.definition), capabilities: this.caps(declarations), functions: declarations.filter((declaration) => declaration.kind === "functionDeclaration").map((source) => this.functionHeader(source, this)) };
   }
 };
 export type Scope = Readonly<InstanceType<typeof Environment>>;

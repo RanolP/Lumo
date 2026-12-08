@@ -1,10 +1,12 @@
-import type { EnumDefinition, FunctionType, Mode, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, Mode, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
 
 export interface Binding {
-  readonly kind: "function" | "parameter" | "local" | "pattern";
+  readonly kind: "function" | "parameter" | "local" | "pattern" | "operation";
+  // An operation's binding is named by the operation and carries its cap; calling it performs the operation.
+  readonly capability?: CapabilityDefinition;
   readonly name: string;
   readonly type: Type;
   readonly loc: Loc;
@@ -46,6 +48,7 @@ export interface ElaboratedModule {
   readonly kind: "module";
   readonly loc: Loc;
   readonly enums: readonly EnumDefinition[];
+  readonly capabilities: readonly CapabilityDefinition[];
   readonly functions: readonly ElaboratedFunction[];
   // The function bindings of imported modules, whose names are their LTIR names.
   readonly imported: readonly Binding[];
