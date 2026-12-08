@@ -143,8 +143,8 @@ await test("a path dependency's git dependencies resolve once into vesta.lock, s
     await vesta("build");
     assert.equal(await output(), "42");
     const lock = await readFile(path.join(directory, "vesta.lock"), "utf8");
-    assert.match(lock, /\[\[package\]\]\nname = "app"\nresolution = "path:\."\ndependencies = \["mathx@path:deps\/mathx"\]/u);
-    assert.match(lock, /name = "clock"\nresolution = "git:file:\/\/.*#commit=[\da-f]{40}"\ndescriptors = \["git:file:\/\/.*#branch=main"\]\nchecksum = "[\da-f]{64}"/u);
+    assert.match(lock, /\[\[package\]\]\nname = "app"\nresolution = "path:\."\ndependencies = \["mathx"\]/u);
+    assert.match(lock, /name = "clock"\nresolution = "git:file:\/\/.*#commit=[\da-f]{40}"\ndescriptors = \["git:file:\/\/.*#branch=main"\]\nchecksum = "tree1\/[\da-f]{64}"/u);
     await write("deps/clock/native/clock.mjs", "export const now = () => 31;\n");
     await git(clock, "commit", "-qam", "two");
     assert.deepEqual(ran(await vesta("build")), []);
@@ -161,6 +161,19 @@ await test("a path dependency's git dependencies resolve once into vesta.lock, s
     await write("src/main.lumo", "import mathx\nimport clock\nfn main{clock.Clock}(): i32 = clock.read()\n");
     await vesta("build");
     assert.equal((await readFile(path.join(directory, "vesta.lock"), "utf8")).match(/name = "clock"/gu)?.length, 2);
+    // A key other than the package's name needs package = "…", as in Cargo.
+    const renamed = `${manifest}early = { git = ${JSON.stringify(`file://${clock}`)}, rev = ${JSON.stringify(lock.match(/commit=([\da-f]{40})/u)?.[1])}`;
+    await write("vesta.toml", `${renamed} }\n`);
+    await assert.rejects(vesta("build"), /dependency early is package clock .*write package = "clock" to import it as early/u);
+    await write("vesta.toml", `${renamed}, package = "clock" }\n`);
+    await write("src/main.lumo", "import early\nfn main{early.Clock}(): i32 = early.read()\n");
+    await vesta("build");
+    // A lockfile with merge conflicts keeps both sides' pins and is written back without them, as Yarn does.
+    const clean = await readFile(path.join(directory, "vesta.lock"), "utf8");
+    await writeFile(path.join(directory, "vesta.lock"), clean.replace("[[package]]\nname = \"mathx\"", "<<<<<<< ours\n[[package]]\nname = \"mathx\"").concat("=======\n[[package]]\nname = \"gone\"\n>>>>>>> theirs\n"));
+    await assert.rejects(vesta("build", "--locked"), /does not match/u);
+    await vesta("build");
+    assert.equal(await readFile(path.join(directory, "vesta.lock"), "utf8"), clean);
   } finally {
     await done();
   }

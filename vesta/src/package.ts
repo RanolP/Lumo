@@ -9,7 +9,8 @@ interface Extern { readonly key: string; readonly module: string; readonly capab
 // Where a dependency comes from, as in Cargo: a path, a git repository at a rev, tag or branch, or both. With both, the path
 // is used when the depending package is a local checkout, and git when it was itself fetched from git.
 interface GitRef { readonly kind: "rev" | "tag" | "branch"; readonly value: string }
-interface Dependency { readonly name: string; readonly path: string | undefined; readonly git: string | undefined; readonly ref: GitRef | undefined }
+// `name` is the key the dependent imports it by; `package` is the package's own name when it differs, as in Cargo.
+interface Dependency { readonly name: string; readonly package: string | undefined; readonly path: string | undefined; readonly git: string | undefined; readonly ref: GitRef | undefined }
 interface Manifest { readonly name: string; readonly targets: readonly string[]; readonly externs: readonly Extern[]; readonly dependencies: readonly Dependency[] }
 // A module is every .lumo file under one #-folder, outside any #-folder nested deeper (lumo.typ, 모듈).
 interface Module { readonly name: string; readonly files: readonly string[]; readonly imports: readonly string[] }
@@ -87,7 +88,7 @@ const readExterns = (values: ReadonlyMap<string, Value>, packageName: string, fi
   return [...externs.values()];
 };
 
-const dependencyFields: ReadonlySet<string> = new Set(["path", "git", "github", "rev", "tag", "branch"]);
+const dependencyFields: ReadonlySet<string> = new Set(["path", "git", "github", "rev", "tag", "branch", "package"]);
 const refKinds = ["rev", "tag", "branch"] as const;
 
 const dependencyOf = (name: string, fields: ReadonlyMap<string, string>, file: string): Dependency => {
@@ -100,7 +101,7 @@ const dependencyOf = (name: string, fields: ReadonlyMap<string, string>, file: s
   if (refs.length > 0 && git === undefined) {throw new Error(`${where}: rev, tag and branch need git`);}
   if (git === undefined && !fields.has("path")) {throw new Error(`${where} needs path or git`);}
   const [kind] = refs;
-  return { name, path: fields.get("path"), git, ref: kind === undefined ? undefined : { kind, value: fields.get(kind) ?? "" } };
+  return { name, package: fields.get("package"), path: fields.get("path"), git, ref: kind === undefined ? undefined : { kind, value: fields.get(kind) ?? "" } };
 };
 
 // [dependencies] holds `name = { path = "../name" }`, `name = { git = "https://…", tag = "v1" }`, or both. A plain string is a
@@ -112,7 +113,7 @@ const readDependencies = (values: ReadonlyMap<string, Value>, file: string): rea
     const match = /^dependencies\.([a-z][\w-]*)\.([\w-]+)$/u.exec(key);
     if (match === null) {throw new Error(`${file}: ${key}: write a dependency as name = { path = "../name" } or { git = "https://…" }; registry versions are not supported yet`);}
     const [, name = "", field = ""] = match;
-    if (!dependencyFields.has(field) || typeof value !== "string") {throw new Error(`${file}: dependency ${name}: ${field} is not one of path, git, github, rev, tag or branch with a string value`);}
+    if (!dependencyFields.has(field) || typeof value !== "string") {throw new Error(`${file}: dependency ${name}: ${field} is not one of path, git, github, rev, tag, branch or package with a string value`);}
     if (name === "src") {throw new Error(`${file}: a dependency cannot be named src`);}
     fields.set(name, new Map([...fields.get(name) ?? [], [field, value]]));
   }
