@@ -228,10 +228,12 @@ await test("an inner function effect does not capture the outer capability", () 
   assert.doesNotThrow(() => { checked(source); });
 });
 
-// Regression: a handler of a block could not use a cap bound by a later handler, though the bindings of one block are mutually recursive.
-await test("a handler clause sees the caps a later handler of the same block binds", () => {
-  const source = "cap A { `a`: fn () -> return String } cap B { `b`: fn () -> return String } fn main (): return String := with { {x: A} = handler[String] { A { `a`: fn {y: B} (): return String := perform y`b`() } }, {y: B} = handler[String] { B { `b`: fn(): return String := return `b` } } } in perform x`a`()";
-  assert.doesNotThrow(() => { checked(source); });
+// A handler expression of a block sees only the caps of the bindings written before it (ltir.typ :300).
+const twoHandlers = (entries: string): string => `cap A { \`a\`: fn () -> return String } cap B { \`b\`: fn () -> return String } fn main (): return String := with { ${entries} } in perform x\`a\`()`;
+await test("a handler clause sees the caps of earlier handlers of its block, not later ones", () => {
+  const [first, second] = ["{x: A} = handler[String] { A { `a`: fn {y: B} (): return String := perform y`b`() } }", "{y: B} = handler[String] { B { `b`: fn(): return String := return `b` } }"];
+  assert.doesNotThrow(() => { checked(twoHandlers(`${second}, ${first}`)); });
+  assert.throws(() => { checked(twoHandlers(`${first}, ${second}`)); }, /'y'/u);
 });
 
 // Regression: a clause is a function, and a jump never crosses a function boundary, so a join of the block is not visible from its handler clauses.

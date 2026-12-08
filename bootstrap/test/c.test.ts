@@ -201,9 +201,9 @@ await test("a tail call's arguments outlive the caller's frame", { skip: unlessZ
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
 
-// Regression: a clause could not use the cap of another handler of its block, because the handlers installed one at a time and each took its required evidence at install, so a later handler's evidence did not exist yet.
-// A clause of the first handler performs the second's cap, and a clause of the third performs the first's; the required slots borrow, so the block must still release every object.
-await test("handlers of one block use each other's caps on both targets", { skip: unlessZig("C backend mutual handler test") }, async () => {
+// Regression: a clause could not use the cap of another handler of its block, because each handler took its required evidence at install.
+// A clause of the second handler performs the first's cap, and a clause of the third performs the second's; the required slots borrow, so the block must still release every object.
+await test("handlers of one block use the caps of earlier handlers on both targets", { skip: unlessZig("C backend mutual handler test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "with-handlers-mutual.ltir");
   const [typescript, compiled] = [await run("ts", file), await run("c", file)];
   assert.equal(typescript.stdout, "hi\n");
@@ -230,11 +230,11 @@ const genericCaps: readonly (readonly [string, string])[] = [
   ["generic-polyrec-two-fns", "g base\n"],
   // Regression: a clause's named requirement passed as a named cap argument crashed both emitters, since it is evidence, not a variable.
   ["clause-requirement-as-cap-argument", "hi\n"],
-  // Regression: a clause performing the variable of a LATER handler of its block checked but read an undefined bundle at run time, since the clause saw only the handlers installed before it; the same when that later handler comes from a factory call, whose caps no literal lists.
+  // Guard: a clause performs the variable of an earlier handler of its block, also when that handler comes from a factory call, whose caps no literal lists.
   // Regression: `relay(): handler[String] for B, A := original()` listed its caps in another order than the bundle it returns, so destructuring it handed `a` the bundle of B.
   ["handler-relay-reordered", "from A\n"],
-  ["with-later-sibling-perform", "from B\n"],
-  ["with-later-sibling-factory", "from B\n"],
+  ["with-earlier-sibling-perform", "from B\n"],
+  ["with-earlier-sibling-factory", "from B\n"],
   // Regression: an abort raised while a later entry of a with installed, caught by that same with, escaped it and leaked the entries installed before (JS ran the installation outside the try; C jumped to the enclosing label).
   ["with-abort-while-installing", "stopped\n"],
   // Guard: an operation without Abort has a clause that performs a non-aborting cap, as an allocator's free does.
@@ -258,8 +258,8 @@ const genericCaps: readonly (readonly [string, string])[] = [
   ["thunk-in-clause-captures-requirement", "inclause\nr\n"],
   ["thunk-forced-inside-thunk", "direct\n"],
   ["thunk-hands-requirement-to-call", "viacall\n"],
-  ["thunk-in-clause-uses-later-sibling", "from B\n"],
-  ["thunk-in-clause-sibling-requirement", "from B\n"],
+  ["thunk-in-clause-uses-earlier-sibling", "from B\n"],
+  ["thunk-in-clause-earlier-sibling-requirement", "from B\n"],
 ];
 await Promise.all(genericCaps.map(async ([fixture, expected]) => { await test(`generic cap argument fixture ${fixture} runs the same on both targets`, { skip: unlessZig("C backend generic cap argument test") }, async () => {
     const file = path.resolve(root, "test", "fixtures", `${fixture}.ltir`);

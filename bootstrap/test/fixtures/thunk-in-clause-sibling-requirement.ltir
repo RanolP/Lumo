@@ -1,4 +1,0 @@
-cap Console { `print`: fn (String) -> return () }
-cap A { `go`: fn () -> return String }
-cap B { `go`: fn () -> return String }
-fn main {Console} (): return () := let r = with { {a: A} = handler[String] { A { `go`: fn {b: B} (): return String := let k = return thunk perform b`go`() in force k } }, {b: B} = handler[String] { B { `go`: fn(): return String := return `from B` } } } in perform a`go`() in perform Console`print`(r)

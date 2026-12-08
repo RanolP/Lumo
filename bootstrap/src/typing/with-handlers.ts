@@ -2,7 +2,7 @@ import type { CapabilityInstance, Loc, Type, WithCapability, WithHandler } from 
 import type { Checker, Elaborated } from "#src/typing/elaboration.ts";
 import type { TypedWithCapability, TypedWithHandler } from "#src/typing/typed.ts";
 import { combineDemands, effectEvidence, requireEffects, resolve } from "#src/effects/demand.ts";
-import { handlerType, layered, predeclared, requireSharedResult, withSiblings } from "#src/typing/with-scope.ts";
+import { handlerType, requireSharedResult } from "#src/typing/with-scope.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { HandlerType } from "#src/typing/with-scope.ts";
@@ -62,23 +62,22 @@ interface Installed {
 
 interface InstalledHandler { readonly entry: TypedWithHandler; readonly handler: HandlerType; readonly context: CheckContext }
 
-const installHandler = (entry: WithHandler, scene: { readonly context: CheckContext; readonly visible: CheckContext }, checker: Checker): Elaborated<InstalledHandler> => {
-  const { context, visible } = scene;
-  const handlerTerm = checker.comput(withSiblings(entry, { visible, installed: context }), { context: visible, hint: undefined, tail: false });
-  const handler = handlerType(handlerTerm.term.type, { context: visible, environment: checker.environment }, entry.handler.loc);
-  const owed = requireEffects(handler.effects, visible, entry.handler.loc);
+// A handler expression is checked where only the handlers written before it are installed (spec :300).
+const installHandler = (entry: WithHandler, context: CheckContext, checker: Checker): Elaborated<InstalledHandler> => {
+  const handlerTerm = checker.comput(entry.handler, { context, hint: undefined, tail: false });
+  const handler = handlerType(handlerTerm.term.type, { context, environment: checker.environment }, entry.handler.loc);
+  const owed = requireEffects(handler.effects, context, entry.handler.loc);
   const installed = installedEvidence(entry, handler);
   const bound = bindCapabilities(entry.bindings, handler, { context, installed, declared: checker.environment.capabilities });
-  const typed: TypedWithHandler = { ...entry, bindings: bound.bindings, instances: installed, required: requiredEvidence(handler, visible, entry.handler.loc), handler: handlerTerm.term };
+  const typed: TypedWithHandler = { ...entry, bindings: bound.bindings, instances: installed, required: requiredEvidence(handler, context, entry.handler.loc), handler: handlerTerm.term };
   return { term: { entry: typed, handler, context: handledContext(context, { bound, installed }) }, demand: combineDemands([handlerTerm.demand, owed]) };
 };
 
 const installHandlers = (entries: readonly WithHandler[], context: CheckContext, checker: Checker): Installed => {
   const installs: Elaborated<InstalledHandler>[] = [];
-  const everyone = predeclared(entries, context, checker);
   let current = context;
   for (const entry of entries) {
-    const installed = installHandler(entry, { context: current, visible: layered(current, everyone) }, checker);
+    const installed = installHandler(entry, current, checker);
     requireSharedResult(installs[0]?.term.handler, installed.term.handler, { aliases: checker.environment.aliases, loc: entry.loc });
     current = installed.term.context;
     installs.push(installed);
