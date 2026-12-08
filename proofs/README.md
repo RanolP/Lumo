@@ -71,7 +71,7 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 - `lvlName_inj`, `scope_sub_antisymm`: scope 이름이 서로 다르면 mode도 서로 다르다. 그러므로 실제 scope 위에서 `Sub`는 반대칭이다.
 - `outer_scope_sub_inner`: 바깥 scope의 mode가 안쪽 scope의 mode 아래에 있다.
 - `setLvl_append`, `setLvl_le_iff`, `Loc.ofSet_eq_joinAll`: capture 집합의 mode는 원소 mode의 join이다.
-- `innermost_eq_join`: 명세의 "capture 집합에 변수가 여럿이면 가장 안쪽 scope"(`innermost`가 scope 사슬을 안쪽부터 훑어 처음 찾는 이름)의 mode는 capture 집합 mode들의 join(`Loc.ofSet`)과 같다. `innermost_is_glb_restricts`: 제한 순서에서는 meet이다.
+- `innermost_eq_join`: 명세의 "capture 집합에 변수가 여럿이면 가장 안쪽 scope"(`innermost`가 scope 사슬을 안쪽부터 훑어 처음 찾는 이름)의 mode는 capture 집합 mode들의 join(`Loc.ofSet`)과 같다. `innermost_is_glb_restricts`: capture 집합의 이름이 모두 `Δ`에 있으면, 제한 순서에서 그 mode는 각 원소 mode의 하계다. `innermost_eq_join`도 같은 전제를 요구한다.
 
 ### mode 판정 (Lumo/Modes/Typing.lean)
 
@@ -116,7 +116,7 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 
 ### 매개변수 반공변의 일반 축 (Lumo/Modes/ParamGeneral.lean)
 
-`Contravariance.lean`이 locality 축을 다룬 데 이어 union, 정수 리터럴 확장, abort 플래그, effect 집합 축에서 매개변수 반공변이 건전함을 증명한다. 타입은 원자, `union`, `fn P E ab r`(effect 집합 `E`, abort 플래그 `ab`)이다. 원자는 전순서와 단조 의미를 묶은 `AtomSys`로 추상화하고, 정수 확장은 `lit n ≤ i64`인 구체 인스턴스 `intSys`로 실현한다. `Sub`는 매개변수를 반공변, 결과를 공변으로 비교하고 `E1 ⊆ E2`와 `ab1 → ab2`를 요구한다. `SubInv`는 매개변수를 양방향으로 요구하던 옛 불변 규칙이다. 함수 값은 (인자, 결과) 표본의 유한 목록에 실제 effect 집합과 abort 여부를 더한 것이다.
+`Contravariance.lean`이 locality 축을 다룬 데 이어 union, 정수 리터럴 확장, abort 플래그, effect 집합 축에서 매개변수 반공변이 건전함을 증명한다. 타입은 원자, `union`, `fn P E ab r`(effect 집합 `E`, abort 플래그 `ab`)이다. 원자는 preorder(반사·추이)와 단조 의미를 묶은 `AtomSys`로 추상화하고, 정수 확장은 `lit n ≤ i64`인 구체 인스턴스 `intSys`로 실현한다. `Sub`는 매개변수를 반공변, 결과를 공변으로 비교하고 `E1 ⊆ E2`와 `ab1 → ab2`를 요구한다. `SubInv`는 매개변수를 양방향으로 요구하던 옛 불변 규칙이다. 함수 값은 (인자, 결과) 표본의 유한 목록에 실제 effect 집합과 abort 여부를 더한 것이다.
 
 - `sub_sound`: `Sub`는 값 의미를 보존한다. `S`에 맞는 값은 `T`에도 맞는다. 네 축 모두 한 번에 증명한다.
 - `sub_refl`: 원자 순서가 반사적이면 `Sub`도 반사적이다.
@@ -143,7 +143,7 @@ mode는 축마다 sub-moding을 갖는 다축 구조다. 축은 locality와 stat
 - `fundamental`: static mode 항은, static 변수에서 일치하는 두 환경에서 같은 fuel로 평가한 결과가 논리적 관계 `VR`로 이어진다(base 타입에서는 같은 리터럴, 함수 타입에서는 관계된 인자에 관계된 결과를 내는 closure).
 - `noninterference_rel`: `fundamental`의 형태로, 모든 타입 `A`에 대해 `ROpt A`가 성립한다.
 - `noninterference`: `Γ ⊢ e : A @ static`이고 `A`가 `nat`/`bool`이며 두 환경이 static 변수에 같은 리터럴을 가지면 모든 fuel `n`에서 `eval n ρ1 e = eval n ρ2 e`다. 함수 타입 결과는 closure가 환경을 담아서 항등이 아니라 `VR` 관계로 말한다.
-- `eval_lift`: `lift`는 실행에서 아무 일도 하지 않는다.
+- `eval_lift`: `lift`는 연료 한 단위만 쓰고 값을 바꾸지 않는다.
 
 ## 언어 soundness (1단계: 핵심 계산)
 
@@ -185,15 +185,15 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 
 ## 언어 soundness (3단계: 통합 계산)
 
-`Lumo/Soundness/Unified*.lean`의 `Lumo.Soundness.Unified` 이름 공간은 1단계 핵심 계산과 2단계 capability·handler를 한 계산 체계로 합친다. 실행 의미는 `docs/v0.1/ltir.typ`의 "== 실행 의미"(:352–377)를 그대로 옮긴 `Step`이다. 증명된 정리는 다음과 같다. 의존 공리는 모두 `propext`, `Classical.choice`, `Quot.sound`뿐이다.
+`Lumo/Soundness/Unified*.lean`의 `Lumo.Soundness.Unified` 이름 공간은 1단계 핵심 계산과 2단계 capability·handler를 한 계산 체계로 합친다. 실행 의미는 `docs/v0.1/ltir.typ`의 "== 실행 의미"(:354–379)를 그대로 옮긴 `Step`이다. 증명된 정리는 다음과 같다. 의존 공리는 모두 `propext`, `Classical.choice`, `Quot.sound`뿐이다.
 
 - `progress` (`UnifiedProgress`): 닫힌 well-typed 실행 중 계산은 끝났거나 한 걸음 간다.
 - `preservation`, `steps_preservation`, `type_safety` (`UnifiedSoundness`): 축약은 타입과 `RuntimeOK`를 보존하고, 몇 걸음 뒤에도 끝났거나 한 걸음 더 간다.
 - `unreachableBad_runs`, `unreachableBad_untyped` (`UnifiedIncompleteness`): 의미적 완전성은 거짓이다. 도달하지 않는 case 안의 타입 오류도 거부된다.
 - `typed_step_deterministic` (`UnifiedDeterminism`): well-typed 항의 두 `Step`은 같거나, 같은 `with` 블록을 서로 다른 새 경계 레이블로 구조 분해한 것뿐이다.
-- `step?_iff`, `step?_agrees`, `run_steps`, `run_terminal` (`UnifiedInterpreter`): 실행 가능한 한 걸음 함수 `step?`은 `Step`과 일치하고, 연료 기반 `run`이 연료가 남았는데 멈추면 끝난 계산이다.
+- `step?_iff`, `step?_agrees`, `run_steps`, `run_terminal` (`UnifiedInterpreter`): 실행 가능한 한 걸음 함수 `step?`. `step?`은 `Step`이 있을 때 정확히 결과를 내고(`step?_iff`), well-typed 항에서는 `with` 경계 레이블 선택을 빼면 `Step`과 같다(`step?_agrees`). `return` 타입의 닫힌 well-typed 계산에서 연료 기반 `run`의 결과에 `step?`이 `none`이면 그 결과는 끝난 계산이다(`run_terminal`).
 - 결정 절차 (`UnifiedSubtype`, `UnifiedDecide`, `UnifiedExhaustive`): `subV_iff_SubV`, `subC_iff_SubC`, `vwf_iff`, `cwf_iff`, `exhaustive_iff`. 부분 타입, 형성, 전수 검사를 실행 가능한 `Bool` 함수로 판정한다.
-- 타입 검사기 (`UnifiedChecker`, `UnifiedCheckerComplete`): 주석 달린 LTIR(`AVal`, `AComp`)을 검사하는 `okC`. 주석은 `Comp`에서 지워진 타입(thunk 결과, `roll`/`unroll`의 mu 타입, `let`·`app`·`match`의 중간 타입), 모든 노드의 locality, 그리고 `with` 본문·handler 절을 검사할 경계 레이블이다. `erase`로 주석을 지우면 `Comp`가 된다.
+- 타입 검사기 (`UnifiedChecker`, `UnifiedCheckerComplete`): 주석 달린 LTIR(`AVal`, `AComp`)을 검사하는 `okC`. 주석은 `Comp`에서 지워진 타입(thunk 결과, `unroll`의 mu 타입, `let`·`app`·`match`의 중간 타입), 모든 노드의 locality, 그리고 `with` 본문·handler 절을 검사할 경계 레이블이다. `erase`로 주석을 지우면 `Comp`가 된다.
   - `okC_sound`: 검사기가 받은 항은 지운 뒤 `CompTy`로 타입이 붙는다. 검사한 경계 하나에서 cofinite 규칙의 모든 새 경계로 swap(`CompTy.remap`)으로 옮긴다.
   - `okC_complete`: frame 없는 항의 모든 `CompTy` 유도에는 검사기가 받는 주석이 있고, 그 머리 타입은 유도된 타입으로 넓어진다(`Widen`). 합치면 `okC_iff`.
   - `checkProgram_sound`, `checkProgram_complete`, `wellTyped_iff_checkProgram`: 프로그램 수준. `Program.WellTyped p ⇔ ∃ 주석 선언, 지우면 p이고 checkProgram이 true`.
@@ -208,53 +208,52 @@ capability 선언은 단형 operation의 값 매개변수, 결과 값 타입, `f
 
 | 명세 | Lean |
 |---|---|
-| :361 `unroll (roll v)`를 먼저 지운다 | `ValueEval`, `forceValue`, `matchValue`, `performValue`, `globalValues` |
+| :363 `unroll (roll v)`를 먼저 지운다 | `ValueEval`, `forceValue`, `matchValue`, `performValue`, `globalValues` |
 | :364 평가 문맥 `E` | `Context`, `Active`, `Step.context` (`Context.frame`의 `Spot`은 실행 중 블록의 첫 대기 바인딩 또는 본문) |
-| :365 let | `letReturn` |
-| :366 force | `forceThunk` |
-| :367 함수 호출, 최상위 fn 이름 | `beta`, `global` |
-| :368 BundleApp | `bundleApp` |
-| :369 match, 위에서부터 처음 맞는 case | `matchCase` (정규형 scrutinee, 앞 case가 안 맞음) |
-| :358 dup/drop | `dup`, `drop` |
-| :370 with 결과 | `withReturn` |
+| :367 let | `letReturn` |
+| :368 force | `forceThunk` |
+| :369 함수 호출, 최상위 fn 이름 | `beta`, `global` |
+| :370 BundleApp | `bundleApp` |
+| :371 match, 위에서부터 처음 맞는 case | `matchCase` (정규형 scrutinee, 앞 case가 안 맞음) |
+| :360 dup/drop | `dup`, `drop` |
+| :372 with 결과 | `withReturn` |
 | :373 구조 분해: 경계 `ℓ`을 먼저 만들고 바인딩을 적은 순서대로 설치 | `destructure`(`with k ⟶ with_ℓ [] k`), `install`(handler 식이 된 첫 바인딩을 `ℓ`에 설치하고 뒤 바인딩과 본문에 `cap ℓ.a` 대입), `labelAbort` |
-| :372 perform, 절 하나(:288) | `perform`, `Clauses.keys` Nodup |
-| :373 abort | `abort` |
-| :376 끝난 계산 | `Terminal` |
+| :374 perform, 절 하나(:290) | `perform`, `Clauses.keys` Nodup |
+| :375 abort | `abort` |
+| :378 끝난 계산 | `Terminal` |
 
 타이핑 규칙(`ValTy`, `CompTy`, `Unified.lean`):
 
 | 명세 | Lean |
 |---|---|
-| :338 tag, :340 튜플, :342 thunk, :343 roll, :345 unroll | `ValTy.tag`, `tuple`, `thunk`, `roll`, `unroll` |
-| :359 capability 값 `cap ℓ.a` | `ValTy.cap` |
-| :274 return, :334 let, :273 force | `CompTy.ret`, `letE`, `force` |
-| :51 fn, :268 App, :228 계산 매개변수 | `CompTy.fn`, `app`, `CompsTy` |
+| :340 tag, :342 튜플, :344 thunk, :345 roll, :347 unroll | `ValTy.tag`, `tuple`, `thunk`, `roll`, `unroll` |
+| :361 capability 값 `cap ℓ.a` | `ValTy.cap` |
+| :276 return, :336 let, :275 force | `CompTy.ret`, `letE`, `force` |
+| :51 fn, :270 App, :228 계산 매개변수 | `CompTy.fn`, `app`, `CompsTy` |
 | 최상위 fn과 capability 매개변수 | `CompTy.global`, `References`, `Program.WellTyped` |
-| :108 bundle, :270 BundleApp | `CompTy.bundle`, `bundleApp` |
+| :108 bundle, :272 BundleApp | `CompTy.bundle`, `bundleApp` |
 | :259 match, 전수 검사 | `CompTy.matchE`, `CasesTy`, `Exhaustive`, `Shape` |
 | :16 dup/drop | `CompTy.dup`, `drop` |
-| :285 handler, 연산마다 절 하나, :287 `for`는 집합 | `CompTy.handler`, `ClausesTy`, `SubC.handler`(순열) |
+| :287 handler, :290 연산마다 절 하나, :289 `for`는 집합 | `CompTy.handler`, `ClausesTy`, `SubC.handler`(순열) |
 | :298 with, :300 handler 식은 앞 바인딩의 capability만 쓴다, :302 cap을 모두 적는다 | `CompTy.withE`, `Block`(바인딩 telescope), `BlockTy` |
-| :275 perform | `CompTy.perform`, `OperationAt` |
-| :291 handler 절 abort | `CompTy.abortAt`, `AbortEnv` |
+| :277 perform | `CompTy.perform`, `OperationAt` |
+| :293 handler 절 abort | `CompTy.abortAt`, `AbortEnv` |
 | :373 실행 중 `with_ℓ` 프레임(설치된 절 + 남은 블록) | `CompTy.frame`, `FrameClausesTy`, `BlockTy`의 `top = [abort ℓ]` |
 | :180 locality는 타입과 따로 추적하는 mode 축 | 판정의 locality 인자 `m <:+ s`, 값 문맥 `(VTy × Scope)`, `Scope`, `Resource` |
-| :180 plain data는 global | `VTy.plain`, `ValTy.plainVar`, `CompTy.plain`, `ValTy.global` |
+| :180 plain data는 global | `VTy.plain`(판정 함수), `ValTy.plainVar`, `CompTy.plain`, 일반 값은 유도 정리 `ValTy.global`(`UnifiedTheorems`) |
 | :186, :199, :217 thunk와 지역 fn은 자기 locality의 scope를 capture | `ValTy.thunk`, `CompTy.fn` |
 | :221 locality는 scope 사슬 위치로 비교 | `ValTy.sub`/`CompTy.sub`의 접미사 조건 |
-| :278 perform 결과는 capability 변수의 locality | `CompTy.perform` |
+| :280 perform 결과는 capability 변수의 locality | `CompTy.perform` |
 | :203, :221, :223, :238 부분 타입(effect 포함, capture 포함, 반공변, 값 바닥 `!`) | `SubV`, `SubC`, `CompTy.sub`, `CompTy.effects` |
 | :238 계산 바닥 `!`: 모든 계산 타입 아래, `!` 값의 perform·최상위 호출 | `CTy.bot_c`, `SubC.bot_c`, `CompTy.performBot`, `CompTy.globalBot`, `AComp.performBot`, `AComp.globalBot` |
 
 생략하거나 좁힌 것:
 
-- join과 jump(:280, :283, :374), main의 runtime cap(:375), 다형성·타입 인자·capture 변수(:124, :211), 모듈(:168)은 모델에 없다.
+- join과 jump(:282, :285, :376), main의 runtime cap(:377), 다형성·타입 인자·capture 변수(:124, :211), 모듈(:168)은 모델에 없다.
 - operation의 effect 집합(:145)과 `fn!` 구분(:120)은 타입 규칙에서 따로 다루지 않는다.
 - 전수 검사는 의미적 전제 `Exhaustive`이고, 패턴 행렬 알고리즘 `covers`로 판정한다(`exhaustive_iff`).
-- 검사기는 주석 달린 항을 검사한다. 주석 없는 `Comp`에서 타입을 추론하는 것(주 타입)은 아직 없다.
-- handler 타입의 `for` 목록은 집합이다(:287). `SubC.handler`가 순서만 다른 목록을 같게 본다. `UnifiedHandlerPrincipal`의 `h_orders_equal`이 예다. cap은 operation을 하나 이상 가지므로(:138, `Signature.WellFormed`) `for` 집합은 절에 나온 cap과 같고, `handler_type_unique`로 handler 식의 타입은 하나로 정해진다.
-- 참조 계수(:379 이후)는 실행에 영향이 없으므로(:358) 이 모델 밖이다.
+- handler 타입의 `for` 목록은 집합이다(:289). `SubC.handler`가 순서만 다른 목록을 같게 본다. `UnifiedHandlerPrincipal`의 `h_orders_equal`이 예다. cap은 operation을 하나 이상 가지므로(:138, `Signature.WellFormed`) `for` 집합은 절에 나온 cap과 같고, `handler_type_unique`로 handler 식의 타입은 하나로 정해진다.
+- 참조 계수(:381 이후)는 실행에 영향이 없으므로(:360) 이 모델 밖이다.
 
 ## 빌드
 

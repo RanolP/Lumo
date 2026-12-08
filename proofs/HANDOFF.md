@@ -38,7 +38,7 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
 - `UnifiedPreservation`, `UnifiedDestructure`, `UnifiedSoundness`: 축약 규칙마다 보존, 그리고 `Unified.preservation`(2026-12-02 완료). 공리는 `propext`, `Classical.choice`, `Quot.sound`뿐이다.
 - `UnifiedSoundness`: `Steps`와 `type_safety`(닫힌 well-typed 프로그램은 몇 걸음 뒤에도 끝났거나 한 걸음 더 간다).
 - `UnifiedIncompleteness`: 의미적 완전성은 거짓이다. 도달 못하는 case 안의 타입 오류(`unreachableBad`)는 실행되지만 타입이 없다.
-- `UnifiedDeterminism`(결정성, 2026-12-04): `typed_step_deterministic`. well-typed 항의 두 `Step`은 같거나, 같은 `with` 블록을 서로 다른 새 경계 레이블로 구조 분해한 것뿐이다. 이를 위해 `Step.matchCase`는 정규형 scrutinee(`ValueEval v v`, 명세 :363)를 요구하고, `ClausesTy`/`FrameClausesTy`는 (cap 또는 slot, op)마다 절 하나(`Clauses.keys` Nodup, 명세 :285/:288/:372에서 끌어낸 모델링 선택)를 요구한다.
+- `UnifiedDeterminism`(결정성, 2026-12-04): `typed_step_deterministic`. well-typed 항의 두 `Step`은 같거나, 같은 `with` 블록을 서로 다른 새 경계 레이블로 구조 분해한 것뿐이다. 이를 위해 `Step.matchCase`는 정규형 scrutinee(`ValueEval v v`, 명세 :363)를 요구하고, `ClausesTy`/`FrameClausesTy`는 (cap 또는 slot, op)마다 절 하나(`Clauses.keys` Nodup, 명세 :287/:290/:374에서 끌어낸 모델링 선택)를 요구한다.
 - `UnifiedInterpreter`(의미 일치, 2026-12-04): 실행 가능한 `step?`과 연료 기반 `run`. `step?_iff`: `Step`이 있음 ⇔ `step?`이 결과를 낸다. `step?_sound`, `step?_agrees`(well-typed 항에서 `step?`은 모든 `Step` 결과와 레이블만 빼고 같다), `run_steps`, `run_terminal`.
 
 남은 일, 순서대로:
@@ -62,7 +62,7 @@ preservation 준비로 들어간 것(2026-12-01, 모두 `sorry` 없이 빌드됨
        - (b) effect 단조성: `es ⊆ es'`이면 성공이 유지되고 타입이 같다(`okC_complete_all`처럼 "모든 더 큰 effect 집합"으로 강화).
        - (c) 경계 이름: `with`/절 경계는 `freshLabel`이 고르므로 `UnifiedSwap`의 교환으로 derivation의 cofinite 경계에서 옮긴다(`with_transport`, `clause_transport`).
        - match는 `joinC_lub`, `CasesTy.narrowScrutinee`, `Exhaustive.sub`; force/unroll/perform/global은 `thunkOf`/`muOf`/`capOf`가 부분 타입의 주 원소임을 보인다(`bot_v`·union 포함).
-   - B (다음): 주석 없는 `Comp`에서 추론. 주 타입(principal type)이 필요하다. 주 타입이 없는 경우(예: 서로 다른 handler 타입의 match 분기)가 나오면 명세를 바꾸기 전에 사용자에게 한국어로 묻는다.
+   - B (완료, 2026-12-07): 주석 없는 `Comp`에서 추론(`infer_sound`, `infer_complete`, `compTy_iff_infer`). 주 타입이 없는 경우(예: 서로 다른 handler 타입의 match 분기)가 나오면 명세를 바꾸기 전에 사용자에게 한국어로 묻는다.
 2. `UnifiedChecks.lean`에 혼합 프로그램 검사: 재귀 리스트 타입, Log capability를 값 인자로 받아 `unroll xs`로 match하는 최상위 재귀 fn, Exc 절이 abort하는 `with` 블록 안에서 실행한다. 타입과 `FrameFree`를 증명한다.
 3. (완료) `README.md`의 3단계 절.
 4. (완료, 2026-12-07) `with` 블록 handler 규칙을 명세 :300/:373에 맞췄다. 블록은 telescope `Block := body c | bind ns h k`다.
