@@ -3,10 +3,12 @@ import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
 
 // A tag's delimiter is one backtick longer than the longest backtick run inside it, so the tag reads back unchanged.
+// Inside a delimiter of two or more, a space pads each end when the text starts or ends with a backtick, which would join the delimiter, or has a space on both ends, which the reader would take for padding.
 const tag = (value: string): string => {
   const width = Math.max(0, ...(value.match(/`+/gu) ?? []).map((ticks) => ticks.length)) + 1;
   const delimiter = "`".repeat(width);
-  return `${delimiter}${value}${delimiter}`;
+  const padded = width > 1 && (/^`|`$/u.test(value) || /^ .* $/su.test(value)) ? ` ${value} ` : value;
+  return `${delimiter}${padded}${delimiter}`;
 };
 const typeParameter = ({ name, kindAnnotation }: TypeParameter): string => kindAnnotation === undefined ? name : `${name}: ${kindAnnotation}`;
 const typeParameters = (parameters: readonly TypeParameter[]): string => parameters.length === 0 ? "" : `[${parameters.map((parameter) => typeParameter(parameter)).join(", ")}]`;

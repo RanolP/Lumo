@@ -69,13 +69,15 @@ const createReader = (source: string): SourceReader => {
 };
 
 // A tag is wrapped in a run of backticks and ends at the next run of the same width, so it can hold shorter runs.
+// Inside a delimiter of two or more, one space at each end is padding when both ends have one.
 const scanTag = (reader: SourceReader, start: Loc): Token => {
   const delimiter = reader.advanceWhile(isBacktick);
   const length = reader.distanceTo(delimiter);
   if (length === -1) {throw new LtirSyntaxError(start, "unterminated tag");}
   const text = reader.advanceBy(length);
   reader.advanceBy(delimiter.length);
-  return { kind: "tag", text, loc: start };
+  const padded = delimiter.length > 1 && /^ .* $/su.test(text);
+  return { kind: "tag", text: padded ? text.slice(1, -1) : text, loc: start };
 };
 
 const scanSymbol = (reader: SourceReader, start: Loc): Token => {

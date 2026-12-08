@@ -1,6 +1,7 @@
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import assert from "node:assert/strict";
 import { parse } from "#src/parse.ts";
+import { print } from "#src/print.ts";
 import { test } from "node:test";
 
 await test("parse follows the LTIR declaration and escaped-tag notation", () => {
@@ -9,6 +10,17 @@ await test("parse follows the LTIR declaration and escaped-tag notation", () => 
   const [declaration] = program.declarations;
   assert.equal(declaration.kind, "typeDeclaration");
   assert.equal(declaration.body.kind === "tag" && declaration.body.value, "a`b");
+});
+
+// Lumo strings reach LTIR as tags, so a tag may start or end with a backtick or a space.
+await test("tags that start or end with a backtick or spaces print and parse back unchanged", () => {
+  for (const value of ["ends`", "`", "`both`", "  spaced  ", " ` "]) {
+    const printed = print({ declarations: [{ kind: "typeDeclaration", name: "T", parameters: [], body: { kind: "tag", value, loc: { line: 1, column: 1 } }, loc: { line: 1, column: 1 } }] });
+    const [declaration] = parse(printed).declarations;
+    assert.equal(declaration.kind === "typeDeclaration" && declaration.body.kind === "tag" && declaration.body.value, value, printed);
+  }
+  const [single] = parse("type T = ` a `").declarations;
+  assert.equal(single.kind === "typeDeclaration" && single.body.kind === "tag" && single.body.value, " a ");
 });
 
 await test("parse errors include line and column", () => {

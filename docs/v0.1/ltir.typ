@@ -341,7 +341,7 @@
 / 값 표현: 값 표현으로는 tag가 있다.
 
   - tag: #raw("`tag`") \
-    tag가 escape를 필요로 할 경우 반복해 적어 우회한다: #raw("``it can include single ` here``")
+    tag가 escape를 필요로 할 경우 반복해 적어 우회한다: #raw("``it can include single ` here``") 구분자가 backtick 두 개 이상이고 안쪽 양 끝이 모두 공백이면, 양 끝 공백 하나씩은 채움이라 tag에 들지 않는다. 그래서 backtick으로 시작하거나 끝나는 tag도 쓸 수 있다: #raw("`` `a` ``")는 #raw("`a`")를 담은 tag다.
   - 튜플: `(a, b, ...)` \
     괄호는 언제나 튜플이다. `()`와 `(a)`도 튜플이다. 괄호로 묶은 표현은 없다.
   - thunk: `thunk x`
