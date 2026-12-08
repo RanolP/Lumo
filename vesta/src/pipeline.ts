@@ -110,12 +110,12 @@ interface ExternSource { readonly key: string; readonly c: Files; readonly js: r
 
 // The extern files the target links for each cap main requires, as display name and blob hash; a cap without code for the
 // target's backend stops the build here, before anything runs without it.
-const externFiles = async (context: Context, required: readonly string[], declared: { readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => string }, backend: Target["backend"]): Promise<ReadonlyMap<string, Files>> => {
+const externFiles = async (context: Context, required: readonly string[], declared: { readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }, backend: Target["backend"]): Promise<ReadonlyMap<string, Files>> => {
   const linked = await Promise.all(required.map(async (ltir): Promise<readonly [string, Files]> => {
     const source = declared.externs?.get(ltir);
-    const name = declared.externKey?.(ltir) ?? ltir;
+    const { key: name, manifest } = declared.externKey?.(ltir) ?? { key: ltir, manifest: "vesta.toml" };
     const files = backend === "c" ? source?.c ?? [] : source?.js === undefined ? [] : [source.js];
-    if (files.length === 0) {throw new Error(`main requires cap ${source?.key ?? name}, which has no ${backend} implementation; add ${backend === "c" ? 'c = "file.c"' : 'js = "file.mjs"'} under [caps.${source?.key ?? name}] in vesta.toml`);}
+    if (files.length === 0) {throw new Error(`main requires cap ${source?.key ?? name}, which has no ${backend} implementation; add ${backend === "c" ? 'c = "file.c"' : 'js = "file.mjs"'} under [caps.${source?.key ?? name}] in ${manifest}`);}
     const stored = await Promise.all(files.map(async ([display, file]): Promise<readonly [string, string]> => {
       const hash = await storeFile(context.store, file).catch((error: unknown) => { throw new Error(`vesta.toml names ${display} under [caps.${name}], which cannot be read`, { cause: error }); });
       return [display, hash];
@@ -198,7 +198,7 @@ const storeFile = async (store: Store, file: string): Promise<string> => {
  * @param {{ target: Target, profile: Profile, program: boolean }} options The target, the build profile, and whether to emit an artifact.
  * @returns {Promise<Built>} The LTIR hash, and the artifact hash when one was built.
  */
-const buildModule = async (context: Context, module: { readonly name: string; readonly files: Files; readonly imports?: readonly { readonly name: string; readonly files: Files }[]; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => string }, { target, profile, program }: { readonly target: Target; readonly profile: Profile; readonly program: boolean }): Promise<Built> => {
+const buildModule = async (context: Context, module: { readonly name: string; readonly files: Files; readonly imports?: readonly { readonly name: string; readonly files: Files }[]; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }, { target, profile, program }: { readonly target: Target; readonly profile: Profile; readonly program: boolean }): Promise<Built> => {
   const [first = ["", ""]] = module.files;
   const store = async (files: Files): Promise<Files> => Promise.all(files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
   const imports = await Promise.all((module.imports ?? []).map(async (imported) => ({ name: imported.name, files: await store(imported.files) })));

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { type Built, type ExternSource, type Profile, buildModule } from "#vesta/pipeline.ts";
-import { closureOf, externKey, readPackage } from "#vesta/package.ts";
+import { type Package, closureOf, externKey, readPackage } from "#vesta/package.ts";
+import { globalName } from "../../bootstrap/src/link.ts";
+import { resolveDependencies } from "#vesta/dependencies.ts";
 import { Engine, type TraceEntry } from "#vesta/engine.ts";
 import { type Target, parseTarget, targetName } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
@@ -15,7 +17,8 @@ import { spawn } from "node:child_process";
 
 const usage = `usage:
   vesta build [<file>...] [--target js|c|c:<triple>]... [--release] [--check] [--no-sandbox]
-  vesta run [<file>] [--target ...] [--release] [--no-sandbox]
+  vesta run [<file>] [--target ...] [--release] [--no-sandbox] [--locked]
+  vesta update    move git dependencies to the commit their ref names now, and rewrite vesta.lock
   Without files, vesta builds the package whose vesta.toml is in the current directory.
   vesta why       explain the actions the last build ran
   vesta gc [--max-mb N] [--max-days N]`;
@@ -27,6 +30,7 @@ interface Options {
   readonly profile: Profile;
   readonly check: boolean;
   readonly sandbox: boolean;
+  readonly locked: boolean;
   readonly maxMegabytes: number;
   readonly maxDays: number;
 }
@@ -43,7 +47,7 @@ const parse = (argv: readonly string[]): Options => {
   const [command = "", ...rest] = argv;
   const files: string[] = [];
   const targets: Target[] = [];
-  const flags = { profile: "dev" as Profile, check: false, sandbox: true, maxMegabytes: defaultMaxMegabytes, maxDays: defaultMaxDays };
+  const flags = { profile: "dev" as Profile, check: false, sandbox: true, locked: false, maxMegabytes: defaultMaxMegabytes, maxDays: defaultMaxDays };
   for (let index = 0; index < rest.length; index += 1) {
     const argument = rest[index];
     const value = (): string => {
@@ -56,6 +60,7 @@ const parse = (argv: readonly string[]): Options => {
     else if (argument === "--release") {flags.profile = "release";}
     else if (argument === "--check") {flags.check = true;}
     else if (argument === "--no-sandbox") {flags.sandbox = false;}
+    else if (argument === "--locked") {flags.locked = true;}
     else if (argument === "--max-mb") {flags.maxMegabytes = Number(value());}
     else if (argument === "--max-days") {flags.maxDays = Number(value());}
     else if (argument.startsWith("--")) {throw new Error(`unknown option ${argument}\n${usage}`);}
@@ -83,7 +88,7 @@ const artifactPath = (name: string, target: Target): string => path.join(workspa
 
 // What to build: each named file as its own program, or else the package in the working directory, whose root module is the program.
 type Files = readonly (readonly [string, string])[];
-interface Job { readonly output: string; readonly module: string; readonly files: Files; readonly imports: readonly { readonly name: string; readonly files: Files }[]; readonly program: boolean; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => string }
+interface Job { readonly output: string; readonly module: string; readonly files: Files; readonly imports: readonly { readonly name: string; readonly files: Files }[]; readonly program: boolean; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }
 const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; readonly targets: readonly Target[] }> => {
   if (options.files.length > 0) {
     const jobs = options.files.map((file): Job => {
@@ -93,12 +98,25 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
     return { jobs, targets: options.targets ?? [parseTarget("c")] };
   }
   const found = await readPackage(process.cwd());
-  const files = (module: { readonly files: readonly string[] }): Files => module.files.map((file) => [path.relative(found.root, file).split(path.sep).join("/"), file]);
-  const source = (file: string): readonly [string, string] => [file, path.resolve(found.root, file)];
-  const externs = new Map([...found.manifest.externs].map(([name, declared]) => [name, { key: declared.key, c: declared.c.map((file) => source(file)), js: declared.js === undefined ? undefined : source(declared.js) }]));
-  const jobs = found.modules.map((module): Job => ({
-    output: found.manifest.name, module: module.name, files: files(module), program: module.name === found.manifest.name, externs, externKey: (name) => externKey(name, found.manifest.name, found.modules.map((candidate) => candidate.name)),
-    imports: closureOf(found.modules, module.name).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported) })),
+  const dependencies = await resolveDependencies(found, { storeRoot, locked: options.locked, update: false });
+  const packages = [found, ...dependencies];
+  const program = found.manifest.name;
+  // A file's display name is its path in the package, after `@name/` for a dependency; it is also its name as an action input.
+  const display = (owner: Package, file: string): string => `${owner === found ? "" : `@${owner.manifest.name}/`}${path.relative(owner.root, file).split(path.sep).join("/")}`;
+  const modules = packages.flatMap((owner) => owner.modules.map((module) => ({ ...module, files: module.files, owner })));
+  const files = (module: (typeof modules)[number]): Files => module.files.map((file) => [display(module.owner, file), file]);
+  // Each package implements its own caps; the root module's caps keep their names, every other cap gets its module's LTIR name.
+  const ownFile = (owner: Package, file: string): readonly [string, string] => [display(owner, path.resolve(owner.root, file)), path.resolve(owner.root, file)];
+  const externs = new Map(packages.flatMap((owner) => owner.manifest.externs.map((declared): readonly [string, ExternSource] => {
+    return [declared.module === program ? declared.capability : globalName(declared.module, declared.capability), { key: declared.key, c: declared.c.map((file) => ownFile(owner, file)), js: declared.js === undefined ? undefined : ownFile(owner, declared.js) }];
+  })));
+  const described = packages.map((owner) => ({ name: owner.manifest.name, manifest: owner === found ? "vesta.toml" : display(owner, path.join(owner.root, "vesta.toml")), modules: owner.modules.map((module) => module.name), root: owner === found }));
+  for (const module of modules.filter((candidate) => candidate.owner !== found)) {
+    if (found.modules.some((candidate) => candidate.name === module.name)) {throw new Error(`module ${module.name} of dependency ${module.owner.manifest.name} clashes with a module of ${program}`);}
+  }
+  const jobs = modules.map((module): Job => ({
+    output: program, module: module.name, files: files(module), program: module.name === program, externs, externKey: (name) => externKey(name, described),
+    imports: closureOf(modules, module.name).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported) })),
   }));
   return { jobs, targets: options.targets ?? found.manifest.targets.map((target) => parseTarget(target)) };
 };
@@ -167,6 +185,12 @@ const main = async (): Promise<number> => {
       if (program === undefined) {throw new Error("nothing to run: the package has no root module");}
       const [name, target] = program;
       return execute(name, target);
+    }
+    case "update": {
+      const found = await readPackage(process.cwd());
+      const packages = await resolveDependencies(found, { storeRoot, locked: false, update: true });
+      for (const resolved of packages) {process.stdout.write(`${resolved.manifest.name} ${resolved.locator.reference}\n`);}
+      return 0;
     }
     case "why": {
       process.stdout.write(report(await readTrace()));

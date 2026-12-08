@@ -115,6 +115,52 @@ await test("a cap main requires is implemented by the module vesta.toml names fo
   }
 });
 
+const git = async (cwd: string, ...args: string[]): Promise<void> => { await executeFile("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args], { cwd }); };
+
+await test("a path dependency's git dependencies resolve once into vesta.lock, stay pinned there, and move only on update", async () => {
+  const { vesta, directory, done } = await session();
+  const write = async (file: string, text: string): Promise<void> => {
+    await executeFile("mkdir", ["-p", path.dirname(path.join(directory, file))]);
+    await writeFile(path.join(directory, file), text);
+  };
+  const output = async (): Promise<string> => {
+    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "app.mjs"))}); console.log(m.main())`]);
+    return stdout.trim();
+  };
+  const clock = path.join(directory, "deps", "clock");
+  try {
+    await write("deps/clock/vesta.toml", '[package]\nname = "clock"\n\n[caps.Clock]\njs = "native/clock.mjs"\n');
+    await write("deps/clock/src/clock.lumo", "cap Clock { fn now(): i32 }\nfn read{Clock}(): i32 = Clock.now()\n");
+    await write("deps/clock/native/clock.mjs", "export const now = () => 30;\n");
+    await git(clock, "init", "-q");
+    await git(clock, "add", "-A");
+    await git(clock, "commit", "-qm", "one");
+    await write("deps/mathx/vesta.toml", `[package]\nname = "mathx"\n\n[dependencies]\nclock = { git = ${JSON.stringify(`file://${clock}`)}, branch = "main" }\n`);
+    await write("deps/mathx/src/mathx.lumo", "import clock\nfn plus{clock.Clock}(x: i32): i32 = clock.read() + x\n");
+    const manifest = '[package]\nname = "app"\ntargets = ["js"]\n\n[dependencies]\nmathx = { path = "deps/mathx", git = "https://example.invalid/mathx" }\n';
+    await write("vesta.toml", manifest);
+    await write("src/main.lumo", "import mathx\nimport clock\nfn main{clock.Clock}(): i32 = mathx.plus(12)\n");
+    await vesta("build");
+    assert.equal(await output(), "42");
+    const lock = await readFile(path.join(directory, "vesta.lock"), "utf8");
+    assert.match(lock, /\[package\.mathx\]\ndescriptor = "path:deps\/mathx"/u);
+    assert.match(lock, /\[package\.clock\]\ndescriptor = "git:file:\/\/.*#branch=main"\nresolution = "git:file:\/\/.*#commit=[\da-f]{40}"\nchecksum = "[\da-f]{64}"/u);
+    await write("deps/clock/native/clock.mjs", "export const now = () => 31;\n");
+    await git(clock, "commit", "-qam", "two");
+    assert.deepEqual(ran(await vesta("build")), []);
+    assert.equal(await readFile(path.join(directory, "vesta.lock"), "utf8"), lock);
+    await vesta("update");
+    assert.deepEqual(ran(await vesta("build")), ["bundle app"]);
+    assert.equal(await output(), "43");
+    await write("deps/other/vesta.toml", '[package]\nname = "other"\n');
+    await write("deps/other/src/other.lumo", "fn one(): i32 = 1\n");
+    await write("vesta.toml", `${manifest}other = { path = "deps/other" }\n`);
+    await assert.rejects(vesta("build", "--locked"), /vesta\.lock does not match vesta\.toml/u);
+  } finally {
+    await done();
+  }
+});
+
 const canIsolate = async (): Promise<boolean> => {
   try {
     await executeFile("unshare", ["-rnm", "true"]);

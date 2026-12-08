@@ -3,16 +3,36 @@ import { parse as parseLumo } from "../../bootstrap/src/lumo/parse.ts";
 import { globalName } from "../../bootstrap/src/link.ts";
 import path from "node:path";
 
-// Code outside the program that implements a cap main requires, per backend; paths are relative to the package root.
-interface Extern { readonly key: string; readonly c: readonly string[]; readonly js: string | undefined }
-interface Manifest { readonly name: string; readonly targets: readonly string[]; readonly externs: ReadonlyMap<string, Extern> }
+// Code outside the program that implements a cap, per backend: `key` is how [caps.*] names it, `module` the module that
+// declares it. Paths are relative to the package root.
+interface Extern { readonly key: string; readonly module: string; readonly capability: string; readonly c: readonly string[]; readonly js: string | undefined }
+// Where a dependency comes from, as in Cargo: a path, a git repository at a rev, tag or branch, or both. With both, the path
+// is used when the depending package is a local checkout, and git when it was itself fetched from git.
+interface GitRef { readonly kind: "rev" | "tag" | "branch"; readonly value: string }
+interface Dependency { readonly name: string; readonly path: string | undefined; readonly git: string | undefined; readonly ref: GitRef | undefined }
+interface Manifest { readonly name: string; readonly targets: readonly string[]; readonly externs: readonly Extern[]; readonly dependencies: readonly Dependency[] }
 // A module is every .lumo file under one #-folder, outside any #-folder nested deeper (lumo.typ, 모듈).
 interface Module { readonly name: string; readonly files: readonly string[]; readonly imports: readonly string[] }
 interface Package { readonly root: string; readonly manifest: Manifest; readonly modules: readonly Module[] }
 
 type Value = string | readonly string[];
 
-// The part of TOML a manifest uses: [tables], and keys whose values are strings or arrays of strings.
+// `{ path = "../util", git = "https://…" }`: the pairs of an inline table whose values are strings.
+const parseInline = (body: string, where: string): readonly (readonly [string, string])[] => {
+  const pairs: (readonly [string, string])[] = [];
+  const text = body.trim();
+  const pair = /\s*([\w-]+)\s*=\s*("(?:[^"\\]|\\.)*")\s*(?:,|$)/uy;
+  while (pair.lastIndex < text.length) {
+    const match = pair.exec(text);
+    if (match === null) {throw new Error(`${where}: an inline table holds key = "string" pairs separated by commas`);}
+    const [, key = "", value = "\"\""] = match;
+    pairs.push([key, String(JSON.parse(value))]);
+  }
+  return pairs;
+};
+
+// The part of TOML a manifest uses: [tables], and keys whose values are strings, arrays of strings, or inline tables of
+// strings, which become dotted keys.
 const parseToml = (text: string, file: string): ReadonlyMap<string, Value> => {
   const values = new Map<string, Value>();
   let table = "";
@@ -28,6 +48,11 @@ const parseToml = (text: string, file: string): ReadonlyMap<string, Value> => {
     const pair = /^([\w-]+)\s*=\s*(.+)$/u.exec(line);
     if (pair === null) {throw new Error(`${where}: expected [table] or key = value`);}
     const [, key = "", value = ""] = pair;
+    const inline = /^\{(.*)\}$/u.exec(value);
+    if (inline !== null) {
+      for (const [field, item] of parseInline(inline[1] ?? "", where)) {values.set(`${table}${key}.${field}`, item);}
+      continue;
+    }
     const parsed: unknown = JSON.parse(value);
     if (typeof parsed !== "string" && !(Array.isArray(parsed) && parsed.every((item) => typeof item === "string"))) {throw new Error(`${where}: ${key} must be a string or an array of strings`);}
     values.set(`${table}${key}`, parsed);
@@ -35,9 +60,9 @@ const parseToml = (text: string, file: string): ReadonlyMap<string, Value> => {
   return values;
 };
 
-// `[caps.Clock]` names a cap of the root module, `[caps.util.Clock]` one of module `<package>.util`; each holds c, a file or
-// a list of files, and js, one module. A cap's key in the map is its LTIR name, which the program and the extern code share.
-const readExterns = (values: ReadonlyMap<string, Value>, packageName: string, file: string): ReadonlyMap<string, Extern> => {
+// `[caps.Clock]` names a cap of the package's root module, `[caps.util.Clock]` one of its module `<package>.util`; each holds
+// c, a file or a list of files, and js, one module.
+const readExterns = (values: ReadonlyMap<string, Value>, packageName: string, file: string): readonly Extern[] => {
   const externs = new Map<string, Extern>();
   for (const [name, value] of values) {
     const match = /^caps\.(.+)\.(c|js)$/u.exec(name);
@@ -45,23 +70,56 @@ const readExterns = (values: ReadonlyMap<string, Value>, packageName: string, fi
     if (match === null) {continue;}
     const [, key = "", backend] = match;
     const segments = key.split(".");
-    const capability = segments.at(-1) ?? "";
-    const module = [packageName, ...segments.slice(0, -1)].join(".");
-    const ltir = module === packageName ? capability : globalName(module, capability);
-    const known = externs.get(ltir) ?? { key, c: [], js: undefined };
+    const known = externs.get(key) ?? { key, module: [packageName, ...segments.slice(0, -1)].join("."), capability: segments.at(-1) ?? "", c: [], js: undefined };
     if (backend === "js" && typeof value !== "string") {throw new Error(`${file}: caps.${key}.js must be one module`);}
-    externs.set(ltir, backend === "c" ? { ...known, c: typeof value === "string" ? [value] : value } : { ...known, js: typeof value === "string" ? value : undefined });
+    externs.set(key, backend === "c" ? { ...known, c: typeof value === "string" ? [value] : value } : { ...known, js: typeof value === "string" ? value : undefined });
   }
-  return externs;
+  return [...externs.values()];
 };
 
-// The [caps.*] key of a cap by its LTIR name: a module-qualified name starts with its module's prefix, so the cap is the rest.
-const externKey = (ltir: string, packageName: string, modules: readonly string[]): string => {
-  for (const module of modules.filter((name) => name !== packageName)) {
-    const prefix = globalName(module, "").slice(0, -1);
-    if (ltir.startsWith(prefix)) {return [...module.split(".").slice(1), ltir.slice(prefix.length).replace(/^\d+/u, "")].join(".");}
+const dependencyFields: ReadonlySet<string> = new Set(["path", "git", "github", "rev", "tag", "branch"]);
+const refKinds = ["rev", "tag", "branch"] as const;
+
+const dependencyOf = (name: string, fields: ReadonlyMap<string, string>, file: string): Dependency => {
+  const where = `${file}: dependency ${name}`;
+  if (fields.has("git") && fields.has("github")) {throw new Error(`${where} gives both git and github; github = "owner/repo" is short for git = "https://github.com/owner/repo"`);}
+  const github = fields.get("github");
+  const git = fields.get("git") ?? (github === undefined ? undefined : `https://github.com/${github}`);
+  const refs = refKinds.filter((kind) => fields.has(kind));
+  if (refs.length > 1) {throw new Error(`${where} gives more than one of rev, tag and branch`);}
+  if (refs.length > 0 && git === undefined) {throw new Error(`${where}: rev, tag and branch need git`);}
+  if (git === undefined && !fields.has("path")) {throw new Error(`${where} needs path or git`);}
+  const [kind] = refs;
+  return { name, path: fields.get("path"), git, ref: kind === undefined ? undefined : { kind, value: fields.get(kind) ?? "" } };
+};
+
+// [dependencies] holds `name = { path = "../name" }`, `name = { git = "https://…", tag = "v1" }`, or both. A plain string is a
+// registry version in Cargo; registries are not supported yet.
+const readDependencies = (values: ReadonlyMap<string, Value>, file: string): readonly Dependency[] => {
+  const fields = new Map<string, Map<string, string>>();
+  for (const [key, value] of values) {
+    if (!key.startsWith("dependencies.")) {continue;}
+    const match = /^dependencies\.([a-z][\w-]*)\.([\w-]+)$/u.exec(key);
+    if (match === null) {throw new Error(`${file}: ${key}: write a dependency as name = { path = "../name" } or { git = "https://…" }; registry versions are not supported yet`);}
+    const [, name = "", field = ""] = match;
+    if (!dependencyFields.has(field) || typeof value !== "string") {throw new Error(`${file}: dependency ${name}: ${field} is not one of path, git, github, rev, tag or branch with a string value`);}
+    if (name === "src") {throw new Error(`${file}: a dependency cannot be named src`);}
+    fields.set(name, new Map([...fields.get(name) ?? [], [field, value]]));
   }
-  return ltir;
+  return [...fields].map(([name, given]) => dependencyOf(name, given, file)).toSorted((left, right) => (left.name < right.name ? -1 : Number(left.name > right.name)));
+};
+
+// Where the [caps.*] entry for a cap goes, from its LTIR name: a module-qualified name is the module's length-prefixed
+// segments followed by the length-prefixed cap name. A name with no module prefix is a cap of the program's root module.
+const externKey = (ltir: string, packages: readonly { readonly name: string; readonly manifest: string; readonly modules: readonly string[]; readonly root: boolean }[]): { readonly key: string; readonly manifest: string } => {
+  for (const found of packages) {
+    for (const module of found.modules.filter((name) => !(found.root && name === found.name))) {
+      const prefix = globalName(module, "").slice(0, -1);
+      const rest = ltir.startsWith(prefix) ? /^(\d+)(.+)$/u.exec(ltir.slice(prefix.length)) : null;
+      if (rest !== null && Number(rest[1]) === rest[2]?.length) {return { key: [...module.split(".").slice(1), rest[2]].join("."), manifest: found.manifest };}
+    }
+  }
+  return { key: ltir, manifest: packages[0]?.manifest ?? "vesta.toml" };
 };
 
 const readManifest = async (root: string): Promise<Manifest> => {
@@ -71,7 +129,7 @@ const readManifest = async (root: string): Promise<Manifest> => {
   const targets = values.get("package.targets") ?? ["c"];
   if (typeof name !== "string" || !/^[a-z][\w-]*$/u.test(name)) {throw new Error(`${file}: [package] name must be a lowercase identifier`);}
   if (typeof targets === "string") {throw new Error(`${file}: [package] targets must be an array`);}
-  return { name, targets, externs: readExterns(values, name, file) };
+  return { name, targets, externs: readExterns(values, name, file), dependencies: readDependencies(values, file) };
 };
 
 const discoverModules = async (root: string, packageName: string): Promise<readonly Module[]> => {
@@ -103,8 +161,8 @@ const importsOf = async (files: readonly string[]): Promise<readonly string[]> =
 };
 
 // A module and every module it reaches through imports; names no module declares are left for the compiler to report.
-const closureOf = (modules: readonly Module[], root: string): readonly Module[] => {
-  const reached = new Map<string, Module>();
+const closureOf = <Found extends Module>(modules: readonly Found[], root: string): readonly Found[] => {
+  const reached = new Map<string, Found>();
   const visit = (name: string): void => {
     const module = modules.find((candidate) => candidate.name === name);
     if (module === undefined || reached.has(name)) {return;}
@@ -120,4 +178,4 @@ const readPackage = async (root: string): Promise<Package> => {
   return { root, manifest, modules: await discoverModules(root, manifest.name) };
 };
 
-export { type Extern, type Manifest, type Module, type Package, closureOf, externKey, parseToml, readPackage };
+export { type Dependency, type Extern, type GitRef, type Manifest, type Module, type Package, closureOf, externKey, parseToml, readPackage };
