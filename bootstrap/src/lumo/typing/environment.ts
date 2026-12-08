@@ -1,10 +1,12 @@
 import type { Attribute, Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
-import type { CapabilityDefinition, EnumDefinition, FunctionType, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, parameterNames, signatureMentionsSelf, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
 import { fail, integerType, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
+import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { discriminants } from "#src/lumo/typing/discriminants.ts";
+import { implHeaders } from "#src/lumo/typing/impls.ts";
 
 interface EnumHeader {
   readonly source: Extract<Declaration, { readonly kind: "enumDeclaration" }>;
@@ -24,6 +26,8 @@ export const Environment = class EnvironmentScope {
   public readonly enums: Readonly<Map<string, EnumDefinition>>;
   public readonly capabilities: Readonly<Map<string, CapabilityDefinition>>;
   public readonly functions: Readonly<Map<string, Binding>>;
+  // The module's impls by the LTIR name of the function that builds each.
+  public readonly impls: Readonly<Map<string, ImplDefinition>>;
   public readonly types: Readonly<Map<string, TypeParameter>> = new Map();
   public readonly aliases: Readonly<Map<string, { readonly source: Extract<Declaration, { readonly kind: "aliasDeclaration" }>; readonly environment: Scope; readonly parameters: readonly TypeParameter[] }>>;
   public readonly resolvedAliases: Readonly<Map<string, Type>>;
@@ -45,6 +49,7 @@ export const Environment = class EnvironmentScope {
     this.enums = parent?.enums ?? new Map<string, EnumDefinition>();
     this.capabilities = parent?.capabilities ?? new Map<string, CapabilityDefinition>();
     this.functions = parent?.functions ?? new Map<string, Binding>();
+    this.impls = parent?.impls ?? new Map<string, ImplDefinition>();
   }
   public local(name: string): Binding | undefined { return this.locals.get(name) ?? this.parent?.local(name) ?? this.functions.get(name); }
   public imported(name: string): Readonly<EnvironmentScope> | undefined { return this.local(name) === undefined && this.typeParameter(name) === undefined ? this.imports.get(name) : undefined; }
@@ -147,9 +152,9 @@ export const Environment = class EnvironmentScope {
   }
   // An effect names a cap instance, `{Clock}`, `{util.Clock}` or `{PartialEq[T]}`; any other effect is read as a type, which
   // Lowering rejects. A bound gives the instance its Self, so `T: PartialEq` is `PartialEq[T]`.
-  private resolveEffect(source: SyntaxType, environment: Scope, self?: Type): Type {
+  public resolveEffect(source: SyntaxType, environment: Scope, self?: Type): Type {
     const definition = source.kind === "nameType" && environment.typeParameter(source.name) === undefined ? this.capabilities.get(source.name) : capabilityProjection(source, environment);
-    if (definition === undefined) { return self === undefined ? this.resolveType(source, environment) : fail(source.loc, "a bound names a cap"); }
+    if (definition === undefined) { return self === undefined ? this.resolveType(source, environment) : fail(source.loc, "the name after `:` in a bound or impl must be a cap"); }
     if (definition.implicit && !this.inCore()) { return fail(source.loc, `cap ${definition.name} is implicit and is not written in effects`); }
     return { kind: "capability", definition, arguments: this.capabilityArguments(source, definition, { environment, self }) };
   }
@@ -263,30 +268,30 @@ export const Environment = class EnvironmentScope {
     const names = new Set<string>();
     const declarations = module.declarations.flatMap((declaration) => {
       if (declaration.kind === "importDeclaration") { return this.bindImport(declaration, names); }
-      uniqueName(names, declaration, "top-level name");
-      if (integerType(declaration.name) !== undefined) { fail(declaration.loc, `redefining built-in type ${declaration.name} is not yet specified`); }
+      if (declaration.name !== undefined) { uniqueName(names, { name: declaration.name, loc: declaration.loc }, "top-level name"); }
+      if (integerType(declaration.name ?? "") !== undefined) { fail(declaration.loc, `redefining built-in type ${declaration.name} is not yet specified`); }
       return [declaration];
     });
+    const enums = this.typeDeclarations(declarations);
+    const capabilities = this.caps(declarations);
+    const functions = declarations.filter((declaration) => declaration.kind === "functionDeclaration").map((source) => this.functionHeader(source, this));
+    return { enums, capabilities, functions: [...functions, ...this.implementations(declarations, names)] };
+  }
+  private typeDeclarations(declarations: readonly Declaration[]): readonly EnumDefinition[] {
     const enums = this.enumHeaders(declarations);
     for (const source of declarations.filter((declaration) => declaration.kind === "aliasDeclaration")) { this.aliasHeader(source); }
     for (const name of this.aliases.keys()) { this.aliasType(name); }
     for (const header of enums) { this.completeEnum(header); }
-    return { enums: enums.map((header) => header.definition), capabilities: this.caps(declarations), functions: declarations.filter((declaration) => declaration.kind === "functionDeclaration").map((source) => this.functionHeader(source, this)) };
+    return enums.map((header) => header.definition);
+  }
+  // Each impl's methods are functions of the module; the impl itself is recorded for callers to resolve.
+  private implementations(declarations: readonly Declaration[], names: Readonly<Set<string>>): readonly FunctionHeader[] {
+    const impls = implHeaders(declarations.filter((declaration) => declaration.kind === "implDeclaration"), { scope: this, names, child: (parent) => new Environment(parent) });
+    for (const impl of impls) { this.impls.set(impl.definition.global, impl.definition); }
+    return impls.flatMap((impl) => impl.methods);
   }
 };
 export type Scope = Readonly<InstanceType<typeof Environment>>;
 // How a module names its declarations in LTIR, so that several modules can be linked into one program.
 export interface Naming { readonly module: string; readonly global: (name: string) => string }
 export type ImportResolver = (moduleName: string, loc: Loc) => Scope;
-export interface FunctionHeader {
-  readonly source: Extract<Declaration, { readonly kind: "functionDeclaration" }>;
-  readonly environment: Scope;
-  readonly signature: FunctionType;
-  readonly binding: Binding;
-}
-export const bindParameters = (source: Signature, signature: FunctionType, environment: Scope): readonly Binding[] => source.parameters.map((parameter, index) => {
-  if (parameter.name === undefined) { return fail(parameter.loc, "unnamed declaration parameters are not yet specified"); }
-  const binding: Binding = { kind: "parameter", name: parameter.name, type: signature.parameters[index], loc: parameter.loc };
-  environment.bindUnique(binding);
-  return binding;
-});

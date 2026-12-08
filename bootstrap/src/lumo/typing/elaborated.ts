@@ -1,4 +1,4 @@
-import type { CapabilityDefinition, EnumDefinition, FunctionType, Mode, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Mode, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
@@ -50,6 +50,8 @@ export interface ElaboratedModule {
   readonly enums: readonly EnumDefinition[];
   readonly capabilities: readonly CapabilityDefinition[];
   readonly functions: readonly ElaboratedFunction[];
+  // The module's impls; their methods are among its functions.
+  readonly impls: readonly ImplDefinition[];
   // The function bindings of imported modules, whose names are their LTIR names.
   readonly imported: readonly Binding[];
   // The module's top-level scope, which modules that import it resolve names in.

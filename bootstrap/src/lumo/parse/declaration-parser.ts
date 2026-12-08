@@ -1,4 +1,4 @@
-import type { Attribute, Declaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
+import type { Attribute, Declaration, ImplDeclaration, MethodDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ExpressionParser } from "#src/lumo/parse/expression-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -15,8 +15,8 @@ export const DeclarationParser = class {
   public declaration(): Declaration {
     const attributes = this.attributes();
     if (attributes.length > 0) { return this.cursor.at("cap") ? this.cap(attributes) : this.cursor.fail("only a cap or its operations take attributes"); }
-    const parsers: Readonly<Record<"type" | "fn" | "enum" | "cap" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), cap: () => this.cap([]), import: () => this.import() };
-    const keyword = (["type", "fn", "enum", "cap", "import"] as const).find((candidate) => this.cursor.at(candidate));
+    const parsers: Readonly<Record<"type" | "fn" | "enum" | "cap" | "impl" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), cap: () => this.cap([]), impl: () => this.impl(), import: () => this.import() };
+    const keyword = (["type", "fn", "enum", "cap", "impl", "import"] as const).find((candidate) => this.cursor.at(candidate));
     return keyword === undefined ? this.cursor.fail("expected a declaration") : parsers[keyword]();
   }
 
@@ -29,12 +29,35 @@ export const DeclarationParser = class {
   }
 
   private fn(): Declaration {
+    return { kind: "functionDeclaration", ...this.method() };
+  }
+  private method(): MethodDeclaration {
     const { loc } = this.cursor.expect("fn");
     const name = this.cursor.identifier().text;
     const signature = this.types.signature(loc, "declaration");
     this.cursor.expect("=");
     const body = new ExpressionParser(this.cursor).expression();
-    return { kind: "functionDeclaration", name, ...signature, body };
+    return { name, ...signature, body };
+  }
+
+  // `impl[T] Option[T]: PartialEq { fn eq(…) = …, … }`, or with a name, `impl[T] descending(T): Ord { … }`. A type is never
+  // A name followed by `(`, so the two forms part at the second token.
+  private impl(): Declaration {
+    const { loc } = this.cursor.expect("impl");
+    const typeParameters = this.types.typeParameters();
+    const { name, self } = this.implSelf();
+    this.cursor.expect(":");
+    const capability = this.types.type();
+    this.cursor.expect("{");
+    return { kind: "implDeclaration", name, typeParameters, self, capability, methods: this.cursor.list("}", () => this.method()), loc };
+  }
+  private implSelf(): Pick<ImplDeclaration, "name" | "self"> {
+    if (this.cursor.peek()?.kind !== "identifier" || this.cursor.peek(1)?.text !== "(") { return { name: undefined, self: this.types.type() }; }
+    const name = this.cursor.identifier().text;
+    this.cursor.expect("(");
+    const self = this.types.type();
+    this.cursor.expect(")");
+    return { name, self };
   }
 
   private enum(): Declaration {

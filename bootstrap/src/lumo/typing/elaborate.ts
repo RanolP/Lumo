@@ -1,13 +1,15 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Statement } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityDefinition, EnumDefinition, FunctionType, IntegerType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { Environment, bindParameters } from "#src/lumo/typing/environment.ts";
-import type { FunctionHeader, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, IntegerType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, missingPattern, namedFields } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, substitute, typeName, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import type { Cases } from "#src/syntax.ts";
+import { Environment } from "#src/lumo/typing/environment.ts";
+import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
+import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { dispatch } from "#src/syntax.ts";
 
 interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc }
@@ -44,11 +46,14 @@ const capabilityOf = (receiver: SourceExpression, environment: Scope): Capabilit
   if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.capabilities.get(receiver.name) : undefined; }
   return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.capabilities.get(receiver.member) : undefined;
 };
-// Every function of the modules a module imports, by the binding the module refers to it with.
+// Every function of the modules a module imports, by the binding the module refers to it with, and the methods of the
+// Impls it sees: those of core and of the modules it imports.
 const importedFunctions = (root: Scope): readonly Binding[] => {
-  const bindings: Binding[] = [];
-  for (const module of root.imports.values()) { bindings.push(...module.functions.values()); }
-  return bindings;
+  const bindings = new Set<Binding>();
+  const visible = new Set([...root.imports.values(), ...root.options.prelude === undefined ? [] : [root.options.prelude]]);
+  for (const module of root.imports.values()) { for (const binding of module.functions.values()) { bindings.add(binding); } }
+  for (const module of visible) { for (const impl of module.impls.values()) { for (const method of impl.methods) { bindings.add(method.binding); } } }
+  return [...bindings];
 };
 const Elaborator = class {
   private readonly defaultInteger: IntegerType;
@@ -69,7 +74,11 @@ const Elaborator = class {
     for (const requirement of this.effectRequirements) { this.requireEffects(requirement.required, requirement.allowed, requirement.loc); }
     const finished = functions.map((fn) => this.finishFunction(fn));
     const imported = importedFunctions(root).map((binding) => this.tree.binding(binding));
-    return { kind: "module", loc: source.loc, enums: environment.enums, capabilities: environment.capabilities, functions: finished, imported, scope: root };
+    const impls = [...root.impls.values()].map((impl) => this.finishImpl(impl));
+    return { kind: "module", loc: source.loc, enums: environment.enums, capabilities: environment.capabilities, functions: finished, impls, imported, scope: root };
+  }
+  private finishImpl(impl: ImplDefinition): ImplDefinition {
+    return { ...impl, methods: impl.methods.map((method) => ({ operation: method.operation, binding: this.tree.binding(method.binding) })) };
   }
   private function(header: FunctionHeader): ElaboratedFunction {
     const parameters = bindParameters(header.source, header.signature, header.environment);

@@ -1,6 +1,8 @@
-import type { CapabilityDefinition, VariantDefinition } from "#src/lumo/typing/types.ts";
-import type { Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
+import type { CapabilityDefinition, FunctionType, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { Declaration, Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
+import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import type { Scope } from "#src/lumo/typing/environment.ts";
 import { fail } from "#src/lumo/typing/types.ts";
 
 // A cap that writes `Self` in an operation takes Self as its first type parameter.
@@ -47,3 +49,15 @@ export const validateFields = (fields: VariantDefinition["fields"]): void => {
     if (field.type.kind === "function") { fail(field.loc, "computation in a data field requires box"); }
   }
 };
+export interface FunctionHeader {
+  readonly source: Extract<Declaration, { readonly kind: "functionDeclaration" }>;
+  readonly environment: Scope;
+  readonly signature: FunctionType;
+  readonly binding: Binding;
+}
+export const bindParameters = (source: Signature, signature: FunctionType, environment: Scope): readonly Binding[] => source.parameters.map((parameter, index) => {
+  if (parameter.name === undefined) { return fail(parameter.loc, "unnamed declaration parameters are not yet specified"); }
+  const binding: Binding = { kind: "parameter", name: parameter.name, type: signature.parameters[index], loc: parameter.loc };
+  environment.bindUnique(binding);
+  return binding;
+});

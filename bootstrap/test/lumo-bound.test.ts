@@ -32,5 +32,5 @@ await test("bounds name caps with Self, on function type parameters only, at the
   assert.throws(() => lower("cap Clock { fn now(): i32 }\nfn f[T: Clock](a: T): T = a\n"), /cap Clock has no Self, so it cannot be a bound/u);
   assert.throws(() => lower(`${partialEq}enum Box[T: PartialEq] { .full(T) }\n`), /only a function's type parameters take bounds/u);
   assert.throws(() => lower(`${ordered}fn f[T: Order](a: T): T = a\n`), /cap Order takes 2 type argument\(s\), got 1/u);
-  assert.throws(() => lower("fn f[T: Bool](a: T): T = a\n"), /a bound names a cap/u);
+  assert.throws(() => lower("fn f[T: Bool](a: T): T = a\n"), /the name after `:` in a bound or impl must be a cap/u);
 });

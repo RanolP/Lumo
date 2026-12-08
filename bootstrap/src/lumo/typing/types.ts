@@ -1,3 +1,4 @@
+import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 
@@ -49,6 +50,18 @@ export interface CapabilityDefinition {
   readonly typeParameters: readonly TypeParameter[];
   // A trap operation ends the process instead of returning.
   readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly trap: boolean }[];
+}
+// An impl: a handler for one cap instance, which a function taking the impl's bounds builds. Each method is a function
+// Whose effects are the bounds; an unnamed impl is the default for its instance, a named one is chosen by its name.
+export interface ImplDefinition {
+  readonly name: string | undefined;
+  // The LTIR name of the function that builds the handler.
+  readonly global: string;
+  readonly loc: Loc;
+  readonly typeParameters: readonly TypeParameter[];
+  readonly requirements: readonly Type[];
+  readonly instance: Extract<Type, { readonly kind: "capability" }>;
+  readonly methods: readonly { readonly operation: string; readonly binding: Binding }[];
 }
 export interface VariantDefinition {
   readonly name: string;

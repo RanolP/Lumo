@@ -237,7 +237,13 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   operation 수행 `PartialEq.eq(x, y)`의 cap 타입 인자는 인자에서 추론한다.
 
-  미정: 요구를 채우는 구현 `impl`, 연관 타입(`type Output;`). 설계는 "Bound와 instance 설계" 문서에 있다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
+  impl: cap instance 하나를 구현한다. 최상위에만 쓴다. 이름 없는 impl #raw("impl[T: PartialEq] Option[T]: PartialEq { fn eq(left: Option[T], right: Option[T]): Bool = … }")은 그 instance(`PartialEq[Option[T]]`)의 기본 구현이다. 이름 있는 impl #raw("impl[T: PartialOrd] descending(T): PartialOrd { … }")은 이름으로만 고른다. `X: Cap[A, …]`는 bound처럼 instance `Cap[X, A, …]`이다.
+
+  impl은 cap의 operation마다 fn을 하나씩 적는다. fn의 매개변수와 결과는 instance의 타입 인자를 넣은 operation의 것과 같아야 한다. fn은 타입 매개변수와 effect를 적지 않는다. impl의 bound가 모든 fn의 요구다. 재귀는 보통 fn에 두고 impl의 fn이 그것을 부른다.
+
+  lowering은 impl마다 handler를 만드는 최상위 함수를 둔다: #raw("fn _I1[T, R] {e0: PartialEq[T]} (): handler[R] for PartialEq[Option[T]] at {e0}"). 함수는 결과 타입 `R`에 다형이고, fn들이 쓰는 요구(implicit cap 포함)를 캡처한다. 각 절은 그 fn을 lowering한 함수를 부른다. 절은 abort하지 않는다.
+
+  미정: 부르는 자리에서 impl을 찾는 것, `with`로 이름 있는 impl을 고르는 것, 연관 타입(`type Output;`). 설계는 "Bound와 instance 설계" 문서에 있다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
 
   operation은 `Cap.op(args)`로 수행한다: `Clock.now()`. import한 모듈의 cap은 `util.Clock.now()`로 쓰고, effect로는 `{util.Clock}`로 적는다.
 
