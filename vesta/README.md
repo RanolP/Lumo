@@ -19,7 +19,20 @@ name = "demo"
 targets = ["c", "js"]   # used when no --target is given
 ```
 
-Every `.lumo` file under `src/` outside a `#`-folder belongs to module `demo`, and each `#name` folder is module `demo.name`. A module's files are read as their concatenation in path order. Errors name the original file and line. The root module `demo` is the program, built to `.vesta/out/<target>/demo`. Other modules are checked and lowered to LTIR, but they can't be used yet, because elaboration does not support `import`.
+Every `.lumo` file under `src/` outside a `#`-folder belongs to module `demo`, and each `#name` folder is module `demo.name`. A module's files are read as their concatenation in path order. Errors name the original file and line. The root module `demo` is the program, built to `.vesta/out/<target>/demo`. `import demo.util` gives a module the members of `demo.util` as `util.twice(x)`, `util.Color` and `util.Color.red`. A module rebuilds when any file of a module it reaches changes.
+
+Code outside Lumo implements caps. A cap that `main` requires, and that the runtime does not provide, needs an implementation for each target:
+
+```toml
+[caps.Out]              # cap Out of the root module
+c = "native/out.c"      # one file or a list; defines lumo_extern_Out_show for `fn show`
+js = "native/out.mjs"   # one self-contained module; exports `show`
+
+[caps.util.Clock]       # cap Clock of module demo.util
+js = "native/clock.mjs"
+```
+
+A target without an implementation stops the build with the line to add. On C, operation `op` of a root-module cap `Cap` is the function `lumo_extern_Cap_op`. A cap of another module uses its LTIR name, as in `lumo_extern__L4demo4util5Clock_now`. Only integers and `()` cross the boundary for now, and each C file is compiled alone with `lumo.h` beside it. On JS, vesta bundles the program and the cap modules into the one `.mjs` output.
 
 - Downstream actions key on the output hash of the actions before them. An edit that leaves LTIR unchanged (a comment, formatting) reruns elaboration only.
 - The target first enters a key at C or JS emission. C emission depends only on the pointer width, so `x86_64` and `aarch64` share one C file.

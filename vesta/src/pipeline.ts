@@ -4,7 +4,7 @@ import type { Store } from "#vesta/store.ts";
 import type { Target } from "#vesta/target.ts";
 import { emit } from "../../bootstrap/src/target/javascript.ts";
 import { emitC } from "../../bootstrap/src/target/c.ts";
-import { ltirInterface } from "../../bootstrap/src/interface.ts";
+import { externCapabilities, ltirInterface } from "../../bootstrap/src/interface.ts";
 import { exists } from "#vesta/store.ts";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
@@ -81,7 +81,7 @@ const elaborate = async (context: Context, { moduleName, dialect, files, imports
       const locate = (module: string, error: unknown): string => joined.get(module)?.locate(error instanceof Error ? error.message : String(error)) ?? String(error);
       try {
         const program = imports.length === 0 && dialect !== "lumo" ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo([...joined].map(([name, { text: source }]) => ({ name, source })), moduleName);
-        return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n` };
+        return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program))}\n` };
       } catch (error) {
         throw new Error(locate(error instanceof ModuleError ? error.module : moduleName, error), { cause: error });
       }
@@ -105,7 +105,27 @@ const zigAction = async (context: Context, inputs: Hashes, command: { readonly l
   return hash;
 };
 
-const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile }): Promise<string> => {
+// The extern code of one cap: a manifest entry's files by display name and path, for each backend.
+interface ExternSource { readonly key: string; readonly c: Files; readonly js: readonly [string, string] | undefined }
+
+// The extern files the target links for each cap main requires, as display name and blob hash; a cap without code for the
+// target's backend stops the build here, before anything runs without it.
+const externFiles = async (context: Context, required: readonly string[], declared: { readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => string }, backend: Target["backend"]): Promise<ReadonlyMap<string, Files>> => {
+  const linked = await Promise.all(required.map(async (ltir): Promise<readonly [string, Files]> => {
+    const source = declared.externs?.get(ltir);
+    const name = declared.externKey?.(ltir) ?? ltir;
+    const files = backend === "c" ? source?.c ?? [] : source?.js === undefined ? [] : [source.js];
+    if (files.length === 0) {throw new Error(`main requires cap ${source?.key ?? name}, which has no ${backend} implementation; add ${backend === "c" ? 'c = "file.c"' : 'js = "file.mjs"'} under [caps.${source?.key ?? name}] in vesta.toml`);}
+    const stored = await Promise.all(files.map(async ([display, file]): Promise<readonly [string, string]> => {
+      const hash = await storeFile(context.store, file).catch((error: unknown) => { throw new Error(`vesta.toml names ${display} under [caps.${name}], which cannot be read`, { cause: error }); });
+      return [display, hash];
+    }));
+    return [ltir, stored];
+  }));
+  return new Map(linked);
+};
+
+const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile, externs }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files }): Promise<string> => {
   const { pointerWidth, triple } = target;
   const emitted = await context.engine.run({
     kind: "c.emit", label: `c ${moduleName} ${triple}`, tool: context.compiler, args: { pointerWidth }, inputs: { ltir },
@@ -119,10 +139,29 @@ const buildC = async (context: Context, ltir: string, moduleName: string, { targ
     zigAction(context, { "main.c": emitted.c ?? "", "lumo.h": context.runtime.header }, { kind: "c.compile", label: `cc ${moduleName} ${triple}`, arguments: [...compile, "main.c", "-o", "main.o"], output: "main.o" }),
     zigAction(context, { "lumo.c": context.runtime.source, "lumo.h": context.runtime.header }, { kind: "c.compile", label: `cc runtime ${triple}`, arguments: [...compile, "lumo.c", "-o", "lumo.o"], output: "lumo.o" }),
   ]);
-  return zigAction(context, { "main.o": program, "lumo.o": runtime }, { kind: "c.link", label: `link ${moduleName} ${triple}`, arguments: ["cc", "-target", triple, ...optimization[profile], "main.o", "lumo.o", "-o", "program"], output: "program" });
+  // Each extern file compiles on its own, under its base name, with lumo.h beside it for the runtime's types.
+  const objects = await Promise.all(externs.map(async ([display, hash], index) => {
+    const name = `${index}-${path.posix.basename(display)}`;
+    const object = await zigAction(context, { [name]: hash, "lumo.h": context.runtime.header }, { kind: "c.compile", label: `cc ${display} ${triple}`, arguments: [...compile, name, "-o", `${name}.o`], output: `${name}.o` });
+    return [`${name}.o`, object] as const;
+  }));
+  return zigAction(context, { "main.o": program, "lumo.o": runtime, ...Object.fromEntries(objects) }, { kind: "c.link", label: `link ${moduleName} ${triple}`, arguments: ["cc", "-target", triple, ...optimization[profile], "main.o", "lumo.o", ...objects.map(([name]) => name), "-o", "program"], output: "program" });
 };
 
-const buildJs = async (context: Context, ltir: string, moduleName: string, pointerWidth: 32 | 64): Promise<string> => {
+// A program with extern caps becomes one module: the emitted program and each cap's module are imported from data URLs, and
+// main passes each extern module's exported functions as that cap's operations, after any the host passes.
+const dataUrl = (module: string): string => JSON.stringify(`data:text/javascript;base64,${Buffer.from(module).toString("base64")}`);
+const bundleJs = (program: string, externs: readonly (readonly [string, string])[]): string => [
+  "// Generated by vesta.",
+  `import { main as program } from ${dataUrl(program)};`,
+  ...externs.map(([, module], index) => `import * as extern${index} from ${dataUrl(module)};`),
+  "const operations = (module) => Object.fromEntries(Object.entries(module).filter(([, value]) => typeof value === \"function\").map(([name, operation]) => [name, (_capabilities, ...args) => operation(...args) ?? []]));",
+  `const externs = { ${externs.map(([name], index) => `${JSON.stringify(name)}: operations(extern${index})`).join(", ")} };`,
+  "export const main = (capabilities = () => ({}), ...args) => program(() => ({ ...capabilities(), ...externs }), ...args);",
+  "",
+].join("\n");
+
+const buildJs = async (context: Context, ltir: string, moduleName: string, { pointerWidth, externs }: { readonly pointerWidth: 32 | 64; readonly externs: ReadonlyMap<string, Files> }): Promise<string> => {
   const outputs = await context.engine.run({
     kind: "js.emit", label: `js ${moduleName}`, tool: context.compiler, args: { pointerWidth }, inputs: { ltir },
     run: async (inputs) => {
@@ -130,7 +169,18 @@ const buildJs = async (context: Context, ltir: string, moduleName: string, point
       return { module: emit(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth }) };
     },
   });
-  return outputs.module ?? "";
+  const module = outputs.module ?? "";
+  if (externs.size === 0) {return module;}
+  const names = [...externs.keys()];
+  const bundled = await context.engine.run({
+    kind: "js.bundle", label: `bundle ${moduleName}`, tool: `${context.compiler}:bundle-v1`, args: { capabilities: names },
+    inputs: { "program.mjs": module, ...Object.fromEntries(names.map((name) => [`${name}.mjs`, externs.get(name)?.[0]?.[1] ?? ""])) },
+    run: async (inputs) => {
+      await Promise.resolve();
+      return { module: bundleJs(text(inputs, "program.mjs"), names.map((name) => [name, text(inputs, `${name}.mjs`)])) };
+    },
+  });
+  return bundled.module ?? "";
 };
 
 // The stat hint usually gives the hash without reading the file; the file is read only when its blob is not stored yet.
@@ -148,14 +198,16 @@ const storeFile = async (store: Store, file: string): Promise<string> => {
  * @param {{ target: Target, profile: Profile, program: boolean }} options The target, the build profile, and whether to emit an artifact.
  * @returns {Promise<Built>} The LTIR hash, and the artifact hash when one was built.
  */
-const buildModule = async (context: Context, module: { readonly name: string; readonly files: Files; readonly imports?: readonly { readonly name: string; readonly files: Files }[] }, { target, profile, program }: { readonly target: Target; readonly profile: Profile; readonly program: boolean }): Promise<Built> => {
+const buildModule = async (context: Context, module: { readonly name: string; readonly files: Files; readonly imports?: readonly { readonly name: string; readonly files: Files }[]; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => string }, { target, profile, program }: { readonly target: Target; readonly profile: Profile; readonly program: boolean }): Promise<Built> => {
   const [first = ["", ""]] = module.files;
   const store = async (files: Files): Promise<Files> => Promise.all(files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
   const imports = await Promise.all((module.imports ?? []).map(async (imported) => ({ name: imported.name, files: await store(imported.files) })));
-  const { ltir = "" } = await elaborate(context, { moduleName: module.name, dialect: dialectOf(first[1]), files: await store(module.files), imports });
+  const { ltir = "", externs: required = "" } = await elaborate(context, { moduleName: module.name, dialect: dialectOf(first[1]), files: await store(module.files), imports });
   if (!program) {return { ltir, artifact: undefined, executable: false };}
-  if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, module.name, target.pointerWidth), executable: false };}
-  return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile }), executable: true };
+  const names: unknown = JSON.parse(await context.store.text(required));
+  const externs = await externFiles(context, Array.isArray(names) ? names.map(String) : [], module, target.backend);
+  if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, module.name, { pointerWidth: target.pointerWidth, externs }), executable: false };}
+  return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile, externs: [...externs.values()].flat() }), executable: true };
 };
 
-export { type Built, type Context, type Profile, buildModule };
+export { type Built, type Context, type ExternSource, type Profile, buildModule };

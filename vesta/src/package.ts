@@ -1,8 +1,11 @@
 import { readFile, readdir } from "node:fs/promises";
 import { parse as parseLumo } from "../../bootstrap/src/lumo/parse.ts";
+import { globalName } from "../../bootstrap/src/link.ts";
 import path from "node:path";
 
-interface Manifest { readonly name: string; readonly targets: readonly string[] }
+// Code outside the program that implements a cap main requires, per backend; paths are relative to the package root.
+interface Extern { readonly key: string; readonly c: readonly string[]; readonly js: string | undefined }
+interface Manifest { readonly name: string; readonly targets: readonly string[]; readonly externs: ReadonlyMap<string, Extern> }
 // A module is every .lumo file under one #-folder, outside any #-folder nested deeper (lumo.typ, 모듈).
 interface Module { readonly name: string; readonly files: readonly string[]; readonly imports: readonly string[] }
 interface Package { readonly root: string; readonly manifest: Manifest; readonly modules: readonly Module[] }
@@ -17,7 +20,7 @@ const parseToml = (text: string, file: string): ReadonlyMap<string, Value> => {
     const line = raw.replace(/(?:^|\s)#.*$/u, "").trim();
     const where = `${file}:${index + 1}`;
     if (line === "") {continue;}
-    const header = /^\[([\w-]+)\]$/u.exec(line);
+    const header = /^\[([\w.-]+)\]$/u.exec(line);
     if (header !== null) {
       table = `${header[1] ?? ""}.`;
       continue;
@@ -32,6 +35,35 @@ const parseToml = (text: string, file: string): ReadonlyMap<string, Value> => {
   return values;
 };
 
+// `[caps.Clock]` names a cap of the root module, `[caps.util.Clock]` one of module `<package>.util`; each holds c, a file or
+// a list of files, and js, one module. A cap's key in the map is its LTIR name, which the program and the extern code share.
+const readExterns = (values: ReadonlyMap<string, Value>, packageName: string, file: string): ReadonlyMap<string, Extern> => {
+  const externs = new Map<string, Extern>();
+  for (const [name, value] of values) {
+    const match = /^caps\.(.+)\.(c|js)$/u.exec(name);
+    if (name.startsWith("caps.") && match === null) {throw new Error(`${file}: ${name} is not a cap implementation; use c = "file.c" or js = "file.mjs" under [caps.Name]`);}
+    if (match === null) {continue;}
+    const [, key = "", backend] = match;
+    const segments = key.split(".");
+    const capability = segments.at(-1) ?? "";
+    const module = [packageName, ...segments.slice(0, -1)].join(".");
+    const ltir = module === packageName ? capability : globalName(module, capability);
+    const known = externs.get(ltir) ?? { key, c: [], js: undefined };
+    if (backend === "js" && typeof value !== "string") {throw new Error(`${file}: caps.${key}.js must be one module`);}
+    externs.set(ltir, backend === "c" ? { ...known, c: typeof value === "string" ? [value] : value } : { ...known, js: typeof value === "string" ? value : undefined });
+  }
+  return externs;
+};
+
+// The [caps.*] key of a cap by its LTIR name: a module-qualified name starts with its module's prefix, so the cap is the rest.
+const externKey = (ltir: string, packageName: string, modules: readonly string[]): string => {
+  for (const module of modules.filter((name) => name !== packageName)) {
+    const prefix = globalName(module, "").slice(0, -1);
+    if (ltir.startsWith(prefix)) {return [...module.split(".").slice(1), ltir.slice(prefix.length).replace(/^\d+/u, "")].join(".");}
+  }
+  return ltir;
+};
+
 const readManifest = async (root: string): Promise<Manifest> => {
   const file = path.join(root, "vesta.toml");
   const values = parseToml(await readFile(file, "utf8"), file);
@@ -39,7 +71,7 @@ const readManifest = async (root: string): Promise<Manifest> => {
   const targets = values.get("package.targets") ?? ["c"];
   if (typeof name !== "string" || !/^[a-z][\w-]*$/u.test(name)) {throw new Error(`${file}: [package] name must be a lowercase identifier`);}
   if (typeof targets === "string") {throw new Error(`${file}: [package] targets must be an array`);}
-  return { name, targets };
+  return { name, targets, externs: readExterns(values, name, file) };
 };
 
 const discoverModules = async (root: string, packageName: string): Promise<readonly Module[]> => {
@@ -88,4 +120,4 @@ const readPackage = async (root: string): Promise<Package> => {
   return { root, manifest, modules: await discoverModules(root, manifest.name) };
 };
 
-export { type Manifest, type Module, type Package, closureOf, parseToml, readPackage };
+export { type Extern, type Manifest, type Module, type Package, closureOf, externKey, parseToml, readPackage };

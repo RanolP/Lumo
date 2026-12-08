@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { type Built, type Profile, buildModule } from "#vesta/pipeline.ts";
-import { closureOf, readPackage } from "#vesta/package.ts";
+import { type Built, type ExternSource, type Profile, buildModule } from "#vesta/pipeline.ts";
+import { closureOf, externKey, readPackage } from "#vesta/package.ts";
 import { Engine, type TraceEntry } from "#vesta/engine.ts";
 import { type Target, parseTarget, targetName } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
@@ -83,7 +83,7 @@ const artifactPath = (name: string, target: Target): string => path.join(workspa
 
 // What to build: each named file as its own program, or else the package in the working directory, whose root module is the program.
 type Files = readonly (readonly [string, string])[];
-interface Job { readonly output: string; readonly module: string; readonly files: Files; readonly imports: readonly { readonly name: string; readonly files: Files }[]; readonly program: boolean }
+interface Job { readonly output: string; readonly module: string; readonly files: Files; readonly imports: readonly { readonly name: string; readonly files: Files }[]; readonly program: boolean; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => string }
 const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; readonly targets: readonly Target[] }> => {
   if (options.files.length > 0) {
     const jobs = options.files.map((file): Job => {
@@ -94,8 +94,10 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
   }
   const found = await readPackage(process.cwd());
   const files = (module: { readonly files: readonly string[] }): Files => module.files.map((file) => [path.relative(found.root, file).split(path.sep).join("/"), file]);
+  const source = (file: string): readonly [string, string] => [file, path.resolve(found.root, file)];
+  const externs = new Map([...found.manifest.externs].map(([name, declared]) => [name, { key: declared.key, c: declared.c.map((file) => source(file)), js: declared.js === undefined ? undefined : source(declared.js) }]));
   const jobs = found.modules.map((module): Job => ({
-    output: found.manifest.name, module: module.name, files: files(module), program: module.name === found.manifest.name,
+    output: found.manifest.name, module: module.name, files: files(module), program: module.name === found.manifest.name, externs, externKey: (name) => externKey(name, found.manifest.name, found.modules.map((candidate) => candidate.name)),
     imports: closureOf(found.modules, module.name).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported) })),
   }));
   return { jobs, targets: options.targets ?? found.manifest.targets.map((target) => parseTarget(target)) };
@@ -117,7 +119,7 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   } };
   try {
     const built = await Promise.all(jobs.flatMap((job) => targets.map(async (target): Promise<readonly [string, Target, Built]> => {
-      const result = await buildModule(context, { name: job.module, files: job.files, imports: job.imports }, { target, profile: options.profile, program: job.program });
+      const result = await buildModule(context, { name: job.module, files: job.files, imports: job.imports, ...job.externs === undefined ? {} : { externs: job.externs }, ...job.externKey === undefined ? {} : { externKey: job.externKey } }, { target, profile: options.profile, program: job.program });
       if (result.artifact !== undefined) {await store.materialize(result.artifact, artifactPath(job.output, target), result.executable);}
       return [job.output, target, result];
     })));
