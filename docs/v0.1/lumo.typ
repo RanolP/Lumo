@@ -83,7 +83,7 @@
 
   implicit cap: `#[builtins.implicit]`를 붙인 cap은 `{Effects}`에 적지 않아도 요구된다(정수 연산의 RuntimeCapabilities). 이것은 언어의 성질이므로 core가 정하고, 플랫폼마다 달라지지 않는다. 그래서 같은 소스는 어느 플랫폼에서나 같은 LTIR 타입을 갖는다. implicit cap은 LTIR에서 모듈 이름을 붙이지 않은 자기 이름을 쓴다: `Trap`, `Add`. 소스는 implicit cap을 `{Effects}`에 적을 수 없다.
 
-  implicit cap만 타입 매개변수와 operation effect를 가질 수 있다: #raw("#[builtins.implicit] cap Add[L, R, O] { fn trapping_add{Trap}(left: L, right: R): O }").
+  implicit cap만 operation effect를 가질 수 있다: #raw("#[builtins.implicit] cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }").
 
   `#[builtins.trap]`을 붙인 operation은 돌아오지 않고 프로그램을 끝낸다. 결과 타입은 적지 않고, LMIR에서 결과가 `!`인 `fn`이 된다: #raw("#[builtins.implicit] cap Trap { #[builtins.trap] fn trap() }"). Lumo에는 `!`를 적는 문법이 없다. 발산은 trap으로만 생긴다.
 
@@ -203,7 +203,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
-  두 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 두 cap의 선언은 #raw("cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }")와 #raw("cap Trap { `trap`: fn () -> return ! }")이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
+  두 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 두 cap의 선언은 #raw("cap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }")와 #raw("cap Trap { `trap`: fn () -> return ! }")이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
 
   미정: `Add` 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
 
@@ -227,7 +227,15 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   이름 없는 effect는 선언과 fn 타입의 `{Effects}`에 적는다: `{Log}`.
 
-/ cap 선언: cap은 #raw("cap Name { fn op(params): Return, ... }")로 선언한다. 타입 매개변수(`cap Name[T]`)와 operation effect는 core의 implicit cap만 쓴다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
+/ cap 선언: cap은 #raw("cap Name { fn op(params): Return, ... }")로 선언한다. cap은 타입 매개변수를 받을 수 있다: `cap State[A]`. operation effect는 core의 implicit cap만 쓴다.
+
+  Self: operation 시그니처에 `Self`를 쓴 cap은 숨은 첫 타입 매개변수 `Self`를 가진다: #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool }")은 LMIR #raw("cap PartialEq[Self]")이다. `Self`를 쓰지 않은 cap(`Clock`, `Trap`)은 `Self`가 없다. effect에는 `Self`를 첫 인자로 적는다: `{PartialEq[i64]}`.
+
+  bound: fn의 타입 매개변수에 `T: Cap[A, …]`로 bound를 적는다. bound는 effect `Cap[T, A, …]`와 같다: #raw("fn max[T: PartialOrd](a: T, b: T): T")는 #raw("fn max[T]{PartialOrd[T]}(a: T, b: T): T")이다. 여럿은 `T: A + B`로 적는다. bound의 cap은 `Self`가 있어야 하고, implicit cap은 bound가 될 수 없다. enum, 별칭, cap의 타입 매개변수에는 bound를 적지 않는다. 부르는 쪽은 callee의 요구를 타입 인자를 넣은 instance로 채운다.
+
+  operation 수행 `PartialEq.eq(x, y)`의 cap 타입 인자는 인자에서 추론한다.
+
+  미정: 요구를 채우는 구현 `impl`, 연관 타입(`type Output;`). 설계는 "Bound와 instance 설계" 문서에 있다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
 
   operation은 `Cap.op(args)`로 수행한다: `Clock.now()`. import한 모듈의 cap은 `util.Clock.now()`로 쓰고, effect로는 `{util.Clock}`로 적는다.
 

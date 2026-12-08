@@ -210,8 +210,15 @@ const Elaborator = class {
     if (operation === undefined) { return fail(source.loc, `unknown operation ${capability.name}.${source.member}`); }
     if (source.kind === "dottedAccess") { return fail(source.loc, `operation ${capability.name}.${source.member} is performed by calling it`); }
     if (capability.implicit) { return fail(source.loc, `operation ${capability.name}.${source.member} of an implicit cap is not yet performed directly`); }
-    const binding: Binding = { kind: "operation", name: operation.name, type: operation.signature, loc: operation.loc, capability };
-    return this.apply({ ...this.node(source.loc, operation.signature), kind: "reference", binding }, source.arguments, { loc: source.loc, context, expected });
+    return this.performOperation(source.arguments, { capability, operation }, { loc: source.loc, context, expected });
+  }
+  // The cap's type arguments, Self among them, are inferred from the arguments; the call keeps them as its type arguments.
+  private performOperation(sources: readonly SourceExpression[], { capability, operation }: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number] }, { loc, context, expected }: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
+    const replacements = this.inference.instantiate(capability.typeParameters, loc);
+    const signature = substitute(operation.signature, replacements);
+    const binding: Binding = { kind: "operation", name: operation.name, type: signature, loc: operation.loc, capability };
+    const call = this.apply({ ...this.node(loc, signature), kind: "reference", binding }, sources, { loc, context, expected });
+    return call.kind === "call" ? { ...call, typeArguments: capability.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter) } : call;
   }
   private call(source: Extract<SourceExpression, { readonly kind: "call" }>, context: Context, expected: Type | undefined): Expression {
     return this.apply(this.expression(source.callee, context), source.arguments, { loc: source.loc, context, expected });

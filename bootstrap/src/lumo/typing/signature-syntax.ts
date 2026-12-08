@@ -1,0 +1,49 @@
+import type { CapabilityDefinition, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
+import type { Loc } from "#src/lumo/syntax-error.ts";
+import { fail } from "#src/lumo/typing/types.ts";
+
+// A cap that writes `Self` in an operation takes Self as its first type parameter.
+const mentionsSelf = (source: SyntaxType): boolean => {
+  switch (source.kind) {
+    case "nameType": { return (source.name === "Self" && source.arguments.length === 0) || source.arguments.some((argument) => mentionsSelf(argument)); }
+    case "projectionType": { return mentionsSelf(source.base) || source.arguments.some((argument) => mentionsSelf(argument)); }
+    case "tupleType": { return source.elements.some((element) => mentionsSelf(element)); }
+    case "boxType": { return mentionsSelf(source.type); }
+    case "arrayType": { return mentionsSelf(source.element); }
+    case "functionType": { return [...source.parameters.map((parameter) => parameter.type), ...source.effects, source.result].some((part) => mentionsSelf(part)); }
+    case "unitType": { return false; }
+    default: { const exhaustive: never = source; return exhaustive; }
+  }
+};
+export const signatureMentionsSelf = (source: Signature): boolean => [...source.parameters.map((parameter) => parameter.type), ...source.effects, source.result].some((part) => mentionsSelf(part));
+// Only a function's type parameters take bounds.
+export const unbounded = (parameters: readonly TypeParameter[]): void => {
+  for (const parameter of parameters) { if (parameter.bounds.length > 0) { fail(parameter.loc, "only a function's type parameters take bounds"); } }
+};
+// Parameters of one signature have distinct names.
+export const parameterNames = (source: Signature): void => {
+  const names = new Set<string>();
+  for (const parameter of source.parameters.filter((candidate) => candidate.name !== undefined)) {
+    if (parameter.name !== undefined && names.has(parameter.name)) { fail(parameter.loc, `duplicate parameter ${parameter.name}`); }
+    if (parameter.name !== undefined) { names.add(parameter.name); }
+  }
+};
+// `util.Clock` names a cap of an imported module.
+export const capabilityProjection = (source: SyntaxType, environment: Readonly<{ readonly imported: (name: string) => { readonly capabilities: ReadonlyMap<string, CapabilityDefinition> } | undefined }>): CapabilityDefinition | undefined => {
+  if (source.kind !== "projectionType" || source.base.kind !== "nameType" || source.base.arguments.length > 0) { return undefined; }
+  return environment.imported(source.base.name)?.capabilities.get(source.member);
+};
+export const uniqueName = (names: Readonly<Set<string>>, node: { readonly name: string; readonly loc: Loc }, description: string): void => {
+  const { name, loc } = node;
+  if (names.has(name)) { fail(loc, `duplicate ${description} ${name}`); }
+  names.add(name);
+};
+// A variant's named fields are distinct, and a computation in a field needs box.
+export const validateFields = (fields: VariantDefinition["fields"]): void => {
+  const names = new Set<string>();
+  for (const field of fields) {
+    if (field.name !== undefined) { uniqueName(names, { name: field.name, loc: field.loc }, "field"); }
+    if (field.type.kind === "function") { fail(field.loc, "computation in a data field requires box"); }
+  }
+};

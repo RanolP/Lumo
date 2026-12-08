@@ -1,11 +1,12 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
+import { lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { containsBox } from "#src/lumo/lowering/captures.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { operationEffect } from "#src/lumo/lowering/capabilities.ts";
-import { runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { substituteEffects } from "#src/types/substitute.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
 // A requirement as its callers' callers see it: the name it is passed by belongs to the declaring function.
@@ -28,9 +29,16 @@ const children = (expression: Expression): readonly Expression[] => {
   }
 };
 
-const calleeEffects = (callee: Expression, effects: Requirements): readonly EffectReference[] => {
-  if (callee.kind === "reference" && callee.binding.kind === "function") { return effects.get(callee.binding) ?? []; }
-  if (callee.kind === "reference" && callee.binding.kind === "operation") { return [operationEffect(callee.binding, callee.loc)]; }
+
+// What a call requires: a generic function's requirements at the call's type arguments, or the cap instance it performs.
+const calleeEffects = (call: Extract<Expression, { readonly kind: "call" }>, effects: Requirements): readonly EffectReference[] => {
+  const { callee } = call;
+  if (callee.kind === "reference" && callee.binding.kind === "function") {
+    const required = effects.get(callee.binding) ?? [];
+    const parameters = callee.binding.type.kind === "function" ? callee.binding.type.typeParameters : [];
+    return parameters.length === 0 ? required : substituteEffects(required, new Map(parameters.map((parameter, index) => [parameter.name, lowerType(call.typeArguments[index] ?? parameter, call.loc)])));
+  }
+  if (callee.kind === "reference" && callee.binding.kind === "operation") { return [operationEffect(callee.binding, call.typeArguments, callee.loc)]; }
   if (callee.kind === "closure") { return []; }
   return callee.type.kind === "box" ? [] : runtimeEffects(callee.loc);
 };
@@ -43,7 +51,7 @@ const boxedSlots = (expression: Expression): readonly Argument[] => {
 const boxedReferences = (expression: Expression, effects: Requirements): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => slot.slotType.kind === "box" && slot.expression.kind === "reference" ? effects.get(slot.expression.binding) ?? [] : []);
 
 const ownEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
-  if (expression.kind === "call") { return [...calleeEffects(expression.callee, effects), ...boxedReferences(expression, effects)]; }
+  if (expression.kind === "call") { return [...calleeEffects(expression, effects), ...boxedReferences(expression, effects)]; }
   if (expression.kind !== "add" || expression.type.kind !== "integer") { return boxedReferences(expression, effects); }
   const { name } = expression.type;
   return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || effect.args?.every((type) => type.kind === "name" && type.name === name) === true);
@@ -55,6 +63,7 @@ const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>
   if (callee.kind === "reference" && containsBox(expression.type) && scope.module.imported.includes(callee.binding)) { return fail(expression.loc, "calling an imported function that returns box is not yet supported"); }
   return containsBox(expression.type) && fn !== undefined && !recursion.active.has(fn.binding) ? recursion.visit(fn.body, new Set([...recursion.active, fn.binding])) : [];
 };
+
 
 export const runtimeKey = (effect: EffectReference): string => capabilityKey(new Map(), effect);
 export const runtimeName = (effect: EffectReference, reserved: readonly string[]): string => {
@@ -121,3 +130,5 @@ export const functionEffects = (module: ElaboratedModule, imported: Requirements
   }
   return effects;
 };
+
+export { calleeEffects };

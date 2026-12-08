@@ -3,7 +3,8 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { NumberLiteral } from "#src/lumo/lex/numbers.ts";
 
 export interface Node { readonly loc: Loc }
-export interface TypeParameter extends Node { readonly name: string }
+// `T: PartialEq + Hash`: each bound names a cap whose Self is T.
+export interface TypeParameter extends Node { readonly name: string; readonly bounds: readonly Type[] }
 // `#[builtins.implicit]`: an attribute names what it marks by a dotted path.
 export interface Attribute extends Node { readonly path: readonly string[] }
 export interface Parameter extends Node { readonly name: string | undefined; readonly type: Type }

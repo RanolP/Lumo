@@ -12,7 +12,8 @@ const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Ty
     case "enum": { return { ...type, arguments: type.arguments.map((argument) => mapTypeParameters(argument, replace)) }; }
     case "function": { return { ...type, parameters: type.parameters.map((parameter) => mapTypeParameters(parameter, replace)), effects: type.effects.map((effect) => mapTypeParameters(effect, replace)), result: mapTypeParameters(type.result, replace) }; }
     case "box": { return { kind: "box", type: computationType(mapTypeParameters(type.type, replace)) }; }
-    case "integer": case "unit": case "capability": { return type; }
+    case "capability": { return type.arguments.length === 0 ? type : { ...type, arguments: type.arguments.map((argument) => mapTypeParameters(argument, replace)) }; }
+    case "integer": case "unit": { return type; }
     default: { const exhaustive: never = type; return exhaustive; }
   }
 };
@@ -60,8 +61,8 @@ export interface VariantDefinition {
 export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | { readonly kind: "unit" } | TypeParameter
   | { readonly kind: "enum"; readonly definition: EnumDefinition; readonly arguments: readonly Type[] }
   | FunctionType | { readonly kind: "box"; readonly type: FunctionType }
-  // A cap, which appears only as an unnamed effect: `{Clock}`.
-  | { readonly kind: "capability"; readonly definition: CapabilityDefinition };
+  // A cap instance, which appears only as an unnamed effect: `{Clock}`, `{PartialEq[T]}`.
+  | { readonly kind: "capability"; readonly definition: CapabilityDefinition; readonly arguments: readonly Type[] };
 
 export const modeOf = (type: Type): Mode => type.kind === "function" ? "computation" : "value";
 export const integerType = (name: string): IntegerType | undefined => {
@@ -75,7 +76,7 @@ export const typeName = (type: Type): string => {
     case "tuple": { return `(${type.elements.map(typeName).join(", ")}${type.elements.length === 1 ? "," : ""})`; }
     case "enum": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
     case "box": { return `box ${typeName(type.type)}`; }
-    case "capability": { return type.definition.name; }
+    case "capability": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
     case "function": { return `fn(${type.parameters.map(typeName).join(", ")}) -> ${typeName(type.result)}`; }
     default: { const exhaustive: never = type; return exhaustive; }
   }
@@ -147,7 +148,7 @@ export const TypeInference = class {
   private unifyStructure(expected: Type, actual: Type, loc: Loc): void {
     if (expected.kind === "tuple" && actual.kind === "tuple") { this.unifyList(expected.elements, actual.elements, loc); }
     else if (expected.kind === "box" && actual.kind === "box") { this.unify(expected.type, actual.type, loc); }
-    else if (expected.kind === "enum" && actual.kind === "enum" && expected.definition === actual.definition) { this.unifyList(expected.arguments, actual.arguments, loc); }
+    else if ((expected.kind === "enum" || expected.kind === "capability") && actual.kind === expected.kind && expected.definition === actual.definition) { this.unifyList(expected.arguments, actual.arguments, loc); }
     else if (expected.kind === "function" && actual.kind === "function") { this.unifyFunctions(expected, actual, loc); }
     else { fail(loc, `type mismatch: expected ${typeName(expected)}, got ${typeName(actual)}`); }
   }
@@ -177,7 +178,7 @@ export const TypeInference = class {
       case "integer": { return actual.kind === "integer" && expected.name === actual.name; }
       case "enum": { return actual.kind === "enum" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
       case "box": { return actual.kind === "box" && this.equal(expected.type, actual.type); }
-      case "capability": { return actual.kind === "capability" && expected.definition === actual.definition; }
+      case "capability": { return actual.kind === "capability" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
       case "parameter": case "function": { return expected === actual; }
       default: { const exhaustive: never = expected; return exhaustive; }
     }
@@ -187,10 +188,10 @@ export const TypeInference = class {
     switch (resolved.kind) {
       case "parameter": { return resolved === parameter; }
       case "tuple": { return resolved.elements.some((element) => this.occurs(parameter, element)); }
-      case "enum": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
+      case "enum": case "capability": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
       case "box": { return this.occurs(parameter, resolved.type); }
       case "function": { return [...resolved.parameters, ...resolved.effects, resolved.result].some((part) => this.occurs(parameter, part)); }
-      case "integer": case "unit": case "capability": { return false; }
+      case "integer": case "unit": { return false; }
       default: { const exhaustive: never = resolved; return exhaustive; }
     }
   }

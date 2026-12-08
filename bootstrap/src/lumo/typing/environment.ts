@@ -1,29 +1,11 @@
 import type { Attribute, Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
 import type { CapabilityDefinition, EnumDefinition, FunctionType, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
+import { capabilityProjection, parameterNames, signatureMentionsSelf, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
 import { fail, integerType, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { discriminants } from "#src/lumo/typing/discriminants.ts";
 
-const parameterNames = (source: Signature): void => {
-  const names = new Set<string>();
-  for (const parameter of source.parameters.filter((candidate) => candidate.name !== undefined)) {
-    if (parameter.name !== undefined && names.has(parameter.name)) { fail(parameter.loc, `duplicate parameter ${parameter.name}`); }
-    if (parameter.name !== undefined) { names.add(parameter.name); }
-  }
-};
-const uniqueName = (names: Readonly<Set<string>>, node: { readonly name: string; readonly loc: Loc }, description: string): void => {
-  const { name, loc } = node;
-  if (names.has(name)) { fail(loc, `duplicate ${description} ${name}`); }
-  names.add(name);
-};
-const validateFields = (fields: VariantDefinition["fields"]): void => {
-  const names = new Set<string>();
-  for (const field of fields) {
-    if (field.name !== undefined) { uniqueName(names, { name: field.name, loc: field.loc }, "field"); }
-    if (field.type.kind === "function") { fail(field.loc, "computation in a data field requires box"); }
-  }
-};
 interface EnumHeader {
   readonly source: Extract<Declaration, { readonly kind: "enumDeclaration" }>;
   readonly environment: Scope;
@@ -37,11 +19,6 @@ interface CapHeader {
   readonly definition: CapabilityDefinition;
   readonly addOperation: (operation: CapabilityDefinition["operations"][number]) => void;
 }
-// `util.Clock` names a cap of an imported module.
-const capabilityProjection = (source: SyntaxType, environment: Readonly<{ readonly imported: (name: string) => { readonly capabilities: ReadonlyMap<string, CapabilityDefinition> } | undefined }>): CapabilityDefinition | undefined => {
-  if (source.kind !== "projectionType" || source.base.kind !== "nameType" || source.base.arguments.length > 0 || source.arguments.length > 0) { return undefined; }
-  return environment.imported(source.base.name)?.capabilities.get(source.member);
-};
 
 export const Environment = class EnvironmentScope {
   public readonly enums: Readonly<Map<string, EnumDefinition>>;
@@ -161,16 +138,27 @@ export const Environment = class EnvironmentScope {
     const typeParameters = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
     parameterNames(source);
     const parameters = source.parameters.map((parameter) => this.resolveType(parameter.type, environment));
-    const effects = source.effects.map((effect) => this.resolveEffect(effect, environment));
+    // `T: PartialEq` is the effect `PartialEq[T]`: a bound is a cap whose Self is the parameter.
+    const bounds = source.typeParameters.flatMap((parameter, index) => parameter.bounds.map((bound) => this.resolveEffect(bound, environment, typeParameters[index])));
+    const effects = [...bounds, ...source.effects.map((effect) => this.resolveEffect(effect, environment))];
     const result = this.resolveType(source.result, environment);
     if (result.kind === "function") { fail(source.result.loc, "returning a computation requires box"); }
     return { kind: "function", typeParameters, parameters, effects, result };
   }
-  // An effect names a cap, `{Clock}` or `{util.Clock}`; any other effect is read as a type, which lowering rejects.
-  private resolveEffect(source: SyntaxType, environment: Scope): Type {
-    const definition = source.kind === "nameType" && source.arguments.length === 0 && environment.typeParameter(source.name) === undefined ? this.capabilities.get(source.name) : capabilityProjection(source, environment);
-    if (definition?.implicit === true && !this.inCore()) { return fail(source.loc, `cap ${definition.name} is implicit and is not written in effects`); }
-    return definition === undefined ? this.resolveType(source, environment) : { kind: "capability", definition };
+  // An effect names a cap instance, `{Clock}`, `{util.Clock}` or `{PartialEq[T]}`; any other effect is read as a type, which
+  // Lowering rejects. A bound gives the instance its Self, so `T: PartialEq` is `PartialEq[T]`.
+  private resolveEffect(source: SyntaxType, environment: Scope, self?: Type): Type {
+    const definition = source.kind === "nameType" && environment.typeParameter(source.name) === undefined ? this.capabilities.get(source.name) : capabilityProjection(source, environment);
+    if (definition === undefined) { return self === undefined ? this.resolveType(source, environment) : fail(source.loc, "a bound names a cap"); }
+    if (definition.implicit && !this.inCore()) { return fail(source.loc, `cap ${definition.name} is implicit and is not written in effects`); }
+    return { kind: "capability", definition, arguments: this.capabilityArguments(source, definition, { environment, self }) };
+  }
+  private capabilityArguments(source: SyntaxType, definition: CapabilityDefinition, { environment, self }: { readonly environment: Scope; readonly self: Type | undefined }): readonly Type[] {
+    if (self !== undefined && definition.typeParameters[0]?.name !== "Self") { return fail(source.loc, `cap ${definition.name} has no Self, so it cannot be a bound`); }
+    const written = source.kind === "nameType" || source.kind === "projectionType" ? source.arguments.map((argument) => valueTypeArgument(this.resolveType(argument, environment), argument.loc)) : [];
+    const args = self === undefined ? written : [self, ...written];
+    if (args.length !== definition.typeParameters.length) { return fail(source.loc, `cap ${definition.name} takes ${definition.typeParameters.length} type argument(s), got ${args.length}`); }
+    return args;
   }
   private inCore(): boolean { return this.options.naming?.module === "core"; }
   // `#[builtins.implicit]` marks a cap and `#[builtins.trap]` an operation, in core only.
@@ -192,9 +180,10 @@ export const Environment = class EnvironmentScope {
   private capHeader(source: CapHeader["source"]): CapHeader {
     const operations: CapabilityDefinition["operations"][number][] = [];
     const implicit = this.marked(source.attributes, "builtins.implicit");
-    if (!implicit && source.typeParameters.length > 0) { fail(source.loc, "cap type parameters are not yet supported"); }
+    unbounded(source.typeParameters);
     const environment = new Environment(this);
-    const typeParameters = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
+    const self = source.operations.some((operation) => signatureMentionsSelf(operation)) ? [environment.bindType("Self", source.loc)] : [];
+    const typeParameters = [...self, ...source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc))];
     const global = implicit ? undefined : this.options.naming?.global(source.name);
     const definition: CapabilityDefinition = { name: source.name, loc: source.loc, implicit, typeParameters, operations, ...global === undefined ? {} : { global } };
     this.capabilities.set(source.name, definition);
@@ -209,7 +198,7 @@ export const Environment = class EnvironmentScope {
       if (operation.typeParameters.length > 0 || (operation.effects.length > 0 && !definition.implicit)) { fail(operation.loc, "operations with type parameters or effects are not yet supported"); }
       const signature = this.resolveSignature(operation, new Environment(environment));
       if (trap && signature.result.kind !== "unit") { fail(operation.loc, "a trap operation has no result"); }
-      addOperation({ name: operation.name, loc: operation.loc, trap, signature: { ...signature, effects: [{ kind: "capability", definition }, ...signature.effects] } });
+      addOperation({ name: operation.name, loc: operation.loc, trap, signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
     }
   }
   private fieldsOf(source: VariantFields, environment: Scope): VariantDefinition["fields"] {
@@ -237,6 +226,7 @@ export const Environment = class EnvironmentScope {
     return declarations.filter((declaration) => declaration.kind === "enumDeclaration").map((source) => this.enumHeader(source));
   }
   private enumHeader(source: EnumHeader["source"]): EnumHeader {
+    unbounded(source.typeParameters);
     const scope = new Environment(this);
     const typeParameters = source.typeParameters.map((parameter) => scope.bindType(parameter.name, parameter.loc));
     const variants: VariantDefinition[] = [];
@@ -246,6 +236,7 @@ export const Environment = class EnvironmentScope {
     return { source, environment: scope, definition, addVariant: (variant: VariantDefinition): void => { variants.push(variant); } };
   }
   private aliasHeader(source: Extract<Declaration, { readonly kind: "aliasDeclaration" }>): void {
+    unbounded(source.typeParameters);
     const environment = new Environment(this);
     const parameters = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
     this.aliases.set(source.name, { source, environment, parameters });

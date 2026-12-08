@@ -5,6 +5,6 @@
 #[builtins.implicit]
 cap Trap { #[builtins.trap] fn trap() }
 
-// `a + b` performs trapping_add, which traps on overflow. O stands for the associated type Add[L, R].Output.
+// `a + b` performs trapping_add, which traps on overflow. O stands for the associated type Output.
 #[builtins.implicit]
-cap Add[L, R, O] { fn trapping_add{Trap}(left: L, right: R): O }
+cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }

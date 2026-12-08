@@ -9,7 +9,9 @@ export const TypeParser = class {
   public typeParameters(): readonly TypeParameter[] {
     return this.cursor.eat("[") ? this.cursor.list("]", () => {
       const token = this.cursor.identifier();
-      return { name: token.text, loc: token.loc };
+      const bounds: Type[] = [];
+      if (this.cursor.eat(":")) { do { bounds.push(this.type()); } while (this.cursor.eat("+")); }
+      return { name: token.text, bounds, loc: token.loc };
     }) : [];
   }
 

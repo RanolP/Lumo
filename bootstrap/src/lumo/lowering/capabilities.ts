@@ -1,5 +1,5 @@
 import type { CapabilityDefinition, Type } from "#src/lumo/typing/types.ts";
-import type { EffectReference, Loc, Program } from "#src/syntax.ts";
+import type { EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
@@ -9,16 +9,25 @@ type Declaration = Program["declarations"][number];
 // The caps an operation requires besides its own, which only an implicit cap's operations have.
 const operationEffects = (definition: CapabilityDefinition, effects: readonly Type[], loc: Loc): readonly EffectReference[] => effects.flatMap((effect): readonly EffectReference[] => {
   if (effect.kind !== "capability") { return fail(loc, "internal error: an operation effect is not a cap"); }
-  return effect.definition === definition ? [] : [{ kind: "capability", loc, capability: effect.definition.global ?? effect.definition.name }];
+  if (effect.definition === definition) { return []; }
+  const args = effect.arguments.map((argument) => lowerType(argument, loc));
+  return [{ kind: "capability", loc, capability: effect.definition.global ?? effect.definition.name, ...args.length === 0 ? {} : { args } }];
 });
 
 // A cap's LTIR name, which the code that implements it outside the program also uses.
 export const capabilityName = (definition: CapabilityDefinition): string => definition.global ?? definition.name;
 
-// The cap an operation binding performs, as the effect its callers require.
-export const operationEffect = (binding: Binding, loc: Loc): EffectReference => {
+// The cap instance an operation call performs, as the effect its callers require; its type arguments are the call's.
+export const operationEffect = (binding: Binding, typeArguments: readonly Type[], loc: Loc): EffectReference => {
   if (binding.capability === undefined) { return fail(loc, "internal error: operation without a cap"); }
-  return { kind: "capability", loc, capability: capabilityName(binding.capability) };
+  const args = typeArguments.map((argument) => lowerType(argument, loc));
+  return { kind: "capability", loc, capability: capabilityName(binding.capability), ...args.length === 0 ? {} : { args } };
+};
+
+// The cap instance a perform names: its cap and, when it has any, its type arguments.
+export const performedInstance = (binding: Binding, typeArguments: readonly Type[], loc: Loc): { readonly capability: string; readonly args?: readonly SyntaxType[] } => {
+  const { capability, args } = operationEffect(binding, typeArguments, loc);
+  return args === undefined ? { capability } : { capability, args };
 };
 
 // Operations cannot abort: no Lumo handler can catch an abort from code outside the program. A trap operation returns !.

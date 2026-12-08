@@ -10,7 +10,7 @@ import { test } from "node:test";
 const core = await readCore();
 
 const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Trap";
-const runtimeDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }\n\n";
+const runtimeDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n";
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
   const program = linkLmir([{ name: moduleName, source }, { name: "core", source: core }], moduleName);

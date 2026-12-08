@@ -2,10 +2,10 @@ import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expressio
 import { CaptureAnalysis, containsBox, patternBindings } from "#src/lumo/lowering/captures.ts";
 import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Program, Type, Value } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
-import { capabilityDeclaration, operationEffect } from "#src/lumo/lowering/capabilities.ts";
+import { calleeEffects, functionEffects, functionRequirements, importedCapabilities, importedEffects, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
+import { capabilityDeclaration, performedInstance } from "#src/lumo/lowering/capabilities.ts";
 import { enumName, enumTag, isRecursive, lowerEnum, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
-import { functionEffects, functionRequirements, importedCapabilities, importedEffects, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Type as LumoType } from "#src/lumo/typing/types.ts";
@@ -250,7 +250,7 @@ const BodyLowering = class {
     return { kind: "let", loc: first.loc, name, value, body: this.statements(statements.slice(1), block, { scope: local, slot }) };
   }
   private call(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Comput {
-    if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, capability: operationEffect(binding, loc).capability, tag: binding.name, arguments: args }) }); }
+    if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performedInstance(binding, expression.typeArguments, loc), tag: binding.name, arguments: args }) }); }
     const signature = expression.callee.type.kind === "box" ? expression.callee.type.type : expression.callee.type;
     if (signature.kind !== "function") { return fail(expression.loc, "call requires a function"); }
     const typeArguments = expression.typeArguments.map((type, index) => {
@@ -266,7 +266,7 @@ const BodyLowering = class {
     const {callee} = expression;
     if (callee.kind === "reference" && this.imported.has(callee.binding)) { return importedCapabilities(this.imported.get(callee.binding) ?? [], scope.runtime, expression.loc); }
     const fn = callee.kind === "reference" ? this.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
-    const required = fn === undefined ? runtimeEffects(expression.loc) : this.effects.get(fn.binding) ?? [];
+    const required = fn === undefined ? runtimeEffects(expression.loc) : calleeEffects(expression, this.effects);
     if (callee.type.kind === "box") { return []; }
     const named = new Set(fn === undefined ? [] : functionRequirements(fn, { module: this.module, effects: this.effects }).captured.map((effect) => runtimeKey(effect)));
     return required.flatMap((effect) => named.has(runtimeKey(effect)) || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) ? [{ loc: expression.loc, name: named.has(runtimeKey(effect)) ? runtimeName(effect, this.module.functions.map((candidate) => candidate.binding.name)) : describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
