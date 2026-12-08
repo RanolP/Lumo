@@ -62,6 +62,16 @@ await test("a completed with releases its reuse tokens before a later abort", { 
   assert.equal(compiled.stderr, "lumo: 0 live objects\n");
 });
 
+// Concat reuses the buffer of a left String nothing else holds, so a chain of appends allocates one cell and one Block.
+await test("appending to a unique String grows its buffer in place on the C target", { skip: unlessZig("C String concat test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "string-concat.lumo");
+  const typescript = await run("ts", file);
+  const compiled = await run("c", file, true);
+  assert.equal(typescript.stdout, "xyz\u{1F600}\0한글\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 2 allocations\n");
+});
+
 // Regression: an inner match freed the outer cons arm's token, doubling allocations while mapping a unique list.
 await test("a nested match preserves the outer arm's reuse token", { skip: unlessZig("C FBIP nested match test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "fbip-nested-match.ltir");

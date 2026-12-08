@@ -72,9 +72,15 @@
 
   core는 scalar 단위 연산과 ASCII 연산(`to_ascii_lowercase` 등)만 둔다. Unicode 테이블이 필요한 것은 core 밖 공식 package에 둔다: 사람이 보는 글자(UAX #29)는 `x.unicode.text-segmenter`, 정규화(UAX #15)는 `x.unicode.normalizer`, 로캘을 따르는 대소문자 변환은 `x.unicode.case-mapper`. 그래서 core는 Unicode 버전에 묶이지 않는다.
 
-  지금 되는 것: 접두사와 interpolation 없는 리터럴, `==`·`<` 같은 비교(core의 `PartialEq`, `PartialOrd` impl).
+  할당자: core의 implicit cap `Alloc`이다. Zig와 Rust의 할당자에서 골라 합쳤다. Rust처럼 평소에는 보이지 않고, handler로 scope마다 바꿀 수 있어 Zig처럼 호출 지점마다 고를 수 있다. 해제할 때 크기와 정렬을 함께 넘기므로 할당자는 크기 헤더를 두지 않는다. `allocate`는 요청보다 큰 `Block`을 줄 수 있고, 받은 쪽은 여유분을 쓴다. 크기 바꾸기는 Zig처럼 제자리에서만 바꾸는 `resize`(성공 여부)와 옮길 수 있는 `remap`으로 나뉜다. 할당자는 메모리가 없으면 `none`을 돌려주고, 프로그램을 위해 할당하는 연산은 그때 `Trap`한다. `Block`은 할당자가 준 메모리이고 core만 이름을 쓸 수 있다.
 
-  미정: scalar 타입의 이름, 할당자 cap, 조각과 변환 API, 깨진 입력을 고치는 변환.
+  #raw("fn allocate(size: usize, align: usize): Option[Block]"), #raw("fn resize(block: Block, align: usize, size: usize): Bool"), #raw("fn remap(block: Block, align: usize, size: usize): Option[Block]"), #raw("fn free(block: Block, align: usize)")
+
+  이어 붙이기: `core.concat(a, b)`. 플랫폼이 구현하는 implicit cap `Text`의 operation이고 `Alloc`과 `Trap`을 요구한다. `a`를 다른 곳에서 쥐고 있지 않으면 `a`의 버퍼를 제자리에서 늘린다(FBIP). 버퍼는 적어도 두 배로 늘어나므로 반복해 붙여도 바이트마다 복사 횟수가 상수로 묶인다.
+
+  지금 되는 것: 접두사와 interpolation 없는 리터럴, `==`·`<` 같은 비교(core의 `PartialEq`, `PartialOrd` impl), `core.concat`.
+
+  미정: scalar 타입의 이름, 이어 붙이기 연산자, 할당 실패를 `Option`으로 돌려주는 짝(`try_concat`), 조각과 변환 API, 깨진 입력을 고치는 변환.
 
 / 배열: 배열 타입은 `[Ty; n]`으로 쓴다. `n`이 없는 `[Ty]`는 길이를 모르는 unsized slice다. `n`의 타입은 `usize`다. 예: `[u8; 3]`의 `3`은 `usize`이고, `[u8; 3u8]`은 오류다.
 

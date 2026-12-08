@@ -56,6 +56,7 @@ PLAIN_WITNESS(u8, uint8_t); PLAIN_WITNESS(u16, uint16_t); PLAIN_WITNESS(u32, uin
 PLAIN_WITNESS(usize, size_t); PLAIN_WITNESS(isize, ptrdiff_t); PLAIN_WITNESS(unit, LumoUnit);
 const LumoWitness lumo_w_tag = {sizeof(int), _Alignof(int), lumo_plain_dup, lumo_plain_drop, 0, NULL, false, true};
 const LumoWitness lumo_w_pointer = {sizeof(void *), _Alignof(void *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
+const LumoWitness lumo_w_block = {sizeof(LumoBlock), _Alignof(LumoBlock), lumo_plain_dup, lumo_plain_drop, 0, NULL, false};
 const LumoWitness lumo_w_string = {sizeof(LumoString *), _Alignof(LumoString *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
 
 static bool active(const LumoWitness *w, const LumoField *field, const void *value) {
@@ -177,6 +178,24 @@ LumoString *lumo_string_text(const char *text) {
   LumoString *value = lumo_allocate(sizeof *value + length, NULL);
   char *buffer = (void *)(value + 1); memcpy(buffer, text, length); value->length = length; value->bytes = buffer; return value;
 }
+/* The default Alloc. malloc cannot grow a block in place, so the generated resize always declines; remap may move it.
+   Blocks count as live objects, so LUMO_CHECK reports a Block nothing freed. */
+bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block) {
+  if (align > _Alignof(max_align_t)) { return false; }
+  void *address = malloc(size == 0 ? 1 : size);
+  if (address == NULL) { return false; }
+  *block = (LumoBlock){address, size};
+  live_objects++; allocations++;
+  return true;
+}
+bool lumo_block_remap(LumoBlock *block, size_t align, size_t size) {
+  if (align > _Alignof(max_align_t)) { return false; }
+  void *address = realloc(block->address, size == 0 ? 1 : size);
+  if (address == NULL) { return false; }
+  *block = (LumoBlock){address, size};
+  return true;
+}
+void lumo_block_free(LumoBlock block, size_t align) { (void)align; free(block.address); live_objects--; }
 static LumoUnit print_text(LumoString *value) { fwrite(value->bytes, 1, value->length, stdout); putchar('\n'); lumo_release(value); return (LumoUnit){0}; }
 static LumoLoopStep next_step(int64_t value) { return (LumoLoopStep){value == 1, value - 1}; }
 const LumoIo *lumo_io(void) { static const LumoIo io = {{0, sizeof(LumoIo), NULL}, print_text, next_step}; return &io; }

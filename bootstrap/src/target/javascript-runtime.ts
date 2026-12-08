@@ -96,8 +96,9 @@ export const integerEntry = (program: TypedProgram, emitted: string, { entry, po
   const main = program.declarations.find((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration" && declaration.name === "main");
   const instances = main?.effects.flatMap((effect) => integerKey(effect, "Add", pointerWidth)) ?? [];
   const compared = main?.effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]) ?? [];
+  const texts = main?.effects.flatMap((effect) => stringKey(effect, "Text")) ?? [];
   if (main === undefined || (instances.length === 0 && compared.length === 0 && !main.effects.some((effect) => effect.capability === "Trap"))) { return ""; }
-  const runtimeKeys = new Set(["Trap", ...compared.map(([key]) => key), ...instances.map(([key]) => key)]);
+  const runtimeKeys = new Set(["Trap", "Alloc", ...texts, ...compared.map(([key]) => key), ...instances.map(([key]) => key)]);
   const named = main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `runtime[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()");
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program) })}); return ${emitted}(() => ({ ...capabilities(), ...runtime }), ${[...named, "...args"].join(", ")}); };`;
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); return ${emitted}(() => ({ ...capabilities(), ...runtime }), ${[...named, "...args"].join(", ")}); };`;
 };

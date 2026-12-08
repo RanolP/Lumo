@@ -46,7 +46,8 @@ export const checkTargetLiteral = (value: bigint, name: string, pointerWidth: Po
   if (range !== undefined && (value < range[0] || value > range[1])) {throw new Error(`integer literal ${value} does not fit ${name} on a ${pointerWidth}-bit target`);}
 };
 
-export const builtinTypeNames: ReadonlySet<string> = new Set(["String", "!", ...integerRanges.keys()]);
+// Block is memory an allocator gave: an address and a length the program cannot read.
+export const builtinTypeNames: ReadonlySet<string> = new Set(["String", "Block", "!", ...integerRanges.keys()]);
 
 /**
  * The integer a tag stands for outside the program: a tag spelled with `=` and a decimal integer at its end, as in

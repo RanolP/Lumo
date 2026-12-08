@@ -35,11 +35,15 @@ struct LumoWitness {
 extern const LumoWitness lumo_w_i8, lumo_w_i16, lumo_w_i32, lumo_w_i64;
 extern const LumoWitness lumo_w_u8, lumo_w_u16, lumo_w_u32, lumo_w_u64;
 extern const LumoWitness lumo_w_usize, lumo_w_isize, lumo_w_tag, lumo_w_pointer;
-extern const LumoWitness lumo_w_string, lumo_w_unit;
+extern const LumoWitness lumo_w_string, lumo_w_unit, lumo_w_block;
 
 typedef struct { unsigned char unused; } LumoUnit;
 /* A String's UTF-8 bytes, which may hold NUL, so the length counts them. */
 typedef struct { LumoHeader header; size_t length; const char *bytes; } LumoString;
+/* Memory an allocator gave: its address and the length the allocator granted, which may exceed the length asked for. */
+typedef struct { void *address; size_t length; } LumoBlock;
+/* A String whose bytes sit in a Block from an Alloc, which it keeps to free the Block with when its last reference goes. */
+typedef struct { LumoString string; LumoBlock block; void *allocator; } LumoBuffer;
 typedef struct LumoMu LumoMu;
 typedef struct {
   LumoHeader header;
@@ -88,6 +92,9 @@ LumoHeader *lumo_unroll_reuse(const LumoWitness *witness, void *value, LumoMu *c
 void lumo_unroll(const LumoWitness *witness, void *value, LumoMu *cell);
 void lumo_abort_set(const LumoBoundary *boundary, const void *value);
 LumoString *lumo_string_text(const char *text);
+bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block);
+bool lumo_block_remap(LumoBlock *block, size_t align, size_t size);
+void lumo_block_free(LumoBlock block, size_t align);
 const LumoIo *lumo_io(void);
 int lumo_runtime_finish(void);
 _Noreturn void lumo_trap(void);

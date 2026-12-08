@@ -28,7 +28,7 @@ export const containsBox = (type: Type, visited: Readonly<ReadonlySet<EnumDefini
         return containsBox(fieldType, nested);
       }));
     }
-    case "function": case "integer": case "string": case "unit": case "parameter": case "capability": { return false; }
+    case "function": case "integer": case "primitive": case "unit": case "parameter": case "capability": { return false; }
     default: { return unreachable(type); }
   }
 };

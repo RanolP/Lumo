@@ -84,15 +84,16 @@ const pointerSlots = (source: Extract<Type, { readonly kind: "handler" | "bundle
   return { source, key: keyOf(source), kind: source.kind, native: `${name} *`, witness: "&lumo_w_pointer", fields, required, requirements };
 };
 
+// The built-in types besides integers, with their C type and witness.
+const opaqueTypes = new Map<string, readonly [string, string]>([["String", ["LumoString *", "string"]], ["Block", ["LumoBlock", "block"]], ["!", ["LumoUnit", "unit"]]]);
 const lowerName = (source: Extract<Type, { readonly kind: "name" }>, types: Readonly<CTypes>): CType => {
   const native = nativeIntegers.get(source.name);
   if (native !== undefined) {
     if (source.name === "usize" || source.name === "isize") {types.declare(`_Static_assert(${source.name === "usize" ? `SIZE_MAX == UINT${types.pointerWidth}_MAX` : `PTRDIFF_MAX == INT${types.pointerWidth}_MAX`}, "Lumo pointer width must be ${types.pointerWidth}");`);}
     return primitive(source, native, source.name);
   }
-  if (source.name === "String") {return primitive(source, "LumoString *", "string");}
-  if (source.name === "!") {return primitive(source, "LumoUnit", "unit");}
-  return { source, key: keyOf(source), kind: "generic", fields: [] };
+  const opaque = opaqueTypes.get(source.name);
+  return opaque === undefined ? { source, key: keyOf(source), kind: "generic", fields: [] } : primitive(source, ...opaque);
 };
 const undecided = (source: Type): never => {throw new Error(`C representation of ${describe(source)} is undecided`);};
 const lowerComputation = (source: Type, types: Readonly<CTypes>): CType => {

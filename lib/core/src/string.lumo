@@ -1,0 +1,19 @@
+// The allocator the platform or the build injects; some platforms have none, and a program that reaches an allocation
+// then fails to build. Allocators free with the size and alignment they allocated with, as in Zig and Rust, so they keep
+// no size headers. allocate may give more than the size asked for, which the Block's length tells. resize grows or
+// shrinks a Block in place and tells whether it could; remap may move it. An allocator returns none when it is out of
+// memory; operations that allocate for the program trap instead.
+#[builtins.implicit]
+cap Alloc {
+  fn allocate(size: usize, align: usize): Option[Block],
+  fn resize(block: Block, align: usize, size: usize): Bool,
+  fn remap(block: Block, align: usize, size: usize): Option[Block],
+  fn free(block: Block, align: usize),
+}
+
+// The String operations the platform implements. concat reuses its left String's buffer when nothing else holds it.
+#[builtins.implicit]
+cap Text { fn concat{Alloc, Trap}(left: Self, right: Self): Self }
+
+// The scalars of left followed by those of right.
+fn concat(left: String, right: String): String = Text.concat(left, right)

@@ -4,6 +4,7 @@ import type { CType } from "#src/target/c-types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
 import { runtimeProvided } from "#src/interface.ts";
 import { shapeOf } from "#src/target/c-block.ts";
+import { textCapabilities } from "#src/target/c-text.ts";
 
 const loopBody = (program: Readonly<CProgram>, type: CType): string => {
   const again = type.fields.find((member) => member.tag === "again");
@@ -48,7 +49,7 @@ const externCapabilities = (program: Readonly<CProgram>): readonly (readonly [st
 };
 
 export const runtimeCapabilities = (program: Readonly<CProgram>): Readonly<ReadonlyMap<string, string>> => {
-  const values = new Map(integerCapabilities(program));
+  const values = new Map([...integerCapabilities(program), ...textCapabilities(program)]);
   for (const [name, capability] of [...program.capabilities].filter(([capabilityName]: readonly [string, unknown]) => capabilityName === "Console" || capabilityName === "Loop")) {
     const slots = [...capability.operations].map(([tag, operation]: readonly [string, OperationInfo]) => {
       const shape = shapeOf(operation.type);

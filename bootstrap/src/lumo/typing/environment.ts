@@ -88,7 +88,7 @@ export const Environment = class EnvironmentScope {
     return parameter;
   }
   private namedType(source: Extract<SyntaxType, { readonly kind: "nameType" }>, environment: Scope): Type {
-    const simple = environment.typeParameter(source.name) ?? builtinType(source.name);
+    const simple = environment.typeParameter(source.name) ?? builtinType(source.name, environment.inCore());
     if (simple !== undefined) { return source.arguments.length > 0 ? fail(source.loc, `wrong type arity for ${source.name}`) : simple; }
     const alias = this.aliases.get(source.name);
     if (alias !== undefined) {

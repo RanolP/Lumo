@@ -14,7 +14,7 @@ const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Ty
     case "function": { return { ...type, parameters: type.parameters.map((parameter) => mapTypeParameters(parameter, replace)), effects: type.effects.map((effect) => mapTypeParameters(effect, replace)), result: mapTypeParameters(type.result, replace) }; }
     case "box": { return { kind: "box", type: computationType(mapTypeParameters(type.type, replace)) }; }
     case "capability": { return type.arguments.length === 0 ? type : { ...type, arguments: type.arguments.map((argument) => mapTypeParameters(argument, replace)) }; }
-    case "integer": case "string": case "unit": { return type; }
+    case "integer": case "primitive": case "unit": { return type; }
     default: { const exhaustive: never = type; return exhaustive; }
   }
 };
@@ -82,8 +82,10 @@ export interface VariantDefinition {
   readonly style: "unitFields" | "positionalFields" | "namedFields";
   readonly fields: readonly { readonly name: string | undefined; readonly type: Type; readonly loc: Loc }[];
 }
-// String holds a sequence of Unicode scalar values; each target chooses how to lay it out in memory.
-export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | { readonly kind: "string" } | { readonly kind: "unit" } | TypeParameter
+// An opaque type the compiler defines. String holds a sequence of Unicode scalar values whose layout each target chooses;
+// Block is memory an allocator gave, which only core names.
+export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Block" }
+export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | PrimitiveType | { readonly kind: "unit" } | TypeParameter
   | { readonly kind: "enum"; readonly definition: EnumDefinition; readonly arguments: readonly Type[] }
   | FunctionType | { readonly kind: "box"; readonly type: FunctionType }
   // A cap instance, which appears only as an unnamed effect: `{Clock}`, `{PartialEq[T]}`.
@@ -95,11 +97,12 @@ export const integerType = (name: string): IntegerType | undefined => {
   return found === undefined ? undefined : { kind: "integer", name: found };
 };
 // A type the compiler defines under a name: the integer types and String.
-export const builtinType = (name: string): IntegerType | { readonly kind: "string" } | undefined => name === "String" ? { kind: "string" } : integerType(name);
+export const builtinType = (name: string, inCore = false): IntegerType | PrimitiveType | undefined =>
+  name === "String" || (inCore && name === "Block") ? { kind: "primitive", name } : integerType(name);
 export const typeName = (type: Type): string => {
   switch (type.kind) {
-    case "integer": case "parameter": { return type.name; }
-    case "string": case "unit": { return type.kind === "string" ? "String" : "()"; }
+    case "integer": case "primitive": case "parameter": { return type.name; }
+    case "unit": { return "()"; }
     case "tuple": { return `(${type.elements.map(typeName).join(", ")}${type.elements.length === 1 ? "," : ""})`; }
     case "enum": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
     case "box": { return `box ${typeName(type.type)}`; }
@@ -214,7 +217,7 @@ export const TypeInference = class {
   }
   private equalStructure(expected: Type, actual: Type): boolean {
     switch (expected.kind) {
-      case "unit": case "string": { return actual.kind === expected.kind; }
+      case "unit": case "primitive": { return actual.kind === expected.kind && typeName(actual) === typeName(expected); }
       case "tuple": { return actual.kind === "tuple" && expected.elements.length === actual.elements.length && expected.elements.every((element, index) => this.equal(element, actual.elements[index])); }
       case "integer": { return actual.kind === "integer" && expected.name === actual.name; }
       case "enum": { return actual.kind === "enum" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
@@ -232,7 +235,7 @@ export const TypeInference = class {
       case "enum": case "capability": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
       case "box": { return this.occurs(parameter, resolved.type); }
       case "function": { return [...resolved.parameters, ...resolved.effects, resolved.result].some((part) => this.occurs(parameter, part)); }
-      case "integer": case "string": case "unit": { return false; }
+      case "integer": case "primitive": case "unit": { return false; }
       default: { const exhaustive: never = resolved; return exhaustive; }
     }
   }

@@ -2,11 +2,11 @@ import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expressio
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { callerEffects } from "#src/lumo/lowering/resolutions.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { containsBox } from "#src/lumo/lowering/captures.ts";
 import { describeCapability } from "#src/types/describe.ts";
-import { operationEffect } from "#src/lumo/lowering/capabilities.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
@@ -37,11 +37,16 @@ const instantiated = (call: Extract<Expression, { readonly kind: "call" }>, requ
   const parameters = callee.kind === "reference" && callee.binding.type.kind === "function" ? callee.binding.type.typeParameters : [];
   return parameters.length === 0 ? required : substituteEffects(required, new Map(parameters.map((parameter, index) => [parameter.name, lowerType(call.typeArguments[index] ?? parameter, call.loc)])));
 };
-// What a call requires: a generic function's requirements at the call's type arguments, or the cap instance it performs.
+// What a call requires: a generic function's requirements at the call's type arguments, or the cap instance it performs
+// With the caps its operation requires, as concat requires Alloc.
 const calleeEffects = (call: Extract<Expression, { readonly kind: "call" }>, effects: Requirements): readonly EffectReference[] => {
   const { callee } = call;
   if (callee.kind === "reference" && callee.binding.kind === "function") { return instantiated(call, effects.get(callee.binding) ?? []); }
-  if (callee.kind === "reference" && callee.binding.kind === "operation") { return [operationEffect(callee.binding, call.typeArguments, callee.loc)]; }
+  if (callee.kind === "reference" && callee.binding.kind === "operation") {
+    const { capability, type } = callee.binding;
+    const performed = operationEffect(callee.binding, call.typeArguments, callee.loc);
+    return capability === undefined || type.kind !== "function" ? [performed] : [performed, ...operationEffects(capability, type.effects, callee.loc)];
+  }
   if (callee.kind === "closure") { return []; }
   return callee.type.kind === "box" ? [] : runtimeEffects(callee.loc);
 };

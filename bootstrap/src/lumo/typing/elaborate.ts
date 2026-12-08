@@ -143,7 +143,7 @@ const Elaborator = class {
   private leaf(source: Extract<SourceExpression, { readonly kind: "real" | "string" | "integer" | "unit" | "identifier" }>, context: Context): Expression {
     switch (source.kind) {
       case "real": { return fail(source.loc, "real numbers are not yet supported in elaboration"); }
-      case "string": { return { ...this.node(source.loc, { kind: "string" }), kind: "string", value: stringValue(source) }; }
+      case "string": { return { ...this.node(source.loc, { kind: "primitive", name: "String" }), kind: "string", value: stringValue(source) }; }
       case "integer": { return this.integer(source); }
       case "unit": { return { ...this.node(source.loc, { kind: "unit" }), kind: "unit" }; }
       case "identifier": { return this.reference(source, context); }

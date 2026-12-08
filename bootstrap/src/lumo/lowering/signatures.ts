@@ -14,7 +14,7 @@ const references = (type: LumoType): readonly EnumDefinition[] => {
     case "enum": { return [type.definition, ...type.arguments.flatMap(references)]; }
     case "box": { return references(type.type); }
     case "function": { return [...type.parameters.flatMap(references), ...references(type.result)]; }
-    case "integer": case "string": case "unit": case "parameter": case "capability": { return []; }
+    case "integer": case "primitive": case "unit": case "parameter": case "capability": { return []; }
     default: { return unreachable(type); }
   }
 };
@@ -51,7 +51,7 @@ export const lowerType = (source: LumoType, loc: Loc, options: { readonly captur
     tuple: (type) => ({ kind: "tuple", loc, items: type.elements.map((element) => lowerType(element, loc, options)) }),
     unit: () => ({ kind: "tuple", loc, items: [] }),
     integer: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    string: () => ({ kind: "name", loc, name: "String", args: [] }),
+    primitive: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     parameter: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: enumName(type.definition), args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !containsBox(type) ? {} : { captures }) }),
     box: (type) => ({ kind: "thunk", loc, aborts: false, effects: [], captures, computation: functionType(type.type, true) }),

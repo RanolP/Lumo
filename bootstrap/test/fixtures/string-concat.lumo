@@ -1,0 +1,11 @@
+// Appending to a String nothing else holds grows its buffer in place: only the first concat allocates.
+import core
+cap Console { fn print(s: String) }
+
+fn main{Console}() = {
+  let s = core.concat("x", "y");
+  let s = core.concat(s, "z");
+  let s = core.concat(s, "\u{1F600}\0");
+  let s = core.concat(s, "한글");
+  Console.print(s);
+}
