@@ -31,6 +31,11 @@ const isTrap = (scope: Scope, operation: CapSource["operations"][number], signat
   if (trap && signature.result.kind !== "never") { fail(operation.loc, "a trap operation's result is !"); }
   return trap;
 };
+// `fn! op` may abort to the with that chose its impl; a trap ends the process instead, so it is never fn!.
+const abortable = (operation: CapSource["operations"][number]): boolean => {
+  if (operation.aborts && operation.attributes.length > 0) { fail(operation.loc, "a trap operation ends the process and is not fn!"); }
+  return operation.aborts;
+};
 
 // The cap a super names, `PartialOrd` or `util.Clock`, once its header exists.
 const superCap = (written: SyntaxType, environment: Scope): CapabilityDefinition | undefined => written.kind === "nameType" && environment.typeParameter(written.name) === undefined
@@ -100,7 +105,7 @@ const completeCap = (scope: Scope, { source, environment, definition, addOperati
     uniqueName(names, operation, "operation");
     if (operation.typeParameters.length > 0 || (operation.effects.length > 0 && !definition.implicit)) { fail(operation.loc, "operations with type parameters or effects are not yet supported"); }
     const signature = scope.resolveSignature(operation, child(environment));
-    addOperation({ name: operation.name, loc: operation.loc, trap: isTrap(scope, operation, signature), signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
+    addOperation({ name: operation.name, loc: operation.loc, trap: isTrap(scope, operation, signature), aborts: abortable(operation), signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
   }
 };
 

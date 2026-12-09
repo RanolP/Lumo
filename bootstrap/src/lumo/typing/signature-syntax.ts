@@ -1,4 +1,4 @@
-import type { CapabilityDefinition, FunctionType, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, FunctionType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Declaration, Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -54,6 +54,10 @@ export interface FunctionHeader {
   readonly environment: Scope;
   readonly signature: FunctionType;
   readonly binding: Binding;
+  // A fn! method of an impl that may abort: the type of the value its abort ends the with with. Any other method of an
+  // Impl tells why it may not abort.
+  readonly abort?: Type;
+  readonly abortRefused?: string;
 }
 export const bindParameters = (source: Signature, signature: FunctionType, environment: Scope): readonly Binding[] => source.parameters.map((parameter, index) => {
   if (parameter.name === undefined) { return fail(parameter.loc, "unnamed declaration parameters are not yet specified"); }

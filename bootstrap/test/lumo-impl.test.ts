@@ -37,7 +37,7 @@ await test("a clause requires the implicit caps its method performs, and the cal
 });
 
 await test("a named impl lowers like an unnamed one", () => {
-  const printed = lower("import core\nimpl[T: PartialOrd] descending(T): PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = match PartialOrd.partial_cmp(left, right) { Option.some(o) => Option.some(core.reverse(o)), Option.none => Option.none } }\n");
+  const printed = lower("import core\nimpl descending[T: PartialOrd]() = T: PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = match PartialOrd.partial_cmp(left, right) { Option.some(o) => Option.some(core.reverse(o)), Option.none => Option.none } }\n");
   assert.match(printed, /^fn _I0_partial_cmp\[T\] \{_L4core10PartialOrd\[T\]\} \(%0: T, %1: T\): return _L4core6Option\[_L4core8Ordering\] :=$/mu);
 });
 
@@ -68,7 +68,7 @@ await test("only one unnamed impl may meet a requirement, and it may not require
   assert.throws(() => lower(`${lightEq}${lightEq.slice(light.length)}fn f(): Bool = PartialEq.eq(Light.on, Light.on)\n`), /two impls implement \{PartialEq\[Light\]\}/u);
   const step = "cap Step { fn next(it: Self): Self }\n";
   assert.throws(() => lower(`${step}impl[T: Step] T: Step { fn next(it: T): T = Step.next(it) }\nfn f(): i64 = Step.next(1i64)\n`), /the impl for \{Step\[i64\]\} requires itself/u);
-  assert.throws(() => lower(`${light}impl[T: PartialOrd] descending(T): PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = Option.none }\nfn f(): Option[Ordering] = PartialOrd.partial_cmp(Light.on, Light.off)\n`), /no impl implements it/u);
+  assert.throws(() => lower(`${light}impl descending[T: PartialOrd]() = T: PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = Option.none }\nfn f(): Option[Ordering] = PartialOrd.partial_cmp(Light.on, Light.off)\n`), /no impl implements it/u);
 });
 
 await test("comparison operators call core's eq, ne, lt, le, gt and ge, through core's impls", async () => {
@@ -82,9 +82,9 @@ await test("comparison operators call core's eq, ne, lt, le, gt and ge, through 
 
 // Core's unnamed impl compares i32 ascending; these named impls reverse it or pass it on, so each with shows which impl it used.
 const named = `import core
-impl descending(i32): PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = match PartialOrd.partial_cmp(left, right) { Option.some(o) => Option.some(core.reverse(o)), Option.none => Option.none } }
-impl ascending(i32): PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = PartialOrd.partial_cmp(left, right) }
-impl[T: PartialOrd] rev(T): PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = PartialOrd.partial_cmp(right, left) }
+impl descending() = i32: PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = match PartialOrd.partial_cmp(left, right) { Option.some(o) => Option.some(core.reverse(o)), Option.none => Option.none } }
+impl ascending() = i32: PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = PartialOrd.partial_cmp(left, right) }
+impl rev[T: PartialOrd]() = T: PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = PartialOrd.partial_cmp(right, left) }
 fn below[T: PartialOrd](a: T, b: T): Bool = a < b
 fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 10 }
 `;
@@ -92,70 +92,107 @@ fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 10 }
 const oneTrueOneFalse = 11n;
 
 await test("a with chooses a named impl for the rest of its block, ahead of the unnamed impl", async () => {
-  assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = descending; 1 < 2 }) + code(1 < 2)\n`), oneTrueOneFalse);
+  assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = descending(); 1 < 2 }) + code(1 < 2)\n`), oneTrueOneFalse);
   // The with installs the named impl's handler around the block, and the call passes it on rather than building core's.
-  assert.match(lower(`${named}fn f(): Bool = { with PartialOrd[i32] = descending; 1 < 2 }\n`), /^fn f \{Compare\[i32\]\} \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core10PartialOrd\[i32\]\} = handler\[_L4core4Bool\] \{ _L4core10PartialOrd\[i32\] \{ `partial_cmp`: fn \{Compare\[i32\]\} \(%0: i32, %1: i32\): return _L4core6Option\[_L4core8Ordering\] := _I0_partial_cmp\(.* in _L4core2lt\[i32\]\{_L4core10PartialOrd\[i32\]: \{ impl0 \}\}/mu);
+  assert.match(lower(`${named}fn f(): Bool = { with PartialOrd[i32] = descending(); 1 < 2 }\n`), /^fn f \{Compare\[i32\]\} \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core10PartialOrd\[i32\]\} = handler\[_L4core4Bool\] \{ _L4core10PartialOrd\[i32\] \{ `partial_cmp`: fn \{Compare\[i32\]\} \(%0: i32, %1: i32\): return _L4core6Option\[_L4core8Ordering\] := _I0_partial_cmp\(.* in _L4core2lt\[i32\]\{_L4core10PartialOrd\[i32\]: \{ impl0 \}\}/mu);
 });
 
 await test("a generic function called in a with's block meets its bound by the chosen impl", async () => {
-  assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = descending; below(1, 2) }) + code(below(1, 2))\n`), oneTrueOneFalse);
+  assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = descending(); below(1, 2) }) + code(below(1, 2))\n`), oneTrueOneFalse);
 });
 
 await test("the innermost with wins", async () => {
-  assert.equal(await run(`${named}fn main(): i64 = { with PartialOrd[i32] = descending; code({ with PartialOrd[i32] = ascending; 1 < 2 }) + code(1 < 2) }\n`), oneTrueOneFalse);
+  assert.equal(await run(`${named}fn main(): i64 = { with PartialOrd[i32] = descending(); code({ with PartialOrd[i32] = ascending(); 1 < 2 }) + code(1 < 2) }\n`), oneTrueOneFalse);
   // A later with for the same instance shadows an earlier one, as a let does.
-  assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = descending; with PartialOrd[i32] = ascending; 1 < 2 }) + code({ with PartialOrd[i32] = ascending; let x = 1; with PartialOrd[i32] = descending; x < 2 })\n`), oneTrueOneFalse);
+  assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = descending(); with PartialOrd[i32] = ascending(); 1 < 2 }) + code({ with PartialOrd[i32] = ascending(); let x = 1; with PartialOrd[i32] = descending(); x < 2 })\n`), oneTrueOneFalse);
 });
 
 await test("a generic named impl takes its type parameters from the written instance, and its bounds are met where the with is", async () => {
-  assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = rev; 1 < 2 }) + code({ with PartialOrd[i32] = rev; 2 < 1 })\n`), oneTrueOneFalse);
+  assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = rev(); 1 < 2 }) + code({ with PartialOrd[i32] = rev(); 2 < 1 })\n`), oneTrueOneFalse);
   // A with around the with meets the bound, so rev reverses descending; the enclosing function's bound meets it too.
-  assert.equal(await run(`${named}fn main(): i64 = { with PartialOrd[i32] = descending; code({ with PartialOrd[i32] = rev; 1 < 2 }) + code(1 < 2) }\n`), oneTrueOneFalse);
-  assert.equal(await run(`${named}fn f[T: PartialOrd](a: T, b: T): Bool = { with PartialOrd[T] = rev; a < b }\nfn main(): i64 = code(f(1, 2)) + code(f(2, 1))\n`), oneTrueOneFalse);
-  assert.match(lower(`${named}fn f[T: PartialOrd](a: T, b: T): Bool = { with PartialOrd[T] = rev; a < b }\n`), /^fn f\[T\] \{_L4core10PartialOrd\[T\]\} /mu);
+  assert.equal(await run(`${named}fn main(): i64 = { with PartialOrd[i32] = descending(); code({ with PartialOrd[i32] = rev(); 1 < 2 }) + code(1 < 2) }\n`), oneTrueOneFalse);
+  assert.equal(await run(`${named}fn f[T: PartialOrd](a: T, b: T): Bool = { with PartialOrd[T] = rev(); a < b }\nfn main(): i64 = code(f(1, 2)) + code(f(2, 1))\n`), oneTrueOneFalse);
+  assert.match(lower(`${named}fn f[T: PartialOrd](a: T, b: T): Bool = { with PartialOrd[T] = rev(); a < b }\n`), /^fn f\[T\] \{_L4core10PartialOrd\[T\]\} /mu);
 });
 
 // Closures that compare, made under a bound or a with: less and lr return one, and lt passes one to a fn parameter.
 const closures = `${named}fn call(f: box fn (i32, i32) -> Bool): Bool = f(1, 2)
 fn apply(f: fn (i32, i32) -> Bool): Bool = f(1, 2)
 fn less[T: PartialOrd](): box fn (T, T) -> Bool = fn (x: T, y: T): Bool = x < y
-fn lr[T: PartialOrd](): box fn (T, T) -> Bool = { with PartialOrd[T] = rev; fn (x: T, y: T): Bool = x < y }
+fn lr[T: PartialOrd](): box fn (T, T) -> Bool = { with PartialOrd[T] = rev(); fn (x: T, y: T): Bool = x < y }
 fn pass[T](a: T, b: T, f: fn (T, T) -> Bool): Bool = f(a, b)
 fn lt[T: PartialOrd](a: T, b: T): Bool = pass(a, b, fn (x: T, y: T): Bool = x < y)
 `;
 
 await test("a closure holds the impl a with around it chose, also once it leaves the with's block", async () => {
-  assert.equal(await run(`${closures}fn main(): i64 = code({ with PartialOrd[i32] = descending; apply(fn (x: i32, y: i32): Bool = x < y) }) + code(apply(fn (x: i32, y: i32): Bool = x < y))\n`), oneTrueOneFalse);
-  assert.equal(await run(`${closures}fn down(): box fn (i32, i32) -> Bool = { with PartialOrd[i32] = descending; fn (x: i32, y: i32): Bool = x < y }\nfn main(): i64 = code(call(down())) + code(call(fn (x: i32, y: i32): Bool = x < y))\n`), oneTrueOneFalse);
+  assert.equal(await run(`${closures}fn main(): i64 = code({ with PartialOrd[i32] = descending(); apply(fn (x: i32, y: i32): Bool = x < y) }) + code(apply(fn (x: i32, y: i32): Bool = x < y))\n`), oneTrueOneFalse);
+  assert.equal(await run(`${closures}fn down(): box fn (i32, i32) -> Bool = { with PartialOrd[i32] = descending(); fn (x: i32, y: i32): Bool = x < y }\nfn main(): i64 = code(call(down())) + code(call(fn (x: i32, y: i32): Bool = x < y))\n`), oneTrueOneFalse);
   // The later with shadows the earlier one, and rev's bound is met by the with outside it, as at the with.
-  assert.equal(await run(`${closures}fn up(): box fn (i32, i32) -> Bool = { with PartialOrd[i32] = descending; with PartialOrd[i32] = rev; fn (x: i32, y: i32): Bool = x < y }\nfn down(): box fn (i32, i32) -> Bool = { with PartialOrd[i32] = rev; with PartialOrd[i32] = descending; fn (x: i32, y: i32): Bool = x < y }\nfn main(): i64 = code(call(up())) + code(call(down()))\n`), oneTrueOneFalse);
+  assert.equal(await run(`${closures}fn up(): box fn (i32, i32) -> Bool = { with PartialOrd[i32] = descending(); with PartialOrd[i32] = rev(); fn (x: i32, y: i32): Bool = x < y }\nfn down(): box fn (i32, i32) -> Bool = { with PartialOrd[i32] = rev(); with PartialOrd[i32] = descending(); fn (x: i32, y: i32): Bool = x < y }\nfn main(): i64 = code(call(up())) + code(call(down()))\n`), oneTrueOneFalse);
 });
 
 await test("a closure holds the enclosing function's bound, which its caller meets", async () => {
-  assert.equal(await run(`${closures}fn main(): i64 = code({ with PartialOrd[i32] = descending; lt(1, 2) }) + code(lt(1, 2))\n`), oneTrueOneFalse);
-  assert.equal(await run(`${closures}fn main(): i64 = code({ with PartialOrd[i32] = descending; call(less()) }) + code({ with PartialOrd[i32] = ascending; call(less()) })\n`), oneTrueOneFalse);
+  assert.equal(await run(`${closures}fn main(): i64 = code({ with PartialOrd[i32] = descending(); lt(1, 2) }) + code(lt(1, 2))\n`), oneTrueOneFalse);
+  assert.equal(await run(`${closures}fn main(): i64 = code({ with PartialOrd[i32] = descending(); call(less()) }) + code({ with PartialOrd[i32] = ascending(); call(less()) })\n`), oneTrueOneFalse);
   // In lr's with, PartialOrd[T] is rev, but the closure builds rev itself over the bound lr's caller meets: descending reversed.
-  assert.equal(await run(`${closures}fn main(): i64 = code({ with PartialOrd[i32] = descending; call(lr()) }) + code({ with PartialOrd[i32] = descending; call(less()) })\n`), oneTrueOneFalse);
+  assert.equal(await run(`${closures}fn main(): i64 = code({ with PartialOrd[i32] = descending(); call(lr()) }) + code({ with PartialOrd[i32] = descending(); call(less()) })\n`), oneTrueOneFalse);
 });
 
 await test("a value that holds a handler built for a call or a with does not leave it", () => {
   assert.throws(() => lower(`${closures}fn f(): Bool = call(less())\n`), /the call returns a value that holds \{PartialOrd\[i32\]\}, which an impl meets only for the call/u);
-  assert.throws(() => lower(`${closures}fn f(): Bool = call({ with PartialOrd[i32] = descending; less() })\n`), /the with's block returns a value that holds \{PartialOrd\[i32\]\}, which the with meets only in its block/u);
+  assert.throws(() => lower(`${closures}fn f(): Bool = call({ with PartialOrd[i32] = descending(); less() })\n`), /the with's block returns a value that holds \{PartialOrd\[i32\]\}, which the with meets only in its block/u);
 });
 
 await test("a type without an unnamed impl meets a requirement only inside a with", async () => {
-  const ranked = `${light}fn rank(l: Light): u8 = match l { Light.off => 0, Light.on => 1 }\nimpl by_rank(Light): PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = PartialOrd.partial_cmp(rank(left), rank(right)) }\n${named}`;
-  assert.equal(await run(`${ranked}fn main(): i64 = code({ with PartialOrd[Light] = by_rank; Light.off < Light.on }) + code({ with PartialOrd[Light] = by_rank; below(Light.on, Light.off) })\n`), oneTrueOneFalse);
+  const ranked = `${light}fn rank(l: Light): u8 = match l { Light.off => 0, Light.on => 1 }\nimpl by_rank() = Light: PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = PartialOrd.partial_cmp(rank(left), rank(right)) }\n${named}`;
+  assert.equal(await run(`${ranked}fn main(): i64 = code({ with PartialOrd[Light] = by_rank(); Light.off < Light.on }) + code({ with PartialOrd[Light] = by_rank(); below(Light.on, Light.off) })\n`), oneTrueOneFalse);
   assert.throws(() => lower(`${ranked}fn f(): Bool = Light.off < Light.on\n`), /call requires unnamed effect \{PartialOrd\[Light\]\} in enclosing function, and no impl implements it/u);
 });
 
 await test("a with names a visible named impl whose instance is the one written, as a statement followed by more", () => {
-  assert.throws(() => lower(`${named}fn f(): Bool = { with PartialOrd[i64] = descending; 1 < 2 }\n`), /impl descending implements \{PartialOrd\[i32\]\}, not \{PartialOrd\[i64\]\}/u);
-  assert.throws(() => lower(`${named}fn f(): Bool = { with PartialOrd[i32] = upward; 1 < 2 }\n`), /unknown impl upward/u);
-  assert.throws(() => lower(`${lightEq}${named}fn f(): Bool = { with PartialEq[Light] = _I0; Light.on == Light.off }\n`), /impl _I0 is unnamed; a with chooses only a named impl/u);
-  assert.throws(() => lower(`${named}fn f(): Bool = { with Light = descending; 1 < 2 }\n`), /unknown type Light/u);
-  assert.throws(() => lower(`${light}${named}fn f(): Bool = { with PartialOrd[Light] = rev; Light.on < Light.off }\n`), /call requires unnamed effect \{PartialOrd\[Light\]\} in enclosing function, and no impl implements it/u);
-  assert.throws(() => lower(`${named}fn f(): Bool = { 1 < 2; with PartialOrd[i32] = descending; }\n`), /a with is followed by the statements it applies to/u);
-  assert.throws(() => lower(`${named}fn f(): Bool = with PartialOrd[i32] = descending; 1 < 2\n`), /a with is a statement of a block/u);
+  assert.throws(() => lower(`${named}fn f(): Bool = { with PartialOrd[i64] = descending(); 1 < 2 }\n`), /impl descending implements \{PartialOrd\[i32\]\}, not \{PartialOrd\[i64\]\}/u);
+  assert.throws(() => lower(`${named}fn f(): Bool = { with PartialOrd[i32] = upward(); 1 < 2 }\n`), /unknown impl upward/u);
+  assert.throws(() => lower(`${lightEq}${named}fn f(): Bool = { with PartialEq[Light] = _I0(); Light.on == Light.off }\n`), /impl _I0 is unnamed; a with chooses only a named impl/u);
+  assert.throws(() => lower(`${named}fn f(): Bool = { with Light = descending(); 1 < 2 }\n`), /unknown type Light/u);
+  assert.throws(() => lower(`${light}${named}fn f(): Bool = { with PartialOrd[Light] = rev(); Light.on < Light.off }\n`), /call requires unnamed effect \{PartialOrd\[Light\]\} in enclosing function, and no impl implements it/u);
+  assert.throws(() => lower(`${named}fn f(): Bool = { 1 < 2; with PartialOrd[i32] = descending(); }\n`), /a with is followed by the statements it applies to/u);
+  assert.throws(() => lower(`${named}fn f(): Bool = with PartialOrd[i32] = descending(); 1 < 2\n`), /a with is a statement of a block/u);
   assert.throws(() => lower("fn f(): i32 = { let with = 1; with }\n"), /expected an identifier/u);
+});
+
+// H(true) + h(false) below: 10 + 0 + 11 + 1000 when the clause aborts with 0, and 10 + (7 + 11) + 11 + 1000 when it
+// Aborts with base + code.
+const zeroAbortSum = 1021n;
+const inlineAbortSum = 1039n;
+const fail = "import core\ncap Fail { fn! fail(code: i64): ! }\nfn bump{Fail}(mut n: i64, stop: Bool) = { n = n + 1; match stop { Bool.true => Fail.fail(n), Bool.false => () } }\n";
+
+await test("a with whose impl aborts makes its block's value the abort value and writes no mut place", async () => {
+  // When h(true) aborts, n keeps 10 and r is 0; when h(false) returns, n is 11 and r is 1000.
+  const zero = `${fail}impl zero() = Fail abort i64 { fn! fail(code: i64): ! = abort 0 }\nfn h(stop: Bool): i64 = { let n = 10; let r = { with Fail = zero(); bump(mut n, stop); 1000 }; n + r }\n`;
+  assert.equal(await run(`${zero}fn main(): i64 = h(Bool.true) + h(Bool.false)\n`), zeroAbortSum);
+  // An inline impl infers R from its block, and its clause sees the locals around the with.
+  const inline = `${fail}fn h(stop: Bool): i64 = { let n = 10; let base = 7; let r = { with Fail { fn! fail(code: i64): ! = abort base + code }; bump(mut n, stop); 1000 }; n + r }\n`;
+  assert.equal(await run(`${inline}fn main(): i64 = h(Bool.true) + h(Bool.false)\n`), inlineAbortSum);
+});
+
+await test("abort is written only in a fn! clause of an impl that may abort", () => {
+  const cap = "import core\ncap Fail { fn! fail(code: i64): ! }\n";
+  assert.throws(() => lower(`${cap}fn f(): i64 = abort 1\n`), /abort is written only in a fn! fn of an impl that may abort: a named impl whose header ends in abort R, or one written in a with/u);
+  assert.throws(() => lower("import core\ncap Ask { fn ask(): i64 }\nfn f(): i64 = { with Ask { fn ask(): i64 = abort 1 }; Ask.ask() }\n"), /operation ask is not fn!/u);
+  assert.throws(() => lower(`${cap}impl zero() = Fail { fn! fail(code: i64): ! = abort 0 }\n`), /impl zero does not end its header in abort R/u);
+  assert.throws(() => lower("import core\ncap Pick[T] { fn! pick(self: T): T }\nimpl i64: Pick abort i64 { fn! pick(self: i64): i64 = abort 0 }\n"), /only a named impl may abort/u);
+  assert.throws(() => lower(`${cap}impl zero() = Fail abort i64 { fn fail(code: i64): ! = abort 0 }\n`), /fn fail is written fn! as its operation is/u);
+});
+
+await test("a closure that holds an aborting with's handler does not leave the with's block", () => {
+  assert.throws(() => lower(`${fail}fn risky{Fail}(x: i64): i64 = { Fail.fail(x); x }\nfn id(y: i64): i64 = y\nfn leak(): box fn(i64) -> i64 = { with Fail abort box fn(i64) -> i64 { fn! fail(code: i64): ! = abort id }; fn(y: i64): i64 = risky(y) }\n`), /the with's block returns a value that holds \{Fail\}, which the with meets only in its block/u);
+});
+
+await test("the fn of an impl for an operation that is not fn! allocates only where a with meets AllocError", async () => {
+  const make = "import core\ncap Make { fn make(self: Self): Bytes }\n";
+  assert.throws(() => lower(`${make}impl i64: Make { fn make(self: i64): Bytes = Bytes.with_capacity(4) }\n`), /fn make may abort through \{AllocError\}, but operation make is not fn!; a with in it meets AllocError without aborting: with AllocError = core\.trap_on_oom\(\);/u);
+  // Make pushes one byte into the Bytes it allocates.
+  const pushed = 1n;
+  const trapping = `${make}impl i64: Make { fn make(self: i64): Bytes = { with AllocError = core.trap_on_oom(); let b = Bytes.with_capacity(4); b.push(1); b } }\n`;
+  assert.equal(await run(`${trapping}fn main(): usize = Make.make(1i64).len()\n`), pushed);
 });

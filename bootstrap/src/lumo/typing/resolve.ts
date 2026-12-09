@@ -29,13 +29,15 @@ interface Requirement {
   readonly chosen: readonly Around[];
   // Set on a with's own requirement: the named impl it chose for each required instance, which resolves only to that impl.
   readonly named?: readonly ImplDefinition[];
+  // The type arguments a with fixed for an impl that may abort, from its scope's type, before the impl meets the instance.
+  readonly preset?: readonly (Readonly<ReadonlyMap<TypeParameter, Type>> | undefined)[];
 }
 // A with around a call: the instances it chose impls for, and those impls. Inherited by a closure made in its scope, it
 // Is a choice the closure holds rather than the with's handler, which does not outlive the with.
 type Around = Pick<Requirement, "required" | "named"> & { readonly inherited?: true };
 interface Candidate { readonly impl: ImplDefinition; readonly bound: ReadonlyMap<TypeParameter, Type> }
 // The instances being resolved around a requirement, and the impl a with named for it.
-interface Path { readonly active: readonly string[]; readonly named?: ImplDefinition }
+interface Path { readonly active: readonly string[]; readonly named?: ImplDefinition; readonly preset?: Readonly<ReadonlyMap<TypeParameter, Type>> }
 interface Provided { readonly given?: CapabilityType; readonly resolution?: Resolution }
 // What a with around meets an instance by: its handler, or for a closure, its named impl and the withs outside it.
 type Picked = { readonly resolution: Resolution } | { readonly named: ImplDefinition; readonly outside: readonly Around[] };
@@ -94,7 +96,10 @@ const picked = (needed: CapabilityType, search: Readonly<Search>): Picked | unde
     const instances = required.map((candidate) => search.resolve(candidate));
     const index = instances.findIndex((candidate) => sameInstance(candidate, needed, search.equal));
     const instance = instances.at(index);
-    if (index !== -1 && instance?.kind === "capability") { return inherited === true ? { named: named[index], outside: search.chosen.slice(position + 1) } : { resolution: { impl: named[index], instance, typeArguments: [], requirements: [], chosen: true } }; }
+    // A closure rebuilds a named impl that does not abort; one that may abort, or one written in the with, it takes from
+    // The with, which is its abort boundary.
+    const rebuilt = inherited === true && named[index]?.abort === undefined && named[index]?.inline === undefined;
+    if (index !== -1 && instance?.kind === "capability") { return rebuilt ? { named: named[index], outside: search.chosen.slice(position + 1) } : { resolution: { impl: named[index], instance, typeArguments: [], requirements: [], chosen: true } }; }
   }
   return undefined;
 };
@@ -120,12 +125,22 @@ const beforeImpls = (needed: CapabilityType, search: Readonly<Search>): Picked |
   const given = enclosing(needed, search);
   return picked(needed, search) ?? (given === undefined ? undefined : { given });
 };
+// The impl's parameters as matching bound them, and those a with fixed for an impl that may abort: a parameter matching
+// Left unbound takes the with's type, and one it bound must agree with it.
+const presetBound = (matched: Readonly<Candidate["bound"]>, preset: Path["preset"], search: Readonly<Search>): Map<TypeParameter, Type> => {
+  const bound = new Map(matched);
+  for (const [parameter, type] of preset ?? []) {
+    const known = bound.get(parameter);
+    if (known === undefined) { bound.set(parameter, search.resolve(type)); } else { search.unify(known, type); }
+  }
+  return bound;
+};
 // A closure builds the impl a with around it named, with that impl's bounds met by the withs outside it, as at the with.
 const provide = (needed: CapabilityType, search: Readonly<Search>, path: Path): Provided => {
   const before = path.named === undefined ? beforeImpls(needed, search) : undefined;
   if (before !== undefined) { return "named" in before ? provide(needed, { ...search, chosen: before.outside }, { active: [], named: before.named }) : before; }
   const { impl, bound: matched } = candidateFor(needed, search, path);
-  const bound = new Map(matched);
+  const bound = presetBound(matched, path.preset, search);
   const requirements = impl.requirements.map((requirement): Resolution | undefined => {
     const nested = substitute(requirement, bound);
     if (nested.kind !== "capability") { return fail(search.loc, "internal error: an impl requires a type"); }
@@ -153,8 +168,8 @@ const searchFor = ({ allowed, environment, loc, chosen: around }: Called, infere
   unify: (left, right): void => { inference.unify(left, right, loc); },
 });
 // Meets one required instance, by the impl a with named for it if any, and makes its associated types those of what meets it.
-const meet = (effect: CapabilityType, search: Readonly<Search>, named?: ImplDefinition): Resolution | undefined => {
-  const { given, resolution } = provide(effect, search, { active: [], named });
+const meet = (effect: CapabilityType, search: Readonly<Search>, chosenImpl: Pick<Path, "named" | "preset"> = {}): Resolution | undefined => {
+  const { given, resolution } = provide(effect, search, { active: [], ...chosenImpl });
   const supplied = outputs(given ?? resolution?.instance ?? effect);
   for (const [index, wanted] of outputs(effect).entries()) { search.unify(wanted, supplied[index]); }
   return resolution;
@@ -165,25 +180,25 @@ const requireEffects = (requirement: Called, inference: Inference): readonly Res
   const search = searchFor(requirement, inference);
   return requirement.required.flatMap((candidate, index) => {
     const effect = inference.resolve(candidate);
-    if (effect.kind === "capability") { return effect.definition.implicit ? [] : meet(effect, search, requirement.named?.[index]) ?? []; }
+    if (effect.kind === "capability") { return effect.definition.implicit && requirement.named === undefined ? [] : meet(effect, search, { named: requirement.named?.[index], preset: requirement.preset?.[index] }) ?? []; }
     return requirement.allowed.some((other) => inference.equal(effect, other)) ? [] : fail(requirement.loc, `call requires unnamed effect {${typeName(effect)}} in enclosing function`);
   });
 };
 
 // Advances one requirement: once its cap arguments are known, its associated types come from what meets it; until then,
 // The one bound or impl that can meet it fixes them. Reports whether it fixed anything.
-const advance = ({ effect, search, named }: { readonly effect: Type; readonly search: Readonly<Search>; readonly named?: ImplDefinition }, inference: Inference): boolean => {
+const advance = ({ effect, search, named, preset }: { readonly effect: Type; readonly search: Readonly<Search> } & Pick<Path, "named" | "preset">, inference: Inference): boolean => {
   const resolved = inference.resolve(effect);
-  if (resolved.kind !== "capability" || resolved.definition.implicit) { return false; }
+  if (resolved.kind !== "capability" || resolved.definition.implicit && named === undefined) { return false; }
   // The instances the withs around chose for fit as the enclosing function's bounds do.
   if (!inputs(resolved).every((argument) => inference.settled(argument))) { return applyBound(resolved, { ...search, allowed: [...search.chosen.flatMap((around) => around.required), ...search.allowed] }, inference); }
   if (outputs(resolved).every((argument) => inference.settled(argument))) { return false; }
-  meet(resolved, search, named);
+  meet(resolved, search, { named, preset });
   return true;
 };
 // Requirements fix each other's types, so this repeats until none fixes anything more.
 const settle = (requirements: readonly Called[], inference: Inference): void => {
-  const pending = requirements.flatMap((requirement) => requirement.required.map((effect, index) => ({ effect, search: searchFor(requirement, inference), named: requirement.named?.[index] })));
+  const pending = requirements.flatMap((requirement) => requirement.required.map((effect, index) => ({ effect, search: searchFor(requirement, inference), named: requirement.named?.[index], preset: requirement.preset?.[index] })));
   for (let progress = true; progress;) {
     progress = false;
     for (const step of pending) { progress = advance(step, inference) || progress; }

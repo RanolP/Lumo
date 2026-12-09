@@ -1,6 +1,7 @@
-import type { AssociatedType, Attribute, Declaration, ImplDeclaration, MethodDeclaration, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
+import type { Attribute, Declaration, MethodDeclaration, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ExpressionParser } from "#src/lumo/parse/expression-parser.ts";
+import { ImplParser } from "#src/lumo/parse/impl-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { StringLiteral } from "#src/lumo/lex/strings.ts";
@@ -10,7 +11,12 @@ import { isIdentifier } from "#src/lumo/lex/lexer.ts";
 export const DeclarationParser = class {
   private readonly cursor: Cursor;
   private readonly types: InstanceType<typeof TypeParser>;
-  public constructor(cursor: Cursor) { this.cursor = cursor; this.types = new TypeParser(cursor); }
+  private readonly impls: InstanceType<typeof ImplParser>;
+  public constructor(cursor: Cursor) {
+    this.cursor = cursor;
+    this.types = new TypeParser(cursor);
+    this.impls = new ImplParser(cursor, () => new ExpressionParser(cursor).expression());
+  }
 
   public declaration(): Declaration {
     const attributes = this.attributes();
@@ -29,28 +35,61 @@ export const DeclarationParser = class {
   }
 
   private fn(): Declaration {
-    return { kind: "functionDeclaration", ...this.method() };
+    const { aborts, ...method } = this.method();
+    if (aborts) { throw new LumoSyntaxError(method.loc, "only a cap's operations and the impl fns that implement them are written fn!"); }
+    return { kind: "functionDeclaration", ...method };
   }
   private method(): MethodDeclaration {
-    const { loc } = this.cursor.expect("fn");
-    const name = this.cursor.identifier().text;
-    const signature = this.types.signature(loc, "declaration");
-    this.cursor.expect("=");
-    const body = new ExpressionParser(this.cursor).expression();
-    return { name, ...signature, body };
+    return this.impls.method();
   }
 
-  // `impl[T] Option[T]: PartialEq { fn eq(…) = …, … }`, or with a name, `impl[T] descending(T): Ord { … }`. A type is never
-  // A name followed by `(`, so the two forms part at the second token.
+  // `impl[T] Option[T]: PartialEq { fn eq(…) = …, … }`, or with a name, `impl descending[T: Ord]() = T: Ord { … }`. A named
+  // Impl's name and type parameters are followed by `(`, which never follows a type.
   private impl(): Declaration {
     const { loc } = this.cursor.expect("impl");
+    if (this.namedImplAhead()) { return this.namedImpl(loc); }
     const typeParameters = this.types.typeParameters();
-    const { name, self } = this.implSelf();
-    if (name === undefined && !this.cursor.at(":")) { return this.typeImpl({ typeParameters, self, loc }, false); }
-    this.cursor.expect(":");
+    const self = this.types.type();
+    return this.cursor.eat(":") ? this.capImpl({ typeParameters, self, loc }) : this.typeImpl({ typeParameters, self, loc }, false);
+  }
+  // `impl[T] Option[T]: PartialEq { … }`, after its `:`.
+  private capImpl(header: Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc">): Declaration {
     const capability = this.types.type();
-    const { items: methods, associated } = this.members(() => this.method());
-    return { kind: "implDeclaration", name, typeParameters, self, capability, associated, methods, loc };
+    if (this.cursor.at("abort")) { return this.cursor.fail("only a named impl may abort; an unnamed impl's with is not written in the code"); }
+    const { methods, associated } = this.impls.implBody();
+    const { typeParameters, self, loc } = header;
+    return { kind: "implDeclaration", name: undefined, typeParameters, self, capability, abort: undefined, associated, methods, loc };
+  }
+  // `impl none_on_oom[T]() = AllocError abort Option[T] { … }`: after `=`, `Self: Cap`, or the cap alone when it has no Self.
+  private namedImpl(loc: Loc): Declaration {
+    const name = this.cursor.identifier().text;
+    const typeParameters = this.types.typeParameters();
+    this.impls.emptyParameters();
+    this.cursor.expect("=");
+    const written = this.types.type();
+    const self = this.cursor.eat(":") ? written : undefined;
+    const capability = self === undefined ? written : this.types.type();
+    const abort = this.cursor.eat("abort") ? this.types.type() : undefined;
+    const { methods, associated } = this.impls.implBody();
+    return { kind: "implDeclaration", name, typeParameters, self, capability, abort, associated, methods, loc };
+  }
+  // An identifier, then type parameters in balanced `[…]`, then `(`.
+  private namedImplAhead(): boolean {
+    if (this.cursor.peek()?.kind !== "identifier") { return false; }
+    const ahead = this.punctuation(1) === "[" ? this.pastBrackets(1) : 1;
+    return ahead !== undefined && this.punctuation(ahead) === "(";
+  }
+  // The offset just past the balanced `[…]` that opens at `start`, or undefined when the input ends first.
+  private pastBrackets(start: number): number | undefined {
+    for (let ahead = start, depth = 0; this.cursor.peek(ahead) !== undefined; ahead += 1) {
+      const text = this.punctuation(ahead);
+      if (text === "[") { depth += 1; } else if (text === "]") { depth -= 1; if (depth === 0) { return ahead + 1; } }
+    }
+    return undefined;
+  }
+  private punctuation(ahead: number): string | undefined {
+    const token = this.cursor.peek(ahead);
+    return token?.kind === "punctuation" ? token.text : undefined;
   }
   // `ext impl[T] Option[T] { … }` attaches functions to a type another module declares.
   private extension(): Declaration {
@@ -63,17 +102,11 @@ export const DeclarationParser = class {
   }
   // `impl[T] Option[T] { fn … , … }`: a type impl's fns, separated by `,`, and no associated types.
   private typeImpl(header: Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc">, extension: boolean): Declaration {
-    const { items: methods, associated } = this.members(() => this.method());
+    const { items: methods, associated } = this.impls.members(() => this.method());
     if (associated.length > 0) { return this.cursor.fail("only a cap impl gives associated types"); }
+    const marked = methods.find((method) => method.aborts);
+    if (marked !== undefined) { throw new LumoSyntaxError(marked.loc, "only a cap's operations and the impl fns that implement them are written fn!"); }
     return { kind: "typeImplDeclaration", name: undefined, extension, ...header, methods };
-  }
-  private implSelf(): Pick<ImplDeclaration, "name" | "self"> {
-    if (this.cursor.peek()?.kind !== "identifier" || this.cursor.peek(1)?.text !== "(") { return { name: undefined, self: this.types.type() }; }
-    const name = this.cursor.identifier().text;
-    this.cursor.expect("(");
-    const self = this.types.type();
-    this.cursor.expect(")");
-    return { name, self };
   }
 
   private enum(): Declaration {
@@ -118,33 +151,14 @@ export const DeclarationParser = class {
     const typeParameters = this.types.typeParameters();
     const supers: Type[] = [];
     if (this.cursor.eat(":")) { do { supers.push(this.types.type()); } while (this.cursor.eat("+")); }
-    const { items: operations, associated } = this.members(() => {
+    const { items: operations, associated } = this.impls.members(() => {
       const marks = this.attributes();
       const start = this.cursor.expect("fn").loc;
+      const aborts = this.cursor.eat("!");
       const operation = this.cursor.identifier().text;
-      return { name: operation, attributes: marks, ...this.types.signature(start, "declaration") };
+      return { name: operation, attributes: marks, aborts, ...this.types.signature(start, "declaration") };
     });
     return { kind: "capDeclaration", name, attributes, typeParameters, supers, associated, operations, loc };
-  }
-
-  // A cap or impl body: `type Output;` or `type Output = T;` members end with `;`, fn members are separated by `,`.
-  private members<Item>(item: () => Item): { readonly items: readonly Item[]; readonly associated: readonly AssociatedType[] } {
-    this.cursor.expect("{");
-    const items: Item[] = [];
-    const associated: AssociatedType[] = [];
-    let open = true;
-    while (open && !this.cursor.eat("}")) {
-      if (this.cursor.at("type")) { associated.push(this.associatedType()); }
-      else { items.push(item()); open = this.cursor.eat(",") || (this.cursor.expect("}"), false); }
-    }
-    return { items, associated };
-  }
-  private associatedType(): AssociatedType {
-    const { loc } = this.cursor.expect("type");
-    const name = this.cursor.identifier().text;
-    const type = this.cursor.eat("=") ? this.types.type() : undefined;
-    this.cursor.expect(";");
-    return { name, type, loc };
   }
 
   private import(): Declaration {

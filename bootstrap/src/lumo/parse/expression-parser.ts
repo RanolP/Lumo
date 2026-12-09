@@ -1,5 +1,6 @@
 import type { ArithmeticOperator, ChosenImpl, ComparisonOperator, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
+import { ImplParser } from "#src/lumo/parse/impl-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import { PatternParser } from "#src/lumo/parse/pattern-parser.ts";
@@ -110,10 +111,12 @@ export const ExpressionParser = class {
     const parsers = { match: (): Expression => this.match(), fn: (): Expression => this.closure(), "(": (): Expression => this.parenthesized(), "{": (): Expression => this.block() };
     const opener = (["match", "fn", "(", "{"] as const).find((candidate) => this.cursor.at(candidate));
     if (this.cursor.at("with")) { return this.cursor.fail("a with is a statement of a block"); }
+    if (this.cursor.at("abort")) { const { loc } = this.cursor.expect("abort"); return { kind: "abort", value: this.expression(), loc }; }
     return opener === undefined ? this.cursor.fail("expected an expression") : parsers[opener]();
   }
 
-  // `with Cap[A] = name;` in a block holds the block's rest, the statements after it and the result, as its body.
+  // `with Cap[A] = name();` or `with Cap[A] { fn … };` in a block holds the block's rest, the statements after it and the
+  // Result, as its body.
   private with(): Expression {
     const { loc } = this.cursor.expect("with");
     const binding = this.chosenImpl();
@@ -123,13 +126,18 @@ export const ExpressionParser = class {
     return { kind: "with", binding, body, loc };
   }
 
-  // `PartialOrd[i64] = util.descending`.
+  // `PartialOrd[i64] = util.descending()`, or an impl written in place, `AllocError abort Option[T] { fn! … }`.
   private chosenImpl(): ChosenImpl {
     const instance = this.types.type();
-    this.cursor.expect("=");
+    const impls = new ImplParser(this.cursor, () => this.expression());
+    if (!this.cursor.eat("=")) {
+      const abort = this.cursor.eat("abort") ? this.types.type() : undefined;
+      return { kind: "inlineChoice", instance, abort, ...impls.implBody(), loc: instance.loc };
+    }
     const path = [this.cursor.identifier().text];
     while (this.cursor.eat(".")) { path.push(this.cursor.identifier().text); }
-    return { instance, path, loc: instance.loc };
+    impls.emptyParameters();
+    return { kind: "namedChoice", instance, path, loc: instance.loc };
   }
 
   private match(): Expression {

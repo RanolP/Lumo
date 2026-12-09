@@ -42,13 +42,13 @@ await test("core declares Trap and Add, which keep their names and stay out of s
   assert.throws(() => lower("import core\nfn main() = core.Trap.trap()\n"), /of an implicit cap is performed only in core/u);
 });
 
-await test("core's Alloc is an Owner that allocates, and concat requires it with AllocError, whose out_of_memory returns !", async () => {
+await test("core's Alloc is an Owner that allocates, and concat requires it with AllocError, whose out_of_memory may abort and returns !", async () => {
   const printed = lower("import core\nfn main(): String = core.concat(\"a\", \"b\")\n");
   assert.match(printed, /^cap Owner \{ `free`: fn \(Block, usize\) -> return \(\) \}$/mu);
   assert.match(printed, /^cap Alloc \{ `allocate`: fn \(usize, usize\) -> return _L4core6Option\[Block\], `resize`: [^}]*, `remap`: fn \(Block, usize, usize\) -> return _L4core6Option\[Block\] \}$/mu);
-  assert.match(printed, /^cap AllocError \{ `out_of_memory`: fn \(usize\) -> return ! \}$/mu);
+  assert.match(printed, /^cap AllocError \{ `out_of_memory`: fn! \(usize\) -> return ! \}$/mu);
   assert.match(printed, /^cap Text\[Self\] \{ `concat`: fn \{Alloc, Owner, AllocError\} \(Self, Self\) -> return Self \}$/mu);
-  assert.match(printed, /^fn main \{Text\[String\], Alloc, Owner, AllocError\} /mu);
+  assert.match(printed, /^fn! main \{Text\[String\], Alloc, Owner, AllocError\} /mu);
   assert.equal(await run("import core\nfn main(): String = core.concat(\"a\", \"b\")\n"), "ab");
 });
 
@@ -59,7 +59,7 @@ await test("core's Memory makes Regions, which only core names, and returns each
     "`claim`: fn {Alloc, Owner, AllocError} (Region, usize, usize, usize) -> return ((), Region, usize)", "`store`: fn (Region, usize, u8) -> return ((), Region)",
     "`copy`: fn (Region, usize, Region, usize, usize) -> return ((), Region)"];
   assert.ok(printed.includes(`cap Memory { ${operations.join(", ")} }\n`));
-  assert.match(printed, /^fn main \{Memory, Alloc, Owner, AllocError\} /mu);
+  assert.match(printed, /^fn! main \{Memory, Alloc, Owner, AllocError\} /mu);
   assert.throws(() => lower("fn f(r: Region): i32 = 1\nfn main(): i32 = 1\n"), /unknown type Region/u);
 });
 
@@ -115,7 +115,7 @@ await test("core.io's Read takes the stream and the caller's Bytes as mut, and a
   const source = `import core.io
 struct Counter { reads: i32 }
 impl Counter: io.Read {
-  fn fill(mut self: Counter, mut into: Bytes, min: usize): io.Filled = {
+  fn! fill(mut self: Counter, mut into: Bytes, min: usize): io.Filled = {
     self.reads = self.reads + 1;
     into.push(7);
     match self.reads < 3 { Bool.true => io.Filled.more, Bool.false => io.Filled.eof }

@@ -1,6 +1,6 @@
+import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, Type } from "#src/lumo/typing/types.ts";
 import type { EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
-import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { threaded } from "#src/lumo/lowering/threading.ts";
@@ -40,12 +40,23 @@ export const performedInstance = (binding: Binding, typeArguments: readonly Type
   return args === undefined ? { capability } : { capability, args };
 };
 
-// Operations cannot abort: no Lumo handler can catch an abort from code outside the program.
+// The raise of core's Abort at the type an abort's value has, which the with that chose the impl handles.
+export const abortEffect = (expression: Extract<Expression, { readonly kind: "abort" }>): EffectReference => ({ kind: "capability", loc: expression.loc, capability: capabilityName(expression.capability), args: [lowerType(expression.value.type, expression.loc)] });
+
+// The LTIR names of the caps a module sees that have an fn! operation: a function that requires one may not return.
+export const abortingCapabilities = (module: Pick<ElaboratedModule, "scope">): ReadonlySet<string> => {
+  const { scope } = module;
+  const modules = [scope, ...scope.imports.values(), ...scope.options.prelude === undefined ? [] : [scope.options.prelude]];
+  const aborting = modules.flatMap((each) => [...each.capabilities.values()].filter((definition) => definition.operations.some((operation) => operation.aborts)));
+  return new Set(aborting.map((definition) => capabilityName(definition)));
+};
+
+// An fn! operation may abort to the with that chose its impl; code outside the program implements only the others.
 export const capabilityDeclaration = (definition: CapabilityDefinition): Declaration => ({
   kind: "capabilityDeclaration", loc: definition.loc, name: capabilityName(definition), parameters: definition.typeParameters.map((parameter) => ({ loc: parameter.loc, name: parameter.name })),
   entries: definition.operations.map((operation) => ({
     loc: operation.loc, tag: operation.name,
-    type: { kind: "function", loc: operation.loc, aborts: false, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => lowerType(type, operation.loc)), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
+    type: { kind: "function", loc: operation.loc, aborts: operation.aborts, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => lowerType(type, operation.loc)), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
   })),
 });
 

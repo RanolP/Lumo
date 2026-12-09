@@ -1,4 +1,4 @@
-import type { Binding } from "#src/lumo/typing/elaborated.ts";
+import type { Binding, Expression as ElaboratedExpression } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Expression as SourceExpression } from "#src/lumo/syntax.ts";
@@ -53,8 +53,9 @@ export interface CapabilityDefinition {
   readonly typeParameters: readonly TypeParameter[];
   // The last of its type parameters, `type Output;`: an impl gives them, and a caller infers them from the others.
   readonly associated: readonly TypeParameter[];
-  // A trap operation, whose result is !, ends the process without aborting.
-  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly trap: boolean }[];
+  // A trap operation, whose result is !, ends the process without aborting. An operation declared `fn!` may abort: only
+  // Its clauses abort, to the with that chose their impl, and what performs it may not return.
+  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly trap: boolean; readonly aborts: boolean }[];
   // The super instances, over the cap's own type parameters: `cap Ord: PartialOrd` has `PartialOrd[Self]`.
   readonly supers: readonly CapabilityType[];
 }
@@ -69,6 +70,19 @@ export interface ImplDefinition {
   readonly requirements: readonly Type[];
   readonly instance: Extract<Type, { readonly kind: "capability" }>;
   readonly methods: readonly { readonly operation: string; readonly binding: Binding }[];
+  // `abort R` on a named impl: the type of the value its clauses abort with, over its type parameters.
+  readonly abort?: Type;
+  // An impl written in a with, `with AllocError { fn! … }`: its fns, checked where the with is, which the with's handler
+  // Runs as its clauses in place.
+  readonly inline?: readonly InlineMethod[];
+}
+export interface InlineMethod {
+  readonly operation: string;
+  readonly signature: FunctionType;
+  readonly parameters: readonly Binding[];
+  readonly body: ElaboratedExpression;
+  readonly aborts: boolean;
+  readonly loc: Loc;
 }
 export type CapabilityType = Extract<Type, { readonly kind: "capability" }>;
 // How a call meets a requirement its enclosing function lacks: an unnamed impl at type arguments. Each of the impl's

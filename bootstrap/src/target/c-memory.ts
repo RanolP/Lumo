@@ -12,10 +12,10 @@ import { shapeOf } from "#src/target/c-block.ts";
 const evidenceField = (shape: CSignature, capability: string): string => shape.effects.find((effect) => effect.capability === capability)?.field ?? "";
 
 // The C function that makes a Region of at least `capacity` bytes with nothing claimed from the Alloc it is given, or
-// Performs AllocError.out_of_memory.
+// Performs AllocError.out_of_memory. That returns only when its clause aborted, and then the maker returns NULL.
 const regionMaker = (program: Readonly<CProgram>): string => {
   const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
-  const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity" })}; __builtin_unreachable();`;
+  const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity" })}; return NULL;`;
   const name = program.fresh("region_new");
   program.define(`static LumoRegion *${name}(struct lumo_cap_Alloc *alloc, struct lumo_cap_Owner *owner, struct lumo_cap_AllocError *alloc_error, size_t capacity) {
   if (capacity > SIZE_MAX - sizeof(LumoRegion)) { ${outOfMemory} }
@@ -37,7 +37,8 @@ const allocating = (shape: CSignature): string => ["Alloc", "Owner", "AllocError
 const within = "lumo_region_within";
 type Body = (shape: CSignature) => string;
 // Claim moves the claimed end in place when [start, start + len) ends there and the capacity has room; otherwise it
-// Copies [start, start + len) to the front of a new Region of twice the bytes it needs and releases the old one.
+// Copies [start, start + len) to the front of a new Region of twice the bytes it needs and releases the old one. When
+// That allocation aborts, claim releases the Region and returns; its caller sees the abort and uses no result.
 const claimBody = (make: string): Body => (shape) => `LumoRegion *region = arg_0; size_t start = arg_1, length = arg_2, extra = arg_3;
   ${within}(start <= region->claimed && length <= region->claimed - start);
   ${shape.result.native} result = {0};
@@ -46,6 +47,7 @@ const claimBody = (make: string): Body => (shape) => `LumoRegion *region = arg_0
   }
   size_t need = extra > SIZE_MAX - length ? SIZE_MAX : length + extra;
   LumoRegion *moved = ${make}(${allocating(shape)}, need > SIZE_MAX / 2 ? SIZE_MAX : 2 * need);
+  if (moved == NULL) { lumo_release(region); return result; }
   memcpy(moved + 1, (const unsigned char *)(region + 1) + start, length);
   moved->claimed = need;
   lumo_release(region);

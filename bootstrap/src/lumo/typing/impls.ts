@@ -20,6 +20,8 @@ interface MethodScope extends ImplScope {
   readonly instance: Instance;
   readonly typeParameters: readonly TypeParameter[];
   readonly requirements: readonly Type[];
+  readonly abort: Type | undefined;
+  readonly implName: string | undefined;
 }
 interface ImplHeader { readonly definition: ImplDefinition; readonly methods: readonly FunctionHeader[] }
 
@@ -39,6 +41,11 @@ const expectedSignature = (instance: Instance, name: string): FunctionType | und
 const checkModes = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, expected: Readonly<FunctionType>): void => {
   if ((signature.modes ?? []).join(",") !== (expected.modes ?? []).join(",")) { fail(method.loc, `fn ${method.name} marks its parameters mut and let unlike its operation`); }
 };
+// A method is fn! when its operation is.
+const checkAborts = (method: Readonly<MethodDeclaration>, instance: Instance): void => {
+  const aborts = instance.definition.operations.some((operation) => operation.name === method.name && operation.aborts);
+  if (method.aborts !== aborts) { fail(method.loc, aborts ? `fn ${method.name} is written fn! as its operation is` : `fn ${method.name} is written fn, as its operation is`); }
+};
 // A method takes its operation's parameters and returns its result.
 const checkSignature = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, instance: Instance): void => {
   const expected = expectedSignature(instance, method.name);
@@ -47,6 +54,7 @@ const checkSignature = (method: Readonly<MethodDeclaration>, signature: Readonly
   const parameters = signature.parameters.length === expected.parameters.length && signature.parameters.every((type, index) => types.equal(type, expected.parameters[index]));
   if (!parameters || !types.equal(signature.result, expected.result)) { fail(method.loc, `fn ${method.name} does not match its operation's signature`); }
   checkModes(method, signature, expected);
+  checkAborts(method, instance);
 };
 const checkOperations = (source: Readonly<ImplSource>, definition: Readonly<CapabilityDefinition>): void => {
   const missing = definition.operations.find((operation) => !source.methods.some((method) => method.name === operation.name));
@@ -55,6 +63,12 @@ const checkOperations = (source: Readonly<ImplSource>, definition: Readonly<Capa
   if (extra !== undefined) { fail(extra.loc, `${definition.name} has no operation ${extra.name}`); }
 };
 
+// A fn! method aborts with the impl's abort type, which only an impl whose header ends in abort R has; any other method's
+// Abort is refused with the reason.
+const methodAbort = (method: Readonly<MethodDeclaration>, context: Readonly<Pick<MethodScope, "abort" | "implName">>): Pick<FunctionHeader, "abort" | "abortRefused"> => {
+  const refused = method.aborts ? `impl ${context.implName ?? "without a name"} does not end its header in abort R` : `operation ${method.name} is not fn!`;
+  return method.aborts && context.abort !== undefined ? { abort: context.abort } : { abortRefused: refused };
+};
 // A method is a function of the impl's type parameters that requires the impl's bounds and nothing else.
 const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<MethodScope>): FunctionHeader => {
   if (method.typeParameters.length > 0 || method.effects.length > 0) { return fail(method.loc, "an impl's fn takes no type parameters or effects; write bounds on the impl"); }
@@ -65,7 +79,7 @@ const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<Met
   const signature: FunctionType = { ...resolved, typeParameters: context.typeParameters, effects: context.requirements };
   checkSignature(method, signature, context.instance);
   const binding = { kind: "function", name: context.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc } as const;
-  return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding };
+  return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...methodAbort(method, context) };
 };
 
 // The impl gives each of the cap's associated types once, `type Output = i64;`, and no other.
@@ -81,11 +95,19 @@ const associatedTypes = (source: Readonly<ImplSource>, definition: Readonly<Capa
   };
 };
 
-// The instance `Option[T]: PartialEq` names, PartialEq[Option[T]].
+// A cap with Self has it written before the cap, and a cap without Self is written alone.
+const checkSelf = (source: Readonly<ImplSource>, definition: Readonly<CapabilityDefinition>): void => {
+  const hasSelf = definition.typeParameters[0]?.name === "Self";
+  if (source.self === undefined && hasSelf) { fail(source.capability.loc, `cap ${definition.name} has Self; write it before the cap, Self: ${definition.name}`); }
+  if (source.self !== undefined && !hasSelf) { fail(source.self.loc, `cap ${definition.name} has no Self; write it alone after =, impl name() = ${definition.name}`); }
+};
+// The instance `Option[T]: PartialEq` names, PartialEq[Option[T]]. A named impl of a cap without Self writes the cap alone,
+// `impl quiet() = Clock`, and a cap with Self always has it written.
 const implInstance = (source: Readonly<ImplSource>, scope: Scope, environment: Scope): Instance => {
-  const definition = capabilityProjection(source.capability, environment) ?? (source.capability.kind === "nameType" ? scope.capabilities.get(source.capability.name) : undefined);
+  const definition = capabilityProjection(source.capability, environment) ?? (source.capability.kind === "nameType" ? scope.capabilities.get(source.capability.name) ?? scope.implementedImplicit(source.capability.name) : undefined);
   const fill = definition === undefined ? undefined : associatedTypes(source, definition, (type) => scope.resolveType(type, environment));
-  const instance = scope.resolveEffect(source.capability, environment, { self: scope.resolveType(source.self, environment), fill });
+  if (definition !== undefined) { checkSelf(source, definition); }
+  const instance = scope.resolveEffect(source.capability, environment, { self: source.self === undefined ? undefined : scope.resolveType(source.self, environment), fill, implemented: true });
   if (instance.kind !== "capability") { return fail(source.capability.loc, "an impl names a cap"); }
   checkOperations(source, instance.definition);
   return instance;
@@ -109,11 +131,16 @@ const implHeader = (source: Readonly<ImplSource>, index: number, context: Readon
   const instance = implInstance(source, scope, environment);
   const name = hiddenName(index);
   uniqueName(context.names, { name, loc: source.loc }, "top-level name");
-  const methods = source.methods.map((method) => methodHeader(method, { ...context, environment, index, instance, typeParameters, requirements }));
-  const global = scope.options.naming?.global(name) ?? name;
+  const abort = source.abort === undefined ? undefined : scope.resolveType(source.abort, environment);
+  const methods = source.methods.map((method) => methodHeader(method, { ...context, environment, index, instance, typeParameters, requirements, abort, implName: source.name }));
   const bindings = methods.map((method) => ({ operation: method.source.name.slice(name.length + 1), binding: method.binding }));
-  return { definition: { name: source.name, global, loc: source.loc, typeParameters, requirements, instance, methods: bindings }, methods };
+  return { definition: { name: source.name, global: scope.options.naming?.global(name) ?? name, loc: source.loc, typeParameters, requirements, instance, methods: bindings, ...abort === undefined ? {} : { abort } }, methods };
 };
 
-export { implBounds };
+// An impl written in a with checks its fns as an impl declaration does, against the instance the with writes.
+const checkInlineMethods = (source: Readonly<Pick<ImplSource, "methods" | "loc">>, instance: Instance): void => {
+  checkOperations({ ...source, kind: "implDeclaration", name: undefined, typeParameters: [], self: undefined, capability: { kind: "unitType", loc: source.loc }, abort: undefined, associated: [] }, instance.definition);
+};
+
+export { checkInlineMethods, checkSignature, implBounds };
 export const implHeaders = (sources: readonly ImplSource[], context: Readonly<ImplScope>): readonly ImplHeader[] => sources.map((source, index) => implHeader(source, index, context));

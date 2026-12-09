@@ -168,10 +168,11 @@ export const Environment = class EnvironmentScope {
   }
   // An effect names a cap instance, `{Clock}`, `{util.Clock}` or `{PartialEq[T]}`; any other effect is read as a type, which
   // Lowering rejects. A bound gives the instance its Self, so `T: PartialEq` is `PartialEq[T]`.
-  public resolveEffect(source: SyntaxType, environment: Scope, { self, fill }: { readonly self?: Type; readonly fill?: Fill } = {}): Type {
-    const definition = source.kind === "nameType" && environment.typeParameter(source.name) === undefined ? this.capabilities.get(source.name) : capabilityProjection(source, environment);
+  // An impl and a with name the instance they implement, an implicit cap's too, which is how a program handles AllocError.
+  public resolveEffect(source: SyntaxType, environment: Scope, { self, fill, implemented = false }: { readonly self?: Type; readonly fill?: Fill; readonly implemented?: boolean } = {}): Type {
+    const definition = source.kind === "nameType" && environment.typeParameter(source.name) === undefined ? this.capabilities.get(source.name) ?? (implemented ? this.implementedImplicit(source.name) : undefined) : capabilityProjection(source, environment);
     if (definition === undefined) { return self === undefined ? this.resolveType(source, environment) : fail(source.loc, "the name after `:` in a bound or impl must be a cap"); }
-    if (definition.implicit && !this.inCore()) { return fail(source.loc, `cap ${definition.name} is implicit and is not written in effects`); }
+    if (definition.implicit && !this.inCore() && !implemented) { return fail(source.loc, `cap ${definition.name} is implicit and is not written in effects`); }
     return { kind: "capability", definition, arguments: this.capabilityArguments(source, definition, { environment, self, fill }) };
   }
   // An instance may leave its associated types unwritten; `fill` gives them.
@@ -182,6 +183,11 @@ export const Environment = class EnvironmentScope {
     const args = fill !== undefined && given.length === definition.typeParameters.length - definition.associated.length ? [...given, ...definition.associated.map(fill)] : given;
     if (args.length !== definition.typeParameters.length) { return fail(source.loc, `cap ${definition.name} takes ${definition.typeParameters.length} type argument(s), got ${args.length}`); }
     return args;
+  }
+  // Core's implicit caps that a program may implement, AllocError among them; Abort is lowering's own.
+  public implementedImplicit(name: string): CapabilityDefinition | undefined {
+    const definition = this.options.prelude?.capabilities.get(name);
+    return definition?.implicit === true && name !== "Abort" ? definition : undefined;
   }
   // Core and its submodules, such as core.io.
   public inCore(): boolean { const module = this.options.naming?.module; return module === "core" || module?.startsWith("core.") === true; }

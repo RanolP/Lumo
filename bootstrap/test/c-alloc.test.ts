@@ -49,3 +49,12 @@ await test("a Lumo program builds and maps a recursive list on both targets and 
   assert.equal(compiled.stdout, typescript.stdout);
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
+
+// Out_of_memory returns to the runtime when its clause aborts, and the runtime then releases what it was given.
+await test("a with that aborts on AllocError ends its block on both targets and releases every cell", { skip: unlessZig("C AllocError abort test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "alloc-abort.lumo");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "out of memory\nreserved\nab\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});

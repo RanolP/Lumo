@@ -1,10 +1,10 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { CaptureAnalysis, containsCell, isRecursive, wraps } from "#src/lumo/lowering/captures.ts";
+import { abortEffect, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { allocEffect, arithmeticCapabilities, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
-import { callerEffects, chosenEffects } from "#src/lumo/lowering/resolutions.ts";
+import { callerEffects, chosenEffects, unmetInBlock } from "#src/lumo/lowering/resolutions.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
-import { operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
@@ -21,7 +21,7 @@ const children = (expression: Expression): readonly Expression[] => {
   switch (expression.kind) {
     case "closure": { return [expression.body]; }
     case "add": { return [expression.left, expression.right]; }
-    case "assign": { return [expression.value]; }
+    case "assign": case "abort": { return [expression.value]; }
     case "call": { return [expression.callee, ...expression.arguments.map((argument) => argument.expression)]; }
     case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
     case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...(expression.result === undefined ? [] : [expression.result])]; }
@@ -73,13 +73,27 @@ const builtCells = (expression: Expression, nested: readonly EffectReference[]):
   return rolled || captured ? [allocEffect(expression.loc)] : [];
 };
 
-const ownEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
-  if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, effects)]; }
-  if (expression.kind === "block") { return [...chosenEffects(expression, effects), ...boxedReferences(expression, effects)]; }
-  if (expression.kind !== "add" || expression.type.kind !== "integer") { return boxedReferences(expression, effects); }
-  const { name } = expression.type;
+type Required = (body: Expression) => readonly EffectReference[];
+// An impl written in a with runs its fns as the with's clauses, which take what they require from the with's function.
+// A handler that holds a value from around it is a cell built from Alloc (ltir.typ 셀 할당).
+const clauseEffects = (resolution: NonNullable<Extract<Expression, { readonly kind: "block" }>["chosen"]>[number], loc: Loc, required: Required): readonly EffectReference[] => {
+  const methods = resolution.impl.inline ?? [];
+  const clauses = methods.flatMap((method) => required(method.body));
+  return [...clauses, ...methods.some((method) => CaptureAnalysis.held(method).length > 0) ? [allocEffect(loc)] : []];
+};
+const inlineEffects = (expression: Extract<Expression, { readonly kind: "block" }>, required: Required): readonly EffectReference[] => (expression.chosen ?? []).flatMap((resolution) => clauseEffects(resolution, expression.loc, required));
+// A with's block that changes places hands their old values to the handler that aborts it, which holds them in a cell.
+const carriedCells = (expression: Extract<Expression, { readonly kind: "block" }>): readonly EffectReference[] => (expression.carried?.length ?? 0) > 0 ? [allocEffect(expression.loc)] : [];
+// The runtime caps integer arithmetic on `name` performs: Trap, and the arithmetic cap at that integer type.
+const arithmeticEffects = (expression: Extract<Expression, { readonly kind: "add" }>, name: string): readonly EffectReference[] => {
   const { capability } = arithmeticCapabilities[expression.operator];
   return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || (effect.capability === capability && effect.args?.every((type) => type.kind === "name" && type.name === name) === true));
+};
+const ownEffects = (expression: Expression, effects: Requirements, required: Required): readonly EffectReference[] => {
+  if (expression.kind === "abort") { return expression.direct ? [] : [abortEffect(expression)]; }
+  if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, effects)]; }
+  if (expression.kind === "block") { return [...chosenEffects(expression, effects), ...inlineEffects(expression, required), ...carriedCells(expression), ...boxedReferences(expression, effects)]; }
+  return expression.kind === "add" && expression.type.kind === "integer" ? arithmeticEffects(expression, expression.type.name) : boxedReferences(expression, effects);
 };
 
 const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>, scope: RuntimeScope, recursion: { readonly active: Readonly<ReadonlySet<Binding>>; readonly visit: (body: Expression, active: Readonly<ReadonlySet<Binding>>) => readonly EffectReference[] }): readonly EffectReference[] => {
@@ -98,8 +112,9 @@ export const runtimeName = (effect: EffectReference, reserved: readonly string[]
 export const effectSet = (effects: readonly EffectReference[]): readonly EffectReference[] => [...new Map(effects.map((effect) => [runtimeKey(effect), effect])).values()];
 
 export const requiredEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
-  const nested = children(expression).flatMap((child) => requiredEffects(child, effects));
-  return [...ownEffects(expression, effects), ...nested, ...builtCells(expression, nested)];
+  const inner = children(expression).flatMap((child) => requiredEffects(child, effects));
+  const nested = expression.kind === "block" ? unmetInBlock(expression, inner) : inner;
+  return [...ownEffects(expression, effects, (body) => requiredEffects(body, effects)), ...nested, ...builtCells(expression, nested)];
 };
 
 // Only returned closures carry runtime locality; evaluating an integer computation does not.
@@ -113,7 +128,7 @@ export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, act
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
     case "call": { return callCaptures(expression, scope, { active, visit: (body, next) => runtimeCaptures(body, scope, next) }); }
-    case "integer": case "string": case "unit": case "add": case "assign": { return []; }
+    case "integer": case "string": case "unit": case "add": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
   }
 };
@@ -127,7 +142,26 @@ export const closureCaptures = (expression: Expression, scope: RuntimeScope): re
     case "tuple": case "variant": { return expression.fields.flatMap((field) => containsCell(field.slotType) ? visit(field.expression) : []); }
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
-    case "call": case "reference": case "integer": case "string": case "unit": case "add": case "assign": { return []; }
+    case "call": case "reference": case "integer": case "string": case "unit": case "add": case "assign": case "abort": { return []; }
+    default: { return unreachable(expression); }
+  }
+};
+// What the calls of an expression perform or require before any with meets it, outside the closures it makes.
+export const calledEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
+  if (expression.kind === "closure") { return []; }
+  const own = expression.kind === "call" ? calleeEffects(expression, effects) : [];
+  return [...own, ...children(expression).flatMap((child) => calledEffects(child, effects))];
+};
+// What the closures a value is made of call, before a with meets it: a closure in the scope of an impl that may abort, or
+// One written in a with, holds that with's handler.
+export const closureCalls = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
+  const visit = (node: Expression): readonly EffectReference[] => closureCalls(node, effects);
+  switch (expression.kind) {
+    case "closure": { return calledEffects(expression.body, effects); }
+    case "tuple": case "variant": { return expression.fields.flatMap((field) => containsCell(field.slotType) ? visit(field.expression) : []); }
+    case "block": { return expression.result === undefined ? [] : visit(expression.result); }
+    case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
+    case "call": case "reference": case "integer": case "string": case "unit": case "add": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
   }
 };

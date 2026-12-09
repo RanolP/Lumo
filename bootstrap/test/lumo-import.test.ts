@@ -114,10 +114,10 @@ await test("outside their module, priv fields are not read, assigned, named in p
 });
 
 await test("a with names an imported module's named impl through the module", async () => {
-  const order = { name: "demo.order", source: "impl descending(i32): PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = PartialOrd.partial_cmp(right, left) }\n" };
-  const program = linkLumo([{ name: "demo", source: "import demo.order\nfn code(b: Bool): i32 = match b { Bool.true => 1, Bool.false => 10 }\nfn main(): i32 = code({ with PartialOrd[i32] = order.descending; 1 < 2 }) + code(1 < 2)\n" }, order, coreModule], "demo");
+  const order = { name: "demo.order", source: "impl descending() = i32: PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = PartialOrd.partial_cmp(right, left) }\n" };
+  const program = linkLumo([{ name: "demo", source: "import demo.order\nfn code(b: Bool): i32 = match b { Bool.true => 1, Bool.false => 10 }\nfn main(): i32 = code({ with PartialOrd[i32] = order.descending(); 1 < 2 }) + code(1 < 2)\n" }, order, coreModule], "demo");
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
   const oneTrueOneFalse = 11;
   assert.equal(await module?.main(() => ({})), oneTrueOneFalse);
-  assert.throws(() => linkLumo([{ name: "demo", source: "import demo.order\nfn f(): Bool = { with PartialOrd[i32] = order.ascending; 1 < 2 }\nfn main(): i32 = 1\n" }, order, coreModule], "demo"), failsIn("demo", /unknown impl order\.ascending/u));
+  assert.throws(() => linkLumo([{ name: "demo", source: "import demo.order\nfn f(): Bool = { with PartialOrd[i32] = order.ascending(); 1 < 2 }\nfn main(): i32 = 1\n" }, order, coreModule], "demo"), failsIn("demo", /unknown impl order\.ascending/u));
 });

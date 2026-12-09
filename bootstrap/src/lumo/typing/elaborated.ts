@@ -37,13 +37,18 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   | { readonly kind: "tuple"; readonly fields: readonly Argument[] }
   | { readonly kind: "reference"; readonly binding: Binding }
   // A with's block holds the impls it chose, which the calls in it use.
-  | { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined; readonly chosen?: readonly Resolution[] }
+  // Once mut and let places are values, a with's block that changes names known before it returns them after its result;
+  // `carried` holds their values from before it, which an abort leaves them with.
+  | { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined; readonly chosen?: readonly Resolution[]; readonly carried?: readonly Expression[] }
   | { readonly kind: "closure"; readonly signature: FunctionType; readonly parameters: readonly Binding[]; readonly body: Expression }
   // The requirements the enclosing function lacks, each met by an impl.
   | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[]; readonly instances: readonly Resolution[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[] }
   | { readonly kind: "add"; readonly operator: "+" | "-"; readonly left: Expression; readonly right: Expression }
   | { readonly kind: "assign"; readonly place: Place; readonly value: Expression }
+  // `abort v` in a fn! fn of an impl that may abort, whose type is !. It performs raise of core's Abort cap at v's type,
+  // Or in an impl written in a with, whose clause it is in, aborts directly.
+  | { readonly kind: "abort"; readonly value: Expression; readonly capability: CapabilityDefinition; readonly direct: boolean }
   | { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly { readonly loc: Loc; readonly pattern: Pattern; readonly body: Expression; readonly slotMode: "computation" }[] });
 export interface ElaboratedFunction {
   readonly kind: "function";
@@ -95,13 +100,21 @@ export const TreeResolver = class {
       case "add": case "assign": { return expression.kind === "add" ? { ...expression, left: this.expression(expression.left), right: this.expression(expression.right) } : { ...expression, place: { ...expression.place, binding: this.binding(expression.place.binding) }, value: this.expression(expression.value) }; }
       case "call": { return { ...expression, callee: this.expression(expression.callee), arguments: expression.arguments.map((arg) => this.argument(arg)), typeArguments: expression.typeArguments.map((type) => this.inference.resolve(type)) }; }
       case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }
-      case "block": { return { ...expression, statements: expression.statements.map((statement) => statement.kind === "let" ? { ...statement, binding: this.binding(statement.binding), value: this.expression(statement.value) } : { ...statement, expression: this.expression(statement.expression) }), result: expression.result === undefined ? undefined : this.expression(expression.result) }; }
-      case "closure": { return { ...expression, parameters: expression.parameters.map((parameter) => this.binding(parameter)), body: this.expression(expression.body) }; }
+      case "block": { return { ...expression, statements: expression.statements.map((statement) => statement.kind === "let" ? { ...statement, binding: this.binding(statement.binding), value: this.expression(statement.value) } : { ...statement, expression: this.expression(statement.expression) }), result: expression.result === undefined ? undefined : this.expression(expression.result), ...expression.chosen === undefined ? {} : { chosen: expression.chosen.map((resolution) => this.inlineResolution(resolution)) } }; }
+      case "closure": case "abort": { return expression.kind === "abort" ? { ...expression, value: this.expression(expression.value) } : { ...expression, parameters: expression.parameters.map((parameter) => this.binding(parameter)), body: this.expression(expression.body) }; }
       case "match": { return { ...expression, subject: this.expression(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, pattern: this.finishPattern(arm.pattern), body: this.expression(arm.body) })) }; }
       default: { const exhaustive: never = expression; return exhaustive; }
     }
   }
 
+  // An impl written in a with keeps its fns in its resolution, whose types inference completes with the function's.
+  private inlineResolution(resolution: Resolution): Resolution {
+    const { impl } = resolution;
+    if (impl.inline === undefined) { return resolution; }
+    const resolve = (type: Type): Type => this.inference.resolve(type);
+    const inline = impl.inline.map((method) => ({ ...method, parameters: method.parameters.map((parameter) => this.binding(parameter)), body: this.expression(method.body) }));
+    return { ...resolution, impl: { ...impl, ...impl.abort === undefined ? {} : { abort: resolve(impl.abort) }, inline } };
+  }
   private finishPattern(pattern: Pattern): Pattern {
     const type = this.inference.resolve(pattern.type);
     switch (pattern.kind) {

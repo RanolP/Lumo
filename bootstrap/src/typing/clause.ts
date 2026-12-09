@@ -114,10 +114,10 @@ export const requireNonAbortingArguments = (scene: { readonly operation: string;
   if (reason !== undefined) {fail(scene.loc, `operation '${scene.operation}' is not fn!, but its argument is ${reason}`);}
 };
 
-export const requireAbortingCall = (context: CheckContext, environment: Environment, scene: { readonly aborts: boolean; readonly held: Type | undefined; readonly arguments: readonly Type[]; readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[]; readonly loc: Loc }): void => {
+export const requireAbortingCall = (context: CheckContext, environment: Environment, scene: { readonly aborts: boolean; readonly held: Type | undefined; readonly arguments: readonly Type[]; readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[]; readonly loc: Loc; readonly action?: string }): void => {
   if (!scene.aborts) {return;}
   const held = scene.held === undefined ? [] : capturesOf(context.aliases, scene.held);
   const argumentsHeld = scene.arguments.filter((type) => abortsIn(type, context, environment)).flatMap((type) => capturesOf(context.aliases, type));
   const effects = scene.effects.filter(({ capability }) => capabilityAborts(environment, capability)).map((effect) => scene.capabilityArguments.find(({ name }) => name === (effect.name ?? describeCapability(effect)))?.capability ?? effect.name ?? describeCapability(effect));
-  requireAbortPath(context, [...held, ...argumentsHeld, ...effects], { loc: scene.loc, action: "calls an fn! function" });
+  requireAbortPath(context, [...held, ...argumentsHeld, ...effects], { loc: scene.loc, action: scene.action ?? "calls an fn! function" });
 };

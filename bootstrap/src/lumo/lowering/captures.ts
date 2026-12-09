@@ -92,7 +92,7 @@ export const CaptureAnalysis = class {
     return result.every((binding) => known.includes(binding)) ? result : this.result(fn);
   }
   // The values a closure holds from where it is made: those its body names and does not bind, but global functions.
-  public static held(closure: Extract<Expression, { readonly kind: "closure" }>): readonly Binding[] {
+  public static held(closure: Pick<Extract<Expression, { readonly kind: "closure" }>, "parameters" | "body">): readonly Binding[] {
     const bound = new Set(closure.parameters);
     return CaptureAnalysis.references(closure.body, bound).filter((binding) => !bound.has(binding) && binding.kind !== "function");
   }
@@ -135,6 +135,7 @@ export const CaptureAnalysis = class {
       })]),
       add: (node) => merge([CaptureAnalysis.references(node.left, bound), CaptureAnalysis.references(node.right, bound)]),
       assign: (node) => CaptureAnalysis.references(node.value, bound),
+      abort: (node) => CaptureAnalysis.references(node.value, bound),
     };
     return dispatch(expression, cases);
   }
@@ -152,7 +153,7 @@ export const CaptureAnalysis = class {
         return merge(node.arms.map((arm) => this.expression(arm.body, new Map([...scope, ...patternBindings(arm.pattern).map((binding): [Binding, readonly Binding[]] => [binding, subject])]))));
       },
       add: (node) => merge([this.expression(node.left, scope), this.expression(node.right, scope)]),
-      assign: () => [],
+      assign: () => [], abort: () => [],
     };
     return dispatch(expression, cases);
   }

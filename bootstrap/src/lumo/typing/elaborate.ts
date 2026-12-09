@@ -6,20 +6,20 @@ import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, m
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedFunction, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
 import type { Cases } from "#src/syntax.ts";
+import type { Context } from "#src/lumo/typing/chosen-impls.ts";
 import type { Dotted } from "#src/lumo/typing/calls.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
 import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
+import { WithElaborator } from "#src/lumo/typing/chosen-impls.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
-import { chooseImpl } from "#src/lumo/typing/chosen-impls.ts";
 import { dispatch } from "#src/syntax.ts";
 import { resolveRequirements } from "#src/lumo/typing/resolve.ts";
 
 type Loc = SourceExpression["loc"];
 const comparisonFunctions = { "==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" } as const;
 interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc; readonly modes?: FunctionType["modes"] }
-interface Context { readonly environment: Scope; readonly effects: readonly Type[]; readonly chosen?: Requirement["chosen"] }
 const Elaborator = class {
   private readonly defaultInteger: IntegerType;
   private readonly inference = new TypeInference();
@@ -28,6 +28,7 @@ const Elaborator = class {
   // Each call's requirements, checked once inference is complete; a requirement the enclosing function lacks is met by an
   // Impl, whose resolution the call's instances receive.
   private readonly effectRequirements: Requirement[] = [];
+  private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements });
   private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
   public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }) {
     this.defaultInteger = defaultInteger;
@@ -48,7 +49,7 @@ const Elaborator = class {
   }
   private function(header: FunctionHeader): ElaboratedFunction {
     const parameters = bindParameters(header.source, header.signature, header.environment);
-    const body = this.expression(header.source.body, { environment: header.environment, effects: header.signature.effects }, header.signature.result);
+    const body = this.expression(header.source.body, { environment: header.environment, effects: header.signature.effects, ...header.abort === undefined ? {} : { abort: header.abort }, ...header.abortRefused === undefined ? {} : { abortRefused: header.abortRefused } }, header.signature.result);
     return { kind: "function", binding: header.binding, signature: header.signature, parameters, body, bodySlotMode: "computation", loc: header.source.loc };
   }
   private finishFunction(fn: ElaboratedFunction): ElaboratedFunction {
@@ -79,7 +80,8 @@ const Elaborator = class {
       unit: (node) => this.leaf(node, context),
       identifier: (node) => this.leaf(node, context),
       assign: (node) => this.assign(node, context),
-      with: (node) => this.with(node, context, expected),
+      with: (node) => this.withs.with(node, context, expected),
+      abort: (node) => this.withs.abort(node, context),
       modeArgument: (node) => fail(node.loc, `${node.mode} is written only before a call's argument`),
     };
     return dispatch(source, cases);
@@ -150,13 +152,6 @@ const Elaborator = class {
     context.environment.bindLocal(binding);
     return { kind: "let", loc: source.loc, binding, value, slotMode: "computation" };
   }
-  // A with is the rest of its block, whose calls see the impl it chose before the enclosing function's bounds and the unnamed impls.
-  private with(source: Extract<SourceExpression, { readonly kind: "with" }>, context: Context, expected: Type | undefined): Expression {
-    const requirement = chooseImpl(source.binding, context, this.inference);
-    this.effectRequirements.push(requirement);
-    const body = this.expression(source.body, { ...context, chosen: [requirement, ...context.chosen ?? []] }, expected);
-    return { ...this.node(source.loc, body.type), kind: "block", statements: [], result: body, chosen: requirement.instances };
-  }
   // `self.pos = e` writes a place of a mut or let parameter.
   private assign(source: Extract<SourceExpression, { readonly kind: "assign" }>, context: Context): Expression {
     const target = place(source.target, context.environment, this.inference);
@@ -170,7 +165,8 @@ const Elaborator = class {
     const signature = environment.resolveSignature(source, environment);
     const parameters = bindParameters(source, signature, environment);
     // The body meets requirements by the closure's own effects, then by what it captures: the withs and bounds around it.
-    const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })) }, signature.result);
+    // A closure in a fn! fn may abort too; LTIR keeps it from leaving the clause.
+    const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort } }, signature.result);
     return { ...this.node(source.loc, signature), kind: "closure", signature, parameters, body };
   }
   private add(source: Extract<SourceExpression, { readonly kind: "add" }>, context: Context, expected: Type | undefined): Expression {

@@ -129,7 +129,8 @@ const ownerFree = (program: Readonly<CProgram>): string => {
 };
 const concatParts = (program: Readonly<CProgram>): ConcatParts => {
   const free = ownerFree(program);
-  const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity" })}; __builtin_unreachable();`;
+  // Out_of_memory returns only when its clause aborted: concat then releases the Strings it was given and returns.
+  const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity" })}; lumo_release(left); lumo_release(right); return;`;
   return { program, free, outOfMemory };
 };
 

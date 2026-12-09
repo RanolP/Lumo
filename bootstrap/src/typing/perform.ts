@@ -1,10 +1,10 @@
-import type { CapabilityInstance, OperationEntry } from "#src/syntax.ts";
+import type { CapabilityInstance, OperationEntry, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, FunctionType, Of } from "#src/typing/elaboration.ts";
+import { capabilityAborts, requireAbortPath, requireAbortingCall, requireNonAbortingArguments } from "#src/typing/clause.ts";
 import { capabilityKey, instantiate, normalize } from "#src/types/normalize.ts";
 import { checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
-import { requireAbortPath, requireNonAbortingArguments } from "#src/typing/clause.ts";
 import { callCapabilities } from "#src/typing/call-capabilities.ts";
 import { capabilityOperations } from "#src/types/validate.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -42,6 +42,14 @@ const operationType = (expression: Of<"perform">, performed: Performed, scene: {
   return operation;
 };
 
+// A perform aborts through its operation when that is fn!, and through the caps the operation requires, as Memory's
+// Region requires AllocError, when one of them has an fn! operation.
+const requireAbortPaths = (expression: Of<"perform">, performed: { readonly name: string; readonly operation: FunctionType; readonly types: readonly Type[] }, { context, environment }: { readonly context: CheckContext; readonly environment: Environment }): void => {
+  const { operation } = performed;
+  requireNonAbortingArguments({ target: expression.capability, operation: performed.name, aborts: operation.aborts, types: performed.types, loc: expression.loc }, context, environment);
+  requireAbortingCall(context, environment, { aborts: operation.effects.some((effect) => capabilityAborts(environment, effect.capability)), held: undefined, arguments: [], effects: operation.effects, capabilityArguments: expression.capabilityArguments ?? [], loc: expression.loc, action: "performs an operation that requires an aborting cap" });
+};
+
 // A capability variable stands for a capability passed in by name, so only a direct perform draws on the effect set.
 const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, checker) => {
   const performed = performedCapability(expression, context, checker.environment);
@@ -49,7 +57,7 @@ const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, ch
   const used = performed.viaVariable ? noDemand : demandCapability(context, { kind: "capability", ...performed.instance, loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
   const operation = operationType(expression, performed, { environment: checker.environment, context });
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: operation.parameters, loc: expression.loc }, checker);
-  requireNonAbortingArguments({ target: expression.capability, operation: `${capability}\`${expression.tag}`, aborts: operation.aborts, types: typedArguments.term.map(({ type }) => type), loc: expression.loc }, context, checker.environment);
+  requireAbortPaths(expression, { name: `${capability}\`${expression.tag}`, operation, types: typedArguments.term.map(({ type }) => type) }, { context, environment: checker.environment });
   const capabilities = callCapabilities({ ...expression, capabilityArguments: expression.capabilityArguments ?? [] }, operation.effects, context);
   const owed = requireEffects(capabilities.required, context, expression.loc);
   checkArguments(checker.environment, typedArguments.term, { parameters: operation.parameters, loc: expression.loc });

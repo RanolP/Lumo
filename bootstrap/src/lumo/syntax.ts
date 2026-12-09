@@ -41,20 +41,23 @@ export type Declaration =
   | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[] })
   // `type Output;` in a cap declares an associated type, which each impl gives with `type Output = …;`. Its supers are
   // The caps after `:`, `cap Ord: PartialOrd`, written without their Self.
-  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly attributes: readonly Attribute[]; readonly typeParameters: readonly TypeParameter[]; readonly supers: readonly Type[]; readonly associated: readonly AssociatedType[]; readonly operations: readonly (Signature & { readonly name: string; readonly attributes: readonly Attribute[] })[] })
+  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly attributes: readonly Attribute[]; readonly typeParameters: readonly TypeParameter[]; readonly supers: readonly Type[]; readonly associated: readonly AssociatedType[]; readonly operations: readonly (Signature & { readonly name: string; readonly attributes: readonly Attribute[]; readonly aborts: boolean })[] })
   | (Node & { readonly kind: "importDeclaration"; readonly path: readonly string[]; readonly alias: string | undefined })
   | ImplDeclaration
   | TypeImplDeclaration;
 export interface AssociatedType extends Node { readonly name: string; readonly type: Type | undefined }
-export type MethodDeclaration = Signature & { readonly name: string; readonly body: Expression };
+// `fn! out_of_memory(…)`: an impl's fn repeats the mark of the operation it implements.
+export type MethodDeclaration = Signature & { readonly name: string; readonly aborts: boolean; readonly body: Expression };
 // `impl[T: PartialEq] Option[T]: PartialEq { … }` is the default implementation for its type; a named impl
-// `impl[T: Ord] descending(T): Ord { … }` is chosen only by its name.
+// `impl descending[T: Ord]() = T: Ord { … }` is chosen only by its name, and `impl quiet() = Clock { … }` implements a cap
+// Without Self. Only a named impl may end its header with `abort R`, the type of the value its clauses abort with.
 export interface ImplDeclaration extends Node {
   readonly kind: "implDeclaration";
   readonly name: string | undefined;
   readonly typeParameters: readonly TypeParameter[];
-  readonly self: Type;
+  readonly self: Type | undefined;
   readonly capability: Type;
+  readonly abort: Type | undefined;
   readonly associated: readonly AssociatedType[];
   readonly methods: readonly MethodDeclaration[];
 }
@@ -100,10 +103,15 @@ export type Expression =
   | (Node & { readonly kind: "modeArgument"; readonly mode: "mut" | "let"; readonly place: Expression })
   // `self.pos = e` writes a mut or let parameter, or a place within one.
   | (Node & { readonly kind: "assign"; readonly target: Expression; readonly value: Expression })
-  // `with PartialOrd[String] = scalar_order;` meets the instance's requirements in the rest of its block, its body, by the named impl.
-  | (Node & { readonly kind: "with"; readonly binding: ChosenImpl; readonly body: Expression });
-// `PartialOrd[i64] = util.descending`: an instance and the path of the named impl chosen for it.
-export interface ChosenImpl extends Node { readonly instance: Type; readonly path: readonly string[] }
+  // `with PartialOrd[String] = scalar_order();` meets the instance's requirements in the rest of its block, its body, by the impl.
+  | (Node & { readonly kind: "with"; readonly binding: ChosenImpl; readonly body: Expression })
+  // `abort v` in an impl's clause ends the with that chose the impl with v.
+  | (Node & { readonly kind: "abort"; readonly value: Expression });
+// `PartialOrd[i64] = util.descending()`: an instance and the path of the named impl chosen for it. `AllocError { fn! … }`
+// Implements the instance in place; its abort type, `AllocError abort Option[T] { … }`, may be left to the with's type.
+export type ChosenImpl = Node & { readonly instance: Type } & (
+  | { readonly kind: "namedChoice"; readonly path: readonly string[] }
+  | { readonly kind: "inlineChoice"; readonly abort: Type | undefined; readonly associated: readonly AssociatedType[]; readonly methods: readonly MethodDeclaration[] });
 export interface NamedPatternField extends Node { readonly name: string; readonly pattern: Pattern }
 export type Pattern =
   | (Node & { readonly kind: "tuplePattern"; readonly fields: readonly Pattern[]; readonly rest: Loc | undefined })

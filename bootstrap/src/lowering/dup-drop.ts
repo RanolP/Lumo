@@ -144,14 +144,22 @@ const hoistFunction = (node: Of<"function">): HoistComput => ({ pass, after }) =
   return kept(dupLet(pass.name, { copy, loc: node.loc }, { ...node, body: renameFreeValue(node.body, pass.name, copy) }));
 };
 
+// A clause that captures a name used after it takes a copy, which is made before the handler: a clause stays a function.
+const clauseCopy = (value: Comput): { readonly clause: Comput; readonly copy?: Copy } => value.kind === "let" && value.value.kind === "dup" && value.value.value.kind === "name" && value.body.kind === "function"
+  ? { clause: value.body, copy: { copy: value.name, loc: value.loc } }
+  : { clause: value };
+
 const hoistHandler = (node: Of<"handler">): HoistComput => (position) => {
-  const values = afterEach(node.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)), position, position.pass.comput);
+  const values = afterEach(node.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)), position, position.pass.comput).map((value) => clauseCopy(value));
   // Each capability's entries sit in the flattened list after the entries of the capabilities before it.
   const capabilities = node.capabilities.map((capability, capabilityIndex) => {
     const offset = node.capabilities.slice(0, capabilityIndex).reduce((total, earlier) => total + earlier.entries.length, 0);
-    return { ...capability, entries: capability.entries.map((entry, index) => ({ ...entry, value: values[offset + index] ?? entry.value })) };
+    return { ...capability, entries: capability.entries.map((entry, index) => ({ ...entry, value: values[offset + index]?.clause ?? entry.value })) };
   });
-  return kept({ ...node, capabilities });
+  const copies = values.flatMap(({ copy }) => copy === undefined ? [] : [copy]);
+  let result: Comput = { ...node, capabilities };
+  for (const copy of copies.toReversed()) {result = dupLet(position.pass.name, copy, result);}
+  return kept(result);
 };
 
 // A branch that never uses the name, when another branch does, drops it on entry.

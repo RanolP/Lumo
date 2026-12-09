@@ -81,7 +81,7 @@ await test("UFCS finds one function per call, never a free one, for a receiver w
   rejects("fn run(a: u8, b: u8) = a.f(b)", /u8 has no function f/u);
   rejects("enum B { .f, .t } fn not(b: B): B = b fn run(b: B): B = b.not()", /a free function is not called as a.not\(\)/u);
   rejects("cap A { fn go(self: Self): i32 } cap B { fn go(self: Self): i32 } impl i32: A { fn go(self: i32): i32 = 1 } impl i32: B { fn go(self: i32): i32 = 2 } fn run(x: i32): i32 = x.go()", /could be A.go or B.go/u);
-  rejects("cap A { fn go(self: Self): i32 } impl twice(i32): A { fn go(self: i32): i32 = 1 } fn run(x: i32): i32 = x.go()", /i32 has no function go/u);
+  rejects("cap A { fn go(self: Self): i32 } impl twice() = i32: A { fn go(self: i32): i32 = 1 } fn run(x: i32): i32 = x.go()", /i32 has no function go/u);
   rejects("cap A { fn go(self: Self): i32 } impl i32: A { fn go(self: i32): i32 = 1 } fn run(): i32 = 1.go()", /the receiver's type must be known/u);
   rejects("cap A { fn make(let self: Self) } impl i32: A { fn make(let self: i32) = { self = 1; } } fn run(x: i32) = x.make()", /takes its first parameter as let/u);
 });

@@ -17,9 +17,12 @@ cap Alloc: Owner {
 }
 
 // What an allocation for the program does when its allocator has no memory for size bytes. out_of_memory does not
-// return; the runtime's default reports it and traps.
+// return; the runtime's default reports it and traps, and a with may abort instead.
 #[builtins.implicit]
-cap AllocError { fn out_of_memory(size: usize): ! }
+cap AllocError { fn! out_of_memory(size: usize): ! }
+
+// Traps when out of memory, for code that must not abort, such as the clause of an operation that is not fn!.
+impl trap_on_oom() = AllocError { fn! out_of_memory(size: usize): ! = Trap.trap() }
 
 // The String operations the platform implements. concat reuses its left String's buffer when nothing else holds it.
 #[builtins.implicit]

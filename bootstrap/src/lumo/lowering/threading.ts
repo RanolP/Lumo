@@ -9,6 +9,7 @@ type Versions = Readonly<ReadonlyMap<Binding, Version>>;
 type Next = (value: Expression, versions: Versions) => Expression;
 type Call = Extract<Expression, { readonly kind: "call" }>;
 type Match = Extract<Expression, { readonly kind: "match" }>;
+type Block = Extract<Expression, { readonly kind: "block" }>;
 interface Update { readonly place: Place; readonly value: Expression }
 interface Passed { readonly place: NonNullable<Argument["place"]>; readonly type: Type }
 
@@ -54,7 +55,7 @@ const children = (expression: Expression): readonly Expression[] => {
     case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
     case "call": { return [expression.callee, ...expression.arguments.map((arg) => arg.expression)]; }
     case "add": { return [expression.left, expression.right]; }
-    case "assign": { return [expression.value]; }
+    case "assign": case "abort": { return [expression.value]; }
     case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...expression.result === undefined ? [] : [expression.result]]; }
     case "match": { return [expression.subject, ...expression.arms.map((arm) => arm.body)]; }
     case "closure": case "reference": case "integer": case "string": case "unit": { return []; }
@@ -94,7 +95,7 @@ const mapChildren = (expression: Expression, map: (child: Expression) => Express
     case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((field) => ({ ...field, expression: map(field.expression) })) }; }
     case "call": { return { ...expression, callee: map(expression.callee), arguments: expression.arguments.map((arg) => ({ ...arg, expression: map(arg.expression) })) }; }
     case "add": { return { ...expression, left: map(expression.left), right: map(expression.right) }; }
-    case "assign": { return { ...expression, value: map(expression.value) }; }
+    case "assign": case "abort": { return { ...expression, value: map(expression.value) }; }
     case "block": { return { ...expression, statements: expression.statements.map((statement): Statement => statement.kind === "let" ? { ...statement, value: map(statement.value) } : { ...statement, expression: map(statement.expression) }), result: expression.result === undefined ? undefined : map(expression.result) }; }
     case "match": { return { ...expression, subject: map(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, body: map(arm.body) })) }; }
     case "closure": case "reference": case "integer": case "string": case "unit": { return expression; }
@@ -147,7 +148,7 @@ const unpack = (call: Call, versions: Versions, next: Next): Expression => {
 };
 
 // A match that changes names known before it returns their new values with its result, and they take them after it.
-const carry = (inner: Match, carried: readonly Binding[], { versions, next }: { readonly versions: Versions; readonly next: Next }): Expression => {
+const carry = (inner: Match | Block, carried: readonly Binding[], { versions, next }: { readonly versions: Versions; readonly next: Next }): Expression => {
   const { loc } = inner;
   const type: Type = { kind: "tuple", elements: [inner.type, ...carried.map((root) => root.type)] };
   const result = local("result", inner.type, loc);
@@ -188,9 +189,10 @@ const Threading = class {
     switch (expression.kind) {
       case "assign": { return this.process(expression.value, versions, (value, after) => write({ place: expression.place, value }, after, (stored) => next(unit(expression.loc), stored))); }
       case "call": { return this.call(expression, versions, next); }
-      case "block": { return this.statements(expression.statements, expression, { versions, next }); }
+      case "block": { return expression.chosen === undefined ? this.statements(expression.statements, expression, { versions, next }) : this.chosenBlock(expression, versions, next); }
       case "match": { return this.match(expression, versions, next); }
-      case "add": { return this.sequence([expression.left, expression.right], versions, ([left, right], after) => next({ ...expression, left, right }, after)); }
+      // An abort writes nothing: the places keep the values they had before it.
+      case "add": case "abort": { return expression.kind === "abort" ? this.process(expression.value, versions, (value, after) => next({ ...expression, value }, after)) : this.sequence([expression.left, expression.right], versions, ([left, right], after) => next({ ...expression, left, right }, after)); }
       case "tuple": case "variant": { return this.fields(expression, versions, next); }
       case "closure": case "reference": case "integer": case "string": case "unit": { return next(this.read(expression, versions), versions); }
       default: { const exhaustive: never = expression; return exhaustive; }
@@ -222,6 +224,20 @@ const Threading = class {
       if (first.kind === "let") { return letIn(first.binding, value, body); }
       return atomic(value) ? body : { loc: first.loc, type: body.type, mode: body.mode, kind: "block", statements: [{ kind: "expressionStatement", loc: first.loc, expression: value }], result: body };
     });
+  }
+  // A with's block keeps the impls it chose around it. The names it changes that hold a value before it leave it after its
+  // Result, as a match's do, and an abort leaves them with the values they had before it.
+  private chosenBlock(block: Block, versions: Versions, next: Next): Expression {
+    const { loc } = block;
+    const changed = [...new Set(written(block))].filter((root) => typeof (versions.get(root) ?? root) !== "string" || assigned(block).has(root));
+    const aborts = block.chosen?.some(({ impl }) => impl.abort !== undefined || impl.inline?.some((method) => method.aborts) === true) === true;
+    const empty = changed.find((root) => versions.get(root) === "unassigned");
+    if (aborts && empty !== undefined) { return fail(loc, `let parameter ${empty.name} gets its value in the scope of an impl that may abort, which would leave it without one`); }
+    const inner = this.statements(block.statements, block, { versions, next: (value, after) => changed.length === 0 ? value : tuple([value, ...changed.map((root) => reference(current(after, root, loc), loc))], loc) });
+    const carried = aborts && changed.length > 0 ? { carried: changed.map((root) => reference(current(versions, root, loc), loc)) } : {};
+    // Carry gives the block the type of its result and the places after it, as it does a match.
+    const wrapped: Block = { ...block, statements: [], result: inner, ...carried };
+    return changed.length === 0 ? next(wrapped, versions) : carry(wrapped, changed, { versions, next });
   }
   // A function with mut or let parameters is named only as a callee, where it takes its threaded type.
   private call(expression: Call, versions: Versions, next: Next): Expression {
@@ -256,4 +272,4 @@ const threadModule = (module: ElaboratedModule): ElaboratedModule => {
   return { ...module, functions, imported: module.imported.map((binding) => threading.binding(binding)), impls: module.impls.map((impl) => ({ ...impl, methods: impl.methods.map((method) => ({ ...method, binding: threading.binding(method.binding) })) })) };
 };
 
-export { threadModule, threaded };
+export { threadModule, threaded, writes };

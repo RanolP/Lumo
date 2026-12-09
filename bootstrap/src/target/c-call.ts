@@ -77,7 +77,9 @@ export const perform = (node: TermOf<"perform">, scope: Readonly<CScope>): Emitt
   const out = writer();
   const cap = scope.capabilities.get(node.capability) ?? evidenceValue(node.evidence ?? node.capability, scope);
   const operation = operationOf(cap, node.tag, scope);
-  const shape = shapeOf(operation.type);
+  const declared = shapeOf(operation.type);
+  // An operation that requires a cap with an fn! operation, as Memory's region requires AllocError, may abort through it.
+  const shape = { ...declared, aborts: declared.aborts || declared.effects.some((effect) => [...scope.program.capabilities.get(effect.capability)?.operations.values() ?? []].some((each) => shapeOf(each.type).aborts)) };
   const values = node.arguments.map((argument) => out.take(scope.program.emitTerm(argument, scope)));
   const evidence = handout(shape, { evidence: node.operationEvidence }, { scope, out });
   const result = storage(scope.program.types.lower(node.type), { scope, out }, "perform");
