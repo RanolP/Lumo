@@ -5,7 +5,8 @@ import { capabilityKey } from "#src/types/normalize.ts";
 import { shapeOf } from "#src/target/c-block.ts";
 
 // The C runtime's Owner and Alloc, over malloc and free, its AllocError, which traps, and its Text[String], whose concat
-// Allocates through the Alloc it is handed and keeps the Owner it frees through.
+// Allocates each String it makes as one Block from the Alloc it is handed, holding header, length and bytes together.
+// The String's header records the Owner that Block goes back to.
 
 const operation = (program: Readonly<CProgram>, capability: string, tag: string): OperationInfo => {
   const found = program.capabilities.get(capability)?.operations.get(tag);
@@ -46,7 +47,7 @@ const runtimeCell = (program: Readonly<CProgram>, capability: string, bodies: Re
     return `.${info.slot} = ${code}`;
   });
   const cell = program.fresh(`${capability.toLowerCase()}_cell`);
-  program.define(`static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, ${slots.join(", ")}};`);
+  program.define(`static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
   return `&${cell}`;
 };
 const ownerCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "Owner", new Map([["free", (): string => "lumo_block_free(arg_0, arg_1); return (LumoUnit){0};"]]));
@@ -66,59 +67,62 @@ const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [stri
 };
 const allocCall = (program: Readonly<CProgram>, tag: string, args: string): string => cellCall(program, ["Alloc", tag], { cell: "alloc", args });
 
-// What the concat body needs: the allocator's results, the buffer's dispose function, and the statements that perform
-// AllocError for `capacity` bytes.
-interface ConcatParts { readonly program: Readonly<CProgram>; readonly dispose: string; readonly outOfMemory: string }
+// What the concat body needs: the allocator's results, the trampoline its Strings record as their Owner's free, and
+// The statements that perform AllocError for `capacity` bytes.
+interface ConcatParts { readonly program: Readonly<CProgram>; readonly free: string; readonly outOfMemory: string }
 
-// Left is a buffer nothing else holds: write right after its bytes, first growing its Block in place or moving it.
-const reuseBranch = ({ program, dispose, outOfMemory }: ConcatParts): string => {
+// Left is a String nothing else holds whose Block concat's Owner owns: write right after its bytes, first growing its
+// Whole Block in place or moving it. A move moves the header too, so the String's address and `bytes` change.
+const reuseBranch = ({ program, free, outOfMemory }: ConcatParts): string => {
   const resized = shapeOf(operation(program, "Alloc", "resize").type).result;
   const remapped = shapeOf(operation(program, "Alloc", "remap").type).result;
-  return `if (left->header.references == 1 && left->header.dispose == ${dispose}) {
-    LumoBuffer *buffer = (LumoBuffer *)left;
-    if (buffer->block.length < length) {
-      if (${allocCall(program, "resize", "buffer->block, 1, capacity")} == ${caseTag(program, resized, "Bool.true")}) { buffer->block.length = capacity; }
+  return `if ((left->header.references >> LUMO_FLAG_BITS) == 1 && left->header.owner.free == ${free} && left->header.owner.context == owner) {
+    LumoString *string = left;
+    if (string->header.length < size) {
+      LumoBlock block = {string, string->header.length};
+      if (${allocCall(program, "resize", "block, LUMO_CELL_ALIGN, capacity")} == ${caseTag(program, resized, "Bool.true")}) { string->header.length = capacity; }
       else {
-        ${remapped.native} moved = ${allocCall(program, "remap", "buffer->block, 1, capacity")};
+        ${remapped.native} moved = ${allocCall(program, "remap", "block, LUMO_CELL_ALIGN, capacity")};
         if (*(const int *)&moved == ${caseTag(program, remapped, "Option.none")}) { ${outOfMemory} }
-        buffer->block = ${someBlock(remapped, "moved")};
-        buffer->string.bytes = buffer->block.address;
+        block = ${someBlock(remapped, "moved")};
+        string = block.address; string->header.length = block.length; string->bytes = (const char *)(string + 1);
       }
     }
-    memcpy((char *)buffer->block.address + left->length, right->bytes, right->length);
-    buffer->string.length = length;
+    memcpy((char *)(string + 1) + string->length, right->bytes, right->length);
+    string->length = length;
     lumo_release(right);
-    memcpy(output, &left, sizeof left);
+    memcpy(output, &string, sizeof string);
     return;
   }`;
 };
-// Otherwise copy both into a new Block, which a new buffer cell owns with the Owner that frees it.
-const copyBranch = ({ program, dispose, outOfMemory }: ConcatParts): string => {
+// Otherwise copy both into a new String in a Block from concat's Alloc, whose header records concat's Owner.
+const copyBranch = ({ program, free, outOfMemory }: ConcatParts): string => {
   const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
-  return `${allocated.native} given = ${allocCall(program, "allocate", "capacity, 1")};
+  return `${allocated.native} given = ${allocCall(program, "allocate", "capacity, LUMO_CELL_ALIGN")};
   if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${outOfMemory} }
-  LumoBuffer *buffer = lumo_allocate(sizeof *buffer, ${dispose});
-  buffer->block = ${someBlock(allocated, "given")};
-  memcpy(buffer->block.address, left->bytes, left->length);
-  memcpy((char *)buffer->block.address + left->length, right->bytes, right->length);
-  buffer->string.length = length; buffer->string.bytes = buffer->block.address;
-  buffer->owner = owner; lumo_retain(owner);
+  LumoBlock block = ${someBlock(allocated, "given")};
+  LumoString *string = block.address;
+  *string = (LumoString){{LUMO_REFERENCE_ONE, NULL, {${free}, owner}, block.length}, length, (const char *)(string + 1)};
+  lumo_retain(owner);
+  memcpy((char *)(string + 1), left->bytes, left->length);
+  memcpy((char *)(string + 1) + left->length, right->bytes, right->length);
   lumo_release(left); lumo_release(right);
-  LumoString *result = &buffer->string;
-  memcpy(output, &result, sizeof result);`;
+  memcpy(output, &string, sizeof string);`;
 };
 
-// The buffer's dispose function, which frees its Block through the Owner it kept, and the statements that perform
-// AllocError.out_of_memory through the concat's `alloc_error`.
+// The trampoline a String's header records as its Owner's free: it frees the Block through the Owner cap cell the
+// Header keeps as context, then releases that cap. Also the statements that perform AllocError.out_of_memory through
+// The concat's `alloc_error`.
 const concatParts = (program: Readonly<CProgram>): ConcatParts => {
-  const dispose = program.fresh("dispose_buffer");
-  program.define(`static void ${dispose}(LumoHeader *header) { LumoBuffer *buffer = (void *)header; struct lumo_cap_Owner *owner = buffer->owner; ${cellCall(program, ["Owner", "free"], { cell: "owner", args: "buffer->block, 1" })}; lumo_release(owner); }`);
+  const free = program.fresh("owner_free");
+  program.define(`static void ${free}(void *context, LumoBlock block, size_t align) { struct lumo_cap_Owner *owner = context; ${cellCall(program, ["Owner", "free"], { cell: "owner", args: "block, align" })}; lumo_release(owner); }`);
   const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity" })}; __builtin_unreachable();`;
-  return { program, dispose, outOfMemory };
+  return { program, free, outOfMemory };
 };
 
-// Concat writes into left's bytes when left is a buffer nothing else holds; otherwise it copies both into a new Block.
-// A buffer grows to at least twice its length, so appending in a loop copies each byte a bounded number of times.
+// Concat writes into left's bytes when left is a String nothing else holds in a Block its Owner owns; otherwise it
+// Copies both into a new Block. `size` is the Block length the result needs. A Block grows to hold at least twice left's
+// Bytes, so appending in a loop copies each byte a bounded number of times.
 const textCapability = (program: Readonly<CProgram>): readonly [string, string] => {
   const concat = operation(program, "Text", "concat");
   const shape = shapeOf(concat.type);
@@ -131,12 +135,13 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
   struct lumo_cap_Owner *owner = evidence->${field("Owner")};
   struct lumo_cap_AllocError *alloc_error = evidence->${field("AllocError")};
   size_t length = left->length + right->length;
-  size_t capacity = length < 2 * left->length ? 2 * left->length : length;
+  size_t size = sizeof(LumoString) + length;
+  size_t capacity = sizeof(LumoString) + (length < 2 * left->length ? 2 * left->length : length);
   ${reuseBranch(parts)}
   ${copyBranch(parts)}
 }`);
   const cell = program.fresh("text_cell");
-  program.define(`static struct lumo_cap_Text ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${concat.slot} = ${code}};`);
+  program.define(`static struct lumo_cap_Text ${cell} = {.env = {.header = {0}}, .${concat.slot} = ${code}};`);
   const type = { kind: "name", name: "String", args: [], loc: { line: 1, column: 1 } } as const;
   return [capabilityKey(program.types.aliases, { capability: "Text", args: [type], loc: type.loc }), `&${cell}`];
 };

@@ -12,33 +12,36 @@ size_t lumo_align(size_t size, size_t alignment) {
   return (size + alignment - 1) / alignment * alignment;
 }
 
+static void default_free(void *context, LumoBlock block, size_t align) { (void)context; lumo_block_free(block, align); }
 void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *)) {
-  LumoHeader *header = malloc(size);
-  if (header == NULL) { fputs("lumo: out of memory\n", stderr); exit(1); }
-  memset(header, 0, size);
-  *header = (LumoHeader){1, size, dispose};
-  live_objects++;
-  allocations++;
+  assert(size >= sizeof(LumoHeader));
+  LumoBlock block;
+  if (!lumo_block_allocate(size, LUMO_CELL_ALIGN, &block)) { lumo_trap_reason = "out of memory"; lumo_trap(); }
+  memset(block.address, 0, size);
+  LumoHeader *header = block.address;
+  *header = (LumoHeader){LUMO_REFERENCE_ONE | LUMO_DEFAULT_OWNER, dispose, {default_free, NULL}, block.length};
   return header;
 }
 
+/* A cell with a reference count of 0 is static; an odd pointer is an immediate, such as a nullary mu value. */
 static bool counted(const void *cell) {
-  return cell != NULL && ((uintptr_t)cell & 1) == 0 && ((const LumoHeader *)cell)->references != 0;
+  return cell != NULL && ((uintptr_t)cell & 1) == 0 && (((const LumoHeader *)cell)->references >> LUMO_FLAG_BITS) != 0;
 }
 
 void lumo_retain(void *cell) {
-  if (counted(cell)) { ((LumoHeader *)cell)->references++; }
+  if (counted(cell)) { ((LumoHeader *)cell)->references += LUMO_REFERENCE_ONE; }
 }
 
+/* The last release disposes the cell's contents, then hands its Block to the Owner its header records; a stack cell
+   has no Owner. */
 void lumo_release(void *cell) {
   if (!counted(cell)) { return; }
   LumoHeader *header = cell;
-  assert(header->references != 0);
-  if (--header->references != 0) { return; }
+  header->references -= LUMO_REFERENCE_ONE;
+  if ((header->references >> LUMO_FLAG_BITS) != 0) { return; }
   if (header->dispose != NULL) { header->dispose(header); }
-  if (header->stack) { return; }
-  live_objects--;
-  free(header);
+  LumoOwner owner = header->owner;
+  if (owner.free != NULL) { owner.free(owner.context, (LumoBlock){header, header->length}, LUMO_CELL_ALIGN); }
 }
 
 void lumo_plain_dup(const LumoWitness *w, void *target, const void *source) { memcpy(target, source, w->size); }
@@ -112,10 +115,11 @@ static LumoEnv *environment(size_t prefix, size_t count, const LumoWitness *cons
   LumoEnv *env;
   if (token == NULL) { env = lumo_allocate(size, dispose_environment); }
   else {
-    assert(token->size == size);
+    /* A reuse token keeps its header, with its count of one, its Owner and its Block's length. */
+    assert(token->length >= size);
     env = (void *)token;
-    memset(env, 0, size);
-    env->header = (LumoHeader){1, size, dispose_environment};
+    memset((char *)env + sizeof *token, 0, size - sizeof *token);
+    env->header.dispose = dispose_environment;
   }
   LumoField *fields = (void *)((char *)env + prefix);
   const LumoWitness **copied_types = (void *)(fields + count);
@@ -150,7 +154,7 @@ LumoMu *lumo_roll(const LumoWitness *w, const void *value, LumoHeader **reuse) {
   return (LumoMu *)environment(sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL, token);
 }
 LumoHeader *lumo_unroll_reuse(const LumoWitness *w, void *value, LumoMu *cell) {
-  if (((uintptr_t)cell & 1) != 0 || cell->env.header.references != 1) {
+  if (((uintptr_t)cell & 1) != 0 || (cell->env.header.references >> LUMO_FLAG_BITS) != 1) {
     lumo_unroll(w, value, cell);
     return NULL;
   }
@@ -171,9 +175,10 @@ LumoString *lumo_string_text(const char *text) {
   LumoString *value = lumo_allocate(sizeof *value + length, NULL);
   char *buffer = (void *)(value + 1); memcpy(buffer, text, length); value->length = length; value->bytes = buffer; return value;
 }
-/* The default Alloc, over malloc and realloc, and the default Owner, over free. malloc cannot grow a block in place, so
-   the generated resize always declines; remap may move it.
-   Blocks count as live objects, so LUMO_CHECK reports a Block nothing freed. */
+/* The default Alloc, over malloc and realloc, and the default Owner, over free. Every heap cell is a Block from here
+   unless a program's own Alloc made it. malloc cannot grow a block in place, so the generated resize always declines;
+   remap may move it.
+   Each Block counts once as a live object and an allocation, so LUMO_CHECK reports a Block nothing freed. */
 bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block) {
   if (align > _Alignof(max_align_t)) { return false; }
   void *address = malloc(size == 0 ? 1 : size);
@@ -192,7 +197,7 @@ bool lumo_block_remap(LumoBlock *block, size_t align, size_t size) {
 void lumo_block_free(LumoBlock block, size_t align) { (void)align; free(block.address); live_objects--; }
 static LumoUnit print_text(LumoString *value) { fwrite(value->bytes, 1, value->length, stdout); putchar('\n'); lumo_release(value); return (LumoUnit){0}; }
 static LumoLoopStep next_step(int64_t value) { return (LumoLoopStep){value == 1, value - 1}; }
-const LumoIo *lumo_io(void) { static const LumoIo io = {{0, sizeof(LumoIo), NULL}, print_text, next_step}; return &io; }
+const LumoIo *lumo_io(void) { static const LumoIo io = {{0}, print_text, next_step}; return &io; }
 const char *lumo_trap_reason = "trap";
 _Noreturn void lumo_trap(void) { fprintf(stderr, "lumo: %s\n", lumo_trap_reason); exit(1); }
 int lumo_runtime_finish(void) {

@@ -98,7 +98,7 @@ const allocateClosure = (input: ClosureInput, allocation: { readonly code: strin
   const boundary = input.clause === true || scope.abortType === undefined ? "NULL" : scope.boundary;
   const types = [...scope.witnesses.values()];
   if (allocation.captures.length === 0 && types.length === 0 && boundary === "NULL") {
-    scope.program.define(`static ${input.type.native?.replace(/\s*\*$/u, "")} ${name} = {.env = {.header = {0, sizeof(${name}), NULL}}, .code = ${allocation.code}};`);
+    scope.program.define(`static ${input.type.native?.replace(/\s*\*$/u, "")} ${name} = {.env = {.header = {0}}, .code = ${allocation.code}};`);
     return { expression: `&${name}`, type: input.type, constant: true };
   }
   const values = allocation.captures.map((capture) => local(capture.capability || scope.captured.has(capture.value.expression) ? duplicate(capture.value, { scope, out }) : capture.value, { scope, out }));
@@ -117,11 +117,11 @@ export const globalValue = (name: string, type: CType, scope: Readonly<CScope>):
   const info = scope.program.functions.get(name);
   if (info === undefined) {throw new Error(`internal error: unknown C global ${name}`);}
   const inner = scope.program.fresh("global_closure");
-  scope.program.define(`static ${info.type.native?.replace(/\s*\*$/u, "")} ${inner} = {.env = {.header = {0, sizeof(${inner}), NULL}}, .code = ${info.name}};`);
+  scope.program.define(`static ${info.type.native?.replace(/\s*\*$/u, "")} ${inner} = {.env = {.header = {0}}, .code = ${info.name}};`);
   const shape = shapeOf(type);
   const names = { code: scope.program.fresh("global_thunk"), cell: scope.program.fresh("global_thunk_cell") };
   scope.program.define(`static ${resultC(shape)} ${names.code}(${signatureArguments(shape, type.native ?? "void *").join(", ")}) { return (${shape.result.native})&${inner}; }`);
-  scope.program.define(`static ${type.native?.replace(/\s*\*$/u, "")} ${names.cell} = {.env = {.header = {0, sizeof(${names.cell}), NULL}}, .code = ${names.code}};`);
+  scope.program.define(`static ${type.native?.replace(/\s*\*$/u, "")} ${names.cell} = {.env = {.header = {0}}, .code = ${names.code}};`);
   return { lines: [], value: { expression: `&${names.cell}`, type, constant: true } };
 };
 

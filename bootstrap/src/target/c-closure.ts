@@ -42,7 +42,7 @@ const adapterCode = (input: Readonly<Adapter>, names: readonly string[], context
 };
 const staticAdapter = (input: Readonly<Adapter>, code: string, context: Readonly<Conversion>): CValue => {
   const name = context.scope.program.fresh("static_adapter");
-  context.scope.program.define(`static ${input.target.native?.replace(/\s*\*$/u, "")} ${name} = {.env = {.header = {0, sizeof(${name}), NULL}}, .code = ${code}};`);
+  context.scope.program.define(`static ${input.target.native?.replace(/\s*\*$/u, "")} ${name} = {.env = {.header = {0}}, .code = ${code}};`);
   return { expression: `&${name}`, type: input.target, constant: true };
 };
 export const adaptClosure = (value: CValue, target: CType, context: Readonly<Conversion>): CValue => {

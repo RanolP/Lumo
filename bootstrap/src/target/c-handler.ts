@@ -84,7 +84,7 @@ const handlerCapability = (input: HandlerInput, { scope, out }: Readonly<CEmissi
     const name = scope.program.fresh("handler_cap");
     const entries = clauses.flatMap(({ operation, value, code }) => [`.${operation.slot} = ${code}`, `.${operation.capture} = ${value.expression}`]);
     if (clauses.every(({ value }) => value.constant === true)) {
-      scope.program.define(`static struct lumo_cap_${capability.capability} ${name} = {.env = {.header = {0, sizeof(${name}), NULL}}, ${entries.join(", ")}};`);
+      scope.program.define(`static struct lumo_cap_${capability.capability} ${name} = {.env = {.header = {0}}, ${entries.join(", ")}};`);
       return { expression: `&${name}`, type: scope.program.types.cap(capability.capability, capability.args), constant: true };
     }
     out.line(`struct lumo_cap_${capability.capability} *${name} = lumo_allocate(sizeof(*${name}), lumo_dispose_cap_${capability.capability});`, ...entries.map((entry) => `${name}->${entry.slice(1)};`));
@@ -106,7 +106,7 @@ export const installCapability = (value: CValue, installation: { readonly bounda
   const entry = [...scope.program.capabilities].find(([name]: readonly [string, unknown]) => value.type.key === `cap:${name}`);
   if (entry === undefined) {throw new Error(`internal error: cannot install ${value.type.key}`);}
   const [name, cap] = entry;
-  out.line(`memcpy(&${cell}, ${value.expression}, sizeof ${cell});`, `${cell}.env.header = (LumoHeader){1, sizeof ${cell}, lumo_dispose_cap_${name}, true};`, `${cell}.env.boundary = ${boundary}; ${cell}.env.required = ${required};`);
+  out.line(`memcpy(&${cell}, ${value.expression}, sizeof ${cell});`, `${cell}.env.header = (LumoHeader){LUMO_REFERENCE_ONE, lumo_dispose_cap_${name}};`, `${cell}.env.boundary = ${boundary}; ${cell}.env.required = ${required};`);
   out.line(...[...cap.operations.values()].map((operation) => `lumo_retain(${cell}.${operation.capture});`));
   return { expression: `(&${cell})`, type: value.type };
 };
@@ -116,7 +116,7 @@ export const aggregateCell = (type: CType, values: readonly CValue[], { scope, o
   scope.program.define(`static void ${dispose}(LumoHeader *header) { ${type.native} self = (void *)header; ${type.fields.map((member) => `lumo_release(self->${member.name});`).join(" ")} }`);
   const name = scope.program.fresh("slots");
   if (values.every((value) => value.constant === true)) {
-    scope.program.define(`static ${native} ${name} = {.env = {.header = {0, sizeof(${name}), NULL}}, ${values.map((value, index) => `.${type.fields.at(index)?.name} = ${value.expression}`).join(", ")}};`);
+    scope.program.define(`static ${native} ${name} = {.env = {.header = {0}}, ${values.map((value, index) => `.${type.fields.at(index)?.name} = ${value.expression}`).join(", ")}};`);
     return { expression: `&${name}`, type, constant: true };
   }
   out.line(`${type.native} ${name} = lumo_allocate(sizeof(*${name}), ${dispose});`, ...values.map((value, index) => `${name}->${type.fields.at(index)?.name} = ${value.expression};`));

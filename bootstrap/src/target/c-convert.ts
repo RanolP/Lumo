@@ -16,7 +16,7 @@ const cBytes = (text: string): string => [...Buffer.from(text, "utf8")].map((byt
 }).join("");
 const stringLiteral = (text: string, scope: Readonly<CScope>): CValue => {
   const name = scope.program.fresh("text");
-  scope.program.define(`static LumoString ${name} = {{0, sizeof(LumoString), NULL}, ${Buffer.byteLength(text, "utf8")}, "${cBytes(text)}"};`);
+  scope.program.define(`static LumoString ${name} = {{0}, ${Buffer.byteLength(text, "utf8")}, "${cBytes(text)}"};`);
   const type = scope.program.types.lower({ kind: "name", loc: { line: 1, column: 1 }, name: "String", args: [] });
   return { expression: `&${name}`, type, constant: true };
 };

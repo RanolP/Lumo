@@ -9,7 +9,7 @@ const trapCapability = (program: Readonly<CProgram>): string | undefined => {
   const shape = shapeOf(trap.type);
   const code = program.fresh("trap");
   const cell = program.fresh("trap_cell");
-  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Trap *").join(", ")}) { lumo_trap(); }`, `static struct lumo_cap_Trap ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${trap.slot} = ${code}};`);
+  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Trap *").join(", ")}) { lumo_trap(); }`, `static struct lumo_cap_Trap ${cell} = {.env = {.header = {0}}, .${trap.slot} = ${code}};`);
   return `&${cell}`;
 };
 const overflowTrap = (add: OperationInfo, program: Readonly<CProgram>): string => {
@@ -27,7 +27,7 @@ const arithmeticCapability = (capability: "Add" | "Sub") => (name: string, opera
   const prefix = capability === "Add" ? "add" : "sub";
   const code = program.fresh(`${prefix}_${name}`);
   const cell = program.fresh(`${prefix}_${name}_cell`);
-  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, `struct lumo_cap_${capability} *`).join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_${prefix}_overflow(left, right, &result)) { ${overflowTrap(operation, program)} } memcpy(output, &result, sizeof result); }`, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${operation.slot} = ${code}};`);
+  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, `struct lumo_cap_${capability} *`).join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_${prefix}_overflow(left, right, &result)) { ${overflowTrap(operation, program)} } memcpy(output, &result, sizeof result); }`, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, .${operation.slot} = ${code}};`);
   return [capabilityKey(program.types.aliases, { capability, args: [type, type, type], loc: type.loc }), `&${cell}`];
 };
 // The sign of left - right for two operands of a native type, and for Strings, whose UTF-8 bytes order them by scalar value.
@@ -44,7 +44,7 @@ const compareCapability = (name: string, compare: OperationInfo, program: Readon
   const tags = (source.kind === "union" ? source.items : []).flatMap((item) => item.kind === "tag" ? [program.types.tag(item.value)] : []).toSorted((left, right) => left - right);
   const code = program.fresh(`compare_${name}`);
   const cell = program.fresh(`compare_${name}_cell`);
-  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Compare *").join(", ")}) { ${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} return ((int[]){${tags.join(", ")}})[sign + 1]; }`, `static struct lumo_cap_Compare ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${compare.slot} = ${code}};`);
+  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Compare *").join(", ")}) { ${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} return ((int[]){${tags.join(", ")}})[sign + 1]; }`, `static struct lumo_cap_Compare ${cell} = {.env = {.header = {0}}, .${compare.slot} = ${code}};`);
   return [capabilityKey(program.types.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
 };
 const integers = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];

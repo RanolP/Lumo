@@ -37,7 +37,7 @@ const externOperation = (program: Readonly<CProgram>, name: string, [tag, operat
 const externCapability = (program: Readonly<CProgram>, name: string, capability: CapabilityInfo): string => {
   const slots = [...capability.operations].map((entry: readonly [string, OperationInfo]) => externOperation(program, name, entry));
   const cell = program.fresh("extern_capability");
-  program.define(`static struct lumo_cap_${name} ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, ${slots.join(", ")}};`);
+  program.define(`static struct lumo_cap_${name} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
   return `&${cell}`;
 };
 
@@ -59,7 +59,7 @@ export const runtimeCapabilities = (program: Readonly<CProgram>): Readonly<Reado
       return `.${operation.slot} = ${code}`;
     });
     const cell = program.fresh("io_capability");
-    program.define(`static struct lumo_cap_${name} ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, ${slots.join(", ")}};`);
+    program.define(`static struct lumo_cap_${name} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
     values.set(name, `&${cell}`);
   }
   return new Map([...values, ...externCapabilities(program)]);

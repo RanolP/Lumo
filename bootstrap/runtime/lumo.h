@@ -8,13 +8,37 @@
 #define LUMO_MUSTTAIL __attribute__((musttail))
 #define LUMO_ALIGN_CONSTANT(size) (((size) + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t))
 
+/* Memory an allocator gave: its address and the length the allocator granted, which may exceed the length asked for. */
+typedef struct { void *address; size_t length; } LumoBlock;
+
+/* The Owner a heap cell's Block goes back to: a function the runtime can call and the context it is called with.
+   The runtime's default Owner calls lumo_block_free and needs no context. A cell made through a program's own Owner cap
+   records a trampoline the program generates and the retained cap cell; the trampoline calls the cap's free and
+   releases the cap. The generated cap layouts differ per program, so the runtime reaches them only through such a
+   function, and two words are all a cell spends on its Owner. */
+typedef struct { void (*free)(void *context, LumoBlock block, size_t align); void *context; } LumoOwner;
+
+/* The low bits of a header's first word are flags; the reference count is counted above them.
+   SHARED marks a cell shared with other threads, whose count would change atomically; nothing sets it yet.
+   DEFAULT_OWNER marks a cell whose Block the runtime's default Owner owns. */
+#define LUMO_FLAG_BITS 2
+#define LUMO_SHARED ((size_t)1)
+#define LUMO_DEFAULT_OWNER ((size_t)2)
+#define LUMO_FLAGS (((size_t)1 << LUMO_FLAG_BITS) - 1)
+#define LUMO_REFERENCE_ONE ((size_t)1 << LUMO_FLAG_BITS)
+/* Every heap cell's Block is aligned for any value, so the Owner's free is handed this alignment. */
+#define LUMO_CELL_ALIGN _Alignof(max_align_t)
+
+/* A heap cell's header sits at the front of the cell's Block, which holds the cell's contents after it.
+   A static cell has a reference count of 0 (an all-zero header) and is never freed. A cell in a C stack frame, such as
+   a handler a with installed, is counted but has no Owner: its last release disposes it and frees nothing.
+   Otherwise the last release disposes the cell and hands the Block, of `length` bytes, to `owner`. */
 typedef struct LumoHeader LumoHeader;
 struct LumoHeader {
   size_t references;
-  size_t size;
   void (*dispose)(LumoHeader *);
-  /* A cell in a C stack frame, such as a handler a with installed: its last release disposes it but frees nothing. */
-  bool stack;
+  LumoOwner owner;
+  size_t length;
 };
 
 typedef struct LumoWitness LumoWitness;
@@ -40,12 +64,10 @@ extern const LumoWitness lumo_w_usize, lumo_w_isize, lumo_w_tag, lumo_w_pointer;
 extern const LumoWitness lumo_w_string, lumo_w_unit, lumo_w_block;
 
 typedef struct { unsigned char unused; } LumoUnit;
-/* A String's UTF-8 bytes, which may hold NUL, so the length counts them. */
+/* A String's UTF-8 bytes, which may hold NUL, so the length counts them. A String made at run time keeps its bytes
+   right after this struct in the same Block (tail allocation), and `bytes` points there; a static String's `bytes`
+   points to a C string literal. */
 typedef struct { LumoHeader header; size_t length; const char *bytes; } LumoString;
-/* Memory an allocator gave: its address and the length the allocator granted, which may exceed the length asked for. */
-typedef struct { void *address; size_t length; } LumoBlock;
-/* A String whose bytes sit in a Block from an Alloc, with the Owner it frees the Block through when its last reference goes. */
-typedef struct { LumoString string; LumoBlock block; void *owner; } LumoBuffer;
 typedef struct LumoMu LumoMu;
 typedef struct {
   LumoHeader header;
@@ -76,6 +98,7 @@ typedef struct {
 } LumoIo;
 
 size_t lumo_align(size_t size, size_t alignment);
+/* A cell of `size` bytes, header included, in a Block from the runtime's default Alloc; running out of memory traps. */
 void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *));
 void lumo_retain(void *cell);
 void lumo_release(void *cell);
