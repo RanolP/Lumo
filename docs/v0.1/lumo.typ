@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `cap`, `type`, `let`, `match`, `import`, `box`, `as`. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation)뿐이다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
@@ -151,7 +151,7 @@
 
   튜플은 패턴으로도 푼다: #raw("match t { (x, Option.some(y)) => …, (_, Option.none) => … }"). `..`는 남은 원소를 drop한다: `(x, ..)`.
 
-  `let`은 실패할 수 없는 패턴을 받는다: `let (x, y) = pair;`. 실패할 수 없는 패턴은 변수 패턴, `_`, 원소가 모두 실패할 수 없는 튜플 패턴이다. variant 패턴은 `let`에 쓸 수 없다.
+  `let`은 실패할 수 없는 패턴을 받는다: `let (x, y) = pair;`. 실패할 수 없는 패턴은 변수 패턴, `_`, 원소가 모두 실패할 수 없는 튜플 패턴, 그리고 variant가 하나뿐인 enum의 variant 패턴 가운데 필드 패턴이 모두 실패할 수 없는 것이다: #raw("let Point { x, .. } = p;"). variant가 여럿인 enum의 variant 패턴은 `let`에 쓸 수 없다.
 
   lowering은 Lumo 튜플을 같은 원소의 LMIR 튜플로 보낸다: `(a, b)`는 `(a, b)`, `(a,)`는 `(a)`, `()`는 `()`가 된다. 위치로 꺼내기와 `let` 패턴은 LMIR `match`의 튜플 패턴이 된다.
 
@@ -176,6 +176,12 @@
   variant는 풀네임으로 만든다: `Option.none`, `Option.some(x)`, `Shape.rect { w: 1, h: 2 }`. 축약 `.some(x)`는 이를 허용하는 추론과 함께 나중에 둔다.
 
   이름 붙은 필드는 LMIR의 위치 필드로 lowering한다. 위치 순서는 컴파일러가 정하며 선언 순서와 다를 수 있다(packing 등).
+
+  필드 접근: variant가 하나뿐인 enum의 값은 이름 붙은 필드를 `a.w`로, 이름 없는 필드를 튜플처럼 위치 `a.0`으로 꺼낸다. variant가 여럿인 enum에는 쓸 수 없고 `match`로 푼다. 꺼낸 필드가 `box fn`이면 `(a.f)()`로 부른다. 괄호 없는 `a.f()`는 UFCS 호출이다(호출 절). 필드 이름과 타입 impl fn의 이름은 같아도 된다. lowering은 `a.w`를 #raw("match a { T.v { w, .. } => w }")로 바꾼다.
+
+/ struct: #raw("struct Name[TyParams] { field: Type, … }")는 variant가 하나이고 그 이름이 타입 이름과 같은 enum의 설탕이다: #raw("struct Point { x: i64, y: i64 }")는 #raw("enum Point { .Point { x: i64, y: i64 } }")이다. 이름 없는 필드와 필드 없는 꼴도 같다: #raw("struct Meters(i64)")는 #raw("enum Meters { .Meters(i64) }"), #raw("struct Unit")은 #raw("enum Unit { .Unit }")이다. 필드 없는 struct에 `()`나 `{}`를 붙이면 오류다.
+
+  만들 때와 패턴에서는 variant 이름을 생략한다: `Point { x: 1, y: 2 }`, `Meters(5)`, `Unit`, #raw("let Point { x, .. } = p;"), #raw("let Meters(m) = d;"). variant가 하나뿐이므로 이 패턴은 실패하지 않고 `let`에 쓸 수 있다. 필드는 `p.x`, `d.0`으로 꺼낸다. 그 밖의 규칙은 enum과 같다. 재귀하면 `mu`가 되고, 타입 impl과 cap impl을 붙일 수 있다.
 
   재귀 enum은 LMIR `mu` 타입으로 lowering한다: #raw("enum List[T] { .nil, .cons(T, List[T]) }")는 `mu l. nil | cons(T, l)` 꼴이다. lowering은 variant를 만드는 자리에 `roll`을, `match` 대상에 `unroll`을 넣는다. Lumo 소스는 `roll`과 `unroll`을 적지 않는다. 서로 재귀하는 enum은 `mu`를 중첩한다.
 
@@ -243,6 +249,24 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   시그니처는 추론하지 않는다.
 
+/ mut, let 매개변수: 매개변수 이름 앞에 `mut`이나 `let`을 붙일 수 있다. `mut` 매개변수는 값을 받아 바뀐 값을 부르는 쪽에 돌려준다(Mojo의 `mut`, Hylo의 `inout`). `let` 매개변수는 값을 받지 않고 돌려주기만 한다(C#의 `out`): #raw("fn parse(s: String, let rest: String): Option[i64]").
+
+  `mut`과 `let`은 이름의 일부처럼 부르는 자리에도 적는다: `next(mut it)`, `parse(s, let rest)`. `mut` 인자는 place다. place는 지역 이름이거나, place 뒤에 위치나 필드 이름을 붙인 것이다: `x`, `t.0`, `d.0`, `m.conn`, `m.conn.0`. 필드 place는 꺼냈다가 바뀐 값으로 다시 만드는 것으로 lowering하고, 셀은 FBIP로 재사용한다. `let` 인자는 새 이름 하나다.
+
+  호출이 끝나면 `mut` place는 바뀐 값을 가진다. `let rest`는 호출 뒤부터 둘러싼 블록 끝까지 범위에 있고, 앞의 같은 이름을 가린다. 같은 호출의 뒤 인자에서는 보이지 않는다.
+
+  한 호출에서 같은 place나 겹치는 place(`t`와 `t.0`)를 `mut`이나 `let`으로 두 번 넘기면 오류다: `f(mut x, mut x)`, `f(mut x, let x)`.
+
+  본문에서 `mut` 매개변수는 들어온 값으로 시작하고, `let` 매개변수는 값 없이 시작한다. 함수가 돌아가는 모든 경로에서 `let` 매개변수에 값이 있어야 한다. trap으로 끝나는 경로는 돌아가지 않으므로 상관없다. 클로저와 `box`에 든 계산은 `mut`, `let` 매개변수를 캡처할 수 없다.
+
+  미정: 본문에서 `mut`, `let` 매개변수에 값을 쓰는 방법. 후보는 그 이름에만 허용하는 대입 `self = e`, 그리고 대입 없이 core의 #raw("fn replace[T](mut place: T, value: T): T")와 #raw("fn put[T](let place: T, value: T)")에 넘기는 것이다.
+
+  cap의 operation과 impl의 fn에도 `mut`, `let`을 적는다. impl의 fn은 operation과 같은 자리에 같은 표시를 적는다: #raw("cap Iterator { type Item; fn next(mut self: Self): Option[Item] }")
+
+  lowering은 `mut`, `let` 매개변수를 결과로 바꾼다. 결과 타입은 원래 결과 뒤에 `mut`, `let` 매개변수를 차례로 둔 튜플이고, `let` 매개변수는 매개변수에서 빠진다. `next`는 LMIR #raw("fn (Self) -> return (Option[Item], Self)")이고, `parse`는 #raw("fn (String) -> return (Option[i64], String)")이다. 부르는 자리는 그 튜플을 풀어 place와 `let` 이름에 새 이름을 붙인다. 이름 붙이기는 shadowing의 lowering과 같다. 넘긴 값을 아무도 쥐고 있지 않으면 Perceus 재사용(FBIP)으로 제자리에서 바뀐다.
+
+  미정: abort하는 호출에 넘긴 `mut` place. 그 호출이 abort하면 place의 값은 drop된다. Lumo 소스의 handler 문법과 함께 정한다.
+
 / fn 타입: fn 타입은 fn 선언에서 이름을 생략하고 `:`를 `->`로 바꾼 꼴이다: `fn[TyParams]{Effects}(Params) -> Return`. 예: `fn(i32) -> i32`.
 
   `-> Return`을 생략하면 반환 타입은 `()`다. 예: `box fn()`.
@@ -269,7 +293,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   operation 수행 `PartialEq.eq(x, y)`의 cap 타입 인자는 인자에서 추론한다.
 
-  impl: cap instance 하나를 구현한다. 최상위에만 쓴다. 이름 없는 impl #raw("impl[T: PartialEq] Option[T]: PartialEq { fn eq(left: Option[T], right: Option[T]): Bool = … }")은 그 instance(`PartialEq[Option[T]]`)의 기본 구현이다. 이름 있는 impl #raw("impl[T: PartialOrd] descending(T): PartialOrd { … }")은 이름으로만 고른다. `X: Cap[A, …]`는 bound처럼 instance `Cap[X, A, …]`이다.
+  impl: cap instance 하나를 구현한다. 최상위에만 쓴다. 헤더에 `: Cap`이 없는 impl은 타입 impl이다(호출 절). 이름 없는 impl #raw("impl[T: PartialEq] Option[T]: PartialEq { fn eq(left: Option[T], right: Option[T]): Bool = … }")은 그 instance(`PartialEq[Option[T]]`)의 기본 구현이다. 이름 있는 impl #raw("impl[T: PartialOrd] descending(T): PartialOrd { … }")은 이름으로만 고른다. `X: Cap[A, …]`는 bound처럼 instance `Cap[X, A, …]`이다.
 
   impl은 cap의 operation마다 fn을 하나씩 적는다. fn의 매개변수와 결과는 instance의 타입 인자를 넣은 operation의 것과 같아야 한다. fn은 타입 매개변수와 effect를 적지 않는다. impl의 bound가 모든 fn의 요구다. 재귀는 보통 fn에 두고 impl의 fn이 그것을 부른다. impl은 cap의 연관 타입마다 #raw("type Output = i64;")를 한 번씩 적는다: #raw("impl i64: Add[i64] { type Output = i64; fn add(left: i64, right: i64): i64 = … }"). 빠지거나, cap에 없거나, 두 번 적으면 오류다.
 
@@ -297,15 +321,39 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 / 평가 순서: 인자는 왼쪽에서 오른쪽으로 평가한다. 호출 전에 모든 인자를 eager하게 값이나 계산으로 만든다. `f(g(x), h(y))`는 `g(x)`, `h(y)`, `f` 호출 순서다.
 
-/ UFCS: UFCS를 채택한다. `f(a, b)`와 `a.f(b)`는 같은 호출이다.
+/ 타입 impl: cap 없이 타입 하나에 함수를 붙인다: #raw("impl[T] Option[T] { fn is_some(self: Self): Bool = …, fn map[U](self: Self, f: fn(T) -> U): Option[U] = … }"). 최상위에만 쓰고, 그 타입을 선언한 모듈에서만 쓸 수 있다. built-in 타입(`u8`, `String` 등)의 타입 impl은 `core`만 쓴다. 한 모듈에 같은 타입의 블록을 여러 개 둘 수 있다.
 
-  Rust식을 따른다. 즉, #raw("a.len(b)")는 #raw("{$$TypeOf(a)}.len(a, b)")다.
+  헤더는 타입 이름에 서로 다른 타입 매개변수를 넣은 꼴이다: `Option[T]`, `Pair[A, B]`. `Option[i64]`나 `Pair[T, T]`는 오류다. 블록의 `Self`는 헤더 타입이다.
 
-  타입에 속한 함수(`Vec.len`)를 선언하는 문법은 미정이다. typeclass와 함께 정한다.
+  cap impl과 달리 fn은 시그니처를 스스로 정하므로 자기 타입 매개변수, effect, bound를 적을 수 있다. impl의 타입 매개변수는 모든 fn이 함께 쓴다. fn은 `,`로 구분한다.
 
-  한 타입 안에서 variant 이름과 함수 이름이 겹치면 오류다.
+  타입 impl의 fn과 그 타입의 variant는 한 이름 공간에 있다. 블록 전체와 variant를 통틀어 이름이 겹치면 오류다.
 
-  미정: trait. 받는 값의 타입이 타입 변수일 때의 호출은 trait과 함께 차후 설계한다.
+  타입 impl의 fn은 `Option.map(o, f)`처럼 타입 이름으로 한정해 부르거나, 첫 매개변수의 타입이 `Self`이면 UFCS로 `o.map(f)`로 부른다. 첫 매개변수가 `Self`가 아닌 fn(`Vec.new()`)은 한정해서만 부른다.
+
+  lowering은 cap impl처럼 fn마다 최상위 함수를 둔다. 타입의 이름 공간은 모듈이 내보내는 bundle 안의 plain bundle이다. 한정 호출은 그 bundle의 BundleApp이고, 정적으로 정해지므로 직접 호출로 내려간다(LTIR 설계의 모듈). cap impl과 달리 쓰는 자리에서 handler를 만들지 않는다.
+
+/ ext impl: 다른 모듈이 선언한 타입에 함수를 붙인다(Kotlin의 extension function): #raw("ext impl[T] Option[T] { fn or_trap(self: Self): T = … }"). `ext`는 임시 키워드다. 헤더, `Self`, fn의 규칙은 타입 impl과 같다.
+
+  ext impl은 자기 모듈과 직접 `import`한 모듈에서만 보인다. 전이되지 않는다. 한정 호출은 모듈 이름을 붙인다: `util.Option.or_trap(o)`. 한 모듈의 같은 타입에 대한 ext impl 블록은 bundle 하나로 합쳐진다.
+
+  ext impl의 fn이 그 타입의 타입 impl fn이나 variant와 이름이 같으면 오류다. 서로 다른 모듈의 ext impl끼리는 이름이 같아도 된다. 둘 다 보이는 자리에서 UFCS로 부르면 오류이고, 한정해서 부른다.
+
+  lowering은 모듈이 내보내는 bundle 안에 그 모듈이 확장한 타입마다 plain bundle을 하나 둔다. 한정 호출은 그 bundle의 BundleApp이다.
+
+/ UFCS: `a.f(args)`는 `a`의 타입에 속한 함수 `f`를 `a`를 첫 인자로 부르는 호출이다. 범위에 있는 자유 함수는 UFCS로 부르지 않는다: `not(b)`를 `b.not()`으로 쓸 수 없다.
+
+  `f`는 세 층에서 차례로 찾고, 후보가 있는 첫 층에서 멈춘다. 한 층에 후보가 둘 이상이면 오류이고, 그때는 한정해서 부른다: `Vec.len(v)`, `Iterator.next(mut it)`, `util.Option.or_trap(o)`.
+
+  1. 타입 impl: `a`의 타입의 머리 타입에 선언된 fn `f`. import 없이 보인다. `a`의 타입이 타입 변수면 이 층은 비어 있다.
+  2. cap operation: 첫 매개변수가 `Self`인 operation `f`를 가진 보이는 cap 가운데 instance를 찾을 수 있는 것. 보이는 cap은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. instance는 구현 찾기와 같은 방법으로 찾는다: 둘러싼 함수의 bound를 먼저 보고, 없으면 이름 없는 impl을 본다. 그래서 `T: Iterator`인 `it.next()`와 구체 타입의 `range.next()`가 모두 된다. 이름 있는 impl과 implicit cap은 후보가 아니다.
+  3. ext impl: 보이는 ext impl 가운데 `a`의 머리 타입에 대한 fn `f`.
+
+  찾을 때 `a`의 타입은 적어도 머리 타입까지 정해져 있어야 한다. 정해지지 않았으면 오류다.
+
+  automut: 고른 함수의 첫 매개변수가 `mut`이면 `a`를 `mut a`로 넘긴다: `it.next()`는 `next(mut it)`이다. `a`가 place가 아니면(`iter(xs).next()`) 임시값을 넘기고, 바뀐 값은 그 자리에서 drop한다. 첫 매개변수가 `let`인 함수는 UFCS로 부를 수 없다. 나머지 인자의 `mut`, `let`은 적는다.
+
+  점 해석: `a.f(…)`의 `a`가 지역 값이면 UFCS이고, 아니면 모듈, enum, cap, 타입의 경로다: `Option.some(x)`, `util.Clock.now()`, `Option.map(o, f)`. `a.0`은 튜플이나 variant 하나짜리 enum의 위치이고, 괄호가 따르지 않는 `a.f`는 필드 접근이다(enum 항목). 그래서 `a.f()`는 UFCS 호출이고 `(a.f)()`는 필드에 든 fn의 호출이다.
 
 / given: trait은 Scala 3의 given instance에 가까운 접근으로 간다. coherence는 보장하지 않는다. instance가 필요한 자료 구조는 그 구현체를 받는다. 예: `Set`은 `Ord[Int]` 구현체를 받는다.
 
