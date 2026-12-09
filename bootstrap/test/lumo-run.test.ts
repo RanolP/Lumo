@@ -84,6 +84,20 @@ await test("Lumo: a mut call updates its place before later operands read it, an
   assert.equal(await runMain("cap Gen { fn next(mut self: Self): i32 } impl i32: Gen { fn next(mut self: i32): i32 = { self = self + 1; self } } fn run[T: Gen](g: T): i32 = { let x = g; Gen.next(mut x); Gen.next(mut x) } fn main(): i32 = run(40)", "mut-cap"), expected);
 });
 
+await test("Lumo: examples/ufcs.lumo calls cap operations as methods, passing places and temporaries to mut self", async () => {
+  const source = await readFile(new URL("../examples/ufcs.lumo", import.meta.url), "utf8");
+  const expected = 22;
+  assert.equal(await runMain(source, "ufcs"), expected);
+});
+
+await test("Lumo: UFCS reaches core's caps, generic impls, field places, and let arguments", async () => {
+  const expected = 42;
+  assert.equal(await runMain("fn main(): i32 = { let a: u8 = 3; match a.eq(3) { Bool.true => 42, Bool.false => 0 } }", "ufcs-core"), expected);
+  assert.equal(await runMain("cap Id { fn id(self: Self): i32 } impl[T] Option[T]: Id { fn id(self: Option[T]): i32 = 42 } fn main(): i32 = { let o = Option.some(1); o.id() }", "ufcs-generic"), expected);
+  assert.equal(await runMain("struct C { n: i32 } struct W { c: C } cap Inc { fn inc(mut self: Self): i32 } impl C: Inc { fn inc(mut self: C): i32 = { self.n = self.n + 1; self.n } } fn main(): i32 = { let w = W { c: C { n: 40 } }; w.c.inc(); w.c.inc() }", "ufcs-field"), expected);
+  assert.equal(await runMain("struct S { v: i32 } cap Split { fn split(self: Self, let rest: i32): i32 } impl S: Split { fn split(self: S, let rest: i32): i32 = { rest = 40; self.v } } fn main(): i32 = { let s = S { v: 2 }; let a = s.split(let r); a + r }", "ufcs-let"), expected);
+});
+
 await test("Lumo: mut and let are rejected where the spec forbids them", () => {
   const cases: readonly (readonly [string, RegExp])[] = [
     ["fn f(x: i32) = { x = 1; }", /only mut and let parameters are assigned/u],

@@ -77,8 +77,13 @@ await test("field access needs a one-variant enum and a field of its form", () =
   rejects("struct U fn run(): U = U()", /written without \(\) or \{\}/u);
   rejects("struct P {}", /written without \(\) or \{\}/u);
 });
-await test("UFCS reports its deferred declaration rule", () => {
-  rejects("fn run(a: u8, b: u8) = a.f(b)", /type-associated functions are not yet specified/u);
+await test("UFCS finds cap operations only, one per call, for a receiver whose type is known", () => {
+  rejects("fn run(a: u8, b: u8) = a.f(b)", /u8 has no function f/u);
+  rejects("enum B { .f, .t } fn not(b: B): B = b fn run(b: B): B = b.not()", /a free function is not called as a.not\(\)/u);
+  rejects("cap A { fn go(self: Self): i32 } cap B { fn go(self: Self): i32 } impl i32: A { fn go(self: i32): i32 = 1 } impl i32: B { fn go(self: i32): i32 = 2 } fn run(x: i32): i32 = x.go()", /could be A.go or B.go/u);
+  rejects("cap A { fn go(self: Self): i32 } impl twice(i32): A { fn go(self: i32): i32 = 1 } fn run(x: i32): i32 = x.go()", /i32 has no function go/u);
+  rejects("cap A { fn go(self: Self): i32 } impl i32: A { fn go(self: i32): i32 = 1 } fn run(): i32 = 1.go()", /the receiver's type must be known/u);
+  rejects("cap A { fn make(let self: Self) } impl i32: A { fn make(let self: i32) = { self = 1; } } fn run(x: i32) = x.make()", /takes its first parameter as let/u);
 });
 await test("sequential lets shadow earlier lets and params with distinct resolved bindings", () => {
   const module = check("fn run(x: u8): u16 = { let before = x; let x: u16 = 1; let x: u16 = x + 1; { let x: u16 = x + 1; x } }");

@@ -1,0 +1,27 @@
+// `a.f(x)` calls the operation f of a cap that has an instance for a's type, with a first. When f takes its first
+// Parameter as mut, a is passed as `mut a`; a receiver that is not a place is passed as a temporary.
+struct Countdown { left: i32 }
+cap Next { fn next(mut self: Self): Option[i32] }
+cap Size { fn size(self: Self): i32 }
+
+impl Countdown: Next {
+  fn next(mut self: Countdown): Option[i32] = match self.left > 0 {
+    Bool.true => { self.left = self.left - 1; Option.some(self.left) },
+    Bool.false => Option.none,
+  }
+}
+impl Countdown: Size { fn size(self: Countdown): i32 = self.left }
+
+// A bound finds the instance for a type parameter.
+fn total[T: Next](mut it: T, acc: i32): i32 = match it.next() {
+  Option.some(n) => total(mut it, acc + n),
+  Option.none => acc,
+}
+
+fn main(): i32 = {
+  let c = Countdown { left: 5 };
+  let first = match c.next() { Option.some(n) => n, Option.none => 0 };
+  let temporary = match (Countdown { left: 9 }).next() { Option.some(n) => n, Option.none => 0 };
+  let size = c.size();
+  first + temporary + size + total(mut c, 0) + c.size()
+}

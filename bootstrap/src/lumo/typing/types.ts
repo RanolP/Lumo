@@ -1,6 +1,7 @@
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
+import type { Expression as SourceExpression } from "#src/lumo/syntax.ts";
 
 const computationType = (type: Type): FunctionType => {
   if (type.kind !== "function") { throw new Error("substitution changed a computation type"); }
@@ -120,6 +121,10 @@ export const parametersIn = (type: Type): readonly TypeParameter[] => {
 };
 export const substitute = (type: Type, substitutions: Readonly<ReadonlyMap<TypeParameter, Type>>): Type => mapTypeParameters(type, (parameter) => substitutions.get(parameter) ?? parameter);
 export const fail = (loc: Loc, message: string): never => { throw new LumoSyntaxError(loc, message); };
+// The text of a string without a prefix or interpolation, which is a String; prefixes (UDLs) and interpolation come later.
+export const stringValue = (source: Extract<SourceExpression, { readonly kind: "string" }>): string => source.prefix === ""
+  ? source.parts.map((part) => part.kind === "literal" ? part.value : fail(part.loc, "string interpolation is not yet supported in elaboration")).join("")
+  : fail(source.loc, `string prefix ${source.prefix} is not yet supported in elaboration`);
 export const valueTypeArgument = (type: Type, loc: Loc): Type => {
   if (type.kind === "function") { fail(loc, "a computation type argument needs box"); }
   return type;

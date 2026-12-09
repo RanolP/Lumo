@@ -159,5 +159,5 @@ const resolveRequirements = (requirements: readonly Called[], inference: Inferen
   return requirements.map((requirement) => requireEffects(requirement, inference));
 };
 
-export { resolveRequirements };
+export { resolveRequirements, visibleImpls };
 export type { Requirement };
