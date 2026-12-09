@@ -125,7 +125,7 @@ const BodyLowering = class {
   private value(expression: Expression, scope: CaptureScope, insertion: ValueInsertion): Comput {
     switch (expression.kind) {
       case "reference": { return insertion.next(this.reference(expression, insertion.slot ?? expression.type, scope)); }
-      case "unit": { return insertion.next({ kind: "tuple", loc: expression.loc, items: [] }); }
+      case "unit": case "assign": { return expression.kind === "assign" ? fail(expression.loc, "internal error: an assignment reached LMIR lowering") : insertion.next({ kind: "tuple", loc: expression.loc, items: [] }); }
       case "tuple": { return this.tuple(expression, scope, insertion); }
       case "variant": { return this.variant(expression, scope, insertion); }
       case "closure": { return insertion.next(this.closure(expression, scope)); }
@@ -271,8 +271,7 @@ const BodyLowering = class {
     }) }) });
   }
   private callCapabilities(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Extract<Comput, { readonly kind: "call" }>["capabilityArguments"] {
-    const {callee} = expression;
-    if (callee.kind === "reference" && this.imported.has(callee.binding)) { return importedCapabilities(instantiated(expression, this.imported.get(callee.binding) ?? []), scope.runtime, expression.loc); }
+    const { callee } = expression; if (callee.kind === "reference" && this.imported.has(callee.binding)) { return importedCapabilities(instantiated(expression, this.imported.get(callee.binding) ?? []), scope.runtime, expression.loc); }
     const fn = callee.kind === "reference" ? this.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
     const required = fn === undefined ? runtimeEffects(expression.loc) : calleeEffects(expression, this.effects);
     if (callee.type.kind === "box") { return []; }

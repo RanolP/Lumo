@@ -1,11 +1,11 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
+import { Environment, capabilityOf, enumOf, importedFunctions } from "#src/lumo/typing/environment.ts";
 import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
-import { PatternElaborator, fieldAccess, isStruct, missingPattern, namedFields } from "#src/lumo/typing/exhaustiveness.ts";
+import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, namedFields, place } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, substitute, typeName, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import type { Cases } from "#src/syntax.ts";
-import { Environment } from "#src/lumo/typing/environment.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
@@ -16,7 +16,7 @@ import { resolveRequirements } from "#src/lumo/typing/resolve.ts";
 import { stringValue } from "#src/lumo/typing/string-literal.ts";
 
 const comparisonFunctions = { "==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" } as const;
-interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc }
+interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc; readonly modes?: FunctionType["modes"] }
 interface Context { readonly environment: Scope; readonly effects: readonly Type[] }
 type Dotted = Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" | "recordConstruction" }>;
 const callable = (type: Type, loc: Loc): FunctionType => {
@@ -33,11 +33,6 @@ const constructionValues = (source: Dotted, variant: VariantDefinition): readonl
     default: { const exhaustive: never = source; return exhaustive; }
   }
 };
-// The enum a construction names: `Color` in this module, or `util.Color` in an imported one.
-const enumOf = (receiver: SourceExpression, environment: Scope): EnumDefinition | undefined => {
-  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.enums.get(receiver.name) : undefined; }
-  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.enums.get(receiver.member) : undefined;
-};
 // `Color.red`, or a struct an imported module declares, `util.Point { … }`, which is `util.Point.Point { … }`.
 const variantFor = (source: Dotted, context: Context): { readonly definition: EnumDefinition; readonly variant: VariantDefinition } => {
   const named = enumOf({ kind: "dottedAccess", receiver: source.receiver, member: source.member, loc: source.loc }, context.environment);
@@ -46,20 +41,6 @@ const variantFor = (source: Dotted, context: Context): { readonly definition: En
   const variant = definition.variants.find((candidate) => candidate.name === source.member);
   if (variant === undefined) { return fail(source.loc, `unknown variant ${definition.name}.${source.member}; type-associated functions are not yet specified`); }
   return { definition, variant };
-};
-// The cap an operation names: `Clock` in this module, or `util.Clock` in an imported one.
-const capabilityOf = (receiver: SourceExpression, environment: Scope): CapabilityDefinition | undefined => {
-  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.capabilities.get(receiver.name) : undefined; }
-  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.capabilities.get(receiver.member) : undefined;
-};
-// Every function of the modules a module imports, by the binding the module refers to it with, and the methods of the
-// Impls it sees: those of core and of the modules it imports.
-const importedFunctions = (root: Scope): readonly Binding[] => {
-  const bindings = new Set<Binding>();
-  const visible = new Set([...root.imports.values(), ...root.options.prelude === undefined ? [] : [root.options.prelude]]);
-  for (const module of visible) { for (const binding of module.functions.values()) { bindings.add(binding); } }
-  for (const module of visible) { for (const impl of module.impls.values()) { for (const method of impl.methods) { bindings.add(method.binding); } } }
-  return [...bindings];
 };
 const Elaborator = class {
   private readonly defaultInteger: IntegerType;
@@ -119,6 +100,8 @@ const Elaborator = class {
       integer: (node) => this.leaf(node, context),
       unit: (node) => this.leaf(node, context),
       identifier: (node) => this.leaf(node, context),
+      assign: (node) => this.assign(node, context),
+      modeArgument: (node) => fail(node.loc, `${node.mode} is written only before a call's argument`),
     };
     return dispatch(source, cases);
   }
@@ -188,7 +171,15 @@ const Elaborator = class {
     context.environment.bindLocal(binding);
     return { kind: "let", loc: source.loc, binding, value, slotMode: "computation" };
   }
+  // `self.pos = e` writes a place of a mut or let parameter.
+  private assign(source: Extract<SourceExpression, { readonly kind: "assign" }>, context: Context): Expression {
+    const target = place(source.target, context.environment, this.inference);
+    if (target.place.binding.mode === undefined) { return fail(source.target.loc, `only mut and let parameters are assigned; ${target.place.binding.name} is neither`); }
+    const value = this.expression(source.value, context, target.read.type);
+    return { ...this.node(source.loc, { kind: "unit" }), kind: "assign", place: target.place, value };
+  }
   private closure(source: Extract<SourceExpression, { readonly kind: "closure" }>, context: Context): Expression {
+    if (source.parameters.some((parameter) => parameter.mode !== "value")) { return fail(source.loc, "closures do not yet take mut or let parameters"); }
     const environment = new Environment(context.environment);
     const signature = environment.resolveSignature(source, environment);
     const parameters = bindParameters(source, signature, environment);
@@ -253,7 +244,7 @@ const Elaborator = class {
     const replacements = this.inference.instantiate(signature.typeParameters, source.loc);
     const instantiated = callable(substitute(signature, replacements), source.loc);
     if (expected !== undefined) { this.inference.compatible(expected, instantiated.result, source.loc); }
-    const args = this.arguments(source.arguments, { types: instantiated.parameters, loc: source.loc }, context);
+    const args = bindPlaces(this.arguments(source.arguments, { types: instantiated.parameters, loc: source.loc, modes: instantiated.modes }, context), context.environment, source.loc);
     const instances: Resolution[] = [];
     this.effectRequirements.push({ required: instantiated.effects, allowed: context.effects, environment: context.environment, loc: source.loc, instances });
     return { ...this.node(source.loc, this.inference.resolve(instantiated.result)), kind: "call", callee, arguments: args, typeArguments: signature.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter), instances };
@@ -290,6 +281,8 @@ const Elaborator = class {
   private arguments(sources: readonly SourceExpression[], slots: ArgumentSlots, context: Context): readonly Argument[] {
     if (sources.length !== slots.types.length) { return fail(slots.loc, `wrong arity: expected ${slots.types.length} arguments, got ${sources.length}`); }
     return sources.map((source, index) => {
+      const mode = slots.modes?.[index] ?? "value";
+      if (source.kind === "modeArgument" || mode !== "value") { return modeArgument(source, { mode, slot: slots.types[index] }, { environment: context.environment, inference: this.inference }); }
       const expression = this.expression(source, context, slots.types[index]);
       const slotType = this.inference.resolve(slots.types[index]);
       return { expression, slotType, slotMode: modeOf(slotType) };

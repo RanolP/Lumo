@@ -27,11 +27,12 @@ export const TypeParser = class {
   private parameter(mode: "type" | "declaration"): Parameter {
     const loc = this.cursor.loc();
     if (mode === "declaration" || (this.cursor.peek()?.kind === "identifier" && this.cursor.peek(1)?.text === ":")) {
+      const marked = mode === "declaration" ? (["mut", "let"] as const).find((candidate) => this.cursor.eat(candidate)) : undefined;
       const name = this.cursor.identifier().text;
       this.cursor.expect(":");
-      return { name, type: this.type(), loc };
+      return { name, type: this.type(), mode: marked ?? "value", loc };
     }
-    return { name: undefined, type: this.type(), loc };
+    return { name: undefined, type: this.type(), mode: "value", loc };
   }
 
   public type(): Type {

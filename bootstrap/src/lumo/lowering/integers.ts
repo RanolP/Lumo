@@ -21,6 +21,7 @@ const children = (expression: Expression): readonly Expression[] => {
   switch (expression.kind) {
     case "closure": { return [expression.body]; }
     case "add": { return [expression.left, expression.right]; }
+    case "assign": { return [expression.value]; }
     case "call": { return [expression.callee, ...expression.arguments.map((argument) => argument.expression)]; }
     case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
     case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...(expression.result === undefined ? [] : [expression.result])]; }
@@ -95,7 +96,7 @@ export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, act
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
     case "call": { return callCaptures(expression, scope, { active, visit: (body, next) => runtimeCaptures(body, scope, next) }); }
-    case "integer": case "string": case "unit": case "add": { return []; }
+    case "integer": case "string": case "unit": case "add": case "assign": { return []; }
     default: { return unreachable(expression); }
   }
 };

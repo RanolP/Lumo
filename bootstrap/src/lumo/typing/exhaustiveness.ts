@@ -1,9 +1,9 @@
-import type { Binding, Expression, Pattern } from "#src/lumo/typing/elaborated.ts";
+import type { Argument, Binding, Expression, Pattern, Place } from "#src/lumo/typing/elaborated.ts";
 import type { EnumDefinition, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { Expression as SourceExpression, Pattern as SourcePattern } from "#src/lumo/syntax.ts";
 import { fail, modeOf, substitute, typeName } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import type { Pattern as SourcePattern } from "#src/lumo/syntax.ts";
 
 interface Parts {
   readonly types: readonly Type[];
@@ -42,6 +42,50 @@ const fieldAccess = (subject: Expression, member: string | number, { loc, infere
   const fields = types.map((field, position): Pattern => position === index ? { kind: "binding", type: field, binding, loc } : { kind: "wildcard", type: field, loc });
   const node = { loc, type: element, mode: modeOf(element) };
   return { ...node, kind: "match", subject, arms: [{ loc, pattern: pattern(fields), body: { ...node, kind: "reference", binding }, slotMode: "computation" }] };
+};
+
+// The field a read by fieldAccess takes: the one its pattern binds.
+const fieldIndex = (read: Expression): number => {
+  const pattern = read.kind === "match" ? read.arms[0]?.pattern : undefined;
+  return pattern?.kind === "tuple" || pattern?.kind === "variant" ? pattern.fields.findIndex((field) => field.kind === "binding") : -1;
+};
+
+// `m.conn.0` is a place: a local name, then positions or fields. Its read is the value the place holds.
+const place = (source: SourceExpression, environment: Scope, inference: Readonly<InstanceType<typeof TypeInference>>): { readonly place: Place; readonly read: Expression } => {
+  if (source.kind === "identifier") {
+    const binding = environment.local(source.name);
+    if (binding === undefined || binding.kind === "function") { return fail(source.loc, `${source.name} is not a local name`); }
+    return { place: { binding, path: [] }, read: { loc: source.loc, type: binding.type, mode: modeOf(inference.resolve(binding.type)), kind: "reference", binding } };
+  }
+  if (source.kind !== "position" && source.kind !== "dottedAccess") { return fail(source.loc, "expected a place: a local name, then positions or fields"); }
+  const inner = place(source.receiver, environment, inference);
+  const read = fieldAccess(inner.read, source.kind === "position" ? source.index : source.member, { loc: source.loc, inference });
+  return { place: { binding: inner.place.binding, path: [...inner.place.path, fieldIndex(read)] }, read };
+};
+
+const overlaps = (left: Place, right: Place): boolean => left.binding.name === right.binding.name && left.path.every((index, position) => right.path.length <= position || right.path[position] === index);
+
+// A call's mut and let arguments name places that do not overlap; each let name is in scope after the call.
+const bindPlaces = (args: readonly Argument[], environment: Scope, loc: Loc): readonly Argument[] => {
+  const places = args.flatMap((arg) => arg.place === undefined ? [] : [arg.place]);
+  for (const [index, current] of places.entries()) {
+    if (places.slice(0, index).some((earlier) => overlaps(earlier, current))) { fail(loc, `${current.binding.name} is passed as mut or let twice in one call`); }
+  }
+  for (const current of places) { if (current.mode === "let") { environment.bindLocal(current.binding); } }
+  return args;
+};
+
+// `mut t.0` passes a place in and takes its new value back; `let rest` names a new binding for the value passed out.
+const modeArgument = (source: SourceExpression, { mode, slot }: { readonly mode: "value" | "mut" | "let"; readonly slot: Type }, { environment, inference }: { readonly environment: Scope; readonly inference: Readonly<InstanceType<typeof TypeInference>> }): Argument => {
+  if (source.kind !== "modeArgument" || source.mode !== mode) { return fail(source.loc, mode === "value" ? "this parameter takes a value; write the argument without mut or let" : `this parameter is ${mode}; write ${mode} before the argument`); }
+  const slotType = inference.resolve(slot);
+  if (source.mode === "let" && source.place.kind === "identifier") {
+    const binding: Binding = { kind: "local", name: source.place.name, type: slotType, loc: source.place.loc };
+    return { expression: { loc: source.loc, type: { kind: "unit" }, mode: modeOf({ kind: "unit" }), kind: "unit" }, slotType, slotMode: modeOf(slotType), place: { binding, path: [], mode: "let" } };
+  }
+  const target = place(source.place, environment, inference);
+  inference.unify(slot, target.read.type, source.loc);
+  return { expression: target.read, slotType, slotMode: modeOf(slotType), place: { ...target.place, mode: "mut" } };
 };
 
 interface Constructor { readonly name: string; readonly variant: VariantDefinition; readonly fields: readonly Type[] }
@@ -188,4 +232,4 @@ export const PatternElaborator = class {
     }) };
   }
 };
-export { fieldAccess, isStruct };
+export { bindPlaces, fieldAccess, isStruct, modeArgument, place };

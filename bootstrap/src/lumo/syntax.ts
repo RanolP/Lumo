@@ -7,7 +7,9 @@ export interface Node { readonly loc: Loc }
 export interface TypeParameter extends Node { readonly name: string; readonly bounds: readonly Type[] }
 // `#[builtins.implicit]`: an attribute names what it marks by a dotted path.
 export interface Attribute extends Node { readonly path: readonly string[] }
-export interface Parameter extends Node { readonly name: string | undefined; readonly type: Type }
+// `mut self: Self` passes a value in and back out; `let rest: String` passes one out only.
+export type ParameterMode = "value" | "mut" | "let";
+export interface Parameter extends Node { readonly name: string | undefined; readonly type: Type; readonly mode: ParameterMode }
 export interface Signature extends Node {
   readonly typeParameters: readonly TypeParameter[];
   readonly effects: readonly Type[];
@@ -77,7 +79,11 @@ export type Expression =
   | (Node & { readonly kind: "add"; readonly operator: ArithmeticOperator; readonly left: Expression; readonly right: Expression })
   // `a < b` calls core's lt; each operator calls the core function Rust names it by.
   | (Node & { readonly kind: "comparison"; readonly operator: ComparisonOperator; readonly left: Expression; readonly right: Expression })
-  | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] });
+  | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] })
+  // `mut t.0` and `let rest`, written only as a call's argument.
+  | (Node & { readonly kind: "modeArgument"; readonly mode: "mut" | "let"; readonly place: Expression })
+  // `self.pos = e` writes a mut or let parameter, or a place within one.
+  | (Node & { readonly kind: "assign"; readonly target: Expression; readonly value: Expression });
 export interface NamedPatternField extends Node { readonly name: string; readonly pattern: Pattern }
 export type Pattern =
   | (Node & { readonly kind: "tuplePattern"; readonly fields: readonly Pattern[]; readonly rest: Loc | undefined })

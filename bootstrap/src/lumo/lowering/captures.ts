@@ -81,6 +81,7 @@ export const CaptureAnalysis = class {
         return CaptureAnalysis.references(arm.body, local).filter((binding) => !local.has(binding));
       })]),
       add: (node) => merge([CaptureAnalysis.references(node.left, bound), CaptureAnalysis.references(node.right, bound)]),
+      assign: (node) => CaptureAnalysis.references(node.value, bound),
     };
     return dispatch(expression, cases);
   }
@@ -101,6 +102,7 @@ export const CaptureAnalysis = class {
         return merge(node.arms.map((arm) => this.expression(arm.body, new Map([...scope, ...patternBindings(arm.pattern).map((binding): [Binding, readonly Binding[]] => [binding, subject])]))));
       },
       add: (node) => merge([this.expression(node.left, scope), this.expression(node.right, scope)]),
+      assign: () => [],
     };
     return dispatch(expression, cases);
   }

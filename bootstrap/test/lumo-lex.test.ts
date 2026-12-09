@@ -33,6 +33,7 @@ await test("Lumo distinguishes keywords and wildcard from longer identifiers", (
     ["identifier", "lets"], ["wildcard", "_"], ["identifier", "_x"], ["keyword", "fn"], ["punctuation", "!"],
   ]);
   assert.deepEqual(lex("as").map((token) => [token.kind, token.text]), [["keyword", "as"]]);
+  assert.deepEqual(lex("mut").map((token) => [token.kind, token.text]), [["keyword", "mut"]]);
 });
 
 await test("Lumo chooses longest punctuation and keeps every settled delimiter", () => {

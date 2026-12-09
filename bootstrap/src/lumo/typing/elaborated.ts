@@ -10,11 +10,17 @@ export interface Binding {
   readonly name: string;
   readonly type: Type;
   readonly loc: Loc;
+  // A mut or let parameter, which its function may assign.
+  readonly mode?: "mut" | "let";
 }
+// `m.conn.0`: a local name and the field indices that lead into it.
+export interface Place { readonly binding: Binding; readonly path: readonly number[] }
 export interface Argument {
   readonly expression: Expression;
   readonly slotType: Type;
   readonly slotMode: Mode;
+  // A mut argument reads its place as its expression; a let argument names a new binding and has a unit expression.
+  readonly place?: Place & { readonly mode: "mut" | "let" };
 }
 export type Pattern = { readonly loc: Loc; readonly type: Type } & (
   | { readonly kind: "wildcard" }
@@ -36,6 +42,7 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[]; readonly instances: readonly Resolution[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[] }
   | { readonly kind: "add"; readonly operator: "+" | "-"; readonly left: Expression; readonly right: Expression }
+  | { readonly kind: "assign"; readonly place: Place; readonly value: Expression }
   | { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly { readonly loc: Loc; readonly pattern: Pattern; readonly body: Expression; readonly slotMode: "computation" }[] });
 export interface ElaboratedFunction {
   readonly kind: "function";
@@ -78,12 +85,13 @@ export const TreeResolver = class {
   }
   private argument(arg: Argument): Argument {
     const slotType = this.inference.resolve(arg.slotType);
-    return { expression: this.expression(arg.expression), slotType, slotMode: modeOf(slotType) };
+    const place = arg.place === undefined ? {} : { place: { ...arg.place, binding: this.binding(arg.place.binding) } };
+    return { expression: this.expression(arg.expression), slotType, slotMode: modeOf(slotType), ...place };
   }
   private contents(expression: Expression): Expression {
     switch (expression.kind) {
       case "integer": case "string": case "unit": case "reference": { return expression.kind === "reference" ? { ...expression, binding: this.binding(expression.binding) } : expression; }
-      case "add": { return { ...expression, left: this.expression(expression.left), right: this.expression(expression.right) }; }
+      case "add": case "assign": { return expression.kind === "add" ? { ...expression, left: this.expression(expression.left), right: this.expression(expression.right) } : { ...expression, place: { ...expression.place, binding: this.binding(expression.place.binding) }, value: this.expression(expression.value) }; }
       case "call": { return { ...expression, callee: this.expression(expression.callee), arguments: expression.arguments.map((arg) => this.argument(arg)), typeArguments: expression.typeArguments.map((type) => this.inference.resolve(type)) }; }
       case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }
       case "block": { return { ...expression, statements: expression.statements.map((statement) => statement.kind === "let" ? { ...statement, binding: this.binding(statement.binding), value: this.expression(statement.value) } : { ...statement, expression: this.expression(statement.expression) }), result: expression.result === undefined ? undefined : this.expression(expression.result) }; }

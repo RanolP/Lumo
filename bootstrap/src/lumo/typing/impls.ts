@@ -35,6 +35,10 @@ const expectedSignature = (instance: Instance, name: string): FunctionType | und
   const expected = substitute(operation.signature, replacements);
   return expected.kind === "function" ? expected : undefined;
 };
+// A method marks the same parameters mut and let as its operation.
+const checkModes = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, expected: Readonly<FunctionType>): void => {
+  if ((signature.modes ?? []).join(",") !== (expected.modes ?? []).join(",")) { fail(method.loc, `fn ${method.name} marks its parameters mut and let unlike its operation`); }
+};
 // A method takes its operation's parameters and returns its result.
 const checkSignature = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, instance: Instance): void => {
   const expected = expectedSignature(instance, method.name);
@@ -42,6 +46,7 @@ const checkSignature = (method: Readonly<MethodDeclaration>, signature: Readonly
   const types = new TypeInference();
   const parameters = signature.parameters.length === expected.parameters.length && signature.parameters.every((type, index) => types.equal(type, expected.parameters[index]));
   if (!parameters || !types.equal(signature.result, expected.result)) { fail(method.loc, `fn ${method.name} does not match its operation's signature`); }
+  checkModes(method, signature, expected);
 };
 const checkOperations = (source: Readonly<ImplSource>, definition: Readonly<CapabilityDefinition>): void => {
   const missing = definition.operations.find((operation) => !source.methods.some((method) => method.name === operation.name));

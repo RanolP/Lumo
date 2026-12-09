@@ -3,6 +3,7 @@ import type { EffectReference, Loc, Program, Type as SyntaxType } from "#src/syn
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
+import { threaded } from "#src/lumo/lowering/threading.ts";
 
 type Declaration = Program["declarations"][number];
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
@@ -44,7 +45,7 @@ export const capabilityDeclaration = (definition: CapabilityDefinition): Declara
   kind: "capabilityDeclaration", loc: definition.loc, name: capabilityName(definition), parameters: definition.typeParameters.map((parameter) => ({ loc: parameter.loc, name: parameter.name })),
   entries: definition.operations.map((operation) => ({
     loc: operation.loc, tag: operation.name,
-    type: { kind: "function", loc: operation.loc, aborts: false, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: operation.signature.parameters.map((type) => lowerType(type, operation.loc)), result: { kind: "return", loc: operation.loc, value: operation.trap ? { kind: "name", loc: operation.loc, name: "!", args: [] } : lowerType(operation.signature.result, operation.loc) } },
+    type: { kind: "function", loc: operation.loc, aborts: false, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => lowerType(type, operation.loc)), result: { kind: "return", loc: operation.loc, value: operation.trap ? { kind: "name", loc: operation.loc, name: "!", args: [] } : lowerType(threaded(operation.signature).result, operation.loc) } },
   })),
 });
 

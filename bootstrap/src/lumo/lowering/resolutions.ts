@@ -7,6 +7,7 @@ import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
+import { threaded } from "#src/lumo/lowering/threading.ts";
 
 type Call = Extract<Expression, { readonly kind: "call" }>;
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
@@ -57,8 +58,8 @@ interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonl
 const inlineClause = (method: Readonly<ImplDefinition["methods"][number]>, instantiation: Instantiation, supply: Readonly<Supply>): Comput => {
   const { loc } = supply;
   const { typeArguments, substitutions, nested } = instantiation;
-  const signature = method.binding.type;
-  if (signature.kind !== "function") { return fail(loc, "internal error: an impl method is not a function"); }
+  if (method.binding.type.kind !== "function") { return fail(loc, "internal error: an impl method is not a function"); }
+  const signature = threaded(method.binding.type);
   const { effects, capabilityArguments } = clauseRequirements(substituteEffects(methodEffects(supply.effects, method.binding), substitutions).map((effect) => [effect, passed(effect, nested, supply)] as const), loc);
   const parameters: readonly { readonly loc: Loc; readonly name: string; readonly type: SyntaxType }[] = signature.parameters.map((type, index) => ({ loc, name: `x${index}`, type: substitute(lowerType(type, loc), substitutions) }));
   const body: Comput = { kind: "call", loc, callee: { kind: "name", loc, name: method.binding.name }, typeArguments, capabilityArguments, arguments: parameters.map((parameter) => ({ kind: "name", loc, name: parameter.name })) };

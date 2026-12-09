@@ -29,6 +29,8 @@ export interface FunctionType {
   readonly parameters: readonly Type[];
   readonly effects: readonly Type[];
   readonly result: Type;
+  // Each parameter's mode, present only when some parameter is mut or let.
+  readonly modes?: readonly ("value" | "mut" | "let")[];
 }
 export interface EnumDefinition {
   readonly name: string;

@@ -57,7 +57,7 @@ export interface FunctionHeader {
 }
 export const bindParameters = (source: Signature, signature: FunctionType, environment: Scope): readonly Binding[] => source.parameters.map((parameter, index) => {
   if (parameter.name === undefined) { return fail(parameter.loc, "unnamed declaration parameters are not yet specified"); }
-  const binding: Binding = { kind: "parameter", name: parameter.name, type: signature.parameters[index], loc: parameter.loc };
+  const binding: Binding = { kind: "parameter", name: parameter.name, type: signature.parameters[index], loc: parameter.loc, ...parameter.mode === "value" ? {} : { mode: parameter.mode } };
   environment.bindUnique(binding);
   return binding;
 });

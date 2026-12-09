@@ -1,0 +1,22 @@
+// `mut` passes a place in and takes its new value back; `let` passes a value out only. Both are written at the call too.
+struct Counter { count: i32, step: i32 }
+
+fn tick(mut c: Counter): i32 = {
+  c.count = c.count + c.step;
+  c.count
+}
+
+// A value given in a match arm stays after the match.
+fn split(n: i32, let low: i32): i32 = match n > 10 {
+  Bool.true => { low = n - 10; 10 },
+  Bool.false => { low = n; 0 },
+}
+
+fn main(): i32 = {
+  let c = Counter { count: 1, step: 4 };
+  let first = tick(mut c);
+  let pair = (c, 13);
+  tick(mut pair.0);
+  let high = split(pair.0.count + 6, let low);
+  first + pair.0.count + high + low + pair.1
+}

@@ -14,7 +14,20 @@ export const ExpressionParser = class {
   private readonly types: InstanceType<typeof TypeParser>;
   public constructor(cursor: Cursor) { this.cursor = cursor; this.types = new TypeParser(cursor); }
 
-  public expression(allowRecordConstruction = true): Expression { return this.comparison(allowRecordConstruction); }
+  public expression(allowRecordConstruction = true): Expression {
+    const target = this.comparison(allowRecordConstruction);
+    if (!this.cursor.eat("=")) { return target; }
+    return { kind: "assign", target, value: this.expression(allowRecordConstruction), loc: target.loc };
+  }
+
+  // `mut m.conn` passes a place to a mut parameter, `let rest` a new name to a let parameter.
+  private argument(): Expression {
+    const { loc } = this.cursor.peek() ?? { loc: this.cursor.loc() };
+    if (this.cursor.eat("mut")) { return { kind: "modeArgument", mode: "mut", place: this.postfix(false), loc }; }
+    if (!this.cursor.eat("let")) { return this.expression(); }
+    const name = this.cursor.identifier();
+    return { kind: "modeArgument", mode: "let", place: { kind: "identifier", name: name.text, loc: name.loc }, loc };
+  }
 
   // Comparisons bind looser than `+` and do not chain: `a < b < c` is an error, as in Rust.
   private comparison(allowRecordConstruction: boolean): Expression {
@@ -46,7 +59,7 @@ export const ExpressionParser = class {
     let expression = this.primary(allowRecordConstruction);
     for (;;) {
       if (this.cursor.eat("(")) {
-        expression = { kind: "call", callee: expression, arguments: this.cursor.list(")", () => this.expression()), loc: expression.loc };
+        expression = { kind: "call", callee: expression, arguments: this.cursor.list(")", () => this.argument()), loc: expression.loc };
       } else if (this.cursor.eat(".")) {
         const position = this.cursor.peek();
         if (position?.kind === "position") {
@@ -61,7 +74,7 @@ export const ExpressionParser = class {
   private dotted(receiver: Expression, allowRecordConstruction: boolean): Expression {
     const { loc } = receiver;
     const member = this.cursor.identifier().text;
-    if (this.cursor.eat("(")) { return { kind: "dottedCall", receiver, member, arguments: this.cursor.list(")", () => this.expression()), loc }; }
+    if (this.cursor.eat("(")) { return { kind: "dottedCall", receiver, member, arguments: this.cursor.list(")", () => this.argument()), loc }; }
     if (allowRecordConstruction && this.cursor.at("{")) { return this.record(receiver, member); }
     return { kind: "dottedAccess", receiver, member, loc };
   }

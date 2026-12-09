@@ -72,6 +72,33 @@ await test("Lumo: examples/struct.lumo builds structs, reads fields by name and 
   assert.equal(await runMain(source, "struct"), expected);
 });
 
+await test("Lumo: examples/mut-let.lumo passes places to mut parameters, names let results, and keeps values assigned in match arms", async () => {
+  const source = await readFile(new URL("../examples/mut-let.lumo", import.meta.url), "utf8");
+  const expected = 42;
+  assert.equal(await runMain(source, "mut-let"), expected);
+});
+
+await test("Lumo: a mut call updates its place before later operands read it, and cap operations take mut self", async () => {
+  const expected = 42;
+  assert.equal(await runMain("fn inc(mut x: i32): i32 = { x = x + 1; x } fn main(): i32 = { let a = 20; inc(mut a) + a }", "mut-order"), expected);
+  assert.equal(await runMain("cap Gen { fn next(mut self: Self): i32 } impl i32: Gen { fn next(mut self: i32): i32 = { self = self + 1; self } } fn run[T: Gen](g: T): i32 = { let x = g; Gen.next(mut x); Gen.next(mut x) } fn main(): i32 = run(40)", "mut-cap"), expected);
+});
+
+await test("Lumo: mut and let are rejected where the spec forbids them", () => {
+  const cases: readonly (readonly [string, RegExp])[] = [
+    ["fn f(x: i32) = { x = 1; }", /only mut and let parameters are assigned/u],
+    ["fn f(b: Bool, let r: i32) = match b { Bool.true => r = 1, Bool.false => () }", /let parameter r has no value on some path/u],
+    ["fn f(let r: i32): i32 = r", /r is read before it has a value/u],
+    ["fn inc(mut x: i32) = () fn main() = { let a = 1; inc(a) }", /this parameter is mut/u],
+    ["fn two(mut x: (i32, i32), mut y: i32) = () fn main() = { let a = (1, 2); two(mut a, mut a.0) }", /passed as mut or let twice/u],
+    ["fn f(let r: i32, x: i32) = { r = x; } fn main() = f(let r, r)", /unknown name r/u],
+    ["fn f(mut x: i32) = { let g = fn(): i32 = x; }", /a closure cannot capture mut or let parameter x/u],
+    ["fn inc(mut x: i32) = () fn main() = { let g = inc; }", /only called/u],
+    ["cap Gen { fn next(mut self: Self): i32 } impl i32: Gen { fn next(self: i32): i32 = self }", /unlike its operation/u],
+  ];
+  for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
+});
+
 await test("Lumo: boxing a global adding function captures its runtime requirements", async () => {
   const source = await readFile(new URL("../examples/captured-add.lumo", import.meta.url), "utf8");
   const global = `fn add1(x: i32): i32 = x + 1 ${source.replace("fn (x: i32): i32 = x + 1", "add1")}`;

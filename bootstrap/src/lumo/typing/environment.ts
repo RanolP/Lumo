@@ -1,5 +1,5 @@
 import type { CapabilityDefinition, CapabilityType, EnumDefinition, FunctionType, ImplDefinition, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
-import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
+import type { Declaration, Module, Signature, Expression as SourceExpression, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
 import { associatedProjection, hiddenParameters } from "#src/lumo/typing/associated.ts";
 import { builtinType, fail, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, parameterNames, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
@@ -148,7 +148,8 @@ export const Environment = class EnvironmentScope {
     const parameters = source.parameters.map((parameter) => this.resolveType(parameter.type, environment));
     const result = this.resolveType(source.result, environment);
     if (result.kind === "function") { fail(source.result.loc, "returning a computation requires box"); }
-    return { kind: "function", typeParameters: [...declared, ...hidden], parameters, effects, result };
+    const modes = source.parameters.some((parameter) => parameter.mode !== "value") ? { modes: source.parameters.map((parameter) => parameter.mode) } : {};
+    return { kind: "function", typeParameters: [...declared, ...hidden], parameters, effects, result, ...modes };
   }
   // `T: PartialEq` is the effect `PartialEq[T]`: a bound is a cap whose Self is the parameter.
   private signatureEffects(source: Signature, environment: Scope, declared: readonly TypeParameter[]): { readonly effects: readonly Type[]; readonly hidden: readonly TypeParameter[] } {
@@ -264,3 +265,22 @@ export type Scope = Readonly<InstanceType<typeof Environment>>;
 // How a module names its declarations in LTIR, so that several modules can be linked into one program.
 export interface Naming { readonly module: string; readonly global: (name: string) => string }
 export type ImportResolver = (moduleName: string, loc: Loc) => Scope;
+// The enum a construction names: `Color` in this module, or `util.Color` in an imported one.
+export const enumOf = (receiver: SourceExpression, environment: Scope): EnumDefinition | undefined => {
+  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.enums.get(receiver.name) : undefined; }
+  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.enums.get(receiver.member) : undefined;
+};
+// The cap an operation names: `Clock` in this module, or `util.Clock` in an imported one.
+export const capabilityOf = (receiver: SourceExpression, environment: Scope): CapabilityDefinition | undefined => {
+  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.capabilities.get(receiver.name) : undefined; }
+  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.capabilities.get(receiver.member) : undefined;
+};
+// Every function of the modules a module imports, by the binding the module refers to it with, and the methods of the
+// Impls it sees: those of core and of the modules it imports.
+export const importedFunctions = (root: Scope): readonly Binding[] => {
+  const bindings = new Set<Binding>();
+  const visible = new Set([...root.imports.values(), ...root.options.prelude === undefined ? [] : [root.options.prelude]]);
+  for (const module of visible) { for (const binding of module.functions.values()) { bindings.add(binding); } }
+  for (const module of visible) { for (const impl of module.impls.values()) { for (const method of impl.methods) { bindings.add(method.binding); } } }
+  return [...bindings];
+};
