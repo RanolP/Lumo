@@ -3,7 +3,7 @@ import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Valu
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
 import { arithmeticCapabilities, enumName, enumTag, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { callValues, containsCell, holdsCell, isRecursive, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
-import { calleeEffects, functionRequirements, importedCapabilities, instantiated, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
+import { calleeEffects, capturedNames, functionRequirements, heldOutsideClosures, heldRequirements, importedCapabilities, instantiated, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
@@ -17,6 +17,8 @@ interface CaptureScope {
   readonly captures: Readonly<ReadonlyMap<Binding, readonly string[]>>;
   readonly typeNames: readonly string[];
   readonly runtime?: Readonly<ReadonlyMap<string, string>>;
+  // The names of the enclosing function's own requirements, which a with or a call's impl may shadow in runtime.
+  readonly functionRuntime?: Readonly<ReadonlyMap<string, string>>;
   readonly boxed?: boolean;
 }
 interface ValueInsertion {
@@ -60,8 +62,10 @@ const BodyLowering = class {
     this.names.set(binding, name);
     return name;
   }
+  // A closure names what it holds as the function it is made in does; the rest, by the names in place.
   private captures(expression: Expression, scope: CaptureScope): readonly string[] {
-    return distinct([...this.analysis.expression(expression, new Map()).flatMap((binding) => scope.captures.get(binding) ?? []), ...runtimeCaptures(expression, { module: this.module, effects: this.effects }).map((effect) => scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect))]);
+    const held = heldRequirements(expression, { module: this.module, effects: this.effects }).map(({ effect, inClosure }) => (inClosure ? scope.functionRuntime ?? scope.runtime : scope.runtime)?.get(runtimeKey(effect)) ?? describeCapability(effect));
+    return distinct([...this.analysis.expression(expression, new Map()).flatMap((binding) => scope.captures.get(binding) ?? []), ...held]);
   }
   private functionRuntime(source: FunctionSource, outer: CaptureScope): { readonly scope: CaptureScope; readonly effects: readonly EffectReference[] } {
     const typeNames = [...outer.typeNames, ...source.signature.typeParameters.map((parameter) => parameter.name)];
@@ -70,7 +74,7 @@ const BodyLowering = class {
     const effects = outer.boxed === true ? [] : required.map((effect) => named.has(runtimeKey(effect)) ? { kind: effect.kind, loc: effect.loc, capability: effect.capability, args: effect.args, name: runtimeName(effect, this.module.functions.map((fn) => fn.binding.name)) } : effect);
     for (const effect of effects) { if (effect.name !== undefined) { this.used.add(effect.name); } }
     const runtime = outer.boxed === true ? outer.runtime : new Map(effects.map((effect) => [runtimeKey(effect), effect.name ?? describeCapability(effect)]));
-    return { scope: { captures: new Map(outer.captures), typeNames, runtime, boxed: outer.boxed }, effects };
+    return { scope: { captures: new Map(outer.captures), typeNames, runtime, functionRuntime: outer.boxed === true ? outer.functionRuntime : runtime, boxed: outer.boxed }, effects };
   }
   public function(source: FunctionSource, outer: CaptureScope): Extract<Comput, { readonly kind: "function" }> {
     if (source.signature.effects.some((effect) => effect.kind !== "capability")) { return fail(source.loc, "effect lowering is not yet supported"); }
@@ -115,7 +119,7 @@ const BodyLowering = class {
   }
   private closure(expression: Extract<Expression, { readonly kind: "closure" }>, scope: CaptureScope): Value {
     if (!passedToParameter(expression) && (expression.parameters.some((parameter) => holdsCell(parameter.type)) || containsCell(expression.signature.result))) { return fail(expression.loc, "closures with box-containing parameters or results are not yet supported"); }
-    return { kind: "thunk", loc: expression.loc, body: this.function(expression, { ...scope, boxed: true }) };
+    return { kind: "thunk", loc: expression.loc, body: this.function(expression, { ...scope, runtime: scope.functionRuntime ?? scope.runtime, boxed: true }) };
   }
   private value(expression: Expression, scope: CaptureScope, insertion: ValueInsertion): Comput {
     switch (expression.kind) {
@@ -250,7 +254,7 @@ const BodyLowering = class {
   }
   // A call whose requirements impls meet runs inside the with that builds them, and passes each by its variable.
   private call(expression: Extract<Expression, { readonly kind: "call" }>, outer: CaptureScope): Comput {
-    const supplied = suppliedCall(expression, { effects: this.effects, runtime: outer.runtime, used: this.used });
+    const supplied = suppliedCall(expression, { effects: this.effects, runtime: outer.runtime, used: this.used, held: () => heldOutsideClosures(expression, { module: this.module, effects: this.effects }) });
     const scope = { ...outer, runtime: supplied.runtime };
     return supplied.wrap(this.plainCall(expression, scope));
   }
@@ -270,9 +274,10 @@ const BodyLowering = class {
     const fn = callee.kind === "reference" ? this.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
     const required = fn === undefined ? runtimeEffects(expression.loc) : calleeEffects(expression, this.effects);
     if (callee.type.kind === "box") { return []; }
-    const named = new Set(fn === undefined ? [] : functionRequirements(fn, { module: this.module, effects: this.effects }).captured.map((effect) => runtimeKey(effect)));
+    // The callee names a captured requirement by its own instance, `PartialOrd[T]`, before the call's type arguments fill it.
+    const names = capturedNames(fn, { module: this.module, effects: this.effects });
     // A closure passes on what it captured, as Alloc, which keeps its variable's name.
-    return required.flatMap((effect) => named.has(runtimeKey(effect)) || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) || scope.boxed === true ? [{ loc: expression.loc, name: named.has(runtimeKey(effect)) ? runtimeName(effect, this.module.functions.map((candidate) => candidate.binding.name)) : describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
+    return required.flatMap((effect, index) => names[index] !== undefined || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) || scope.boxed === true ? [{ loc: expression.loc, name: names[index] ?? describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
   }
   private addition(expression: Extract<Expression, { readonly kind: "add" }>, scope: CaptureScope): Comput {
     const type = lowerType(expression.type, expression.loc);
@@ -285,7 +290,7 @@ const BodyLowering = class {
     return this.value(expression.left, scope, { next: (left) => this.value(expression.right, scope, { next: (right) => operation(left, right) }) });
   }
   private computation(expression: Expression, scope: CaptureScope, slot: LumoType = expression.type): Comput {
-    if (expression.kind === "block") { const supplied = suppliedBlock(expression, { effects: this.effects, runtime: scope.runtime, used: this.used }); return supplied.wrap(this.statements(expression.statements, expression, { scope: { ...scope, runtime: supplied.runtime }, slot })); }
+    if (expression.kind === "block") { const supplied = suppliedBlock(expression, { effects: this.effects, runtime: scope.runtime, used: this.used, held: () => heldOutsideClosures(expression, { module: this.module, effects: this.effects }) }, expression.chosen === undefined ? undefined : lowerType(slot, expression.loc, { captures: this.captures(expression, scope) })); return supplied.wrap(this.statements(expression.statements, expression, { scope: { ...scope, runtime: supplied.runtime }, slot })); }
     if (expression.kind === "call") { return this.call(expression, scope); }
     if (expression.kind === "add") { return this.addition(expression, scope); }
     if (expression.kind === "match") { return this.match(expression, scope, slot); }

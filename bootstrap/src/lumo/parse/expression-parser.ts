@@ -1,6 +1,7 @@
 import type { ArithmeticOperator, ChosenImpl, ComparisonOperator, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import { PatternParser } from "#src/lumo/parse/pattern-parser.ts";
 import type { StringLiteral } from "#src/lumo/lex/strings.ts";
 import type { Token } from "#src/lumo/lex/tokens.ts";
@@ -106,18 +107,20 @@ export const ExpressionParser = class {
   }
 
   private compound(): Expression {
-    const parsers = { match: (): Expression => this.match(), fn: (): Expression => this.closure(), "(": (): Expression => this.parenthesized(), "{": (): Expression => this.block(), with: (): Expression => this.with() };
-    const opener = (["match", "fn", "(", "{", "with"] as const).find((candidate) => this.cursor.at(candidate));
+    const parsers = { match: (): Expression => this.match(), fn: (): Expression => this.closure(), "(": (): Expression => this.parenthesized(), "{": (): Expression => this.block() };
+    const opener = (["match", "fn", "(", "{"] as const).find((candidate) => this.cursor.at(candidate));
+    if (this.cursor.at("with")) { return this.cursor.fail("a with is a statement of a block"); }
     return opener === undefined ? this.cursor.fail("expected an expression") : parsers[opener]();
   }
 
-  // `with { Cap[A] = name, … } { … }` writes one or more bindings, each naming a named impl by a path.
+  // `with Cap[A] = name;` in a block holds the block's rest, the statements after it and the result, as its body.
   private with(): Expression {
     const { loc } = this.cursor.expect("with");
-    this.cursor.expect("{");
-    if (this.cursor.at("}")) { return this.cursor.fail("a with chooses at least one impl"); }
-    const bindings = this.cursor.list("}", () => this.chosenImpl());
-    return { kind: "with", bindings, body: this.block(), loc };
+    const binding = this.chosenImpl();
+    this.cursor.expect(";");
+    const body = this.blockRest(loc);
+    if (body.kind === "block" && body.statements.length === 0 && body.result === undefined) { throw new LumoSyntaxError(loc, "a with is followed by the statements it applies to"); }
+    return { kind: "with", binding, body, loc };
   }
 
   // `PartialOrd[i64] = util.descending`.
@@ -174,16 +177,27 @@ export const ExpressionParser = class {
 
   private block(): Expression {
     const { loc } = this.cursor.expect("{");
+    return this.blockRest(loc);
+  }
+
+  // The statements and result of a block whose `{` is read, through its `}`.
+  private blockRest(loc: Loc): Expression {
     const statements: Statement[] = [];
     while (!this.cursor.eat("}")) {
-      if (this.cursor.at("let")) { statements.push(this.binding()); }
-      else {
-        const expression = this.expression();
-        if (!this.cursor.eat(";")) { return this.blockResult(statements, expression, loc); }
-        statements.push({ kind: "expressionStatement", expression, loc: expression.loc });
-      }
+      const next = this.statement(statements, loc);
+      if (next.kind === "ended") { return next.block; }
+      statements.push(next.statement);
     }
     return { kind: "block", statements, result: undefined, loc };
+  }
+
+  // Reads one statement of a block, or the block's end: its result, or a with that holds the rest.
+  private statement(statements: readonly Statement[], loc: Loc): { readonly kind: "ended"; readonly block: Expression } | { readonly kind: "statement"; readonly statement: Statement } {
+    if (this.cursor.at("with")) { return { kind: "ended", block: { kind: "block", statements, result: this.with(), loc } }; }
+    if (this.cursor.at("let")) { return { kind: "statement", statement: this.binding() }; }
+    const expression = this.expression();
+    if (!this.cursor.eat(";")) { return { kind: "ended", block: this.blockResult(statements, expression, loc) }; }
+    return { kind: "statement", statement: { kind: "expressionStatement", expression, loc: expression.loc } };
   }
 
   private blockResult(statements: readonly Statement[], result: Expression, loc: Loc): Expression {

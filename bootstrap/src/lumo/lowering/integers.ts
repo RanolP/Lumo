@@ -86,7 +86,7 @@ const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>
   const { callee } = expression;
   const fn = callee.kind === "reference" ? scope.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
   if (callee.kind === "reference" && containsCell(expression.type) && scope.module.imported.includes(callee.binding)) { return fail(expression.loc, "calling an imported function that returns box is not yet supported"); }
-  return containsCell(expression.type) && fn !== undefined && !recursion.active.has(fn.binding) ? recursion.visit(fn.body, new Set([...recursion.active, fn.binding])) : [];
+  return containsCell(expression.type) && fn !== undefined && !recursion.active.has(fn.binding) ? instantiated(expression, recursion.visit(fn.body, new Set([...recursion.active, fn.binding]))) : [];
 };
 
 
@@ -118,6 +118,27 @@ export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, act
   }
 };
 
+// What the closures a value is made of hold: a closure holds the requirements of the function it is made in, by that
+// Function's names, never a handler a with or a call builds around it.
+export const closureCaptures = (expression: Expression, scope: RuntimeScope): readonly EffectReference[] => {
+  const visit = (node: Expression): readonly EffectReference[] => closureCaptures(node, scope);
+  switch (expression.kind) {
+    case "closure": { return runtimeCaptures(expression, scope); }
+    case "tuple": case "variant": { return expression.fields.flatMap((field) => containsCell(field.slotType) ? visit(field.expression) : []); }
+    case "block": { return expression.result === undefined ? [] : visit(expression.result); }
+    case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
+    case "call": case "reference": case "integer": case "string": case "unit": case "add": case "assign": { return []; }
+    default: { return unreachable(expression); }
+  }
+};
+// Each requirement a value holds, and whether a closure made in place holds it: such a closure names it as the function it
+// Is made in does, while the rest are the handlers a call or a with builds in place, which do not outlive it.
+export const heldRequirements = (expression: Expression, scope: RuntimeScope): readonly { readonly effect: EffectReference; readonly inClosure: boolean }[] => {
+  const closures = new Set(closureCaptures(expression, scope).map((effect) => runtimeKey(effect)));
+  return runtimeCaptures(expression, scope).map((effect) => ({ effect, inClosure: closures.has(runtimeKey(effect)) }));
+};
+export const heldOutsideClosures = (expression: Expression, scope: RuntimeScope): readonly EffectReference[] => heldRequirements(expression, scope).flatMap(({ effect, inClosure }) => inClosure ? [] : [effect]);
+
 export const capturedRequirements = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
   if (expression.kind === "closure") { return requiredEffects(expression.body, effects); }
   const boxed = boxedReferences(expression, effects);
@@ -129,6 +150,14 @@ export const functionRequirements = (source: Pick<ElaboratedFunction, "signature
   // A captured requirement is named, as an instance's variable cannot be written in a capture set; Alloc's variable is Alloc.
   const captured = [...capturedRequirements(source.body, scope.effects), ...resultCaptures].filter((effect) => effect.capability !== allocEffect(effect.loc).capability);
   return { required: effectSet([...requiredEffects(source.body, scope.effects), ...resultCaptures]), captured: effectSet(captured) };
+};
+
+// The names a callee declares its captured requirements by, `runtime_L4core10PartialOrdT`, by position among its requirements.
+export const capturedNames = (fn: Pick<ElaboratedFunction, "binding" | "signature" | "body"> | undefined, scope: RuntimeScope): readonly (string | undefined)[] => {
+  if (fn === undefined) { return []; }
+  const named = new Set(functionRequirements(fn, scope).captured.map((effect) => runtimeKey(effect)));
+  const reserved = scope.module.functions.map((candidate) => candidate.binding.name);
+  return (scope.effects.get(fn.binding) ?? []).map((own) => named.has(runtimeKey(own)) ? runtimeName(own, reserved) : undefined);
 };
 
 // The effects each imported function's LTIR declaration requires, from the effects of every LTIR function by name.

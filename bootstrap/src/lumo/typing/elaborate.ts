@@ -12,7 +12,7 @@ import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
 import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
-import { chooseImpls } from "#src/lumo/typing/chosen-impls.ts";
+import { chooseImpl } from "#src/lumo/typing/chosen-impls.ts";
 import { dispatch } from "#src/syntax.ts";
 import { resolveRequirements } from "#src/lumo/typing/resolve.ts";
 
@@ -150,9 +150,9 @@ const Elaborator = class {
     context.environment.bindLocal(binding);
     return { kind: "let", loc: source.loc, binding, value, slotMode: "computation" };
   }
-  // A with is its block, whose calls see the impls it chose before the enclosing function's bounds and the unnamed impls.
+  // A with is the rest of its block, whose calls see the impl it chose before the enclosing function's bounds and the unnamed impls.
   private with(source: Extract<SourceExpression, { readonly kind: "with" }>, context: Context, expected: Type | undefined): Expression {
-    const requirement = chooseImpls(source.bindings, context, { inference: this.inference, loc: source.loc });
+    const requirement = chooseImpl(source.binding, context, this.inference);
     this.effectRequirements.push(requirement);
     const body = this.expression(source.body, { ...context, chosen: [requirement, ...context.chosen ?? []] }, expected);
     return { ...this.node(source.loc, body.type), kind: "block", statements: [], result: body, chosen: requirement.instances };
@@ -169,7 +169,8 @@ const Elaborator = class {
     const environment = new Environment(context.environment);
     const signature = environment.resolveSignature(source, environment);
     const parameters = bindParameters(source, signature, environment);
-    const body = this.expression(source.body, { environment, effects: signature.effects }, signature.result);
+    // The body meets requirements by the closure's own effects, then by what it captures: the withs and bounds around it.
+    const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })) }, signature.result);
     return { ...this.node(source.loc, signature), kind: "closure", signature, parameters, body };
   }
   private add(source: Extract<SourceExpression, { readonly kind: "add" }>, context: Context, expected: Type | undefined): Expression {

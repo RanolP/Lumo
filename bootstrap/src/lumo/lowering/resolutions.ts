@@ -8,12 +8,14 @@ import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { threaded } from "#src/lumo/lowering/threading.ts";
+import { typeName } from "#src/lumo/typing/types.ts";
 
 type Call = Extract<Expression, { readonly kind: "call" }>;
 type Block = Extract<Expression, { readonly kind: "block" }>;
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
 type Runtime = Readonly<ReadonlyMap<string, string>> | undefined;
-interface SupplyContext { readonly effects: Requirements; readonly runtime: Runtime; readonly used: Readonly<Set<string>> }
+// `held` is what the result holds outside its closures, at the call's type arguments, which may not be a handler built in place.
+interface SupplyContext { readonly effects: Requirements; readonly runtime: Runtime; readonly used: Readonly<Set<string>>; readonly held?: () => readonly EffectReference[] }
 // The with entries that build a call's impls, and the requirements those impls take from the enclosing function.
 interface Supply extends SupplyContext {
   readonly loc: Loc;
@@ -88,18 +90,28 @@ const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Sup
   return name;
 };
 
+// The handler a call or a with builds for an impl lives only through it, so what it returns may not hold the handler.
+const requireUnheld = (built: Readonly<Call | Block>, held: SupplyContext["held"]): void => {
+  const resolutions = built.kind === "call" ? built.instances.filter((resolution) => resolution.chosen !== true) : built.chosen ?? [];
+  if (resolutions.length === 0 || held === undefined) { return; }
+  const keys = new Set(held().map((effect) => key(effect)));
+  const escaping = resolutions.find((resolution) => keys.has(key(lowerCapability(resolution.instance, built.loc))));
+  const where = built.kind === "call" ? "an impl meets only for the call; meet it around the value with a with or a bound" : "the with meets only in its block";
+  if (escaping !== undefined) { fail(built.loc, `the ${built.kind === "call" ? "call" : "with's block"} returns a value that holds {${typeName(escaping.instance)}}, which ${where}`); }
+};
 // A computation whose requirements impls meet runs inside a with that builds them; what it calls receives each by its variable.
-const suppliedAt = (resolutions: readonly Resolution[], at: Readonly<Pick<Expression, "loc" | "type">>, context: Readonly<SupplyContext>): Supplied => {
+const suppliedAt = (resolutions: readonly Resolution[], at: Readonly<Pick<Supply, "loc" | "result">>, context: Readonly<SupplyContext>): Supplied => {
   const entries: WithEntry[] = [];
   const enclosing: EffectReference[] = [];
-  const supply: Supply = { ...context, loc: at.loc, result: lowerType(at.type, at.loc), addEntry: (entry) => { entries.push(entry); }, requireEnclosing: (effect) => { enclosing.push(effect); } };
+  const supply: Supply = { ...context, loc: at.loc, result: at.result, addEntry: (entry) => { entries.push(entry); }, requireEnclosing: (effect) => { enclosing.push(effect); } };
   const names = resolutions.map((resolution) => [key(lowerCapability(resolution.instance, at.loc)), resolution.chosen === true ? chosenName(resolution, supply) : supplyResolution(resolution, supply)] as const);
   const runtime = names.length === 0 ? context.runtime : new Map([...context.runtime ?? [], ...names]);
   return { runtime, enclosing, wrap: (body) => entries.length === 0 ? body : { kind: "with", loc: at.loc, entries, body } };
 };
-const suppliedCall = (call: Readonly<Call>, context: Readonly<SupplyContext>): Supplied => suppliedAt(call.instances, call, context);
+const suppliedCall = (call: Readonly<Call>, context: Readonly<SupplyContext>): Supplied => { requireUnheld(call, context.held); return suppliedAt(call.instances, { loc: call.loc, result: lowerType(call.type, call.loc) }, context); };
 // A with's block runs inside an LMIR with that builds the impls it chose, as a call's are built, and its calls pass them on.
-const suppliedBlock = (block: Readonly<Block>, context: Readonly<SupplyContext>): Supplied => suppliedAt(block.chosen ?? [], block, context);
+// The with's result is the slot the block fills: a closure the block returns is a box there.
+const suppliedBlock = (block: Readonly<Block>, context: Readonly<SupplyContext>, result: SyntaxType = lowerType(block.type, block.loc)): Supplied => { requireUnheld(block, context.held); return suppliedAt(block.chosen ?? [], { loc: block.loc, result }, context); };
 // What a with's block requires of its enclosing function: what the impls it chose take.
 const chosenEffects = (block: Readonly<Block>, effects: Requirements): readonly EffectReference[] => suppliedBlock(block, { effects, runtime: undefined, used: new Set() }).enclosing;
 
