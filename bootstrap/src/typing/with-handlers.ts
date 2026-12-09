@@ -11,14 +11,17 @@ import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { requireWholeDestructuring } from "#src/typing/with-destructuring.ts";
 
+// A handler entry and its position among the with's entries.
+interface Placed { readonly entry: WithHandler; readonly position: number }
 // The capability variables a with binds, each to a cap instance its handler implements.
 interface Bound {
   readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInstance>>;
   readonly bindings: readonly TypedWithCapability[];
 }
 
-// The evidence of each instance this with installs, by the position its handler type lists it at.
-const installedEvidence = (entry: WithHandler, handler: HandlerType): readonly string[] => handler.capabilities.map((instance, index) => `w${entry.loc.line}:${entry.loc.column}#${index}`);
+// The evidence of each instance this with installs, by the position its handler type lists it at. The entry's position in
+// The with keeps apart entries at one source location, as a lowering writes the impls one call needs.
+const installedEvidence = ({ entry, position }: Readonly<Placed>, handler: HandlerType): readonly string[] => handler.capabilities.map((instance, index) => `w${entry.loc.line}:${entry.loc.column}.${position}#${index}`);
 
 // A requirement of the handler is filled from the name it carries: a clause's `{l: Log}` from the variable `l` in scope at the destructuring, an unnamed `{Log}` from the name `Log` that an enclosing requirement bound.
 const requiredEvidence = (handler: HandlerType, visible: CheckContext, loc: Loc): readonly string[] => handler.effects.flatMap((effect) => {
@@ -63,11 +66,12 @@ interface Installed {
 interface InstalledHandler { readonly entry: TypedWithHandler; readonly handler: HandlerType; readonly context: CheckContext }
 
 // A handler expression is checked where only the handlers written before it are installed (spec :300).
-const installHandler = (entry: WithHandler, context: CheckContext, checker: Checker): Elaborated<InstalledHandler> => {
+const installHandler = (placed: Readonly<Placed>, context: CheckContext, checker: Checker): Elaborated<InstalledHandler> => {
+  const { entry } = placed;
   const handlerTerm = checker.comput(entry.handler, { context, hint: undefined, tail: false });
   const handler = handlerType(handlerTerm.term.type, { context, environment: checker.environment }, entry.handler.loc);
   const owed = requireEffects(handler.effects, context, entry.handler.loc);
-  const installed = installedEvidence(entry, handler);
+  const installed = installedEvidence(placed, handler);
   const bound = bindCapabilities(entry.bindings, handler, { context, installed, declared: checker.environment.capabilities });
   const typed: TypedWithHandler = { ...entry, bindings: bound.bindings, instances: installed, required: requiredEvidence(handler, context, entry.handler.loc), handler: handlerTerm.term };
   return { term: { entry: typed, handler, context: handledContext(context, { bound, installed }) }, demand: combineDemands([handlerTerm.demand, owed]) };
@@ -76,8 +80,8 @@ const installHandler = (entry: WithHandler, context: CheckContext, checker: Chec
 const installHandlers = (entries: readonly WithHandler[], context: CheckContext, checker: Checker): Installed => {
   const installs: Elaborated<InstalledHandler>[] = [];
   let current = context;
-  for (const entry of entries) {
-    const installed = installHandler(entry, current, checker);
+  for (const [position, entry] of entries.entries()) {
+    const installed = installHandler({ entry, position }, current, checker);
     requireSharedResult(installs[0]?.term.handler, installed.term.handler, { aliases: checker.environment.aliases, loc: entry.loc });
     current = installed.term.context;
     installs.push(installed);
