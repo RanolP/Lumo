@@ -77,7 +77,7 @@ await test("field access needs a one-variant enum and a field of its form", () =
   rejects("struct U fn run(): U = U()", /written without \(\) or \{\}/u);
   rejects("struct P {}", /written without \(\) or \{\}/u);
 });
-await test("UFCS finds cap operations only, one per call, for a receiver whose type is known", () => {
+await test("UFCS finds one function per call, never a free one, for a receiver whose type is known", () => {
   rejects("fn run(a: u8, b: u8) = a.f(b)", /u8 has no function f/u);
   rejects("enum B { .f, .t } fn not(b: B): B = b fn run(b: B): B = b.not()", /a free function is not called as a.not\(\)/u);
   rejects("cap A { fn go(self: Self): i32 } cap B { fn go(self: Self): i32 } impl i32: A { fn go(self: i32): i32 = 1 } impl i32: B { fn go(self: i32): i32 = 2 } fn run(x: i32): i32 = x.go()", /could be A.go or B.go/u);

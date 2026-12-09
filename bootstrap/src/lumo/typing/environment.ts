@@ -1,5 +1,5 @@
 import type { CapabilityDefinition, CapabilityType, EnumDefinition, FunctionType, ImplDefinition, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
-import type { Declaration, Module, Signature, Expression as SourceExpression, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
+import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
 import { associatedProjection, hiddenParameters } from "#src/lumo/typing/associated.ts";
 import { builtinType, fail, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, parameterNames, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
@@ -10,6 +10,7 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import { declareCaps } from "#src/lumo/typing/caps.ts";
 import { discriminants } from "#src/lumo/typing/discriminants.ts";
 import { implHeaders } from "#src/lumo/typing/impls.ts";
+import { typeImplHeaders } from "#src/lumo/typing/type-impls.ts";
 
 interface EnumHeader {
   readonly source: Extract<Declaration, { readonly kind: "enumDeclaration" }>;
@@ -38,6 +39,8 @@ export const Environment = class EnvironmentScope {
   // The cap instances this scope's bounds and effects give, which projections such as `L.Output` read.
   private readonly instances: CapabilityType[] = [];
   private readonly parent: Readonly<EnvironmentScope> | undefined;
+  // The module's top-level scope, and the type `Self` names in a type impl.
+  private self: Type | undefined = undefined;
   public constructor(parent?: Readonly<EnvironmentScope>, options: EnvironmentScope["options"] = {}) {
     this.parent = parent;
     this.options = parent?.options ?? options;
@@ -73,6 +76,9 @@ export const Environment = class EnvironmentScope {
   public givens(): readonly CapabilityType[] { return [...this.instances, ...this.parent?.givens() ?? []]; }
   public bindInstance(instance: Type): void { if (instance.kind === "capability") { this.instances.push(instance); } }
   public typeParameter(name: string): TypeParameter | undefined { return this.types.get(name) ?? this.parent?.typeParameter(name); }
+  public get root(): Readonly<EnvironmentScope> { return this.parent?.root ?? this; }
+  public selfType(): Type | undefined { return this.self ?? this.parent?.selfType(); }
+  public bindSelf(type: Type): void { this.self = type; }
   public bindLocal(binding: Binding): void {
     // Sequential lets shadow parameters and earlier lets; binding identity preserves earlier references.
     this.locals.set(binding.name, binding);
@@ -88,7 +94,7 @@ export const Environment = class EnvironmentScope {
     return parameter;
   }
   private namedType(source: Extract<SyntaxType, { readonly kind: "nameType" }>, environment: Scope): Type {
-    const simple = environment.typeParameter(source.name) ?? builtinType(source.name, environment.inCore());
+    const simple = environment.typeParameter(source.name) ?? builtinType(source.name, environment.inCore()) ?? (source.name === "Self" ? environment.selfType() : undefined);
     if (simple !== undefined) { return source.arguments.length > 0 ? fail(source.loc, `wrong type arity for ${source.name}`) : simple; }
     const alias = this.aliases.get(source.name);
     if (alias !== undefined) {
@@ -245,7 +251,8 @@ export const Environment = class EnvironmentScope {
     const enums = this.typeDeclarations(declarations);
     const capabilities = declareCaps(this, declarations, (parent) => new Environment(parent));
     const functions = declarations.filter((declaration) => declaration.kind === "functionDeclaration").map((source) => this.functionHeader(source, this));
-    return { enums, capabilities, functions: [...functions, ...this.implementations(declarations, names)] };
+    const typeImpls = typeImplHeaders(declarations.filter((declaration) => declaration.kind === "typeImplDeclaration"), { scope: this, names, child: (parent) => new Environment(parent), own: enums });
+    return { enums, capabilities, functions: [...functions, ...this.implementations(declarations, names), ...typeImpls] };
   }
   private typeDeclarations(declarations: readonly Declaration[]): readonly EnumDefinition[] {
     const enums = this.enumHeaders(declarations);
@@ -265,22 +272,3 @@ export type Scope = Readonly<InstanceType<typeof Environment>>;
 // How a module names its declarations in LTIR, so that several modules can be linked into one program.
 export interface Naming { readonly module: string; readonly global: (name: string) => string }
 export type ImportResolver = (moduleName: string, loc: Loc) => Scope;
-// The enum a construction names: `Color` in this module, or `util.Color` in an imported one.
-export const enumOf = (receiver: SourceExpression, environment: Scope): EnumDefinition | undefined => {
-  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.enums.get(receiver.name) : undefined; }
-  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.enums.get(receiver.member) : undefined;
-};
-// The cap an operation names: `Clock` in this module, or `util.Clock` in an imported one.
-export const capabilityOf = (receiver: SourceExpression, environment: Scope): CapabilityDefinition | undefined => {
-  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.capabilities.get(receiver.name) : undefined; }
-  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.capabilities.get(receiver.member) : undefined;
-};
-// Every function of the modules a module imports, by the binding the module refers to it with, and the methods of the
-// Impls it sees: those of core and of the modules it imports.
-export const importedFunctions = (root: Scope): readonly Binding[] => {
-  const bindings = new Set<Binding>();
-  const visible = new Set([...root.imports.values(), ...root.options.prelude === undefined ? [] : [root.options.prelude]]);
-  for (const module of visible) { for (const binding of module.functions.values()) { bindings.add(binding); } }
-  for (const module of visible) { for (const impl of module.impls.values()) { for (const method of impl.methods) { bindings.add(method.binding); } } }
-  return [...bindings];
-};

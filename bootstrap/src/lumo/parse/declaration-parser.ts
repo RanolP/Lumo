@@ -1,4 +1,4 @@
-import type { AssociatedType, Attribute, Declaration, ImplDeclaration, MethodDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
+import type { AssociatedType, Attribute, Declaration, ImplDeclaration, MethodDeclaration, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ExpressionParser } from "#src/lumo/parse/expression-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -15,8 +15,8 @@ export const DeclarationParser = class {
   public declaration(): Declaration {
     const attributes = this.attributes();
     if (attributes.length > 0) { return this.cursor.at("cap") ? this.cap(attributes) : this.cursor.fail("only a cap or its operations take attributes"); }
-    const parsers: Readonly<Record<"type" | "fn" | "enum" | "struct" | "cap" | "impl" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), struct: () => this.struct(), cap: () => this.cap([]), impl: () => this.impl(), import: () => this.import() };
-    const keyword = (["type", "fn", "enum", "struct", "cap", "impl", "import"] as const).find((candidate) => this.cursor.at(candidate));
+    const parsers: Readonly<Record<"type" | "fn" | "enum" | "struct" | "cap" | "impl" | "ext" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), struct: () => this.struct(), cap: () => this.cap([]), impl: () => this.impl(), ext: () => this.extension(), import: () => this.import() };
+    const keyword = (["type", "fn", "enum", "struct", "cap", "impl", "ext", "import"] as const).find((candidate) => this.cursor.at(candidate));
     return keyword === undefined ? this.cursor.fail("expected a declaration") : parsers[keyword]();
   }
 
@@ -46,10 +46,26 @@ export const DeclarationParser = class {
     const { loc } = this.cursor.expect("impl");
     const typeParameters = this.types.typeParameters();
     const { name, self } = this.implSelf();
+    if (name === undefined && !this.cursor.at(":")) { return this.typeImpl({ typeParameters, self, loc }, false); }
     this.cursor.expect(":");
     const capability = this.types.type();
     const { items: methods, associated } = this.members(() => this.method());
     return { kind: "implDeclaration", name, typeParameters, self, capability, associated, methods, loc };
+  }
+  // `ext impl[T] Option[T] { … }` attaches functions to a type another module declares.
+  private extension(): Declaration {
+    const { loc } = this.cursor.expect("ext");
+    this.cursor.expect("impl");
+    const typeParameters = this.types.typeParameters();
+    const self = this.types.type();
+    if (this.cursor.at(":")) { return this.cursor.fail("ext impl attaches functions to a type and names no cap"); }
+    return this.typeImpl({ typeParameters, self, loc }, true);
+  }
+  // `impl[T] Option[T] { fn … , … }`: a type impl's fns, separated by `,`, and no associated types.
+  private typeImpl(header: Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc">, extension: boolean): Declaration {
+    const { items: methods, associated } = this.members(() => this.method());
+    if (associated.length > 0) { return this.cursor.fail("only a cap impl gives associated types"); }
+    return { kind: "typeImplDeclaration", name: undefined, extension, ...header, methods };
   }
   private implSelf(): Pick<ImplDeclaration, "name" | "self"> {
     if (this.cursor.peek()?.kind !== "identifier" || this.cursor.peek(1)?.text !== "(") { return { name: undefined, self: this.types.type() }; }

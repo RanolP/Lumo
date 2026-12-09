@@ -1,13 +1,13 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { Environment, capabilityOf, enumOf, importedFunctions } from "#src/lumo/typing/environment.ts";
 import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
-import { callable, constructionValues, isPlace, isValue, ufcsTarget } from "#src/lumo/typing/calls.ts";
+import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedFunction, ufcsTarget } from "#src/lumo/typing/calls.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Dotted } from "#src/lumo/typing/calls.ts";
+import { Environment } from "#src/lumo/typing/environment.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
@@ -189,6 +189,8 @@ const Elaborator = class {
   }
   private member(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
     if (source.kind === "dottedCall" && isValue(source.receiver, context.environment)) { return this.ufcs(source, context, expected); }
+    const qualified = qualifiedFunction(source.receiver, source.member, context.environment);
+    if (qualified !== undefined) { return this.named(qualified, source, { context, expected }); }
     const capability = capabilityOf(source.receiver, context.environment);
     return capability === undefined ? this.dotted(source, context, expected) : this.perform(source, capability, { context, expected });
   }
@@ -200,6 +202,10 @@ const Elaborator = class {
     if (module === undefined || isStruct(module.enums.get(source.member))) { return this.construction(source, context, expected); }
     const binding = module.functions.get(source.member);
     if (binding === undefined) { return fail(source.loc, module.enums.has(source.member) ? `${source.member} is a type; name one of its variants` : `unknown function ${source.member} in the imported module`); }
+    return this.named(binding, source, { context, expected });
+  }
+  // `f` named by a path is its value; `f(x)` calls it.
+  private named(binding: Binding, source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, { context, expected }: { readonly context: Context; readonly expected: Type | undefined }): Expression {
     const callee: Expression = { ...this.node(source.loc, binding.type), kind: "reference", binding };
     return source.kind === "dottedCall" ? this.apply(callee, source.arguments, { loc: source.loc, context, expected }) : callee;
   }
@@ -230,7 +236,7 @@ const Elaborator = class {
     const binding: Binding = { kind: "local", name: "receiver#", type: receiver.type, loc: receiver.loc };
     const first: SourceExpression = placed ? source.receiver : { kind: "identifier", name: binding.name, loc: receiver.loc };
     if (!placed) { environment.bindLocal(binding); }
-    const call = this.performOperation([target.operation.signature.modes?.[0] === "mut" ? { kind: "modeArgument", mode: "mut", place: first, loc: first.loc } : first, ...source.arguments], target, { loc: source.loc, context, expected });
+    const call = target.kind === "operation" ? this.performOperation([passReceiver(first, target), ...source.arguments], target, { loc: source.loc, context, expected }) : this.named(target.binding, { ...source, arguments: [passReceiver(first, target), ...source.arguments] }, { context, expected });
     return placed ? call : { ...this.node(source.loc, call.type), kind: "block", statements: [{ kind: "let", loc: receiver.loc, binding, value: receiver, slotMode: "computation" }], result: call };
   }
   private call(source: Extract<SourceExpression, { readonly kind: "call" }>, context: Context, expected: Type | undefined): Expression {

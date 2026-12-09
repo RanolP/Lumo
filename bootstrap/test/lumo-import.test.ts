@@ -60,3 +60,27 @@ await test("a core submodule sees core's prelude, performs core's implicit caps,
   assert.equal(module?.main(() => ({})), expected);
   assert.throws(() => linkLumo([{ name: "demo", source: "import core\nfn main(): Ordering = core.Compare.compare(1, 2)\n" }, coreModule], "demo"), /performed only in core/u);
 });
+
+const shapes = { name: "demo.shapes", source: "struct Point { x: i32, y: i32 }\nimpl Point { fn norm(self: Self): i32 = self.x + self.y, fn origin(): Self = Point { x: 0, y: 0 } }\nfn make(): Point = Point { x: 40, y: 2 }\next impl[T] Option[T] { fn or(self: Self, d: T): T = match self { Option.some(v) => v, Option.none => d } }\next impl i32 { fn twice(self: Self): i32 = self + self }\n" };
+const other = { name: "demo.other", source: "ext impl i32 { fn twice(self: Self): i32 = self + self + 1 }\n" };
+const mid = { name: "demo.mid", source: "import demo.shapes\nfn get(): shapes.Point = shapes.make()\n" };
+const linkShapes = (root: string): ReturnType<typeof linkLumo> => linkLumo([{ name: "demo", source: root }, shapes, other, mid, coreModule], "demo");
+const runShapes = async (root: string): Promise<unknown> => {
+  const code = emit(linkShapes(root));
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
+  return module?.main(() => ({}));
+};
+
+await test("type impl fns reach every module that holds the type; ext impl fns are called from the module and its importers", async () => {
+  const expected = 42;
+  assert.equal(await runShapes("import demo.mid\nfn main(): i32 = mid.get().norm()\n"), expected);
+  assert.equal(await runShapes("import demo.shapes\nfn main(): i32 = { let o: Option[i32] = Option.none; o.or(40) + shapes.Option.or(Option.some(2), 0) + shapes.Point.origin().norm() }\n"), expected);
+  assert.equal(await runShapes("import demo.shapes\next impl shapes.Point { fn sum(self: Self): i32 = self.x + self.y }\nfn main(): i32 = shapes.make().sum()\n"), expected);
+  assert.equal(await runShapes("import demo.shapes\nimport demo.other\nfn main(): i32 = { let x: i32 = 20; shapes.i32.twice(x) + other.i32.twice(0) + 1 }\n"), expected);
+});
+
+await test("ext impl fns do not pass through imports, and two modules' fns of one name are called qualified", () => {
+  assert.throws(() => linkShapes("import demo.mid\nfn main(): i32 = { let o: Option[i32] = Option.none; o.or(1) }\n"), failsIn("demo", /Option\[i32\] has no function or/u));
+  assert.throws(() => linkShapes("import demo.shapes\nimport demo.other\nfn main(): i32 = { let x: i32 = 1; x.twice() }\n"), failsIn("demo", /could be shapes.i32.twice or other.i32.twice/u));
+  assert.throws(() => linkShapes("import demo.shapes\next impl shapes.Point { fn norm(self: Self): i32 = 0 }\n"), failsIn("demo", /fn norm is already Point's own/u));
+});

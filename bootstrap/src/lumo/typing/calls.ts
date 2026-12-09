@@ -1,5 +1,8 @@
-import type { CapabilityDefinition, FunctionType, ImplDefinition, Type, TypeInference, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { fail, typeName } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Type, TypeInference, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { Head, Method } from "#src/lumo/typing/type-impls.ts";
+import { builtinType, fail, typeName } from "#src/lumo/typing/types.ts";
+import { declaredMembers, extensionMethods, headOf, typeMethod } from "#src/lumo/typing/type-impls.ts";
+import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import type { Expression as SourceExpression } from "#src/lumo/syntax.ts";
@@ -8,7 +11,8 @@ import { visibleImpls } from "#src/lumo/typing/resolve.ts";
 
 type Dotted = Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" | "recordConstruction" }>;
 type Operation = CapabilityDefinition["operations"][number];
-interface Target { readonly capability: CapabilityDefinition; readonly operation: Operation }
+// What UFCS calls: a cap operation, or a fn of a type impl or an ext impl.
+type Target = { readonly kind: "operation"; readonly capability: CapabilityDefinition; readonly operation: Operation } | { readonly kind: "function"; readonly binding: Binding; readonly path: string };
 interface Lookup {
   readonly environment: Scope;
   readonly effects: readonly Type[];
@@ -16,6 +20,42 @@ interface Lookup {
   readonly loc: Loc;
 }
 
+// The enum a construction names: `Color` in this module, or `util.Color` in an imported one.
+const enumOf = (receiver: SourceExpression, environment: Scope): EnumDefinition | undefined => {
+  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.enums.get(receiver.name) : undefined; }
+  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.enums.get(receiver.member) : undefined;
+};
+// The cap an operation names: `Clock` in this module, or `util.Clock` in an imported one.
+const capabilityOf = (receiver: SourceExpression, environment: Scope): CapabilityDefinition | undefined => {
+  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.capabilities.get(receiver.name) : undefined; }
+  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.capabilities.get(receiver.member) : undefined;
+};
+// The modules a module reaches through imports, without itself.
+const reachable = (root: Scope, visible: Readonly<Set<Scope>>): readonly Scope[] => {
+  const seen = new Set<Scope>([root]);
+  const visit = (module: Scope): void => {
+    if (seen.has(module)) { return; }
+    seen.add(module);
+    for (const next of module.imports.values()) { visit(next); }
+  };
+  for (const module of visible) { visit(module); }
+  return [...seen].filter((module) => module !== root);
+};
+// Every function of the modules a module imports, by the binding the module refers to it with, and the methods of the
+// Impls it sees: those of core and of the modules it imports.
+const moduleBindings = (module: Scope): readonly Binding[] => {
+  const bindings = [...module.functions.values()];
+  for (const impl of module.impls.values()) { for (const method of impl.methods) { bindings.push(method.binding); } }
+  return bindings;
+};
+const importedFunctions = (root: Scope): readonly Binding[] => {
+  const bindings = new Set<Binding>();
+  const visible = new Set([...root.imports.values(), ...root.options.prelude === undefined ? [] : [root.options.prelude]]);
+  for (const module of visible) { for (const binding of moduleBindings(module)) { bindings.add(binding); } }
+  // A type impl's fns are called without an import, so those of every module the module reaches are included.
+  for (const module of reachable(root, visible)) { for (const binding of declaredMembers(module)) { bindings.add(binding); } }
+  return [...bindings];
+};
 // The function a callee holds, unboxed.
 const callable = (type: Type, loc: Loc): FunctionType => {
   const unboxed = type.kind === "box" ? type.type : type;
@@ -71,19 +111,50 @@ const operations = (name: string, receiver: Type, lookup: Lookup): readonly Targ
   const operation = capability.operations.find((candidate) => candidate.name === name);
   const [self] = capability.typeParameters;
   if (operation === undefined || capability.implicit || operation.trap || self.name !== "Self" || operation.signature.parameters.at(0) !== self) { return []; }
-  return hasInstance(capability, receiver, lookup) ? [{ capability, operation }] : [];
+  return hasInstance(capability, receiver, lookup) ? [{ kind: "operation", capability, operation }] : [];
 });
 
-// What `a.name(…)` calls. The layers are searched in order and the first with a candidate decides: the type's own impl and
-// Ext impls, the first and third, are not yet in the compiler, so only cap operations are found.
+// A type impl or ext impl fn is a UFCS candidate when its first parameter is Self.
+const asTarget = (method: Method): readonly Target[] => method.receiver ? [{ kind: "function", binding: method.binding, path: method.path }] : [];
+// The three layers, in order: the type's own impl, cap operations, and the ext impls of the module and those it imports.
+const layers = (name: string, receiver: Type, lookup: Lookup): readonly (readonly Target[])[] => {
+  const head = headOf(receiver);
+  const own = head === undefined ? undefined : typeMethod(head, name, lookup.environment);
+  const extended = head === undefined ? [] : extensionMethods(head, name, [lookup.environment, ...lookup.environment.imports.values()]);
+  return [own === undefined ? [] : asTarget(own), operations(name, receiver, lookup), extended.flatMap((method) => asTarget(method))];
+};
+const describe = (target: Target): string => target.kind === "operation" ? `${target.capability.name}.${target.operation.name}` : target.path;
+// The modes a target's parameters take.
+const targetModes = (target: Target): FunctionType["modes"] => {
+  if (target.kind === "operation") { return target.operation.signature.modes; }
+  return target.binding.type.kind === "function" ? target.binding.type.modes : undefined;
+};
+// The receiver as automut passes it: `mut a` when the first parameter is mut.
+const passReceiver = (first: SourceExpression, target: Target): SourceExpression => targetModes(target)?.[0] === "mut" ? { kind: "modeArgument", mode: "mut", place: first, loc: first.loc } : first;
+
+// What `a.name(…)` calls: the layers are searched in order, and the first with a candidate decides.
 const ufcsTarget = (name: string, receiver: Type, lookup: Lookup): Target => {
   const resolved = lookup.inference.resolve(receiver);
   if (resolved.kind === "parameter" && !lookup.inference.settled(resolved)) { return fail(lookup.loc, `the receiver's type must be known to call .${name}(); annotate it`); }
-  const found = operations(name, resolved, lookup);
-  if (found.length > 1) { return fail(lookup.loc, `.${name}() on ${typeName(resolved)} could be ${found.map((target) => `${target.capability.name}.${name}`).join(" or ")}; call one of them by its name`); }
+  const found = layers(name, resolved, lookup).find((layer) => layer.length > 0) ?? [];
+  if (found.length > 1) { return fail(lookup.loc, `.${name}() on ${typeName(resolved)} could be ${found.map((target) => describe(target)).join(" or ")}; call one of them qualified`); }
   const target = found.at(0) ?? fail(lookup.loc, `${typeName(resolved)} has no function ${name}; a free function is not called as a.${name}()`);
-  return target.operation.signature.modes?.[0] === "let" ? fail(lookup.loc, `${target.capability.name}.${name} takes its first parameter as let, so it is not called as a.${name}()`) : target;
+  return targetModes(target)?.[0] === "let" ? fail(lookup.loc, `${describe(target)} takes its first parameter as let, so it is not called as a.${name}()`) : target;
 };
 
-export { callable, constructionValues, isPlace, isValue, ufcsTarget };
+// The type name a path ends in: `T`, or `T` of `util.T`.
+const pathName = (receiver: SourceExpression, environment: Scope): string | undefined => {
+  if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined ? receiver.name : undefined; }
+  return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" && environment.imported(receiver.receiver.name) !== undefined ? receiver.member : undefined;
+};
+// `Option.map` and `util.Option.or_trap` name a fn of a type: its own impl's, else an ext impl's of the module named, or of
+// This module when none is. A variant of the same name is never shadowed, since the two may not share it.
+const qualifiedFunction = (receiver: SourceExpression, member: string, environment: Scope): Binding | undefined => {
+  const module = receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name) : environment;
+  const head: Head | undefined = enumOf(receiver, environment) ?? builtinType(pathName(receiver, environment) ?? "", environment.inCore())?.name;
+  if (head === undefined || module === undefined || (typeof head !== "string" && head.variants.some((variant) => variant.name === member))) { return undefined; }
+  return typeMethod(head, member, environment)?.binding ?? extensionMethods(head, member, [module]).at(0)?.binding;
+};
+
+export { capabilityOf, enumOf, importedFunctions, passReceiver, qualifiedFunction, callable, constructionValues, isPlace, isValue, ufcsTarget };
 export type { Dotted };

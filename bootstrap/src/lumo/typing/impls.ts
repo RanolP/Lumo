@@ -92,7 +92,7 @@ const implInstance = (source: Readonly<ImplSource>, scope: Scope, environment: S
 };
 
 // A bound that leaves an associated type unwritten adds a hidden type parameter to the impl, which resolution infers.
-const implBounds = (source: Readonly<ImplSource>, scope: Scope, environment: Scope): Pick<MethodScope, "typeParameters" | "requirements"> => {
+const implBounds = (source: Readonly<Pick<ImplSource, "typeParameters" | "loc">>, scope: Scope, environment: Scope): Pick<MethodScope, "typeParameters" | "requirements"> => {
   const declared = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
   const { fill, hidden } = hiddenParameters(source.loc);
   const requirements = source.typeParameters.flatMap((parameter, position) => parameter.bounds.map((bound) => scope.resolveEffect(bound, environment, { self: declared[position], fill })));
@@ -114,4 +114,5 @@ const implHeader = (source: Readonly<ImplSource>, index: number, context: Readon
   return { definition: { name: source.name, global, loc: source.loc, typeParameters, requirements, instance, methods: bindings }, methods };
 };
 
+export { implBounds };
 export const implHeaders = (sources: readonly ImplSource[], context: Readonly<ImplScope>): readonly ImplHeader[] => sources.map((source, index) => implHeader(source, index, context));

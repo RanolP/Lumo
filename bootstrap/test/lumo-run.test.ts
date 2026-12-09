@@ -98,6 +98,33 @@ await test("Lumo: UFCS reaches core's caps, generic impls, field places, and let
   assert.equal(await runMain("struct S { v: i32 } cap Split { fn split(self: Self, let rest: i32): i32 } impl S: Split { fn split(self: S, let rest: i32): i32 = { rest = 40; self.v } } fn main(): i32 = { let s = S { v: 2 }; let a = s.split(let r); a + r }", "ufcs-let"), expected);
 });
 
+await test("Lumo: examples/type-impl.lumo calls type impl and ext impl fns qualified and through UFCS", async () => {
+  const source = await readFile(new URL("../examples/type-impl.lumo", import.meta.url), "utf8");
+  const expected = 42;
+  assert.equal(await runMain(source, "type-impl"), expected);
+});
+
+await test("Lumo: a type's own fn comes before a cap operation of the same name, and impl bounds reach its fns", async () => {
+  const expected = 42;
+  assert.equal(await runMain("struct C { n: i32 } cap Size { fn size(self: Self): i32 } impl C: Size { fn size(self: C): i32 = 0 } impl C { fn size(self: Self): i32 = 42 } fn main(): i32 = { let c = C { n: 1 }; c.size() }", "type-first"), expected);
+  assert.equal(await runMain("struct W[T] { v: T } impl[T: PartialEq] W[T] { fn has(self: Self, x: T): Bool = self.v == x } fn main(): i32 = { let w = W { v: 3u8 }; match w.has(3u8) { Bool.true => 42, Bool.false => 0 } }", "type-bound"), expected);
+});
+
+await test("Lumo: type impls and ext impls are rejected where the spec forbids them", () => {
+  const cases: readonly (readonly [string, RegExp])[] = [
+    ["impl Option[i64] { fn f(self: Self) = () }", /distinct type parameters/u],
+    ["struct P[A, B] { a: A, b: B } impl[T] P[T, T] { fn f(self: Self) = () }", /distinct type parameters/u],
+    ["impl[T] Option[T] { fn f(self: Self) = () }", /written only where Option is declared; use ext impl/u],
+    ["impl i32 { fn f(self: Self) = () }", /which is core; use ext impl/u],
+    ["struct C { n: i32 } ext impl C { fn f(self: Self) = () }", /C is declared here/u],
+    ["enum E { .a, .b } impl E { fn a(self: Self) = () }", /fn a has the name of a variant of E/u],
+    ["enum E { .a } impl E { fn f(self: Self) = () } impl E { fn f(self: Self) = () }", /duplicate fn f for E/u],
+    ["struct C { n: i32 } impl C { fn new(n: i32): Self = C { n: n } } fn main(): i32 = { let c = C { n: 1 }; c.new() }", /C has no function new/u],
+    ["ext impl i32: Clock { }", /names no cap/u],
+  ];
+  for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
+});
+
 await test("Lumo: mut and let are rejected where the spec forbids them", () => {
   const cases: readonly (readonly [string, RegExp])[] = [
     ["fn f(x: i32) = { x = 1; }", /only mut and let parameters are assigned/u],

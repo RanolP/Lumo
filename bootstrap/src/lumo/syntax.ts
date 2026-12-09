@@ -38,7 +38,8 @@ export type Declaration =
   // `type Output;` in a cap declares an associated type, which each impl gives with `type Output = …;`.
   | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly attributes: readonly Attribute[]; readonly typeParameters: readonly TypeParameter[]; readonly associated: readonly AssociatedType[]; readonly operations: readonly (Signature & { readonly name: string; readonly attributes: readonly Attribute[] })[] })
   | (Node & { readonly kind: "importDeclaration"; readonly path: readonly string[]; readonly alias: string | undefined })
-  | ImplDeclaration;
+  | ImplDeclaration
+  | TypeImplDeclaration;
 export interface AssociatedType extends Node { readonly name: string; readonly type: Type | undefined }
 export type MethodDeclaration = Signature & { readonly name: string; readonly body: Expression };
 // `impl[T: PartialEq] Option[T]: PartialEq { … }` is the default implementation for its type; a named impl
@@ -50,6 +51,16 @@ export interface ImplDeclaration extends Node {
   readonly self: Type;
   readonly capability: Type;
   readonly associated: readonly AssociatedType[];
+  readonly methods: readonly MethodDeclaration[];
+}
+// `impl[T] Option[T] { fn map[U](self: Self, f: fn(T) -> U): Option[U] = … }` attaches functions to the type its module
+// Declares; `ext impl` attaches them to a type another module declares.
+export interface TypeImplDeclaration extends Node {
+  readonly kind: "typeImplDeclaration";
+  readonly name: undefined;
+  readonly extension: boolean;
+  readonly typeParameters: readonly TypeParameter[];
+  readonly self: Type;
   readonly methods: readonly MethodDeclaration[];
 }
 export type ComparisonOperator = "==" | "!=" | "<" | "<=" | ">" | ">=";

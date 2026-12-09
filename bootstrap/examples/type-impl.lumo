@@ -1,0 +1,21 @@
+// `impl Type { … }` attaches functions to a type its module declares; `ext impl` attaches them to another module's type,
+// Here core's Option and i32. UFCS finds the type's own fns, then cap operations, then ext impl fns.
+struct Counter { count: i32, step: i32 }
+
+impl Counter {
+  fn new(step: i32): Self = Counter { count: 0, step: step },
+  fn tick(mut self: Self): i32 = { self.count = self.count + self.step; self.count },
+}
+
+ext impl[T] Option[T] {
+  fn or(self: Self, fallback: T): T = match self { Option.some(value) => value, Option.none => fallback },
+}
+ext impl i32 { fn twice(self: Self): i32 = self + self }
+
+fn main(): i32 = {
+  let c = Counter.new(5);
+  c.tick();
+  let ten = c.tick();
+  let missing: Option[i32] = Option.none;
+  ten.twice() + missing.or(2) + Option.or(Option.some(20), 0)
+}
