@@ -54,7 +54,8 @@ const oneTrueTwoFalse = 21n;
 await test("a call whose enclosing function lacks a requirement builds the unnamed impl, and the impls that impl requires", async () => {
   assert.equal(await run(`${maybe}fn main(): i64 = code(same(Maybe.just(Light.on), Maybe.just(Light.on))) + code(same(Maybe.just(Light.on), Maybe.nothing)) + code(PartialEq.eq(Light.off, Light.on))\n`), oneTrueTwoFalse);
   const printed = lower(`${maybe}fn f(): Bool = same(Maybe.just(Light.on), Maybe.nothing)\n`);
-  assert.match(printed, /^fn f \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core9PartialEq\[Light\]\} = _I0\[_L4core4Bool\]\(\), \{impl1: _L4core9PartialEq\[Maybe\[Light\]\]\} = _I1\[Light, _L4core4Bool\]\{e0: \{ impl0 \}\}\(\) \} in same/mu);
+  // Each handler is written at the with, and a clause takes the impl built before it as a requirement rather than a capture.
+  assert.match(printed, /^fn f \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core9PartialEq\[Light\]\} = handler\[_L4core4Bool\] \{ _L4core9PartialEq\[Light\] \{ `eq`: fn \(%0: Light, %1: Light\): return _L4core4Bool := _I0_eq\(.*\{impl1: _L4core9PartialEq\[Maybe\[Light\]\]\} = handler\[_L4core4Bool\] \{ _L4core9PartialEq\[Maybe\[Light\]\] \{ `eq`: fn \{impl0: _L4core9PartialEq\[Light\]\} .*_I1_eq\[Light\]\{_L4core9PartialEq\[Light\]: \{ impl0 \}\}.* in same/mu);
 });
 
 await test("a requirement of the enclosing function comes before any impl", () => {

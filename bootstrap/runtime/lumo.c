@@ -36,6 +36,7 @@ void lumo_release(void *cell) {
   assert(header->references != 0);
   if (--header->references != 0) { return; }
   if (header->dispose != NULL) { header->dispose(header); }
+  if (header->stack) { return; }
   live_objects--;
   free(header);
 }
@@ -132,14 +133,6 @@ LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const 
   return environment(prefix, count, witnesses, values, type_count, types, boundary, NULL);
 }
 void *lumo_capture(const LumoEnv *env, size_t index) { assert(index < env->count); return (char *)env + env->fields[index].offset; }
-void *lumo_install(const void *cell, const void *boundary, const void *required) {
-  const LumoEnv *source = cell;
-  LumoEnv *copy = lumo_allocate(source->header.size, source->header.dispose);
-  memcpy((char *)copy + sizeof(LumoHeader), (const char *)source + sizeof(LumoHeader), source->header.size - sizeof(LumoHeader));
-  copy->boundary = boundary; copy->required = required;
-  /* Handler layouts contain closure pointers after LumoEnv, retained by their generated installer. */
-  return copy;
-}
 
 struct LumoMu { LumoEnv env; };
 static bool nullary(const LumoWitness *w, const void *value) {

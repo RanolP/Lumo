@@ -17,6 +17,8 @@ interface WithFrame {
   readonly reuseOpen: number;
   readonly entries: readonly HandlerEntry[];
   readonly instances: readonly (readonly CValue[])[];
+  // The stack cell each instance is installed into.
+  readonly cells: readonly (readonly string[])[];
   readonly requirements: readonly string[];
 }
 interface JoinEntry { readonly join: TypedWithJoin; readonly target: LoopTarget }
@@ -34,16 +36,20 @@ const frameScope = (frame: WithFrame, scope: Readonly<CScope>): Readonly<CScope>
   bindInstances(frame, (name, value): void => {capabilities.set(name, value);}, (name) => capabilities.get(name));
   return { ...scope, capabilities, abortLabel: frame.caught, installed: [...scope.installed, ...installed] };
 };
+const installEntry = (frame: WithFrame, position: number, { scope, out }: Readonly<CEmission>): void => {
+  const entry = frame.entries.at(position)?.entry;
+  if (entry === undefined) {throw new Error("internal error: a with entry is missing");}
+  const value = out.take(scope.program.emitTerm(entry.handler, scope));
+  for (const [index, target] of (frame.instances.at(position) ?? []).entries()) {
+    const cell = frame.cells.at(position)?.at(index) ?? "";
+    move(target, installCapability(field(value, index, { scope, out }), { boundary: `&${frame.boundary}`, required: `&${frame.requirements[position]}`, cell }, { scope, out }), { scope, out });
+  }
+  drop(value, { scope, out });
+};
 const installHandlers = (frame: WithFrame, { scope, out }: Readonly<CEmission>): void => {
-  for (const [position, { entry }] of frame.entries.entries()) {
+  for (const position of frame.entries.keys()) {
     out.line("{");
-    const value = out.take(scope.program.emitTerm(entry.handler, scope));
-    for (const [index, target] of (frame.instances.at(position) ?? []).entries()) {
-      const original = field(value, index, { scope, out });
-      const fresh = installCapability(original, { boundary: `&${frame.boundary}`, required: `&${frame.requirements[position]}` }, { scope, out });
-      move(target, fresh, { scope, out });
-    }
-    drop(value, { scope, out });
+    installEntry(frame, position, { scope, out });
     out.line("}");
   }
 };
@@ -87,8 +93,9 @@ const prepareFrame = (node: TermOf<"with">, { scope, out }: Readonly<CEmission>)
   out.line(`LumoBoundary ${boundary} = {${result.type.native === undefined ? result.expression : `&${result.expression}`}, ${witness(result.type, { scope, out })}};`);
   const entries = handlersOf(node.entries).map((entry): HandlerEntry => ({ entry, type: scope.program.types.lower(entry.handler.type) }));
   const instances = entries.map(({ type }) => type.fields.map((member) => storage(member.type, { scope, out }, "instance")));
+  const cells = entries.map(({ type }) => type.fields.map((member) => {const name = scope.program.fresh("installed"); out.line(`${member.type.native?.replace(/\s*\*$/u, "") ?? ""} ${name};`); return name;}));
   const requirements = entries.map(({ type }) => {const name = scope.program.fresh("required"); out.line(`${type.required} ${name} = {0};`); return name;});
-  return { result, boundary, entries, instances, requirements, reuseOpen: scope.reuse.tokens.length, caught: scope.program.fresh("with_abort"), done: scope.program.fresh("with_done") };
+  return { result, boundary, entries, instances, cells, requirements, reuseOpen: scope.reuse.tokens.length, caught: scope.program.fresh("with_abort"), done: scope.program.fresh("with_done") };
 };
 const emitBodies = (input: { readonly node: TermOf<"with">; readonly frame: WithFrame; readonly joins: readonly JoinEntry[] }, context: Readonly<CEmission>): void => {
   emitBody(input.node.body, input.frame, context);

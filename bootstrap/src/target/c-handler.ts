@@ -3,7 +3,6 @@ import type { CSignature, CType } from "#src/target/c-types.ts";
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
 import { shapeOf, writer } from "#src/target/c-block.ts";
 import { closure } from "#src/target/c-function.ts";
-import { storage } from "#src/target/c-values.ts";
 import { substitute } from "#src/types/substitute.ts";
 
 const clauseEvidence = (entry: Clause, context: { readonly type: CType; readonly handler: CType; readonly operation: CSignature }, out: Writer): string => {
@@ -99,13 +98,17 @@ export const declareCapabilities = (program: Readonly<CProgram>): void => {
     program.define(`static void lumo_dispose_cap_${name}(LumoHeader *header) { struct lumo_cap_${name} *self = (void *)header; ${[...capability.operations.values()].map((operation) => `lumo_release(self->${operation.capture});`).join(" ")} }`);
   }
 };
-export const installCapability = (value: CValue, installation: { readonly boundary: string; readonly required: string }, { scope, out }: Readonly<CEmission>): CValue => {
-  const result = storage(value.type, { scope, out }, "installed");
-  out.line(`${result.expression} = (${value.type.native})lumo_install(${value.expression}, ${installation.boundary}, ${installation.required});`);
-  const cap = [...scope.program.capabilities].find(([name]: readonly [string, unknown]) => value.type.key === `cap:${name}`)?.[1];
-  if (cap === undefined) {throw new Error(`internal error: cannot install ${value.type.key}`);}
-  out.line(...[...cap.operations.values()].map((operation) => `lumo_retain(${result.expression}->${operation.capture});`));
-  return result;
+// A with installs a handler's cap into a copy in its own stack frame, `cell`, under its boundary and requirements.
+// No installed capability outlives its with, so the copy needs no allocation.
+// The with's last release of the copy releases the closures it shares with the original.
+export const installCapability = (value: CValue, installation: { readonly boundary: string; readonly required: string; readonly cell: string }, { scope, out }: Readonly<CEmission>): CValue => {
+  const { boundary, required, cell } = installation;
+  const entry = [...scope.program.capabilities].find(([name]: readonly [string, unknown]) => value.type.key === `cap:${name}`);
+  if (entry === undefined) {throw new Error(`internal error: cannot install ${value.type.key}`);}
+  const [name, cap] = entry;
+  out.line(`memcpy(&${cell}, ${value.expression}, sizeof ${cell});`, `${cell}.env.header = (LumoHeader){1, sizeof ${cell}, lumo_dispose_cap_${name}, true};`, `${cell}.env.boundary = ${boundary}; ${cell}.env.required = ${required};`);
+  out.line(...[...cap.operations.values()].map((operation) => `lumo_retain(${cell}.${operation.capture});`));
+  return { expression: `(&${cell})`, type: value.type };
 };
 export const aggregateCell = (type: CType, values: readonly CValue[], { scope, out }: Readonly<CEmission>): CValue => {
   const native = type.native?.replace(/\s*\*$/u, "");

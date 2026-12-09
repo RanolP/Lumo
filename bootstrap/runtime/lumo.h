@@ -13,6 +13,8 @@ struct LumoHeader {
   size_t references;
   size_t size;
   void (*dispose)(LumoHeader *);
+  /* A cell in a C stack frame, such as a handler a with installed: its last release disposes it but frees nothing. */
+  bool stack;
 };
 
 typedef struct LumoWitness LumoWitness;
@@ -86,7 +88,6 @@ void lumo_aggregate_drop(const LumoWitness *, void *);
 LumoWitness lumo_compound(size_t count, LumoField *fields, bool sum);
 LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary);
 void *lumo_capture(const LumoEnv *env, size_t index);
-void *lumo_install(const void *cell, const void *boundary, const void *required);
 LumoMu *lumo_roll(const LumoWitness *witness, const void *value, LumoHeader **reuse);
 LumoHeader *lumo_unroll_reuse(const LumoWitness *witness, void *value, LumoMu *cell);
 void lumo_unroll(const LumoWitness *witness, void *value, LumoMu *cell);

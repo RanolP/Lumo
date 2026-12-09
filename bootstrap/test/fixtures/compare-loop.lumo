@@ -1,0 +1,7 @@
+// Each step compares through core's PartialEq impl for u8, which a with builds at the call. The handler captures nothing
+// and the with installs it in its own frame, so the loop allocates nothing however many steps it takes.
+cap Console { fn print(s: String) }
+
+fn count(n: u8): u8 = match n == 200 { Bool.true => n, Bool.false => count(n + 1) }
+
+fn main{Console}() = match count(0) == 200 { Bool.true => Console.print("counted"), Bool.false => Console.print("wrong") }

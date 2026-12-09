@@ -277,7 +277,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 bound도 같은 방법으로 채운다. 보이는 impl은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. 이름 있는 impl은 후보가 아니다. 후보가 없거나 둘이면 오류이고, 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다.
 
-  lowering은 찾은 impl을 그 호출을 감싼 `with`에서 만든다: #raw("with { {impl0: PartialEq[Bool]} = _I0[Bool](), {impl1: PartialEq[Option[Bool]]} = _I1[Bool, Bool]{e0: impl0}() } in same[Option[Bool]]{PartialEq[Option[Bool]]: impl1}(…)"). handler의 결과 타입은 호출의 결과 타입이다. 절은 abort하지 않으므로 이 `with`는 호출의 결과를 그대로 돌려준다.
+  lowering은 찾은 impl의 handler 식을 그 호출을 감싼 `with`에 바로 쓴다: #raw("with { {impl0: PartialEq[Bool]} = handler[Bool] { PartialEq[Bool] { `eq`: fn (…) := _I0_eq(…) } }, {impl1: PartialEq[Option[Bool]]} = handler[Bool] { PartialEq[Option[Bool]] { `eq`: fn {impl0: PartialEq[Bool]} (…) := _I1_eq[Bool]{PartialEq[Bool]: impl0}(…) } } } in same[Option[Bool]]{PartialEq[Option[Bool]]: impl1}(…)"). 절은 fn이 쓰는 요구를 캡처하지 않고 자기 요구로 받으므로, `with`가 evidence로 넘긴다. 그래서 handler는 아무것도 캡처하지 않고 타겟은 그것을 정적으로 둘 수 있다. handler의 결과 타입은 호출의 결과 타입이다. 절은 abort하지 않으므로 이 `with`는 호출의 결과를 그대로 돌려준다.
 
   미정: `with`로 이름 있는 impl을 고르는 것. 설계는 "Bound와 instance 설계" 문서에 있다. operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
 

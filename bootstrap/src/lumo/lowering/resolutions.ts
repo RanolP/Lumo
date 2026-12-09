@@ -1,11 +1,12 @@
 import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityType, Resolution, Type } from "#src/lumo/typing/types.ts";
-import type { Comput, EffectReference, Loc, Type as SyntaxType, WithEntry } from "#src/syntax.ts";
-import { capabilityName, capturedRequirements, operationEffect, performedInstance } from "#src/lumo/lowering/capabilities.ts";
+import type { CapabilityArgument, Comput, EffectReference, Loc, Type as SyntaxType, WithEntry } from "#src/syntax.ts";
+import type { CapabilityType, ImplDefinition, Resolution, Type } from "#src/lumo/typing/types.ts";
+import { capabilityName, methodEffects, operationEffect, performedInstance } from "#src/lumo/lowering/capabilities.ts";
+import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
+import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
-import { substituteEffects } from "#src/types/substitute.ts";
 
 type Call = Extract<Expression, { readonly kind: "call" }>;
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
@@ -44,17 +45,38 @@ const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<string, st
   return supply.runtime?.get(key(effect)) ?? describeCapability(effect);
 };
 
-// Binds a fresh capability variable to the handler the impl's builder makes, after the impls it requires.
+// A clause's requirements, each named as the with has it, and the arguments that pass them on to the method by its own names.
+const clauseRequirements = (required: readonly (readonly [EffectReference, string])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => ({
+  effects: required.map(([effect, name]) => ({ kind: "capability", loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, ...name === describeCapability(effect) ? {} : { name } })),
+  capabilityArguments: required.flatMap(([effect, name]) => name === describeCapability(effect) ? [] : [{ loc, name: describeCapability(effect), capability: name }]),
+});
+interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonly substitutions: Readonly<ReadonlyMap<string, SyntaxType>>; readonly nested: Readonly<ReadonlyMap<string, string>> }
+
+// A clause calls its method at the impl's type arguments.
+// It requires what the method requires, under the names the with has them by, so the with hands them over as evidence and the clause captures nothing.
+const inlineClause = (method: Readonly<ImplDefinition["methods"][number]>, instantiation: Instantiation, supply: Readonly<Supply>): Comput => {
+  const { loc } = supply;
+  const { typeArguments, substitutions, nested } = instantiation;
+  const signature = method.binding.type;
+  if (signature.kind !== "function") { return fail(loc, "internal error: an impl method is not a function"); }
+  const { effects, capabilityArguments } = clauseRequirements(substituteEffects(methodEffects(supply.effects, method.binding), substitutions).map((effect) => [effect, passed(effect, nested, supply)] as const), loc);
+  const parameters: readonly { readonly loc: Loc; readonly name: string; readonly type: SyntaxType }[] = signature.parameters.map((type, index) => ({ loc, name: `x${index}`, type: substitute(lowerType(type, loc), substitutions) }));
+  const body: Comput = { kind: "call", loc, callee: { kind: "name", loc, name: method.binding.name }, typeArguments, capabilityArguments, arguments: parameters.map((parameter) => ({ kind: "name", loc, name: parameter.name })) };
+  return { kind: "function", loc, aborts: false, typeParameters: [], effects, parameters, result: { kind: "return", loc, value: substitute(lowerType(signature.result, loc), substitutions) }, body };
+};
+
+// Binds a fresh capability variable to a handler for the resolution's impl, after the impls it requires.
+// The handler is written at the with rather than made by the impl's builder, so it captures nothing and the targets can keep it static.
 const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): string => {
   const { impl } = resolution;
   const { loc } = supply;
   const typeArguments = resolution.typeArguments.map((type: Type) => lowerType(type, loc));
   const substitutions = new Map(impl.typeParameters.map((parameter, index) => [parameter.name, typeArguments[index]]));
   const nested = new Map(resolution.requirements.flatMap((requirement) => requirement === undefined ? [] : [[key(lowerCapability(requirement.instance, loc)), supplyResolution(requirement, supply)] as const]));
-  const capabilityArguments = capturedRequirements(impl, supply.effects).map(([parameter, effect]) => ({ loc, name: parameter, capability: passed(substituteEffects([effect], substitutions)[0], nested, supply) }));
+  const entries = impl.methods.map((method) => ({ loc, tag: method.operation, value: inlineClause(method, { typeArguments, substitutions, nested }, supply) }));
   const name = handlerName(supply.used);
   const { capability, args } = lowerCapability(resolution.instance, loc);
-  supply.addEntry({ kind: "handlerEntry", loc, bindings: [{ loc, name, capability, ...args === undefined ? {} : { args } }], handler: { kind: "call", loc, callee: { kind: "name", loc, name: impl.global }, typeArguments: [...typeArguments, supply.result], capabilityArguments, arguments: [] } });
+  supply.addEntry({ kind: "handlerEntry", loc, bindings: [{ loc, name, capability, ...args === undefined ? {} : { args } }], handler: { kind: "handler", loc, result: supply.result, capabilities: [{ loc, capability, ...args === undefined ? {} : { args }, entries }] } });
   return name;
 };
 

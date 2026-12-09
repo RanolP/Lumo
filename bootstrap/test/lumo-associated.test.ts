@@ -45,7 +45,7 @@ await test("an associated type is a cap's last type parameter, and a bound that 
 await test("a call infers associated types from the impl that meets its bound, through impls that require others", async () => {
   assert.equal(await run(`${pair}fn main(): i64 = { let a: i64 = twice(21i64); a + second(shift(Pair.pair(1, 2))) }\n`), shifted);
   assert.equal(await run(`${wrap}fn main(): i64 = unwrap(Plus.plus(Wrap.wrap(Wrap.wrap(40i64)), Wrap.wrap(Wrap.wrap(2i64))))\n`), wrapped);
-  assert.match(lower(`${wrap}fn main(): i64 = unwrap(Plus.plus(Wrap.wrap(Wrap.wrap(40i64)), Wrap.wrap(Wrap.wrap(2i64))))\n`), /_I1\[i64, i64, Wrap\[Wrap\[i64\]\]\]/u);
+  assert.match(lower(`${wrap}fn main(): i64 = unwrap(Plus.plus(Wrap.wrap(Wrap.wrap(40i64)), Wrap.wrap(Wrap.wrap(2i64))))\n`), /_I1_plus\[Wrap\[i64\], Wrap\[i64\]\]\{Plus\[Wrap\[i64\], Wrap\[i64\], Wrap\[i64\]\]: \{ impl1 \}\}/u);
 });
 
 await test("a bound may write its associated types, which the impl must then give", async () => {

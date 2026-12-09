@@ -49,7 +49,7 @@ await test("mu reuse preserves sharing and frees unused tokens on normal, abort,
   const compiled = await run("c", file, true);
   assert.equal(typescript.stdout, "reuse exits\n");
   assert.equal(compiled.stdout, typescript.stdout);
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 14 allocations\n");
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 12 allocations\n");
 });
 
 // Regression: a token left behind by a normally completed with leaked when a later abort skipped its obsolete boundary.
@@ -60,6 +60,16 @@ await test("a completed with releases its reuse tokens before a later abort", { 
   assert.equal(typescript.stdout, "done\n");
   assert.equal(compiled.stdout, typescript.stdout);
   assert.equal(compiled.stderr, "lumo: 0 live objects\n");
+});
+
+// Regression: a comparison built its impl's handler on the heap at every call, five allocations a step.
+await test("a comparison in a loop allocates nothing per step on the C target", { skip: unlessZig("C compare loop test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "compare-loop.lumo");
+  const typescript = await run("ts", file);
+  const compiled = await run("c", file, true);
+  assert.equal(typescript.stdout, "counted\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 0 allocations\n");
 });
 
 // Concat reuses the buffer of a left String nothing else holds, so a chain of appends allocates one cell and one Block.

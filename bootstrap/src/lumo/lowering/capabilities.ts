@@ -85,4 +85,4 @@ export const implDeclaration = (impl: ImplDefinition, effects: Requirements): De
   return { kind: "functionDeclaration", loc, aborts: false, name: impl.global, typeParameters: [...impl.typeParameters.map((parameter) => ({ loc, name: parameter.name })), { loc, name: result }], effects: captured.map(([name, effect]) => ({ kind: effect.kind, loc: effect.loc, capability: effect.capability, args: effect.args, name })), parameters: [], result: type, body: handler };
 };
 
-export { capturedRequirements, operationEffects };
+export { capturedRequirements, methodEffects, operationEffects };
