@@ -113,18 +113,19 @@ await test("builtins attributes belong to core, each on its own kind of declarat
 
 await test("core.io's Read takes the stream and the caller's Bytes as mut, and a generic reader calls fill by automut", async () => {
   const source = `import core.io
-cap Source { fn bytes(): Bytes }
 struct Counter { reads: i32 }
 impl Counter: io.Read {
   fn fill(mut self: Counter, mut into: Bytes, min: usize): io.Filled = {
     self.reads = self.reads + 1;
+    into.push(7);
     match self.reads < 3 { Bool.true => io.Filled.more, Bool.false => io.Filled.eof }
   }
 }
 fn count[R: io.Read](mut r: R, mut b: Bytes): i32 = match r.fill(mut b, 1) { io.Filled.more => 1 + count(mut r, mut b), _ => 0 }
-fn main{Source}(): i32 = { let c = Counter { reads: 0 }; let b = Source.bytes(); let n = count(mut c, mut b); n + c.reads }`;
+fn main(): usize = { let c = Counter { reads: 0 }; let b = Bytes.empty(); let n = count(mut c, mut b); match n + c.reads == 5 { Bool.true => b.len(), Bool.false => 0 } }`;
   const code = emit(toLtir(source, "lumo", { moduleName: "demo", core: await readCoreModules() }));
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
-  const expected = 5;
-  assert.equal(module?.main(() => ({ Source: { bytes: (): Uint8Array => new Uint8Array() } })), expected);
+  // Each of the three fills pushed a byte into the caller's Bytes; a usize is a bigint on JavaScript.
+  const pushed = 3n;
+  assert.equal(module?.main(() => ({})), pushed);
 });

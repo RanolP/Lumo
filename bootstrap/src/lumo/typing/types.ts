@@ -88,9 +88,9 @@ export interface VariantDefinition {
   // A priv field is seen only in the module of the enum, EnumDefinition.module.
   readonly fields: readonly { readonly name: string | undefined; readonly priv: boolean; readonly type: Type; readonly loc: Loc }[];
 }
-// An opaque type the compiler defines. String holds Unicode scalar values and Bytes holds bytes, each in a layout its
-// Target chooses; Block is memory an allocator gave and Region a cell that owns one, which only core names.
-export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Bytes" | "Block" | "Region" }
+// An opaque type the compiler defines. String holds Unicode scalar values in a layout its target chooses; Block is
+// Memory an allocator gave and Region a cell that owns one, which only core names.
+export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Block" | "Region" }
 export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | PrimitiveType | { readonly kind: "unit" } | TypeParameter
   // `!`, the result of a computation that does not return.
   | { readonly kind: "never" }
@@ -104,9 +104,9 @@ export const integerType = (name: string): IntegerType | undefined => {
   const found = integerNames.find((candidate) => candidate === name);
   return found === undefined ? undefined : { kind: "integer", name: found };
 };
-// A type the compiler defines under a name: the integer types, String and Bytes.
+// A type the compiler defines under a name: the integer types and String, and in core Block and Region.
 export const builtinType = (name: string, inCore = false): IntegerType | PrimitiveType | undefined =>
-  name === "String" || name === "Bytes" || (inCore && (name === "Block" || name === "Region")) ? { kind: "primitive", name } : integerType(name);
+  name === "String" || (inCore && (name === "Block" || name === "Region")) ? { kind: "primitive", name } : integerType(name);
 export const typeName = (type: Type): string => {
   switch (type.kind) {
     case "integer": case "primitive": case "parameter": { return type.name; }

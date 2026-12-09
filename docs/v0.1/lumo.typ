@@ -68,7 +68,7 @@
 
   `String`은 길이를 갖지 않는다. 무엇을 세는지 정해야 길이가 정해지기 때문이다: 첫가끝 자모 `"한"`은 사람이 보기에 한 글자, scalar 세 개, UTF-8 9바이트다. `String`은 정수 위치도 갖지 않는다. 위치는 `String` 조각으로 나타낸다: 찾기와 나누기는 조각을 돌려주고, 파서의 커서는 남은 문자열이다. 조각은 버퍼를 공유하므로 할당하지 않는다. UTF-8, UTF-16 바이트는 변환으로만 만난다. 바이트로 바꾸는 변환은 표현과 상관없이 할당자를 요구하고, 바이트에서 `String`으로 바꾸는 변환은 유효하지 않은 입력을 거부한다.
 
-/ Bytes: `Bytes`는 built-in 타입이다. 담는 것은 바이트의 나열이고, Unicode 조건이 없는 `String`이다: `String`은 UTF-8 조건이 붙은 `Bytes`다. 불변 값이고, 자르면 버퍼를 공유하므로 할당하지 않는다. 쓸 수 있는 버퍼와 빌린 조각을 따로 두지 않는다: 바꿀 수 있는지는 타입이 아니라 `mut`이 정한다(#raw("fn fill(mut self: Self, mut into: Bytes, min: usize): Filled")). 참조가 하나뿐인 `Bytes`는 제자리에서 바뀌고, 공유된 `Bytes`는 바뀔 때 복사된다.
+/ Bytes: `Bytes`는 core의 타입이다. 담는 것은 바이트의 나열이고, Unicode 조건이 없는 `String`이다: `String`은 UTF-8 조건이 붙은 `Bytes`다. 불변 값이고, 자르면 버퍼를 공유하므로 할당하지 않는다. 쓸 수 있는 버퍼와 빌린 조각을 따로 두지 않는다: 바꿀 수 있는지는 타입이 아니라 `mut`이 정한다(#raw("fn fill(mut self: Self, mut into: Bytes, min: usize): Filled")). 참조가 하나뿐인 `Bytes`는 제자리에서 바뀌고, 공유된 `Bytes`는 바뀔 때 복사된다.
 
   `Bytes`는 core가 pure Lumo로 정의한다: #raw("struct Bytes { priv region: Region, priv start: usize, priv len: usize }"). 값은 `Region`의 `[start, start + len)` 구간이다. 미정: 타겟이 `Bytes`와 그 타입 impl을 자기 표현으로 바꾸는 것(JS의 `Uint8Array`).
 

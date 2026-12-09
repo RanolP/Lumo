@@ -85,7 +85,7 @@ const pointerSlots = (source: Extract<Type, { readonly kind: "handler" | "bundle
 };
 
 // The built-in types besides integers, with their C type and witness.
-const opaqueTypes = new Map<string, readonly [string, string]>([["String", ["LumoString *", "string"]], ["Bytes", ["LumoString *", "string"]], ["Block", ["LumoBlock", "block"]], ["Region", ["LumoRegion *", "region"]], ["!", ["LumoUnit", "unit"]]]);
+const opaqueTypes = new Map<string, readonly [string, string]>([["String", ["LumoString *", "string"]], ["Block", ["LumoBlock", "block"]], ["Region", ["LumoRegion *", "region"]], ["!", ["LumoUnit", "unit"]]]);
 const lowerName = (source: Extract<Type, { readonly kind: "name" }>, types: Readonly<CTypes>): CType => {
   const native = nativeIntegers.get(source.name);
   if (native !== undefined) {
