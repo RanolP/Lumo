@@ -1,8 +1,8 @@
-import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Statement } from "#src/lumo/typing/elaborated.ts";
+import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
-import { PatternElaborator, missingPattern, namedFields } from "#src/lumo/typing/exhaustiveness.ts";
+import { PatternElaborator, fieldAccess, isStruct, missingPattern, namedFields } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, substitute, typeName, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import type { Cases } from "#src/syntax.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
@@ -38,8 +38,10 @@ const enumOf = (receiver: SourceExpression, environment: Scope): EnumDefinition 
   if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined && environment.typeParameter(receiver.name) === undefined ? environment.enums.get(receiver.name) : undefined; }
   return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name)?.enums.get(receiver.member) : undefined;
 };
+// `Color.red`, or a struct an imported module declares, `util.Point { … }`, which is `util.Point.Point { … }`.
 const variantFor = (source: Dotted, context: Context): { readonly definition: EnumDefinition; readonly variant: VariantDefinition } => {
-  const definition = enumOf(source.receiver, context.environment);
+  const named = enumOf({ kind: "dottedAccess", receiver: source.receiver, member: source.member, loc: source.loc }, context.environment);
+  const definition = enumOf(source.receiver, context.environment) ?? (isStruct(named) ? named : undefined);
   if (definition === undefined) { return fail(source.loc, "type-associated functions are not yet specified"); }
   const variant = definition.variants.find((candidate) => candidate.name === source.member);
   if (variant === undefined) { return fail(source.loc, `unknown variant ${definition.name}.${source.member}; type-associated functions are not yet specified`); }
@@ -131,14 +133,7 @@ const Elaborator = class {
     return { ...this.node(source.loc, { kind: "tuple", elements: fields.map((field) => field.slotType) }), kind: "tuple", fields };
   }
   private position(source: Extract<SourceExpression, { readonly kind: "position" }>, context: Context): Expression {
-    const subject = this.expression(source.receiver, context);
-    const type = this.inference.resolve(subject.type);
-    if (type.kind !== "tuple") { return fail(source.loc, "positional access requires a tuple"); }
-    const element = type.elements.at(source.index);
-    if (element === undefined) { return fail(source.loc, `tuple position ${source.index} out of range for arity ${type.elements.length}`); }
-    const binding: Binding = { kind: "pattern", name: "element", type: element, loc: source.loc };
-    const pattern: Pattern = { kind: "tuple", loc: source.loc, type, fields: type.elements.map((field, index) => index === source.index ? { kind: "binding", type: field, binding, loc: source.loc } : { kind: "wildcard", type: field, loc: source.loc }) };
-    return { ...this.node(source.loc, element), kind: "match", subject, arms: [{ loc: source.loc, pattern, body: { ...this.node(source.loc, element), kind: "reference", binding }, slotMode: "computation" }] };
+    return fieldAccess(this.expression(source.receiver, context), source.index, { loc: source.loc, inference: this.inference });
   }
   private leaf(source: Extract<SourceExpression, { readonly kind: "real" | "string" | "integer" | "unit" | "identifier" }>, context: Context): Expression {
     switch (source.kind) {
@@ -158,6 +153,7 @@ const Elaborator = class {
   private reference(source: Extract<SourceExpression, { readonly kind: "identifier" }>, context: Context): Expression {
     const binding = context.environment.local(source.name);
     if (binding === undefined && context.environment.imported(source.name) !== undefined) { return fail(source.loc, `module ${source.name} is not a value; name one of its functions, such as ${source.name}.f`); }
+    if (binding === undefined && isStruct(enumOf(source, context.environment))) { return this.construction({ kind: "dottedAccess", receiver: source, member: source.name, loc: source.loc }, context); }
     if (binding === undefined) { return fail(source.loc, `unknown name ${source.name}`); }
     return { ...this.node(source.loc, binding.type), kind: "reference", binding };
   }
@@ -221,7 +217,9 @@ const Elaborator = class {
   // `util.f` and `util.f(x)` name a function of an imported module; any other dotted form constructs an enum variant.
   private dotted(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
     const module = source.receiver.kind === "identifier" ? context.environment.imported(source.receiver.name) : undefined;
-    if (module === undefined) { return this.construction(source, context, expected); }
+    // `p.x` reads a field of a value; `Color.red` names a variant.
+    if (module === undefined && source.kind === "dottedAccess" && enumOf(source.receiver, context.environment) === undefined) { return fieldAccess(this.expression(source.receiver, context), source.member, { loc: source.loc, inference: this.inference }); }
+    if (module === undefined || isStruct(module.enums.get(source.member))) { return this.construction(source, context, expected); }
     const binding = module.functions.get(source.member);
     if (binding === undefined) { return fail(source.loc, module.enums.has(source.member) ? `${source.member} is a type; name one of its variants` : `unknown function ${source.member} in the imported module`); }
     const callee: Expression = { ...this.node(source.loc, binding.type), kind: "reference", binding };
@@ -245,6 +243,8 @@ const Elaborator = class {
     return call.kind === "call" ? { ...call, typeArguments: capability.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter) } : call;
   }
   private call(source: Extract<SourceExpression, { readonly kind: "call" }>, context: Context, expected: Type | undefined): Expression {
+    const { callee } = source;
+    if (callee.kind === "identifier" && isStruct(enumOf(callee, context.environment))) { return this.construction({ kind: "dottedCall", receiver: callee, member: callee.name, arguments: source.arguments, loc: source.loc }, context, expected); }
     return this.apply(this.expression(source.callee, context), source.arguments, { loc: source.loc, context, expected });
   }
   private apply(callee: Expression, sourceArguments: readonly SourceExpression[], { loc, context, expected }: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
@@ -258,7 +258,7 @@ const Elaborator = class {
     this.effectRequirements.push({ required: instantiated.effects, allowed: context.effects, environment: context.environment, loc: source.loc, instances });
     return { ...this.node(source.loc, this.inference.resolve(instantiated.result)), kind: "call", callee, arguments: args, typeArguments: signature.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter), instances };
   }
-  private construction(source: Dotted, context: Context, expected: Type | undefined): Expression {
+  private construction(source: Dotted, context: Context, expected?: Type): Expression {
     const { definition, variant } = variantFor(source, context);
     const replacements = this.inference.instantiate(definition.typeParameters, source.loc);
     const type: Type = { kind: "enum", definition, arguments: definition.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter) };

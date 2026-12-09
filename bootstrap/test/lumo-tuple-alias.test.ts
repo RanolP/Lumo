@@ -18,8 +18,8 @@ await test("tuple positions reject indices outside their arity", () => {
   rejects("fn run(): i32 = (1,).1", /tuple position 1 out of range for arity 1/u);
 });
 await test("let rejects variant patterns including variants nested in tuples", () => {
-  rejects("enum E { .v } fn run() = { let E.v = E.v; }", /variant pattern is not allowed in let/u);
-  rejects("enum E { .v } fn run() = { let (E.v,) = (E.v,); }", /variant pattern is not allowed in let/u);
+  rejects("enum E { .v, .w } fn run() = { let E.v = E.v; }", /variant pattern of an enum with more than one variant is not allowed in let/u);
+  rejects("enum E { .v, .w } fn run() = { let (E.v,) = (E.v,); }", /variant pattern of an enum with more than one variant is not allowed in let/u);
 });
 await test("directly recursive aliases are rejected even when unused", () => {
   rejects("type Loop = (i32, Loop)", /recursive type alias Loop/u);

@@ -27,6 +27,8 @@ export const PatternParser = class {
     const first = this.cursor.identifier();
     const path = [first.text];
     while (this.cursor.eat(".")) { path.push(this.cursor.identifier().text); }
+    // `Point { x, .. }` and `Meters(m)` match a struct, as `Point.Point { x, .. }` does.
+    if (path.length === 1 && (this.cursor.at("(") || this.cursor.at("{"))) { path.push(first.text); }
     if (path.length === 1) { return { kind: "variablePattern", name: first.text, loc }; }
     return { kind: "variantPattern", path, fields: this.fields(loc), loc };
   }

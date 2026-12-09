@@ -15,8 +15,8 @@ export const DeclarationParser = class {
   public declaration(): Declaration {
     const attributes = this.attributes();
     if (attributes.length > 0) { return this.cursor.at("cap") ? this.cap(attributes) : this.cursor.fail("only a cap or its operations take attributes"); }
-    const parsers: Readonly<Record<"type" | "fn" | "enum" | "cap" | "impl" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), cap: () => this.cap([]), impl: () => this.impl(), import: () => this.import() };
-    const keyword = (["type", "fn", "enum", "cap", "impl", "import"] as const).find((candidate) => this.cursor.at(candidate));
+    const parsers: Readonly<Record<"type" | "fn" | "enum" | "struct" | "cap" | "impl" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), struct: () => this.struct(), cap: () => this.cap([]), impl: () => this.impl(), import: () => this.import() };
+    const keyword = (["type", "fn", "enum", "struct", "cap", "impl", "import"] as const).find((candidate) => this.cursor.at(candidate));
     return keyword === undefined ? this.cursor.fail("expected a declaration") : parsers[keyword]();
   }
 
@@ -71,6 +71,15 @@ export const DeclarationParser = class {
       return { name: variant, fields: this.variantFields(start), discriminant: this.discriminant(), loc: start };
     });
     return { kind: "enumDeclaration", name, typeParameters, variants, loc };
+  }
+
+  // `struct Point { x: i64 }`, `struct Meters(i64)` and `struct Unit` are enums with one variant named as the type.
+  private struct(): Declaration {
+    const { loc } = this.cursor.expect("struct");
+    const name = this.cursor.identifier().text;
+    const typeParameters = this.types.typeParameters();
+    const fields = this.variantFields(this.cursor.loc());
+    return { kind: "enumDeclaration", name, typeParameters, variants: [{ name, fields, discriminant: undefined, loc }], loc };
   }
 
   // `#[a.b] #[c]`: the attributes before a declaration or an operation.

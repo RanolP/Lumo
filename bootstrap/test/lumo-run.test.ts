@@ -66,6 +66,12 @@ await test("Lumo: subtraction groups left with addition, runs for every integer 
   await assert.rejects(runMain("fn main(): i8 = 0i8 - 127i8 - 2i8", "signed-underflow"), /lumo: integer overflow/u);
 });
 
+await test("Lumo: examples/struct.lumo builds structs, reads fields by name and position, and takes them apart with let and match", async () => {
+  const source = await readFile(new URL("../examples/struct.lumo", import.meta.url), "utf8");
+  const expected = 37;
+  assert.equal(await runMain(source, "struct"), expected);
+});
+
 await test("Lumo: boxing a global adding function captures its runtime requirements", async () => {
   const source = await readFile(new URL("../examples/captured-add.lumo", import.meta.url), "utf8");
   const global = `fn add1(x: i32): i32 = x + 1 ${source.replace("fn (x: i32): i32 = x + 1", "add1")}`;

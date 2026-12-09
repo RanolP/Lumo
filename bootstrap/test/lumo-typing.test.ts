@@ -68,6 +68,15 @@ await test("an effectful call requires its enclosing effect", () => {
   rejects("enum Log {} fn log{Log}() = () fn run() = log()", /requires unnamed effect \{Log\}/u);
   check("enum Log {} fn log{Log}() = () fn run{Log}() = log()");
 });
+await test("field access needs a one-variant enum and a field of its form", () => {
+  check("struct P { x: i32 } struct M(i32) enum E { .v { a: i32 } } fn run(p: P, m: M, e: E): (i32, i32, i32) = (p.x, m.0, e.a)");
+  rejects("enum S { .a { w: i32 }, .b { w: i32 } } fn run(s: S): i32 = s.w", /field w requires a tuple or a one-variant enum, got S; use match/u);
+  rejects("struct P { x: i32 } fn run(p: P): i32 = p.z", /P has no field z/u);
+  rejects("struct P { x: i32 } fn run(p: P): i32 = p.0", /P has no position 0/u);
+  rejects("struct M(i32) fn run(m: M): i32 = m.x", /M has no field x/u);
+  rejects("struct U fn run(): U = U()", /written without \(\) or \{\}/u);
+  rejects("struct P {}", /written without \(\) or \{\}/u);
+});
 await test("UFCS reports its deferred declaration rule", () => {
   rejects("fn run(a: u8, b: u8) = a.f(b)", /type-associated functions are not yet specified/u);
 });

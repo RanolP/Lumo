@@ -42,6 +42,15 @@ await test("import errors name the module they are in", () => {
   assert.throws(() => toLtir("import demo.util\nfn main(): i32 = 1\n", "lumo", { core }), /unknown module demo\.util/u);
 });
 
+await test("an imported module's structs are built, read and matched without naming their variant", async () => {
+  const structs = { name: "demo.shapes", source: "struct Point { x: i32, y: i32 }\nstruct Meters(i32)\nstruct Unit\n" };
+  const source = "import demo.shapes\nfn main(): i32 = { let p = shapes.Point { x: 30, y: 2 }; let shapes.Point { y, .. } = p; let shapes.Meters(m) = shapes.Meters(8); match shapes.Unit { shapes.Unit => p.x + y + m + shapes.Meters(2).0 } }\n";
+  const program = linkLumo([{ name: "demo", source }, structs, coreModule], "demo");
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  const expected = 42;
+  assert.equal(module?.main(() => ({})), expected);
+});
+
 await test("a core submodule sees core's prelude, performs core's implicit caps, and keeps only what the program reaches", async () => {
   const io = { name: "core.io", source: "import core\nenum Flag { .on, .off }\nfn flag(b: Bool): Flag = match b { Bool.true => Flag.on, Bool.false => Flag.off }\nfn order(a: i32, b: i32): Ordering = core.Compare.compare(a, b)\nfn unused(): i32 = 7\n" };
   const program = linkLumo([{ name: "demo", source: "import core.io\nfn main(): i32 = match (io.flag(Bool.true), io.order(1, 2)) { (io.Flag.on, Ordering.less) => 42, _ => 0 }\n" }, io, coreModule], "demo");

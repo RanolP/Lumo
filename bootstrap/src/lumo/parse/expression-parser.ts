@@ -3,6 +3,7 @@ import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { PatternParser } from "#src/lumo/parse/pattern-parser.ts";
 import type { StringLiteral } from "#src/lumo/lex/strings.ts";
+import type { Token } from "#src/lumo/lex/tokens.ts";
 import { TypeParser } from "#src/lumo/parse/type-parser.ts";
 import { createCursor } from "#src/lumo/parse/cursor.ts";
 
@@ -42,7 +43,7 @@ export const ExpressionParser = class {
   }
 
   private postfix(allowRecordConstruction: boolean): Expression {
-    let expression = this.primary();
+    let expression = this.primary(allowRecordConstruction);
     for (;;) {
       if (this.cursor.eat("(")) {
         expression = { kind: "call", callee: expression, arguments: this.cursor.list(")", () => this.expression()), loc: expression.loc };
@@ -61,24 +62,34 @@ export const ExpressionParser = class {
     const { loc } = receiver;
     const member = this.cursor.identifier().text;
     if (this.cursor.eat("(")) { return { kind: "dottedCall", receiver, member, arguments: this.cursor.list(")", () => this.expression()), loc }; }
-    if (allowRecordConstruction && this.cursor.eat("{")) {
-      if (this.cursor.at("}")) { return this.cursor.fail("a variant without fields is written without () or {}"); }
-      const fields = this.cursor.list("}", () => {
-        const name = this.cursor.identifier();
-        this.cursor.expect(":");
-        return { name: name.text, value: this.expression(), loc: name.loc };
-      });
-      return { kind: "recordConstruction", receiver, member, fields, loc };
-    }
+    if (allowRecordConstruction && this.cursor.at("{")) { return this.record(receiver, member); }
     return { kind: "dottedAccess", receiver, member, loc };
   }
 
-  private primary(): Expression {
+  private record(receiver: Expression, member: string): Expression {
+    this.cursor.expect("{");
+    if (this.cursor.at("}")) { return this.cursor.fail("a variant without fields is written without () or {}"); }
+    const fields = this.cursor.list("}", () => {
+      const name = this.cursor.identifier();
+      this.cursor.expect(":");
+      return { name: name.text, value: this.expression(), loc: name.loc };
+    });
+    return { kind: "recordConstruction", receiver, member, fields, loc: receiver.loc };
+  }
+
+  private primary(allowRecordConstruction: boolean): Expression {
     const token = this.cursor.peek();
     if (token?.kind === "integer" || token?.kind === "real") { this.cursor.take(); return token; }
     if (token?.kind === "string") { return this.string(token); }
-    if (token?.kind === "identifier") { this.cursor.take(); return { kind: "identifier", name: token.text, loc: token.loc }; }
+    if (token?.kind === "identifier") { return this.identifier(token, allowRecordConstruction); }
     return this.compound();
+  }
+
+  // `Point { x: 1 }` builds a struct, which is `Point.Point { x: 1 }`.
+  private identifier(token: Extract<Token, { readonly kind: "identifier" }>, allowRecordConstruction: boolean): Expression {
+    this.cursor.take();
+    const identifier: Expression = { kind: "identifier", name: token.text, loc: token.loc };
+    return allowRecordConstruction && this.cursor.at("{") ? this.record(identifier, token.text) : identifier;
   }
 
   private compound(): Expression {

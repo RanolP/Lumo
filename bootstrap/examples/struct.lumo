@@ -1,0 +1,14 @@
+// A struct is an enum with one variant named as the type: fields read by name or position, and lets take its patterns apart.
+struct Point { x: i32, y: i32 }
+struct Meters(i32)
+struct Origin
+struct Shift { by: box fn(i32) -> i32 }
+
+fn at(o: Origin): Point = match o { Origin => Point { y: 2, x: 30 } }
+fn main(): i32 = {
+  let p = at(Origin);
+  let Point { x, .. } = p;
+  let Meters(m) = Meters(5);
+  let s = Shift { by: fn(v: i32): i32 = v + 5 };
+  (s.by)(x) + p.y + Meters(m).0 - 5
+}
