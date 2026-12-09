@@ -67,13 +67,16 @@ struct LumoWitness {
 extern const LumoWitness lumo_w_i8, lumo_w_i16, lumo_w_i32, lumo_w_i64;
 extern const LumoWitness lumo_w_u8, lumo_w_u16, lumo_w_u32, lumo_w_u64;
 extern const LumoWitness lumo_w_usize, lumo_w_isize, lumo_w_tag, lumo_w_pointer;
-extern const LumoWitness lumo_w_string, lumo_w_unit, lumo_w_block;
+extern const LumoWitness lumo_w_string, lumo_w_unit, lumo_w_block, lumo_w_region;
 
 typedef struct { unsigned char unused; } LumoUnit;
 /* A String's UTF-8 bytes, which may hold NUL, so the length counts them. A String made at run time keeps its bytes
    right after this struct in the same Block (tail allocation), and `bytes` points there; a static String's `bytes`
    points to a C string literal. */
 typedef struct { LumoHeader header; size_t length; const char *bytes; } LumoString;
+/* A Region's bytes, `capacity` of them, follow this struct in the same Block; those before `claimed` are written and
+   never rewritten. The empty Region is a static cell of capacity 0. */
+typedef struct { LumoHeader header; size_t capacity; size_t claimed; } LumoRegion;
 typedef struct LumoMu LumoMu;
 typedef struct {
   LumoHeader header;

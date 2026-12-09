@@ -1,0 +1,21 @@
+// The Region operations the platform implements. A Region is a cell that owns one Block from its allocator and goes back
+// to that allocator's Owner when its last reference goes. It never rewrites a byte it has written: it remembers the end
+// written so far, its claimed end, and only the bytes after it can be newly written. Until a Region can capture its
+// Alloc, Regions are made only from the allocator the runtime gives the entry.
+#[builtins.implicit]
+cap Memory {
+  // A static Region of capacity 0, which allocates nothing.
+  fn empty(): Region,
+  // A fresh Region with nothing claimed and room for at least capacity bytes.
+  fn region{Alloc, AllocError}(capacity: usize): Region,
+  // The byte at index at, which must be below the claimed end.
+  fn load(r: Region, at: usize): u8,
+  // Lets the caller alone write the extra bytes after [start, start + len). When start + len is the claimed end and the
+  // capacity has room, it moves the claimed end in place; otherwise it copies [start, start + len) into a new Region at
+  // least twice the size it needs and sets start to 0.
+  fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize),
+  // Writes value at index at, a byte the caller got from claim.
+  fn store(mut r: Region, at: usize, value: u8),
+  // Writes the n bytes of from at from_at to the bytes at at, which the caller got from claim.
+  fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize),
+}

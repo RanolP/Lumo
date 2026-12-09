@@ -52,6 +52,17 @@ await test("core's Alloc is an Owner that allocates, and concat requires it with
   assert.equal(await run("import core\nfn main(): String = core.concat(\"a\", \"b\")\n"), "ab");
 });
 
+await test("core's Memory makes Regions, which only core names, and returns each mut parameter after its result", () => {
+  const first = "fn first(): u8 = { let r = Memory.region(1); let start: usize = 0; Memory.claim(mut r, mut start, 0, 1); Memory.store(mut r, 0, 7); Memory.load(r, 0) }\n";
+  const printed = print(toLtir("import core\nfn main(): u8 = core.first()\n", "lumo", { moduleName: "demo", core: `${core}${first}` }));
+  const operations = ["`empty`: fn () -> return Region", "`region`: fn {Alloc, Owner, AllocError} (usize) -> return Region", "`load`: fn (Region, usize) -> return u8",
+    "`claim`: fn {Alloc, Owner, AllocError} (Region, usize, usize, usize) -> return ((), Region, usize)", "`store`: fn (Region, usize, u8) -> return ((), Region)",
+    "`copy`: fn (Region, usize, Region, usize, usize) -> return ((), Region)"];
+  assert.ok(printed.includes(`cap Memory { ${operations.join(", ")} }\n`));
+  assert.match(printed, /^fn main \{Memory, Alloc, Owner, AllocError\} /mu);
+  assert.throws(() => lower("fn f(r: Region): i32 = 1\nfn main(): i32 = 1\n"), /unknown type Region/u);
+});
+
 await test("core performs Compare, which the runtime gives each integer type as Ordering", async () => {
   const comparing = `${core}fn cmp64(left: i64, right: i64): Ordering = Compare.compare(left, right)\nfn cmp8(left: u8, right: u8): Ordering = Compare.compare(left, right)\n`;
   const ordering = async (call: string): Promise<unknown> => {

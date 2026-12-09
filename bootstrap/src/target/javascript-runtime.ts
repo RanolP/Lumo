@@ -5,6 +5,7 @@ import type { PointerWidth } from "#src/types/integers.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { integerRuntime } from "#runtime/io.ts";
+import { memoryRuntime } from "#runtime/memory.ts";
 
 // How emitted JavaScript represents LTIR's runtime structures: pattern tests on values, and the catch that ends a with on its own abort.
 
@@ -97,8 +98,8 @@ export const integerEntry = (program: TypedProgram, emitted: string, { entry, po
   const instances = main?.effects.flatMap((effect) => ([["Add", "+"], ["Sub", "-"]] as const).flatMap(([capability, operator]) => integerKey(effect, capability, pointerWidth).map(([key, minimum, maximum]) => [key, minimum, maximum, operator] as const))) ?? [];
   const compared = main?.effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]) ?? [];
   const texts = main?.effects.flatMap((effect) => stringKey(effect, "Text")) ?? [];
-  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", ...texts, ...compared.map(([key]) => key), ...instances.map(([key]) => key)]);
+  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", "Memory", ...texts, ...compared.map(([key]) => key), ...instances.map(([key]) => key)]);
   if (main === undefined || !main.effects.some((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)))) { return ""; }
   const named = main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `runtime[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()");
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); return ${emitted}(() => ({ ...capabilities(), ...runtime }), ${[...named, "...args"].join(", ")}); };`;
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const Memory = (${memoryRuntime.toString()})(); return ${emitted}(() => ({ ...capabilities(), ...runtime, Memory }), ${[...named, "...args"].join(", ")}); };`;
 };

@@ -75,6 +75,7 @@ const LumoWitness lumo_w_tag = {sizeof(int), _Alignof(int), lumo_plain_dup, lumo
 const LumoWitness lumo_w_pointer = {sizeof(void *), _Alignof(void *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
 const LumoWitness lumo_w_block = {sizeof(LumoBlock), _Alignof(LumoBlock), lumo_plain_dup, lumo_plain_drop, 0, NULL, false};
 const LumoWitness lumo_w_string = {sizeof(LumoString *), _Alignof(LumoString *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
+const LumoWitness lumo_w_region = {sizeof(LumoRegion *), _Alignof(LumoRegion *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
 
 static bool active(const LumoWitness *w, const LumoField *field, const void *value) {
   if (!w->sum) { return true; }

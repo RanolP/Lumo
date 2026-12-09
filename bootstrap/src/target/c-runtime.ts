@@ -2,6 +2,7 @@ import type { CProgram, CapabilityInfo, FunctionInfo, OperationInfo, Writer } fr
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
 import type { CType } from "#src/target/c-types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
+import { memoryCapabilities } from "#src/target/c-memory.ts";
 import { runtimeProvided } from "#src/interface.ts";
 import { shapeOf } from "#src/target/c-block.ts";
 import { textCapabilities } from "#src/target/c-text.ts";
@@ -49,7 +50,7 @@ const externCapabilities = (program: Readonly<CProgram>): readonly (readonly [st
 };
 
 export const runtimeCapabilities = (program: Readonly<CProgram>): Readonly<ReadonlyMap<string, string>> => {
-  const values = new Map([...integerCapabilities(program), ...textCapabilities(program)]);
+  const values = new Map([...integerCapabilities(program), ...textCapabilities(program), ...memoryCapabilities(program)]);
   for (const [name, capability] of [...program.capabilities].filter(([capabilityName]: readonly [string, unknown]) => capabilityName === "Console" || capabilityName === "Loop")) {
     const slots = [...capability.operations].map(([tag, operation]: readonly [string, OperationInfo]) => {
       const shape = shapeOf(operation.type);

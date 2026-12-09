@@ -23,7 +23,7 @@ const nativeIntegers = new Map([
   ["i8", "int8_t"], ["i16", "int16_t"], ["i32", "int32_t"], ["i64", "int64_t"],
   ["usize", "size_t"], ["isize", "ptrdiff_t"],
 ]);
-const primitive = (source: Type, native: string, witness: string): CType => ({ source, key: keyOf(source), kind: witness === "pointer" || witness === "string" ? "pointer" : "plain", native, witness: `&lumo_w_${witness}`, fields: [] });
+const primitive = (source: Type, native: string, witness: string): CType => ({ source, key: keyOf(source), kind: ["pointer", "string", "region"].includes(witness) ? "pointer" : "plain", native, witness: `&lumo_w_${witness}`, fields: [] });
 
 const witnessStorage = (type: CType): string | undefined => {
   if (type.native === undefined) {return undefined;}
@@ -85,7 +85,7 @@ const pointerSlots = (source: Extract<Type, { readonly kind: "handler" | "bundle
 };
 
 // The built-in types besides integers, with their C type and witness.
-const opaqueTypes = new Map<string, readonly [string, string]>([["String", ["LumoString *", "string"]], ["Bytes", ["LumoString *", "string"]], ["Block", ["LumoBlock", "block"]], ["!", ["LumoUnit", "unit"]]]);
+const opaqueTypes = new Map<string, readonly [string, string]>([["String", ["LumoString *", "string"]], ["Bytes", ["LumoString *", "string"]], ["Block", ["LumoBlock", "block"]], ["Region", ["LumoRegion *", "region"]], ["!", ["LumoUnit", "unit"]]]);
 const lowerName = (source: Extract<Type, { readonly kind: "name" }>, types: Readonly<CTypes>): CType => {
   const native = nativeIntegers.get(source.name);
   if (native !== undefined) {
