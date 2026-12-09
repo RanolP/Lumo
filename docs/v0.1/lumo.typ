@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation)뿐이다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
@@ -195,6 +195,12 @@
 / struct: #raw("struct Name[TyParams] { field: Type, … }")는 variant가 하나이고 그 이름이 타입 이름과 같은 enum의 설탕이다: #raw("struct Point { x: i64, y: i64 }")는 #raw("enum Point { .Point { x: i64, y: i64 } }")이다. 이름 없는 필드와 필드 없는 꼴도 같다: #raw("struct Meters(i64)")는 #raw("enum Meters { .Meters(i64) }"), #raw("struct Unit")은 #raw("enum Unit { .Unit }")이다. 필드 없는 struct에 `()`나 `{}`를 붙이면 오류다.
 
   만들 때와 패턴에서는 variant 이름을 생략한다: `Point { x: 1, y: 2 }`, `Meters(5)`, `Unit`, #raw("let Point { x, .. } = p;"), #raw("let Meters(m) = d;"). variant가 하나뿐이므로 이 패턴은 실패하지 않고 `let`에 쓸 수 있다. 필드는 `p.x`, `d.0`으로 꺼낸다. 그 밖의 규칙은 enum과 같다. 재귀하면 `mu`가 되고, 타입 impl과 cap impl을 붙일 수 있다.
+
+/ priv: 필드 앞에 `priv`를 붙이면 그 필드는 선언한 모듈 밖에서 보이지 않는다: #raw("struct Bytes { priv region: Region, priv start: usize, priv len: usize }"), #raw("struct Meters(priv i64)"). enum variant의 필드에도 같다. `priv`가 없는 필드는 공개다. 같은 패키지의 하위 모듈도 다른 모듈이다: `core.io`는 `core`의 `priv` 필드를 볼 수 없다.
+
+  모듈 밖에서는 `priv` 필드에 닿는 것이 모두 오류다. 필드 접근 `a.w`와 `a.0`, place `m.w`(대입과 `mut` 인자), 그 필드를 적은 패턴이 그렇다. `..`로 건너뛰는 것은 된다: #raw("let Point { x, .. } = p;")는 `y`가 `priv`여도 된다. 위치 필드 패턴은 모든 위치를 적으므로 `priv` 위치 필드가 있으면 `_`로도 쓸 수 없다. 값을 만들려면 모든 필드를 적어야 하므로, `priv` 필드가 하나라도 있는 variant는 모듈 밖에서 만들 수 없다. 그런 값은 선언한 모듈의 함수로 만든다: #raw("impl Meters { fn new(m: i64): Self = Meters(m) }").
+
+  타입 impl과 cap impl의 fn은 그 블록을 쓴 모듈의 것이다. 선언한 모듈의 타입 impl은 `priv` 필드를 보고, 다른 모듈의 ext impl과 cap impl은 보지 못한다. 미정: 함수, 타입, cap의 가시성.
 
   재귀 enum은 LMIR `mu` 타입으로 lowering한다: #raw("enum List[T] { .nil, .cons(T, List[T]) }")는 `mu l. nil | cons(T, l)` 꼴이다. lowering은 variant를 만드는 자리에 `roll`을, `match` 대상에 `unroll`을 넣는다. Lumo 소스는 `roll`과 `unroll`을 적지 않는다. 서로 재귀하는 enum은 `mu`를 중첩한다.
 
