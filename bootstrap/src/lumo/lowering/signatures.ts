@@ -47,7 +47,8 @@ export const lowerType = (source: LumoType, loc: Loc, options: { readonly captur
   const { captures = [], enums } = options;
   const functionType = (signature: FunctionType, boxed = false): Type => {
     if (signature.effects.length > 0) { return fail(loc, "effect lowering is not yet supported"); }
-    const body: Type = { kind: "function", loc, aborts: false, effects: boxed ? [] : runtimeEffects(loc), parameters: signature.parameters.map((type) => lowerType(type, loc, { enums })), result: { kind: "return", loc, value: lowerType(signature.result, loc, { enums }) } };
+    // An fn parameter's captures are those of the box it returns.
+    const body: Type = { kind: "function", loc, aborts: false, effects: boxed ? [] : runtimeEffects(loc), parameters: signature.parameters.map((type) => lowerType(type, loc, { enums })), result: { kind: "return", loc, value: lowerType(signature.result, loc, { enums, ...boxed ? {} : { captures } }) } };
     return signature.typeParameters.length === 0 ? body : { kind: "forall", loc, parameters: signature.typeParameters, body };
   };
   const cases: Cases<LumoType, Type> = {

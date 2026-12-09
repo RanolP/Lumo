@@ -1,11 +1,29 @@
-import type { Binding, ElaboratedFunction, Expression, Pattern } from "#src/lumo/typing/elaborated.ts";
-import type { EnumDefinition, Type } from "#src/lumo/typing/types.ts";
+import type { Argument, Binding, ElaboratedFunction, Expression, Pattern } from "#src/lumo/typing/elaborated.ts";
+import type { EnumDefinition, FunctionType, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
+import { modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Cases } from "#src/syntax.ts";
 import { dispatch } from "#src/syntax.ts";
-import { substitute } from "#src/lumo/typing/types.ts";
 
 type Dependencies = Readonly<ReadonlyMap<Binding, readonly Binding[]>>;
+type Bound = Readonly<ReadonlyMap<Binding, readonly string[]>>;
+interface CallValues {
+  // The call's arguments, with named functions wrapped where a fn parameter takes them.
+  readonly args: readonly Argument[];
+  // The captures each of the callee's type parameters takes, and those of each wrapping closure's parameters.
+  readonly typeCaptures: ReadonlyMap<TypeParameter, readonly string[]>;
+  readonly bound: Bound;
+}
+interface Lowering {
+  // The captures an expression holds once the given parameters hold theirs.
+  readonly captures: (expression: Expression, bound: Bound) => readonly string[];
+  readonly fresh: (name: string) => string;
+}
+
+const reference = (binding: Binding, loc: Binding["loc"]): Expression => ({ kind: "reference", loc, binding, type: binding.type, mode: modeOf(binding.type) });
+
+// The closures a call passes to its fn parameters, which take the captures those parameters give.
+const passedClosures = new WeakSet<Expression>();
 const merge = (items: readonly (readonly Binding[])[]): readonly Binding[] => [...new Set(items.flat())];
 export const patternBindings = (pattern: Pattern): readonly Binding[] => {
   switch (pattern.kind) {
@@ -32,6 +50,12 @@ export const containsBox = (type: Type, visited: Readonly<ReadonlySet<EnumDefini
     default: { return unreachable(type); }
   }
 };
+
+// A parameter holds a box when its type does or, for a fn parameter, when what it returns does; each takes a capture variable.
+export const holdsBox = (type: Type): boolean => containsBox(type) || (type.kind === "function" && containsBox(type.result));
+
+// Only a closure passed to a fn parameter may take or return a box: the parameter gives its box parameters their captures.
+export const passedToParameter = (closure: Expression): boolean => passedClosures.has(closure);
 
 export const CaptureAnalysis = class {
   private readonly functions: ReadonlyMap<Binding, ElaboratedFunction>;
@@ -107,4 +131,37 @@ export const CaptureAnalysis = class {
     };
     return dispatch(expression, cases);
   }
+};
+
+// A named function whose type holds a box has an LMIR type unlike the fn type a fn parameter gives it: it binds the caps
+// Its result captures, or takes a capture variable per box parameter. Passed to a fn parameter, it is wrapped in a closure
+// Of the parameter's type that calls it: `apply(40, adder)` passes `fn(arg) = adder(arg)`.
+export const wraps = ({ expression, slotType }: Argument): boolean => expression.kind === "reference" && expression.binding.kind === "function" && slotType.kind === "function" && expression.type.kind === "function" && expression.type.typeParameters.length === 0 && [...expression.type.parameters, expression.type.result].some((part) => containsBox(part));
+export const wrapped = (argument: Argument, fresh: Lowering["fresh"]): Expression => {
+  const { expression, slotType } = argument;
+  if (!wraps(argument) || slotType.kind !== "function") { return expression; }
+  const { loc } = expression;
+  const parameters = slotType.parameters.map((type): Binding => ({ kind: "parameter", loc, name: fresh("arg"), type }));
+  const args = parameters.map((parameter): Argument => ({ expression: reference(parameter, loc), slotType: parameter.type, slotMode: modeOf(parameter.type) }));
+  const body: Expression = { kind: "call", loc, mode: modeOf(slotType.result), type: slotType.result, callee: expression, typeArguments: [], arguments: args, instances: [] };
+  return { kind: "closure", loc, mode: modeOf(slotType), type: slotType, signature: slotType, parameters, body };
+};
+
+// A call's argument values and the captures of its type arguments. A parameter typed as a type parameter gives it the
+// Argument's captures; a type parameter only a fn parameter returns, as U in `f: fn(T) -> U`, takes the captures of what
+// The closure passed there returns. A closure passed to a fn parameter takes the captures its parameters' types give.
+export const callValues = (signature: FunctionType, sources: readonly Argument[], lowering: Lowering): CallValues => {
+  const args: readonly Argument[] = sources.map((argument) => ({ ...argument, expression: wrapped(argument, lowering.fresh) }));
+  for (const [index, argument] of args.entries()) { if (argument.expression.kind === "closure" && signature.parameters[index].kind === "function") { passedClosures.add(argument.expression); } }
+  const direct = new Map(signature.typeParameters.map((parameter) => [parameter, [...new Set(args.flatMap((argument, index) => signature.parameters[index] === parameter ? lowering.captures(argument.expression, new Map()) : []))]]));
+  const of = (type: Type): readonly string[] => type.kind === "parameter" ? direct.get(type) ?? [] : [];
+  const bound = new Map(args.flatMap((argument, index) => {
+    const slot = signature.parameters[index];
+    return argument.expression.kind === "closure" && slot.kind === "function" ? argument.expression.parameters.map((parameter, position): readonly [Binding, readonly string[]] => [parameter, of(slot.parameters[position])]) : [];
+  }));
+  const returned = (parameter: TypeParameter): readonly string[] => args.flatMap((argument, index) => {
+    const slot = signature.parameters[index];
+    return slot.kind === "function" && slot.result === parameter && argument.expression.kind === "closure" ? lowering.captures(argument.expression.body, bound) : [];
+  });
+  return { args, bound, typeCaptures: new Map(signature.typeParameters.map((parameter) => [parameter, [...new Set([...of(parameter), ...returned(parameter)])]])) };
 };

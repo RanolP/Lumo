@@ -15,11 +15,13 @@ interface TypeVariables {
   readonly captureVariables?: Readonly<ReadonlySet<string>>;
   readonly variables: Readonly<ReadonlySet<string>>;
   readonly erased: Readonly<ReadonlySet<string>>;
+  // The enclosing capability variables a thunk-local function captures, which its result's capture sets may name.
+  readonly enclosing?: readonly string[];
 }
 
 // The written effects, parameter types and result type, in the given type variables and the function's own capability variables.
 const validateSignature = (environment: Environment, shape: FunctionShape, types: TypeVariables): void => {
-  const scope = { aliases: environment.aliases, capabilities: environment.capabilities, ...types, capabilityVariables: new Set(capabilityMap(shape.effects).keys()) };
+  const scope = { aliases: environment.aliases, capabilities: environment.capabilities, ...types, capabilityVariables: new Set([...types.enclosing ?? [], ...capabilityMap(shape.effects).keys()]) };
   validateEffectSet(scope, shape.effects);
   for (const parameter of shape.parameters) {validateType({ ...scope, captureParametersOnly: true }, parameter.type);}
   validateType(scope, shape.result);
@@ -55,7 +57,7 @@ const elaborateFunction: ComputRule<"function"> = (expression) => ({ context }, 
   const own = expression.typeParameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name);
   const captures = expression.typeParameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name);
   const types = { captureVariables: new Set([...(context.captureVariables ?? []), ...captures]), variables: new Set([...context.types, ...own]), erased: new Set([...context.erased, ...own]) };
-  validateSignature(checker.environment, expression, types);
+  validateSignature(checker.environment, expression, { ...types, enclosing: context.allowFunctionAbort || context.thunkBody === expression ? [...context.capabilities.keys()] : [] });
   const elaborated = elaborateFunctionBody(expression, functionContext(expression, context, types), checker);
   return { term: { ...expression, body: elaborated.term.body, type: elaborated.term.type, evidenceKeys: elaborated.term.evidenceKeys }, demand: noDemand };
 };

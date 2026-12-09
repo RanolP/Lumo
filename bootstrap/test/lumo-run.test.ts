@@ -223,6 +223,16 @@ await test("Lumo: tuples preserve captured adding callbacks through positional a
   assert.equal(await runMain(source, "tuple-capture"), expected);
 });
 
+await test("Lumo: functions that return boxes pass to generic fn parameters by eta expansion", async () => {
+  const expected = 42;
+  const adder = "fn adder(n: i32): box fn(i32) -> i32 = fn(x: i32): i32 = x + n fn apply[T, U](x: T, f: fn(T) -> U): U = f(x)";
+  assert.equal(await runMain(`${adder} fn main(): i32 = (apply(40, adder))(2)`, "eta-apply"), expected);
+  const pass = "fn pass(g: box fn() -> i32): box fn() -> i32 = g fn apply[T, U](x: T, f: fn(T) -> U): U = f(x) fn run(b: box fn() -> i32): i32 = (apply(b, pass))()";
+  assert.equal(await runMain(`${pass} fn main(): i32 = run(fn(): i32 = 42)`, "eta-pass"), expected);
+  const map = "struct W[T] { v: T } impl[T] W[T] { fn map[U](self: Self, f: fn(T) -> U): W[U] = W { v: f(self.v) } }";
+  assert.equal(await runMain(`${adder} ${map} fn main(): i32 = { let w = W { v: 40 }; (w.map(adder).v)(2) }`, "eta-map"), expected);
+});
+
 await test("Lumo: string literals are Strings that compare by scalar value on TS", async () => {
   const source = await readFile(new URL("../examples/string-compare.lumo", import.meta.url), "utf8");
   const code = emit(toLtir(source, "lumo", { core, moduleName: "string-compare" }));

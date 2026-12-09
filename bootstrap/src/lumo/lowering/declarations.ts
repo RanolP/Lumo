@@ -2,8 +2,8 @@ import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expressio
 import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
 import { arithmeticCapabilities, enumName, enumTag, isRecursive, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { callValues, containsBox, holdsBox, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
 import { calleeEffects, functionRequirements, importedCapabilities, instantiated, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
-import { containsBox, patternBindings } from "#src/lumo/lowering/captures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
@@ -77,7 +77,8 @@ const BodyLowering = class {
     const runtime = this.functionRuntime(source, outer);
     const scope = { ...runtime.scope, captures: new Map(runtime.scope.captures) };
     const usedCaptures = new Set([...this.module.enums.map((definition) => enumName(definition)), ...scope.typeNames, ...[...outer.captures.values()].flat()]);
-    const captured = source.parameters.filter((parameter) => containsBox(parameter.type)).map((parameter) => {
+    // A closure's box parameters take the captures the fn parameter it is passed to gives them; others take a capture variable.
+    const captured = source.parameters.filter((parameter) => holdsBox(parameter.type) && !outer.captures.has(parameter)).map((parameter) => {
       const name = freshName("c", usedCaptures);
       scope.captures.set(parameter, [name]);
       return { name, kindAnnotation: "capture", loc: parameter.loc };
@@ -119,7 +120,7 @@ const BodyLowering = class {
     return expression.mode === "computation" && slot.kind === "box" ? { kind: "thunk", loc: expression.loc, body: { kind: "force", loc: expression.loc, value } } : value;
   }
   private closure(expression: Extract<Expression, { readonly kind: "closure" }>, scope: CaptureScope): Value {
-    if (expression.parameters.some((parameter) => containsBox(parameter.type)) || containsBox(expression.signature.result)) { return fail(expression.loc, "closures with box-containing parameters or results are not yet supported"); }
+    if (!passedToParameter(expression) && (expression.parameters.some((parameter) => holdsBox(parameter.type)) || containsBox(expression.signature.result))) { return fail(expression.loc, "closures with box-containing parameters or results are not yet supported"); }
     return { kind: "thunk", loc: expression.loc, body: this.function(expression, { ...scope, boxed: true }) };
   }
   private value(expression: Expression, scope: CaptureScope, insertion: ValueInsertion): Comput {
@@ -261,12 +262,10 @@ const BodyLowering = class {
     if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performTarget(binding, expression.typeArguments, { loc, runtime: scope.runtime }), tag: binding.name, arguments: args }) }); }
     const signature = expression.callee.type.kind === "box" ? expression.callee.type.type : expression.callee.type;
     if (signature.kind !== "function") { return fail(expression.loc, "call requires a function"); }
-    const typeArguments = expression.typeArguments.map((type, index) => {
-      const parameter = signature.typeParameters[index];
-      const captures = distinct(expression.arguments.flatMap((argument, argumentIndex) => signature.parameters[argumentIndex] === parameter ? this.captures(argument.expression, scope) : []));
-      return lowerType(type, expression.loc, { captures });
-    });
-    return this.value(expression.callee, scope, { next: (callee) => this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({
+    const values = callValues(signature, expression.arguments, { fresh: (name) => freshName(name, this.used), captures: (value, bound) => this.captures(value, { ...scope, captures: new Map([...scope.captures, ...bound]) }) });
+    const typeArguments = expression.typeArguments.map((type, index) => lowerType(type, expression.loc, { captures: values.typeCaptures.get(signature.typeParameters[index]) }));
+    const local = { ...scope, captures: new Map([...scope.captures, ...values.bound]) };
+    return this.value(expression.callee, scope, { next: (callee) => this.arguments(values.args, values.args.map((_arg, index) => index), { scope: local, next: (args) => ({
       kind: "call", loc: expression.loc, callee: expression.callee.type.kind === "function" && callee.kind === "name" ? callee : { kind: "force", loc: expression.callee.loc, value: callee }, typeArguments, capabilityArguments: this.callCapabilities(expression, scope), arguments: args,
     }) }) });
   }

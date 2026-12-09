@@ -1,11 +1,11 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { arithmeticCapabilities, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { containsBox, wraps } from "#src/lumo/lowering/captures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { callerEffects } from "#src/lumo/lowering/resolutions.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
-import { containsBox } from "#src/lumo/lowering/captures.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
 
@@ -57,7 +57,8 @@ const boxedSlots = (expression: Expression): readonly Argument[] => {
   if (expression.kind === "call") { return expression.arguments; }
   return expression.kind === "block" ? expression.statements.flatMap((statement) => statement.kind === "let" ? [{ slotType: statement.binding.type, slotMode: statement.slotMode, expression: statement.value }] : []) : [];
 };
-const boxedReferences = (expression: Expression, effects: Requirements): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => slot.slotType.kind === "box" && slot.expression.kind === "reference" ? effects.get(slot.expression.binding) ?? [] : []);
+// A function named in a box slot, or wrapped in a closure for a fn parameter, captures what it requires.
+const boxedReferences = (expression: Expression, effects: Requirements): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => (slot.slotType.kind === "box" || wraps(slot)) && slot.expression.kind === "reference" ? effects.get(slot.expression.binding) ?? [] : []);
 
 const ownEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
   if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, effects)]; }

@@ -23,14 +23,23 @@ const determine = (name: string, found: Type, scene: Inference): void => {
   scene.remember(name, [...new Set([...(previous?.captures ?? []), ...actual])]);
 };
 
-const inferChildren = (expected: Type, found: Type, visit: (parameter: Type, argument: Type) => void): void => {
-  if (expected.kind === "bundle" && found.kind === "bundle") {
-    for (const entry of expected.entries) {
-      const actual = found.entries.find(({ tag }) => tag === entry.tag);
-      if (actual !== undefined) {visit(entry.type, actual.type);}
-    }
-    return;
+// Two functions may list different effects, so their parameters and results are paired by position.
+const inferFunction = (expected: Extract<Type, { readonly kind: "function" }>, found: Extract<Type, { readonly kind: "function" }>, visit: (parameter: Type, argument: Type) => void): void => {
+  for (const [index, parameter] of expected.parameters.entries()) {
+    const actual = found.parameters.at(index);
+    if (actual !== undefined) {visit(parameter, actual);}
   }
+  visit(expected.result, found.result);
+};
+
+const inferBundle = (expected: Extract<Type, { readonly kind: "bundle" }>, found: Extract<Type, { readonly kind: "bundle" }>, visit: (parameter: Type, argument: Type) => void): void => {
+  for (const entry of expected.entries) {
+    const actual = found.entries.find(({ tag }) => tag === entry.tag);
+    if (actual !== undefined) {visit(entry.type, actual.type);}
+  }
+};
+
+const inferPositional = (expected: Type, found: Type, visit: (parameter: Type, argument: Type) => void): void => {
   const children: Type[] = [];
   mapChildTypes(found, (child) => {children.push(child); return child;});
   let index = 0;
@@ -42,9 +51,21 @@ const inferChildren = (expected: Type, found: Type, visit: (parameter: Type, arg
   });
 };
 
+const inferChildren = (expected: Type, found: Type, visit: (parameter: Type, argument: Type) => void): void => {
+  if (expected.kind === "function" && found.kind === "function") { inferFunction(expected, found, visit); return; }
+  if (expected.kind === "bundle" && found.kind === "bundle") { inferBundle(expected, found, visit); return; }
+  inferPositional(expected, found, visit);
+};
+
+// A computation parameter's argument is a thunk of the function it takes.
+const argumentShape = (expected: Type, argument: Type, environment: Environment): Type => {
+  const found = normalize(environment.aliases, argument);
+  return expected.kind === "function" && found.kind === "thunk" ? normalize(environment.aliases, found.computation) : found;
+};
+
 const inferPosition = (parameter: Type, argument: Type, scene: Inference & { readonly variables: readonly string[] }): void => {
   const expected = normalize(scene.environment.aliases, parameter);
-  const found = normalize(scene.environment.aliases, argument);
+  const found = argumentShape(expected, argument, scene.environment);
   const captures = [...new Set("captures" in expected ? expected.captures : undefined)];
   const name = captures.at(0);
   if (captures.length === 1 && name !== undefined && scene.variables.includes(name)) {determine(name, found, scene);}
