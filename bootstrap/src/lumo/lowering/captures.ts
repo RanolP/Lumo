@@ -56,7 +56,8 @@ export const CaptureAnalysis = class {
     const fn = expression.callee.kind === "reference" ? this.functions.get(expression.callee.binding) : undefined;
     // A handler may return any argument of the operation it handles.
     if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { return merge(expression.arguments.map((argument) => this.expression(argument.expression, scope))); }
-    if (fn === undefined) { return fail(expression.loc, "capture inference for indirect calls is not yet supported"); }
+    // An indirect call's body is unknown, so its result may hold whatever the callee or any argument holds.
+    if (fn === undefined) { return merge([this.expression(expression.callee, scope), ...expression.arguments.map((argument) => this.expression(argument.expression, scope))]); }
     const returned = new Set(this.result(fn));
     return merge(expression.arguments.flatMap((argument, index) => returned.has(fn.parameters[index]) ? [this.expression(argument.expression, scope)] : []));
   }

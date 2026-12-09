@@ -125,6 +125,12 @@ await test("Lumo: type impls and ext impls are rejected where the spec forbids t
   for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
 });
 
+await test("Lumo: a generic function returns what a callback it was passed returns", async () => {
+  const expected = 42;
+  assert.equal(await runMain("fn apply[T, U](x: T, f: fn(T) -> U): U = f(x) fn main(): i32 = apply(41, fn(x: i32): i32 = x + 1)", "indirect-apply"), expected);
+  assert.equal(await runMain("ext impl[T] Option[T] { fn map[U](self: Self, f: fn(T) -> U): Option[U] = match self { Option.some(v) => Option.some(f(v)), Option.none => Option.none } } fn main(): i32 = match Option.some(41).map(fn(x: i32): i32 = x + 1) { Option.some(v) => v, Option.none => 0 }", "indirect-map"), expected);
+});
+
 await test("Lumo: mut and let are rejected where the spec forbids them", () => {
   const cases: readonly (readonly [string, RegExp])[] = [
     ["fn f(x: i32) = { x = 1; }", /only mut and let parameters are assigned/u],
