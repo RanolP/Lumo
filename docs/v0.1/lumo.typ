@@ -68,6 +68,10 @@
 
   `String`은 길이를 갖지 않는다. 무엇을 세는지 정해야 길이가 정해지기 때문이다: 첫가끝 자모 `"한"`은 사람이 보기에 한 글자, scalar 세 개, UTF-8 9바이트다. `String`은 정수 위치도 갖지 않는다. 위치는 `String` 조각으로 나타낸다: 찾기와 나누기는 조각을 돌려주고, 파서의 커서는 남은 문자열이다. 조각은 버퍼를 공유하므로 할당하지 않는다. UTF-8, UTF-16 바이트는 변환으로만 만난다. 바이트로 바꾸는 변환은 표현과 상관없이 할당자를 요구하고, 바이트에서 `String`으로 바꾸는 변환은 유효하지 않은 입력을 거부한다.
 
+/ Bytes: `Bytes`는 built-in 타입이다. 담는 것은 바이트의 나열이고, Unicode 조건이 없는 `String`이다: `String`은 UTF-8 조건이 붙은 `Bytes`다. 불변 값이고, 자르면 버퍼를 공유하므로 할당하지 않는다. 쓸 수 있는 버퍼와 빌린 조각을 따로 두지 않는다: 바꿀 수 있는지는 타입이 아니라 `mut`이 정한다(#raw("fn fill(mut self: Self, mut into: Bytes, min: usize): Filled")). 참조가 하나뿐인 `Bytes`는 제자리에서 바뀌고, 공유된 `Bytes`는 바뀔 때 복사된다.
+
+  메모리 표현은 `String`처럼 타겟이 고른다: C는 `String`과 같은 바이트 셀, JS는 `Uint8Array`다. 미정: 타겟이 표현을 고르지 않을 때 쓰는 core의 pure Lumo 구현, 타겟이 그것을 바꾸는 단위, 그리고 `Bytes`의 연산.
+
   비교는 scalar 값의 사전순이다(UTF-8 바이트 순서와 같다). Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다.
 
   core는 scalar 단위 연산과 ASCII 연산(`to_ascii_lowercase` 등)만 둔다. Unicode 테이블이 필요한 것은 core 밖 공식 package에 둔다: 사람이 보는 글자(UAX #29)는 `x.unicode.text-segmenter`, 정규화(UAX #15)는 `x.unicode.normalizer`, 로캘을 따르는 대소문자 변환은 `x.unicode.case-mapper`. 그래서 core는 Unicode 버전에 묶이지 않는다.
@@ -102,6 +106,9 @@
   `core`도 모듈 규칙대로 하위 모듈을 가진다: `#io` 폴더는 모듈 `core.io`이고 `import core.io`로 쓴다. 하위 모듈은 `core`의 prelude를 보고, `core`처럼 implicit cap의 operation을 수행할 수 있다. 하위 모듈의 선언은 prelude에 들지 않는다.
 
   prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
+
+  `core.io`는 스트림을 값으로 다룬다. `Read`와 `Write`는 Rust처럼 스트림을 `Self`로 받고, Zig처럼 부르는 쪽이 가진 `Bytes`를 채우거나 비울 때만 부른다. OS 구현은 `std`와 플랫폼이 준다:
+  #raw("cap Read { fn fill(mut self: Self, mut into: Bytes, min: usize): Filled }"), #raw("cap Write { fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained, fn flush(mut self: Self): Option[WriteError] }"). 결과는 #raw("enum Filled { .more, .eof, .failed(ReadError) }")와 #raw("enum Drained { .wrote(usize), .failed(WriteError) }")이고, 오류는 연산마다 닫힌 enum이며 `.os(i32)`가 플랫폼의 오류 코드를 담는다.
 
   `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }")를 선언한다.
 

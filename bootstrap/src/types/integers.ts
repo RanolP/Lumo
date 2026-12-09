@@ -47,7 +47,7 @@ export const checkTargetLiteral = (value: bigint, name: string, pointerWidth: Po
 };
 
 // Block is memory an allocator gave: an address and a length the program cannot read.
-export const builtinTypeNames: ReadonlySet<string> = new Set(["String", "Block", "!", ...integerRanges.keys()]);
+export const builtinTypeNames: ReadonlySet<string> = new Set(["String", "Bytes", "Block", "!", ...integerRanges.keys()]);
 
 /**
  * The integer a tag stands for outside the program: a tag spelled with `=` and a decimal integer at its end, as in

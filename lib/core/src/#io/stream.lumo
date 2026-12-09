@@ -1,0 +1,25 @@
+// Streams as values, as Rust's Read and Write take self, that touch the caller's Bytes only on refill and drain, as Zig's
+// Reader and Writer do. Whether a Bytes may change shows in `mut`, not in its type. The OS implementations, such as File's,
+// live in std and the platform.
+
+// Why a stream could not read. os carries the platform's error code.
+enum ReadError { .reset, .timed_out, .canceled, .denied, .os(i32) }
+
+// Why a stream could not write. os carries the platform's error code.
+enum WriteError { .closed, .reset, .timed_out, .canceled, .denied, .os(i32) }
+
+// What fill did: appended at least min bytes, reached the end before it could, or failed.
+enum Filled { .more, .eof, .failed(ReadError) }
+
+// What drain did: how many bytes it wrote, or why it could not.
+enum Drained { .wrote(usize), .failed(WriteError) }
+
+// fill appends at least min bytes to into, or reports why it could not.
+cap Read { fn fill(mut self: Self, mut into: Bytes, min: usize): Filled }
+
+// drain writes from the front of buf, then data repeated splat times (Zig's logical memset), and removes what it wrote
+// from buf. flush writes what the stream itself still holds.
+cap Write {
+  fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained,
+  fn flush(mut self: Self): Option[WriteError],
+}

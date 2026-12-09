@@ -85,9 +85,9 @@ export interface VariantDefinition {
   readonly style: "unitFields" | "positionalFields" | "namedFields";
   readonly fields: readonly { readonly name: string | undefined; readonly type: Type; readonly loc: Loc }[];
 }
-// An opaque type the compiler defines. String holds a sequence of Unicode scalar values whose layout each target chooses;
-// Block is memory an allocator gave, which only core names.
-export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Block" }
+// An opaque type the compiler defines. String holds Unicode scalar values and Bytes holds bytes, each in a layout its
+// Target chooses; Block is memory an allocator gave, which only core names.
+export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Bytes" | "Block" }
 export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | PrimitiveType | { readonly kind: "unit" } | TypeParameter
   | { readonly kind: "enum"; readonly definition: EnumDefinition; readonly arguments: readonly Type[] }
   | FunctionType | { readonly kind: "box"; readonly type: FunctionType }
@@ -99,9 +99,9 @@ export const integerType = (name: string): IntegerType | undefined => {
   const found = integerNames.find((candidate) => candidate === name);
   return found === undefined ? undefined : { kind: "integer", name: found };
 };
-// A type the compiler defines under a name: the integer types and String.
+// A type the compiler defines under a name: the integer types, String and Bytes.
 export const builtinType = (name: string, inCore = false): IntegerType | PrimitiveType | undefined =>
-  name === "String" || (inCore && name === "Block") ? { kind: "primitive", name } : integerType(name);
+  name === "String" || name === "Bytes" || (inCore && name === "Block") ? { kind: "primitive", name } : integerType(name);
 export const typeName = (type: Type): string => {
   switch (type.kind) {
     case "integer": case "primitive": case "parameter": { return type.name; }
