@@ -79,7 +79,7 @@ fn first(o: Option[String]): String = match o { Option.none => stop(), Option.so
   const seven = 7;
   assert.equal(await main("i32 = core.unwrap_or_trap(Option.some(7))"), seven);
   assert.equal(await main("String = core.first(Option.some(\"a\"))"), "a");
-  await assert.rejects(main("i32 = core.unwrap_or_trap(Option.none)"), /integer overflow/u);
+  await assert.rejects(main("i32 = core.unwrap_or_trap(Option.none)"), /lumo: trap$/u);
   assert.throws(misplaced("fn stop(x: !): i32 = 1\n"), /! is written only as a result type/u);
   assert.throws(misplaced("fn stop(x: i32): ! = x\n"), /type mismatch: expected !, got i32/u);
 });

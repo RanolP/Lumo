@@ -98,6 +98,8 @@ bool lumo_block_remap(LumoBlock *block, size_t align, size_t size);
 void lumo_block_free(LumoBlock block, size_t align);
 const LumoIo *lumo_io(void);
 int lumo_runtime_finish(void);
+/* Why the next trap happens; runtime code that traps for a reason sets it first, and a trap a program performs says "trap". */
+extern const char *lumo_trap_reason;
 _Noreturn void lumo_trap(void);
 
 #endif

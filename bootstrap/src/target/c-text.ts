@@ -57,7 +57,7 @@ const allocCapability = (program: Readonly<CProgram>): string => runtimeCell(pro
   ["remap", (result: Readonly<CType>): string => `LumoBlock block = arg_0; ${optionBlock(program, result, { failed: "!lumo_block_remap(&block, arg_1, arg_2)", block: "block" })}`],
 ]));
 // The default AllocError reports running out of memory and traps.
-const allocErrorCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "AllocError", new Map([["out_of_memory", (): string => String.raw`(void)arg_0; fputs("lumo: out of memory\n", stderr); lumo_trap();`]]));
+const allocErrorCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "AllocError", new Map([["out_of_memory", (): string => String.raw`(void)arg_0; lumo_trap_reason = "out of memory"; lumo_trap();`]]));
 
 // A call of an operation of `capability` through the cell `cell`, which needs no evidence of its own.
 const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args }: { readonly cell: string; readonly args: string }): string => {

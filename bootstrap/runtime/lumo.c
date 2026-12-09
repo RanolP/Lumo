@@ -193,7 +193,8 @@ void lumo_block_free(LumoBlock block, size_t align) { (void)align; free(block.ad
 static LumoUnit print_text(LumoString *value) { fwrite(value->bytes, 1, value->length, stdout); putchar('\n'); lumo_release(value); return (LumoUnit){0}; }
 static LumoLoopStep next_step(int64_t value) { return (LumoLoopStep){value == 1, value - 1}; }
 const LumoIo *lumo_io(void) { static const LumoIo io = {{0, sizeof(LumoIo), NULL}, print_text, next_step}; return &io; }
-_Noreturn void lumo_trap(void) { fputs("lumo: integer overflow\n", stderr); exit(1); }
+const char *lumo_trap_reason = "trap";
+_Noreturn void lumo_trap(void) { fprintf(stderr, "lumo: %s\n", lumo_trap_reason); exit(1); }
 int lumo_runtime_finish(void) {
 #ifdef LUMO_CHECK
   fprintf(stderr, "lumo: %zu live objects\n", live_objects);

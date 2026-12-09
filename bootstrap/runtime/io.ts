@@ -1,6 +1,6 @@
 type Arithmetic = (capabilities: () => { readonly Trap: TrapHandler }, left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = { readonly trapping_add: Arithmetic } | { readonly trapping_sub: Arithmetic };
-interface TrapHandler { readonly trap: () => never }
+interface TrapHandler { readonly trap: (reason?: unknown) => never }
 interface TextHandler { readonly concat: (capabilities: unknown, left: string, right: string) => string }
 // JavaScript's garbage collector owns memory, so nothing on this target performs Owner or Alloc, nor runs out of memory
 // For AllocError to report; Text builds JavaScript strings.
@@ -39,11 +39,12 @@ export const io = (): RuntimeIo => ({
 // Integers arrive as numbers or numeral strings and Strings as JavaScript strings; compared lists the keys of each kind.
 export const integerRuntime = (instances: readonly (readonly [string, string, string, "+" | "-"])[], { compared, tags, texts }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly tags: readonly string[]; readonly texts: readonly string[] }): Readonly<Record<string, IntegerHandler | TrapHandler | CompareHandler | TextHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
   const maximumNumberInteger = 4_294_967_295n;
-  const Trap = { trap: (): never => { throw new Error("lumo: integer overflow"); } };
+  // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
+  const Trap = { trap: (reason?: unknown): never => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   const additions = Object.fromEntries(instances.map(([key, minimum, maximum, operator]) => {
     const apply = (capabilities: () => { Trap: typeof Trap }, left: string | number | bigint, right: string | number | bigint): number | bigint => {
       const result = operator === "+" ? BigInt(left) + BigInt(right) : BigInt(left) - BigInt(right);
-      if (result < BigInt(minimum) || result > BigInt(maximum)) { return capabilities().Trap.trap(); }
+      if (result < BigInt(minimum) || result > BigInt(maximum)) { return capabilities().Trap.trap("integer overflow"); }
       return BigInt(maximum) <= maximumNumberInteger ? Number(result) : result;
     };
     return [key, operator === "+" ? { trapping_add: apply } : { trapping_sub: apply }];

@@ -17,7 +17,7 @@ const overflowTrap = (add: OperationInfo, program: Readonly<CProgram>): string =
   const operation = program.capabilities.get("Trap")?.operations.get("trap");
   if (effect === undefined || operation === undefined) {throw new Error("internal error: integer arithmetic requires Trap evidence");}
   const shape = shapeOf(operation.type);
-  return `${shape.evidence} trap_evidence = {0}; struct lumo_cap_Trap *trap = evidence->${effect.field}; trap->${operation.slot}(&trap_evidence, trap, trap->env.boundary); __builtin_unreachable();`;
+  return `lumo_trap_reason = "integer overflow"; ${shape.evidence} trap_evidence = {0}; struct lumo_cap_Trap *trap = evidence->${effect.field}; trap->${operation.slot}(&trap_evidence, trap, trap->env.boundary); __builtin_unreachable();`;
 };
 // Add and Sub trap when the checked builtin reports overflow.
 const arithmeticCapability = (capability: "Add" | "Sub") => (name: string, operation: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
