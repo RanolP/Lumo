@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`. `ext`는 임시 이름이다. `with`는 아래 impl 고르기와 함께 임시다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation)뿐이다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
@@ -82,7 +82,7 @@
 
   미정: `Region`의 capture. `Memory.region`의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로 `String`과 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
 
-  같음(`PartialEq`)은 scalar 값이 모두 같은 것이다. Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다. `String`에는 순서의 기본 구현(이름 없는 `PartialOrd`)이 없다: 문자열의 순서는 쓰는 곳마다 다르므로(scalar 순서, 로캘 collation, 대소문자 무시) `with`로 고른다(impl 고르기, 임시). core는 scalar 값의 사전순인 이름 있는 impl `scalar_order`를 둔다(UTF-8 바이트 순서와 같다): #raw("with { PartialOrd[String] = scalar_order } { a < b }").
+  같음(`PartialEq`)은 scalar 값이 모두 같은 것이다. Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다. `String`에는 순서의 기본 구현(이름 없는 `PartialOrd`)이 없다: 문자열의 순서는 쓰는 곳마다 다르므로(scalar 순서, 로캘 collation, 대소문자 무시) `with`로 고른다(impl 고르기). core는 scalar 값의 사전순인 이름 있는 impl `scalar_order`를 둔다(UTF-8 바이트 순서와 같다): #raw("{ with PartialOrd[String] = scalar_order; a < b }").
 
   연산은 타입 impl `impl String`의 fn이다: `as_bytes(self): Bytes`(UTF-8 바이트), `String.from_utf8(b: Bytes): Option[String]`(유효하지 않으면 `none`), `concat`. `as_bytes`는 표현과 상관없이 `Alloc`을 요구한다: 다른 표현을 쓰는 타겟은 인코딩해야 하기 때문이다.
 
@@ -344,11 +344,13 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering은 찾은 impl의 handler 식을 그 호출을 감싼 `with`에 바로 쓴다: #raw("with { {impl0: PartialEq[Bool]} = handler[Bool] { PartialEq[Bool] { `eq`: fn (…) := _I0_eq(…) } }, {impl1: PartialEq[Option[Bool]]} = handler[Bool] { PartialEq[Option[Bool]] { `eq`: fn {impl0: PartialEq[Bool]} (…) := _I1_eq[Bool]{PartialEq[Bool]: impl0}(…) } } } in same[Option[Bool]]{PartialEq[Option[Bool]]: impl1}(…)"). 절은 fn이 쓰는 요구를 캡처하지 않고 자기 요구로 받으므로, `with`가 evidence로 넘긴다. 그래서 handler는 아무것도 캡처하지 않고 타겟은 그것을 정적으로 둘 수 있다. handler의 결과 타입은 호출의 결과 타입이다. 절은 abort하지 않으므로 이 `with`는 호출의 결과를 그대로 돌려준다.
 
-  impl 고르기: #raw("with { PartialOrd[String] = ascii_order } { \"a\" < \"b\" }")은 블록 안에서 instance `PartialOrd[String]`의 요구를 이름 있는 impl `ascii_order`로 채운다. 이 항목은 설계하지 않은 임시 구현이다: 문법과 의미 모두 "Bound와 instance 설계"를 따라 다시 정한다. `{ … }` 안에는 `Cap[A, …] = 이름`을 `,`로 구분해 하나 이상 적는다. 이름은 보이는 이름 있는 impl이고, 다른 모듈의 것은 `util.descending`처럼 쓴다. impl의 타입 매개변수는 적은 instance에서 추론한다: `impl[T: PartialOrd] descending(T): PartialOrd`는 `PartialOrd[i64] = descending`로 고르고 `T`는 `i64`다. 고른 impl의 instance가 적은 instance와 맞지 않으면 오류다. 한 `with`에 같은 instance를 두 번 적으면 오류다.
+  impl 고르기: 블록의 문장 #raw("with PartialOrd[String] = scalar_order;")는 그 뒤의 문장과 블록의 결과에서 instance `PartialOrd[String]`의 요구를 이름 있는 impl `scalar_order`로 채운다: #raw("{ with PartialOrd[String] = scalar_order; a < b }"). 범위는 그 문장 뒤부터 둘러싼 블록의 끝까지이고, 그 안의 블록도 든다. 문장 하나는 `Cap[A, …] = 이름`으로 instance 하나를 고른다. 이름은 보이는 이름 있는 impl이고, 다른 모듈의 것은 `util.descending`처럼 쓴다. impl의 타입 매개변수는 적은 instance에서 추론한다: `impl[T: PartialOrd] descending(T): PartialOrd`는 `PartialOrd[i64] = descending`로 고르고 `T`는 `i64`다. 고른 impl의 instance가 적은 instance와 맞지 않으면 오류다. `with` 뒤에 문장도 결과도 없으면 오류다. `with`는 식이 아니므로 블록의 문장으로만 쓴다.
 
-  블록 안의 호출이 그 instance를 요구하면 구현 찾기는 둘러싼 함수의 bound와 이름 없는 impl보다 이 `with`를 먼저 본다. `with`가 겹치면 안쪽 것이 이긴다. 고른 impl의 bound는 `with`를 쓴 자리에서 구현 찾기로 채운다. `with` 식의 값과 타입은 블록의 것이다. 블록 밖으로는 고른 impl이 닿지 않는다. 블록 안에서 만든 값은 그 instance를 기억하지 않는다(given 항목의 미정과 같다). 미정: 블록 안에서 만든 클로저의 본문. 지금은 `with`를 물려받지 않고 클로저 자신의 요구와 이름 없는 impl로 채운다.
+  범위 안의 호출이 그 instance를 요구하면 구현 찾기는 둘러싼 함수의 bound와 이름 없는 impl보다 이 `with`를 먼저 본다. 같은 instance를 고른 `with`가 여럿 닿으면 `let`처럼 나중 것이 앞의 것을 가린다. `with`는 적은 instance 하나만 바꾸고, 그 상위 instance는 따로 찾는다. 고른 impl의 bound는 `with`를 쓴 자리에서 구현 찾기로 채운다. 블록 밖으로는 고른 impl이 닿지 않는다. 범위 안에서 만든 값은 그 instance를 기억하지 않는다(given 항목의 미정과 같다). 범위 안에서 만든 클로저의 본문도 그 선택을 쓴다: 클로저는 다른 변수처럼 고른 impl과 둘러싼 함수의 bound를 캡처한다. 클로저가 캡처하는 것은 `with`의 handler가 아니라 고른 impl이다. 클로저 본문이 그 impl의 handler를 다시 만들고, 그 bound는 `with`를 쓴 자리에서처럼 그 `with` 밖의 `with`와 둘러싼 함수의 bound로 채운다. 그래서 클로저는 `with` 블록 밖으로 나가도 같은 impl을 쓴다: #raw("fn down(): box fn (i64, i64) -> Bool = { with PartialOrd[i64] = descending; fn (x: i64, y: i64): Bool = x < y }").
 
-  lowering은 고른 impl의 handler를 이름 없는 impl처럼 만들어 블록을 감싼 LMIR `with`에 설치하고, 블록 안의 요구는 그 capability로 넘긴다.
+  호출과 `with`가 impl로 요구를 채우려고 만든 handler는 그 호출과 블록 안에서만 산다. 그래서 그 결과가 handler를 붙잡으면 오류다. 예: bound를 캡처한 클로저를 돌려주는 #raw("fn less[T: PartialOrd](): box fn (T, T) -> Bool")를 `call(less())`처럼 부르면, 이름 없는 impl이 그 호출에만 `PartialOrd[i64]`를 채우므로 오류다. 결과를 쓰는 곳까지 `with`로 감싸면 된다: #raw("{ with PartialOrd[i64] = descending; call(less()) }"). 미정: impl의 handler를 호출보다 넓은 범위에 두어 이런 값을 받는 것.
+
+  lowering은 `with` 뒤의 문장과 결과를 LMIR `with`의 본문으로 두고, 고른 impl의 handler를 이름 없는 impl처럼 만들어 그 `with`에 설치한다. 범위 안의 요구는 그 capability로 넘긴다. 나머지를 클로저로 감싸지 않으므로 `Alloc`을 요구하지 않는다.
 
   operation은 본문 없는 fn 선언이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다. 예: #raw("cap Clock { fn now(): i64, fn sleep(ms: u32) }")
 
