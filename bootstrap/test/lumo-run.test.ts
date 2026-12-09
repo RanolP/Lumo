@@ -223,6 +223,12 @@ await test("Lumo: tuples preserve captured adding callbacks through positional a
   assert.equal(await runMain(source, "tuple-capture"), expected);
 });
 
+await test("Lumo: a let or a mut parameter holding one variant still has its enum type", async () => {
+  const expected = 42;
+  const source = "enum B { .t, .f } fn pick(mut x: B): i32 = { x = B.t; match x { B.t => 40, B.f => 0 } } fn main(): i32 = { let y = B.f; let n = pick(mut y); match y { B.f => 0, B.t => n + 2 } }";
+  assert.equal(await runMain(source, "let-enum"), expected);
+});
+
 await test("Lumo: functions that return boxes pass to generic fn parameters by eta expansion", async () => {
   const expected = 42;
   const adder = "fn adder(n: i32): box fn(i32) -> i32 = fn(x: i32): i32 = x + n fn apply[T, U](x: T, f: fn(T) -> U): U = f(x)";

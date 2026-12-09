@@ -135,7 +135,7 @@ const BodyLowering = class {
       case "add":
       case "call": case "block": case "match": {
         const name = freshName("t", this.used);
-        return { kind: "let", loc: expression.loc, name, value: this.computation(expression, scope, insertion.slot ?? expression.type), body: insertion.next({ kind: "name", loc: expression.loc, name }) };
+        return { kind: "let", loc: expression.loc, name, value: this.settled(expression, scope, insertion.slot ?? expression.type), body: insertion.next({ kind: "name", loc: expression.loc, name }) };
       }
       default: { return unreachable(expression); }
     }
@@ -234,6 +234,8 @@ const BodyLowering = class {
     const name = freshName("t", this.used);
     return { kind: "let", loc: expression.loc, name, value: expression, body: { kind: "return", loc: expression.loc, value: { kind: "assertValue", loc: expression.loc, value: { kind: "name", loc: expression.loc, name }, type } } };
   }
+  // A let gives its name the enum type it has in Lumo, not the type of the one variant each path builds.
+  private settled(expression: Expression, scope: CaptureScope, type: LumoType): Comput { const value = this.computation(expression, scope, type); return type.kind === "enum" && !containsBox(type) ? this.pinResult(value, lowerType(type, expression.loc)) : value; }
   private unroll(value: NameValue, type: LumoType, next: (raw: NameValue) => Comput): Comput {
     if (type.kind !== "enum" || !isRecursive(type.definition)) { return next(value); }
     const name = freshName("raw", this.used);
@@ -247,7 +249,7 @@ const BodyLowering = class {
     const first = statements.at(0);
     if (first === undefined) { return block.result === undefined ? { kind: "return", loc: block.loc, value: { kind: "tuple", loc: block.loc, items: [] } } : this.computation(block.result, scope, slot); }
     if (first.kind === "expressionStatement") { return { kind: "let", loc: first.loc, name: "_", value: this.computation(first.expression, scope), body: this.statements(statements.slice(1), block, { scope, slot }) }; }
-    const value = this.computation(first.value, scope, first.binding.type);
+    const value = this.settled(first.value, scope, first.binding.type);
     const name = this.name(first.binding);
     const local = { ...scope, captures: new Map([...scope.captures, [first.binding, this.captures(first.value, scope)]]) };
     return { kind: "let", loc: first.loc, name, value, body: this.statements(statements.slice(1), block, { scope: local, slot }) };
