@@ -110,7 +110,7 @@ const visibleCaps = (environment: Scope): readonly CapabilityDefinition[] => {
 const operations = (name: string, receiver: Type, lookup: Lookup): readonly Target[] => visibleCaps(lookup.environment).flatMap((capability): readonly Target[] => {
   const operation = capability.operations.find((candidate) => candidate.name === name);
   const [self] = capability.typeParameters;
-  if (operation === undefined || capability.implicit || operation.trap || self.name !== "Self" || operation.signature.parameters.at(0) !== self) { return []; }
+  if (operation === undefined || capability.implicit || self.name !== "Self" || operation.signature.parameters.at(0) !== self) { return []; }
   return hasInstance(capability, receiver, lookup) ? [{ kind: "operation", capability, operation }] : [];
 });
 

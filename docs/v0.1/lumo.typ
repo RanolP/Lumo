@@ -76,11 +76,11 @@
 
   core는 scalar 단위 연산과 ASCII 연산(`to_ascii_lowercase` 등)만 둔다. Unicode 테이블이 필요한 것은 core 밖 공식 package에 둔다: 사람이 보는 글자(UAX #29)는 `x.unicode.text-segmenter`, 정규화(UAX #15)는 `x.unicode.normalizer`, 로캘을 따르는 대소문자 변환은 `x.unicode.case-mapper`. 그래서 core는 Unicode 버전에 묶이지 않는다.
 
-  할당자: core의 implicit cap `Alloc`이다. Zig와 Rust의 할당자에서 골라 합쳤다. Rust처럼 평소에는 보이지 않고, handler로 scope마다 바꿀 수 있어 Zig처럼 호출 지점마다 고를 수 있다. 해제할 때 크기와 정렬을 함께 넘기므로 할당자는 크기 헤더를 두지 않는다. `allocate`는 요청보다 큰 `Block`을 줄 수 있고, 받은 쪽은 여유분을 쓴다. 크기 바꾸기는 Zig처럼 제자리에서만 바꾸는 `resize`(성공 여부)와 옮길 수 있는 `remap`으로 나뉜다. 할당자는 메모리가 없으면 `none`을 돌려주고, 프로그램을 위해 할당하는 연산은 그때 `Trap`한다. `Block`은 할당자가 준 메모리이고 core만 이름을 쓸 수 있다.
+  할당자: core의 implicit cap `Alloc`이다. Zig와 Rust의 할당자에서 골라 합쳤다. 메모리를 놓기만 하는 쪽은 `Owner`이고, `Alloc`은 그 상위 cap으로 `Owner`를 둔다: #raw("cap Owner { fn free(block: Block, align: usize) }"), #raw("cap Alloc: Owner { fn allocate(…), fn resize(…), fn remap(…) }"). 할당기에서 오지 않은 메모리(정적 데이터, 부트로더가 넘긴 메모리, DMA 버퍼)는 놓는 법만 아는 `Owner`가 소유한다. Rust처럼 평소에는 보이지 않고, handler로 scope마다 바꿀 수 있어 Zig처럼 호출 지점마다 고를 수 있다. 해제할 때 크기와 정렬을 함께 넘기므로 할당자는 크기 헤더를 두지 않는다. `allocate`는 요청보다 큰 `Block`을 줄 수 있고, 받은 쪽은 여유분을 쓴다. 크기 바꾸기는 Zig처럼 제자리에서만 바꾸는 `resize`(성공 여부)와 옮길 수 있는 `remap`으로 나뉜다. 할당자는 메모리가 없으면 `none`을 돌려주고, 프로그램을 위해 할당하는 연산은 그때 implicit cap `AllocError`의 operation을 수행한다: #raw("cap AllocError { fn out_of_memory(size: usize): ! }"). runtime이 진입점에 넣는 기본 구현은 trap한다. `Trap`과 달리 `AllocError`는 handler가 받을 수 있게 할 cap이다: 커널은 시스템 호출 경계에서 abort해 오류를 돌려준다. 미정: 그 abort. Lumo 소스의 handler 문법과 함께 정하고, 그때 `out_of_memory`는 LMIR `fn!`이 된다. `Block`은 할당자가 준 메모리이고 core만 이름을 쓸 수 있다.
 
   #raw("fn allocate(size: usize, align: usize): Option[Block]"), #raw("fn resize(block: Block, align: usize, size: usize): Bool"), #raw("fn remap(block: Block, align: usize, size: usize): Option[Block]"), #raw("fn free(block: Block, align: usize)")
 
-  이어 붙이기: `core.concat(a, b)`. 플랫폼이 구현하는 implicit cap `Text`의 operation이고 `Alloc`과 `Trap`을 요구한다. `a`를 다른 곳에서 쥐고 있지 않으면 `a`의 버퍼를 제자리에서 늘린다(FBIP). 버퍼는 적어도 두 배로 늘어나므로 반복해 붙여도 바이트마다 복사 횟수가 상수로 묶인다.
+  이어 붙이기: `core.concat(a, b)`. 플랫폼이 구현하는 implicit cap `Text`의 operation이고 `Alloc`과 `AllocError`를 요구한다. `a`를 다른 곳에서 쥐고 있지 않으면 `a`의 버퍼를 제자리에서 늘린다(FBIP). 버퍼는 적어도 두 배로 늘어나므로 반복해 붙여도 바이트마다 복사 횟수가 상수로 묶인다.
 
   지금 되는 것: 접두사와 interpolation 없는 리터럴, `==`·`<` 같은 비교(core의 `PartialEq`, `PartialOrd` impl), `core.concat`.
 
@@ -122,9 +122,11 @@
 
   implicit cap만 operation effect를 가질 수 있다: #raw("#[builtins.implicit] cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }").
 
-  `#[builtins.trap]`을 붙인 operation은 돌아오지 않고 프로그램을 끝낸다. 결과 타입은 적지 않고, LMIR에서 결과가 `!`인 `fn`이 된다: #raw("#[builtins.implicit] cap Trap { #[builtins.trap] fn trap() }"). Lumo에는 `!`를 적는 문법이 없다. 발산은 trap으로만 생긴다.
+  `!`: 돌아오지 않는 계산의 결과 타입이다(Rust의 never). fn 선언, operation, fn 타입의 결과에 적는다: #raw("fn out_of_memory(size: usize): !"). 결과가 `!`인 호출식은 어느 타입 자리에도 맞는다: #raw("match o { Option.some(v) => v, Option.none => AllocError.out_of_memory(0) }"). `!` 값을 만드는 식은 없으므로, 결과가 `!`인 fn의 본문은 모든 경로가 결과가 `!`인 호출로 끝나야 한다. LMIR에서도 `!`이다. 발산은 결과가 `!`인 operation에서만 생긴다.
 
-  implicit cap의 operation은 `core` 안에서만 수행한다: #raw("Compare.compare(left, right)"). 다른 모듈에서는 연산자가 그 operation으로 내려간다. 미정: 소스에서 trap operation을 직접 수행하는 것. 그 호출식에만 붙는, 적을 수 없는 바닥 타입으로 정할 예정이다. 그때까지 trap operation은 `core`에서도 수행할 수 없다.
+  `#[builtins.trap]`을 붙인 operation은 결과가 `!`이고, abort하지 않고 프로그램을 끝낸다: #raw("#[builtins.implicit] cap Trap { #[builtins.trap] fn trap(): ! }"). 그 밖의 `!` operation은 프로그램을 끝낼지 그 cap의 구현이 정한다.
+
+  implicit cap의 operation은 `core` 안에서만 수행한다: #raw("Compare.compare(left, right)"). 다른 모듈에서는 연산자가 그 operation으로 내려간다. `core`는 결과가 `!`인 operation도 수행할 수 있다: #raw("Trap.trap()").
 
   공급: 어떤 cap을 플랫폼이 직접 주는지는 core가 아니라 플랫폼이 정한다. 예: OS 개발용 플랫폼은 `Trap`을 주지 않을 수 있다. 플랫폼이 주지 않는 cap은 다른 cap처럼 build가 외부 구현을 넣는다(외부 구현 항목). 미정: 플랫폼이 공급하는 cap을 적는 자리.
 
@@ -132,7 +134,7 @@
 
   할당한 값은 자기 할당기 cap을 쥔다. drop은 그 cap으로 free를 부른다. 그래서 drop하는 자리에는 할당기 요구가 생기지 않는다. 할당한 값은 할당기 cap을 캡처하므로 locality가 그 scope다. 예: `Vec at {a}`
 
-  할당기의 free 연산은 abort할 수 없다.
+  할당기의 free 연산은 abort할 수 없다. drop은 어디서나 일어나므로 `Owner.free`는 막히지 않고 재진입해도 안전해야 한다. 이것은 타입이 아니라 `Owner`를 구현하는 쪽의 약속이다. 락이 필요한 할당기는 해제를 큐에 넣고 나중에 처리한다.
 
   이 제약은 LTIR의 operation 타입으로 적는다: free operation은 `fn!`가 아닌 `fn`이다.
 

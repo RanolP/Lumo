@@ -14,7 +14,7 @@ const mentionsSelf = (source: SyntaxType): boolean => {
     case "boxType": { return mentionsSelf(source.type); }
     case "arrayType": { return mentionsSelf(source.element); }
     case "functionType": { return [...source.parameters.map((parameter) => parameter.type), ...source.effects, source.result].some((part) => mentionsSelf(part)); }
-    case "unitType": { return false; }
+    case "unitType": case "neverType": { return false; }
     default: { const exhaustive: never = source; return exhaustive; }
   }
 };

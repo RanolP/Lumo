@@ -133,7 +133,8 @@ export const Environment = class EnvironmentScope {
     switch (source.kind) {
       case "unitType": { return { kind: "unit" }; }
       case "tupleType": { return { kind: "tuple", elements: source.elements.map((element) => valueTypeArgument(this.resolveType(element, environment), element.loc)) }; }
-      case "arrayType": { return fail(source.loc, "arrays not yet supported in elaboration"); }
+      // A signature's result is the only place `!` is written; resolveSignature reads it there.
+      case "arrayType": case "neverType": { return fail(source.loc, source.kind === "neverType" ? "! is written only as a result type" : "arrays not yet supported in elaboration"); }
       case "projectionType": { return this.projection(source, environment); }
       case "boxType": { return this.box(source, environment); }
       case "functionType": { return this.resolveSignature(source, new Environment(environment)); }
@@ -152,7 +153,7 @@ export const Environment = class EnvironmentScope {
     parameterNames(source);
     const { effects, hidden } = this.signatureEffects(source, environment, declared);
     const parameters = source.parameters.map((parameter) => this.resolveType(parameter.type, environment));
-    const result = this.resolveType(source.result, environment);
+    const result: Type = source.result.kind === "neverType" ? { kind: "never" } : this.resolveType(source.result, environment);
     if (result.kind === "function") { fail(source.result.loc, "returning a computation requires box"); }
     const modes = source.parameters.some((parameter) => parameter.mode !== "value") ? { modes: source.parameters.map((parameter) => parameter.mode) } : {};
     return { kind: "function", typeParameters: [...declared, ...hidden], parameters, effects, result, ...modes };

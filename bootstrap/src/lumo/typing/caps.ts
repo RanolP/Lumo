@@ -1,5 +1,5 @@
 import type { Attribute, Declaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
-import type { CapabilityDefinition, CapabilityType, TypeParameter } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, CapabilityType, FunctionType, TypeParameter } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, signatureMentionsSelf, unbounded, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { fail } from "#src/lumo/typing/types.ts";
@@ -24,6 +24,12 @@ const marked = (scope: Scope, attributes: readonly Attribute[], allowed: string)
     if (!scope.inCore()) { fail(attribute.loc, `attribute ${name} is for the core library`); }
   }
   return attributes.length > 0;
+};
+// A trap operation does not return, so its result is !.
+const isTrap = (scope: Scope, operation: CapSource["operations"][number], signature: Readonly<FunctionType>): boolean => {
+  const trap = marked(scope, operation.attributes, "builtins.trap");
+  if (trap && signature.result.kind !== "never") { fail(operation.loc, "a trap operation's result is !"); }
+  return trap;
 };
 
 // The cap a super names, `PartialOrd` or `util.Clock`, once its header exists.
@@ -92,11 +98,9 @@ const completeCap = (scope: Scope, { source, environment, definition, addOperati
   const names = new Set<string>();
   for (const operation of source.operations) {
     uniqueName(names, operation, "operation");
-    const trap = marked(scope, operation.attributes, "builtins.trap");
     if (operation.typeParameters.length > 0 || (operation.effects.length > 0 && !definition.implicit)) { fail(operation.loc, "operations with type parameters or effects are not yet supported"); }
     const signature = scope.resolveSignature(operation, child(environment));
-    if (trap && signature.result.kind !== "unit") { fail(operation.loc, "a trap operation has no result"); }
-    addOperation({ name: operation.name, loc: operation.loc, trap, signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
+    addOperation({ name: operation.name, loc: operation.loc, trap: isTrap(scope, operation, signature), signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
   }
 };
 

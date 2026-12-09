@@ -42,6 +42,16 @@ await test("core declares Trap and Add, which keep their names and stay out of s
   assert.throws(() => lower("import core\nfn main() = core.Trap.trap()\n"), /of an implicit cap is performed only in core/u);
 });
 
+await test("core's Alloc is an Owner that allocates, and concat requires it with AllocError, whose out_of_memory returns !", async () => {
+  const printed = lower("import core\nfn main(): String = core.concat(\"a\", \"b\")\n");
+  assert.match(printed, /^cap Owner \{ `free`: fn \(Block, usize\) -> return \(\) \}$/mu);
+  assert.match(printed, /^cap Alloc \{ `allocate`: fn \(usize, usize\) -> return _L4core6Option\[Block\], `resize`: [^}]*, `remap`: fn \(Block, usize, usize\) -> return _L4core6Option\[Block\] \}$/mu);
+  assert.match(printed, /^cap AllocError \{ `out_of_memory`: fn \(usize\) -> return ! \}$/mu);
+  assert.match(printed, /^cap Text\[Self\] \{ `concat`: fn \{Alloc, Owner, AllocError\} \(Self, Self\) -> return Self \}$/mu);
+  assert.match(printed, /^fn main \{Text\[String\], Alloc, Owner, AllocError\} /mu);
+  assert.equal(await run("import core\nfn main(): String = core.concat(\"a\", \"b\")\n"), "ab");
+});
+
 await test("core performs Compare, which the runtime gives each integer type as Ordering", async () => {
   const comparing = `${core}fn cmp64(left: i64, right: i64): Ordering = Compare.compare(left, right)\nfn cmp8(left: u8, right: u8): Ordering = Compare.compare(left, right)\n`;
   const ordering = async (call: string): Promise<unknown> => {
@@ -53,9 +63,25 @@ await test("core performs Compare, which the runtime gives each integer type as 
   assert.equal(await ordering("core.cmp64(5, 5)"), "core#Ordering.equal=0");
   assert.equal(await ordering("core.cmp64(9223372036854775807, 0)"), "core#Ordering.greater=1");
   assert.equal(await ordering("core.cmp8(255, 254)"), "core#Ordering.greater=1");
-  assert.throws(misplaced("fn stop() = Trap.trap()\n"), /trap operation Trap\.trap is not yet performed directly/u);
   // Outside core, Compare is not in scope, so `Compare.compare` reads as an associated function of a type.
   assert.throws(() => lower("fn main(): i32 = { Compare.compare(1, 2); 0 }\n"), /type-associated functions are not yet specified/u);
+});
+
+await test("core performs ! operations, and a call whose result is ! fits any slot", async () => {
+  const stopping = `${core}fn unwrap_or_trap(o: Option[i32]): i32 = match o { Option.some(v) => v, Option.none => Trap.trap() }
+fn stop(): ! = Trap.trap()
+fn first(o: Option[String]): String = match o { Option.none => stop(), Option.some(s) => s }\n`;
+  const main = async (body: string): Promise<unknown> => {
+    const code = emit(toLtir(`import core\nfn main(): ${body}\n`, "lumo", { moduleName: "demo", core: stopping }));
+    const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
+    return module?.main(() => ({}));
+  };
+  const seven = 7;
+  assert.equal(await main("i32 = core.unwrap_or_trap(Option.some(7))"), seven);
+  assert.equal(await main("String = core.first(Option.some(\"a\"))"), "a");
+  await assert.rejects(main("i32 = core.unwrap_or_trap(Option.none)"), /integer overflow/u);
+  assert.throws(misplaced("fn stop(x: !): i32 = 1\n"), /! is written only as a result type/u);
+  assert.throws(misplaced("fn stop(x: i32): ! = x\n"), /type mismatch: expected !, got i32/u);
 });
 
 await test("the prelude holds core's caps, so a bound names PartialEq without an import", () => {
@@ -68,7 +94,9 @@ await test("builtins attributes belong to core, each on its own kind of declarat
   assert.throws(() => lower("#[builtins.implicit]\ncap Clock { fn now(): i32 }\nfn main(): i32 = 1\n"), /1:1: attribute builtins\.implicit is for the core library/u);
   assert.throws(misplaced("#[builtins.trap]\ncap Stop { fn stop() }\n"), /unknown attribute builtins\.trap here/u);
   assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.implicit] fn stop() }\n"), /unknown attribute builtins\.implicit here/u);
-  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop(): i32 }\n"), /a trap operation has no result/u);
+  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop(): i32 }\n"), /a trap operation's result is !/u);
+  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop() }\n"), /a trap operation's result is !/u);
+  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.diverge] fn stop(): ! }\n"), /unknown attribute builtins\.diverge here/u);
   assert.throws(() => lower("#[builtins.implicit]\nfn main(): i32 = 1\n"), /only a cap or its operations take attributes/u);
 });
 

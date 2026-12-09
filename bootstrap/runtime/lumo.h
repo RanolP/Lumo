@@ -44,8 +44,8 @@ typedef struct { unsigned char unused; } LumoUnit;
 typedef struct { LumoHeader header; size_t length; const char *bytes; } LumoString;
 /* Memory an allocator gave: its address and the length the allocator granted, which may exceed the length asked for. */
 typedef struct { void *address; size_t length; } LumoBlock;
-/* A String whose bytes sit in a Block from an Alloc, which it keeps to free the Block with when its last reference goes. */
-typedef struct { LumoString string; LumoBlock block; void *allocator; } LumoBuffer;
+/* A String whose bytes sit in a Block from an Alloc, with the Owner it frees the Block through when its last reference goes. */
+typedef struct { LumoString string; LumoBlock block; void *owner; } LumoBuffer;
 typedef struct LumoMu LumoMu;
 typedef struct {
   LumoHeader header;

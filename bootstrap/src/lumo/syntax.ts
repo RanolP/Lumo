@@ -20,6 +20,8 @@ export type Type =
   | (Node & { readonly kind: "nameType"; readonly name: string; readonly arguments: readonly Type[] })
   | (Node & { readonly kind: "projectionType"; readonly base: Type; readonly member: string; readonly arguments: readonly Type[] })
   | (Node & { readonly kind: "unitType" })
+  // `!`, written only as a result type.
+  | (Node & { readonly kind: "neverType" })
   | (Node & { readonly kind: "tupleType"; readonly elements: readonly Type[] })
   | (Node & { readonly kind: "boxType"; readonly type: Type })
   | (Node & { readonly kind: "arrayType"; readonly element: Type; readonly length: NumberLiteral | undefined })

@@ -39,7 +39,7 @@ const instantiated = (call: Extract<Expression, { readonly kind: "call" }>, requ
   return parameters.length === 0 ? required : substituteEffects(required, new Map(parameters.map((parameter, index) => [parameter.name, lowerType(call.typeArguments[index] ?? parameter, call.loc)])));
 };
 // What a call requires: a generic function's requirements at the call's type arguments, or the cap instance it performs
-// With the caps its operation requires, as concat requires Alloc.
+// With the caps its operation requires, as concat requires Alloc and AllocError.
 const calleeEffects = (call: Extract<Expression, { readonly kind: "call" }>, effects: Requirements): readonly EffectReference[] => {
   const { callee } = call;
   if (callee.kind === "reference" && callee.binding.kind === "function") { return instantiated(call, effects.get(callee.binding) ?? []); }

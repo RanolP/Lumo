@@ -40,12 +40,12 @@ export const performedInstance = (binding: Binding, typeArguments: readonly Type
   return args === undefined ? { capability } : { capability, args };
 };
 
-// Operations cannot abort: no Lumo handler can catch an abort from code outside the program. A trap operation returns !.
+// Operations cannot abort: no Lumo handler can catch an abort from code outside the program.
 export const capabilityDeclaration = (definition: CapabilityDefinition): Declaration => ({
   kind: "capabilityDeclaration", loc: definition.loc, name: capabilityName(definition), parameters: definition.typeParameters.map((parameter) => ({ loc: parameter.loc, name: parameter.name })),
   entries: definition.operations.map((operation) => ({
     loc: operation.loc, tag: operation.name,
-    type: { kind: "function", loc: operation.loc, aborts: false, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => lowerType(type, operation.loc)), result: { kind: "return", loc: operation.loc, value: operation.trap ? { kind: "name", loc: operation.loc, name: "!", args: [] } : lowerType(threaded(operation.signature).result, operation.loc) } },
+    type: { kind: "function", loc: operation.loc, aborts: false, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => lowerType(type, operation.loc)), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
   })),
 });
 

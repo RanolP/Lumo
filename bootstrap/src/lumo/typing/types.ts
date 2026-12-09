@@ -15,7 +15,7 @@ const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Ty
     case "function": { return { ...type, parameters: type.parameters.map((parameter) => mapTypeParameters(parameter, replace)), effects: type.effects.map((effect) => mapTypeParameters(effect, replace)), result: mapTypeParameters(type.result, replace) }; }
     case "box": { return { kind: "box", type: computationType(mapTypeParameters(type.type, replace)) }; }
     case "capability": { return type.arguments.length === 0 ? type : { ...type, arguments: type.arguments.map((argument) => mapTypeParameters(argument, replace)) }; }
-    case "integer": case "primitive": case "unit": { return type; }
+    case "integer": case "primitive": case "unit": case "never": { return type; }
     default: { const exhaustive: never = type; return exhaustive; }
   }
 };
@@ -53,7 +53,7 @@ export interface CapabilityDefinition {
   readonly typeParameters: readonly TypeParameter[];
   // The last of its type parameters, `type Output;`: an impl gives them, and a caller infers them from the others.
   readonly associated: readonly TypeParameter[];
-  // A trap operation ends the process instead of returning.
+  // A trap operation, whose result is !, ends the process without aborting.
   readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly trap: boolean }[];
   // The super instances, over the cap's own type parameters: `cap Ord: PartialOrd` has `PartialOrd[Self]`.
   readonly supers: readonly CapabilityType[];
@@ -91,6 +91,8 @@ export interface VariantDefinition {
 // Target chooses; Block is memory an allocator gave, which only core names.
 export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Bytes" | "Block" }
 export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | PrimitiveType | { readonly kind: "unit" } | TypeParameter
+  // `!`, the result of a computation that does not return.
+  | { readonly kind: "never" }
   | { readonly kind: "enum"; readonly definition: EnumDefinition; readonly arguments: readonly Type[] }
   | FunctionType | { readonly kind: "box"; readonly type: FunctionType }
   // A cap instance, which appears only as an unnamed effect: `{Clock}`, `{PartialEq[T]}`.
@@ -107,7 +109,7 @@ export const builtinType = (name: string, inCore = false): IntegerType | Primiti
 export const typeName = (type: Type): string => {
   switch (type.kind) {
     case "integer": case "primitive": case "parameter": { return type.name; }
-    case "unit": { return "()"; }
+    case "unit": case "never": { return type.kind === "unit" ? "()" : "!"; }
     case "tuple": { return `(${type.elements.map(typeName).join(", ")}${type.elements.length === 1 ? "," : ""})`; }
     case "enum": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
     case "box": { return `box ${typeName(type.type)}`; }
@@ -179,9 +181,11 @@ export const TypeInference = class {
       if (resolved.kind === "parameter" && this.flexible.has(resolved)) { fail(parameter.loc, `cannot infer type argument ${parameter.name}; unconstrained type arguments are not yet specified`); }
     }
   }
+  // A value of type ! never exists, so a call whose result is ! fits any slot and fixes nothing in it.
   public compatible(expected: Type, actual: Type, loc: Loc): void {
     const slot = this.resolve(expected);
     const value = this.resolve(actual);
+    if (value.kind === "never") { return; }
     if (slot.kind === "box" && value.kind === "function") { this.unify(slot.type, value, loc); }
     else if (slot.kind === "function" && value.kind === "box") { this.unify(slot, value.type, loc); }
     else { this.unify(slot, value, loc); }
@@ -226,7 +230,7 @@ export const TypeInference = class {
   }
   private equalStructure(expected: Type, actual: Type): boolean {
     switch (expected.kind) {
-      case "unit": case "primitive": { return actual.kind === expected.kind && typeName(actual) === typeName(expected); }
+      case "unit": case "primitive": case "never": { return actual.kind === expected.kind && typeName(actual) === typeName(expected); }
       case "tuple": { return actual.kind === "tuple" && expected.elements.length === actual.elements.length && expected.elements.every((element, index) => this.equal(element, actual.elements[index])); }
       case "integer": { return actual.kind === "integer" && expected.name === actual.name; }
       case "enum": { return actual.kind === "enum" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
@@ -244,7 +248,7 @@ export const TypeInference = class {
       case "enum": case "capability": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
       case "box": { return this.occurs(parameter, resolved.type); }
       case "function": { return [...resolved.parameters, ...resolved.effects, resolved.result].some((part) => this.occurs(parameter, part)); }
-      case "integer": case "primitive": case "unit": { return false; }
+      case "integer": case "primitive": case "unit": case "never": { return false; }
       default: { const exhaustive: never = resolved; return exhaustive; }
     }
   }

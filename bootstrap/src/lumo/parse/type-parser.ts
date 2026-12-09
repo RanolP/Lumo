@@ -37,6 +37,7 @@ export const TypeParser = class {
 
   public type(): Type {
     const loc = this.cursor.loc();
+    if (this.cursor.eat("!")) { return { kind: "neverType", loc }; }
     if (this.cursor.eat("box")) { return { kind: "boxType", type: this.type(), loc }; }
     if (this.cursor.eat("fn")) { return { kind: "functionType", ...this.signature(loc, "type") }; }
     if (this.cursor.eat("[")) { return this.array(loc); }

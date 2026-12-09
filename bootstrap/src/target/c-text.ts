@@ -4,7 +4,8 @@ import type { CType } from "#src/target/c-types.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { shapeOf } from "#src/target/c-block.ts";
 
-// The C runtime's Alloc, over malloc, and its Text[String], whose concat allocates through the Alloc it is handed.
+// The C runtime's Owner and Alloc, over malloc and free, its AllocError, which traps, and its Text[String], whose concat
+// Allocates through the Alloc it is handed and keeps the Owner it frees through.
 
 const operation = (program: Readonly<CProgram>, capability: string, tag: string): OperationInfo => {
   const found = program.capabilities.get(capability)?.operations.get(tag);
@@ -34,33 +35,39 @@ const someBlock = (type: CType, value: string): string => {
   return `${value}.${some?.name ?? ""}.${some?.type.fields.at(1)?.name ?? ""}`;
 };
 
-const allocCapability = (program: Readonly<CProgram>): string => {
-  const bodies = new Map([
-    ["allocate", (result: Readonly<CType>): string => `LumoBlock block; ${optionBlock(program, result, { failed: "!lumo_block_allocate(arg_0, arg_1, &block)", block: "block" })}`],
-    // Malloc cannot grow a block in place.
-    ["resize", (result: Readonly<CType>): string => `(void)arg_0; (void)arg_1; (void)arg_2; return ${caseTag(program, result, "Bool.false")};`],
-    ["remap", (result: Readonly<CType>): string => `LumoBlock block = arg_0; ${optionBlock(program, result, { failed: "!lumo_block_remap(&block, arg_1, arg_2)", block: "block" })}`],
-    ["free", (_result: Readonly<CType>): string => "lumo_block_free(arg_0, arg_1); return (LumoUnit){0};"],
-  ]);
-  const slots = [...bodies].map(([tag, body]: readonly [string, (result: Readonly<CType>) => string]) => {
-    const info = operation(program, "Alloc", tag);
+type Body = (result: Readonly<CType>) => string;
+// A static cell of the runtime's cap `capability` whose operations have the C bodies given.
+const runtimeCell = (program: Readonly<CProgram>, capability: string, bodies: Readonly<ReadonlyMap<string, Body>>): string => {
+  const slots = [...bodies].map(([tag, body]: readonly [string, Body]) => {
+    const info = operation(program, capability, tag);
     const shape = shapeOf(info.type);
-    const code = program.fresh(`alloc_${tag}`);
-    program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Alloc *").join(", ")}) { ${body(shape.result)} }`);
+    const code = program.fresh(`${capability.toLowerCase()}_${tag}`);
+    program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, `struct lumo_cap_${capability} *`).join(", ")}) { ${body(shape.result)} }`);
     return `.${info.slot} = ${code}`;
   });
-  const cell = program.fresh("alloc_cell");
-  program.define(`static struct lumo_cap_Alloc ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, ${slots.join(", ")}};`);
+  const cell = program.fresh(`${capability.toLowerCase()}_cell`);
+  program.define(`static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, ${slots.join(", ")}};`);
   return `&${cell}`;
 };
+const ownerCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "Owner", new Map([["free", (): string => "lumo_block_free(arg_0, arg_1); return (LumoUnit){0};"]]));
+const allocCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "Alloc", new Map([
+  ["allocate", (result: Readonly<CType>): string => `LumoBlock block; ${optionBlock(program, result, { failed: "!lumo_block_allocate(arg_0, arg_1, &block)", block: "block" })}`],
+  // Malloc cannot grow a block in place.
+  ["resize", (result: Readonly<CType>): string => `(void)arg_0; (void)arg_1; (void)arg_2; return ${caseTag(program, result, "Bool.false")};`],
+  ["remap", (result: Readonly<CType>): string => `LumoBlock block = arg_0; ${optionBlock(program, result, { failed: "!lumo_block_remap(&block, arg_1, arg_2)", block: "block" })}`],
+]));
+// The default AllocError reports running out of memory and traps.
+const allocErrorCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "AllocError", new Map([["out_of_memory", (): string => String.raw`(void)arg_0; fputs("lumo: out of memory\n", stderr); lumo_trap();`]]));
 
-// A call of an Alloc operation through the allocator `alloc`, which needs no evidence of its own.
-const allocCall = (program: Readonly<CProgram>, tag: string, args: string): string => {
-  const info = operation(program, "Alloc", tag);
-  return `alloc->${info.slot}(&(${shapeOf(info.type).evidence}){0}, alloc, alloc->env.boundary, ${args})`;
+// A call of an operation of `capability` through the cell `cell`, which needs no evidence of its own.
+const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args }: { readonly cell: string; readonly args: string }): string => {
+  const info = operation(program, capability, tag);
+  return `${cell}->${info.slot}(&(${shapeOf(info.type).evidence}){0}, ${cell}, ${cell}->env.boundary, ${args})`;
 };
+const allocCall = (program: Readonly<CProgram>, tag: string, args: string): string => cellCall(program, ["Alloc", tag], { cell: "alloc", args });
 
-// What the concat body needs: the allocator's results, the buffer's dispose function, and the statements that trap.
+// What the concat body needs: the allocator's results, the buffer's dispose function, and the statements that perform
+// AllocError for `capacity` bytes.
 interface ConcatParts { readonly program: Readonly<CProgram>; readonly dispose: string; readonly outOfMemory: string }
 
 // Left is a buffer nothing else holds: write right after its bytes, first growing its Block in place or moving it.
@@ -85,7 +92,7 @@ const reuseBranch = ({ program, dispose, outOfMemory }: ConcatParts): string => 
     return;
   }`;
 };
-// Otherwise copy both into a new Block, which a new buffer cell owns with the allocator that gave it.
+// Otherwise copy both into a new Block, which a new buffer cell owns with the Owner that frees it.
 const copyBranch = ({ program, dispose, outOfMemory }: ConcatParts): string => {
   const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
   return `${allocated.native} given = ${allocCall(program, "allocate", "capacity, 1")};
@@ -95,19 +102,18 @@ const copyBranch = ({ program, dispose, outOfMemory }: ConcatParts): string => {
   memcpy(buffer->block.address, left->bytes, left->length);
   memcpy((char *)buffer->block.address + left->length, right->bytes, right->length);
   buffer->string.length = length; buffer->string.bytes = buffer->block.address;
-  buffer->allocator = alloc; lumo_retain(alloc);
+  buffer->owner = owner; lumo_retain(owner);
   lumo_release(left); lumo_release(right);
   LumoString *result = &buffer->string;
   memcpy(output, &result, sizeof result);`;
 };
 
-// The buffer's dispose function, which frees its Block through the allocator it kept, and the statements that report
-// Running out of memory and perform Trap through the evidence slot `trapField`.
-const concatParts = (program: Readonly<CProgram>, trapField: string): ConcatParts => {
-  const trap = operation(program, "Trap", "trap");
+// The buffer's dispose function, which frees its Block through the Owner it kept, and the statements that perform
+// AllocError.out_of_memory through the concat's `alloc_error`.
+const concatParts = (program: Readonly<CProgram>): ConcatParts => {
   const dispose = program.fresh("dispose_buffer");
-  program.define(`static void ${dispose}(LumoHeader *header) { LumoBuffer *buffer = (void *)header; struct lumo_cap_Alloc *alloc = buffer->allocator; ${allocCall(program, "free", "buffer->block, 1")}; lumo_release(alloc); }`);
-  const outOfMemory = `fputs("lumo: out of memory\\n", stderr); struct lumo_cap_Trap *trap = evidence->${trapField}; trap->${trap.slot}(&(${shapeOf(trap.type).evidence}){0}, trap, trap->env.boundary); __builtin_unreachable();`;
+  program.define(`static void ${dispose}(LumoHeader *header) { LumoBuffer *buffer = (void *)header; struct lumo_cap_Owner *owner = buffer->owner; ${cellCall(program, ["Owner", "free"], { cell: "owner", args: "buffer->block, 1" })}; lumo_release(owner); }`);
+  const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity" })}; __builtin_unreachable();`;
   return { program, dispose, outOfMemory };
 };
 
@@ -117,11 +123,13 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
   const concat = operation(program, "Text", "concat");
   const shape = shapeOf(concat.type);
   const field = (capability: string): string => shape.effects.find((effect) => effect.capability === capability)?.field ?? "";
-  const parts = concatParts(program, field("Trap"));
+  const parts = concatParts(program);
   const code = program.fresh("text_concat");
   program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Text *").join(", ")}) {
   LumoString *left; LumoString *right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right);
   struct lumo_cap_Alloc *alloc = evidence->${field("Alloc")};
+  struct lumo_cap_Owner *owner = evidence->${field("Owner")};
+  struct lumo_cap_AllocError *alloc_error = evidence->${field("AllocError")};
   size_t length = left->length + right->length;
   size_t capacity = length < 2 * left->length ? 2 * left->length : length;
   ${reuseBranch(parts)}
@@ -134,6 +142,8 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
 };
 
 export const textCapabilities = (program: Readonly<CProgram>): readonly (readonly [string, string])[] => [
+  ...program.capabilities.has("Owner") ? [["Owner", ownerCapability(program)] as const] : [],
   ...program.capabilities.has("Alloc") ? [["Alloc", allocCapability(program)] as const] : [],
+  ...program.capabilities.has("AllocError") ? [["AllocError", allocErrorCapability(program)] as const] : [],
   ...program.capabilities.has("Text") ? [textCapability(program)] : [],
 ];

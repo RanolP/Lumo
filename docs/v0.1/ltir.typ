@@ -397,11 +397,11 @@
 
 / 튜플 합: 튜플 타입의 합은 tag 원소를 판별자로 쓰는 C tagged union으로 내리고, inline으로 둔다. 크기는 가장 큰 경우를 따른다. 예: `Result`인 #raw("(`ok`, T) | (`err`, E)")는 할당 없이 판별자와 `T`, `E` 중 큰 쪽의 공간을 가진다. 제네릭 자리에서는 크기를 `T`, `E`의 value witness로 런타임에 계산한다.
 
-/ String: `String`은 셀 포인터이고, 셀은 UTF-8 바이트와 바이트 길이를 담는다. 바이트에 NUL이 들 수 있으므로 NUL로 끝내지 않는다. 문자열 tag는 refcount를 세지 않는 정적 셀이다. 런타임에 만든 문자열의 바이트는 `Alloc`이 준 `Block`에 있고, 셀은 그 `Block`과 할당자를 기억했다가 마지막 참조가 사라질 때 그 할당자의 `free`로 돌려준다. 셀 자체는 아직 `malloc`으로 할당한다.
+/ String: `String`은 셀 포인터이고, 셀은 UTF-8 바이트와 바이트 길이를 담는다. 바이트에 NUL이 들 수 있으므로 NUL로 끝내지 않는다. 문자열 tag는 refcount를 세지 않는 정적 셀이다. 런타임에 만든 문자열의 바이트는 `Alloc`이 준 `Block`에 있고, 셀은 그 `Block`과 `Owner`를 기억했다가 마지막 참조가 사라질 때 그 `Owner`의 `free`로 돌려준다. 셀 자체는 아직 `malloc`으로 할당한다.
 
 / Bytes: `Bytes`는 built-in이다. C 표현은 `String`과 같은 셀 포인터이고, 셀은 바이트와 길이를 담는다. JS 표현은 `Uint8Array`다.
 
-/ Block: `Block`은 built-in이다. C 표현은 주소와 할당자가 준 길이를 담은 struct다. C 런타임의 기본 `Alloc`은 `malloc`, `realloc`, `free`를 쓰고, 제자리 `resize`는 늘 실패한다. JS 런타임은 메모리를 GC에 맡기므로 `Alloc`을 형식으로만 주고, `Text`는 JS 문자열로 이어 붙인다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
+/ Block: `Block`은 built-in이다. C 표현은 주소와 할당자가 준 길이를 담은 struct다. C 런타임의 기본 `Alloc`은 `malloc`, `realloc`을, 기본 `Owner`는 `free`를 쓰고, 제자리 `resize`는 늘 실패한다. 기본 `AllocError`는 메시지를 쓰고 trap한다. JS 런타임은 메모리를 GC에 맡기므로 `Owner`, `Alloc`, `AllocError`를 형식으로만 주고, `Text`는 JS 문자열로 이어 붙인다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
 
 / 힙: 힙에 두는 것은 `mu` 셀과 thunk·클로저의 캡처 환경이다. 힙 셀은 Perceus 재사용(FBIP)을 한다.
 

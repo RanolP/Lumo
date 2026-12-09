@@ -171,7 +171,8 @@ LumoString *lumo_string_text(const char *text) {
   LumoString *value = lumo_allocate(sizeof *value + length, NULL);
   char *buffer = (void *)(value + 1); memcpy(buffer, text, length); value->length = length; value->bytes = buffer; return value;
 }
-/* The default Alloc. malloc cannot grow a block in place, so the generated resize always declines; remap may move it.
+/* The default Alloc, over malloc and realloc, and the default Owner, over free. malloc cannot grow a block in place, so
+   the generated resize always declines; remap may move it.
    Blocks count as live objects, so LUMO_CHECK reports a Block nothing freed. */
 bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block) {
   if (align > _Alignof(max_align_t)) { return false; }

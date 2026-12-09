@@ -215,7 +215,6 @@ const Elaborator = class {
     if (operation === undefined) { return fail(source.loc, `unknown operation ${capability.name}.${source.member}`); }
     if (source.kind === "dottedAccess") { return fail(source.loc, `operation ${capability.name}.${source.member} is performed by calling it`); }
     if (capability.implicit && !context.environment.inCore()) { return fail(source.loc, `operation ${capability.name}.${source.member} of an implicit cap is performed only in core`); }
-    if (operation.trap) { return fail(source.loc, `trap operation ${capability.name}.${source.member} is not yet performed directly`); }
     return this.performOperation(source.arguments, { capability, operation }, { loc: source.loc, context, expected });
   }
   // The cap's type arguments, Self among them, are inferred from the arguments; the call keeps them as its type arguments.
@@ -268,12 +267,14 @@ const Elaborator = class {
   private match(source: Extract<SourceExpression, { readonly kind: "match" }>, context: Context, expected: Type | undefined): Expression {
     const subject = this.expression(source.subject, context);
     const arms: Extract<Expression, { readonly kind: "match" }>["arms"][number][] = [];
-    for (const arm of source.arms) { arms.push(this.arm(arm, subject.type, { context, expected: expected ?? arms.at(0)?.body.type })); }
+    for (const arm of source.arms) { arms.push(this.arm(arm, subject.type, { context, expected: expected ?? this.armsType(arms) })); }
     this.exhaustive(arms, subject);
-    const type = expected ?? arms.at(0)?.body.type;
+    const type = expected ?? this.armsType(arms);
     if (type === undefined) { return fail(source.loc, "result type of an empty match without a slot is not yet specified"); }
     return { ...this.node(source.loc, type), kind: "match", subject, arms };
   }
+  // Without a slot, the first arm whose type is not ! gives the match its type, which a ! arm fits.
+  private armsType(arms: Extract<Expression, { readonly kind: "match" }>["arms"]): Type | undefined { return (arms.find((arm) => this.inference.resolve(arm.body.type).kind !== "never") ?? arms.at(0))?.body.type; }
   private exhaustive(arms: Extract<Expression, { readonly kind: "match" }>["arms"], subject: Expression): void {
     const witness = missingPattern(arms.map((arm) => arm.pattern), this.inference.resolve(subject.type));
     if (witness !== undefined) { fail(subject.loc, `non-exhaustive match; missing case: ${witness}`); }

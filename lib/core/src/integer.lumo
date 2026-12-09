@@ -3,7 +3,7 @@
 
 // Trap ends the program instead of returning; no Lumo handler can catch it.
 #[builtins.implicit]
-cap Trap { #[builtins.trap] fn trap() }
+cap Trap { #[builtins.trap] fn trap(): ! }
 
 // `a + b` performs trapping_add, which traps on overflow. O stands for the associated type Output.
 #[builtins.implicit]

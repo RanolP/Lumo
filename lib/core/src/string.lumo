@@ -1,19 +1,29 @@
-// The allocator the platform or the build injects; some platforms have none, and a program that reaches an allocation
-// then fails to build. Allocators free with the size and alignment they allocated with, as in Zig and Rust, so they keep
-// no size headers. allocate may give more than the size asked for, which the Block's length tells. resize grows or
-// shrinks a Block in place and tells whether it could; remap may move it. An allocator returns none when it is out of
-// memory; operations that allocate for the program trap instead.
+// What frees memory: the allocator that gave it, or whatever owns memory no allocator gave, such as static data. A value
+// that holds memory keeps its Owner and frees through it when it is dropped, which may happen anywhere, so free must not
+// block and must be safe to reenter. Owners free with the size and alignment the memory was allocated with, as in Zig
+// and Rust, so allocators keep no size headers.
 #[builtins.implicit]
-cap Alloc {
+cap Owner { fn free(block: Block, align: usize) }
+
+// The allocator the platform or the build injects; some platforms have none, and a program that reaches an allocation
+// then fails to build. An allocator is the Owner of what it gives. allocate may give more than the size asked for, which
+// the Block's length tells. resize grows or shrinks a Block in place and tells whether it could; remap may move it. An
+// allocator returns none when it is out of memory; operations that allocate for the program then perform AllocError.
+#[builtins.implicit]
+cap Alloc: Owner {
   fn allocate(size: usize, align: usize): Option[Block],
   fn resize(block: Block, align: usize, size: usize): Bool,
   fn remap(block: Block, align: usize, size: usize): Option[Block],
-  fn free(block: Block, align: usize),
 }
+
+// What an allocation for the program does when its allocator has no memory for size bytes. out_of_memory does not
+// return; the runtime's default reports it and traps.
+#[builtins.implicit]
+cap AllocError { fn out_of_memory(size: usize): ! }
 
 // The String operations the platform implements. concat reuses its left String's buffer when nothing else holds it.
 #[builtins.implicit]
-cap Text { fn concat{Alloc, Trap}(left: Self, right: Self): Self }
+cap Text { fn concat{Alloc, AllocError}(left: Self, right: Self): Self }
 
 // The scalars of left followed by those of right.
 fn concat(left: String, right: String): String = Text.concat(left, right)
