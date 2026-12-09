@@ -1,4 +1,4 @@
-import { checked, run } from "./program.ts";
+import { allocDeclarations, checked, run } from "./program.ts";
 import type { Capabilities } from "./program.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -23,9 +23,9 @@ await test("forcing a thunk of a function with capability parameters requires th
 });
 
 await test("an explicit empty thunk effect set rejects effectful bodies", () => {
-  const source = "cap Fail { `fail`: fn (String) -> return String } fn main {Fail} (): return () := let _ = return { thunk { perform Fail`fail`(`no`) } : thunk {} return String } in return ()";
+  const source = "cap Fail { `fail`: fn (String) -> return String } fn main {Fail, Alloc} (): return () := let _ = return { thunk { perform Fail`fail`(`no`) } : thunk {} return String } in return ()";
   // The body performs the shorthand variable Fail, so the thunk captures it; the written capture-free type no longer fits.
-  assert.throws(() =>{  checked(source); }, /expected thunk return String, found thunk return String at \{Fail\}/u);
+  assert.throws(() =>{  checked(source + allocDeclarations); }, /expected thunk return String, found thunk return String at \{Fail, Alloc\}/u);
 });
 
 await test("__proto__ is an ordinary effect tag", async () => {
@@ -35,8 +35,8 @@ await test("__proto__ is an ordinary effect tag", async () => {
 
 // Regression: a thunk took its handler where it was forced, so a thunk made outside an inner with reached the inner handler.
 await test("a thunk created outside with uses the handler it captured at creation", async () => {
-  const source = "cap Pick { `pick`: fn () -> return String } fn main (): return String := with { {p: Pick} = handler[String] { Pick { `pick`: fn(): return String := return `outer` } } } in let t = return thunk { perform p`pick`() } in with { {c4: Pick} = handler[String] { Pick { `pick`: fn(): return String := return `inner` } } } in force t";
-  assert.equal(await run(source), "outer");
+  const source = "cap Pick { `pick`: fn () -> return String } fn main {Alloc} (): return String := with { {p: Pick} = handler[String] { Pick { `pick`: fn(): return String := return `outer` } } } in let t = return thunk { perform p`pick`() } in with { {c4: Pick} = handler[String] { Pick { `pick`: fn(): return String := return `inner` } } } in force t";
+  assert.equal(await run(source + allocDeclarations), "outer");
 });
 
 // Regression: a thunk parameter was callable as f(x) because it shares a computation parameter's call-scope capture; only {force t} may use a thunk.
@@ -53,15 +53,15 @@ await test("a callee may force a received thunk or computation but cannot return
   assert.throws(() => { checked(`${declarations}fn leak(t: thunk fn () -> return ()): return thunk fn () -> return () := return t`); }, escape);
   assert.throws(() => { checked(`${declarations}fn leak(f: fn () -> return ()): return thunk fn () -> return () := return f`); }, escape);
   assert.throws(() => { checked(`${declarations}fn leak(f: fn () -> return ()): return (thunk fn () -> return (), ()) := return (f, ())`); }, escape);
-  assert.throws(() => { checked(`${declarations}fn leak(f: fn () -> return ()): return thunk return () := return thunk f()`); }, escape);
+  assert.throws(() => { checked(`${declarations}fn leak {Alloc} (f: fn () -> return ()): return thunk return () at {Alloc} := return thunk f()${allocDeclarations}`); }, escape);
 });
 
 const clauseWith = (result: string, body: string): string => `cap A { \`a\`: fn! () -> return ${result} } fn main (): return () := with { {c5: A} = handler[()] { A { \`a\`: fn(): return ${result} := ${body} } } } in let _ = perform c5\`a\`() in return ()`;
 
 // Regression: a thunk that captured a capability variable of a with was returned out of it, where the handler is gone.
 await test("a thunk that captured a with's capability cannot be the result of that with", () => {
-  const source = "cap Log { `log`: fn () -> return () } fn main (): return thunk return () := with { {c: Log} = handler[thunk return ()] { Log { `log`: fn(): return () := return () } } } in return thunk perform c`log`()";
-  assert.throws(() => { checked(source); }, /is local to the scope @1 of capability 'c' and cannot be the result of the with that binds it/u);
+  const source = "cap Log { `log`: fn () -> return () } fn main {Alloc} (): return thunk return () := with { {c: Log} = handler[thunk return ()] { Log { `log`: fn(): return () := return () } } } in return thunk perform c`log`()";
+  assert.throws(() => { checked(source + allocDeclarations); }, /is local to the scope @1 of capability 'c' and cannot be the result of the with that binds it/u);
 });
 
 // Regression: a thunk or local fn that aborts is local to its handler clause, so it may be forced there but not leave it (Lean clause_force_abort_ok, clause_thunk_abort_rejected).
@@ -93,8 +93,8 @@ await test("traceableError captured log", async () => {
   const source = `cap Log { \`log\`: fn (String) -> return () }
 cap Exc { \`raise\`: fn! (String) -> return String }
 cap Sink { \`write\`: fn (String) -> return () }
-fn traceableError {log: Log} (): handler[String] {Sink} for Exc at {log} := handler[String] { Exc { \`raise\`: fn {Sink} (error: String): return String := let copy = dup error in let _ = perform log\`log\`(copy) in abort error } }
-fn main {Sink} (): return String := with { {log: Log} = handler[String] { Log { \`log\`: fn {Sink} (message: String): return () := let _ = perform Sink\`write\`(message) in return () } } } in with { {c7: Log} = handler[String] { Log { \`log\`: fn {Sink} (message: String): return () := let _ = drop message in perform Sink\`write\`(\`B:\`) } } } in with { {exc: Exc} = traceableError {log: log} () } in perform exc\`raise\`(\`boom\`)`;
+fn traceableError {log: Log, Alloc} (): handler[String] {Sink} for Exc at {log, Alloc} := handler[String] { Exc { \`raise\`: fn {Sink} (error: String): return String := let copy = dup error in let _ = perform log\`log\`(copy) in abort error } }
+fn main {Sink, Alloc} (): return String := with { {log: Log} = handler[String] { Log { \`log\`: fn {Sink} (message: String): return () := let _ = perform Sink\`write\`(message) in return () } } } in with { {c7: Log} = handler[String] { Log { \`log\`: fn {Sink} (message: String): return () := let _ = drop message in perform Sink\`write\`(\`B:\`) } } } in with { {exc: Exc} = traceableError {log: log} () } in perform exc\`raise\`(\`boom\`)${allocDeclarations}`;
   assert.equal(await run(source, effects), "boom");
   assert.deepEqual(output, ["boom"]);
 });
@@ -129,7 +129,7 @@ await test("with rejects a handler whose required effects are unavailable", () =
   const declarations = `cap Log { \`log\`: fn (String) -> return () }
 cap Exc { \`raise\`: fn! (String) -> return String }
 `;
-  const inherited = `${declarations}fn main {Log} (): return String := with { {c19: Exc} = handler[String] { Exc { \`raise\`: fn(error: String): return String := let copy = dup error in let _ = perform Log\`log\`(copy) in abort error } } } in perform c19\`raise\`(\`boom\`)`;
+  const inherited = `${declarations}${allocDeclarations}fn main {Log, Alloc} (): return String := with { {c19: Exc} = handler[String] { Exc { \`raise\`: fn(error: String): return String := let copy = dup error in let _ = perform Log\`log\`(copy) in abort error } } } in perform c19\`raise\`(\`boom\`)`;
   // A clause names the enclosing requirement's variable Log, which the handler captures.
   checked(inherited);
   const declared = `${declarations}fn main {Log} (): return String := with { {c20: Exc} = handler[String] { Exc { \`raise\`: fn {Log} (error: String): return String := let copy = dup error in let _ = perform Log\`log\`(copy) in abort error } } } in perform c20\`raise\`(\`boom\`)`;
@@ -150,8 +150,8 @@ await test("an inferred handler type prints requirements, provisions, and captur
   const source = `cap Console { \`print\`: fn (String) -> return () }
 cap Log { \`log\`: fn (String) -> return () }
 cap Exc { \`raise\`: fn! (String) -> return String }
-fn make {log: Log} (): handler[String] for Exc, Log at {log} := handler[String] { Exc { \`raise\`: fn {Console} (e: String): return String := let copy = dup e in let _ = perform log\`log\`(copy) in abort e }, Log { \`log\`: fn(message: String): return () := let _ = drop message in return () } }`;
-  assert.throws(() =>{  checked(source); }, /found handler\[String\] \{Console\} for Exc, Log at \{log\}/u);
+fn make {log: Log, Alloc} (): handler[String] for Exc, Log at {log, Alloc} := handler[String] { Exc { \`raise\`: fn {Console} (e: String): return String := let copy = dup e in let _ = perform log\`log\`(copy) in abort e }, Log { \`log\`: fn(message: String): return () := let _ = drop message in return () } }${allocDeclarations}`;
+  assert.throws(() =>{  checked(source); }, /found handler\[String\] \{Console\} for Exc, Log at \{log, Alloc\}/u);
 });
 
 await test("a callback with fewer capability parameters is rejected: parameter sets assign only when equal", () => {
@@ -187,17 +187,17 @@ await test("capture escape rejected / at {log} return accepted", () => {
 cap Exc { \`raise\`: fn! (String) -> return String }
 `;
   const body = "handler[String] { Exc { `raise`: fn(error: String): return String := let copy = dup error in let _ = perform log`log`(copy) in abort error } }";
-  assert.throws(() =>{  checked(`${declarations}fn make {log: Log} (): handler[String] for Exc := ${body}`); }, /type mismatch/u);
-  checked(`${declarations}fn make {log: Log} (): handler[String] for Exc at {log} := ${body}`);
+  assert.throws(() =>{  checked(`${declarations}${allocDeclarations}fn make {log: Log, Alloc} (): handler[String] for Exc := ${body}`); }, /type mismatch/u);
+  checked(`${declarations}${allocDeclarations}fn make {log: Log, Alloc} (): handler[String] for Exc at {log, Alloc} := ${body}`);
   const escaped = `${declarations}fn escape (): handler[String] for Exc at {log} := handler[String] { Exc { \`raise\`: fn(error: String): return String := abort error } }`;
   assert.throws(() =>{  checked(escaped); }, /capability variable 'log' in capture set is not in scope/u);
 });
 
 await test("a thunk capturing a named capability infers its capture set", () => {
-  const declaration = "cap Log { `log`: fn (String) -> return () } ";
-  const leak = `${declaration}fn leak {log: Log} (): return thunk return () := return thunk perform log\`log\`(\`x\`)`;
+  const declaration = `cap Log { \`log\`: fn (String) -> return () } ${allocDeclarations}`;
+  const leak = `${declaration}fn leak {log: Log, Alloc} (): return thunk return () := return thunk perform log\`log\`(\`x\`)`;
   assert.throws(() =>{  checked(leak); }, /type mismatch/u);
-  const captured = `${declaration}fn keep {log: Log} (): return thunk return () at {log} := return thunk perform log\`log\`(\`x\`)`;
+  const captured = `${declaration}fn keep {log: Log, Alloc} (): return thunk return () at {log, Alloc} := return thunk perform log\`log\`(\`x\`)`;
   checked(captured);
 });
 
@@ -216,10 +216,10 @@ fn main (): return String := with { {chosen: Log} = handler[String] { Log { \`ge
 });
 
 await test("a named capability argument inside a thunk is captured", () => {
-  const declarations = "cap Log { `get`: fn () -> return String } fn read {log: Log} (): return String := perform log`get`() ";
-  const leak = `${declarations}fn leak {log: Log} (): return thunk return String := return thunk read {log: log} ()`;
+  const declarations = `cap Log { \`get\`: fn () -> return String } fn read {log: Log} (): return String := perform log\`get\`() ${allocDeclarations}`;
+  const leak = `${declarations}fn leak {log: Log, Alloc} (): return thunk return String := return thunk read {log: log} ()`;
   assert.throws(() => { checked(leak); }, /type mismatch/u);
-  const keep = `${declarations}fn keep {log: Log} (): return thunk return String at {log} := return thunk read {log: log} ()`;
+  const keep = `${declarations}fn keep {log: Log, Alloc} (): return thunk return String at {log, Alloc} := return thunk read {log: log} ()`;
   assert.doesNotThrow(() => { checked(keep); });
 });
 

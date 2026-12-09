@@ -116,6 +116,8 @@ const unbound = (references: readonly Reference[], scope: Readonly<ReadonlySet<s
 
 // The references a node makes itself, before those of its children.
 const ownReferences = (node: Term, scope: Scope): Reference[] => {
+  // An elaborated cell-building term uses the Alloc its cell is built from.
+  if ("allocator" in node && typeof node.allocator === "string") {return unbound([{ namespace: "capability", name: "Alloc" }], scope.capabilities);}
   if (node.kind === "name") {return unbound([{ namespace: "value", name: node.name }], scope.values);}
   if (node.kind === "perform") {return unbound([{ namespace: "capability", name: describeCapability(node) }, ...(node.capabilityArguments ?? []).map((argument): Reference => ({ namespace: "capability", name: argument.capability }))], scope.capabilities);}
   return node.kind === "jump" ? unbound([{ namespace: "join", name: node.name }], scope.joins) : [];

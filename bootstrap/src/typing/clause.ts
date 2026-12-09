@@ -3,7 +3,9 @@ import type { CheckContext, Environment } from "#src/typing/context.ts";
 import { abortsOf, capturesOf } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
+import type { EffectDemand } from "#src/effects/demand.ts";
 import type { Site } from "#src/typing/elaboration.ts";
+import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
 import { nextScope } from "#src/typing/parameters.ts";
 
@@ -24,6 +26,13 @@ const handlerCaptures = (expression: Comput, context: CheckContext): string[] =>
   const free = freeNames(expression);
   const held = free.values.flatMap((name) => capturesOf(context.aliases, context.values.get(name) ?? { kind: "tuple", items: [], loc: expression.loc }));
   return [...new Set([...free.capabilities.filter((name) => context.capabilities.has(name)), ...held])];
+};
+
+// A handler that captures anything is a cell built from the Alloc in scope, which it captures too; its clauses' demand
+// Gains that Alloc's.
+const handlerCell = (term: Comput, context: CheckContext, scene: { readonly loc: Loc; readonly demand: EffectDemand }): { readonly captures: readonly string[]; readonly allocator?: string; readonly demand: EffectDemand } => {
+  const { captured, allocator, demand } = cellAllocation(term, context, scene);
+  return { captures: [...new Set([...handlerCaptures(term, context), ...captured])], allocator, demand };
 };
 
 // A with is a scope: a thunk, handler or tuple that captured a capability variable it binds is local there, and the type of the with cannot mention it.
@@ -78,13 +87,14 @@ const abortingReason = (types: readonly Type[], context: CheckContext, environme
   return aborting === undefined ? undefined : `a value of type ${describe(aborting)} that may abort`;
 };
 
-export { abortSite, abortsOut, capabilityAborts, enterClause, handlerCaptures, handlerHeld, requireNonAborting, requireOutOfScope };
+export { abortSite, abortsOut, capabilityAborts, enterClause, handlerCaptures, handlerCell, handlerHeld, requireNonAborting, requireOutOfScope };
 
 // Targets record how many boundaries surround their with; only later boundaries are crossed.
 export const requireAbortPath = (context: CheckContext, targets: readonly string[], scene: { readonly loc: Loc; readonly action: string }): void => {
   const { loc, action } = scene;
-  const depths = targets.length === 0 ? [0] : targets.map((target) => context.abortTargets.get(target) ?? 0);
-  const boundary = context.boundaries.slice(Math.min(...depths)).findLast((candidate) => !candidate.marked);
+  // The Alloc a cell captures to be built has no operation that aborts, so nothing aborts to it.
+  const depths = targets.filter((target) => target !== "Alloc").map((target) => context.abortTargets.get(target) ?? 0);
+  const boundary = context.boundaries.slice(depths.length === 0 ? 0 : Math.min(...depths)).findLast((candidate) => !candidate.marked);
   if (boundary === undefined) {return;}
   if (boundary.clause) {
     if (action === "abort") {fail(loc, `abort is not allowed in the clause of ${boundary.name}: the operation is not fn!`);}

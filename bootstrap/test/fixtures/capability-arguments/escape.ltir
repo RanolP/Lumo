@@ -1,5 +1,10 @@
 cap Log { `log`: fn () -> return () }
-fn bad (): return thunk fn () -> return () :=
+fn bad {Alloc} (): return thunk fn () -> return () :=
   with {{log: Log} = handler[thunk fn () -> return ()] {
     Log {`log`: fn (): return () := return ()}
   }} in return thunk {fn (): return () := perform log`log`()}
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

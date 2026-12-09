@@ -1,10 +1,15 @@
 type List[A] = mu X. (`nil`) | (`cons`, A, X)
 cap Console { `print`: fn (String) -> return () }
 
-fn main {Console} (): return () :=
+fn main {Console, Alloc} (): return () :=
   let list = return { roll (`cons`, `hello from a list`, { roll (`nil`) : List[String] }) : List[String] } in
   let raw = return unroll list in
   raw match {
     case (`nil`) => perform Console`print`(`empty`),
     case (`cons`, head, tail) => perform Console`print`(head),
   }
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

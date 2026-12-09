@@ -4,4 +4,9 @@ cap Run[T] { `run`: fn! (T) -> return String }
 fn! go [T] {r: Run[T]} (m: T): return String := perform r`run`(m)
 fn! h (u: thunk! return String): return String := force u
 fn! inner (t: thunk! return String): return String := with { {q: Run[thunk! return String]} = handler[String] { Run[thunk! return String] { `run`: fn(x: thunk! return String): return String := h(x) } } } in go[thunk! return String] {r: q} (t)
-fn main {Console} (): return () := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in inner(thunk perform s`stop`()) in perform Console`print`(r)
+fn main {Console, Alloc} (): return () := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in inner(thunk perform s`stop`()) in perform Console`print`(r)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

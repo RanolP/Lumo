@@ -1,9 +1,9 @@
 cap Console { `print`: fn (String) -> return () }
 
-fn make[A](value: A): return thunk return (A, String) :=
+fn make[A] {Alloc}(value: A): return thunk return (A, String) at {Alloc} :=
   return thunk return (value, `witness survived`)
 
-fn main {Console} (): return () :=
+fn main {Console, Alloc} (): return () :=
   let work = make[(String, i32)]((`captured`, { `7`: i32 })) in
   let pair = force work in
   pair match {
@@ -12,3 +12,8 @@ fn main {Console} (): return () :=
       let _ = perform Console`print`(text) in
       perform Console`print`(suffix),
   }
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

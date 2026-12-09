@@ -4,6 +4,9 @@ import type { CType } from "#src/target/c-types.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { shapeOf } from "#src/target/c-block.ts";
 
+// The runtime's own Alloc cell, which main hands the program; a cell built from it takes the runtime's fast path.
+const defaultAlloc = "lumo_default_alloc";
+
 // The C runtime's Owner and Alloc, over malloc and free, its AllocError, which traps, and its Text[String], whose concat
 // Allocates each String it makes as one Block from the Alloc it is handed, holding header, length and bytes together.
 // The String's header records the Owner that Block goes back to.
@@ -37,8 +40,8 @@ const someBlock = (type: CType, value: string): string => {
 };
 
 type Body = (result: Readonly<CType>) => string;
-// A static cell of the runtime's cap `capability` whose operations have the C bodies given.
-const runtimeCell = (program: Readonly<CProgram>, capability: string, bodies: Readonly<ReadonlyMap<string, Body>>): string => {
+// A static cell of the runtime's cap `capability` whose operations have the C bodies given, named `name` if given.
+const runtimeCell = (program: Readonly<CProgram>, [capability, name]: readonly [string, string?], bodies: Readonly<ReadonlyMap<string, Body>>): string => {
   const slots = [...bodies].map(([tag, body]: readonly [string, Body]) => {
     const info = operation(program, capability, tag);
     const shape = shapeOf(info.type);
@@ -46,19 +49,21 @@ const runtimeCell = (program: Readonly<CProgram>, capability: string, bodies: Re
     program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, `struct lumo_cap_${capability} *`).join(", ")}) { ${body(shape.result)} }`);
     return `.${info.slot} = ${code}`;
   });
-  const cell = program.fresh(`${capability.toLowerCase()}_cell`);
-  program.define(`static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
+  const cell = name ?? program.fresh(`${capability.toLowerCase()}_cell`);
+  // The runtime's Alloc is its own Owner's: its cells record the default Owner.
+  const owner = capability === "Alloc" ? ", .owner = {lumo_default_free, NULL}" : "";
+  program.define(`static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}${owner}};`);
   return `&${cell}`;
 };
-const ownerCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "Owner", new Map([["free", (): string => "lumo_block_free(arg_0, arg_1); return (LumoUnit){0};"]]));
-const allocCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "Alloc", new Map([
+const ownerCapability = (program: Readonly<CProgram>): string => runtimeCell(program, ["Owner"], new Map([["free", (): string => "lumo_block_free(arg_0, arg_1); return (LumoUnit){0};"]]));
+const allocCapability = (program: Readonly<CProgram>): string => runtimeCell(program, ["Alloc", defaultAlloc], new Map([
   ["allocate", (result: Readonly<CType>): string => `LumoBlock block; ${optionBlock(program, result, { failed: "!lumo_block_allocate(arg_0, arg_1, &block)", block: "block" })}`],
   // Malloc cannot grow a block in place.
   ["resize", (result: Readonly<CType>): string => `(void)arg_0; (void)arg_1; (void)arg_2; return ${caseTag(program, result, "Bool.false")};`],
   ["remap", (result: Readonly<CType>): string => `LumoBlock block = arg_0; ${optionBlock(program, result, { failed: "!lumo_block_remap(&block, arg_1, arg_2)", block: "block" })}`],
 ]));
 // The default AllocError reports running out of memory and traps.
-const allocErrorCapability = (program: Readonly<CProgram>): string => runtimeCell(program, "AllocError", new Map([["out_of_memory", (): string => String.raw`(void)arg_0; lumo_trap_reason = "out of memory"; lumo_trap();`]]));
+const allocErrorCapability = (program: Readonly<CProgram>): string => runtimeCell(program, ["AllocError"], new Map([["out_of_memory", (): string => String.raw`(void)arg_0; lumo_trap_reason = "out of memory"; lumo_trap();`]]));
 
 // A call of an operation of `capability` through the cell `cell`, which needs no evidence of its own.
 const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args }: { readonly cell: string; readonly args: string }): string => {
@@ -113,9 +118,17 @@ const copyBranch = ({ program, free, outOfMemory }: ConcatParts): string => {
 // The trampoline a String's header records as its Owner's free: it frees the Block through the Owner cap cell the
 // Header keeps as context, then releases that cap. Also the statements that perform AllocError.out_of_memory through
 // The concat's `alloc_error`.
-const concatParts = (program: Readonly<CProgram>): ConcatParts => {
+const ownerFrees = new WeakMap<Readonly<CProgram>, string>();
+const ownerFree = (program: Readonly<CProgram>): string => {
+  const known = ownerFrees.get(program);
+  if (known !== undefined) {return known;}
   const free = program.fresh("owner_free");
   program.define(`static void ${free}(void *context, LumoBlock block, size_t align) { struct lumo_cap_Owner *owner = context; ${cellCall(program, ["Owner", "free"], { cell: "owner", args: "block, align" })}; lumo_release(owner); }`);
+  ownerFrees.set(program, free);
+  return free;
+};
+const concatParts = (program: Readonly<CProgram>): ConcatParts => {
+  const free = ownerFree(program);
   const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity" })}; __builtin_unreachable();`;
   return { program, free, outOfMemory };
 };
@@ -146,9 +159,11 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
   return [capabilityKey(program.types.aliases, { capability: "Text", args: [type], loc: type.loc }), `&${cell}`];
 };
 
-export const textCapabilities = (program: Readonly<CProgram>): readonly (readonly [string, string])[] => [
+const textCapabilities = (program: Readonly<CProgram>): readonly (readonly [string, string])[] => [
   ...program.capabilities.has("Owner") ? [["Owner", ownerCapability(program)] as const] : [],
   ...program.capabilities.has("Alloc") ? [["Alloc", allocCapability(program)] as const] : [],
   ...program.capabilities.has("AllocError") ? [["AllocError", allocErrorCapability(program)] as const] : [],
   ...program.capabilities.has("Text") ? [textCapability(program)] : [],
 ];
+
+export { caseTag, cellCall, defaultAlloc, operation, ownerFree, someBlock, textCapabilities };

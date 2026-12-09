@@ -12,16 +12,29 @@ size_t lumo_align(size_t size, size_t alignment) {
   return (size + alignment - 1) / alignment * alignment;
 }
 
-static void default_free(void *context, LumoBlock block, size_t align) { (void)context; lumo_block_free(block, align); }
+void lumo_default_free(void *context, LumoBlock block, size_t align) { (void)context; lumo_block_free(block, align); }
 void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *)) {
   assert(size >= sizeof(LumoHeader));
   LumoBlock block;
   if (!lumo_block_allocate(size, LUMO_CELL_ALIGN, &block)) { lumo_trap_reason = "out of memory"; lumo_trap(); }
   memset(block.address, 0, size);
   LumoHeader *header = block.address;
-  *header = (LumoHeader){LUMO_REFERENCE_ONE | LUMO_DEFAULT_OWNER, dispose, {default_free, NULL}, block.length};
+  *header = (LumoHeader){LUMO_REFERENCE_ONE | LUMO_DEFAULT_OWNER, dispose, {lumo_default_free, NULL}, block.length};
   return header;
 }
+void *lumo_allocate_from(const LumoAllocator *allocator, size_t size, void (*dispose)(LumoHeader *)) {
+  if (allocator == NULL) { return lumo_allocate(size, dispose); }
+  assert(size >= sizeof(LumoHeader));
+  LumoBlock block;
+  if (!allocator->allocate(allocator->context, size, &block)) { lumo_trap_reason = "out of memory"; lumo_trap(); }
+  memset(block.address, 0, size);
+  LumoHeader *header = block.address;
+  bool default_owner = allocator->owner.free == lumo_default_free;
+  *header = (LumoHeader){LUMO_REFERENCE_ONE | (default_owner ? LUMO_DEFAULT_OWNER : 0), dispose, allocator->owner, block.length};
+  if (allocator->owner.context != NULL) { lumo_retain(allocator->owner.context); }
+  return header;
+}
+static LumoOwner owner_of(const LumoAllocator *allocator) { return allocator == NULL ? (LumoOwner){lumo_default_free, NULL} : allocator->owner; }
 
 /* A cell with a reference count of 0 is static; an odd pointer is an immediate, such as a nullary mu value. */
 static bool counted(const void *cell) {
@@ -108,12 +121,22 @@ static void dispose_environment(LumoHeader *header) {
   LumoEnv *env = (void *)header;
   for (size_t i = 0; i < env->count; i++) { const LumoField *f = env->fields + i; f->witness->drop(f->witness, (char *)env + f->offset); }
 }
-static LumoEnv *environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary, LumoHeader *token) {
+/* A token's Block goes back to its Owner, unless the allocator about to build a cell has that Owner: then it is reused. */
+static LumoHeader *reusable(LumoHeader *token, const LumoAllocator *allocator) {
+  if (token == NULL) { return NULL; }
+  LumoOwner owner = owner_of(allocator);
+  if (token->owner.free == owner.free && token->owner.context == owner.context) { return token; }
+  LumoOwner held = token->owner;
+  if (held.free != NULL) { held.free(held.context, (LumoBlock){token, token->length}, LUMO_CELL_ALIGN); }
+  return NULL;
+}
+static LumoEnv *environment(const LumoAllocator *allocator, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary, LumoHeader *reuse) {
   size_t size = lumo_align(prefix + count * sizeof(LumoField) + type_count * sizeof(LumoWitness *), _Alignof(max_align_t));
   for (size_t i = 0; i < count; i++) { size += witness_size(witnesses[i]) + lumo_align(witnesses[i]->size, _Alignof(max_align_t)); }
   for (size_t i = 0; i < type_count; i++) { size += witness_size(types[i]); }
   LumoEnv *env;
-  if (token == NULL) { env = lumo_allocate(size, dispose_environment); }
+  LumoHeader *token = reusable(reuse, allocator);
+  if (token == NULL) { env = lumo_allocate_from(allocator, size, dispose_environment); }
   else {
     /* A reuse token keeps its header, with its count of one, its Owner and its Block's length. */
     assert(token->length >= size);
@@ -133,8 +156,8 @@ static LumoEnv *environment(size_t prefix, size_t count, const LumoWitness *cons
   for (size_t i = 0; i < type_count; i++) { copied_types[i] = copy_witness(types[i], &cursor); }
   return env;
 }
-LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {
-  return environment(prefix, count, witnesses, values, type_count, types, boundary, NULL);
+LumoEnv *lumo_environment(const LumoAllocator *allocator, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {
+  return environment(allocator, prefix, count, witnesses, values, type_count, types, boundary, NULL);
 }
 void *lumo_capture(const LumoEnv *env, size_t index) { assert(index < env->count); return (char *)env + env->fields[index].offset; }
 
@@ -146,12 +169,12 @@ static bool nullary(const LumoWitness *w, const void *value) {
   }
   return w->tag || (w->count == 1 && w->fields[0].witness->tag);
 }
-LumoMu *lumo_roll(const LumoWitness *w, const void *value, LumoHeader **reuse) {
+LumoMu *lumo_roll(const LumoAllocator *allocator, const LumoWitness *w, const void *value, LumoHeader **reuse) {
   if (nullary(w, value)) { int tag; memcpy(&tag, value, sizeof tag); return (LumoMu *)(((uintptr_t)(unsigned)tag << 1) | 1); }
   const LumoWitness *witnesses[] = {w}; const void *values[] = {value};
   LumoHeader *token = reuse == NULL ? NULL : *reuse;
   if (reuse != NULL) { *reuse = NULL; }
-  return (LumoMu *)environment(sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL, token);
+  return (LumoMu *)environment(allocator, sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL, token);
 }
 LumoHeader *lumo_unroll_reuse(const LumoWitness *w, void *value, LumoMu *cell) {
   if (((uintptr_t)cell & 1) != 0 || (cell->env.header.references >> LUMO_FLAG_BITS) != 1) {

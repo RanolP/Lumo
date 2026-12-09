@@ -3,5 +3,10 @@ cap Stop { `stop`: fn! () -> return String }
 cap Stop2 { `stop2`: fn! () -> return String }
 cap Plain { `go`: fn () -> return String }
 fn! g {s: Stop} (): return String := perform s`stop`()
-fn inner {s: Stop} (): return String := let h = return thunk handler[String] { Stop2 { `stop2`: fn(): return String := g {s: s} () } } in with { {t: Stop2} = force h } in perform t`stop2`()
-fn main {Console} (): return () := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in inner {s: s} () in perform Console`print`(r)
+fn inner {s: Stop, Alloc} (): return String := let h = return thunk handler[String] { Stop2 { `stop2`: fn(): return String := g {s: s} () } } in with { {t: Stop2} = force h } in perform t`stop2`()
+fn main {Console, Alloc} (): return () := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in inner {s: s} () in perform Console`print`(r)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

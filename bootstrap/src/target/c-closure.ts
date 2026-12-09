@@ -53,6 +53,6 @@ export const adaptClosure = (value: CValue, target: CType, context: Readonly<Con
   const original = local(value, context);
   const result = storage(target, context, "adapted_closure");
   const table = context.scope.program.fresh("adapter_types");
-  context.out.line(`const LumoWitness *${table}[] = {${[...context.scope.witnesses.values()].join(", ")}};`, `${result.expression} = (${target.native})lumo_environment(sizeof(*${result.expression}), 1, (const LumoWitness *[]){&lumo_w_pointer}, (const void *[]){${address(original)}}, ${names.length}, ${table}, (${original.expression})->env.boundary);`, `${result.expression}->code = ${code};`);
+  context.out.line(`const LumoWitness *${table}[] = {${[...context.scope.witnesses.values()].join(", ")}};`, `${result.expression} = (${target.native})lumo_environment(NULL, sizeof(*${result.expression}), 1, (const LumoWitness *[]){&lumo_w_pointer}, (const void *[]){${address(original)}}, ${names.length}, ${table}, (${original.expression})->env.boundary);`, `${result.expression}->code = ${code};`);
   return result;
 };

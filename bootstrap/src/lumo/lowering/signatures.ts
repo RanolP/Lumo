@@ -1,32 +1,16 @@
 import type { Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import type { EnumDefinition, FunctionType, Type as LumoType } from "#src/lumo/typing/types.ts";
-import { fail, unreachable } from "#src/diagnostic.ts";
+import { containsCell, reaches } from "#src/lumo/lowering/captures.ts";
 import { integerNames, substitute } from "#src/lumo/typing/types.ts";
-import { containsBox } from "#src/lumo/lowering/captures.ts";
 import { dispatch } from "#src/syntax.ts";
+import { fail } from "#src/diagnostic.ts";
 
 type EnumType = Extract<LumoType, { readonly kind: "enum" }>;
 type EnumLowering = (type: EnumType, loc: Loc) => Type;
 
-const references = (type: LumoType): readonly EnumDefinition[] => {
-  switch (type.kind) {
-    case "tuple": { return type.elements.flatMap(references); }
-    case "enum": { return [type.definition, ...type.arguments.flatMap(references)]; }
-    case "box": { return references(type.type); }
-    case "function": { return [...type.parameters.flatMap(references), ...references(type.result)]; }
-    case "integer": case "primitive": case "unit": case "never": case "parameter": case "capability": { return []; }
-    default: { return unreachable(type); }
-  }
-};
 // Add[Self, R, O] and Sub[Self, R, O] take the integer type three times; Compare[Self] once.
 const additionArguments = 3;
 const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => integerNames.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
-const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
-  if (visited.has(definition)) { return false; }
-  const nested = new Set([...visited, definition]);
-  return definition.variants.some((variant) => variant.fields.some((field) => references(field.type).some((next) => next === target || reaches(next, target, nested))));
-};
-
 // The implicit cap and operation each arithmetic operator performs.
 export const arithmeticCapabilities = { "+": { capability: "Add", operation: "trapping_add" }, "-": { capability: "Sub", operation: "trapping_sub" } } as const;
 
@@ -40,8 +24,12 @@ export const enumTag = (definition: EnumDefinition, variantName: string, moduleN
   return discriminant === undefined ? tag : `${tag}=${discriminant}`;
 };
 
-// The implicit caps a function value may perform. Size integers keep their own instances: LTIR leaves their width to the target.
-export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...integerInstances("Add", additionArguments, loc), ...integerInstances("Sub", additionArguments, loc), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc)];
+// The implicit cap a heap cell is built from, whose requirement binds the capability variable of its name (ltir.typ 셀 할당).
+export const allocEffect = (loc: Loc): EffectReference => ({ kind: "capability", loc, capability: "Alloc" });
+
+// The implicit caps a function value may perform, and the Alloc it may build cells from. Size integers keep their own
+// Instances: LTIR leaves their width to the target.
+export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...integerInstances("Add", additionArguments, loc), ...integerInstances("Sub", additionArguments, loc), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc), allocEffect(loc)];
 
 export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly string[]; readonly enums?: EnumLowering } = {}): Type => {
   const { captures = [], enums } = options;
@@ -58,15 +46,13 @@ export const lowerType = (source: LumoType, loc: Loc, options: { readonly captur
     integer: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     primitive: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     parameter: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: enumName(type.definition), args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !containsBox(type) ? {} : { captures }) }),
+    enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: enumName(type.definition), args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !containsCell(type) ? {} : { captures }) }),
     box: (type) => ({ kind: "thunk", loc, aborts: false, effects: [], captures, computation: functionType(type.type, true) }),
     function: (type) => functionType(type),
     capability: (type) => fail(loc, `cap ${type.definition.name} is an effect, not a value type`),
   };
   return dispatch(source, cases);
 };
-
-export const isRecursive = (definition: EnumDefinition): boolean => reaches(definition, definition);
 
 export const lowerEnum = (definition: EnumDefinition, moduleName: string, options: { readonly reserved?: readonly string[] } = {}): Type => {
   const { reserved = [] } = options;

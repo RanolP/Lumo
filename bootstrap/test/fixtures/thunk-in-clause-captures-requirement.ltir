@@ -1,3 +1,8 @@
 cap Console { `print`: fn (String) -> return () }
 cap A { `go`: fn () -> return String }
-fn main {Console} (): return () := let r = with { {a: A} = handler[String] { A { `go`: fn {Console} (): return String := let k = return thunk perform Console`print`(`inclause`) in let _ = force k in return `r` } } } in perform a`go`() in perform Console`print`(r)
+fn main {Console, Alloc} (): return () := let r = with { {a: A} = handler[String] { A { `go`: fn {Console} (): return String := let k = return thunk perform Console`print`(`inclause`) in let _ = force k in return `r` } } } in perform a`go`() in perform Console`print`(r)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

@@ -1,3 +1,8 @@
 cap Console { `print`: fn (String) -> return () }
-fn main {Console} (): return () :=
+fn main {Console, Alloc} (): return () :=
   let name = return `hi` in let k = return thunk fn {Console} (): return () := perform Console`print`(name) in {force k} {Console: Console} ()
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

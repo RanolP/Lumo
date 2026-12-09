@@ -51,6 +51,23 @@ const sameInstances = (aliases: Aliases, source: readonly CapabilityInstance[], 
   return sourceKeys.size === targetKeys.size && [...sourceKeys].every((key) => targetKeys.has(key));
 };
 
+// The type with every capture set emptied, to compare two types apart from their localities.
+const withoutCaptures = (type: Type): Type => {
+  const inner = mapChildTypes(type, (child) => withoutCaptures(child));
+  if (inner.kind === "thunk" || inner.kind === "handler") {return { ...inner, captures: [] };}
+  return "captures" in inner && inner.captures !== undefined ? { ...inner, captures: undefined } : inner;
+};
+
+// Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
+const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
+  const normal = normalize(aliases, type);
+  if (normal.kind === "thunk") {return [...normal.captures, ...capturesOf(aliases, normal.computation)];}
+  if (normal.kind === "handler") {return normal.captures;}
+  if (normal.kind === "tuple" || normal.kind === "union") {return [...(normal.captures ?? []), ...normal.items.flatMap((item) => capturesOf(aliases, item))];}
+  if (normal.kind === "mu") {return [...(normal.captures ?? []), ...capturesOf(aliases, normal.body)];}
+  return normal.kind === "return" ? capturesOf(aliases, normal.value) : [];
+};
+
 // Each handler sees a source of its kind and a target of any kind, both normalized.
 const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> = {
   tag: (source) => (target) => target.kind === "tag" ? source.value === target.value : literalWidens(source.value, target),
@@ -58,7 +75,9 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
     && source.args.every((argument, index) => bothWays(relation, argument, element(target.args, index, source.loc))),
   tuple: (source) => (target, relation) => target.kind === "tuple" && source.items.length === target.items.length
     && source.items.every((item, index) => relation.assignable(item, element(target.items, index, source.loc))),
-  mu: (source) => (target, relation) => target.kind === "mu" && typeKey(relation.aliases, source) === typeKey(relation.aliases, target),
+  // A recursive value may widen its locality: the types agree but for their capture sets, and the target's captures hold the source's.
+  mu: (source) => (target, relation) => target.kind === "mu" && typeKey(relation.aliases, withoutCaptures(source)) === typeKey(relation.aliases, withoutCaptures(target))
+    && capturesAssignable(capturesOf(relation.aliases, source), capturesOf(relation.aliases, target)),
   // A computation that cannot abort may stand where one that may abort is expected, not the other way.
   thunk: (source) => (target, relation) => target.kind === "thunk" && (target.aborts || !source.aborts || ["handler", "bundle"].includes(normalize(relation.aliases, source.computation).kind)) && effectsAssignable(relation.aliases, source.effects, target.effects)
     && relation.assignable(source.computation, target.computation)
@@ -78,16 +97,6 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
     && effectsAssignable(relation.aliases, source.effects, target.effects)
     && sameInstances(relation.aliases, source.capabilities, target.capabilities)
     && capturesAssignable(source.captures, target.captures),
-};
-
-// Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
-const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
-  const normal = normalize(aliases, type);
-  if (normal.kind === "thunk") {return [...normal.captures, ...capturesOf(aliases, normal.computation)];}
-  if (normal.kind === "handler") {return normal.captures;}
-  if (normal.kind === "tuple" || normal.kind === "union") {return [...(normal.captures ?? []), ...normal.items.flatMap((item) => capturesOf(aliases, item))];}
-  if (normal.kind === "mu") {return [...(normal.captures ?? []), ...capturesOf(aliases, normal.body)];}
-  return normal.kind === "return" ? capturesOf(aliases, normal.value) : [];
 };
 
 const aggregateCapturesAgree = (aliases: Aliases, source: Type, target: Type): boolean => !(

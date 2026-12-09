@@ -246,17 +246,17 @@ const validating: Cases<Type, (step: Step) => void> = {
   },
 };
 
-const holdsThunk = (aliases: Aliases, type: Type): boolean => {
+// A value of a recursive type is a heap cell, which holds the Alloc it was built from (ltir.typ 셀 할당).
+const holdsThunkOrCell = (aliases: Aliases, type: Type): boolean => {
   const normal = normalize(aliases, type);
-  if (normal.kind === "thunk") {return true;}
-  if (normal.kind === "tuple" || normal.kind === "union") {return normal.items.some((item) => holdsThunk(aliases, item));}
-  return normal.kind === "mu" && holdsThunk(aliases, normal.body);
+  if (normal.kind === "thunk" || normal.kind === "mu") {return true;}
+  return (normal.kind === "tuple" || normal.kind === "union") && normal.items.some((item) => holdsThunkOrCell(aliases, item));
 };
 
 const validateType = (scope: TypeScope, type: Type): void => {
   if ((type.kind === "name" || type.kind === "tag" || type.kind === "tuple" || type.kind === "union" || type.kind === "mu") && type.captures !== undefined) {
     requireCapturesInScope(type.captures, scope, type.loc);
-    if (!holdsThunk(scope.aliases, type)) {fail(type.loc, "a capture set on a value type requires it to hold a thunk");}
+    if (!holdsThunkOrCell(scope.aliases, type)) {fail(type.loc, "a capture set on a value type requires it to hold a thunk or a heap cell");}
   }
   dispatch(type, validating)({ scope, visit: validateType });
 };

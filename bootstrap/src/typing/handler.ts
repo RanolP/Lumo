@@ -1,7 +1,7 @@
 import type { BundleEntry, CapabilityInstance, EffectReference, HandlerCapability, OperationEntry, Type } from "#src/syntax.ts";
 import type { Checker, ComputRule, Elaborated, FunctionType, Site } from "#src/typing/elaboration.ts";
 import type { TypedBundleEntry, TypedHandlerCapability } from "#src/typing/typed.ts";
-import { abortSite, enterClause, handlerCaptures, handlerHeld, requireNonAborting } from "#src/typing/clause.ts";
+import { abortSite, enterClause, handlerCaptures, handlerCell, handlerHeld, requireNonAborting } from "#src/typing/clause.ts";
 import { abortsOf, operationAssignable } from "#src/types/equivalence.ts";
 import { capabilityOperations, validateType } from "#src/types/validate.ts";
 import { clauseEvidence, distinctBlocks, positioned, requiredBeyondOperation, requiredKeys } from "#src/typing/handler-evidence.ts";
@@ -69,16 +69,23 @@ const elaborateImplementation = (implementation: HandlerCapability, site: Site, 
 // The instance a handler type lists, without the handler block's clauses.
 const implementedInstance = ({ capability, args, loc }: HandlerCapability): CapabilityInstance => ({ capability, ...(args === undefined ? {} : { args }), loc });
 
+// A handler's result is a value type.
+const validateResult = (result: Type, context: Site["context"], { environment }: Checker): void => {
+  validateType(typeScope(environment, context), result);
+  if (isComputation(environment.aliases, result)) {fail(result.loc, "handler result must be a value type");}
+};
+
 const elaborateHandler: ComputRule<"handler"> = (written) => ({ context }, checker) => {
-  const { environment } = checker;
   const expression = { ...written, capabilities: inCapabilityOrder(written.capabilities) };
-  validateType(typeScope(environment, context), expression.result);
-  if (isComputation(environment.aliases, expression.result)) {fail(expression.result.loc, "handler result must be a value type");}
+  validateResult(expression.result, context, checker);
+  const { environment } = checker;
   const site: Site = { context: enterClause(context, expression.result), hint: undefined, tail: false };
   const implementations = collect(expression.capabilities.map((implementation) => elaborateImplementation(implementation, site, checker)));
   const required = [...new Map(implementations.term.flatMap((implementation) => implementation.required.map((effect): [string, EffectReference] => [effectIdentity(environment.aliases, effect), effect]))).values()];
-  const type: Type = { kind: "handler", result: expression.result, effects: required, capabilities: expression.capabilities.map((implementation) => implementedInstance(implementation)), captures: handlerCaptures(expression, context), loc: expression.loc };
-  return { term: { ...expression, capabilities: distinctBlocks(implementations.term.map(({ part }) => positioned(part, requiredKeys(required, environment.aliases))), environment.aliases), type }, demand: implementations.demand };
+  const term = { ...expression, capabilities: distinctBlocks(implementations.term.map(({ part }) => positioned(part, requiredKeys(required, environment.aliases))), environment.aliases) };
+  const { captures, allocator, demand } = handlerCell(term, context, { loc: expression.loc, demand: implementations.demand });
+  const type: Type = { kind: "handler", result: expression.result, effects: required, capabilities: expression.capabilities.map((implementation) => implementedInstance(implementation)), captures, loc: expression.loc };
+  return { term: { ...term, type, ...allocator === undefined ? {} : { allocator } }, demand };
 };
 
 export { elaborateHandler };

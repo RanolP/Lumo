@@ -1,9 +1,9 @@
+import { allocDeclarations, run } from "./program.ts";
 import assert from "node:assert/strict";
 import { check } from "#src/typing/program.ts";
 import { effectKey } from "#src/types/equivalence.ts";
 import { parse } from "#src/parse.ts";
 import { readFile } from "node:fs/promises";
-import { run } from "./program.ts";
 import { test } from "node:test";
 
 await test("check accepts aliases, mu roll/unroll, bundles, and mutual top-level recursion", async () => {
@@ -61,8 +61,8 @@ await test("a thunk's capability parameters read the same through an alias and i
 
 // Regression: a thunk body that performs through a capability it captured before producing a function was rejected, as if the capability belonged to the produced function.
 await test("a thunk body may perform a captured capability before producing a function", () => {
-  const source = "cap Fail { `fail`: fn () -> return String } fn main {f: Fail} (): return String := let t = return thunk { let x = perform f`fail`() in let _ = drop x in fn(): return String := return `ok` } in {force t}()";
-  assert.doesNotThrow(() => { check(parse(source)); });
+  const source = "cap Fail { `fail`: fn () -> return String } fn main {f: Fail, Alloc} (): return String := let t = return thunk { let x = perform f`fail`() in let _ = drop x in fn(): return String := return `ok` } in {force t}()";
+  assert.doesNotThrow(() => { check(parse(source + allocDeclarations)); });
 });
 
 // A direct thunk function captures enclosing capability variables, while its own requirements remain in its type.
@@ -70,21 +70,21 @@ await test("a thunk function captures outer capabilities but retains its own req
   const declarations = "cap Fail { `fail`: fn () -> return String } fn use(f: thunk fn () -> return ()): return () := let _ = drop f in return () ";
   assert.throws(() => { check(parse(`${declarations}fn main (): return () := use(thunk { fn {l: Fail} (): return () := let x = perform l\`fail\`() in let _ = drop x in return () })`)); }, /type mismatch/u);
   let calls = 0;
-  const source = "cap Log { `log`: fn () -> return () } fn main {Log} (): return () := let f = return thunk { fn (): return () := perform Log`log`() } in {force f}()";
-  await run(source, () => ({ Log: { log: (): readonly [] => { calls += 1; return []; } } }));
+  const source = "cap Log { `log`: fn () -> return () } fn main {Log, Alloc} (): return () := let f = return thunk { fn (): return () := perform Log`log`() } in {force f}()";
+  await run(source + allocDeclarations, () => ({ Log: { log: (): readonly [] => { calls += 1; return []; } } }));
   assert.equal(calls, 1);
 });
 
 await test("a thunk function captures an unnamed Add instance and its explicit Trap argument", async () => {
-  const source = "cap Trap { `trap`: fn () -> return ! } cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O } fn main {Add[i32, i32, i32], t: Trap} (): return i32 := let f = return thunk {fn (x: i32): return i32 := perform Add[i32, i32, i32]`trapping_add` {Trap: t}(x, {`1`}: i32)} in {force f}({`41`}: i32)";
+  const source = "cap Trap { `trap`: fn () -> return ! } cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O } fn main {Add[i32, i32, i32], t: Trap, Alloc} (): return i32 := let f = return thunk {fn (x: i32): return i32 := perform Add[i32, i32, i32]`trapping_add` {Trap: t}(x, {`1`}: i32)} in {force f}({`41`}: i32)";
   const expected = 42;
-  assert.equal(await run(source, () => ({})), expected);
+  assert.equal(await run(source + allocDeclarations, () => ({})), expected);
 });
 
 await test("a handler clause captures an enclosing unnamed requirement at creation", async () => {
   let calls = 0;
-  const source = "cap Log { `log`: fn () -> return () } cap Run { `run`: fn () -> return () } fn main {Log} (): return () := with {{r: Run} = handler[()] { Run {`run`: fn (): return () := perform Log`log`()} }} in perform r`run`()";
-  await run(source, () => ({ Log: { log: (): readonly [] => { calls += 1; return []; } } }));
+  const source = "cap Log { `log`: fn () -> return () } cap Run { `run`: fn () -> return () } fn main {Log, Alloc} (): return () := with {{r: Run} = handler[()] { Run {`run`: fn (): return () := perform Log`log`()} }} in perform r`run`()";
+  await run(source + allocDeclarations, () => ({ Log: { log: (): readonly [] => { calls += 1; return []; } } }));
   assert.equal(calls, 1);
 });
 

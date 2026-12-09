@@ -3,7 +3,7 @@ type Step = (`again`, i64) | (`done`)
 cap Console { `print`: fn (String) -> return () }
 cap Loop { `next`: fn (i64) -> return Step }
 
-fn build {Loop} (n: i64): return List :=
+fn build {Loop, Alloc} (n: i64): return List at {Alloc} :=
   let step = perform Loop`next`(n) in
   step match {
     case (`done`) => return { roll (`nil`) : List },
@@ -12,7 +12,7 @@ fn build {Loop} (n: i64): return List :=
       return { roll (`cons`, `original`, tail) : List },
   }
 
-fn map (list: List): return List :=
+fn map[c: capture] {Alloc} (list: List at {c}): return List at {Alloc} :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return { roll (`nil`) : List },
@@ -22,7 +22,7 @@ fn map (list: List): return List :=
       return { roll (`cons`, `mapped`, mapped) : List },
   }
 
-fn print {Console} (list: List): return () :=
+fn print[c: capture] {Console} (list: List at {c}): return () :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return (),
@@ -31,7 +31,12 @@ fn print {Console} (list: List): return () :=
       print(tail),
   }
 
-fn main {Console, Loop} (): return () :=
+fn main {Console, Loop, Alloc} (): return () :=
   let list = build(`101`) in
   let mapped = map(list) in
   print(mapped)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

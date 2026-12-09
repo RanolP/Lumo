@@ -1,5 +1,5 @@
-import type { CEmission, CScope, CValue, Emitted, LoopTarget, ReuseToken, Term, TermOf } from "#src/target/c-block.ts";
-import { address, drop, duplicate, field, frameDrops, move, reuseDrops, storage, unit, witness } from "#src/target/c-values.ts";
+import type { CEmission, CScope, Emitted, LoopTarget, Term, TermOf } from "#src/target/c-block.ts";
+import { address, drop, duplicate, field, frameDrops, move, reuseDrops, storage, unit } from "#src/target/c-values.ts";
 import { aggregateCell, handler } from "#src/target/c-handler.ts";
 import { callTerm, force, perform } from "#src/target/c-call.ts";
 import { closure, globalValue } from "#src/target/c-function.ts";
@@ -7,8 +7,7 @@ import { convert, literal } from "#src/target/c-convert.ts";
 import { letTerm, match } from "#src/target/c-control.ts";
 import { propagate, unreachable, writer } from "#src/target/c-block.ts";
 import type { CType } from "#src/target/c-types.ts";
-import { muLayout } from "#src/target/c-types.ts";
-import { substitute } from "#src/types/substitute.ts";
+import { recursive } from "#src/target/c-recursive.ts";
 import { withTerm } from "#src/target/c-with.ts";
 
 const emitName = (node: TermOf<"name">, scope: Readonly<CScope>): Emitted => {
@@ -33,35 +32,6 @@ const tuple = (node: TermOf<"tuple">, scope: Readonly<CScope>): Emitted => {
   if (type.kind === "sum") {return tupleSum(node, type, scope);}
   const result = storage(type, { scope, out }, "tuple");
   for (const [index, item] of node.items.entries()) {const target = field(result, index, { scope, out }); const value = out.take(scope.program.emitTerm(item, scope, target.type)); move(target, convert(value, target.type, { scope, out }), { scope, out });}
-  return out.done(result);
-};
-const reusePointer = (tokens: readonly ReuseToken[], layout: string): string => {
-  const token = tokens.at(0);
-  if (token === undefined) {return "NULL";}
-  const remaining = tokens.slice(1);
-  const eligible = `__builtin_choose_expr((${token.layout}) == (${layout}), &${token.expression}, NULL)`;
-  return remaining.length === 0 ? eligible : `(${eligible} != NULL && ${token.expression} != NULL ? &${token.expression} : ${reusePointer(remaining, layout)})`;
-};
-const recursiveCell = ({ kind, value, result }: { readonly kind: "roll" | "unroll"; readonly value: CValue; readonly result: CValue }, { scope, out }: Readonly<CEmission>): void => {
-  const payload = kind === "roll" ? value.type : result.type;
-  const table = witness(payload, { scope, out });
-  const layout = muLayout(payload);
-  if (kind === "unroll" && layout !== undefined && scope.reuseLayouts.size > 0) {
-    const token = scope.reuse.add({ expression: scope.program.fresh("reuse"), layout, abortLabel: scope.abortLabel });
-    const eligible = [...scope.reuseLayouts].map((allocation) => `(${layout}) == (${allocation})`).join(" || ");
-    out.line(`${token.expression} = __builtin_choose_expr(${eligible}, lumo_unroll_reuse(${table}, ${address(result)}, ${value.expression}), (lumo_unroll(${table}, ${address(result)}, ${value.expression}), NULL));`);
-  } else if (kind === "roll") {
-    const reuse = layout === undefined ? "NULL" : reusePointer(scope.reuse.tokens.toReversed(), layout);
-    out.line(`${result.expression} = lumo_roll(${table}, ${address(value)}, ${reuse});`);
-  } else {out.line(`lumo_unroll(${table}, ${address(result)}, ${value.expression});`);}
-};
-const recursive = (node: TermOf<"roll" | "unroll">, scope: Readonly<CScope>): Emitted => {
-  const out = writer();
-  const type = scope.program.types.lower(node.type);
-  const payload = node.kind === "roll" && type.source.kind === "mu" ? scope.program.types.lower(substitute(type.source.body, new Map([[type.source.name, type.source]]))) : undefined;
-  const value = out.take(scope.program.emitTerm(node.value, scope, payload));
-  const result = storage(type, { scope, out }, node.kind);
-  recursiveCell({ kind: node.kind, value, result }, { scope, out });
   return out.done(result);
 };
 const bundle = (node: TermOf<"bundle">, scope: Readonly<CScope>): Emitted => {
@@ -133,7 +103,7 @@ const emitTag = (node: TermOf<"tag">, scope: Readonly<CScope>): Emitted => {
   const out = writer();
   return out.done(literal(node.value, scope.program.types.lower(node.type), { scope, out }));
 };
-const emitClosure = (node: TermOf<"thunk" | "function">, scope: Readonly<CScope>): Emitted => closure({ type: scope.program.types.lower(node.type), body: node.body, parameters: node.kind === "thunk" ? [] : node.parameters, thunk: node.kind === "thunk" }, scope);
+const emitClosure = (node: TermOf<"thunk" | "function">, scope: Readonly<CScope>): Emitted => closure({ type: scope.program.types.lower(node.type), body: node.body, parameters: node.kind === "thunk" ? [] : node.parameters, thunk: node.kind === "thunk", allocator: node.kind === "thunk" ? node.allocator : undefined }, scope);
 const emitProduct = (node: TermOf<"tuple" | "roll" | "unroll">, scope: Readonly<CScope>): Emitted => node.kind === "tuple" ? tuple(node, scope) : recursive(node, scope);
 const emittedValue = (node: TermOf<"name" | "tag" | "tuple" | "roll" | "unroll" | "return" | "assertValue" | "assertComput" | "dup" | "drop" | "thunk" | "function" | "bundle" | "bundleAccess" | "handler">, scope: Readonly<CScope>): Emitted => {
   switch (node.kind) {

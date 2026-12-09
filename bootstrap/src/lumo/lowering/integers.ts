@@ -1,7 +1,7 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
-import { arithmeticCapabilities, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
-import { containsBox, wraps } from "#src/lumo/lowering/captures.ts";
+import { CaptureAnalysis, containsCell, isRecursive, wraps } from "#src/lumo/lowering/captures.ts";
+import { allocEffect, arithmeticCapabilities, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { callerEffects } from "#src/lumo/lowering/resolutions.ts";
@@ -57,8 +57,21 @@ const boxedSlots = (expression: Expression): readonly Argument[] => {
   if (expression.kind === "call") { return expression.arguments; }
   return expression.kind === "block" ? expression.statements.flatMap((statement) => statement.kind === "let" ? [{ slotType: statement.binding.type, slotMode: statement.slotMode, expression: statement.value }] : []) : [];
 };
-// A function named in a box slot, or wrapped in a closure for a fn parameter, captures what it requires.
-const boxedReferences = (expression: Expression, effects: Requirements): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => (slot.slotType.kind === "box" || wraps(slot)) && slot.expression.kind === "reference" ? effects.get(slot.expression.binding) ?? [] : []);
+// A function named in a box slot, or wrapped in a closure for a fn parameter, captures what it requires; a computation
+// Parameter named in a box slot is forced by a thunk that holds it. A thunk that holds anything is a cell built from Alloc.
+const heldByThunk = (expression: Extract<Expression, { readonly kind: "reference" }>, effects: Requirements): readonly EffectReference[] => {
+  const required = effects.get(expression.binding) ?? [];
+  const holds = expression.binding.kind === "function" ? required.length > 0 : expression.mode === "computation";
+  return holds ? [...required, allocEffect(expression.loc)] : [];
+};
+const boxedReferences = (expression: Expression, effects: Requirements): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => (slot.slotType.kind === "box" || wraps(slot)) && slot.expression.kind === "reference" ? heldByThunk(slot.expression, effects) : []);
+// A variant of a recursive enum with fields, and a closure that holds a value or performs a cap, build a heap cell from
+// Alloc; `nested` is what the closure's body requires.
+const builtCells = (expression: Expression, nested: readonly EffectReference[]): readonly EffectReference[] => {
+  const rolled = expression.kind === "variant" && expression.fields.length > 0 && expression.type.kind === "enum" && isRecursive(expression.type.definition);
+  const captured = expression.kind === "closure" && (CaptureAnalysis.held(expression).length > 0 || nested.length > 0);
+  return rolled || captured ? [allocEffect(expression.loc)] : [];
+};
 
 const ownEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
   if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, effects)]; }
@@ -71,8 +84,8 @@ const ownEffects = (expression: Expression, effects: Requirements): readonly Eff
 const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>, scope: RuntimeScope, recursion: { readonly active: Readonly<ReadonlySet<Binding>>; readonly visit: (body: Expression, active: Readonly<ReadonlySet<Binding>>) => readonly EffectReference[] }): readonly EffectReference[] => {
   const { callee } = expression;
   const fn = callee.kind === "reference" ? scope.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
-  if (callee.kind === "reference" && containsBox(expression.type) && scope.module.imported.includes(callee.binding)) { return fail(expression.loc, "calling an imported function that returns box is not yet supported"); }
-  return containsBox(expression.type) && fn !== undefined && !recursion.active.has(fn.binding) ? recursion.visit(fn.body, new Set([...recursion.active, fn.binding])) : [];
+  if (callee.kind === "reference" && containsCell(expression.type) && scope.module.imported.includes(callee.binding)) { return fail(expression.loc, "calling an imported function that returns box is not yet supported"); }
+  return containsCell(expression.type) && fn !== undefined && !recursion.active.has(fn.binding) ? recursion.visit(fn.body, new Set([...recursion.active, fn.binding])) : [];
 };
 
 
@@ -83,17 +96,19 @@ export const runtimeName = (effect: EffectReference, reserved: readonly string[]
 };
 export const effectSet = (effects: readonly EffectReference[]): readonly EffectReference[] => [...new Map(effects.map((effect) => [runtimeKey(effect), effect])).values()];
 
-export const requiredEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => [
-  ...ownEffects(expression, effects), ...children(expression).flatMap((child) => requiredEffects(child, effects)),
-];
+export const requiredEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
+  const nested = children(expression).flatMap((child) => requiredEffects(child, effects));
+  return [...ownEffects(expression, effects), ...nested, ...builtCells(expression, nested)];
+};
 
 // Only returned closures carry runtime locality; evaluating an integer computation does not.
 export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, active: Readonly<ReadonlySet<Binding>> = new Set()): readonly EffectReference[] => {
   const visit = (node: Expression): readonly EffectReference[] => runtimeCaptures(node, scope, active);
   switch (expression.kind) {
-    case "closure": { return requiredEffects(expression.body, scope.effects); }
-    case "reference": { return expression.binding.kind === "function" ? scope.effects.get(expression.binding) ?? [] : []; }
-    case "tuple": case "variant": { return expression.fields.flatMap((field) => containsBox(field.slotType) ? visit(field.expression) : []); }
+    // A closure holds what its body requires, and the Alloc it is built from when it holds anything.
+    case "closure": { return [...requiredEffects(expression.body, scope.effects), ...builtCells(expression, requiredEffects(expression.body, scope.effects))]; }
+    case "reference": { return heldByThunk(expression, scope.effects); }
+    case "tuple": case "variant": { return [...expression.fields.flatMap((field) => containsCell(field.slotType) ? visit(field.expression) : []), ...builtCells(expression, [])]; }
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
     case "call": { return callCaptures(expression, scope, { active, visit: (body, next) => runtimeCaptures(body, scope, next) }); }
@@ -109,8 +124,10 @@ export const capturedRequirements = (expression: Expression, effects: Requiremen
 };
 
 export const functionRequirements = (source: Pick<ElaboratedFunction, "signature" | "body">, scope: RuntimeScope): { readonly required: readonly EffectReference[]; readonly captured: readonly EffectReference[] } => {
-  const resultCaptures = containsBox(source.signature.result) ? runtimeCaptures(source.body, scope) : [];
-  return { required: effectSet([...requiredEffects(source.body, scope.effects), ...resultCaptures]), captured: effectSet([...capturedRequirements(source.body, scope.effects), ...resultCaptures]) };
+  const resultCaptures = containsCell(source.signature.result) ? runtimeCaptures(source.body, scope) : [];
+  // A captured requirement is named, as an instance's variable cannot be written in a capture set; Alloc's variable is Alloc.
+  const captured = [...capturedRequirements(source.body, scope.effects), ...resultCaptures].filter((effect) => effect.capability !== allocEffect(effect.loc).capability);
+  return { required: effectSet([...requiredEffects(source.body, scope.effects), ...resultCaptures]), captured: effectSet(captured) };
 };
 
 // The effects each imported function's LTIR declaration requires, from the effects of every LTIR function by name.

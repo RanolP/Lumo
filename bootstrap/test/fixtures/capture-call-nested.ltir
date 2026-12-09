@@ -1,4 +1,9 @@
 cap A { `go`: fn () -> return String }
 type Pair = (thunk return String, ())
 fn nested[c: capture](v: ((), thunk return String at {c})): return thunk return String at {c} := v match { case (u, t) => let _ = return u in return t }
-fn main {a: A}(): return thunk return String at {a} := nested(((), thunk perform a`go`()))
+fn main {a: A, Alloc}(): return thunk return String at {a, Alloc} := nested(((), thunk perform a`go`()))
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

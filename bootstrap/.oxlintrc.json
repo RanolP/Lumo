@@ -77,7 +77,8 @@
     {
       "files": [
         "src/run.ts",
-        "test/c.test.ts"
+        "test/c.test.ts",
+        "test/c-alloc.test.ts"
       ],
       "rules": {
         "node/no-process-env": "off",

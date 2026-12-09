@@ -1,3 +1,8 @@
 cap A { `go`: fn () -> return String }
-fn f[c: capture] {l: A}(t: thunk return String at {c}): return (thunk return String at {c}, thunk return String at {l}) := return (t, thunk perform l`go`())
-fn main {l: A, m: A}(): return (thunk return String at {m}, thunk return String at {m}) := f {l: m}(thunk perform l`go`())
+fn f[c: capture] {l: A, Alloc}(t: thunk return String at {c}): return (thunk return String at {c}, thunk return String at {l, Alloc}) := return (t, thunk perform l`go`())
+fn main {l: A, m: A, Alloc}(): return (thunk return String at {m}, thunk return String at {m}) := f {l: m}(thunk perform l`go`())
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

@@ -12,8 +12,9 @@ export type TypedValue =
   | TypedNameValue
   | (Typed & { readonly kind: "tag"; readonly value: string })
   | (Typed & { readonly kind: "tuple"; readonly items: readonly TypedValue[] })
-  | (Typed & { readonly kind: "thunk"; readonly body: TypedComput; readonly evidenceKeys: readonly string[] })
-  | (Typed & { readonly kind: "roll"; readonly value: TypedValue })
+  // A thunk that captures anything and a roll of a value with a payload build a heap cell from the Alloc evidence `allocator` names.
+  | (Typed & { readonly kind: "thunk"; readonly body: TypedComput; readonly evidenceKeys: readonly string[]; readonly allocator?: string })
+  | (Typed & { readonly kind: "roll"; readonly value: TypedValue; readonly allocator?: string })
   | (Typed & { readonly kind: "unroll"; readonly value: TypedValue })
   | (Typed & { readonly kind: "assertValue"; readonly value: TypedValue });
 
@@ -102,7 +103,7 @@ export type TypedComput =
   | (Typed & { readonly kind: "let"; readonly name: string; readonly value: TypedComput; readonly body: TypedComput })
   | (Typed & { readonly kind: "match"; readonly value: TypedValue; readonly cases: readonly TypedMatchCase[] })
   | (Typed & { readonly kind: "jump"; readonly name: string; readonly arguments: readonly TypedValue[] })
-  | (Typed & { readonly kind: "handler"; readonly result: Type; readonly capabilities: readonly TypedHandlerCapability[] })
+  | (Typed & { readonly kind: "handler"; readonly result: Type; readonly capabilities: readonly TypedHandlerCapability[]; readonly allocator?: string })
   // The abortOwed names live outside the body and are dropped when an abort passes through this with.
   | (Typed & { readonly kind: "with"; readonly entries: readonly TypedWithEntry[]; readonly body: TypedComput; readonly abortOwed?: readonly string[] })
   | (Typed & { readonly kind: "abort"; readonly value: TypedValue });

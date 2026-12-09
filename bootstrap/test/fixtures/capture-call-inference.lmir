@@ -1,4 +1,9 @@
 cap A { `go`: fn () -> return String }
 type Pair = (thunk return String, ())
 fn id[c: capture](v: Pair at {c}): return Pair at {c} := return v
-fn main {a: A}(): return Pair at {a} := let v = return { (thunk perform a`go`(), ()) : Pair at {a} } in id(v)
+fn main {a: A, Alloc}(): return Pair at {a, Alloc} := let v = return { (thunk perform a`go`(), ()) : Pair at {a, Alloc} } in id(v)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

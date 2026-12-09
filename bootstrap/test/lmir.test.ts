@@ -1,3 +1,4 @@
+import { allocDeclarations } from "./program.ts";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
@@ -39,8 +40,8 @@ await test("a fn parameter shadowing an outer binding does not count as a captur
 });
 
 await test("lowering renames binders to de Bruijn levels", () => {
-  const source = lowerSource("fn levels(first: String, second: String): return String := let local = return first in let f = return thunk fn(inner: String): return String := return local in let ignored = return second in {force f}(local)");
-  assert.equal(source, "fn levels (%0: String, %1: String): return String :=\n  let %2 = return { %0 } in let %3 = let %5 = dup { %2 } in return { thunk { fn (%3: String): return String := let _ = drop { %3 } in return { %5 } } } in let %4 = return { %1 } in let _ = drop { %4 } in { force { %3 } }({ %2 })\n");
+  const source = lowerSource(`fn levels {Alloc} (first: String, second: String): return String := let local = return first in let f = return thunk fn(inner: String): return String := return local in let ignored = return second in {force f}(local)${allocDeclarations}`);
+  assert.equal(source.split("\n\n")[0], "fn levels {Alloc} (%0: String, %1: String): return String :=\n  let %2 = return { %0 } in let %3 = let %5 = dup { %2 } in return { thunk { fn (%3: String): return String := let _ = drop { %3 } in return { %5 } } } in let %4 = return { %1 } in let _ = drop { %4 } in { force { %3 } }({ %2 })");
 });
 
 await test("a match pattern shadowing an outer binding lowers and passes check", () => {
@@ -86,7 +87,7 @@ const owedOf = (source: string): { force: unknown; call: unknown } => {
 // Regression: with the thunk's effects moved onto the function, an abort from the thunk body would be cleaned up at the call, after the force had leaked.
 // The thunk body aborts through a capability it captured, so the abort comes from the force; a function's named capability aborts from the call. A thunk the callee received may abort too, whatever its caller captured, so its force owes as well.
 await test("abort cleanup sits on the force for a thunk body and on the call for function effects", () => {
-  assert.deepEqual(owedOf("cap Fail { `fail`: fn! () -> return String } fn! use {u: Fail} (held: String): return String := let f = return thunk { let _ = perform u`fail`() in fn(): return String := return `ok` } in let r = {force f}() in let _ = return held in return r fn main (): return String := with { {c2: Fail} = handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } } in use {u: c2} (`h`)"), { force: ["%0"], call: undefined });
+  assert.deepEqual(owedOf(`cap Fail { \`fail\`: fn! () -> return String } ${allocDeclarations} fn! use {u: Fail, Alloc} (held: String): return String := let f = return thunk { let _ = perform u\`fail\`() in fn(): return String := return \`ok\` } in let r = {force f}() in let _ = return held in return r fn main {Alloc} (): return String := with { {c2: Fail} = handler[String] { Fail { \`fail\`: fn(): return String := abort \`aborted\` } } } in use {u: c2} (\`h\`)`), { force: ["%0"], call: undefined });
   assert.deepEqual(owedOf("cap Fail { `fail`: fn! () -> return String } type F = fn! {l: Fail} () -> return String fn! use {u: Fail} (held: String, f: thunk F): return String := let r = {force f} {l: u} () in let _ = return held in return r fn! boom {l: Fail} (): return String := perform l`fail`() fn main (): return String := with { {c3: Fail} = handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } } in use {u: c3} (`h`, boom)"), { force: ["%0"], call: ["%0"] });
 });
 

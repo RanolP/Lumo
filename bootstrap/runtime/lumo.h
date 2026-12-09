@@ -18,6 +18,12 @@ typedef struct { void *address; size_t length; } LumoBlock;
    function, and two words are all a cell spends on its Owner. */
 typedef struct { void (*free)(void *context, LumoBlock block, size_t align); void *context; } LumoOwner;
 
+/* The Alloc a cell is built from (ltir.typ 셀 할당): `allocate` gets a Block of at least `size` bytes, aligned for any
+   value, through the program's Alloc cap `context`, or fails; `owner` is that Alloc's Owner, which the cell's header
+   records. NULL stands for the runtime's default Alloc and Owner, whose cells take the fast path. A context of an Owner
+   other than the default is a cap cell, which each cell retains and the Owner's trampoline releases. */
+typedef struct { bool (*allocate)(void *context, size_t size, LumoBlock *block); void *context; LumoOwner owner; } LumoAllocator;
+
 /* The low bits of a header's first word are flags; the reference count is counted above them.
    SHARED marks a cell shared with other threads, whose count would change atomically; nothing sets it yet.
    DEFAULT_OWNER marks a cell whose Block the runtime's default Owner owns. */
@@ -100,6 +106,10 @@ typedef struct {
 size_t lumo_align(size_t size, size_t alignment);
 /* A cell of `size` bytes, header included, in a Block from the runtime's default Alloc; running out of memory traps. */
 void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *));
+/* The same from `allocator`, or from the default when it is NULL. */
+void *lumo_allocate_from(const LumoAllocator *allocator, size_t size, void (*dispose)(LumoHeader *));
+/* The free of the Owner the runtime's default Alloc records, which needs no context. */
+void lumo_default_free(void *context, LumoBlock block, size_t align);
 void lumo_retain(void *cell);
 void lumo_release(void *cell);
 void lumo_plain_dup(const LumoWitness *, void *, const void *);
@@ -109,9 +119,10 @@ void lumo_pointer_drop(const LumoWitness *, void *);
 void lumo_aggregate_dup(const LumoWitness *, void *, const void *);
 void lumo_aggregate_drop(const LumoWitness *, void *);
 LumoWitness lumo_compound(size_t count, LumoField *fields, bool sum);
-LumoEnv *lumo_environment(size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary);
+LumoEnv *lumo_environment(const LumoAllocator *allocator, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary);
 void *lumo_capture(const LumoEnv *env, size_t index);
-LumoMu *lumo_roll(const LumoWitness *witness, const void *value, LumoHeader **reuse);
+/* A reuse token is taken only when its Owner is the one `allocator` records; otherwise it is freed and a new Block taken. */
+LumoMu *lumo_roll(const LumoAllocator *allocator, const LumoWitness *witness, const void *value, LumoHeader **reuse);
 LumoHeader *lumo_unroll_reuse(const LumoWitness *witness, void *value, LumoMu *cell);
 void lumo_unroll(const LumoWitness *witness, void *value, LumoMu *cell);
 void lumo_abort_set(const LumoBoundary *boundary, const void *value);

@@ -1,24 +1,25 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, ComputRule, Elaborated, ValueOf, ValueSite } from "#src/typing/elaboration.ts";
+import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
 import { abortsOf, capturesOf } from "#src/types/equivalence.ts";
 import { abortsOut, capabilityAborts, requireAbortPath } from "#src/typing/clause.ts";
 import type { Type } from "#src/syntax.ts";
-import type { TypedValue } from "#src/typing/typed.ts";
+import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
-import { noDemand } from "#src/effects/demand.ts";
 import { normalize } from "#src/types/normalize.ts";
 
 // A thunk body sees no enclosing join or handler; inside a handler clause it may still abort to the clause, which makes the thunk local there.
 const isolated = (context: CheckContext): CheckContext => ({ ...context, joins: new Map(), allowFunctionAbort: false, boundaries: [], abortTargets: new Map([...context.abortTargets.keys()].map((target) => [target, 0])) });
 // A thunk is local to every scope it touches: the capability variables it uses, and the call scopes of the parameters it holds.
-const capturedScopes = (expression: ValueOf<"thunk">, context: CheckContext): readonly string[] => {
-  const free = freeNames(expression.body);
+// The body is the elaborated one, whose cells name the Alloc they are built from.
+const capturedScopes = (body: TypedComput, context: CheckContext): readonly string[] => {
+  const free = freeNames(body);
   const held = free.values.flatMap((name) => {
     const type = context.values.get(name);
     return type === undefined ? [] : capturesOf(context.aliases, type);
   });
-  const clause = abortsOut(expression.body) ? context.clauses.slice(-1) : [];
+  const clause = abortsOut(body) ? context.clauses.slice(-1) : [];
   return [...new Set([...free.capabilities.filter((name) => context.capabilities.has(name)), ...held, ...clause])];
 };
 
@@ -52,10 +53,13 @@ const thunkType = (expression: ValueOf<"thunk">, scene: { readonly computation: 
 const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: Checker): Elaborated<TypedValue> => {
   const context = { ...isolated(site.context), effects: new Map(), thunkBody: expression.body };
   const body = checker.comput(expression.body, { context, hint: undefined, tail: true });
-  const captures = capturedScopes(expression, site.context);
+  // A thunk that captures anything is a cell built from the Alloc in scope, which it captures too.
+  const { captured, allocator, demand } = cellAllocation(body.term, site.context, { loc: expression.loc });
+  const captures = [...new Set([...capturedScopes(body.term, site.context), ...captured])];
   const computation = normalize(checker.environment.aliases, body.term.type);
   const aborts = thunkAborts(expression, { captures, context: site.context, environment: checker.environment }) || (computation.kind === "handler" || computation.kind === "bundle") && abortsOf(checker.environment.aliases, computation, (capture) => site.context.clauses.includes(capture) || capabilityAborts(checker.environment, site.context.capabilities.get(capture)?.capability));
-  return { term: { ...expression, body: body.term, evidenceKeys: [], type: thunkType(expression, { computation: body.term.type, captures, aborts, environment: checker.environment }) }, demand: noDemand };
+  const term = { ...expression, body: body.term, evidenceKeys: [], type: thunkType(expression, { computation: body.term.type, captures, aborts, environment: checker.environment }) };
+  return { term: allocator === undefined ? term : { ...term, allocator }, demand };
 };
 
 const elaborateForce: ComputRule<"force"> = (expression) => ({ context }, checker) => {

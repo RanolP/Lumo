@@ -9,10 +9,12 @@ import { test } from "node:test";
 
 const core = await readCore();
 
-const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Sub[u8, u8, u8], Sub[u16, u16, u16], Sub[u32, u32, u32], Sub[u64, u64, u64], Sub[usize, usize, usize], Sub[i8, i8, i8], Sub[i16, i16, i16], Sub[i32, i32, i32], Sub[i64, i64, i64], Sub[isize, isize, isize], Trap, Compare[u8], Compare[u16], Compare[u32], Compare[u64], Compare[usize], Compare[i8], Compare[i16], Compare[i32], Compare[i64], Compare[isize]";
+// Core's Alloc and the types its operations name, which a module that builds heap cells links.
+const allocDeclarations = "cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }\n\ntype _L4core4Bool = `core#Bool.false` | `core#Bool.true`\n\ntype _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)\n\n";
+const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Sub[u8, u8, u8], Sub[u16, u16, u16], Sub[u32, u32, u32], Sub[u64, u64, u64], Sub[usize, usize, usize], Sub[i8, i8, i8], Sub[i16, i16, i16], Sub[i32, i32, i32], Sub[i64, i64, i64], Sub[isize, isize, isize], Trap, Compare[u8], Compare[u16], Compare[u32], Compare[u64], Compare[usize], Compare[i8], Compare[i16], Compare[i32], Compare[i64], Compare[isize], Alloc";
 const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n";
 // A function value may compare integers too, so it also links Compare and its Ordering.
-const runtimeDeclarations = `${additionDeclarations}cap Sub[Self, R, O] { \`trapping_sub\`: fn {Trap} (Self, R) -> return O }\n\ncap Compare[Self] { \`compare\`: fn (Self, Self) -> return _L4core8Ordering }\n\ntype _L4core8Ordering = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
+const runtimeDeclarations = `${additionDeclarations}cap Sub[Self, R, O] { \`trapping_sub\`: fn {Trap} (Self, R) -> return O }\n\ncap Compare[Self] { \`compare\`: fn (Self, Self) -> return _L4core8Ordering }\n\n${allocDeclarations}type _L4core8Ordering = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
   const program = linkLmir([{ name: moduleName, source }, { name: "core", source: core }], moduleName);
@@ -76,7 +78,19 @@ await test("Lumo lowering: fresh capture names avoid enum names", () => {
 });
 
 await test("Lumo lowering: a closure retains its enclosing type parameter and free value", () => {
-  assert.equal(print(lower("fn f[c](v: c): box fn () -> c = fn (): c = v")), "fn f[c] (v: c): return thunk fn () -> return c :=\n  return { thunk { fn (): return c := return { v } } }\n");
+  assert.equal(print(lower("fn f[c](v: c): box fn () -> c = fn (): c = v")), `${allocDeclarations}fn f[c] {Alloc} (v: c): return thunk fn () -> return c at {Alloc} :=\n  return { thunk { fn (): return c := return { v } } }\n`);
+});
+
+// Building a cell requires the implicit Alloc, which the source never writes, and the value captures it.
+await test("Lumo lowering: a function that builds a recursive list requires Alloc and returns the list at {Alloc}", () => {
+  const program = lower("enum List { .nil, .cons((), List) } fn one(): List = List.cons((), List.nil)");
+  const signature = "fn one {Alloc} (): return List at {Alloc} :=";
+  assert.ok(print(program).includes(`${signature}\n  return { { roll { (\`m#List.cons\`, (), { roll { \`m#List.nil\` } } : List at {Alloc}) } } : List at {Alloc} }\n`));
+  assert.ok(print(finishLmir(program)).includes(signature));
+});
+
+await test("Lumo lowering: a closure that holds nothing builds no cell and requires no Alloc", () => {
+  assert.equal(print(lower("fn f(): box fn (i32) -> i32 = fn (x: i32): i32 = x")), "fn f (): return thunk fn (i32) -> return i32 :=\n  return { thunk { fn (x: i32): return i32 := return { x } } }\n");
 });
 
 await test("Lumo lowering: register thunks a callback and forces the boxed callee", () => {
@@ -96,7 +110,7 @@ await test("Lumo lowering: match nests variant patterns and drops wildcard and r
 });
 
 await test("Lumo lowering: recursive List uses mu types roll construction and unroll matching", () => {
-  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn cons[T](x: T, xs: List[T]): List[T] = List.cons(x, xs) fn visit[T](xs: List[T]) = match xs { List.nil => (), List.cons(_, ..) => () }")), "type List[T] = mu l. `m#List.nil` | (`m#List.cons`, T, l)\n\nfn cons[T] (x: T, xs: List[T]): return List[T] :=\n  return { { roll { (`m#List.cons`, x, xs) } } : List[T] }\n\nfn visit[T] (xs: List[T]): return () :=\n  let raw = return { unroll { xs } } in { raw } match { case `m#List.nil` => return { () }, case (`m#List.cons`, _$, _$$) => return { () } }\n");
+  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn cons[T](x: T, xs: List[T]): List[T] = List.cons(x, xs) fn visit[T](xs: List[T]) = match xs { List.nil => (), List.cons(_, ..) => () }")), `${allocDeclarations}type List[T] = mu l. \`m#List.nil\` | (\`m#List.cons\`, T, l)\n\nfn cons[T, c: capture] {Alloc} (x: T, xs: List[T] at {c}): return List[T] at {c, Alloc} :=\n  return { { roll { (\`m#List.cons\`, x, xs) } } : List[T] at {c, Alloc} }\n\nfn visit[T, c: capture] (xs: List[T] at {c}): return () :=\n  let raw = return { unroll { xs } } in { raw } match { case \`m#List.nil\` => return { () }, case (\`m#List.cons\`, _$, _$$) => return { () } }\n`);
 });
 
 await test("Lumo lowering: a value let initializer receives return", () => {
@@ -116,7 +130,7 @@ await test("Lumo lowering: boxed callbacks pass unchanged to computation paramet
 });
 
 await test("Lumo lowering: mutual enums nest mu and accept separately constructed fields", () => {
-  assert.equal(print(lower("enum A { .end, .a(B) } enum B { .b(A) } fn wrap(b: B): A = A.a(b) fn back(a: A): B = B.b(a)")), "type A = mu l. `m#A.end` | (`m#A.a`, mu l$. (`m#B.b`, l))\n\ntype B = mu l. (`m#B.b`, A)\n\nfn wrap (b: B): return A :=\n  return { { roll { (`m#A.a`, b) } } : A }\n\nfn back (a: A): return B :=\n  return { { roll { (`m#B.b`, a) } } : B }\n");
+  assert.equal(print(lower("enum A { .end, .a(B) } enum B { .b(A) } fn wrap(b: B): A = A.a(b) fn back(a: A): B = B.b(a)")), `${allocDeclarations}type A = mu l. \`m#A.end\` | (\`m#A.a\`, mu l$. (\`m#B.b\`, l))\n\ntype B = mu l. (\`m#B.b\`, A)\n\nfn wrap[c: capture] {Alloc} (b: B at {c}): return A at {c, Alloc} :=\n  return { { roll { (\`m#A.a\`, b) } } : A at {c, Alloc} }\n\nfn back[c: capture] {Alloc} (a: A at {c}): return B at {c, Alloc} :=\n  return { { roll { (\`m#B.b\`, a) } } : B at {c, Alloc} }\n`);
 });
 
 await test("Lumo lowering: blocks and matches sequence in value argument slots", () => {
@@ -133,7 +147,7 @@ await test("Lumo lowering: named construction preserves source evaluation order 
 });
 
 await test("Lumo lowering: a recursive variable pattern returns the original rolled value", () => {
-  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn id[T](xs: List[T]): List[T] = match xs { whole => whole }")), "type List[T] = mu l. `m#List.nil` | (`m#List.cons`, T, l)\n\nfn id[T] (xs: List[T]): return List[T] :=\n  let raw = return { unroll { xs } } in { raw } match { case whole => return { xs } }\n");
+  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn id[T](xs: List[T]): List[T] = match xs { whole => whole }")), "type List[T] = mu l. `m#List.nil` | (`m#List.cons`, T, l)\n\nfn id[T, c: capture] (xs: List[T] at {c}): return List[T] at {c} :=\n  let raw = return { unroll { xs } } in { raw } match { case whole => return { xs } }\n");
 });
 
 await test("Lumo lowering: recursive binders avoid parameter and enum names", () => {
@@ -141,7 +155,7 @@ await test("Lumo lowering: recursive binders avoid parameter and enum names", ()
 });
 
 await test("Lumo lowering: nested recursive patterns unroll each inspected list", () => {
-  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn nested(xs: List[()]) = match xs { List.nil => (), List.cons(x, List.nil) => x, List.cons(_, List.cons(_, ..)) => () }")), "type List[T] = mu l. `m#List.nil` | (`m#List.cons`, T, l)\n\nfn nested (xs: List[()]): return () :=\n  let raw = return { unroll { xs } } in { raw } match { case `m#List.nil` => return { () }, case (`m#List.cons`, p, p$) => let raw$ = return { unroll { p$ } } in { raw$ } match { case `m#List.nil` => return { p }, case (`m#List.cons`, p$$, p$$$) => return { () } } }\n");
+  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn nested(xs: List[()]) = match xs { List.nil => (), List.cons(x, List.nil) => x, List.cons(_, List.cons(_, ..)) => () }")), "type List[T] = mu l. `m#List.nil` | (`m#List.cons`, T, l)\n\nfn nested[c: capture] (xs: List[()] at {c}): return () :=\n  let raw = return { unroll { xs } } in { raw } match { case `m#List.nil` => return { () }, case (`m#List.cons`, p, p$) => let raw$ = return { unroll { p$ } } in { raw$ } match { case `m#List.nil` => return { p }, case (`m#List.cons`, p$$, p$$$) => return { () } } }\n");
 });
 
 await test("Lumo lowering: boxed let and function result slots thunk global computations", () => {
@@ -153,7 +167,7 @@ await test("Lumo lowering: fieldless recursive construction is rolled with a typ
 });
 
 await test("Lumo lowering: recursive match reconstruction retains boxed field captures", () => {
-  assert.equal(print(lower("enum List { .nil, .cons(box fn () -> (), List) } fn rebuild(xs: List): List = match xs { List.nil => List.nil, List.cons(cb, tail) => List.cons(cb, tail) }")), "type List = mu l. `m#List.nil` | (`m#List.cons`, thunk fn () -> return (), l)\n\nfn rebuild[c: capture] (xs: List at {c}): return List at {c} :=\n  let raw = return { unroll { xs } } in { raw } match { case `m#List.nil` => return { { roll { `m#List.nil` } } : List at {c} }, case (`m#List.cons`, cb, tail) => return { { roll { (`m#List.cons`, cb, tail) } } : List at {c} } }\n");
+  assert.equal(print(lower("enum List { .nil, .cons(box fn () -> (), List) } fn rebuild(xs: List): List = match xs { List.nil => List.nil, List.cons(cb, tail) => List.cons(cb, tail) }")), `${allocDeclarations}type List = mu l. \`m#List.nil\` | (\`m#List.cons\`, thunk fn () -> return (), l)\n\nfn rebuild[c: capture] {Alloc} (xs: List at {c}): return List at {c, Alloc} :=\n  let raw = return { unroll { xs } } in { raw } match { case \`m#List.nil\` => return { { roll { \`m#List.nil\` } } : List at {c, Alloc} }, case (\`m#List.cons\`, cb, tail) => return { { roll { (\`m#List.cons\`, cb, tail) } } : List at {c, Alloc} } }\n`);
 });
 
 
@@ -161,24 +175,26 @@ await test("Lumo lowering: a wildcard match binds a consumable fresh name", () =
   assert.equal(print(lower("enum Bit { .on, .off } fn f(v: Bit) = match v { _ => () }")), "type Bit = `m#Bit.on` | `m#Bit.off`\n\nfn f (v: Bit): return () :=\n  { v } match { case _$ => return { () } }\n");
 });
 
-await test("Lumo lowering: extracting an unboxed recursive field excludes parent captures", () => {
-  assert.equal(print(lower(`${boxedEnum} enum Nat { .z, .s(Nat) } enum Pair { .pair(T, Nat) } fn f(p: Pair): Nat = match p { Pair.pair(_, n) => n }`)), "type T = (`m#T.mk`, thunk fn () -> return ())\n\ntype Nat = mu l. `m#Nat.z` | (`m#Nat.s`, l)\n\ntype Pair = (`m#Pair.pair`, T, Nat)\n\nfn f[c: capture] (p: Pair at {c}): return Nat :=\n  { p } match { case (`m#Pair.pair`, _$, n) => return { n } }\n");
+// A recursive field is a cell its parent holds, so it is local wherever the parent is.
+await test("Lumo lowering: extracting a recursive field keeps its parent's captures", () => {
+  assert.equal(print(lower(`${boxedEnum} enum Nat { .z, .s(Nat) } enum Pair { .pair(T, Nat) } fn f(p: Pair): Nat = match p { Pair.pair(_, n) => n }`)), "type T = (`m#T.mk`, thunk fn () -> return ())\n\ntype Nat = mu l. `m#Nat.z` | (`m#Nat.s`, l)\n\ntype Pair = (`m#Pair.pair`, T, Nat)\n\nfn f[c: capture] (p: Pair at {c}): return Nat at {c} :=\n  { p } match { case (`m#Pair.pair`, _$, n) => return { n } }\n");
 });
 
 await test("Lumo lowering: nested recursive construction inherits its slot captures", () => {
-  assert.equal(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T): L = L.cons(t, L.nil)`)), "type T = (`m#T.mk`, thunk fn () -> return ())\n\ntype L = mu l. `m#L.nil` | (`m#L.cons`, T, l)\n\nfn f[c: capture] (t: T at {c}): return L at {c} :=\n  return { { roll { (`m#L.cons`, t, { roll { `m#L.nil` } } : L at {c}) } } : L at {c} }\n");
+  assert.equal(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T): L = L.cons(t, L.nil)`)), `${allocDeclarations}type T = (\`m#T.mk\`, thunk fn () -> return ())\n\ntype L = mu l. \`m#L.nil\` | (\`m#L.cons\`, T, l)\n\nfn f[c: capture] {Alloc} (t: T at {c}): return L at {c, Alloc} :=\n  return { { roll { (\`m#L.cons\`, t, { roll { \`m#L.nil\` } } : L at {c, Alloc}) } } : L at {c, Alloc} }\n`);
 });
 
-await test("Lumo lowering: recursive construction rejects fields with different capture sets", () => {
-  assert.throws(() => lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`), /building a recursive enum value from fields with different capture sets is not yet supported/u);
+// A recursive variant captures what each field holds and its Alloc; each field widens to that set.
+await test("Lumo lowering: recursive construction captures the union of its fields' capture sets", () => {
+  assert.match(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`)), /fn f\[c: capture, c\$: capture\] \{Alloc\} \(t: T at \{c\}, xs: L at \{c\$\}\): return L at \{c, c\$, Alloc\} :=\n {2}return \{ \{ roll \{ \(`m#L\.cons`, t, xs\) \} \} : L at \{c, c\$, Alloc\} \}/u);
 });
 
-await test("Lumo lowering: computation parameters require ten distinct Adds, ten Subs, Trap and ten Compares", () => {
+await test("Lumo lowering: computation parameters require ten distinct Adds, ten Subs, Trap, ten Compares and Alloc", () => {
   const program = lower("fn apply(f: fn (i32) -> i32, x: i32): i32 = f(x)");
   assert.ok(print(program).includes(`fn apply {${runtimeSet}}`));
   const apply = program.declarations.find((declaration) => declaration.kind === "functionDeclaration");
   assert.equal(apply?.kind, "functionDeclaration");
-  const expectedEffects = 31;
+  const expectedEffects = 32;
   assert.equal(apply.effects.length, expectedEffects);
   const parameter = apply.parameters[0].type;
   assert.equal(parameter.kind, "function");

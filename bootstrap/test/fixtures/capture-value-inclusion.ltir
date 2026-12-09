@@ -1,3 +1,8 @@
 cap A { `go`: fn () -> return String }
 type Pair = (thunk return String, ())
-fn main {a: A, b: A}(): return Pair at {a, b} := return { (thunk perform a`go`(), ()) : Pair at {a} }
+fn main {a: A, b: A, Alloc}(): return Pair at {a, b, Alloc} := return { (thunk perform a`go`(), ()) : Pair at {a, Alloc} }
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

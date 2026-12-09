@@ -49,7 +49,9 @@ await test("mu reuse preserves sharing and frees unused tokens on normal, abort,
   const compiled = await run("c", file, true);
   assert.equal(typescript.stdout, "reuse exits\n");
   assert.equal(compiled.stdout, typescript.stdout);
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 12 allocations\n");
+  // The direct handler's clause builds a cell, so the handler captures Alloc and is built on the heap: its clause's
+  // Environment, its cap and its slots.
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 15 allocations\n");
 });
 
 // Regression: a token left behind by a normally completed with leaked when a later abort skipped its obsolete boundary.

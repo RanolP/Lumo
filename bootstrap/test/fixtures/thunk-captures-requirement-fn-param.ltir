@@ -1,4 +1,9 @@
 cap Console { `print`: fn (String) -> return () }
 cap Log { `log`: fn () -> return String }
-fn use {Log} (): return String := let k = return thunk perform Log`log`() in force k
-fn main {Console} (): return () := let r = with { {l: Log} = handler[String] { Log { `log`: fn(): return String := return `ok2` } } } in use {Log: l} () in perform Console`print`(r)
+fn use {Log, Alloc} (): return String := let k = return thunk perform Log`log`() in force k
+fn main {Console, Alloc} (): return () := let r = with { {l: Log} = handler[String] { Log { `log`: fn(): return String := return `ok2` } } } in use {Log: l} () in perform Console`print`(r)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

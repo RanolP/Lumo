@@ -4,7 +4,7 @@ cap Console { `print`: fn (String) -> return () }
 cap Loop { `next`: fn (i64) -> return Step }
 type Step = (`again`, i64) | (`done`)
 
-fn build {Loop} (n: i64): return List :=
+fn build {Loop, Alloc} (n: i64): return List at {Alloc} :=
   let step = perform Loop`next`(n) in
   step match {
     case (`done`) => return { roll (`nil`) : List },
@@ -13,7 +13,7 @@ fn build {Loop} (n: i64): return List :=
       return { roll (`cons`, `yes`, tail) : List },
   }
 
-fn flip(list: List): return List :=
+fn flip[c: capture] {Alloc} (list: List at {c}): return List at {Alloc} :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return { roll (`nil`) : List },
@@ -23,8 +23,13 @@ fn flip(list: List): return List :=
       return { roll (`cons`, flipped, rest) : List },
   }
 
-fn main {Console, Loop} (): return () :=
+fn main {Console, Loop, Alloc} (): return () :=
   let list = build(`11`) in
   let flipped = flip(list) in
   let _ = drop flipped in
   perform Console`print`(`ok`)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

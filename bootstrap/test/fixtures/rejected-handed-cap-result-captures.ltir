@@ -1,5 +1,10 @@
 cap Console { `print`: fn (String) -> return () }
 cap Log { `log`: fn () -> return String }
-fn mk {Log} (): return thunk return String at {Log} := return thunk perform Log`log`()
-fn outer {Log} (): return thunk return String at {Log} := with { {l: Log} = handler[thunk return String at {Log}] { Log { `log`: fn(): return String := return `inner` } } } in mk {Log: l} ()
-fn main {Console} (): return () := let r = with { {o: Log} = handler[String] { Log { `log`: fn(): return String := return `outer` } } } in let k = outer {Log: o} () in force k in perform Console`print`(r)
+fn mk {Log, Alloc} (): return thunk return String at {Log, Alloc} := return thunk perform Log`log`()
+fn outer {Log, Alloc} (): return thunk return String at {Log, Alloc} := with { {l: Log} = handler[thunk return String at {Log, Alloc}] { Log { `log`: fn(): return String := return `inner` } } } in mk {Log: l} ()
+fn main {Console, Alloc} (): return () := let r = with { {o: Log} = handler[String] { Log { `log`: fn(): return String := return `outer` } } } in let k = outer {Log: o} () in force k in perform Console`print`(r)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

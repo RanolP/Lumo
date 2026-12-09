@@ -1,8 +1,8 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern as LumoPattern, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
-import { arithmeticCapabilities, enumName, enumTag, isRecursive, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
-import { callValues, containsBox, holdsBox, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
+import { arithmeticCapabilities, enumName, enumTag, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { callValues, containsCell, holdsCell, isRecursive, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
 import { calleeEffects, functionRequirements, importedCapabilities, instantiated, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
@@ -78,7 +78,7 @@ const BodyLowering = class {
     const scope = { ...runtime.scope, captures: new Map(runtime.scope.captures) };
     const usedCaptures = new Set([...this.module.enums.map((definition) => enumName(definition)), ...scope.typeNames, ...[...outer.captures.values()].flat()]);
     // A closure's box parameters take the captures the fn parameter it is passed to gives them; others take a capture variable.
-    const captured = source.parameters.filter((parameter) => holdsBox(parameter.type) && !outer.captures.has(parameter)).map((parameter) => {
+    const captured = source.parameters.filter((parameter) => holdsCell(parameter.type) && !outer.captures.has(parameter)).map((parameter) => {
       const name = freshName("c", usedCaptures);
       scope.captures.set(parameter, [name]);
       return { name, kindAnnotation: "capture", loc: parameter.loc };
@@ -100,15 +100,9 @@ const BodyLowering = class {
       return insertion.next(isRecursive(definition) ? { kind: "assertValue", loc: expression.loc, value: { kind: "roll", loc: expression.loc, value }, type: lowerType(expression.type, expression.loc, { captures }) } : value);
     } });
   }
+  // A recursive variant captures what its fields hold and the Alloc it is built from; each field widens to that set.
   private variantCaptures(expression: Extract<Expression, { readonly kind: "variant" }>, scope: CaptureScope, expected?: readonly string[]): readonly string[] {
-    const captures = expected ?? this.captures(expression, scope);
-    const mismatched = expression.fields.some((field) => {
-      if (!containsBox(field.slotType) || field.expression.kind === "variant") { return false; }
-      const own = this.captures(field.expression, scope);
-      return own.length !== captures.length || own.some((capture) => !captures.includes(capture));
-    });
-    if (expression.type.kind === "enum" && isRecursive(expression.type.definition) && mismatched) { return fail(expression.loc, "building a recursive enum value from fields with different capture sets is not yet supported"); }
-    return captures;
+    return expected ?? this.captures(expression, scope);
   }
   private reference(expression: Extract<Expression, { readonly kind: "reference" }>, slot: LumoType, scope: CaptureScope): Value {
     const value: Value = { kind: "name", loc: expression.loc, name: this.name(expression.binding) };
@@ -120,7 +114,7 @@ const BodyLowering = class {
     return expression.mode === "computation" && slot.kind === "box" ? { kind: "thunk", loc: expression.loc, body: { kind: "force", loc: expression.loc, value } } : value;
   }
   private closure(expression: Extract<Expression, { readonly kind: "closure" }>, scope: CaptureScope): Value {
-    if (!passedToParameter(expression) && (expression.parameters.some((parameter) => holdsBox(parameter.type)) || containsBox(expression.signature.result))) { return fail(expression.loc, "closures with box-containing parameters or results are not yet supported"); }
+    if (!passedToParameter(expression) && (expression.parameters.some((parameter) => holdsCell(parameter.type)) || containsCell(expression.signature.result))) { return fail(expression.loc, "closures with box-containing parameters or results are not yet supported"); }
     return { kind: "thunk", loc: expression.loc, body: this.function(expression, { ...scope, boxed: true }) };
   }
   private value(expression: Expression, scope: CaptureScope, insertion: ValueInsertion): Comput {
@@ -145,7 +139,7 @@ const BodyLowering = class {
     const index = order.at(0);
     if (index === undefined) { return next(args.map((_argument, position) => values.get(position) ?? fail(args[position].expression.loc, "missing lowered argument"))); }
     const argument = args[index];
-    return this.value(argument.expression, scope, { next: (value) => this.arguments(args, order.slice(1), { ...context, values: new Map([...values, [index, value]]) }), slot: argument.slotType, captures: containsBox(argument.slotType) ? context.captures : undefined });
+    return this.value(argument.expression, scope, { next: (value) => this.arguments(args, order.slice(1), { ...context, values: new Map([...values, [index, value]]) }), slot: argument.slotType, captures: containsCell(argument.slotType) ? context.captures : undefined });
   }
   private pattern(source: LumoPattern): Pattern {
     switch (source.kind) {
@@ -222,7 +216,7 @@ const BodyLowering = class {
     const body = this.computation(expression, context.scope, context.slot);
     const own = this.captures(expression, context.scope);
     const captures = context.resultCaptures ?? own;
-    return containsBox(context.slot) && captures.some((capture) => !own.includes(capture)) ? this.pinResult(body, lowerType(context.slot, expression.loc, { captures })) : body;
+    return containsCell(context.slot) && captures.some((capture) => !own.includes(capture)) ? this.pinResult(body, lowerType(context.slot, expression.loc, { captures })) : body;
   }
   private pinResult(expression: Comput, type: Type): Comput {
     if (expression.kind === "return") {
@@ -235,7 +229,7 @@ const BodyLowering = class {
     return { kind: "let", loc: expression.loc, name, value: expression, body: { kind: "return", loc: expression.loc, value: { kind: "assertValue", loc: expression.loc, value: { kind: "name", loc: expression.loc, name }, type } } };
   }
   // A let gives its name the enum type it has in Lumo, not the type of the one variant each path builds.
-  private settled(expression: Expression, scope: CaptureScope, type: LumoType): Comput { const value = this.computation(expression, scope, type); return type.kind === "enum" && !containsBox(type) ? this.pinResult(value, lowerType(type, expression.loc)) : value; }
+  private settled(expression: Expression, scope: CaptureScope, type: LumoType): Comput { const value = this.computation(expression, scope, type); return type.kind === "enum" && !containsCell(type) ? this.pinResult(value, lowerType(type, expression.loc)) : value; }
   private unroll(value: NameValue, type: LumoType, next: (raw: NameValue) => Comput): Comput {
     if (type.kind !== "enum" || !isRecursive(type.definition)) { return next(value); }
     const name = freshName("raw", this.used);
@@ -277,7 +271,8 @@ const BodyLowering = class {
     const required = fn === undefined ? runtimeEffects(expression.loc) : calleeEffects(expression, this.effects);
     if (callee.type.kind === "box") { return []; }
     const named = new Set(fn === undefined ? [] : functionRequirements(fn, { module: this.module, effects: this.effects }).captured.map((effect) => runtimeKey(effect)));
-    return required.flatMap((effect) => named.has(runtimeKey(effect)) || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) ? [{ loc: expression.loc, name: named.has(runtimeKey(effect)) ? runtimeName(effect, this.module.functions.map((candidate) => candidate.binding.name)) : describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
+    // A closure passes on what it captured, as Alloc, which keeps its variable's name.
+    return required.flatMap((effect) => named.has(runtimeKey(effect)) || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) || scope.boxed === true ? [{ loc: expression.loc, name: named.has(runtimeKey(effect)) ? runtimeName(effect, this.module.functions.map((candidate) => candidate.binding.name)) : describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
   }
   private addition(expression: Extract<Expression, { readonly kind: "add" }>, scope: CaptureScope): Comput {
     const type = lowerType(expression.type, expression.loc);

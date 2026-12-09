@@ -74,7 +74,8 @@ const captureValue = (type: Type, captures: readonly string[], expand: Visit): T
   const normal = expand(type);
   if (normal.kind === "thunk") {return { ...normal, captures: [...new Set([...normal.captures, ...captures])] };}
   if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, items: normal.items.map((item) => captureValue(item, captures, expand)) };}
-  if (normal.kind === "mu") {return { ...normal, body: captureValue(normal.body, captures, expand) };}
+  // A recursive value is a heap cell, local wherever the aggregate holding it is.
+  if (normal.kind === "mu") {return { ...normal, captures: [...new Set([...normal.captures ?? [], ...captures])], body: captureValue(normal.body, captures, expand) };}
   return normal;
 };
 

@@ -1,5 +1,5 @@
+import { allocDeclarations, checked, run } from "./program.ts";
 import { assignable, typeKey } from "#src/types/equivalence.ts";
-import { checked, run } from "./program.ts";
 import type { Capabilities } from "./program.ts";
 import type { Type } from "#src/syntax.ts";
 import assert from "node:assert/strict";
@@ -194,7 +194,7 @@ await Promise.all([
 }));
 
 await test("a plain handler thunk annotation preserves its derived abort at force", () => {
-  const source = "cap Stop { `stop`: fn! () -> return String } cap Stop2 { `stop2`: fn! () -> return String } fn inner {s: Stop} (): return String := let h = return { thunk handler[String] { Stop2 { `stop2`: fn(): return String := perform s`stop`() } } : thunk handler[String] for Stop2 at {s} at {s} } in with { {t: Stop2} = force h } in perform t`stop2`()";
+  const source = `cap Stop { \`stop\`: fn! () -> return String } cap Stop2 { \`stop2\`: fn! () -> return String } fn inner {s: Stop, Alloc} (): return String := let h = return { thunk handler[String] { Stop2 { \`stop2\`: fn(): return String := perform s\`stop\`() } } : thunk handler[String] for Stop2 at {s, Alloc} at {s, Alloc} } in with { {t: Stop2} = force h } in perform t\`stop2\`()${allocDeclarations}`;
   assert.throws(() => { checked(source); }, /the body of inner forces a thunk that may abort, but the function is not fn!/u);
   checked(source.replace("fn inner ", "fn! inner "));
 });

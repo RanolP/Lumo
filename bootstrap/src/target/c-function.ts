@@ -1,6 +1,7 @@
 import type { CEmission, CProgram, CScope, CValue, Emitted, FunctionInfo, Term, TermOf } from "#src/target/c-block.ts";
 import { address, duplicate, frameDrops, local, reuseDrops, witness } from "#src/target/c-values.ts";
 import { canTail, emitTail } from "#src/target/c-tail.ts";
+import { cellAllocator, receivedEvidence } from "#src/target/c-evidence.ts";
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
 import { reuseTokens, shapeOf, unreachable, writer } from "#src/target/c-block.ts";
 import type { CType } from "#src/target/c-types.ts";
@@ -8,7 +9,6 @@ import type { Parameter } from "#src/syntax.ts";
 import { convert } from "#src/target/c-convert.ts";
 import { freeReferences } from "#src/scope/traverse.ts";
 import { muLayout } from "#src/target/c-types.ts";
-import { receivedEvidence } from "#src/target/c-evidence.ts";
 import { substitute } from "#src/types/substitute.ts";
 
 interface Capture { readonly key: string; readonly value: CValue; readonly capability: boolean }
@@ -103,7 +103,7 @@ const allocateClosure = (input: ClosureInput, allocation: { readonly code: strin
   }
   const values = allocation.captures.map((capture) => local(capture.capability || scope.captured.has(capture.value.expression) ? duplicate(capture.value, { scope, out }) : capture.value, { scope, out }));
   const arrays = { witnesses: scope.program.fresh("capture_witnesses"), values: scope.program.fresh("capture_values"), types: scope.program.fresh("type_witnesses") };
-  out.line(`const LumoWitness *${arrays.witnesses}[] = {${values.map((value) => witness(value.type, { scope, out })).join(", ")}};`, `const void *${arrays.values}[] = {${values.map((value) => address(value)).join(", ")}};`, `const LumoWitness *${arrays.types}[] = {${types.join(", ")}};`, `${input.type.native} ${name} = (${input.type.native})lumo_environment(sizeof(*${name}), ${values.length}, ${arrays.witnesses}, ${arrays.values}, ${types.length}, ${arrays.types}, ${boundary});`, `${name}->code = ${allocation.code};`);
+  out.line(`const LumoWitness *${arrays.witnesses}[] = {${values.map((value) => witness(value.type, { scope, out })).join(", ")}};`, `const void *${arrays.values}[] = {${values.map((value) => address(value)).join(", ")}};`, `const LumoWitness *${arrays.types}[] = {${types.join(", ")}};`, `${input.type.native} ${name} = (${input.type.native})lumo_environment(${cellAllocator(input.allocator, { scope, out })}, sizeof(*${name}), ${values.length}, ${arrays.witnesses}, ${arrays.values}, ${types.length}, ${arrays.types}, ${boundary});`, `${name}->code = ${allocation.code};`);
   return { expression: name, type: input.type };
 };
 export const closure = (input: ClosureInput, scope: Readonly<CScope>): Emitted => {
@@ -133,6 +133,8 @@ export interface ClosureInput {
   readonly abortType?: CType;
   readonly clause?: boolean;
   readonly global?: boolean;
+  // A thunk or handler clause that captures anything is built from the Alloc evidence this names.
+  readonly allocator?: string;
 }
 
 export const compileGlobal = (info: FunctionInfo, program: Readonly<CProgram>): void => {

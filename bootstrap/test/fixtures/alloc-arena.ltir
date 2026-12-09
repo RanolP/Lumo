@@ -1,0 +1,37 @@
+type List = mu X. (`nil`) | (`cons`, String, X)
+cap Console { `print`: fn (String) -> return () }
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)
+
+fn build {Alloc} (head: String): return List at {Alloc} :=
+  return { roll (`cons`, head, { roll (`nil`) : List }) : List }
+
+fn print[c: capture] {Console} (list: List at {c}): return () :=
+  let raw = return unroll list in
+  raw match {
+    case (`nil`) => return (),
+    case (`cons`, head, tail) => let _ = perform Console`print`(head) in print(tail),
+  }
+
+fn copy[c: capture] {Alloc} (list: List at {c}): return List at {Alloc} :=
+  let raw = return unroll list in
+  raw match {
+    case (`nil`) => return { roll (`nil`) : List },
+    case (`cons`, head, tail) => let rest = copy(tail) in return { roll (`cons`, head, rest) : List },
+  }
+
+fn main {Console, Alloc, Owner} (): return () :=
+  let outer = build(`entry`) in
+  let reused = copy(outer) in
+  let escaped = with { {arena: Alloc, owner: Owner} = handler[List at {Alloc}] {
+    Alloc {
+      `allocate`: fn (size: usize, align: usize): return _L4core6Option[Block] := perform Alloc`allocate`(size, align),
+      `resize`: fn (block: Block, align: usize, size: usize): return _L4core4Bool := perform Alloc`resize`(block, align, size),
+      `remap`: fn (block: Block, align: usize, size: usize): return _L4core6Option[Block] := perform Alloc`remap`(block, align, size),
+    },
+    Owner { `free`: fn (block: Block, align: usize): return () := perform Owner`free`(block, align) },
+  } } in let inner = build {Alloc: arena} (`arena`) in copy(inner) in
+  let _ = print(escaped) in
+  print(reused)

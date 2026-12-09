@@ -1,7 +1,12 @@
 type List[A] = mu X. (`nil`) | (`cons`, A, X)
-fn map[A, B](xs: List[A], f: fn (A) -> return B): return List[B] := let raw = return unroll xs in raw match {
+fn map[A, B, c: capture] {Alloc}(xs: List[A] at {c}, f: fn (A) -> return B): return List[B] at {Alloc} := let raw = return unroll xs in raw match {
   case (`nil`) => return { roll (`nil`) : List[B] },
   case (`cons`, x, tail) => let y = f(x) in let rest = map[A, B](tail, f) in return { roll (`cons`, y, rest) : List[B] }
 }
 fn double(x: i64): return (i64, i64) := return (x, x)
-fn main(): return List[(i64, i64)] := let xs = return { roll (`cons`, `2`, { roll (`nil`) : List[i64] }) : List[i64] } in map[i64, (i64, i64)](xs, double)
+fn main {Alloc}(): return List[(i64, i64)] at {Alloc} := let xs = return { roll (`cons`, `2`, { roll (`nil`) : List[i64] }) : List[i64] } in map[i64, (i64, i64)](xs, double)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

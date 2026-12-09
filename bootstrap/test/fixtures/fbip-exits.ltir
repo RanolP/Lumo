@@ -6,50 +6,50 @@ type Box[A] = mu X. (`box`, A)
 cap Console { `print`: fn (String) -> return () }
 cap Fail { `fail`: fn! () -> return String }
 
-fn sameSize(cell: Signed): return Unsigned :=
+fn sameSize[c: capture] {Alloc}(cell: Signed at {c}): return Unsigned at {Alloc} :=
   let raw = return unroll cell in
   let _ = drop raw in
   return { roll (`value`, `7`) : Unsigned }
 
-fn differentSize(cell: List): return Wide :=
+fn differentSize[c: capture] {Alloc}(cell: List at {c}): return Wide at {Alloc} :=
   let raw = return unroll cell in
   let _ = drop raw in
   return { roll (`wide`, `first`, `second`) : Wide }
 
-fn generic[A](cell: Box[A]): return Box[A] :=
+fn generic[A, c: capture] {Alloc}(cell: Box[A] at {c}): return Box[A] at {Alloc} :=
   let raw = return unroll cell in
   return { roll raw : Box[A] }
 
-fn rebuild(list: List, mode: `reuse` | `discard`): return List :=
+fn rebuild[c: capture] {Alloc}(list: List at {c}, mode: `reuse` | `discard`): return List at {c, Alloc} :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => let _ = drop mode in return { roll (`nil`) : List },
     case (`cons`, head, tail) => mode match {
-      case `reuse` => return { roll (`cons`, head, tail) : List },
+      case `reuse` => return { roll (`cons`, head, tail) : List at {c, Alloc} },
       case `discard` => let _ = drop head in let _ = drop tail in return { roll (`nil`) : List },
     },
   }
 
-fn identity(list: List): return List := return list
+fn identity[c: capture](list: List at {c}): return List at {c} := return list
 
-fn tailExit(list: List): return List :=
+fn tailExit[c: capture](list: List at {c}): return List :=
   let raw = return unroll list in
   let _ = drop raw in
   identity({ roll (`nil`) : List })
 
-fn jumpExit(list: List): return () :=
+fn jumpExit[c: capture](list: List at {c}): return () :=
   with { finish = join (result: List) := let _ = drop result in return () } in
   let raw = return unroll list in
   let _ = drop raw in
   jump finish({ roll (`nil`) : List })
 
-fn! abortExit {Fail} (list: List): return List :=
+fn! abortExit[c: capture] {Fail, Alloc} (list: List at {c}): return List at {Alloc} :=
   let raw = return unroll list in
   let _ = drop raw in
   let head = perform Fail`fail`() in
   return { roll (`cons`, head, { roll (`nil`) : List }) : List }
 
-fn main {Console} (): return () :=
+fn main {Console, Alloc} (): return () :=
   let converted = sameSize({ roll (`value`, `7`) : Signed }) in
   let _ = drop converted in
   let wide = differentSize({ roll (`cons`, `narrow`, { roll (`nil`) : List }) : List }) in
@@ -68,11 +68,11 @@ fn main {Console} (): return () :=
   let _ = drop tail in
   let jumped = jumpExit({ roll (`cons`, `jump`, { roll (`nil`) : List }) : List }) in
   let _ = drop jumped in
-  let aborted = with { {fail: Fail} = handler[List] {
+  let aborted = with { {fail: Fail} = handler[List at {Alloc}] {
     Fail { `fail`: fn(): return String := abort { roll (`nil`) : List } }
   } } in abortExit {Fail: fail} ({ roll (`cons`, `abort`, { roll (`nil`) : List }) : List }) in
   let _ = drop aborted in
-  let direct = with { {fail: Fail} = handler[List] {
+  let direct = with { {fail: Fail} = handler[List at {Alloc}] {
     Fail { `fail`: fn(): return String :=
       let cell = return { roll (`cons`, `direct`, { roll (`nil`) : List }) : List } in
       let directRaw = return unroll cell in
@@ -82,3 +82,8 @@ fn main {Console} (): return () :=
   } } in let unused = perform fail`fail`() in let _ = drop unused in return { roll (`nil`) : List } in
   let _ = drop direct in
   perform Console`print`(`reuse exits`)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

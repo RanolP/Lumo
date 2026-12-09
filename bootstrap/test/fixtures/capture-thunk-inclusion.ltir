@@ -1,3 +1,8 @@
 cap A { `go`: fn () -> return String }
 fn accept[c: capture, d: capture](x: thunk return String at {c, d}, y: thunk return String at {c}, z: thunk return String at {d}): return () := let _ = return x in let _ = return y in let _ = return z in return ()
-fn main {a: A, b: A}(): return () := accept(thunk perform a`go`(), thunk perform a`go`(), thunk perform b`go`())
+fn main {a: A, b: A, Alloc}(): return () := accept(thunk perform a`go`(), thunk perform a`go`(), thunk perform b`go`())
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

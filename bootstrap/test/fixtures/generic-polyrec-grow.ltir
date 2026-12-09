@@ -3,8 +3,13 @@ cap Raise[E] { `raise`: fn (E) -> return i64 }
 type Step = (`again`) | (`done`)
 type Cb[A] = fn {t: Raise[A]} () -> return i64
 fn h [X] {r: Raise[X]} (k: thunk Cb[X]): return i64 := {force k} {t: r} ()
-fn f [A] {Console} (s: Step, a: A): return i64 := s match {
+fn f [A] {Console, Alloc} (s: Step, a: A): return i64 := s match {
   case (`again`) => let a2 = dup a in f[(A, A)]((`done`), (a, a2)),
   case (`done`) => with { {q: Raise[A]} = handler[i64] { Raise[A] { `raise`: fn(x: A): return i64 := let _ = drop x in return `7` } } } in
     h[A] {r: q} (thunk fn {t: Raise[A]} (): return i64 := let _ = perform t`raise`(a) in return `7`) }
-fn main {Console} (): return () := let n = f[String]((`again`), `x`) in let _ = drop n in perform Console`print`(`ok`)
+fn main {Console, Alloc} (): return () := let n = f[String]((`again`), `x`) in let _ = drop n in perform Console`print`(`ok`)
+
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)
