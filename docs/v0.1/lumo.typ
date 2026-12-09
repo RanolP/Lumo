@@ -70,7 +70,15 @@
 
 / Bytes: `Bytes`는 built-in 타입이다. 담는 것은 바이트의 나열이고, Unicode 조건이 없는 `String`이다: `String`은 UTF-8 조건이 붙은 `Bytes`다. 불변 값이고, 자르면 버퍼를 공유하므로 할당하지 않는다. 쓸 수 있는 버퍼와 빌린 조각을 따로 두지 않는다: 바꿀 수 있는지는 타입이 아니라 `mut`이 정한다(#raw("fn fill(mut self: Self, mut into: Bytes, min: usize): Filled")). 참조가 하나뿐인 `Bytes`는 제자리에서 바뀌고, 공유된 `Bytes`는 바뀔 때 복사된다.
 
-  메모리 표현은 `String`처럼 타겟이 고른다: C는 `String`과 같은 바이트 셀, JS는 `Uint8Array`다. 미정: 타겟이 표현을 고르지 않을 때 쓰는 core의 pure Lumo 구현, 타겟이 그것을 바꾸는 단위, 그리고 `Bytes`의 연산.
+  `Bytes`는 core가 pure Lumo로 정의한다: #raw("struct Bytes { priv region: Region, priv start: usize, priv len: usize }"). 값은 `Region`의 `[start, start + len)` 구간이다. 미정: 타겟이 `Bytes`와 그 타입 impl을 자기 표현으로 바꾸는 것(JS의 `Uint8Array`).
+
+  `Region`은 core만 이름을 쓰는 built-in 타입이다. 할당기가 준 `Block` 하나를 소유하는 셀이고, 마지막 참조가 사라지면 그 할당기의 `Owner`로 해제된다. `Region`은 한 번 쓴 바이트를 다시 바꾸지 않는다. 그 대신 지금까지 쓴 끝(`claimed`)을 기억하고, 그 뒤만 새로 쓸 수 있다. 연산은 core의 implicit cap `Memory`다:
+  #raw("cap Memory { fn empty(): Region, fn region{Alloc, AllocError}(capacity: usize): Region, fn load(r: Region, at: usize): u8, fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize), fn store(mut r: Region, at: usize, value: u8), fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize) }")
+  `empty`는 할당하지 않는 정적 `Region`이다. `claim`은 `[start, start + len)` 뒤의 `extra` 바이트를 부른 쪽만 쓸 수 있게 한다: `start + len`이 `claimed`이고 용량이 남으면 제자리에서 `claimed`를 늘리고, 아니면 `[start, start + len)`을 적어도 두 배 크기의 새 `Region`으로 복사하고 `start`를 0으로 바꾼다. `store`와 `copy`는 `claim`으로 받은 바이트에만 쓴다. 같은 `Region`을 공유하는 다른 `Bytes`는 자기 구간만 읽으므로 이 쓰기를 보지 못한다. 그래서 공유된 `Bytes`도 복사 없이 덧붙일 수 있고(Go의 `append`), 참조 계수를 보지 않으므로 참조 계수가 없는 타겟에서도 같다.
+
+  연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 `Region`을 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환(`as_bytes`, `from_utf8`)은 `String`을 `Bytes` 위로 옮길 때 정한다.
+
+  미정: `Region`의 capture. `Memory.region`의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로 `String`과 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
 
   비교는 scalar 값의 사전순이다(UTF-8 바이트 순서와 같다). Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다.
 

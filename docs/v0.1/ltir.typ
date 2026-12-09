@@ -409,7 +409,7 @@
 
 / String: `String`은 셀 포인터이고, 셀은 UTF-8 바이트와 바이트 길이를 담는다. 바이트에 NUL이 들 수 있으므로 NUL로 끝내지 않는다. 문자열 tag는 refcount를 세지 않는 정적 셀이다. 런타임에 만든 문자열은 셀 헤더, 길이, 바이트를 `Alloc`이 준 `Block` 하나에 담고(꼬리 할당), 마지막 참조가 사라지면 그 `Block`을 헤더의 `Owner`로 돌려준다. 늘릴 때는 `Block`째로 `resize`나 `remap`한다.
 
-/ Bytes: `Bytes`는 built-in이다. C 표현은 `String`과 같은 셀 포인터이고, 셀은 바이트와 길이를 담는다. JS 표현은 `Uint8Array`다.
+/ Region: `Region`은 built-in이다. C 표현은 셀 포인터이고, 셀은 헤더 뒤에 용량, `claimed`, 바이트를 같은 `Block`에 담는다. `empty`는 용량 0의 정적 셀이다. JS 표현은 `Uint8Array`와 `claimed`를 담은 객체다. `Bytes`는 core의 struct이므로 LTIR에 따로 표현이 없다.
 
 / Block: `Block`은 built-in이다. C 표현은 주소와 할당자가 준 길이를 담은 struct다. C 런타임의 기본 `Alloc`은 `malloc`, `realloc`을, 기본 `Owner`는 `free`를 쓰고, 제자리 `resize`는 늘 실패한다. 기본 `AllocError`는 메시지를 쓰고 trap한다. JS 런타임은 메모리를 GC에 맡기므로 `Owner`, `Alloc`, `AllocError`를 형식으로만 주고, `Text`는 JS 문자열로 이어 붙인다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
 
