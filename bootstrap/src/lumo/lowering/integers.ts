@@ -1,7 +1,7 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
+import { arithmeticCapabilities, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
-import { lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { callerEffects } from "#src/lumo/lowering/resolutions.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
@@ -62,7 +62,8 @@ const ownEffects = (expression: Expression, effects: Requirements): readonly Eff
   if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, effects)]; }
   if (expression.kind !== "add" || expression.type.kind !== "integer") { return boxedReferences(expression, effects); }
   const { name } = expression.type;
-  return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || (effect.capability === "Add" && effect.args?.every((type) => type.kind === "name" && type.name === name) === true));
+  const { capability } = arithmeticCapabilities[expression.operator];
+  return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || (effect.capability === capability && effect.args?.every((type) => type.kind === "name" && type.name === name) === true));
 };
 
 const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>, scope: RuntimeScope, recursion: { readonly active: Readonly<ReadonlySet<Binding>>; readonly visit: (body: Expression, active: Readonly<ReadonlySet<Binding>>) => readonly EffectReference[] }): readonly EffectReference[] => {

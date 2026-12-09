@@ -94,7 +94,7 @@ export const integerLiteral = (node: Extract<TypedComput, { readonly kind: "retu
 
 export const integerEntry = (program: TypedProgram, emitted: string, { entry, pointerWidth }: { readonly entry: string; readonly pointerWidth: PointerWidth }): string => {
   const main = program.declarations.find((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration" && declaration.name === "main");
-  const instances = main?.effects.flatMap((effect) => integerKey(effect, "Add", pointerWidth)) ?? [];
+  const instances = main?.effects.flatMap((effect) => ([["Add", "+"], ["Sub", "-"]] as const).flatMap(([capability, operator]) => integerKey(effect, capability, pointerWidth).map(([key, minimum, maximum]) => [key, minimum, maximum, operator] as const))) ?? [];
   const compared = main?.effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]) ?? [];
   const texts = main?.effects.flatMap((effect) => stringKey(effect, "Text")) ?? [];
   if (main === undefined || (instances.length === 0 && compared.length === 0 && !main.effects.some((effect) => effect.capability === "Trap"))) { return ""; }

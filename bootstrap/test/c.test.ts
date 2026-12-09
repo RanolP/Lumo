@@ -113,6 +113,10 @@ await test("overflowing native Add terminates through Trap", { skip: unlessZig("
   await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "integer-overflow.lumo")), /lumo: integer overflow/u);
 });
 
+await test("subtracting below an unsigned type's minimum terminates through Trap", { skip: unlessZig("C integer underflow test") }, async () => {
+  await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "integer-underflow.lumo")), /lumo: integer overflow/u);
+});
+
 await suite("C backend matches TypeScript and releases every example value", { skip: unlessZig("C backend integration test") }, async () => {
   const files = await readdir(path.resolve(root, "examples"));
   const examples = files.filter((file) => file.endsWith(".ltir") || file.endsWith(".lmir") || file.endsWith(".lumo")).toSorted();

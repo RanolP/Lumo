@@ -9,6 +9,10 @@ cap Trap { #[builtins.trap] fn trap() }
 #[builtins.implicit]
 cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }
 
+// `a - b` performs trapping_sub, which traps on overflow: below zero for unsigned types.
+#[builtins.implicit]
+cap Sub[R, O] { fn trapping_sub{Trap}(left: Self, right: R): O }
+
 // The comparison of two integers of one type, or of two Strings by their scalar values in order; core's impls of
 // PartialEq and PartialOrd for them perform it.
 #[builtins.implicit]

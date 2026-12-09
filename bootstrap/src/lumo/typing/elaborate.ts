@@ -204,8 +204,8 @@ const Elaborator = class {
     const left = this.expression(source.left, context, slot);
     const right = this.expression(source.right, context, left.type);
     const type = this.inference.resolve(left.type);
-    this.inference.requireInteger(type, source.loc);
-    return { ...this.node(source.loc, type), kind: "add", left, right };
+    this.inference.requireInteger(type, source.loc, source.operator);
+    return { ...this.node(source.loc, type), kind: "add", operator: source.operator, left, right };
   }
   // `a < b` is `lt(a, b)` for core's lt, which core's prelude holds; within core it is core's own.
   private comparison(source: Extract<SourceExpression, { readonly kind: "comparison" }>, context: Context, expected: Type | undefined): Expression {

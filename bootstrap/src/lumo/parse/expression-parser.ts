@@ -1,4 +1,4 @@
-import type { ComparisonOperator, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
+import type { ArithmeticOperator, ComparisonOperator, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { PatternParser } from "#src/lumo/parse/pattern-parser.ts";
@@ -28,8 +28,17 @@ export const ExpressionParser = class {
 
   private add(allowRecordConstruction: boolean): Expression {
     let left = this.postfix(allowRecordConstruction);
-    while (this.cursor.eat("+")) { left = { kind: "add", left, right: this.postfix(allowRecordConstruction), loc: left.loc }; }
+    // `+` and `-` bind alike and group to the left: `a - b + c` is `(a - b) + c`.
+    for (let operator = this.arithmeticOperator(); operator !== undefined; operator = this.arithmeticOperator()) {
+      left = { kind: "add", operator, left, right: this.postfix(allowRecordConstruction), loc: left.loc };
+    }
     return left;
+  }
+
+  private arithmeticOperator(): ArithmeticOperator | undefined {
+    const operator = (["+", "-"] as const).find((candidate) => this.cursor.at(candidate));
+    if (operator !== undefined) { this.cursor.take(); }
+    return operator;
   }
 
   private postfix(allowRecordConstruction: boolean): Expression {

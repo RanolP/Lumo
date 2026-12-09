@@ -35,7 +35,7 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   // The requirements the enclosing function lacks, each met by an impl.
   | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[]; readonly instances: readonly Resolution[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[] }
-  | { readonly kind: "add"; readonly left: Expression; readonly right: Expression }
+  | { readonly kind: "add"; readonly operator: "+" | "-"; readonly left: Expression; readonly right: Expression }
   | { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly { readonly loc: Loc; readonly pattern: Pattern; readonly body: Expression; readonly slotMode: "computation" }[] });
 export interface ElaboratedFunction {
   readonly kind: "function";

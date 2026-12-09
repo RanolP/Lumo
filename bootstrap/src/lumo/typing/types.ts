@@ -139,9 +139,9 @@ export const TypeInference = class {
     this.literals.add(parameter);
     return parameter;
   }
-  public requireInteger(type: Type, loc: Loc): void {
+  public requireInteger(type: Type, loc: Loc, operator: string): void {
     const resolved = this.resolve(type);
-    if (resolved.kind !== "integer" && ![...this.literals].some((literal) => this.resolve(literal) === resolved)) { fail(loc, "+ requires two operands of the same integer type"); }
+    if (resolved.kind !== "integer" && ![...this.literals].some((literal) => this.resolve(literal) === resolved)) { fail(loc, `${operator} requires two operands of the same integer type`); }
   }
   public instantiate(parameters: readonly TypeParameter[], loc: Loc): Readonly<ReadonlyMap<TypeParameter, Type>> {
     return new Map(parameters.map((parameter) => {

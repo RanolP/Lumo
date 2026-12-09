@@ -18,7 +18,7 @@ const references = (type: LumoType): readonly EnumDefinition[] => {
     default: { return unreachable(type); }
   }
 };
-// Add[Self, R, O] takes the integer type three times; Compare[Self] once.
+// Add[Self, R, O] and Sub[Self, R, O] take the integer type three times; Compare[Self] once.
 const additionArguments = 3;
 const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => integerNames.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
 const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
@@ -26,6 +26,9 @@ const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Re
   const nested = new Set([...visited, definition]);
   return definition.variants.some((variant) => variant.fields.some((field) => references(field.type).some((next) => next === target || reaches(next, target, nested))));
 };
+
+// The implicit cap and operation each arithmetic operator performs.
+export const arithmeticCapabilities = { "+": { capability: "Add", operation: "trapping_add" }, "-": { capability: "Sub", operation: "trapping_sub" } } as const;
 
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 // An enum's LTIR type name, and its tags, which name the module that declares it.
@@ -38,7 +41,7 @@ export const enumTag = (definition: EnumDefinition, variantName: string, moduleN
 };
 
 // The implicit caps a function value may perform. Size integers keep their own instances: LTIR leaves their width to the target.
-export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...integerInstances("Add", additionArguments, loc), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc)];
+export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...integerInstances("Add", additionArguments, loc), ...integerInstances("Sub", additionArguments, loc), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc)];
 
 export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly string[]; readonly enums?: EnumLowering } = {}): Type => {
   const { captures = [], enums } = options;

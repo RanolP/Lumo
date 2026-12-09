@@ -15,18 +15,20 @@ const trapCapability = (program: Readonly<CProgram>): string | undefined => {
 const overflowTrap = (add: OperationInfo, program: Readonly<CProgram>): string => {
   const effect = shapeOf(add.type).effects.find((requirement) => requirement.capability === "Trap");
   const operation = program.capabilities.get("Trap")?.operations.get("trap");
-  if (effect === undefined || operation === undefined) {throw new Error("internal error: Add requires Trap evidence");}
+  if (effect === undefined || operation === undefined) {throw new Error("internal error: integer arithmetic requires Trap evidence");}
   const shape = shapeOf(operation.type);
   return `${shape.evidence} trap_evidence = {0}; struct lumo_cap_Trap *trap = evidence->${effect.field}; trap->${operation.slot}(&trap_evidence, trap, trap->env.boundary); __builtin_unreachable();`;
 };
-const addCapability = (name: string, add: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
-  const shape = shapeOf(add.type);
+// Add and Sub trap when the checked builtin reports overflow.
+const arithmeticCapability = (capability: "Add" | "Sub") => (name: string, operation: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
+  const shape = shapeOf(operation.type);
   const type = { kind: "name", name, args: [], loc: { line: 1, column: 1 } } as const;
   const { native } = program.types.lower(type);
-  const code = program.fresh(`add_${name}`);
-  const cell = program.fresh(`add_${name}_cell`);
-  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Add *").join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_add_overflow(left, right, &result)) { ${overflowTrap(add, program)} } memcpy(output, &result, sizeof result); }`, `static struct lumo_cap_Add ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${add.slot} = ${code}};`);
-  return [capabilityKey(program.types.aliases, { capability: "Add", args: [type, type, type], loc: type.loc }), `&${cell}`];
+  const prefix = capability === "Add" ? "add" : "sub";
+  const code = program.fresh(`${prefix}_${name}`);
+  const cell = program.fresh(`${prefix}_${name}_cell`);
+  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, `struct lumo_cap_${capability} *`).join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_${prefix}_overflow(left, right, &result)) { ${overflowTrap(operation, program)} } memcpy(output, &result, sizeof result); }`, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0, sizeof(${cell}), NULL}}, .${operation.slot} = ${code}};`);
+  return [capabilityKey(program.types.aliases, { capability, args: [type, type, type], loc: type.loc }), `&${cell}`];
 };
 // The sign of left - right for two operands of a native type, and for Strings, whose UTF-8 bytes order them by scalar value.
 // Operations own their operands, so the String comparison releases both.
@@ -46,7 +48,7 @@ const compareCapability = (name: string, compare: OperationInfo, program: Readon
   return [capabilityKey(program.types.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
 };
 const integers = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
-const integerOperations = [["Add", "trapping_add", addCapability, integers], ["Compare", "compare", compareCapability, [...integers, "String"]]] as const;
+const integerOperations = [["Add", "trapping_add", arithmeticCapability("Add"), integers], ["Sub", "trapping_sub", arithmeticCapability("Sub"), integers], ["Compare", "compare", compareCapability, [...integers, "String"]]] as const;
 export const integerCapabilities = (program: Readonly<CProgram>): Readonly<ReadonlyMap<string, string>> => {
   const values = new Map<string, string>();
   const trap = trapCapability(program);

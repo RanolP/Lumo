@@ -52,6 +52,20 @@ await test("Lumo: addition runs for every concrete integer type on TS", async ()
   }));
 });
 
+await test("Lumo: subtraction groups left with addition, runs for every integer type, and traps below the minimum on TS", async () => {
+  const grouped = 8;
+  assert.equal(await runMain("fn main(): i32 = 10 - 3 + 1", "sub-grouped"), grouped);
+  const chained = 6;
+  assert.equal(await runMain("fn main(): i32 = 10 - 3 - 1", "sub-chain"), chained);
+  const expected = 40;
+  await Promise.all(["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"].map(async (type) => {
+    const result = await runMain(`fn main(): ${type} = 41${type} - 1${type}`, `sub-${type}`);
+    assert.equal(result, /64$|size$/u.test(type) ? BigInt(expected) : expected);
+  }));
+  await assert.rejects(runMain("fn main(): u8 = 1 - 2", "underflow"), /lumo: integer overflow/u);
+  await assert.rejects(runMain("fn main(): i8 = 0i8 - 127i8 - 2i8", "signed-underflow"), /lumo: integer overflow/u);
+});
+
 await test("Lumo: boxing a global adding function captures its runtime requirements", async () => {
   const source = await readFile(new URL("../examples/captured-add.lumo", import.meta.url), "utf8");
   const global = `fn add1(x: i32): i32 = x + 1 ${source.replace("fn (x: i32): i32 = x + 1", "add1")}`;

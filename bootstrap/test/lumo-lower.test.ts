@@ -9,10 +9,10 @@ import { test } from "node:test";
 
 const core = await readCore();
 
-const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Trap, Compare[u8], Compare[u16], Compare[u32], Compare[u64], Compare[usize], Compare[i8], Compare[i16], Compare[i32], Compare[i64], Compare[isize]";
+const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Sub[u8, u8, u8], Sub[u16, u16, u16], Sub[u32, u32, u32], Sub[u64, u64, u64], Sub[usize, usize, usize], Sub[i8, i8, i8], Sub[i16, i16, i16], Sub[i32, i32, i32], Sub[i64, i64, i64], Sub[isize, isize, isize], Trap, Compare[u8], Compare[u16], Compare[u32], Compare[u64], Compare[usize], Compare[i8], Compare[i16], Compare[i32], Compare[i64], Compare[isize]";
 const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n";
 // A function value may compare integers too, so it also links Compare and its Ordering.
-const runtimeDeclarations = `${additionDeclarations}cap Compare[Self] { \`compare\`: fn (Self, Self) -> return _L4core8Ordering }\n\ntype _L4core8Ordering = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
+const runtimeDeclarations = `${additionDeclarations}cap Sub[Self, R, O] { \`trapping_sub\`: fn {Trap} (Self, R) -> return O }\n\ncap Compare[Self] { \`compare\`: fn (Self, Self) -> return _L4core8Ordering }\n\ntype _L4core8Ordering = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
   const program = linkLmir([{ name: moduleName, source }, { name: "core", source: core }], moduleName);
@@ -173,12 +173,12 @@ await test("Lumo lowering: recursive construction rejects fields with different 
   assert.throws(() => lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`), /building a recursive enum value from fields with different capture sets is not yet supported/u);
 });
 
-await test("Lumo lowering: computation parameters require ten distinct Adds, Trap and ten Compares", () => {
+await test("Lumo lowering: computation parameters require ten distinct Adds, ten Subs, Trap and ten Compares", () => {
   const program = lower("fn apply(f: fn (i32) -> i32, x: i32): i32 = f(x)");
   assert.ok(print(program).includes(`fn apply {${runtimeSet}}`));
   const apply = program.declarations.find((declaration) => declaration.kind === "functionDeclaration");
   assert.equal(apply?.kind, "functionDeclaration");
-  const expectedEffects = 21;
+  const expectedEffects = 31;
   assert.equal(apply.effects.length, expectedEffects);
   const parameter = apply.parameters[0].type;
   assert.equal(parameter.kind, "function");

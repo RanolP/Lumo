@@ -1,9 +1,9 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern as LumoPattern, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
+import { arithmeticCapabilities, enumName, enumTag, isRecursive, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { calleeEffects, functionRequirements, importedCapabilities, instantiated, runtimeCaptures, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
 import { containsBox, patternBindings } from "#src/lumo/lowering/captures.ts";
-import { enumName, enumTag, isRecursive, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
@@ -282,10 +282,10 @@ const BodyLowering = class {
   private addition(expression: Extract<Expression, { readonly kind: "add" }>, scope: CaptureScope): Comput {
     const type = lowerType(expression.type, expression.loc);
     const operation = (left: Value, right: Value): Comput => {
-      const add: EffectReference = { kind: "capability", loc: expression.loc, capability: "Add", args: [type, type, type] };
+      const add: EffectReference = { kind: "capability", loc: expression.loc, capability: arithmeticCapabilities[expression.operator].capability, args: [type, type, type] };
       const addName = scope.runtime?.get(runtimeKey(add));
       const trapName = scope.runtime?.get("Trap");
-      return { kind: "perform", loc: expression.loc, ...(addName === undefined || addName === describeCapability(add) ? { capability: add.capability, args: add.args } : { capability: addName }), tag: "trapping_add", ...(trapName === undefined || trapName === "Trap" ? {} : { capabilityArguments: [{ loc: expression.loc, name: "Trap", capability: trapName }] }), arguments: [left, right] };
+      return { kind: "perform", loc: expression.loc, ...(addName === undefined || addName === describeCapability(add) ? { capability: add.capability, args: add.args } : { capability: addName }), tag: arithmeticCapabilities[expression.operator].operation, ...(trapName === undefined || trapName === "Trap" ? {} : { capabilityArguments: [{ loc: expression.loc, name: "Trap", capability: trapName }] }), arguments: [left, right] };
     };
     return this.value(expression.left, scope, { next: (left) => this.value(expression.right, scope, { next: (right) => operation(left, right) }) });
   }

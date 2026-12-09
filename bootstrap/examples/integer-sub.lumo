@@ -1,0 +1,3 @@
+// `-` groups left with `+`: 50 - 10 + 2 is (50 - 10) + 2.
+fn drop_ten(x: i32): i32 = x - 10
+fn main(): i32 = drop_ten(50) + 2
