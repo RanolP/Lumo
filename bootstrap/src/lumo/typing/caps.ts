@@ -1,6 +1,6 @@
-import type { Attribute, Declaration } from "#src/lumo/syntax.ts";
-import type { CapabilityDefinition, TypeParameter } from "#src/lumo/typing/types.ts";
-import { signatureMentionsSelf, unbounded, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
+import type { Attribute, Declaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
+import type { CapabilityDefinition, CapabilityType, TypeParameter } from "#src/lumo/typing/types.ts";
+import { capabilityProjection, signatureMentionsSelf, unbounded, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { fail } from "#src/lumo/typing/types.ts";
 
@@ -11,7 +11,10 @@ interface CapHeader {
   readonly environment: Scope;
   readonly definition: CapabilityDefinition;
   readonly addOperation: (operation: CapabilityDefinition["operations"][number]) => void;
+  readonly addSuper: (instance: CapabilityType) => void;
 }
+// The module's cap declarations, which a cap's supers may name before their headers exist.
+interface SelfSearch { readonly scope: Scope; readonly sources: readonly CapSource[]; readonly visited: Readonly<Set<string>> }
 
 // `#[builtins.implicit]` marks a cap and `#[builtins.trap]` an operation, in core only.
 const marked = (scope: Scope, attributes: readonly Attribute[], allowed: string): boolean => {
@@ -23,27 +26,65 @@ const marked = (scope: Scope, attributes: readonly Attribute[], allowed: string)
   return attributes.length > 0;
 };
 
-// A cap's type parameters are Self when its operations write it, then those it declares, then its associated types:
+// The cap a super names, `PartialOrd` or `util.Clock`, once its header exists.
+const superCap = (written: SyntaxType, environment: Scope): CapabilityDefinition | undefined => written.kind === "nameType" && environment.typeParameter(written.name) === undefined
+  ? environment.capabilities.get(written.name)
+  : capabilityProjection(written, environment);
+// A cap has Self when its operations write it or a super has it. A visited cap counts as none; a cycle is reported later.
+const hasSelf = (search: SelfSearch, source: CapSource): boolean => {
+  if (source.operations.some((operation) => signatureMentionsSelf(operation))) { return true; }
+  if (search.visited.has(source.name)) { return false; }
+  search.visited.add(source.name);
+  return source.supers.some((written) => {
+    const local = written.kind === "nameType" ? search.sources.find((candidate) => candidate.name === written.name) : undefined;
+    return local === undefined ? superCap(written, search.scope)?.typeParameters[0]?.name === "Self" : hasSelf(search, local);
+  });
+};
+
+// A cap's type parameters are Self when it has one, then those it declares, then its associated types:
 // `cap Add[R] { type Output; … }` is LMIR `cap Add[Self, R, Output]`. An implicit cap keeps its own name in LTIR.
-const bindParameters = (environment: Scope, source: CapSource): { readonly parameters: readonly TypeParameter[]; readonly associated: readonly TypeParameter[] } => {
+const bindParameters = (environment: Scope, source: CapSource, self: boolean): { readonly parameters: readonly TypeParameter[]; readonly associated: readonly TypeParameter[] } => {
   unbounded(source.typeParameters);
   const names = new Set<string>();
   for (const member of source.associated) { uniqueName(names, member, "associated type"); }
-  const self = source.operations.some((operation) => signatureMentionsSelf(operation)) ? [environment.bindType("Self", source.loc)] : [];
+  const selves = self ? [environment.bindType("Self", source.loc)] : [];
   const declared = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
   const associated = source.associated.map((member) => member.type === undefined ? environment.bindType(member.name, member.loc) : fail(member.loc, "a cap's associated type takes no default; each impl gives it"));
-  return { parameters: [...self, ...declared, ...associated], associated };
+  return { parameters: [...selves, ...declared, ...associated], associated };
 };
 
-const capHeader = (scope: Scope, source: CapSource, child: Child): CapHeader => {
+const capHeader = (scope: Scope, source: CapSource, { child, sources }: { readonly child: Child; readonly sources: readonly CapSource[] }): CapHeader => {
   const operations: CapabilityDefinition["operations"][number][] = [];
+  const supers: CapabilityType[] = [];
   const implicit = marked(scope, source.attributes, "builtins.implicit");
   const environment = child(scope);
-  const { parameters, associated } = bindParameters(environment, source);
+  const { parameters, associated } = bindParameters(environment, source, hasSelf({ scope, sources, visited: new Set() }, source));
   const global = implicit ? undefined : scope.options.naming?.global(source.name);
-  const definition: CapabilityDefinition = { name: source.name, loc: source.loc, implicit, typeParameters: parameters, associated, operations, ...global === undefined ? {} : { global } };
+  const definition: CapabilityDefinition = { name: source.name, loc: source.loc, implicit, typeParameters: parameters, associated, operations, supers, ...global === undefined ? {} : { global } };
   scope.capabilities.set(source.name, definition);
-  return { source, environment, definition, addOperation: (operation): void => { operations.push(operation); } };
+  return { source, environment, definition, addOperation: (operation): void => { operations.push(operation); }, addSuper: (instance): void => { supers.push(instance); } };
+};
+
+// `cap Ord: PartialOrd` has the super instance `PartialOrd[Self]`: a super with Self takes the cap's, unwritten. A super's
+// Associated types are written; leaving one to be inferred is not yet supported.
+const resolveSupers = (scope: Scope, { source, environment, definition, addSuper }: Readonly<CapHeader>): void => {
+  const [self] = definition.typeParameters;
+  for (const written of source.supers) {
+    const given = superCap(written, environment)?.typeParameters[0]?.name === "Self" ? self : undefined;
+    const fill = (parameter: TypeParameter): never => fail(written.loc, `write the super cap's associated type ${parameter.name}; inferring it is not yet supported`);
+    const resolved = scope.resolveEffect(written, environment, { self: given, fill });
+    const instance = resolved.kind === "capability" ? resolved : fail(written.loc, "a cap's super must be a cap");
+    if (instance.definition.implicit !== definition.implicit) { fail(written.loc, definition.implicit ? `implicit cap ${definition.name} has a super ${instance.definition.name} that is not implicit` : `cap ${definition.name} is not implicit, so its super ${instance.definition.name} may not be`); }
+    addSuper(instance);
+  }
+};
+// Following supers never leads back to the cap.
+const checkCycle = (root: CapabilityDefinition, current: CapabilityDefinition = root, visited: Readonly<Set<CapabilityDefinition>> = new Set()): void => {
+  if (current.supers.some(({ definition }) => definition === root)) { fail(root.loc, `cap ${root.name} is its own super cap`); }
+  for (const { definition } of current.supers.filter((instance) => !visited.has(instance.definition))) {
+    visited.add(definition);
+    checkCycle(root, definition, visited);
+  }
 };
 
 // An operation requires its own cap, so performing it needs the cap in the enclosing function's effects.
@@ -59,12 +100,20 @@ const completeCap = (scope: Scope, { source, environment, definition, addOperati
   }
 };
 
+// Supers resolve once every cap has its header, and before any operation.
+const completeCaps = (scope: Scope, headers: readonly CapHeader[], child: Child): void => {
+  for (const header of headers) { resolveSupers(scope, header); }
+  for (const header of headers) { checkCycle(header.definition); }
+  for (const header of headers) { completeCap(scope, header, child); }
+};
+
 // Every cap is named before any operation's signature is resolved, so operations may mention each other's caps' types.
 // The prelude's caps come first, as its types do; implicit caps stay out, since only operators reach them.
 const declareCaps = (scope: Scope, declarations: readonly Declaration[], child: Child): readonly CapabilityDefinition[] => {
   for (const [name, definition] of scope.options.prelude?.capabilities ?? []) { if (!definition.implicit) { scope.capabilities.set(name, definition); } }
-  const headers = declarations.filter((declaration) => declaration.kind === "capDeclaration").map((source) => capHeader(scope, source, child));
-  for (const header of headers) { completeCap(scope, header, child); }
+  const sources = declarations.filter((declaration) => declaration.kind === "capDeclaration");
+  const headers = sources.map((source) => capHeader(scope, source, { child, sources }));
+  completeCaps(scope, headers, child);
   return headers.map((header) => header.definition);
 };
 

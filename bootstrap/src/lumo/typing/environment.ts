@@ -1,7 +1,7 @@
 import type { CapabilityDefinition, CapabilityType, EnumDefinition, FunctionType, ImplDefinition, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
 import { associatedProjection, hiddenParameters } from "#src/lumo/typing/associated.ts";
-import { builtinType, fail, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
+import { builtinType, fail, substitute, valueTypeArgument, withSupers } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, parameterNames, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
@@ -157,11 +157,11 @@ export const Environment = class EnvironmentScope {
     const modes = source.parameters.some((parameter) => parameter.mode !== "value") ? { modes: source.parameters.map((parameter) => parameter.mode) } : {};
     return { kind: "function", typeParameters: [...declared, ...hidden], parameters, effects, result, ...modes };
   }
-  // `T: PartialEq` is the effect `PartialEq[T]`: a bound is a cap whose Self is the parameter.
+  // `T: PartialEq` is the effect `PartialEq[T]`: a bound is a cap whose Self is the parameter. Each instance brings its supers.
   private signatureEffects(source: Signature, environment: Scope, declared: readonly TypeParameter[]): { readonly effects: readonly Type[]; readonly hidden: readonly TypeParameter[] } {
     const { fill, hidden } = hiddenParameters(source.loc);
     const bounds = source.typeParameters.flatMap((parameter, index) => parameter.bounds.map((bound) => this.resolveEffect(bound, environment, { self: declared[index], fill })));
-    const effects = [...bounds, ...source.effects.map((effect) => this.resolveEffect(effect, environment, { fill }))];
+    const effects = withSupers([...bounds, ...source.effects.map((effect) => this.resolveEffect(effect, environment, { fill }))]);
     for (const effect of effects) { environment.bindInstance(effect); }
     return { effects, hidden };
   }

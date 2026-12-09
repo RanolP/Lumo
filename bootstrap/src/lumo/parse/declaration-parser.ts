@@ -1,4 +1,4 @@
-import type { AssociatedType, Attribute, Declaration, ImplDeclaration, MethodDeclaration, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
+import type { AssociatedType, Attribute, Declaration, ImplDeclaration, MethodDeclaration, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ExpressionParser } from "#src/lumo/parse/expression-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -111,18 +111,20 @@ export const DeclarationParser = class {
     return attributes;
   }
 
-  // `cap Name[T] { fn op(params): Result, ... }`: each operation is a fn signature without a body.
+  // `cap Name[T]: Super + Other { fn op(params): Result, ... }`: each operation is a fn signature without a body.
   private cap(attributes: readonly Attribute[]): Declaration {
     const { loc } = this.cursor.expect("cap");
     const name = this.cursor.identifier().text;
     const typeParameters = this.types.typeParameters();
+    const supers: Type[] = [];
+    if (this.cursor.eat(":")) { do { supers.push(this.types.type()); } while (this.cursor.eat("+")); }
     const { items: operations, associated } = this.members(() => {
       const marks = this.attributes();
       const start = this.cursor.expect("fn").loc;
       const operation = this.cursor.identifier().text;
       return { name: operation, attributes: marks, ...this.types.signature(start, "declaration") };
     });
-    return { kind: "capDeclaration", name, attributes, typeParameters, associated, operations, loc };
+    return { kind: "capDeclaration", name, attributes, typeParameters, supers, associated, operations, loc };
   }
 
   // A cap or impl body: `type Output;` or `type Output = T;` members end with `;`, fn members are separated by `,`.

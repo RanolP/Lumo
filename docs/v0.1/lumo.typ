@@ -304,6 +304,12 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   bound: fn의 타입 매개변수에 `T: Cap[A, …]`로 bound를 적는다. bound는 effect `Cap[T, A, …]`와 같다: #raw("fn max[T: PartialOrd](a: T, b: T): T")는 #raw("fn max[T]{PartialOrd[T]}(a: T, b: T): T")이다. 여럿은 `T: A + B`로 적는다. bound의 cap은 `Self`가 있어야 하고, implicit cap은 bound가 될 수 없다. enum, 별칭, cap의 타입 매개변수에는 bound를 적지 않는다. 부르는 쪽은 callee의 요구를 타입 인자를 넣은 instance로 채운다.
 
+  상위 cap: cap 이름 뒤에 `: Cap[…]`로 상위 cap을 적는다. 여럿은 `+`로 잇는다: #raw("cap Alloc: Owner { fn allocate(size: usize, align: usize): Option[Block], … }"), #raw("cap Ord: PartialOrd { fn cmp(left: Self, right: Self): Ordering }"). 상위 cap의 타입 인자에는 cap의 타입 매개변수와 `Self`를 쓸 수 있다. 상위 cap에 `Self`가 있으면 cap에도 `Self`가 있고, 상위 cap의 `Self` 자리는 적지 않는다: `cap Ord: PartialOrd`의 상위 instance는 `PartialOrd[Self]`다. implicit cap의 상위 cap은 implicit cap이어야 하고, implicit이 아닌 cap의 상위 cap은 implicit이 아니어야 한다. 상위 cap을 따라가다 자기로 돌아오면 오류다.
+
+  instance를 요구하면 그 상위 instance도 요구한다. 상위의 상위도 같다. 그래서 bound `T: Ord`나 effect `{Alloc}`을 가진 함수는 상위 cap의 operation도 수행할 수 있다: #raw("fn below[T: Ord](a: T, b: T): Bool = a < b"). 타입 검사는 요구를 상위 instance까지 펼친다. lowering은 다른 요구처럼 본문이 쓰는 instance만 LMIR 함수의 effect로 남긴다: `<`만 쓰는 `below`는 LMIR #raw("fn below[T]{PartialOrd[T]}")이고, `Ord.cmp`도 쓰면 #raw("{Ord[T], PartialOrd[T]}")이다. LTIR에는 상위 cap이 없다.
+
+  impl은 자기 cap의 operation만 구현한다. 상위 instance는 따로 구현한다: `impl i64: Ord`를 쓰려면 `PartialOrd[i64]`의 구현도 있어야 한다. 부르는 자리는 상위 instance도 다른 요구처럼 채우므로, 구현이 없으면 그 자리에서 오류다. 프로그램 밖의 코드가 구현하는 cap은 상위 cap도 구현한다.
+
   operation 수행 `PartialEq.eq(x, y)`의 cap 타입 인자는 인자에서 추론한다.
 
   impl: cap instance 하나를 구현한다. 최상위에만 쓴다. 헤더에 `: Cap`이 없는 impl은 타입 impl이다(호출 절). 이름 없는 impl #raw("impl[T: PartialEq] Option[T]: PartialEq { fn eq(left: Option[T], right: Option[T]): Bool = … }")은 그 instance(`PartialEq[Option[T]]`)의 기본 구현이다. 이름 있는 impl #raw("impl[T: PartialOrd] descending(T): PartialOrd { … }")은 이름으로만 고른다. `X: Cap[A, …]`는 bound처럼 instance `Cap[X, A, …]`이다.

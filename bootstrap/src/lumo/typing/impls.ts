@@ -1,6 +1,6 @@
 import type { CapabilityDefinition, FunctionType, ImplDefinition, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import type { Declaration, MethodDeclaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
-import { TypeInference, fail, substitute } from "#src/lumo/typing/types.ts";
+import { TypeInference, fail, substitute, withSupers } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
@@ -92,10 +92,11 @@ const implInstance = (source: Readonly<ImplSource>, scope: Scope, environment: S
 };
 
 // A bound that leaves an associated type unwritten adds a hidden type parameter to the impl, which resolution infers.
+// Each bound brings its supers, as a function's do.
 const implBounds = (source: Readonly<Pick<ImplSource, "typeParameters" | "loc">>, scope: Scope, environment: Scope): Pick<MethodScope, "typeParameters" | "requirements"> => {
   const declared = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
   const { fill, hidden } = hiddenParameters(source.loc);
-  const requirements = source.typeParameters.flatMap((parameter, position) => parameter.bounds.map((bound) => scope.resolveEffect(bound, environment, { self: declared[position], fill })));
+  const requirements = withSupers(source.typeParameters.flatMap((parameter, position) => parameter.bounds.map((bound) => scope.resolveEffect(bound, environment, { self: declared[position], fill }))));
   for (const requirement of requirements) { environment.bindInstance(requirement); }
   return { typeParameters: [...declared, ...hidden], requirements };
 };

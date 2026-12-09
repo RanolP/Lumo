@@ -55,6 +55,8 @@ export interface CapabilityDefinition {
   readonly associated: readonly TypeParameter[];
   // A trap operation ends the process instead of returning.
   readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly trap: boolean }[];
+  // The super instances, over the cap's own type parameters: `cap Ord: PartialOrd` has `PartialOrd[Self]`.
+  readonly supers: readonly CapabilityType[];
 }
 // An impl: a handler for one cap instance, which a function taking the impl's bounds builds. Each method is a function
 // Whose effects are the bounds; an unnamed impl is the default for its instance, a named one is chosen by its name.
@@ -246,4 +248,19 @@ export const TypeInference = class {
       default: { const exhaustive: never = resolved; return exhaustive; }
     }
   }
+};
+// The effects with every capability instance's supers after it, transitively: requiring `Ord[T]` requires `PartialOrd[T]`.
+// A super instance is left out when it is already there; a written effect is always kept.
+export const withSupers = (effects: readonly Type[]): readonly Type[] => {
+  const found: Type[] = [];
+  const types = new TypeInference();
+  const visit = (effect: Type, written: boolean): void => {
+    if (!written && [...found, ...effects].some((other) => types.equal(other, effect))) { return; }
+    found.push(effect);
+    if (effect.kind !== "capability") { return; }
+    const replacements = new Map(effect.definition.typeParameters.map((parameter, index) => [parameter, effect.arguments[index]]));
+    for (const instance of effect.definition.supers) { visit(substitute(instance, replacements), false); }
+  };
+  for (const effect of effects) { visit(effect, true); }
+  return found;
 };
