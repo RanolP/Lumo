@@ -15,24 +15,24 @@ const expression = (source: string): Expression => {
 };
 
 await test("enum List retains recursive type arguments and positional variants", () => {
-  const node = declaration("enum List[T] { .nil, .cons(T, List[T]) }");
+  const node = declaration("enum List[T] { .nil, .cons(T, priv List[T]) }");
   assert.equal(node.kind, "enumDeclaration");
   assert.equal(node.typeParameters[0].name, "T");
   assert.equal(node.variants[0].fields.kind, "unitFields");
   const [, { fields }] = node.variants;
   assert.equal(fields.kind, "positionalFields");
-  const [, recursive] = fields.fields;
+  const [{ priv: open }, { priv: hidden, type: recursive }] = fields.fields;
   assert.equal(recursive.kind, "nameType");
-  assert.equal(recursive.name, "List");
+  assert.deepEqual([open, hidden, recursive.name], [false, true, "List"]);
   assert.equal(recursive.arguments[0].kind, "nameType");
 });
 
 await test("named enum fields and record construction retain field order", () => {
-  const node = declaration("enum Shape { .rect { w: i32, h: i32 } }");
+  const node = declaration("enum Shape { .rect { w: i32, priv h: i32 } }");
   assert.equal(node.kind, "enumDeclaration");
   const [{ fields }] = node.variants;
   assert.equal(fields.kind, "namedFields");
-  assert.deepEqual(fields.fields.map((field) => field.name), ["w", "h"]);
+  assert.deepEqual(fields.fields.map((field) => [field.priv, field.name]), [[false, "w"], [true, "h"]]);
   const value = expression("Shape.rect { w: 1, h: 2 }");
   assert.equal(value.kind, "recordConstruction");
   assert.deepEqual(value.fields.map((field) => field.name), ["w", "h"]);

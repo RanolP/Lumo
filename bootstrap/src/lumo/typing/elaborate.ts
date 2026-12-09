@@ -102,7 +102,7 @@ const Elaborator = class {
     return { ...this.node(source.loc, { kind: "tuple", elements: fields.map((field) => field.slotType) }), kind: "tuple", fields };
   }
   private position(source: Extract<SourceExpression, { readonly kind: "position" }>, context: Context): Expression {
-    return fieldAccess(this.expression(source.receiver, context), source.index, { loc: source.loc, inference: this.inference });
+    return fieldAccess(this.expression(source.receiver, context), source.index, { loc: source.loc, inference: this.inference, environment: context.environment });
   }
   private leaf(source: Extract<SourceExpression, { readonly kind: "real" | "string" | "integer" | "unit" | "identifier" }>, context: Context): Expression {
     switch (source.kind) {
@@ -198,7 +198,7 @@ const Elaborator = class {
   private dotted(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
     const module = source.receiver.kind === "identifier" ? context.environment.imported(source.receiver.name) : undefined;
     // `p.x` reads a field of a value; `Color.red` names a variant.
-    if (module === undefined && source.kind === "dottedAccess" && enumOf(source.receiver, context.environment) === undefined) { return fieldAccess(this.expression(source.receiver, context), source.member, { loc: source.loc, inference: this.inference }); }
+    if (module === undefined && source.kind === "dottedAccess" && enumOf(source.receiver, context.environment) === undefined) { return fieldAccess(this.expression(source.receiver, context), source.member, { loc: source.loc, inference: this.inference, environment: context.environment }); }
     if (module === undefined || isStruct(module.enums.get(source.member))) { return this.construction(source, context, expected); }
     const binding = module.functions.get(source.member);
     if (binding === undefined) { return fail(source.loc, module.enums.has(source.member) ? `${source.member} is a type; name one of its variants` : `unknown function ${source.member} in the imported module`); }
@@ -260,7 +260,7 @@ const Elaborator = class {
     const type: Type = { kind: "enum", definition, arguments: definition.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter) };
     if (expected !== undefined) { this.inference.unify(expected, type, source.loc); }
     const fields = variant.fields.map((field) => substitute(field.type, replacements));
-    const values = constructionValues(source, variant);
+    const values = constructionValues(source, { definition, variant }, context.environment);
     const args = this.arguments(values, { types: fields, loc: source.loc }, context);
     return { ...this.node(source.loc, this.inference.resolve(type)), kind: "variant", variant, fields: args, fieldEvaluationOrder: source.kind === "recordConstruction" ? source.fields.map((field) => variant.fields.findIndex((declared) => declared.name === field.name)) : args.map((_arg, index) => index) };
   }

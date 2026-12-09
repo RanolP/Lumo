@@ -2,11 +2,11 @@ import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition
 import type { Head, Method } from "#src/lumo/typing/type-impls.ts";
 import { builtinType, fail, typeName } from "#src/lumo/typing/types.ts";
 import { declaredMembers, extensionMethods, headOf, typeMethod } from "#src/lumo/typing/type-impls.ts";
+import { namedFields, requireVisible } from "#src/lumo/typing/exhaustiveness.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import type { Expression as SourceExpression } from "#src/lumo/syntax.ts";
-import { namedFields } from "#src/lumo/typing/exhaustiveness.ts";
 import { visibleImpls } from "#src/lumo/typing/resolve.ts";
 
 type Dotted = Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" | "recordConstruction" }>;
@@ -62,8 +62,10 @@ const callable = (type: Type, loc: Loc): FunctionType => {
   if (unboxed.kind !== "function") { return fail(loc, `cannot call ${typeName(unboxed)}`); }
   return unboxed;
 };
-// The field values a construction gives, in its variant's field form.
-const constructionValues = (source: Dotted, variant: VariantDefinition): readonly SourceExpression[] => {
+// The field values a construction gives, in its variant's field form. Every field is given, so a variant with a priv field
+// Is built only in its enum's module.
+const constructionValues = (source: Dotted, { definition, variant }: { readonly definition: EnumDefinition; readonly variant: VariantDefinition }, environment: Scope): readonly SourceExpression[] => {
+  requireVisible({ definition, variant, indices: variant.fields.map((_field, index) => index) }, environment, (field, module) => ({ loc: source.loc, message: `${definition.name === variant.name ? definition.name : `${definition.name}.${variant.name}`} is built only in module ${module}, since its ${field} is priv` }));
   if (variant.style === "unitFields" && source.kind !== "dottedAccess") { return fail(source.loc, "a variant without fields is written without () or {}"); }
   switch (source.kind) {
     case "dottedAccess": { return variant.style === "unitFields" ? [] : fail(source.loc, "wrong field form for variant"); }

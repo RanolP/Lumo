@@ -16,27 +16,38 @@ const isStruct = (definition: EnumDefinition | undefined): definition is EnumDef
 
 const missing = (type: Type, member: string | number): string => typeof member === "number" ? `${typeName(type)} has no position ${member}` : `${typeName(type)} has no field ${member}`;
 
+// A priv field is seen only in the module that declares its enum; a submodule such as core.io is another module. Fails
+// With the message for the first priv field among the indices when the scope's module is another one.
+const requireVisible = ({ definition, variant, indices }: { readonly definition: EnumDefinition; readonly variant: VariantDefinition; readonly indices: readonly number[] }, environment: Scope, failure: (field: string, module: string) => { readonly loc: Loc; readonly message: string }): void => {
+  const index = definition.module === environment.options.naming?.module ? undefined : indices.find((candidate) => variant.fields[candidate].priv);
+  if (index === undefined) { return; }
+  const { name } = variant.fields[index];
+  const { loc, message } = failure(name === undefined ? `position ${index}` : `field ${name}`, definition.module ?? "");
+  fail(loc, message);
+};
+
 // A one-variant enum's field by name, or by position when its fields have no names.
-const variantParts = (type: Extract<Type, { readonly kind: "enum" }>, member: string | number, loc: Loc): Parts => {
+const variantParts = (type: Extract<Type, { readonly kind: "enum" }>, member: string | number, { loc, environment }: { readonly loc: Loc; readonly environment: Scope }): Parts => {
   if (type.definition.variants.length !== 1) { return fail(loc, `${typeof member === "number" ? "positional access" : `field ${member}`} requires a tuple or a one-variant enum, got ${typeName(type)}; use match`); }
   const [variant] = type.definition.variants;
   const positional = variant.style === "positionalFields" && typeof member === "number" && member < variant.fields.length ? member : -1;
   const index = typeof member === "number" ? positional : variant.fields.findIndex((field) => field.name === member);
   if (index === -1) { return fail(loc, missing(type, member)); }
+  requireVisible({ definition: type.definition, variant, indices: [index] }, environment, (field, module) => ({ loc, message: `${field} of ${typeName(type)} is priv to module ${module}; it is not read or assigned outside it` }));
   const replacements = new Map(type.definition.typeParameters.map((parameter, position) => [parameter, type.arguments[position]]));
   return { types: variant.fields.map((field) => substitute(field.type, replacements)), index, pattern: (fields) => ({ kind: "variant", loc, type, variant, fields }) };
 };
 
-const parts = (type: Type, member: string | number, loc: Loc): Parts => {
-  if (type.kind === "enum") { return variantParts(type, member, loc); }
+const parts = (type: Type, member: string | number, { loc, environment }: { readonly loc: Loc; readonly environment: Scope }): Parts => {
+  if (type.kind === "enum") { return variantParts(type, member, { loc, environment }); }
   if (type.kind !== "tuple" || typeof member !== "number") { return fail(loc, `${typeof member === "number" ? "positional access" : `field ${member}`} requires a tuple or a one-variant enum, got ${typeName(type)}`); }
   if (member >= type.elements.length) { return fail(loc, `tuple position ${member} out of range for arity ${type.elements.length}`); }
   return { types: type.elements, index: member, pattern: (fields) => ({ kind: "tuple", loc, type, fields }) };
 };
 
 // `t.0`, `p.x` and `d.0` take one element of a tuple or one field of a one-variant enum: a match with one arm that binds it.
-const fieldAccess = (subject: Expression, member: string | number, { loc, inference }: { readonly loc: Loc; readonly inference: Readonly<InstanceType<typeof TypeInference>> }): Expression => {
-  const { types, index, pattern } = parts(inference.resolve(subject.type), member, loc);
+const fieldAccess = (subject: Expression, member: string | number, { loc, inference, environment }: { readonly loc: Loc; readonly inference: Readonly<InstanceType<typeof TypeInference>>; readonly environment: Scope }): Expression => {
+  const { types, index, pattern } = parts(inference.resolve(subject.type), member, { loc, environment });
   const element = types[index];
   const binding: Binding = { kind: "pattern", name: "element", type: element, loc };
   const fields = types.map((field, position): Pattern => position === index ? { kind: "binding", type: field, binding, loc } : { kind: "wildcard", type: field, loc });
@@ -59,7 +70,7 @@ const place = (source: SourceExpression, environment: Scope, inference: Readonly
   }
   if (source.kind !== "position" && source.kind !== "dottedAccess") { return fail(source.loc, "expected a place: a local name, then positions or fields"); }
   const inner = place(source.receiver, environment, inference);
-  const read = fieldAccess(inner.read, source.kind === "position" ? source.index : source.member, { loc: source.loc, inference });
+  const read = fieldAccess(inner.read, source.kind === "position" ? source.index : source.member, { loc: source.loc, inference, environment });
   return { place: { binding: inner.place.binding, path: [...inner.place.path, fieldIndex(read)] }, read };
 };
 
@@ -162,7 +173,7 @@ const variantFor = (source: Extract<SourcePattern, { readonly kind: "variantPatt
   if (source.fields.kind !== variant.style) { fail(source.loc, `wrong pattern field form for ${source.path.join(".")}`); }
   return variant;
 };
-export const namedFields = <Field extends { readonly name: string; readonly loc: Loc }>(fields: readonly Field[], variant: VariantDefinition, options: { readonly loc: Loc; readonly rest?: boolean }): readonly Field[] => {
+const namedFields = <Field extends { readonly name: string; readonly loc: Loc }>(fields: readonly Field[], variant: VariantDefinition, options: { readonly loc: Loc; readonly rest?: boolean }): readonly Field[] => {
   const names = new Map<string, Field>();
   for (const field of fields) {
     if (!variant.fields.some((candidate) => candidate.name === field.name)) { fail(field.loc, `unknown field ${field.name}`); }
@@ -175,12 +186,21 @@ export const namedFields = <Field extends { readonly name: string; readonly loc:
     return found === undefined ? [] : [found];
   });
 };
-export const patternSources = (source: Extract<SourcePattern, { readonly kind: "variantPattern" }>, variant: VariantDefinition): readonly (SourcePattern | undefined)[] => {
+const patternSources = (source: Extract<SourcePattern, { readonly kind: "variantPattern" }>, variant: VariantDefinition): readonly (SourcePattern | undefined)[] => {
   const { fields } = source;
   if (fields.kind === "unitFields") { return []; }
   if (fields.kind === "positionalFields") { return fields.fields; }
   namedFields(fields.fields, variant, { loc: source.loc, rest: fields.rest !== undefined });
   return variant.fields.map((field) => fields.fields.find((candidate) => candidate.name === field.name)?.pattern);
+};
+// The patterns of a variant pattern's fields. A named field pattern names the fields it lists, `..` aside; a positional
+// Pattern names every position, even as `_`.
+const visiblePatterns = (source: Extract<SourcePattern, { readonly kind: "variantPattern" }>, { definition, variant }: { readonly definition: EnumDefinition; readonly variant: VariantDefinition }, environment: Scope): readonly (SourcePattern | undefined)[] => {
+  const patterns = patternSources(source, variant);
+  const positional = source.fields.kind === "positionalFields";
+  const indices = variant.fields.flatMap((_field, index) => positional || patterns[index] !== undefined ? [index] : []);
+  requireVisible({ definition, variant, indices }, environment, (field, module) => ({ loc: source.loc, message: `${field} of ${definition.name} is priv to module ${module}; a pattern outside it cannot name it${positional ? ", even as _" : ""}` }));
+  return patterns;
 };
 export const missingPattern = (patterns: readonly Pattern[], type: Type): string | undefined => coverage.missing(patterns.map((pattern) => [pattern]), [type])?.[0];
 export const PatternElaborator = class {
@@ -223,7 +243,7 @@ export const PatternElaborator = class {
     if (type.kind !== "enum") { return fail(source.loc, "variant pattern requires an enum"); }
     const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
     const types = variant.fields.map((field) => substitute(field.type, replacements));
-    const patterns = patternSources(source, variant);
+    const patterns = visiblePatterns(source, { definition: type.definition, variant }, environment);
     const rest = source.fields.kind !== "unitFields" && source.fields.rest !== undefined;
     if (patterns.length > types.length || (!rest && patterns.length !== types.length)) { fail(source.loc, `wrong pattern arity for ${source.path.join(".")}`); }
     return { kind: "variant", loc: source.loc, type, variant, fields: types.map((fieldType, index) => {
@@ -232,4 +252,4 @@ export const PatternElaborator = class {
     }) };
   }
 };
-export { bindPlaces, fieldAccess, isStruct, modeArgument, place };
+export { bindPlaces, fieldAccess, isStruct, modeArgument, namedFields, patternSources, place, requireVisible };

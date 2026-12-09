@@ -84,3 +84,31 @@ await test("ext impl fns do not pass through imports, and two modules' fns of on
   assert.throws(() => linkShapes("import demo.shapes\nimport demo.other\nfn main(): i32 = { let x: i32 = 1; x.twice() }\n"), failsIn("demo", /could be shapes.i32.twice or other.i32.twice/u));
   assert.throws(() => linkShapes("import demo.shapes\next impl shapes.Point { fn norm(self: Self): i32 = 0 }\n"), failsIn("demo", /fn norm is already Point's own/u));
 });
+
+const hidden = { name: "demo.hidden", source: "struct Pair { x: i32, priv y: i32 }\nstruct Meters(priv i32)\nenum Tag { .open(i32), .shut(i32, priv i32) }\nimpl Meters { fn new(m: i32): Self = Meters(m), fn get(self: Self): i32 = self.0 }\nimpl Pair { fn new(x: i32): Self = Pair { x: x, y: 2 }, fn second(self: Self): i32 = self.y }\nfn sum(p: Pair): i32 = { let Pair { x, y } = p; x + y }\nfn shut(): Tag = match Tag.shut(1, 2) { Tag.shut(_, n) => Tag.open(n), t => t }\n" };
+const linkHidden = (root: string): ReturnType<typeof linkLumo> => linkLumo([{ name: "demo", source: root }, hidden, coreModule], "demo");
+
+await test("priv fields are read, matched and built in their module, and through its type impl fns from another", async () => {
+  const code = emit(linkHidden("import demo.hidden\nfn main(): i32 = { let p = hidden.Pair.new(10); let hidden.Pair { x, .. } = p; let t = match hidden.shut() { hidden.Tag.open(n) => n, _ => 0 }; x + p.second() + hidden.sum(p) + hidden.Meters.new(16).get() + t }\n"));
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
+  const expected = 42;
+  assert.equal(module?.main(() => ({})), expected);
+});
+
+await test("outside their module, priv fields are not read, assigned, named in patterns or built", () => {
+  const failures: readonly (readonly [string, RegExp])[] = [
+    ["fn main(): i32 = hidden.Pair.new(1).y", /field y of Pair is priv to module demo\.hidden; it is not read/u],
+    ["fn main(): i32 = hidden.Meters.new(1).0", /position 0 of Meters is priv/u],
+    ["fn set(mut p: hidden.Pair): () = p.y = 1", /field y of Pair is priv/u],
+    ["fn inc(mut n: i32): () = ()\nfn main(): () = { let p = hidden.Pair.new(1); inc(mut p.y) }", /field y of Pair is priv/u],
+    ["ext impl i32 { fn inc(mut self: Self): () = () }\nfn main(): () = { let p = hidden.Pair.new(1); p.y.inc() }", /field y of Pair is priv/u],
+    ["fn main(): i32 = { let hidden.Pair { y, .. } = hidden.Pair.new(1); y }", /field y of Pair is priv to module demo\.hidden; a pattern outside it cannot name it$/u],
+    ["fn main(): i32 = { let hidden.Meters(_) = hidden.Meters.new(1); 0 }", /position 0 of Meters is priv to module demo\.hidden; a pattern outside it cannot name it, even as _/u],
+    ["fn main(): i32 = match hidden.shut() { hidden.Tag.shut(_, _) => 0, _ => 1 }", /position 1 of Tag is priv/u],
+    ["fn main(): hidden.Pair = hidden.Pair { x: 1, y: 2 }", /Pair is built only in module demo\.hidden, since its field y is priv/u],
+    ["fn main(): hidden.Meters = hidden.Meters(1)", /Meters is built only in module demo\.hidden, since its position 0 is priv/u],
+    ["fn main(): hidden.Tag = hidden.Tag.shut(1, 2)", /Tag\.shut is built only in module demo\.hidden/u],
+    ["ext impl hidden.Meters { fn peek(self: Self): i32 = self.0 }", /position 0 of Meters is priv/u],
+  ];
+  for (const [source, pattern] of failures) { assert.throws(() => linkHidden(`import demo.hidden\n${source}\n`), failsIn("demo", pattern), source); }
+});

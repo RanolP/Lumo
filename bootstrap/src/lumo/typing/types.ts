@@ -85,7 +85,8 @@ export interface VariantDefinition {
   // Set on every variant of an enum that writes a discriminant on any of them.
   readonly discriminant?: bigint;
   readonly style: "unitFields" | "positionalFields" | "namedFields";
-  readonly fields: readonly { readonly name: string | undefined; readonly type: Type; readonly loc: Loc }[];
+  // A priv field is seen only in the module of the enum, EnumDefinition.module.
+  readonly fields: readonly { readonly name: string | undefined; readonly priv: boolean; readonly type: Type; readonly loc: Loc }[];
 }
 // An opaque type the compiler defines. String holds Unicode scalar values and Bytes holds bytes, each in a layout its
 // Target chooses; Block is memory an allocator gave, which only core names.

@@ -5,7 +5,7 @@ import type { StringLiteral } from "#src/lumo/lex/strings.ts";
 export type Token =
   | { readonly kind: "position"; readonly text: string; readonly loc: Loc }
   | { readonly kind: "identifier"; readonly text: string; readonly loc: Loc }
-  | { readonly kind: "keyword"; readonly text: "fn" | "enum" | "struct" | "cap" | "impl" | "ext" | "type" | "let" | "mut" | "match" | "import" | "box" | "as"; readonly loc: Loc }
+  | { readonly kind: "keyword"; readonly text: "fn" | "enum" | "struct" | "cap" | "impl" | "ext" | "type" | "let" | "mut" | "match" | "import" | "box" | "as" | "priv"; readonly loc: Loc }
   | { readonly kind: "wildcard"; readonly text: "_"; readonly loc: Loc }
   | { readonly kind: "punctuation"; readonly text: "(" | ")" | "[" | "]" | "{" | "}" | "," | ";" | ":" | "=" | "=>" | "->" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "+" | "-" | "." | ".." | "!" | "#["; readonly loc: Loc }
   | NumberLiteral

@@ -26,10 +26,12 @@ export type Type =
   | (Node & { readonly kind: "boxType"; readonly type: Type })
   | (Node & { readonly kind: "arrayType"; readonly element: Type; readonly length: NumberLiteral | undefined })
   | (Signature & { readonly kind: "functionType" });
-export interface NamedTypeField extends Node { readonly name: string; readonly type: Type }
+// `priv x: i32` and `priv i64`: a priv field is seen only in the module that declares it.
+export interface PositionalTypeField extends Node { readonly priv: boolean; readonly type: Type }
+export interface NamedTypeField extends PositionalTypeField { readonly name: string }
 export type VariantFields = Node & (
   | { readonly kind: "unitFields" }
-  | { readonly kind: "positionalFields"; readonly fields: readonly Type[] }
+  | { readonly kind: "positionalFields"; readonly fields: readonly PositionalTypeField[] }
   | { readonly kind: "namedFields"; readonly fields: readonly NamedTypeField[] });
 // `.less = -1`: the integer a field-less variant stands for outside the program.
 export interface Variant extends Node { readonly name: string; readonly fields: VariantFields; readonly discriminant: (Node & { readonly value: bigint }) | undefined }

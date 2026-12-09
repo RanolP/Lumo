@@ -188,8 +188,8 @@ export const Environment = class EnvironmentScope {
   private fieldsOf(source: VariantFields, environment: Scope): VariantDefinition["fields"] {
     switch (source.kind) {
       case "unitFields": { return []; }
-      case "positionalFields": { return source.fields.map((type) => ({ name: undefined, type: this.resolveType(type, environment), loc: type.loc })); }
-      case "namedFields": { return source.fields.map((field) => ({ name: field.name, type: this.resolveType(field.type, environment), loc: field.loc })); }
+      case "positionalFields": { return source.fields.map((field) => ({ name: undefined, priv: field.priv, type: this.resolveType(field.type, environment), loc: field.loc })); }
+      case "namedFields": { return source.fields.map((field) => ({ name: field.name, priv: field.priv, type: this.resolveType(field.type, environment), loc: field.loc })); }
       default: { const exhaustive: never = source; return exhaustive; }
     }
   }

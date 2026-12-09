@@ -37,7 +37,7 @@ const skipTrivia = (reader: SourceReader): boolean => {
 
 const wordToken = (text: string, loc: Loc): Token => {
   if (text === "_") {return { kind: "wildcard", text, loc };}
-  if (text === "type" || text === "fn" || text === "enum" || text === "struct" || text === "cap" || text === "impl" || text === "ext" || text === "let" || text === "mut" || text === "match" || text === "import" || text === "box" || text === "as") {
+  if (text === "type" || text === "fn" || text === "enum" || text === "struct" || text === "cap" || text === "impl" || text === "ext" || text === "let" || text === "mut" || text === "match" || text === "import" || text === "box" || text === "as" || text === "priv") {
     return { kind: "keyword", text, loc };
   }
   return { kind: "identifier", text, loc };
