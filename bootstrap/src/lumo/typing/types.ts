@@ -78,6 +78,9 @@ export interface Resolution {
   readonly instance: CapabilityType;
   readonly typeArguments: readonly Type[];
   readonly requirements: readonly (Resolution | undefined)[];
+  // Set when an enclosing with chose the impl: the with installs its handler, so the resolution takes neither type
+  // Arguments nor requirements, and only names the instance.
+  readonly chosen?: true;
 }
 export interface VariantDefinition {
   readonly name: string;

@@ -2,7 +2,7 @@ import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition
 import type { Head, Method } from "#src/lumo/typing/type-impls.ts";
 import { builtinType, fail, typeName } from "#src/lumo/typing/types.ts";
 import { declaredMembers, extensionMethods, headOf, typeMethod } from "#src/lumo/typing/type-impls.ts";
-import { namedFields, requireVisible } from "#src/lumo/typing/exhaustiveness.ts";
+import { isStruct, namedFields, requireVisible } from "#src/lumo/typing/exhaustiveness.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
@@ -149,6 +149,15 @@ const pathName = (receiver: SourceExpression, environment: Scope): string | unde
   if (receiver.kind === "identifier") { return environment.local(receiver.name) === undefined ? receiver.name : undefined; }
   return receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" && environment.imported(receiver.receiver.name) !== undefined ? receiver.member : undefined;
 };
+// `Color.red`, or a struct an imported module declares, `util.Point { … }`, which is `util.Point.Point { … }`.
+const variantFor = (source: Dotted, environment: Scope): { readonly definition: EnumDefinition; readonly variant: VariantDefinition } => {
+  const named = enumOf({ kind: "dottedAccess", receiver: source.receiver, member: source.member, loc: source.loc }, environment);
+  const definition = enumOf(source.receiver, environment) ?? (isStruct(named) ? named : undefined);
+  if (definition === undefined) { return fail(source.loc, "type-associated functions are not yet specified"); }
+  const variant = definition.variants.find((candidate) => candidate.name === source.member);
+  if (variant === undefined) { return fail(source.loc, `unknown variant ${definition.name}.${source.member}; type-associated functions are not yet specified`); }
+  return { definition, variant };
+};
 // `Option.map` and `util.Option.or_trap` name a fn of a type: its own impl's, else an ext impl's of the module named, or of
 // This module when none is. A variant of the same name is never shadowed, since the two may not share it.
 const qualifiedFunction = (receiver: SourceExpression, member: string, environment: Scope): Binding | undefined => {
@@ -158,5 +167,5 @@ const qualifiedFunction = (receiver: SourceExpression, member: string, environme
   return typeMethod(head, member, environment)?.binding ?? extensionMethods(head, member, [module]).at(0)?.binding;
 };
 
-export { capabilityOf, enumOf, importedFunctions, passReceiver, qualifiedFunction, callable, constructionValues, isPlace, isValue, ufcsTarget };
+export { capabilityOf, enumOf, importedFunctions, passReceiver, qualifiedFunction, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
 export type { Dotted };

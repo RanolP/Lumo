@@ -1,33 +1,25 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
-import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedFunction, ufcsTarget } from "#src/lumo/typing/calls.ts";
+import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedFunction, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Dotted } from "#src/lumo/typing/calls.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
-import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
 import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
+import { chooseImpls } from "#src/lumo/typing/chosen-impls.ts";
 import { dispatch } from "#src/syntax.ts";
 import { resolveRequirements } from "#src/lumo/typing/resolve.ts";
 
+type Loc = SourceExpression["loc"];
 const comparisonFunctions = { "==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" } as const;
 interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc; readonly modes?: FunctionType["modes"] }
-interface Context { readonly environment: Scope; readonly effects: readonly Type[] }
-// `Color.red`, or a struct an imported module declares, `util.Point { … }`, which is `util.Point.Point { … }`.
-const variantFor = (source: Dotted, context: Context): { readonly definition: EnumDefinition; readonly variant: VariantDefinition } => {
-  const named = enumOf({ kind: "dottedAccess", receiver: source.receiver, member: source.member, loc: source.loc }, context.environment);
-  const definition = enumOf(source.receiver, context.environment) ?? (isStruct(named) ? named : undefined);
-  if (definition === undefined) { return fail(source.loc, "type-associated functions are not yet specified"); }
-  const variant = definition.variants.find((candidate) => candidate.name === source.member);
-  if (variant === undefined) { return fail(source.loc, `unknown variant ${definition.name}.${source.member}; type-associated functions are not yet specified`); }
-  return { definition, variant };
-};
+interface Context { readonly environment: Scope; readonly effects: readonly Type[]; readonly chosen?: Requirement["chosen"] }
 const Elaborator = class {
   private readonly defaultInteger: IntegerType;
   private readonly inference = new TypeInference();
@@ -87,6 +79,7 @@ const Elaborator = class {
       unit: (node) => this.leaf(node, context),
       identifier: (node) => this.leaf(node, context),
       assign: (node) => this.assign(node, context),
+      with: (node) => this.with(node, context, expected),
       modeArgument: (node) => fail(node.loc, `${node.mode} is written only before a call's argument`),
     };
     return dispatch(source, cases);
@@ -127,7 +120,7 @@ const Elaborator = class {
     return { ...this.node(source.loc, binding.type), kind: "reference", binding };
   }
   private block(source: Extract<SourceExpression, { readonly kind: "block" }>, context: Context, expected: Type | undefined): Expression {
-    const scope: Context = { environment: new Environment(context.environment), effects: context.effects };
+    const scope: Context = { ...context, environment: new Environment(context.environment) };
     const statements: Statement[] = [];
     for (const [index, statement] of source.statements.entries()) {
       if (statement.kind === "let" && statement.pattern.kind !== "variablePattern") {
@@ -156,6 +149,13 @@ const Elaborator = class {
     const binding = { kind: "local", name: source.pattern.name, loc: source.loc, type: annotation ?? value.type } satisfies Binding;
     context.environment.bindLocal(binding);
     return { kind: "let", loc: source.loc, binding, value, slotMode: "computation" };
+  }
+  // A with is its block, whose calls see the impls it chose before the enclosing function's bounds and the unnamed impls.
+  private with(source: Extract<SourceExpression, { readonly kind: "with" }>, context: Context, expected: Type | undefined): Expression {
+    const requirement = chooseImpls(source.bindings, context, { inference: this.inference, loc: source.loc });
+    this.effectRequirements.push(requirement);
+    const body = this.expression(source.body, { ...context, chosen: [requirement, ...context.chosen ?? []] }, expected);
+    return { ...this.node(source.loc, body.type), kind: "block", statements: [], result: body, chosen: requirement.instances };
   }
   // `self.pos = e` writes a place of a mut or let parameter.
   private assign(source: Extract<SourceExpression, { readonly kind: "assign" }>, context: Context): Expression {
@@ -251,11 +251,11 @@ const Elaborator = class {
     if (expected !== undefined) { this.inference.compatible(expected, instantiated.result, source.loc); }
     const args = bindPlaces(this.arguments(source.arguments, { types: instantiated.parameters, loc: source.loc, modes: instantiated.modes }, context), context.environment, source.loc);
     const instances: Resolution[] = [];
-    this.effectRequirements.push({ required: instantiated.effects, allowed: context.effects, environment: context.environment, loc: source.loc, instances });
+    this.effectRequirements.push({ required: instantiated.effects, allowed: context.effects, environment: context.environment, loc: source.loc, instances, chosen: context.chosen ?? [] });
     return { ...this.node(source.loc, this.inference.resolve(instantiated.result)), kind: "call", callee, arguments: args, typeArguments: signature.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter), instances };
   }
   private construction(source: Dotted, context: Context, expected?: Type): Expression {
-    const { definition, variant } = variantFor(source, context);
+    const { definition, variant } = variantFor(source, context.environment);
     const replacements = this.inference.instantiate(definition.typeParameters, source.loc);
     const type: Type = { kind: "enum", definition, arguments: definition.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter) };
     if (expected !== undefined) { this.inference.unify(expected, type, source.loc); }
@@ -282,7 +282,7 @@ const Elaborator = class {
   private arm(source: Extract<SourceExpression, { readonly kind: "match" }>["arms"][number], type: Type, options: { readonly context: Context; readonly expected: Type | undefined }): Extract<Expression, { readonly kind: "match" }>["arms"][number] {
     const scope = new Environment(options.context.environment);
     const pattern = this.patterns.pattern(source.pattern, type, scope);
-    const body = this.expression(source.body, { environment: scope, effects: options.context.effects }, options.expected);
+    const body = this.expression(source.body, { ...options.context, environment: scope }, options.expected);
     return { loc: source.loc, pattern, body, slotMode: "computation" };
   }
   private arguments(sources: readonly SourceExpression[], slots: ArgumentSlots, context: Context): readonly Argument[] {

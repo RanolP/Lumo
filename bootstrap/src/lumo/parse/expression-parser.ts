@@ -1,4 +1,4 @@
-import type { ArithmeticOperator, ComparisonOperator, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
+import type { ArithmeticOperator, ChosenImpl, ComparisonOperator, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { PatternParser } from "#src/lumo/parse/pattern-parser.ts";
@@ -106,11 +106,27 @@ export const ExpressionParser = class {
   }
 
   private compound(): Expression {
-    if (this.cursor.at("match")) { return this.match(); }
-    if (this.cursor.at("fn")) { return this.closure(); }
-    if (this.cursor.at("(")) { return this.parenthesized(); }
-    if (this.cursor.at("{")) { return this.block(); }
-    return this.cursor.fail("expected an expression");
+    const parsers = { match: (): Expression => this.match(), fn: (): Expression => this.closure(), "(": (): Expression => this.parenthesized(), "{": (): Expression => this.block(), with: (): Expression => this.with() };
+    const opener = (["match", "fn", "(", "{", "with"] as const).find((candidate) => this.cursor.at(candidate));
+    return opener === undefined ? this.cursor.fail("expected an expression") : parsers[opener]();
+  }
+
+  // `with { Cap[A] = name, … } { … }` writes one or more bindings, each naming a named impl by a path.
+  private with(): Expression {
+    const { loc } = this.cursor.expect("with");
+    this.cursor.expect("{");
+    if (this.cursor.at("}")) { return this.cursor.fail("a with chooses at least one impl"); }
+    const bindings = this.cursor.list("}", () => this.chosenImpl());
+    return { kind: "with", bindings, body: this.block(), loc };
+  }
+
+  // `PartialOrd[i64] = util.descending`.
+  private chosenImpl(): ChosenImpl {
+    const instance = this.types.type();
+    this.cursor.expect("=");
+    const path = [this.cursor.identifier().text];
+    while (this.cursor.eat(".")) { path.push(this.cursor.identifier().text); }
+    return { instance, path, loc: instance.loc };
   }
 
   private match(): Expression {

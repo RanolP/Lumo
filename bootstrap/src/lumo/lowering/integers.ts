@@ -2,9 +2,9 @@ import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expressio
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { CaptureAnalysis, containsCell, isRecursive, wraps } from "#src/lumo/lowering/captures.ts";
 import { allocEffect, arithmeticCapabilities, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { callerEffects, chosenEffects } from "#src/lumo/lowering/resolutions.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
-import { callerEffects } from "#src/lumo/lowering/resolutions.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
@@ -75,6 +75,7 @@ const builtCells = (expression: Expression, nested: readonly EffectReference[]):
 
 const ownEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
   if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, effects)]; }
+  if (expression.kind === "block") { return [...chosenEffects(expression, effects), ...boxedReferences(expression, effects)]; }
   if (expression.kind !== "add" || expression.type.kind !== "integer") { return boxedReferences(expression, effects); }
   const { name } = expression.type;
   const { capability } = arithmeticCapabilities[expression.operator];

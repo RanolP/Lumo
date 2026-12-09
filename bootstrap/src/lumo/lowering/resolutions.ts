@@ -10,6 +10,7 @@ import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { threaded } from "#src/lumo/lowering/threading.ts";
 
 type Call = Extract<Expression, { readonly kind: "call" }>;
+type Block = Extract<Expression, { readonly kind: "block" }>;
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
 type Runtime = Readonly<ReadonlyMap<string, string>> | undefined;
 interface SupplyContext { readonly effects: Requirements; readonly runtime: Runtime; readonly used: Readonly<Set<string>> }
@@ -66,6 +67,12 @@ const inlineClause = (method: Readonly<ImplDefinition["methods"][number]>, insta
   return { kind: "function", loc, aborts: false, typeParameters: [], effects, parameters, result: { kind: "return", loc, value: substitute(lowerType(signature.result, loc), substitutions) }, body };
 };
 
+// The variable the with that chose an impl bound its handler to, around the computation.
+const chosenName = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): string => {
+  const effect = lowerCapability(resolution.instance, supply.loc);
+  return supply.runtime?.get(key(effect)) ?? describeCapability(effect);
+};
+
 // Binds a fresh capability variable to a handler for the resolution's impl, after the impls it requires.
 // The handler is written at the with rather than made by the impl's builder, so it captures nothing and the targets can keep it static.
 const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): string => {
@@ -73,7 +80,7 @@ const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Sup
   const { loc } = supply;
   const typeArguments = resolution.typeArguments.map((type: Type) => lowerType(type, loc));
   const substitutions = new Map(impl.typeParameters.map((parameter, index) => [parameter.name, typeArguments[index]]));
-  const nested = new Map(resolution.requirements.flatMap((requirement) => requirement === undefined ? [] : [[key(lowerCapability(requirement.instance, loc)), supplyResolution(requirement, supply)] as const]));
+  const nested = new Map(resolution.requirements.flatMap((requirement) => requirement === undefined ? [] : [[key(lowerCapability(requirement.instance, loc)), requirement.chosen === true ? chosenName(requirement, supply) : supplyResolution(requirement, supply)] as const]));
   const entries = impl.methods.map((method) => ({ loc, tag: method.operation, value: inlineClause(method, { typeArguments, substitutions, nested }, supply) }));
   const name = handlerName(supply.used);
   const { capability, args } = lowerCapability(resolution.instance, loc);
@@ -81,15 +88,20 @@ const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Sup
   return name;
 };
 
-// A call whose requirements impls meet runs inside a with that builds them; its callee receives each by its variable.
-const suppliedCall = (call: Readonly<Call>, context: Readonly<SupplyContext>): Supplied => {
+// A computation whose requirements impls meet runs inside a with that builds them; what it calls receives each by its variable.
+const suppliedAt = (resolutions: readonly Resolution[], at: Readonly<Pick<Expression, "loc" | "type">>, context: Readonly<SupplyContext>): Supplied => {
   const entries: WithEntry[] = [];
   const enclosing: EffectReference[] = [];
-  const supply: Supply = { ...context, loc: call.loc, result: lowerType(call.type, call.loc), addEntry: (entry) => { entries.push(entry); }, requireEnclosing: (effect) => { enclosing.push(effect); } };
-  const names = call.instances.map((resolution) => [key(lowerCapability(resolution.instance, call.loc)), supplyResolution(resolution, supply)] as const);
+  const supply: Supply = { ...context, loc: at.loc, result: lowerType(at.type, at.loc), addEntry: (entry) => { entries.push(entry); }, requireEnclosing: (effect) => { enclosing.push(effect); } };
+  const names = resolutions.map((resolution) => [key(lowerCapability(resolution.instance, at.loc)), resolution.chosen === true ? chosenName(resolution, supply) : supplyResolution(resolution, supply)] as const);
   const runtime = names.length === 0 ? context.runtime : new Map([...context.runtime ?? [], ...names]);
-  return { runtime, enclosing, wrap: (body) => entries.length === 0 ? body : { kind: "with", loc: call.loc, entries, body } };
+  return { runtime, enclosing, wrap: (body) => entries.length === 0 ? body : { kind: "with", loc: at.loc, entries, body } };
 };
+const suppliedCall = (call: Readonly<Call>, context: Readonly<SupplyContext>): Supplied => suppliedAt(call.instances, call, context);
+// A with's block runs inside an LMIR with that builds the impls it chose, as a call's are built, and its calls pass them on.
+const suppliedBlock = (block: Readonly<Block>, context: Readonly<SupplyContext>): Supplied => suppliedAt(block.chosen ?? [], block, context);
+// What a with's block requires of its enclosing function: what the impls it chose take.
+const chosenEffects = (block: Readonly<Block>, effects: Requirements): readonly EffectReference[] => suppliedBlock(block, { effects, runtime: undefined, used: new Set() }).enclosing;
 
 // What a call requires of its enclosing function: the callee's requirements less those impls meet, and what the impls take.
 const callerEffects = (call: Call, required: readonly EffectReference[], effects: Requirements): readonly EffectReference[] => {
@@ -105,4 +117,4 @@ const performTarget = (binding: Binding, typeArguments: readonly Type[], { loc, 
   return name === undefined || name === describeCapability(effect) ? performedInstance(binding, typeArguments, loc) : { capability: name };
 };
 
-export { callerEffects, performTarget, suppliedCall };
+export { callerEffects, chosenEffects, performTarget, suppliedBlock, suppliedCall };

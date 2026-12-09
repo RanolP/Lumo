@@ -99,7 +99,11 @@ export type Expression =
   // `mut t.0` and `let rest`, written only as a call's argument.
   | (Node & { readonly kind: "modeArgument"; readonly mode: "mut" | "let"; readonly place: Expression })
   // `self.pos = e` writes a mut or let parameter, or a place within one.
-  | (Node & { readonly kind: "assign"; readonly target: Expression; readonly value: Expression });
+  | (Node & { readonly kind: "assign"; readonly target: Expression; readonly value: Expression })
+  // `with { PartialOrd[String] = ascii_order } { … }` meets the instance's requirements in the block by the named impl.
+  | (Node & { readonly kind: "with"; readonly bindings: readonly ChosenImpl[]; readonly body: Expression });
+// `PartialOrd[i64] = util.descending`: an instance and the path of the named impl chosen for it.
+export interface ChosenImpl extends Node { readonly instance: Type; readonly path: readonly string[] }
 export interface NamedPatternField extends Node { readonly name: string; readonly pattern: Pattern }
 export type Pattern =
   | (Node & { readonly kind: "tuplePattern"; readonly fields: readonly Pattern[]; readonly rest: Loc | undefined })

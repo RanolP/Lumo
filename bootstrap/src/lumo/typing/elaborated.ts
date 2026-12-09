@@ -36,7 +36,8 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   | { readonly kind: "unit" }
   | { readonly kind: "tuple"; readonly fields: readonly Argument[] }
   | { readonly kind: "reference"; readonly binding: Binding }
-  | { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined }
+  // A with's block holds the impls it chose, which the calls in it use.
+  | { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined; readonly chosen?: readonly Resolution[] }
   | { readonly kind: "closure"; readonly signature: FunctionType; readonly parameters: readonly Binding[]; readonly body: Expression }
   // The requirements the enclosing function lacks, each met by an impl.
   | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[]; readonly instances: readonly Resolution[] }

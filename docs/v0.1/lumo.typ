@@ -346,7 +346,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   impl 고르기: #raw("with { PartialOrd[String] = ascii_order } { \"a\" < \"b\" }")은 블록 안에서 instance `PartialOrd[String]`의 요구를 이름 있는 impl `ascii_order`로 채운다. 문법은 임시다. `{ … }` 안에는 `Cap[A, …] = 이름`을 `,`로 구분해 하나 이상 적는다. 이름은 보이는 이름 있는 impl이고, 다른 모듈의 것은 `util.descending`처럼 쓴다. impl의 타입 매개변수는 적은 instance에서 추론한다: `impl[T: PartialOrd] descending(T): PartialOrd`는 `PartialOrd[i64] = descending`로 고르고 `T`는 `i64`다. 고른 impl의 instance가 적은 instance와 맞지 않으면 오류다. 한 `with`에 같은 instance를 두 번 적으면 오류다.
 
-  블록 안의 호출이 그 instance를 요구하면 구현 찾기는 둘러싼 함수의 bound와 이름 없는 impl보다 이 `with`를 먼저 본다. `with`가 겹치면 안쪽 것이 이긴다. 고른 impl의 bound는 `with`를 쓴 자리에서 구현 찾기로 채운다. `with` 식의 값과 타입은 블록의 것이다. 블록 밖으로는 고른 impl이 닿지 않는다. 블록 안에서 만든 값은 그 instance를 기억하지 않는다(given 항목의 미정과 같다).
+  블록 안의 호출이 그 instance를 요구하면 구현 찾기는 둘러싼 함수의 bound와 이름 없는 impl보다 이 `with`를 먼저 본다. `with`가 겹치면 안쪽 것이 이긴다. 고른 impl의 bound는 `with`를 쓴 자리에서 구현 찾기로 채운다. `with` 식의 값과 타입은 블록의 것이다. 블록 밖으로는 고른 impl이 닿지 않는다. 블록 안에서 만든 값은 그 instance를 기억하지 않는다(given 항목의 미정과 같다). 미정: 블록 안에서 만든 클로저의 본문. 지금은 `with`를 물려받지 않고 클로저 자신의 요구와 이름 없는 impl로 채운다.
 
   lowering은 고른 impl의 handler를 이름 없는 impl처럼 만들어 블록을 감싼 LMIR `with`에 설치하고, 블록 안의 요구는 그 capability로 넘긴다.
 

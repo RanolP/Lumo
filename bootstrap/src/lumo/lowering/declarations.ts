@@ -7,7 +7,7 @@ import { calleeEffects, functionRequirements, importedCapabilities, instantiated
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { matchTuple, tuplePattern } from "#src/lumo/lowering/tuple-matching.ts";
 import { modeOf, substitute } from "#src/lumo/typing/types.ts";
-import { performTarget, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
+import { performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
 import type { CaptureAnalysis } from "#src/lumo/lowering/captures.ts";
 import type { Type as LumoType } from "#src/lumo/typing/types.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -285,7 +285,7 @@ const BodyLowering = class {
     return this.value(expression.left, scope, { next: (left) => this.value(expression.right, scope, { next: (right) => operation(left, right) }) });
   }
   private computation(expression: Expression, scope: CaptureScope, slot: LumoType = expression.type): Comput {
-    if (expression.kind === "block") { return this.statements(expression.statements, expression, { scope, slot }); }
+    if (expression.kind === "block") { const supplied = suppliedBlock(expression, { effects: this.effects, runtime: scope.runtime, used: this.used }); return supplied.wrap(this.statements(expression.statements, expression, { scope: { ...scope, runtime: supplied.runtime }, slot })); }
     if (expression.kind === "call") { return this.call(expression, scope); }
     if (expression.kind === "add") { return this.addition(expression, scope); }
     if (expression.kind === "match") { return this.match(expression, scope, slot); }

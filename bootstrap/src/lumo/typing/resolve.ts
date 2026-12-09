@@ -11,6 +11,8 @@ type Called = Readonly<Omit<Requirement, "instances">>;
 interface Search {
   readonly impls: readonly ImplDefinition[];
   readonly allowed: readonly Type[];
+  readonly chosen: readonly Around[];
+  readonly resolve: (type: Type) => Type;
   readonly equal: (left: Type, right: Type) => boolean;
   readonly unify: (left: Type, right: Type) => void;
   readonly loc: Loc;
@@ -23,8 +25,17 @@ interface Requirement {
   readonly environment: Scope;
   readonly loc: Loc;
   readonly instances: Resolution[];
+  // The withs around the call, innermost first.
+  readonly chosen: readonly Around[];
+  // Set on a with's own requirement: the named impl it chose for each required instance, which resolves only to that impl.
+  readonly named?: readonly ImplDefinition[];
 }
+// A with around a call: the instances it chose impls for, and those impls.
+type Around = Pick<Requirement, "required" | "named">;
 interface Candidate { readonly impl: ImplDefinition; readonly bound: ReadonlyMap<TypeParameter, Type> }
+// The instances being resolved around a requirement, and the impl a with named for it.
+interface Path { readonly active: readonly string[]; readonly named?: ImplDefinition }
+interface Provided { readonly given?: CapabilityType; readonly resolution?: Resolution }
 
 // Resolution stops at this depth: an impl whose bounds grow without end, `impl[T: P[Option[T]]] T: P`, never resolves.
 const depthLimit = 32;
@@ -67,35 +78,63 @@ const chosen = (instance: CapabilityType, search: Readonly<Search>, active: read
   return found[0] ?? fail(search.loc, `call requires unnamed effect {${key}} in enclosing function, and no impl implements it`);
 };
 
-// The enclosing function's instance with the same Self and cap arguments, which meets the requirement before any impl.
-const enclosing = (needed: CapabilityType, search: Readonly<Search>): CapabilityType | undefined => search.allowed.find((candidate): candidate is CapabilityType => {
+const sameInstance = (candidate: Type, needed: CapabilityType, equal: Search["equal"]): candidate is CapabilityType => {
   if (candidate.kind !== "capability" || candidate.definition !== needed.definition) { return false; }
   const given = inputs(candidate);
-  return inputs(needed).every((argument, index) => search.equal(argument, given[index]));
-});
+  return inputs(needed).every((argument, index) => equal(argument, given[index]));
+};
+// The enclosing function's instance with the same Self and cap arguments, which meets the requirement before any impl.
+const enclosing = (needed: CapabilityType, search: Readonly<Search>): CapabilityType | undefined => search.allowed.find((candidate) => sameInstance(candidate, needed, search.equal));
+// The innermost with that chose an impl for the instance meets it before the enclosing function and the unnamed impls.
+const picked = (needed: CapabilityType, search: Readonly<Search>): Resolution | undefined => {
+  for (const { required, named = [] } of search.chosen) {
+    const instances = required.map((candidate) => search.resolve(candidate));
+    const index = instances.findIndex((candidate) => sameInstance(candidate, needed, search.equal));
+    const instance = instances.at(index);
+    if (index !== -1 && instance?.kind === "capability") { return { impl: named[index], instance, typeArguments: [], requirements: [], chosen: true }; }
+  }
+  return undefined;
+};
 
-// The impl that meets a requirement, and how each of its own bounds is met: by the enclosing function or another impl. The
-// Resolution's instance carries the associated types the impl gives.
-const resolveInstance = (instance: CapabilityType, search: Readonly<Search>, active: readonly string[] = []): Resolution => {
-  const { impl, bound: matched } = chosen(instance, search, active);
+// A with's chosen impl or the enclosing function's instance, which meet a requirement before any unnamed impl.
+const beforeImpls = (needed: CapabilityType, search: Readonly<Search>): Provided | undefined => {
+  const chosenBy = picked(needed, search);
+  const given = chosenBy === undefined ? enclosing(needed, search) : undefined;
+  return chosenBy === undefined && given === undefined ? undefined : { given, resolution: chosenBy };
+};
+// The impl a with named, bound so that its instance is the one written, or else the one unnamed impl that matches.
+const candidateFor = (needed: CapabilityType, search: Readonly<Search>, { active, named }: Path): Candidate => {
+  if (named === undefined) { return chosen(needed, search, active); }
+  const found = named.instance.definition === needed.definition ? match(named, needed, search.equal) : undefined;
+  return found ?? fail(search.loc, `impl ${named.name ?? named.global} implements {${typeName(named.instance)}}, not {${typeName(needed)}}`);
+};
+// A bound's associated types that the impl leaves to a hidden type parameter take what meets the bound.
+const takeOutputs = (needed: CapabilityType, given: CapabilityType, { impl, bound, search }: { readonly impl: ImplDefinition; readonly bound: Readonly<Map<TypeParameter, Type>>; readonly search: Readonly<Search> }): void => {
+  const supplied = outputs(given);
+  for (const [index, wanted] of outputs(needed).entries()) {
+    if (wanted.kind === "parameter" && impl.typeParameters.includes(wanted) && !bound.has(wanted)) { bound.set(wanted, supplied[index]); }
+    else { search.unify(substitute(wanted, bound), supplied[index]); }
+  }
+};
+// What meets a required instance: the innermost with that chose an impl for it, the enclosing function's instance, or an
+// Unnamed impl, whose own bounds are met the same way. Resolving a with's binding names the impl and skips the first two;
+// Its bounds are met around the with. The resolution's instance carries the associated types the impl gives.
+const provide = (needed: CapabilityType, search: Readonly<Search>, path: Path): Provided => {
+  const before = path.named === undefined ? beforeImpls(needed, search) : undefined;
+  if (before !== undefined) { return before; }
+  const { impl, bound: matched } = candidateFor(needed, search, path);
   const bound = new Map(matched);
-  // A bound's associated types that the impl leaves to a hidden type parameter take what meets the bound.
-  const take = (wanted: Type, given: Type): void => {
-    if (wanted.kind === "parameter" && impl.typeParameters.includes(wanted) && !bound.has(wanted)) { bound.set(wanted, given); }
-    else { search.unify(substitute(wanted, bound), given); }
-  };
+  const active = path.named === undefined ? [...path.active, typeName(needed)] : [];
   const requirements = impl.requirements.map((requirement): Resolution | undefined => {
-    const needed = substitute(requirement, bound);
-    if (needed.kind !== "capability") { return fail(search.loc, "internal error: an impl requires a type"); }
-    const given = enclosing(needed, search);
-    const resolution = given === undefined ? resolveInstance(needed, search, [...active, typeName(instance)]) : undefined;
-    const supplied = outputs(given ?? resolution?.instance ?? needed);
-    for (const [index, wanted] of outputs(needed).entries()) { take(wanted, supplied[index]); }
-    return resolution;
+    const nested = substitute(requirement, bound);
+    if (nested.kind !== "capability") { return fail(search.loc, "internal error: an impl requires a type"); }
+    const met = provide(nested, search, { active });
+    takeOutputs(nested, met.given ?? met.resolution?.instance ?? nested, { impl, bound, search });
+    return met.resolution;
   });
-  const typeArguments = impl.typeParameters.map((parameter) => bound.get(parameter) ?? fail(search.loc, `the impl for {${typeName(instance)}} leaves ${parameter.name} undetermined`));
-  const given = substitute(impl.instance, bound);
-  return { impl, instance: given.kind === "capability" ? given : instance, typeArguments, requirements };
+  const typeArguments = impl.typeParameters.map((parameter) => bound.get(parameter) ?? fail(search.loc, `the impl for {${typeName(needed)}} leaves ${parameter.name} undetermined`));
+  const instance = substitute(impl.instance, bound);
+  return { resolution: { impl, instance: instance.kind === "capability" ? instance : needed, typeArguments, requirements } };
 };
 
 // A module sees its own impls, core's and those of the modules it imports directly.
@@ -106,46 +145,47 @@ const visibleImpls = (environment: Scope): readonly ImplDefinition[] => {
   return [...impls];
 };
 
-const searchFor = ({ allowed, environment, loc }: Called, inference: Inference): Search => ({
-  impls: visibleImpls(environment), allowed, loc,
+const searchFor = ({ allowed, environment, loc, chosen: around }: Called, inference: Inference): Search => ({
+  impls: visibleImpls(environment), allowed, loc, chosen: around,
+  resolve: (type): Type => inference.resolve(type),
   equal: (left, right): boolean => inference.equal(left, right),
   unify: (left, right): void => { inference.unify(left, right, loc); },
 });
-// Meets one required instance, and makes its associated types those of what meets it.
-const meet = (effect: CapabilityType, search: Readonly<Search>): Resolution | undefined => {
-  const given = enclosing(effect, search);
-  const resolution = given === undefined ? resolveInstance(effect, search) : undefined;
+// Meets one required instance, by the impl a with named for it if any, and makes its associated types those of what meets it.
+const meet = (effect: CapabilityType, search: Readonly<Search>, named?: ImplDefinition): Resolution | undefined => {
+  const { given, resolution } = provide(effect, search, { active: [], named });
   const supplied = outputs(given ?? resolution?.instance ?? effect);
   for (const [index, wanted] of outputs(effect).entries()) { search.unify(wanted, supplied[index]); }
   return resolution;
 };
-// The impls that meet a call's requirements. Every function requires the implicit caps without writing them, and the
-// Enclosing function's own requirements come before any impl.
+// The impls that meet a call's requirements. Every function requires the implicit caps without writing them; the withs
+// Around the call come first, then the enclosing function's own requirements, then the unnamed impls.
 const requireEffects = (requirement: Called, inference: Inference): readonly Resolution[] => {
   const search = searchFor(requirement, inference);
-  const explicit = requirement.required.map((candidate) => inference.resolve(candidate)).filter((candidate) => candidate.kind !== "capability" || !candidate.definition.implicit);
-  return explicit.flatMap((effect) => {
-    if (effect.kind === "capability") { return meet(effect, search) ?? []; }
+  return requirement.required.flatMap((candidate, index) => {
+    const effect = inference.resolve(candidate);
+    if (effect.kind === "capability") { return effect.definition.implicit ? [] : meet(effect, search, requirement.named?.[index]) ?? []; }
     return requirement.allowed.some((other) => inference.equal(effect, other)) ? [] : fail(requirement.loc, `call requires unnamed effect {${typeName(effect)}} in enclosing function`);
   });
 };
 
 // Advances one requirement: once its cap arguments are known, its associated types come from what meets it; until then,
 // The one bound or impl that can meet it fixes them. Reports whether it fixed anything.
-const advance = (effect: Type, search: Readonly<Search>, inference: Inference): boolean => {
+const advance = ({ effect, search, named }: { readonly effect: Type; readonly search: Readonly<Search>; readonly named?: ImplDefinition }, inference: Inference): boolean => {
   const resolved = inference.resolve(effect);
   if (resolved.kind !== "capability" || resolved.definition.implicit) { return false; }
-  if (!inputs(resolved).every((argument) => inference.settled(argument))) { return applyBound(resolved, search, inference); }
+  // The instances the withs around chose for fit as the enclosing function's bounds do.
+  if (!inputs(resolved).every((argument) => inference.settled(argument))) { return applyBound(resolved, { ...search, allowed: [...search.chosen.flatMap((around) => around.required), ...search.allowed] }, inference); }
   if (outputs(resolved).every((argument) => inference.settled(argument))) { return false; }
-  meet(resolved, search);
+  meet(resolved, search, named);
   return true;
 };
 // Requirements fix each other's types, so this repeats until none fixes anything more.
 const settle = (requirements: readonly Called[], inference: Inference): void => {
-  const pending = requirements.flatMap((requirement) => requirement.required.map((effect) => ({ effect, search: searchFor(requirement, inference) })));
+  const pending = requirements.flatMap((requirement) => requirement.required.map((effect, index) => ({ effect, search: searchFor(requirement, inference), named: requirement.named?.[index] })));
   for (let progress = true; progress;) {
     progress = false;
-    for (const { effect, search } of pending) { progress = advance(effect, search, inference) || progress; }
+    for (const step of pending) { progress = advance(step, inference) || progress; }
   }
 };
 
