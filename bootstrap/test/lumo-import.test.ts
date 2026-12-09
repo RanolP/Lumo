@@ -41,3 +41,13 @@ await test("import errors name the module they are in", () => {
   assert.throws(() => linkLumo([{ name: "demo", source: "import demo.util\nfn main(): i32 = 1\n" }, { name: "demo.util", source: "import demo\nfn f(): i32 = 1\n" }, coreModule], "demo"), failsIn("demo", /import cycle: demo -> demo\.util -> demo/u));
   assert.throws(() => toLtir("import demo.util\nfn main(): i32 = 1\n", "lumo", { core }), /unknown module demo\.util/u);
 });
+
+await test("a core submodule sees core's prelude, performs core's implicit caps, and keeps only what the program reaches", async () => {
+  const io = { name: "core.io", source: "import core\nenum Flag { .on, .off }\nfn flag(b: Bool): Flag = match b { Bool.true => Flag.on, Bool.false => Flag.off }\nfn order(a: i32, b: i32): Ordering = core.Compare.compare(a, b)\nfn unused(): i32 = 7\n" };
+  const program = linkLumo([{ name: "demo", source: "import core.io\nfn main(): i32 = match (io.flag(Bool.true), io.order(1, 2)) { (io.Flag.on, Ordering.less) => 42, _ => 0 }\n" }, io, coreModule], "demo");
+  assert.doesNotMatch(print(program), /unused/u);
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  const expected = 42;
+  assert.equal(module?.main(() => ({})), expected);
+  assert.throws(() => linkLumo([{ name: "demo", source: "import core\nfn main(): Ordering = core.Compare.compare(1, 2)\n" }, coreModule], "demo"), /performed only in core/u);
+});

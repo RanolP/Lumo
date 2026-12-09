@@ -10,7 +10,7 @@ import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { print } from "../../bootstrap/src/print.ts";
 import { runZig } from "#vesta/toolchain.ts";
-import { ModuleError, coreName, linkLumo } from "../../bootstrap/src/link.ts";
+import { ModuleError, linkLumo } from "../../bootstrap/src/link.ts";
 import { toLtir } from "../../bootstrap/src/compile.ts";
 
 type Dialect = "ltir" | "lmir" | "lumo";
@@ -24,8 +24,8 @@ interface Context {
   readonly zig: () => Promise<Zig>;
   readonly sandboxed: boolean;
   readonly runtime: { readonly source: string; readonly header: string };
-  // Core's files as display name and blob hash; every Lumo program links core.
-  readonly core: Files;
+  // Core's modules, core.io among them, each with its files as display name and blob hash; every Lumo program links them.
+  readonly core: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[];
 }
 
 interface Built { readonly ltir: string; readonly artifact: string | undefined; readonly executable: boolean }
@@ -74,7 +74,7 @@ const concatenate = (files: readonly (readonly [string, string])[]): { readonly 
 // Lumo source to canonical LTIR and its interface. Only this action reads source text, so everything after it keys on LTIR.
 // A package module links with the modules it imports; a single file compiles alone in its own dialect.
 const elaborate = async (context: Context, { moduleName, dialect, files, scope, imports }: Sources): Promise<Hashes> => {
-  const modules = [{ name: moduleName, files, scope }, ...imports, ...dialect === "lumo" ? [{ name: coreName, files: context.core }] : []];
+  const modules = [{ name: moduleName, files, scope }, ...imports, ...dialect === "lumo" ? context.core : []];
   const outputs = await context.engine.run({
     kind: "lumo.ltir", label: `ltir ${moduleName}`, tool: context.compiler,
     args: { dialect, moduleName, modules: modules.map((module) => ({ name: module.name, files: module.files.map(([name]) => name), scope: module.scope ?? {} })) },

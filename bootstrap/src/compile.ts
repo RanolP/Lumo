@@ -1,6 +1,7 @@
 import { coreName, linkLumo } from "#src/link.ts";
 import { parse, parseLmir } from "./parse.ts";
 import type { IntegerOptions } from "#src/lumo/config.ts";
+import type { ModuleSource } from "#src/link.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { annotateAbortOwed } from "#src/lowering/abort-cleanup.ts";
 import { check } from "#src/typing/program.ts";
@@ -15,14 +16,16 @@ export type Dialect = "ltir" | "lmir" | "lumo";
  * Parses, checks, and for LMIR lowers, re-checks and annotates what each abort owes.
  * @param {string} source The program text.
  * @param {Dialect} dialect Which language the text is written in.
- * @param {IntegerOptions} options Lumo integer options, the module name used in variant tags, and core's source, which a Lumo program links when given.
+ * @param {IntegerOptions} options Lumo integer options, the module name used in variant tags, and core's source or the sources of
+ * Core and its submodules, which a Lumo program links when given.
  * @returns {TypedProgram} The checked LTIR program.
  */
-export const toLtir = (source: string, dialect: Dialect, options: IntegerOptions & { readonly moduleName?: string; readonly core?: string } = {}): TypedProgram => {
+export const toLtir = (source: string, dialect: Dialect, options: IntegerOptions & { readonly moduleName?: string; readonly core?: string | readonly ModuleSource[] } = {}): TypedProgram => {
   if (dialect === "ltir") {return annotateAbortOwed(check(parse(source)));}
   if (dialect === "lumo") {
     const name = options.moduleName ?? defaultModuleName;
-    return linkLumo([{ name, source }, ...options.core === undefined ? [] : [{ name: coreName, source: options.core }]], name, options);
+    const core = typeof options.core === "string" ? [{ name: coreName, source: options.core }] : options.core ?? [];
+    return linkLumo([{ name, source }, ...core], name, options);
   }
   return finishLmir(parseLmir(source));
 };

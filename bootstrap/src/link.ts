@@ -13,6 +13,8 @@ type Declaration = Program["declarations"][number];
 // Core ships with the toolchain, like Rust's. The caller passes it as the module named core; every other module sees its
 // Prelude, integer `+` performs its implicit caps, and the program keeps only the core declarations it reaches.
 const coreName = "core";
+// Core's submodules, such as core.io, ship with it: they see its prelude, and the program keeps only what it reaches of them.
+const isCoreModule = (name: string): boolean => name === coreName || name.startsWith(`${coreName}.`);
 type Elaborated = ReturnType<typeof elaborate>;
 
 const hexadecimal = 16;
@@ -98,7 +100,7 @@ const Linker = class {
     });
     this.elaborated.set(name, elaborated);
     const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
-    if (name === coreName) { for (const declaration of declarations) { this.core.add(declaration); } }
+    if (isCoreModule(name)) { for (const declaration of declarations) { this.core.add(declaration); } }
     this.declarations.push(...declarations);
   }
   public program(): Program {
@@ -168,6 +170,6 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
  */
 const linkLumo = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): TypedProgram => finishLmir(linkLmir(modules, root, options));
 
-export { coreName, globalName, linkLmir, linkLumo };
+export { coreName, globalName, isCoreModule, linkLmir, linkLumo };
 export { ModuleError } from "#src/module-error.ts";
 export type { ModuleSource };

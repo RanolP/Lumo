@@ -5,7 +5,7 @@ import { emit } from "#src/target/javascript.ts";
 import { emitC } from "#src/target/c.ts";
 import path from "node:path";
 import { print } from "./print.ts";
-import { readCore } from "#src/core-files.ts";
+import { readCoreModules } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { runEmitted } from "#src/run.ts";
 import { toLtir } from "./compile.ts";
@@ -79,7 +79,7 @@ const main = async (): Promise<void> => {
   const request = validate(readInvocation(process.argv));
   const source = await readFile(path.resolve(request.file), "utf8");
   const moduleName = path.basename(request.file, path.extname(request.file));
-  await actions[request.command](toLtir(source, request.dialect, { moduleName, core: await readCore() }), request);
+  await actions[request.command](toLtir(source, request.dialect, { moduleName, core: await readCoreModules() }), request);
 };
 
 try {

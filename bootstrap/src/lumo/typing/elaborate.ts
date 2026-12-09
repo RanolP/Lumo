@@ -232,7 +232,7 @@ const Elaborator = class {
     const operation = capability.operations.find((candidate) => candidate.name === source.member);
     if (operation === undefined) { return fail(source.loc, `unknown operation ${capability.name}.${source.member}`); }
     if (source.kind === "dottedAccess") { return fail(source.loc, `operation ${capability.name}.${source.member} is performed by calling it`); }
-    if (capability.implicit && context.environment.options.naming?.module !== "core") { return fail(source.loc, `operation ${capability.name}.${source.member} of an implicit cap is performed only in core`); }
+    if (capability.implicit && !context.environment.inCore()) { return fail(source.loc, `operation ${capability.name}.${source.member} of an implicit cap is performed only in core`); }
     if (operation.trap) { return fail(source.loc, `trap operation ${capability.name}.${source.member} is not yet performed directly`); }
     return this.performOperation(source.arguments, { capability, operation }, { loc: source.loc, context, expected });
   }

@@ -175,7 +175,8 @@ export const Environment = class EnvironmentScope {
     if (args.length !== definition.typeParameters.length) { return fail(source.loc, `cap ${definition.name} takes ${definition.typeParameters.length} type argument(s), got ${args.length}`); }
     return args;
   }
-  public inCore(): boolean { return this.options.naming?.module === "core"; }
+  // Core and its submodules, such as core.io.
+  public inCore(): boolean { const module = this.options.naming?.module; return module === "core" || module?.startsWith("core.") === true; }
   private fieldsOf(source: VariantFields, environment: Scope): VariantDefinition["fields"] {
     switch (source.kind) {
       case "unitFields": { return []; }

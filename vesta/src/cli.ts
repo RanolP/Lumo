@@ -11,7 +11,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Store } from "#vesta/store.ts";
 import { homedir } from "node:os";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
-import { coreFiles } from "../../bootstrap/src/core-files.ts";
+import { coreModules } from "../../bootstrap/src/core-files.ts";
 import { io } from "../../bootstrap/runtime/io.ts";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -153,7 +153,8 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   const engine = new Engine(store, { check: options.check, previous: await readTrace() });
   let zig: Promise<Zig> | undefined = undefined;
   const runtime = { source: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.c"))), header: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.h"))) };
-  const core = await Promise.all((await coreFiles()).map(async (file): Promise<readonly [string, string]> => [`core/${path.basename(file)}`, await store.put(await readFile(file))]));
+  const coreDirectory = path.join(bootstrap, "..", "lib", "core", "src");
+  const core = await Promise.all((await coreModules()).map(async (module) => ({ name: module.name, files: await Promise.all(module.files.map(async (file): Promise<readonly [string, string]> => [`core/${path.relative(coreDirectory, file)}`, await store.put(await readFile(file))])) })));
   const context = { engine, store, compiler: await compilerDigest(store), sandboxed, runtime, core, zig: async (): Promise<Zig> => {
     zig ??= resolveZig(store);
     const resolved = await zig;

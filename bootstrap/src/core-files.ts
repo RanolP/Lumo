@@ -1,23 +1,32 @@
 import { readFile, readdir } from "node:fs/promises";
+import { coreName } from "#src/link.ts";
 import { fileURLToPath } from "node:url";
+import path from "node:path";
 
-const coreDirectory = new URL("../../lib/core/src/", import.meta.url);
+const coreDirectory = fileURLToPath(new URL("../../lib/core/src/", import.meta.url));
+
+// A module's files, in the path order that joins them into the module.
+interface CoreModule { readonly name: string; readonly files: readonly string[] }
 
 /**
- * The files of the core library that ships with the toolchain, in the path order that joins them into the module core.
- * @returns {Promise<readonly string[]>} Absolute paths of core's .lumo files.
+ * The modules of the core library that ships with the toolchain. A folder whose name starts with `#` is a submodule, as
+ * `#io` is core.io; any other folder belongs to the module around it (lumo.typ, 모듈).
+ * @returns {Promise<readonly CoreModule[]>} Each module's name and absolute paths of its .lumo files, core first.
  */
-const coreFiles = async (): Promise<readonly string[]> => {
-  const names = await readdir(coreDirectory);
-  return names.filter((name) => name.endsWith(".lumo")).toSorted().map((name) => fileURLToPath(new URL(name, coreDirectory)));
+const coreModules = async (): Promise<readonly CoreModule[]> => {
+  const entries = await readdir(coreDirectory, { recursive: true, withFileTypes: true });
+  const modules = new Map<string, readonly string[]>([[coreName, []]]);
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.endsWith(".lumo")) {
+      const submodules = path.relative(coreDirectory, entry.parentPath).split(path.sep).filter((segment) => segment.startsWith("#")).map((segment) => segment.slice(1));
+      const name = [coreName, ...submodules].join(".");
+      modules.set(name, [...modules.get(name) ?? [], path.join(entry.parentPath, entry.name)]);
+    }
+  }
+  return [...modules.keys()].toSorted().map((name) => ({ name, files: (modules.get(name) ?? []).toSorted() }));
 };
 
-/**
- * The source of the module core, its files joined in path order.
- * @returns {Promise<string>} Core's Lumo source.
- */
-const readCore = async (): Promise<string> => {
-  const files = await coreFiles();
+const joinFiles = async (files: readonly string[]): Promise<string> => {
   const texts = await Promise.all(files.map(async (file) => {
     const text = await readFile(file, "utf8");
     return text;
@@ -25,4 +34,23 @@ const readCore = async (): Promise<string> => {
   return texts.map((text) => text.endsWith("\n") ? text : `${text}\n`).join("");
 };
 
-export { coreFiles, readCore };
+/**
+ * The source of every core module, each module's files joined in path order.
+ * @returns {Promise<readonly { readonly name: string; readonly source: string }[]>} Each module's name and Lumo source, core first.
+ */
+const readCoreModules = async (): Promise<readonly { readonly name: string; readonly source: string }[]> => {
+  const modules = await coreModules();
+  return Promise.all(modules.map(async (module) => ({ name: module.name, source: await joinFiles(module.files) })));
+};
+
+/**
+ * The source of the module core, its files joined in path order.
+ * @returns {Promise<string>} Core's Lumo source.
+ */
+const readCore = async (): Promise<string> => {
+  const modules = await coreModules();
+  return joinFiles(modules.find((module) => module.name === coreName)?.files ?? []);
+};
+
+export { coreModules, readCore, readCoreModules };
+export type { CoreModule };
