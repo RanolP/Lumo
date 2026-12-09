@@ -35,7 +35,7 @@
 
   문자열도 tag 하나로 본다. 예: #raw("`hello`")
 
-  `String`은 built-in이다. 문자열 tag는 `String`으로 넓혀진다. 값은 Unicode scalar 값의 나열이고, 표현은 타겟이 정한다.
+  문자열 tag는 core의 built-in `Region`으로 넓혀진다. 그 값은 tag의 UTF-8 바이트를 담은 정적 `Region`이다. LTIR에는 built-in `String`이 없다. 문자열은 core가 정한다.
 
   `u64`, `i64` 같은 정수 타입은 built-in이다. 각 타입은 그 범위에 있는 수 tag의 합 타입이다. C 백엔드는 이 tag에 매칭해 `uint64_t`, `int64_t`처럼 C의 정수 타입으로 unlowering한다.
 
@@ -209,7 +209,7 @@
 
   런타임이 진입점에 넣는 `Alloc`은 가장 바깥 scope에 있으므로, 그것으로 만든 값은 어디로든 반환할 수 있다. 안쪽 `with`가 다른 `Alloc`(arena)을 설치하면 그 안에서 만든 셀은 그 `with` 밖으로 나가지 못한다.
 
-  미정: `String`, `Bytes` 값의 capture. 둘을 만드는 operation(`concat`)의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로, operation의 타입 매개변수와 함께 정한다. 그때까지 둘은 런타임이 진입점에 넣는 할당기로만 만든다.
+  미정: `Region` 값의 capture. 그것을 만드는 operation(`Memory.region`, `Memory.claim`)의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로, operation의 타입 매개변수와 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
 
 / capture 집합: `at {c, …}`는 thunk나 함수가 반환하는 계산 타입의 locality를 적는다. 그 locality는 캡처한 capability 변수의 scope이고, 변수가 여럿이면 가장 안쪽 scope다. cap 이름이 아니라 capability 변수를 적는다.
 
@@ -407,7 +407,6 @@
 
 / 튜플 합: 튜플 타입의 합은 tag 원소를 판별자로 쓰는 C tagged union으로 내리고, inline으로 둔다. 크기는 가장 큰 경우를 따른다. 예: `Result`인 #raw("(`ok`, T) | (`err`, E)")는 할당 없이 판별자와 `T`, `E` 중 큰 쪽의 공간을 가진다. 제네릭 자리에서는 크기를 `T`, `E`의 value witness로 런타임에 계산한다.
 
-/ String: `String`은 셀 포인터이고, 셀은 UTF-8 바이트와 바이트 길이를 담는다. 바이트에 NUL이 들 수 있으므로 NUL로 끝내지 않는다. 문자열 tag는 refcount를 세지 않는 정적 셀이다. 런타임에 만든 문자열은 셀 헤더, 길이, 바이트를 `Alloc`이 준 `Block` 하나에 담고(꼬리 할당), 마지막 참조가 사라지면 그 `Block`을 헤더의 `Owner`로 돌려준다. 늘릴 때는 `Block`째로 `resize`나 `remap`한다.
 
 / Region: `Region`은 built-in이다. C 표현은 셀 포인터이고, 셀은 헤더 뒤에 용량, `claimed`, 바이트를 같은 `Block`에 담는다. `empty`는 용량 0의 정적 셀이다. JS 표현은 `Uint8Array`와 `claimed`를 담은 객체다. `Bytes`는 core의 struct이므로 LTIR에 따로 표현이 없다.
 

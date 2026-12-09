@@ -62,7 +62,9 @@
 
   접두사가 붙은 문자열에서는 UDL이 원문으로 escape를 더하거나 뺀다. 예: `b`는 `\x..`를 더한다. `regex`는 원문 `\n`을 regex escape로 읽는다.
 
-/ String: `String`은 built-in 타입이다. 담는 것은 Unicode scalar 값(U+0000부터 U+10FFFF까지에서 surrogate U+D800–U+DFFF를 뺀 것)의 나열이다. 메모리 표현은 정하지 않는다. 타겟이 고른다: C는 UTF-8, JS는 JS 문자열이다.
+/ String: `String`은 core의 타입이다. 담는 것은 Unicode scalar 값(U+0000부터 U+10FFFF까지에서 surrogate U+D800–U+DFFF를 뺀 것)의 나열이다. core는 pure Lumo로 정의한다: #raw("struct String { priv bytes: Bytes }"), `bytes`는 유효한 UTF-8이다. 타겟은 `String`과 그 타입 impl을 자기 표현으로 바꿀 수 있다(JS는 JS 문자열). LTIR에는 built-in `String`이 없다.
+
+  리터럴은 할당하지 않는다. LTIR의 문자열 tag는 정적 `Region`으로 넓혀지고, lowering은 `"abc"`를 그 `Region`의 처음부터 끝까지인 `Bytes`를 담은 `String`으로 만든다.
 
   문자열 타입은 `String` 하나다. 할당 없이 정적 데이터를 가리키는 값과, 힙 버퍼를 소유하거나 그 일부를 공유하는 값을 한 타입이 담는다. 할당이 필요한지는 타입이 아니라 effect로 드러난다. 버퍼를 만드는 연산만 할당자를 요구하고, 비교처럼 읽기만 하는 연산은 요구하지 않는다. 할당자는 플랫폼이나 build가 주입하는 implicit cap이며, 할당자가 없는 환경도 있다. 그런 환경에서는 리터럴과 읽기 연산만 쓰는 코드가 그대로 build되고, 할당에 닿는 코드는 build가 실패한다.
 
@@ -76,11 +78,13 @@
   #raw("cap Memory { fn empty(): Region, fn region{Alloc, AllocError}(capacity: usize): Region, fn load(r: Region, at: usize): u8, fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize), fn store(mut r: Region, at: usize, value: u8), fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize) }")
   `empty`는 할당하지 않는 정적 `Region`이다. `claim`은 `[start, start + len)` 뒤의 `extra` 바이트를 부른 쪽만 쓸 수 있게 한다: `start + len`이 `claimed`이고 용량이 남으면 제자리에서 `claimed`를 늘리고, 아니면 `[start, start + len)`을 적어도 두 배 크기의 새 `Region`으로 복사하고 `start`를 0으로 바꾼다. `store`와 `copy`는 `claim`으로 받은 바이트에만 쓰고, `load`와 `copy`의 원본은 `claimed`보다 앞만 읽는다. 어기면 trap한다. 같은 `Region`을 공유하는 다른 `Bytes`는 자기 구간만 읽으므로 이 쓰기를 보지 못한다. 그래서 공유된 `Bytes`도 복사 없이 덧붙일 수 있고(Go의 `append`), 참조 계수를 보지 않으므로 참조 계수가 없는 타겟에서도 같다.
 
-  연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 `Region`을 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환(`as_bytes`, `from_utf8`)은 `String`을 `Bytes` 위로 옮길 때 정한다.
+  연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 `Region`을 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환은 `String`의 `as_bytes`와 `from_utf8`이다.
 
   미정: `Region`의 capture. `Memory.region`의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로 `String`과 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
 
-  비교는 scalar 값의 사전순이다(UTF-8 바이트 순서와 같다). Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다.
+  같음(`PartialEq`)은 scalar 값이 모두 같은 것이다. Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다. `String`에는 순서의 기본 구현(이름 없는 `PartialOrd`)이 없다: 문자열의 순서는 쓰는 곳마다 다르므로(scalar 순서, 로캘 collation, 대소문자 무시) `with`로 고른다(impl 고르기). core는 scalar 값의 사전순인 이름 있는 impl `scalar_order`를 둔다(UTF-8 바이트 순서와 같다): #raw("with { PartialOrd[String] = scalar_order } { a < b }").
+
+  연산은 타입 impl `impl String`의 fn이다: `as_bytes(self): Bytes`(UTF-8 바이트), `String.from_utf8(b: Bytes): Option[String]`(유효하지 않으면 `none`), `concat`. `as_bytes`는 표현과 상관없이 `Alloc`을 요구한다: 다른 표현을 쓰는 타겟은 인코딩해야 하기 때문이다.
 
   core는 scalar 단위 연산과 ASCII 연산(`to_ascii_lowercase` 등)만 둔다. Unicode 테이블이 필요한 것은 core 밖 공식 package에 둔다: 사람이 보는 글자(UAX #29)는 `x.unicode.text-segmenter`, 정규화(UAX #15)는 `x.unicode.normalizer`, 로캘을 따르는 대소문자 변환은 `x.unicode.case-mapper`. 그래서 core는 Unicode 버전에 묶이지 않는다.
 
@@ -88,7 +92,7 @@
 
   #raw("fn allocate(size: usize, align: usize): Option[Block]"), #raw("fn resize(block: Block, align: usize, size: usize): Bool"), #raw("fn remap(block: Block, align: usize, size: usize): Option[Block]"), #raw("fn free(block: Block, align: usize)")
 
-  이어 붙이기: `core.concat(a, b)`. 플랫폼이 구현하는 implicit cap `Text`의 operation이고 `Alloc`과 `AllocError`를 요구한다. `a`를 다른 곳에서 쥐고 있지 않으면 `a`의 버퍼를 제자리에서 늘린다(FBIP). 버퍼는 적어도 두 배로 늘어나므로 반복해 붙여도 바이트마다 복사 횟수가 상수로 묶인다.
+  이어 붙이기: `core.concat(a, b)`는 `a`의 `Bytes`에 `b`의 바이트를 `append`한다. `a`가 자기 `Region`의 `claimed` 끝에서 끝나면 제자리에서 늘린다. 버퍼는 적어도 두 배로 늘어나므로 반복해 붙여도 바이트마다 복사 횟수가 상수로 묶인다.
 
   지금 되는 것: 접두사와 interpolation 없는 리터럴, `==`·`<` 같은 비교(core의 `PartialEq`, `PartialOrd` impl), `core.concat`.
 
