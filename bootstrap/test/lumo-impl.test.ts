@@ -23,21 +23,22 @@ fn same[T: PartialEq](a: T, b: T): Bool = PartialEq.eq(a, b)
 fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 10 }
 `;
 
-await test("an impl lowers to a function that builds a handler for any result type, whose clauses call its methods", () => {
+await test("an impl lowers to its methods, which require the impl's bounds, and no function builds its handler", () => {
   const printed = lower(maybe);
-  assert.match(printed, /^fn _I0\[R\] \(\): handler\[R\] for _L4core9PartialEq\[Light\] :=$/mu);
+  assert.match(printed, /^fn _I0_eq \(%0: Light, %1: Light\): return _L4core4Bool :=$/mu);
   assert.match(printed, /^fn _I1_eq\[T\] \{_L4core9PartialEq\[T\]\} /mu);
-  assert.match(printed, /^fn _I1\[T, R\] \{e0: _L4core9PartialEq\[T\]\} \(\): handler\[R\] for _L4core9PartialEq\[Maybe\[T\]\] at \{e0\} :=\n {2}handler\[R\] .*_I1_eq\[T\]\{_L4core9PartialEq\[T\]: \{ e0 \}\}/mu);
+  assert.doesNotMatch(printed, /^fn _I\d+\[/mu);
 });
 
-await test("a handler captures the implicit caps its methods perform", () => {
-  const printed = lower(`${light}impl Light: PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = { let s = 1i64 + 2i64; Option.none } }\n`);
-  assert.match(printed, /^fn _I0\[R\] \{e0: Add\[i64, i64, i64\], e1: Trap\} \(\): handler\[R\] for _L4core10PartialOrd\[Light\] at \{e0, e1\} :=$/mu);
+await test("a clause requires the implicit caps its method performs, and the caller passes them", () => {
+  const printed = lower(`${light}impl Light: PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = { let s = 1i64 + 2i64; Option.none } }\nfn f(): Option[Ordering] = PartialOrd.partial_cmp(Light.on, Light.off)\n`);
+  assert.match(printed, /^fn _I0_partial_cmp \{Add\[i64, i64, i64\], Trap\} /mu);
+  assert.match(printed, /^fn f \{Add\[i64, i64, i64\], Trap\} .*\n {2}with \{ \{impl0: _L4core10PartialOrd\[Light\]\} = handler\[.*`partial_cmp`: fn \{Add\[i64, i64, i64\], Trap\} /mu);
 });
 
 await test("a named impl lowers like an unnamed one", () => {
   const printed = lower("import core\nimpl[T: PartialOrd] descending(T): PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = match PartialOrd.partial_cmp(left, right) { Option.some(o) => Option.some(core.reverse(o)), Option.none => Option.none } }\n");
-  assert.match(printed, /^fn _I0\[T, R\] \{e0: _L4core10PartialOrd\[T\]\} \(\): handler\[R\] for _L4core10PartialOrd\[T\] at \{e0\} :=$/mu);
+  assert.match(printed, /^fn _I0_partial_cmp\[T\] \{_L4core10PartialOrd\[T\]\} \(%0: T, %1: T\): return _L4core6Option\[_L4core8Ordering\] :=$/mu);
 });
 
 await test("an impl implements each operation of its cap once, at the operation's signature", () => {

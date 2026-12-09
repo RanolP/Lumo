@@ -1,7 +1,6 @@
-import type { CapabilityDefinition, ImplDefinition, Type } from "#src/lumo/typing/types.ts";
-import type { Comput, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
+import type { CapabilityDefinition, Type } from "#src/lumo/typing/types.ts";
+import type { EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
-import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 
@@ -16,33 +15,12 @@ const operationEffects = (definition: CapabilityDefinition, effects: readonly Ty
   return [{ kind: "capability", loc, capability: effect.definition.global ?? effect.definition.name, ...args.length === 0 ? {} : { args } }];
 });
 
-const nameType = (name: string, loc: Loc): SyntaxType => ({ kind: "name", loc, name, args: [] });
-
 // A method of an imported impl is known by the binding its importer elaborated, so it is found by its LTIR name.
 const methodEffects = (effects: Requirements, binding: Binding): readonly EffectReference[] => {
   const own = effects.get(binding);
   if (own !== undefined) { return own; }
   for (const [candidate, required] of effects) { if (candidate.name === binding.name) { return required; } }
   return [];
-};
-
-// What the impl's methods require together, each once, by the name the handler captures it under.
-const capturedRequirements = (impl: ImplDefinition, effects: Requirements): readonly (readonly [string, EffectReference])[] => {
-  const keyed = new Map<string, EffectReference>();
-  for (const method of impl.methods) { for (const effect of methodEffects(effects, method.binding)) { keyed.set(describeCapability(effect), effect); } }
-  return [...keyed.values()].map((effect, index) => [`e${index}`, effect]);
-};
-
-// A clause calls its method, passing each requirement the method has from what the handler captured.
-const clause = (method: Readonly<ImplDefinition["methods"][number]>, context: { readonly impl: ImplDefinition; readonly effects: Requirements; readonly captured: readonly (readonly [string, EffectReference])[] }): Comput => {
-  const { loc } = context.impl;
-  const signature = method.binding.type;
-  if (signature.kind !== "function") { return fail(loc, "internal error: an impl method is not a function"); }
-  const parameters = signature.parameters.map((type, index) => ({ loc, name: `x${index}`, type: lowerType(type, loc) }));
-  const required = new Set((context.effects.get(method.binding) ?? []).map((effect) => describeCapability(effect)));
-  const capabilityArguments = context.captured.filter(([, effect]) => required.has(describeCapability(effect))).map(([name, effect]) => ({ loc, name: describeCapability(effect), capability: name }));
-  const call: Comput = { kind: "call", loc, callee: { kind: "name", loc, name: method.binding.name }, typeArguments: context.impl.typeParameters.map((parameter) => nameType(parameter.name, loc)), capabilityArguments, arguments: signature.parameters.map((_type, index) => ({ kind: "name", loc, name: `x${index}` })) };
-  return { kind: "function", loc, aborts: false, typeParameters: [], effects: [], parameters, result: { kind: "return", loc, value: lowerType(signature.result, loc) }, body: call };
 };
 
 // A cap's LTIR name, which the code that implements it outside the program also uses.
@@ -70,19 +48,4 @@ export const capabilityDeclaration = (definition: CapabilityDefinition): Declara
   })),
 });
 
-// `impl[T: PartialEq] Option[T]: PartialEq` lowers to a function that builds a handler for any result type R:
-// `fn _I0 [T, R] {e0: PartialEq[T]} (): handler[R] for PartialEq[Option[T]] at {e0}`, whose clauses call the methods.
-export const implDeclaration = (impl: ImplDefinition, effects: Requirements): Declaration => {
-  const { loc } = impl;
-  const taken = new Set(impl.typeParameters.map((parameter) => parameter.name));
-  const fresh = (name: string): string => taken.has(name) ? fresh(`${name}$`) : name;
-  const result = fresh("R");
-  const captured = capturedRequirements(impl, effects);
-  const instance = { loc, capability: capabilityName(impl.instance.definition), args: impl.instance.arguments.map((argument) => lowerType(argument, loc)) };
-  const entries = impl.methods.map((method) => ({ loc, tag: method.operation, value: clause(method, { impl, effects, captured }) }));
-  const handler: Comput = { kind: "handler", loc, result: nameType(result, loc), capabilities: [{ ...instance, entries }] };
-  const type: SyntaxType = { kind: "handler", loc, result: nameType(result, loc), effects: [], capabilities: [instance], captures: captured.map(([name]) => name) };
-  return { kind: "functionDeclaration", loc, aborts: false, name: impl.global, typeParameters: [...impl.typeParameters.map((parameter) => ({ loc, name: parameter.name })), { loc, name: result }], effects: captured.map(([name, effect]) => ({ kind: effect.kind, loc: effect.loc, capability: effect.capability, args: effect.args, name })), parameters: [], result: type, body: handler };
-};
-
-export { capturedRequirements, methodEffects, operationEffects };
+export { methodEffects, operationEffects };

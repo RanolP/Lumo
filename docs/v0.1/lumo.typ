@@ -273,7 +273,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   impl은 cap의 operation마다 fn을 하나씩 적는다. fn의 매개변수와 결과는 instance의 타입 인자를 넣은 operation의 것과 같아야 한다. fn은 타입 매개변수와 effect를 적지 않는다. impl의 bound가 모든 fn의 요구다. 재귀는 보통 fn에 두고 impl의 fn이 그것을 부른다. impl은 cap의 연관 타입마다 #raw("type Output = i64;")를 한 번씩 적는다: #raw("impl i64: Add[i64] { type Output = i64; fn add(left: i64, right: i64): i64 = … }"). 빠지거나, cap에 없거나, 두 번 적으면 오류다.
 
-  lowering은 impl마다 handler를 만드는 최상위 함수를 둔다: #raw("fn _I1[T, R] {e0: PartialEq[T]} (): handler[R] for PartialEq[Option[T]] at {e0}"). 함수는 결과 타입 `R`에 다형이고, fn들이 쓰는 요구(implicit cap 포함)를 캡처한다. 각 절은 그 fn을 lowering한 함수를 부른다. 절은 abort하지 않는다.
+  lowering은 impl의 fn마다 최상위 함수를 둔다: #raw("fn _I1_eq[T] {PartialEq[T]} (…)"). impl의 타입 매개변수가 함수의 타입 매개변수이고, impl의 bound와 fn이 쓰는 implicit cap이 함수의 요구다. handler는 impl을 쓰는 자리마다 만든다(아래 구현 찾기). 그 절은 이 함수를 부르고 abort하지 않는다.
 
   구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 bound도 같은 방법으로 채운다. 보이는 impl은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. 이름 있는 impl은 후보가 아니다. 후보가 없거나 둘이면 오류이고, 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다.
 

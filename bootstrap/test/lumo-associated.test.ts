@@ -39,7 +39,7 @@ await test("an associated type is a cap's last type parameter, and a bound that 
   const printed = lower(`${pair}fn main(): i64 = 1\n`);
   assert.match(printed, /^cap Plus\[Self, R, Output\] /mu);
   assert.match(printed, /^fn twice\[T, _Output0\] \{Plus\[T, T, _Output0\]\} \(%0: T\): return _Output0 :=$/mu);
-  assert.match(printed, /^fn _I1\[R\] .*handler\[R\] for Plus\[Pair, i64, Pair\] /mu);
+  assert.match(printed, /^fn _I1_plus \{Add\[i64, i64, i64\], Trap\} \(%0: Pair, %1: i64\): return Pair :=$/mu);
 });
 
 await test("a call infers associated types from the impl that meets its bound, through impls that require others", async () => {
