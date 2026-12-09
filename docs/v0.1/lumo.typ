@@ -132,6 +132,8 @@
 
 / 할당: 동적 할당이 가능한 할당기는 cap이다.
 
+  셀을 만드는 Lumo 식은 payload가 있는 재귀 enum의 variant, 무엇이든 캡처하는 클로저와 `box`다. 이런 식이 있는 함수는 implicit cap `Alloc`을 요구하고, 그 값은 `Alloc`을 캡처한다(LTIR 셀 할당 항목). 소스에는 적지 않는다: lowering이 box의 capture처럼 추론해 LTIR의 capture 집합과 capture 변수로 적는다.
+
   할당한 값은 자기 할당기 cap을 쥔다. drop은 그 cap으로 free를 부른다. 그래서 drop하는 자리에는 할당기 요구가 생기지 않는다. 할당한 값은 할당기 cap을 캡처하므로 locality가 그 scope다. 예: `Vec at {a}`
 
   할당기의 free 연산은 abort할 수 없다. drop은 어디서나 일어나므로 `Owner.free`는 막히지 않고 재진입해도 안전해야 한다. 이것은 타입이 아니라 `Owner`를 구현하는 쪽의 약속이다. 락이 필요한 할당기는 해제를 큐에 넣고 나중에 처리한다.

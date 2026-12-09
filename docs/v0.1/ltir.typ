@@ -181,7 +181,7 @@
 
   모듈이 내보내는 타입은 `import`로 받지 않고, 모듈 경로를 붙인 전역 이름으로 가리킨다: `sys.io#IoError`
 
-/ locality: locality는 mode 축 하나다(Lumo 설계의 mode). 계산과 thunk의 locality는 그것이 밖으로 나갈 수 없는 scope이며, 타입과 따로 추적한다. 아무 scope에도 묶이지 않은 것의 locality는 global이다. thunk도 capability도 담지 않은 값(plain data: tag, 튜플, `!`, 그리고 그런 것만 담은 합 타입과 재귀 타입의 값)은 아무 scope에도 묶이지 않으므로 locality가 global이다. 그래서 plain data는 만든 scope 밖으로 반환할 수 있고, plain data를 묶은 변수는 thunk, 지역 fn, handler 절 안에서도 쓸 수 있다.
+/ locality: locality는 mode 축 하나다(Lumo 설계의 mode). 계산과 thunk의 locality는 그것이 밖으로 나갈 수 없는 scope이며, 타입과 따로 추적한다. 아무 scope에도 묶이지 않은 것의 locality는 global이다. thunk도 capability도 힙 셀도 담지 않은 값(plain data: tag, 튜플, `!`, 그리고 그런 것만 담은 합 타입의 값)은 아무 scope에도 묶이지 않으므로 locality가 global이다. 그래서 plain data는 만든 scope 밖으로 반환할 수 있고, plain data를 묶은 변수는 thunk, 지역 fn, handler 절 안에서도 쓸 수 있다.
 
   capability 변수를 묶는 자리마다 scope가 열린다. scope를 여는 자리는 `with` 블록(블록의 바인딩), fn 호출(fn의 capability 매개변수, 호출마다 scope 하나), handler 절 호출(abort를 가진다)이다.
 
@@ -205,9 +205,15 @@
   force하는 자리에서는 `R`의 이름 있는 capability 매개변수를 이름으로 넘긴다: `{force t} {y: h} ()`
 
   effect 집합이 E1인 함수 타입은 E1 ⊆ E2이면 effect 집합이 E2인 타입에 대입할 수 있다 (effect를 덜 쓰는 계산은 더 허용하는 자리에 넣을 수 있다). thunk와 thunk에 든 계산 타입의 이름 있는 capability 매개변수는 부분집합 대입을 쓰지 않고 집합이 같을 때만 대입한다.
+/ 셀 할당: 힙 셀을 만드는 식은 셀을 받을 할당기를 요구한다. payload가 있는 값을 `roll`하는 것, 무엇이든 캡처하는 `thunk`, 무엇이든 캡처하는 handler 식이 셀을 만든다. 이 식은 core의 implicit cap `Alloc`을 요구하고 그 capability를 캡처하므로, 결과의 capture 집합에 `Alloc`이 든다: `roll`한 리스트는 #raw("List at {Alloc}")이다. 이름 없는 요구의 capability 변수 이름은 cap 이름이다(:75). 셀은 마지막 참조가 사라질 때 그 `Alloc`의 상위 cap `Owner`로 해제되므로(Lumo 할당 항목), 값은 그 할당기의 scope 밖으로 나갈 수 없다. 캡처가 없는 thunk와 handler, payload 없는 tag의 `roll`은 할당하지 않으므로 요구도 캡처도 없다.
+
+  런타임이 진입점에 넣는 `Alloc`은 가장 바깥 scope에 있으므로, 그것으로 만든 값은 어디로든 반환할 수 있다. 안쪽 `with`가 다른 `Alloc`(arena)을 설치하면 그 안에서 만든 셀은 그 `with` 밖으로 나가지 못한다.
+
+  미정: `String`, `Bytes` 값의 capture. 둘을 만드는 operation(`concat`)의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로, operation의 타입 매개변수와 함께 정한다. 그때까지 둘은 런타임이 진입점에 넣는 할당기로만 만든다.
+
 / capture 집합: `at {c, …}`는 thunk나 함수가 반환하는 계산 타입의 locality를 적는다. 그 locality는 캡처한 capability 변수의 scope이고, 변수가 여럿이면 가장 안쪽 scope다. cap 이름이 아니라 capability 변수를 적는다.
 
-  thunk 타입, thunk를 담은 값 타입(튜플, 합 타입, 재귀 타입과 그 별칭), 함수가 반환하는 계산 타입에만 적는다: `thunk R at {c}`, `Vec at {a}`, `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
+  thunk 타입, thunk나 힙 셀을 담은 값 타입(튜플, 합 타입, 재귀 타입과 그 별칭), 함수가 반환하는 계산 타입에만 적는다: `thunk R at {c}`, `Vec at {a}`, `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
 
   생략하면 추론한다. 지역 fn, handler 절에는 적지 않는다. 함수 인자 타입의 capture 집합에는 capture 변수만 적는다.
 
@@ -391,7 +397,7 @@
 
 / 셀 헤더: 힙 셀의 헤더는 내용과 같은 `Block`의 앞에 둔다(Roc, Lean, Swift). 헤더의 첫 워드는 참조 계수와 플래그다. 플래그는 아래 비트에 두고 참조 계수는 그 위에 센다. 플래그 하나는 다른 스레드와 공유한 셀을 표시하는 자리로 예약한다. 표시된 셀의 참조 계수는 atomic 연산으로 바꾼다. 지금은 스레드가 없으므로 아무것도 표시하지 않는다. 다른 플래그 하나는 셀이 런타임의 기본 `Owner`에 속함을 표시하는 자리로 예약한다. 헤더는 셀을 해제할 `Owner`와 `Block`의 길이도 담는다. 셀의 `Block`은 C의 `max_align_t` 정렬로 받으므로 헤더는 정렬을 담지 않는다. 정적 셀은 참조 계수가 0이고 해제하지 않는다. `with`가 스택에 둔 셀은 지금처럼 마지막 release에서 내용만 놓는다.
 
-  미정: 셀을 어느 할당기로 만드는지. 지금은 언어가 만드는 셀(`mu` 셀, 캡처 환경, bundle·handler 셀)을 모두 런타임의 기본 `Alloc`으로 만든다. 셀을 만드는 식이 implicit `Alloc`을 요구하고 그 capability를 캡처하는 것은 다음 단계에서 정한다.
+  셀은 그 식이 요구한 `Alloc` evidence로 만들고(셀 할당 항목), 헤더에 그 `Alloc`의 `Owner`를 기록한다. 재사용(FBIP)은 놓는 셀의 `Owner`가 새 값을 만들 `Alloc`과 같을 때만 한다. 다르면 놓는 셀을 해제하고 새로 받는다. 그래야 안쪽 arena의 셀이 바깥 할당기의 값으로 탈출하지 않는다.
 
 / 타입 매개변수: 타입 매개변수 자리의 값은 Swift의 value witness로 다룬다. 그 타입의 크기, 정렬, dup, drop을 런타임에 받는다.
 
