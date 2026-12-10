@@ -133,6 +133,14 @@
 
   범위: `v[i]`와 `set`은 `i`가 `len` 이상이면 trap한다(Rust의 `v[i]`). 범위를 벗어날 수 있는 자리는 `get`을 쓴다. `get`은 `Missing`을 raise하므로 `with`로 받는다: #raw("{ with Raise[Missing] = Option.capture(); v.get(i) }").
 
+/ TreeMap: `core.collections`는 키 순서를 따르는 맵 #raw("TreeMap[K, V]")와 집합 #raw("TreeSet[K]")를 둔다(Rust의 `BTreeMap`, `BTreeSet`). prelude에 들지 않으므로 `import core.collections`로 쓴다: #raw("let m: collections.TreeMap[String, i64] = collections.TreeMap.new()"). 해시 맵은 core에 `Hash` cap과 hasher가 생기면 정한다.
+
+  pure Lumo의 AVL 트리다. 노드는 재귀 enum이라 공유되므로, `TreeMap`은 값 의미론을 따른다: 복사한 맵을 바꾸면 바꾼 쪽만 새 값을 보고, 바꾸는 연산은 바꾼 키까지의 경로만 새로 만든다. 찾기, 넣기, 빼기는 키 수의 로그에 비례한다.
+
+  키는 `PartialOrd`로 비교한다. 맵이 담은 키 사이에서는 전순서여야 하며, `partial_cmp`가 `none`을 주면 trap한다. 순서는 맵에 담지 않고 부르는 자리의 instance를 쓴다(구현 찾기 항목). 그래서 한 맵의 모든 호출은 같은 순서를 골라야 한다: `String` 키는 #raw("with PartialOrd[String] = core.scalar_order();") 아래에서 쓴다.
+
+  연산은 타입 impl의 fn이다. `TreeMap`: `TreeMap.new()`, `len(self): usize`, `keys(self): Vec[K]`(키 순서), #raw("entries(self: Self): Vec[(K, V)]")(키 순서), 그리고 `K: PartialOrd`일 때 `find(self, key): Option[V]`, #raw("get{Raise[Missing]}(self: Self, key: K): V"), `contains(self, key): Bool`, #raw("insert(mut self: Self, key: K, value: V)")(같은 키가 있으면 키와 값을 바꾼다), #raw("remove(mut self: Self, key: K)")(없으면 아무것도 하지 않는다). `TreeSet`은 값이 `()`인 `TreeMap`이다: `TreeSet.new()`, `len`, `keys`, `contains`, `insert(mut self, key)`, `remove(mut self, key)`.
+
 / 모듈: 모듈 경계는 이름이 `#`로 시작하는 폴더다. `#`가 없는 폴더는 모듈을 나누지 않는다. `src/aa.lumo`, `src/bb/bb1.lumo`, `src/bb/bb2.lumo`는 모두 `import pkg`이고, `src/#inner-module/cc.lumo`는 `import "pkg.inner-module" as inner`이다.
 
   import 경로는 식별자를 `.`로 이은 `import pkg.inner`나 문자열 `import "pkg.inner-module"`로 쓴다. 마지막 조각이 식별자가 아니면 `as 이름`으로 소스에서 쓸 이름을 붙여야 한다. LMIR tag는 backtick으로 감싸므로 `-`를 그대로 담는다: #raw("`pkg.inner-module#Option.some`").
