@@ -22,6 +22,8 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
   `dup`/`drop`은 LTIR에서 정확히 옮긴다. 재사용은 그 위에서 `drop`과 `unroll`을 token을 남기는 꼴로 바꾼다.
 
+/ 소유: 변수는 값을 소유하거나 빌린다. 클로저의 환경 변수, LTIR이 세지 않는 함수 매개변수(LTIR의 fn 타입 매개변수, `borrowed`), 변수에서 읽은 필드와 슬롯은 빌린 것이다. cap, evidence 레코드, 경계, 구멍은 LIPIR이 세지 않으므로 늘 빌린 것이다. 값을 가져가는 자리(인자, 반환, 대입, 셀과 레코드의 필드, 환경, `switch`와 `unroll`의 대상, 부르는 함수 값)에 빌린 값이 오면 타겟이 dup한다. 빌린 변수의 `dup`/`drop`은 아무 일도 하지 않고, 함수는 빌린 매개변수를 나가는 길마다 drop한다. 투영이 스스로 만든 값(TRMC의 시작 셀, `with`가 설치한 cap 레코드와 요구 evidence 셀)은 투영이 `dup`/`drop`을 적는다.
+
 == 값과 타입
 
 / 기본 타입: 정수 타입, `String`, `Region`, `Block`은 LTIR과 같은 built-in이다. tag 합은 번호를 매긴 정수다.
@@ -42,7 +44,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 / 합: 튜플 합과 `mu`는 variant의 합으로 남는다. 값은 `new Cons(x, xs)`처럼 variant를 적어 만들고, `switch`로 variant를 가려 필드를 읽는다(제어 흐름 항목). variant 정보를 지우지 않으므로 최적화가 "이 값은 이 생성자로 만들었다"를 볼 수 있다.
 
-/ 셀: `mu` 값과 환경은 힙 셀이다. 셀 필드는 그 셀을 유일하게 소유한 동안에만 쓸 수 있다: 막 만든 셀, 재사용 token으로 얻은 셀, 구멍(TRMC 항목). 다른 셀 쓰기는 없다.
+/ 셀: `mu` 값과 환경은 힙 셀이다. 셀은 LTIR이 정한 `Alloc`으로 만든다: `new[T] v in a`, 환경이 있는 클로저 `f{x} in a`. `Alloc`을 적지 않은 셀은 런타임의 `Alloc`으로 만든다. 셀 필드는 그 셀을 유일하게 소유한 동안에만 쓸 수 있다: 막 만든 셀, 재사용 token으로 얻은 셀, 구멍(TRMC 항목). 다른 셀 쓰기는 없다.
 
 / 함수 값: 함수 값은 `(코드, 환경)` 쌍이다. 직접 호출은 `call f(…)`, 함수 값 호출은 `call_ref c(…)`로 쓴다.
 
@@ -57,7 +59,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
   - `block L { … }`, `loop L { … }`, `break L`, `continue L`: 라벨 있는 블록과 루프. LTIR의 join point는 매개변수를 대입한 뒤 `break`하는 블록이 된다.
   - `return v`, `tailcall f(…)`(WebAssembly의 `return_call`).
 
-/ abort: LTIR의 `with` 경계는 `catch L { … } on v => …` 블록이 된다. abort할 수 있는 호출은 `call!`로 적고, `abort L v`는 경계 `L`로 값 `v`를 들고 나간다. 나가는 길에 있는 프레임의 소비 의무는 LTIR `:20`대로 drop한다. 백엔드가 구현을 정한다: JS는 `throw`와 `catch`, C는 지금처럼 스레드 로컬 플래그와 `call!` 뒤의 확인. C와 JS가 공통으로 가진 예외가 없으므로 abort만은 추상 연산으로 둔다.
+/ abort: LTIR의 `with` 경계는 `catch L { … } on v => …` 블록이 된다. abort할 수 있는 호출은 `call!`로 적고, `abort L v`는 경계 `L`로 값 `v`를 들고 나간다. 나가는 길에 있는 프레임의 소비 의무는 LTIR `:20`대로 drop한다. 의무는 LIPIR에 적는다: `call! f(…) owing x, y`는 abort가 가장 안쪽 `catch`나 함수 밖으로 나갈 때 `x`, `y`를 drop하고, `catch L owing z { … }`는 다른 경계로 가는 abort가 지나갈 때 본문 밖의 `z`를 drop한다. reuse token은 나가는 길에 타겟이 놓는다. 백엔드가 구현을 정한다: JS는 `throw`와 `catch`, C는 지금처럼 스레드 로컬 플래그와 `call!` 뒤의 확인. C와 JS가 공통으로 가진 예외가 없으므로 abort만은 추상 연산으로 둔다.
 
 / 꼬리 호출: 모든 꼬리 호출은 스택을 쌓지 않는다. `tailcall`은 C에서 `musttail`이다. JS에는 일반 꼬리 호출이 없으므로 JS 백엔드가 이렇게 바꾼다:
 
