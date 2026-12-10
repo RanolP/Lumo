@@ -35,7 +35,7 @@ await test("Lumo lowering: shadowed lets keep separate names and the outer initi
 });
 
 await test("Lumo lowering: unused boxed parameters do not widen the return capture", () => {
-  assert.equal(print(lower(`${boxedEnum} fn first(a: T, b: T): T = { let x = a; x }`)), "type T = (`m#T.mk`, thunk fn () -> return ())\n\nfn first[c: capture, c$: capture] (a: T at {c}, b: T at {c$}): return T at {c} :=\n  let x = return { a } in return { x }\n");
+  assert.equal(print(lower(`${boxedEnum} fn first(a: T, b: T): T = { let x = a; x }`)), "type T = (`m#T.mk`, thunk fn () -> return ())\n\nfn first[c: capture, c1: capture] (a: T at {c}, b: T at {c1}): return T at {c} :=\n  let x = return { a } in return { x }\n");
 });
 
 await test("Lumo lowering: enum construction thunks a closure and calls id with a value", () => {
@@ -45,7 +45,7 @@ await test("Lumo lowering: enum construction thunks a closure and calls id with 
 
 await test("Lumo lowering: a wrapper call propagates only the callee result dependencies", () => {
   const program = lower(`${boxedEnum} fn first(a: T, b: T): T = a fn wrapper(a: T, b: T): T = first(a, b)`);
-  assert.match(print(program), /fn wrapper\[c: capture, c\$: capture\] \(a: T at \{c\}, b: T at \{c\$\}\): return T at \{c\}/u);
+  assert.match(print(program), /fn wrapper\[c: capture, c1: capture\] \(a: T at \{c\}, b: T at \{c1\}\): return T at \{c\}/u);
 });
 
 await test("Lumo lowering: declarations, parameters and expressions retain source locations", () => {
@@ -70,11 +70,11 @@ await test("Lumo lowering: closures with box-containing parameters fail at the c
 });
 
 await test("Lumo lowering: generic calls retain captures in the matching type argument", () => {
-  assert.equal(print(lower(`${boxedEnum} fn id[A](v: A): A = v fn w(a: T, b: T): T = id(a)`)), "type T = (`m#T.mk`, thunk fn () -> return ())\n\nfn id[A] (v: A): return A :=\n  return { v }\n\nfn w[c: capture, c$: capture] (a: T at {c}, b: T at {c$}): return T at {c} :=\n  id[T at {c}]({ a })\n");
+  assert.equal(print(lower(`${boxedEnum} fn id[A](v: A): A = v fn w(a: T, b: T): T = id(a)`)), "type T = (`m#T.mk`, thunk fn () -> return ())\n\nfn id[A] (v: A): return A :=\n  return { v }\n\nfn w[c: capture, c1: capture] (a: T at {c}, b: T at {c1}): return T at {c} :=\n  id[T at {c}]({ a })\n");
 });
 
 await test("Lumo lowering: fresh capture names avoid enum names", () => {
-  assert.equal(print(lower("enum c { .mk(box fn () -> ()) } fn id(v: c): c = v")), "type c = (`m#c.mk`, thunk fn () -> return ())\n\nfn id[c$: capture] (v: c at {c$}): return c at {c$} :=\n  return { v }\n");
+  assert.equal(print(lower("enum c { .mk(box fn () -> ()) } fn id(v: c): c = v")), "type c = (`m#c.mk`, thunk fn () -> return ())\n\nfn id[c1: capture] (v: c at {c1}): return c at {c1} :=\n  return { v }\n");
 });
 
 await test("Lumo lowering: a closure retains its enclosing type parameter and free value", () => {
@@ -189,7 +189,7 @@ await test("Lumo lowering: nested recursive construction inherits its slot captu
 
 // A recursive variant captures what each field holds and its Alloc; each field widens to that set.
 await test("Lumo lowering: recursive construction captures the union of its fields' capture sets", () => {
-  assert.match(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`)), /fn f\[c: capture, c\$: capture\] \{Alloc\} \(t: T at \{c\}, xs: L at \{c\$\}\): return L at \{c, c\$, Alloc\} :=\n {2}return \{ \{ roll \{ \(`m#L\.cons`, t, xs\) \} \} : L at \{c, c\$, Alloc\} \}/u);
+  assert.match(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`)), /fn f\[c: capture, c1: capture\] \{Alloc\} \(t: T at \{c\}, xs: L at \{c1\}\): return L at \{c, c1, Alloc\} :=\n {2}return \{ \{ roll \{ \(`m#L\.cons`, t, xs\) \} \} : L at \{c, c1, Alloc\} \}/u);
 });
 
 await test("Lumo lowering: computation parameters require ten of each arithmetic cap, Trap, ten Compares, 90 IntCasts and Alloc", () => {

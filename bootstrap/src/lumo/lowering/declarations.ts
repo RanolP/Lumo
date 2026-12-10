@@ -45,6 +45,14 @@ const freshName = (name: string, used: Readonly<Set<string>>): string => {
   used.add(candidate);
   return candidate;
 };
+// A capture variable, c or c with the first number that makes it unused. Printed LTIR keeps it, and LTIR identifiers are
+// Letters, digits and `_`, so it takes no `$` as freshName's names do.
+const freshCapture = (used: Readonly<Set<string>>, index = 0): string => {
+  const candidate = index === 0 ? "c" : `c${index}`;
+  if (used.has(candidate)) { return freshCapture(used, index + 1); }
+  used.add(candidate);
+  return candidate;
+};
 const BodyLowering = class {
   private readonly module: ElaboratedModule;
   private readonly moduleName: string;
@@ -106,7 +114,7 @@ const BodyLowering = class {
     const usedCaptures = new Set([...this.module.enums.map((definition) => enumName(definition)), ...scope.typeNames, ...[...outer.captures.values()].flat()]);
     // A closure's box parameters take the captures the fn parameter it is passed to gives them; others take a capture variable.
     const captured = source.parameters.filter((parameter) => holdsCell(parameter.type) && !outer.captures.has(parameter)).map((parameter) => {
-      const name = freshName("c", usedCaptures);
+      const name = freshCapture(usedCaptures);
       scope.captures.set(parameter, [name]);
       return { name, kindAnnotation: "capture", loc: parameter.loc };
     });
