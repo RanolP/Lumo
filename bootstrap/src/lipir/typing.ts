@@ -1,5 +1,5 @@
 import type { Expr, LipirFunction, Type } from "#src/lipir/syntax.ts";
-import { alternatives, isSubtype } from "#src/lipir/subtype.ts";
+import { alternatives, cellShape, isSubtype } from "#src/lipir/subtype.ts";
 import { expand, instantiate, operation, substitute, unfold } from "#src/lipir/types.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Declared } from "#src/lipir/types.ts";
@@ -61,10 +61,12 @@ class ExprTyping {
     slot: (expr) => () => this.slot(this.of(expr.record), expr.key),
     new: (expr) => () => {
       expectSubtype(this.typing, { left: dispatch(expr.value, this.cases)(true), right: cellBody(this.typing, expr.type), what: "a new cell's value" });
+      if (expr.reuse !== undefined) {this.reused(this.of(expr.reuse), expr.type);}
       return expr.type;
     },
     empty: () => () => this.typing.fail("an empty field outside a new"),
     load: (expr) => () => cellBody(this.typing, this.of(expr.cell)),
+    unroll: (expr) => () => cellBody(this.typing, this.of(expr.cell)),
     hole: (expr) => () => {
       const held = cellBody(this.typing, this.of(expr.cell));
       expectSubtype(this.typing, { left: expr.type, right: recordItem(this.typing, held, expr.index), what: `hole ${expr.index}'s value` });
@@ -86,6 +88,13 @@ class ExprTyping {
   private function<Result>(name: string, use: (item: Readonly<LipirFunction>) => Result): Result {
     const item = this.typing.functions.get(name);
     return item === undefined ? this.typing.fail(`unknown function ${name}`) : use(item);
+  }
+
+  // A token builds a cell of the shape the cell it came from had.
+  private reused(token: Type, built: Type): void {
+    if (token.kind !== "token") {return this.typing.fail(`a new reuses ${typeText(token)}, which is no token`);}
+    const shapes = [token.cell, built].map((type) => cellShape(this.typing.declarations, type));
+    if (shapes[0] === undefined || shapes[0] !== shapes[1]) {this.typing.fail(`a token of ${typeText(token)} cannot build ${typeText(built)}`);}
   }
 
   private slot(record: Type, key: string): Type {

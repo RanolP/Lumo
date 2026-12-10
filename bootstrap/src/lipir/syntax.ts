@@ -24,7 +24,9 @@ export type Type =
   // The boundary of a catch whose abort carries a value of type `value`.
   | { readonly kind: "boundary"; readonly value: Type }
   // An empty field a fill writes once with a value of type `value`.
-  | { readonly kind: "hole"; readonly value: Type };
+  | { readonly kind: "hole"; readonly value: Type }
+  // The memory of a cell of type `cell` that its last owner gave up, or nothing when others still held the cell.
+  | { readonly kind: "token"; readonly cell: Type };
 
 export interface KeyedType { readonly key: string; readonly type: Type }
 
@@ -45,10 +47,13 @@ export type Expr =
   | { readonly kind: "keyed"; readonly entries: readonly { readonly key: string; readonly value: Expr }[] }
   | { readonly kind: "field"; readonly record: Expr; readonly index: number }
   | { readonly kind: "slot"; readonly record: Expr; readonly key: string }
-  // A heap cell of type `type`; a field written `_` is a hole that `fill` writes once.
-  | { readonly kind: "new"; readonly type: Type; readonly value: Expr }
+  // A heap cell of type `type`, built in the token `reuse` holds when it holds memory; a field written `_` is a hole that
+  // `fill` writes once.
+  | { readonly kind: "new"; readonly type: Type; readonly value: Expr; readonly reuse?: Expr }
   | { readonly kind: "empty" }
+  // What a cell holds; `load` reads a cell the function keeps, and `unroll` gives the cell up for what it holds.
   | { readonly kind: "load"; readonly cell: Expr }
+  | { readonly kind: "unroll"; readonly cell: Expr }
   // The hole at field `index` of a cell built with it empty, which takes a value of type `type`.
   | { readonly kind: "hole"; readonly cell: Expr; readonly index: number; readonly type: Type }
   // A function value: a top-level function at type arguments and the environment it closes over. A function with no
@@ -68,6 +73,10 @@ export type Stmt =
   | { readonly kind: "expr"; readonly value: Expr }
   | { readonly kind: "dup"; readonly value: Expr }
   | { readonly kind: "drop"; readonly value: Expr }
+  // `drop` and `unroll` that keep the cell's memory in the token `token` when they gave up its last reference
+  // (lipir.typ 재사용).
+  | { readonly kind: "dropReuse"; readonly token: string; readonly value: Expr }
+  | { readonly kind: "unrollReuse"; readonly name: string; readonly type: Type; readonly cell: Expr; readonly token: string }
   | { readonly kind: "fill"; readonly hole: Expr; readonly value: Expr }
   // The first case whose pattern matches runs; a value no case matches is unreachable.
   | { readonly kind: "switch"; readonly value: Expr; readonly cases: readonly SwitchCase[] }

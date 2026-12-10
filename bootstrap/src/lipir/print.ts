@@ -2,7 +2,7 @@ import type { Binder, CapDeclaration, Expr, LipirFunction, Pattern, Program, Stm
 import type { Cases } from "#src/syntax.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { dispatch } from "#src/syntax.ts";
-import { project } from "#src/lipir/project.ts";
+import { toLipir } from "#src/lipir/lipir.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 
 // The `.lipir` text form, for reading a projection (lipir.typ 사람용 표현). It has no parser.
@@ -35,9 +35,10 @@ class LipirPrinter {
     keyed: (item) => `{ ${item.entries.map(({ key, value }) => `${tag(key)}: ${this.expr(value)}`).join(", ")} }`,
     field: (item) => `${this.operand(item.record)}.${item.index}`,
     slot: (item) => `${this.operand(item.record)}.${tag(item.key)}`,
-    new: (item) => `new[${typeText(item.type)}] ${this.expr(item.value)}`,
+    new: (item) => `new[${typeText(item.type)}] ${this.expr(item.value)}${item.reuse === undefined ? "" : ` reusing ${this.expr(item.reuse)}`}`,
     empty: () => "_",
     load: (item) => `*${this.expr(item.cell)}`,
+    unroll: (item) => `unroll ${this.expr(item.cell)}`,
     hole: (item) => `&${this.operand(item.cell)}.${item.index}`,
     closure: (item) => `${item.code}${typeArguments(item.typeArguments ?? [])}${item.environment === undefined ? "" : `{${this.list(item.environment)}}`}`,
     call: (item) => this.call(item.callee, item),
@@ -50,6 +51,8 @@ class LipirPrinter {
     expr: (item) => () => `${this.expr(item.value)};`,
     dup: (item) => () => `dup ${this.expr(item.value)};`,
     drop: (item) => () => `drop ${this.expr(item.value)};`,
+    dropReuse: (item) => () => `let ${item.token} = drop_reuse ${this.expr(item.value)};`,
+    unrollReuse: (item) => () => `let ${item.name}: ${typeText(item.type)} = unroll ${this.expr(item.cell)} reuse ${item.token};`,
     fill: (item) => () => `fill ${this.expr(item.hole)} with ${this.expr(item.value)};`,
     switch: (item) => (depth) => `switch ${this.expr(item.value)} {\n${item.cases.map(({ pattern: test, body }) => `${indent(depth + 1)}case ${pattern(test)} => ${this.braced(body, depth + 1)}\n`).join("")}${indent(depth)}}`,
     loop: (item) => (depth) => `loop ${item.label} ${this.braced(item.body, depth)}`,
@@ -109,4 +112,4 @@ export const print = (program: Readonly<Program>): string => printer.program(pro
  * @param {TypedProgram} program The checked program.
  * @returns {string} The LIPIR text.
  */
-export const printProjection = (program: TypedProgram): string => print(project(program));
+export const printProjection = (program: TypedProgram): string => print(toLipir(program));

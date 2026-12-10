@@ -16,8 +16,9 @@ const childCases: Cases<Expr, readonly Expr[]> = {
   keyed: (expr) => expr.entries.map(({ value }) => value),
   field: (expr) => [expr.record],
   slot: (expr) => [expr.record],
-  new: (expr) => [expr.value],
+  new: (expr) => [expr.value, ...expr.reuse === undefined ? [] : [expr.reuse]],
   load: (expr) => [expr.cell],
+  unroll: (expr) => [expr.cell],
   hole: (expr) => [expr.cell],
   closure: (expr) => expr.environment ?? [],
   call: (expr) => [expr.evidence, ...expr.arguments],
@@ -43,6 +44,8 @@ const partCases: Cases<Stmt, Parts> = {
   expr: valueParts,
   dup: valueParts,
   drop: valueParts,
+  dropReuse: valueParts,
+  unrollReuse: (stmt) => ({ exprs: [stmt.cell], blocks: [] }),
   return: valueParts,
   fill: (stmt) => ({ exprs: [stmt.hole, stmt.value], blocks: [] }),
   abort: (stmt) => ({ exprs: [stmt.boundary, stmt.value], blocks: [] }),
@@ -59,6 +62,8 @@ const exprUses = (expr: Expr): readonly string[] => [...expr.kind === "var" ? [e
 
 const declaredBy = (stmt: Stmt): readonly string[] => {
   if (stmt.kind === "let") {return [stmt.name];}
+  if (stmt.kind === "dropReuse") {return [stmt.token];}
+  if (stmt.kind === "unrollReuse") {return [stmt.name, stmt.token];}
   if (stmt.kind === "switch") {return stmt.cases.flatMap(({ pattern }) => patternBinds(pattern));}
   return stmt.kind === "catch" ? [stmt.boundary, stmt.caught] : [];
 };

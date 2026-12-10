@@ -32,6 +32,7 @@ class Substituter {
     forall: (type) => (by) => ({ ...type, body: this.apply(type.body, without(by, type.parameters)) }),
     boundary: (type) => (by) => ({ ...type, value: this.apply(type.value, by) }),
     hole: (type) => (by) => ({ ...type, value: this.apply(type.value, by) }),
+    token: (type) => (by) => ({ ...type, cell: this.apply(type.cell, by) }),
   };
 
   public apply(type: Type, by: Substitution): Type {

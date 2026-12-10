@@ -45,6 +45,7 @@ class Subtyping {
     forall: (left) => (right) => right.kind === "forall" && right.parameters.length === left.parameters.length && this.sub(left.body, rename(right, left.parameters)),
     boundary: (left) => (right) => right.kind === "boundary" && this.same(left.value, right.value),
     hole: (left) => (right) => right.kind === "hole" && this.same(left.value, right.value),
+    token: (left) => (right) => right.kind === "token" && this.same(left.cell, right.cell),
     never: () => never,
     named: () => never,
     union: () => never,
@@ -118,4 +119,17 @@ const fieldTypes = (declarations: Readonly<Declared>, type: Type, tags: readonly
   return records.length === 0 ? undefined : tags.map((_tag, index) => joined(records.map(({ items }) => items[index])));
 };
 
-export { alternatives, fieldTypes, isSubtype };
+/**
+ * The shape of a cell type: each variant it may hold, as a tag or a record of so many fields. Cells of one shape differ
+ * only in what their fields hold, so a token of one may build the other when the target finds their sizes equal.
+ * @param {Declared} declarations The program's declarations.
+ * @param {Type} type A cell type, or a name for one.
+ * @returns {string | undefined} The shape, or undefined when the type is no cell.
+ */
+const cellShape = (declarations: Readonly<Declared>, type: Type): string | undefined => {
+  const cell = expand(declarations, type);
+  if (cell.kind !== "cell") {return undefined;}
+  return alternatives(declarations, unfold(cell)).map((alternative) => alternative.kind === "record" ? `(${alternative.items.length})` : alternative.kind).toSorted().join(" | ");
+};
+
+export { alternatives, cellShape, fieldTypes, isSubtype };

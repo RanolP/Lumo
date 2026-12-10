@@ -5,7 +5,6 @@ import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } 
 import { evidenceOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, returned, strip, unit, variable } from "#src/lipir/projection.ts";
 import { functionBody, jumpStmts, letStmts, matchStmts } from "#src/lipir/control.ts";
 import { handlerExpr, withStmts } from "#src/lipir/effects.ts";
-import { check } from "#src/lipir/check.ts";
 import { dispatch } from "#src/syntax.ts";
 import { freeVariables } from "#src/lipir/names.ts";
 import { lowerDeclarations } from "#src/lipir/lower-type.ts";
@@ -128,7 +127,7 @@ class Projector implements Projection {
       }
       case "roll": { return { kind: "new", type: this.lowering.lower(node.type), value: this.value(node.value, scope) };
       }
-      case "unroll": { return { kind: "load", cell: this.value(node.value, scope) };
+      case "unroll": { return { kind: "unroll", cell: this.value(node.value, scope) };
       }
       case "assertValue": { return integerLiteral(node) ?? this.value(node.value, scope);
       }
@@ -198,7 +197,7 @@ class Projector implements Projection {
 }
 
 /**
- * Projects a checked LTIR program onto LIPIR and checks the result.
+ * Projects a checked LTIR program onto LIPIR.
  * @param {TypedProgram} program The checked program, after its self tail calls became joins.
  * @returns {Program} The LIPIR program, with a function for each LTIR function under the same name.
  */
@@ -206,5 +205,6 @@ export const project = (program: TypedProgram): Program => {
   const lowered = lowerDeclarations(program);
   const declarations = program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration");
   const functions = new Projector(program, lowered).functionsOf(declarations);
-  return check({ types: lowered.types, caps: lowered.caps, functions, exports: new Map(declarations.map(({ name }) => [name, name])) });
+  const exports = new Map(declarations.map(({ name }) => [name, name]));
+  return { types: lowered.types, caps: lowered.caps, functions, exports };
 };

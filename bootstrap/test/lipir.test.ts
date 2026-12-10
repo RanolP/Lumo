@@ -2,9 +2,9 @@ import type { LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import assert from "node:assert/strict";
 import { check } from "#src/lipir/check.ts";
 import { print } from "#src/lipir/print.ts";
-import { project } from "#src/lipir/project.ts";
 import { readCoreModules } from "#src/core-files.ts";
 import { test } from "node:test";
+import { toLipir } from "#src/lipir/lipir.ts";
 import { toLtir } from "#src/compile.ts";
 
 const core = await readCoreModules();
@@ -17,13 +17,13 @@ const only = (body: readonly Stmt[], result: Type = unit): Program => {
   return { types: [], caps: [], functions: [main], exports: new Map([["main", "main"]]) };
 };
 
-await test("a self call under a constructor projects to a loop that fills the previous cell's hole", () => {
-  const lipir = project(toLtir(mapSource, "lumo", { moduleName: "demo", core }));
+await test("a self call under a constructor projects to a loop that fills the previous cell's hole with a cell built in the one it unrolled", () => {
+  const lipir = toLipir(toLtir(mapSource, "lumo", { moduleName: "demo", core }));
   const map = lipir.functions.find(({ name }) => name === "map");
   assert.ok(map);
   const text = print({ ...lipir, functions: [map] });
   assert.doesNotMatch(text, /call !?map/u);
-  assert.match(text, /let (?<cell>cell_\d+): List\[U\] = new\[List\[U\]\] \(`demo#List\.cons`, \w+, _\);\n\s+fill (?<hole>hole_\d+) with \k<cell>;\n\s+\k<hole> = &\k<cell>\.2;/u);
+  assert.match(text, /[=] unroll parameter_\d+ reuse (?<token>token_\d+);[\s\S]*let (?<cell>cell_\d+): List\[U\] = new\[List\[U\]\] \(`demo#List\.cons`, \w+, _\) reusing \k<token>;\n\s+fill (?<hole>hole_\d+) with \k<cell>;\n\s+\k<hole> = &\k<cell>\.2;/u);
 });
 
 await test("the LIPIR checker accepts a recursive cell of the right variant and rejects one missing a field", () => {

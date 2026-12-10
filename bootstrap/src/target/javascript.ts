@@ -6,7 +6,7 @@ import type { TypedProgram } from "#src/typing/typed.ts";
 import { dispatch } from "#src/syntax.ts";
 import { freeVariables } from "#src/lipir/names.ts";
 import { integerEntry } from "#src/target/javascript-runtime.ts";
-import { project } from "#src/lipir/project.ts";
+import { toLipir } from "#src/lipir/lipir.ts";
 
 // LIPIR as JavaScript (lipir.typ 백엔드): a record is an array, a cell is its value, a function value is a JavaScript
 // Function with its environment bound, and an abort throws the boundary's symbol. A callee takes its evidence record as
@@ -51,6 +51,7 @@ class Emitter {
     new: (expr) => this.expr(expr.value),
     empty: () => "undefined",
     load: (expr) => this.expr(expr.cell),
+    unroll: (expr) => this.expr(expr.cell),
     // A hole held in a variable is its cell and index.
     hole: (expr) => `[${this.expr(expr.cell)}, ${expr.index}]`,
     closure: (expr) => expr.environment === undefined ? this.code(expr.code) : `${this.code(expr.code)}.bind(undefined, ${this.list(expr.environment)})`,
@@ -64,6 +65,8 @@ class Emitter {
     expr: (stmt) => `${this.expr(stmt.value)};`,
     dup: () => "",
     drop: () => "",
+    dropReuse: () => "",
+    unrollReuse: (stmt) => `let ${local(stmt.name)} = ${this.expr(stmt.cell)};`,
     fill: (stmt) => this.fill(stmt.hole, this.expr(stmt.value)),
     switch: (stmt) => this.switch(stmt),
     loop: (stmt) => `${local(stmt.label)}: while (true) { ${this.stmts(stmt.body)} }`,
@@ -148,4 +151,4 @@ class Emitter {
 }
 
 // The target fixes the width of usize and isize; LTIR leaves it open.
-export const emit = (program: TypedProgram, options: { readonly pointerWidth?: PointerWidth } = {}): string => new Emitter(options.pointerWidth ?? defaultPointerWidth).emit(project(program), program);
+export const emit = (program: TypedProgram, options: { readonly pointerWidth?: PointerWidth } = {}): string => new Emitter(options.pointerWidth ?? defaultPointerWidth).emit(toLipir(program), program);

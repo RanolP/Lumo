@@ -20,6 +20,7 @@ class TypePrinter {
     forall: (type) => `forall ${type.parameters.join(", ")}. ${this.text(type.body)}`,
     boundary: (type) => `boundary ${this.text(type.value)}`,
     hole: (type) => `hole ${this.text(type.value)}`,
+    token: (type) => `token ${this.text(type.cell)}`,
   };
 
   // A union inside another type is parenthesized.

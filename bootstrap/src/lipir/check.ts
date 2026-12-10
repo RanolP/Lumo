@@ -80,6 +80,15 @@ const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
     return none;
   },
   expr: (stmt) => (seen) => typed(stmt, seen),
+  dropReuse: (stmt) => (seen) => {
+    const given = typeOf(stmt.value, typingOf(seen));
+    if (expand(seen.typing.declarations, given).kind !== "cell") {seen.typing.fail(`drop_reuse gives up ${typeText(given)}, which is no cell`);}
+    return none;
+  },
+  unrollReuse: (stmt) => (seen) => {
+    fits(seen, { kind: "unroll", cell: stmt.cell }, { right: stmt.type, what: `${stmt.name}'s value` });
+    return none;
+  },
   dup: (stmt) => (seen) => typed(stmt, seen),
   drop: (stmt) => (seen) => typed(stmt, seen),
   return: (stmt) => (seen) => {
@@ -98,12 +107,20 @@ const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
   catch: (stmt) => (seen) => [[stmt.body, withVariables(seen, [[stmt.boundary, { kind: "boundary", value: stmt.type }]])], [stmt.handler, withVariables(seen, [[stmt.caught, stmt.type]])]],
 };
 
+// The variables a statement declares for the statements after it; a token takes the type of the cell it came from.
+const declares = (stmt: Stmt, seen: Readonly<Seen>): readonly (readonly [string, Type])[] => {
+  const token = (cell: Expr): Type => ({ kind: "token", cell: typeOf(cell, typingOf(seen)) });
+  if (stmt.kind === "let") {return [[stmt.name, stmt.type]];}
+  if (stmt.kind === "dropReuse") {return [[stmt.token, token(stmt.value)]];}
+  return stmt.kind === "unrollReuse" ? [[stmt.name, stmt.type], [stmt.token, token(stmt.cell)]] : [];
+};
+
 // Checks a block in its own scope, so what it declares is gone after it.
 const checkBlock = (stmts: readonly Stmt[], seen: Readonly<Seen>): void => {
   let current = seen;
   for (const stmt of stmts) {
     for (const [block, inner] of dispatch(stmt, rules)(current)) {checkBlock(block, inner);}
-    if (stmt.kind === "let") {current = withVariables(current, [[stmt.name, stmt.type]]);}
+    current = withVariables(current, declares(stmt, current));
   }
 };
 
