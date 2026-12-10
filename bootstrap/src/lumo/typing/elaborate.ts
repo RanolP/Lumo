@@ -4,7 +4,7 @@ import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
-import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedFunction, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
+import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
 import { resolveRequirements, settle } from "#src/lumo/typing/resolve.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
@@ -189,8 +189,8 @@ const Elaborator = class {
   }
   private member(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
     if (source.kind === "dottedCall" && isValue(source.receiver, context.environment)) { return this.ufcs(source, context, expected); }
-    const qualified = qualifiedFunction(source.receiver, source.member, context.environment);
-    if (qualified !== undefined) { return this.named(qualified, source, { context, expected }); }
+    const qualified = qualifiedTarget(source, { environment: context.environment, effects: context.effects, inference: this.inference, loc: source.loc });
+    if (qualified !== undefined) { return qualified.kind === "function" ? this.named(qualified.binding, source, { context, expected }) : this.performOperation(source.kind === "dottedCall" ? source.arguments : [], qualified, { loc: source.loc, context, expected }); }
     const capability = capabilityOf(source.receiver, context.environment);
     return capability === undefined ? this.dotted(source, context, expected) : this.perform(source, capability, { context, expected });
   }
@@ -218,8 +218,9 @@ const Elaborator = class {
     return this.performOperation(source.arguments, { capability, operation }, { loc: source.loc, context, expected });
   }
   // The cap's type arguments, Self among them, are inferred from the arguments; the call keeps them as its type arguments.
-  private performOperation(sources: readonly SourceExpression[], { capability, operation }: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number] }, { loc, context, expected }: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
+  private performOperation(sources: readonly SourceExpression[], { capability, operation, self }: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number]; readonly self?: Type }, { loc, context, expected }: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
     const replacements = this.inference.instantiate(capability.typeParameters, loc);
+    if (self !== undefined) { this.inference.unify(replacements.get(capability.typeParameters[0]) ?? self, self, loc); }
     const signature = substitute(operation.signature, replacements);
     const binding: Binding = { kind: "operation", name: operation.name, type: signature, loc: operation.loc, capability };
     const call = this.apply({ ...this.node(loc, signature), kind: "reference", binding }, sources, { loc, context, expected });

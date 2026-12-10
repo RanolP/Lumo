@@ -1,5 +1,5 @@
-// Core's From and Into convert an integer to a type that holds all of its values, and to_string and parse turn integers
-// Into decimal text and back. parse gives none for text that is not a number of that type, so a caller sees bad input.
+// Core's From and Into convert an integer to a type that holds all of its values, TryFrom to one that may not, and
+// To_string and parse turn integers into decimal text and back. parse gives none for text that is not a number of that type, so a caller sees bad input.
 cap Console { fn print(s: String) }
 
 struct Meters { value: i64 }
@@ -23,5 +23,8 @@ fn main{Console}() = {
   Console.print("parse +7: " + show(i32.parse("+7")));
   Console.print("parse 2147483648: " + show(i32.parse("2147483648")));
   Console.print("parse 12a: " + show(i32.parse("12a")));
+  Console.print("i64.from: " + i64.from(small).to_string());
+  let big: i32 = 300;
+  Console.print("u8.try_from 300: " + match u8.try_from(big) { Result.ok(value) => value.to_string(), Result.err(e) => "out of range" });
   Console.print("u8 parse -1: " + match u8.parse("-1") { Option.some(value) => value.to_string(), Option.none => "not a u8" });
 }

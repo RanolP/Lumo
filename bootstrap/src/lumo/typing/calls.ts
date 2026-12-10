@@ -167,14 +167,45 @@ const variantFor = (source: Dotted, environment: Scope): { readonly definition: 
   if (variant === undefined) { return fail(source.loc, `unknown variant ${definition.name}.${source.member}; type-associated functions are not yet specified`); }
   return { definition, variant };
 };
-// `Option.map` and `util.Option.or_trap` name a fn of a type: its own impl's, else an ext impl's of the module named, or of
-// This module when none is. A variant of the same name is never shadowed, since the two may not share it.
-const qualifiedFunction = (receiver: SourceExpression, member: string, environment: Scope): Binding | undefined => {
+// What `T.f(…)` names: a fn, or an operation performed with Self as T.
+type Performed = Extract<Target, { readonly kind: "operation" }> & { readonly self: Type };
+type Qualified = { readonly kind: "function"; readonly binding: Binding } | Performed;
+// The type `T.f(…)` names: at its own parameters to find an instance, and at fresh arguments once an operation is chosen,
+// So a type argument is inferred only for a call that performs one.
+const headType = (head: Head, lookup: Lookup, fresh: boolean): Type | undefined => {
+  if (typeof head === "string") { return builtinType(head, lookup.environment.inCore()); }
+  return { kind: "enum", definition: head, arguments: fresh ? [...lookup.inference.instantiate(head.typeParameters, lookup.loc).values()] : head.typeParameters };
+};
+// The operations `name` of visible caps with an instance for self, as UFCS's second layer finds them, whatever their first
+// Parameter: `i64.from(x)` is `<i64 as From>.from(x)`.
+const typeOperation = (name: string, self: Type, lookup: Lookup): Performed | undefined => {
+  const found = visibleCaps(lookup.environment).flatMap((capability): readonly Performed[] => {
+    const operation = capability.operations.find((candidate) => candidate.name === name);
+    return operation === undefined || capability.implicit || capability.typeParameters.at(0)?.name !== "Self" || !hasInstance(capability, self, lookup) ? [] : [{ kind: "operation", capability, operation, self }];
+  });
+  if (found.length > 1) { return fail(lookup.loc, `${typeName(self)}.${name} could be ${found.map((target) => describe(target)).join(" or ")}; call one of them qualified by its cap`); }
+  return found.at(0);
+};
+// The type a qualified call names and the module whose ext impls it sees, unless the type has a variant of the name.
+const qualifiedHead = ({ receiver, member }: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, environment: Scope): { readonly head: Head; readonly module: Scope } | undefined => {
   const module = receiver.kind === "dottedAccess" && receiver.receiver.kind === "identifier" ? environment.imported(receiver.receiver.name) : environment;
   const head: Head | undefined = enumOf(receiver, environment) ?? builtinType(pathName(receiver, environment) ?? "", environment.inCore())?.name;
   if (head === undefined || module === undefined || (typeof head !== "string" && head.variants.some((variant) => variant.name === member))) { return undefined; }
-  return typeMethod(head, member, environment)?.binding ?? extensionMethods(head, member, [module]).at(0)?.binding;
+  return { head, module };
+};
+// `Option.map`, `i64.from` and `util.Option.or_trap` name, in order, a fn of the type's own impl, a cap operation with
+// Self as the type, or an ext impl's fn of the module named, or of this module when none is. A variant of the same name
+// Is never shadowed, since a type impl fn may not share it.
+const qualifiedTarget = (source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, lookup: Lookup): Qualified | undefined => {
+  const { head, module } = qualifiedHead(source, lookup.environment) ?? {};
+  if (head === undefined || module === undefined) { return undefined; }
+  const own = typeMethod(head, source.member, lookup.environment)?.binding;
+  const self = own === undefined ? headType(head, lookup, false) : undefined;
+  const operation = self === undefined ? undefined : typeOperation(source.member, self, lookup);
+  if (operation !== undefined) { return source.kind === "dottedAccess" ? fail(source.loc, `operation ${operation.capability.name}.${source.member} is performed by calling it`) : { ...operation, self: headType(head, lookup, true) ?? operation.self }; }
+  const binding = own ?? extensionMethods(head, source.member, [module]).at(0)?.binding;
+  return binding === undefined ? undefined : { kind: "function", binding };
 };
 
-export { capabilityOf, enumOf, importedFunctions, operatorTarget, passReceiver, qualifiedFunction, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
+export { capabilityOf, enumOf, importedFunctions, operatorTarget, passReceiver, qualifiedTarget, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
 export type { Dotted };

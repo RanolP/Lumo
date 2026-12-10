@@ -40,12 +40,12 @@ const stringKey = (effect: EffectReference, capability: string): readonly string
   return effect.capability === capability && type?.kind === "name" && type.name === "String" ? [capabilityKey(new Map(), effect)] : [];
 };
 
-// The Widen keys main requires, each with its target type's maximum, and the Decimal keys with their type's range.
-const conversions = (effects: readonly EffectReference[], pointerWidth: PointerWidth): readonly [readonly (readonly [string, string])[], readonly (readonly [string, string, string])[]] => [
+// The IntCast keys main requires, each with its target type's range, and the Decimal keys with their type's range.
+const conversions = (effects: readonly EffectReference[], pointerWidth: PointerWidth): readonly [readonly (readonly [string, string, string])[], readonly (readonly [string, string, string])[]] => [
   effects.flatMap((effect) => {
     const target = effect.args?.[1];
     const range = target?.kind === "name" ? targetIntegerRange(target.name, pointerWidth) : undefined;
-    return effect.capability === "Widen" && range !== undefined ? [[capabilityKey(new Map(), effect), String(range[1])] as const] : [];
+    return effect.capability === "IntCast" && range !== undefined ? [[capabilityKey(new Map(), effect), String(range[0]), String(range[1])] as const] : [];
   }),
   effects.flatMap((effect) => integerKey(effect, "Decimal", pointerWidth)),
 ];
@@ -61,9 +61,9 @@ export const integerEntry = (program: TypedProgram, emitted: string, { entry, po
   const instances = main?.effects.flatMap((effect) => ([["IntAdd", "+"], ["IntSub", "-"], ["IntMul", "*"], ["IntDiv", "/"], ["IntRem", "%"]] as const).flatMap(([capability, operator]) => integerKey(effect, capability, pointerWidth).map(([key, minimum, maximum]) => [key, minimum, maximum, operator] as const))) ?? [];
   const compared = main?.effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]) ?? [];
   const texts = main?.effects.flatMap((effect) => stringKey(effect, "Text")) ?? [];
-  const [widened, decimals] = conversions(main?.effects ?? [], pointerWidth);
-  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", "Memory", ...texts, ...[...compared, ...widened, ...decimals, ...instances].map(([key]) => key)]);
+  const [casts, decimals] = conversions(main?.effects ?? [], pointerWidth);
+  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", "Memory", ...texts, ...[...compared, ...casts, ...decimals, ...instances].map(([key]) => key)]);
   if (main === undefined || !main.effects.some((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)))) { return ""; }
   const named = main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()");
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(widened)}, ${JSON.stringify(decimals)}, ${JSON.stringify(optionTags(program))}); const Memory = (${memoryRuntime.toString()})(); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, Memory }), ${[...named, "...args"].join(", ")}); };`;
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(optionTags(program))}); const Memory = (${memoryRuntime.toString()})(); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, Memory }), ${[...named, "...args"].join(", ")}); };`;
 };

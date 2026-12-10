@@ -1,0 +1,2 @@
+// The value of a computation that may fail, or its error, as Rust's Result.
+enum Result[T, E] { .ok(T), .err(E) }

@@ -3,10 +3,10 @@ import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { instantiate } from "#src/lipir/types.ts";
+import { integerCasts } from "#src/types/integers.ts";
 import { ownerFree } from "#src/target/c-text.ts";
-import { widenings } from "#src/types/integers.ts";
 
-// The C runtime's Widen, a C conversion, and its Decimal, whose itoa allocates the String as Text's concat does.
+// The C runtime's IntCast, C conversions, and its Decimal, whose itoa allocates the String as Text's concat does.
 
 const loc = { line: 1, column: 1 } as const;
 const named = (name: string): { readonly kind: "name"; readonly name: string; readonly args: readonly []; readonly loc: typeof loc } => ({ kind: "name", name, args: [], loc });
@@ -27,9 +27,31 @@ const slot = (program: Readonly<CProgram>, [capability, tag]: readonly [string, 
   return `.${info.slot} = ${staticClosure(program, code)}`;
 };
 
-const widenCapability = (program: Readonly<CProgram>, [source, target]: readonly [string, string]): readonly [string, string] => {
-  const body = `${nativeOf(program, source)} value; memcpy(&value, arg_0, sizeof value); ${nativeOf(program, target)} result = value; memcpy(output, &result, sizeof result);`;
-  return [capabilityKey(program.aliases, { capability: "Widen", args: [named(source), named(target)], loc }), cell(program, "Widen", [slot(program, ["Widen", "widen"], body)])];
+// Statements that write to output the Option[T] an operation of `capability` at `args` returns: none unless `valid`
+// Holds, otherwise some of `value`.
+const optionOutput = (program: Readonly<CProgram>, [capability, tag, args]: readonly [string, string, readonly string[]], { valid, value }: { readonly valid: string; readonly value: string }): string => {
+  const concrete = instantiate(operation(program, capability, tag).type.source, args.map((name) => ({ kind: "int", name })));
+  if (concrete?.kind !== "fn") { throw new Error(`internal error: ${capability}.${tag} is not a function`); }
+  const result = program.types.lower(concrete.result);
+  const some = result.fields.find((member) => member.tag?.endsWith("Option.some") === true);
+  const [tagField, valueField] = [some?.type.fields.at(0)?.name ?? "", some?.type.fields.at(1)?.name ?? ""];
+  return `${result.native} result = {0};
+  if (!(${valid})) { *(int *)&result = ${caseTag(program, result, "Option.none")}; }
+  else { result.${some?.name ?? ""}.${tagField} = ${caseTag(program, result, "Option.some")}; result.${some?.name ?? ""}.${valueField} = ${value}; }
+  memcpy(output, &result, sizeof result);`;
+};
+
+// Cast converts as C does, which GCC and Clang define as Rust's `as`: the value modulo the target's size. Try_cast keeps
+// The value when converting back gives it again with the same sign.
+const castCapability = (program: Readonly<CProgram>, [source, target]: readonly [string, string]): readonly [string, string] => {
+  const [from, to] = [nativeOf(program, source), nativeOf(program, target)];
+  const read = `${from} value; memcpy(&value, arg_0, sizeof value); ${to} cast = (${to})value;`;
+  const fits = `(${from})cast == value && (value < 0) == (cast < 0)`;
+  const slots = [
+    slot(program, ["IntCast", "cast"], `${read} memcpy(output, &cast, sizeof cast);`),
+    slot(program, ["IntCast", "try_cast"], `${read} ${optionOutput(program, ["IntCast", "try_cast", [source, target]], { valid: fits, value: "cast" })}`),
+  ];
+  return [capabilityKey(program.aliases, { capability: "IntCast", args: [named(source), named(target)], loc }), cell(program, "IntCast", slots)];
 };
 
 // Itoa writes the digits backwards into a buffer as wide as any 64-bit value's, then copies them into a new String in a
@@ -61,12 +83,6 @@ const itoa = (program: Readonly<CProgram>, name: string): string => {
 // Value beyond the type's range: a negative value may reach one past the maximum's magnitude. It consumes the String.
 const atoi = (program: Readonly<CProgram>, name: string): string => {
   const native = nativeOf(program, name);
-  const info = operation(program, "Decimal", "atoi");
-  const concrete = instantiate(info.type.source, [{ kind: "int", name }]);
-  if (concrete?.kind !== "fn") { throw new Error("internal error: Decimal.atoi is not a function"); }
-  const result = program.types.lower(concrete.result);
-  const some = result.fields.find((member) => member.tag?.endsWith("Option.some") === true);
-  const [tagField, valueField] = [some?.type.fields.at(0)?.name ?? "", some?.type.fields.at(1)?.name ?? ""];
   const minus = name.startsWith("i") ? " || bytes[0] == '-'" : "";
   return `LumoString *text = arg_0; const char *bytes = text->bytes; size_t length = text->length; size_t index = 0;
   int negative = length > 0 && bytes[0] == '-';
@@ -77,10 +93,7 @@ const atoi = (program: Readonly<CProgram>, name: string): string => {
     if (digit > 9 || magnitude > (limit - digit) / 10) { valid = 0; } else { magnitude = magnitude * 10 + digit; }
   }
   lumo_release(text);
-  ${result.native} result = {0};
-  if (!valid) { *(int *)&result = ${caseTag(program, result, "Option.none")}; }
-  else { result.${some?.name ?? ""}.${tagField} = ${caseTag(program, result, "Option.some")}; result.${some?.name ?? ""}.${valueField} = (${native})(negative ? (int64_t)(0 - magnitude) : (int64_t)magnitude); }
-  memcpy(output, &result, sizeof result);`;
+  ${optionOutput(program, ["Decimal", "atoi", [name]], { valid: "valid", value: `(${native})(negative ? (int64_t)(0 - magnitude) : (int64_t)magnitude)` })}`;
 };
 
 const decimalCapability = (program: Readonly<CProgram>, name: string): readonly [string, string] => [
@@ -89,6 +102,6 @@ const decimalCapability = (program: Readonly<CProgram>, name: string): readonly 
 ];
 
 export const conversionCapabilities = (program: Readonly<CProgram>, integers: readonly string[]): readonly (readonly [string, string])[] => [
-  ...hasCap(program, "Widen") ? widenings.map((pair) => widenCapability(program, pair)) : [],
+  ...hasCap(program, "IntCast") ? integerCasts.map((pair) => castCapability(program, pair)) : [],
   ...hasCap(program, "Decimal") ? integers.map((name) => decimalCapability(program, name)) : [],
 ];

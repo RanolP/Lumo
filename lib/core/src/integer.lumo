@@ -26,9 +26,11 @@ cap IntDiv[R, O] { fn trapping_div{Trap}(left: Self, right: R): O }
 #[builtins.implicit]
 cap IntRem[R, O] { fn trapping_rem{Trap}(left: Self, right: R): O }
 
-// Widens an integer to a type that holds all of its values; core's integer From impls perform it.
+// Converts an integer to another integer type. cast is Rust's integer `as`: it truncates or extends the value's two's
+// Complement bits to T's width, and core's From impls perform it only where every value fits. try_cast gives none for a
+// Value outside T's range; core's TryFrom impls perform it.
 #[builtins.implicit]
-cap Widen[T] { fn widen(value: Self): T }
+cap IntCast[T] { fn cast(value: Self): T, fn try_cast(value: Self): Option[T] }
 
 // Decimal text of an integer type, a stopgap until formatting and parsing caps exist (pre-1.0): itoa writes the value in
 // Decimal, and atoi reads an optional sign and decimal digits as core's parse describes, giving none for anything else.
