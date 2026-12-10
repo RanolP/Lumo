@@ -109,7 +109,7 @@
   manifest가 없으면 package 이름은 매개변수로 넘긴 이름이다. 파일을 여러 개 읽으면 이어 붙여(cat) 모듈 하나로 읽는다.
   미정: 다른 모듈이 내보낸 bundle의 이름을 범위에 풀어 놓는 문법.
 
-/ core: 표준 라이브러리는 Rust처럼 `core`와 `std` 두 층이다. `core`는 OS 없이 runtime만으로 되는 것을 담고, `std`는 그 위에 IO 같은 것을 얹는다. 지금은 `core`만 있다.
+/ core: 표준 라이브러리는 Rust처럼 `core`와 `std` 두 층이다. `core`는 OS 없이 runtime만으로 되는 것을 담고, `std`는 그 위에 IO 같은 것을 얹는다. `std`도 toolchain과 함께 배포되고, 프로그램은 `import`한 `std`의 모듈만 링크한다.
 
   `core`는 toolchain과 함께 배포되는 모듈이다. package 이름 `core`는 쓸 수 없다. 모든 프로그램은 `core`를 링크하며, 프로그램이 닿지 않는 `core`의 선언은 LTIR에 남지 않는다.
 
@@ -121,6 +121,8 @@
 
   `core.io`는 스트림을 값으로 다룬다. `Read`와 `Write`는 Rust처럼 스트림을 `Self`로 받고, Zig처럼 부르는 쪽이 가진 `Bytes`를 채우거나 비울 때만 부른다. OS 구현은 `std`와 플랫폼이 준다:
   #raw("cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled }"), #raw("cap Write { fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained, fn flush(mut self: Self): Option[WriteError] }"). 결과는 #raw("enum Filled { .more, .eof, .failed(ReadError) }")와 #raw("enum Drained { .wrote(usize), .failed(WriteError) }")이고, 오류는 연산마다 닫힌 enum이며 `.os(i32)`가 플랫폼의 오류 코드를 담는다. `fill`은 `into`를 늘리며 할당하므로 `fn!`다(cap 선언 항목): 그 절은 `AllocError`를 그대로 쓴다.
+
+  `std.fs`는 파일을 `core.io`의 스트림으로 준다. 파일 연산은 `Self`가 없는 cap `Fs`이고, 플랫폼이 구현한다: `main`이 요구하면 runtime이 진입점에 넣는다. #raw("fs.open(path)")와 #raw("fs.create(path)")는 #raw("enum Opened { .file(File), .failed(OpenError) }")를 돌려준다. `File`의 구현은 #raw("impl{Fs} File: io.Read")와 #raw("impl{Fs} File: io.Write")다(impl의 effect 항목). 그래서 `File`을 읽거나 쓰는 함수는 `{fs.Fs}`를 적는다. `File`은 drop해도 닫히지 않는다: #raw("fs.close(file)")로 닫는다.
 
   `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }")를 선언한다.
 
@@ -336,9 +338,11 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   impl: cap instance 하나를 구현한다. 최상위에만 쓴다. 헤더에 `: Cap`이 없는 impl은 타입 impl이다(호출 절). 이름 없는 impl #raw("impl[T: PartialEq] Option[T]: PartialEq { fn eq(left: Option[T], right: Option[T]): Bool = … }")은 그 instance(`PartialEq[Option[T]]`)의 기본 구현이다. 이름 있는 impl #raw("impl descending[T: PartialOrd]() = T: PartialOrd { … }")은 이름으로만 고른다. `X: Cap[A, …]`는 bound처럼 instance `Cap[X, A, …]`이다.
 
-  impl은 cap의 operation마다 fn을 하나씩 적는다. fn의 매개변수와 결과는 instance의 타입 인자를 넣은 operation의 것과 같아야 한다. fn은 타입 매개변수와 effect를 적지 않는다. impl의 bound가 모든 fn의 요구다. 재귀는 보통 fn에 두고 impl의 fn이 그것을 부른다. impl은 cap의 연관 타입마다 #raw("type Output = i64;")를 한 번씩 적는다: #raw("impl i64: Add[i64] { type Output = i64; fn add(left: i64, right: i64): i64 = … }"). 빠지거나, cap에 없거나, 두 번 적으면 오류다.
+  impl은 cap의 operation마다 fn을 하나씩 적는다. fn의 매개변수와 결과는 instance의 타입 인자를 넣은 operation의 것과 같아야 한다. fn은 타입 매개변수와 effect를 적지 않는다. impl의 bound와 effect가 impl의 요구이고, 모든 fn의 요구다. 재귀는 보통 fn에 두고 impl의 fn이 그것을 부른다. impl은 cap의 연관 타입마다 #raw("type Output = i64;")를 한 번씩 적는다: #raw("impl i64: Add[i64] { type Output = i64; fn add(left: i64, right: i64): i64 = … }"). 빠지거나, cap에 없거나, 두 번 적으면 오류다.
 
-  impl 헤더: #raw("impl name? [TyParams]? (name(params) =)? Ty: Cap[A, …] { … }"). 이름 있는 impl은 이름 없는 impl의 헤더 앞에 `name[TyParams](params) =`를 붙인 꼴이다: #raw("impl descending[T: PartialOrd]() = T: PartialOrd { … }"). 값 매개변수가 없어도 `()`를 적는다. 이름(과 타입 매개변수) 뒤에 `(`가 오면 이름 있는 impl이다. 미정: 값 매개변수의 의미. 지금은 `()`만 받는다.
+  impl 헤더: #raw("impl name? [TyParams]? {Effects}? (name(params) =)? Ty: Cap[A, …] { … }"). 이름 있는 impl은 이름 없는 impl의 헤더 앞에 `name[TyParams]{Effects}(params) =`를 붙인 꼴이다: #raw("impl descending[T: PartialOrd]() = T: PartialOrd { … }"). 순서는 fn 선언과 같다. 값 매개변수가 없어도 `()`를 적는다. 이름(과 타입 매개변수, effect) 뒤에 `(`가 오면 이름 있는 impl이다. 미정: 값 매개변수의 의미. 지금은 `()`만 받는다.
+
+  impl의 effect: impl은 fn처럼 타입 매개변수 뒤에 `{Effects}`로 cap을 요구할 수 있다: #raw("impl{fs.Fs} File: io.Read { fn! fill(…): io.Filled = … }"). bound가 `Self`를 가진 cap에 타입 매개변수를 넣은 instance라면, effect는 타입 매개변수와 무관한 cap도 적는다. 그래서 OS 자원 같은 값의 impl은 operation이 요구하지 않는 cap을 쓸 수 있다. 규칙은 fn의 effect와 같다: implicit cap은 적지 않는다. 타입 impl과 ext impl은 effect를 적지 않는다: 그 fn은 자기 effect를 적는다.
 
   `Self`가 없는 cap은 이름 있는 impl로만 구현하고, `=` 뒤에 `Ty:` 없이 cap을 바로 적는다: #raw("impl quiet() = Clock { … }"). `=` 뒤의 타입 다음에 `:`가 오면 그 타입이 `Self`이고, 오지 않으면 그 타입이 cap이다. `Self`가 없는 cap의 이름 없는 impl은 없다: 그런 cap의 기본 구현은 runtime과 build가 진입점에 넣는다(외부 구현 항목).
 
@@ -346,9 +350,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   abort: 절 본문의 식 `abort v`는 그 impl을 고른 `with`의 범위 전체를 `v`로 끝낸다. `v`의 타입은 `R`이고 `abort v`의 타입은 `!`다. `abort`는 abort하는 impl의 `fn!` operation 절에서만 쓸 수 있다(cap 선언 항목). 절 본문 안의 클로저도 abort할 수 있지만 그 절 밖으로 나갈 수 없다(LTIR `:306`). abort하면 범위 안에 남은 값은 drop된다.
 
-  lowering은 impl의 fn마다 최상위 함수를 둔다: #raw("fn _I1_eq[T] {PartialEq[T]} (…)"). impl의 타입 매개변수가 함수의 타입 매개변수이고, impl의 bound와 fn이 쓰는 implicit cap이 함수의 요구다. handler는 impl을 쓰는 자리마다 만든다(아래 구현 찾기). 그 절은 이 함수를 부르고 abort하지 않는다.
+  lowering은 impl의 fn마다 최상위 함수를 둔다: #raw("fn _I1_eq[T] {PartialEq[T]} (…)"). impl의 타입 매개변수가 함수의 타입 매개변수이고, impl의 요구와 fn이 쓰는 implicit cap이 함수의 요구다. handler는 impl을 쓰는 자리마다 만든다(아래 구현 찾기). 그 절은 이 함수를 부르고 abort하지 않는다.
 
-  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 bound도 같은 방법으로 채운다. 보이는 impl은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. 이름 있는 impl은 후보가 아니다. 후보가 없거나 둘이면 오류이고, 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다.
+  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 요구도 같은 방법으로 채운다. 그래서 `File`을 `R: io.Read`로 받는 함수를 부르는 자리는 `fs.Fs`를 가져야 한다. 보이는 impl은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. 이름 있는 impl은 후보가 아니다. 후보가 없거나 둘이면 오류이고, 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다.
 
   lowering은 찾은 impl의 handler 식을 그 호출을 감싼 `with`에 바로 쓴다: #raw("with { {impl0: PartialEq[Bool]} = handler[Bool] { PartialEq[Bool] { `eq`: fn (…) := _I0_eq(…) } }, {impl1: PartialEq[Option[Bool]]} = handler[Bool] { PartialEq[Option[Bool]] { `eq`: fn {impl0: PartialEq[Bool]} (…) := _I1_eq[Bool]{PartialEq[Bool]: impl0}(…) } } } in same[Option[Bool]]{PartialEq[Option[Bool]]: impl1}(…)"). 절은 fn이 쓰는 요구를 캡처하지 않고 자기 요구로 받으므로, `with`가 evidence로 넘긴다. 그래서 handler는 아무것도 캡처하지 않고 타겟은 그것을 정적으로 둘 수 있다. handler의 결과 타입은 호출의 결과 타입이다. 절은 abort하지 않으므로 이 `with`는 호출의 결과를 그대로 돌려준다.
 
@@ -360,7 +364,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   abort하는 impl(`abort R`이 있는 impl, 그리고 `abort`를 쓰는 inline impl)을 고른 범위에서 만든 클로저는 impl을 다시 만들지 않고 그 `with`의 capability를 캡처한다. abort 경계가 그 `with`이기 때문이다. 그래서 그런 클로저는 `with` 범위 밖으로 나갈 수 없다.
 
-  범위 안의 호출이 그 instance를 요구하면 구현 찾기는 둘러싼 함수의 bound와 이름 없는 impl보다 이 `with`를 먼저 본다. 같은 instance를 고른 `with`가 여럿 닿으면 `let`처럼 나중 것이 앞의 것을 가린다. `with`는 적은 instance 하나만 바꾸고, 그 상위 instance는 따로 찾는다. 고른 impl의 bound는 `with`를 쓴 자리에서 구현 찾기로 채운다. 블록 밖으로는 고른 impl이 닿지 않는다. 범위 안에서 만든 값은 그 instance를 기억하지 않는다(given 항목의 미정과 같다). 범위 안에서 만든 클로저의 본문도 그 선택을 쓴다: 클로저는 다른 변수처럼 고른 impl과 둘러싼 함수의 bound를 캡처한다. 클로저가 캡처하는 것은 `with`의 handler가 아니라 고른 impl이다. 클로저 본문이 그 impl의 handler를 다시 만들고, 그 bound는 `with`를 쓴 자리에서처럼 그 `with` 밖의 `with`와 둘러싼 함수의 bound로 채운다. 그래서 클로저는 `with` 블록 밖으로 나가도 같은 impl을 쓴다: #raw("fn down(): box fn (i64, i64) -> Bool = { with PartialOrd[i64] = descending(); fn (x: i64, y: i64): Bool = x < y }").
+  범위 안의 호출이 그 instance를 요구하면 구현 찾기는 둘러싼 함수의 bound와 이름 없는 impl보다 이 `with`를 먼저 본다. 같은 instance를 고른 `with`가 여럿 닿으면 `let`처럼 나중 것이 앞의 것을 가린다. `with`는 적은 instance 하나만 바꾸고, 그 상위 instance는 따로 찾는다. 고른 impl의 요구는 `with`를 쓴 자리에서 구현 찾기로 채운다. 블록 밖으로는 고른 impl이 닿지 않는다. 범위 안에서 만든 값은 그 instance를 기억하지 않는다(given 항목의 미정과 같다). 범위 안에서 만든 클로저의 본문도 그 선택을 쓴다: 클로저는 다른 변수처럼 고른 impl과 둘러싼 함수의 bound를 캡처한다. 클로저가 캡처하는 것은 `with`의 handler가 아니라 고른 impl이다. 클로저 본문이 그 impl의 handler를 다시 만들고, 그 bound는 `with`를 쓴 자리에서처럼 그 `with` 밖의 `with`와 둘러싼 함수의 bound로 채운다. 그래서 클로저는 `with` 블록 밖으로 나가도 같은 impl을 쓴다: #raw("fn down(): box fn (i64, i64) -> Bool = { with PartialOrd[i64] = descending(); fn (x: i64, y: i64): Bool = x < y }").
 
   호출과 `with`가 impl로 요구를 채우려고 만든 handler는 그 호출과 블록 안에서만 산다. 그래서 그 결과가 handler를 붙잡으면 오류다. 예: bound를 캡처한 클로저를 돌려주는 #raw("fn less[T: PartialOrd](): box fn (T, T) -> Bool")를 `call(less())`처럼 부르면, 이름 없는 impl이 그 호출에만 `PartialOrd[i64]`를 채우므로 오류다. 결과를 쓰는 곳까지 `with`로 감싸면 된다: #raw("{ with PartialOrd[i64] = descending(); call(less()) }"). 미정: impl의 handler를 호출보다 넓은 범위에 두어 이런 값을 받는 것.
 
