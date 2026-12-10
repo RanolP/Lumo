@@ -20,7 +20,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 / dup/drop: LTIR의 `dup`, `drop`은 문장으로 남는다. 참조 계수를 세지 않는 타겟(JS)에서는 아무 일도 하지 않는다.
 
-  미정: `dup`/`drop`을 LTIR에서처럼 정확히 옮길지, LIPIR에서 다시 계산할지(Lean의 λRC처럼 투영 뒤에 넣기).
+  `dup`/`drop`은 LTIR에서 정확히 옮긴다. 재사용은 그 위에서 `drop`과 `unroll`을 token을 남기는 꼴로 바꾼다.
 
 == 값과 타입
 
@@ -87,7 +87,9 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
   미정: 구멍의 문법과 타입, 누산기로 옮길 수 있는 연산을 정하는 방법.
 
-/ 재사용: Perceus의 재사용 분석을 C 백엔드에서 LIPIR로 옮긴다. `let t = drop_reuse x`는 `x`가 유일하면 그 셀을 token으로 남기고, `new Cons(…) reusing t`는 token이 있으면 그 셀에 쓴다. token의 크기가 맞는지는 LIPIR이 타입으로 안다. GC 타겟은 token을 무시해도 된다.
+/ 재사용: Perceus의 재사용 분석을 C 백엔드에서 LIPIR로 옮긴다. `let t = drop_reuse x`는 `x`가 유일하면 그 셀을 token으로 남기고, `let v = unroll x reuse t`는 셀을 풀어 내용을 `v`에 담으면서 같은 일을 한다. `new Cons(…) reusing t`는 token이 있으면 그 셀에 쓴다. GC 타겟은 token을 무시해도 된다.
+
+  token은 셀을 놓은 문장 뒤, 같은 경로에서 처음 만드는 같은 모양의 셀이 가져간다. 모양은 셀이 담을 수 있는 variant마다 tag인지, 필드 몇 개의 레코드인지다. 모양이 같아도 크기는 필드의 타입에 따라 다를 수 있으므로, 크기를 비교해 token을 쓸지는 타겟이 정한다. `switch`는 case마다 따로 가져가고, `catch`는 본문만 가져간다. 루프 본문은 여러 번 돌 수 있으므로 바깥의 token을 가져가지 않는다. 가져간 곳이 없는 token은 만들지 않는다.
 
 / 인라이닝·specialization: LTIR에서 할 수 있는 만큼 LTIR → LTIR 변환으로 한다. LIPIR에서는 투영한 뒤에야 보이는 기회만 다룬다: evidence 레코드의 슬롯이 정적으로 정해진 `call_ref`를 직접 호출로 바꾸기, 환경이 빈 클로저를 정적 함수로 바꾸기.
 
