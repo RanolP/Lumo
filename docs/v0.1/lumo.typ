@@ -128,7 +128,7 @@
 
   `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering] }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 operation 없는 cap과 상위 cap이 생기면 넣는다. 분기는 `match`로 한다: #raw("match b { Bool.true => …, Bool.false => … }").
 
-  비교 연산자: `a == b`, `a != b`, `a < b`, `a <= b`, `a > b`, `a >= b`는 `core`의 함수 `eq`, `ne`, `lt`, `le`, `gt`, `ge`를 부른다(Rust의 `PartialEq`, `PartialOrd` 메서드 이름). `eq`와 `ne`는 `PartialEq`를, 나머지는 `PartialOrd`의 `partial_cmp`를 쓰고, `partial_cmp`가 `.none`이면 거짓이다. 비교는 `+`보다 나중에 계산하고 이어 쓸 수 없다: `a < b < c`는 오류다.
+  비교 연산자: `a == b`, `a != b`, `a < b`, `a <= b`, `a > b`, `a >= b`는 `core`의 함수 `eq`, `ne`, `lt`, `le`, `gt`, `ge`를 부른다(Rust의 `PartialEq`, `PartialOrd` 메서드 이름). `eq`와 `ne`는 `PartialEq`를, 나머지는 `PartialOrd`의 `partial_cmp`를 쓰고, `partial_cmp`가 `.none`이면 거짓이다. 비교는 산술 연산자보다 나중에 계산하고 이어 쓸 수 없다: `a < b < c`는 오류다.
 
   `core`는 정수 타입마다, 그리고 `Bool`, `Ordering`, `Option[T]`에 `PartialEq`와 `PartialOrd`를 구현한다. 정수는 `Compare`로 비교한다. `Bool`과 `Ordering`은 선언 순서로(`false < true`, `less < equal < greater`), `Option`은 `none`이 모든 `some`보다 작다.
 
@@ -248,7 +248,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 정수 타입 사이에는 암묵 변환이 없다: `u8` 값은 `u16` 자리에 들어가지 않는다. 변환은 함수로 적는다.
 
-/ overflow: 산술 연산자는 `+`와 `-`를 둔다. `+`는 `trapping_add`, `-`는 `trapping_sub`이며, overflow를 만나면 build profile과 상관없이 trap한다. 부호 없는 정수에서 `1u8 - 2u8`도 overflow다. 둘은 우선순위가 같고 왼쪽부터 묶는다: `a - b + c`는 `(a - b) + c`다. 단항 `-`는 없다.
+/ overflow: 산술 연산자는 `+`, `-`, `*`, `/`, `%`를 둔다. 각각 `trapping_add`, `trapping_sub`, `trapping_mul`, `trapping_div`, `trapping_rem`이며, overflow를 만나면 build profile과 상관없이 trap한다. 부호 없는 정수에서 `1u8 - 2u8`도 overflow다. `/`와 `%`는 Rust처럼 0 쪽으로 버린다: `-7 / 2`는 `-3`, `-7 % 2`는 `-1`이고, `%`의 부호는 왼쪽 피연산자를 따른다. `/`와 `%`는 오른쪽이 0이면 trap하고, 부호 있는 정수의 최솟값을 `-1`로 나누면 몫이 overflow하므로 `MIN / -1`과 `MIN % -1` 모두 trap한다(Rust와 같다). `*`, `/`, `%`는 `+`, `-`보다 먼저 묶는다. 같은 우선순위끼리는 왼쪽부터 묶는다: `a - b + c`는 `(a - b) + c`, `a / b * c`는 `(a / b) * c`다. 단항 `-`는 없다.
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 
@@ -266,13 +266,13 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   `box` fn 타입은 예외다. `box`에 든 fn은 쓰는 RuntimeCapabilities를 만들 때 캡처한다. 그래서 LMIR thunk 타입의 effect 집합에는 RuntimeCapabilities가 들지 않는다. 캡처한 RuntimeCapabilities는 그 fn을 만드는 함수의 required set에 든다.
 
-  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `Add[T, T, T]`, `Sub[T, T, T]`와 `Compare[T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
+  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `Add[T, T, T]`, `Sub[T, T, T]`, `Mul[T, T, T]`, `Div[T, T, T]`, `Rem[T, T, T]`와 `Compare[T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
-  네 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 네 cap의 선언은 #raw("cap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }"), #raw("cap Sub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }"), #raw("cap Compare[Self] { `compare`: fn (Self, Self) -> return Ordering }"), #raw("cap Trap { `trap`: fn () -> return ! }")이다. `Ordering`은 core의 `Ordering`이 LTIR에서 갖는 이름이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
+  일곱 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 일곱 cap의 선언은 #raw("cap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }"), #raw("cap Sub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }"), `Mul`, `Div`, `Rem`(각각 `trapping_mul`, `trapping_div`, `trapping_rem`, 꼴은 `Sub`와 같다), #raw("cap Compare[Self] { `compare`: fn (Self, Self) -> return Ordering }"), #raw("cap Trap { `trap`: fn () -> return ! }")이다. `Ordering`은 core의 `Ordering`이 LTIR에서 갖는 이름이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
 
-  미정: `Add`, `Sub` 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
+  미정: 산술 연산자의 cap 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
 
 == 함수
 
