@@ -53,6 +53,15 @@ fn main{Console}() = {
 `);
 });
 
+// The parameter takes a capture variable, but each round passes on a Stack that also holds cells from grow's Alloc.
+await test("a self call that passes a mut parameter holding more cells than it took loops", { skip: skipC }, async () => {
+  await both("widened", `enum Stack { .empty, .push(usize, Stack) }
+fn grow(mut s: Stack, n: usize) = match n == 0 { Bool.true => (), Bool.false => { s = Stack.push(n, s); grow(mut s, n - 1) } }
+fn depth(s: Stack, d: usize): usize = match s { Stack.empty => d, Stack.push(_, rest) => depth(rest, d + 1) }
+fn main{Console}() = { let s = Stack.empty; grow(mut s, 1000000); say(depth(s, 0) == 1000000) }
+`);
+});
+
 await test("a self call under a constructor fills the cell's hole in a loop", { skip: skipC }, async () => {
   await both("context", `enum List[T] { .nil, .cons(T, List[T]) }
 fn map[T, U](xs: List[T], f: box fn (T) -> U): List[U] = match xs { List.nil => List.nil, List.cons(x, rest) => List.cons(f(x), map(rest, f)) }
