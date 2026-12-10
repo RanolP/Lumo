@@ -50,7 +50,9 @@ const elaborateClause = (entry: BundleEntry, scene: ClauseScene, checker: Checke
   const site = abortSite(scene.site, aborts, name);
   const value = checker.comput(entry.value, site);
   const { clause, operation } = clauseTypes(entry, { written: value.term.type, operation: expected, aliases });
-  requireNonAborting(clause.effects, { aborts, name, captured: handlerCaptures(entry.value, site.context), held: handlerHeld(entry.value, site.context), context: site.context, environment: checker.environment, loc: entry.loc });
+  // The caps the operation declares are the performer's, so the clause may abort through them to the performer's with.
+  const declared = operation.effects.map((effect) => effect.capability);
+  requireNonAborting(clause.effects.filter((effect) => !declared.includes(effect.capability)), { aborts, name, declared, captured: handlerCaptures(entry.value, site.context), held: handlerHeld(entry.value, site.context), context: site.context, environment: checker.environment, loc: entry.loc });
   return { term: { part: { ...entry, value: value.term, clauseEvidence: clauseEvidence(value.term, entry.tag, { instance: scene.instance, environment: checker.environment }) }, required: requiredBeyondOperation(clause, operation, { aliases }) }, demand: value.demand };
 };
 

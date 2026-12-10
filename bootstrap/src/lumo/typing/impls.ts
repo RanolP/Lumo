@@ -75,8 +75,8 @@ const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<Met
   const name = hiddenName(context.index, method.name);
   uniqueName(context.names, { name, loc: method.loc }, "top-level name");
   const environment = context.child(context.environment);
-  const resolved = context.scope.resolveSignature(method, environment);
-  const signature: FunctionType = { ...resolved, typeParameters: context.typeParameters, effects: context.requirements };
+  // The operation's own effects, at the instance's arguments, are the method's too: the performer meets them.
+  const signature: FunctionType = { ...context.scope.resolveSignature(method, environment), typeParameters: context.typeParameters, effects: [...context.requirements, ...expectedSignature(context.instance, method.name)?.effects.slice(1) ?? []] };
   checkSignature(method, signature, context.instance);
   const binding = { kind: "function", name: context.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc } as const;
   return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...methodAbort(method, context) };
@@ -124,6 +124,12 @@ const implBounds = (source: Readonly<Pick<ImplSource, "typeParameters" | "loc"> 
   return { typeParameters: [...declared, ...hidden], requirements };
 };
 
+// The type whose type impl holds a named impl, by its enum or built-in name.
+const ownerOf = (source: Readonly<ImplSource>, scope: Scope, environment: Scope): Pick<ImplDefinition, "owner"> => {
+  const owned = source.owner === undefined ? undefined : scope.resolveType(source.owner, environment);
+  if (owned?.kind === "enum") { return { owner: owned.definition }; }
+  return owned?.kind === "integer" || owned?.kind === "primitive" ? { owner: owned.name } : {};
+};
 // `impl[T: PartialEq] Option[T]: PartialEq { … }`: the bounds become requirements of every method.
 const implHeader = (source: Readonly<ImplSource>, index: number, context: Readonly<ImplScope>): ImplHeader => {
   const { scope } = context;
@@ -135,7 +141,7 @@ const implHeader = (source: Readonly<ImplSource>, index: number, context: Readon
   const abort = source.abort === undefined ? undefined : scope.resolveType(source.abort, environment);
   const methods = source.methods.map((method) => methodHeader(method, { ...context, environment, index, instance, typeParameters, requirements, abort, implName: source.name }));
   const bindings = methods.map((method) => ({ operation: method.source.name.slice(name.length + 1), binding: method.binding }));
-  return { definition: { name: source.name, global: scope.options.naming?.global(name) ?? name, loc: source.loc, typeParameters, requirements, instance, methods: bindings, ...abort === undefined ? {} : { abort } }, methods };
+  return { definition: { name: source.name, global: scope.options.naming?.global(name) ?? name, loc: source.loc, typeParameters, requirements, instance, methods: bindings, ...abort === undefined ? {} : { abort }, ...ownerOf(source, scope, environment) }, methods };
 };
 
 // An impl written in a with checks its fns as an impl declaration does, against the instance the with writes.

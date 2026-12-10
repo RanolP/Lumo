@@ -5,14 +5,18 @@ import { functionEffects, importedEffects } from "#src/lumo/lowering/integers.ts
 import { BodyLowering } from "#src/lumo/lowering/declarations.ts";
 import { CaptureAnalysis } from "#src/lumo/lowering/captures.ts";
 import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
+import type { FunctionType } from "#src/lumo/typing/types.ts";
 import { fail } from "#src/diagnostic.ts";
 import { threadModule } from "#src/lumo/lowering/threading.ts";
 
 // The fn of an impl for an operation that is not fn! returns, so it reaches no cap with an fn! operation, such as the
-// AllocError every allocation requires, unless a with in it meets that cap.
-const requireReturningClause = (fn: { readonly loc: Loc; readonly aborts: boolean; readonly effects: readonly EffectReference[] }, operation: { readonly name: string; readonly aborts: boolean } | undefined, aborting: Readonly<ReadonlySet<string>>): void => {
+// AllocError every allocation requires, unless a with in it meets that cap, or the operation declares that cap, as
+// TryFrom.try_from declares Raise: the performer meets it, and the abort goes to that performer's with.
+const requireReturningClause = (fn: { readonly loc: Loc; readonly aborts: boolean; readonly effects: readonly EffectReference[] }, operation: { readonly name: string; readonly aborts: boolean; readonly signature: FunctionType } | undefined, aborting: Readonly<ReadonlySet<string>>): void => {
   if (operation === undefined || operation.aborts || !fn.aborts) { return; }
-  const caps = fn.effects.filter((effect) => aborting.has(effect.capability)).map((effect) => effect.capability);
+  const declared = new Set(operation.signature.effects.slice(1).flatMap((effect) => effect.kind === "capability" ? [effect.definition.global ?? effect.definition.name] : []));
+  const caps = fn.effects.filter((effect) => aborting.has(effect.capability) && !declared.has(effect.capability)).map((effect) => effect.capability);
+  if (caps.length === 0) { return; }
   const hint = caps.includes("AllocError") ? "; a with in it meets AllocError without aborting: with AllocError = core.trap_on_oom();" : "";
   fail(fn.loc, `fn ${operation.name} may abort through {${caps.join(", ")}}, but operation ${operation.name} is not fn!${hint}`);
 };

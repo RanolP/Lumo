@@ -41,7 +41,9 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
     captureVariables: types.captureVariables,
     erased: types.erased,
     joins: new Map(),
-    abortTargets: context.allowFunctionAbort ? new Map([...context.abortTargets, ...received.flatMap(([, type]: Readonly<(typeof received)[number]>) => capturesOf(context.aliases, type).map((scope): [string, number] => [scope, context.boundaries.length - 1]))]) : context.abortTargets,
+    // A clause's own caps are the ones its operation declares, which the performer passes: aborting through them leaves
+    // The clause for the performer's with, past the clause's boundary.
+    abortTargets: context.allowFunctionAbort ? new Map([...context.abortTargets, ...received.flatMap(([, type]: Readonly<(typeof received)[number]>) => capturesOf(context.aliases, type).map((scope): [string, number] => [scope, context.boundaries.length - 1])), ...[...own.keys()].map((name): [string, number] => [name, context.boundaries.length])]) : context.abortTargets,
     aborts: context.aborts,
     allowFunctionAbort: false,
     boundaries: context.allowFunctionAbort ? context.boundaries : [...context.boundaries, { marked: expression.aborts, name: "lambda", clause: false }],

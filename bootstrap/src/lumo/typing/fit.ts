@@ -1,6 +1,6 @@
 import type { CapabilityType, ImplDefinition, Type, TypeInference, TypeParameter } from "#src/lumo/typing/types.ts";
+import { parametersIn, substitute } from "#src/lumo/typing/types.ts";
 import { inputs } from "#src/lumo/typing/associated.ts";
-import { parametersIn } from "#src/lumo/typing/types.ts";
 
 type Inference = Readonly<InstanceType<typeof TypeInference>>;
 // An unfixed part of the required instance and the type a candidate gives it.
@@ -10,6 +10,7 @@ interface Context {
   readonly free: Readonly<Set<TypeParameter>>;
   readonly inference: Inference;
   readonly fix: (variable: Type, type: Type) => void;
+  readonly bind?: (parameter: TypeParameter, type: Type) => void;
 }
 
 // An unfixed part fits any type it may become, and the candidate fixes it when that type is the candidate's own.
@@ -31,16 +32,30 @@ const pairedParts = (pattern: Type, target: Type): Fixes | undefined => {
 const fit = (pattern: Type, target: Type, context: Readonly<Context>): boolean => {
   const { inference } = context;
   const resolved = inference.resolve(target);
-  if (pattern.kind === "parameter" && context.free.has(pattern)) { return true; }
+  if (pattern.kind === "parameter" && context.free.has(pattern)) {
+    if (inference.settled(resolved)) { context.bind?.(pattern, resolved); }
+    return true;
+  }
   if (resolved.kind === "parameter" && !inference.settled(resolved)) { return fitVariable(pattern, resolved, context); }
   const parts = pairedParts(pattern, resolved);
   return parts === undefined ? inference.equal(pattern, resolved) : parts.every(([part, other]) => fit(part, other, context));
 };
 
-const fitted = (candidate: CapabilityType, wanted: CapabilityType, { free, inference }: Readonly<Omit<Context, "fix">>): readonly Fixes[] => {
-  const fixes: (readonly [Type, Type])[] = [];
+// The first pass only binds the candidate's parameters; the second fixes.
+const ignore = (): void => {
+  // Nothing to fix yet.
+};
+// A candidate's own parameter that one argument fixes holds in its others too: `Result[T, E]: Capturable[T]` meeting
+// Capturable[Result[?, ?], i8] fixes the Result's T to i8. So the parameters known arguments bind are put in first.
+const fitted = (candidate: CapabilityType, wanted: CapabilityType, { free, inference }: Readonly<Omit<Context, "fix" | "bind">>): readonly Fixes[] => {
   const targets = inputs(wanted);
-  const fits = candidate.definition === wanted.definition && inputs(candidate).every((argument, index) => fit(argument, targets[index], { free, inference, fix: (variable, type) => { fixes.push([variable, type]); } }));
+  const bound = new Map<TypeParameter, Type>();
+  const bind = (parameter: TypeParameter, type: Type): void => { if (!bound.has(parameter)) { bound.set(parameter, type); } };
+  if (candidate.definition !== wanted.definition || !inputs(candidate).every((argument, index) => fit(argument, targets[index], { free, inference, fix: ignore, bind }))) { return []; }
+  const pattern = bound.size === 0 ? candidate : substitute(candidate, bound);
+  const rest = new Set([...free].filter((parameter) => !bound.has(parameter)));
+  const fixes: (readonly [Type, Type])[] = [];
+  const fits = pattern.kind === "capability" && inputs(pattern).every((argument, index) => fit(argument, targets[index], { free: rest, inference, fix: (variable, type) => { fixes.push([variable, type]); } }));
   return fits ? [fixes] : [];
 };
 

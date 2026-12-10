@@ -110,11 +110,22 @@ export const DeclarationParser = class {
   }
   // `impl[T] Option[T] { fn … , … }`: a type impl's fns, separated by `,`, and no associated types.
   private typeImpl(header: Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc">, extension: boolean): Declaration {
-    const { items: methods, associated } = this.impls.members(() => this.method());
+    const { items, associated } = this.impls.members((): MethodDeclaration | ImplDeclaration => this.cursor.at("impl") ? this.heldImpl(header, extension) : this.method());
     if (associated.length > 0) { return this.cursor.fail("only a cap impl gives associated types"); }
+    const methods = items.filter((item): item is MethodDeclaration => !("kind" in item));
     const marked = methods.find((method) => method.aborts);
     if (marked !== undefined) { throw new LumoSyntaxError(marked.loc, "only a cap's operations and the impl fns that implement them are written fn!"); }
-    return { kind: "typeImplDeclaration", name: undefined, extension, ...header, methods };
+    return { kind: "typeImplDeclaration", name: undefined, extension, ...header, methods, impls: items.filter((item): item is ImplDeclaration => "kind" in item) };
+  }
+  // `impl capture[E]() = Raise[E] abort Option[T] { … }` in `impl[T] Option[T] { … }`: a named impl the type holds, which
+  // Takes the type impl's type parameters before its own. An unnamed impl has no name to hold it by.
+  private heldImpl(header: Pick<TypeImplDeclaration, "typeParameters" | "self">, extension: boolean): ImplDeclaration {
+    const { loc } = this.cursor.expect("impl");
+    if (extension) { return this.cursor.fail("an ext impl holds no impls"); }
+    if (!this.namedImplAhead()) { return this.cursor.fail("a type impl holds only named impls, such as impl capture() = …"); }
+    const held = this.namedImpl(loc);
+    if (held.kind !== "implDeclaration") { return this.cursor.fail("internal error: a named impl is not an impl"); }
+    return { ...held, typeParameters: [...header.typeParameters, ...held.typeParameters], owner: header.self };
   }
 
   private enum(): Declaration {

@@ -22,12 +22,17 @@ const orderingTags = (program: TypedProgram): readonly string[] => {
   const tags = resultItems(program, "Compare", "compare").flatMap((item) => item.kind === "tag" ? [item.value] : []);
   return tags.toSorted((left, right) => Number(left.split("=").at(-1)) - Number(right.split("=").at(-1)));
 };
-// The none and some tags of the Option that Decimal.atoi returns.
-const optionTags = (program: TypedProgram): readonly [string, string] => {
-  const items = resultItems(program, "Decimal", "atoi");
-  const none = items.find((item) => item.kind === "tag");
-  const some = items.find((item) => item.kind === "tuple")?.items[0];
-  return [none?.kind === "tag" ? none.value : "", some?.kind === "tag" ? some.value : ""];
+// The tags a type's values may carry, through its unions, tuples and recursion.
+const tagsIn = (type: Type): readonly string[] => {
+  if (type.kind === "tag") { return [type.value]; }
+  if (type.kind === "union" || type.kind === "tuple") { return type.items.flatMap((item) => tagsIn(item)); }
+  return type.kind === "mu" ? tagsIn(type.body) : [];
+};
+// The tags of core's Option, Result and ParseIntError that IntCast and Decimal build, by their variant's name.
+const conversionTags = (program: TypedProgram): Readonly<Record<string, string>> => {
+  const tags = program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? tagsIn(declaration.body) : []);
+  const names = ["Option.none", "Option.some", "Result.ok", "Result.err", "ParseIntError.empty", "ParseIntError.invalid_digit", "ParseIntError.pos_overflow", "ParseIntError.neg_overflow"];
+  return Object.fromEntries(names.map((name) => [name, tags.find((tag) => tag.endsWith(`#${name}`)) ?? ""]));
 };
 const integerKey = (effect: EffectReference, capability: string, pointerWidth: PointerWidth): readonly (readonly [string, string, string])[] => {
   const type = effect.args?.[0];
@@ -65,5 +70,5 @@ export const integerEntry = (program: TypedProgram, emitted: string, { entry, po
   const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", "Memory", ...texts, ...[...compared, ...casts, ...decimals, ...instances].map(([key]) => key)]);
   if (main === undefined || !main.effects.some((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)))) { return ""; }
   const named = main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()");
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(optionTags(program))}); const Memory = (${memoryRuntime.toString()})(); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, Memory }), ${[...named, "...args"].join(", ")}); };`;
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))}); const Memory = (${memoryRuntime.toString()})(); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, Memory }), ${[...named, "...args"].join(", ")}); };`;
 };

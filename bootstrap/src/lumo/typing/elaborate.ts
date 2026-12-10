@@ -28,7 +28,7 @@ const Elaborator = class {
   // Each call's requirements, checked once inference is complete; a requirement the enclosing function lacks is met by an
   // Impl, whose resolution the call's instances receive.
   private readonly effectRequirements: Requirement[] = [];
-  private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements });
+  private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements, perform: (sources, target, scene): Expression => this.performOperation(sources, target, scene) });
   private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
   public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }) {
     this.defaultInteger = defaultInteger;

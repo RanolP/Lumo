@@ -1,6 +1,7 @@
 import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import type { CProgram } from "#src/target/c-program.ts";
+import type { CType } from "#src/target/c-types.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { instantiate } from "#src/lipir/types.ts";
 import { integerCasts } from "#src/types/integers.ts";
@@ -27,17 +28,24 @@ const slot = (program: Readonly<CProgram>, [capability, tag]: readonly [string, 
   return `.${info.slot} = ${staticClosure(program, code)}`;
 };
 
-// Statements that write to output the Option[T] an operation of `capability` at `args` returns: none unless `valid`
-// Holds, otherwise some of `value`.
-const optionOutput = (program: Readonly<CProgram>, [capability, tag, args]: readonly [string, string, readonly string[]], { valid, value }: { readonly valid: string; readonly value: string }): string => {
+type Operation = readonly [string, string, readonly string[]];
+// The C type of what an operation of `capability` at the integer `args` returns.
+const resultOf = (program: Readonly<CProgram>, [capability, tag, args]: Operation): CType => {
   const concrete = instantiate(operation(program, capability, tag).type.source, args.map((name) => ({ kind: "int", name })));
   if (concrete?.kind !== "fn") { throw new Error(`internal error: ${capability}.${tag} is not a function`); }
-  const result = program.types.lower(concrete.result);
-  const some = result.fields.find((member) => member.tag?.endsWith("Option.some") === true);
-  const [tagField, valueField] = [some?.type.fields.at(0)?.name ?? "", some?.type.fields.at(1)?.name ?? ""];
+  return program.types.lower(concrete.result);
+};
+// The statement that sets a case of a sum `result` to its tag and payload.
+const setCase = (program: Readonly<CProgram>, result: CType, [suffix, payload]: readonly [string, string]): string => {
+  const member = result.fields.find((field) => field.tag?.endsWith(suffix) === true);
+  const [tagField, valueField] = [member?.type.fields.at(0)?.name ?? "", member?.type.fields.at(1)?.name ?? ""];
+  return `result.${member?.name ?? ""}.${tagField} = ${caseTag(program, result, suffix)}; result.${member?.name ?? ""}.${valueField} = ${payload};`;
+};
+// Statements that write to output the Option[T] an operation returns: none unless `valid` holds, otherwise some of `value`.
+const optionOutput = (program: Readonly<CProgram>, performed: Operation, { valid, value }: { readonly valid: string; readonly value: string }): string => {
+  const result = resultOf(program, performed);
   return `${result.native} result = {0};
-  if (!(${valid})) { *(int *)&result = ${caseTag(program, result, "Option.none")}; }
-  else { result.${some?.name ?? ""}.${tagField} = ${caseTag(program, result, "Option.some")}; result.${some?.name ?? ""}.${valueField} = ${value}; }
+  if (!(${valid})) { *(int *)&result = ${caseTag(program, result, "Option.none")}; } else { ${setCase(program, result, ["Option.some", value])} }
   memcpy(output, &result, sizeof result);`;
 };
 
@@ -79,21 +87,30 @@ const itoa = (program: Readonly<CProgram>, name: string): string => {
   return string;`;
 };
 
-// Atoi takes an optional sign, `-` only for a signed type, then decimal digits, and gives none for anything else or a
-// Value beyond the type's range: a negative value may reach one past the maximum's magnitude. It consumes the String.
+// Atoi reads as Rust's from_str_radix does: an optional sign, `-` only for a signed type, then digits, the first of which
+// That is not a digit or overflows the type decides the error; a negative value may reach one past the maximum's
+// Magnitude. It gives Result[T, ParseIntError] and consumes the String. `kind` is 0 for a value, else 1 + the error's
+// Index in errors.
+const errors = ["ParseIntError.empty", "ParseIntError.invalid_digit", "ParseIntError.pos_overflow", "ParseIntError.neg_overflow"];
 const atoi = (program: Readonly<CProgram>, name: string): string => {
   const native = nativeOf(program, name);
-  const minus = name.startsWith("i") ? " || bytes[0] == '-'" : "";
-  return `LumoString *text = arg_0; const char *bytes = text->bytes; size_t length = text->length; size_t index = 0;
-  int negative = length > 0 && bytes[0] == '-';
-  if (length > 0 && (bytes[0] == '+'${minus})) { index = 1; }
-  uint64_t limit = (uint64_t)${maximumOf(native)} + (negative ? 1 : 0); uint64_t magnitude = 0; int valid = index < length;
-  for (; valid && index < length; index++) {
+  const result = resultOf(program, ["Decimal", "atoi", [name]]);
+  const error = result.fields.find((field) => field.tag?.endsWith("Result.err") === true)?.type.fields.at(1)?.type;
+  if (error === undefined) { throw new Error("internal error: Decimal.atoi's error is not ParseIntError"); }
+  return `LumoString *text = arg_0; const char *bytes = text->bytes; size_t length = text->length;
+  int negative = ${name.startsWith("i") ? "length > 0 && bytes[0] == '-'" : "0"};
+  size_t index = length > 0 && (bytes[0] == '+' || negative) ? 1 : 0;
+  int kind = length == 0 ? 1 : index == length ? 2 : 0;
+  uint64_t limit = (uint64_t)${maximumOf(native)} + (negative ? 1 : 0); uint64_t magnitude = 0;
+  for (; kind == 0 && index < length; index++) {
     unsigned digit = (unsigned)(unsigned char)bytes[index] - '0';
-    if (digit > 9 || magnitude > (limit - digit) / 10) { valid = 0; } else { magnitude = magnitude * 10 + digit; }
+    if (digit > 9) { kind = 2; } else if (magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
   }
   lumo_release(text);
-  ${optionOutput(program, ["Decimal", "atoi", [name]], { valid: "valid", value: `(${native})(negative ? (int64_t)(0 - magnitude) : (int64_t)magnitude)` })}`;
+  ${result.native} result = {0};
+  if (kind == 0) { ${setCase(program, result, ["Result.ok", `(${native})(negative ? (int64_t)(0 - magnitude) : (int64_t)magnitude)`])} }
+  else { ${setCase(program, result, ["Result.err", `((int[]){${errors.map((suffix) => caseTag(program, error, suffix)).join(", ")}})[kind - 1]`])} }
+  memcpy(output, &result, sizeof result);`;
 };
 
 const decimalCapability = (program: Readonly<CProgram>, name: string): readonly [string, string] => [

@@ -68,10 +68,20 @@ const reachedAbort = (effects: readonly EffectReference[], scene: Reach): string
   return aborting === undefined ? undefined : `cannot reach capability '${aborting}', which has an aborting operation`;
 };
 
-// A clause of an operation that is not fn! cannot abort, so it reaches no aborting cap and holds no value that may abort.
-const requireNonAborting = (effects: readonly EffectReference[], scene: Reach & { readonly aborts: boolean; readonly name: string; readonly loc: Loc }): void => {
+// A function that captures nothing and may abort only through caps the operation declares, such as an impl's method,
+// Aborts only as the performer allows.
+const abortsThroughDeclared = (type: Type, declared: readonly string[], environment: Environment): boolean => {
+  if (type.kind !== "thunk" || type.captures.length > 0) {return false;}
+  const computation = type.computation.kind === "forall" ? type.computation.body : type.computation;
+  if (computation.kind !== "function") {return false;}
+  return [...type.effects, ...computation.effects].every(({ capability }) => !capabilityAborts(environment, capability) || declared.includes(capability));
+};
+
+// A clause of an operation that is not fn! cannot abort, so it reaches no aborting cap and holds no value that may abort,
+// Except through the caps the operation declares, which abort to the performer's with.
+const requireNonAborting = (effects: readonly EffectReference[], scene: Reach & { readonly aborts: boolean; readonly name: string; readonly loc: Loc; readonly declared: readonly string[] }): void => {
   if (scene.aborts) {return;}
-  const held = scene.held.find((type) => abortsIn(type, scene.context, scene.environment));
+  const held = scene.held.find((type) => abortsIn(type, scene.context, scene.environment) && !abortsThroughDeclared(type, scene.declared, scene.environment));
   const reason = reachedAbort(effects, scene) ?? (held === undefined ? undefined : `holds a value of type ${describe(held)} that may abort`);
   if (reason !== undefined) {fail(scene.loc, `the clause of ${scene.name} ${reason}, but the operation is not fn!`);}
 };

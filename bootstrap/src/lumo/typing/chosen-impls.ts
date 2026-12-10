@@ -1,12 +1,15 @@
-import type { CapabilityType, ImplDefinition, InlineMethod, Type, TypeInference } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, CapabilityType, ImplDefinition, InlineMethod, Type, TypeInference } from "#src/lumo/typing/types.ts";
 import type { ChosenImpl, Expression as SourceExpression } from "#src/lumo/syntax.ts";
+import { builtinType, fail, integerType, modeOf, substitute } from "#src/lumo/typing/types.ts";
 import { checkInlineMethods, checkSignature } from "#src/lumo/typing/impls.ts";
-import { fail, modeOf, substitute } from "#src/lumo/typing/types.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
 import type { Expression } from "#src/lumo/typing/elaborated.ts";
+import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
+import { headOf } from "#src/lumo/typing/type-impls.ts";
+import { settle } from "#src/lumo/typing/resolve.ts";
 
 type Inference = Readonly<InstanceType<typeof TypeInference>>;
 // Where a with is written: its scope, the enclosing function's requirements and the withs around it, innermost first.
@@ -18,15 +21,36 @@ interface Context extends Around { readonly abort?: Type; readonly directAbort?:
 interface Elaborating {
   readonly expression: (source: SourceExpression, context: Context, expected?: Type) => Expression;
   readonly requirements: () => Requirement[];
+  readonly perform: (sources: readonly SourceExpression[], target: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number]; readonly self?: Type }, scene: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }) => Expression;
 }
 
-// The named impl a path names: `descending` in this module or core, or `util.descending` in a module it imports. An
-// Unnamed impl is known only by its hidden name, which a with may not choose.
+// The head an untyped integer literal takes beside an abort type's head: that head when it is an integer, else none of its own.
+const integerHead = (head: ImplDefinition["owner"]): string => typeof head === "string" && integerType(head) !== undefined ? head : "integer";
+// The modules a with sees impls in: its own, core and those it imports directly.
+const visibleModules = (environment: Scope): readonly Scope[] => [environment, ...environment.options.prelude === undefined ? [] : [environment.options.prelude], ...environment.imports.values()];
+// The type a path before an impl's name names, `Option` or `util.Option`, when it names one rather than a module.
+// A path of a module and a name in it, `util.Option`.
+const qualifiedPath = 2;
+const ownerOf = (path: readonly string[], environment: Scope): ImplDefinition["owner"] => {
+  const [first, second] = [path.at(0) ?? "", path.at(1) ?? ""];
+  if (path.length === qualifiedPath) { return environment.imported(first)?.enums.get(second); }
+  return path.length === 1 && environment.imported(first) === undefined ? environment.enums.get(first) ?? builtinType(first, environment.inCore())?.name : undefined;
+};
+// The modules whose impls a path may name: any visible one for an impl a type holds, else this module and core, or the
+// Module the path names.
+const modulesFor = (path: readonly string[], owner: ImplDefinition["owner"], environment: Scope): readonly (Scope | undefined)[] => {
+  if (owner !== undefined) { return visibleModules(environment); }
+  if (path.length === 1) { return [environment, environment.options.prelude]; }
+  return [path.length === qualifiedPath ? environment.imported(path.at(0) ?? "") : undefined];
+};
+// The named impl a path names: `descending` in this module or core, `util.descending` in a module it imports, or
+// `Option.capture` and `util.Option.capture`, held by a type's type impl. An unnamed impl is known only by its hidden
+// Name, which a with may not choose.
 const namedImpl = ({ path, loc }: Readonly<Extract<ChosenImpl, { readonly kind: "namedChoice" }>>, environment: Scope): ImplDefinition => {
   const name = path.at(-1) ?? "";
-  const [first, ...rest] = path;
-  const modules = rest.length === 0 ? [environment, environment.options.prelude] : [rest.length === 1 ? environment.imported(first) : undefined];
-  const impls = modules.flatMap((module) => module === undefined ? [] : [...module.impls.values()]);
+  const owner = ownerOf(path.slice(0, -1), environment);
+  const modules = modulesFor(path, owner, environment);
+  const impls = modules.flatMap((module) => module === undefined ? [] : [...module.impls.values()]).filter((impl) => impl.owner === owner);
   const found = impls.find((impl) => impl.name === name);
   if (found !== undefined) { return found; }
   const hidden = new Set(modules.map((module) => module?.options.naming?.global(name) ?? name));
@@ -48,6 +72,8 @@ const chooseImpl = (binding: Readonly<ChosenImpl>, around: Around, inference: In
   const required = [writtenInstance(binding, environment, inference)];
   const impl = namedImpl(binding, environment);
   const preset = impl.abort === undefined ? undefined : inference.instantiate(impl.typeParameters, binding.loc);
+  // A parameter only the instance names, E of `capture[E]() = Raise[E] abort Option[T]`, is fixed by the written instance.
+  if (preset !== undefined) { inference.unify(substitute(impl.instance, preset), required[0], binding.loc); }
   const requirement: Requirement = { required, named: [impl], ...preset === undefined ? {} : { preset: [preset] }, allowed: around.effects, environment, loc: binding.loc, instances: [], chosen: around.chosen ?? [] };
   return { requirement, abort: impl.abort === undefined || preset === undefined ? undefined : substitute(impl.abort, preset) };
 };
@@ -62,11 +88,44 @@ const WithElaborator = class {
   public with(source: Extract<SourceExpression, { readonly kind: "with" }>, context: Context, expected: Type | undefined): Expression {
     const { requirement, abort } = source.binding.kind === "inlineChoice" ? this.inlineImpl(source.binding, context) : chooseImpl(source.binding, context, this.inference);
     this.elaborating.requirements().push(requirement);
-    const body = this.elaborating.expression(source.body, { ...context, chosen: [requirement, ...context.chosen ?? []] }, expected ?? abort);
-    // The impl's clauses end the with with a value of its abort type, so the with's scope has that type too.
-    if (abort !== undefined) { this.inference.compatible(abort, body.type, source.loc); }
-    if (abort !== undefined && this.inference.resolve(body.type).kind === "never") { this.inference.unify(abort, expected ?? body.type, source.loc); }
-    return { ...this.node(source.loc, body.type), kind: "block", statements: [], result: body, chosen: requirement.instances };
+    const inner = { ...context, chosen: [requirement, ...context.chosen ?? []] };
+    const head = abort === undefined ? undefined : headOf(this.inference.resolve(abort));
+    const body = this.elaborating.expression(source.body, inner, head === undefined ? expected ?? abort : undefined);
+    const result = abort === undefined ? body : this.aborting(body, inner, { abort, expected, loc: source.loc });
+    return { ...this.node(source.loc, result.type), kind: "block", statements: [], result, chosen: requirement.instances };
+  }
+  // The scope of a with whose impl may abort has the impl's abort type, which its result has too unless it is captured.
+  // Whether to capture depends on the result's head type, so it must be known; ! is never captured.
+  // A with whose impl may abort: that impl's abort type, the slot around it, its scope and the instances it chose.
+  private aborting(body: Expression, context: Context, scene: { readonly abort: Type; readonly expected: Type | undefined; readonly loc: Loc }): Expression {
+    const resolved = this.inference.resolve(body.type);
+    const head = headOf(this.inference.resolve(scene.abort));
+    // An integer literal not yet typed has the abort type's head when that is an integer, as `1000` with abort i64.
+    const bodyHead = headOf(resolved) ?? (this.inference.integral(resolved) ? integerHead(head) : undefined);
+    if (head !== undefined && bodyHead === undefined && resolved.kind !== "never") { return fail(body.loc, "the result of a with whose impl may abort must have a known type, to know whether it is captured; annotate it"); }
+    if (head !== undefined && bodyHead !== undefined && bodyHead !== head) { return this.captured(body, context, scene); }
+    this.uncaptured(body.type, scene);
+    return body;
+  }
+  // An uncaptured result has the abort type, and a result of ! takes it from the slot.
+  private uncaptured(type: Type, { abort, expected, loc }: { readonly abort: Type; readonly expected: Type | undefined; readonly loc: Loc }): void {
+    if (expected !== undefined) { this.inference.compatible(expected, abort, loc); }
+    this.inference.compatible(abort, type, loc);
+    if (this.inference.resolve(type).kind === "never") { this.inference.unify(abort, expected ?? type, loc); }
+  }
+  // A with whose result's head type differs from the impl's abort type R captures the result: its value is
+  // `Capturable[R, B].pure(result)`, core's, so `{ with Raise[E] = Option.capture(); f() }` is `Option.some(f())` when f
+  // Returns. The result is held in a hidden local that the operation takes.
+  private captured(body: Expression, context: Context, { abort, expected, loc }: { readonly abort: Type; readonly expected: Type | undefined; readonly loc: Loc }): Expression {
+    const { environment } = context;
+    const capability = environment.options.prelude?.capabilities.get("Capturable") ?? environment.capabilities.get("Capturable") ?? fail(loc, "internal error: core has no Capturable");
+    const operation = capability.operations.find((candidate) => candidate.name === "pure") ?? fail(loc, "internal error: core has no Capturable.pure");
+    const binding = { kind: "local", name: "captured#", loc: body.loc, type: body.type } as const;
+    environment.bindLocal(binding);
+    const call = this.elaborating.perform([{ kind: "identifier", name: binding.name, loc: body.loc }], { capability, operation, self: abort }, { loc, context, expected });
+    // The Capturable impl fixes R at once, so `match { with …; f() } { Result.ok(v) => v.… }` knows v's type.
+    settle(this.elaborating.requirements().slice(-1), this.inference);
+    return { ...this.node(loc, call.type), kind: "block", statements: [{ kind: "let", loc: body.loc, binding, value: body, slotMode: "computation" }], result: call };
   }
   // `with AllocError { fn! out_of_memory(size: usize): ! = abort Option.none };` implements the instance in place. Its fns
   // Are checked here as closures are, seeing the names and requirements around the with, and its abort type, when left
@@ -95,7 +154,7 @@ const WithElaborator = class {
     if (context.abort === undefined) { return fail(source.loc, `abort is written only in a fn! fn of an impl that may abort${context.abortRefused === undefined ? ": a named impl whose header ends in abort R, or one written in a with" : `; ${context.abortRefused}`}`); }
     const value = this.elaborating.expression(source.value, context, context.abort);
     const { environment } = context;
-    const capability = environment.options.prelude?.capabilities.get("Abort") ?? environment.capabilities.get("Abort") ?? fail(source.loc, "internal error: core has no Abort");
+    const capability = environment.options.prelude?.capabilities.get("AbortWith") ?? environment.capabilities.get("AbortWith") ?? fail(source.loc, "internal error: core has no AbortWith");
     return { ...this.node(source.loc, { kind: "never" }), kind: "abort", value, capability, direct: context.directAbort === true };
   }
 };

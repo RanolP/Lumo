@@ -1,2 +1,9 @@
 // The value of a computation that may fail, or its error, as Rust's Result.
 enum Result[T, E] { .ok(T), .err(E) }
+
+// A value is captured as ok, and Result.capture() turns a raise into err:
+// `{ with Raise[ParseIntError] = Result.capture(); i32.parse(s) }` is a Result[i32, ParseIntError].
+impl[T, E] Result[T, E]: Capturable[T] { fn pure(value: T): Result[T, E] = Result.ok(value) }
+impl[T, E] Result[T, E] {
+  impl capture() = Raise[E] abort Result[T, E] { fn! raise(error: E): ! = abort Result.err(error) },
+}

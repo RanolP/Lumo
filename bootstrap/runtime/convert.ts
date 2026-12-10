@@ -1,36 +1,59 @@
 // Integers arrive as numbers, or as bigints where the type's values exceed 32 bits; Strings as JavaScript strings.
 type Integer = number | bigint;
-type Option = string | readonly [string, Integer];
+// A value of core's Option or Result: a bare tag, or a tag and its payload.
+type Tagged = string | readonly [string, Integer | string];
 interface CastHandler {
   readonly cast: (capabilities: unknown, value: Integer) => Integer;
-  readonly try_cast: (capabilities: unknown, value: Integer) => Option;
+  readonly try_cast: (capabilities: unknown, value: Integer) => Tagged;
 }
 interface DecimalHandler {
   readonly itoa: (capabilities: unknown, value: Integer) => string;
-  readonly atoi: (capabilities: unknown, text: string) => Option;
+  readonly atoi: (capabilities: unknown, text: string) => Tagged;
 }
 // An IntCast key with its target type's range, or a Decimal key with its type's range.
 type Ranged = readonly (readonly [string, string, string])[];
 
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
-// Cast is Rust's integer `as`: the value modulo the target type's size, moved into its range. Try_cast and atoi give none
-// For a value outside the range. Atoi takes what Rust's str::parse takes, an optional sign then decimal digits, `-` only
-// Where the type has negative values; options names Option's none and some tags.
-export const conversionRuntime = (casts: Ranged, decimals: Ranged, options: readonly [string, string]): Readonly<Record<string, CastHandler | DecimalHandler>> => {
-  const maximumNumberInteger = 4_294_967_295n;
-  const zero = 0n;
-  const one = 1n;
-  const represent = (value: bigint, maximum: string): Integer => BigInt(maximum) <= maximumNumberInteger ? Number(value) : value;
-  const checked = (value: bigint | undefined, minimum: string, maximum: string): Option => value === undefined || value < BigInt(minimum) || value > BigInt(maximum) ? options[0] : [options[1], represent(value, maximum)];
-  const wrap = (value: bigint, minimum: bigint, maximum: bigint): bigint => {
-    const size = maximum - minimum + one;
-    return ((value - minimum) % size + size) % size + minimum;
-  };
+// Cast is Rust's integer `as`: the value modulo the target type's size, moved into its range. Try_cast gives none for a
+// Value outside the range. Atoi reads as Rust's from_str_radix does: an optional sign, `-` only where the type has
+// Negative values, then digits, each of which either is not a digit or overflows the type first; it gives the
+// ParseIntError kind Rust's IntErrorKind names. Tags names core's Option, Result and ParseIntError tags by their
+// Variants, such as `Option.none`.
+export const conversionRuntime = (casts: Ranged, decimals: Ranged, tags: Readonly<Record<string, string>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
+  // A type whose values all fit 32 bits represents them as numbers.
+  const limits = { zero: 0n, one: 1n, numberMaximum: 4_294_967_295n };
+  const tag = (name: string): string => tags[name] ?? "";
+  const represent = (value: bigint, maximum: string): Integer => BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
+  const wrap = (value: bigint, minimum: bigint, maximum: bigint): bigint => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum]): readonly [string, CastHandler] => [key, {
     cast: (_capabilities: unknown, value: Integer): Integer => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), maximum),
-    try_cast: (_capabilities: unknown, value: Integer): Option => checked(BigInt(value), minimum, maximum),
+    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), maximum)] : tag("Option.none"),
   }]);
-  const parse = (text: string, minimum: string, maximum: string): Option => checked((BigInt(minimum) < zero ? /^[+-]?[0-9]+$/u : /^\+?[0-9]+$/u).test(text) ? BigInt(text) : undefined, minimum, maximum);
-  const texts = decimals.map(([key, minimum, maximum]): readonly [string, DecimalHandler] => [key, { itoa: (_capabilities: unknown, value: Integer): string => String(value), atoi: (_capabilities: unknown, text: string): Option => parse(text, minimum, maximum) }]);
+  const decimal = (): ((text: string, minimum: string, maximum: string) => Tagged) => {
+    const ten = 10n;
+    // The digits after a sign accumulate toward the sign's side, stopping at the first that is not a digit or overflows.
+    const scan = (digits: string, negative: boolean, [minimum, maximum]: readonly [bigint, bigint]): string | bigint => {
+      let value = limits.zero;
+      for (const character of digits) {
+        if (character < "0" || character > "9") { return "ParseIntError.invalid_digit"; }
+        value = value * ten + (negative ? -BigInt(character) : BigInt(character));
+        if (value > maximum || value < minimum) { return negative ? "ParseIntError.neg_overflow" : "ParseIntError.pos_overflow"; }
+      }
+      return value;
+    };
+    const kind = (text: string, range: readonly [bigint, bigint]): string | bigint => {
+      const negative = range[0] < limits.zero && text.startsWith("-");
+      const digits = negative || text.startsWith("+") ? text.slice(1) : text;
+      if (text === "") { return "ParseIntError.empty"; }
+      return digits === "" ? "ParseIntError.invalid_digit" : scan(digits, negative, range);
+    };
+    const parse = (text: string, minimum: string, maximum: string): Tagged => {
+      const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
+      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, maximum)];
+    };
+    return parse;
+  };
+  const parse = decimal();
+  const texts = decimals.map(([key, minimum, maximum]): readonly [string, DecimalHandler] => [key, { itoa: (_capabilities: unknown, value: Integer): string => String(value), atoi: (_capabilities: unknown, text: string): Tagged => parse(text, minimum, maximum) }]);
   return Object.fromEntries<CastHandler | DecimalHandler>([...castings, ...texts]);
 };

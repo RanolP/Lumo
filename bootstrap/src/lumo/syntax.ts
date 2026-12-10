@@ -63,6 +63,9 @@ export interface ImplDeclaration extends Node {
   readonly abort: Type | undefined;
   readonly associated: readonly AssociatedType[];
   readonly methods: readonly MethodDeclaration[];
+  // The type whose type impl holds this named impl, `Option[T]` of `impl[T] Option[T] { impl capture[E]() = … }`; its
+  // Type parameters come first among the impl's.
+  readonly owner?: Type;
 }
 // `impl[T] Option[T] { fn map[U](self: Self, f: fn(T) -> U): Option[U] = … }` attaches functions to the type its module
 // Declares; `ext impl` attaches them to a type another module declares.
@@ -73,6 +76,8 @@ export interface TypeImplDeclaration extends Node {
   readonly typeParameters: readonly TypeParameter[];
   readonly self: Type;
   readonly methods: readonly MethodDeclaration[];
+  // The named impls it holds, each an impl declaration of the module whose owner is self.
+  readonly impls: readonly ImplDeclaration[];
 }
 export type ComparisonOperator = "==" | "!=" | "<" | "<=" | ">" | ">=";
 export type ArithmeticOperator = "+" | "-" | "*" | "/" | "%";

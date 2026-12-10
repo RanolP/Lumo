@@ -187,7 +187,7 @@ export const Environment = class EnvironmentScope {
   // Core's implicit caps that a program may implement, AllocError among them; Abort is lowering's own.
   public implementedImplicit(name: string): CapabilityDefinition | undefined {
     const definition = this.options.prelude?.capabilities.get(name);
-    return definition?.implicit === true && name !== "Abort" ? definition : undefined;
+    return definition?.implicit === true && name !== "AbortWith" ? definition : undefined;
   }
   // Core and its submodules, such as core.io.
   public inCore(): boolean { const module = this.options.naming?.module; return module === "core" || module?.startsWith("core.") === true; }
@@ -251,7 +251,8 @@ export const Environment = class EnvironmentScope {
     const names = new Set<string>();
     const declarations = module.declarations.flatMap((declaration) => {
       if (declaration.kind === "importDeclaration") { return this.bindImport(declaration, names); }
-      if (declaration.name !== undefined) { uniqueName(names, { name: declaration.name, loc: declaration.loc }, "top-level name"); }
+      // A named impl a type impl holds is named in that type, `Option.capture`, not at the top level.
+      if (declaration.name !== undefined && !(declaration.kind === "implDeclaration" && declaration.owner !== undefined)) { uniqueName(names, { name: declaration.name, loc: declaration.loc }, "top-level name"); }
       if (builtinType(declaration.name ?? "") !== undefined) { fail(declaration.loc, `redefining built-in type ${declaration.name} is not yet specified`); }
       return [declaration];
     });

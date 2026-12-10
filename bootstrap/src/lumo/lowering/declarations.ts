@@ -3,7 +3,7 @@ import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Valu
 import type { InlineMethod, Type as LumoType } from "#src/lumo/typing/types.ts";
 import { MatchMatrix, needsDecision, tuplePattern, unroll } from "#src/lumo/lowering/tuple-matching.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
-import { abortStep, directCapabilities, directMethod, heldHandlers, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
+import { abortStep, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
 import { callValues, containsCell, holdsCell, isRecursive, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
 import { calledEffects, calleeEffects, capturedNames, closureCalls, functionRequirements, heldOutsideClosures, heldRequirements, importedCapabilities, instantiated, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
 import { enumName, enumTag, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
@@ -257,7 +257,7 @@ const BodyLowering = class {
     return supplied.wrap(this.plainCall(expression, scope));
   }
   private plainCall(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Comput {
-    if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performTarget(binding, expression.typeArguments, { loc, runtime: scope.runtime }), tag: binding.name, arguments: args }) }); }
+    if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performTarget(binding, expression.typeArguments, { loc, runtime: scope.runtime }), tag: binding.name, arguments: args, capabilityArguments: performCapabilities(binding, expression.typeArguments, { loc, runtime: scope.runtime }) }) }); }
     const signature = expression.callee.type.kind === "box" ? expression.callee.type.type : expression.callee.type;
     if (signature.kind !== "function") { return fail(expression.loc, "call requires a function"); }
     const values = callValues(signature, expression.arguments, { fresh: (name) => freshName(name, this.used), captures: (value, bound) => this.captures(value, { ...scope, captures: new Map([...scope.captures, ...bound]) }) });
@@ -281,7 +281,7 @@ const BodyLowering = class {
     if (expression.kind === "block") { return this.block(expression, scope, slot); }
     if (expression.kind === "call") { return this.call(expression, scope); }
     if (expression.kind === "match") { return this.match(expression, scope, slot); }
-    // `abort v` hands v to what abortStep makes of it: an abort to the with, or a raise of core's Abort.
+    // `abort v` hands v to what abortStep makes of it: an abort to the with, or a raise of core's AbortWith.
     if (expression.kind === "abort") { return this.value(expression.value, scope, { next: abortStep(expression, { runtime: scope.runtime, carried: scope.abortCarry }), slot: expression.value.type }); }
     return this.value(expression, scope, { next: (value) => ({ kind: "return", loc: expression.loc, value }), slot });
   }

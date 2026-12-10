@@ -1,5 +1,7 @@
 // Core's From and Into convert an integer to a type that holds all of its values, TryFrom to one that may not, and
-// To_string and parse turn integers into decimal text and back. parse gives none for text that is not a number of that type, so a caller sees bad input.
+// To_string and parse turn integers into decimal text and back. A conversion that fails raises its error through Raise,
+// Which a with captures into a Result or an Option, or turns into a trap.
+import core
 cap Console { fn print(s: String) }
 
 struct Meters { value: i64 }
@@ -8,7 +10,13 @@ impl Meters: From[i32] { fn from(value: i32): Meters = Meters { value: From.from
 // Any argument that converts to i64 is accepted, as a Rust bound on Into does.
 fn total[A: Into[i64], B: Into[i64]](a: A, b: B): i64 = a.into() + b.into()
 
-fn show(parsed: Option[i32]): String = match parsed { Option.some(value) => value.to_string(), Option.none => "not an i32" }
+fn show(text: String): String = match { with Raise[ParseIntError] = Result.capture(); i32.parse(text) } {
+  Result.ok(value) => value.to_string(),
+  Result.err(ParseIntError.empty) => "empty",
+  Result.err(ParseIntError.invalid_digit) => "not a number",
+  Result.err(ParseIntError.pos_overflow) => "too large",
+  Result.err(ParseIntError.neg_overflow) => "too small",
+}
 
 fn main{Console}() = {
   let small: u8 = 200;
@@ -19,12 +27,12 @@ fn main{Console}() = {
   Console.print("meters " + distance.value.to_string());
   let largest: u64 = 18446744073709551615;
   Console.print("u64 max " + largest.to_string());
-  Console.print("parse -42: " + show(i32.parse("-42")));
-  Console.print("parse +7: " + show(i32.parse("+7")));
-  Console.print("parse 2147483648: " + show(i32.parse("2147483648")));
-  Console.print("parse 12a: " + show(i32.parse("12a")));
+  Console.print("parse -42: " + show("-42"));
+  Console.print("parse +7: " + show("+7"));
+  Console.print("parse 2147483648: " + show("2147483648"));
+  Console.print("parse 12a: " + show("12a"));
   Console.print("i64.from: " + i64.from(small).to_string());
   let big: i32 = 300;
-  Console.print("u8.try_from 300: " + match u8.try_from(big) { Result.ok(value) => value.to_string(), Result.err(e) => "out of range" });
-  Console.print("u8 parse -1: " + match u8.parse("-1") { Option.some(value) => value.to_string(), Option.none => "not a u8" });
+  Console.print("u8.try_from 300: " + match { with Raise[TryFromIntError] = Option.capture(); u8.try_from(big) } { Option.some(value) => value.to_string(), Option.none => "out of range" });
+  Console.print("u8 parse 255: " + { with Raise[ParseIntError] = core.trap_on_raise(); u8.parse("255") }.to_string());
 }

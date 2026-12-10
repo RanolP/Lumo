@@ -72,6 +72,8 @@ export interface ImplDefinition {
   readonly methods: readonly { readonly operation: string; readonly binding: Binding }[];
   // `abort R` on a named impl: the type of the value its clauses abort with, over its type parameters.
   readonly abort?: Type;
+  // The type whose type impl holds the named impl, by its enum or built-in name: `Option.capture()` names it.
+  readonly owner?: EnumDefinition | string;
   // An impl written in a with, `with AllocError { fn! … }`: its fns, checked where the with is, which the with's handler
   // Runs as its clauses in place.
   readonly inline?: readonly InlineMethod[];

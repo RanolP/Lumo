@@ -133,7 +133,7 @@ await Promise.all(([
   ["params", "fn run(x: u8, x: u8) = ()", /duplicate parameter/u],
   ["type params", "fn run[T, T]() = ()", /duplicate type parameter/u],
   ["names", "fn run() = missing", /unknown name/u],
-  ["types", "fn run(x: Missing) = ()", /unknown type/u],
+  ["types", "fn run(x: Absent) = ()", /unknown type/u],
   ["variants lookup", "enum A { .a } fn run(): A = A.b", /unknown variant/u],
   ["call arity", "fn f(x: u8) = () fn run() = f()", /wrong arity/u],
   ["type arity", "enum A[T] { .a(T) } fn run(x: A) = ()", /wrong type arity/u],
