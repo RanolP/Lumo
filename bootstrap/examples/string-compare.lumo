@@ -1,9 +1,11 @@
 // Strings compare by Unicode scalar values in order, without normalization.
+import core
 cap Console { fn print(s: String) }
 
 fn show(b: Bool): String = match b { Bool.true => "true", Bool.false => "false" }
 
 fn main{Console}() = {
+  with PartialOrd[String] = core.scalar_order();
   Console.print(show("abc" == "abc"));
   Console.print(show("abc" != "abd"));
   Console.print(show("ab" < "abc"));
