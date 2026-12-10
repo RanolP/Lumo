@@ -42,9 +42,9 @@ await test(`v[i] at len traps on ${targets.join(" and ")}`, async () => {
   }));
 });
 
-// A mut self holds its Vec alone, so set writes in place on C: 200000 reads and writes stay linear. Before set took self
-// Apart first, every set copied the Region, which takes minutes here. JS holds no reference counts, so its set copies.
-await test("set on a Vec nothing else holds writes in place on c", { skip: targets.includes("c") ? false : "needs zig" }, async () => {
+// A mut self holds its Vec alone, so set writes in place: 200000 reads and writes stay linear. On C, before set took self
+// Apart first, every set copied the Region; on JS, before Regions were rerooted, every set copied. Either takes minutes.
+await test(`set on a Vec nothing else holds writes in place on ${targets.join(" and ")}`, async () => {
   const directory = path.resolve(root, "out");
   await mkdir(directory, { recursive: true });
   const file = path.resolve(directory, "vec-set.lumo");
@@ -55,6 +55,8 @@ fn bump(mut v: Vec[i64], at: usize) = match at == v.len() { Bool.true => (), Boo
 fn total(v: Vec[i64], at: usize, acc: i64): i64 = match at == v.len() { Bool.true => acc, Bool.false => total(v, at + 1, acc + v[at]) }
 fn main{Console}() = { let v: Vec[i64] = Vec.new(); fill(mut v, 200000); bump(mut v, 0); Console.print(total(v, 0, 0).to_string()) }
 `);
-  const { stdout } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", "c", file], { cwd: root, timeout: 60_000 });
-  assert.equal(stdout, "20000300000\n");
+  await Promise.all(targets.map(async (target) => {
+    const { stdout } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root, timeout: 60_000 });
+    assert.equal(stdout, "20000300000\n", target);
+  }));
 });

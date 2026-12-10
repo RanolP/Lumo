@@ -1,10 +1,14 @@
-// A Region of Layout[T] on the JavaScript target: a Uint8Array when T is u8, else an array with one value per slot, and
-// Its claimed end, which claim moves in place. The empty Region has no slots, so claim always moves it.
+// A Region of Layout[T] on the JavaScript target (lumo.typ Vec): a version of one shared array, a Uint8Array when T is
+// U8, else an array with one value per slot. The root version holds the array; any other holds the difference that turns
+// The next version back into it, so replace writes in place and an older version still reads its own values.
 interface Slots {
   readonly length: number;
   readonly [index: number]: unknown;
 }
-interface Region { readonly bytes: Slots; readonly claimed: number }
+// The array and its claimed end, which every version shares and claim moves in place.
+interface Store { readonly bytes: Slots; readonly claimed: number }
+interface Diff { readonly at: number; readonly old: unknown; readonly next: Region }
+interface Region { readonly store: Store; readonly diff: Diff | undefined }
 // A usize arrives as a number, or as a bigint where usize is 64 bits; a result keeps the kind of its operand.
 type Size = number | bigint;
 type Capabilities = () => { readonly AllocError: { readonly out_of_memory: (capabilities: unknown, size: Size) => never } };
@@ -18,53 +22,79 @@ interface LayoutHandler {
   readonly replace: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size];
 }
 
-// This factory is embedded in emitted modules, so it uses nothing outside itself. JavaScript holds no reference counts,
-// So replace cannot tell a Region its caller holds alone and always copies (lumo.typ Vec).
-const layoutRuntime = (bytes: boolean): LayoutHandler => {
-  const outOfRange = "lumo: region index out of range";
+// Makes region the root: from the root back to region, each difference is undone and the version it left records it.
+const reroot = (region: Region): Store => {
+  const path: (readonly [Region, Diff])[] = [];
+  for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
+  for (const [node, { at, old, next }] of path.toReversed()) {
+    Object.assign(next, { diff: { at, old: next.store.bytes[at], next: node } });
+    Object.assign(node.store.bytes, { [at]: old });
+    Object.assign(node, { diff: undefined });
+  }
+  return region.store;
+};
+const within = (condition: boolean): void => { if (!condition) { throw new Error("lumo: region index out of range"); } };
+// The values of the slots [from, from + length) of region.
+const read = (region: Region, from: number, length: number): readonly unknown[] => {
+  const store = reroot(region);
+  within(from + length <= store.claimed);
+  return Array.from({ length }, (_slot, index) => store.bytes[from + index]);
+};
+// Writes values to the slots of region from to on, which its caller claimed. No other version reads those slots, so the
+// Write leaves no difference.
+const write = (region: Region, to: number, values: readonly unknown[]): void => {
+  const store = reroot(region);
+  within(to + values.length <= store.claimed);
+  for (const [index, value] of values.entries()) { Object.assign(store.bytes, { [to + index]: value }); }
+};
+const zero = (start: Size): Size => {
+  const origin = 0n;
+  return typeof start === "bigint" ? origin : 0;
+};
+interface Helpers { readonly reroot: typeof reroot; readonly within: typeof within; readonly read: typeof read; readonly write: typeof write; readonly zero: typeof zero }
+
+// JavaScript holds no reference counts, so replace cannot tell a Region its caller holds alone; rerooting gives the same
+// Values without them.
+const layoutRuntime = (bytes: boolean, { reroot: rerooted, within: inRange, read: slots, write: written, zero: front }: Helpers): LayoutHandler => {
   // A Region moved by claim holds at least twice the slots it needs.
   const growth = 2;
-  const front = 0n;
-  const fresh = (capabilities: Capabilities, count: number): Region => {
-    try { return { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed: 0 }; } catch { return capabilities().AllocError.out_of_memory(capabilities, count); }
+  // A new Region of count slots whose first claimed slots are claimed.
+  const fresh = (capabilities: Capabilities, count: number, claimed = 0): Region => {
+    try { return { store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }; } catch { return capabilities().AllocError.out_of_memory(capabilities, count); }
   };
-  const within = (condition: boolean): void => { if (!condition) { throw new Error(outOfRange); } };
-  // The slots [from, from + length) of region at the front of a new Region of count slots.
-  const moved = (capabilities: Capabilities, [region, from, length]: readonly [Region, number, number], count: number): Region => {
-    const made = fresh(capabilities, count);
-    for (let index = 0; index < length; index += 1) { Object.assign(made.bytes, { [index]: region.bytes[from + index] }); }
-    return Object.assign(made, { claimed: length });
-  };
-  const zero = (start: Size): Size => typeof start === "bigint" ? front : 0;
-  const empty: Region = { bytes: bytes ? new Uint8Array(0) : [], claimed: 0 };
+  const empty: Region = { store: { bytes: bytes ? new Uint8Array(0) : [], claimed: 0 }, diff: undefined };
   return {
     empty: (): Region => empty,
     region: (capabilities: Capabilities, count: Size): Region => fresh(capabilities, Number(count)),
-    load: (_capabilities: unknown, region: Region, at: Size): unknown => { within(Number(at) < region.claimed); return region.bytes[Number(at)]; },
+    load: (_capabilities: unknown, region: Region, at: Size): unknown => slots(region, Number(at), 1)[0],
     // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
     // The front of a new Region of twice the slots they need.
     claim: (...[capabilities, region, start, len, extra]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
       const [from, length, more] = [Number(start), Number(len), Number(extra)];
-      within(from + length <= region.claimed);
-      if (from + length === region.claimed && region.bytes.length - region.claimed >= more) { Object.assign(region, { claimed: region.claimed + more }); return [[], region, start]; }
-      const made = moved(capabilities, [region, from, length], growth * (length + more));
-      return [[], Object.assign(made, { claimed: length + more }), zero(start)];
+      const store = rerooted(region);
+      inRange(from + length <= store.claimed);
+      if (from + length === store.claimed && store.bytes.length - store.claimed >= more) { Object.assign(store, { claimed: store.claimed + more }); return [[], region, start]; }
+      const made = fresh(capabilities, growth * (length + more), length + more);
+      written(made, 0, slots(region, from, length));
+      return [[], made, front(start)];
     },
-    store: (...[, region, at, value]: readonly [unknown, Region, Size, unknown]): [[], Region] => { within(Number(at) < region.claimed); Object.assign(region.bytes, { [Number(at)]: value }); return [[], region]; },
-    copy: (...[, region, at, from, fromAt, count]: readonly [unknown, Region, Size, Region, Size, Size, unknown]): [[], Region] => {
-      const [to, source, length] = [Number(at), Number(fromAt), Number(count)];
-      within(to + length <= region.claimed && source + length <= from.claimed);
-      for (let index = 0; index < length; index += 1) { Object.assign(region.bytes, { [to + index]: from.bytes[source + index] }); }
-      return [[], region];
-    },
-    replace: (...[capabilities, region, start, len, at, value]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
-      const [from, length, index] = [Number(start), Number(len), Number(at)];
-      within(from + length <= region.claimed && index < length);
-      const made = moved(capabilities, [region, from, length], length);
-      Object.assign(made.bytes, { [index]: value });
-      return [[], made, zero(start)];
+    store: (...[, region, at, value]: readonly [unknown, Region, Size, unknown]): [[], Region] => { written(region, Number(at), [value]); return [[], region]; },
+    // The source is read before region is rerooted, since both may be versions of one array.
+    copy: (...[, region, at, from, fromAt, count]: readonly [unknown, Region, Size, Region, Size, Size, unknown]): [[], Region] => { written(region, Number(at), slots(from, Number(fromAt), Number(count))); return [[], region]; },
+    // Writes in place and returns a new root; region becomes the difference back to it.
+    replace: (...[, region, start, len, at, value]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
+      const [slot, store] = [Number(start) + Number(at), rerooted(region)];
+      inRange(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
+      const made: Region = { store, diff: undefined };
+      Object.assign(region, { diff: { at: slot, old: store.bytes[slot], next: made } });
+      Object.assign(store.bytes, { [slot]: value });
+      return [[], made, start];
     },
   };
 };
 
-export { layoutRuntime };
+// The factory as source an emitted module embeds, with the helpers it takes, since it can reach nothing outside itself.
+const helpers = `const reroot = ${reroot.toString()}; const within = ${within.toString()}; const read = ${read.toString()}; const write = ${write.toString()}; const zero = ${zero.toString()};`;
+const layoutSource = `((bytes) => { ${helpers} return (${layoutRuntime.toString()})(bytes, { reroot, within, read, write, zero }); })`;
+
+export { layoutSource };
