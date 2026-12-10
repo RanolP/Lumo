@@ -5,12 +5,13 @@ import { emit } from "#src/target/javascript.ts";
 import { emitC } from "#src/target/c.ts";
 import path from "node:path";
 import { print } from "./print.ts";
+import { printProjection } from "#src/lipir/print.ts";
 import { readCoreModules } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { runEmitted } from "#src/run.ts";
 import { toLtir } from "./compile.ts";
 
-type Command = "run" | "check" | "emit" | "lower";
+type Command = "run" | "check" | "emit" | "lower" | "project";
 
 interface Invocation {
   readonly command: string | undefined;
@@ -27,7 +28,7 @@ interface Request {
 
 type Action = (program: TypedProgram, request: Request) => Promise<void> | void;
 
-const usage = "usage: node src/cli.ts <run|check|emit|lower> [--target ts|c] file.(ltir|lmir|lumo)";
+const usage = "usage: node src/cli.ts <run|check|emit|lower|project> [--target ts|c] file.(ltir|lmir|lumo)";
 
 // The node binary and this script come before the command; `--target` and its value may sit anywhere after it.
 const readInvocation = (argv: readonly string[]): Invocation => {
@@ -41,7 +42,7 @@ const readInvocation = (argv: readonly string[]): Invocation => {
   };
 };
 
-const isCommand = (value: string | undefined): value is Command => value === "run" || value === "check" || value === "emit" || value === "lower";
+const isCommand = (value: string | undefined): value is Command => value === "run" || value === "check" || value === "emit" || value === "lower" || value === "project";
 
 const dialectOf = (file: string): Dialect | undefined => {
   const extension = path.extname(file);
@@ -66,6 +67,9 @@ const actions: Readonly<Record<Command, Action>> = {
   },
   lower: (program) => {
     process.stdout.write(print(program));
+  },
+  project: (program) => {
+    process.stdout.write(printProjection(program));
   },
   emit: (program, { target }) => {
     process.stdout.write(emitFor(target, program));

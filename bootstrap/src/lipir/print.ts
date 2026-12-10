@@ -1,0 +1,105 @@
+import type { Expr, LipirFunction, Pattern, Program, Stmt } from "#src/lipir/syntax.ts";
+import type { Cases } from "#src/syntax.ts";
+import type { TypedProgram } from "#src/typing/typed.ts";
+import { dispatch } from "#src/syntax.ts";
+import { project } from "#src/lipir/project.ts";
+
+// The `.lipir` text form, for reading a projection (lipir.typ 사람용 표현). It has no parser.
+
+const indentUnit = "  ";
+
+const tag = (value: string): string => `\`${value}\``;
+
+const pattern = (item: Pattern): string => {
+  if (item.kind === "bind") {return item.name;}
+  if (item.kind === "tag") {return tag(item.value);}
+  return item.kind === "int" ? String(item.value) : `(${item.items.map((part) => pattern(part)).join(", ")})`;
+};
+
+const indent = (depth: number): string => indentUnit.repeat(depth);
+
+// Expressions and statements print recursively through their case tables, so the tables and the methods that dispatch
+// To them live together.
+class LipirPrinter {
+  private readonly exprCases: Cases<Expr, string> = {
+    var: (item) => item.name,
+    tag: (item) => tag(item.value),
+    int: (item) => `${item.value}${item.type}`,
+    record: (item) => `(${this.list(item.items)})`,
+    keyed: (item) => `{ ${item.entries.map(({ key, value }) => `${tag(key)}: ${this.expr(value)}`).join(", ")} }`,
+    field: (item) => `${this.operand(item.record)}.${item.index}`,
+    slot: (item) => `${this.operand(item.record)}.${tag(item.key)}`,
+    new: (item) => `new ${this.expr(item.value)}`,
+    empty: () => "_",
+    load: (item) => `*${this.expr(item.cell)}`,
+    hole: (item) => `&${this.operand(item.cell)}.${item.index}`,
+    closure: (item) => item.environment === undefined ? item.code : `${item.code}[${this.list(item.environment)}]`,
+    call: (item) => this.call(item.callee, item),
+    callRef: (item) => this.call(`ref ${this.expr(item.callee)}`, item),
+  };
+
+  private readonly stmtCases: Cases<Stmt, (depth: number) => string> = {
+    let: (item) => () => item.value === undefined ? `let ${item.name};` : `let ${item.name} = ${this.expr(item.value)};`,
+    assign: (item) => () => `${item.name} = ${this.expr(item.value)};`,
+    expr: (item) => () => `${this.expr(item.value)};`,
+    dup: (item) => () => `dup ${this.expr(item.value)};`,
+    drop: (item) => () => `drop ${this.expr(item.value)};`,
+    fill: (item) => () => `fill ${this.expr(item.hole)} with ${this.expr(item.value)};`,
+    switch: (item) => (depth) => `switch ${this.expr(item.value)} {\n${item.cases.map(({ pattern: test, body }) => `${indent(depth + 1)}case ${pattern(test)} => ${this.braced(body, depth + 1)}\n`).join("")}${indent(depth)}}`,
+    loop: (item) => (depth) => `loop ${item.label} ${this.braced(item.body, depth)}`,
+    break: (item) => () => `break ${item.label};`,
+    continue: (item) => () => `continue ${item.label};`,
+    return: (item) => () => `return ${this.expr(item.value)};`,
+    catch: (item) => (depth) => `catch ${item.boundary} ${this.braced(item.body, depth)} on ${item.caught} => ${this.braced(item.handler, depth)}`,
+    abort: (item) => () => `abort ${this.expr(item.boundary)} ${this.expr(item.value)};`,
+  };
+
+  public program(program: Readonly<Program>): string {
+    return program.functions.map((item) => this.function(item)).join("\n");
+  }
+
+  private function(item: Readonly<LipirFunction>): string {
+    const environment = item.environment === undefined ? "" : `[${item.environment.join(", ")}]`;
+    const parameters = item.parameters.length === 0 ? "" : `; ${item.parameters.join(", ")}`;
+    return `fn ${item.name}${environment}(${item.evidence}${parameters}) ${this.braced(item.body, 0)}\n`;
+  }
+
+  private expr(item: Expr): string {
+    return dispatch(item, this.exprCases);
+  }
+
+  private list(items: readonly Expr[]): string {
+    return items.map((item) => this.expr(item)).join(", ");
+  }
+
+  // A load or new read through a field is parenthesized: `(*c).0`.
+  private operand(item: Expr): string {
+    return item.kind === "load" || item.kind === "new" ? `(${this.expr(item)})` : this.expr(item);
+  }
+
+  private call(head: string, item: Extract<Expr, { readonly kind: "call" | "callRef" }>): string {
+    const { evidence } = item;
+    const shown = evidence.kind === "keyed" && evidence.entries.length === 0 ? "" : `{${this.expr(evidence)}}`;
+    return `${item.aborts ? "call!" : "call"} ${head}${shown}(${this.list(item.arguments)})`;
+  }
+
+  private braced(body: readonly Stmt[], depth: number): string {
+    return `{\n${body.map((item) => `${indent(depth + 1)}${dispatch(item, this.stmtCases)(depth + 1)}\n`).join("")}${indent(depth)}}`;
+  }
+}
+
+const printer = new LipirPrinter();
+
+/**
+ * Prints a LIPIR program.
+ * @param {Program} program The program.
+ * @returns {string} Its text.
+ */
+export const print = (program: Readonly<Program>): string => printer.program(program);
+
+/**
+ * Projects a checked LTIR program and prints the LIPIR it becomes.
+ * @param {TypedProgram} program The checked program.
+ * @returns {string} The LIPIR text.
+ */
+export const printProjection = (program: TypedProgram): string => print(project(program));
