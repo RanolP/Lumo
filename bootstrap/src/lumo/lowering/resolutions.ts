@@ -220,19 +220,24 @@ const performCapabilities = (binding: Binding, typeArguments: readonly Type[], {
   });
 };
 
-// An operation whose one instance an unnamed impl meets, when that impl has no type parameters or requirements and does
-// Not abort, calls the impl's fn directly: the handler a with would build for it only calls that fn, as `a + b` on i32
-// Calls core's i32 add.
-const directMethod = (call: Readonly<Call>): Binding | undefined => {
+// An operation whose one instance an unnamed impl meets, when that impl has no requirements and does not abort, calls the
+// Impl's fn directly at the impl's type arguments: the handler a with would build for it only calls that fn, as `a + b` on
+// I32 calls core's i32 add. A direct call gives a generic impl's fn capture variables, so `Vec#{L.c(1, L.n)}` pushes a cell.
+const directMethod = (call: Readonly<Call>): { readonly binding: Binding; readonly typeArguments: readonly Type[] } | undefined => {
   const { callee, instances } = call;
   const [resolution] = instances;
   if (callee.kind !== "reference" || callee.binding.kind !== "operation" || instances.length !== 1 || resolution.chosen === true) { return undefined; }
   const { impl } = resolution;
-  if (impl.inline !== undefined || impl.abort !== undefined || impl.typeParameters.length > 0 || resolution.requirements.length > 0 || resolution.instance.definition !== callee.binding.capability) { return undefined; }
-  return impl.methods.find((method) => method.operation === callee.binding.name)?.binding;
+  if (impl.inline !== undefined || impl.abort !== undefined || resolution.requirements.length > 0 || resolution.instance.definition !== callee.binding.capability) { return undefined; }
+  const binding = impl.methods.find((method) => method.operation === callee.binding.name)?.binding;
+  return binding === undefined ? undefined : { binding, typeArguments: resolution.typeArguments };
 };
 // The call passes the fn what it requires by the names the enclosing function has them under, as a clause would.
-const directCapabilities = (method: Binding, { effects, runtime, loc }: Pick<SupplyContext, "effects" | "runtime"> & { readonly loc: Loc }): readonly CapabilityArgument[] =>
-  clauseRequirements(methodEffects(effects, method).map((effect) => [effect, runtime?.get(key(effect)) ?? describeCapability(effect)] as const), loc).capabilityArguments;
+// The fn's requirements are at the call's type arguments.
+const directCapabilities = ({ binding, typeArguments }: NonNullable<ReturnType<typeof directMethod>>, { effects, runtime, loc }: Pick<SupplyContext, "effects" | "runtime"> & { readonly loc: Loc }): readonly CapabilityArgument[] => {
+  const parameters = binding.type.kind === "function" ? binding.type.typeParameters : [];
+  const required = substituteEffects(methodEffects(effects, binding), new Map(parameters.map((parameter, index) => [parameter.name, lowerType(typeArguments[index] ?? parameter, loc)])));
+  return clauseRequirements(required.map((effect) => [effect, runtime?.get(key(effect)) ?? describeCapability(effect)] as const), loc).capabilityArguments;
+};
 
 export { abortStep, callerEffects, chosenEffects, directCapabilities, directMethod, heldHandlers, implEffects, performCapabilities, performTarget, suppliedBlock, suppliedCall, unmetInBlock };

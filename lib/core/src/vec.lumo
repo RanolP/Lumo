@@ -1,0 +1,59 @@
+// Elements in order that can grow, as Rust's Vec. Like Bytes it is a value: it changes only through mut, and other holders
+// of a shared Vec keep their own. It is a Braun tree, whose two subtrees differ in size by at most one: index 0 is the
+// root, an odd index i is (i - 1) / 2 of the left subtree and an even one i / 2 - 1 of the right. Reading, setting and
+// pushing walk one path, O(log n), and a change rebuilds only that path. A node holds the size of its tree.
+enum Vec[T] { .leaf, .node(priv usize, priv T, priv Vec[T], priv Vec[T]) }
+
+// What `R#{a, b}` builds through: with_capacity(2), then push(a) and push(b). `R#{x; n}` is repeat(x, n).
+cap FromElements[T] {
+  fn with_capacity(n: usize): Self,
+  fn push(mut self: Self, value: T),
+  fn repeat(value: T, n: usize): Self,
+}
+
+impl[T] Vec[T] {
+  fn new(): Self = Vec.leaf,
+  fn len(self: Self): usize = match self { Vec.leaf => 0, Vec.node(size, _, _, _) => size },
+  // The element at index at, or a raise of Missing when at is not below len.
+  fn get{Raise[Missing]}(self: Self, at: usize): T = match self {
+    Vec.leaf => Raise.raise(Missing),
+    Vec.node(_, value, left, right) => match at == 0 {
+      Bool.true => value,
+      Bool.false => match at % 2 == 1 { Bool.true => left.get((at - 1) / 2), Bool.false => right.get(at / 2 - 1) },
+    },
+  },
+  // Replaces the element at index at, which must be below len.
+  fn set(mut self: Self, at: usize, value: T) = match at < self.len() { Bool.true => self = vec_place(self, at, value), Bool.false => Trap.trap() },
+  fn push(mut self: Self, value: T) = { self = vec_place(self, self.len(), value) },
+}
+
+// v with value at index at, which is below v's size or equal to it; at the size, the tree grows by that element.
+fn vec_place[T](v: Vec[T], at: usize, value: T): Vec[T] = match v {
+  Vec.leaf => Vec.node(1, value, Vec.leaf, Vec.leaf),
+  Vec.node(size, old, left, right) => match at == 0 {
+    Bool.true => Vec.node(size, value, left, right),
+    Bool.false => match at % 2 == 1 {
+      Bool.true => { let placed = vec_place(left, (at - 1) / 2, value); Vec.node(1 + placed.len() + right.len(), old, placed, right) },
+      Bool.false => { let placed = vec_place(right, at / 2 - 1, value); Vec.node(1 + left.len() + placed.len(), old, left, placed) },
+    },
+  },
+}
+
+// v with n more copies of value, which the copies share.
+fn vec_repeat[T](v: Vec[T], value: T, n: usize): Vec[T] = match n == 0 {
+  Bool.true => v,
+  Bool.false => vec_repeat(vec_place(v, v.len(), value), value, n - 1),
+}
+
+// A Braun tree takes no room ahead, so with_capacity builds the empty Vec.
+impl[T] Vec[T]: FromElements[T] {
+  fn with_capacity(n: usize): Vec[T] = Vec.leaf,
+  fn push(mut self: Vec[T], value: T) = self.push(value),
+  fn repeat(value: T, n: usize): Vec[T] = vec_repeat(Vec.leaf, value, n),
+}
+
+// `v[i]` traps when i is not below len, as Rust's does; get raises instead.
+impl[T] Vec[T]: Index[usize] {
+  type Output = T;
+  fn index(self: Vec[T], at: usize): T = { with Raise[Missing] = trap_on_raise(); self.get(at) },
+}

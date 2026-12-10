@@ -1,4 +1,4 @@
-import type { ArithmeticOperator, ChosenImpl, ComparisonOperator, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
+import type { ArithmeticOperator, ChosenImpl, ComparisonOperator, ElementsPrefix, Expression, Statement, StringPart } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ImplParser } from "#src/lumo/parse/impl-parser.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -68,18 +68,65 @@ export const ExpressionParser = class {
 
   private postfix(allowRecordConstruction: boolean): Expression {
     let expression = this.primary(allowRecordConstruction);
-    for (;;) {
-      if (this.cursor.eat("(")) {
-        expression = { kind: "call", callee: expression, arguments: this.cursor.list(")", () => this.argument()), loc: expression.loc };
-      } else if (this.cursor.eat(".")) {
-        const position = this.cursor.peek();
-        if (position?.kind === "position") {
-          this.cursor.take();
-          expression = { kind: "position", receiver: expression, index: Number(position.text), loc: expression.loc };
-        } else { expression = this.dotted(expression, allowRecordConstruction); }
-      }
-      else { return expression; }
+    for (let next = this.postfixStep(expression, allowRecordConstruction); next !== undefined; next = this.postfixStep(expression, allowRecordConstruction)) { expression = next; }
+    return expression;
+  }
+
+  // One call, member, index or element literal after an expression, if one follows.
+  private postfixStep(expression: Expression, allowRecordConstruction: boolean): Expression | undefined {
+    if (this.cursor.eat("(")) { return { kind: "call", callee: expression, arguments: this.cursor.list(")", () => this.argument()), loc: expression.loc }; }
+    if (this.cursor.at("[")) { return this.bracketed(expression); }
+    if (this.cursor.at("#{")) { return this.elements({ path: this.prefixPath(expression), arguments: undefined }, expression.loc); }
+    return this.cursor.eat(".") ? this.member(expression, allowRecordConstruction) : undefined;
+  }
+
+  // `t.0` reads a position; `a.f`, `a.f(…)` and `m.T { … }` are dotted.
+  private member(expression: Expression, allowRecordConstruction: boolean): Expression {
+    const position = this.cursor.peek();
+    if (position?.kind !== "position") { return this.dotted(expression, allowRecordConstruction); }
+    this.cursor.take();
+    return { kind: "position", receiver: expression, index: Number(position.text), loc: expression.loc };
+  }
+
+  // `v[i]` indexes; `Vec[i32]#{…}` gives an element literal's prefix its type arguments, told apart by the `#{` after `]`.
+  private bracketed(receiver: Expression): Expression {
+    if (this.typeArgumentsAhead()) {
+      this.cursor.expect("[");
+      return this.elements({ path: this.prefixPath(receiver), arguments: this.cursor.list("]", () => this.types.type()) }, receiver.loc);
     }
+    this.cursor.expect("[");
+    const index = this.expression();
+    this.cursor.expect("]");
+    return { kind: "coreOperation", capability: "Index", member: "index", arguments: [receiver, index], loc: receiver.loc };
+  }
+
+  // Whether the `[…]` ahead is followed by `#{`.
+  private typeArgumentsAhead(): boolean {
+    let depth = 0;
+    let ahead = 0;
+    for (let token = this.cursor.peek(); token !== undefined; token = this.cursor.peek(ahead)) {
+      const text = token.kind === "punctuation" ? token.text : "";
+      depth += Number(text === "[") - Number(text === "]");
+      if (depth === 0) { return this.cursor.peek(ahead + 1)?.text === "#{"; }
+      ahead += 1;
+    }
+    return false;
+  }
+
+  // An element literal's prefix names a type: `Vec` or `util.Vec`.
+  private prefixPath(expression: Expression): Expression {
+    const path = expression.kind === "identifier" || (expression.kind === "dottedAccess" && expression.receiver.kind === "identifier");
+    return path ? expression : this.cursor.fail("an element literal's prefix is a type, such as Vec or util.Vec");
+  }
+
+  // `#{a, b}`, with a trailing comma allowed, or `#{x; n}`.
+  private elements(prefix: ElementsPrefix | undefined, loc: Loc): Expression {
+    this.cursor.expect("#{");
+    if (this.cursor.eat("}")) { return { kind: "elements", prefix, elements: [], count: undefined, loc }; }
+    const first = this.expression();
+    const count = this.cursor.eat(";") ? this.expression() : undefined;
+    if (count !== undefined || !this.cursor.eat(",")) { this.cursor.expect("}"); return { kind: "elements", prefix, elements: [first], count, loc }; }
+    return { kind: "elements", prefix, elements: [first, ...this.cursor.list("}", () => this.expression())], count: undefined, loc };
   }
 
   private dotted(receiver: Expression, allowRecordConstruction: boolean): Expression {
@@ -121,6 +168,7 @@ export const ExpressionParser = class {
     const opener = (["match", "fn", "(", "{"] as const).find((candidate) => this.cursor.at(candidate));
     if (this.cursor.at("with")) { return this.cursor.fail("a with is a statement of a block"); }
     if (this.cursor.at("abort")) { const { loc } = this.cursor.expect("abort"); return { kind: "abort", value: this.expression(), loc }; }
+    if (this.cursor.at("#{")) { return this.elements(undefined, this.cursor.loc()); }
     return opener === undefined ? this.cursor.fail("expected an expression") : parsers[opener]();
   }
 

@@ -17,6 +17,9 @@ cap Div[R] { type Output; fn div(left: Self, right: R): Output }
 // `a % b` performs rem.
 cap Rem[R] { type Output; fn rem(left: Self, right: R): Output }
 
+// `a[i]` performs index, as Rust's core::ops::Index.
+cap Index[I] { type Output; fn index(self: Self, at: I): Output }
+
 // Integers compute through the platform's trapping operations. Each type has its own impls, as Rust's are macro-generated.
 impl u8: Add[u8] { type Output = u8; fn add(left: u8, right: u8): u8 = IntAdd.trapping_add(left, right) }
 impl u8: Sub[u8] { type Output = u8; fn sub(left: u8, right: u8): u8 = IntSub.trapping_sub(left, right) }

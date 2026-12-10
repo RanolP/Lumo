@@ -4,7 +4,7 @@ import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
-import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
+import { callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
 import { resolveRequirements, settle } from "#src/lumo/typing/resolve.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
@@ -25,9 +25,9 @@ const Elaborator = class {
   private readonly inference = new TypeInference();
   private readonly patterns = new PatternElaborator(this.inference);
   private readonly tree = new TreeResolver(this.inference);
-  // Each call's requirements, checked once inference is complete; a requirement the enclosing function lacks is met by an
-  // Impl, whose resolution the call's instances receive.
+  // Each call's requirements, checked once inference is complete; an impl meets one the enclosing function lacks.
   private readonly effectRequirements: Requirement[] = [];
+  private readonly selves = new WeakMap<SourceExpression, Type>();
   private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements, perform: (sources, target, scene): Expression => this.performOperation(sources, target, scene) });
   private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
   public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }) {
@@ -70,6 +70,8 @@ const Elaborator = class {
       closure: (node) => this.closure(node, context),
       add: (node) => this.add(node, context, expected),
       comparison: (node) => this.comparison(node, context, expected),
+      coreOperation: (node) => this.settled(this.performOperation(node.arguments, { ...coreTarget([node.capability, node.member], context.environment, node.loc), self: this.selves.get(node) }, { loc: node.loc, context, expected })),
+      elements: (node) => { const self = elementsType(node, { environment: context.environment, inference: this.inference, expected }); return this.expression(elementsBlock(node, (operation) => { this.selves.set(operation, self); return operation; }), context, self); },
       call: (node) => this.call(node, context, expected),
       dottedAccess: (node) => this.member(node, context, expected),
       dottedCall: (node) => this.member(node, context, expected),
@@ -86,7 +88,6 @@ const Elaborator = class {
     };
     return dispatch(source, cases);
   }
-
   private tuple(source: Extract<SourceExpression, { readonly kind: "tuple" }>, context: Context, expected: Type | undefined): Expression {
     const fields = source.elements.map((element, index): Argument => {
       const slot = expected?.kind === "tuple" ? expected.elements.at(index) : undefined;
@@ -169,17 +170,16 @@ const Elaborator = class {
     const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort } }, signature.result);
     return { ...this.node(source.loc, signature), kind: "closure", signature, parameters, body };
   }
-  // `a + b` is `<typeof(a) as Add>.add(a, b)`: core's Add, whose instance for a's type is found as UFCS finds a cap
-  // Operation's. When a is an integer, b and the result take its type, as Rust's built-in operators do. The result is
-  // Known at once when the operands are, so `(a + b).cents` reads the Output of the impl that meets the instance.
+  // `a + b` is `<typeof(a) as Add>.add(a, b)`, found as UFCS finds a cap operation's; an integer a gives b and the result
+  // Its type, as Rust's built-in operators do. The result is known once the operands are: `(a + b).cents`.
   private add(source: Extract<SourceExpression, { readonly kind: "add" }>, context: Context, expected: Type | undefined): Expression {
     const call = this.performOperation([source.left, source.right], operatorTarget(source.operator, context.environment, source.loc), { loc: source.loc, context, expected });
     if (call.kind !== "call") { return call; }
     const [self, right, output] = call.typeArguments;
     if (this.inference.integral(self)) { for (const type of [right, output]) { this.inference.unify(self, type, source.loc); } }
-    settle(this.effectRequirements.slice(-1), this.inference);
-    return { ...call, type: this.inference.resolve(call.type) };
+    return this.settled(call);
   }
+  private settled(call: Expression): Expression { settle(this.effectRequirements.slice(-1), this.inference); return { ...call, type: this.inference.resolve(call.type) }; }
   // `a < b` is `lt(a, b)` for core's lt, which core's prelude holds; within core it is core's own.
   private comparison(source: Extract<SourceExpression, { readonly kind: "comparison" }>, context: Context, expected: Type | undefined): Expression {
     const name = comparisonFunctions[source.operator];
@@ -194,7 +194,7 @@ const Elaborator = class {
     const capability = capabilityOf(source.receiver, context.environment);
     return capability === undefined ? this.dotted(source, context, expected) : this.perform(source, capability, { context, expected });
   }
-  // `util.f` and `util.f(x)` name a function of an imported module; any other dotted form constructs an enum variant.
+  // `util.f` and `util.f(x)` name an imported module's function, which named gives or calls; other forms build a variant.
   private dotted(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
     const module = source.receiver.kind === "identifier" ? context.environment.imported(source.receiver.name) : undefined;
     // `p.x` reads a field of a value; `Color.red` names a variant.
@@ -204,7 +204,6 @@ const Elaborator = class {
     if (binding === undefined) { return fail(source.loc, module.enums.has(source.member) ? `${source.member} is a type; name one of its variants` : `unknown function ${source.member} in the imported module`); }
     return this.named(binding, source, { context, expected });
   }
-  // `f` named by a path is its value; `f(x)` calls it.
   private named(binding: Binding, source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, { context, expected }: { readonly context: Context; readonly expected: Type | undefined }): Expression {
     const callee: Expression = { ...this.node(source.loc, binding.type), kind: "reference", binding };
     return source.kind === "dottedCall" ? this.apply(callee, source.arguments, { loc: source.loc, context, expected }) : callee;
@@ -217,10 +216,11 @@ const Elaborator = class {
     if (capability.implicit && !context.environment.inCore()) { return fail(source.loc, `operation ${capability.name}.${source.member} of an implicit cap is performed only in core`); }
     return this.performOperation(source.arguments, { capability, operation }, { loc: source.loc, context, expected });
   }
-  // The cap's type arguments, Self among them, are inferred from the arguments; the call keeps them as its type arguments.
+  // The cap's type arguments, Self among them, are inferred from the arguments; the call keeps them as its type arguments. A
+  // Known Self chooses the impl before the arguments, whose types it may then give: `Vec#{#{1}}`'s inner literal.
   private performOperation(sources: readonly SourceExpression[], { capability, operation, self }: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number]; readonly self?: Type }, { loc, context, expected }: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
     const replacements = this.inference.instantiate(capability.typeParameters, loc);
-    if (self !== undefined) { this.inference.unify(replacements.get(capability.typeParameters[0]) ?? self, self, loc); }
+    if (self !== undefined) { this.inference.unify(replacements.get(capability.typeParameters[0]) ?? self, self, loc); settle([{ required: operation.signature.effects.slice(0, 1).map((effect) => substitute(effect, replacements)), allowed: context.effects, environment: context.environment, loc, chosen: context.chosen ?? [] }], this.inference); }
     const signature = substitute(operation.signature, replacements);
     const binding: Binding = { kind: "operation", name: operation.name, type: signature, loc: operation.loc, capability };
     const call = this.apply({ ...this.node(loc, signature), kind: "reference", binding }, sources, { loc, context, expected });

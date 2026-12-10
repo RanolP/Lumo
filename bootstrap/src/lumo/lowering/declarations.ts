@@ -1,5 +1,5 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern as LumoPattern, Statement } from "#src/lumo/typing/elaborated.ts";
-import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
+import type { CapabilityArgument, Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
 import type { InlineMethod, Type as LumoType } from "#src/lumo/typing/types.ts";
 import { MatchMatrix, needsDecision, tuplePattern, unroll } from "#src/lumo/lowering/tuple-matching.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
@@ -251,12 +251,15 @@ const BodyLowering = class {
   // A call whose requirements impls meet runs inside the with that builds them, and passes each by its variable.
   private call(expression: Extract<Expression, { readonly kind: "call" }>, outer: CaptureScope): Comput {
     const method = directMethod(expression);
-    if (method !== undefined) { return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope: outer, next: (args) => ({ kind: "call", loc: expression.loc, callee: { kind: "name", loc: expression.loc, name: method.name }, typeArguments: [], capabilityArguments: directCapabilities(method, { effects: this.effects, runtime: outer.runtime, loc: expression.loc }), arguments: args }) }); }
+    if (method !== undefined) {
+      const callee = { ...expression.callee, kind: "reference", binding: method.binding, type: method.binding.type } as const;
+      return this.plainCall({ ...expression, callee, typeArguments: method.typeArguments, instances: [] }, outer, directCapabilities(method, { effects: this.effects, runtime: outer.runtime, loc: expression.loc }));
+    }
     const supplied = suppliedCall(expression, { effects: this.effects, runtime: outer.runtime, used: this.used, held: () => heldOutsideClosures(expression, { module: this.module, effects: this.effects }) }, lowerType(expression.type, expression.loc, { captures: this.captures(expression, outer) }));
     const scope = { ...outer, runtime: supplied.runtime };
     return supplied.wrap(this.plainCall(expression, scope));
   }
-  private plainCall(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Comput {
+  private plainCall(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope, direct?: readonly CapabilityArgument[]): Comput {
     if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performTarget(binding, expression.typeArguments, { loc, runtime: scope.runtime }), tag: binding.name, arguments: args, capabilityArguments: performCapabilities(binding, expression.typeArguments, { loc, runtime: scope.runtime }) }) }); }
     const signature = expression.callee.type.kind === "box" ? expression.callee.type.type : expression.callee.type;
     if (signature.kind !== "function") { return fail(expression.loc, "call requires a function"); }
@@ -264,7 +267,7 @@ const BodyLowering = class {
     const typeArguments = expression.typeArguments.map((type, index) => lowerType(type, expression.loc, { captures: values.typeCaptures.get(signature.typeParameters[index]) }));
     const local = { ...scope, captures: new Map([...scope.captures, ...values.bound]) };
     return this.value(expression.callee, scope, { next: (callee) => this.arguments(values.args, values.args.map((_arg, index) => index), { scope: local, next: (args) => ({
-      kind: "call", loc: expression.loc, callee: expression.callee.type.kind === "function" && callee.kind === "name" ? callee : { kind: "force", loc: expression.callee.loc, value: callee }, typeArguments, capabilityArguments: this.callCapabilities(expression, scope), arguments: args,
+      kind: "call", loc: expression.loc, callee: expression.callee.type.kind === "function" && callee.kind === "name" ? callee : { kind: "force", loc: expression.callee.loc, value: callee }, typeArguments, capabilityArguments: direct ?? this.callCapabilities(expression, scope), arguments: args,
     }) }) });
   }
   private callCapabilities(expression: Extract<Expression, { readonly kind: "call" }>, scope: CaptureScope): Extract<Comput, { readonly kind: "call" }>["capabilityArguments"] {

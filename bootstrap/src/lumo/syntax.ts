@@ -85,6 +85,7 @@ export interface Module extends Node { readonly kind: "module"; readonly declara
 export type StringPart = Extract<LexStringPart, { readonly kind: "literal" }>
   | (Node & { readonly kind: "interpolation"; readonly text: string; readonly expression: Expression });
 export interface NamedValueField extends Node { readonly name: string; readonly value: Expression }
+export interface ElementsPrefix { readonly path: Expression; readonly arguments: readonly Type[] | undefined }
 export interface MatchArm extends Node { readonly pattern: Pattern; readonly body: Expression }
 export type Statement =
   | (Node & { readonly kind: "let"; readonly pattern: Pattern; readonly type: Type | undefined; readonly value: Expression })
@@ -106,6 +107,12 @@ export type Expression =
   | (Node & { readonly kind: "add"; readonly operator: ArithmeticOperator; readonly left: Expression; readonly right: Expression })
   // `a < b` calls core's lt; each operator calls the core function Rust names it by.
   | (Node & { readonly kind: "comparison"; readonly operator: ComparisonOperator; readonly left: Expression; readonly right: Expression })
+  // `Vec[i32]#{1, 2}`, `Vec#{1, 2}`, `#{1, 2}` and `#{x; n}` build through core's FromElements. The prefix is a type's path
+  // And its type arguments, if written; `count` marks the repeat form, whose one element is the value repeated.
+  | (Node & { readonly kind: "elements"; readonly prefix: ElementsPrefix | undefined; readonly elements: readonly Expression[]; readonly count: Expression | undefined })
+  // An operation of core's cap, whatever the module names: `a[i]` is Index.index(a, i), and element literals elaborate
+  // To FromElements' operations.
+  | (Node & { readonly kind: "coreOperation"; readonly capability: string; readonly member: string; readonly arguments: readonly Expression[] })
   | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] })
   // `mut t.0` and `let rest`, written only as a call's argument.
   | (Node & { readonly kind: "modeArgument"; readonly mode: "mut" | "let"; readonly place: Expression })

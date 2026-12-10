@@ -1,12 +1,12 @@
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Type, TypeInference, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Head, Method } from "#src/lumo/typing/type-impls.ts";
+import type { Expression as SourceExpression, Statement as SourceStatement, Type as SyntaxType } from "#src/lumo/syntax.ts";
 import { builtinType, fail, typeName } from "#src/lumo/typing/types.ts";
 import { declaredMembers, extensionMethods, headOf, typeMethod } from "#src/lumo/typing/type-impls.ts";
 import { isStruct, namedFields, requireVisible } from "#src/lumo/typing/exhaustiveness.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import type { Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import { visibleImpls } from "#src/lumo/typing/resolve.ts";
 
 type Dotted = Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" | "recordConstruction" }>;
@@ -118,12 +118,13 @@ const operations = (name: string, receiver: Type, lookup: Lookup): readonly Targ
 
 // The cap operation an arithmetic operator performs: core's, even where a module declares a cap of the same name.
 const arithmeticOperations = { "+": ["Add", "add"], "-": ["Sub", "sub"], "*": ["Mul", "mul"], "/": ["Div", "div"], "%": ["Rem", "rem"] } as const;
-const operatorTarget = (operator: keyof typeof arithmeticOperations, environment: Scope, loc: Loc): Extract<Target, { readonly kind: "operation" }> => {
-  const [name, member] = arithmeticOperations[operator];
+// An operation of core's cap, which core's prelude holds; within core it is core's own.
+const coreTarget = ([name, member]: readonly [string, string], environment: Scope, loc: Loc): Extract<Target, { readonly kind: "operation" }> => {
   const capability = environment.options.prelude?.capabilities.get(name) ?? environment.capabilities.get(name) ?? fail(loc, `internal error: core has no ${name}`);
   const operation = capability.operations.find((candidate) => candidate.name === member) ?? fail(loc, `internal error: core has no ${name}.${member}`);
   return { kind: "operation", capability, operation };
 };
+const operatorTarget = (operator: keyof typeof arithmeticOperations, environment: Scope, loc: Loc): Extract<Target, { readonly kind: "operation" }> => coreTarget(arithmeticOperations[operator], environment, loc);
 
 // A type impl or ext impl fn is a UFCS candidate when its first parameter is Self.
 const asTarget = (method: Method): readonly Target[] => method.receiver ? [{ kind: "function", binding: method.binding, path: method.path }] : [];
@@ -207,5 +208,43 @@ const qualifiedTarget = (source: Extract<SourceExpression, { readonly kind: "dot
   return binding === undefined ? undefined : { kind: "function", binding };
 };
 
-export { capabilityOf, enumOf, importedFunctions, operatorTarget, passReceiver, qualifiedTarget, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
+// Element literals (lumo.typ 원소 리터럴): `R#{a, b}` is
+// `{ let elements# = <R as FromElements>.with_capacity(2); FromElements.push(mut elements#, a); …; elements# }`, which
+// Evaluates the elements left to right, and `R#{x; n}` is `<R as FromElements>.repeat(x, n)`, both of core's cap.
+type Elements = Extract<SourceExpression, { readonly kind: "elements" }>;
+const elementsName = "elements#";
+// Each operation is handed to mark, which performs it with the type the literal builds as Self.
+const elementsBlock = (source: Elements, mark: (operation: SourceExpression) => SourceExpression): SourceExpression => {
+  const { loc } = source;
+  const operation = (member: string, args: readonly SourceExpression[]): SourceExpression => mark({ kind: "coreOperation", capability: "FromElements", member, arguments: args, loc });
+  if (source.count !== undefined) { return operation("repeat", [...source.elements, source.count]); }
+  const built: SourceExpression = { kind: "identifier", name: elementsName, loc };
+  const start: SourceStatement = { kind: "let", pattern: { kind: "variablePattern", name: elementsName, loc }, type: undefined, value: operation("with_capacity", [{ kind: "integer", text: String(source.elements.length), suffix: "", loc }]), loc };
+  const pushes = source.elements.map((element): SourceStatement => ({ kind: "expressionStatement", expression: operation("push", [{ kind: "modeArgument", mode: "mut", place: built, loc: element.loc }, element]), loc: element.loc }));
+  return { kind: "block", statements: [start, ...pushes], result: built, loc };
+};
+// `util.Vec[i32]` as a type, from a literal's prefix path and type arguments.
+const prefixType = (path: SourceExpression, args: readonly SyntaxType[]): SyntaxType => {
+  const { loc } = path;
+  if (path.kind === "identifier") { return { kind: "nameType", name: path.name, arguments: args, loc }; }
+  if (path.kind === "dottedAccess" && path.receiver.kind === "identifier") { return { kind: "projectionType", base: { kind: "nameType", name: path.receiver.name, arguments: [], loc }, member: path.member, arguments: args, loc }; }
+  return fail(loc, "an element literal's prefix is a type, such as Vec or util.Vec");
+};
+const placeType = (loc: Loc, { inference, expected }: { readonly inference: Lookup["inference"]; readonly expected: Type | undefined }): Type => {
+  const place = expected === undefined ? undefined : inference.resolve(expected);
+  const known = place !== undefined && (place.kind !== "parameter" || inference.settled(place));
+  return known ? place : fail(loc, "a #{…} with neither a prefix nor a type from its place is an array [T; n], which is not yet supported; write Vec#{…}");
+};
+// The type a literal builds: its prefix's, whose left-out type arguments are inferred, else the type of its place. With
+// Neither it is an array [T; n], which elaboration does not build yet.
+const elementsType = (source: Elements, scene: { readonly environment: Scope; readonly inference: Lookup["inference"]; readonly expected: Type | undefined }): Type => {
+  const { environment, inference } = scene;
+  const { prefix } = source;
+  if (prefix === undefined) { return placeType(source.loc, scene); }
+  const definition = prefix.arguments === undefined ? enumOf(prefix.path, environment) : undefined;
+  if (definition === undefined) { return environment.resolveType(prefixType(prefix.path, prefix.arguments ?? []), environment); }
+  return { kind: "enum", definition, arguments: [...inference.instantiate(definition.typeParameters, source.loc).values()] };
+};
+
+export { capabilityOf, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, operatorTarget, passReceiver, qualifiedTarget, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
 export type { Dotted };

@@ -1,6 +1,6 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
-import { CaptureAnalysis, containsCell, isRecursive, wraps } from "#src/lumo/lowering/captures.ts";
+import { CaptureAnalysis, containsCell, isRecursive, patternBindings, wraps } from "#src/lumo/lowering/captures.ts";
 import { abortEffect, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { allocEffect, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { callerEffects, chosenEffects, implEffects, unmetInBlock } from "#src/lumo/lowering/resolutions.ts";
@@ -29,6 +29,24 @@ const children = (expression: Expression): readonly Expression[] => {
     default: { return unreachable(expression); }
   }
 };
+
+const referenced = (expression: Expression): readonly Binding[] => expression.kind === "reference" ? [expression.binding] : children(expression).flatMap((child) => referenced(child));
+// The values of a block's lets that its result reaches, directly or through later lets: `{ let ys = List.cons(x, xs); ys }`
+// Returns what the cons holds.
+const reachedLets = (block: Extract<Expression, { readonly kind: "block" }>, result: Expression): readonly Expression[] => {
+  const reached = new Set(referenced(result));
+  return block.statements.toReversed().flatMap((statement) => {
+    if (statement.kind !== "let" || !reached.has(statement.binding) || !containsCell(statement.binding.type)) { return []; }
+    for (const binding of referenced(statement.value)) { reached.add(binding); }
+    return [statement.value];
+  });
+};
+// An arm that returns what its pattern bound returns what the match's subject holds, as a mut call's threaded result does.
+const returnsBound = (arm: Extract<Expression, { readonly kind: "match" }>["arms"][number]): boolean => {
+  const bound = new Set(patternBindings(arm.pattern));
+  return referenced(arm.body).some((binding) => bound.has(binding));
+};
+const isAlloc = (effect: EffectReference): boolean => effect.capability === allocEffect(effect.loc).capability;
 
 
 // A generic callee's requirements at the call's type arguments.
@@ -93,13 +111,14 @@ const ownEffects = (expression: Expression, effects: Requirements, required: Req
 const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>, scope: RuntimeScope, recursion: { readonly active: Readonly<ReadonlySet<Binding>>; readonly visit: (body: Expression, active: Readonly<ReadonlySet<Binding>>) => readonly EffectReference[] }): readonly EffectReference[] => {
   const { callee } = expression;
   const fn = callee.kind === "reference" ? scope.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
-  if (callee.kind === "reference" && containsCell(expression.type) && scope.module.imported.includes(callee.binding)) { return fail(expression.loc, "calling an imported function that returns box is not yet supported"); }
   if (!containsCell(expression.type)) { return []; }
   // The result may be an argument handed back, as an impl's clause may return one, so it holds what its arguments hold,
-  // Or a cell an impl the call builds makes from the Alloc it takes.
+  // Or a cell an impl the call builds makes from the Alloc it takes. An imported function's body is not here, so its
+  // Result may hold a cell from any Alloc it requires.
   const handedBack = expression.arguments.flatMap((argument) => containsCell(argument.slotType) ? recursion.visit(argument.expression, recursion.active) : []);
-  const builtByImpls = implEffects(expression, scope.effects).filter((effect) => effect.capability === allocEffect(effect.loc).capability);
-  return [...fn !== undefined && !recursion.active.has(fn.binding) ? instantiated(expression, recursion.visit(fn.body, new Set([...recursion.active, fn.binding]))) : [], ...handedBack, ...builtByImpls];
+  const builtByImpls = implEffects(expression, scope.effects).filter((effect) => isAlloc(effect));
+  const builtByImported = callee.kind === "reference" && scope.module.imported.includes(callee.binding) ? instantiated(expression, scope.effects.get(callee.binding) ?? []).filter((effect) => isAlloc(effect)).map((effect) => withoutName(effect)) : [];
+  return [...fn !== undefined && !recursion.active.has(fn.binding) ? instantiated(expression, recursion.visit(fn.body, new Set([...recursion.active, fn.binding]))) : [], ...handedBack, ...builtByImpls, ...builtByImported];
 };
 
 
@@ -124,8 +143,8 @@ export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, act
     case "closure": { return [...requiredEffects(expression.body, scope.effects), ...builtCells(expression, requiredEffects(expression.body, scope.effects))]; }
     case "reference": { return heldByThunk(expression, scope.effects); }
     case "tuple": case "variant": { return [...expression.fields.flatMap((field) => containsCell(field.slotType) ? visit(field.expression) : []), ...builtCells(expression, [])]; }
-    case "block": { return expression.result === undefined ? [] : visit(expression.result); }
-    case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
+    case "block": { return expression.result === undefined ? [] : [expression.result, ...reachedLets(expression, expression.result)].flatMap((node) => visit(node)); }
+    case "match": { return expression.arms.flatMap((arm) => [arm.body, ...returnsBound(arm) && containsCell(expression.subject.type) ? [expression.subject] : []]).flatMap((node) => visit(node)); }
     case "call": { return callCaptures(expression, scope, { active, visit: (body, next) => runtimeCaptures(body, scope, next) }); }
     case "integer": case "string": case "unit": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
