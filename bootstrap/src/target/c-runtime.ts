@@ -7,6 +7,7 @@ import { fsCapability, runtimeProvided } from "#src/interface.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { expand } from "#src/lipir/types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
+import { layoutCapabilities } from "#src/target/c-layout.ts";
 import { memoryCapabilities } from "#src/target/c-memory.ts";
 import { textCapabilities } from "#src/target/c-text.ts";
 
@@ -106,7 +107,7 @@ const mainParameter = (program: Readonly<CProgram>, values: Readonly<ReadonlyMap
 export const mainArguments = (program: Readonly<CProgram>, main: Readonly<LipirFunction>, shape: Readonly<CSignature>): readonly string[] => {
   const keys = [...shape.evidence.fields.map(({ type }) => type.key), ...shape.parameters.map(({ key }) => key)];
   const required = new Set(keys.flatMap((key) => key.startsWith("cap ") ? [key.slice("cap ".length)] : []));
-  const values = runtimeCapabilities(program, required);
+  const values = new Map([...runtimeCapabilities(program, required), ...layoutCapabilities(program, main.evidence.type)]);
   const evidence = shape.evidence.fields.map((field) => `.${field.name} = ${values.get(field.key ?? "") ?? values.get(field.type.key.slice("cap ".length)) ?? "NULL"}`);
   const record = shape.evidence.native === undefined || shape.evidence.fields.length === 0 ? "NULL" : `&(${shape.evidence.native.replace(/\s*\*$/u, "")}){${evidence.join(", ")}}`;
   return [record, ...main.parameters.map(({ type }) => mainParameter(program, values, type))];

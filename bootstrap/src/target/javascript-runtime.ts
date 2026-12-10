@@ -5,6 +5,7 @@ import type { PointerWidth } from "#src/types/integers.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { conversionRuntime } from "#runtime/convert.ts";
 import { integerRuntime } from "#runtime/io.ts";
+import { layoutRuntime } from "#runtime/layout.ts";
 import { memoryRuntime } from "#runtime/memory.ts";
 
 // The runtime an emitted JavaScript module's main runs on: the integer, text and memory caps the host provides.
@@ -55,6 +56,13 @@ const conversions = (effects: readonly EffectReference[], pointerWidth: PointerW
   effects.flatMap((effect) => integerKey(effect, "Decimal", pointerWidth)),
 ];
 
+// Each Layout[T] main requires, and whether T is u8, whose Regions are bytes. Its element type is keyed with the
+// Program's type aliases expanded, as LIPIR keys evidence.
+const layoutKeys = (program: TypedProgram, effects: readonly EffectReference[]): readonly (readonly [string, boolean])[] => {
+  const aliases = new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
+  return effects.flatMap((effect) => effect.capability === "Layout" ? [[capabilityKey(aliases, effect), effect.args?.[0]?.kind === "name" && effect.args[0].name === "u8"] as const] : []);
+};
+
 export const integerLiteral = (node: Extract<TypedComput, { readonly kind: "return" }>["value"], pointerWidth: PointerWidth): string | undefined => {
   if (node.kind !== "assertValue" || node.type.kind !== "name" || !integerRanges.has(node.type.name) || node.value.kind !== "tag" || !/^-?\d+$/u.test(node.value.value)) { return undefined; }
   checkTargetLiteral(BigInt(node.value.value), node.type.name, pointerWidth);
@@ -67,8 +75,8 @@ export const integerEntry = (program: TypedProgram, emitted: string, { entry, po
   const compared = main?.effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]) ?? [];
   const texts = main?.effects.flatMap((effect) => stringKey(effect, "Text")) ?? [];
   const [casts, decimals] = conversions(main?.effects ?? [], pointerWidth);
-  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", "Memory", ...texts, ...[...compared, ...casts, ...decimals, ...instances].map(([key]) => key)]);
+  const layouts = layoutKeys(program, main?.effects ?? []);
+  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", "Memory", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
   if (main === undefined || !main.effects.some((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)))) { return ""; }
-  const named = main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()");
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))}); const Memory = (${memoryRuntime.toString()})(); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, Memory }), ${[...named, "...args"].join(", ")}); };`;
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))}); const Memory = (${memoryRuntime.toString()})(); const layouts = Object.fromEntries(${JSON.stringify(layouts)}.map(([key, bytes]) => [key, (${layoutRuntime.toString()})(bytes)])); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, Memory, ...layouts }), ${[...main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions, ...layouts }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()"), "...args"].join(", ")}); };`;
 };

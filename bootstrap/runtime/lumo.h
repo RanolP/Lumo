@@ -77,8 +77,9 @@ typedef struct { unsigned char unused; } LumoUnit;
    points to a C string literal. */
 typedef struct { LumoHeader header; size_t length; const char *bytes; } LumoString;
 /* A Region's bytes, `capacity` of them, follow this struct in the same Block; those before `claimed` are written and
-   never rewritten. The empty Region is a static cell of capacity 0. */
-typedef struct { LumoHeader header; size_t capacity; size_t claimed; } LumoRegion;
+   never rewritten. The empty Region is a static cell of capacity 0. A Region made through Layout[T] records T's witness
+   in `layout`, counts `capacity` and `claimed` in slots of T, and drops the values it holds when it is disposed. */
+typedef struct { LumoHeader header; size_t capacity; size_t claimed; const LumoWitness *layout; } LumoRegion;
 typedef struct LumoMu LumoMu;
 typedef struct {
   LumoHeader header;

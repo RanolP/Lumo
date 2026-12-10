@@ -41,3 +41,20 @@ await test(`v[i] at len traps on ${targets.join(" and ")}`, async () => {
     await assert.rejects(run(target, file), (error: unknown) => error instanceof Error && error.message.includes("lumo: trap"), target);
   }));
 });
+
+// A mut self holds its Vec alone, so set writes in place on C: 200000 reads and writes stay linear. Before set took self
+// Apart first, every set copied the Region, which takes minutes here. JS holds no reference counts, so its set copies.
+await test("set on a Vec nothing else holds writes in place on c", { skip: targets.includes("c") ? false : "needs zig" }, async () => {
+  const directory = path.resolve(root, "out");
+  await mkdir(directory, { recursive: true });
+  const file = path.resolve(directory, "vec-set.lumo");
+  await writeFile(file, `import core
+cap Console { fn print(s: String) }
+fn fill(mut v: Vec[i64], n: i64) = match n == 0 { Bool.true => (), Bool.false => { v.push(n); fill(mut v, n - 1) } }
+fn bump(mut v: Vec[i64], at: usize) = match at == v.len() { Bool.true => (), Bool.false => { v.set(at, v[at] + 1); bump(mut v, at + 1) } }
+fn total(v: Vec[i64], at: usize, acc: i64): i64 = match at == v.len() { Bool.true => acc, Bool.false => total(v, at + 1, acc + v[at]) }
+fn main{Console}() = { let v: Vec[i64] = Vec.new(); fill(mut v, 200000); bump(mut v, 0); Console.print(total(v, 0, 0).to_string()) }
+`);
+  const { stdout } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", "c", file], { cwd: root, timeout: 60_000 });
+  assert.equal(stdout, "20000300000\n");
+});
