@@ -1,4 +1,3 @@
-cap Console { `print`: fn (String) -> return () }
 cap RS { `raise`: fn! (String) -> return i64 }
 cap RI { `raise`: fn! (i64) -> return i64 }
 
@@ -8,14 +7,14 @@ fn! pick {rs: RS, ri: RI} (which: `string` | `int`): return String :=
     case `int` => let n = perform ri`raise`(`7`) in let _ = drop n in return `unreached`,
   }
 
-fn handled {Console} (which: `string` | `int`): return () :=
+fn handled (earlier: String, which: `string` | `int`): return (String, String) :=
   let result = with { {c1: RS} = handler[String] {
     RS { `raise`: fn(e: String): return i64 := abort e }
   } } in with { {c2: RI} = handler[String] {
     RI { `raise`: fn(e: i64): return i64 := let _ = drop e in abort `int handler` }
   } } in pick {rs: c1, ri: c2} (which)
-  in perform Console`print`(result)
+  in return (earlier, result)
 
-fn main {Console} (): return () :=
-  let _ = handled(`int`) in
-  handled(`int`)
+fn main (): return (String, String) :=
+  let first = handled(`first`, `int`) in
+  first match { case (empty, earlier) => let _ = drop empty in handled(earlier, `int`) }

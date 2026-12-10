@@ -1,7 +1,5 @@
 // Building and mapping a recursive list makes heap cells from the entry's Alloc, which every function that builds them
 // Requires without writing it; a closure that holds nothing builds no cell.
-cap Console { fn print(s: String) }
-
 enum List[T] { .nil, .cons(T, List[T]) }
 
 fn build(n: i64): List[i64] = match n > 0 { Bool.true => List.cons(n, build(n - 1)), Bool.false => List.nil }
@@ -9,7 +7,7 @@ fn map(xs: List[i64], f: fn (i64) -> i64): List[i64] = match xs { List.nil => Li
 fn sum(xs: List[i64]): i64 = match xs { List.nil => 0, List.cons(x, rest) => x + sum(rest) }
 fn show(total: i64): String = match total == 12 { Bool.true => "doubled sum is 12", Bool.false => "wrong sum" }
 
-fn main{Console}() = {
+fn main(): String = {
   let doubled = map(build(3), fn (x: i64): i64 = x + x);
-  Console.print(show(sum(doubled)));
+  show(sum(doubled))
 }

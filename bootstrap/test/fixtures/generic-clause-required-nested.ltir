@@ -1,11 +1,10 @@
-cap Console { `print`: fn (String) -> return () }
-cap Log { `log`: fn (String) -> return () }
-cap Ask { `ask`: fn () -> return String }
-cap Go { `go`: fn () -> return String }
-fn main {Console} (): return () :=
-  let r = with { {c1: Log} = handler[String] { Log { `log`: fn {Console} (s: String): return () := let _ = drop s in perform Console`print`(`LOG-A (with-site of Ask handler)`) } } } in
-  with { {c2: Ask} = handler[String] { Ask { `ask`: fn {c1: Log} (): return String := let _ = perform c1`log`(`from ask`) in return `asked` } } } in
-  with { {c3: Log} = handler[String] { Log { `log`: fn {Console} (s: String): return () := let _ = drop s in perform Console`print`(`LOG-B`) } } } in
-  with { {c4: Go} = handler[String] { Go { `go`: fn {c3: Log, c2: Ask} (): return String := let _ = perform c3`log`(`from go`) in perform c2`ask`() } } } in
+cap Log { `log`: fn (String) -> return String }
+cap Ask { `ask`: fn () -> return (String, String) }
+cap Go { `go`: fn () -> return (String, String, String) }
+fn main (): return (String, String, String) :=
+  let r = with { {c1: Log} = handler[(String, String, String)] { Log { `log`: fn (s: String): return String := let _ = drop s in return `LOG-A (with-site of Ask handler)` } } } in
+  with { {c2: Ask} = handler[(String, String, String)] { Ask { `ask`: fn {c1: Log} (): return (String, String) := let a = perform c1`log`(`from ask`) in return (a, `asked`) } } } in
+  with { {c3: Log} = handler[(String, String, String)] { Log { `log`: fn (s: String): return String := let _ = drop s in return `LOG-B` } } } in
+  with { {c4: Go} = handler[(String, String, String)] { Go { `go`: fn {c3: Log, c2: Ask} (): return (String, String, String) := let b = perform c3`log`(`from go`) in let p = perform c2`ask`() in p match { case (a, asked) => return (b, a, asked) } } } } in
   perform c4`go`() in
-  perform Console`print`(r)
+  return r

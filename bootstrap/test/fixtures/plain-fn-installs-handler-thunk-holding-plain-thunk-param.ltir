@@ -1,9 +1,8 @@
-cap Console { `print`: fn (String) -> return () }
 cap Stop { `stop`: fn! () -> return String }
 cap Stop2 { `stop2`: fn! () -> return String }
 cap Plain { `go`: fn () -> return String }
 fn inner {Alloc} (u: thunk return String): return String := let h = return thunk handler[String] { Plain { `go`: fn(): return String := force u } } in with { {t: Plain} = force h } in perform t`go`()
-fn main {Console, Alloc} (): return () := let r = inner(thunk return `ok`) in perform Console`print`(r)
+fn main {Alloc} (): return String := let r = inner(thunk return `ok`) in return r
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

@@ -1,22 +1,20 @@
-cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn! (E) -> return i64 }
+cap Raise[E] { `raise`: fn! (E) -> return String }
 
 fn! pick {s: Raise[String], i: Raise[i64]} (): return String :=
   let n = perform i`raise`(`7`) in
-  let _ = drop n in
-  let m = perform s`raise`(`from string`) in
+  let m = perform s`raise`(n) in
   let _ = drop m in
   return `unreached`
 
-fn handled {Console} (after: String): return () :=
-  let result = with { {c1: Raise[String]} = handler[String] {
-    Raise[String] { `raise`: fn(e: String): return i64 := abort e }
-  } } in with { {c2: Raise[i64]} = handler[String] {
-    Raise[i64] { `raise`: fn {Console} (e: i64): return i64 := let _ = drop e in let _ = perform Console`print`(`int handler`) in return `0` }
-  } } in pick {s: c1, i: c2} ()
-  in let _ = perform Console`print`(result) in
-  perform Console`print`(after)
+fn handled (after: String): return (String, String, String) :=
+  let result = with { {c1: Raise[String]} = handler[(String, String)] {
+    Raise[String] { `raise`: fn(e: String): return String := abort (e, `from string`) }
+  } } in with { {c2: Raise[i64]} = handler[(String, String)] {
+    Raise[i64] { `raise`: fn (e: i64): return String := let _ = drop e in return `int handler` }
+  } } in let u = pick {s: c1, i: c2} () in return (u, `unreached`)
+  in result match { case (printed, raised) => return (printed, raised, after) }
 
-fn main {Console} (): return () :=
-  let _ = handled(`first`) in
-  handled(`second`)
+fn main (): return ((String, String, String), (String, String, String)) :=
+  let first = handled(`first`) in
+  let second = handled(`second`) in
+  return (first, second)

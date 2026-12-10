@@ -1,14 +1,12 @@
-import { checked, run } from "./program.ts";
+import { checked, lines, run } from "./program.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-// Runs a fixture on the JavaScript target with a console that records its prints.
+// Runs a fixture on the JavaScript target and gives main's result a line each.
 const printed = async (fixture: string): Promise<readonly string[]> => {
-  const output: string[] = [];
-  const effects = (): unknown => ({ Console: { print: (_capabilities: unknown, value: string): void => { output.push(value); } } });
-  await run(await readFile(new URL(`fixtures/${fixture}.ltir`, import.meta.url), "utf8"), effects);
-  return output;
+  const source = await readFile(new URL(`fixtures/${fixture}.ltir`, import.meta.url), "utf8");
+  return lines(await run(source));
 };
 
 await test("performing Raise[String] with an i64 argument is a type mismatch", () => {
@@ -62,7 +60,7 @@ await test("a thunk type needs each capability named", () => {
 });
 
 await test("an alias carries a function's type parameter into a cap type argument like the direct form", () => {
-  const source = "cap Console { `print`: fn (String) -> return () }\ncap Raise[E] { `raise`: fn (E) -> return i64 }\ntype K[A] = thunk fn {t: Raise[A]} () -> return i64\nfn f[T] {s: Raise[T]} (k: K[T]): return i64 := {force k} {t: s} ()";
+  const source = "cap Raise[E] { `raise`: fn (E) -> return i64 }\ntype K[A] = thunk fn {t: Raise[A]} () -> return i64\nfn f[T] {s: Raise[T]} (k: K[T]): return i64 := {force k} {t: s} ()";
   checked(source);
   checked("cap Raise[E] { `raise`: fn (E) -> return i64 }\ntype Box[A] = (A, A)\nfn f[T] {Raise[Box[T]]} (b: Box[T]): return i64 := perform Raise[Box[T]]`raise`(b)");
 });
@@ -86,7 +84,7 @@ const rejected = async (fixture: string): Promise<void> => {
 };
 
 await test("a function expression's own type parameter cannot reach a cap type argument through a call", async () => {
-  await assert.rejects(rejected("fnexpr-erased"), /8:55: capability 'Raise\[A\]' cannot take the type parameter 'A'/u);
+  await assert.rejects(rejected("fnexpr-erased"), /7:55: capability 'Raise\[A\]' cannot take the type parameter 'A'/u);
 });
 
 // These three programs were rejected while a generic function was copied per instantiation; one evidence-passing function needs no copy, so they check.
@@ -125,17 +123,17 @@ await test("a call inside a local Raise[E] handler reaches it when the callee's 
 });
 
 await test("cap tag arguments containing a comma stay distinct instances", () => {
-  const declarations = "cap Console { `print`: fn (String) -> return () }\ncap P[A, B] { `get`: fn! () -> return A }\n";
-  const handled = "with { {p: P[`x`, `y,tag:z`]} = handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } } in\n    let v = use {q: p} () in\n    return v\n  in perform Console`print`(result)\n";
-  const source = (instance: string, result: string): string => `${declarations}fn! use {q: P[${instance}]} (): return ${result} := perform q\`get\`()\nfn main {Console} (): return () :=\n  let result = ${handled}`;
+  const declarations = "cap P[A, B] { `get`: fn! () -> return A }\n";
+  const handled = "with { {p: P[`x`, `y,tag:z`]} = handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } } in\n    let v = use {q: p} () in\n    return v\n  in return result\n";
+  const source = (instance: string, result: string): string => `${declarations}fn! use {q: P[${instance}]} (): return ${result} := perform q\`get\`()\nfn main (): return String :=\n  let result = ${handled}`;
   assert.throws(() => { checked(source("`x,tag:y`, `z`", "`x,tag:y`")); }, /capability 'p' has type P\[`x`, `y,tag:z`\], expected P\[`x,tag:y`, `z`\]/u);
   checked(source("`x`, `y,tag:z`", "`x`"));
 });
 
 await test("a handler with two blocks for the same cap instance is rejected", () => {
-  const typed = "cap Console { `print`: fn (String) -> return () }\ncap Raise[E] { `raise`: fn! (E) -> return i64 }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[i64] := handler[String] {\n    Raise[String] { `raise`: fn(e: String): return i64 := abort e },\n    Raise[S] { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with { {r: Raise[i64]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
+  const typed = "cap Raise[E] { `raise`: fn! (E) -> return i64 }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[i64] := handler[String] {\n    Raise[String] { `raise`: fn(e: String): return i64 := abort e },\n    Raise[S] { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {r: Raise[i64]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
   assert.throws(() =>{  checked(typed); }, /duplicate capability 'Raise\[S\]'/u);
-  const plain = "cap Console { `print`: fn (String) -> return () }\ncap Exc { `raise`: fn! (String) -> return i64 }\ncap Log { `log`: fn (String) -> return i64 }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn(e: String): return i64 := abort e },\n    Exc { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main {Console} (): return () :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in perform Console`print`(result)\n";
+  const plain = "cap Exc { `raise`: fn! (String) -> return i64 }\ncap Log { `log`: fn (String) -> return i64 }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn(e: String): return i64 := abort e },\n    Exc { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
   assert.throws(() =>{  checked(plain); }, /duplicate capability 'Exc'/u);
 });
 

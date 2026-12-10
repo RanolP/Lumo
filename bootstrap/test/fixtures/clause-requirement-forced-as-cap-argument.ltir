@@ -1,18 +1,17 @@
-cap Console { `print`: fn (String) -> return () }
-cap Greet { `greet`: fn (String) -> return () }
-cap Shout { `shout`: fn (String) -> return () }
-cap Wrap { `wrap`: fn (String) -> return () }
+cap Greet { `greet`: fn (String) -> return String }
+cap Shout { `shout`: fn (String) -> return String }
+cap Wrap { `wrap`: fn (String) -> return String }
 
-fn main {Console, Alloc} (): return () :=
+fn main {Alloc} (): return String :=
   with {
-    {shout: Shout} = handler[()] {
-      Shout { `shout`: fn {Console} (name: String): return () := perform Console`print`(name) }
+    {shout: Shout} = handler[String] {
+      Shout { `shout`: fn (name: String): return String := return name }
     },
-    {greet: Greet} = handler[()] {
-      Greet { `greet`: fn {shout: Shout} (name: String): return () := let k = return thunk fn {shout: Shout} (): return () := perform shout`shout`(name) in {force k} {shout: shout} () }
+    {greet: Greet} = handler[String] {
+      Greet { `greet`: fn {shout: Shout} (name: String): return String := let k = return thunk fn {shout: Shout} (): return String := perform shout`shout`(name) in {force k} {shout: shout} () }
     },
-    {wrap: Wrap} = handler[()] {
-      Wrap { `wrap`: fn {greet: Greet} (name: String): return () := perform greet`greet`(name) }
+    {wrap: Wrap} = handler[String] {
+      Wrap { `wrap`: fn {greet: Greet} (name: String): return String := perform greet`greet`(name) }
     }
   } in perform wrap`wrap`(`hi`)
 

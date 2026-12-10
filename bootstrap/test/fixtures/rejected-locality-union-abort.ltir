@@ -1,7 +1,6 @@
-cap Console { `print`: fn (String) -> return () }
 cap A { `go`: fn! (String) -> return String }
 cap Fail { `fail`: fn (String) -> return String }
-fn main {Console, Alloc} (): return () := let k = with { {a: A} = handler[thunk return String] { A { `go`: fn(s: String): return String := let _ = drop s in abort { thunk return `aborted` : thunk return String } } } } in let u = return { (`some`, thunk perform a`go`(`held-union-abort`)) : (`some`, thunk! return String at {a, Alloc}) | (`none`) } in return thunk u match { case (`some`, g) => force g, case (`none`) => return `none` } in let s = force k in perform Console`print`(s)
+fn main {Alloc} (): return String := let k = with { {a: A} = handler[thunk return String] { A { `go`: fn(s: String): return String := let _ = drop s in abort { thunk return `aborted` : thunk return String } } } } in let u = return { (`some`, thunk perform a`go`(`held-union-abort`)) : (`some`, thunk! return String at {a, Alloc}) | (`none`) } in return thunk u match { case (`some`, g) => force g, case (`none`) => return `none` } in let s = force k in return s
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

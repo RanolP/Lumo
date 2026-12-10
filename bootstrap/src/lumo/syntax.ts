@@ -37,7 +37,8 @@ export type VariantFields = Node & (
 export interface Variant extends Node { readonly name: string; readonly fields: VariantFields; readonly discriminant: (Node & { readonly value: bigint }) | undefined }
 export type Declaration =
   | (Node & { readonly kind: "aliasDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly type: Type })
-  | (Signature & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression })
+  // `#[test] fn keys_in_order{test.Test}() = …`: a fn's attributes, which only lumo test reads.
+  | (Signature & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression; readonly attributes?: readonly Attribute[] })
   | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[] })
   // `type Output;` in a cap declares an associated type, which each impl gives with `type Output = …;`. Its supers are
   // The caps after `:`, `cap Ord: PartialOrd`, written without their Self.

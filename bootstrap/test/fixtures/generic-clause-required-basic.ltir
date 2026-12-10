@@ -1,8 +1,7 @@
-cap Console { `print`: fn (String) -> return () }
-cap Log { `log`: fn (String) -> return () }
-cap Ask { `ask`: fn () -> return String }
-fn main {Console} (): return () :=
-  let r = with { {c1: Log} = handler[String] { Log { `log`: fn {Console} (s: String): return () := let _ = drop s in perform Console`print`(`LOG-A`) } } } in
-  with { {c2: Ask} = handler[String] { Ask { `ask`: fn {c1: Log} (): return String := let _ = perform c1`log`(`from ask`) in return `asked` } } } in
+cap Log { `log`: fn (String) -> return String }
+cap Ask { `ask`: fn () -> return (String, String) }
+fn main (): return (String, String) :=
+  let r = with { {c1: Log} = handler[(String, String)] { Log { `log`: fn (s: String): return String := let _ = drop s in return `LOG-A` } } } in
+  with { {c2: Ask} = handler[(String, String)] { Ask { `ask`: fn {c1: Log} (): return (String, String) := let l = perform c1`log`(`from ask`) in return (l, `asked`) } } } in
   perform c2`ask`() in
-  perform Console`print`(r)
+  return r

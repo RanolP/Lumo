@@ -1,11 +1,10 @@
-cap Console { `print`: fn (String) -> return () }
 cap A { `go`: fn () -> return String }
 cap B { `go`: fn () -> return String }
 cap Stop { `stop`: fn! () -> return String }
-fn main {Console, Alloc} (): return () :=
+fn main {Alloc} (): return (String, String) :=
   let held = return `held` in let kept = return `kept` in
   let r = with { {a: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } }, {b: B} = let _ = perform a`stop`() in handler[String] { B { `go`: fn(): return String := return kept } } } in perform b`go`() in
-  let _ = perform Console`print`(r) in perform Console`print`(held)
+  return (r, held)
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

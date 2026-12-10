@@ -18,7 +18,13 @@ const checked = (source: string): void => {
 // Core's Owner and Alloc, which a program declares when it builds heap cells (ltir.typ 셀 할당).
 const allocDeclarations = "\ncap Owner { `free`: fn (Block, usize) -> return () }\ncap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }\ntype _L4core4Bool = `core#Bool.false` | `core#Bool.true`\ntype _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)\n";
 
-// Checks, emits and runs the program in-process; capabilities defaults to the CLI's console and loop runtime.
+// Main's result a line each, as test/reported.ts gives a run's: an integer or a String is one line, a tuple its items in order.
+const lines = (value: unknown): readonly string[] => {
+  if (Array.isArray(value)) {return value.flatMap((item: unknown) => lines(item));}
+  return typeof value === "string" || typeof value === "number" || typeof value === "bigint" ? [String(value)] : [];
+};
+
+// Checks, emits and runs the program in-process; capabilities defaults to the CLI's runtime.
 const run = async (source: string, capabilities: () => unknown = io): Promise<unknown> => {
   const program = check(parse(source));
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
@@ -29,4 +35,4 @@ const run = async (source: string, capabilities: () => unknown = io): Promise<un
 // Core's scope, the prelude a module elaborated on its own sees as it does when linked: its operators perform core's caps.
 const corePrelude = async (): Promise<Scope> => elaborate(parseLumo(await readCore()), { defaultInteger: { kind: "integer", name: "i32" }, naming: { module: "core", global: (declared): string => declared } }).scope;
 
-export { allocDeclarations, type Capabilities, checked, corePrelude, run };
+export { allocDeclarations, type Capabilities, checked, corePrelude, lines, run };

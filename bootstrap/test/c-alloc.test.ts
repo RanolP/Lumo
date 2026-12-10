@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
+import { reported } from "./reported.ts";
 import { test } from "node:test";
 
 const executeFile = promisify(execFile);
@@ -18,10 +19,7 @@ const zigAvailable = async (): Promise<boolean> => {
 };
 
 const run = async (target: "ts" | "c", file: string, statistics = false): Promise<{ stdout: string; stderr: string }> => {
-  const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], {
-    cwd: root,
-    env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined, LUMO_STATS: statistics ? "1" : undefined },
-  });
+  const { stdout, stderr } = await reported(target, file, { LUMO_CHECK: target === "c" ? "1" : undefined, LUMO_STATS: statistics ? "1" : undefined });
   return { stdout, stderr };
 };
 

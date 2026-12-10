@@ -1,10 +1,9 @@
-cap Console { `print`: fn (String) -> return () }
 cap Exc { `raise`: fn! (String) -> return ! }
 
-fn main {Console} (): return () :=
+fn main (): return String :=
   let result = with { {c1: Exc} = handler[String] {
     Exc { `raise`: fn(e: String): return ! := abort e }
   } } in
     let n = perform c1`raise`(`boom`) in
     return n
-  in perform Console`print`(result)
+  in return result

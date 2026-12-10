@@ -18,8 +18,8 @@ fn keep(cb: box fn () -> ()) = cb()
 
 fn unit() = ()
 
-fn main(): Color = {
+fn main(): i64 = {
   keep(unit);
   twice_int(inc, code(Color.green));
-  twice_color(next, Color.red)
+  code(twice_color(next, Color.red))
 }

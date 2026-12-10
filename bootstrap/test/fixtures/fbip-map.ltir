@@ -1,10 +1,22 @@
 type List = mu X. (`nil`) | (`cons`, String, X)
 type Step = (`again`, i64) | (`done`)
-cap Console { `print`: fn (String) -> return () }
-cap Loop { `next`: fn (i64) -> return Step }
+cap Compare[Self] { `compare`: fn (Self, Self) -> return _L4core8Ordering }
+cap Trap { `trap`: fn () -> return ! }
+cap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }
+type _L4core8Ordering = `core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`
+cap AllocError { `out_of_memory`: fn! (usize) -> return ! }
+cap Text[Self] { `concat`: fn {Alloc, Owner, AllocError} (Self, Self) -> return Self, `utf8_len`: fn (Self) -> return usize, `encode`: fn {Alloc, Owner, AllocError} (Self) -> return Region, `decode`: fn {Alloc, Owner, AllocError} (Region, usize, usize) -> return Self }
 
-fn build {Loop, Alloc} (n: i64): return List at {Alloc} :=
-  let step = perform Loop`next`(n) in
+fn count_down {Compare[i64], IntSub[i64, i64, i64], Trap} (n: i64): return Step :=
+  let k = dup n in
+  let o = perform Compare[i64]`compare`(k, `1`) in
+  o match {
+    case `core#Ordering.greater=1` => let m = perform IntSub[i64, i64, i64]`trapping_sub`(n, `1`) in return (`again`, m),
+    case rest => let _ = drop rest in let _ = drop n in return (`done`),
+  }
+
+fn build {Compare[i64], IntSub[i64, i64, i64], Trap, Alloc} (n: i64): return List at {Alloc} :=
+  let step = count_down(n) in
   step match {
     case (`done`) => return { roll (`nil`) : List },
     case (`again`, next) =>
@@ -22,19 +34,25 @@ fn map[c: capture] {Alloc} (list: List at {c}): return List at {Alloc} :=
       return { roll (`cons`, `mapped`, mapped) : List },
   }
 
-fn print[c: capture] {Console} (list: List at {c}): return () :=
+fn! show[c: capture] {Text[String], Alloc, Owner, AllocError} (list: List at {c}, shown: String): return String :=
   let raw = return unroll list in
   raw match {
-    case (`nil`) => return (),
+    case (`nil`) => return shown,
     case (`cons`, head, tail) =>
-      let _ = perform Console`print`(head) in
-      print(tail),
+      let broken = perform Text[String]`concat`(shown, `
+`) in
+      let line = perform Text[String]`concat`(broken, head) in
+      show(tail, line),
   }
 
-fn main {Console, Loop, Alloc} (): return () :=
+fn! main {Compare[i64], IntSub[i64, i64, i64], Trap, Text[String], Alloc, Owner, AllocError} (): return String :=
   let list = build(`101`) in
   let mapped = map(list) in
-  print(mapped)
+  let raw = return unroll mapped in
+  raw match {
+    case (`nil`) => return { ``  `` : String },
+    case (`cons`, head, tail) => show(tail, head),
+  }
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

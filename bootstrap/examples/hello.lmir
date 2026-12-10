@@ -1,4 +1,2 @@
-cap Console { `print`: fn (String) -> return () }
-
-fn main {Console} (): return () :=
-  perform Console`print`(`Hello from Lumo!`)
+fn main (): return String :=
+  return `Hello from Lumo!`

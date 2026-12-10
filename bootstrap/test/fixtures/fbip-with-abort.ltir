@@ -1,6 +1,5 @@
 type List = mu X. (`nil`) | (`cons`, String, X)
 type Raw = (`nil`) | (`cons`, String, List)
-cap Console { `print`: fn (String) -> return () }
 cap Fail { `fail`: fn! () -> return String }
 
 fn consume[d: capture](raw: Raw at {d}): return () := let _ = drop raw in return ()
@@ -12,12 +11,12 @@ fn! leak[c: capture] {Fail, Alloc} (list: List at {c}): return List at {Alloc} :
   let _ = drop s in
   return { roll (`cons`, `x`, { roll (`nil`) : List }) : List }
 
-fn main {Console, Alloc} (): return () :=
+fn main {Alloc} (): return String :=
   let r = with { {fail: Fail} = handler[List at {Alloc}] {
     Fail { `fail`: fn(): return String := abort { roll (`nil`) : List } }
   } } in leak {Fail: fail} ({ roll (`cons`, `a`, { roll (`nil`) : List }) : List }) in
   let _ = drop r in
-  perform Console`print`(`done`)
+  return `done`
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

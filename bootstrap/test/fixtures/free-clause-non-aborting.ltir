@@ -1,4 +1,5 @@
-cap Console { `print`: fn (String) -> return () }
-cap Free { `free`: fn (String) -> return () }
-fn main {Console} (): return () :=
-  with { {f: Free} = handler[()] { Free { `free`: fn {Console} (m: String): return () := perform Console`print`(m) } } } in perform f`free`(`freed`)
+cap Log { `log`: fn (String) -> return String }
+cap Free { `free`: fn (String) -> return String }
+fn main (): return String :=
+  with { {l: Log} = handler[String] { Log { `log`: fn(m: String): return String := return m } } } in
+  with { {f: Free} = handler[String] { Free { `free`: fn {l: Log} (m: String): return String := perform l`log`(m) } } } in perform f`free`(`freed`)

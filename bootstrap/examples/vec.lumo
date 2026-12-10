@@ -1,7 +1,5 @@
 // Element literals build a Vec through core's FromElements; v[i] traps out of range and get raises Missing instead.
 import core
-cap Console { fn print(s: String) }
-
 enum List { .nil, .cons(i64, List) }
 
 fn join(v: Vec[i64], at: usize, done: String): String = match at == v.len() {
@@ -12,23 +10,24 @@ fn show(v: Vec[i64]): String = join(v, 0, "v")
 fn found(o: Option[i64]): String = match o { Option.some(x) => x.to_string(), Option.none => "missing" }
 fn head(l: List): i64 = match l { List.nil => 0 - 1, List.cons(x, _) => x }
 
-fn main{Console}() = {
+fn main(): (String, String, String, String, String, String, String) = {
   // Every index of a literal reads back in order.
-  Console.print(show(Vec#{10, 11, 12, 13, 14, 15, 16}));
+  let r1 = show(Vec#{10, 11, 12, 13, 14, 15, 16});
   // A Vec is a value: setting one copy leaves the other as it was.
   let a = Vec[i64]#{1, 2, 3,};
   let b = a;
   b.set(1, 9);
   b.push(4);
-  Console.print(show(a) + " /" + show(b));
-  Console.print(show(Vec#{7; 3}));
+  let r2 = show(a) + " /" + show(b);
+  let r3 = show(Vec#{7; 3});
   let none: Vec[i64] = #{};
-  Console.print(none.len().to_string());
+  let r4 = none.len().to_string();
   // get raises Missing at len, which Option.capture() turns into none.
-  Console.print(found({ with Raise[Missing] = Option.capture(); a.get(2) }) + " " + found({ with Raise[Missing] = Option.capture(); a.get(3) }));
+  let r5 = found({ with Raise[Missing] = Option.capture(); a.get(2) }) + " " + found({ with Raise[Missing] = Option.capture(); a.get(3) });
   // A bare inner literal takes the element type the outer one chose.
   let grid = Vec#{Vec[i64]#{1}, #{2, 3}};
-  Console.print(grid[1][1].to_string());
+  let r6 = grid[1][1].to_string();
   let lists = Vec#{List.cons(5, List.nil), List.nil};
-  Console.print(head(lists[0]).to_string() + " " + head(lists[1]).to_string());
+  let r7 = head(lists[0]).to_string() + " " + head(lists[1]).to_string();
+  (r1, r2, r3, r4, r5, r6, r7)
 }

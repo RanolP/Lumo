@@ -1,6 +1,5 @@
-import { allocDeclarations, checked, run } from "./program.ts";
+import { allocDeclarations, checked, lines, run } from "./program.ts";
 import { assignable, typeKey } from "#src/types/equivalence.ts";
-import type { Capabilities } from "./program.ts";
 import type { Type } from "#src/syntax.ts";
 import assert from "node:assert/strict";
 import { check } from "#src/typing/program.ts";
@@ -14,6 +13,8 @@ const load = async (name: string): Promise<string> => {
   const source = await readFile(new URL(`fixtures/${name}.ltir`, import.meta.url), "utf8");
   return source;
 };
+// Main's result a line each when the source runs in-process.
+const ran = async (source: string): Promise<readonly string[]> => lines(await run(source));
 
 await test("a clause of an operation that is not fn! cannot abort", async () => {
   const source = await load("rejected-abort-in-clause-without-abort");
@@ -33,10 +34,7 @@ await test("Abort is reserved: it cannot be declared as a cap or listed in an ef
 });
 
 await test("a non-aborting operation whose clause performs only a non-aborting cap is accepted and runs", async () => {
-  const printed: string[] = [];
-  const capabilities = (): Capabilities => ({ Console: { print: (_capabilities: () => Capabilities, value: string): [] => { printed.push(value); return []; } } });
-  await run(await load("free-clause-non-aborting"), capabilities);
-  assert.deepEqual(printed, ["freed"]);
+  assert.deepEqual(await ran(await load("free-clause-non-aborting")), ["freed"]);
 });
 
 await test("a clause of an operation that is not fn! cannot force a thunk that aborts to an enclosing clause", async () => {
@@ -60,10 +58,7 @@ await test("an operation that is not fn! rejects a thunk argument that aborts to
 });
 
 await test("an operation that is fn! accepts a thunk argument that captures a variable of an aborting cap and runs", async () => {
-  const printed: string[] = [];
-  const capabilities = (): Capabilities => ({ Console: { print: (_capabilities: () => Capabilities, value: string): [] => { printed.push(value); return []; } } });
-  await run(await load("op-arg-thunk-captures-aborting-cap-to-aborting-op"), capabilities);
-  assert.deepEqual(printed, ["stopped"]);
+  assert.deepEqual(await ran(await load("op-arg-thunk-captures-aborting-cap-to-aborting-op")), ["stopped"]);
 });
 
 await test("an operation that is not fn! accepts a thunk argument that captures only a non-aborting cap", async () => {
@@ -71,10 +66,7 @@ await test("an operation that is not fn! accepts a thunk argument that captures 
 });
 
 await test("an aborting thunk passed to an fn! is accepted and runs", async () => {
-  const printed: string[] = [];
-  const capabilities = (): Capabilities => ({ Console: { print: (_capabilities: () => Capabilities, value: string): [] => { printed.push(value); return []; } } });
-  await run(await load("fn-arg-thunk-captures-aborting-cap"), capabilities);
-  assert.deepEqual(printed, ["stopped"]);
+  assert.deepEqual(await ran(await load("fn-arg-thunk-captures-aborting-cap")), ["stopped"]);
 });
 
 await test("function and thunk types are written with fn and fn!, and a thunk! is written only before return", () => {
@@ -111,10 +103,7 @@ await test("an operation or clause that is not fn! cannot take or hold anything 
 
 // Regression: the abort mark of an alias-written operation type was read before the alias expanded, so a clause that aborts was rejected.
 await test("an operation whose type is an alias of an fn! type is aborting", async () => {
-  const printed: string[] = [];
-  const capabilities = (): Capabilities => ({ Console: { print: (_capabilities: () => Capabilities, value: string): [] => { printed.push(value); return []; } } });
-  await run(await load("alias-op-abort-clause"), capabilities);
-  assert.deepEqual(printed, ["stopped"]);
+  assert.deepEqual(await ran(await load("alias-op-abort-clause")), ["stopped"]);
 });
 
 // Regression: a clause that received its thunk! through a type argument held no abort in its written type, so a non-fn! operation's clause forced it; the force itself is what a non-fn! clause may not do.
@@ -125,10 +114,7 @@ await test("a clause of an operation that is not fn! cannot force a thunk! it re
 
 // Regression: a thunk holding a forall function was marked thunk!, which has no notation; the mark belongs on the function inside the forall.
 await test("an aborting thunk of a polymorphic function marks the function, and a handler thunk stays plain", async () => {
-  const printed: string[] = [];
-  const capabilities = (): Capabilities => ({ Console: { print: (_capabilities: () => Capabilities, value: string): [] => { printed.push(value); return []; } } });
-  await run(await load("thunk-forall-alias-aborting"), capabilities);
-  assert.deepEqual(printed, ["stopped"]);
+  assert.deepEqual(await ran(await load("thunk-forall-alias-aborting")), ["stopped"]);
   const handler = await load("aborting-handler-thunk");
   checked(handler);
 });
@@ -153,10 +139,7 @@ await Promise.all([
   await test(`abort crosses only marked boundaries: ${rejectedName}`, async () => {
     const rejected = await load(rejectedName);
     assert.throws(() => { checked(rejected); }, { message: new RegExp(message.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`), "u") });
-    const printed: string[] = [];
-    const capabilities = (): Capabilities => ({ Console: { print: (_caps: () => Capabilities, value: string): [] => { printed.push(value); return []; } } });
-    await run(await load(acceptedName), capabilities);
-    assert.deepEqual(printed, [output]);
+    assert.deepEqual(await ran(await load(acceptedName)), [output]);
   });
 }));
 
@@ -186,10 +169,7 @@ await Promise.all([
   await test(`${name} preserves its abort target when forced`, async () => {
     const source = await load(name);
     assert.throws(() => { checked(source); }, /the body of inner forces a thunk that may abort, but the function is not fn!/u);
-    const printed: string[] = [];
-    const capabilities = (): Capabilities => ({ Console: { print: (_caps: () => Capabilities, value: string): [] => { printed.push(value); return []; } } });
-    await run(source.replace("fn inner ", "fn! inner "), capabilities);
-    assert.deepEqual(printed, ["stopped"]);
+    assert.deepEqual(await ran(source.replace("fn inner ", "fn! inner ")), ["stopped"]);
   });
 }));
 
@@ -236,9 +216,6 @@ await test("the printer emits a derived aborting thunk with plain handler notati
 // Regression: a parameter's call scope (@n) was counted as an aborting capture, rejecting a handler or bundle that can only return.
 await Promise.all([["plain-fn-installs-handler-thunk-holding-plain-thunk-param", "ok"], ["plain-fn-calls-bang-bundle-member-caught-by-own-with", "stopped"]].map(async ([name, output]: readonly string[]) => {
   await test(`a plain fn accepts a non-escaping abort: ${name}`, async () => {
-    const printed: string[] = [];
-    const capabilities = (): Capabilities => ({ Console: { print: (_caps: () => Capabilities, value: string): [] => { printed.push(value); return []; } } });
-    await run(await load(name), capabilities);
-    assert.deepEqual(printed, [output]);
+    assert.deepEqual(await ran(await load(name)), [output]);
   });
 }));

@@ -2,13 +2,11 @@
 // Made, and nothing it would have held stays live.
 import core
 
-cap Console { fn print(s: String) }
-
 fn reserve(n: usize): Option[Bytes] = { with AllocError { fn! out_of_memory(size: usize): ! = abort Option.none }; Option.some(Bytes.with_capacity(n)) }
 fn show(o: Option[Bytes]): String = match o { Option.some(b) => "reserved", Option.none => "out of memory" }
 
-fn main{Console}() = {
-  Console.print(show(reserve(18446744073709551615)));
-  Console.print(show(reserve(16)));
-  Console.print(core.concat("a", "b"));
+fn main(): (String, String, String) = {
+  let huge = show(reserve(18446744073709551615));
+  let small = show(reserve(16));
+  (huge, small, core.concat("a", "b"))
 }

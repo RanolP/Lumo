@@ -1,7 +1,6 @@
-cap Console { `print`: fn (String) -> return () }
 cap Log { `log`: fn () -> return String }
 fn use {Log, Alloc} (): return String := let k = return thunk perform Log`log`() in force k
-fn main {Console, Alloc} (): return () := let r = with { {l: Log} = handler[String] { Log { `log`: fn(): return String := return `ok2` } } } in use {Log: l} () in perform Console`print`(r)
+fn main {Alloc} (): return String := let r = with { {l: Log} = handler[String] { Log { `log`: fn(): return String := return `ok2` } } } in use {Log: l} () in return r
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

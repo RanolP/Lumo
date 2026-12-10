@@ -1,12 +1,11 @@
-cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn (E) -> return i64 }
-fn h [E] {Console, q: Raise[String]} (e: E): return () :=
-  let k = return thunk fn {r: Raise[E]} (x: E): return i64 := perform r`raise`(x) in
-  with { {c1: Raise[E]} = handler[()] {
-    Raise[E] { `raise`: fn {Console} (x: E): return i64 := let _ = drop x in let _ = perform Console`print`(`local E handler`) in return `1` }
+cap Raise[E] { `raise`: fn (E) -> return String }
+fn h [E] {q: Raise[String]} (e: E): return (String, String) :=
+  let k = return thunk fn {r: Raise[E]} (x: E): return String := perform r`raise`(x) in
+  with { {c1: Raise[E]} = handler[(String, String)] {
+    Raise[E] { `raise`: fn (x: E): return String := let _ = drop x in return `local E handler` }
   } } in
-    let n = {force k} {r: c1} (e) in let _ = drop n in perform Console`print`(`after`)
-fn main {Console} (): return () :=
-  with { {c2: Raise[String]} = handler[()] {
-    Raise[String] { `raise`: fn {Console} (x: String): return i64 := let _ = drop x in let _ = perform Console`print`(`outer String handler`) in return `1` }
+    let n = {force k} {r: c1} (e) in return (n, `after`)
+fn main (): return (String, String) :=
+  with { {c2: Raise[String]} = handler[(String, String)] {
+    Raise[String] { `raise`: fn (x: String): return String := let _ = drop x in return `outer String handler` }
   } } in h[String] {q: c2} (`x`)

@@ -1,17 +1,16 @@
-cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn! (E) -> return i64 }
+cap Raise[E] { `raise`: fn! (E) -> return String }
 
-fn! f [E] {r: Raise[E]} (e: E): return i64 := perform r`raise`(e)
+fn! f [E] {r: Raise[E]} (e: E): return String := perform r`raise`(e)
 
-fn main {Console} (): return () :=
-  let result = with { {c1: Raise[String]} = handler[String] {
-    Raise[String] { `raise`: fn(e: String): return i64 := abort e }
-  } } in with { {c2: Raise[i64]} = handler[String] {
-    Raise[i64] { `raise`: fn {Console} (e: i64): return i64 := let _ = drop e in let _ = perform Console`print`(`int handler`) in return `0` }
+fn main (): return (String, String) :=
+  with { {c2: Raise[i64]} = handler[(String, String)] {
+    Raise[i64] { `raise`: fn (e: i64): return String := let _ = drop e in return `int handler` }
   } } in
     let a = f[i64] {r: c2} (`7`) in
-    let _ = drop a in
-    let b = f[String] {r: c1} (`from string`) in
-    let _ = drop b in
-    return `unreached`
-  in perform Console`print`(result)
+    let result = with { {c1: Raise[String]} = handler[String] {
+      Raise[String] { `raise`: fn(e: String): return String := abort e }
+    } } in
+      let b = f[String] {r: c1} (`from string`) in
+      let _ = drop b in
+      return `unreached`
+    in return (a, result)

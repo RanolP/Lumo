@@ -1,14 +1,13 @@
-cap Console { `print`: fn (String) -> return () }
 cap Raise[E] { `raise`: fn! (E) -> return i64 }
 type S = String
 type Step = (`again`) | (`done`)
 fn! f [E] {pe: Raise[(E, E)], s: Raise[String], p: Raise[(String, String)]} (s0: Step, e: E): return i64 := s0 match { case (`again`) => let e2 = dup e in g[(E, E)] {t: pe, s: s, p: p} ((`done`), (e, e2)), case (`done`) => let _ = drop e in perform s`raise`(`via f`) }
 fn! g [T] {t: Raise[T], s: Raise[String], p: Raise[(String, String)]} (s0: Step, v: T): return i64 := s0 match { case (`again`) => let _ = drop v in f[String] {pe: p, s: s, p: p} ((`done`), `x`), case (`done`) => perform t`raise`(v) }
-fn main {Console} (): return () :=
+fn main (): return String :=
   let result = with { {c1: Raise[String], c2: Raise[(String, String)]} = handler[String] {
     Raise[String] { `raise`: fn(e: String): return i64 := abort e },
     Raise[(String, String)] { `raise`: fn(e: (String, String)): return i64 := e match { case (a, b) => let _ = drop b in abort a } }
   } } in
     let n = f[String] {pe: c2, s: c1, p: c2} ((`again`), `pair`) in
     let _ = drop n in return `unreached`
-  in perform Console`print`(result)
+  in return result

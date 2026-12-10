@@ -24,7 +24,9 @@ const ltirInterface = (program: Program): readonly InterfaceEntry[] => program.d
 // The runtime implements these caps on every target; the build supplies any other cap main requires.
 // Std.fs's Fs goes by its LTIR name, as every cap of a module other than the program does.
 const fsCapability = "_L3std2fs2Fs";
-const runtimeProvided: ReadonlySet<string> = new Set(["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem", "Compare", "IntCast", "Decimal", "Trap", "Owner", "Alloc", "AllocError", "Text", "Layout", "Console", "Loop", fsCapability]);
+// Std.test's TestReporter, which the runtime gives only to a main lumo test runs.
+const reporterCapability = "_L3std4test12TestReporter";
+const runtimeProvided: ReadonlySet<string> = new Set([reporterCapability, "IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem", "Compare", "IntCast", "Decimal", "Trap", "Owner", "Alloc", "AllocError", "Text", "Layout", fsCapability]);
 
 // The caps main requires that code outside the program implements: main's effects, less the caps the runtime provides.
 const externCapabilities = (program: Program): readonly string[] => {
@@ -33,4 +35,4 @@ const externCapabilities = (program: Program): readonly string[] => {
   return [...new Set(effects.map((effect) => effect.capability))].filter((name) => !runtimeProvided.has(name)).toSorted();
 };
 
-export { type InterfaceEntry, externCapabilities, fsCapability, ltirInterface, runtimeProvided };
+export { type InterfaceEntry, externCapabilities, fsCapability, reporterCapability, ltirInterface, runtimeProvided };

@@ -1,10 +1,19 @@
 type Step = (`again`, i64) | (`done`)
-cap Console { `print`: fn (String) -> return () }
-cap Loop { `next`: fn (i64) -> return Step }
+cap Compare[Self] { `compare`: fn (Self, Self) -> return _L4core8Ordering }
+cap Trap { `trap`: fn () -> return ! }
+cap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }
+type _L4core8Ordering = `core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`
 
-fn main {Console, Loop} (): return () :=
+fn count_down {Compare[i64], IntSub[i64, i64, i64], Trap} (n: i64): return Step :=
+  let o = perform Compare[i64]`compare`(n, `1`) in
+  o match {
+    case `core#Ordering.greater=1` => let m = perform IntSub[i64, i64, i64]`trapping_sub`(n, `1`) in return (`again`, m),
+    case rest => return (`done`),
+  }
+
+fn main {Compare[i64], IntSub[i64, i64, i64], Trap} (): return () :=
   with { loop = join (n: i64) :=
-    let step = perform Loop`next`(n) in
+    let step = count_down(n) in
     step match {
       case (`again`, next) => jump loop(next),
       case (`done`) => return (),

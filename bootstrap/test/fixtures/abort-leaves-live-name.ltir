@@ -1,6 +1,5 @@
-cap Console { `print`: fn (String) -> return () }
 cap Fail { `fail`: fn! (String) -> return String }
-fn main {Console} (): return () :=
+fn main (): return String :=
   let held = return `held` in
   let r = with { {f: Fail} = handler[String] { Fail { `fail`: fn(m: String): return String := abort m } } } in let _ = perform f`fail`(`stopped`) in return held in
-  perform Console`print`(r)
+  return r

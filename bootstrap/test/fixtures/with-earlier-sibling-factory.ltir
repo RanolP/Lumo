@@ -1,10 +1,9 @@
-cap Console { `print`: fn (String) -> return () }
 cap A { `go`: fn () -> return String }
 cap B { `go`: fn () -> return String }
 fn mk (): handler[String] for B := handler[String] { B { `go`: fn(): return String := return `from B` } }
-fn main {Console, Alloc} (): return () :=
+fn main {Alloc} (): return String :=
   let r = with { {b: B} = mk(), {a: A} = handler[String] { A { `go`: fn(): return String := perform b`go`() } } } in perform a`go`() in
-  perform Console`print`(r)
+  return r
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

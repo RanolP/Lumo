@@ -20,7 +20,8 @@ export const DeclarationParser = class {
 
   public declaration(): Declaration {
     const attributes = this.attributes();
-    if (attributes.length > 0) { return this.cursor.at("cap") ? this.cap(attributes) : this.cursor.fail("only a cap or its operations take attributes"); }
+    if (attributes.length > 0 && this.cursor.at("fn")) { return { ...this.function(), attributes }; }
+    if (attributes.length > 0) { return this.cursor.at("cap") ? this.cap(attributes) : this.cursor.fail("only a cap, its operations or a fn take attributes"); }
     const parsers: Readonly<Record<"type" | "fn" | "enum" | "struct" | "cap" | "impl" | "ext" | "import", () => Declaration>> = { type: () => this.alias(), fn: () => this.fn(), enum: () => this.enum(), struct: () => this.struct(), cap: () => this.cap([]), impl: () => this.impl(), ext: () => this.extension(), import: () => this.import() };
     const keyword = (["type", "fn", "enum", "struct", "cap", "impl", "ext", "import"] as const).find((candidate) => this.cursor.at(candidate));
     return keyword === undefined ? this.cursor.fail("expected a declaration") : parsers[keyword]();
@@ -35,6 +36,9 @@ export const DeclarationParser = class {
   }
 
   private fn(): Declaration {
+    return this.function();
+  }
+  private function(): Extract<Declaration, { readonly kind: "functionDeclaration" }> {
     const { aborts, ...method } = this.method();
     if (aborts) { throw new LumoSyntaxError(method.loc, "only a cap's operations and the impl fns that implement them are written fn!"); }
     return { kind: "functionDeclaration", ...method };

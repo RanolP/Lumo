@@ -20,6 +20,15 @@ const mentionsSelf = (source: SyntaxType): boolean => {
 };
 export const signatureMentionsSelf = (source: Signature): boolean => [...source.parameters.map((parameter) => parameter.type), ...source.effects, source.result].some((part) => mentionsSelf(part));
 // Only a function's type parameters take bounds.
+// `#[test]`, the one attribute a fn takes, marks a test lumo test runs: it takes no type or value parameters and returns ().
+export const testAttributes = (source: Extract<Declaration, { readonly kind: "functionDeclaration" }>): void => {
+  for (const attribute of source.attributes ?? []) {
+    const name = attribute.path.join(".");
+    if (name !== "test") { fail(attribute.loc, `unknown attribute ${name} here`); }
+    if (source.typeParameters.length > 0 || source.parameters.length > 0 || source.result.kind !== "unitType") { fail(source.loc, "a #[test] fn takes no type or value parameters and returns ()"); }
+  }
+};
+
 export const unbounded = (parameters: readonly TypeParameter[]): void => {
   for (const parameter of parameters) { if (parameter.bounds.length > 0) { fail(parameter.loc, "only a function's type parameters take bounds"); } }
 };

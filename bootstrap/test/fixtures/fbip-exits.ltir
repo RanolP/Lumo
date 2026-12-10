@@ -3,7 +3,6 @@ type Signed = mu X. (`value`, i64)
 type Unsigned = mu X. (`value`, u64)
 type Wide = mu X. (`wide`, String, String)
 type Box[A] = mu X. (`box`, A)
-cap Console { `print`: fn (String) -> return () }
 cap Fail { `fail`: fn! () -> return String }
 
 fn sameSize[c: capture] {Alloc}(cell: Signed at {c}): return Unsigned at {Alloc} :=
@@ -49,7 +48,7 @@ fn! abortExit[c: capture] {Fail, Alloc} (list: List at {c}): return List at {All
   let head = perform Fail`fail`() in
   return { roll (`cons`, head, { roll (`nil`) : List }) : List }
 
-fn main {Console, Alloc} (): return () :=
+fn main {Alloc} (): return String :=
   let converted = sameSize({ roll (`value`, `7`) : Signed }) in
   let _ = drop converted in
   let wide = differentSize({ roll (`cons`, `narrow`, { roll (`nil`) : List }) : List }) in
@@ -81,7 +80,7 @@ fn main {Console, Alloc} (): return () :=
     }
   } } in let unused = perform fail`fail`() in let _ = drop unused in return { roll (`nil`) : List } in
   let _ = drop direct in
-  perform Console`print`(`reuse exits`)
+  return `reuse exits`
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

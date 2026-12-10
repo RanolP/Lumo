@@ -3,19 +3,13 @@ import type { CSignature, CType } from "#src/target/c-types.ts";
 import type { CapDeclaration, LipirFunction, Type } from "#src/lipir/syntax.ts";
 import { cIdentifier, prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import { caseTag, define, hasCap, operation, staticClosure } from "#src/target/c-program.ts";
-import { fsCapability, runtimeProvided } from "#src/interface.ts";
+import { fsCapability, reporterCapability, runtimeProvided } from "#src/interface.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { expand } from "#src/lipir/types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
 import { layoutCapabilities } from "#src/target/c-layout.ts";
 import { textCapabilities } from "#src/target/c-text.ts";
 
-const loopBody = (program: Readonly<CProgram>, type: CType): string => {
-  const again = type.fields.find((member) => member.tag === "again");
-  const done = type.fields.find((member) => member.tag === "done");
-  if (again === undefined || done === undefined) {throw new Error("unsupported runtime Loop result");}
-  return `LumoLoopStep step = lumo_io()->next(arg_0); ${type.native} result = {0}; if (step.done) { result.${done.name}.field_0 = ${program.types.tag("done")}; } else { result.${again.name}.field_0 = ${program.types.tag("again")}; result.${again.name}.field_1 = step.value; } return result;`;
-};
 // Fs.read's Got: the byte, the end, or the error code the runtime gives.
 const readBody = (program: Readonly<CProgram>, type: CType): string => {
   const [byte, failed] = ["Got.byte", "Got.failed"].map((suffix) => type.fields.find((member) => member.tag?.endsWith(suffix) === true));
@@ -31,13 +25,9 @@ const fsBody = (program: Readonly<CProgram>, tag: string, result: CType): string
     case "open": case "create": {return `return lumo_fs_open(arg_0, ${tag === "create" ? "true" : "false"});`;}
     case "read": {return readBody(program, result);}
     case "write": {return "return lumo_fs_write(arg_0, arg_1);";}
-    case "flush": case "close": {return `return lumo_fs_${tag}(arg_0);`;}
+    case "flush": case "close": case "standard": {return `return lumo_fs_${tag}(arg_0);`;}
     default: {throw new Error(`unsupported runtime Fs.${tag}`);}
   }
-};
-const ioBody = (program: Readonly<CProgram>, name: string, { tag, result }: { readonly tag: string; readonly result: CType }): string => {
-  if (name === fsCapability) {return fsBody(program, tag, result);}
-  return name === "Console" && tag === "print" ? "return lumo_io()->print(arg_0);" : loopBody(program, result);
 };
 const passable: ReadonlySet<string> = new Set(["uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "size_t", "ptrdiff_t"]);
 // The C function that implements an operation outside the program: `lumo_extern_Clock_now` for `Clock`'s `now`.
@@ -68,12 +58,17 @@ const externCapability = (program: Readonly<CProgram>, capability: Readonly<CapD
 // Caps that handlers inside the program implement are not main's requirements, so they get no extern functions.
 const externCapabilities = (program: Readonly<CProgram>, required: Readonly<ReadonlySet<string>>): readonly (readonly [string, string])[] => program.lipir.caps.filter(({ name, parameters }) => required.has(name) && !runtimeProvided.has(name) && parameters.length === 0).map((capability) => [capability.name, externCapability(program, capability)]);
 
+// Std.test's TestReporter: lumo_reporter_start(arg_0) for start, and so on; each returns ().
+const hostBody = (tag: string, arity: number): string => `lumo_reporter_${tag}(${Array.from({ length: arity }, (_argument, index) => `arg_${index}`).join(", ")}); return (LumoUnit){0};`;
+
+// A cap the runtime implements for IO, std.fs's Fs or std.test's TestReporter, each operation through its lumo_ functions.
 const ioCapability = (program: Readonly<CProgram>, name: string): string => {
   const slots = program.lipir.caps.find((cap) => cap.name === name)?.operations.map(({ key }) => {
     const info = operation(program, name, key);
     const shape = shapeOf(info.type);
     const code = program.types.fresh("io_operation");
-    define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${ioBody(program, name, { tag: key, result: shape.result })} }`);
+    const body = name === fsCapability ? fsBody(program, key, shape.result) : hostBody(key, shape.parameters.length);
+    define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body} }`);
     return `.${info.slot} = ${staticClosure(program, code)}`;
   }) ?? [];
   const cell = program.types.fresh("io_capability");
@@ -84,7 +79,7 @@ const ioCapability = (program: Readonly<CProgram>, name: string): string => {
 // The caps the runtime hands main, by evidence key or cap name; `required` names the caps main requires.
 const runtimeCapabilities = (program: Readonly<CProgram>, required: Readonly<ReadonlySet<string>>): Readonly<ReadonlyMap<string, string>> => {
   const values = new Map([...integerCapabilities(program), ...textCapabilities(program)]);
-  for (const name of ["Console", "Loop", fsCapability].filter((each) => hasCap(program, each))) {values.set(name, ioCapability(program, name));}
+  for (const name of [fsCapability, reporterCapability].filter((each) => hasCap(program, each))) {values.set(name, ioCapability(program, name));}
   return new Map([...values, ...externCapabilities(program, required)]);
 };
 

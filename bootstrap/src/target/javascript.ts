@@ -2,12 +2,14 @@ import type { Expr, LipirFunction, Pattern, Program, Stmt } from "#src/lipir/syn
 import type { Group, TailPlan } from "#src/target/javascript-tails.ts";
 import { checkTargetLiteral, defaultPointerWidth, targetInteger } from "#src/types/integers.ts";
 import type { Cases } from "#src/syntax.ts";
+import type { Ending } from "#src/target/main-result.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { dispatch } from "#src/syntax.ts";
 import { freeVariables } from "#src/lipir/names.ts";
 import { integerEntry } from "#src/target/javascript-runtime.ts";
 import { planTails } from "#src/target/javascript-tails.ts";
+import { returnsCode } from "#src/target/main-result.ts";
 import { toLipir } from "#src/lipir/lipir.ts";
 
 // LIPIR as JavaScript (lipir.typ 백엔드): a record is an array, a cell is its value, a function value is a JavaScript
@@ -220,5 +222,10 @@ class Emitter {
   }
 }
 
-// The target fixes the width of usize and isize; LTIR leaves it open.
-export const emit = (program: TypedProgram, options: { readonly pointerWidth?: PointerWidth } = {}): string => new Emitter(options.pointerWidth ?? defaultPointerWidth).emit(toLipir(program), program);
+// The target fixes the width of usize and isize; LTIR leaves it open. A program lumo run or lumo test runs fails to build
+// When its main does not fit the ending; a host that reads main's value directly, as in-process tests do, leaves it out.
+export const emit = (program: TypedProgram, options: { readonly pointerWidth?: PointerWidth; readonly ending?: Ending } = {}): string => {
+  const lipir = toLipir(program);
+  if (options.ending !== undefined) {returnsCode(lipir, options.ending);}
+  return new Emitter(options.pointerWidth ?? defaultPointerWidth).emit(lipir, program);
+};

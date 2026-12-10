@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
+import { reported } from "./reported.ts";
 import { test } from "node:test";
 
 const executeFile = promisify(execFile);
@@ -36,16 +37,15 @@ const cases = [
   ["let n: u64 = 18446744073709551615; let t: Result[i64, TryFromIntError] = { with Raise[TryFromIntError] = Result.capture(); let v: i64 = n.try_into(); v }; match t { Result.ok(v) => v.to_string(), Result.err(e) => \"err\" }", "err"],
 ] as const;
 const source = `import core
-cap Console { fn print(s: String) }
 fn kind(e: ParseIntError): String = match e { ParseIntError.empty => "empty", ParseIntError.invalid_digit => "invalid", ParseIntError.pos_overflow => "pos", ParseIntError.neg_overflow => "neg" }
 fn i8s(s: String): String = match { with Raise[ParseIntError] = Result.capture(); i8.parse(s) } { Result.ok(v) => v.to_string(), Result.err(e) => kind(e) }
 fn u8s(s: String): String = match { with Raise[ParseIntError] = Result.capture(); u8.parse(s) } { Result.ok(v) => v.to_string(), Result.err(e) => kind(e) }
 fn i64s(s: String): String = match { with Raise[ParseIntError] = Result.capture(); i64.parse(s) } { Result.ok(v) => v.to_string(), Result.err(e) => kind(e) }
 fn r8(n: i32): String = match { with Raise[TryFromIntError] = Result.capture(); u8.try_from(n) } { Result.ok(v) => v.to_string(), Result.err(e) => "err" }
 fn o8(o: Option[i8]): String = match o { Option.some(v) => v.to_string(), Option.none => "none" }
-fn main{Console}() = {
-${cases.map(([expression]) => `  Console.print({ ${expression} });`).join("\n")}
-}
+fn main(): (${cases.map(() => "String").join(", ")}) = (
+${cases.map(([expression]) => `  { ${expression} },`).join("\n")}
+)
 `;
 
 await test(`From, Into, TryFrom, TryInto, to_string, parse and capture agree at each integer range's ends on ${targets.join(" and ")}`, async () => {
@@ -54,7 +54,7 @@ await test(`From, Into, TryFrom, TryInto, to_string, parse and capture agree at 
   const file = path.resolve(directory, "convert.lumo");
   await writeFile(file, source);
   await Promise.all(targets.map(async (target) => {
-    const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root, env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined } });
+    const { stdout, stderr } = await reported(target, file, { LUMO_CHECK: target === "c" ? "1" : undefined });
     assert.equal(stdout, cases.map(([, expected]) => `${expected}\n`).join(""), target);
     if (target === "c") { assert.equal(stderr, "lumo: 0 live objects\n"); }
   }));

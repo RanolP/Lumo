@@ -105,13 +105,6 @@ typedef struct {
 } LumoAbortContext;
 extern _Thread_local LumoAbortContext lumo_abort;
 
-typedef struct { bool done; int64_t value; } LumoLoopStep;
-typedef struct {
-  LumoHeader header;
-  LumoUnit (*print)(LumoString *);
-  LumoLoopStep (*next)(int64_t);
-} LumoIo;
-
 size_t lumo_align(size_t size, size_t alignment);
 /* A cell of `size` bytes, header included, in a Block from the runtime's default Alloc; running out of memory traps. */
 void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *));
@@ -147,7 +140,6 @@ LumoString *lumo_string_text(const char *text);
 bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block);
 bool lumo_block_remap(LumoBlock *block, size_t align, size_t size);
 void lumo_block_free(LumoBlock block, size_t align);
-const LumoIo *lumo_io(void);
 /* std.fs's Fs. open gives a handle or the negated error code; read gives 0 with the byte, -1 at the end, or the error
    code; write, flush and close give 0 or the error code. open takes the path's reference. */
 int32_t lumo_fs_open(LumoString *path, bool create);
@@ -155,6 +147,16 @@ int32_t lumo_fs_read(int32_t handle, uint8_t *byte);
 int32_t lumo_fs_write(int32_t handle, uint8_t byte);
 int32_t lumo_fs_flush(int32_t handle);
 int32_t lumo_fs_close(int32_t handle);
+int32_t lumo_fs_standard(int32_t stream);
+/* std.test's TestReporter, which lumo test gives main: each operation writes its line of the report to standard output and takes
+   its Strings' references. lumo_reporter_summary writes the counts and gives the exit code: 1 when a test failed. */
+void lumo_reporter_start(LumoString *name);
+void lumo_reporter_failure(LumoString *message);
+void lumo_reporter_compared(LumoString *expected, LumoString *actual);
+void lumo_reporter_note(LumoString *key, LumoString *value);
+void lumo_reporter_skip(LumoString *reason);
+void lumo_reporter_finish(void);
+int lumo_reporter_summary(void);
 int lumo_runtime_finish(void);
 /* Why the next trap happens; runtime code that traps for a reason sets it first, and a trap a program performs says "trap". */
 extern const char *lumo_trap_reason;

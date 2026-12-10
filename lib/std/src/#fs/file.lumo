@@ -15,6 +15,8 @@ cap Fs {
   fn write(handle: i32, byte: u8): i32,
   fn flush(handle: i32): i32,
   fn close(handle: i32): i32,
+  // The handle of standard input, output or error (0, 1 or 2), which the platform opened before the program started.
+  fn standard(stream: i32): i32,
 }
 
 // Why a file could not be opened. os carries the platform's error code.
@@ -38,6 +40,12 @@ fn opened(handle: i32): Opened = match handle < 0 {
   Bool.true => Opened.failed(open_error(0 - handle)),
   Bool.false => Opened.file(File { handle: handle }),
 }
+
+// The streams the platform opens before the program starts.
+enum Stream { .input, .output, .error }
+
+// The File of a standard stream. Closing it closes the stream for the rest of the program.
+fn standard{Fs}(stream: Stream): File = File { handle: Fs.standard(match stream { Stream.input => 0, Stream.output => 1, Stream.error => 2 }) }
 
 // Opens the file at path for reading.
 fn open{Fs}(path: String): Opened = opened(Fs.open(path))

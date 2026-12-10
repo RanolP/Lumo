@@ -1,5 +1,4 @@
 // A catch-all name holds whichever variant reached it, so it can be matched again on any of them.
-cap Console { fn print(s: String) }
 enum Reason { .reset, .os(i32) }
 enum Filled { .more, .eof, .failed(Reason) }
 
@@ -12,9 +11,9 @@ fn describe(f: Filled): String = match f {
   },
 }
 
-fn main{Console}() = {
-  Console.print(describe(Filled.more));
-  Console.print(describe(Filled.eof));
-  Console.print(describe(Filled.failed(Reason.os(5))));
-  Console.print(describe(Filled.failed(Reason.reset)));
-}
+fn main(): (String, String, String, String) = (
+  describe(Filled.more),
+  describe(Filled.eof),
+  describe(Filled.failed(Reason.os(5))),
+  describe(Filled.failed(Reason.reset)),
+)

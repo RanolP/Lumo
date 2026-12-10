@@ -1,7 +1,16 @@
-cap Console { `print`: fn (String) -> return () }
-cap Loop { `next`: fn (i64) -> return Step }
+cap Compare[Self] { `compare`: fn (Self, Self) -> return _L4core8Ordering }
+cap Trap { `trap`: fn () -> return ! }
+cap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }
+type _L4core8Ordering = `core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`
 cap Number[T] { `get`: fn! (`normal` | `abort`) -> return T }
 type Step = (`again`, i64) | (`done`)
+fn countdown {Compare[i64], IntSub[i64, i64, i64], Trap} (n: i64): return Step :=
+  let k = dup n in
+  let o = perform Compare[i64]`compare`(k, `1`) in
+  o match {
+    case `core#Ordering.greater=1` => let m = perform IntSub[i64, i64, i64]`trapping_sub`(n, `1`) in return (`again`, m),
+    case rest => let _ = drop rest in let _ = drop n in return (`done`),
+  }
 fn number(mode: `normal` | `abort`): return i64 :=
   with { {c: Number[i64]} = handler[i64] { Number[i64] {
     `get`: fn (flag: `normal` | `abort`): return `2` | `1` := flag match {
@@ -9,13 +18,14 @@ fn number(mode: `normal` | `abort`): return i64 :=
       case `abort` => abort `1`,
     }
   } } } in perform c`get`(mode)
-fn main {Console, Loop} (): return () :=
-  let a = number(`normal`) in let first = perform Loop`next`(a) in
-  let _ = first match {
-    case (`done`) => perform Console`print`(`done`),
-    case (`again`, n) => let _ = drop n in perform Console`print`(`again`),
+fn main {Compare[i64], IntSub[i64, i64, i64], Trap} (): return (String, String) :=
+  let a = number(`normal`) in let first = countdown(a) in
+  let x = first match {
+    case (`done`) => return { `done`: String },
+    case (`again`, n) => let _ = drop n in return { `again`: String },
   } in
-  let b = number(`abort`) in let second = perform Loop`next`(b) in second match {
-    case (`done`) => perform Console`print`(`done`),
-    case (`again`, n) => let _ = drop n in perform Console`print`(`again`),
-  }
+  let b = number(`abort`) in let second = countdown(b) in let y = second match {
+    case (`done`) => return { `done`: String },
+    case (`again`, n) => let _ = drop n in return { `again`: String },
+  } in
+  return (x, y)

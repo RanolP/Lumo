@@ -1,5 +1,7 @@
-cap Console { `print`: fn (String) -> return () }
-fn main {Console, Alloc} (): return () := let k = return thunk perform Console`print`(`direct`) in force k
+fn main {Compare[i64], Alloc} (): return String := let k = return thunk { let o = perform Compare[i64]`compare`(`1`, `1`) in let _ = drop o in return `direct` } in force k
+
+cap Compare[Self] { `compare`: fn (Self, Self) -> return _L4core8Ordering }
+type _L4core8Ordering = `core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

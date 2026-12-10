@@ -1,8 +1,7 @@
-cap Console { `print`: fn (String) -> return () }
-fn unused (f: fn {Console} () -> return ()): return () := return ()
-fn twice {Console} (f: fn {Console} () -> return ()): return () := let _ = f() in f()
-fn main {Console} (): return () :=
-  let k = return thunk fn {Console} (): return () := perform Console`print`(`once`) in
+fn unused (f: fn () -> return String): return () := return ()
+fn twice (f: fn () -> return String): return (String, String) := let a = f() in let b = f() in return (a, b)
+fn main (): return (String, String) :=
+  let k = return thunk fn (): return String := return `once` in
   let _ = unused(k) in
-  let j = return thunk fn {Console} (): return () := perform Console`print`(`twice`) in
+  let j = return thunk fn (): return String := return `twice` in
   twice(j)

@@ -1,19 +1,16 @@
 // Strings compare by Unicode scalar values in order, without normalization.
 import core
-cap Console { fn print(s: String) }
-
 fn show(b: Bool): String = match b { Bool.true => "true", Bool.false => "false" }
 
-fn main{Console}() = {
+fn main(): (String, String, String, String, String, String, String, String) = {
   with PartialOrd[String] = core.scalar_order();
-  Console.print(show("abc" == "abc"));
-  Console.print(show("abc" != "abd"));
-  Console.print(show("ab" < "abc"));
+  let r1 = show("abc" == "abc");
+  let r2 = show("abc" != "abd");
+  let r3 = show("ab" < "abc");
   // UTF-16 code units put U+E000 after U+1F600; scalar values put it before.
-  Console.print(show("\u{E000}" < "\u{1F600}"));
+  let r4 = show("\u{E000}" < "\u{1F600}");
   // A NUL is a scalar like any other, so it neither ends the String nor sorts it as shorter.
-  Console.print(show("a\0b" > "a"));
-  Console.print(show("é" == "e\u{301}"));
-  Console.print(#"raw \n and \#(kept)"#);
-  Console.print("tab\there, quote \" and `ticks`");
+  let r5 = show("a\0b" > "a");
+  let r6 = show("é" == "e\u{301}");
+  (r1, r2, r3, r4, r5, r6, #"raw \n and \#(kept)"#, "tab\there, quote \" and `ticks`")
 }

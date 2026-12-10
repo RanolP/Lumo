@@ -1,13 +1,12 @@
-cap Console { `print`: fn (String) -> return () }
 cap Raise[E] { `raise`: fn! (E) -> return i64 }
 type S = String
 type Step = (`again`) | (`done`)
 fn! f [E] {r: Raise[E], q: Raise[S]} (s: Step, e: E): return i64 := s match { case (`again`) => let _ = drop e in f[S] {r: q, q: q} ((`done`), `alias closed`), case (`done`) => perform r`raise`(e) }
-fn main {Console} (): return () :=
+fn main (): return String :=
   let result = with { {c1: Raise[String], c2: Raise[i64]} = handler[String] {
     Raise[String] { `raise`: fn(e: String): return i64 := abort e },
     Raise[i64] { `raise`: fn(e: i64): return i64 := let _ = drop e in abort `int` }
   } } in
     let n = f[i64] {r: c2, q: c1} ((`again`), `1`) in
     let _ = drop n in return `unreached`
-  in perform Console`print`(result)
+  in return result

@@ -11,7 +11,7 @@ await test("C emits usize as size_t and asserts the width of the target it emits
 });
 
 await test("C rejects a usize literal that does not fit a 32-bit target", () => {
-  const program = toLtir("fn main(): return usize := return `4294967296`", "ltir");
+  const program = toLtir("fn big(): return usize := return `4294967296`\nfn main(): return () := return ()", "ltir");
   assert.doesNotThrow(() => emitC(program));
   assert.throws(() => emitC(program, { pointerWidth: 32 }), /does not fit usize on a 32-bit target/u);
 });

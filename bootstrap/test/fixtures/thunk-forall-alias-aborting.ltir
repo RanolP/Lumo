@@ -1,5 +1,4 @@
-cap Console { `print`: fn (String) -> return () }
 cap Stop { `stop`: fn! () -> return String }
 type P = forall T. fn! () -> return String
 fn! use (f: thunk P): return String := {force f}[()]()
-fn main {Console} (): return () := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := use(thunk fn![T] (): return String := abort `stopped`) } } } in perform s`stop`() in perform Console`print`(r)
+fn main (): return String := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := use(thunk fn![T] (): return String := abort `stopped`) } } } in perform s`stop`() in return r

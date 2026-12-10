@@ -258,13 +258,22 @@ bool lumo_block_remap(LumoBlock *block, size_t align, size_t size) {
   return true;
 }
 void lumo_block_free(LumoBlock block, size_t align) { (void)align; free(block.address); live_objects--; }
-static LumoUnit print_text(LumoString *value) { fwrite(value->bytes, 1, value->length, stdout); putchar('\n'); lumo_release(value); return (LumoUnit){0}; }
-static LumoLoopStep next_step(int64_t value) { return (LumoLoopStep){value == 1, value - 1}; }
-const LumoIo *lumo_io(void) { static const LumoIo io = {{0}, print_text, next_step}; return &io; }
 /* std.fs's Fs over stdio, whose FILE buffers make a byte at a time cheap. A handle is an index into the table plus 1;
    a closed slot is NULL. EBADF answers a handle Fs never gave or already closed. */
 static FILE **fs_files;
 static int32_t fs_count;
+/* A handle for file in the first free slot, or -ENOMEM. */
+static int32_t fs_register(FILE *file) {
+  int32_t slot = 0;
+  while (slot < fs_count && fs_files[slot] != NULL) { slot++; }
+  if (slot == fs_count) {
+    FILE **grown = realloc(fs_files, sizeof *grown * (size_t)(fs_count + 1));
+    if (grown == NULL) { return -ENOMEM; }
+    fs_files = grown; fs_count++;
+  }
+  fs_files[slot] = file;
+  return slot + 1;
+}
 int32_t lumo_fs_open(LumoString *path, bool create) {
   char *name = malloc(path->length + 1);
   if (name == NULL) { lumo_release(path); return -ENOMEM; }
@@ -274,15 +283,16 @@ int32_t lumo_fs_open(LumoString *path, bool create) {
   FILE *file = fopen(name, create ? "wb" : "rb");
   free(name);
   if (file == NULL) { return errno == 0 ? -EIO : -errno; }
-  int32_t slot = 0;
-  while (slot < fs_count && fs_files[slot] != NULL) { slot++; }
-  if (slot == fs_count) {
-    FILE **grown = realloc(fs_files, sizeof *grown * (size_t)(fs_count + 1));
-    if (grown == NULL) { fclose(file); return -ENOMEM; }
-    fs_files = grown; fs_count++;
-  }
-  fs_files[slot] = file;
-  return slot + 1;
+  int32_t handle = fs_register(file);
+  if (handle < 0) { fclose(file); }
+  return handle;
+}
+/* The handle of standard input, output or error (0, 1 or 2), registered the first time the program asks for it. */
+int32_t lumo_fs_standard(int32_t stream) {
+  FILE *file = stream == 0 ? stdin : stream == 1 ? stdout : stream == 2 ? stderr : NULL;
+  if (file == NULL) { return -EBADF; }
+  for (int32_t slot = 0; slot < fs_count; slot++) { if (fs_files[slot] == file) { return slot + 1; } }
+  return fs_register(file);
 }
 static FILE *fs_file(int32_t handle) { return handle >= 1 && handle <= fs_count ? fs_files[handle - 1] : NULL; }
 int32_t lumo_fs_read(int32_t handle, uint8_t *byte) {
@@ -308,8 +318,35 @@ int32_t lumo_fs_close(int32_t handle) {
   fs_files[handle - 1] = NULL;
   return fclose(file) == 0 ? 0 : (errno == 0 ? EIO : errno);
 }
+/* std.test's TestReporter: the test running, what it reported, and the counts of finished tests (lumo.typ, std.test). */
+static bool reporter_running, reporter_failed, reporter_skipped;
+static size_t reporter_passed, reporter_failures, reporter_skips;
+static void reporter_text(const char *prefix, LumoString *text) {
+  fputs(prefix, stdout); fwrite(text->bytes, 1, text->length, stdout); putchar('\n'); lumo_release(text);
+}
+void lumo_reporter_start(LumoString *name) { reporter_running = true; reporter_failed = false; reporter_skipped = false; reporter_text("test ", name); }
+void lumo_reporter_failure(LumoString *message) { reporter_failed = true; reporter_text("  failed: ", message); }
+void lumo_reporter_compared(LumoString *expected, LumoString *actual) { reporter_text("    expected: ", expected); reporter_text("    actual: ", actual); }
+void lumo_reporter_note(LumoString *key, LumoString *value) {
+  fputs("  ", stdout); fwrite(key->bytes, 1, key->length, stdout); lumo_release(key); reporter_text(": ", value);
+}
+void lumo_reporter_skip(LumoString *reason) { reporter_skipped = true; reporter_text("  skipped: ", reason); }
+void lumo_reporter_finish(void) {
+  reporter_running = false;
+  if (reporter_failed) { reporter_failures++; puts("  FAILED"); } else if (reporter_skipped) { reporter_skips++; puts("  skipped"); } else { reporter_passed++; puts("  ok"); }
+}
+int lumo_reporter_summary(void) {
+  printf("%zu passed, %zu failed, %zu skipped\n", reporter_passed, reporter_failures, reporter_skips);
+  return reporter_failures == 0 ? 0 : 1;
+}
 const char *lumo_trap_reason = "trap";
-_Noreturn void lumo_trap(void) { fprintf(stderr, "lumo: %s\n", lumo_trap_reason); exit(1); }
+// A trap ends the process with 101, as Rust's panic does, apart from the codes main returns (ltir.typ, runtime); a test
+// Running under lumo test is reported crashed first.
+_Noreturn void lumo_trap(void) {
+  if (reporter_running) { puts("  crashed"); }
+  fprintf(stderr, "lumo: %s\n", lumo_trap_reason);
+  exit(101);
+}
 int lumo_runtime_finish(void) {
 #ifdef LUMO_CHECK
   fprintf(stderr, "lumo: %zu live objects\n", live_objects);

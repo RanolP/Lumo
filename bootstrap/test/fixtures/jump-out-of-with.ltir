@@ -1,6 +1,5 @@
-cap Console { `print`: fn (String) -> return () }
 cap A { `go`: fn () -> return String }
 cap B { `go`: fn () -> return String }
-fn main {Console} (): return () :=
-  with { done = join () := perform Console`print`(`joined`) } in
-    with { {b: B} = handler[()] { B { `go`: fn(): return String := return `from B` } } } in jump done()
+fn main (): return String :=
+  with { done = join () := return `joined` } in
+    with { {b: B} = handler[String] { B { `go`: fn(): return String := return `from B` } } } in jump done()

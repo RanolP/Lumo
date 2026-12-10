@@ -1,0 +1,15 @@
+// The standard streams as std.fs Files, and a line of text to standard output. What a program writes to standard output
+// And error reaches them when main returns or traps, or when it flushes the File.
+import core.io
+import std.fs
+
+fn stdin{fs.Fs}(): fs.File = fs.standard(fs.Stream.input)
+fn stdout{fs.Fs}(): fs.File = fs.standard(fs.Stream.output)
+fn stderr{fs.Fs}(): fs.File = fs.standard(fs.Stream.error)
+
+// Writes text and a line break to standard output. A failed write is ignored, since std cannot trap.
+fn println{fs.Fs}(text: String) = {
+  let out = stdout();
+  let bytes = (text + "\n").into_bytes();
+  let _ = out.drain(mut bytes, Bytes.empty(), 0);
+}

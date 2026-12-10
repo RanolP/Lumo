@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
+import { reported } from "./reported.ts";
 import { test } from "node:test";
 
 const executeFile = promisify(execFile);
@@ -18,7 +19,7 @@ const zigAvailable = async (): Promise<boolean> => {
 };
 const targets = await zigAvailable() ? ["ts", "c"] : ["ts"];
 const run = async (target: string, file: string): Promise<{ readonly stdout: string; readonly stderr: string }> => {
-  const result = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root, env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined } });
+  const result = await reported(target, file, { LUMO_CHECK: target === "c" ? "1" : undefined });
   return result;
 };
 
@@ -36,7 +37,7 @@ await test(`v[i] at len traps on ${targets.join(" and ")}`, async () => {
   const directory = path.resolve(root, "out");
   await mkdir(directory, { recursive: true });
   const file = path.resolve(directory, "vec-trap.lumo");
-  await writeFile(file, "import core\ncap Console { fn print(s: String) }\nfn main{Console}() = { let v = Vec[i64]#{1, 2}; Console.print(v[2].to_string()) }\n");
+  await writeFile(file, "import core\nfn main(): i64 = { let v = Vec[i64]#{1, 2}; v[2] }\n");
   await Promise.all(targets.map(async (target) => {
     await assert.rejects(run(target, file), (error: unknown) => error instanceof Error && error.message.includes("lumo: trap"), target);
   }));
@@ -49,14 +50,13 @@ await test(`set on a Vec nothing else holds writes in place on ${targets.join(" 
   await mkdir(directory, { recursive: true });
   const file = path.resolve(directory, "vec-set.lumo");
   await writeFile(file, `import core
-cap Console { fn print(s: String) }
 fn fill(mut v: Vec[i64], n: i64) = match n == 0 { Bool.true => (), Bool.false => { v.push(n); fill(mut v, n - 1) } }
 fn bump(mut v: Vec[i64], at: usize) = match at == v.len() { Bool.true => (), Bool.false => { v.set(at, v[at] + 1); bump(mut v, at + 1) } }
 fn total(v: Vec[i64], at: usize, acc: i64): i64 = match at == v.len() { Bool.true => acc, Bool.false => total(v, at + 1, acc + v[at]) }
-fn main{Console}() = { let v: Vec[i64] = Vec.new(); fill(mut v, 200000); bump(mut v, 0); Console.print(total(v, 0, 0).to_string()) }
+fn main(): i64 = { let v: Vec[i64] = Vec.new(); fill(mut v, 200000); bump(mut v, 0); total(v, 0, 0) }
 `);
   await Promise.all(targets.map(async (target) => {
-    const { stdout } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root, timeout: 60_000 });
+    const { stdout } = await reported(target, file);
     assert.equal(stdout, "20000300000\n", target);
   }));
 });

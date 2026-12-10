@@ -1,5 +1,7 @@
 import type { FsHandler } from "#runtime/fs.ts";
+import type { ReporterHandler } from "#runtime/reporter.ts";
 import { fsRuntime } from "#runtime/fs.ts";
+import { reporterRuntime } from "#runtime/reporter.ts";
 
 type Arithmetic = (capabilities: () => { readonly Trap: TrapHandler }, left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = Readonly<Partial<Record<"trapping_add" | "trapping_sub" | "trapping_mul" | "trapping_div" | "trapping_rem", Arithmetic>>>;
@@ -16,32 +18,18 @@ type Comparable = string | number | bigint;
 const files = fsRuntime();
 
 export interface RuntimeIo {
-  Console: {
-    print: (capabilities: () => RuntimeIo, value: string) => [];
-  };
-  Loop: {
-    next: (capabilities: () => RuntimeIo, value: string) => ["done"] | ["again", string];
-  };
-  // Std.fs's Fs, by its LTIR name.
+  // Std.fs's Fs and std.test's TestReporter, by their LTIR names.
   _L3std2fs2Fs: FsHandler;
+  _L3std4test12TestReporter: ReporterHandler;
 }
 
+// Writes what the program wrote to its files and has not flushed, as the runtime does when main returns or traps.
+export const flushFiles = (): void => { files.flushAll(); };
 
-export const io = (): RuntimeIo => ({
-  Console: {
-    print: (_capabilities: () => RuntimeIo, value: string): [] => {
-      process.stdout.write(`${value}\n`);
-      return [];
-    },
-  },
-  Loop: {
-    next: (_capabilities: () => RuntimeIo, value: string): ["done"] | ["again", string] => {
-      const next = Number(value) - 1;
-      return next === 0 ? ["done"] : ["again", String(next)];
-    },
-  },
-  _L3std2fs2Fs: files,
-});
+// The report lumo test's main writes through TestReporter, which the runtime ends when main returns or traps.
+export const reporter = reporterRuntime(flushFiles);
+
+export const io = (): RuntimeIo => ({ _L3std2fs2Fs: files, _L3std4test12TestReporter: reporter });
 
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
 // Compare returns the tag of Ordering whose discriminant is the sign of left - right; tags lists them for -1, 0 and 1.

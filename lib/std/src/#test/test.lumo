@@ -1,0 +1,68 @@
+// Tests, from what JUnit, TestNG, pytest, vitest and Go's testing share. A test is a #[test] fn that requires Test; fail
+// and skip end it, check records a failure and goes on, and note attaches a key and value to its report. lumo test makes
+// The main that runs each test inside a with that fills Test with reporting, and the runtime gives that main
+// TestReporter, which hears what happens.
+
+// Why a test failed. compared holds the expected and actual values as text, apart, so the reporter can draw their diff.
+struct Failure { message: String, compared: Option[(String, String)] }
+
+cap Test {
+  fn! fail(failure: Failure): !,
+  fn! skip(reason: String): !,
+  fn check(failure: Failure),
+  fn note(key: String, value: String),
+}
+
+// What the runtime of lumo test hears, in order. compared belongs to the failure just before it.
+cap TestReporter {
+  fn start(name: String),
+  fn failure(message: String),
+  fn compared(expected: String, actual: String),
+  fn note(key: String, value: String),
+  fn skip(reason: String),
+  fn finish(),
+}
+
+// A value as assert_eq shows it, until core has a cap that writes values as text.
+cap Shown { fn! shown(self: Self): String }
+
+impl i8: Shown { fn! shown(self: i8): String = self.to_string() }
+impl i16: Shown { fn! shown(self: i16): String = self.to_string() }
+impl i32: Shown { fn! shown(self: i32): String = self.to_string() }
+impl i64: Shown { fn! shown(self: i64): String = self.to_string() }
+impl isize: Shown { fn! shown(self: isize): String = self.to_string() }
+impl u8: Shown { fn! shown(self: u8): String = self.to_string() }
+impl u16: Shown { fn! shown(self: u16): String = self.to_string() }
+impl u32: Shown { fn! shown(self: u32): String = self.to_string() }
+impl u64: Shown { fn! shown(self: u64): String = self.to_string() }
+impl usize: Shown { fn! shown(self: usize): String = self.to_string() }
+impl String: Shown { fn! shown(self: String): String = self }
+
+// Ends the test as failed with message unless condition holds.
+fn assert{Test}(condition: Bool, message: String) = match condition {
+  Bool.true => (),
+  Bool.false => Test.fail(Failure { message: message, compared: Option.none }),
+}
+
+// Ends the test as failed unless actual equals expected, giving the reporter both.
+fn assert_eq[T: PartialEq + Shown]{Test}(actual: T, expected: T) = match actual == expected {
+  Bool.true => (),
+  Bool.false => Test.fail(Failure { message: "values differ", compared: Option.some((expected.shown(), actual.shown())) }),
+}
+
+fn report{TestReporter}(failure: Failure) = {
+  TestReporter.failure(failure.message);
+  match failure.compared { Option.some(pair) => { let (expected, actual) = pair; TestReporter.compared(expected, actual) }, Option.none => () }
+}
+
+// The Test of one test run by lumo test, whose with is the test's boundary: fail and skip end it there.
+impl reporting{TestReporter}() = Test abort () {
+  fn! fail(failure: Failure): ! = { report(failure); abort () },
+  fn! skip(reason: String): ! = { TestReporter.skip(reason); abort () },
+  fn check(failure: Failure) = report(failure),
+  fn note(key: String, value: String) = TestReporter.note(key, value),
+}
+
+// What lumo test's main does before and after each test.
+fn begin{TestReporter}(name: String) = TestReporter.start(name)
+fn end{TestReporter}() = TestReporter.finish()

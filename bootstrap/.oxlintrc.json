@@ -59,7 +59,8 @@
         "src/cli.ts",
         "src/core-files.ts",
         "src/run.ts",
-        "test/*.test.ts"
+        "test/*.test.ts",
+        "test/reported.ts"
       ],
       "rules": {
         "import/no-nodejs-modules": "off"
@@ -80,11 +81,13 @@
         "test/c.test.ts",
         "test/c-alloc.test.ts",
         "test/convert.test.ts",
+        "test/exit-code.test.ts",
         "test/vec.test.ts",
         "test/memory.test.ts",
         "test/bytes.test.ts",
         "test/std-fs.test.ts",
-        "test/tail-calls.test.ts"
+        "test/tail-calls.test.ts",
+        "test/reported.ts"
       ],
       "rules": {
         "node/no-process-env": "off",
@@ -93,7 +96,8 @@
     },
     {
       "files": [
-        "runtime/fs.ts"
+        "runtime/fs.ts",
+        "runtime/reporter.ts"
       ],
       "rules": {
         "import/no-nodejs-modules": "off",

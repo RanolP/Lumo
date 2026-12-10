@@ -2,6 +2,7 @@ import type { PointerWidth } from "#src/types/integers.ts";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
+import { lines } from "./program.ts";
 import { readCore } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -18,8 +19,9 @@ const runMain = async (source: string, moduleName: string, options: { readonly p
 
 const exampleSource = await readFile(new URL("../examples/enum-match.lumo", import.meta.url), "utf8");
 
-await test("Lumo: examples/enum-match.lumo emits JS whose main returns the enum variant it computes", async () => {
-  assert.equal(await runMain(exampleSource, "enum-match"), "enum-match#Color.blue");
+await test("Lumo: examples/enum-match.lumo emits JS whose main returns the code of the enum variant it computes", async () => {
+  const blue = 2n;
+  assert.equal(await runMain(exampleSource, "enum-match"), blue);
 });
 
 await test("Lumo: a type error carries its line and column", () => {
@@ -281,8 +283,6 @@ await test("Lumo: string literals are Strings that compare by scalar value on TS
   const source = await readFile(new URL("../examples/string-compare.lumo", import.meta.url), "utf8");
   const code = emit(toLtir(source, "lumo", { core, moduleName: "string-compare" }));
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
-  const output: string[] = [];
-  module?.main(() => ({ Console: { print: (_capabilities: unknown, value: string): void => { output.push(value); } } }));
-  assert.deepEqual(output, ["true", "true", "true", "true", "true", "false", String.raw`raw \n and \#(kept)`, 'tab\there, quote " and `ticks`']);
+  assert.deepEqual(lines(module?.main(() => ({}))), ["true", "true", "true", "true", "true", "false", String.raw`raw \n and \#(kept)`, 'tab\there, quote " and `ticks`']);
 });
 

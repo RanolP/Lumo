@@ -9,6 +9,7 @@ interface FsHandler {
   readonly write: (capabilities: unknown, handle: number, byte: number) => number;
   readonly flush: (capabilities: unknown, handle: number) => number;
   readonly close: (capabilities: unknown, handle: number) => number;
+  readonly standard: (capabilities: unknown, stream: number) => number;
 }
 // An open file: its descriptor, the bytes read ahead of the program, and the bytes written but not yet given to the OS.
 interface OpenFile { readonly fd: number; readonly read: Buffer; start: number; end: number; readonly written: number[] }
@@ -17,6 +18,8 @@ const chunk = 65_536;
 // EBADF answers a handle Fs never gave or already closed; EIO, an error Node gives no code for.
 const badHandle = 9;
 const unknownError = 5;
+// Standard input, output and error are descriptors 0 to 2, which a process starts with.
+const lastStandardStream = 2;
 // Node reports a failed call's code negated, as libuv does; Fs gives the platform's positive code.
 const errorCode = (error: unknown): number => error instanceof Error && "errno" in error && typeof error.errno === "number" ? -error.errno : unknownError;
 
@@ -57,6 +60,19 @@ const FileTable = class {
     if (file === undefined) { return badHandle; }
     try { writeSync(file.fd, Uint8Array.from(file.written)); file.written.length = 0; return 0; } catch (error) { return errorCode(error); }
   }
+  // The handle of standard input, output or error, fd 0, 1 or 2, made the first time the program asks for it.
+  public standard(stream: number): number {
+    const known = [...this.files.keys()].find((handle) => this.files.get(handle)?.fd === stream);
+    if (known !== undefined) { return known; }
+    if (stream < 0 || stream > lastStandardStream) { return -badHandle; }
+    this.next += 1;
+    this.files.set(this.next, { fd: stream, read: Buffer.alloc(chunk), start: 0, end: 0, written: [] });
+    return this.next;
+  }
+  // Writes what every open file still holds, as the runtime does when main returns or traps.
+  public flushAll(): void {
+    for (const handle of this.files.keys()) { this.flush(handle); }
+  }
   // Flushes, then closes; gives the first error code.
   public close(handle: number): number {
     const file = this.files.get(handle);
@@ -68,8 +84,8 @@ const FileTable = class {
   }
 };
 
-// The platform's Fs over node:fs.
-const fsRuntime = (): FsHandler => {
+// The platform's Fs over node:fs, and what the runtime calls when main returns or traps.
+const fsRuntime = (): FsHandler & { readonly flushAll: () => void } => {
   const table = new FileTable();
   return {
     open: (_capabilities: unknown, path: string): number => table.open(path, "r"),
@@ -78,6 +94,8 @@ const fsRuntime = (): FsHandler => {
     write: (_capabilities: unknown, handle: number, byte: number): number => table.write(handle, byte),
     flush: (_capabilities: unknown, handle: number): number => table.flush(handle),
     close: (_capabilities: unknown, handle: number): number => table.close(handle),
+    standard: (_capabilities: unknown, stream: number): number => table.standard(stream),
+    flushAll: (): void => { table.flushAll(); },
   };
 };
 

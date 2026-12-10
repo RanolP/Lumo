@@ -20,31 +20,31 @@ const zigAvailable = async (): Promise<boolean> => {
 const zig = await zigAvailable();
 
 // Writes "!" then "hi" three times through std.fs's File: io.Write, reads it back through a generic io.Read, and opens a
-// File that does not exist.
+// File that does not exist, reporting each step on standard output through std.io.
 const program = (directory: string): string => `import core.io
 import std.fs
-cap Console { fn print(s: String) }
+import "std.io" as stdio
 
 fn count[R: io.Read](mut r: R, mut b: Bytes, n: usize): usize = match r.fill(mut b, 1) { io.Filled.more => count(mut r, mut b, n + 1), _ => n }
 fn say(n: usize): String = match n == 7 { Bool.true => "read 7", Bool.false => "read other" }
 
-fn main{Console, fs.Fs}() = {
+fn main{fs.Fs}() = {
   match fs.create("${directory}/out.txt") {
     fs.Opened.file(f) => {
       let data = Bytes.empty(); data.push(104); data.push(105);
       let buf = Bytes.empty(); buf.push(33);
-      match f.drain(mut buf, data, 3) { io.Drained.wrote(n) => Console.print(say(n)), io.Drained.failed(_) => Console.print("drain failed") };
+      match f.drain(mut buf, data, 3) { io.Drained.wrote(n) => stdio.println(say(n)), io.Drained.failed(_) => stdio.println("drain failed") };
       fs.close(f);
     },
-    fs.Opened.failed(_) => Console.print("create failed"),
+    fs.Opened.failed(_) => stdio.println("create failed"),
   };
   match fs.open("${directory}/out.txt") {
-    fs.Opened.file(f) => { let b = Bytes.empty(); Console.print(say(count(mut f, mut b, 0))); fs.close(f); },
-    fs.Opened.failed(_) => Console.print("open failed"),
+    fs.Opened.file(f) => { let b = Bytes.empty(); stdio.println(say(count(mut f, mut b, 0))); fs.close(f); },
+    fs.Opened.failed(_) => stdio.println("open failed"),
   };
   match fs.open("${directory}/missing.txt") {
-    fs.Opened.failed(fs.OpenError.not_found) => Console.print("not found"),
-    _ => Console.print("found"),
+    fs.Opened.failed(fs.OpenError.not_found) => stdio.println("not found"),
+    _ => stdio.println("found"),
   }
 }
 `;

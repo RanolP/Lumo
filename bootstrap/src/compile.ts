@@ -29,3 +29,5 @@ export const toLtir = (source: string, dialect: Dialect, options: IntegerOptions
   }
   return finishLmir(parseLmir(source));
 };
+
+export { withTestMain } from "#src/test-main.ts";

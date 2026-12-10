@@ -105,7 +105,9 @@ await test("builtins attributes belong to core, each on its own kind of declarat
   assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop(): i32 }\n"), /a trap operation's result is !/u);
   assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop() }\n"), /a trap operation's result is !/u);
   assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.diverge] fn stop(): ! }\n"), /unknown attribute builtins\.diverge here/u);
-  assert.throws(() => lower("#[builtins.implicit]\nfn main(): i32 = 1\n"), /only a cap or its operations take attributes/u);
+  assert.throws(() => lower("#[builtins.implicit]\nfn main(): i32 = 1\n"), /unknown attribute builtins\.implicit here/u);
+  assert.throws(() => lower("#[test]\nenum E { .a }\nfn main(): i32 = 1\n"), /only a cap, its operations or a fn take attributes/u);
+  assert.throws(() => lower("#[test]\nfn t(x: i32) = ()\nfn main(): i32 = 1\n"), /a #\[test\] fn takes no type or value parameters and returns \(\)/u);
 });
 
 await test("core.io's Read takes the stream and the caller's Bytes as mut, and a generic reader calls fill by automut", async () => {

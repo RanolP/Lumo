@@ -1,5 +1,4 @@
-cap Console { `print`: fn (String) -> return () }
 cap Stop { `stop`: fn! () -> return String }
 cap Free { `free`: fn () -> return String }
 fn run (m: thunk! return String): return String := with { {f: Free} = handler[String] { Free { `free`: fn(): return String := let _ = drop m in return `x` } } } in perform f`free`()
-fn main {Console} (): return () := perform Console`print`(`x`)
+fn main (): return String := return `x`

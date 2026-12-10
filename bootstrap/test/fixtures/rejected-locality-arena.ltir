@@ -1,5 +1,5 @@
 type List = mu X. (`nil`) | (`cons`, String, X)
-cap Console { `print`: fn (String) -> return () }
+
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
 type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
@@ -8,14 +8,14 @@ type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)
 fn build {Alloc} (head: String): return List at {Alloc} :=
   return { roll (`cons`, head, { roll (`nil`) : List }) : List }
 
-fn print[c: capture] {Console} (list: List at {c}): return () :=
+fn first[c: capture] (list: List at {c}): return String :=
   let raw = return unroll list in
   raw match {
-    case (`nil`) => return (),
-    case (`cons`, head, tail) => let _ = perform Console`print`(head) in print(tail),
+    case (`nil`) => return `empty`,
+    case (`cons`, head, tail) => let _ = drop tail in return head,
   }
 
-fn main {Console, Alloc, Owner} (): return () :=
+fn main {Alloc, Owner} (): return (String, String) :=
   let outer = build(`entry`) in
   let inner = with { {arena: Alloc, owner: Owner} = handler[List] {
     Alloc {
@@ -25,5 +25,6 @@ fn main {Console, Alloc, Owner} (): return () :=
     },
     Owner { `free`: fn (block: Block, align: usize): return () := perform Owner`free`(block, align) },
   } } in build {Alloc: arena} (`arena`) in
-  let _ = print(inner) in
-  print(outer)
+  let a = first(inner) in
+  let b = first(outer) in
+  return (a, b)

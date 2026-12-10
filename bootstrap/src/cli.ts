@@ -1,5 +1,6 @@
+import type { Ending, Target } from "#src/run.ts";
+import { toLtir, withTestMain } from "./compile.ts";
 import type { Dialect } from "./compile.ts";
-import type { Target } from "#src/run.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { emit } from "#src/target/javascript.ts";
 import { emitC } from "#src/target/c.ts";
@@ -9,9 +10,8 @@ import { printProjection } from "#src/lipir/print.ts";
 import { readCoreModules } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { runEmitted } from "#src/run.ts";
-import { toLtir } from "./compile.ts";
 
-type Command = "run" | "check" | "emit" | "lower" | "project";
+type Command = "run" | "test" | "check" | "emit" | "lower" | "project";
 
 interface Invocation {
   readonly command: string | undefined;
@@ -28,21 +28,21 @@ interface Request {
 
 type Action = (program: TypedProgram, request: Request) => Promise<void> | void;
 
-const usage = "usage: node src/cli.ts <run|check|emit|lower|project> [--target ts|c] file.(ltir|lmir|lumo)";
+const usage = "usage: node src/cli.ts <run|test|check|emit|lower|project> [--target ts|c] file.(ltir|lmir|lumo)";
 
 // The node binary and this script come before the command; `--target` and its value may sit anywhere after it.
 const readInvocation = (argv: readonly string[]): Invocation => {
-  const [_node, _script, command, ...arguments_] = argv;
-  const targetIndex = arguments_.indexOf("--target");
-  if (targetIndex === -1) {return { command, target: "ts", file: arguments_.at(0) };}
+  const [_node, _script, command, ...words] = argv;
+  const targetIndex = words.indexOf("--target");
+  if (targetIndex === -1) {return { command, target: "ts", file: words.at(0) };}
   return {
     command,
-    target: arguments_.at(targetIndex + 1),
-    file: arguments_.find((_argument, index) => index !== targetIndex && index !== targetIndex + 1),
+    target: words.at(targetIndex + 1),
+    file: words.find((_word, index) => index !== targetIndex && index !== targetIndex + 1),
   };
 };
 
-const isCommand = (value: string | undefined): value is Command => value === "run" || value === "check" || value === "emit" || value === "lower" || value === "project";
+const isCommand = (value: string | undefined): value is Command => value === "run" || value === "test" || value === "check" || value === "emit" || value === "lower" || value === "project";
 
 const dialectOf = (file: string): Dialect | undefined => {
   const extension = path.extname(file);
@@ -59,7 +59,7 @@ const validate = ({ command, target, file }: Invocation): Request => {
   return { command, target, file, dialect };
 };
 
-const emitFor = (target: Target, program: TypedProgram): string => target === "c" ? emitC(program) : emit(program);
+const emitFor = (target: Target, program: TypedProgram, ending?: Ending): string => target === "c" ? emitC(program, { ending }) : emit(program, { ending });
 
 const actions: Readonly<Record<Command, Action>> = {
   check: () => {
@@ -75,13 +75,18 @@ const actions: Readonly<Record<Command, Action>> = {
     process.stdout.write(emitFor(target, program));
   },
   run: async (program, { target, file }) => {
-    await runEmitted(target, file, emitFor(target, program));
+    await runEmitted(target, file, { emitted: emitFor(target, program, "exit"), ending: "exit" });
+  },
+  // A Lumo file gets the main that runs its #[test] fns; an LTIR or LMIR file writes that main itself.
+  test: async (program, { target, file }) => {
+    await runEmitted(target, file, { emitted: emitFor(target, program, "test"), ending: "test" });
   },
 };
 
 const main = async (): Promise<void> => {
   const request = validate(readInvocation(process.argv));
-  const source = await readFile(path.resolve(request.file), "utf8");
+  const written = await readFile(path.resolve(request.file), "utf8");
+  const source = request.command === "test" && request.dialect === "lumo" ? withTestMain(written) : written;
   const moduleName = path.basename(request.file, path.extname(request.file));
   await actions[request.command](toLtir(source, request.dialect, { moduleName, core: await readCoreModules() }), request);
 };

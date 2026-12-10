@@ -1,11 +1,10 @@
-cap Console { `print`: fn (String) -> return () }
-fn twice {Console} (f: fn {Console} () -> return ()): return () := let _ = f() in f()
-fn unused (f: fn {Console} () -> return ()): return () := return ()
-fn main {Console, Alloc} (): return () :=
+fn twice (f: fn () -> return String): return (String, String) := let a = f() in let b = f() in return (a, b)
+fn unused (f: fn () -> return String): return () := return ()
+fn main {Alloc} (): return (String, String) :=
   let s = return `cap` in
   let t = return `never` in
-  let _ = unused(thunk fn {Console} (): return () := perform Console`print`(t)) in
-  twice(thunk fn {Console} (): return () := perform Console`print`(s))
+  let _ = unused(thunk fn (): return String := return t) in
+  twice(thunk fn (): return String := return s)
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

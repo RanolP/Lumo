@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readdir } from "node:fs/promises";
+import { reported } from "./reported.ts";
 
 const executeFile = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
@@ -19,10 +20,7 @@ const zigAvailable = async (): Promise<boolean> => {
 };
 
 const run = async (target: "ts" | "c", file: string, statistics = false): Promise<{ stdout: string; stderr: string }> => {
-  const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], {
-    cwd: root,
-    env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined, LUMO_STATS: statistics ? "1" : undefined },
-  });
+  const { stdout, stderr } = await reported(target, file, { LUMO_CHECK: target === "c" ? "1" : undefined, LUMO_STATS: statistics ? "1" : undefined });
   return { stdout, stderr };
 };
 
@@ -38,8 +36,8 @@ await test("mapping a unique 100-element list reuses every cell", { skip: unless
   const compiled = await run("c", file, true);
   assert.equal(typescript.stdout, "mapped\n".repeat(length));
   assert.equal(compiled.stdout, typescript.stdout);
-  // Strings, capabilities and the nil terminator are static: only the 100 cons cells allocate.
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 100 allocations\n");
+  // Strings, capabilities and nil are static: only the 100 cons cells and the String joining main's heads allocate.
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 101 allocations\n");
 });
 
 // Regression: shared extraction must retain its tail, and unused tokens must be freed on every control-flow exit; only equal concrete sizes may reuse.
@@ -71,7 +69,8 @@ await test("a comparison in a loop allocates nothing per step on the C target", 
   const compiled = await run("c", file, true);
   assert.equal(typescript.stdout, "counted\n");
   assert.equal(compiled.stdout, typescript.stdout);
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 0 allocations\n");
+  // One of them is the handler of the with that test/reported.ts runs the program in.
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 1 allocations\n");
 });
 
 // Concat reuses the Block of a left String nothing else holds, so a chain of appends allocates one Block.
@@ -82,7 +81,8 @@ await test("appending to a unique String grows its buffer in place on the C targ
   const compiled = await run("c", file, true);
   assert.equal(typescript.stdout, "xyz\u{1F600}\0한글\n");
   assert.equal(compiled.stdout, typescript.stdout);
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 1 allocations\n");
+  // One of them is the handler of the with that test/reported.ts runs the program in.
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 2 allocations\n");
 });
 
 // Regression: an inner match freed the outer cons arm's token, doubling allocations while mapping a unique list.
@@ -172,7 +172,7 @@ await test("a thunk parameter forced twice in LMIR releases every object on the 
 await test("abort through an intermediate function releases its live string", { skip: unlessZig("C backend abort integration test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "abort-intermediate.lmir");
   const compiled = await run("c", file);
-  assert.equal(compiled.stdout, "");
+  assert.equal(compiled.stdout, "aborted\n");
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
 

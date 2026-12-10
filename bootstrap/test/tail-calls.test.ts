@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
+import { reported } from "./reported.ts";
 import { test } from "node:test";
 
 // Each program recurses a million deep, far past either target's stack, so it prints ok only when the recursion loops.
@@ -20,19 +21,18 @@ const zigAvailable = async (): Promise<boolean> => {
 };
 const skipC = await zigAvailable() ? false : "zig is unavailable through mise; skipping the C tail call tests";
 
-const prelude = `cap Console { fn print(s: String) }
-fn say{Console}(b: Bool) = match b { Bool.true => Console.print("ok"), Bool.false => Console.print("bad") }
+const prelude = `fn say(b: Bool): String = match b { Bool.true => "ok", Bool.false => "bad" }
 `;
 
-// Runs the program on the targets, both unless told otherwise, C with LUMO_CHECK, and expects each to print one ok per say
-// And C to leak nothing.
+// Runs the program on the targets, both unless told otherwise, C with LUMO_CHECK, and expects main to return one ok per
+// Say and C to leak nothing.
 const both = async (name: string, body: string, targets: readonly ("ts" | "c")[] = ["ts", "c"]): Promise<void> => {
   const lines = body.split("say(").length - 1;
   await mkdir(output, { recursive: true });
   const file = path.resolve(output, `tail-${name}.lumo`);
   await writeFile(file, `${prelude}${body}`);
   const runs = await Promise.all(targets.map(async (target) => {
-    const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root, env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined } });
+    const { stdout, stderr } = await reported(target, file, { LUMO_CHECK: target === "c" ? "1" : undefined });
     return { stdout, stderr };
   }));
   for (const { stdout } of runs) { assert.equal(stdout, "ok\n".repeat(lines)); }
@@ -43,12 +43,13 @@ await test("self tail calls in match arms, through mut parameters and at a gener
   await both("self", `fn count(at: usize, n: usize): usize = match at == 1000000 { Bool.true => n, Bool.false => count(at + 1, n + 1) }
 fn fill(mut b: Bytes, n: usize) = match n == 0 { Bool.true => (), Bool.false => { b.push(7); fill(mut b, n - 1) } }
 fn same[T: PartialEq](x: T, y: T, n: usize): usize = match n == 0 { Bool.true => 0, Bool.false => match PartialEq.eq(x, y) { Bool.true => same(x, y, n - 1), Bool.false => n } }
-fn main{Console}() = {
-  say(count(0, 0) == 1000000);
+fn main(): (String, String, String) = {
+  let r1 = say(count(0, 0) == 1000000);
   let b = Bytes.empty();
   fill(mut b, 1000000);
-  say(b.len() == 1000000);
-  say(same(Bool.true, Bool.true, 1000000) == 0);
+  let r2 = say(b.len() == 1000000);
+  let r3 = say(same(Bool.true, Bool.true, 1000000) == 0);
+  (r1, r2, r3)
 }
 `);
 });
@@ -58,7 +59,7 @@ await test("a self call that passes a mut parameter holding more cells than it t
   await both("widened", `enum Stack { .empty, .push(usize, Stack) }
 fn grow(mut s: Stack, n: usize) = match n == 0 { Bool.true => (), Bool.false => { s = Stack.push(n, s); grow(mut s, n - 1) } }
 fn depth(s: Stack, d: usize): usize = match s { Stack.empty => d, Stack.push(_, rest) => depth(rest, d + 1) }
-fn main{Console}() = { let s = Stack.empty; grow(mut s, 1000000); say(depth(s, 0) == 1000000) }
+fn main(): String = { let s = Stack.empty; grow(mut s, 1000000); say(depth(s, 0) == 1000000) }
 `);
 });
 
@@ -67,7 +68,7 @@ await test("a self call under a constructor fills the cell's hole in a loop", { 
 fn map[T, U](xs: List[T], f: box fn (T) -> U): List[U] = match xs { List.nil => List.nil, List.cons(x, rest) => List.cons(f(x), map(rest, f)) }
 fn build(n: usize): List[usize] = match n == 0 { Bool.true => List.nil, Bool.false => List.cons(n, build(n - 1)) }
 fn sum(xs: List[usize], acc: usize): usize = match xs { List.nil => acc, List.cons(x, rest) => sum(rest, acc + x) }
-fn main{Console}() = say(sum(map(build(1000000), fn (x: usize): usize = x + 1), 0) == 500001500000)
+fn main(): String = say(sum(map(build(1000000), fn (x: usize): usize = x + 1), 0) == 500001500000)
 `);
 });
 
@@ -76,7 +77,7 @@ await test("an impl fn's self call through the handler lowering wraps around it 
 impl Down: PartialEq {
   fn eq(left: Down, right: Down): Bool = match left.n == 0 { Bool.true => right.n == 0, Bool.false => PartialEq.eq(Down { n: left.n - 1 }, Down { n: right.n - 1 }) }
 }
-fn main{Console}() = say(PartialEq.eq(Down { n: 1000000 }, Down { n: 1000000 }))
+fn main(): String = say(PartialEq.eq(Down { n: 1000000 }, Down { n: 1000000 }))
 `);
 });
 
@@ -88,9 +89,10 @@ enum List[T] { .nil, .cons(T, List[T]) }
 fn build{Fail}(n: usize): List[usize] = match n == 400000 { Bool.true => Fail.fail(n), Bool.false => match n == 0 { Bool.true => List.nil, Bool.false => List.cons(n, build(n - 1)) } }
 fn sum(xs: List[usize], acc: usize): usize = match xs { List.nil => acc, List.cons(x, rest) => sum(rest, acc + x) }
 fn total(n: usize): usize = { with Fail = stop(); sum(build(n), 0) }
-fn main{Console}() = {
-  say(total(1000000) == 400000);
-  say(total(300000) == 45000150000);
+fn main(): (String, String) = {
+  let r1 = say(total(1000000) == 400000);
+  let r2 = say(total(300000) == 45000150000);
+  (r1, r2)
 }
 `);
 });
@@ -101,6 +103,6 @@ await test("functions that tail-call each other, and tail calls through a functi
 fn odd(n: usize): Bool = match n == 0 { Bool.true => Bool.false, Bool.false => even(n - 1) }
 fn bounce(n: usize, k: box fn (usize) -> usize): usize = match n == 0 { Bool.true => 7, Bool.false => k(n - 1) }
 fn ping(n: usize): usize = bounce(n, fn (m: usize): usize = ping(m))
-fn main{Console}() = { say(even(1000000)); say(odd(1000001)); say(ping(1000000) == 7); }
+fn main(): (String, String, String) = (say(even(1000000)), say(odd(1000001)), say(ping(1000000) == 7))
 `, ["ts"]);
 });

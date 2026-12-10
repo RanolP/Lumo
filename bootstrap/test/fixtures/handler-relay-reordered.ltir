@@ -1,8 +1,7 @@
-cap Console { `print`: fn (String) -> return () }
 cap A { `go`: fn () -> return String }
 cap B { `go`: fn () -> return String }
 fn original (): handler[String] for A, B := handler[String] { A { `go`: fn(): return String := return `from A` }, B { `go`: fn(): return String := return `from B` } }
 fn relay (): handler[String] for B, A := original()
-fn main {Console} (): return () :=
+fn main (): return String :=
   let r = with { {a: A, b: B} = relay() } in perform a`go`() in
-  perform Console`print`(r)
+  return r

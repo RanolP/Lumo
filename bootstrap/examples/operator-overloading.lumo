@@ -1,6 +1,7 @@
 // `a + b` performs Add.add for the type of a: core's String impl, a struct's own impls, a generic bound, and a named impl
 // that a with chooses ahead of core's integer impl.
-cap Console { fn print(s: String) }
+import std.fs
+import std.io
 
 struct Money { cents: i64 }
 impl Money: Add[Money] { type Output = Money; fn add(left: Money, right: Money): Money = Money { cents: left.cents + right.cents } }
@@ -15,13 +16,13 @@ impl wrapping() = u8: Add[u8] {
 }
 fn wrap(a: u8, b: u8): u8 = { with Add[u8, u8] = wrapping(); a + b }
 
-fn main{Console}() = {
-  Console.print("hello, " + "world");
+fn main{fs.Fs}() = {
+  io.println("hello, " + "world");
   // * binds tighter than +, and the sum's fields are known at once.
   let m = Money { cents: 150 } + Money { cents: 275 } * 2;
-  Console.print("money " + m.cents.to_string());
-  Console.print("sum3 " + sum3(1i64, 2, 3).to_string());
-  Console.print("wrap " + wrap(250, 10).to_string());
+  io.println("money " + m.cents.to_string());
+  io.println("sum3 " + sum3(1i64, 2, 3).to_string());
+  io.println("wrap " + wrap(250, 10).to_string());
   // Outside the with, u8 arithmetic is core's again.
-  Console.print("plain " + (250u8 - 246).to_string());
+  io.println("plain " + (250u8 - 246).to_string());
 }

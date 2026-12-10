@@ -1,12 +1,11 @@
-cap Console { `print`: fn (String) -> return () }
-cap Raise[E] { `raise`: fn (E) -> return i64 }
+cap Raise[E] { `raise`: fn (E) -> return String }
 type Step = (`again`) | (`done`)
-fn f [A] {r: Raise[String]} (s: Step, a: A): return i64 := s match {
+fn f [A] {r: Raise[String]} (s: Step, a: A): return String := s match {
   case (`again`) => let a2 = dup a in g[(A, A)] {r: r} ((`done`), (a, a2)),
   case (`done`) => let _ = drop a in perform r`raise`(`f base`) }
-fn g [B] {r: Raise[String]} (s: Step, b: B): return i64 := s match {
+fn g [B] {r: Raise[String]} (s: Step, b: B): return String := s match {
   case (`again`) => let b2 = dup b in f[(B, B)] {r: r} ((`done`), (b, b2)),
   case (`done`) => let _ = drop b in perform r`raise`(`g base`) }
-fn main {Console} (): return () :=
-  with { {c1: Raise[String]} = handler[()] { Raise[String] { `raise`: fn {Console} (x: String): return i64 := let _ = perform Console`print`(x) in return `1` } } } in
-  let n = f[String] {r: c1} ((`again`), `x`) in let _ = drop n in return ()
+fn main (): return String :=
+  with { {c1: Raise[String]} = handler[String] { Raise[String] { `raise`: fn (x: String): return String := return x } } } in
+  f[String] {r: c1} ((`again`), `x`)

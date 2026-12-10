@@ -1,4 +1,3 @@
-cap Console { `print`: fn (String) -> return () }
 cap Stop { `stop`: fn! () -> return String }
 cap Free { `free`: fn (String) -> return String }
-fn main {Console} (): return () := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in with { {f: Free} = handler[String] { Free { `free`: fn(m: String): return String := let _ = drop m in perform s`stop`() } } } in perform f`free`(`x`) in perform Console`print`(r)
+fn main (): return String := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in with { {f: Free} = handler[String] { Free { `free`: fn(m: String): return String := let _ = drop m in perform s`stop`() } } } in perform f`free`(`x`) in return r

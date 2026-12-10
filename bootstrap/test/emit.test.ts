@@ -7,16 +7,8 @@ import { parse } from "#src/parse.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-// The effects a recording run passes to main: a console whose prints land in output.
-interface ConsoleEffects { readonly Console: { readonly print: (capabilities: unknown, value: string) => void } }
-interface Recording { readonly effects: () => ConsoleEffects; readonly output: readonly string[] }
 // The main function of an emitted module, called with the effects bundle it receives.
 type Main = (effects: unknown) => unknown;
-
-const recording = (): Recording => {
-  const output: string[] = [];
-  return { effects: () => ({ Console: { print: (_capabilities: unknown, value: string): void => { output.push(value); } } }), output };
-};
 
 const compileSource = (source: string): string => emit(check(parse(source)));
 
@@ -45,10 +37,8 @@ await test("emit lowers a recursive join point to a loop", async () => {
 });
 
 await test("with abort ends the installed boundary", async () => {
-  const { effects, output } = recording();
   const main = await emittedMain(await compileExample("with"), "with");
-  main(effects);
-  assert.deepEqual(output, ["empty list"]);
+  assert.equal(main(io), "empty list");
 });
 
 await test("a returning handler clause resumes the with body", async () => {
@@ -58,8 +48,6 @@ await test("a returning handler clause resumes the with body", async () => {
 });
 
 await test("a handler returned by another function aborts to the with that fixed its boundary", async () => {
-  const { effects, output } = recording();
   const main = await emittedMain(await compileExample("handler-reuse"), "handler-reuse");
-  main(effects);
-  assert.deepEqual(output, ["none"]);
+  assert.equal(main(io), "none");
 });
