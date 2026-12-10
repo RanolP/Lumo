@@ -4,10 +4,11 @@ import { unreachable } from "./diagnostic.ts";
 
 // A tag's delimiter is one backtick longer than the longest backtick run inside it, so the tag reads back unchanged.
 // Inside a delimiter of two or more, a space pads each end when the text starts or ends with a backtick, which would join the delimiter, or has a space on both ends, which the reader would take for padding.
+// An empty tag, as of the String "", takes two backticks and the padding, since two backticks alone would open a tag.
 const tag = (value: string): string => {
-  const width = Math.max(0, ...(value.match(/`+/gu) ?? []).map((ticks) => ticks.length)) + 1;
+  const width = Math.max(value === "" ? 1 : 0, ...(value.match(/`+/gu) ?? []).map((ticks) => ticks.length)) + 1;
   const delimiter = "`".repeat(width);
-  const padded = width > 1 && (/^`|`$/u.test(value) || /^ .* $/su.test(value)) ? ` ${value} ` : value;
+  const padded = width > 1 && (value === "" || /^`|`$/u.test(value) || /^ .* $/su.test(value)) ? ` ${value} ` : value;
   return `${delimiter}${padded}${delimiter}`;
 };
 const typeParameter = ({ name, kindAnnotation }: TypeParameter): string => kindAnnotation === undefined ? name : `${name}: ${kindAnnotation}`;
