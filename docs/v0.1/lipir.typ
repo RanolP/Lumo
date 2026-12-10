@@ -46,6 +46,12 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 / 셀: `mu` 값과 환경은 힙 셀이다. 셀은 LTIR이 정한 `Alloc`으로 만든다: `new[T] v in a`, 환경이 있는 클로저 `f{x} in a`. `Alloc`을 적지 않은 셀은 런타임의 `Alloc`으로 만든다. 셀 필드는 그 셀을 유일하게 소유한 동안에만 쓸 수 있다: 막 만든 셀, 재사용 token으로 얻은 셀, 구멍(TRMC 항목). 다른 셀 쓰기는 없다.
 
+/ 프레임 셀: `with`가 handler를 설치하며 만드는 것은 LTIR(`== 런타임 표현`의 handler·abort 경계)처럼 그 `with`의 프레임에 둔다. 요구 evidence 셀, clause를 cap 슬롯의 꼴로 바꾸는 함수 값의 환경, 설치한 cap이 그것이다. 프레임 셀은 `local`을 붙여 만든다: `new[T] v local`, `f{x} local`, `{ k: f } local`. 프레임 셀도 다른 셀처럼 세지만, 마지막 drop은 내용만 놓고 메모리는 돌려주지 않는다. 재사용 token도 가져가지 않는다. locality상 설치한 capability는 그 `with`를 벗어나지 않고 프레임 셀은 설치한 cap으로만 닿으므로, 프레임 셀도 `with`를 벗어나지 않는다. 검사기는 프레임 셀을 `catch` 본문 안에서만 만드는지 확인한다.
+
+  투영은 `with`에 바로 적힌 handler 식을 그 `catch` 본문 안에 펼친다: clause를 묶고, 경계와 요구 evidence 셀을 잡은 슬롯 함수와 cap을 프레임 셀로 만든다. handler 값을 함수가 돌려주는 등 handler 식이 바로 적히지 않으면, handler 값(경계와 요구 셀을 받아 cap 레코드를 돌려주는 함수)을 불러 받은 cap을 쓴다. 이때 cap은 힙에 만든다.
+
+  미정: 바로 적히지 않은 handler도 LTIR처럼 할당 없이 설치하는 방법(cap이 경계와 요구 셀을 슬롯 함수 대신 자기 환경에 담기).
+
 / 함수 값: 함수 값은 `(코드, 환경)` 쌍이다. 직접 호출은 `call f(…)`, 함수 값 호출은 `call_ref c(…)`로 쓴다.
 
 / evidence: LTIR의 handler와 bundle은 operation마다 함수 값을 담은 레코드가 된다. capability를 요구하는 함수는 evidence 레코드를 첫 인자로 받고, `perform`은 그 레코드의 슬롯을 `call_ref`로 부르는 것이 된다.
@@ -61,7 +67,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 / abort: LTIR의 `with` 경계는 `catch L { … } on v => …` 블록이 된다. abort할 수 있는 호출은 `call!`로 적고, `abort L v`는 경계 `L`로 값 `v`를 들고 나간다. 나가는 길에 있는 프레임의 소비 의무는 LTIR `:20`대로 drop한다. 의무는 LIPIR에 적는다: `call! f(…) owing x, y`는 abort가 가장 안쪽 `catch`나 함수 밖으로 나갈 때 `x`, `y`를 drop하고, `catch L owing z { … }`는 다른 경계로 가는 abort가 지나갈 때 본문 밖의 `z`를 drop한다. reuse token은 나가는 길에 타겟이 놓는다. 백엔드가 구현을 정한다: JS는 `throw`와 `catch`, C는 지금처럼 스레드 로컬 플래그와 `call!` 뒤의 확인. C와 JS가 공통으로 가진 예외가 없으므로 abort만은 추상 연산으로 둔다.
 
-/ 꼬리 호출: 모든 꼬리 호출은 스택을 쌓지 않는다. `tailcall`은 C에서 `musttail`이다. JS에는 일반 꼬리 호출이 없으므로 JS 백엔드가 이렇게 바꾼다:
+/ 꼬리 호출: 모든 꼬리 호출은 스택을 쌓지 않는다. `tailcall`은 C에서 `musttail`이다(C 백엔드 항목의 조건과 미정). JS에는 일반 꼬리 호출이 없으므로 JS 백엔드가 이렇게 바꾼다:
 
   - 직접 호출: 서로 꼬리 호출하는 함수들(호출 그래프의 강한 연결 요소)을 함수 하나로 합치고, 어느 함수를 실행할지를 변수로 두어 루프 안에서 `switch`한다. 자기 꼬리 호출은 그 특수한 경우다.
   - 함수 값 호출(`call_ref`): trampoline으로 한다. 꼬리 자리에서 부르는 대신 다음에 부를 함수 값과 인자를 돌려주고, 바깥의 루프가 그것을 이어 부른다.
@@ -99,7 +105,15 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 == 백엔드
 
-/ C: 레코드와 합의 struct·union 배치, value witness, `musttail`, abort 플래그, 참조 계수를 정한다. LTIR `== 런타임 표현`의 내용은 LIPIR이 생기면 C 백엔드의 LIPIR 표현으로 옮긴다.
+/ C: LIPIR 함수 하나가 C 함수 하나다. 값의 표현, 셀 헤더, 참조 계수, value witness는 LTIR `== 런타임 표현`을 따른다: 정수와 tag는 C 정수, 레코드는 struct, 합은 판별자를 앞에 둔 tagged union이고 값으로 넘긴다. 셀, `String`, `Region`, 함수 값, 키 레코드, cap은 셀 포인터다. 타입 매개변수가 든 타입의 값은 witness가 크기를 정한 바이트다.
+
+  - C 함수의 인자는 차례로 자기 함수 값(`self`), evidence 레코드, 함수 값이 묶지 않은 타입 매개변수의 witness, 결과가 바이트이면 그것을 쓸 자리, 인자다. 함수 값은 환경 셀 뒤에 코드 포인터를 둔다. 함수 값이 고정한 타입 인자의 witness는 환경에 담는다. 같은 LIPIR 함수 타입이라도 C 꼴(바이트인지 C 값인지)이 다른 자리로 함수 값을 넘기면 꼴을 바꾸는 adapter로 감싼다. 정적 함수 값의 adapter도 정적이다.
+  - cap은 operation을 키 이름 순의 슬롯에 담은 struct다. `Alloc`은 자기가 만든 셀에 기록할 `Owner`도 담는다. evidence 레코드는 요구마다 cap 포인터를 담은 struct다.
+  - `catch`는 라벨 붙은 블록이다. abort는 경계에 값을 적고 스레드 로컬 플래그를 세운 뒤 가장 안쪽 `catch`의 라벨로 가거나 함수에서 나간다. `call!` 뒤에서 플래그를 확인하고 `owing`의 값을 drop한다.
+  - 프레임 셀의 메모리는 C 함수 첫머리에 잡는다. 그래서 그것을 만든 블록이 끝나도 살아 있다.
+  - 재사용 token은 셀 `Block`의 길이가 C 상수로 같을 때만 새 셀이 가져간다. 아니면 그 자리에서 해제한다.
+  - 함수 타입 매개변수는 빌린다(`Binder.borrowed`). 함수는 나가는 길마다 그것을 drop한다.
+  - `tailcall`은 callee의 C 원형이 자기 원형과 같고, 바이트로 받는 인자가 없고, 넘기는 것이 이 프레임에 살지 않고, `owing`이 없을 때 `musttail`이다. 아니면 일반 호출 뒤 반환한다. 미정: 원형이 다른 함수끼리, 특히 함수 값끼리 서로 꼬리 호출할 때 스택을 쌓지 않는 방법. 지금은 JS 백엔드만 그 경우를 보장한다.
 
 / JS: 레코드는 배열, variant는 tag를 앞에 둔 배열, 루프는 라벨 루프, abort는 `throw`다. `dup`, `drop`, 재사용 token은 버린다.
 
