@@ -70,17 +70,19 @@
 
 / capability 캡처: 만드는 자리에서 보이는 이름 있는 capability 변수를 쓰는 것은 클로저의 보통 값 캡처다. 이렇게 캡처하는 곳은 thunk 본문, `thunk` 바로 안의 지역 fn 본문, handler 절 셋이다. 캡처한 변수는 그 thunk나 handler의 capture 집합에 든다. 예: #raw("thunk { fn (x: i32): return i32 := perform add`trapping_add`(x, 1) }")은 `add`를 캡처하므로 capture 집합이 `{add}`다.
 
-  요구는 fn 선언, 지역 fn, 계산 매개변수, cap operation, handler 절의 effect 집합에 적은 항목이다. perform과 암묵 slot의 cap 이름은 그 자리에 묶인 이름일 뿐이다. 요구 `{Console}`는 이름 `Console`을 묶는다. `with` 안에서도 #raw("perform Console`print`(…)")는 둘러싼 요구가 묶은 이름으로 하는 이름 있는 perform이다. 블록 바인딩은 cap 이름을 변수 이름으로 쓸 수 없으므로(`{Log: Log} = H`는 오류다) `with`의 handler는 바인딩 이름으로만 닿는다.
+  요구는 fn 선언, 지역 fn, 계산 매개변수, cap operation, handler 절의 effect 집합에 적은 항목이다. perform과 암묵 slot의 cap 이름은 그 자리에 묶인 이름일 뿐이다. 요구 `{Out}`는 이름 `Out`을 묶는다. `with` 안에서도 #raw("perform Out`print`(…)")는 둘러싼 요구가 묶은 이름으로 하는 이름 있는 perform이다. 블록 바인딩은 cap 이름을 변수 이름으로 쓸 수 없으므로(`{Log: Log} = H`는 오류다) `with`의 handler는 바인딩 이름으로만 닿는다.
 
   `{Log}`는 `{Log: Log}`와 같다. `Raise[String]`의 이름은 적은 그대로 `Raise[String]`이다.
 
   cap 이름 변수는 요구 항목 `{Log}`가 묶는 이름 `Log`다. 요구 자리만 이 이름을 묶는다. 요구가 아닌 자리가 cap 이름을 변수 이름으로 쓰면 오류다.
 
-  `{Exc}` 같은 요구를 가진 fn은 부르는 자리에서 그 slot을 채운다. cap 이름 `Exc`가 범위에 묶여 있으면 그 이름으로 채워지고, 아니면 부르는 쪽이 이름으로 적는다: `f {Exc: exc} ()`. `with` 안에서도 밖에서도 같다. 호출은 callee의 요구를 정확히 넘긴다. 요구에 든 cap의 이름이 범위에 묶여 있지 않은데 인자에도 없으면 오류이고, callee가 요구하지 않는 cap을 넘겨도 오류다. `work`의 요구가 `{Exc, Log}`이면 `work {Exc: exc, Log: log, Console: Console} ()`는 오류다. 이는 앞 문단의 "소스에 인자로 적지 않는다"에 대한 예외다.
+  `{Exc}` 같은 요구를 가진 fn은 부르는 자리에서 그 slot을 채운다. cap 이름 `Exc`가 범위에 묶여 있으면 그 이름으로 채워지고, 아니면 부르는 쪽이 이름으로 적는다: `f {Exc: exc} ()`. `with` 안에서도 밖에서도 같다. 호출은 callee의 요구를 정확히 넘긴다. 요구에 든 cap의 이름이 범위에 묶여 있지 않은데 인자에도 없으면 오류이고, callee가 요구하지 않는 cap을 넘겨도 오류다. `work`의 요구가 `{Exc, Log}`이면 `work {Exc: exc, Log: log, Out: Out} ()`는 오류다. 이는 앞 문단의 "소스에 인자로 적지 않는다"에 대한 예외다.
 
   `fn main`의 요구는 runtime이 채운다. IO 같은 effect는 runtime이 제공한다.
 
-  runtime이 주는 IO 같은 effect는 runtime이 cap으로 주입한다(예: #raw("cap Console { `print`: fn (String) -> return () }")). 어떤 cap을 주는지는 stdlib이 정하며 stdlib은 unstable이다.
+  runtime이 주는 IO 같은 effect는 runtime이 cap으로 주입한다(예: std.fs의 `Fs`). 어떤 cap을 주는지는 stdlib이 정하며 stdlib은 unstable이다.
+
+  `fn main`의 결과는 프로세스의 종료 코드다: `()`이면 0, `i32`이면 그 값이다. 플랫폼이 받는 범위 밖의 값은 플랫폼이 자른다(POSIX는 하위 8비트를 쓴다). 결과 타입이 둘 중 하나가 아니면 build가 실패한다. #raw("fn main (): return i32 := return 3")은 코드 3으로 끝난다. trap은 코드 101로 끝난다(Rust의 panic과 같다). 그래서 프로그램이 돌려준 작은 코드와 겹치지 않는다.
 
   함수는 다음과 같이 표기한다.
 
@@ -149,7 +151,7 @@
   cap 선언의 operation 타입은 effect 집합을 가질 수 있다. 집합에는 구체 cap을 적는다. operation의 effect 집합은 perform하는 쪽이 댄다. `perform Ask`ask`()`는 그 effect들을 perform 자리에서 쓸 수 있어야 하고, 검사는 함수 호출처럼 정적으로 한다.
 
   ```
-  cap Ask { `ask`: fn {Console} () -> return String }
+  cap Ask { `ask`: fn {Log} () -> return String }
   type Cb[A] = fn (A) -> return ()
   cap Each[Item] { `each`: fn (f: Cb[Item]) -> return () }
   ```
@@ -298,7 +300,7 @@
   - jump: `jump j(v)` \
     꼬리 위치에서만 쓸 수 있고, 돌아오지 않으므로 어떤 타입도 가질 수 있다.
   - handler: `handler[R] { Cap { {tag}: {함수표현}, ... }, ... }` \
-    handler 식 하나가 cap 여럿을 구현한다. 식에는 `{…}`도 `for …`도 적는 자리가 없다. 예: #raw("handler[String] { Exc { `raise`: fn (e: String): return String := abort e }, Log { `log`: fn {Console} (m: String): return () := … } }")의 타입은 `handler[String] {Console} for Exc, Log`이다. \
+    handler 식 하나가 cap 여럿을 구현한다. 식에는 `{…}`도 `for …`도 적는 자리가 없다. 예: #raw("handler[String] { Exc { `raise`: fn (e: String): return String := abort e }, Log { `log`: fn {Out} (m: String): return () := … } }")의 타입은 `handler[String] {Out} for Exc, Log`이다. \
     handler의 타입은 `handler[R] {E} for Cap, …`이고 식에서 유도한다. `for` 뒤는 제공하는 cap으로 블록에 적은 cap 이름이다. `for` 뒤는 집합이다. 순서는 뜻이 없고 같은 cap을 두 번 적을 수 없다. `for Exc, Log`와 `for Log, Exc`는 같은 타입이다. `{E}`는 handler가 요구하는 effect로, 절 fn들의 effect 집합에서 그 operation의 effect 집합이 덮는 cap을 뺀 나머지의 합집합이다. 비면 다른 빈 effect 집합처럼 생략한다. capture 집합은 절이 쓰는 이름 있는 capability 변수로 정해지고, 타입에는 ` at {log}`로 덧붙일 수 있다. \
     handler는 구현하는 cap의 연산을 모두 구현해야 한다. 각 연산은 절 하나로만 구현한다. 같은 cap의 같은 연산에 절이 둘이면 오류다. \
     handler는 계산이다. 함수의 반환 자리에 `handler[R] {E} for Cap, …` 계산 타입을 쓸 수 있다. 예: `fn ok_or [R] (...): handler[R] for Cap := handler[R] { Cap { ... } }` \
@@ -330,16 +332,14 @@
         Exc { `raise`: fn (e: String): return String := let _ = perform log`log`(e) in abort e }
       }
 
-    cap Console { `print`: fn (String) -> return () }
-
     fn check {Exc} (s: String): return () := perform Exc`raise`(s)
 
     fn work {Exc, Log} (): return () := let _ = perform Log`log`(`start`) in check(`boom`)
 
-    fn main {Console} (): return String :=
+    fn run (): return String :=
       with {
         {log: Log} = handler[String] {
-          Log { `log`: fn {Console} (m: String): return () := perform Console`print`(m) }
+          Log { `log`: fn (m: String): return () := return () }
         },
         {exc: Exc} = traceableError { log: log } ()
       } in

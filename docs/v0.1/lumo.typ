@@ -163,6 +163,8 @@
 
   `std.fs`는 파일을 `core.io`의 스트림으로 준다. 파일 연산은 `Self`가 없는 cap `Fs`이고, 플랫폼이 구현한다: `main`이 요구하면 runtime이 진입점에 넣는다. #raw("fs.open(path)")와 #raw("fs.create(path)")는 #raw("enum Opened { .file(File), .failed(OpenError) }")를 돌려준다. `File`의 구현은 #raw("impl{Fs} File: io.Read")와 #raw("impl{Fs} File: io.Write")다(impl의 effect 항목). 그래서 `File`을 읽거나 쓰는 함수는 `{fs.Fs}`를 적는다. `File`은 drop해도 닫히지 않는다: #raw("fs.close(file)")로 닫는다.
 
+  표준 스트림은 `std.fs`의 #raw("enum Stream { .input, .output, .error }")와 #raw("fs.standard(stream: Stream): File")로 연다. 플랫폼 `Fs`의 #raw("fn standard(stream: i32): i32")가 표준 입력, 출력, 오류(0, 1, 2)의 핸들을 준다. `std.io`는 이것을 #raw("io.stdin()"), #raw("io.stdout()"), #raw("io.stderr()")로 주고, 텍스트 한 줄을 표준 출력에 쓰는 #raw("io.println{fs.Fs}(text: String)")을 둔다. `println`은 쓰기 오류를 무시한다: std는 `Trap`을 수행할 수 없다. 표준 출력과 오류에 쓴 것은 `main`이 끝나거나 trap할 때 runtime이 내보낸다. 프로그램이 밖으로 내는 것은 `File`에 쓴 것과 종료 코드(`main`의 결과, LTIR 설계의 runtime 항목)뿐이다.
+
   `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }"), #raw("enum Result[T, E] { .ok(T), .err(E) }")를 선언한다.
 
   `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering] }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 operation 없는 cap과 상위 cap이 생기면 넣는다. 분기는 `match`로 한다: #raw("match b { Bool.true => …, Bool.false => … }").
@@ -327,7 +329,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   `box` fn 타입은 예외다. `box`에 든 fn은 쓰는 RuntimeCapabilities를 만들 때 캡처한다. 그래서 LMIR thunk 타입의 effect 집합에는 RuntimeCapabilities가 들지 않는다. 캡처한 RuntimeCapabilities는 그 fn을 만드는 함수의 required set에 든다.
 
-  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, `Decimal[T]`, 서로 다른 정수 타입의 쌍 `S`, `T`마다 둔 `IntCast[S, T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
+  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, `Decimal[T]`, 서로 다른 정수 타입의 쌍 `S`, `T`마다 둔 `IntCast[S, T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. std.fs의 `Fs` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
