@@ -53,7 +53,8 @@ const jump = (node: TermOf<"jump">, scope: Readonly<CScope>): Emitted => {
   for (const value of scope.installed.slice(target.open)) {drop(value, { scope, out });}
   reuseDrops({ scope, out }, target.reuseOpen);
   out.line(`goto ${target.label};`);
-  return out.done(unit({ scope, out }));
+  // Control never reaches here; the block still takes a value of the jump's type, as after an abort.
+  return out.done(storage(scope.program.types.lower(node.type), { scope, out }));
 };
 const asserted = (node: TermOf<"return" | "assertValue" | "assertComput" | "name">, scope: Readonly<CScope>): Emitted => {
   const out = writer();

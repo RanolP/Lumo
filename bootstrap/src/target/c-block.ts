@@ -1,6 +1,7 @@
 import type { CSignature, CType, CTypes } from "#src/target/c-types.ts";
+import type { CapabilityDeclaration, Comput } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedValue } from "#src/typing/typed.ts";
-import type { CapabilityDeclaration } from "#src/syntax.ts";
+import type { ContextSite } from "#src/lowering/tail-loops.ts";
 
 export type Term = TypedValue | TypedComput;
 export type TermOf<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
@@ -20,6 +21,9 @@ export interface CProgram {
   readonly define: (...definitions: readonly string[]) => void;
   readonly emitTerm: (node: Term, scope: Readonly<CScope>, expected?: CType) => Emitted;
 }
+// A function that fills constructor contexts in place: its context sites, and the variable that points at the hole the
+// Next round fills, at first the function's result.
+export interface TailContext { readonly sites: Readonly<ReadonlyMap<Comput, ContextSite>>; readonly hole: string }
 export interface CScope {
   readonly program: Readonly<CProgram>;
   readonly environment: Readonly<ReadonlyMap<string, CValue>>;
@@ -36,6 +40,7 @@ export interface CScope {
   readonly reuse: { readonly tokens: readonly ReuseToken[]; readonly add: (token: ReuseToken) => ReuseToken };
   readonly reuseLayouts: Readonly<ReadonlySet<string>>;
   readonly signature: CSignature;
+  readonly context?: TailContext;
 }
 export interface Writer {
   readonly line: (...lines: readonly string[]) => void;

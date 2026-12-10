@@ -2,6 +2,7 @@ import type { CEmission, CScope, CValue, Emitted, TermOf } from "#src/target/c-b
 import { bind, writer } from "#src/target/c-block.ts";
 import { bindPattern, patternCondition } from "#src/target/c-pattern.ts";
 import { drop, move, reuseDrops, storage } from "#src/target/c-values.ts";
+import { contextLet } from "#src/target/c-tail.ts";
 import { convert } from "#src/target/c-convert.ts";
 
 const branchResult = (input: { readonly body: TermOf<"match">["cases"][number]["body"]; readonly result: CValue; readonly reuseOpen: number }, { scope, out }: Readonly<CEmission>): void => {
@@ -9,7 +10,7 @@ const branchResult = (input: { readonly body: TermOf<"match">["cases"][number]["
   move(input.result, convert(returned, input.result.type, { scope, out }), { scope, out });
   reuseDrops({ scope, out }, input.reuseOpen);
 };
-export const letTerm = (node: TermOf<"let">, scope: Readonly<CScope>): Emitted => {
+const plainLet = (node: TermOf<"let">, scope: Readonly<CScope>): Emitted => {
   const out = writer();
   const reuseOpen = scope.reuse.tokens.length;
   const value = out.take(scope.program.emitTerm(node.value, scope));
@@ -19,6 +20,7 @@ export const letTerm = (node: TermOf<"let">, scope: Readonly<CScope>): Emitted =
   reuseDrops({ scope, out }, reuseOpen);
   return out.done(returned);
 };
+export const letTerm = (node: TermOf<"let">, scope: Readonly<CScope>): Emitted => contextLet(node, scope, letTerm) ?? plainLet(node, scope);
 export const match = (node: TermOf<"match">, scope: Readonly<CScope>): Emitted => {
   const out = writer(), reuseOpen = scope.reuse.tokens.length;
   const value = out.take(scope.program.emitTerm(node.value, scope));

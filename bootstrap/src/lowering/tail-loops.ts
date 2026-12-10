@@ -1,0 +1,253 @@
+import type { Comput, FunctionDeclaration, Parameter, Program, TypeDeclaration, Value } from "#src/syntax.ts";
+import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
+import type { Aliases } from "#src/types/declarations.ts";
+import { assignable } from "#src/types/equivalence.ts";
+import { freeNames } from "#src/scope/traverse.ts";
+import { isComputation } from "#src/types/normalize.ts";
+
+// What an identity continuation hands back: a name, or a tuple of what it rebuilt from a matched tuple.
+type Shape = { readonly kind: "name"; readonly name: string } | { readonly kind: "tuple"; readonly items: readonly Shape[] };
+type Of<Kind extends Comput["kind"]> = Extract<Comput, { kind: Kind }>;
+type Self = Pick<FunctionDeclaration, "name" | "typeParameters" | "parameters">;
+// The function being looped, the aliases its parameter types expand through, and the rewrite of a tail computation.
+interface Loop { readonly self: Self; readonly aliases: Aliases; readonly tails: (node: Comput) => Comput | undefined }
+
+// A context site: the self call, the index its result takes in the rolled tuple, and the tuple's tag, which picks the
+// Variant of a sum the cell holds.
+interface ContextSite { readonly call: Of<"call">; readonly hole: number; readonly tag?: string }
+
+// The join a function's body becomes when its self calls loop.
+const loopName = "tail";
+
+const strip = (value: Value): Value => value.kind === "assertValue" ? strip(value.value) : value;
+const stripComput = (node: Comput): Comput => node.kind === "assertComput" ? stripComput(node.value) : node;
+
+const namesOf = (shape: Shape): readonly string[] => shape.kind === "name" ? [shape.name] : shape.items.flatMap(namesOf);
+
+const matches = (value: Value, shape: Shape): boolean => {
+  const stripped = strip(value);
+  if (shape.kind === "name") {return stripped.kind === "name" && stripped.name === shape.name;}
+  return stripped.kind === "tuple" && stripped.items.length === shape.items.length && stripped.items.every((item, index) => {
+    const part = shape.items.at(index);
+    return part !== undefined && matches(item, part);
+  });
+};
+
+// Replaces the name `from` with `to`, unless a name of `to` would shadow another part of the shape.
+const replace = (shape: Shape, from: string, to: Shape): Shape | undefined => {
+  const others = namesOf(shape).filter((name) => name !== from);
+  if (others.length === namesOf(shape).length || namesOf(to).some((name) => others.includes(name))) {return undefined;}
+  const swap = (part: Shape): Shape => {
+    if (part.kind === "tuple") {return { kind: "tuple", items: part.items.map(swap) };}
+    return part.name === from ? to : part;
+  };
+  return swap(shape);
+};
+
+// One step through an identity continuation: the computation it continues into and what that must hand back.
+interface Step { readonly node: Comput; readonly shape: Shape }
+const renamedStep = (node: Of<"let">, shape: Shape): Step | undefined => {
+  const value = node.value.kind === "return" ? strip(node.value.value) : undefined;
+  const renamed = node.name !== "_" && value?.kind === "name" ? replace(shape, value.name, { kind: "name", name: node.name }) : undefined;
+  return renamed && { node: node.body, shape: renamed };
+};
+const unpackedStep = (node: Comput, shape: Shape): Step | undefined => {
+  const only = node.kind === "match" && node.cases.length === 1 ? node.cases.at(0) : undefined;
+  const value = node.kind === "match" ? strip(node.value) : undefined;
+  if (only?.pattern.kind !== "tuplePattern" || value?.kind !== "name") {return undefined;}
+  const captures = only.pattern.items.flatMap((item): Shape[] => item.kind === "capturePattern" ? [{ kind: "name", name: item.name }] : []);
+  const unpacked = captures.length === only.pattern.items.length ? replace(shape, value.name, { kind: "tuple", items: captures }) : undefined;
+  return unpacked && { node: only.body, shape: unpacked };
+};
+
+// Whether a computation only hands back what `shape` names, renamed or unpacked and repacked: Lumo threads mut
+// Parameters through results this way, so the call whose result it continues is still in tail position.
+const isIdentity = (node: Comput, shape: Shape): boolean => {
+  if (node.kind === "return") {return matches(node.value, shape);}
+  const next = node.kind === "let" ? renamedStep(node, shape) : unpackedStep(node, shape);
+  return next !== undefined && isIdentity(next.node, next.shape);
+};
+
+// A capture variable is inferred at each call, so a self call passes the function's type parameters without them.
+const isSelfCall = (node: Comput, self: Self): node is Of<"call"> => {
+  if (node.kind !== "call" || node.callee.kind !== "name" || node.callee.name !== self.name || node.capabilityArguments.length > 0) {return false;}
+  const written = self.typeParameters.filter((parameter) => parameter.kindAnnotation !== "capture");
+  return node.typeArguments.length === written.length
+    && node.typeArguments.every((type, index) => type.kind === "name" && type.args.length === 0 && type.name === written.at(index)?.name);
+};
+
+/**
+ * What a chain of lets ends in. A target floats the lets of a context site's value out to reach its call: their binders
+ * are numbered from the site's own binder up, so none shadows a name the cell uses.
+ * @param {Comput} node A let's value.
+ * @returns {Comput} The body of its last let, or the value itself.
+ */
+const lastOf = (node: Comput): Comput => node.kind === "let" ? lastOf(node.body) : node;
+
+// The items of the tuple a computation returns rolled into a cell.
+const cellItems = (node: Comput): readonly Value[] | undefined => {
+  const body = stripComput(node);
+  const rolled = body.kind === "return" ? strip(body.value) : undefined;
+  const cell = rolled?.kind === "roll" ? strip(rolled.value) : undefined;
+  return cell?.kind === "tuple" ? cell.items.map(strip) : undefined;
+};
+
+/**
+ * The self call a constructor context wraps, as in `let r = f(…) in return roll((…, r, …))`, where lets may come before
+ * the call, and the position it leaves
+ * for the call's result: a target may build the cell first, loop, and let the next round fill the position.
+ * @param {Comput} node A computation in tail position of the function.
+ * @param {Self} self The function.
+ * @returns {ContextSite | undefined} The site, or undefined when the node is no such context.
+ */
+const contextSite = (node: Comput, self: Self): ContextSite | undefined => {
+  const call = node.kind === "let" ? lastOf(node.value) : node;
+  const items = node.kind === "let" && isSelfCall(call, self) ? cellItems(node.body) : undefined;
+  if (node.kind !== "let" || call.kind !== "call" || items === undefined) {return undefined;}
+  const hole = items.findIndex((item) => item.kind === "name" && item.name === node.name);
+  const others = items.filter((_item, index) => index !== hole);
+  const filled = hole !== -1 && others.every((item) => item.kind === "tag" || item.kind === "name" && item.name !== node.name);
+  const tag = items.at(0);
+  return filled ? { call, hole, ...tag?.kind === "tag" ? { tag: tag.value } : {} } : undefined;
+};
+
+/**
+ * Every computation in tail position of a function body, outermost first. A handler's with block, a thunk and a function
+ * start a new frame, so nothing inside them is in tail position.
+ * @param {Comput} node The body.
+ * @returns {readonly Comput[]} The computations, each a let, match or assertComput the next ones sit in, or a leaf.
+ */
+const continued = (node: Comput): readonly Comput[] => {
+  if (node.kind === "let") {return [node.body];}
+  if (node.kind === "assertComput") {return [node.value];}
+  return node.kind === "match" ? node.cases.map(({ body }) => body) : [];
+};
+const tailPositions = (node: Comput): readonly Comput[] => [node, ...continued(node).flatMap((child) => tailPositions(child))];
+
+// Whether a clause's call passes the clause's parameters on in order.
+const forwards = (call: Of<"call">, parameters: readonly Parameter[]): boolean => call.arguments.length === parameters.length && call.arguments.every((argument, index) => {
+  const value = strip(argument);
+  return value.kind === "name" && value.name === parameters.at(index)?.name;
+});
+const replaceLast = (node: Comput, last: Comput): Comput => node.kind === "let" ? { ...node, body: replaceLast(node.body, last) } : last;
+// The clause a with's single handler runs for the operation its body performs last, with the variable it is bound to.
+const lastClause = (node: Of<"with">): { readonly perform: Of<"perform">; readonly clause: Comput } | undefined => {
+  const entry = node.entries.length === 1 ? node.entries.at(0) : undefined;
+  const last = lastOf(node.body);
+  if (entry?.kind !== "handlerEntry" || entry.bindings.length !== 1 || entry.handler.kind !== "handler" || last.kind !== "perform") {return undefined;}
+  const bound = entry.bindings.some(({ name }) => name === last.capability) && (last.capabilityArguments ?? []).length === 0;
+  const clause = entry.handler.capabilities.flatMap(({ entries }) => entries).find(({ tag }) => tag === last.tag)?.value;
+  return bound && clause !== undefined ? { perform: last, clause } : undefined;
+};
+/**
+ * The body of a with that lowering wrapped around a self call for an impl the function's bounds do not meet, as a
+ * recursive impl fn's `PartialEq.eq(…)` on Self: the handler captures nothing and its clause only calls the function,
+ * so performing the operation last is the self call, and the with can go once nothing else uses its handler.
+ * @param {Of<"with">} node The with.
+ * @param {Self} self The function.
+ * @returns {Comput | undefined} The body ending in the self call, or undefined when the with is not such a wrapper.
+ */
+const unwrapped = (node: Of<"with">, self: Self): Comput | undefined => {
+  const found = lastClause(node);
+  const clause = found?.clause;
+  if (found === undefined || clause?.kind !== "function" || clause.aborts || !isSelfCall(clause.body, self) || !forwards(clause.body, clause.parameters)) {return undefined;}
+  const body = replaceLast(node.body, { ...clause.body, loc: found.perform.loc, arguments: found.perform.arguments });
+  return freeNames(body).capabilities.includes(found.perform.capability) ? undefined : body;
+};
+
+// A join fixes the function's capture variables, so a call that instantiates them otherwise cannot jump.
+const jumpable = (node: Of<"call">, { self, aliases }: Loop): boolean => node.arguments.every((argument, index) => {
+  const parameter: Parameter | undefined = self.parameters.at(index);
+  return parameter !== undefined && "type" in argument && assignable(aliases, argument.type, parameter.type);
+});
+
+const loopLet = (node: Of<"let">, loop: Loop): Comput | undefined => {
+  if (node.name !== "_" && isIdentity(node.body, { kind: "name", name: node.name })) {return loop.tails(node.value);}
+  const body = loop.tails(node.body);
+  return body && { ...node, body };
+};
+const loopMatch = (node: Of<"match">, loop: Loop): Comput | undefined => {
+  const bodies = node.cases.map((matchCase) => loop.tails(matchCase.body));
+  if (bodies.every((body) => body === undefined)) {return undefined;}
+  return { ...node, cases: node.cases.map((matchCase, index) => ({ ...matchCase, body: bodies.at(index) ?? matchCase.body })) };
+};
+
+const loopWith = (node: Of<"with">, loop: Loop): Comput | undefined => {
+  const body = unwrapped(node, loop.self);
+  return body && loop.tails(body);
+};
+
+// The computation with each self call in tail position turned into a jump to the loop, or undefined when it has none.
+// A handler's with is a frame of its own, so only a with that merely wraps a self call is looked through.
+const loopTails = (node: Comput, loop: Loop): Comput | undefined => {
+  if (node.kind === "call") {return isSelfCall(node, loop.self) && jumpable(node, loop) ? { kind: "jump", loc: node.loc, name: loopName, arguments: node.arguments } : undefined;}
+  if (node.kind === "assertComput") {
+    const value = loop.tails(node.value);
+    return value && { ...node, value };
+  }
+  if (node.kind === "let") {return loopLet(node, loop);}
+  if (node.kind === "with") {return loopWith(node, loop);}
+  return node.kind === "match" ? loopMatch(node, loop) : undefined;
+};
+// Names above every level the function binds; LTIR names are SSA.
+const freshNames = (declaration: Readonly<TypedFunctionDeclaration>): (() => string) => {
+  const levels = (JSON.stringify(declaration).match(/"%\d+"/gu) ?? []).map((name) => Number(name.slice("\"%".length, -1)));
+  let next = Math.max(-1, ...levels) + 1;
+  return () => {
+    const name = `%${next}`;
+    next += 1;
+    return name;
+  };
+};
+
+// A target fills a context's hole outside LTIR, which erases capture sets, so its call need not pass the join's types.
+const hasContext = (self: Self, body: Comput): boolean => tailPositions(body).some((node) => contextSite(node, self) !== undefined);
+
+// The function with its body as a join its self tail calls jump to. The join takes the function's parameter names, so
+// The body needs no renaming, and the function's parameters get fresh ones.
+const joined = (declaration: Readonly<TypedFunctionDeclaration>, joinBody: Comput): FunctionDeclaration => {
+  const { loc, parameters } = declaration;
+  const fresh = freshNames(declaration);
+  const entry: readonly Parameter[] = parameters.map((parameter) => ({ ...parameter, name: fresh() }));
+  const start: Comput = { kind: "jump", loc, name: loopName, arguments: entry.map((parameter) => ({ kind: "name", loc, name: parameter.name })) };
+  return { ...declaration, parameters: entry, body: { kind: "with", loc, entries: [{ kind: "joinEntry", loc, name: loopName, parameters, joinBody }], body: start } };
+};
+
+// A join takes only values, so a function with a computation parameter keeps its self calls.
+const loopDeclaration = (declaration: Readonly<TypedFunctionDeclaration>, aliases: Aliases): FunctionDeclaration => {
+  if (declaration.parameters.some(({ type }) => isComputation(aliases, type))) {return declaration;}
+  const loop: Loop = { self: declaration, aliases, tails: (node) => loopTails(node, loop) };
+  const looped = loop.tails(declaration.body);
+  if (looped !== undefined) {return joined(declaration, looped);}
+  return hasContext(declaration, declaration.body) ? joined(declaration, declaration.body) : declaration;
+};
+
+/**
+ * The context sites of a function whose body this pass made a loop, by their self call, for a target to fill in place.
+ * @param {Comput} body The function's body.
+ * @param {Self} self The function.
+ * @returns {ReadonlyMap<Comput, ContextSite>} The sites, empty when the body is no loop.
+ */
+const contextSites = (body: Comput, self: Self): ReadonlyMap<Comput, ContextSite> => {
+  const entry = body.kind === "with" && body.entries.length === 1 ? body.entries.at(0) : undefined;
+  if (entry?.kind !== "joinEntry" || entry.name !== loopName) {return new Map();}
+  return new Map(tailPositions(entry.joinBody).flatMap((node) => {
+    const site = contextSite(node, self);
+    return site === undefined ? [] : [[site.call, site] as const];
+  }));
+};
+
+/**
+ * Turns each function's self tail calls into jumps to a join that holds its body, so both targets run the recursion as a
+ * loop in constant stack. A function whose tail builds a cell around a self call gets the join too: the targets fill the
+ * cell's hole in the next round (tail recursion modulo cons), since LTIR's values cannot hold a hole.
+ * @param {TypedProgram} program The checked program; the types of a call's arguments tell whether it can jump.
+ * @returns {Program} The program to check again.
+ */
+const loopTailCalls = (program: TypedProgram): Program => {
+  const aliases: Aliases = new Map(program.declarations.filter((declaration): declaration is TypeDeclaration => declaration.kind === "typeDeclaration").map(({ name, parameters, body }) => [name, { parameters, body }]));
+  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? loopDeclaration(declaration, aliases) : declaration) };
+};
+
+export { contextSites, lastOf, loopName, loopTailCalls };
+export type { ContextSite };

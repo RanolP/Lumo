@@ -1,6 +1,7 @@
 import type { Cases, Pattern } from "#src/syntax.ts";
 import type { TypedBundleEntry, TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue, TypedWithHandler, TypedWithJoin } from "#src/typing/typed.ts";
 import { clauseAdapter, clauseFunction, functionSignature, handlerCatch, integerEntry, integerLiteral, patternCondition, performedEvidence } from "#src/target/javascript-runtime.ts";
+import { contextBody, contextLink, selfJump, siteOf } from "#src/target/javascript-context.ts";
 import { handlersOf, joinsOf } from "#src/with-entries.ts";
 import type { AbortCatch } from "#src/target/javascript-runtime.ts";
 import type { Evidence } from "#src/effects/demand.ts";
@@ -17,7 +18,7 @@ type TermEmitter = (scope: Scope) => string;
 // A block's joins compile to the cases of a labelled loop; a jump assigns the parameters, selects the case and continues the loop.
 interface LoopTarget { readonly label: string; readonly parameters: readonly string[]; readonly select: string }
 // Where a term is emitted: the JavaScript name of each visible name (`$capabilities` names the capabilities thunk), the loops a jump may continue, and the token of the handler an abort throws to.
-interface Scope { readonly environment: Environment; readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>; readonly abortToken?: string }
+interface Scope { readonly environment: Environment; readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>; readonly abortToken?: string; readonly context?: Parameters<typeof contextLink>[0] }
 // Statements that bind names, and the environment in which those names are visible.
 interface Bindings { readonly code: string; readonly environment: Environment }
 interface WithParts extends AbortCatch { readonly setup: string; readonly scope: Scope }
@@ -69,6 +70,8 @@ class Emitter {
       return target === undefined ? this.returned(node)(scope) : this.tailJump(node, target, scope);
     },
     let: (node) => (scope) => {
+      const site = siteOf(node, scope.context);
+      if (site !== undefined) {return "floated" in site ? this.tail(site.floated, scope) : `${contextLink(scope.context, { cell: this.id("cell"), built: this.expression(node.body, { ...scope, environment: new Map([...scope.environment, [node.name, "undefined"]]) }), site: site.site })} ${this.tail(selfJump(node, site.call), scope)}`;}
       const bound = this.letName(node, scope.environment);
       return `const ${bound.code} = ${this.expression(node.value, scope)}; ${this.tail(node.body, { ...scope, environment: bound.environment })}`;
     },
@@ -120,7 +123,7 @@ class Emitter {
 
   private emitDeclaration(declaration: TypedFunctionDeclaration, outer: Environment): string {
     const signature = functionSignature(declaration, outer, (prefix) => this.id(prefix));
-    return `const ${this.lookup(outer, declaration.name)} = (${signature.parameters.join(", ")}) => { ${signature.setup} return ${this.expression(declaration.body, { environment: signature.environment, loops: new Map() })}; };\n`;
+    return `const ${this.lookup(outer, declaration.name)} = (${signature.parameters.join(", ")}) => { ${signature.setup} ${contextBody(declaration, (prefix) => this.id(prefix), (context) => this.expression(declaration.body, { environment: signature.environment, loops: new Map(), ...context && { context } }))} };\n`;
   }
 
   // A function or thunk body starts a new JavaScript function, so no enclosing loop is reachable from it.

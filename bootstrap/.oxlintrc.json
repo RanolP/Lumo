@@ -81,7 +81,8 @@
         "test/c-alloc.test.ts",
         "test/memory.test.ts",
         "test/bytes.test.ts",
-        "test/std-fs.test.ts"
+        "test/std-fs.test.ts",
+        "test/tail-calls.test.ts"
       ],
       "rules": {
         "node/no-process-env": "off",

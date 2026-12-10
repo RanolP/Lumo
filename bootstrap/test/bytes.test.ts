@@ -100,14 +100,13 @@ await test("Bytes compare byte by byte, and a proper prefix is less", { skip: sk
 });
 
 // Pushing to the Bytes that ends at the claimed end moves it, when the Region is full, to one of twice the bytes it
-// Needs: 2, 6, 14, ... 1022 bytes. JavaScript runs out of stack before fill recurses 1000 deep, so it pushes 500.
+// Needs: 2, 6, 14, ... 1022 bytes.
 const pushed = (count: number): string => `fn fill(mut b: Bytes, n: usize) = match n == 0 { Bool.true => (), Bool.false => { b.push(7); fill(mut b, n - 1) } }
 fn main{Console}() = { let b = Bytes.empty(); fill(mut b, ${count}); say(core.and(b.len() == ${count}, b.get(${count - 1}) == Option.some(7))) }
 `;
 await test("pushing 1000 bytes one by one allocates 9 Regions on the C target", { skip: skipC }, async () => {
-  const half = 500;
   const full = 1000;
-  const { stdout } = await run("ts", "pushed-ts", pushed(half));
+  const { stdout } = await run("ts", "pushed-ts", pushed(full));
   assert.equal(stdout, "ok\n");
   assert.deepEqual(await run("c", "pushed", pushed(full)), { stdout: "ok\n", stderr: "lumo: 0 live objects\nlumo: 9 allocations\n", failed: false });
 });
