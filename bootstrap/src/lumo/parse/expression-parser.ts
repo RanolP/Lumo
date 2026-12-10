@@ -42,17 +42,26 @@ export const ExpressionParser = class {
     return { kind: "comparison", operator, left, right, loc: left.loc };
   }
 
+  // `+` and `-` bind alike and group to the left: `a - b + c` is `(a - b) + c`.
   private add(allowRecordConstruction: boolean): Expression {
+    let left = this.multiply(allowRecordConstruction);
+    for (let operator = this.arithmeticOperator(["+", "-"]); operator !== undefined; operator = this.arithmeticOperator(["+", "-"])) {
+      left = { kind: "add", operator, left, right: this.multiply(allowRecordConstruction), loc: left.loc };
+    }
+    return left;
+  }
+
+  // `*`, `/` and `%` bind tighter than `+` and group to the left: `a / b * c` is `(a / b) * c`.
+  private multiply(allowRecordConstruction: boolean): Expression {
     let left = this.postfix(allowRecordConstruction);
-    // `+` and `-` bind alike and group to the left: `a - b + c` is `(a - b) + c`.
-    for (let operator = this.arithmeticOperator(); operator !== undefined; operator = this.arithmeticOperator()) {
+    for (let operator = this.arithmeticOperator(["*", "/", "%"]); operator !== undefined; operator = this.arithmeticOperator(["*", "/", "%"])) {
       left = { kind: "add", operator, left, right: this.postfix(allowRecordConstruction), loc: left.loc };
     }
     return left;
   }
 
-  private arithmeticOperator(): ArithmeticOperator | undefined {
-    const operator = (["+", "-"] as const).find((candidate) => this.cursor.at(candidate));
+  private arithmeticOperator(operators: readonly ArithmeticOperator[]): ArithmeticOperator | undefined {
+    const operator = operators.find((candidate) => this.cursor.at(candidate));
     if (operator !== undefined) { this.cursor.take(); }
     return operator;
   }

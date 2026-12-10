@@ -116,8 +116,10 @@ await test("overflowing native Add terminates through Trap", { skip: unlessZig("
   await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "integer-overflow.lumo")), /lumo: integer overflow/u);
 });
 
-await test("subtracting below an unsigned type's minimum terminates through Trap", { skip: unlessZig("C integer underflow test") }, async () => {
+await test("subtracting below an unsigned minimum, dividing by zero and dividing a signed minimum by -1 terminate through Trap", { skip: unlessZig("C integer trap test") }, async () => {
   await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "integer-underflow.lumo")), /lumo: integer overflow/u);
+  await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "division-by-zero.lumo")), /lumo: division by zero/u);
+  await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "division-overflow.lumo")), /lumo: integer overflow/u);
 });
 
 await suite("C backend matches TypeScript and releases every example value", { skip: unlessZig("C backend integration test") }, async () => {

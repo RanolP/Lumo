@@ -13,16 +13,25 @@ const trapCapability = (program: Readonly<CProgram>): string | undefined => {
   define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { lumo_trap(); }`, `static struct lumo_cap_Trap ${cell} = {.env = {.header = {0}}, .${trap.slot} = ${staticClosure(program, code)}};`);
   return `&${cell}`;
 };
-const overflowTrap = (add: OperationInfo, program: Readonly<CProgram>): string => `lumo_trap_reason = "integer overflow"; struct lumo_cap_Trap *trap = ${evidenceField(shapeOf(add.type), "Trap")}; ${cellCall(program, ["Trap", "trap"], { cell: "trap", args: "" }).replace(", NULL, )", ", NULL)")}; __builtin_unreachable();`;
-// Add and Sub trap when the checked builtin reports overflow.
-const arithmeticCapability = (capability: "Add" | "Sub") => (name: string, slot: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
+const arithmeticTrap = (slot: OperationInfo, program: Readonly<CProgram>, reason: string): string => `lumo_trap_reason = "${reason}"; struct lumo_cap_Trap *trap = ${evidenceField(shapeOf(slot.type), "Trap")}; ${cellCall(program, ["Trap", "trap"], { cell: "trap", args: "" }).replace(", NULL, )", ", NULL)")}; __builtin_unreachable();`;
+type Arithmetic = "Add" | "Sub" | "Mul" | "Div" | "Rem";
+// Add, Sub and Mul trap when the checked builtin reports overflow. Div and Rem round toward zero, as C does.
+// They trap first on a zero divisor and on a signed MIN / -1, whose quotient overflows; C leaves both undefined.
+// Negating MIN is the only signed negation that overflows, so it finds MIN without naming each type's limit.
+const arithmeticResult = (capability: Arithmetic, trap: (reason: string) => string, signed: boolean): string => {
+  if (capability !== "Div" && capability !== "Rem") { return `if (__builtin_${capability.toLowerCase()}_overflow(left, right, &result)) { ${trap("integer overflow")} }`; }
+  const minimum = signed ? `if (right == -1 && __builtin_sub_overflow(0, left, &result)) { ${trap("integer overflow")} } ` : "";
+  return `if (right == 0) { ${trap("division by zero")} } ${minimum}result = left ${capability === "Div" ? "/" : "%"} right;`;
+};
+const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
   const shape = shapeOf(slot.type);
   const type = { kind: "name", name, args: [], loc: { line: 1, column: 1 } } as const;
   const { native } = program.types.lower({ kind: "int", name });
-  const prefix = capability === "Add" ? "add" : "sub";
+  const prefix = capability.toLowerCase();
   const code = program.types.fresh(`${prefix}_${name}`);
   const cell = program.types.fresh(`${prefix}_${name}_cell`);
-  define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_${prefix}_overflow(left, right, &result)) { ${overflowTrap(slot, program)} } memcpy(output, &result, sizeof result); }`, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, .${slot.slot} = ${staticClosure(program, code)}};`);
+  const result = arithmeticResult(capability, (reason) => arithmeticTrap(slot, program, reason), name.startsWith("i"));
+  define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${result} memcpy(output, &result, sizeof result); }`, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, .${slot.slot} = ${staticClosure(program, code)}};`);
   return [capabilityKey(program.aliases, { capability, args: [type, type, type], loc: type.loc }), `&${cell}`];
 };
 // The sign of left - right for two operands of a native type, and for Strings, whose UTF-8 bytes order them by scalar value.
@@ -42,7 +51,8 @@ const compareCapability = (name: string, compare: OperationInfo, program: Readon
   return [capabilityKey(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
 };
 const integers = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
-const integerOperations = [["Add", "trapping_add", arithmeticCapability("Add"), integers], ["Sub", "trapping_sub", arithmeticCapability("Sub"), integers], ["Compare", "compare", compareCapability, [...integers, "String"]]] as const;
+const arithmetic = (["Add", "Sub", "Mul", "Div", "Rem"] as const).map((capability) => [capability, `trapping_${capability.toLowerCase()}`, arithmeticCapability(capability), integers] as const);
+const integerOperations = [...arithmetic, ["Compare", "compare", compareCapability, [...integers, "String"]]] as const;
 export const integerCapabilities = (program: Readonly<CProgram>): Readonly<ReadonlyMap<string, string>> => {
   const values = new Map<string, string>();
   const trap = trapCapability(program);

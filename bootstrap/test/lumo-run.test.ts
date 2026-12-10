@@ -146,6 +146,30 @@ await test("Lumo: mut and let are rejected where the spec forbids them", () => {
   for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
 });
 
+await test("Lumo: *, / and % bind tighter than +, group left, and round toward zero on TS", async () => {
+  const precedence = 14;
+  assert.equal(await runMain("fn main(): i32 = 2 + 3 * 4", "mul-precedence"), precedence);
+  const leftToRight = 50;
+  assert.equal(await runMain("fn main(): i32 = 20 / 2 * 5", "div-left"), leftToRight);
+  const truncated = -3;
+  assert.equal(await runMain("fn main(): i32 = (0 - 7) / 2", "div-negative"), truncated);
+  assert.equal(await runMain("fn main(): i32 = (0 - 7) % 2", "rem-negative"), -1);
+  assert.equal(await runMain("fn main(): u8 = 255 / 255", "div-unsigned-maximum"), 1);
+});
+
+await test("Lumo: *, / and % run for every integer type, and trap on overflow and a zero divisor on TS", async () => {
+  const expected = 42;
+  await Promise.all(["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"].map(async (type) => {
+    const result = await runMain(`fn main(): ${type} = 6${type} * 7${type} + 86${type} / 2${type} % 42${type}`, `mul-${type}`);
+    assert.equal(result, /64$|size$/u.test(type) ? BigInt(expected + 1) : expected + 1);
+  }));
+  await assert.rejects(runMain("fn main(): u8 = 16 * 16", "mul-overflow"), /lumo: integer overflow/u);
+  await assert.rejects(runMain("fn main(): i32 = 1 / 0", "div-zero"), /lumo: division by zero/u);
+  await assert.rejects(runMain("fn main(): u8 = 1 % 0", "rem-zero"), /lumo: division by zero/u);
+  await assert.rejects(runMain("fn main(): i8 = (0i8 - 127i8 - 1i8) / (0i8 - 1i8)", "div-minimum"), /lumo: integer overflow/u);
+  await assert.rejects(runMain("fn main(): i8 = (0i8 - 127i8 - 1i8) % (0i8 - 1i8)", "rem-minimum"), /lumo: integer overflow/u);
+});
+
 await test("Lumo: boxing a global adding function captures its runtime requirements", async () => {
   const source = await readFile(new URL("../examples/captured-add.lumo", import.meta.url), "utf8");
   const global = `fn add1(x: i32): i32 = x + 1 ${source.replace("fn (x: i32): i32 = x + 1", "add1")}`;

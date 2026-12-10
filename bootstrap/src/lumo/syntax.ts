@@ -75,7 +75,7 @@ export interface TypeImplDeclaration extends Node {
   readonly methods: readonly MethodDeclaration[];
 }
 export type ComparisonOperator = "==" | "!=" | "<" | "<=" | ">" | ">=";
-export type ArithmeticOperator = "+" | "-";
+export type ArithmeticOperator = "+" | "-" | "*" | "/" | "%";
 export interface Module extends Node { readonly kind: "module"; readonly declarations: readonly Declaration[] }
 export type StringPart = Extract<LexStringPart, { readonly kind: "literal" }>
   | (Node & { readonly kind: "interpolation"; readonly text: string; readonly expression: Expression });
@@ -97,7 +97,7 @@ export type Expression =
   | (Node & { readonly kind: "dottedAccess"; readonly receiver: Expression; readonly member: string })
   | (Node & { readonly kind: "dottedCall"; readonly receiver: Expression; readonly member: string; readonly arguments: readonly Expression[] })
   | (Node & { readonly kind: "recordConstruction"; readonly receiver: Expression; readonly member: string; readonly fields: readonly NamedValueField[] })
-  // `a + b` and `a - b` perform trapping_add and trapping_sub.
+  // `a + b`, `a - b`, `a * b`, `a / b` and `a % b` perform trapping_add, trapping_sub, trapping_mul, trapping_div and trapping_rem.
   | (Node & { readonly kind: "add"; readonly operator: ArithmeticOperator; readonly left: Expression; readonly right: Expression })
   // `a < b` calls core's lt; each operator calls the core function Rust names it by.
   | (Node & { readonly kind: "comparison"; readonly operator: ComparisonOperator; readonly left: Expression; readonly right: Expression })

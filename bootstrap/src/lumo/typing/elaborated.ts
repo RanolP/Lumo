@@ -44,7 +44,7 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   // The requirements the enclosing function lacks, each met by an impl.
   | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[]; readonly instances: readonly Resolution[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[] }
-  | { readonly kind: "add"; readonly operator: "+" | "-"; readonly left: Expression; readonly right: Expression }
+  | { readonly kind: "add"; readonly operator: "+" | "-" | "*" | "/" | "%"; readonly left: Expression; readonly right: Expression }
   | { readonly kind: "assign"; readonly place: Place; readonly value: Expression }
   // `abort v` in a fn! fn of an impl that may abort, whose type is !. It performs raise of core's Abort cap at v's type,
   // Or in an impl written in a with, whose clause it is in, aborts directly.

@@ -13,6 +13,18 @@ cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }
 #[builtins.implicit]
 cap Sub[R, O] { fn trapping_sub{Trap}(left: Self, right: R): O }
 
+// `a * b` performs trapping_mul, which traps on overflow.
+#[builtins.implicit]
+cap Mul[R, O] { fn trapping_mul{Trap}(left: Self, right: R): O }
+
+// `a / b` performs trapping_div, which rounds toward zero and traps on a zero divisor and on MIN / -1.
+#[builtins.implicit]
+cap Div[R, O] { fn trapping_div{Trap}(left: Self, right: R): O }
+
+// `a % b` performs trapping_rem, whose sign follows left, and traps on a zero divisor and on MIN % -1.
+#[builtins.implicit]
+cap Rem[R, O] { fn trapping_rem{Trap}(left: Self, right: R): O }
+
 // The comparison of two integers of one type, or of two Strings by their scalar values in order; core's impls of
 // PartialEq and PartialOrd for them perform it.
 #[builtins.implicit]

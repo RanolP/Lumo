@@ -1,0 +1,19 @@
+// Prints integers in decimal with / and %, which round toward zero, so a negative number's digits come from its quotients.
+import core
+cap Console { fn print(s: String) }
+
+fn digit(d: i32): String = match d == 0 { Bool.true => "0", Bool.false => match d == 1 { Bool.true => "1", Bool.false => match d == 2 { Bool.true => "2", Bool.false => match d == 3 { Bool.true => "3", Bool.false => match d == 4 { Bool.true => "4", Bool.false => match d == 5 { Bool.true => "5", Bool.false => match d == 6 { Bool.true => "6", Bool.false => match d == 7 { Bool.true => "7", Bool.false => match d == 8 { Bool.true => "8", Bool.false => "9" } } } } } } } } }
+fn digits(n: i32): String = match n < 10 { Bool.true => digit(n), Bool.false => core.concat(digits(n / 10), digit(n % 10)) }
+fn show(n: i32): String = match n < 0 { Bool.true => core.concat("-", digits(0 - n)), Bool.false => digits(n) }
+
+fn main{Console}() = {
+  // * binds tighter than +, and * / % group to the left.
+  Console.print(show(2 + 3 * 4));
+  Console.print(show(20 / 2 * 5));
+  Console.print(show(7 * 6 % 5));
+  // Rounding toward zero: -7 / 2 is -3, and the remainder takes the left operand's sign.
+  Console.print(show((0 - 7) / 2));
+  Console.print(show((0 - 7) % 2));
+  Console.print(show(7 % (0 - 2)));
+  Console.print(show(2147483647 / 10 * 10 + 2147483647 % 10));
+}
