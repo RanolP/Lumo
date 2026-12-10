@@ -89,7 +89,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 == 최적화 (LIPIR → LIPIR)
 
-/ TCO: LTIR join/jump로 표현할 수 있으므로 LTIR → LTIR 변환으로 한다. 투영이 join을 라벨 블록과 루프로 내리므로 LIPIR에서는 루프가 된다.
+/ TCO: LTIR join/jump로 표현할 수 있으므로 LTIR → LTIR 변환으로 한다. 투영이 join을 라벨 블록과 루프로 내리므로 LIPIR에서는 루프가 된다. 자기 꼬리 호출이 매개변수의 capture 변수보다 많이 캡처한 값을 넘기면(셀을 더한 `mut` 매개변수처럼), join은 함수 안에 있으므로 그 매개변수의 capture 변수를 자기 꼬리 호출들이 넘기는 집합까지 넓힌다: 각 capture 변수 `c`는 `{c}`와, 그 자리에 넘긴 인자의 capture 집합을 같은 치환으로 넓힌 것의 합집합이 될 때까지 넓힌다. join 본문은 그 치환을 넣은 함수 본문이다. 함수가 보지 못하는 capture(호출 scope)가 섞이면 넓히지 않고 호출로 둔다.
 
 / TRMC: 생성자 인자 자리의 재귀 호출 `new Cons(f(x), map(rest, f))`을 루프로 바꾼다(Koka의 constructor context). 셀을 필드 하나가 비어 있는 채로 만들고(구멍), 앞 반복의 구멍에 이번 셀을 채운 뒤 다음 반복으로 간다: #raw("let c = new Cons(f(x), _) at hole; fill prev with c; prev = hole")의 꼴이다. 구멍은 한 번만 채우고, 채우기 전에는 셀을 읽거나 넘기지 않는다.
 
