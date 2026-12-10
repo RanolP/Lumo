@@ -1,9 +1,36 @@
 // LIPIR (docs/v0.1/lipir.typ): LTIR projected onto what imperative targets share. Functions are first-order and
 // Top-level, bodies are statements over reassignable variables, and control flow is structured.
 
+// LIPIR's types (lipir.typ 값과 타입). Effects and capabilities are gone: a cap is a nominal record of its operations, and
+// The evidence a function takes is a keyed record of caps. Capture sets are erased.
+export type Type =
+  | { readonly kind: "int"; readonly name: string }
+  | { readonly kind: "builtin"; readonly name: string }
+  // The type of a computation that never returns, which every type accepts.
+  | { readonly kind: "never" }
+  // A type parameter, or the name a cell type binds for itself.
+  | { readonly kind: "var"; readonly name: string }
+  // A type the program declares, at its arguments.
+  | { readonly kind: "named"; readonly name: string; readonly args: readonly Type[] }
+  | { readonly kind: "tag"; readonly value: string }
+  | { readonly kind: "record"; readonly items: readonly Type[] }
+  | { readonly kind: "union"; readonly items: readonly Type[] }
+  // A heap cell; inside its body, `name` stands for the cell type itself.
+  | { readonly kind: "cell"; readonly name?: string; readonly body: Type }
+  | { readonly kind: "keyed"; readonly entries: readonly KeyedType[] }
+  | { readonly kind: "cap"; readonly name: string; readonly args: readonly Type[] }
+  | { readonly kind: "fn"; readonly evidence: Type; readonly parameters: readonly Type[]; readonly result: Type; readonly aborts: boolean }
+  | { readonly kind: "forall"; readonly parameters: readonly string[]; readonly body: Type }
+  // The boundary of a catch whose abort carries a value of type `value`.
+  | { readonly kind: "boundary"; readonly value: Type }
+  // An empty field a fill writes once with a value of type `value`.
+  | { readonly kind: "hole"; readonly value: Type };
+
+export interface KeyedType { readonly key: string; readonly type: Type }
+
 // A pattern a switch case tests its value against; a bind names the part it covers.
 export type Pattern =
-  | { readonly kind: "bind"; readonly name: string }
+  | { readonly kind: "bind"; readonly name: string; readonly type: Type }
   | { readonly kind: "tag"; readonly value: string }
   | { readonly kind: "int"; readonly value: number }
   | { readonly kind: "record"; readonly items: readonly Pattern[] };
@@ -18,17 +45,17 @@ export type Expr =
   | { readonly kind: "keyed"; readonly entries: readonly { readonly key: string; readonly value: Expr }[] }
   | { readonly kind: "field"; readonly record: Expr; readonly index: number }
   | { readonly kind: "slot"; readonly record: Expr; readonly key: string }
-  // A heap cell; a field written `_` is a hole that `fill` writes once.
-  | { readonly kind: "new"; readonly value: Expr }
+  // A heap cell of type `type`; a field written `_` is a hole that `fill` writes once.
+  | { readonly kind: "new"; readonly type: Type; readonly value: Expr }
   | { readonly kind: "empty" }
   | { readonly kind: "load"; readonly cell: Expr }
-  // The hole at field `index` of a cell built with it empty.
-  | { readonly kind: "hole"; readonly cell: Expr; readonly index: number }
-  // A function value: a top-level function and the environment it closes over. A function with no environment
-  // Takes no environment parameter.
-  | { readonly kind: "closure"; readonly code: string; readonly environment?: readonly Expr[] }
-  | { readonly kind: "call"; readonly callee: string; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean }
-  | { readonly kind: "callRef"; readonly callee: Expr; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean };
+  // The hole at field `index` of a cell built with it empty, which takes a value of type `type`.
+  | { readonly kind: "hole"; readonly cell: Expr; readonly index: number; readonly type: Type }
+  // A function value: a top-level function at type arguments and the environment it closes over. A function with no
+  // Environment takes no environment parameter; one with type parameters and no type arguments stays polymorphic.
+  | { readonly kind: "closure"; readonly code: string; readonly typeArguments?: readonly Type[]; readonly environment?: readonly Expr[] }
+  | { readonly kind: "call"; readonly callee: string; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean }
+  | { readonly kind: "callRef"; readonly callee: Expr; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean };
 
 export interface SwitchCase {
   readonly pattern: Pattern;
@@ -36,7 +63,7 @@ export interface SwitchCase {
 }
 
 export type Stmt =
-  | { readonly kind: "let"; readonly name: string; readonly value?: Expr }
+  | { readonly kind: "let"; readonly name: string; readonly type: Type; readonly value?: Expr }
   | { readonly kind: "assign"; readonly name: string; readonly value: Expr }
   | { readonly kind: "expr"; readonly value: Expr }
   | { readonly kind: "dup"; readonly value: Expr }
@@ -48,22 +75,36 @@ export type Stmt =
   | { readonly kind: "break"; readonly label: string }
   | { readonly kind: "continue"; readonly label: string }
   | { readonly kind: "return"; readonly value: Expr }
-  // `boundary` names this catch inside its body; `abort boundary v` leaves it, and `caught` holds v in `handler`.
-  | { readonly kind: "catch"; readonly boundary: string; readonly body: readonly Stmt[]; readonly caught: string; readonly handler: readonly Stmt[] }
+  // `boundary` names this catch inside its body; `abort boundary v` leaves it, and `caught` holds v, of type `type`, in
+  // `handler`.
+  | { readonly kind: "catch"; readonly boundary: string; readonly type: Type; readonly body: readonly Stmt[]; readonly caught: string; readonly handler: readonly Stmt[] }
   | { readonly kind: "abort"; readonly boundary: Expr; readonly value: Expr };
 
+export interface Binder { readonly name: string; readonly type: Type }
+
 // `environment` lists the variables a closure's environment binds, in order; `evidence` names the evidence record the
-// Function is called with (lipir.typ evidence 항목).
+// Function is called with (lipir.typ evidence 항목). A function lifted out of another takes its maker's type parameters.
 export interface LipirFunction {
   readonly name: string;
-  readonly environment?: readonly string[];
-  readonly evidence: string;
-  readonly parameters: readonly string[];
+  readonly typeParameters: readonly string[];
+  readonly environment?: readonly Binder[];
+  readonly evidence: Binder;
+  readonly parameters: readonly Binder[];
+  readonly result: Type;
+  // Whether calling it may abort to a boundary outside it.
+  readonly aborts: boolean;
   readonly body: readonly Stmt[];
 }
 
+export interface TypeDeclaration { readonly name: string; readonly parameters: readonly string[]; readonly body: Type }
+
+// A cap: the type of each operation's slot, a function of the performer's evidence and the operands.
+export interface CapDeclaration { readonly name: string; readonly parameters: readonly string[]; readonly operations: readonly KeyedType[] }
+
 // `exports` maps each LTIR function's name to the function that implements it.
 export interface Program {
+  readonly types: readonly TypeDeclaration[];
+  readonly caps: readonly CapDeclaration[];
   readonly functions: readonly LipirFunction[];
   readonly exports: Readonly<ReadonlyMap<string, string>>;
 }

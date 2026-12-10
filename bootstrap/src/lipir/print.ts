@@ -1,8 +1,9 @@
-import type { Expr, LipirFunction, Pattern, Program, Stmt } from "#src/lipir/syntax.ts";
+import type { Binder, CapDeclaration, Expr, LipirFunction, Pattern, Program, Stmt, Type, TypeDeclaration } from "#src/lipir/syntax.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { dispatch } from "#src/syntax.ts";
 import { project } from "#src/lipir/project.ts";
+import { typeText } from "#src/lipir/type-text.ts";
 
 // The `.lipir` text form, for reading a projection (lipir.typ 사람용 표현). It has no parser.
 
@@ -11,12 +12,17 @@ const indentUnit = "  ";
 const tag = (value: string): string => `\`${value}\``;
 
 const pattern = (item: Pattern): string => {
-  if (item.kind === "bind") {return item.name;}
+  if (item.kind === "bind") {return `${item.name}: ${typeText(item.type)}`;}
   if (item.kind === "tag") {return tag(item.value);}
   return item.kind === "int" ? String(item.value) : `(${item.items.map((part) => pattern(part)).join(", ")})`;
 };
 
 const indent = (depth: number): string => indentUnit.repeat(depth);
+const typeArguments = (types: readonly Type[]): string => types.length === 0 ? "" : `[${types.map((type) => typeText(type)).join(", ")}]`;
+const binder = ({ name, type }: Readonly<Binder>): string => `${name}: ${typeText(type)}`;
+const parameterList = (parameters: readonly string[]): string => parameters.length === 0 ? "" : `[${parameters.join(", ")}]`;
+const typeDeclaration = (item: Readonly<TypeDeclaration>): string => `type ${item.name}${parameterList(item.parameters)} = ${typeText(item.body)}\n`;
+const capDeclaration = (item: Readonly<CapDeclaration>): string => `cap ${item.name}${parameterList(item.parameters)} { ${item.operations.map(({ key, type }) => `${tag(key)}: ${typeText(type)}`).join(", ")} }\n`;
 
 // Expressions and statements print recursively through their case tables, so the tables and the methods that dispatch
 // To them live together.
@@ -29,17 +35,17 @@ class LipirPrinter {
     keyed: (item) => `{ ${item.entries.map(({ key, value }) => `${tag(key)}: ${this.expr(value)}`).join(", ")} }`,
     field: (item) => `${this.operand(item.record)}.${item.index}`,
     slot: (item) => `${this.operand(item.record)}.${tag(item.key)}`,
-    new: (item) => `new ${this.expr(item.value)}`,
+    new: (item) => `new[${typeText(item.type)}] ${this.expr(item.value)}`,
     empty: () => "_",
     load: (item) => `*${this.expr(item.cell)}`,
     hole: (item) => `&${this.operand(item.cell)}.${item.index}`,
-    closure: (item) => item.environment === undefined ? item.code : `${item.code}[${this.list(item.environment)}]`,
+    closure: (item) => `${item.code}${typeArguments(item.typeArguments ?? [])}${item.environment === undefined ? "" : `{${this.list(item.environment)}}`}`,
     call: (item) => this.call(item.callee, item),
     callRef: (item) => this.call(`ref ${this.expr(item.callee)}`, item),
   };
 
   private readonly stmtCases: Cases<Stmt, (depth: number) => string> = {
-    let: (item) => () => item.value === undefined ? `let ${item.name};` : `let ${item.name} = ${this.expr(item.value)};`,
+    let: (item) => () => `let ${item.name}: ${typeText(item.type)}${item.value === undefined ? "" : ` = ${this.expr(item.value)}`};`,
     assign: (item) => () => `${item.name} = ${this.expr(item.value)};`,
     expr: (item) => () => `${this.expr(item.value)};`,
     dup: (item) => () => `dup ${this.expr(item.value)};`,
@@ -50,18 +56,19 @@ class LipirPrinter {
     break: (item) => () => `break ${item.label};`,
     continue: (item) => () => `continue ${item.label};`,
     return: (item) => () => `return ${this.expr(item.value)};`,
-    catch: (item) => (depth) => `catch ${item.boundary} ${this.braced(item.body, depth)} on ${item.caught} => ${this.braced(item.handler, depth)}`,
+    catch: (item) => (depth) => `catch ${item.boundary}: ${typeText(item.type)} ${this.braced(item.body, depth)} on ${item.caught} => ${this.braced(item.handler, depth)}`,
     abort: (item) => () => `abort ${this.expr(item.boundary)} ${this.expr(item.value)};`,
   };
 
   public program(program: Readonly<Program>): string {
-    return program.functions.map((item) => this.function(item)).join("\n");
+    return [...program.types.map((item) => typeDeclaration(item)), ...program.caps.map((item) => capDeclaration(item)), ...program.functions.map((item) => this.function(item))].join("\n");
   }
 
   private function(item: Readonly<LipirFunction>): string {
-    const environment = item.environment === undefined ? "" : `[${item.environment.join(", ")}]`;
-    const parameters = item.parameters.length === 0 ? "" : `; ${item.parameters.join(", ")}`;
-    return `fn ${item.name}${environment}(${item.evidence}${parameters}) ${this.braced(item.body, 0)}\n`;
+    const environment = item.environment === undefined ? "" : `{${item.environment.map((free) => binder(free)).join(", ")}}`;
+    const parameters = item.parameters.length === 0 ? "" : `; ${item.parameters.map((parameter) => binder(parameter)).join(", ")}`;
+    const head = `fn${item.aborts ? "!" : ""} ${item.name}${item.typeParameters.length === 0 ? "" : `[${item.typeParameters.join(", ")}]`}${environment}`;
+    return `${head}(${binder(item.evidence)}${parameters}) -> ${typeText(item.result)} ${this.braced(item.body, 0)}\n`;
   }
 
   private expr(item: Expr): string {
@@ -80,7 +87,7 @@ class LipirPrinter {
   private call(head: string, item: Extract<Expr, { readonly kind: "call" | "callRef" }>): string {
     const { evidence } = item;
     const shown = evidence.kind === "keyed" && evidence.entries.length === 0 ? "" : `{${this.expr(evidence)}}`;
-    return `${item.aborts ? "call!" : "call"} ${head}${shown}(${this.list(item.arguments)})`;
+    return `${item.aborts ? "call!" : "call"} ${head}${typeArguments(item.typeArguments)}${shown}(${this.list(item.arguments)})`;
   }
 
   private braced(body: readonly Stmt[], depth: number): string {

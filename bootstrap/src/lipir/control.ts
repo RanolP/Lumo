@@ -1,10 +1,12 @@
-import type { At, Env, LoopTarget, Of, Projection, Scope } from "#src/lipir/projection.ts";
-import type { Expr, Pattern as LipirPattern, Stmt, SwitchCase } from "#src/lipir/syntax.ts";
-import type { TypedValue, TypedWithJoin } from "#src/typing/typed.ts";
-import { empty, selectorValue, strip, variable } from "#src/lipir/projection.ts";
-import { lastOf, loopName } from "#src/lowering/tail-loops.ts";
+import type { At, Env, LoopTarget, Of, Projection, Scope, TailContext } from "#src/lipir/projection.ts";
+import type { Binder, Expr, Pattern as LipirPattern, Stmt, SwitchCase, Type } from "#src/lipir/syntax.ts";
+import type { TypedComput, TypedFunctionDeclaration, TypedValue, TypedWithJoin } from "#src/typing/typed.ts";
+import { contextSites, lastOf, loopName } from "#src/lowering/tail-loops.ts";
+import { empty, returned, selectorType, selectorValue, strip, variable } from "#src/lipir/projection.ts";
 import type { Pattern } from "#src/syntax.ts";
+import { fieldTypes } from "#src/lipir/subtype.ts";
 import { joinsOf } from "#src/with-entries.ts";
+import { typeText } from "#src/lipir/type-text.ts";
 import { usesOf } from "#src/lipir/names.ts";
 
 // Lets, matches, joins and jumps as LIPIR statements: a match is a switch, a block's joins are the cases of one loop, and
@@ -15,10 +17,10 @@ interface Loop { readonly label: string; readonly selector?: string; readonly ta
 
 // The operands of a jump, through temporaries when an operand reads a parameter assigned before it.
 const staged = (values: readonly Expr[], target: Readonly<LoopTarget>, projection: Projection): { readonly stmts: readonly Stmt[]; readonly values: readonly Expr[] } => {
-  const crossed = values.some((value, index) => target.parameters.some((parameter, earlier) => earlier < index && usesOf(value).has(parameter)));
+  const crossed = values.some((value, index) => target.parameters.some(({ name }, earlier) => earlier < index && usesOf(value).has(name)));
   if (!crossed) {return { stmts: [], values };}
-  const temporaries = values.map(() => projection.fresh("argument"));
-  return { stmts: values.map((value, index): Stmt => ({ kind: "let", name: temporaries[index], value })), values: temporaries.map((name) => variable(name)) };
+  const temporaries: readonly Binder[] = target.parameters.map(({ type }) => ({ name: projection.local("argument", type), type }));
+  return { stmts: values.map((value, index): Stmt => ({ kind: "let", name: temporaries[index].name, type: temporaries[index].type, value })), values: temporaries.map((temporary) => variable(temporary.name)) };
 };
 
 // A jump assigns the join's parameters, selects the join's case and continues its loop.
@@ -29,7 +31,7 @@ const jumpStmts = (jump: Jump, scope: Readonly<Scope>, projection: Projection): 
   const assigned = target.parameters.flatMap((parameter, index): Stmt[] => {
     const value = operands.values.at(index);
     if (value === undefined) {throw new Error(`internal error: jump ${jump.name} misses an argument`);}
-    return value.kind === "var" && value.name === parameter ? [] : [{ kind: "assign", name: parameter, value }];
+    return value.kind === "var" && value.name === parameter.name ? [] : [{ kind: "assign", name: parameter.name, value }];
   });
   const select: readonly Stmt[] = target.selector === undefined ? [] : [{ kind: "assign", name: target.selector.name, value: selectorValue(target.selector.index) }];
   return [...operands.stmts, ...assigned, ...select, { kind: "continue", label: target.label }];
@@ -42,13 +44,14 @@ const siteStmts = (node: Of<"let">, at: Readonly<At>, projection: Projection): r
   const { scope } = at;
   const site = scope.context?.sites.get(node.value);
   if (node.value.kind !== "call" || scope.context === undefined || site === undefined) {throw new Error("internal error: a context site without its call");}
-  const [cell, { hole }] = [projection.fresh("cell"), scope.context];
+  const type = projection.lowering.lower(node.body.type);
+  const cell = projection.local("cell", type);
   const built = projection.bound(node.body, { ...scope, env: new Map([...scope.env, [node.name, empty]]) }, "built");
   return [
     ...built.stmts,
-    { kind: "let", name: cell, value: built.expr },
-    { kind: "fill", hole: variable(hole), value: variable(cell) },
-    { kind: "assign", name: hole, value: { kind: "hole", cell: variable(cell), index: site.hole } },
+    { kind: "let", name: cell, type, value: built.expr },
+    { kind: "fill", hole: variable(scope.context.hole), value: variable(cell) },
+    { kind: "assign", name: scope.context.hole, value: { kind: "hole", cell: variable(cell), index: site.hole, type: scope.context.result } },
     ...jumpStmts({ name: loopName, arguments: node.value.arguments }, scope, projection),
   ];
 };
@@ -61,37 +64,52 @@ const letStmts = (node: Of<"let">, at: Readonly<At>, projection: Projection): re
   return [...value.stmts, ...projection.comput(node.body, { ...at, scope: { ...at.scope, env } })];
 };
 
-const patternOf = (pattern: Pattern, env: Env, projection: Projection): { readonly pattern: LipirPattern; readonly env: Env } => {
-  if (pattern.kind === "capturePattern") {
-    const name = projection.fresh("value");
-    return { pattern: { kind: "bind", name }, env: new Map([...env, [pattern.name, variable(name)]]) };
-  }
-  if (pattern.kind === "tagPattern") {return { pattern: { kind: "tag", value: pattern.value }, env };}
+interface Projected { readonly pattern: LipirPattern; readonly env: Env }
+interface Matched { readonly env: Env; readonly type: Type }
+
+// A record pattern's items, each matched against the type its field has in the subject's type by `item`.
+const recordPattern = (patterns: readonly Pattern[], { env, type, item }: Matched & { readonly item: (pattern: Pattern, matched: Matched) => Projected }, projection: Projection): Projected => {
+  const parts = fieldTypes(projection.declarations, type, patterns.map((part) => part.kind === "tagPattern" ? part.value : undefined));
+  if (parts === undefined) {throw new Error(`internal error: a pattern no alternative of ${typeText(type)} matches`);}
   let current = env;
-  const items = pattern.items.map((item) => {
-    const projected = patternOf(item, current, projection);
+  const items = patterns.map((part, index) => {
+    const projected = item(part, { env: current, type: parts[index] });
     current = projected.env;
     return projected.pattern;
   });
   return { pattern: { kind: "record", items }, env: current };
 };
 
+// A pattern binds each capture to a variable of the type its part has in the subject's type.
+const patternOf = (pattern: Pattern, { env, type }: Matched, projection: Projection): Projected => {
+  if (pattern.kind === "capturePattern") {
+    const name = projection.local("value", type);
+    return { pattern: { kind: "bind", name, type }, env: new Map([...env, [pattern.name, variable(name)]]) };
+  }
+  if (pattern.kind === "tagPattern") {return { pattern: { kind: "tag", value: pattern.value }, env };}
+  return recordPattern(pattern.items, { env, type, item: (part, matched) => patternOf(part, matched, projection) }, projection);
+};
+
 const matchStmts = (node: Of<"match">, at: Readonly<At>, projection: Projection): readonly Stmt[] => {
   const subject = projection.value(node.value, at.scope);
+  const type = projection.lowering.lower(node.value.type);
   const cases = node.cases.map((matchCase): SwitchCase => {
-    const projected = patternOf(matchCase.pattern, at.scope.env, projection);
+    const projected = patternOf(matchCase.pattern, { env: at.scope.env, type }, projection);
     return { pattern: projected.pattern, body: projection.comput(matchCase.body, { ...at, scope: { ...at.scope, env: projected.env } }) };
   });
   if (subject.kind === "var") {return [{ kind: "switch", value: subject, cases }];}
-  const name = projection.fresh("match");
-  return [{ kind: "let", name, value: subject }, { kind: "switch", value: variable(name), cases }];
+  const name = projection.local("match", type);
+  return [{ kind: "let", name, type, value: subject }, { kind: "switch", value: variable(name), cases }];
 };
 
 // A loop of one join that the block enters directly needs no case selector.
 const loopOf = (joins: readonly TypedWithJoin[], direct: boolean, projection: Projection): Loop => {
   const label = projection.fresh("loop");
-  const selector = joins.length > 1 || !direct ? projection.fresh("selected") : undefined;
-  const targets = joins.map((join, index): LoopTarget => ({ label, parameters: join.parameters.map(() => projection.fresh("parameter")), ...selector === undefined ? {} : { selector: { name: selector, index } } }));
+  const selector = joins.length > 1 || !direct ? projection.local("selected", selectorType) : undefined;
+  const targets = joins.map((join, index): LoopTarget => ({ label, parameters: join.parameters.map(({ type }) => {
+    const lowered = projection.lowering.lower(type);
+    return { name: projection.local("parameter", lowered), type: lowered };
+  }), ...selector === undefined ? {} : { selector: { name: selector, index } } }));
   return { label, ...selector === undefined ? {} : { selector }, targets };
 };
 
@@ -102,7 +120,7 @@ const insideLoop = (joins: readonly TypedWithJoin[], loop: Readonly<Loop>, at: R
 });
 
 const joinBody = (join: TypedWithJoin, { at, target }: { readonly at: At; readonly target: LoopTarget }, projection: Projection): readonly Stmt[] => {
-  const parameters = join.parameters.map(({ name }, position) => [name, variable(target.parameters[position])] as const);
+  const parameters = join.parameters.map(({ name }, position) => [name, variable(target.parameters[position].name)] as const);
   return projection.comput(join.joinBody, { ...at, scope: { ...at.scope, env: new Map([...at.scope.env, ...parameters]) } });
 };
 
@@ -124,8 +142,32 @@ const blockStmts = (node: Of<"with">, at: Readonly<At>, projection: Projection):
   const loop = loopOf(joins, direct !== undefined, projection);
   const inside = insideLoop(joins, loop, at);
   const cases = joins.map((join, index) => joinBody(join, { at: inside, target: loop.targets[index] }, projection));
-  const declared = [...loop.selector === undefined ? [] : [loop.selector], ...loop.targets.flatMap(({ parameters }) => parameters)].map((name): Stmt => ({ kind: "let", name }));
+  const declared = [...loop.selector === undefined ? [] : [{ name: loop.selector, type: selectorType }], ...loop.targets.flatMap(({ parameters }) => parameters)].map((binder): Stmt => ({ kind: "let", name: binder.name, type: binder.type }));
   return [...declared, ...direct === undefined ? [{ kind: "assign", name: loop.selector ?? "", value: selectorValue(joins.length) } as const] : jumpStmts(direct, inside.scope, projection).slice(0, -1), { kind: "loop", label: loop.label, body: loopBody(node.body, { loop, cases, direct: direct !== undefined, inside }, projection) }];
 };
 
-export { blockStmts, jumpStmts, letStmts, matchStmts };
+// A body whose self calls under constructors loop: a cell holds the result's first hole, each site fills the current
+// Hole with the cell it builds, and the value the last round computes fills the last hole.
+const filled = (body: TypedComput, { scope, context }: { readonly scope: Scope; readonly context: TailContext }, projection: Projection): readonly Stmt[] => {
+  const { result } = context;
+  const startType: Type = { kind: "cell", body: { kind: "record", items: [result] } };
+  const holeType: Type = { kind: "hole", value: result };
+  const [start, hole, value] = [projection.local("start", startType), projection.local("hole", holeType), projection.local("result", result)];
+  return [
+    { kind: "let", name: start, type: startType, value: { kind: "new", type: startType, value: { kind: "record", items: [empty] } } },
+    { kind: "let", name: hole, type: holeType, value: { kind: "hole", cell: variable(start), index: 0, type: result } },
+    { kind: "let", name: value, type: result },
+    ...projection.comput(body, { scope: { ...scope, context: { ...context, hole } }, dest: { kind: "assign", name: value } }),
+    { kind: "fill", hole: variable(hole), value: variable(value) },
+    { kind: "return", value: { kind: "field", record: { kind: "load", cell: variable(start) }, index: 0 } },
+  ];
+};
+
+// A top-level function's body; one with constructor contexts fills their holes in a loop.
+const functionBody = (declaration: TypedFunctionDeclaration, { scope, result }: { readonly scope: Scope; readonly result: Type }, projection: Projection): readonly Stmt[] => {
+  const sites = contextSites(declaration.body, declaration);
+  if (sites.size === 0) {return projection.comput(declaration.body, { scope, dest: returned });}
+  return filled(declaration.body, { scope, context: { sites, hole: "", result } }, projection);
+};
+
+export { blockStmts, functionBody, jumpStmts, letStmts, matchStmts };

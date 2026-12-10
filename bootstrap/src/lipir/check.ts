@@ -1,76 +1,126 @@
-import type { Expr, LipirFunction, Program, Stmt } from "#src/lipir/syntax.ts";
-import { exprChildren, patternBinds, stmtParts } from "#src/lipir/names.ts";
+import type { Expr, LipirFunction, Pattern, Program, Stmt, Type } from "#src/lipir/syntax.ts";
+import { alternatives, fieldTypes, isSubtype } from "#src/lipir/subtype.ts";
+import { declared, expand } from "#src/lipir/types.ts";
+import { expectSubtype, typeOf } from "#src/lipir/typing.ts";
+import type { Cases } from "#src/syntax.ts";
+import type { Typing } from "#src/lipir/typing.ts";
+import { dispatch } from "#src/syntax.ts";
+import { typeText } from "#src/lipir/type-text.ts";
 
-// The LIPIR checker (lipir.typ 검사): every variable is declared before it is read or assigned and in a block that
-// Encloses the use, a break or continue names a loop around it, a fill writes a hole, and a call or closure names a
-// Function of the program, a closure with the environment that function takes. A projection that fails it is an
-// Internal compiler error.
+// The LIPIR checker (lipir.typ 검사): every variable is declared before it is used and in a block that encloses the use,
+// Every expression fits where it stands, a break or continue names a loop around it, a fill writes a hole of the value's
+// Type, and an abort carries what its boundary expects. A projection that fails it is an internal compiler error.
 
-type Names = Readonly<ReadonlySet<string>>;
+type Variables = Readonly<ReadonlyMap<string, Type>>;
 
-interface Where { readonly functions: Readonly<ReadonlyMap<string, LipirFunction>>; readonly owner: string }
+// What a block sees: its variables, the loops around it, the function it sits in and its result type.
+interface Seen { readonly variables: Variables; readonly labels: Readonly<ReadonlySet<string>>; readonly typing: Omit<Typing, "variables">; readonly result: Type }
 
-// What a block sees: its variables, the loops around it and the function it sits in.
-interface Seen { readonly visible: Names; readonly labels: Names; readonly where: Where }
+const typingOf = (seen: Readonly<Seen>): Typing => ({ ...seen.typing, variables: seen.variables });
+const fits = (seen: Readonly<Seen>, expr: Expr, { right, what }: { readonly right: Type; readonly what: string }): void => {
+  expectSubtype(typingOf(seen), { left: typeOf(expr, typingOf(seen)), right, what });
+};
+const declaredType = (seen: Readonly<Seen>, name: string): Type => seen.variables.get(name) ?? seen.typing.fail(`${name} is not in scope`);
 
-const fail = (where: Readonly<Where>, message: string): never => {
-  throw new Error(`internal error: LIPIR ${where.owner}: ${message}`);
+// The variables a pattern binds when it matches a value of a type.
+const patternVariables = (pattern: Pattern, type: Type, seen: Readonly<Seen>): readonly (readonly [string, Type])[] => {
+  const { declarations, fail } = seen.typing;
+  switch (pattern.kind) {
+    case "bind": {
+      if (!isSubtype(declarations, type, pattern.type)) {fail(`${pattern.name} binds ${typeText(type)} as ${typeText(pattern.type)}`);}
+      return [[pattern.name, pattern.type]];
+    }
+    case "tag": { return alternatives(declarations, type).some((alternative) => isSubtype(declarations, { kind: "tag", value: pattern.value }, alternative)) ? [] : fail(`${typeText(type)} never is ${pattern.value}`);
+    }
+    case "int": { return expand(declarations, type).kind === "int" ? [] : fail(`case ${pattern.value} tests ${typeText(type)}`);
+    }
+    case "record": {
+      const parts = fieldTypes(declarations, type, pattern.items.map((item) => item.kind === "tag" ? item.value : undefined)) ?? fail(`no alternative of ${typeText(type)} matches a record of ${pattern.items.length}`);
+      return pattern.items.flatMap((item, index) => patternVariables(item, parts[index], seen));
+    }
+    default: { return pattern satisfies never;
+    }
+  }
 };
 
-const checkClosure = (expr: Extract<Expr, { readonly kind: "closure" }>, where: Readonly<Where>): void => {
-  const code = where.functions.get(expr.code);
-  if (code === undefined) {fail(where, `closure of unknown function ${expr.code}`);}
-  if ((code?.environment?.length ?? 0) !== (expr.environment?.length ?? 0)) {fail(where, `closure of ${expr.code} binds the wrong environment`);}
+const withVariables = (seen: Readonly<Seen>, added: readonly (readonly [string, Type])[]): Seen => ({ ...seen, variables: new Map([...seen.variables, ...added]) });
+
+type Nested = readonly (readonly [readonly Stmt[], Seen])[];
+const none: Nested = [];
+
+const fillRule = (stmt: Extract<Stmt, { readonly kind: "fill" }>, seen: Readonly<Seen>): Nested => {
+  const hole = typeOf(stmt.hole, typingOf(seen));
+  if (hole.kind !== "hole") {return seen.typing.fail(`fill writes ${typeText(hole)}, which is no hole`);}
+  fits(seen, stmt.value, { right: hole.value, what: "the filled value" });
+  return none;
 };
 
-const checkExpr = (expr: Expr, visible: Names, where: Readonly<Where>): void => {
-  if (expr.kind === "var" && !visible.has(expr.name)) {fail(where, `${expr.name} is not in scope`);}
-  if (expr.kind === "call" && !where.functions.has(expr.callee)) {fail(where, `call to unknown function ${expr.callee}`);}
-  if (expr.kind === "closure") {checkClosure(expr, where);}
-  for (const child of exprChildren(expr)) {checkExpr(child, visible, where);}
+const abortRule = (stmt: Extract<Stmt, { readonly kind: "abort" }>, seen: Readonly<Seen>): Nested => {
+  const boundary = typeOf(stmt.boundary, typingOf(seen));
+  if (boundary.kind !== "boundary") {return seen.typing.fail(`abort leaves ${typeText(boundary)}, which is no boundary`);}
+  fits(seen, stmt.value, { right: boundary.value, what: "the aborted value" });
+  return none;
 };
 
-// The checks a statement makes of itself, before its nested blocks.
-const checkOwn = (stmt: Stmt, { visible, labels, where }: Readonly<Seen>): void => {
-  for (const expr of stmtParts(stmt).exprs) {checkExpr(expr, visible, where);}
-  if (stmt.kind === "assign" && !visible.has(stmt.name)) {fail(where, `assignment to undeclared ${stmt.name}`);}
-  if ((stmt.kind === "break" || stmt.kind === "continue") && !labels.has(stmt.label)) {fail(where, `${stmt.kind} ${stmt.label} outside its loop`);}
-  if (stmt.kind === "fill" && stmt.hole.kind !== "hole" && stmt.hole.kind !== "var") {fail(where, "fill writes no hole");}
+const jumpRule = (stmt: Extract<Stmt, { readonly kind: "break" | "continue" }>, seen: Readonly<Seen>): Nested => seen.labels.has(stmt.label) ? none : seen.typing.fail(`${stmt.kind} ${stmt.label} outside its loop`);
+
+const typed = (stmt: { readonly value: Expr }, seen: Readonly<Seen>): Nested => {
+  typeOf(stmt.value, typingOf(seen));
+  return none;
 };
 
-// Each nested block of a statement, with what it sees beyond the statement's scope.
-const nested = (stmt: Stmt, seen: Readonly<Seen>): readonly (readonly [readonly Stmt[], Seen])[] => {
-  const { visible, labels } = seen;
-  if (stmt.kind === "switch") {return stmt.cases.map(({ pattern, body }) => [body, { ...seen, visible: new Set([...visible, ...patternBinds(pattern)]) }] as const);}
-  if (stmt.kind === "loop") {return [[stmt.body, { ...seen, labels: new Set([...labels, stmt.label]) }]];}
-  if (stmt.kind === "catch") {return [[stmt.body, { ...seen, visible: new Set([...visible, stmt.boundary]) }], [stmt.handler, { ...seen, visible: new Set([...visible, stmt.caught]) }]];}
-  return [];
+// The checks a statement makes of itself, and the blocks nested in it with what each sees.
+const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
+  let: (stmt) => (seen) => {
+    if (stmt.value !== undefined) {fits(seen, stmt.value, { right: stmt.type, what: `${stmt.name}'s value` });}
+    return none;
+  },
+  assign: (stmt) => (seen) => {
+    fits(seen, stmt.value, { right: declaredType(seen, stmt.name), what: `the value assigned to ${stmt.name}` });
+    return none;
+  },
+  expr: (stmt) => (seen) => typed(stmt, seen),
+  dup: (stmt) => (seen) => typed(stmt, seen),
+  drop: (stmt) => (seen) => typed(stmt, seen),
+  return: (stmt) => (seen) => {
+    fits(seen, stmt.value, { right: seen.result, what: "the returned value" });
+    return none;
+  },
+  fill: (stmt) => (seen) => fillRule(stmt, seen),
+  abort: (stmt) => (seen) => abortRule(stmt, seen),
+  break: (stmt) => (seen) => jumpRule(stmt, seen),
+  continue: (stmt) => (seen) => jumpRule(stmt, seen),
+  switch: (stmt) => (seen) => {
+    const subject = typeOf(stmt.value, typingOf(seen));
+    return stmt.cases.map(({ pattern, body }) => [body, withVariables(seen, patternVariables(pattern, subject, seen))] as const);
+  },
+  loop: (stmt) => (seen) => [[stmt.body, { ...seen, labels: new Set([...seen.labels, stmt.label]) }]],
+  catch: (stmt) => (seen) => [[stmt.body, withVariables(seen, [[stmt.boundary, { kind: "boundary", value: stmt.type }]])], [stmt.handler, withVariables(seen, [[stmt.caught, stmt.type]])]],
 };
 
 // Checks a block in its own scope, so what it declares is gone after it.
 const checkBlock = (stmts: readonly Stmt[], seen: Readonly<Seen>): void => {
-  const visible = new Set(seen.visible);
+  let current = seen;
   for (const stmt of stmts) {
-    const current = { ...seen, visible };
-    checkOwn(stmt, current);
-    if (stmt.kind === "let") {visible.add(stmt.name);}
-    for (const [block, inner] of nested(stmt, current)) {checkBlock(block, inner);}
+    for (const [block, inner] of dispatch(stmt, rules)(current)) {checkBlock(block, inner);}
+    if (stmt.kind === "let") {current = withVariables(current, [[stmt.name, stmt.type]]);}
   }
 };
 
 const indexed = (program: Readonly<Program>): ReadonlyMap<string, LipirFunction> => {
   const functions = new Map<string, LipirFunction>();
   for (const item of program.functions) {
-    if (functions.has(item.name)) {fail({ functions, owner: item.name }, "declared twice");}
+    if (functions.has(item.name)) {throw new Error(`internal error: LIPIR ${item.name} is declared twice`);}
     functions.set(item.name, item);
   }
   return functions;
 };
 
-const checkFunction = (item: Readonly<LipirFunction>, where: Readonly<Where>): void => {
+const checkFunction = (item: Readonly<LipirFunction>, typing: Omit<Typing, "variables" | "fail">): void => {
+  const fail = (message: string): never => {throw new Error(`internal error: LIPIR ${item.name}: ${message}`);};
   const bound = [...item.environment ?? [], item.evidence, ...item.parameters];
-  if (new Set(bound).size !== bound.length) {fail(where, "binds a name twice");}
-  checkBlock(item.body, { visible: new Set(bound), labels: new Set(), where });
+  if (new Set(bound.map(({ name }) => name)).size !== bound.length) {fail("binds a name twice");}
+  checkBlock(item.body, { variables: new Map(bound.map(({ name, type }) => [name, type])), labels: new Set(), typing: { ...typing, fail }, result: item.result });
 };
 
 /**
@@ -80,9 +130,10 @@ const checkFunction = (item: Readonly<LipirFunction>, where: Readonly<Where>): v
  */
 export const check = (program: Readonly<Program>): Program => {
   const functions = indexed(program);
-  for (const item of program.functions) {checkFunction(item, { functions, owner: item.name });}
+  const typing = { declarations: declared(program), functions };
+  for (const item of program.functions) {checkFunction(item, typing);}
   for (const [exported, name] of program.exports) {
-    if (!functions.has(name)) {fail({ functions, owner: exported }, `exports unknown function ${name}`);}
+    if (!functions.has(name)) {throw new Error(`internal error: LIPIR exports ${exported} as unknown function ${name}`);}
   }
   return program;
 };

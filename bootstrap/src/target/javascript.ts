@@ -96,9 +96,10 @@ class Emitter {
 
   // The environment comes first, so a closure binds it; the evidence thunk is forced only when the body reads it.
   private function(item: Readonly<LipirFunction>): string {
-    const thunk = `${local(item.evidence)}_thunk`;
-    const forced = freeVariables(item.body, []).includes(item.evidence) ? `const ${local(item.evidence)} = ${thunk}();` : "";
-    const parameters = [...item.environment ?? [], thunk, ...item.parameters].map((name) => name === thunk ? name : local(name));
+    const evidence = item.evidence.name;
+    const thunk = `${local(evidence)}_thunk`;
+    const forced = freeVariables(item.body, []).includes(evidence) ? `const ${local(evidence)} = ${thunk}();` : "";
+    const parameters = [...(item.environment ?? []).map(({ name }) => local(name)), thunk, ...item.parameters.map(({ name }) => local(name))];
     return `const ${this.code(item.name)} = (${parameters.join(", ")}) => { ${forced} ${this.stmts(item.body)} };\n`;
   }
 
