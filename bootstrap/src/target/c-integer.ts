@@ -3,6 +3,7 @@ import { cellCall, define, evidenceField, hasCap, operation, staticClosure } fro
 import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
+import { conversionCapabilities } from "#src/target/c-conversion.ts";
 
 const trapCapability = (program: Readonly<CProgram>): string | undefined => {
   if (!hasCap(program, "Trap")) {return undefined;}
@@ -60,5 +61,5 @@ export const integerCapabilities = (program: Readonly<CProgram>): Readonly<Reado
   for (const [capability, tag, instance, names] of integerOperations) {
     if (hasCap(program, capability)) {for (const name of names) {values.set(...instance(name, operation(program, capability, tag), program));}}
   }
-  return values;
+  return new Map([...values, ...conversionCapabilities(program, integers)]);
 };

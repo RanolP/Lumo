@@ -4,6 +4,7 @@ import { containsCell, reaches } from "#src/lumo/lowering/captures.ts";
 import { integerNames, substitute } from "#src/lumo/typing/types.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
+import { widenings } from "#src/types/integers.ts";
 
 type EnumType = Extract<LumoType, { readonly kind: "enum" }>;
 type EnumLowering = (type: EnumType, loc: Loc) => Type;
@@ -13,6 +14,8 @@ const additionArguments = 3;
 const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => integerNames.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
 // The implicit caps core's integer impls of Add, Sub, Mul, Div and Rem perform.
 const arithmeticCapabilities = ["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"];
+// Widen[S, T] for each pair core's integer From impls convert.
+const widenInstances = (loc: Loc): readonly EffectReference[] => widenings.map((pair) => ({ kind: "capability", loc, capability: "Widen", args: pair.map((name): Type => ({ kind: "name", loc, name, args: [] })) }));
 
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 // An enum's LTIR type name, and its tags, which name the module that declares it.
@@ -29,7 +32,7 @@ export const allocEffect = (loc: Loc): EffectReference => ({ kind: "capability",
 
 // The implicit caps a function value may perform, and the Alloc it may build cells from. Size integers keep their own
 // Instances: LTIR leaves their width to the target.
-export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...arithmeticCapabilities.flatMap((capability) => integerInstances(capability, additionArguments, loc)), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc), allocEffect(loc)];
+export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...arithmeticCapabilities.flatMap((capability) => integerInstances(capability, additionArguments, loc)), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc), ...widenInstances(loc), allocEffect(loc)];
 
 export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly string[]; readonly enums?: EnumLowering } = {}): Type => {
   const { captures = [], enums } = options;

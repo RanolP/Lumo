@@ -1,0 +1,49 @@
+// Value-to-value conversions, as Rust's core::convert. A From impl must be lossless and must not fail: the converted
+// Value means the same as the original, so `1` does not become `"1"` (text has to_string and parse below). Implement From;
+// Into follows from it, and a bound that takes any convertible argument asks for Into.
+cap From[T] { fn from(value: T): Self }
+cap Into[T] { fn into(self: Self): T }
+
+// Every type converts to itself, and Into is From read the other way.
+impl[T] T: From[T] { fn from(value: T): T = value }
+impl[T, U: From[T]] T: Into[U] { fn into(self: T): U = From.from(self) }
+
+// An integer converts to every type that holds all of its values on every platform, as in Rust: usize and isize may be as
+// Narrow as 16 bits there, so only u8 and u16 widen to usize, and u8, i8 and i16 to isize.
+impl u16: From[u8] { fn from(value: u8): u16 = Widen.widen(value) }
+impl u32: From[u8] { fn from(value: u8): u32 = Widen.widen(value) }
+impl u64: From[u8] { fn from(value: u8): u64 = Widen.widen(value) }
+impl usize: From[u8] { fn from(value: u8): usize = Widen.widen(value) }
+impl i16: From[u8] { fn from(value: u8): i16 = Widen.widen(value) }
+impl i32: From[u8] { fn from(value: u8): i32 = Widen.widen(value) }
+impl i64: From[u8] { fn from(value: u8): i64 = Widen.widen(value) }
+impl isize: From[u8] { fn from(value: u8): isize = Widen.widen(value) }
+impl u32: From[u16] { fn from(value: u16): u32 = Widen.widen(value) }
+impl u64: From[u16] { fn from(value: u16): u64 = Widen.widen(value) }
+impl usize: From[u16] { fn from(value: u16): usize = Widen.widen(value) }
+impl i32: From[u16] { fn from(value: u16): i32 = Widen.widen(value) }
+impl i64: From[u16] { fn from(value: u16): i64 = Widen.widen(value) }
+impl u64: From[u32] { fn from(value: u32): u64 = Widen.widen(value) }
+impl i64: From[u32] { fn from(value: u32): i64 = Widen.widen(value) }
+impl i16: From[i8] { fn from(value: i8): i16 = Widen.widen(value) }
+impl i32: From[i8] { fn from(value: i8): i32 = Widen.widen(value) }
+impl i64: From[i8] { fn from(value: i8): i64 = Widen.widen(value) }
+impl isize: From[i8] { fn from(value: i8): isize = Widen.widen(value) }
+impl i32: From[i16] { fn from(value: i16): i32 = Widen.widen(value) }
+impl i64: From[i16] { fn from(value: i16): i64 = Widen.widen(value) }
+impl isize: From[i16] { fn from(value: i16): isize = Widen.widen(value) }
+impl i64: From[i32] { fn from(value: i32): i64 = Widen.widen(value) }
+
+// Decimal text, until formatting and a parsing cap exist (pre-1.0): `n.to_string()` and `i32.parse("-42")`. parse takes
+// What Rust's str::parse takes: an optional sign (`+`, or `-` for a signed type) then decimal digits, and returns none
+// For anything else or a value out of range.
+impl u8 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl u16 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl u32 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl u64 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl usize { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl i8 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl i16 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl i32 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl i64 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }
+impl isize { fn to_string(self: Self): String = Decimal.itoa(self), fn parse(text: String): Option[Self] = Decimal.atoi(text) }

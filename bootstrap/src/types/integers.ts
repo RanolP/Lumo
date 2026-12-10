@@ -65,3 +65,11 @@ export const discriminantFits = (value: bigint): boolean => {
   const range = integerRanges.get("i32");
   return range !== undefined && value >= range[0] && value <= range[1];
 };
+
+// The integer pairs whose source type's values all fit the target type on every target, as Rust's integer From impls
+// Give them: usize and isize may be as narrow as 16 bits. core's From impls perform Widen on these pairs only.
+export const widenings: readonly (readonly [string, string])[] = [
+  ["u8", "u16"], ["u8", "u32"], ["u8", "u64"], ["u8", "usize"], ["u8", "i16"], ["u8", "i32"], ["u8", "i64"], ["u8", "isize"],
+  ["u16", "u32"], ["u16", "u64"], ["u16", "usize"], ["u16", "i32"], ["u16", "i64"], ["u32", "u64"], ["u32", "i64"],
+  ["i8", "i16"], ["i8", "i32"], ["i8", "i64"], ["i8", "isize"], ["i16", "i32"], ["i16", "i64"], ["i16", "isize"], ["i32", "i64"],
+];

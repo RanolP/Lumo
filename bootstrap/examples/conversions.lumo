@@ -1,0 +1,27 @@
+// Core's From and Into convert an integer to a type that holds all of its values, and to_string and parse turn integers
+// Into decimal text and back. parse gives none for text that is not a number of that type, so a caller sees bad input.
+cap Console { fn print(s: String) }
+
+struct Meters { value: i64 }
+impl Meters: From[i32] { fn from(value: i32): Meters = Meters { value: From.from(value) } }
+
+// Any argument that converts to i64 is accepted, as a Rust bound on Into does.
+fn total[A: Into[i64], B: Into[i64]](a: A, b: B): i64 = a.into() + b.into()
+
+fn show(parsed: Option[i32]): String = match parsed { Option.some(value) => value.to_string(), Option.none => "not an i32" }
+
+fn main{Console}() = {
+  let small: u8 = 200;
+  let negative: i16 = 0 - 300;
+  Console.print("total " + total(small, negative).to_string());
+  let raw: i32 = 1500;
+  let distance: Meters = raw.into();
+  Console.print("meters " + distance.value.to_string());
+  let largest: u64 = 18446744073709551615;
+  Console.print("u64 max " + largest.to_string());
+  Console.print("parse -42: " + show(i32.parse("-42")));
+  Console.print("parse +7: " + show(i32.parse("+7")));
+  Console.print("parse 2147483648: " + show(i32.parse("2147483648")));
+  Console.print("parse 12a: " + show(i32.parse("12a")));
+  Console.print("u8 parse -1: " + match u8.parse("-1") { Option.some(value) => value.to_string(), Option.none => "not a u8" });
+}
