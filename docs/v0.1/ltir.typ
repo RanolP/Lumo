@@ -158,7 +158,7 @@
 
   cap을 쓰는 자리마다 타입 인자를 적는다. effect 집합은 `{Raise[String]}`, handler 타입은 `for Raise[String]`, 이름 있는 capability 매개변수는 `e: Raise[String]`, perform은 #raw("perform Raise[String]`raise`(e)")로 쓴다. LTIR은 타입 인자를 추론하지 않으므로, 타입 인자를 빼면 타입 오류다.
 
-  effect 집합의 단위는 cap 이름과 타입 인자의 조합이다. `{Raise[String], Raise[Int]}`처럼 같은 cap을 다른 타입 인자로 함께 적을 수 있고, 둘은 다른 effect다.
+  effect 집합의 단위는 cap 이름과 타입 인자의 조합이다. 타입 인자의 locality는 이 조합에 들지 않는다(:180): `PartialEq[List]`와 `PartialEq[List at {c}]`는 같은 effect다. 다만 capability로 요구를 채울 때는 채우는 쪽 타입 인자의 locality가 요구 쪽과 같거나 그보다 바깥이어야 한다. 절의 결과가 채우는 쪽 타입 인자로 타입이 정해지기 때문이다. `{Raise[String], Raise[Int]}`처럼 같은 cap을 다른 타입 인자로 함께 적을 수 있고, 둘은 다른 effect다.
 
   fn의 타입 매개변수는 cap 타입 인자로 쓸 수 있다: #raw("fn f [E] {Raise[E]} (e: E): return ! := perform Raise[E]`raise`(e)"). 타입 매개변수를 effect로 그대로 적는 `{E}`는 쓸 수 없다.
 
@@ -288,7 +288,9 @@
   - perform: #raw("perform Log`log`(args)") \
     capability의 operation을 부른다. operation은 handler 경계 밖으로 abort할 수 있으므로, capability의 operation은 암묵이든 이름 있든 언제나 `perform`으로 부른다. \
     #raw("perform Log`log`(e)")는 범위에 묶인 이름 `Log`의 operation을 부른다. cap 이름은 요구만 묶으므로 둘러싼 요구의 `Log`를 쓴다. `with` 안에서도 같다. \
-    #raw("perform log`log`(e)")는 이름 있는 capability `log`의 operation을 부른다. 그 인스턴스에 고정되고, 부르는 자리에서는 아무것도 요구하지 않는다. perform의 결과는 그 capability 변수의 locality에 놓인다. 결과가 plain data이면 global이다(:180). \
+    #raw("perform log`log`(e)")는 이름 있는 capability `log`의 operation을 부른다. 그 인스턴스에 고정되고, 부르는 자리에서는 아무것도 요구하지 않는다. \
+    perform의 인자는 아무 locality든 받는다. 절의 매개변수는 인자의 locality를 모른 채 받으므로, 절은 인자를 abort 값으로 내보낼 수 없다. 재개 값으로는 돌려줄 수 있다. 그래서 perform의 결과는 인자들의 locality에 놓이고, capability 변수로 부르면 handler가 쥔 것의 locality와 join한다. `with`가 묶은 변수는 그 handler 타입의 capture 집합이고, fn의 capability 매개변수는 handler를 모르므로 그 변수의 scope다. \
+    절은 자기 `Alloc`으로 만든 셀도 돌려줄 수 있다. handler가 `{Alloc}`을 요구하면 handler가 쥔 것에 `with` 자리의 `Alloc`이 들고, operation이 `{Alloc}`을 요구하면 perform 자리의 `Alloc`과 join한다. `with`가 묶은 변수를 fn 호출에 요구 대신 넘기면 그 호출의 결과도 그 handler가 쥔 것의 locality와 join한다. 호출된 fn이 그 변수로 perform한 결과를 돌려줄 수 있기 때문이다. 결과가 plain data이면 global이다(:180). \
     보통 함수와 plain 번들(#raw("{ `op`: … }"), #raw("mod`add`(x, y)"))은 `perform` 없이 부르고, abort할 수 없다.
   - join: `j = join (x: A) := b` \
     `with` 블록의 바인딩으로 join point를 선언한다. `j`는 `jump`로만 쓴다. `b` 안에서 `jump j(…)`로 자기 자신을 부를 수 있다(재귀 join point = 루프). \
