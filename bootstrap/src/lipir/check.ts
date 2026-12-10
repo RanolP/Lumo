@@ -110,7 +110,7 @@ const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
     return stmt.cases.map(({ pattern, body }) => [body, withVariables(seen, patternVariables(pattern, subject, seen))] as const);
   },
   loop: (stmt) => (seen) => [[stmt.body, { ...seen, labels: new Set([...seen.labels, stmt.label]) }]],
-  catch: (stmt) => (seen) => [[stmt.body, { ...withVariables(seen, [[stmt.boundary, { kind: "boundary", value: stmt.type }]]), guarded: true }], [stmt.handler, withVariables(seen, [[stmt.caught, stmt.type]])]],
+  catch: (stmt) => (seen) => (stmt.owed ?? []).some((name) => !seen.variables.has(name)) ? seen.typing.fail(`catch ${stmt.boundary} owes a variable not in scope`) : [[stmt.body, { ...withVariables(seen, [[stmt.boundary, { kind: "boundary", value: stmt.type }]]), guarded: true }], [stmt.handler, withVariables(seen, [[stmt.caught, stmt.type]])]],
 };
 
 // The variables a statement declares for the statements after it; a token takes the type of the cell it came from.

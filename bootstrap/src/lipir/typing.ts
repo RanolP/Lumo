@@ -62,6 +62,7 @@ class ExprTyping {
     new: (expr) => () => {
       expectSubtype(this.typing, { left: dispatch(expr.value, this.cases)(true), right: cellBody(this.typing, expr.type), what: "a new cell's value" });
       if (expr.reuse !== undefined) {this.reused(this.of(expr.reuse), expr.type);}
+      this.allocates(expr.alloc);
       return expr.type;
     },
     empty: () => () => this.typing.fail("an empty field outside a new"),
@@ -72,7 +73,10 @@ class ExprTyping {
       expectSubtype(this.typing, { left: expr.type, right: recordItem(this.typing, held, expr.index), what: `hole ${expr.index}'s value` });
       return { kind: "hole", value: expr.type };
     },
-    closure: (expr) => () => this.closure(expr),
+    closure: (expr) => () => {
+      this.allocates(expr.alloc);
+      return this.closure(expr);
+    },
     call: (expr) => () => this.called(this.function(expr.callee, functionType), expr),
     callRef: (expr) => () => this.called(this.of(expr.callee), expr),
   };
@@ -95,6 +99,12 @@ class ExprTyping {
     if (token.kind !== "token") {return this.typing.fail(`a new reuses ${typeText(token)}, which is no token`);}
     const shapes = [token.cell, built].map((type) => cellShape(this.typing.declarations, type));
     if (shapes[0] === undefined || shapes[0] !== shapes[1]) {this.typing.fail(`a token of ${typeText(token)} cannot build ${typeText(built)}`);}
+  }
+
+  // A cell is built from an Alloc cap.
+  private allocates(alloc: Expr | undefined): void {
+    const type = alloc === undefined ? undefined : expand(this.typing.declarations, this.of(alloc));
+    if (type !== undefined && (type.kind !== "cap" || type.name !== "Alloc")) {this.typing.fail(`a cell is built from ${typeText(type)}, which is no Alloc`);}
   }
 
   private slot(record: Type, key: string): Type {
@@ -127,6 +137,7 @@ class ExprTyping {
     const shape = calledType(this.typing, callee, expr.typeArguments);
     if (shape.parameters.length !== expr.arguments.length) {this.typing.fail(`a call passes ${expr.arguments.length} argument(s) to ${typeText(shape)}`);}
     expectSubtype(this.typing, { left: this.of(expr.evidence), right: shape.evidence, what: "a call's evidence" });
+    for (const name of expr.owed ?? []) {if (!this.typing.variables.has(name)) {this.typing.fail(`a call owes ${name}, which is not in scope`);}}
     for (const [index, argument] of expr.arguments.entries()) {expectSubtype(this.typing, { left: this.of(argument), right: shape.parameters[index], what: `a call's argument ${index}` });}
     return shape.result;
   }

@@ -44,6 +44,11 @@ class TypeLowering {
     return dispatch(type, this.cases);
   }
 
+  // A function parameter is one LTIR does not count: the function borrows it from its caller (lipir.typ 소유).
+  public borrowed(type: LtirType): boolean {
+    return normalize(this.aliases, type).kind === "function";
+  }
+
   // A parameter of computation type is passed as a thunk, as the checker types it in the body.
   public parameter(type: LtirType): Type {
     return isComputation(this.aliases, type) ? { kind: "fn", evidence: { kind: "keyed", entries: [] }, parameters: [], result: this.lower(type), aborts: false } : this.lower(type);

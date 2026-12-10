@@ -157,9 +157,9 @@ const filled = (body: TypedComput, { scope, context }: { readonly scope: Scope; 
     { kind: "let", name: start, type: startType, value: { kind: "new", type: startType, value: { kind: "record", items: [empty] } } },
     { kind: "let", name: hole, type: holeType, value: { kind: "hole", cell: variable(start), index: 0, type: result } },
     { kind: "let", name: value, type: result },
-    ...projection.comput(body, { scope: { ...scope, context: { ...context, hole } }, dest: { kind: "assign", name: value } }),
+    ...projection.comput(body, { scope: { ...scope, context: { ...context, hole }, owed: [...scope.owed ?? [], start] }, dest: { kind: "assign", name: value } }),
     { kind: "fill", hole: variable(hole), value: variable(value) },
-    { kind: "return", value: { kind: "field", record: { kind: "load", cell: variable(start) }, index: 0 } },
+    { kind: "return", value: { kind: "field", record: { kind: "unroll", cell: variable(start) }, index: 0 } },
   ];
 };
 

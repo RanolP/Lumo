@@ -2,7 +2,7 @@ import type { At, Computed, Controlled, Lifted, Projection, Scope, Simple } from
 import type { Binder, Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Cases, Type as LtirType } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
-import { evidenceOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, returned, strip, unit, variable } from "#src/lipir/projection.ts";
+import { evidenceOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
 import { functionBody, jumpStmts, letStmts, matchStmts } from "#src/lipir/control.ts";
 import { handlerExpr, withStmts } from "#src/lipir/effects.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -31,6 +31,12 @@ const fnOf = (type: Type, what: string): Extract<Type, { readonly kind: "fn" }> 
   return type;
 };
 
+// What a call that may abort drops on its way out.
+const owing = (node: Readonly<{ readonly mayAbort: boolean; readonly abortOwed?: readonly string[] }>, scope: Readonly<Scope>): { readonly owed?: readonly string[] } => {
+  const owed = node.mayAbort ? owedOf(node.abortOwed, scope) : [];
+  return owed.length === 0 ? {} : { owed };
+};
+
 class Projector implements Projection {
   public readonly lowering: Projection["lowering"];
   public readonly declarations: Projection["declarations"];
@@ -53,7 +59,7 @@ class Projector implements Projection {
   };
 
   private readonly simples: Cases<Simple, (scope: Readonly<Scope>) => Computed> = {
-    force: (node) => (scope) => ({ stmts: [], expr: { kind: "callRef", callee: this.value(node.value, scope), typeArguments: [], evidence: evidenceRecord(node.evidence, scope), arguments: [], aborts: node.mayAbort } }),
+    force: (node) => (scope) => ({ stmts: [], expr: { kind: "callRef", callee: this.value(node.value, scope), typeArguments: [], evidence: evidenceRecord(node.evidence, scope), arguments: [], aborts: node.mayAbort, ...owing(node, scope) } }),
     return: (node) => (scope) => ({ stmts: [], expr: this.value(node.value, scope) }),
     dup: (node) => (scope) => {
       const value = this.value(node.value, scope);
@@ -64,7 +70,7 @@ class Projector implements Projection {
     perform: (node) => (scope) => {
       const capability = scope.env.get(node.capability) ?? (node.evidence === undefined ? undefined : evidenceOf(node.evidence, scope));
       if (capability === undefined) {throw new Error("internal error: a perform without a capability variable has no evidence");}
-      return { stmts: [], expr: { kind: "callRef", callee: { kind: "slot", record: capability, key: node.tag }, typeArguments: [], evidence: evidenceRecord(node.operationEvidence, scope), arguments: node.arguments.map((argument) => this.value(argument, scope)), aborts: node.mayAbort } };
+      return { stmts: [], expr: { kind: "callRef", callee: { kind: "slot", record: capability, key: node.tag }, typeArguments: [], evidence: evidenceRecord(node.operationEvidence, scope), arguments: node.arguments.map((argument) => this.value(argument, scope)), aborts: node.mayAbort, ...owing(node, scope) } };
     },
     bundleAccess: (node) => (scope) => {
       const bundle = this.bound(node.bundle, scope, "bundle");
@@ -78,7 +84,7 @@ class Projector implements Projection {
     function: (node) => (scope) => {
       const shape = signature(node, frame(scope), this);
       const own = shape.scope.typeParameters.slice(scope.typeParameters.length);
-      return { stmts: [], expr: this.lift("function", { evidence: shape.evidence, parameters: shape.parameters, result: shape.result, aborts: node.aborts, own, body: [...shape.setup, ...this.comput(node.body, { scope: shape.scope, dest: returned })] }, scope.typeParameters) };
+      return { stmts: [], expr: this.lift("function", { evidence: shape.evidence, parameters: shape.parameters, result: shape.result, aborts: node.aborts, own, ...scope.alloc && { alloc: scope.alloc }, body: [...shape.setup, ...this.comput(node.body, { scope: shape.scope, dest: returned })] }, scope.typeParameters) };
     },
   };
 
@@ -105,11 +111,11 @@ class Projector implements Projection {
     return name;
   }
 
-  public lift(prefix: string, { own = [], ...shape }: Lifted, typeParameters: readonly string[]): Expr {
+  public lift(prefix: string, { own = [], alloc, ...shape }: Lifted, typeParameters: readonly string[]): Expr {
     const name = `%${this.fresh(prefix)}`;
     const environment = freeVariables(shape.body, [shape.evidence.name, ...shape.parameters.map((parameter) => parameter.name)]).map((free): Binder => ({ name: free, type: this.typeOf(free) }));
     this.functions.push({ name, typeParameters: [...typeParameters, ...own], ...environment.length === 0 ? {} : { environment }, ...shape });
-    return { kind: "closure", code: name, ...typeParameters.length === 0 ? {} : { typeArguments: typeParameters.map((parameter): Type => ({ kind: "var", name: parameter })) }, ...environment.length === 0 ? {} : { environment: environment.map((free) => variable(free.name)) } };
+    return { kind: "closure", code: name, ...typeParameters.length === 0 ? {} : { typeArguments: typeParameters.map((parameter): Type => ({ kind: "var", name: parameter })) }, ...environment.length === 0 ? {} : { environment: environment.map((free) => variable(free.name)), ...alloc && { alloc } } };
   }
 
   public value(node: TypedValue, scope: Readonly<Scope>): Expr {
@@ -123,9 +129,9 @@ class Projector implements Projection {
       // A thunk reads the evidence of the function that made it, so it ignores the record it is forced with.
       case "thunk": {
         const type = fnOf(this.lowering.lower(node.type), "a thunk");
-        return this.lift("thunk", { parameters: [], evidence: { name: this.local("evidence", type.evidence), type: type.evidence }, result: type.result, aborts: type.aborts, body: this.comput(node.body, { scope: frame(scope), dest: returned }) }, scope.typeParameters);
+        return this.lift("thunk", { ...node.allocator !== undefined && { alloc: evidenceOf(node.allocator, scope) }, parameters: [], evidence: { name: this.local("evidence", type.evidence), type: type.evidence }, result: type.result, aborts: type.aborts, body: this.comput(node.body, { scope: frame(scope), dest: returned }) }, scope.typeParameters);
       }
-      case "roll": { return { kind: "new", type: this.lowering.lower(node.type), value: this.value(node.value, scope) };
+      case "roll": { return { kind: "new", type: this.lowering.lower(node.type), value: this.value(node.value, scope), ...node.allocator !== undefined && { alloc: evidenceOf(node.allocator, scope) } };
       }
       case "unroll": { return { kind: "unroll", cell: this.value(node.value, scope) };
       }
@@ -189,7 +195,7 @@ class Projector implements Projection {
   private call(node: Extract<Simple, { readonly kind: "call" }>, scope: Readonly<Scope>): Computed {
     const capabilities = node.capabilityArguments.filter(({ parameter }) => parameter).map(({ capability, evidence }) => scope.env.get(capability) ?? evidenceOf(evidence, scope));
     const operands = [...capabilities, ...node.arguments.map((argument) => this.value(argument, scope))];
-    const head = { typeArguments: node.typeArguments.map((type) => this.lowering.lower(type)), evidence: evidenceRecord(node.evidence, scope), arguments: operands, aborts: node.mayAbort };
+    const head = { typeArguments: node.typeArguments.map((type) => this.lowering.lower(type)), evidence: evidenceRecord(node.evidence, scope), arguments: operands, aborts: node.mayAbort, ...owing(node, scope) };
     if (node.callee.kind === "name" && this.globals.has(node.callee.name) && !scope.env.has(node.callee.name)) {return { stmts: [], expr: { kind: "call", callee: node.callee.name, ...head } };}
     const callee = node.callee.kind === "name" ? { stmts: [], expr: lookup(scope, node.callee.name) } : this.bound(node.callee, scope, "callee");
     return { stmts: callee.stmts, expr: { kind: "callRef", callee: callee.expr, ...head } };

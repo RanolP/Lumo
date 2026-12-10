@@ -16,11 +16,11 @@ const childCases: Cases<Expr, readonly Expr[]> = {
   keyed: (expr) => expr.entries.map(({ value }) => value),
   field: (expr) => [expr.record],
   slot: (expr) => [expr.record],
-  new: (expr) => [expr.value, ...expr.reuse === undefined ? [] : [expr.reuse]],
+  new: (expr) => [expr.value, ...[expr.reuse, expr.alloc].filter((part) => part !== undefined)],
   load: (expr) => [expr.cell],
   unroll: (expr) => [expr.cell],
   hole: (expr) => [expr.cell],
-  closure: (expr) => expr.environment ?? [],
+  closure: (expr) => [...expr.environment ?? [], ...expr.alloc === undefined ? [] : [expr.alloc]],
   call: (expr) => [expr.evidence, ...expr.arguments],
   callRef: (expr) => [expr.callee, expr.evidence, ...expr.arguments],
 };

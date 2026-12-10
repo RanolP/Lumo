@@ -26,6 +26,9 @@ const capDeclaration = (item: Readonly<CapDeclaration>): string => `cap ${item.n
 
 // Expressions and statements print recursively through their case tables, so the tables and the methods that dispatch
 // To them live together.
+// What an abort passing a call or a catch drops: `owing x, y`.
+const owing = (owed: readonly string[] | undefined): string => owed === undefined ? "" : ` owing ${owed.join(", ")}`;
+
 class LipirPrinter {
   private readonly exprCases: Cases<Expr, string> = {
     var: (item) => item.name,
@@ -35,12 +38,12 @@ class LipirPrinter {
     keyed: (item) => `{ ${item.entries.map(({ key, value }) => `${tag(key)}: ${this.expr(value)}`).join(", ")} }`,
     field: (item) => `${this.operand(item.record)}.${item.index}`,
     slot: (item) => `${this.operand(item.record)}.${tag(item.key)}`,
-    new: (item) => `new[${typeText(item.type)}] ${this.expr(item.value)}${item.reuse === undefined ? "" : ` reusing ${this.expr(item.reuse)}`}`,
+    new: (item) => `new[${typeText(item.type)}] ${this.expr(item.value)}${item.reuse === undefined ? "" : ` reusing ${this.expr(item.reuse)}`}${this.from(item.alloc)}`,
     empty: () => "_",
     load: (item) => `*${this.expr(item.cell)}`,
     unroll: (item) => `unroll ${this.expr(item.cell)}`,
     hole: (item) => `&${this.operand(item.cell)}.${item.index}`,
-    closure: (item) => `${item.code}${typeArguments(item.typeArguments ?? [])}${item.environment === undefined ? "" : `{${this.list(item.environment)}}`}`,
+    closure: (item) => `${item.code}${typeArguments(item.typeArguments ?? [])}${item.environment === undefined ? "" : `{${this.list(item.environment)}}`}${this.from(item.alloc)}`,
     call: (item) => this.call(item.callee, item),
     callRef: (item) => this.call(`ref ${this.expr(item.callee)}`, item),
   };
@@ -60,7 +63,7 @@ class LipirPrinter {
     continue: (item) => () => `continue ${item.label};`,
     return: (item) => () => `return ${this.expr(item.value)};`,
     tailcall: (item) => () => `tail ${this.expr(item.value)};`,
-    catch: (item) => (depth) => `catch ${item.boundary}: ${typeText(item.type)} ${this.braced(item.body, depth)} on ${item.caught} => ${this.braced(item.handler, depth)}`,
+    catch: (item) => (depth) => `catch ${item.boundary}: ${typeText(item.type)}${owing(item.owed)} ${this.braced(item.body, depth)} on ${item.caught} => ${this.braced(item.handler, depth)}`,
     abort: (item) => () => `abort ${this.expr(item.boundary)} ${this.expr(item.value)};`,
   };
 
@@ -83,15 +86,20 @@ class LipirPrinter {
     return items.map((item) => this.expr(item)).join(", ");
   }
 
-  // A load or new read through a field is parenthesized: `(*c).0`.
+  // A load, unroll or new read through a field is parenthesized: `(*c).0`.
   private operand(item: Expr): string {
-    return item.kind === "load" || item.kind === "new" ? `(${this.expr(item)})` : this.expr(item);
+    return item.kind === "load" || item.kind === "unroll" || item.kind === "new" ? `(${this.expr(item)})` : this.expr(item);
+  }
+
+  // The Alloc a cell is built from: `new[T] v in a`.
+  private from(alloc: Expr | undefined): string {
+    return alloc === undefined ? "" : ` in ${this.expr(alloc)}`;
   }
 
   private call(head: string, item: Extract<Expr, { readonly kind: "call" | "callRef" }>): string {
     const { evidence } = item;
     const shown = evidence.kind === "keyed" && evidence.entries.length === 0 ? "" : `{${this.expr(evidence)}}`;
-    return `${item.aborts ? "call!" : "call"} ${head}${typeArguments(item.typeArguments)}${shown}(${this.list(item.arguments)})`;
+    return `${item.aborts ? "call!" : "call"} ${head}${typeArguments(item.typeArguments)}${shown}(${this.list(item.arguments)})${owing(item.owed)}`;
   }
 
   private braced(body: readonly Stmt[], depth: number): string {

@@ -23,7 +23,7 @@ await test("a self call under a constructor projects to a loop that fills the pr
   assert.ok(map);
   const text = print({ ...lipir, functions: [map] });
   assert.doesNotMatch(text, /call !?map/u);
-  assert.match(text, /[=] unroll parameter_\d+ reuse (?<token>token_\d+);[\s\S]*let (?<cell>cell_\d+): List\[U\] = new\[List\[U\]\] \(`demo#List\.cons`, \w+, _\) reusing \k<token>;\n\s+fill (?<hole>hole_\d+) with \k<cell>;\n\s+\k<hole> = &\k<cell>\.2;/u);
+  assert.match(text, /[=] unroll parameter_\d+ reuse (?<token>token_\d+);[\s\S]*let (?<cell>cell_\d+): List\[U\] = new\[List\[U\]\] \(`demo#List\.cons`, \w+, _\) reusing \k<token> in evidence_\d+;\n\s+fill (?<hole>hole_\d+) with \k<cell>;\n\s+\k<hole> = &\k<cell>\.2;/u);
 });
 
 await test("the LIPIR checker accepts a recursive cell of the right variant and rejects one missing a field", () => {

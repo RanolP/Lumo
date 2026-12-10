@@ -34,7 +34,7 @@ const received = (shape: Shape, projection: Projection): readonly { readonly key
 const signature = (shape: Shape, outer: Readonly<Scope>, projection: Projection): Signature => {
   const evidence = binder(projection, "evidence", projection.lowering.evidence(shape.effects));
   const named = shape.effects.flatMap((effect) => effect.name === undefined ? [] : [[effect.name, binder(projection, "capability", projection.lowering.cap(effect))] as const]);
-  const values = shape.parameters.map(({ name, type }) => [name, binder(projection, "value", projection.lowering.parameter(type))] as const);
+  const values = shape.parameters.map(({ name, type }) => [name, { ...binder(projection, "value", projection.lowering.parameter(type)), ...projection.lowering.borrowed(type) && { borrowed: true } }] as const);
   const evidences = received(shape, projection);
   const env = new Map([...outer.env, ["$capabilities", variable(evidence.name)], ...evidences.flatMap(({ key, written: form, local }) => [[key, variable(local.name)], [form, variable(local.name)]] as const), ...[...named, ...values].map(([from, to]) => [from, variable(to.name)] as const)]);
   const setup = evidences.map(({ key, local }): Stmt => ({ kind: "let", name: local.name, type: local.type, value: { kind: "slot", record: variable(evidence.name), key } }));

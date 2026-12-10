@@ -20,8 +20,7 @@ type Env = Readonly<ReadonlyMap<string, Expr>>;
 
 // Where a computation's result goes: returned, or assigned to a variable, after which control leaves the loop `exit`
 // When the assignment sits inside loops the computation made.
-// A return inside a catch body is guarded: the catch must stay to see an abort, so it makes no tail call.
-type Dest = { readonly kind: "return"; readonly guarded?: boolean } | { readonly kind: "assign"; readonly name: string; readonly exit?: string };
+type Dest = { readonly kind: "return" } | { readonly kind: "assign"; readonly name: string; readonly exit?: string };
 
 // A join: the loop it is a case of, the variables its parameters live in, and the case's number when the loop has several.
 interface LoopTarget { readonly label: string; readonly parameters: readonly Binder[]; readonly selector?: { readonly name: string; readonly index: number } }
@@ -31,12 +30,14 @@ interface LoopTarget { readonly label: string; readonly parameters: readonly Bin
 interface TailContext { readonly sites: Readonly<ReadonlyMap<Comput, ContextSite>>; readonly hole: string; readonly result: Type }
 
 // What a computation sees: its names, the joins it may jump to, the boundary an abort leaves, its constructor contexts,
-// And the type parameters of the function it sits in, which every function lifted out of it takes too.
-interface Scope { readonly env: Env; readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>; readonly boundary?: Expr; readonly context?: TailContext; readonly typeParameters: readonly string[] }
+// And the type parameters of the function it sits in, which every function lifted out of it takes too. `owed` lists the
+// Variables the projection made that an abort out of this frame drops, beside those LTIR owes, and `alloc` is the Alloc
+// That functions made here build their environments from when LTIR names none, as a handler's clauses do.
+interface Scope { readonly env: Env; readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>; readonly boundary?: Expr; readonly context?: TailContext; readonly typeParameters: readonly string[]; readonly owed?: readonly string[]; readonly alloc?: Expr }
 
 // A function lifted to the top level, before the environment it closes over is known; `own` lists the type parameters it
-// Takes after its maker's, over which its closure stays polymorphic.
-type Lifted = Readonly<Pick<LipirFunction, "parameters" | "evidence" | "result" | "aborts" | "body">> & { readonly own?: readonly string[] };
+// Takes after its maker's, over which its closure stays polymorphic, and `alloc` the Alloc its environment is built from.
+type Lifted = Readonly<Pick<LipirFunction, "parameters" | "evidence" | "result" | "aborts" | "body">> & { readonly own?: readonly string[]; readonly alloc?: Expr };
 
 interface At { readonly scope: Scope; readonly dest: Dest }
 
@@ -75,7 +76,7 @@ const selectorType: Type = { kind: "int", name: "u32" };
 const selectorValue = (index: number): Expr => ({ kind: "int", value: String(index), type: "u32" });
 
 const finish = (dest: Readonly<Dest>, expr: Expr): readonly Stmt[] => {
-  if (dest.kind === "return") {return [dest.guarded !== true && (expr.kind === "call" || expr.kind === "callRef") ? { kind: "tailcall", value: expr } : { kind: "return", value: expr }];}
+  if (dest.kind === "return") {return [expr.kind === "call" || expr.kind === "callRef" ? { kind: "tailcall", value: expr } : { kind: "return", value: expr }];}
   return [{ kind: "assign", name: dest.name, value: expr }, ...dest.exit === undefined ? [] : [{ kind: "break", label: dest.exit } as const]];
 };
 
@@ -97,8 +98,15 @@ const evidenceOf = (id: string, scope: Readonly<Scope>): Expr => {
   return scope.env.get(key) ?? { kind: "slot", record: lookup(scope, "$capabilities"), key };
 };
 
+// The variables an abort out of a computation drops: the owed LTIR names that are variables here, and the ones the
+// Projection made.
+const owedOf = (names: readonly string[] | undefined, scope: Readonly<Scope>): readonly string[] => [...(names ?? []).flatMap((name) => {
+  const found = scope.env.get(name);
+  return found?.kind === "var" ? [found.name] : [];
+}), ...scope.owed ?? []];
+
 // The record a callee, a forced thunk or an operation is handed: its effects' evidence, by the names the callee uses.
 const evidenceRecord = (evidence: readonly Evidence[], scope: Readonly<Scope>): Expr => ({ kind: "keyed", entries: evidence.map(({ key, evidence: id }) => ({ key, value: evidenceOf(id, scope) })) });
 
-export { empty, evidenceOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, noEvidence, returned, selectorType, selectorValue, strip, unit, variable };
+export { empty, evidenceOf, owedOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, noEvidence, returned, selectorType, selectorValue, strip, unit, variable };
 export type { At, Computed, Controlled, Dest, Env, Lifted, LoopTarget, Of, Projection, Scope, Simple, TailContext };

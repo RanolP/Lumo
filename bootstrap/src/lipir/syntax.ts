@@ -47,9 +47,9 @@ export type Expr =
   | { readonly kind: "keyed"; readonly entries: readonly { readonly key: string; readonly value: Expr }[] }
   | { readonly kind: "field"; readonly record: Expr; readonly index: number }
   | { readonly kind: "slot"; readonly record: Expr; readonly key: string }
-  // A heap cell of type `type`, built in the token `reuse` holds when it holds memory; a field written `_` is a hole that
-  // `fill` writes once.
-  | { readonly kind: "new"; readonly type: Type; readonly value: Expr; readonly reuse?: Expr }
+  // A heap cell of type `type`, built from the Alloc `alloc`, or the runtime's when it names none, in the token `reuse`
+  // Holds when it holds memory; a field written `_` is a hole that `fill` writes once.
+  | { readonly kind: "new"; readonly type: Type; readonly value: Expr; readonly reuse?: Expr; readonly alloc?: Expr }
   | { readonly kind: "empty" }
   // What a cell holds; `load` reads a cell the function keeps, and `unroll` gives the cell up for what it holds.
   | { readonly kind: "load"; readonly cell: Expr }
@@ -57,10 +57,12 @@ export type Expr =
   // The hole at field `index` of a cell built with it empty, which takes a value of type `type`.
   | { readonly kind: "hole"; readonly cell: Expr; readonly index: number; readonly type: Type }
   // A function value: a top-level function at type arguments and the environment it closes over. A function with no
-  // Environment takes no environment parameter; one with type parameters and no type arguments stays polymorphic.
-  | { readonly kind: "closure"; readonly code: string; readonly typeArguments?: readonly Type[]; readonly environment?: readonly Expr[] }
-  | { readonly kind: "call"; readonly callee: string; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean }
-  | { readonly kind: "callRef"; readonly callee: Expr; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean };
+  // Environment takes no environment parameter; one with type parameters and no type arguments stays polymorphic. Its
+  // Environment is a cell built from the Alloc `alloc`, or the runtime's.
+  | { readonly kind: "closure"; readonly code: string; readonly typeArguments?: readonly Type[]; readonly environment?: readonly Expr[]; readonly alloc?: Expr }
+  // A call that aborts drops the variables `owed` names on its way out of the innermost catch or the function.
+  | { readonly kind: "call"; readonly callee: string; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean; readonly owed?: readonly string[] }
+  | { readonly kind: "callRef"; readonly callee: Expr; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean; readonly owed?: readonly string[] };
 
 export interface SwitchCase {
   readonly pattern: Pattern;
@@ -88,11 +90,13 @@ export type Stmt =
   // Whose frame must stay to catch an abort.
   | { readonly kind: "tailcall"; readonly value: Extract<Expr, { readonly kind: "call" | "callRef" }> }
   // `boundary` names this catch inside its body; `abort boundary v` leaves it, and `caught` holds v, of type `type`, in
-  // `handler`.
-  | { readonly kind: "catch"; readonly boundary: string; readonly type: Type; readonly body: readonly Stmt[]; readonly caught: string; readonly handler: readonly Stmt[] }
+  // `handler`. An abort to another boundary drops the variables `owed` names, declared outside the catch, as it passes.
+  | { readonly kind: "catch"; readonly boundary: string; readonly type: Type; readonly body: readonly Stmt[]; readonly caught: string; readonly handler: readonly Stmt[]; readonly owed?: readonly string[] }
   | { readonly kind: "abort"; readonly boundary: Expr; readonly value: Expr };
 
-export interface Binder { readonly name: string; readonly type: Type }
+// A borrowed parameter is one the function does not own: its caller keeps it, and the function drops it on every way out
+// (lipir.typ 소유).
+export interface Binder { readonly name: string; readonly type: Type; readonly borrowed?: boolean }
 
 // `environment` lists the variables a closure's environment binds, in order; `evidence` names the evidence record the
 // Function is called with (lipir.typ evidence 항목). A function lifted out of another takes its maker's type parameters.
