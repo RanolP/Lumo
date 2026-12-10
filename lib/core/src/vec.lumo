@@ -12,7 +12,7 @@ cap FromElements[T] {
 }
 
 impl[T] Vec[T] {
-  fn new(): Self = Vec { region: Memory.empty(), start: 0, len: 0, holds: Holds },
+  fn new(): Self = { let holds: Holds[T] = Holds; Vec { region: Layout.empty(holds), start: 0, len: 0, holds: holds } },
   // An empty Vec with room for n elements before push moves them.
   fn with_capacity(n: usize): Self = { let holds: Holds[T] = Holds; Vec { region: Layout.region(n, holds), start: 0, len: 0, holds: holds } },
   fn len(self: Self): usize = self.len,

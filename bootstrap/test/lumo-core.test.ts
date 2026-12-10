@@ -52,14 +52,11 @@ await test("core's Alloc is an Owner that allocates, and concat requires it with
   assert.equal(await run("import core\nfn main(): String = core.concat(\"a\", \"b\")\n"), "ab");
 });
 
-await test("core's Memory makes Regions, which only core names, and returns each mut parameter after its result", () => {
-  const first = "fn first(): u8 = { let r = Memory.region(1); let start: usize = 0; Memory.claim(mut r, mut start, 0, 1); Memory.store(mut r, 0, 7); Memory.load(r, 0) }\n";
+await test("core's Layout makes Regions, which only core names, and returns each mut parameter after its result", () => {
+  const first = "fn first(): u8 = { let r = Layout.region(1, byte_layout()); let start: usize = 0; Layout.claim(mut r, mut start, 0, 1, byte_layout()); Layout.store(mut r, 0, 7u8); Layout.load(r, 0) }\n";
   const printed = print(toLtir("import core\nfn main(): u8 = core.first()\n", "lumo", { moduleName: "demo", core: `${core}${first}` }));
-  const operations = ["`empty`: fn () -> return Region", "`region`: fn {Alloc, Owner, AllocError} (usize) -> return Region", "`load`: fn (Region, usize) -> return u8",
-    "`claim`: fn {Alloc, Owner, AllocError} (Region, usize, usize, usize) -> return ((), Region, usize)", "`store`: fn (Region, usize, u8) -> return ((), Region)",
-    "`copy`: fn (Region, usize, Region, usize, usize) -> return ((), Region)"];
-  assert.ok(printed.includes(`cap Memory { ${operations.join(", ")} }\n`));
-  assert.match(printed, /^fn! main \{Memory, Alloc, Owner, AllocError\} /mu);
+  assert.match(printed, /^cap Layout\[T\] \{ .*`claim`: fn \{Alloc, Owner, AllocError\} \(Region, usize, usize, usize, _L4core5Holds\[T\]\) -> return \(\(\), Region, usize\).*`store`: fn \(Region, usize, T\) -> return \(\(\), Region\)/mu);
+  assert.match(printed, /^fn! main \{Layout\[u8\], Alloc, Owner, AllocError\} /mu);
   assert.throws(() => lower("fn f(r: Region): i32 = 1\nfn main(): i32 = 1\n"), /unknown type Region/u);
 });
 

@@ -6,9 +6,8 @@ import { capabilityKey } from "#src/types/normalize.ts";
 import { conversionRuntime } from "#runtime/convert.ts";
 import { integerRuntime } from "#runtime/io.ts";
 import { layoutRuntime } from "#runtime/layout.ts";
-import { memoryRuntime } from "#runtime/memory.ts";
 
-// The runtime an emitted JavaScript module's main runs on: the integer, text and memory caps the host provides.
+// The runtime an emitted JavaScript module's main runs on: the integer, text and layout caps the host provides.
 
 // The items of the union an operation of a cap returns, such as Compare.compare's Ordering.
 const resultItems = (program: TypedProgram, capability: string, tag: string): readonly Type[] => {
@@ -76,7 +75,7 @@ export const integerEntry = (program: TypedProgram, emitted: string, { entry, po
   const texts = main?.effects.flatMap((effect) => stringKey(effect, "Text")) ?? [];
   const [casts, decimals] = conversions(main?.effects ?? [], pointerWidth);
   const layouts = layoutKeys(program, main?.effects ?? []);
-  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", "Memory", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
+  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
   if (main === undefined || !main.effects.some((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)))) { return ""; }
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))}); const Memory = (${memoryRuntime.toString()})(); const layouts = Object.fromEntries(${JSON.stringify(layouts)}.map(([key, bytes]) => [key, (${layoutRuntime.toString()})(bytes)])); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, Memory, ...layouts }), ${[...main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions, ...layouts }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()"), "...args"].join(", ")}); };`;
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))}); const layouts = Object.fromEntries(${JSON.stringify(layouts)}.map(([key, bytes]) => [key, (${layoutRuntime.toString()})(bytes)])); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, ...layouts }), ${[...main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions, ...layouts }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()"), "...args"].join(", ")}); };`;
 };

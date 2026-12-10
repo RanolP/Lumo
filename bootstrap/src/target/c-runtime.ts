@@ -8,7 +8,6 @@ import { capabilityKey } from "#src/types/normalize.ts";
 import { expand } from "#src/lipir/types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
 import { layoutCapabilities } from "#src/target/c-layout.ts";
-import { memoryCapabilities } from "#src/target/c-memory.ts";
 import { textCapabilities } from "#src/target/c-text.ts";
 
 const loopBody = (program: Readonly<CProgram>, type: CType): string => {
@@ -84,7 +83,7 @@ const ioCapability = (program: Readonly<CProgram>, name: string): string => {
 
 // The caps the runtime hands main, by evidence key or cap name; `required` names the caps main requires.
 const runtimeCapabilities = (program: Readonly<CProgram>, required: Readonly<ReadonlySet<string>>): Readonly<ReadonlyMap<string, string>> => {
-  const values = new Map([...integerCapabilities(program), ...textCapabilities(program), ...memoryCapabilities(program)]);
+  const values = new Map([...integerCapabilities(program), ...textCapabilities(program)]);
   for (const name of ["Console", "Loop", fsCapability].filter((each) => hasCap(program, each))) {values.set(name, ioCapability(program, name));}
   return new Map([...values, ...externCapabilities(program, required)]);
 };

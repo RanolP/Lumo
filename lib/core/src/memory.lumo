@@ -1,40 +1,31 @@
-// The Region operations the platform implements. A Region is a cell that owns one Block from its allocator and goes back
-// to that allocator's Owner when its last reference goes. It never rewrites a byte it has written: it remembers the end
-// written so far, its claimed end, and only the bytes after it can be newly written. Until a Region can capture its
-// Alloc, Regions are made only from the allocator the runtime gives the entry.
-#[builtins.implicit]
-cap Memory {
-  // A static Region of capacity 0, which allocates nothing.
-  fn empty(): Region,
-  // A fresh Region with nothing claimed and room for at least capacity bytes.
-  fn region{Alloc, AllocError}(capacity: usize): Region,
-  // The byte at index at, which must be below the claimed end.
-  fn load(r: Region, at: usize): u8,
-  // Lets the caller alone write the extra bytes after [start, start + len). When start + len is the claimed end and the
-  // capacity has room, it moves the claimed end in place; otherwise it copies [start, start + len) into a new Region at
-  // least twice the size it needs and sets start to 0.
-  fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize),
-  // Writes value at index at, a byte the caller got from claim.
-  fn store(mut r: Region, at: usize, value: u8),
-  // Writes the n bytes of from at from_at to the bytes at at, which the caller got from claim.
-  fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize),
-}
-
 // Marks a value that holds T without a field of type T, as Rust's PhantomData: a Vec's elements live in its Region's
 // bytes, which the checker does not read, so Vec[T] holds a Holds[T] and holds what a T would. A Holds[T] value also
 // names the T of a Layout operation whose parameters do not mention it.
 struct Holds[T]
 
-// How the values of T lie in a Region's bytes, which the platform gives for each T, as Rust's Layout: counts and indices
-// are in slots of T, not bytes. A Region made through Layout[T] holds only values of T and drops them when it is freed;
-// the empty Region holds none and may become one. claim and store are Memory's, in slots. replace writes the at-th slot
-// of [start, start + len) in place when the caller holds the Region alone, and otherwise first copies that slice to the
-// front of a new Region and sets start to 0. Indices out of range trap.
+// How the values of T lie in a Region, which the platform gives for each T, as Rust's Layout: counts and indices are in
+// slots of T, not bytes. A Region is a cell that owns one Block from its allocator and goes back to that allocator's
+// Owner when its last reference goes; one made through Layout[T] holds only values of T and drops them then. It never
+// rewrites a slot it has written except through replace: it remembers the end written so far, its claimed end, and only
+// the slots after it can be newly written. Until a Region can capture its Alloc, Regions are made only from the
+// allocator the runtime gives the entry. Indices out of range trap.
 #[builtins.implicit]
 cap Layout[T] {
+  // A static Region of capacity 0, which allocates nothing and holds no T until claim moves it.
+  fn empty(of: Holds[T]): Region,
+  // A fresh Region with nothing claimed and room for at least count slots.
   fn region{Alloc, AllocError}(count: usize, of: Holds[T]): Region,
+  // The value at slot at, which must be below the claimed end.
   fn load(r: Region, at: usize): T,
+  // Lets the caller alone write the extra slots after [start, start + len). When start + len is the claimed end and the
+  // capacity has room, it moves the claimed end in place; otherwise it copies [start, start + len) into a new Region at
+  // least twice the size it needs and sets start to 0.
   fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize, of: Holds[T]),
+  // Writes value at slot at, which the caller got from claim.
   fn store(mut r: Region, at: usize, value: T),
+  // Writes the n values of from at from_at to the slots at at, which the caller got from claim.
+  fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize, of: Holds[T]),
+  // Writes value at the at-th slot of [start, start + len): in place when the caller holds the Region alone, and
+  // otherwise after copying that slice to the front of a new Region and setting start to 0.
   fn replace{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, at: usize, value: T),
 }

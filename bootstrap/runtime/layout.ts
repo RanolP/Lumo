@@ -1,5 +1,5 @@
 // A Region of Layout[T] on the JavaScript target: a Uint8Array when T is u8, else an array with one value per slot, and
-// Its claimed end, which claim moves in place. Memory's empty Region is a Uint8Array of length 0, which claim leaves.
+// Its claimed end, which claim moves in place. The empty Region has no slots, so claim always moves it.
 interface Slots {
   readonly length: number;
   readonly [index: number]: unknown;
@@ -9,10 +9,12 @@ interface Region { readonly bytes: Slots; readonly claimed: number }
 type Size = number | bigint;
 type Capabilities = () => { readonly AllocError: { readonly out_of_memory: (capabilities: unknown, size: Size) => never } };
 interface LayoutHandler {
+  readonly empty: () => Region;
   readonly region: (capabilities: Capabilities, count: Size, of: unknown) => Region;
   readonly load: (...args: readonly [unknown, Region, Size]) => unknown;
   readonly claim: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size];
   readonly store: (...args: readonly [unknown, Region, Size, unknown]) => [[], Region];
+  readonly copy: (...args: readonly [unknown, Region, Size, Region, Size, Size, unknown]) => [[], Region];
   readonly replace: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size];
 }
 
@@ -34,7 +36,9 @@ const layoutRuntime = (bytes: boolean): LayoutHandler => {
     return Object.assign(made, { claimed: length });
   };
   const zero = (start: Size): Size => typeof start === "bigint" ? front : 0;
+  const empty: Region = { bytes: bytes ? new Uint8Array(0) : [], claimed: 0 };
   return {
+    empty: (): Region => empty,
     region: (capabilities: Capabilities, count: Size): Region => fresh(capabilities, Number(count)),
     load: (_capabilities: unknown, region: Region, at: Size): unknown => { within(Number(at) < region.claimed); return region.bytes[Number(at)]; },
     // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
@@ -47,6 +51,12 @@ const layoutRuntime = (bytes: boolean): LayoutHandler => {
       return [[], Object.assign(made, { claimed: length + more }), zero(start)];
     },
     store: (...[, region, at, value]: readonly [unknown, Region, Size, unknown]): [[], Region] => { within(Number(at) < region.claimed); Object.assign(region.bytes, { [Number(at)]: value }); return [[], region]; },
+    copy: (...[, region, at, from, fromAt, count]: readonly [unknown, Region, Size, Region, Size, Size, unknown]): [[], Region] => {
+      const [to, source, length] = [Number(at), Number(fromAt), Number(count)];
+      within(to + length <= region.claimed && source + length <= from.claimed);
+      for (let index = 0; index < length; index += 1) { Object.assign(region.bytes, { [to + index]: from.bytes[source + index] }); }
+      return [[], region];
+    },
     replace: (...[capabilities, region, start, len, at, value]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
       const [from, length, index] = [Number(start), Number(len), Number(at)];
       within(from + length <= region.claimed && index < length);

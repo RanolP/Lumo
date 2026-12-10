@@ -9,7 +9,8 @@ import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
 
-// Memory is an implicit cap, performed only in core, so each check is a function appended to core that main calls.
+// Layout is an implicit cap, performed only in core, so each check is a function appended to core that main calls. They
+// Lay out bytes, as Bytes does: a Region does not carry its T, so stores write u8 literals and loads go through load8.
 const executeFile = promisify(execFile);
 const core = await readCore();
 const output = `${import.meta.dirname}/../out`;
@@ -28,10 +29,11 @@ const zigAvailable = async (): Promise<boolean> => {
 const skipC = await zigAvailable() ? false : "zig is unavailable through mise; skipping the C Region tests";
 
 // A program whose main prints ok when the core function `check`, which returns Bool, returns true, and bad otherwise.
+const load8 = "fn load8(r: Region, at: usize): u8 = Layout.load(r, at)\n";
 const program = (check: string, extra: string): ReturnType<typeof toLtir> => toLtir(`import core
 cap Console { fn print(s: String) }
 fn main{Console}() = match core.${check}() { Bool.true => Console.print("ok"), Bool.false => Console.print("bad") }
-`, "lumo", { moduleName: "demo", core: `${core}${extra}` });
+`, "lumo", { moduleName: "demo", core: `${core}${load8}${extra}` });
 
 const runJavaScript = async (check: string, extra: string): Promise<string> => {
   const code = emit(program(check, extra));
@@ -63,19 +65,19 @@ const runC = async (check: string, extra: string): Promise<Ran> => {
 // A Region of 3 bytes holds 1, 2, 3; claiming 3 more needs more than its capacity, so the bytes move to a new Region,
 // After which copy writes the old Region's bytes again behind them.
 const written = `fn written(): Bool = {
-  let r = Memory.region(3);
+  let r = Layout.region(3, byte_layout());
   let start: usize = 0;
-  Memory.claim(mut r, mut start, 0, 3);
-  Memory.store(mut r, 0, 1);
-  Memory.store(mut r, 1, 2);
-  Memory.store(mut r, 2, 3);
+  Layout.claim(mut r, mut start, 0, 3, byte_layout());
+  Layout.store(mut r, 0, 1u8);
+  Layout.store(mut r, 1, 2u8);
+  Layout.store(mut r, 2, 3u8);
   let from = r;
-  Memory.claim(mut r, mut start, 3, 3);
-  Memory.copy(mut r, 3, from, 0, 3);
-  and(and(Memory.load(r, 0) == 1, Memory.load(r, 4) == 2), and(Memory.load(r, 5) == 3, start == 0))
+  Layout.claim(mut r, mut start, 3, 3, byte_layout());
+  Layout.copy(mut r, 3, from, 0, 3, byte_layout());
+  and(and(load8(r, 0) == 1, load8(r, 4) == 2), and(load8(r, 5) == 3, start == 0))
 }
 `;
-await test("Memory builds a Region, claims, stores and copies bytes, and loads them back on both targets", { skip: skipC }, async () => {
+await test("Layout[u8] builds a Region, claims, stores and copies bytes, and loads them back on both targets", { skip: skipC }, async () => {
   assert.equal(await runJavaScript("written", written), "ok");
   // Two Regions: the first, and the one its bytes moved to.
   assert.deepEqual(await runC("written", written), { stdout: "ok\n", stderr: "lumo: 0 live objects\nlumo: 2 allocations\n", failed: false });
@@ -84,18 +86,18 @@ await test("Memory builds a Region, claims, stores and copies bytes, and loads t
 // Other ends where r's two bytes do, so it claims the Region's end in place; r's claim then no longer ends at the
 // Claimed end and copies its two bytes, so neither slice sees the byte the other wrote at index 2.
 const shared = `fn shared(): Bool = {
-  let r = Memory.region(8);
+  let r = Layout.region(8, byte_layout());
   let start: usize = 0;
-  Memory.claim(mut r, mut start, 0, 2);
-  Memory.store(mut r, 0, 10);
-  Memory.store(mut r, 1, 11);
+  Layout.claim(mut r, mut start, 0, 2, byte_layout());
+  Layout.store(mut r, 0, 10u8);
+  Layout.store(mut r, 1, 11u8);
   let other = r;
   let other_start: usize = 0;
-  Memory.claim(mut other, mut other_start, 2, 1);
-  Memory.store(mut other, 2, 12);
-  Memory.claim(mut r, mut start, 2, 1);
-  Memory.store(mut r, 2, 20);
-  and(and(Memory.load(other, 2) == 12, Memory.load(r, 2) == 20), and(Memory.load(r, 1) == 11, Memory.load(other, 1) == 11))
+  Layout.claim(mut other, mut other_start, 2, 1, byte_layout());
+  Layout.store(mut other, 2, 12u8);
+  Layout.claim(mut r, mut start, 2, 1, byte_layout());
+  Layout.store(mut r, 2, 20u8);
+  and(and(load8(other, 2) == 12, load8(r, 2) == 20), and(load8(r, 1) == 11, load8(other, 1) == 11))
 }
 `;
 await test("claiming a Region whose claimed end another slice holds copies, leaving that slice's bytes intact, on both targets", { skip: skipC }, async () => {
@@ -105,14 +107,14 @@ await test("claiming a Region whose claimed end another slice holds copies, leav
 
 // Claiming at the claimed end of a Region with room left grows it in place; the static empty Region allocates nothing.
 const grown = `fn grown(): Bool = {
-  let r = Memory.region(4);
+  let r = Layout.region(4, byte_layout());
   let start: usize = 0;
-  Memory.claim(mut r, mut start, 0, 2);
-  Memory.store(mut r, 1, 5);
-  Memory.claim(mut r, mut start, 2, 2);
-  Memory.store(mut r, 3, 7);
-  Memory.copy(mut r, 2, Memory.empty(), 0, 0);
-  and(Memory.load(r, 1) == 5, Memory.load(r, 3) == 7)
+  Layout.claim(mut r, mut start, 0, 2, byte_layout());
+  Layout.store(mut r, 1, 5u8);
+  Layout.claim(mut r, mut start, 2, 2, byte_layout());
+  Layout.store(mut r, 3, 7u8);
+  Layout.copy(mut r, 2, Layout.empty(byte_layout()), 0, 0, byte_layout());
+  and(load8(r, 1) == 5, load8(r, 3) == 7)
 }
 `;
 await test("claiming at a Region's claimed end grows it in place without a new Region on both targets", { skip: skipC }, async () => {
@@ -121,7 +123,7 @@ await test("claiming at a Region's claimed end grows it in place without a new R
 });
 
 // Core checks bounds before it loads, so a load past the claimed end is a broken precondition: JS throws, C traps.
-const outside = "fn outside(): Bool = { let r = Memory.region(4); Memory.load(r, 0) == 0 }\n";
+const outside = "fn outside(): Bool = { let r = Layout.region(4, byte_layout()); load8(r, 0) == 0 }\n";
 await test("loading past a Region's claimed end throws on JS and traps on C", { skip: skipC }, async () => {
   await assert.rejects(runJavaScript("outside", outside), /lumo: region index out of range/u);
   const { stderr, failed } = await runC("outside", outside);

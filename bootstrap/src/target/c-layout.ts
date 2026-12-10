@@ -10,13 +10,15 @@ import { ownerFree } from "#src/target/c-text.ts";
 // The Region records so that disposing it drops the values before its claimed end. One C body serves every T: each
 // Instance is a static closure whose environment holds T's witness, and T's values move by address.
 
-// The helpers every instance shares: a slot's address, the dispose that drops a Region's values, and the maker of a
-// Region of `count` slots, which performs AllocError.out_of_memory and returns NULL when its clause aborts.
+// The helpers every instance shares: a slot's address, the dispose that drops a Region's values, the static empty Region,
+// Which no reference count reaches, and the maker of a Region of `count` slots, which performs AllocError.out_of_memory
+// And returns NULL when its clause aborts.
 const shared = (program: Readonly<CProgram>): string => {
   const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
   const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "count" })}; return NULL;`;
   define(program, `static size_t lumo_layout_stride(const LumoWitness *w) { return lumo_align(w->size, w->alignment); }
 static unsigned char *lumo_layout_slot(LumoRegion *region, const LumoWitness *w, size_t at) { return (unsigned char *)(region + 1) + at * lumo_layout_stride(w); }
+static LumoRegion lumo_layout_empty = {{0}, 0, 0, NULL};
 static void lumo_layout_within(bool in_range) { if (!in_range) { lumo_trap_reason = "region index out of range"; lumo_trap(); } }
 static void lumo_layout_dispose(LumoHeader *header) {
   LumoRegion *region = (LumoRegion *)header;
@@ -54,6 +56,7 @@ const allocating = (shape: CSignature): string => ["Alloc", "Owner", "AllocError
 const unique = "(region->header.references & ~LUMO_FLAGS) == LUMO_REFERENCE_ONE";
 
 const bodies = (make: string): Readonly<Record<string, Body>> => ({
+  empty: () => "return &lumo_layout_empty;",
   region: (shape) => `${witness} return ${make}(${allocating(shape)}, w, arg_0);`,
   load: () => `${witness} LumoRegion *region = arg_0;
   lumo_layout_within(arg_1 < region->claimed);
@@ -74,6 +77,13 @@ const bodies = (make: string): Readonly<Record<string, Body>> => ({
   store: (shape) => `${witness} LumoRegion *region = arg_0;
   lumo_layout_within(arg_1 < region->claimed);
   memcpy(lumo_layout_slot(region, w, arg_1), arg_2, w->size);
+  ${shape.result.native} result = {0}; result.field_1 = region; return result;`,
+  // Duplicates the n values of from at from_at into slots claim gave, which hold none yet.
+  copy: (shape) => `${witness} LumoRegion *region = arg_0, *from = arg_2; size_t at = arg_1, from_at = arg_3, count = arg_4;
+  lumo_layout_within(at <= region->claimed && count <= region->claimed - at);
+  lumo_layout_within(from_at <= from->claimed && count <= from->claimed - from_at);
+  for (size_t index = 0; index < count; index += 1) { w->dup(w, lumo_layout_slot(region, w, at + index), lumo_layout_slot(from, w, from_at + index)); }
+  lumo_release(from);
   ${shape.result.native} result = {0}; result.field_1 = region; return result;`,
   // In place when the caller holds the Region alone; otherwise the slice moves to a new Region of its own length first.
   replace: (shape) => `${witness} LumoRegion *region = arg_0; size_t start = arg_1, length = arg_2, at = arg_3;

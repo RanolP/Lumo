@@ -45,8 +45,8 @@ const operationType = (expression: Of<"perform">, performed: Performed, scene: {
   return operation;
 };
 
-// A perform aborts through its operation when that is fn!, and through the caps the operation requires, as Memory's
-// Region requires AllocError, when one of them has an fn! operation.
+// A perform aborts through its operation when that is fn!, and through the caps the operation requires, as
+// Layout.region requires AllocError, when one of them has an fn! operation.
 const requireAbortPaths = (expression: Of<"perform">, performed: { readonly name: string; readonly operation: FunctionType; readonly types: readonly Type[] }, { context, environment }: { readonly context: CheckContext; readonly environment: Environment }): void => {
   const { operation } = performed;
   requireNonAbortingArguments({ target: expression.capability, operation: performed.name, aborts: operation.aborts, types: performed.types, loc: expression.loc }, context, environment);

@@ -1,19 +1,23 @@
-// A sequence of bytes: a String without the Unicode condition. A Bytes is the bytes [start, start + len) of a Region,
-// so slicing shares the Region and allocates nothing. Whether a Bytes may change shows in `mut`, not in its type.
+// A sequence of bytes: a String without the Unicode condition. A Bytes is the bytes [start, start + len) of a Region
+// laid out by Layout[u8], so slicing shares the Region and allocates nothing. Whether a Bytes may change shows in `mut`,
+// not in its type.
 // Appending writes after len only when start + len is the Region's claimed end; otherwise claim copies the bytes into a
 // new Region first, so another Bytes over the same Region never sees the write.
 struct Bytes { priv region: Region, priv start: usize, priv len: usize }
 
+// The Layout[u8] a Bytes' Region is laid out by: one byte per slot.
+fn byte_layout(): Holds[u8] = Holds
+
 impl Bytes {
   // No bytes, in the static empty Region: allocates nothing.
-  fn empty(): Self = Bytes { region: Memory.empty(), start: 0, len: 0 },
+  fn empty(): Self = Bytes { region: Layout.empty(byte_layout()), start: 0, len: 0 },
   // No bytes, in a Region with room for at least n.
-  fn with_capacity(n: usize): Self = Bytes { region: Memory.region(n), start: 0, len: 0 },
+  fn with_capacity(n: usize): Self = Bytes { region: Layout.region(n, byte_layout()), start: 0, len: 0 },
   // How many bytes it holds.
   fn len(self: Self): usize = self.len,
   // The byte at index at, or none past the end.
   fn get(self: Self, at: usize): Option[u8] = match at < self.len {
-    Bool.true => Option.some(Memory.load(self.region, self.start + at)),
+    Bool.true => Option.some(Layout.load(self.region, self.start + at)),
     Bool.false => Option.none,
   },
   // The bytes [from, to), sharing the Region; traps when from > to or to > len.
@@ -33,14 +37,14 @@ impl Bytes {
   },
   // Appends b.
   fn push(mut self: Self, b: u8) = {
-    Memory.claim(mut self.region, mut self.start, self.len, 1);
-    Memory.store(mut self.region, self.start + self.len, b);
+    Layout.claim(mut self.region, mut self.start, self.len, 1, byte_layout());
+    Layout.store(mut self.region, self.start + self.len, b);
     self.len = self.len + 1;
   },
   // Appends the bytes of other.
   fn append(mut self: Self, other: Bytes) = {
-    Memory.claim(mut self.region, mut self.start, self.len, other.len);
-    Memory.copy(mut self.region, self.start + self.len, other.region, other.start, other.len);
+    Layout.claim(mut self.region, mut self.start, self.len, other.len, byte_layout());
+    Layout.copy(mut self.region, self.start + self.len, other.region, other.start, other.len, byte_layout());
     self.len = self.len + other.len;
   },
 }
