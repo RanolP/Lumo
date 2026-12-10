@@ -64,7 +64,9 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
   - 직접 호출: 서로 꼬리 호출하는 함수들(호출 그래프의 강한 연결 요소)을 함수 하나로 합치고, 어느 함수를 실행할지를 변수로 두어 루프 안에서 `switch`한다. 자기 꼬리 호출은 그 특수한 경우다.
   - 함수 값 호출(`call_ref`): trampoline으로 한다. 꼬리 자리에서 부르는 대신 다음에 부를 함수 값과 인자를 돌려주고, 바깥의 루프가 그것을 이어 부른다.
 
-  미정: trampoline이 모든 `call_ref`에 드는 비용을 줄이는 방법(꼬리 자리에서 함수 값을 부르는 함수만 trampoline을 거치게 하기).
+  trampoline의 비용은 쓰는 곳만 낸다. 프로그램에 꼬리 자리의 `call_ref`가 없으면 trampoline은 없다. 있으면 모든 `call_ref`를 루프로 감싸고, 직접 호출은 trampoline 값을 돌려줄 수 있는 함수(꼬리 자리에서 `call_ref`를 하거나, 그런 함수를 꼬리 호출하는 함수)를 부를 때만 감싼다. 내보낸 함수가 trampoline 값을 돌려줄 수 있으면 감싼 함수를 내보낸다.
+
+  `catch` 본문 안에는 꼬리 호출이 없다. abort를 잡으려면 그 프레임이 남아 있어야 하기 때문이다. 투영은 거기서 `return f(…)`를 쓰고, 검사기는 `catch` 본문 안의 `tailcall`을 거부한다.
 
 == 투영 (LTIR → LIPIR)
 
