@@ -1,5 +1,6 @@
 #include "lumo.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -222,6 +223,53 @@ void lumo_block_free(LumoBlock block, size_t align) { (void)align; free(block.ad
 static LumoUnit print_text(LumoString *value) { fwrite(value->bytes, 1, value->length, stdout); putchar('\n'); lumo_release(value); return (LumoUnit){0}; }
 static LumoLoopStep next_step(int64_t value) { return (LumoLoopStep){value == 1, value - 1}; }
 const LumoIo *lumo_io(void) { static const LumoIo io = {{0}, print_text, next_step}; return &io; }
+/* std.fs's Fs over stdio, whose FILE buffers make a byte at a time cheap. A handle is an index into the table plus 1;
+   a closed slot is NULL. EBADF answers a handle Fs never gave or already closed. */
+static FILE **fs_files;
+static int32_t fs_count;
+int32_t lumo_fs_open(LumoString *path, bool create) {
+  char *name = malloc(path->length + 1);
+  if (name == NULL) { lumo_release(path); return -ENOMEM; }
+  memcpy(name, path->bytes, path->length); name[path->length] = '\0';
+  lumo_release(path);
+  errno = 0;
+  FILE *file = fopen(name, create ? "wb" : "rb");
+  free(name);
+  if (file == NULL) { return errno == 0 ? -EIO : -errno; }
+  int32_t slot = 0;
+  while (slot < fs_count && fs_files[slot] != NULL) { slot++; }
+  if (slot == fs_count) {
+    FILE **grown = realloc(fs_files, sizeof *grown * (size_t)(fs_count + 1));
+    if (grown == NULL) { fclose(file); return -ENOMEM; }
+    fs_files = grown; fs_count++;
+  }
+  fs_files[slot] = file;
+  return slot + 1;
+}
+static FILE *fs_file(int32_t handle) { return handle >= 1 && handle <= fs_count ? fs_files[handle - 1] : NULL; }
+int32_t lumo_fs_read(int32_t handle, uint8_t *byte) {
+  FILE *file = fs_file(handle);
+  if (file == NULL) { return EBADF; }
+  int got = fgetc(file);
+  if (got != EOF) { *byte = (uint8_t)got; return 0; }
+  return ferror(file) ? (errno == 0 ? EIO : errno) : -1;
+}
+int32_t lumo_fs_write(int32_t handle, uint8_t byte) {
+  FILE *file = fs_file(handle);
+  if (file == NULL) { return EBADF; }
+  return fputc(byte, file) == EOF ? (errno == 0 ? EIO : errno) : 0;
+}
+int32_t lumo_fs_flush(int32_t handle) {
+  FILE *file = fs_file(handle);
+  if (file == NULL) { return EBADF; }
+  return fflush(file) == 0 ? 0 : (errno == 0 ? EIO : errno);
+}
+int32_t lumo_fs_close(int32_t handle) {
+  FILE *file = fs_file(handle);
+  if (file == NULL) { return EBADF; }
+  fs_files[handle - 1] = NULL;
+  return fclose(file) == 0 ? 0 : (errno == 0 ? EIO : errno);
+}
 const char *lumo_trap_reason = "trap";
 _Noreturn void lumo_trap(void) { fprintf(stderr, "lumo: %s\n", lumo_trap_reason); exit(1); }
 int lumo_runtime_finish(void) {

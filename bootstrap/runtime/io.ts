@@ -1,3 +1,6 @@
+import type { FsHandler } from "#runtime/fs.ts";
+import { fsRuntime } from "#runtime/fs.ts";
+
 type Arithmetic = (capabilities: () => { readonly Trap: TrapHandler }, left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = { readonly trapping_add: Arithmetic } | { readonly trapping_sub: Arithmetic };
 interface TrapHandler { readonly trap: (reason?: unknown) => never }
@@ -10,6 +13,9 @@ interface AllocErrorHandler { readonly out_of_memory: () => never }
 interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => string | undefined }
 type Comparable = string | number | bigint;
 
+// One file table for the process, as the OS keeps one, however often a program asks for its capabilities.
+const files = fsRuntime();
+
 export interface RuntimeIo {
   Console: {
     print: (capabilities: () => RuntimeIo, value: string) => [];
@@ -17,7 +23,10 @@ export interface RuntimeIo {
   Loop: {
     next: (capabilities: () => RuntimeIo, value: string) => ["done"] | ["again", string];
   };
+  // Std.fs's Fs, by its LTIR name.
+  _L3std2fs2Fs: FsHandler;
 }
+
 
 export const io = (): RuntimeIo => ({
   Console: {
@@ -32,6 +41,7 @@ export const io = (): RuntimeIo => ({
       return next === 0 ? ["done"] : ["again", String(next)];
     },
   },
+  _L3std2fs2Fs: files,
 });
 
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.

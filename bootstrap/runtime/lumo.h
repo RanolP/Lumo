@@ -134,6 +134,13 @@ bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block);
 bool lumo_block_remap(LumoBlock *block, size_t align, size_t size);
 void lumo_block_free(LumoBlock block, size_t align);
 const LumoIo *lumo_io(void);
+/* std.fs's Fs. open gives a handle or the negated error code; read gives 0 with the byte, -1 at the end, or the error
+   code; write, flush and close give 0 or the error code. open takes the path's reference. */
+int32_t lumo_fs_open(LumoString *path, bool create);
+int32_t lumo_fs_read(int32_t handle, uint8_t *byte);
+int32_t lumo_fs_write(int32_t handle, uint8_t byte);
+int32_t lumo_fs_flush(int32_t handle);
+int32_t lumo_fs_close(int32_t handle);
 int lumo_runtime_finish(void);
 /* Why the next trap happens; runtime code that traps for a reason sets it first, and a trap a program performs says "trap". */
 extern const char *lumo_trap_reason;

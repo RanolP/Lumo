@@ -15,9 +15,12 @@ export const TypeParser = class {
     }) : [];
   }
 
+  // `{Clock, util.Log}`: the caps a fn or an impl requires, after its type parameters.
+  public effects(): readonly Type[] { return this.cursor.eat("{") ? this.cursor.list("}", () => this.type()) : []; }
+
   public signature(loc: Loc, mode: "type" | "declaration"): Signature {
     const typeParameters = this.typeParameters();
-    const effects = this.cursor.eat("{") ? this.cursor.list("}", () => this.type()) : [];
+    const effects = this.effects();
     this.cursor.expect("(");
     const parameters = this.cursor.list(")", () => this.parameter(mode));
     const result: Type = this.cursor.eat(mode === "type" ? "->" : ":") ? this.type() : { kind: "unitType", loc };

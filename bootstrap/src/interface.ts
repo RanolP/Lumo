@@ -22,7 +22,9 @@ const ltirInterface = (program: Program): readonly InterfaceEntry[] => program.d
   .toSorted((left, right) => left.section.localeCompare(right.section) || left.name.localeCompare(right.name));
 
 // The runtime implements these caps on every target; the build supplies any other cap main requires.
-const runtimeProvided: ReadonlySet<string> = new Set(["Add", "Sub", "Compare", "Trap", "Owner", "Alloc", "AllocError", "Text", "Memory", "Console", "Loop"]);
+// Std.fs's Fs goes by its LTIR name, as every cap of a module other than the program does.
+const fsCapability = "_L3std2fs2Fs";
+const runtimeProvided: ReadonlySet<string> = new Set(["Add", "Sub", "Compare", "Trap", "Owner", "Alloc", "AllocError", "Text", "Memory", "Console", "Loop", fsCapability]);
 
 // The caps main requires that code outside the program implements: main's effects, less the caps the runtime provides.
 const externCapabilities = (program: Program): readonly string[] => {
@@ -31,4 +33,4 @@ const externCapabilities = (program: Program): readonly string[] => {
   return [...new Set(effects.map((effect) => effect.capability))].filter((name) => !runtimeProvided.has(name)).toSorted();
 };
 
-export { type InterfaceEntry, externCapabilities, ltirInterface, runtimeProvided };
+export { type InterfaceEntry, externCapabilities, fsCapability, ltirInterface, runtimeProvided };

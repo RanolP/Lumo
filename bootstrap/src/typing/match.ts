@@ -3,11 +3,11 @@ import type { MatchCase, Pattern, Type } from "#src/syntax.ts";
 import { assignable, requireAssignable } from "#src/types/equivalence.ts";
 import { combineDemands, noDemand } from "#src/effects/demand.ts";
 import { element, fail } from "#src/diagnostic.ts";
+import { normalize, typeKey } from "#src/types/normalize.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypedMatchCase } from "#src/typing/typed.ts";
-import { normalize } from "#src/types/normalize.ts";
 
 // One alternative of the scrutinee's type, by its position among the alternatives.
 interface Variant {
@@ -89,12 +89,24 @@ const matchedVariants = (matchCase: MatchCase, scene: MatchScene): Matches => {
   return [first, ...matches.slice(1)];
 };
 
+// A name the pattern binds in several variants holds any of them, so its type is the union of its types there, in
+// Variant order: a catch-all `x` binds the whole scrutinee type.
+const caseBindings = (aliases: Aliases, matches: Matches): Readonly<ReadonlyMap<string, Type>> => new Map([...matches[0].bindings.keys()].map((name) => {
+  const types = matches.flatMap(({ bindings }) => {
+    const type = bindings.get(name);
+    if (type === undefined) {return [];}
+    return type.kind === "union" ? type.items : [type];
+  });
+  const items = types.filter((type, index) => types.findIndex((other) => typeKey(aliases, other) === typeKey(aliases, type)) === index);
+  return [name, items.length === 1 ? items[0] : { kind: "union", loc: matches[0].bindings.get(name)?.loc ?? items[0].loc, items }];
+}));
+
 // A case may match several variants; it binds the names of all of them and covers each.
 const elaborateCase = (state: MatchState, matchCase: MatchCase, scene: MatchScene): MatchState => {
   const { site, checker } = scene;
   const { aliases } = checker.environment;
   const matches = matchedVariants(matchCase, scene);
-  const values = new Map([...site.context.values, ...matches.flatMap(({ bindings }) => [...bindings])]);
+  const values = new Map([...site.context.values, ...caseBindings(aliases, matches)]);
   const body = checker.comput(matchCase.body, { context: { ...site.context, values }, hint: site.hint ?? state.result, tail: site.tail });
   const result = mergedResult(aliases, state.result, { type: body.term.type, loc: matchCase.body.loc, hint: site.hint });
   if (!checker.environment.lmir) {checkCaseLinearity(matchCase, matches[0].bindings, scene);}

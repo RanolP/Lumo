@@ -111,8 +111,8 @@ const visibleCaps = (environment: Scope): readonly CapabilityDefinition[] => {
 // The second layer: an operation `name` whose first parameter is Self, of a visible cap that has an instance for the receiver.
 const operations = (name: string, receiver: Type, lookup: Lookup): readonly Target[] => visibleCaps(lookup.environment).flatMap((capability): readonly Target[] => {
   const operation = capability.operations.find((candidate) => candidate.name === name);
-  const [self] = capability.typeParameters;
-  if (operation === undefined || capability.implicit || self.name !== "Self" || operation.signature.parameters.at(0) !== self) { return []; }
+  const self = capability.typeParameters.at(0);
+  if (operation === undefined || capability.implicit || self?.name !== "Self" || operation.signature.parameters.at(0) !== self) { return []; }
   return hasInstance(capability, receiver, lookup) ? [{ kind: "operation", capability, operation }] : [];
 });
 

@@ -24,7 +24,8 @@ interface Context {
   readonly zig: () => Promise<Zig>;
   readonly sandboxed: boolean;
   readonly runtime: { readonly source: string; readonly header: string };
-  // Core's modules, core.io among them, each with its files as display name and blob hash; every Lumo program links them.
+  // The modules of core, core.io among them, and of std, each with its files as display name and blob hash. Every Lumo
+  // Program links core, and the std modules it imports.
   readonly core: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[];
 }
 

@@ -80,11 +80,21 @@
         "test/c.test.ts",
         "test/c-alloc.test.ts",
         "test/memory.test.ts",
-        "test/bytes.test.ts"
+        "test/bytes.test.ts",
+        "test/std-fs.test.ts"
       ],
       "rules": {
         "node/no-process-env": "off",
         "typescript/strict-void-return": "off"
+      }
+    },
+    {
+      "files": [
+        "runtime/fs.ts"
+      ],
+      "rules": {
+        "import/no-nodejs-modules": "off",
+        "node/no-sync": "off"
       }
     }
   ]

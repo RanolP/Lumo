@@ -196,3 +196,20 @@ await test("the fn of an impl for an operation that is not fn! allocates only wh
   const trapping = `${make}impl i64: Make { fn make(self: i64): Bytes = { with AllocError = core.trap_on_oom(); let b = Bytes.with_capacity(4); b.push(1); b } }\n`;
   assert.equal(await run(`${trapping}fn main(): usize = Make.make(1i64).len()\n`), pushed);
 });
+
+// Disk.size, an operation without Self, is visible where measure calls t.size(); UFCS once crashed on such caps.
+await test("an impl's effects are its requirements, which the caller fills where lookup chooses the impl", async () => {
+  const source = `cap Disk { fn size(): i32 }
+struct File { id: i32 }
+cap Sized { fn size(self: Self): i32 }
+impl{Disk} File: Sized { fn size(self: File): i32 = Disk.size() + self.id }
+fn measure[T: Sized](t: T): i32 = t.size()
+impl forty() = Disk { fn size(): i32 = 40 }
+fn read{Disk}(): i32 = measure(File { id: 2 })
+fn main(): i32 = { with Disk = forty(); read() }
+`;
+  const expected = 42;
+  assert.equal(await run(source), expected);
+  assert.throws(() => toLtir(source.replace("fn read{Disk}()", "fn read()"), "lumo", { moduleName: "demo", core }), /requires unnamed effect \{Disk\}/u);
+  assert.throws(() => lower("cap Disk { fn size(): i32 }\nstruct File { id: i32 }\nimpl{Disk} File { fn id(self: Self): i32 = self.id }\n"), /only a cap impl requires caps/u);
+});

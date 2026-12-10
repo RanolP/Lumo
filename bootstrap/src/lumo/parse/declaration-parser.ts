@@ -1,4 +1,4 @@
-import type { Attribute, Declaration, MethodDeclaration, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
+import type { Attribute, Declaration, ImplDeclaration, MethodDeclaration, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Cursor } from "#src/lumo/parse/cursor.ts";
 import { ExpressionParser } from "#src/lumo/parse/expression-parser.ts";
 import { ImplParser } from "#src/lumo/parse/impl-parser.ts";
@@ -48,22 +48,23 @@ export const DeclarationParser = class {
   private impl(): Declaration {
     const { loc } = this.cursor.expect("impl");
     if (this.namedImplAhead()) { return this.namedImpl(loc); }
-    const typeParameters = this.types.typeParameters();
+    const { typeParameters, effects } = this.implParameters();
     const self = this.types.type();
-    return this.cursor.eat(":") ? this.capImpl({ typeParameters, self, loc }) : this.typeImpl({ typeParameters, self, loc }, false);
+    if (this.cursor.eat(":")) { return this.capImpl({ typeParameters, effects, self, loc }); }
+    if (effects.length > 0) { return this.cursor.fail("a type impl's fns write their own effects; only a cap impl requires caps"); }
+    return this.typeImpl({ typeParameters, self, loc }, false);
   }
   // `impl[T] Option[T]: PartialEq { … }`, after its `:`.
-  private capImpl(header: Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc">): Declaration {
+  private capImpl(header: Pick<ImplDeclaration, "typeParameters" | "effects" | "self" | "loc">): Declaration {
     const capability = this.types.type();
     if (this.cursor.at("abort")) { return this.cursor.fail("only a named impl may abort; an unnamed impl's with is not written in the code"); }
     const { methods, associated } = this.impls.implBody();
-    const { typeParameters, self, loc } = header;
-    return { kind: "implDeclaration", name: undefined, typeParameters, self, capability, abort: undefined, associated, methods, loc };
+    return { kind: "implDeclaration", name: undefined, ...header, capability, abort: undefined, associated, methods };
   }
   // `impl none_on_oom[T]() = AllocError abort Option[T] { … }`: after `=`, `Self: Cap`, or the cap alone when it has no Self.
   private namedImpl(loc: Loc): Declaration {
     const name = this.cursor.identifier().text;
-    const typeParameters = this.types.typeParameters();
+    const { typeParameters, effects } = this.implParameters();
     this.impls.emptyParameters();
     this.cursor.expect("=");
     const written = this.types.type();
@@ -71,19 +72,25 @@ export const DeclarationParser = class {
     const capability = self === undefined ? written : this.types.type();
     const abort = this.cursor.eat("abort") ? this.types.type() : undefined;
     const { methods, associated } = this.impls.implBody();
-    return { kind: "implDeclaration", name, typeParameters, self, capability, abort, associated, methods, loc };
+    return { kind: "implDeclaration", name, typeParameters, effects, self, capability, abort, associated, methods, loc };
   }
-  // An identifier, then type parameters in balanced `[…]`, then `(`.
+  // `[T: PartialEq]{fs.Fs}`: an impl's type parameters, then its effects, in a fn's order.
+  private implParameters(): Pick<ImplDeclaration, "typeParameters" | "effects"> {
+    const typeParameters = this.types.typeParameters();
+    return { typeParameters, effects: this.types.effects() };
+  }
+  // An identifier, then type parameters in balanced `[…]` and effects in balanced `{…}`, then `(`.
   private namedImplAhead(): boolean {
     if (this.cursor.peek()?.kind !== "identifier") { return false; }
-    const ahead = this.punctuation(1) === "[" ? this.pastBrackets(1) : 1;
-    return ahead !== undefined && this.punctuation(ahead) === "(";
+    const parameters = this.punctuation(1) === "[" ? this.pastBrackets(1, "[", "]") : 1;
+    const effects = parameters !== undefined && this.punctuation(parameters) === "{" ? this.pastBrackets(parameters, "{", "}") : parameters;
+    return effects !== undefined && this.punctuation(effects) === "(";
   }
-  // The offset just past the balanced `[…]` that opens at `start`, or undefined when the input ends first.
-  private pastBrackets(start: number): number | undefined {
+  // The offset just past the balanced brackets that open at `start`, or undefined when the input ends first.
+  private pastBrackets(start: number, open: string, close: string): number | undefined {
     for (let ahead = start, depth = 0; this.cursor.peek(ahead) !== undefined; ahead += 1) {
       const text = this.punctuation(ahead);
-      if (text === "[") { depth += 1; } else if (text === "]") { depth -= 1; if (depth === 0) { return ahead + 1; } }
+      if (text === open) { depth += 1; } else if (text === close) { depth -= 1; if (depth === 0) { return ahead + 1; } }
     }
     return undefined;
   }
@@ -96,6 +103,7 @@ export const DeclarationParser = class {
     const { loc } = this.cursor.expect("ext");
     this.cursor.expect("impl");
     const typeParameters = this.types.typeParameters();
+    if (this.cursor.at("{")) { return this.cursor.fail("a type impl's fns write their own effects; only a cap impl requires caps"); }
     const self = this.types.type();
     if (this.cursor.at(":")) { return this.cursor.fail("ext impl attaches functions to a type and names no cap"); }
     return this.typeImpl({ typeParameters, self, loc }, true);

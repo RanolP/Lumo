@@ -115,10 +115,11 @@ const implInstance = (source: Readonly<ImplSource>, scope: Scope, environment: S
 
 // A bound that leaves an associated type unwritten adds a hidden type parameter to the impl, which resolution infers.
 // Each bound brings its supers, as a function's do.
-const implBounds = (source: Readonly<Pick<ImplSource, "typeParameters" | "loc">>, scope: Scope, environment: Scope): Pick<MethodScope, "typeParameters" | "requirements"> => {
+const implBounds = (source: Readonly<Pick<ImplSource, "typeParameters" | "loc"> & { readonly effects?: ImplSource["effects"] }>, scope: Scope, environment: Scope): Pick<MethodScope, "typeParameters" | "requirements"> => {
   const declared = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
   const { fill, hidden } = hiddenParameters(source.loc);
-  const requirements = withSupers(source.typeParameters.flatMap((parameter, position) => parameter.bounds.map((bound) => scope.resolveEffect(bound, environment, { self: declared[position], fill }))));
+  const bounds = source.typeParameters.flatMap((parameter, position) => parameter.bounds.map((bound) => scope.resolveEffect(bound, environment, { self: declared[position], fill })));
+  const requirements = withSupers([...bounds, ...(source.effects ?? []).map((effect) => scope.resolveEffect(effect, environment, { fill }))]);
   for (const requirement of requirements) { environment.bindInstance(requirement); }
   return { typeParameters: [...declared, ...hidden], requirements };
 };
@@ -139,7 +140,7 @@ const implHeader = (source: Readonly<ImplSource>, index: number, context: Readon
 
 // An impl written in a with checks its fns as an impl declaration does, against the instance the with writes.
 const checkInlineMethods = (source: Readonly<Pick<ImplSource, "methods" | "loc">>, instance: Instance): void => {
-  checkOperations({ ...source, kind: "implDeclaration", name: undefined, typeParameters: [], self: undefined, capability: { kind: "unitType", loc: source.loc }, abort: undefined, associated: [] }, instance.definition);
+  checkOperations({ ...source, kind: "implDeclaration", name: undefined, typeParameters: [], effects: [], self: undefined, capability: { kind: "unitType", loc: source.loc }, abort: undefined, associated: [] }, instance.definition);
 };
 
 export { checkInlineMethods, checkSignature, implBounds };

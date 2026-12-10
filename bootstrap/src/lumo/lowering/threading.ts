@@ -90,6 +90,22 @@ const assigned = (expression: Expression): Readonly<ReadonlySet<Binding>> => {
   return found;
 };
 
+const patternBindings = (pattern: Pattern): readonly Binding[] => {
+  if (pattern.kind === "binding") { return [pattern.binding]; }
+  return "fields" in pattern ? pattern.fields.flatMap((field) => patternBindings(field)) : [];
+};
+// The names a block's lets or a match's patterns bind.
+const ownDeclared = (expression: Expression): readonly Binding[] => {
+  if (expression.kind === "block") { return expression.statements.flatMap((statement) => statement.kind === "let" ? [statement.binding] : []); }
+  return expression.kind === "match" ? expression.arms.flatMap((arm) => patternBindings(arm.pattern)) : [];
+};
+// The names an expression binds itself, outside any closure in it: they hold no value before it.
+const declared = (expression: Expression): Readonly<ReadonlySet<Binding>> => {
+  const found = new Set(ownDeclared(expression));
+  for (const child of children(expression)) { for (const binding of declared(child)) { found.add(binding); } }
+  return found;
+};
+
 const mapChildren = (expression: Expression, map: (child: Expression) => Expression): Expression => {
   switch (expression.kind) {
     case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((field) => ({ ...field, expression: map(field.expression) })) }; }
@@ -156,10 +172,18 @@ const carry = (inner: Match | Block, carried: readonly Binding[], { versions, ne
   const changed = new Map([...versions, ...carried.map((root, index): [Binding, Version] => [root, after[index]])]);
   return destructure({ ...inner, type, mode: modeOf(type) }, { pattern: { kind: "tuple", loc, type, fields: [result, ...after].map((binding) => bound(binding)) }, body: next(reference(result, loc), changed) });
 };
-// The names a match carries out: those an arm may change that hold a value before it or get one on every arm.
+// The names a match carries out: those an arm may change that hold a value before it or get one on every arm. A name an
+// Arm binds itself is not seen outside it.
 const carriedNames = (match: Match, versions: Versions): readonly Binding[] => {
-  const changed = [...new Set(match.arms.flatMap((arm) => written(arm.body)))];
+  const inside = declared({ ...match, subject: unit(match.loc) });
+  const changed = [...new Set(match.arms.flatMap((arm) => written(arm.body)))].filter((root) => !inside.has(root));
   return changed.filter((root) => typeof (versions.get(root) ?? root) !== "string" || match.arms.every((arm) => assigned(arm.body).has(root)));
+};
+// The names a with's block carries out: those it may change, outside the names it binds itself, that hold a value
+// Before it or get one on every path through it.
+const blockChanged = (block: Block, versions: Versions): readonly Binding[] => {
+  const inside = declared(block);
+  return [...new Set(written(block))].filter((root) => !inside.has(root) && (typeof (versions.get(root) ?? root) !== "string" || assigned(block).has(root)));
 };
 const captured = (versions: Versions): Versions => new Map([...versions].map(([binding, version]: readonly [Binding, Version]): [Binding, Version] => [binding, binding.mode === undefined ? version : "captured"]));
 
@@ -229,7 +253,7 @@ const Threading = class {
   // Result, as a match's do, and an abort leaves them with the values they had before it.
   private chosenBlock(block: Block, versions: Versions, next: Next): Expression {
     const { loc } = block;
-    const changed = [...new Set(written(block))].filter((root) => typeof (versions.get(root) ?? root) !== "string" || assigned(block).has(root));
+    const changed = blockChanged(block, versions);
     const aborts = block.chosen?.some(({ impl }) => impl.abort !== undefined || impl.inline?.some((method) => method.aborts) === true) === true;
     const empty = changed.find((root) => versions.get(root) === "unassigned");
     if (aborts && empty !== undefined) { return fail(loc, `let parameter ${empty.name} gets its value in the scope of an impl that may abort, which would leave it without one`); }

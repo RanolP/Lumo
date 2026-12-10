@@ -1,17 +1,40 @@
 import type { CProgram, CapabilityInfo, FunctionInfo, OperationInfo, Writer } from "#src/target/c-block.ts";
+import { caseTag, textCapabilities } from "#src/target/c-text.ts";
+import { fsCapability, runtimeProvided } from "#src/interface.ts";
 import { resultC, signatureArguments } from "#src/target/c-signature.ts";
 import type { CType } from "#src/target/c-types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
 import { memoryCapabilities } from "#src/target/c-memory.ts";
-import { runtimeProvided } from "#src/interface.ts";
 import { shapeOf } from "#src/target/c-block.ts";
-import { textCapabilities } from "#src/target/c-text.ts";
 
 const loopBody = (program: Readonly<CProgram>, type: CType): string => {
   const again = type.fields.find((member) => member.tag === "again");
   const done = type.fields.find((member) => member.tag === "done");
   if (again === undefined || done === undefined) {throw new Error("unsupported runtime Loop result");}
   return `LumoLoopStep step = lumo_io()->next(arg_0); ${type.native} result = {0}; if (step.done) { result.${done.name}.field_0 = ${program.types.tag("done")}; } else { result.${again.name}.field_0 = ${program.types.tag("again")}; result.${again.name}.field_1 = step.value; } return result;`;
+};
+// Fs.read's Got: the byte, the end, or the error code the runtime gives.
+const readBody = (program: Readonly<CProgram>, type: CType): string => {
+  const [byte, failed] = ["Got.byte", "Got.failed"].map((suffix) => type.fields.find((member) => member.tag?.endsWith(suffix) === true));
+  if (byte === undefined || failed === undefined) {throw new Error("unsupported runtime Fs.read result");}
+  return `uint8_t value = 0; int32_t code = lumo_fs_read(arg_0, &value); ${type.native} result = {0};
+  if (code == 0) { result.${byte.name}.field_0 = ${caseTag(program, type, "Got.byte")}; result.${byte.name}.field_1 = value; }
+  else if (code < 0) { *(int *)&result = ${caseTag(program, type, "Got.end")}; }
+  else { result.${failed.name}.field_0 = ${caseTag(program, type, "Got.failed")}; result.${failed.name}.field_1 = code; }
+  return result;`;
+};
+const fsBody = (program: Readonly<CProgram>, tag: string, result: CType): string => {
+  switch (tag) {
+    case "open": case "create": {return `return lumo_fs_open(arg_0, ${tag === "create" ? "true" : "false"});`;}
+    case "read": {return readBody(program, result);}
+    case "write": {return "return lumo_fs_write(arg_0, arg_1);";}
+    case "flush": case "close": {return `return lumo_fs_${tag}(arg_0);`;}
+    default: {throw new Error(`unsupported runtime Fs.${tag}`);}
+  }
+};
+const ioBody = (program: Readonly<CProgram>, name: string, { tag, result }: { readonly tag: string; readonly result: CType }): string => {
+  if (name === fsCapability) {return fsBody(program, tag, result);}
+  return name === "Console" && tag === "print" ? "return lumo_io()->print(arg_0);" : loopBody(program, result);
 };
 const passable = new Set(["uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "size_t", "ptrdiff_t"]);
 // Lumo names may hold characters C identifiers cannot; each becomes its code point between underscores.
@@ -51,11 +74,11 @@ const externCapabilities = (program: Readonly<CProgram>): readonly (readonly [st
 
 export const runtimeCapabilities = (program: Readonly<CProgram>): Readonly<ReadonlyMap<string, string>> => {
   const values = new Map([...integerCapabilities(program), ...textCapabilities(program), ...memoryCapabilities(program)]);
-  for (const [name, capability] of [...program.capabilities].filter(([capabilityName]: readonly [string, unknown]) => capabilityName === "Console" || capabilityName === "Loop")) {
+  for (const [name, capability] of [...program.capabilities].filter(([capabilityName]: readonly [string, unknown]) => ["Console", "Loop", fsCapability].includes(capabilityName))) {
     const slots = [...capability.operations].map(([tag, operation]: readonly [string, OperationInfo]) => {
       const shape = shapeOf(operation.type);
       const code = program.fresh("io_operation");
-      const body = name === "Console" && tag === "print" ? "return lumo_io()->print(arg_0);" : loopBody(program, shape.result);
+      const body = ioBody(program, name, { tag, result: shape.result });
       program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, `struct lumo_cap_${name} *`).join(", ")}) { ${body} }`);
       return `.${operation.slot} = ${code}`;
     });

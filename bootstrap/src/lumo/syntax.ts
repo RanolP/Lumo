@@ -51,10 +51,13 @@ export type MethodDeclaration = Signature & { readonly name: string; readonly ab
 // `impl[T: PartialEq] Option[T]: PartialEq { … }` is the default implementation for its type; a named impl
 // `impl descending[T: Ord]() = T: Ord { … }` is chosen only by its name, and `impl quiet() = Clock { … }` implements a cap
 // Without Self. Only a named impl may end its header with `abort R`, the type of the value its clauses abort with.
+// `impl{fs.Fs} File: io.Read` requires caps as a fn does, after its type parameters; with the bounds, they are what each fn
+// Requires.
 export interface ImplDeclaration extends Node {
   readonly kind: "implDeclaration";
   readonly name: string | undefined;
   readonly typeParameters: readonly TypeParameter[];
+  readonly effects: readonly Type[];
   readonly self: Type | undefined;
   readonly capability: Type;
   readonly abort: Type | undefined;

@@ -1,0 +1,106 @@
+// Files as core.io streams. A File is a handle the platform gave; reading and writing it requires Fs, which the platform
+// provides to main, so a function that touches files says so in its effects, and a with can give a test its own Fs.
+import core.io
+
+// What the platform gives for one read: a byte, the end of the file, or the platform's error code.
+enum Got { .byte(u8), .end, .failed(i32) }
+
+// The file operations the platform implements, a byte at a time through a buffer it keeps for each handle. open and
+// create give a handle, or the negated error code; create makes the file empty, or makes a new one. write, flush and
+// close give 0, or the error code.
+cap Fs {
+  fn open(path: String): i32,
+  fn create(path: String): i32,
+  fn read(handle: i32): Got,
+  fn write(handle: i32, byte: u8): i32,
+  fn flush(handle: i32): i32,
+  fn close(handle: i32): i32,
+}
+
+// Why a file could not be opened. os carries the platform's error code.
+enum OpenError { .not_found, .denied, .os(i32) }
+
+// An open file. It is closed only by close: nothing closes a File when it is dropped.
+struct File { priv handle: i32 }
+
+// What open and create did.
+enum Opened { .file(File), .failed(OpenError) }
+
+// POSIX's ENOENT, EPERM and EACCES, which the platforms Lumo runs on share.
+fn open_error(code: i32): OpenError = match code == 2 {
+  Bool.true => OpenError.not_found,
+  Bool.false => match or(code == 1, code == 13) { Bool.true => OpenError.denied, Bool.false => OpenError.os(code) },
+}
+
+fn or(a: Bool, b: Bool): Bool = match a { Bool.true => Bool.true, Bool.false => b }
+
+fn opened(handle: i32): Opened = match handle < 0 {
+  Bool.true => Opened.failed(open_error(0 - handle)),
+  Bool.false => Opened.file(File { handle: handle }),
+}
+
+// Opens the file at path for reading.
+fn open{Fs}(path: String): Opened = opened(Fs.open(path))
+
+// Opens the file at path for writing, emptying it, or makes it.
+fn create{Fs}(path: String): Opened = opened(Fs.create(path))
+
+// Writes what the platform still holds for file, then lets the handle go. Gives the error code of the first that failed.
+fn close{Fs}(file: File): Option[io.WriteError] = {
+  let code = Fs.close(file.handle);
+  match code == 0 { Bool.true => Option.none, Bool.false => Option.some(io.WriteError.os(code)) }
+}
+
+// Appends bytes to into until it has added min of them, or the file ends or fails.
+fn fill_from{Fs}(handle: i32, mut into: Bytes, min: usize, added: usize): io.Filled = match added < min {
+  Bool.false => io.Filled.more,
+  Bool.true => match Fs.read(handle) {
+    Got.byte(b) => { into.push(b); fill_from(handle, mut into, min, added + 1) },
+    Got.end => io.Filled.eof,
+    Got.failed(code) => io.Filled.failed(io.ReadError.os(code)),
+  },
+}
+
+impl{Fs} File: io.Read {
+  fn! fill(mut self: File, mut into: Bytes, min: usize): io.Filled = fill_from(self.handle, mut into, min, 0)
+}
+
+// Writes the bytes of buf in order, removing each one it wrote. Gives 0, or the error code that stopped it.
+fn put{Fs}(handle: i32, mut buf: Bytes): i32 = match buf.get(0) {
+  Option.none => 0,
+  Option.some(b) => {
+    let code = Fs.write(handle, b);
+    match code == 0 {
+      Bool.true => { buf.split_to(1); put(handle, mut buf) },
+      Bool.false => code,
+    }
+  },
+}
+
+// Writes data splat more times, after written bytes; gives how many bytes were written in all, or why it stopped.
+fn repeat{Fs}(handle: i32, data: Bytes, splat: usize, written: usize): io.Drained = match splat == 0 {
+  Bool.true => io.Drained.wrote(written),
+  Bool.false => {
+    let copy = data;
+    let code = put(handle, mut copy);
+    match code == 0 {
+      Bool.true => repeat(handle, data, splat - 1, written + data.len()),
+      Bool.false => io.Drained.failed(io.WriteError.os(code)),
+    }
+  },
+}
+
+impl{Fs} File: io.Write {
+  fn drain(mut self: File, mut buf: Bytes, data: Bytes, splat: usize): io.Drained = {
+    let written = buf.len();
+    let code = put(self.handle, mut buf);
+    match code == 0 {
+      Bool.true => repeat(self.handle, data, splat, written),
+      Bool.false => io.Drained.failed(io.WriteError.os(code)),
+    }
+  },
+  fn flush(mut self: File): Option[io.WriteError] = {
+    let code = Fs.flush(self.handle);
+    match code == 0 { Bool.true => Option.none, Bool.false => Option.some(io.WriteError.os(code)) }
+  },
+}
