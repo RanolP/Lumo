@@ -116,7 +116,13 @@
 
   지금 되는 것: 배열이 아닌 타입의 원소 리터럴. 배열 값은 아직 없으므로, 접두사도 자리의 타입도 없는 `#{…}`는 오류다.
 
-/ Vec: `Vec[T]`는 `core`의 타입이다. 길이가 바뀌는 원소의 나열이고, `Bytes`처럼 불변 값이다: 바꾸는 연산은 `mut`으로 받고, 공유된 `Vec`을 바꾸면 바꾼 쪽만 새 값을 본다. `core`는 pure Lumo로 정의한다. 표현은 `priv`이고, 지금은 Braun tree(크기가 균형 잡힌 이진 트리)라 읽기, 바꾸기, 덧붙이기가 모두 O(log n)이고 바꿀 때 경로만 새로 만든다. 미정: 타겟이 연속 버퍼로 바꾸는 것.
+/ Vec: `Vec[T]`는 `core`의 타입이다. 길이가 바뀌는 원소의 나열이고, Rust의 `Vec`처럼 연속 버퍼 하나를 가진다. 값 의미론을 따른다(mut, let 매개변수 항목의 복사와 이동): 바꾸는 연산은 `mut`으로 받고, 복사한 `Vec`을 바꾸면 바꾼 쪽만 새 값을 본다. `core`는 pure Lumo로 정의한다: #raw("struct Vec[T] { priv buffer: Buffer[T], priv start: usize, priv len: usize }"). 값은 `Buffer`의 `[start, start + len)` 구간이다.
+
+  비용(Rust와 같다): `v[i]`, `get`, `len`은 O(1), `push`는 분할 상환 O(1), `set`은 O(1)이다. 복사는 미루므로, 아무도 함께 갖지 않는 `Vec`은 복사하지 않는다. 함께 가진 `Vec`에 처음 쓸 때 한 번 O(n)으로 복사한다. 예외: JS 타겟은 참조를 세지 않아 혼자 가진 버퍼를 알 수 없으므로 `set`이 언제나 복사한다(O(n)). 미정: 마지막 쓰임으로 JS의 `set`도 제자리에서 바꾸는 것.
+
+  `Buffer[T]`는 core만 이름을 쓰는 built-in 타입이다. `Region`처럼 할당기가 준 `Block` 하나를 소유하는 셀이고, `T` 값을 차례로 담는다. `Region`처럼 지금까지 채운 끝(`claimed`)을 기억하고, 그 뒤만 새로 채운다. 그래서 `push`는 버퍼를 함께 가진 다른 `Vec`과 상관없이 복사 없이 덧붙인다(`Bytes`의 덧붙이기와 같다). 이미 채운 자리를 바꾸는 `replace`만 버퍼를 혼자 가졌는지 본다. 연산은 core의 implicit cap `Elements`다:
+  #raw("cap Elements[T] { fn empty(): Buffer[T], fn load(b: Buffer[T], at: usize): T, fn claim{Alloc, AllocError}(mut b: Buffer[T], mut start: usize, len: usize, extra: usize), fn store(mut b: Buffer[T], at: usize, value: T), fn replace{Alloc, AllocError}(mut b: Buffer[T], mut start: usize, len: usize, at: usize, value: T) }")
+  `claim`과 `store`는 `Memory`의 것과 같다. `replace`는 `[start, start + len)` 안의 `at`에 `value`를 쓴다: 버퍼를 혼자 가졌으면 제자리에 쓰고, 아니면 `[start, start + len)`을 새 `Buffer`로 복사하고 `start`를 0으로 바꾼 뒤 쓴다. 버퍼가 해제될 때 담은 원소도 drop된다.
 
   연산은 타입 impl `impl[T] Vec[T]`의 fn이다: `Vec.new()`, `len(self): usize`, #raw("get{Raise[Missing]}(self: Self, at: usize): T"), #raw("set(mut self: Self, at: usize, value: T)"), #raw("push(mut self: Self, value: T)"). `Vec`은 `FromElements[T]`와 `Index[usize]`를 구현한다.
 
@@ -345,6 +351,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   cap의 operation과 impl의 fn에도 `mut`, `let`을 적는다. impl의 fn은 operation과 같은 자리에 같은 표시를 적는다: #raw("cap Iterator { type Item; fn next(mut self: Self): Option[Item] }")
 
   lowering은 `mut`, `let` 매개변수를 결과로 바꾼다. 결과 타입은 원래 결과 뒤에 `mut`, `let` 매개변수를 차례로 둔 튜플이고, `let` 매개변수는 매개변수에서 빠진다. `next`는 LMIR #raw("fn (Self) -> return (Option[Item], Self)")이고, `parse`는 #raw("fn (String) -> return (Option[i64], String)")이다. 부르는 자리는 그 튜플을 풀어 place와 `let` 이름에 새 이름을 붙인다. 이름 붙이기는 shadowing의 lowering과 같다. 넘긴 값을 아무도 쥐고 있지 않으면 Perceus 재사용(FBIP)으로 제자리에서 바뀐다.
+
+  복사와 이동: 값은 Mojo처럼 암묵적으로 복사된다. 값을 쓰는 자리가 그 이름의 마지막 쓰임이면 이동이고, 뒤에 또 쓰이면 복사다: #raw("let b = a; b.set(1, 9)")에서 `a`를 뒤에 쓰면 `b`는 `a`의 복사이므로 `a`는 바뀌지 않고, 쓰지 않으면 `b`가 `a`의 버퍼를 넘겨받아 제자리에서 바뀐다. 마지막 쓰임은 컴파일러가 정적으로 정한다. 그래서 `mut` 매개변수는 언제나 그 값을 혼자 가진다(Hylo의 `inout`처럼 별칭이 없다). 구현은 복사를 처음 쓰는 때까지 미룰 수 있다: 읽기만 하는 복사는 버퍼를 공유하고, 공유된 버퍼에 쓰는 연산이 그때 복사한다. 미룬 복사는 관찰할 수 없으므로 의미는 같다.
 
   abort: `mut`, `let` 인자의 새 값은 호출 결과에 딸려 돌아오는 값이다. 그래서 호출이 abort하면 place에 쓰는 일이 모두 일어나지 않는다: `mut` place는 호출 전의 값을 그대로 가지고, `let` 이름은 묶이지 않는다. 호출 안에서 바뀌던 값은 abort할 때 drop된다. abort 경계 뒤에서 그 place를 쓸 수 있으면 넘긴 값은 호출 뒤에도 살아 있으므로, 위의 재사용 규칙대로 제자리에서 바뀌지 않는다.
 
