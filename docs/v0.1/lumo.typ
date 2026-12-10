@@ -117,7 +117,7 @@
 
   `core`도 모듈 규칙대로 하위 모듈을 가진다: `#io` 폴더는 모듈 `core.io`이고 `import core.io`로 쓴다. 하위 모듈은 `core`의 prelude를 보고, `core`처럼 implicit cap의 operation을 수행할 수 있다. 하위 모듈의 선언은 prelude에 들지 않는다.
 
-  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
+  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
 
   `core.io`는 스트림을 값으로 다룬다. `Read`와 `Write`는 Rust처럼 스트림을 `Self`로 받고, Zig처럼 부르는 쪽이 가진 `Bytes`를 채우거나 비울 때만 부른다. OS 구현은 `std`와 플랫폼이 준다:
   #raw("cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled }"), #raw("cap Write { fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained, fn flush(mut self: Self): Option[WriteError] }"). 결과는 #raw("enum Filled { .more, .eof, .failed(ReadError) }")와 #raw("enum Drained { .wrote(usize), .failed(WriteError) }")이고, 오류는 연산마다 닫힌 enum이며 `.os(i32)`가 플랫폼의 오류 코드를 담는다. `fill`은 `into`를 늘리며 할당하므로 `fn!`다(cap 선언 항목): 그 절은 `AllocError`를 그대로 쓴다.
@@ -130,17 +130,25 @@
 
   비교 연산자: `a == b`, `a != b`, `a < b`, `a <= b`, `a > b`, `a >= b`는 `core`의 함수 `eq`, `ne`, `lt`, `le`, `gt`, `ge`를 부른다(Rust의 `PartialEq`, `PartialOrd` 메서드 이름). `eq`와 `ne`는 `PartialEq`를, 나머지는 `PartialOrd`의 `partial_cmp`를 쓰고, `partial_cmp`가 `.none`이면 거짓이다. 비교는 산술 연산자보다 나중에 계산하고 이어 쓸 수 없다: `a < b < c`는 오류다.
 
+  `core`는 산술 cap #raw("cap Add[R] { type Output; fn add(left: Self, right: R): Output }")와 같은 꼴의 `Sub`(`sub`), `Mul`(`mul`), `Div`(`div`), `Rem`(`rem`)을 선언한다(Rust의 `core::ops`).
+
+  산술 연산자: `a + b`는 #raw("<typeof(a) as Add>.add(a, b)")다. `Self`는 `a`의 타입이고 `R`는 `b`의 타입이다. instance는 UFCS의 cap operation 층과 같은 방법으로 찾는다: 둘러싼 함수의 bound를 먼저 보고, 없으면 보이는 이름 없는 impl을 보며, `with`가 고른 impl이 둘보다 먼저다(구현 찾기 항목). 모듈이 같은 이름의 cap을 선언해도 연산자는 `core`의 cap을 쓴다. `-`, `*`, `/`, `%`는 각각 `Sub.sub`, `Mul.mul`, `Div.div`, `Rem.rem`이다. 결과 타입은 고른 instance의 `Output`이며, 피연산자의 타입이 정해지면 그 자리에서 정해진다: #raw("let m = a + b; m.cents"). 예: #raw("impl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = … }"), #raw("fn twice[T: Add[T]](x: T): Add[T, T].Output = x + x").
+
+  `a`가 정수 타입(또는 아직 정해지지 않은 정수 리터럴)이면 Rust의 built-in 연산자처럼 `R`와 `Output`도 `a`의 타입이다. 그래서 `u8` 자리의 `1 + 2`는 `u8`끼리의 덧셈이다. 찾기는 같으므로 `with`가 고른 impl은 정수 연산자에도 쓰인다.
+
+  `core`는 정수 타입마다 다섯 산술 cap을 implicit cap `IntAdd`, `IntSub`, `IntMul`, `IntDiv`, `IntRem`으로 구현하고(정수 연산 절), `String`에 `Add[String]`을 구현한다: `"a" + "b"`는 이어 붙인 `String`이다. `add`는 `fn!`가 아니므로 이 impl은 메모리가 모자라면 `trap_on_oom()`으로 trap한다. 메모리 부족을 받으려면 `core.concat`을 쓴다.
+
   `core`는 정수 타입마다, 그리고 `Bool`, `Ordering`, `Option[T]`에 `PartialEq`와 `PartialOrd`를 구현한다. 정수는 `Compare`로 비교한다. `Bool`과 `Ordering`은 선언 순서로(`false < true`, `less < equal < greater`), `Option`은 `none`이 모든 `some`보다 작다.
 
-  implicit cap: `#[builtins.implicit]`를 붙인 cap은 `{Effects}`에 적지 않아도 요구된다(정수 연산의 RuntimeCapabilities). 이것은 언어의 성질이므로 core가 정하고, 플랫폼마다 달라지지 않는다. 그래서 같은 소스는 어느 플랫폼에서나 같은 LTIR 타입을 갖는다. implicit cap은 LTIR에서 모듈 이름을 붙이지 않은 자기 이름을 쓴다: `Trap`, `Add`, `Compare`. 소스는 implicit cap을 `{Effects}`에 적을 수 없다.
+  implicit cap: `#[builtins.implicit]`를 붙인 cap은 `{Effects}`에 적지 않아도 요구된다(정수 연산의 RuntimeCapabilities). 이것은 언어의 성질이므로 core가 정하고, 플랫폼마다 달라지지 않는다. 그래서 같은 소스는 어느 플랫폼에서나 같은 LTIR 타입을 갖는다. implicit cap은 LTIR에서 모듈 이름을 붙이지 않은 자기 이름을 쓴다: `Trap`, `IntAdd`, `Compare`. 소스는 implicit cap을 `{Effects}`에 적을 수 없다.
 
-  implicit cap만 operation effect를 가질 수 있다: #raw("#[builtins.implicit] cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }").
+  implicit cap만 operation effect를 가질 수 있다: #raw("#[builtins.implicit] cap IntAdd[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }").
 
   `!`: 돌아오지 않는 계산의 결과 타입이다(Rust의 never). fn 선언, operation, fn 타입의 결과에 적는다: #raw("fn out_of_memory(size: usize): !"). 결과가 `!`인 호출식은 어느 타입 자리에도 맞는다: #raw("match o { Option.some(v) => v, Option.none => AllocError.out_of_memory(0) }"). `!` 값을 만드는 식은 없으므로, 결과가 `!`인 fn의 본문은 모든 경로가 결과가 `!`인 호출로 끝나야 한다. LMIR에서도 `!`이다. 발산은 결과가 `!`인 operation에서만 생긴다.
 
   `#[builtins.trap]`을 붙인 operation은 결과가 `!`이고, abort하지 않고 프로그램을 끝낸다: #raw("#[builtins.implicit] cap Trap { #[builtins.trap] fn trap(): ! }"). 그 밖의 `!` operation은 프로그램을 끝낼지 그 cap의 구현이 정한다.
 
-  implicit cap의 operation은 `core` 안에서만 수행한다: #raw("Compare.compare(left, right)"). 다른 모듈에서는 연산자가 그 operation으로 내려간다. `core`는 결과가 `!`인 operation도 수행할 수 있다: #raw("Trap.trap()").
+  implicit cap의 operation은 `core` 안에서만 수행한다: #raw("Compare.compare(left, right)"). 다른 모듈에서는 연산자가 `core`의 impl을 거쳐 그 operation에 닿는다. `core`는 결과가 `!`인 operation도 수행할 수 있다: #raw("Trap.trap()").
 
   공급: 어떤 cap을 플랫폼이 직접 주는지는 core가 아니라 플랫폼이 정한다. 예: OS 개발용 플랫폼은 `Trap`을 주지 않을 수 있다. 플랫폼이 주지 않는 cap은 다른 cap처럼 build가 외부 구현을 넣는다(외부 구현 항목). 미정: 플랫폼이 공급하는 cap을 적는 자리.
 
@@ -248,7 +256,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 정수 타입 사이에는 암묵 변환이 없다: `u8` 값은 `u16` 자리에 들어가지 않는다. 변환은 함수로 적는다.
 
-/ overflow: 산술 연산자는 `+`, `-`, `*`, `/`, `%`를 둔다. 각각 `trapping_add`, `trapping_sub`, `trapping_mul`, `trapping_div`, `trapping_rem`이며, overflow를 만나면 build profile과 상관없이 trap한다. 부호 없는 정수에서 `1u8 - 2u8`도 overflow다. `/`와 `%`는 Rust처럼 0 쪽으로 버린다: `-7 / 2`는 `-3`, `-7 % 2`는 `-1`이고, `%`의 부호는 왼쪽 피연산자를 따른다. `/`와 `%`는 오른쪽이 0이면 trap하고, 부호 있는 정수의 최솟값을 `-1`로 나누면 몫이 overflow하므로 `MIN / -1`과 `MIN % -1` 모두 trap한다(Rust와 같다). `*`, `/`, `%`는 `+`, `-`보다 먼저 묶는다. 같은 우선순위끼리는 왼쪽부터 묶는다: `a - b + c`는 `(a - b) + c`, `a / b * c`는 `(a / b) * c`다. 단항 `-`는 없다.
+/ overflow: 정수의 산술 연산자 `+`, `-`, `*`, `/`, `%`는 `core`의 정수 impl을 거쳐 각각 `trapping_add`, `trapping_sub`, `trapping_mul`, `trapping_div`, `trapping_rem`을 수행하며, overflow를 만나면 build profile과 상관없이 trap한다. 부호 없는 정수에서 `1u8 - 2u8`도 overflow다. `/`와 `%`는 Rust처럼 0 쪽으로 버린다: `-7 / 2`는 `-3`, `-7 % 2`는 `-1`이고, `%`의 부호는 왼쪽 피연산자를 따른다. `/`와 `%`는 오른쪽이 0이면 trap하고, 부호 있는 정수의 최솟값을 `-1`로 나누면 몫이 overflow하므로 `MIN / -1`과 `MIN % -1` 모두 trap한다(Rust와 같다). `*`, `/`, `%`는 `+`, `-`보다 먼저 묶는다. 같은 우선순위끼리는 왼쪽부터 묶는다: `a - b + c`는 `(a - b) + c`, `a / b * c`는 `(a / b) * c`다. 단항 `-`는 없다.
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 
@@ -256,21 +264,21 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering한 뒤 `trapping_add` operation은 trap cap을 effect로 요구한다.
 
-  정수 연산 cap은 연산마다 따로 둔다. 차후 operator overloading에서 연산별로 쪼개지는 것과 맞춘다.
+  정수 연산 cap은 연산마다 따로 두어, 연산자마다 둔 산술 cap(`Add`, `Sub`, …)과 맞춘다.
 
-  연산 cap은 좌변과 우변 타입을 따로 받는다: `Add[L, R]`. 결과 타입은 연관 타입 `Add[L, R].Output`이다. lowering은 연관 타입을 숨은 타입 매개변수로 바꾼다: #raw("fn f[L, R]{Add[L, R]}(a: L, b: R): Add[L, R].Output")는 LMIR #raw("fn f[L, R, O]{Add[L, R, O]}")가 된다. 연관 타입 문법은 cap 선언에 있다. core의 `Add`는 아직 연관 타입 대신 결과 타입을 인자로 받는다: `Add[R, O]`.
+  연산 cap은 좌변과 우변 타입을 따로 받는다: `Add[L, R]`. 결과 타입은 연관 타입 `Add[L, R].Output`이다. lowering은 연관 타입을 숨은 타입 매개변수로 바꾼다: #raw("fn f[L, R]{Add[L, R]}(a: L, b: R): Add[L, R].Output")는 LMIR #raw("fn f[L, R, O]{Add[L, R, O]}")가 된다. 연관 타입 문법은 cap 선언에 있다. implicit cap `IntAdd`는 연관 타입 대신 결과 타입을 인자로 받는다: `IntAdd[R, O]`.
 
-  RuntimeCapabilities: runtime이 진입점에서 주는 cap의 집합이다. 구체 정수 타입의 `Add`(예: `Add[i32, i32, i32]`)가 여기에 든다. Lumo의 모든 함수는 RuntimeCapabilities를 암묵적으로 요구하므로 시그니처에 적지 않는다. lowering은 그중 함수가 실제로 요구하는 것(required set)만 LMIR effect 집합에 넣는다. 부르는 함수가 요구하는 것도 required set에 든다. 예: Lumo #raw("fn f(a: i32): i32 = a + 1")은 LMIR #raw("fn f {Add[i32, i32, i32]} (a: i32): return i32")가 된다.
+  RuntimeCapabilities: runtime이 진입점에서 주는 cap의 집합이다. 구체 정수 타입의 `IntAdd`(예: `IntAdd[i32, i32, i32]`)가 여기에 든다. Lumo의 모든 함수는 RuntimeCapabilities를 암묵적으로 요구하므로 시그니처에 적지 않는다. lowering은 그중 함수가 실제로 요구하는 것(required set)만 LMIR effect 집합에 넣는다. 부르는 함수가 요구하는 것도 required set에 든다. 예: Lumo #raw("fn f(a: i32): i32 = a + 1")은 `core`의 `impl i32: Add[i32]`를 거치므로 LMIR #raw("fn f {IntAdd[i32, i32, i32], Trap} (a: i32): return i32")가 된다.
 
   Lumo fn 타입은 본문이 없으므로 LMIR에서 RuntimeCapabilities 전체를 effect 집합으로 갖는다. required set이 더 작은 함수도 effect 집합의 부분집합 대입(LTIR 설계의 함수 타입 항목)으로 그 자리에 넘길 수 있다. 예: Lumo #raw("fn apply(f: fn(i32) -> i32, x: i32): i32 = f(x)")의 `f`와 `apply`는 RuntimeCapabilities 전체를 요구한다.
 
   `box` fn 타입은 예외다. `box`에 든 fn은 쓰는 RuntimeCapabilities를 만들 때 캡처한다. 그래서 LMIR thunk 타입의 effect 집합에는 RuntimeCapabilities가 들지 않는다. 캡처한 RuntimeCapabilities는 그 fn을 만드는 함수의 required set에 든다.
 
-  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `Add[T, T, T]`, `Sub[T, T, T]`, `Mul[T, T, T]`, `Div[T, T, T]`, `Rem[T, T, T]`와 `Compare[T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
+  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
-  일곱 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 일곱 cap의 선언은 #raw("cap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }"), #raw("cap Sub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }"), `Mul`, `Div`, `Rem`(각각 `trapping_mul`, `trapping_div`, `trapping_rem`, 꼴은 `Sub`와 같다), #raw("cap Compare[Self] { `compare`: fn (Self, Self) -> return Ordering }"), #raw("cap Trap { `trap`: fn () -> return ! }")이다. `Ordering`은 core의 `Ordering`이 LTIR에서 갖는 이름이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
+  일곱 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 일곱 cap의 선언은 #raw("cap IntAdd[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }"), #raw("cap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }"), `IntMul`, `IntDiv`, `IntRem`(각각 `trapping_mul`, `trapping_div`, `trapping_rem`, 꼴은 `IntSub`와 같다), #raw("cap Compare[Self] { `compare`: fn (Self, Self) -> return Ordering }"), #raw("cap Trap { `trap`: fn () -> return ! }")이다. `Ordering`은 core의 `Ordering`이 LTIR에서 갖는 이름이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
 
   미정: 산술 연산자의 cap 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
 
@@ -350,7 +358,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   abort: 절 본문의 식 `abort v`는 그 impl을 고른 `with`의 범위 전체를 `v`로 끝낸다. `v`의 타입은 `R`이고 `abort v`의 타입은 `!`다. `abort`는 abort하는 impl의 `fn!` operation 절에서만 쓸 수 있다(cap 선언 항목). 절 본문 안의 클로저도 abort할 수 있지만 그 절 밖으로 나갈 수 없다(LTIR `:306`). abort하면 범위 안에 남은 값은 drop된다.
 
-  lowering은 impl의 fn마다 최상위 함수를 둔다: #raw("fn _I1_eq[T] {PartialEq[T]} (…)"). impl의 타입 매개변수가 함수의 타입 매개변수이고, impl의 요구와 fn이 쓰는 implicit cap이 함수의 요구다. handler는 impl을 쓰는 자리마다 만든다(아래 구현 찾기). 그 절은 이 함수를 부르고 abort하지 않는다.
+  lowering은 impl의 fn마다 최상위 함수를 둔다: #raw("fn _I1_eq[T] {PartialEq[T]} (…)"). impl의 타입 매개변수가 함수의 타입 매개변수이고, impl의 요구와 fn이 쓰는 implicit cap이 함수의 요구다. handler는 impl을 쓰는 자리마다 만든다(아래 구현 찾기). 그 절은 이 함수를 부르고 abort하지 않는다. operation을 부르는 자리의 instance를 타입 매개변수와 요구가 없고 abort하지 않는 이름 없는 impl이 채우면, 그 handler의 절은 이 함수를 부를 뿐이므로 lowering은 handler를 만들지 않고 이 함수를 바로 부른다: `i32`의 `a + b`는 `core`의 `i32` `add` 호출이다.
 
   구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 요구도 같은 방법으로 채운다. 그래서 `File`을 `R: io.Read`로 받는 함수를 부르는 자리는 `fs.Fs`를 가져야 한다. 보이는 impl은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. 이름 있는 impl은 후보가 아니다. 후보가 없거나 둘이면 오류이고, 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다.
 
