@@ -112,7 +112,7 @@ const withStmts = (node: Of<"with">, at: Readonly<At>, projection: Projection): 
   const [boundary, caught] = [projection.local("boundary", { kind: "boundary", value: type }), projection.local("caught", type)];
   let installed: Installed = { stmts: [], scope: at.scope, required: [] };
   for (const entry of handlers) {installed = install(entry, { boundary: variable(boundary), installed }, projection);}
-  const body = [...installed.stmts, ...requiredFills(installed), ...blockStmts(node, { ...at, scope: installed.scope }, projection)];
+  const body = [...installed.stmts, ...requiredFills(installed), ...blockStmts(node, { dest: at.dest.kind === "return" ? { ...at.dest, guarded: true } : at.dest, scope: installed.scope }, projection)];
   return [{ kind: "catch", boundary, type, body, caught, handler: finish(at.dest, variable(caught)) }];
 };
 

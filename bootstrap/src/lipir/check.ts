@@ -13,8 +13,9 @@ import { typeText } from "#src/lipir/type-text.ts";
 
 type Variables = Readonly<ReadonlyMap<string, Type>>;
 
-// What a block sees: its variables, the loops around it, the function it sits in and its result type.
-interface Seen { readonly variables: Variables; readonly labels: Readonly<ReadonlySet<string>>; readonly typing: Omit<Typing, "variables">; readonly result: Type }
+// What a block sees: its variables, the loops around it, the function it sits in, its result type, and whether it is the
+// Body of a catch, whose frame a tail call would leave.
+interface Seen { readonly variables: Variables; readonly labels: Readonly<ReadonlySet<string>>; readonly typing: Omit<Typing, "variables">; readonly result: Type; readonly guarded: boolean }
 
 const typingOf = (seen: Readonly<Seen>): Typing => ({ ...seen.typing, variables: seen.variables });
 const fits = (seen: Readonly<Seen>, expr: Expr, { right, what }: { readonly right: Type; readonly what: string }): void => {
@@ -95,6 +96,11 @@ const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
     fits(seen, stmt.value, { right: seen.result, what: "the returned value" });
     return none;
   },
+  tailcall: (stmt) => (seen) => {
+    if (seen.guarded) {seen.typing.fail("a tail call inside a catch body");}
+    fits(seen, stmt.value, { right: seen.result, what: "the tail call's result" });
+    return none;
+  },
   fill: (stmt) => (seen) => fillRule(stmt, seen),
   abort: (stmt) => (seen) => abortRule(stmt, seen),
   break: (stmt) => (seen) => jumpRule(stmt, seen),
@@ -104,7 +110,7 @@ const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
     return stmt.cases.map(({ pattern, body }) => [body, withVariables(seen, patternVariables(pattern, subject, seen))] as const);
   },
   loop: (stmt) => (seen) => [[stmt.body, { ...seen, labels: new Set([...seen.labels, stmt.label]) }]],
-  catch: (stmt) => (seen) => [[stmt.body, withVariables(seen, [[stmt.boundary, { kind: "boundary", value: stmt.type }]])], [stmt.handler, withVariables(seen, [[stmt.caught, stmt.type]])]],
+  catch: (stmt) => (seen) => [[stmt.body, { ...withVariables(seen, [[stmt.boundary, { kind: "boundary", value: stmt.type }]]), guarded: true }], [stmt.handler, withVariables(seen, [[stmt.caught, stmt.type]])]],
 };
 
 // The variables a statement declares for the statements after it; a token takes the type of the cell it came from.
@@ -137,7 +143,7 @@ const checkFunction = (item: Readonly<LipirFunction>, typing: Omit<Typing, "vari
   const fail = (message: string): never => {throw new Error(`internal error: LIPIR ${item.name}: ${message}`);};
   const bound = [...item.environment ?? [], item.evidence, ...item.parameters];
   if (new Set(bound.map(({ name }) => name)).size !== bound.length) {fail("binds a name twice");}
-  checkBlock(item.body, { variables: new Map(bound.map(({ name, type }) => [name, type])), labels: new Set(), typing: { ...typing, fail }, result: item.result });
+  checkBlock(item.body, { variables: new Map(bound.map(({ name, type }) => [name, type])), labels: new Set(), typing: { ...typing, fail }, result: item.result, guarded: false });
 };
 
 /**

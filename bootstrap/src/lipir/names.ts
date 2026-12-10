@@ -47,6 +47,7 @@ const partCases: Cases<Stmt, Parts> = {
   dropReuse: valueParts,
   unrollReuse: (stmt) => ({ exprs: [stmt.cell], blocks: [] }),
   return: valueParts,
+  tailcall: valueParts,
   fill: (stmt) => ({ exprs: [stmt.hole, stmt.value], blocks: [] }),
   abort: (stmt) => ({ exprs: [stmt.boundary, stmt.value], blocks: [] }),
   switch: (stmt) => ({ exprs: [stmt.value], blocks: stmt.cases.map(({ body }) => body) }),

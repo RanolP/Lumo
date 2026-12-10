@@ -84,6 +84,9 @@ export type Stmt =
   | { readonly kind: "break"; readonly label: string }
   | { readonly kind: "continue"; readonly label: string }
   | { readonly kind: "return"; readonly value: Expr }
+  // Returns what the call returns without keeping this frame (WebAssembly's `return_call`); never inside a catch body,
+  // Whose frame must stay to catch an abort.
+  | { readonly kind: "tailcall"; readonly value: Extract<Expr, { readonly kind: "call" | "callRef" }> }
   // `boundary` names this catch inside its body; `abort boundary v` leaves it, and `caught` holds v, of type `type`, in
   // `handler`.
   | { readonly kind: "catch"; readonly boundary: string; readonly type: Type; readonly body: readonly Stmt[]; readonly caught: string; readonly handler: readonly Stmt[] }

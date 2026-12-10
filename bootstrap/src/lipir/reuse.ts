@@ -116,6 +116,7 @@ class FunctionReuse {
     assign: (stmt) => (claim) => this.withValue(stmt, claim),
     expr: (stmt) => (claim) => this.withValue(stmt, claim),
     return: (stmt) => (claim) => this.withValue(stmt, claim),
+    tailcall: (stmt) => (claim) => this.withValue(stmt, claim),
     fill: (stmt) => (claim) => this.withValue(stmt, claim),
     abort: (stmt) => (claim) => this.withValue(stmt, claim),
     dup: () => nothing,

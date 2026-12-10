@@ -20,7 +20,8 @@ type Env = Readonly<ReadonlyMap<string, Expr>>;
 
 // Where a computation's result goes: returned, or assigned to a variable, after which control leaves the loop `exit`
 // When the assignment sits inside loops the computation made.
-type Dest = { readonly kind: "return" } | { readonly kind: "assign"; readonly name: string; readonly exit?: string };
+// A return inside a catch body is guarded: the catch must stay to see an abort, so it makes no tail call.
+type Dest = { readonly kind: "return"; readonly guarded?: boolean } | { readonly kind: "assign"; readonly name: string; readonly exit?: string };
 
 // A join: the loop it is a case of, the variables its parameters live in, and the case's number when the loop has several.
 interface LoopTarget { readonly label: string; readonly parameters: readonly Binder[]; readonly selector?: { readonly name: string; readonly index: number } }
@@ -74,7 +75,7 @@ const selectorType: Type = { kind: "int", name: "u32" };
 const selectorValue = (index: number): Expr => ({ kind: "int", value: String(index), type: "u32" });
 
 const finish = (dest: Readonly<Dest>, expr: Expr): readonly Stmt[] => {
-  if (dest.kind === "return") {return [{ kind: "return", value: expr }];}
+  if (dest.kind === "return") {return [dest.guarded !== true && (expr.kind === "call" || expr.kind === "callRef") ? { kind: "tailcall", value: expr } : { kind: "return", value: expr }];}
   return [{ kind: "assign", name: dest.name, value: expr }, ...dest.exit === undefined ? [] : [{ kind: "break", label: dest.exit } as const]];
 };
 

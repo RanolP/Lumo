@@ -24,18 +24,19 @@ const prelude = `cap Console { fn print(s: String) }
 fn say{Console}(b: Bool) = match b { Bool.true => Console.print("ok"), Bool.false => Console.print("bad") }
 `;
 
-// Runs the program on both targets, C with LUMO_CHECK, and expects each to print one ok per say and C to leak nothing.
-const both = async (name: string, body: string): Promise<void> => {
+// Runs the program on the targets, both unless told otherwise, C with LUMO_CHECK, and expects each to print one ok per say
+// And C to leak nothing.
+const both = async (name: string, body: string, targets: readonly ("ts" | "c")[] = ["ts", "c"]): Promise<void> => {
   const lines = body.split("say(").length - 1;
   await mkdir(output, { recursive: true });
   const file = path.resolve(output, `tail-${name}.lumo`);
   await writeFile(file, `${prelude}${body}`);
-  const runs = await Promise.all((["ts", "c"] as const).map(async (target) => {
+  const runs = await Promise.all(targets.map(async (target) => {
     const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root, env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined } });
     return { stdout, stderr };
   }));
   for (const { stdout } of runs) { assert.equal(stdout, "ok\n".repeat(lines)); }
-  assert.equal(runs.at(1)?.stderr, "lumo: 0 live objects\n");
+  if (targets.includes("c")) {assert.equal(runs.at(targets.indexOf("c"))?.stderr, "lumo: 0 live objects\n");}
 };
 
 await test("self tail calls in match arms, through mut parameters and at a generic bound run a million deep", { skip: skipC }, async () => {
@@ -83,4 +84,14 @@ fn main{Console}() = {
   say(total(300000) == 45000150000);
 }
 `);
+});
+
+// C still emits from LTIR, where these calls take a stack frame each.
+await test("functions that tail-call each other, and tail calls through a function value, run a million deep on JavaScript", async () => {
+  await both("mutual", `fn even(n: usize): Bool = match n == 0 { Bool.true => Bool.true, Bool.false => odd(n - 1) }
+fn odd(n: usize): Bool = match n == 0 { Bool.true => Bool.false, Bool.false => even(n - 1) }
+fn bounce(n: usize, k: box fn (usize) -> usize): usize = match n == 0 { Bool.true => 7, Bool.false => k(n - 1) }
+fn ping(n: usize): usize = bounce(n, fn (m: usize): usize = ping(m))
+fn main{Console}() = { say(even(1000000)); say(odd(1000001)); say(ping(1000000) == 7); }
+`, ["ts"]);
 });

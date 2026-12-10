@@ -59,6 +59,7 @@ class LipirPrinter {
     break: (item) => () => `break ${item.label};`,
     continue: (item) => () => `continue ${item.label};`,
     return: (item) => () => `return ${this.expr(item.value)};`,
+    tailcall: (item) => () => `tail ${this.expr(item.value)};`,
     catch: (item) => (depth) => `catch ${item.boundary}: ${typeText(item.type)} ${this.braced(item.body, depth)} on ${item.caught} => ${this.braced(item.handler, depth)}`,
     abort: (item) => () => `abort ${this.expr(item.boundary)} ${this.expr(item.value)};`,
   };

@@ -1,4 +1,5 @@
 import type { Expr, LipirFunction, Pattern, Program, Stmt } from "#src/lipir/syntax.ts";
+import type { Group, TailPlan } from "#src/target/javascript-tails.ts";
 import { checkTargetLiteral, defaultPointerWidth, targetInteger } from "#src/types/integers.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
@@ -6,11 +7,17 @@ import type { TypedProgram } from "#src/typing/typed.ts";
 import { dispatch } from "#src/syntax.ts";
 import { freeVariables } from "#src/lipir/names.ts";
 import { integerEntry } from "#src/target/javascript-runtime.ts";
+import { planTails } from "#src/target/javascript-tails.ts";
 import { toLipir } from "#src/lipir/lipir.ts";
 
 // LIPIR as JavaScript (lipir.typ 백엔드): a record is an array, a cell is its value, a function value is a JavaScript
 // Function with its environment bound, and an abort throws the boundary's symbol. A callee takes its evidence record as
 // A thunk, which the host's caps expect, and forces it on entry. dup, drop and reuse are left to the garbage collector.
+
+// A tail call through a function value returns a bounce, and the nearest caller that runs bounces calls it next.
+const bounceRuntime = `class $ltir_Bounce { constructor(callee, operands) { this.callee = callee; this.operands = operands; } }
+const $ltir_run = (result) => { let next = result; while (next instanceof $ltir_Bounce) { next = next.callee(...next.operands); } return next; };
+`;
 
 const nonExhaustive = 'throw new Error("non-exhaustive LTIR match");';
 
@@ -37,9 +44,21 @@ const bindings = (pattern: Pattern, value: string): readonly string[] => {
   return pattern.kind === "record" ? pattern.items.flatMap((item, index) => bindings(item, `${value}[${index}]`)) : [];
 };
 
+// A function's JavaScript parameters, its environment first so a closure binds it, and the statement that forces its
+// Evidence thunk when the body reads the evidence.
+const signatureOf = (item: Readonly<LipirFunction>): { readonly parameters: readonly string[]; readonly forced: string } => {
+  const evidence = item.evidence.name;
+  const thunk = `${local(evidence)}_thunk`;
+  const forced = freeVariables(item.body, []).includes(evidence) ? `const ${local(evidence)} = ${thunk}();` : "";
+  return { parameters: [...(item.environment ?? []).map(({ name }) => local(name)), thunk, ...item.parameters.map(({ name }) => local(name))], forced };
+};
+
 class Emitter {
   private readonly pointerWidth: PointerWidth;
   private readonly names = new Map<string, string>();
+  private plan: TailPlan = { groups: new Map(), bouncing: false, mayBounce: new Set() };
+  // The group of the function being emitted, whose members' tail calls continue its loop.
+  private current: Group | undefined;
   private readonly exprCases: Cases<Expr, string> = {
     var: (expr) => local(expr.name),
     tag: (expr) => JSON.stringify(expr.value),
@@ -55,8 +74,9 @@ class Emitter {
     // A hole held in a variable is its cell and index.
     hole: (expr) => `[${this.expr(expr.cell)}, ${expr.index}]`,
     closure: (expr) => expr.environment === undefined ? this.code(expr.code) : `${this.code(expr.code)}.bind(undefined, ${this.list(expr.environment)})`,
-    call: (expr) => `${this.code(expr.callee)}(${[this.evidenceThunk(expr.evidence), this.list(expr.arguments)].filter((part) => part !== "").join(", ")})`,
-    callRef: (expr) => `(${this.expr(expr.callee)})(${[this.evidenceThunk(expr.evidence), this.list(expr.arguments)].filter((part) => part !== "").join(", ")})`,
+    // A call that is not in tail position runs the bounces its callee may return.
+    call: (expr) => this.plan.mayBounce.has(expr.callee) ? `$ltir_run(${this.direct(expr)})` : this.direct(expr),
+    callRef: (expr) => this.plan.bouncing ? `$ltir_run(${this.applied(expr)})` : this.applied(expr),
   };
 
   private readonly stmtCases: Cases<Stmt, string> = {
@@ -73,6 +93,7 @@ class Emitter {
     break: (stmt) => `break ${local(stmt.label)};`,
     continue: (stmt) => `continue ${local(stmt.label)};`,
     return: (stmt) => `return ${this.expr(stmt.value)};`,
+    tailcall: (stmt) => this.tail(stmt.value),
     catch: (stmt) => this.caught(stmt),
     abort: (stmt) => `throw { $ltir: ${this.expr(stmt.boundary)}, value: ${this.expr(stmt.value)} };`,
   };
@@ -83,12 +104,62 @@ class Emitter {
 
   public emit(lipir: Readonly<Program>, program: TypedProgram): string {
     for (const [index, { name }] of lipir.functions.entries()) {this.names.set(name, `$ltir_function_${index}`);}
-    const functions = lipir.functions.map((item) => this.function(item));
-    const main = lipir.exports.get("main");
+    this.plan = planTails(lipir);
+    const functions = [...lipir.functions.map((item) => this.function(item)), ...[...new Set(this.plan.groups.values())].map((group) => this.group(group, lipir))];
+    const exported = [...lipir.exports].map(([name, code]: readonly [string, string], index) => this.exported(name, code, index));
+    const main = exported.find(({ name }) => name === "main");
     const entry = "$ltir_entry";
-    const setup = main === undefined ? "" : integerEntry(program, this.code(main), { entry, pointerWidth: this.pointerWidth });
-    const exports = [...lipir.exports].map(([exported, name]: readonly [string, string]) => `${exported === "main" && setup !== "" ? entry : this.code(name)} as ${JSON.stringify(exported)}`).join(", ");
-    return [`// Generated by lumo-bootstrap.\n`, ...functions, setup, `export { ${exports} };\n`].join("\n");
+    const setup = main === undefined ? "" : integerEntry(program, main.emitted, { entry, pointerWidth: this.pointerWidth });
+    const exports = exported.map(({ name, emitted }) => `${name === "main" && setup !== "" ? entry : emitted} as ${JSON.stringify(name)}`).join(", ");
+    return [`// Generated by lumo-bootstrap.\n`, ...this.plan.bouncing ? [bounceRuntime] : [], ...functions, ...exported.map(({ wrapper }) => wrapper), setup, `export { ${exports} };\n`].join("\n");
+  }
+
+  // An exported function that may return a bounce runs it before it hands its result to the host.
+  private exported(name: string, code: string, index: number): { readonly name: string; readonly emitted: string; readonly wrapper: string } {
+    if (!this.plan.mayBounce.has(code)) {return { name, emitted: this.code(code), wrapper: "" };}
+    const emitted = `$ltir_export_${index}`;
+    return { name, emitted, wrapper: `const ${emitted} = (...operands) => $ltir_run(${this.code(code)}(...operands));\n` };
+  }
+
+  private direct(expr: Extract<Expr, { readonly kind: "call" }>): string {
+    return `${this.code(expr.callee)}(${this.operands(expr)})`;
+  }
+
+  private applied(expr: Extract<Expr, { readonly kind: "callRef" }>): string {
+    return `(${this.expr(expr.callee)})(${this.operands(expr)})`;
+  }
+
+  private operands(expr: Extract<Expr, { readonly kind: "call" | "callRef" }>): string {
+    return [this.evidenceThunk(expr.evidence), this.list(expr.arguments)].filter((part) => part !== "").join(", ");
+  }
+
+  // A tail call to a member of the current group continues the group's loop at that member; one through a function value
+  // Returns a bounce; any other returns what its callee returns, bounces included, to the caller that runs them.
+  private tail(expr: Extract<Expr, { readonly kind: "call" | "callRef" }>): string {
+    if (expr.kind === "callRef") {return `return new $ltir_Bounce(${this.expr(expr.callee)}, [${this.operands(expr)}]);`;}
+    const group = this.plan.groups.get(expr.callee);
+    if (group === undefined || group !== this.current) {return `return ${this.direct(expr)};`;}
+    return `{ ${group.operands} = [${this.operands(expr)}]; ${group.selector} = ${group.members.indexOf(expr.callee)}; continue ${group.label}; }`;
+  }
+
+  // A group is one function that loops over a switch on which member runs; each member enters it at its own case.
+  private group(group: Readonly<Group>, lipir: Readonly<Program>): string {
+    const members = group.members.map((name) => {
+      const item = lipir.functions.find((candidate) => candidate.name === name);
+      if (item === undefined || item.environment !== undefined) {throw new Error(`internal error: ${name} cannot join a tail call group`);}
+      return item;
+    });
+    this.current = group;
+    const cases = members.map((item, index) => {
+      const { parameters, forced } = signatureOf(item);
+      return `case ${index}: { const [${parameters.join(", ")}] = ${group.operands}; ${forced} ${this.stmts(item.body)} throw new Error("internal error: a merged function fell through"); }`;
+    });
+    this.current = undefined;
+    const entries = members.map((item, index) => {
+      const { parameters } = signatureOf(item);
+      return `const ${this.code(item.name)} = (${parameters.join(", ")}) => ${group.name}(${index}, [${parameters.join(", ")}]);\n`;
+    });
+    return `const ${group.name} = (${group.selector}, ${group.operands}) => { ${group.label}: while (true) { switch (${group.selector}) { ${cases.join(" ")} default: throw new Error("internal error: unknown group member"); } } };\n${entries.join("")}`;
   }
 
   private code(name: string): string {
@@ -98,11 +169,10 @@ class Emitter {
   }
 
   // The environment comes first, so a closure binds it; the evidence thunk is forced only when the body reads it.
+  // A member of a group is emitted with its group.
   private function(item: Readonly<LipirFunction>): string {
-    const evidence = item.evidence.name;
-    const thunk = `${local(evidence)}_thunk`;
-    const forced = freeVariables(item.body, []).includes(evidence) ? `const ${local(evidence)} = ${thunk}();` : "";
-    const parameters = [...(item.environment ?? []).map(({ name }) => local(name)), thunk, ...item.parameters.map(({ name }) => local(name))];
+    if (this.plan.groups.has(item.name)) {return "";}
+    const { parameters, forced } = signatureOf(item);
     return `const ${this.code(item.name)} = (${parameters.join(", ")}) => { ${forced} ${this.stmts(item.body)} };\n`;
   }
 
