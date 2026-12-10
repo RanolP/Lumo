@@ -117,7 +117,7 @@
 
 / Vec: `Vec[T]`는 `core`의 타입이다. 길이가 바뀌는 원소의 나열이고, Rust의 `Vec`처럼 연속 버퍼 하나를 가진다. 값 의미론을 따른다(mut, let 매개변수 항목의 복사와 이동): 바꾸는 연산은 `mut`으로 받고, 복사한 `Vec`을 바꾸면 바꾼 쪽만 새 값을 본다. `core`는 pure Lumo로 정의한다: #raw("struct Vec[T] { priv region: Region, priv start: usize, priv len: usize, priv holds: Holds[T] }"). 값은 `Region`에 `T`의 layout으로 놓인 칸 `[start, start + len)`이다.
 
-  비용(Rust와 같다): `v[i]`, `get`, `len`은 O(1), `push`는 분할 상환 O(1), `set`은 O(1)이다. 복사는 미루므로, 아무도 함께 갖지 않는 `Vec`은 복사하지 않는다. 함께 가진 `Vec`에 처음 쓸 때 한 번 O(n)으로 복사한다. 예외: JS 타겟은 참조를 세지 않아 혼자 가진 버퍼를 알 수 없으므로 `set`이 언제나 복사한다(O(n)). 미정: 마지막 쓰임으로 JS의 `set`도 제자리에서 바꾸는 것.
+  비용(Rust와 같다): `v[i]`, `get`, `len`은 O(1), `push`는 분할 상환 O(1), `set`은 O(1)이다. 복사는 미루므로, 아무도 함께 갖지 않는 `Vec`은 복사하지 않는다. 함께 가진 `Vec`에 처음 쓸 때 한 번 O(n)으로 복사한다. JS 타겟은 복사 대신 rerooting으로 `set`을 O(1)로 하고, 대신 바뀌기 전의 `Vec`을 읽을 때 그 사이 쓰기 수만큼 든다(아래 타겟).
 
   layout: 메모리의 의미는 바이트(`u8`)의 나열 하나이고, `T` 값을 바이트에 어떻게 놓는지는 `T`의 layout이 정한다(Rust의 `Layout`). 그래서 `Vec[T]`와 `Bytes`는 같은 `Region` 위에 놓이고, `Bytes`는 layout이 `u8`인 경우다. 연산은 core의 implicit cap `Layout[T]`이고, runtime이 `T`마다 준다:
   #raw("cap Layout[T] { fn empty(of: Holds[T]): Region, fn region{Alloc, AllocError}(count: usize, of: Holds[T]): Region, fn load(r: Region, at: usize): T, fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize, of: Holds[T]), fn store(mut r: Region, at: usize, value: T), fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize, of: Holds[T]), fn replace{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, at: usize, value: T) }")
@@ -125,7 +125,7 @@
 
   `Holds[T]`는 core의 크기 0인 표시 타입이다(Rust의 `PhantomData`). 값은 아무것도 담지 않지만, `Holds[T]`를 가진 값은 `T` 값이 가질 것(capture)을 가진다고 본다. `Region`은 바이트일 뿐이라 담은 값의 capture를 타입에 남기지 않으므로, `Vec[T]`는 `Holds[T]` 필드로 `T`를 가진다고 알린다. 그래서 scope에 묶인 값을 담은 `Vec`도 그 scope를 벗어날 수 없다. 인자에 `T`가 없는 `empty`, `region`, `claim`, `copy`는 `Holds[T]` 값을 받아 instance를 정한다.
 
-  타겟: C는 `T`의 witness가 layout이고, `Region`의 바이트에 값을 그대로 놓는다. JS는 바이트에 값을 놓을 수 없으므로, layout이 `u8`인 `Region`은 `Uint8Array`, 그 밖의 `Region`은 칸 하나에 값 하나인 배열로 나타낸다. 의미는 같다.
+  타겟: C는 `T`의 witness가 layout이고, `Region`의 바이트에 값을 그대로 놓는다. JS는 바이트에 값을 놓을 수 없으므로, layout이 `u8`인 `Region`은 `Uint8Array`, 그 밖의 `Region`은 칸 하나에 값 하나인 배열로 나타낸다. 의미는 같다. JS는 참조를 세지 않아 `Region`을 혼자 가졌는지 알 수 없으므로, `Region`은 배열 하나를 함께 쓰는 버전 핸들이다(Baker의 rerooting, Conchon–Filliâtre의 persistent array). `replace`는 배열에 제자리로 쓰고 새 핸들을 돌려주며 `start`를 바꾸지 않는다. 옛 핸들은 "`at`번째 칸의 옛 값과 새 핸들"이라는 차이가 된다. 어느 핸들이든 읽거나 쓰기 전에 차이를 되감아 배열을 그 핸들의 값으로 되돌린다. 그래서 혼자 가진 `Vec`의 `set`은 O(1)이고, 옛 핸들을 버리면 그 차이도 garbage collector가 거둔다. `claimed`는 핸들이 아니라 배열의 것이고, `claim`과 `store`는 Bytes 항목대로 다른 `Vec`이 읽지 않는 칸에만 쓰므로 차이를 남기지 않는다.
 
   연산은 타입 impl `impl[T] Vec[T]`의 fn이다: `Vec.new()`, `len(self): usize`, #raw("get{Raise[Missing]}(self: Self, at: usize): T"), #raw("set(mut self: Self, at: usize, value: T)"), #raw("push(mut self: Self, value: T)"). `Vec`은 `FromElements[T]`와 `Index[usize]`를 구현한다.
 
