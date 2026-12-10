@@ -47,15 +47,28 @@ void lumo_retain(void *cell) {
 }
 
 /* The last release disposes the cell's contents, then hands its Block to the Owner its header records; a stack cell
-   has no Owner. */
+   has no Owner. A cell whose last reference a dispose drops waits in a queue, linked through its dead header's first
+   word, until the outermost release reaches it: releasing a list a million cells long takes no stack. */
+static LumoHeader *dead_cells = NULL;
+static bool releasing = false;
 void lumo_release(void *cell) {
   if (!counted(cell)) { return; }
   LumoHeader *header = cell;
   header->references -= LUMO_REFERENCE_ONE;
   if ((header->references >> LUMO_FLAG_BITS) != 0) { return; }
-  if (header->dispose != NULL) { header->dispose(header); }
-  LumoOwner owner = header->owner;
-  if (owner.free != NULL) { owner.free(owner.context, (LumoBlock){header, header->length}, LUMO_CELL_ALIGN); }
+  header->references = (size_t)(uintptr_t)dead_cells;
+  dead_cells = header;
+  if (releasing) { return; }
+  releasing = true;
+  while (dead_cells != NULL) {
+    LumoHeader *dead = dead_cells;
+    dead_cells = (LumoHeader *)(uintptr_t)dead->references;
+    dead->references = 0;
+    if (dead->dispose != NULL) { dead->dispose(dead); }
+    LumoOwner owner = dead->owner;
+    if (owner.free != NULL) { owner.free(owner.context, (LumoBlock){dead, dead->length}, LUMO_CELL_ALIGN); }
+  }
+  releasing = false;
 }
 
 void lumo_plain_dup(const LumoWitness *w, void *target, const void *source) { memcpy(target, source, w->size); }

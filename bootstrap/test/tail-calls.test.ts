@@ -70,3 +70,17 @@ fn main{Console}() = say(PartialEq.eq(Down { n: 1000000 }, Down { n: 1000000 }))
 `);
 });
 
+// The abort leaves 600,000 cells built, which the with's abort drops; dropping them must not recurse a cell at a time.
+await test("an abort in the middle of filling a constructor context drops the cells built so far", { skip: skipC }, async () => {
+  await both("context-abort", `cap Fail { fn! fail(code: usize): ! }
+impl stop() = Fail abort usize { fn! fail(code: usize): ! = abort code }
+enum List[T] { .nil, .cons(T, List[T]) }
+fn build{Fail}(n: usize): List[usize] = match n == 400000 { Bool.true => Fail.fail(n), Bool.false => match n == 0 { Bool.true => List.nil, Bool.false => List.cons(n, build(n - 1)) } }
+fn sum(xs: List[usize], acc: usize): usize = match xs { List.nil => acc, List.cons(x, rest) => sum(rest, acc + x) }
+fn total(n: usize): usize = { with Fail = stop(); sum(build(n), 0) }
+fn main{Console}() = {
+  say(total(1000000) == 400000);
+  say(total(300000) == 45000150000);
+}
+`);
+});
