@@ -4,9 +4,8 @@ import { fsRuntime } from "#runtime/fs.ts";
 type Arithmetic = (capabilities: () => { readonly Trap: TrapHandler }, left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = Readonly<Partial<Record<"trapping_add" | "trapping_sub" | "trapping_mul" | "trapping_div" | "trapping_rem", Arithmetic>>>;
 interface TrapHandler { readonly trap: (reason?: unknown) => never }
-interface TextHandler { readonly concat: (capabilities: unknown, left: string, right: string) => string }
 // JavaScript's garbage collector owns memory, so nothing on this target performs Owner or Alloc, nor runs out of memory
-// For AllocError to report; Text builds JavaScript strings.
+// For AllocError to report.
 interface OwnerHandler { readonly free: () => never }
 interface AllocHandler { readonly allocate: () => never; readonly resize: () => never; readonly remap: () => never }
 interface AllocErrorHandler { readonly out_of_memory: () => never }
@@ -47,7 +46,7 @@ export const io = (): RuntimeIo => ({
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
 // Compare returns the tag of Ordering whose discriminant is the sign of left - right; tags lists them for -1, 0 and 1.
 // Integers arrive as numbers or numeral strings and Strings as JavaScript strings; compared lists the keys of each kind.
-export const integerRuntime = (instances: readonly (readonly [string, string, string, "+" | "-" | "*" | "/" | "%"])[], { compared, tags, texts }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly tags: readonly string[]; readonly texts: readonly string[] }): Readonly<Record<string, IntegerHandler | TrapHandler | CompareHandler | TextHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
+export const integerRuntime = (instances: readonly (readonly [string, string, string, "+" | "-" | "*" | "/" | "%"])[], { compared, tags }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly tags: readonly string[] }): Readonly<Record<string, IntegerHandler | TrapHandler | CompareHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
   const maximumNumberInteger = 4_294_967_295n;
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason?: unknown): never => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
@@ -91,6 +90,5 @@ export const integerRuntime = (instances: readonly (readonly [string, string, st
     remap: (): never => { throw new Error(unperformed); },
   };
   const AllocError: AllocErrorHandler = { out_of_memory: (): never => { throw new Error("lumo: out of memory"); } };
-  const concatenations = Object.fromEntries(texts.map((key) => [key, { concat: (_capabilities: unknown, left: string, right: string): string => left + right }]));
-  return { ...additions, ...comparisons, ...concatenations, Owner, Alloc, AllocError, Trap };
+  return { ...additions, ...comparisons, Owner, Alloc, AllocError, Trap };
 };

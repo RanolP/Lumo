@@ -1,7 +1,7 @@
+import type { CSignature, CType } from "#src/target/c-types.ts";
 import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import type { CProgram } from "#src/target/c-program.ts";
-import type { CType } from "#src/target/c-types.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 
 // The runtime's own Alloc cell, which main hands the program; a cell built from it takes the runtime's fast path.
@@ -108,6 +108,54 @@ const concatParts = (program: Readonly<CProgram>): ConcatParts => {
   return { program, free, outOfMemory };
 };
 
+// Statements that take a Block of `size` bytes from the operation's Alloc into `block`, or perform AllocError and then,
+// When its clause aborted, run `abandon`.
+const allocate = (program: Readonly<CProgram>, size: string, abandon: string): string => {
+  const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
+  return `${allocated.native} given = ${allocCall(program, "allocate", `${size}, LUMO_CELL_ALIGN`)};
+  if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: size })}; ${abandon} }
+  LumoBlock block = ${someBlock(allocated, "given")};`;
+};
+const allocating = (shape: Readonly<CSignature>): string => `struct lumo_cap_Alloc *alloc = ${evidenceField(shape, "Alloc")};
+  struct lumo_cap_Owner *owner = ${evidenceField(shape, "Owner")};
+  struct lumo_cap_AllocError *alloc_error = ${evidenceField(shape, "AllocError")};`;
+
+// Text's UTF-8 operations. A C String already holds UTF-8, so utf8_len is its length, encode copies its bytes into a
+// Region of Layout[u8] with all of them claimed, and decode copies a Region's bytes into a new String. Both record the
+// Operation's Owner, as concat's Strings do; a Region of u8 drops nothing, so it needs no dispose.
+type Utf8Body = (shape: Readonly<CSignature>) => string;
+const utf8Bodies = (program: Readonly<CProgram>, { free }: ConcatParts): Readonly<Record<string, Utf8Body>> => ({
+  utf8_len: () => "LumoString *text; memcpy(&text, arg_0, sizeof text); size_t length = text->length; lumo_release(text); return length;",
+  encode: (shape) => `LumoString *text; memcpy(&text, arg_0, sizeof text);
+  ${allocating(shape)}
+  size_t size = sizeof(LumoRegion) + text->length;
+  ${allocate(program, "size", "lumo_release(text); return NULL;")}
+  LumoRegion *region = block.address;
+  *region = (LumoRegion){{LUMO_REFERENCE_ONE, NULL, {${free}, owner}, block.length}, text->length, text->length, &lumo_w_u8};
+  lumo_retain(owner);
+  memcpy(region + 1, text->bytes, text->length);
+  lumo_release(text);
+  return region;`,
+  decode: (shape) => `LumoRegion *region = arg_0; size_t start = arg_1, length = arg_2;
+  if (start > region->claimed || length > region->claimed - start) { lumo_trap_reason = "region index out of range"; lumo_trap(); }
+  ${allocating(shape)}
+  size_t size = sizeof(LumoString) + length;
+  ${allocate(program, "size", "lumo_release(region); return;")}
+  LumoString *string = block.address;
+  *string = (LumoString){{LUMO_REFERENCE_ONE, NULL, {${free}, owner}, block.length}, length, (const char *)(string + 1)};
+  lumo_retain(owner);
+  memcpy((char *)(string + 1), (unsigned char *)(region + 1) + start, length);
+  lumo_release(region);
+  memcpy(output, &string, sizeof string);`,
+});
+const utf8Operations = (program: Readonly<CProgram>, parts: ConcatParts): readonly string[] => Object.entries(utf8Bodies(program, parts)).map(([tag, body]: readonly [string, Utf8Body]) => {
+  const info = operation(program, "Text", tag);
+  const shape = shapeOf(info.type);
+  const code = program.types.fresh(`text_${tag}`);
+  define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body(shape)} }`);
+  return `.${info.slot} = ${staticClosure(program, code)}`;
+});
+
 // Concat writes into left's bytes when left is a String nothing else holds in a Block its Owner owns; otherwise it
 // Copies both into a new Block. `size` is the Block length the result needs. A Block grows to hold at least twice left's
 // Bytes, so appending in a loop copies each byte a bounded number of times.
@@ -127,8 +175,9 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
   ${reuseBranch(parts)}
   ${copyBranch(parts)}
 }`);
+  const slots = [`.${concat.slot} = ${staticClosure(program, code)}`, ...utf8Operations(program, parts)];
   const cell = program.types.fresh("text_cell");
-  define(program, `static struct lumo_cap_Text ${cell} = {.env = {.header = {0}}, .${concat.slot} = ${staticClosure(program, code)}};`);
+  define(program, `static struct lumo_cap_Text ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
   const type = { kind: "name", name: "String", args: [], loc: { line: 1, column: 1 } } as const;
   return [capabilityKey(program.aliases, { capability: "Text", args: [type], loc: type.loc }), `&${cell}`];
 };

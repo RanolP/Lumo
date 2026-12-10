@@ -1,11 +1,11 @@
 import type { EffectReference, Type } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { checkTargetLiteral, integerRanges, targetInteger, targetIntegerRange } from "#src/types/integers.ts";
+import { layoutSource, textSource } from "#runtime/layout.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { conversionRuntime } from "#runtime/convert.ts";
 import { integerRuntime } from "#runtime/io.ts";
-import { layoutSource } from "#runtime/layout.ts";
 
 // The runtime an emitted JavaScript module's main runs on: the integer, text and layout caps the host provides.
 
@@ -77,5 +77,5 @@ export const integerEntry = (program: TypedProgram, emitted: string, { entry, po
   const layouts = layoutKeys(program, main?.effects ?? []);
   const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
   if (main === undefined || !main.effects.some((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)))) { return ""; }
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program), texts })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))}); const layouts = Object.fromEntries(${JSON.stringify(layouts)}.map(([key, bytes]) => [key, ${layoutSource}(bytes)])); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, ...layouts }), ${[...main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions, ...layouts }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()"), "...args"].join(", ")}); };`;
+  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program) })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))}); const layouts = Object.fromEntries(${JSON.stringify(layouts)}.map(([key, bytes]) => [key, ${layoutSource}(bytes)])); const texts = Object.fromEntries(${JSON.stringify(texts)}.map((key) => [key, ${textSource}(${String(targetInteger("usize", pointerWidth).endsWith("64"))})])); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, ...layouts, ...texts }), ${[...main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions, ...layouts, ...texts }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()"), "...args"].join(", ")}); };`;
 };

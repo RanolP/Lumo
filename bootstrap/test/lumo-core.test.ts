@@ -47,7 +47,7 @@ await test("core's Alloc is an Owner that allocates, and concat requires it with
   assert.match(printed, /^cap Owner \{ `free`: fn \(Block, usize\) -> return \(\) \}$/mu);
   assert.match(printed, /^cap Alloc \{ `allocate`: fn \(usize, usize\) -> return _L4core6Option\[Block\], `resize`: [^}]*, `remap`: fn \(Block, usize, usize\) -> return _L4core6Option\[Block\] \}$/mu);
   assert.match(printed, /^cap AllocError \{ `out_of_memory`: fn! \(usize\) -> return ! \}$/mu);
-  assert.match(printed, /^cap Text\[Self\] \{ `concat`: fn \{Alloc, Owner, AllocError\} \(Self, Self\) -> return Self \}$/mu);
+  assert.match(printed, /^cap Text\[Self\] \{ `concat`: fn \{Alloc, Owner, AllocError\} \(Self, Self\) -> return Self, `utf8_len`: fn \(Self\) -> return usize, `encode`: fn \{Alloc, Owner, AllocError\} \(Self\) -> return Region, `decode`: fn \{Alloc, Owner, AllocError\} \(Region, usize, usize\) -> return Self \}$/mu);
   assert.match(printed, /^fn! main \{Text\[String\], Alloc, Owner, AllocError\} /mu);
   assert.equal(await run("import core\nfn main(): String = core.concat(\"a\", \"b\")\n"), "ab");
 });

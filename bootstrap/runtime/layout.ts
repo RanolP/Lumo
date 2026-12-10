@@ -93,8 +93,34 @@ const layoutRuntime = (bytes: boolean, { reroot: rerooted, within: inRange, read
   };
 };
 
-// The factory as source an emitted module embeds, with the helpers it takes, since it can reach nothing outside itself.
+interface TextHandler {
+  readonly concat: (capabilities: unknown, left: string, right: string) => string;
+  readonly utf8_len: (capabilities: unknown, text: string) => Size;
+  readonly encode: (capabilities: unknown, text: string) => Region;
+  readonly decode: (...args: readonly [unknown, Region, Size, Size]) => string;
+}
+// The Text of String on the JavaScript target: Strings are JavaScript strings, so concat is +, and UTF-8 goes through
+// TextEncoder and TextDecoder. A Region encode makes is a root holding exactly the bytes. utf8_len gives a bigint where
+// Usize is 64 bits.
+const textRuntime = (wide: boolean, { read: slots }: Readonly<Helpers>): TextHandler => ({
+  concat: (_capabilities: unknown, left: string, right: string): string => left + right,
+  utf8_len: (_capabilities: unknown, text: string): Size => {
+    const { length } = new TextEncoder().encode(text);
+    return wide ? BigInt(length) : length;
+  },
+  encode: (_capabilities: unknown, text: string): Region => {
+    const bytes = new TextEncoder().encode(text);
+    return { store: { bytes, claimed: bytes.length }, diff: undefined };
+  },
+  decode: (...[, region, start, len]: readonly [unknown, Region, Size, Size]): string => {
+    const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
+    return new TextDecoder().decode(bytes);
+  },
+});
+
+// The factories as source an emitted module embeds, with the helpers they take, since they can reach nothing outside.
 const helpers = `const reroot = ${reroot.toString()}; const within = ${within.toString()}; const read = ${read.toString()}; const write = ${write.toString()}; const zero = ${zero.toString()};`;
 const layoutSource = `((bytes) => { ${helpers} return (${layoutRuntime.toString()})(bytes, { reroot, within, read, write, zero }); })`;
+const textSource = `((wide) => { ${helpers} return (${textRuntime.toString()})(wide, { reroot, within, read, write, zero }); })`;
 
-export { layoutSource };
+export { layoutSource, textSource };

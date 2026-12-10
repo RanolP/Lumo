@@ -25,8 +25,84 @@ cap AllocError { fn! out_of_memory(size: usize): ! }
 impl trap_on_oom() = AllocError { fn! out_of_memory(size: usize): ! = Trap.trap() }
 
 // The String operations the platform implements. concat reuses its left String's buffer when nothing else holds it.
+// utf8_len counts text's UTF-8 bytes, encode copies them into a new Region laid out by Layout[u8] with all of them
+// Claimed, and decode makes the String the bytes [start, start + len) of a Region hold, which must be valid UTF-8.
 #[builtins.implicit]
-cap Text { fn concat{Alloc, AllocError}(left: Self, right: Self): Self }
+cap Text {
+  fn concat{Alloc, AllocError}(left: Self, right: Self): Self,
+  fn utf8_len(text: Self): usize,
+  fn encode{Alloc, AllocError}(text: Self): Region,
+  fn decode{Alloc, AllocError}(bytes: Region, start: usize, len: usize): Self,
+}
 
 // The scalars of left followed by those of right.
 fn concat(left: String, right: String): String = Text.concat(left, right)
+
+// The error of bytes that are not valid UTF-8, as Rust's Utf8Error: the bytes before valid_up_to are valid UTF-8.
+struct Utf8Error { valid_up_to: usize }
+
+impl String {
+  // The UTF-8 bytes of self, copied into a new Bytes.
+  fn into_bytes(self: Self): Bytes = Bytes { region: Text.encode(self), start: 0, len: Text.utf8_len(self) },
+  // The String whose UTF-8 bytes are bytes, copied, or a raise of Utf8Error when they are not valid UTF-8.
+  fn from_utf8{Raise[Utf8Error]}(bytes: Bytes): Self = {
+    let valid = utf8_valid_up_to(bytes, 0);
+    match valid == bytes.len {
+      Bool.true => Text.decode(bytes.region, bytes.start, bytes.len),
+      Bool.false => Raise.raise(Utf8Error { valid_up_to: valid }),
+    }
+  },
+}
+
+// Where the first byte at or after at that starts no valid UTF-8 sequence is, or the length of bytes.
+fn utf8_valid_up_to(bytes: Bytes, at: usize): usize = {
+  let n = utf8_sequence(bytes, at);
+  match n == 0 { Bool.true => at, Bool.false => utf8_valid_up_to(bytes, at + n) }
+}
+
+// The length of the valid UTF-8 sequence at at, or 0 when none starts there or at is the end, by Unicode's Table 3-7:
+// The lead byte fixes the sequence's length and the range of its second byte, which rules out overlong forms,
+// Surrogates and values past U+10FFFF; every later byte is a continuation, 0x80 to 0xBF.
+fn utf8_sequence(bytes: Bytes, at: usize): usize = match bytes.get(at) {
+  Option.none => 0,
+  Option.some(lead) => match lead < 128 {
+    Bool.true => 1,
+    Bool.false => match lead < 194 {
+      Bool.true => 0,
+      Bool.false => match lead < 224 {
+        Bool.true => utf8_tail(bytes, at, (128, 191), 2),
+        Bool.false => match lead < 240 { Bool.true => utf8_three(bytes, at, lead), Bool.false => utf8_four(bytes, at, lead) },
+      },
+    },
+  },
+}
+
+// A three-byte sequence: E0 needs A0 to BF after it and ED needs 80 to 9F, which keep out overlong forms and surrogates.
+fn utf8_three(bytes: Bytes, at: usize, lead: u8): usize = match lead == 224 {
+  Bool.true => utf8_tail(bytes, at, (160, 191), 3),
+  Bool.false => match lead == 237 { Bool.true => utf8_tail(bytes, at, (128, 159), 3), Bool.false => utf8_tail(bytes, at, (128, 191), 3) },
+}
+
+// A four-byte sequence: F0 needs 90 to BF after it and F4 needs 80 to 8F; F5 and above lead nothing.
+fn utf8_four(bytes: Bytes, at: usize, lead: u8): usize = match lead == 240 {
+  Bool.true => utf8_tail(bytes, at, (144, 191), 4),
+  Bool.false => match lead < 244 {
+    Bool.true => utf8_tail(bytes, at, (128, 191), 4),
+    Bool.false => match lead == 244 { Bool.true => utf8_tail(bytes, at, (128, 143), 4), Bool.false => 0 },
+  },
+}
+
+// width when the byte after the lead lies in second and the rest of the width bytes are continuations, otherwise 0.
+fn utf8_tail(bytes: Bytes, at: usize, second: (u8, u8), width: usize): usize = match and(utf8_byte_in(bytes, at + 1, second), utf8_continuations(bytes, at + 2, width - 2)) {
+  Bool.true => width,
+  Bool.false => 0,
+}
+fn utf8_continuations(bytes: Bytes, at: usize, n: usize): Bool = match n == 0 {
+  Bool.true => Bool.true,
+  Bool.false => and(utf8_byte_in(bytes, at, (128, 191)), utf8_continuations(bytes, at + 1, n - 1)),
+}
+// Whether bytes has a byte at at within the inclusive range.
+fn utf8_byte_in(bytes: Bytes, at: usize, range: (u8, u8)): Bool = match bytes.get(at) {
+  Option.none => Bool.false,
+  Option.some(b) => { let (low, high) = range; and(not(b < low), not(high < b)) },
+}

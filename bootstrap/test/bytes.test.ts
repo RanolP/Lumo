@@ -122,6 +122,24 @@ await test("slice and split_to past the end trap on both targets", { skip: skipC
   }));
 });
 
+// "a한😀" is 1 + 3 + 4 UTF-8 bytes. Cutting 한 after two of its bytes leaves 1 valid byte; C0 starts an overlong form,
+// ED A0 a surrogate and F4 90 a scalar past U+10FFFF, so none of them is valid from its lead byte.
+const utf8 = `fn of(v: Vec[u8]): Bytes = { let b = Bytes.empty(); fill(mut b, v, 0); b }
+fn fill(mut b: Bytes, v: Vec[u8], at: usize) = match at == v.len() { Bool.true => (), Bool.false => { b.push(v[at]); fill(mut b, v, at + 1) } }
+fn valid(b: Bytes): usize = match { with Raise[Utf8Error] = Result.capture(); String.from_utf8(b) } { Result.ok(s) => s.into_bytes().len(), Result.err(e) => 100 + e.valid_up_to }
+fn main{Console}() = {
+  let b = "a한😀".into_bytes();
+  say(core.and(b.len() == 8, b.get(1) == Option.some(237)));
+  say(core.and(valid(b) == 8, { with Raise[Utf8Error] = Option.capture(); String.from_utf8(b) } == Option.some("a한😀")));
+  say(core.and(valid(b.slice(0, 3)) == 101, valid(of(#{97, 192, 128})) == 101));
+  say(core.and(valid(of(#{237, 160, 128})) == 100, valid(of(#{244, 144, 128, 128})) == 100));
+  say(core.and(valid(of(#{237, 159, 191})) == 3, valid(of(#{244, 143, 191, 191, 98})) == 5));
+}
+`;
+await test("into_bytes gives a String's UTF-8 bytes and from_utf8 raises where the valid UTF-8 ends", { skip: skipC }, async () => {
+  assert.match(await both("utf8", utf8, "ok\nok\nok\nok\nok\n"), /^lumo: 0 live objects\n/u);
+});
+
 await test("outside core, a Bytes's fields are priv and Region is not a type", async () => {
   const core = await readCoreModules();
   const compile = (source: string) => (): unknown => toLtir(source, "lumo", { moduleName: "demo", core });
