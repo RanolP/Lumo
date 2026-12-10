@@ -10,7 +10,7 @@
 
 / 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
-/ attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation)뿐이다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
+/ attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 원소 리터럴의 `#{`도 같은 까닭으로 둘과 겹치지 않는다. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation)뿐이다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
 / 줄바꿈: 순차 실행은 `;`로 구분한다. 줄바꿈은 공백이다.
 
@@ -102,6 +102,26 @@
 
   미정: unsized slice를 담는 방법.
 
+/ 원소 리터럴: `#{a, b, c}`는 원소를 왼쪽부터 담은 값이다(C++의 `initializer_list`, Swift의 `ExpressibleByArrayLiteral`). 만들 타입은 앞에 붙여 적는다: #raw("Vec[i32]#{1, 2, 3}"). 타입 인자를 빼면 원소에서 추론한다: #raw("Vec#{1, 2, 3}"). 접두사가 없으면 자리의 타입을 따른다: #raw("let v: Vec[i32] = #{1, 2, 3}"). 자리의 타입도 없으면 배열 `[T; n]`이고, `n`은 원소의 수다. 접두사 없는 정수 리터럴이 자리의 타입을 따르는 것과 같다.
+
+  `#`가 있어야 하는 까닭: `Vec { … }`는 struct 생성이고 `{ … }`는 블록이다.
+
+  `#{x; n}`은 `x`를 `n`개 담는다(Rust의 `[x; n]`, `vec![x; n]`): #raw("Vec#{0; 10}"). `n`의 타입은 `usize`다. 값은 불변이라 `x`를 복사하지 않고 `n`번 공유한다. 배열이면 `n`은 상수여야 한다.
+
+  끝 쉼표를 쓸 수 있다: `#{1, 2,}`. 원소 없는 `#{}`는 접두사나 자리의 타입이 있어야 한다. 배열이면 원소 타입을 알 수 없기 때문이다. 안쪽 리터럴은 바깥 원소 타입을 자리의 타입으로 받는다: #raw("Vec[Vec[i32]]#{#{1}, #{2, 3}}").
+
+  풀어 쓰기: 배열은 built-in이므로 컴파일러가 바로 만든다. 다른 타입은 `core`의 cap #raw("cap FromElements[T] { fn with_capacity(n: usize): Self, fn push(mut self: Self, value: T), fn repeat(value: T, n: usize): Self }")를 구현한다. `R#{a, b}`는 #raw("<R as FromElements>.with_capacity(2)")로 만든 값에 원소를 하나씩 평가해 `push`한 값이다. `with_capacity`의 인자는 원소의 수다. `R#{x; n}`은 #raw("<R as FromElements>.repeat(x, n)")이다. 모듈이 같은 이름의 cap을 선언해도 원소 리터럴은 `core`의 cap을 쓴다(연산자와 같다).
+
+  미정: 키와 값을 담는 리터럴(`#{k: v}`), 리터럴 안의 펼치기.
+
+  지금 되는 것: 배열이 아닌 타입의 원소 리터럴. 배열 값은 아직 없으므로, 접두사도 자리의 타입도 없는 `#{…}`는 오류다.
+
+/ Vec: `Vec[T]`는 `core`의 타입이다. 길이가 바뀌는 원소의 나열이고, `Bytes`처럼 불변 값이다: 바꾸는 연산은 `mut`으로 받고, 공유된 `Vec`을 바꾸면 바꾼 쪽만 새 값을 본다. `core`는 pure Lumo로 정의한다. 표현은 `priv`이고, 지금은 Braun tree(크기가 균형 잡힌 이진 트리)라 읽기, 바꾸기, 덧붙이기가 모두 O(log n)이고 바꿀 때 경로만 새로 만든다. 미정: 타겟이 연속 버퍼로 바꾸는 것.
+
+  연산은 타입 impl `impl[T] Vec[T]`의 fn이다: `Vec.new()`, `len(self): usize`, #raw("get{Raise[Missing]}(self: Self, at: usize): T"), #raw("set(mut self: Self, at: usize, value: T)"), #raw("push(mut self: Self, value: T)"). `Vec`은 `FromElements[T]`와 `Index[usize]`를 구현한다.
+
+  범위: `v[i]`와 `set`은 `i`가 `len` 이상이면 trap한다(Rust의 `v[i]`). 범위를 벗어날 수 있는 자리는 `get`을 쓴다. `get`은 `Missing`을 raise하므로 `with`로 받는다: #raw("{ with Raise[Missing] = Option.capture(); v.get(i) }").
+
 / 모듈: 모듈 경계는 이름이 `#`로 시작하는 폴더다. `#`가 없는 폴더는 모듈을 나누지 않는다. `src/aa.lumo`, `src/bb/bb1.lumo`, `src/bb/bb2.lumo`는 모두 `import pkg`이고, `src/#inner-module/cc.lumo`는 `import "pkg.inner-module" as inner`이다.
 
   import 경로는 식별자를 `.`로 이은 `import pkg.inner`나 문자열 `import "pkg.inner-module"`로 쓴다. 마지막 조각이 식별자가 아니면 `as 이름`으로 소스에서 쓸 이름을 붙여야 한다. LMIR tag는 backtick으로 감싸므로 `-`를 그대로 담는다: #raw("`pkg.inner-module#Option.some`").
@@ -117,7 +137,7 @@
 
   `core`도 모듈 규칙대로 하위 모듈을 가진다: `#io` 폴더는 모듈 `core.io`이고 `import core.io`로 쓴다. 하위 모듈은 `core`의 prelude를 보고, `core`처럼 implicit cap의 operation을 수행할 수 있다. 하위 모듈의 선언은 prelude에 들지 않는다.
 
-  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
+  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `Vec`, `FromElements`, `Index`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
 
   `core.io`는 스트림을 값으로 다룬다. `Read`와 `Write`는 Rust처럼 스트림을 `Self`로 받고, Zig처럼 부르는 쪽이 가진 `Bytes`를 채우거나 비울 때만 부른다. OS 구현은 `std`와 플랫폼이 준다:
   #raw("cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled }"), #raw("cap Write { fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained, fn flush(mut self: Self): Option[WriteError] }"). 결과는 #raw("enum Filled { .more, .eof, .failed(ReadError) }")와 #raw("enum Drained { .wrote(usize), .failed(WriteError) }")이고, 오류는 연산마다 닫힌 enum이며 `.os(i32)`가 플랫폼의 오류 코드를 담는다. `fill`은 `into`를 늘리며 할당하므로 `fn!`다(cap 선언 항목): 그 절은 `AllocError`를 그대로 쓴다.
@@ -133,6 +153,8 @@
   `core`는 산술 cap #raw("cap Add[R] { type Output; fn add(left: Self, right: R): Output }")와 같은 꼴의 `Sub`(`sub`), `Mul`(`mul`), `Div`(`div`), `Rem`(`rem`)을 선언한다(Rust의 `core::ops`).
 
   산술 연산자: `a + b`는 #raw("<typeof(a) as Add>.add(a, b)")다. `Self`는 `a`의 타입이고 `R`는 `b`의 타입이다. instance는 UFCS의 cap operation 층과 같은 방법으로 찾는다: 둘러싼 함수의 bound를 먼저 보고, 없으면 보이는 이름 없는 impl을 보며, `with`가 고른 impl이 둘보다 먼저다(구현 찾기 항목). 모듈이 같은 이름의 cap을 선언해도 연산자는 `core`의 cap을 쓴다. `-`, `*`, `/`, `%`는 각각 `Sub.sub`, `Mul.mul`, `Div.div`, `Rem.rem`이다. 결과 타입은 고른 instance의 `Output`이며, 피연산자의 타입이 정해지면 그 자리에서 정해진다: #raw("let m = a + b; m.cents"). 예: #raw("impl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = … }"), #raw("fn twice[T: Add[T]](x: T): Add[T, T].Output = x + x").
+
+  인덱스 연산자: `a[i]`는 #raw("<typeof(a) as Index>.index(a, i)")다. `core`는 #raw("cap Index[I] { type Output; fn index(self: Self, at: I): Output }")를 선언한다(Rust의 `core::ops::Index`). instance 찾기와 결과 타입은 산술 연산자와 같다. 호출, `.`처럼 후위로 붙고 왼쪽부터 묶는다: `m[i][j]`, `v[i].x`. `a[i] = e`는 미정이다. 그때까지는 `set`을 쓴다. 식 뒤의 `[…]` 다음에 `#{`가 오면 `[…]`는 원소 리터럴 접두사의 타입 인자다: #raw("Vec[i32]#{1}").
 
   `a`가 정수 타입(또는 아직 정해지지 않은 정수 리터럴)이면 Rust의 built-in 연산자처럼 `R`와 `Output`도 `a`의 타입이다. 그래서 `u8` 자리의 `1 + 2`는 `u8`끼리의 덧셈이다. 찾기는 같으므로 `with`가 고른 impl은 정수 연산자에도 쓰인다.
 
