@@ -117,14 +117,14 @@
 
   `core`도 모듈 규칙대로 하위 모듈을 가진다: `#io` 폴더는 모듈 `core.io`이고 `import core.io`로 쓴다. 하위 모듈은 `core`의 prelude를 보고, `core`처럼 implicit cap의 operation을 수행할 수 있다. 하위 모듈의 선언은 prelude에 들지 않는다.
 
-  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
+  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
 
   `core.io`는 스트림을 값으로 다룬다. `Read`와 `Write`는 Rust처럼 스트림을 `Self`로 받고, Zig처럼 부르는 쪽이 가진 `Bytes`를 채우거나 비울 때만 부른다. OS 구현은 `std`와 플랫폼이 준다:
   #raw("cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled }"), #raw("cap Write { fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained, fn flush(mut self: Self): Option[WriteError] }"). 결과는 #raw("enum Filled { .more, .eof, .failed(ReadError) }")와 #raw("enum Drained { .wrote(usize), .failed(WriteError) }")이고, 오류는 연산마다 닫힌 enum이며 `.os(i32)`가 플랫폼의 오류 코드를 담는다. `fill`은 `into`를 늘리며 할당하므로 `fn!`다(cap 선언 항목): 그 절은 `AllocError`를 그대로 쓴다.
 
   `std.fs`는 파일을 `core.io`의 스트림으로 준다. 파일 연산은 `Self`가 없는 cap `Fs`이고, 플랫폼이 구현한다: `main`이 요구하면 runtime이 진입점에 넣는다. #raw("fs.open(path)")와 #raw("fs.create(path)")는 #raw("enum Opened { .file(File), .failed(OpenError) }")를 돌려준다. `File`의 구현은 #raw("impl{Fs} File: io.Read")와 #raw("impl{Fs} File: io.Write")다(impl의 effect 항목). 그래서 `File`을 읽거나 쓰는 함수는 `{fs.Fs}`를 적는다. `File`은 drop해도 닫히지 않는다: #raw("fs.close(file)")로 닫는다.
 
-  `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }")를 선언한다.
+  `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }"), #raw("enum Result[T, E] { .ok(T), .err(E) }")를 선언한다.
 
   `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering] }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 operation 없는 cap과 상위 cap이 생기면 넣는다. 분기는 `match`로 한다: #raw("match b { Bool.true => …, Bool.false => … }").
 
@@ -138,9 +138,11 @@
 
   `core`는 정수 타입마다 다섯 산술 cap을 implicit cap `IntAdd`, `IntSub`, `IntMul`, `IntDiv`, `IntRem`으로 구현하고(정수 연산 절), `String`에 `Add[String]`을 구현한다: `"a" + "b"`는 이어 붙인 `String`이다. `add`는 `fn!`가 아니므로 이 impl은 메모리가 모자라면 `trap_on_oom()`으로 trap한다. 메모리 부족을 받으려면 `core.concat`을 쓴다.
 
-  변환 cap: `core`는 #raw("cap From[T] { fn from(value: T): Self }")와 #raw("cap Into[T] { fn into(self: Self): T }")를 선언한다(Rust의 `core::convert`). `From` impl은 Rust처럼 값을 잃지 않고 실패하지 않으며, 변환한 값은 원래 값과 같은 것을 뜻한다. 그래서 `1`은 `"1"`이 되지 않는다. `core`는 두 blanket impl #raw("impl[T] T: From[T]")와 #raw("impl[T, U: From[T]] T: Into[U] { fn into(self: T): U = From.from(self) }")를 둔다: 모든 타입은 자기로 변환되고, `From`을 구현하면 `Into`가 따른다. 그래서 타입은 `From`을 구현하고, 변환할 수 있는 인자를 받는 bound는 `Into`를 요구한다: #raw("fn f[T: Into[i64]](x: T): i64 = x.into()"). 결과 타입은 받는 자리가 정한다: #raw("let y: i64 = From.from(x)"), #raw("let y: i64 = x.into()"). `i64.from(x)`처럼 타입 이름으로 cap operation을 부르는 문법은 아직 없다.
+  변환 cap: `core`는 #raw("cap From[T] { fn from(value: T): Self }")와 #raw("cap Into[T] { fn into(self: Self): T }")를 선언한다(Rust의 `core::convert`). `From` impl은 Rust처럼 값을 잃지 않고 실패하지 않으며, 변환한 값은 원래 값과 같은 것을 뜻한다. 그래서 `1`은 `"1"`이 되지 않는다. `core`는 두 blanket impl #raw("impl[T] T: From[T]")와 #raw("impl[T, U: From[T]] T: Into[U] { fn into(self: T): U = From.from(self) }")를 둔다: 모든 타입은 자기로 변환되고, `From`을 구현하면 `Into`가 따른다. 그래서 타입은 `From`을 구현하고, 변환할 수 있는 인자를 받는 bound는 `Into`를 요구한다: #raw("fn f[T: Into[i64]](x: T): i64 = x.into()"). 결과 타입은 받는 자리가 정하거나, 타입 이름으로 한정한 호출이 정한다(호출 절의 타입 한정 operation): #raw("let y: i64 = x.into()"), #raw("i64.from(x)").
 
-  `core`는 정수 사이의 `From`을 Rust와 같은 쌍에만 구현한다: 모든 플랫폼에서 원래 타입의 값을 다 담는 타입으로. `usize`와 `isize`는 16비트일 수 있으므로 `usize`는 `u8`, `u16`에서, `isize`는 `u8`, `i8`, `i16`에서만 온다. 쌍은 `u8` → `u16`, `u32`, `u64`, `usize`, `i16`, `i32`, `i64`, `isize`; `u16` → `u32`, `u64`, `usize`, `i32`, `i64`; `u32` → `u64`, `i64`; `i8` → `i16`, `i32`, `i64`, `isize`; `i16` → `i32`, `i64`, `isize`; `i32` → `i64`이다. 이 impl은 implicit cap `Widen`을 수행한다. 값을 잃을 수 있는 변환(Rust의 `TryFrom`)은 아직 없다.
+  `core`는 정수 사이의 `From`을 Rust와 같은 쌍에만 구현한다: 모든 플랫폼에서 원래 타입의 값을 다 담는 타입으로. `usize`와 `isize`는 16비트일 수 있으므로 `usize`는 `u8`, `u16`에서, `isize`는 `u8`, `i8`, `i16`에서만 온다. 쌍은 `u8` → `u16`, `u32`, `u64`, `usize`, `i16`, `i32`, `i64`, `isize`; `u16` → `u32`, `u64`, `usize`, `i32`, `i64`; `u32` → `u64`, `i64`; `i8` → `i16`, `i32`, `i64`, `isize`; `i16` → `i32`, `i64`, `isize`; `i32` → `i64`이다. 이 impl은 implicit cap `IntCast`의 `cast`를 수행한다.
+
+  실패할 수 있는 변환: #raw("cap TryFrom[T] { type Error; fn try_from(value: T): Result[Self, Error] }")와 #raw("cap TryInto[T] { type Error; fn try_into(self: Self): Result[T, Error] }")(Rust의 `TryFrom`, `TryInto`). blanket impl #raw("impl[T, U: TryFrom[T]] T: TryInto[U] { type Error = TryFrom[U, T].Error; fn try_into(self: T): Result[U, TryFrom[U, T].Error] = TryFrom.try_from(self) }")가 `TryFrom`에서 `TryInto`를 준다. Rust는 `From`이 있는 쌍에도 blanket impl로 `TryFrom`을 주지만, 구현 찾기는 `Self`와 cap 인자만 보므로(구현 찾기 항목) 그 blanket impl은 정수 impl과 충돌한다. 그래서 `core`는 서로 다른 정수 타입의 모든 쌍(90개)에 `TryFrom`을 직접 구현한다. `Error`는 #raw("struct TryFromIntError")이고, 값이 대상 타입의 범위 밖이면 `.err`다: #raw("u8.try_from(300i32)")는 #raw("Result.err(TryFromIntError)"), #raw("u8.try_from(200i32)")는 #raw("Result.ok(200)"). 이 impl은 `IntCast`의 `try_cast`를 수행한다. 같은 타입 사이(`i32` → `i32`)의 `TryFrom`은 없다.
 
   십진 문자열(1.0 전까지의 임시 장치): 정수 타입마다 type impl fn #raw("fn to_string(self: Self): String")과 #raw("fn parse(text: String): Option[Self]")가 있다: #raw("n.to_string()"), #raw("i32.parse(\"-42\")"). 서식과 파싱의 cap이 생기면 그것으로 바꾼다. `to_string`은 십진수로 쓰고, 음수는 `-`로 시작한다. `parse`는 Rust의 `str::parse`가 받는 것을 받는다: 부호 하나(`+`, 부호 있는 타입이면 `-`도)를 붙일 수 있는 십진 숫자열. 그 밖의 문자열(빈 문자열, 부호뿐인 문자열, 공백)과 타입의 범위를 넘는 값은 `.none`이다. `to_string`은 할당하므로 `fn!`다. 둘은 implicit cap `Decimal`의 `itoa`와 `atoi`를 수행한다.
 
@@ -280,13 +282,13 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   `box` fn 타입은 예외다. `box`에 든 fn은 쓰는 RuntimeCapabilities를 만들 때 캡처한다. 그래서 LMIR thunk 타입의 effect 집합에는 RuntimeCapabilities가 들지 않는다. 캡처한 RuntimeCapabilities는 그 fn을 만드는 함수의 required set에 든다.
 
-  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, `Decimal[T]`, 값을 잃지 않는 정수 쌍 `S` → `T`(core 항목의 변환 cap)마다 둔 `Widen[S, T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
+  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, `Decimal[T]`, 서로 다른 정수 타입의 쌍 `S`, `T`마다 둔 `IntCast[S, T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. `Console` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
   일곱 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 일곱 cap의 선언은 #raw("cap IntAdd[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }"), #raw("cap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }"), `IntMul`, `IntDiv`, `IntRem`(각각 `trapping_mul`, `trapping_div`, `trapping_rem`, 꼴은 `IntSub`와 같다), #raw("cap Compare[Self] { `compare`: fn (Self, Self) -> return Ordering }"), #raw("cap Trap { `trap`: fn () -> return ! }")이다. `Ordering`은 core의 `Ordering`이 LTIR에서 갖는 이름이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
 
-  변환의 두 cap도 core의 implicit cap이다: #raw("cap Widen[Self, T] { `widen`: fn (Self) -> return T }")와 #raw("cap Decimal[Self] { `itoa`: fn {Alloc, Owner, AllocError} (Self) -> return String, `atoi`: fn (String) -> return Option[Self] }"). `atoi`는 받은 `String`을 소비한다. Lumo fn 타입의 effect 집합에는 `Widen`이 들고, `Text`처럼 메모리 부족으로 abort할 수 있는 `Decimal`은 들지 않는다.
+  변환의 두 cap도 core의 implicit cap이다: #raw("cap IntCast[Self, T] { `cast`: fn (Self) -> return T, `try_cast`: fn (Self) -> return Option[T] }")와 #raw("cap Decimal[Self] { `itoa`: fn {Alloc, Owner, AllocError} (Self) -> return String, `atoi`: fn (String) -> return Option[Self] }"). `cast`는 Rust의 정수 `as`다: 값을 대상 타입의 비트 수로 2의 보수로 줄이거나 늘린다(`i32` 300은 `u8` 44, `i8` -1은 `u8` 255). `try_cast`는 값이 대상 타입의 범위에 들면 `.some`, 아니면 `.none`이다. `atoi`는 받은 `String`을 소비한다. Lumo fn 타입의 effect 집합에는 `IntCast`가 들고, `Text`처럼 메모리 부족으로 abort할 수 있는 `Decimal`은 들지 않는다.
 
   미정: 산술 연산자의 cap 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
 
@@ -417,6 +419,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   타입 impl의 fn과 그 타입의 variant는 한 이름 공간에 있다. 블록 전체와 variant를 통틀어 이름이 겹치면 오류다.
 
   타입 impl의 fn은 `Option.map(o, f)`처럼 타입 이름으로 한정해 부르거나, 첫 매개변수의 타입이 `Self`이면 UFCS로 `o.map(f)`로 부른다. 첫 매개변수가 `Self`가 아닌 fn(`Vec.new()`)은 한정해서만 부른다.
+
+  타입 한정 operation: 타입 이름 `T`로 한정한 호출 `T.f(args)`는 Rust의 `T::f(args)`처럼 cap operation도 부른다. `f`는 UFCS와 같은 세 층에서 찾되 머리 타입은 `T`다: 타입 impl의 fn, cap operation, ext impl의 fn 순이다. `T`의 variant `f`는 세 층보다 먼저다. cap operation 층은 UFCS와 달리 첫 매개변수가 `Self`가 아닌 operation도 후보로 삼는다. 고른 operation은 #raw("<T as Cap>.f(args)"), 곧 `Self`가 `T`인 `Cap.f(args)`다: #raw("i64.from(x)")는 `Self`가 `i64`인 `From.from(x)`이고, #raw("u8.try_from(n)")은 `Self`가 `u8`인 `TryFrom.try_from(n)`이다. `T`가 타입 매개변수를 받으면 그 인자는 추론한다: `Option.f(x)`의 `Self`는 `Option[?]`이다. 후보가 둘 이상이면 오류이고 cap으로 한정해 부른다.
 
   lowering은 cap impl처럼 fn마다 최상위 함수를 둔다. 타입의 이름 공간은 모듈이 내보내는 bundle 안의 plain bundle이다. 한정 호출은 그 bundle의 BundleApp이고, 정적으로 정해지므로 직접 호출로 내려간다(LTIR 설계의 모듈). cap impl과 달리 쓰는 자리에서 handler를 만들지 않는다.
 
