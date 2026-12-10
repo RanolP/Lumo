@@ -1,0 +1,96 @@
+= LIPIR 설계
+
+LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모양으로 투영한 IR이다. 컴파일은 Lumo → LMIR → LTIR → LIPIR → 타겟 순서로 간다. LTIR은 배포하는 중간 언어로 남고, LIPIR은 백엔드 안에서만 쓴다. LIPIR은 배포하지 않는다.
+
+== 목표
+
+/ 투영: LTIR의 불변 값과 재귀, effect handler, thunk를 명령형 언어가 가진 것으로 옮긴다: 재대입하는 지역 변수, 루프, 바꿀 수 있는 셀, 함수 포인터와 환경. 백엔드는 LIPIR을 거의 문장 단위로 옮기고, 값의 메모리 배치만 스스로 정한다.
+
+/ 최적화 자리: 불변 값과 재귀를 변경과 루프로 바꾸는 최적화는 이 투영에서 일어난다: 꼬리 재귀를 루프로(TCO), 생성자 안의 재귀를 구멍 채우기 루프로(TRMC), 유일하게 소유한 셀을 제자리 수정으로(재사용). 그래서 LIPIR은 이 최적화에 필요한 정보를 남긴다: 합 타입의 variant, 셀의 소유, 타입.
+
+/ 경계: LIPIR이 가진 것은 C와 JS가 둘 다 자연스럽게 가진 것이다. 표현력의 기준은 WebAssembly에 WasmGC, tail call, exception handling 제안을 더한 것이다. 선형 메모리는 두지 않는다: JS 백엔드가 메모리를 흉내 내지 않고 idiomatic 코드를 내도록, 값은 타입 있는 참조와 셀로 다룬다.
+
+== 기반
+
+/ 함수: 함수는 모두 최상위의 1차 함수다. 클로저는 코드 포인터와 환경 셀로 바뀐 뒤다(클로저 변환). 함수 본문은 문장의 나열이다.
+
+/ 지역 변수: 지역 변수는 다시 대입할 수 있다. LTIR의 SSA 이름은 투영할 때 변수가 되고, join의 매개변수와 루프를 도는 값은 대입으로 넘긴다.
+
+/ 타입: LIPIR은 타입이 있다. effect와 capability는 없다: evidence는 평범한 레코드 인자다(evidence 항목). 타입 매개변수는 남기고, C 백엔드는 지금처럼 value witness로 내린다. JS 백엔드는 지운다.
+
+/ dup/drop: LTIR의 `dup`, `drop`은 문장으로 남는다. 참조 계수를 세지 않는 타겟(JS)에서는 아무 일도 하지 않는다.
+
+  미정: `dup`/`drop`을 LTIR에서처럼 정확히 옮길지, LIPIR에서 다시 계산할지(Lean의 λRC처럼 투영 뒤에 넣기).
+
+== 값과 타입
+
+/ 기본 타입: 정수 타입, `String`, `Region`, `Block`은 LTIR과 같은 built-in이다. tag 합은 번호를 매긴 정수다.
+
+/ 레코드: 튜플은 필드를 차례로 담은 레코드다. 필드는 위치로 읽는다: `r.0`.
+
+/ 합: 튜플 합과 `mu`는 variant의 합으로 남는다. 값은 `new Cons(x, xs)`처럼 variant를 적어 만들고, `switch`로 variant를 가려 필드를 읽는다(제어 흐름 항목). variant 정보를 지우지 않으므로 최적화가 "이 값은 이 생성자로 만들었다"를 볼 수 있다.
+
+/ 셀: `mu` 값과 환경은 힙 셀이다. 셀 필드는 그 셀을 유일하게 소유한 동안에만 쓸 수 있다: 막 만든 셀, 재사용 token으로 얻은 셀, 구멍(TRMC 항목). 다른 셀 쓰기는 없다.
+
+/ 함수 값: 함수 값은 `(코드, 환경)` 쌍이다. 직접 호출은 `call f(…)`, 함수 값 호출은 `call_ref c(…)`로 쓴다.
+
+/ evidence: LTIR의 handler와 bundle은 operation마다 함수 값을 담은 레코드가 된다. capability를 요구하는 함수는 evidence 레코드를 첫 인자로 받고, `perform`은 그 레코드의 슬롯을 `call_ref`로 부르는 것이 된다.
+
+== 제어 흐름
+
+/ 구조: 제어 흐름은 WebAssembly처럼 구조적이다. goto는 없다.
+
+  - `if c { … } else { … }`
+  - `switch v { case Cons(x, xs) => …, case Nil => … }`: variant를 가리고 필드를 변수에 묶는다. LTIR의 중첩 패턴은 `switch`의 중첩으로 펼친다.
+  - `block L { … }`, `loop L { … }`, `break L`, `continue L`: 라벨 있는 블록과 루프. LTIR의 join point는 매개변수를 대입한 뒤 `break`하는 블록이 된다.
+  - `return v`, `tailcall f(…)`(WebAssembly의 `return_call`).
+
+/ abort: LTIR의 `with` 경계는 `catch L { … } on v => …` 블록이 된다. abort할 수 있는 호출은 `call!`로 적고, `abort L v`는 경계 `L`로 값 `v`를 들고 나간다. 나가는 길에 있는 프레임의 소비 의무는 LTIR `:20`대로 drop한다. 백엔드가 구현을 정한다: JS는 `throw`와 `catch`, C는 지금처럼 스레드 로컬 플래그와 `call!` 뒤의 확인. C와 JS가 공통으로 가진 예외가 없으므로 abort만은 추상 연산으로 둔다.
+
+/ 꼬리 호출: 모든 꼬리 호출은 스택을 쌓지 않는다. `tailcall`은 C에서 `musttail`이다. JS에는 일반 꼬리 호출이 없으므로 JS 백엔드가 이렇게 바꾼다:
+
+  - 직접 호출: 서로 꼬리 호출하는 함수들(호출 그래프의 강한 연결 요소)을 함수 하나로 합치고, 어느 함수를 실행할지를 변수로 두어 루프 안에서 `switch`한다. 자기 꼬리 호출은 그 특수한 경우다.
+  - 함수 값 호출(`call_ref`): trampoline으로 한다. 꼬리 자리에서 부르는 대신 다음에 부를 함수 값과 인자를 돌려주고, 바깥의 루프가 그것을 이어 부른다.
+
+  미정: trampoline이 모든 `call_ref`에 드는 비용을 줄이는 방법(꼬리 자리에서 함수 값을 부르는 함수만 trampoline을 거치게 하기).
+
+== 투영 (LTIR → LIPIR)
+
+/ 대응: LTIR의 각 구성은 이렇게 내린다.
+
+  - `let x = e in b` → `let x = …;` 뒤에 `b`의 문장
+  - `match` → `switch`, join → 라벨 블록, jump → 매개변수 대입과 `break`
+  - `roll` → 셀을 만드는 `new`, `unroll` → `switch`의 필드 읽기
+  - thunk와 클로저 → 환경 셀과 최상위 함수, `force`와 호출 → `call_ref`
+  - handler 식 → evidence 레코드, `with` → evidence를 만든 뒤 `catch` 블록, `perform` → `call_ref`
+  - `dup`, `drop` → 같은 이름의 문장
+
+== 최적화 (LIPIR → LIPIR)
+
+/ TCO: LTIR join/jump로 표현할 수 있으므로 LTIR → LTIR 변환으로 한다. 투영이 join을 라벨 블록과 루프로 내리므로 LIPIR에서는 루프가 된다.
+
+/ TRMC: 생성자 인자 자리의 재귀 호출 `new Cons(f(x), map(rest, f))`을 루프로 바꾼다(Koka의 constructor context). 셀을 필드 하나가 비어 있는 채로 만들고(구멍), 앞 반복의 구멍에 이번 셀을 채운 뒤 다음 반복으로 간다: #raw("let c = new Cons(f(x), _) at hole; fill prev with c; prev = hole")의 꼴이다. 구멍은 한 번만 채우고, 채우기 전에는 셀을 읽거나 넘기지 않는다.
+
+  산술 문맥도 다룬다: #raw("len(rest) + 1")처럼 재귀 호출 뒤에 결합법칙이 성립하는 연산이 남으면, 그 연산을 누산기로 옮겨 루프로 만든다. 정수 연산은 overflow에서 trap하므로, 순서를 바꿔도 결과와 trap 여부가 같은 경우에만 바꾼다.
+
+  미정: 구멍의 문법과 타입, 누산기로 옮길 수 있는 연산을 정하는 방법.
+
+/ 재사용: Perceus의 재사용 분석을 C 백엔드에서 LIPIR로 옮긴다. `let t = drop_reuse x`는 `x`가 유일하면 그 셀을 token으로 남기고, `new Cons(…) reusing t`는 token이 있으면 그 셀에 쓴다. token의 크기가 맞는지는 LIPIR이 타입으로 안다. GC 타겟은 token을 무시해도 된다.
+
+/ 인라이닝·specialization: LTIR에서 할 수 있는 만큼 LTIR → LTIR 변환으로 한다. LIPIR에서는 투영한 뒤에야 보이는 기회만 다룬다: evidence 레코드의 슬롯이 정적으로 정해진 `call_ref`를 직접 호출로 바꾸기, 환경이 빈 클로저를 정적 함수로 바꾸기.
+
+== 백엔드
+
+/ C: 레코드와 합의 struct·union 배치, value witness, `musttail`, abort 플래그, 참조 계수를 정한다. LTIR `== 런타임 표현`의 내용은 LIPIR이 생기면 C 백엔드의 LIPIR 표현으로 옮긴다.
+
+/ JS: 레코드는 배열, variant는 tag를 앞에 둔 배열, 루프는 라벨 루프, abort는 `throw`다. `dup`, `drop`, 재사용 token은 버린다.
+
+/ WebAssembly: 기준으로 삼은 표현력 안에 있으므로, 타겟을 더할 때 LIPIR을 거의 그대로 WasmGC로 옮긴다.
+
+== 검사
+
+/ 검사기: LIPIR은 자체 검사기를 가진다: 타입, 라벨의 범위, 셀 쓰기의 유일성(셀 항목), 구멍을 한 번만 채움. LTIR처럼 투영이나 최적화가 만든 LIPIR이 검사를 통과하지 못하면 Internal Compiler Error다.
+
+/ 사람용 표현: 디버깅을 위해 `.lipir` 텍스트 표현과 출력기를 둔다. 배포하지 않으므로 파서는 두지 않는다.
+
+/ 증명: 투영과 최적화가 LTIR의 실행 의미를 보존한다는 증명은 LIPIR을 구현한 뒤에 한다(#link("https://github.com/RanolP/Lumo/issues/46")[이슈 46]).
