@@ -412,7 +412,7 @@
 
 / Region: `Region`은 built-in이다. C 표현은 셀 포인터이고, 셀은 헤더 뒤에 용량, `claimed`, 바이트를 같은 `Block`에 담는다. `empty`는 용량 0의 정적 셀이다. JS 표현은 `Uint8Array`와 `claimed`를 담은 객체다. `Bytes`는 core의 struct이므로 LTIR에 따로 표현이 없다.
 
-/ Block: `Block`은 built-in이다. C 표현은 주소와 할당자가 준 길이를 담은 struct다. C 런타임의 기본 `Alloc`은 `malloc`, `realloc`을, 기본 `Owner`는 `free`를 쓰고, 제자리 `resize`는 늘 실패한다. 기본 `AllocError`는 메시지를 쓰고 trap한다. JS 런타임은 메모리를 GC에 맡기므로 `Owner`, `Alloc`, `AllocError`를 형식으로만 주고, `Text`는 JS 문자열로 이어 붙인다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
+/ Block: `Block`은 built-in이다. C 표현은 주소와 할당자가 준 길이를 담은 struct다. C 런타임의 기본 `Alloc`은 `malloc`, `realloc`을, 기본 `Owner`는 `free`를 쓰고, 제자리 `resize`는 늘 실패한다. 기본 `AllocError`는 메시지를 쓰고 trap한다. JS 런타임은 메모리를 GC에 맡기므로 `Owner`, `Alloc`, `AllocError`를 형식으로만 주고, `Text`는 JS 문자열로 이어 붙이고, `TextEncoder`와 `TextDecoder`로 UTF-8 바이트와 바꾼다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
 
 / 힙: 힙에 두는 것은 `mu` 셀과 thunk·클로저의 캡처 환경이다. 힙 셀은 Perceus 재사용(FBIP)을 한다.
 

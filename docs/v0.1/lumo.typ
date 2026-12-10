@@ -77,13 +77,15 @@
   `Region`은 core만 이름을 쓰는 built-in 타입이다. 할당기가 준 `Block` 하나를 소유하는 셀이고, 마지막 참조가 사라지면 그 할당기의 `Owner`로 해제된다. `Region`은 `replace`가 아니면 한 번 쓴 칸을 다시 바꾸지 않는다. 그 대신 지금까지 쓴 끝(`claimed`)을 기억하고, 그 뒤만 새로 쓸 수 있다. 값을 어떻게 놓는지는 layout이 정하고(Vec 항목의 layout), `Bytes`는 `Layout[u8]`로 한 칸에 한 바이트를 놓는다. 아래 연산은 `Layout`의 것이고, `Bytes`에서는 칸이 바이트다.
   `empty`는 할당하지 않는 정적 `Region`이다. `claim`은 `[start, start + len)` 뒤의 `extra` 바이트를 부른 쪽만 쓸 수 있게 한다: `start + len`이 `claimed`이고 용량이 남으면 제자리에서 `claimed`를 늘리고, 아니면 `[start, start + len)`을 적어도 두 배 크기의 새 `Region`으로 복사하고 `start`를 0으로 바꾼다. `store`와 `copy`는 `claim`으로 받은 바이트에만 쓰고, `load`와 `copy`의 원본은 `claimed`보다 앞만 읽는다. 어기면 trap한다. 같은 `Region`을 공유하는 다른 `Bytes`는 자기 구간만 읽으므로 이 쓰기를 보지 못한다. 그래서 공유된 `Bytes`도 복사 없이 덧붙일 수 있고(Go의 `append`), 참조 계수를 보지 않으므로 참조 계수가 없는 타겟에서도 같다.
 
-  연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 `Region`을 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환은 `String`의 `as_bytes`와 `from_utf8`이다.
+  연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 `Region`을 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환은 `String`의 `into_bytes`와 `from_utf8`이다.
 
   미정: `Region`의 capture. `Layout.region`의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로 `String`과 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
 
   같음(`PartialEq`)은 scalar 값이 모두 같은 것이다. Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다. `String`에는 순서의 기본 구현(이름 없는 `PartialOrd`)이 없다: 문자열의 순서는 쓰는 곳마다 다르므로(scalar 순서, 로캘 collation, 대소문자 무시) `with`로 고른다(impl 고르기). core는 scalar 값의 사전순인 이름 있는 impl `scalar_order`를 둔다(UTF-8 바이트 순서와 같다): #raw("{ with PartialOrd[String] = scalar_order(); a < b }").
 
-  연산은 타입 impl `impl String`의 fn이다: `as_bytes(self): Bytes`(UTF-8 바이트), `String.from_utf8(b: Bytes): Option[String]`(유효하지 않으면 `none`), `concat`. `as_bytes`는 표현과 상관없이 `Alloc`을 요구한다: 다른 표현을 쓰는 타겟은 인코딩해야 하기 때문이다.
+  연산은 타입 impl `impl String`의 fn이다: `into_bytes(self): Bytes`(UTF-8 바이트), #raw("String.from_utf8{Raise[Utf8Error]}(bytes: Bytes): String"), `concat`. `into_bytes`는 `String`을 소비하고, 표현과 상관없이 `Alloc`을 요구한다: 다른 표현을 쓰는 타겟은 인코딩해야 하기 때문이다. `from_utf8`도 같은 까닭으로 `Alloc`을 요구한다. `bytes`가 유효한 UTF-8이 아니면 #raw("struct Utf8Error { valid_up_to: usize }")를 raise한다(Rust의 `Utf8Error`). `valid_up_to`는 `bytes`에서 유효한 UTF-8인 가장 긴 앞부분의 바이트 수다. 실패를 값으로 받으려면 capture한다: #raw("{ with Raise[Utf8Error] = Option.capture(); String.from_utf8(b) }"). 유효한 UTF-8은 Unicode의 정의(Table 3-7)를 따른다: 가장 짧은 꼴이 아닌 것, surrogate, U+10FFFF보다 큰 값은 유효하지 않다. 검사는 core가 pure Lumo로 한다.
+
+  바이트를 옮기는 일은 implicit cap `Text`가 한다: #raw("fn utf8_len(text: Self): usize")(UTF-8 바이트 수), #raw("fn encode{Alloc, AllocError}(text: Self): Region")(UTF-8 바이트를 모두 claim해 담은, `Layout[u8]`로 놓인 새 `Region`), #raw("fn decode{Alloc, AllocError}(bytes: Region, start: usize, len: usize): Self")(`[start, start + len)`의 바이트를 담은 `String`. 유효한 UTF-8인 구간만 받는다).
 
   core는 scalar 단위 연산과 ASCII 연산(`to_ascii_lowercase` 등)만 둔다. Unicode 테이블이 필요한 것은 core 밖 공식 package에 둔다: 사람이 보는 글자(UAX #29)는 `x.unicode.text-segmenter`, 정규화(UAX #15)는 `x.unicode.normalizer`, 로캘을 따르는 대소문자 변환은 `x.unicode.case-mapper`. 그래서 core는 Unicode 버전에 묶이지 않는다.
 
@@ -146,7 +148,7 @@
 
   `core`도 모듈 규칙대로 하위 모듈을 가진다: `#io` 폴더는 모듈 `core.io`이고 `import core.io`로 쓴다. 하위 모듈은 `core`의 prelude를 보고, `core`처럼 implicit cap의 operation을 수행할 수 있다. 하위 모듈의 선언은 prelude에 들지 않는다.
 
-  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `Vec`, `FromElements`, `Index`, `Holds`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
+  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `Utf8Error`, `Vec`, `FromElements`, `Index`, `Holds`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
 
   `core.io`는 스트림을 값으로 다룬다. `Read`와 `Write`는 Rust처럼 스트림을 `Self`로 받고, Zig처럼 부르는 쪽이 가진 `Bytes`를 채우거나 비울 때만 부른다. OS 구현은 `std`와 플랫폼이 준다:
   #raw("cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled }"), #raw("cap Write { fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained, fn flush(mut self: Self): Option[WriteError] }"). 결과는 #raw("enum Filled { .more, .eof, .failed(ReadError) }")와 #raw("enum Drained { .wrote(usize), .failed(WriteError) }")이고, 오류는 연산마다 닫힌 enum이며 `.os(i32)`가 플랫폼의 오류 코드를 담는다. `fill`은 `into`를 늘리며 할당하므로 `fn!`다(cap 선언 항목): 그 절은 `AllocError`를 그대로 쓴다.
