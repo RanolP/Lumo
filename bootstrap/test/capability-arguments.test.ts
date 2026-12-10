@@ -25,7 +25,7 @@ await Promise.all((["ltir", "lmir"] satisfies readonly Parameters<typeof toLtir>
     // Passing one requirement twice at a site is an error (ltir.typ:61).
     ["call-duplicate", /capability argument 'Trap' is passed twice/u],
     ["perform-duplicate", /capability argument 'Trap' is passed twice/u],
-    ["instance-mismatch", /capability 'a' has type Add\[i64, i64, i64\], expected Add\[i32, i32, i32\]/u],
+    ["instance-mismatch", /capability 'a' has type IntAdd\[i64, i64, i64\], expected IntAdd\[i32, i32, i32\]/u],
   ] satisfies readonly (readonly [string, RegExp])[]).map(async ([name, error]: readonly [string, Readonly<RegExp>]) => { await test(`${dialect}: ${name} rejects an invalid capability argument or scope`, async () => {
       const source = await fixture(name);
       assert.throws(() => toLtir(source, dialect), error);
@@ -52,7 +52,7 @@ await test("explicit call and perform requirements use their instantiated capabi
 
 await test("integer runtime entry preserves non-runtime named capability arguments", async () => {
   const source = `${await fixture("call")} cap External { \`value\`: fn (i32) -> return i32 }`;
-  const withExternal = source.replace("fn main {Add[i32, i32, i32], Trap}", "fn main {external: External, Add[i32, i32, i32], Trap}").replace("invoke {a: Add[i32, i32, i32], t: Trap}({`41`}: i32)", "let n = invoke {a: Add[i32, i32, i32], t: Trap}({`41`}: i32) in perform external`value`(n)");
+  const withExternal = source.replace("fn main {IntAdd[i32, i32, i32], Trap}", "fn main {external: External, IntAdd[i32, i32, i32], Trap}").replace("invoke {a: IntAdd[i32, i32, i32], t: Trap}({`41`}: i32)", "let n = invoke {a: IntAdd[i32, i32, i32], t: Trap}({`41`}: i32) in perform external`value`(n)");
   const code = emit(toLtir(withExternal, "lmir"));
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   assert.ok(module);

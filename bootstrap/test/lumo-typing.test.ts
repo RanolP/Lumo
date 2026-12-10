@@ -2,11 +2,14 @@ import type { ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.t
 import type { FunctionType, TypeParameter } from "#src/lumo/typing/types.ts";
 import { TypeInference, substitute, typeName } from "#src/lumo/typing/types.ts";
 import assert from "node:assert/strict";
+import { corePrelude } from "./program.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { parse } from "#src/lumo/parse.ts";
 import { test } from "node:test";
 
-const check = (source: string): ElaboratedModule => elaborate(parse(source), { defaultInteger: { kind: "integer", name: "i32" } });
+const prelude = await corePrelude();
+const check = (source: string): ElaboratedModule => elaborate(parse(source), { defaultInteger: { kind: "integer", name: "i32" }, prelude });
+const operands = (node: Expression): readonly Expression[] => node.kind === "call" ? node.arguments.map((argument) => argument.expression) : [];
 const body = (source: string): Expression => check(source).functions.at(-1)?.body ?? assert.fail("expected a function");
 const rejects = (source: string, message: Readonly<RegExp>): void => {
   assert.throws(() => check(source), { name: "LumoSyntaxError", message: new RegExp(`^\\d+:\\d+:.*${message.source}`, message.flags) });
@@ -92,9 +95,8 @@ await test("sequential lets shadow earlier lets and params with distinct resolve
   const [before, first, second] = fn.body.statements;
   assert.ok(before.kind === "let" && before.value.kind === "reference");
   assert.ok(first.kind === "let" && second.kind === "let");
-  assert.ok(second.value.kind === "add" && second.value.left.kind === "reference");
   assert.equal(before.value.binding, fn.parameters[0]);
-  assert.equal(second.value.left.binding, first.binding);
+  assert.equal(operands(second.value).map((left) => left.kind === "reference" ? left.binding : left).at(0), first.binding);
   assert.notEqual(first.binding, second.binding);
 });
 await test("named construction orders fields by the definition for lowering", () => {
@@ -216,10 +218,10 @@ await test("boxed computations remain valid written and inferred type arguments"
 });
 await test("a later integer operand constrains literals in nested additions", () => {
   const expression = body("fn run(x: u8) = { let y = (1 + 1) + x; }");
-  assert.equal(expression.kind, "block");
-  const [statement] = expression.statements;
-  assert.ok(statement.kind === "let" && statement.value.kind === "add" && statement.value.left.kind === "add");
-  assert.deepEqual([statement.binding.type, statement.value.left.left.type, statement.value.left.right.type].map((type) => typeName(type)), ["u8", "u8", "u8"]);
+  const [statement] = expression.kind === "block" ? expression.statements : [];
+  assert.ok(statement.kind === "let");
+  const [inner] = operands(statement.value);
+  assert.deepEqual([statement.binding.type, ...operands(inner).map((operand) => operand.type)].map((type) => typeName(type)), ["u8", "u8", "u8"]);
 });
 await test("nested generic arguments constrain earlier unsuffixed literals", () => {
   const expression = body("enum Option[T] { .none, .some(T) } fn choose[T](a: T, b: T): T = a fn run() = { let o = choose(Option.some(1), Option.some(2u8)); }");

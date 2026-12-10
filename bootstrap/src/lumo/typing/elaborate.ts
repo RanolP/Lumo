@@ -4,7 +4,8 @@ import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
-import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedFunction, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
+import { callable, capabilityOf, constructionValues, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedFunction, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
+import { resolveRequirements, settle } from "#src/lumo/typing/resolve.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
 import type { Dotted } from "#src/lumo/typing/calls.ts";
@@ -15,7 +16,6 @@ import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
 import { WithElaborator } from "#src/lumo/typing/chosen-impls.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { dispatch } from "#src/syntax.ts";
-import { resolveRequirements } from "#src/lumo/typing/resolve.ts";
 
 type Loc = SourceExpression["loc"];
 const comparisonFunctions = { "==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" } as const;
@@ -169,13 +169,16 @@ const Elaborator = class {
     const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort } }, signature.result);
     return { ...this.node(source.loc, signature), kind: "closure", signature, parameters, body };
   }
+  // `a + b` is `<typeof(a) as Add>.add(a, b)`: core's Add, whose instance for a's type is found as UFCS finds a cap
+  // Operation's. When a is an integer, b and the result take its type, as Rust's built-in operators do. The result is
+  // Known at once when the operands are, so `(a + b).cents` reads the Output of the impl that meets the instance.
   private add(source: Extract<SourceExpression, { readonly kind: "add" }>, context: Context, expected: Type | undefined): Expression {
-    const slot = expected?.kind === "integer" ? expected : undefined;
-    const left = this.expression(source.left, context, slot);
-    const right = this.expression(source.right, context, left.type);
-    const type = this.inference.resolve(left.type);
-    this.inference.requireInteger(type, source.loc, source.operator);
-    return { ...this.node(source.loc, type), kind: "add", operator: source.operator, left, right };
+    const call = this.performOperation([source.left, source.right], operatorTarget(source.operator, context.environment, source.loc), { loc: source.loc, context, expected });
+    if (call.kind !== "call") { return call; }
+    const [self, right, output] = call.typeArguments;
+    if (this.inference.integral(self)) { for (const type of [right, output]) { this.inference.unify(self, type, source.loc); } }
+    settle(this.effectRequirements.slice(-1), this.inference);
+    return { ...call, type: this.inference.resolve(call.type) };
   }
   // `a < b` is `lt(a, b)` for core's lt, which core's prelude holds; within core it is core's own.
   private comparison(source: Extract<SourceExpression, { readonly kind: "comparison" }>, context: Context, expected: Type | undefined): Expression {

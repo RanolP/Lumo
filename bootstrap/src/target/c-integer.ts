@@ -14,20 +14,20 @@ const trapCapability = (program: Readonly<CProgram>): string | undefined => {
   return `&${cell}`;
 };
 const arithmeticTrap = (slot: OperationInfo, program: Readonly<CProgram>, reason: string): string => `lumo_trap_reason = "${reason}"; struct lumo_cap_Trap *trap = ${evidenceField(shapeOf(slot.type), "Trap")}; ${cellCall(program, ["Trap", "trap"], { cell: "trap", args: "" }).replace(", NULL, )", ", NULL)")}; __builtin_unreachable();`;
-type Arithmetic = "Add" | "Sub" | "Mul" | "Div" | "Rem";
-// Add, Sub and Mul trap when the checked builtin reports overflow. Div and Rem round toward zero, as C does.
+type Arithmetic = "IntAdd" | "IntSub" | "IntMul" | "IntDiv" | "IntRem";
+// IntAdd, IntSub and IntMul trap when the checked builtin reports overflow. IntDiv and IntRem round toward zero, as C does.
 // They trap first on a zero divisor and on a signed MIN / -1, whose quotient overflows; C leaves both undefined.
 // Negating MIN is the only signed negation that overflows, so it finds MIN without naming each type's limit.
 const arithmeticResult = (capability: Arithmetic, trap: (reason: string) => string, signed: boolean): string => {
-  if (capability !== "Div" && capability !== "Rem") { return `if (__builtin_${capability.toLowerCase()}_overflow(left, right, &result)) { ${trap("integer overflow")} }`; }
+  if (capability !== "IntDiv" && capability !== "IntRem") { return `if (__builtin_${capability.slice("Int".length).toLowerCase()}_overflow(left, right, &result)) { ${trap("integer overflow")} }`; }
   const minimum = signed ? `if (right == -1 && __builtin_sub_overflow(0, left, &result)) { ${trap("integer overflow")} } ` : "";
-  return `if (right == 0) { ${trap("division by zero")} } ${minimum}result = left ${capability === "Div" ? "/" : "%"} right;`;
+  return `if (right == 0) { ${trap("division by zero")} } ${minimum}result = left ${capability === "IntDiv" ? "/" : "%"} right;`;
 };
 const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
   const shape = shapeOf(slot.type);
   const type = { kind: "name", name, args: [], loc: { line: 1, column: 1 } } as const;
   const { native } = program.types.lower({ kind: "int", name });
-  const prefix = capability.toLowerCase();
+  const prefix = capability.slice("Int".length).toLowerCase();
   const code = program.types.fresh(`${prefix}_${name}`);
   const cell = program.types.fresh(`${prefix}_${name}_cell`);
   const result = arithmeticResult(capability, (reason) => arithmeticTrap(slot, program, reason), name.startsWith("i"));
@@ -51,7 +51,7 @@ const compareCapability = (name: string, compare: OperationInfo, program: Readon
   return [capabilityKey(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
 };
 const integers = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
-const arithmetic = (["Add", "Sub", "Mul", "Div", "Rem"] as const).map((capability) => [capability, `trapping_${capability.toLowerCase()}`, arithmeticCapability(capability), integers] as const);
+const arithmetic = (["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"] as const).map((capability) => [capability, `trapping_${capability.slice("Int".length).toLowerCase()}`, arithmeticCapability(capability), integers] as const);
 const integerOperations = [...arithmetic, ["Compare", "compare", compareCapability, [...integers, "String"]]] as const;
 export const integerCapabilities = (program: Readonly<CProgram>): Readonly<ReadonlyMap<string, string>> => {
   const values = new Map<string, string>();

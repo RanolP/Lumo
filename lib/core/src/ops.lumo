@@ -1,0 +1,77 @@
+// The caps behind the arithmetic operators, as Rust's core::ops. `a + b` performs Add.add(a, b) with Self the type of a,
+// Whose instance is found as UFCS finds a cap operation's: from the enclosing function's bounds, else a visible unnamed impl.
+// When a is an integer, R and Output are its type, so `1 + 2` in a u8 slot is u8 + u8.
+
+// `a + b` performs add.
+cap Add[R] { type Output; fn add(left: Self, right: R): Output }
+
+// `a - b` performs sub.
+cap Sub[R] { type Output; fn sub(left: Self, right: R): Output }
+
+// `a * b` performs mul.
+cap Mul[R] { type Output; fn mul(left: Self, right: R): Output }
+
+// `a / b` performs div.
+cap Div[R] { type Output; fn div(left: Self, right: R): Output }
+
+// `a % b` performs rem.
+cap Rem[R] { type Output; fn rem(left: Self, right: R): Output }
+
+// Integers compute through the platform's trapping operations. Each type has its own impls, as Rust's are macro-generated.
+impl u8: Add[u8] { type Output = u8; fn add(left: u8, right: u8): u8 = IntAdd.trapping_add(left, right) }
+impl u8: Sub[u8] { type Output = u8; fn sub(left: u8, right: u8): u8 = IntSub.trapping_sub(left, right) }
+impl u8: Mul[u8] { type Output = u8; fn mul(left: u8, right: u8): u8 = IntMul.trapping_mul(left, right) }
+impl u8: Div[u8] { type Output = u8; fn div(left: u8, right: u8): u8 = IntDiv.trapping_div(left, right) }
+impl u8: Rem[u8] { type Output = u8; fn rem(left: u8, right: u8): u8 = IntRem.trapping_rem(left, right) }
+impl u16: Add[u16] { type Output = u16; fn add(left: u16, right: u16): u16 = IntAdd.trapping_add(left, right) }
+impl u16: Sub[u16] { type Output = u16; fn sub(left: u16, right: u16): u16 = IntSub.trapping_sub(left, right) }
+impl u16: Mul[u16] { type Output = u16; fn mul(left: u16, right: u16): u16 = IntMul.trapping_mul(left, right) }
+impl u16: Div[u16] { type Output = u16; fn div(left: u16, right: u16): u16 = IntDiv.trapping_div(left, right) }
+impl u16: Rem[u16] { type Output = u16; fn rem(left: u16, right: u16): u16 = IntRem.trapping_rem(left, right) }
+impl u32: Add[u32] { type Output = u32; fn add(left: u32, right: u32): u32 = IntAdd.trapping_add(left, right) }
+impl u32: Sub[u32] { type Output = u32; fn sub(left: u32, right: u32): u32 = IntSub.trapping_sub(left, right) }
+impl u32: Mul[u32] { type Output = u32; fn mul(left: u32, right: u32): u32 = IntMul.trapping_mul(left, right) }
+impl u32: Div[u32] { type Output = u32; fn div(left: u32, right: u32): u32 = IntDiv.trapping_div(left, right) }
+impl u32: Rem[u32] { type Output = u32; fn rem(left: u32, right: u32): u32 = IntRem.trapping_rem(left, right) }
+impl u64: Add[u64] { type Output = u64; fn add(left: u64, right: u64): u64 = IntAdd.trapping_add(left, right) }
+impl u64: Sub[u64] { type Output = u64; fn sub(left: u64, right: u64): u64 = IntSub.trapping_sub(left, right) }
+impl u64: Mul[u64] { type Output = u64; fn mul(left: u64, right: u64): u64 = IntMul.trapping_mul(left, right) }
+impl u64: Div[u64] { type Output = u64; fn div(left: u64, right: u64): u64 = IntDiv.trapping_div(left, right) }
+impl u64: Rem[u64] { type Output = u64; fn rem(left: u64, right: u64): u64 = IntRem.trapping_rem(left, right) }
+impl usize: Add[usize] { type Output = usize; fn add(left: usize, right: usize): usize = IntAdd.trapping_add(left, right) }
+impl usize: Sub[usize] { type Output = usize; fn sub(left: usize, right: usize): usize = IntSub.trapping_sub(left, right) }
+impl usize: Mul[usize] { type Output = usize; fn mul(left: usize, right: usize): usize = IntMul.trapping_mul(left, right) }
+impl usize: Div[usize] { type Output = usize; fn div(left: usize, right: usize): usize = IntDiv.trapping_div(left, right) }
+impl usize: Rem[usize] { type Output = usize; fn rem(left: usize, right: usize): usize = IntRem.trapping_rem(left, right) }
+impl i8: Add[i8] { type Output = i8; fn add(left: i8, right: i8): i8 = IntAdd.trapping_add(left, right) }
+impl i8: Sub[i8] { type Output = i8; fn sub(left: i8, right: i8): i8 = IntSub.trapping_sub(left, right) }
+impl i8: Mul[i8] { type Output = i8; fn mul(left: i8, right: i8): i8 = IntMul.trapping_mul(left, right) }
+impl i8: Div[i8] { type Output = i8; fn div(left: i8, right: i8): i8 = IntDiv.trapping_div(left, right) }
+impl i8: Rem[i8] { type Output = i8; fn rem(left: i8, right: i8): i8 = IntRem.trapping_rem(left, right) }
+impl i16: Add[i16] { type Output = i16; fn add(left: i16, right: i16): i16 = IntAdd.trapping_add(left, right) }
+impl i16: Sub[i16] { type Output = i16; fn sub(left: i16, right: i16): i16 = IntSub.trapping_sub(left, right) }
+impl i16: Mul[i16] { type Output = i16; fn mul(left: i16, right: i16): i16 = IntMul.trapping_mul(left, right) }
+impl i16: Div[i16] { type Output = i16; fn div(left: i16, right: i16): i16 = IntDiv.trapping_div(left, right) }
+impl i16: Rem[i16] { type Output = i16; fn rem(left: i16, right: i16): i16 = IntRem.trapping_rem(left, right) }
+impl i32: Add[i32] { type Output = i32; fn add(left: i32, right: i32): i32 = IntAdd.trapping_add(left, right) }
+impl i32: Sub[i32] { type Output = i32; fn sub(left: i32, right: i32): i32 = IntSub.trapping_sub(left, right) }
+impl i32: Mul[i32] { type Output = i32; fn mul(left: i32, right: i32): i32 = IntMul.trapping_mul(left, right) }
+impl i32: Div[i32] { type Output = i32; fn div(left: i32, right: i32): i32 = IntDiv.trapping_div(left, right) }
+impl i32: Rem[i32] { type Output = i32; fn rem(left: i32, right: i32): i32 = IntRem.trapping_rem(left, right) }
+impl i64: Add[i64] { type Output = i64; fn add(left: i64, right: i64): i64 = IntAdd.trapping_add(left, right) }
+impl i64: Sub[i64] { type Output = i64; fn sub(left: i64, right: i64): i64 = IntSub.trapping_sub(left, right) }
+impl i64: Mul[i64] { type Output = i64; fn mul(left: i64, right: i64): i64 = IntMul.trapping_mul(left, right) }
+impl i64: Div[i64] { type Output = i64; fn div(left: i64, right: i64): i64 = IntDiv.trapping_div(left, right) }
+impl i64: Rem[i64] { type Output = i64; fn rem(left: i64, right: i64): i64 = IntRem.trapping_rem(left, right) }
+impl isize: Add[isize] { type Output = isize; fn add(left: isize, right: isize): isize = IntAdd.trapping_add(left, right) }
+impl isize: Sub[isize] { type Output = isize; fn sub(left: isize, right: isize): isize = IntSub.trapping_sub(left, right) }
+impl isize: Mul[isize] { type Output = isize; fn mul(left: isize, right: isize): isize = IntMul.trapping_mul(left, right) }
+impl isize: Div[isize] { type Output = isize; fn div(left: isize, right: isize): isize = IntDiv.trapping_div(left, right) }
+impl isize: Rem[isize] { type Output = isize; fn rem(left: isize, right: isize): isize = IntRem.trapping_rem(left, right) }
+
+// `a + b` on Strings concatenates them. add cannot abort, so running out of memory traps, as it does in Rust; concat lets
+// A with meet AllocError instead.
+impl String: Add[String] {
+  type Output = String;
+  fn add(left: String, right: String): String = { with AllocError = trap_on_oom(); concat(left, right) }
+}

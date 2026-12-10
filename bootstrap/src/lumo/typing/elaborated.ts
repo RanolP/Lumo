@@ -44,7 +44,6 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   // The requirements the enclosing function lacks, each met by an impl.
   | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[]; readonly instances: readonly Resolution[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[] }
-  | { readonly kind: "add"; readonly operator: "+" | "-" | "*" | "/" | "%"; readonly left: Expression; readonly right: Expression }
   | { readonly kind: "assign"; readonly place: Place; readonly value: Expression }
   // `abort v` in a fn! fn of an impl that may abort, whose type is !. It performs raise of core's Abort cap at v's type,
   // Or in an impl written in a with, whose clause it is in, aborts directly.
@@ -97,7 +96,7 @@ export const TreeResolver = class {
   private contents(expression: Expression): Expression {
     switch (expression.kind) {
       case "integer": case "string": case "unit": case "reference": { return expression.kind === "reference" ? { ...expression, binding: this.binding(expression.binding) } : expression; }
-      case "add": case "assign": { return expression.kind === "add" ? { ...expression, left: this.expression(expression.left), right: this.expression(expression.right) } : { ...expression, place: { ...expression.place, binding: this.binding(expression.place.binding) }, value: this.expression(expression.value) }; }
+      case "assign": { return { ...expression, place: { ...expression.place, binding: this.binding(expression.place.binding) }, value: this.expression(expression.value) }; }
       case "call": { return { ...expression, callee: this.expression(expression.callee), arguments: expression.arguments.map((arg) => this.argument(arg)), typeArguments: expression.typeArguments.map((type) => this.inference.resolve(type)) }; }
       case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }
       case "block": { return { ...expression, statements: expression.statements.map((statement) => statement.kind === "let" ? { ...statement, binding: this.binding(statement.binding), value: this.expression(statement.value) } : { ...statement, expression: this.expression(statement.expression) }), result: expression.result === undefined ? undefined : this.expression(expression.result), ...expression.chosen === undefined ? {} : { chosen: expression.chosen.map((resolution) => this.inlineResolution(resolution)) } }; }

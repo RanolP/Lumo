@@ -11,10 +11,10 @@ const core = await readCore();
 
 // Core's Alloc and the types its operations name, which a module that builds heap cells links.
 const allocDeclarations = "cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }\n\ntype _L4core4Bool = `core#Bool.false` | `core#Bool.true`\n\ntype _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)\n\n";
-const runtimeSet = "Add[u8, u8, u8], Add[u16, u16, u16], Add[u32, u32, u32], Add[u64, u64, u64], Add[usize, usize, usize], Add[i8, i8, i8], Add[i16, i16, i16], Add[i32, i32, i32], Add[i64, i64, i64], Add[isize, isize, isize], Sub[u8, u8, u8], Sub[u16, u16, u16], Sub[u32, u32, u32], Sub[u64, u64, u64], Sub[usize, usize, usize], Sub[i8, i8, i8], Sub[i16, i16, i16], Sub[i32, i32, i32], Sub[i64, i64, i64], Sub[isize, isize, isize], Mul[u8, u8, u8], Mul[u16, u16, u16], Mul[u32, u32, u32], Mul[u64, u64, u64], Mul[usize, usize, usize], Mul[i8, i8, i8], Mul[i16, i16, i16], Mul[i32, i32, i32], Mul[i64, i64, i64], Mul[isize, isize, isize], Div[u8, u8, u8], Div[u16, u16, u16], Div[u32, u32, u32], Div[u64, u64, u64], Div[usize, usize, usize], Div[i8, i8, i8], Div[i16, i16, i16], Div[i32, i32, i32], Div[i64, i64, i64], Div[isize, isize, isize], Rem[u8, u8, u8], Rem[u16, u16, u16], Rem[u32, u32, u32], Rem[u64, u64, u64], Rem[usize, usize, usize], Rem[i8, i8, i8], Rem[i16, i16, i16], Rem[i32, i32, i32], Rem[i64, i64, i64], Rem[isize, isize, isize], Trap, Compare[u8], Compare[u16], Compare[u32], Compare[u64], Compare[usize], Compare[i8], Compare[i16], Compare[i32], Compare[i64], Compare[isize], Alloc";
-const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n";
+const runtimeSet = "IntAdd[u8, u8, u8], IntAdd[u16, u16, u16], IntAdd[u32, u32, u32], IntAdd[u64, u64, u64], IntAdd[usize, usize, usize], IntAdd[i8, i8, i8], IntAdd[i16, i16, i16], IntAdd[i32, i32, i32], IntAdd[i64, i64, i64], IntAdd[isize, isize, isize], IntSub[u8, u8, u8], IntSub[u16, u16, u16], IntSub[u32, u32, u32], IntSub[u64, u64, u64], IntSub[usize, usize, usize], IntSub[i8, i8, i8], IntSub[i16, i16, i16], IntSub[i32, i32, i32], IntSub[i64, i64, i64], IntSub[isize, isize, isize], IntMul[u8, u8, u8], IntMul[u16, u16, u16], IntMul[u32, u32, u32], IntMul[u64, u64, u64], IntMul[usize, usize, usize], IntMul[i8, i8, i8], IntMul[i16, i16, i16], IntMul[i32, i32, i32], IntMul[i64, i64, i64], IntMul[isize, isize, isize], IntDiv[u8, u8, u8], IntDiv[u16, u16, u16], IntDiv[u32, u32, u32], IntDiv[u64, u64, u64], IntDiv[usize, usize, usize], IntDiv[i8, i8, i8], IntDiv[i16, i16, i16], IntDiv[i32, i32, i32], IntDiv[i64, i64, i64], IntDiv[isize, isize, isize], IntRem[u8, u8, u8], IntRem[u16, u16, u16], IntRem[u32, u32, u32], IntRem[u64, u64, u64], IntRem[usize, usize, usize], IntRem[i8, i8, i8], IntRem[i16, i16, i16], IntRem[i32, i32, i32], IntRem[i64, i64, i64], IntRem[isize, isize, isize], Trap, Compare[u8], Compare[u16], Compare[u32], Compare[u64], Compare[usize], Compare[i8], Compare[i16], Compare[i32], Compare[i64], Compare[isize], Alloc";
+const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n";
 // A function value may compare integers too, so it also links Compare and its Ordering.
-const runtimeDeclarations = `${additionDeclarations}cap Sub[Self, R, O] { \`trapping_sub\`: fn {Trap} (Self, R) -> return O }\n\ncap Mul[Self, R, O] { \`trapping_mul\`: fn {Trap} (Self, R) -> return O }\n\ncap Div[Self, R, O] { \`trapping_div\`: fn {Trap} (Self, R) -> return O }\n\ncap Rem[Self, R, O] { \`trapping_rem\`: fn {Trap} (Self, R) -> return O }\n\ncap Compare[Self] { \`compare\`: fn (Self, Self) -> return _L4core8Ordering }\n\n${allocDeclarations}type _L4core8Ordering = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
+const runtimeDeclarations = `${additionDeclarations}cap IntSub[Self, R, O] { \`trapping_sub\`: fn {Trap} (Self, R) -> return O }\n\ncap IntMul[Self, R, O] { \`trapping_mul\`: fn {Trap} (Self, R) -> return O }\n\ncap IntDiv[Self, R, O] { \`trapping_div\`: fn {Trap} (Self, R) -> return O }\n\ncap IntRem[Self, R, O] { \`trapping_rem\`: fn {Trap} (Self, R) -> return O }\n\ncap Compare[Self] { \`compare\`: fn (Self, Self) -> return _L4core8Ordering }\n\n${allocDeclarations}type _L4core8Ordering = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
   const program = linkLmir([{ name: moduleName, source }, { name: "core", source: core }], moduleName);
@@ -137,9 +137,12 @@ await test("Lumo lowering: blocks and matches sequence in value argument slots",
   assert.equal(print(lower("enum Token { .token } fn f(x: ()) = x fn use(v: Token) = f({ let x = (); match v { Token.token => x } })")), "type Token = `m#Token.token`\n\nfn f (x: ()): return () :=\n  return { x }\n\nfn use (v: Token): return () :=\n  let t = let x = return { () } in { v } match { case `m#Token.token` => return { x } } in f({ t })\n");
 });
 
-await test("Lumo lowering: integer addition and its caller require Add and Trap", () => {
-  const source = "fn add1(a: i32): i32 = a + 1 fn main(): i32 = add1(41)";
-  assert.equal(print(lower(source)), `${additionDeclarations}fn add1 {Add[i32, i32, i32], Trap} (a: i32): return i32 :=\n  perform Add[i32, i32, i32]\`trapping_add\`({ a }, { { \`1\` } : i32 })\n\nfn main {Add[i32, i32, i32], Trap} (): return i32 :=\n  add1({ { \`41\` } : i32 })\n`);
+await test("Lumo lowering: integer addition calls core's Add impl, which it and its callers require IntAdd and Trap for", () => {
+  const printed = print(lower("fn add1(a: i32): i32 = a + 1 fn main(): i32 = add1(41)"));
+  assert.match(printed, /^fn _L4core\d+_I\d+_add \{IntAdd\[i32, i32, i32\], Trap\} \(.*\n {2}perform IntAdd\[i32, i32, i32\]`trapping_add`/mu);
+  // The unnamed impl that meets Add[i32] is known, so the call goes to its fn without building a handler.
+  assert.match(printed, /^fn add1 \{IntAdd\[i32, i32, i32\], Trap\} .*\n {2}_L4core\d+_I\d+_add\(\{ a \}, \{ \{ `1` \} : i32 \}\)$/mu);
+  assert.match(printed, /^fn main \{IntAdd\[i32, i32, i32\], Trap\}/mu);
 });
 
 await test("Lumo lowering: named construction preserves source evaluation order and positional layout", () => {
@@ -207,14 +210,14 @@ await test("Lumo lowering: recursive callers reach the integer effect fixpoint w
   const first = functions.find((fn) => fn.name === "first");
   const second = functions.find((fn) => fn.name === "second");
   assert.equal(effectKey(first?.effects ?? []), effectKey(second?.effects ?? []));
-  assert.match(print(program), /fn first \{Add\[i32, i32, i32\], Trap\}/u);
+  assert.match(print(program), /fn first \{IntAdd\[i32, i32, i32\], Trap\}/u);
   assert.deepEqual(functions.find((fn) => fn.name === "pure")?.effects, []);
 });
 
 await test("Lumo lowering: size integers stay abstract in LTIR with their own Add instance", () => {
   const program = lower("fn add(x: usize): usize = x + 1 fn apply(f: fn (isize) -> isize, x: isize): isize = f(x)");
   const printed = print(program);
-  assert.match(printed, /fn add \{Add\[usize, usize, usize\], Trap\} \(x: usize\): return usize/u);
+  assert.match(printed, /fn add \{IntAdd\[usize, usize, usize\], Trap\} \(x: usize\): return usize/u);
   assert.ok(printed.includes(`fn apply {${runtimeSet}}`));
   assert.match(printed, /f: fn \{[^}]+\} \(isize\) -> return isize/u);
 });

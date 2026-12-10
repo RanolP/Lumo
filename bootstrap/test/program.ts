@@ -1,8 +1,12 @@
+import type { Scope } from "#src/lumo/typing/environment.ts";
 import { check } from "#src/typing/program.ts";
+import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
 import { io } from "#runtime/io.ts";
 import { parse } from "#src/parse.ts";
+import { parse as parseLumo } from "#src/lumo/parse.ts";
+import { readCore } from "#src/core-files.ts";
 
 // What a test hands a program for its caps: cap name, then operation tag. Each operation receives the capability thunk first, as emitted code passes it.
 type Capabilities = Readonly<Record<string, Readonly<Record<string, (capabilities: () => Capabilities, ...arguments_: readonly string[]) => unknown>>>>;
@@ -22,4 +26,7 @@ const run = async (source: string, capabilities: () => unknown = io): Promise<un
   return module.main(capabilities);
 };
 
-export { allocDeclarations, type Capabilities, checked, run };
+// Core's scope, the prelude a module elaborated on its own sees as it does when linked: its operators perform core's caps.
+const corePrelude = async (): Promise<Scope> => elaborate(parseLumo(await readCore()), { defaultInteger: { kind: "integer", name: "i32" }, naming: { module: "core", global: (declared): string => declared } }).scope;
+
+export { allocDeclarations, type Capabilities, checked, corePrelude, run };

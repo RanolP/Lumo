@@ -35,9 +35,9 @@ await test("a module's own declaration shadows a prelude type", async () => {
   assert.equal(await run("enum Bool { .no, .yes }\nfn main(): Bool = Bool.yes\n"), "demo#Bool.yes");
 });
 
-await test("core declares Trap and Add, which keep their names and stay out of signatures", () => {
+await test("core declares Trap and IntAdd, which keep their names and stay out of signatures", () => {
   const printed = lower("fn main(): i32 = 1 + 2\n");
-  assert.ok(printed.startsWith("cap Trap { `trap`: fn () -> return ! }\n\ncap Add[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n"));
+  assert.ok(printed.startsWith("cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n"));
   assert.throws(() => lower("import core\nfn f{core.Trap}() = ()\nfn main(): i32 = 1\n"), /cap Trap is implicit and is not written in effects/u);
   assert.throws(() => lower("import core\nfn main() = core.Trap.trap()\n"), /of an implicit cap is performed only in core/u);
 });

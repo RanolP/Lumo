@@ -1,29 +1,30 @@
-// The caps that integer `+` lowers to. Every function requires them without writing them, and the platform the program
-// runs on implements them; a platform that has no Trap takes an implementation from the build like any other cap.
+// The caps behind integer arithmetic, which core's impls of Add, Sub, Mul, Div and Rem perform. Every function requires
+// them without writing them, and the platform the program runs on implements them; a platform that has no Trap takes an
+// implementation from the build like any other cap.
 
 // Trap ends the program instead of returning; no Lumo handler can catch it.
 #[builtins.implicit]
 cap Trap { #[builtins.trap] fn trap(): ! }
 
-// `a + b` performs trapping_add, which traps on overflow. O stands for the associated type Output.
+// Integer `a + b` performs trapping_add, which traps on overflow.
 #[builtins.implicit]
-cap Add[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }
+cap IntAdd[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }
 
-// `a - b` performs trapping_sub, which traps on overflow: below zero for unsigned types.
+// Integer `a - b` performs trapping_sub, which traps on overflow: below zero for unsigned types.
 #[builtins.implicit]
-cap Sub[R, O] { fn trapping_sub{Trap}(left: Self, right: R): O }
+cap IntSub[R, O] { fn trapping_sub{Trap}(left: Self, right: R): O }
 
-// `a * b` performs trapping_mul, which traps on overflow.
+// Integer `a * b` performs trapping_mul, which traps on overflow.
 #[builtins.implicit]
-cap Mul[R, O] { fn trapping_mul{Trap}(left: Self, right: R): O }
+cap IntMul[R, O] { fn trapping_mul{Trap}(left: Self, right: R): O }
 
-// `a / b` performs trapping_div, which rounds toward zero and traps on a zero divisor and on MIN / -1.
+// Integer `a / b` performs trapping_div, which rounds toward zero and traps on a zero divisor and on MIN / -1.
 #[builtins.implicit]
-cap Div[R, O] { fn trapping_div{Trap}(left: Self, right: R): O }
+cap IntDiv[R, O] { fn trapping_div{Trap}(left: Self, right: R): O }
 
-// `a % b` performs trapping_rem, whose sign follows left, and traps on a zero divisor and on MIN % -1.
+// Integer `a % b` performs trapping_rem, whose sign follows left, and traps on a zero divisor and on MIN % -1.
 #[builtins.implicit]
-cap Rem[R, O] { fn trapping_rem{Trap}(left: Self, right: R): O }
+cap IntRem[R, O] { fn trapping_rem{Trap}(left: Self, right: R): O }
 
 // The comparison of two integers of one type, or of two Strings by their scalar values in order; core's impls of
 // PartialEq and PartialOrd for them perform it.

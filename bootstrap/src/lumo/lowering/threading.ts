@@ -54,7 +54,6 @@ const children = (expression: Expression): readonly Expression[] => {
   switch (expression.kind) {
     case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
     case "call": { return [expression.callee, ...expression.arguments.map((arg) => arg.expression)]; }
-    case "add": { return [expression.left, expression.right]; }
     case "assign": case "abort": { return [expression.value]; }
     case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...expression.result === undefined ? [] : [expression.result]]; }
     case "match": { return [expression.subject, ...expression.arms.map((arm) => arm.body)]; }
@@ -110,7 +109,6 @@ const mapChildren = (expression: Expression, map: (child: Expression) => Express
   switch (expression.kind) {
     case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((field) => ({ ...field, expression: map(field.expression) })) }; }
     case "call": { return { ...expression, callee: map(expression.callee), arguments: expression.arguments.map((arg) => ({ ...arg, expression: map(arg.expression) })) }; }
-    case "add": { return { ...expression, left: map(expression.left), right: map(expression.right) }; }
     case "assign": case "abort": { return { ...expression, value: map(expression.value) }; }
     case "block": { return { ...expression, statements: expression.statements.map((statement): Statement => statement.kind === "let" ? { ...statement, value: map(statement.value) } : { ...statement, expression: map(statement.expression) }), result: expression.result === undefined ? undefined : map(expression.result) }; }
     case "match": { return { ...expression, subject: map(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, body: map(arm.body) })) }; }
@@ -216,7 +214,7 @@ const Threading = class {
       case "block": { return expression.chosen === undefined ? this.statements(expression.statements, expression, { versions, next }) : this.chosenBlock(expression, versions, next); }
       case "match": { return this.match(expression, versions, next); }
       // An abort writes nothing: the places keep the values they had before it.
-      case "add": case "abort": { return expression.kind === "abort" ? this.process(expression.value, versions, (value, after) => next({ ...expression, value }, after)) : this.sequence([expression.left, expression.right], versions, ([left, right], after) => next({ ...expression, left, right }, after)); }
+      case "abort": { return this.process(expression.value, versions, (value, after) => next({ ...expression, value }, after)); }
       case "tuple": case "variant": { return this.fields(expression, versions, next); }
       case "closure": case "reference": case "integer": case "string": case "unit": { return next(this.read(expression, versions), versions); }
       default: { const exhaustive: never = expression; return exhaustive; }

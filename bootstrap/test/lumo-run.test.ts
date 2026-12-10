@@ -170,6 +170,20 @@ await test("Lumo: *, / and % run for every integer type, and trap on overflow an
   await assert.rejects(runMain("fn main(): i8 = (0i8 - 127i8 - 1i8) % (0i8 - 1i8)", "rem-minimum"), /lumo: integer overflow/u);
 });
 
+const money = "struct Money { cents: i64 }\nimpl Money: Add[Money] { type Output = Money; fn add(left: Money, right: Money): Money = Money { cents: left.cents + right.cents } }\nimpl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = Money { cents: left.cents * right } }\n";
+const wrapping = "impl wrapping() = u8: Add[u8] { type Output = u8; fn add(left: u8, right: u8): u8 = match left < 255 - right { Bool.true => left + right, Bool.false => right - (255 - left) - 1 } }\n";
+await test("Lumo: a + b performs Add.add for the type of a, found as UFCS finds a cap operation, on TS", async () => {
+  // Mul's R differs from Self, * binds tighter than +, and the result's Output is known at once for .cents.
+  const cents = 700;
+  assert.equal(await runMain(`${money}fn main(): i64 = (Money { cents: 150 } + Money { cents: 275 } * 2).cents`, "overload-money"), BigInt(cents));
+  const doubled = 42;
+  assert.equal(await runMain("fn twice[T: Add[T]](x: T): Add[T, T].Output = x + x\nfn main(): i64 = twice(21i64)", "overload-bound"), BigInt(doubled));
+  const wrapped = 4;
+  assert.equal(await runMain(`${wrapping}fn main(): u8 = { with Add[u8, u8] = wrapping(); 250 + 10 }`, "overload-with"), wrapped);
+  assert.equal(await runMain('fn main(): String = "hello, " + "world"', "overload-string"), "hello, world");
+  assert.throws(() => toLtir("fn f(a: String, b: String): String = a - b", "lumo", { core }), /Sub\[String, String, String\]\} in enclosing function, and no impl implements it/u);
+});
+
 await test("Lumo: boxing a global adding function captures its runtime requirements", async () => {
   const source = await readFile(new URL("../examples/captured-add.lumo", import.meta.url), "utf8");
   const global = `fn add1(x: i32): i32 = x + 1 ${source.replace("fn (x: i32): i32 = x + 1", "add1")}`;

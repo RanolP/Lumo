@@ -198,4 +198,19 @@ const performTarget = (binding: Binding, typeArguments: readonly Type[], { loc, 
   return name === undefined || name === describeCapability(effect) ? performedInstance(binding, typeArguments, loc) : { capability: name };
 };
 
-export { abortStep, callerEffects, chosenEffects, heldHandlers, implEffects, performTarget, suppliedBlock, suppliedCall, unmetInBlock };
+// An operation whose one instance an unnamed impl meets, when that impl has no type parameters or requirements and does
+// Not abort, calls the impl's fn directly: the handler a with would build for it only calls that fn, as `a + b` on i32
+// Calls core's i32 add.
+const directMethod = (call: Readonly<Call>): Binding | undefined => {
+  const { callee, instances } = call;
+  const [resolution] = instances;
+  if (callee.kind !== "reference" || callee.binding.kind !== "operation" || instances.length !== 1 || resolution.chosen === true) { return undefined; }
+  const { impl } = resolution;
+  if (impl.inline !== undefined || impl.abort !== undefined || impl.typeParameters.length > 0 || resolution.requirements.length > 0 || resolution.instance.definition !== callee.binding.capability) { return undefined; }
+  return impl.methods.find((method) => method.operation === callee.binding.name)?.binding;
+};
+// The call passes the fn what it requires by the names the enclosing function has them under, as a clause would.
+const directCapabilities = (method: Binding, { effects, runtime, loc }: Pick<SupplyContext, "effects" | "runtime"> & { readonly loc: Loc }): readonly CapabilityArgument[] =>
+  clauseRequirements(methodEffects(effects, method).map((effect) => [effect, runtime?.get(key(effect)) ?? describeCapability(effect)] as const), loc).capabilityArguments;
+
+export { abortStep, callerEffects, chosenEffects, directCapabilities, directMethod, heldHandlers, implEffects, performTarget, suppliedBlock, suppliedCall, unmetInBlock };

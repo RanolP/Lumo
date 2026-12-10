@@ -76,7 +76,7 @@ await test("a thunk function captures outer capabilities but retains its own req
 });
 
 await test("a thunk function captures an unnamed Add instance and its explicit Trap argument", async () => {
-  const source = "cap Trap { `trap`: fn () -> return ! } cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O } fn main {Add[i32, i32, i32], t: Trap, Alloc} (): return i32 := let f = return thunk {fn (x: i32): return i32 := perform Add[i32, i32, i32]`trapping_add` {Trap: t}(x, {`1`}: i32)} in {force f}({`41`}: i32)";
+  const source = "cap Trap { `trap`: fn () -> return ! } cap IntAdd[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O } fn main {IntAdd[i32, i32, i32], t: Trap, Alloc} (): return i32 := let f = return thunk {fn (x: i32): return i32 := perform IntAdd[i32, i32, i32]`trapping_add` {Trap: t}(x, {`1`}: i32)} in {force f}({`41`}: i32)";
   const expected = 42;
   assert.equal(await run(source + allocDeclarations, () => ({})), expected);
 });

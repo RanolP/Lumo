@@ -1,0 +1,33 @@
+// `a + b` performs Add.add for the type of a: core's String impl, a struct's own impls, a generic bound, and a named impl
+// that a with chooses ahead of core's integer impl.
+cap Console { fn print(s: String) }
+
+struct Money { cents: i64 }
+impl Money: Add[Money] { type Output = Money; fn add(left: Money, right: Money): Money = Money { cents: left.cents + right.cents } }
+// R need not be Self: a Money times an i64.
+impl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = Money { cents: left.cents * right } }
+
+fn sum3[T: Add[T, T]](a: T, b: T, c: T): T = a + b + c
+
+impl wrapping() = u8: Add[u8] {
+  type Output = u8;
+  fn add(left: u8, right: u8): u8 = match left < 255 - right { Bool.true => left + right, Bool.false => right - (255 - left) - 1 }
+}
+fn wrap(a: u8, b: u8): u8 = { with Add[u8, u8] = wrapping(); a + b }
+
+fn digit(d: i64): String = match d < 5 {
+  Bool.true => match d < 2 { Bool.true => match d == 0 { Bool.true => "0", Bool.false => "1" }, Bool.false => match d == 2 { Bool.true => "2", Bool.false => match d == 3 { Bool.true => "3", Bool.false => "4" } } },
+  Bool.false => match d < 7 { Bool.true => match d == 5 { Bool.true => "5", Bool.false => "6" }, Bool.false => match d == 7 { Bool.true => "7", Bool.false => match d == 8 { Bool.true => "8", Bool.false => "9" } } },
+}
+fn show(n: i64): String = match n < 10 { Bool.true => digit(n), Bool.false => show(n / 10) + digit(n % 10) }
+
+fn main{Console}() = {
+  Console.print("hello, " + "world");
+  // * binds tighter than +, and the sum's fields are known at once.
+  let m = Money { cents: 150 } + Money { cents: 275 } * 2;
+  Console.print("money " + show(m.cents));
+  Console.print("sum3 " + show(sum3(1, 2, 3)));
+  Console.print("wrap " + match wrap(250, 10) == 4 { Bool.true => "4", Bool.false => "wrong" });
+  // Outside the with, u8 arithmetic is core's again.
+  Console.print("plain " + match 250u8 - 246 == 4 { Bool.true => "4", Bool.false => "wrong" });
+}

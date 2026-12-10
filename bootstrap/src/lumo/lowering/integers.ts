@@ -2,7 +2,7 @@ import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expressio
 import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { CaptureAnalysis, containsCell, isRecursive, wraps } from "#src/lumo/lowering/captures.ts";
 import { abortEffect, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
-import { allocEffect, arithmeticCapabilities, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { allocEffect, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { callerEffects, chosenEffects, implEffects, unmetInBlock } from "#src/lumo/lowering/resolutions.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
@@ -20,7 +20,6 @@ interface RuntimeScope {
 const children = (expression: Expression): readonly Expression[] => {
   switch (expression.kind) {
     case "closure": { return [expression.body]; }
-    case "add": { return [expression.left, expression.right]; }
     case "assign": case "abort": { return [expression.value]; }
     case "call": { return [expression.callee, ...expression.arguments.map((argument) => argument.expression)]; }
     case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
@@ -84,16 +83,11 @@ const clauseEffects = (resolution: NonNullable<Extract<Expression, { readonly ki
 const inlineEffects = (expression: Extract<Expression, { readonly kind: "block" }>, required: Required): readonly EffectReference[] => (expression.chosen ?? []).flatMap((resolution) => clauseEffects(resolution, expression.loc, required));
 // A with's block that changes places hands their old values to the handler that aborts it, which holds them in a cell.
 const carriedCells = (expression: Extract<Expression, { readonly kind: "block" }>): readonly EffectReference[] => (expression.carried?.length ?? 0) > 0 ? [allocEffect(expression.loc)] : [];
-// The runtime caps integer arithmetic on `name` performs: Trap, and the arithmetic cap at that integer type.
-const arithmeticEffects = (expression: Extract<Expression, { readonly kind: "add" }>, name: string): readonly EffectReference[] => {
-  const { capability } = arithmeticCapabilities[expression.operator];
-  return runtimeEffects(expression.loc).filter((effect) => effect.capability === "Trap" || (effect.capability === capability && effect.args?.every((type) => type.kind === "name" && type.name === name) === true));
-};
 const ownEffects = (expression: Expression, effects: Requirements, required: Required): readonly EffectReference[] => {
   if (expression.kind === "abort") { return expression.direct ? [] : [abortEffect(expression)]; }
   if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, effects)]; }
   if (expression.kind === "block") { return [...chosenEffects(expression, effects), ...inlineEffects(expression, required), ...carriedCells(expression), ...boxedReferences(expression, effects)]; }
-  return expression.kind === "add" && expression.type.kind === "integer" ? arithmeticEffects(expression, expression.type.name) : boxedReferences(expression, effects);
+  return boxedReferences(expression, effects);
 };
 
 const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>, scope: RuntimeScope, recursion: { readonly active: Readonly<ReadonlySet<Binding>>; readonly visit: (body: Expression, active: Readonly<ReadonlySet<Binding>>) => readonly EffectReference[] }): readonly EffectReference[] => {
@@ -133,7 +127,7 @@ export const runtimeCaptures = (expression: Expression, scope: RuntimeScope, act
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
     case "call": { return callCaptures(expression, scope, { active, visit: (body, next) => runtimeCaptures(body, scope, next) }); }
-    case "integer": case "string": case "unit": case "add": case "assign": case "abort": { return []; }
+    case "integer": case "string": case "unit": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
   }
 };
@@ -147,7 +141,7 @@ export const closureCaptures = (expression: Expression, scope: RuntimeScope): re
     case "tuple": case "variant": { return expression.fields.flatMap((field) => containsCell(field.slotType) ? visit(field.expression) : []); }
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
-    case "call": case "reference": case "integer": case "string": case "unit": case "add": case "assign": case "abort": { return []; }
+    case "call": case "reference": case "integer": case "string": case "unit": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
   }
 };
@@ -166,7 +160,7 @@ export const closureCalls = (expression: Expression, effects: Requirements): rea
     case "tuple": case "variant": { return expression.fields.flatMap((field) => containsCell(field.slotType) ? visit(field.expression) : []); }
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
-    case "call": case "reference": case "integer": case "string": case "unit": case "add": case "assign": case "abort": { return []; }
+    case "call": case "reference": case "integer": case "string": case "unit": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
   }
 };

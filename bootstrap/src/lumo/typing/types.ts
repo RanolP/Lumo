@@ -168,9 +168,10 @@ export const TypeInference = class {
     this.literals.add(parameter);
     return parameter;
   }
-  public requireInteger(type: Type, loc: Loc, operator: string): void {
+  // Whether the type is an integer type or an integer literal's type that inference has not fixed yet.
+  public integral(type: Type): boolean {
     const resolved = this.resolve(type);
-    if (resolved.kind !== "integer" && ![...this.literals].some((literal) => this.resolve(literal) === resolved)) { fail(loc, `${operator} requires two operands of the same integer type`); }
+    return resolved.kind === "integer" || [...this.literals].some((literal) => this.resolve(literal) === resolved);
   }
   public instantiate(parameters: readonly TypeParameter[], loc: Loc): Readonly<ReadonlyMap<TypeParameter, Type>> {
     return new Map(parameters.map((parameter) => {

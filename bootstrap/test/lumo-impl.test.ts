@@ -31,9 +31,9 @@ await test("an impl lowers to its methods, which require the impl's bounds, and 
 });
 
 await test("a clause requires the implicit caps its method performs, and the caller passes them", () => {
-  const printed = lower(`${light}impl Light: PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = { let s = 1i64 + 2i64; Option.none } }\nfn f(): Option[Ordering] = PartialOrd.partial_cmp(Light.on, Light.off)\n`);
-  assert.match(printed, /^fn _I0_partial_cmp \{Add\[i64, i64, i64\], Trap\} /mu);
-  assert.match(printed, /^fn f \{Add\[i64, i64, i64\], Trap\} .*\n {2}with \{ \{impl0: _L4core10PartialOrd\[Light\]\} = handler\[.*`partial_cmp`: fn \{Add\[i64, i64, i64\], Trap\} /mu);
+  const printed = lower(`${light}impl Light: PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = { let s = 1i64 + 2i64; Option.none } }\nfn cmp[T: PartialOrd](a: T, b: T): Option[Ordering] = PartialOrd.partial_cmp(a, b)\nfn f(): Option[Ordering] = cmp(Light.on, Light.off)\n`);
+  assert.match(printed, /^fn _I0_partial_cmp \{IntAdd\[i64, i64, i64\], Trap\} /mu);
+  assert.match(printed, /^fn f \{IntAdd\[i64, i64, i64\], Trap\} .*\n {2}with \{ \{impl0: _L4core10PartialOrd\[Light\]\} = handler\[.*`partial_cmp`: fn \{IntAdd\[i64, i64, i64\], Trap\} /mu);
 });
 
 await test("a named impl lowers like an unnamed one", () => {

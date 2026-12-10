@@ -66,5 +66,5 @@ await Promise.all(([
 }));
 await test("tuple pattern delimiters preserve unit and rest patterns", () => {
   check("fn unit() = { let () = (); } fn rest() = { let (..) = (1,); } fn tail(): i32 = { let (x, ..) = (42, ()); x }");
-  rejects("fn main(): i32 = { let (x) = (41,); x + 1 }", /type mismatch/u);
+  rejects("fn main(): i32 = { let (x) = (41,); x }", /type mismatch/u);
 });

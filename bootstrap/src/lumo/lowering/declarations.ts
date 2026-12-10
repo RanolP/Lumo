@@ -3,10 +3,10 @@ import type { Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Valu
 import type { InlineMethod, Type as LumoType } from "#src/lumo/typing/types.ts";
 import { MatchMatrix, needsDecision, tuplePattern, unroll } from "#src/lumo/lowering/tuple-matching.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
-import { abortStep, heldHandlers, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
-import { arithmeticCapabilities, enumName, enumTag, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { abortStep, directCapabilities, directMethod, heldHandlers, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
 import { callValues, containsCell, holdsCell, isRecursive, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
 import { calledEffects, calleeEffects, capturedNames, closureCalls, functionRequirements, heldOutsideClosures, heldRequirements, importedCapabilities, instantiated, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
+import { enumName, enumTag, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import type { CaptureAnalysis } from "#src/lumo/lowering/captures.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -153,7 +153,7 @@ const BodyLowering = class {
       case "closure": { return insertion.next(this.closure(expression, scope)); }
       // A literal becomes its tag: an integer's tag is its value in decimal, a string's its text.
       case "integer": case "string": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: expression.kind === "string" ? expression.value : BigInt(expression.text.replace(/[ui](?:8|16|32|64|size)$/u, "").replaceAll("_", "")).toString() }, type: lowerType(expression.type, expression.loc) }); }
-      case "add": case "abort":
+      case "abort":
       case "call": case "block": case "match": {
         const name = freshName("t", this.used);
         return { kind: "let", loc: expression.loc, name, value: this.settled(expression, scope, insertion.slot ?? expression.type), body: insertion.next({ kind: "name", loc: expression.loc, name }) };
@@ -250,6 +250,8 @@ const BodyLowering = class {
   }
   // A call whose requirements impls meet runs inside the with that builds them, and passes each by its variable.
   private call(expression: Extract<Expression, { readonly kind: "call" }>, outer: CaptureScope): Comput {
+    const method = directMethod(expression);
+    if (method !== undefined) { return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope: outer, next: (args) => ({ kind: "call", loc: expression.loc, callee: { kind: "name", loc: expression.loc, name: method.name }, typeArguments: [], capabilityArguments: directCapabilities(method, { effects: this.effects, runtime: outer.runtime, loc: expression.loc }), arguments: args }) }); }
     const supplied = suppliedCall(expression, { effects: this.effects, runtime: outer.runtime, used: this.used, held: () => heldOutsideClosures(expression, { module: this.module, effects: this.effects }) }, lowerType(expression.type, expression.loc, { captures: this.captures(expression, outer) }));
     const scope = { ...outer, runtime: supplied.runtime };
     return supplied.wrap(this.plainCall(expression, scope));
@@ -275,22 +277,12 @@ const BodyLowering = class {
     // A closure passes on what it captured, as Alloc, which keeps its variable's name.
     return required.flatMap((effect, index) => names[index] !== undefined || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) || scope.boxed === true ? [{ loc: expression.loc, name: names[index] ?? describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
   }
-  private addition(expression: Extract<Expression, { readonly kind: "add" }>, scope: CaptureScope): Comput {
-    const type = lowerType(expression.type, expression.loc);
-    const operation = (left: Value, right: Value): Comput => {
-      const add: EffectReference = { kind: "capability", loc: expression.loc, capability: arithmeticCapabilities[expression.operator].capability, args: [type, type, type] };
-      const addName = scope.runtime?.get(runtimeKey(add));
-      const trapName = scope.runtime?.get("Trap");
-      return { kind: "perform", loc: expression.loc, ...(addName === undefined || addName === describeCapability(add) ? { capability: add.capability, args: add.args } : { capability: addName }), tag: arithmeticCapabilities[expression.operator].operation, ...(trapName === undefined || trapName === "Trap" ? {} : { capabilityArguments: [{ loc: expression.loc, name: "Trap", capability: trapName }] }), arguments: [left, right] };
-    };
-    return this.value(expression.left, scope, { next: (left) => this.value(expression.right, scope, { next: (right) => operation(left, right) }) });
-  }
   private computation(expression: Expression, scope: CaptureScope, slot: LumoType = expression.type): Comput {
     if (expression.kind === "block") { return this.block(expression, scope, slot); }
     if (expression.kind === "call") { return this.call(expression, scope); }
     if (expression.kind === "match") { return this.match(expression, scope, slot); }
     // `abort v` hands v to what abortStep makes of it: an abort to the with, or a raise of core's Abort.
-    if (expression.kind === "add" || expression.kind === "abort") { return expression.kind === "add" ? this.addition(expression, scope) : this.value(expression.value, scope, { next: abortStep(expression, { runtime: scope.runtime, carried: scope.abortCarry }), slot: expression.value.type }); }
+    if (expression.kind === "abort") { return this.value(expression.value, scope, { next: abortStep(expression, { runtime: scope.runtime, carried: scope.abortCarry }), slot: expression.value.type }); }
     return this.value(expression, scope, { next: (value) => ({ kind: "return", loc: expression.loc, value }), slot });
   }
 };

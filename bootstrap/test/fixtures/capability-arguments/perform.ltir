@@ -1,4 +1,4 @@
 cap Trap { `trap`: fn () -> return ! }
-cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }
-fn add {a: Add[i32, i32, i32], t: Trap} (x: i32): return i32 :=
+cap IntAdd[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }
+fn add {a: IntAdd[i32, i32, i32], t: Trap} (x: i32): return i32 :=
   perform a`trapping_add` {Trap: t} (x, {`1`}: i32)

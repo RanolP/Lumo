@@ -116,6 +116,15 @@ const operations = (name: string, receiver: Type, lookup: Lookup): readonly Targ
   return hasInstance(capability, receiver, lookup) ? [{ kind: "operation", capability, operation }] : [];
 });
 
+// The cap operation an arithmetic operator performs: core's, even where a module declares a cap of the same name.
+const arithmeticOperations = { "+": ["Add", "add"], "-": ["Sub", "sub"], "*": ["Mul", "mul"], "/": ["Div", "div"], "%": ["Rem", "rem"] } as const;
+const operatorTarget = (operator: keyof typeof arithmeticOperations, environment: Scope, loc: Loc): Extract<Target, { readonly kind: "operation" }> => {
+  const [name, member] = arithmeticOperations[operator];
+  const capability = environment.options.prelude?.capabilities.get(name) ?? environment.capabilities.get(name) ?? fail(loc, `internal error: core has no ${name}`);
+  const operation = capability.operations.find((candidate) => candidate.name === member) ?? fail(loc, `internal error: core has no ${name}.${member}`);
+  return { kind: "operation", capability, operation };
+};
+
 // A type impl or ext impl fn is a UFCS candidate when its first parameter is Self.
 const asTarget = (method: Method): readonly Target[] => method.receiver ? [{ kind: "function", binding: method.binding, path: method.path }] : [];
 // The three layers, in order: the type's own impl, cap operations, and the ext impls of the module and those it imports.
@@ -167,5 +176,5 @@ const qualifiedFunction = (receiver: SourceExpression, member: string, environme
   return typeMethod(head, member, environment)?.binding ?? extensionMethods(head, member, [module]).at(0)?.binding;
 };
 
-export { capabilityOf, enumOf, importedFunctions, passReceiver, qualifiedFunction, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
+export { capabilityOf, enumOf, importedFunctions, operatorTarget, passReceiver, qualifiedFunction, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
 export type { Dotted };

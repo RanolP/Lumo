@@ -1,7 +1,7 @@
 cap Trap { `trap`: fn () -> return ! }
-cap Add[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }
+cap IntAdd[L, R, O] { `trapping_add`: fn {Trap} (L, R) -> return O }
 type Cb = (`mk`, thunk fn (i32) -> return i32)
-fn inc {add: Add[i32, i32, i32], trap: Trap, Alloc} (): return Cb at {add, trap, Alloc} :=
+fn inc {add: IntAdd[i32, i32, i32], trap: Trap, Alloc} (): return Cb at {add, trap, Alloc} :=
   return (`mk`, thunk {fn (x: i32): return i32 :=
     perform add`trapping_add` {Trap: trap}(x, {`1`}: i32)})
 

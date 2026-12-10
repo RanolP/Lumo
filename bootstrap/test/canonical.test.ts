@@ -44,5 +44,6 @@ await test("an edit inside a function body leaves the interface unchanged and a 
   const body = interfaceTexts("enum Color { .red, .blue }\nfn pick(): Color = Color.blue\nfn add1(a: i32): i32 = a + 2\nfn main(): i32 = add1(40)");
   const signature = interfaceTexts("enum Color { .red, .blue }\nfn pick(): Color = Color.red\nfn add1(a: i64): i64 = a + 1\nfn main(): i64 = add1(41)");
   assert.deepEqual(body, base);
-  assert.deepEqual([...base.keys()].filter((name) => signature.get(name) !== base.get(name)), ["add1", "main"]);
+  // The core impls a program reaches follow its integer types, so only the module's own entries are compared.
+  assert.deepEqual([...base.keys()].filter((name) => !name.startsWith("_L4core") && signature.get(name) !== base.get(name)), ["add1", "main"]);
 });
