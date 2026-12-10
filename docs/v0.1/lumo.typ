@@ -116,13 +116,17 @@
 
   지금 되는 것: 배열이 아닌 타입의 원소 리터럴. 배열 값은 아직 없으므로, 접두사도 자리의 타입도 없는 `#{…}`는 오류다.
 
-/ Vec: `Vec[T]`는 `core`의 타입이다. 길이가 바뀌는 원소의 나열이고, Rust의 `Vec`처럼 연속 버퍼 하나를 가진다. 값 의미론을 따른다(mut, let 매개변수 항목의 복사와 이동): 바꾸는 연산은 `mut`으로 받고, 복사한 `Vec`을 바꾸면 바꾼 쪽만 새 값을 본다. `core`는 pure Lumo로 정의한다: #raw("struct Vec[T] { priv buffer: Buffer[T], priv start: usize, priv len: usize }"). 값은 `Buffer`의 `[start, start + len)` 구간이다.
+/ Vec: `Vec[T]`는 `core`의 타입이다. 길이가 바뀌는 원소의 나열이고, Rust의 `Vec`처럼 연속 버퍼 하나를 가진다. 값 의미론을 따른다(mut, let 매개변수 항목의 복사와 이동): 바꾸는 연산은 `mut`으로 받고, 복사한 `Vec`을 바꾸면 바꾼 쪽만 새 값을 본다. `core`는 pure Lumo로 정의한다: #raw("struct Vec[T] { priv region: Region, priv start: usize, priv len: usize, priv holds: Holds[T] }"). 값은 `Region`에 `T`의 layout으로 놓인 칸 `[start, start + len)`이다.
 
   비용(Rust와 같다): `v[i]`, `get`, `len`은 O(1), `push`는 분할 상환 O(1), `set`은 O(1)이다. 복사는 미루므로, 아무도 함께 갖지 않는 `Vec`은 복사하지 않는다. 함께 가진 `Vec`에 처음 쓸 때 한 번 O(n)으로 복사한다. 예외: JS 타겟은 참조를 세지 않아 혼자 가진 버퍼를 알 수 없으므로 `set`이 언제나 복사한다(O(n)). 미정: 마지막 쓰임으로 JS의 `set`도 제자리에서 바꾸는 것.
 
-  `Buffer[T]`는 core만 이름을 쓰는 built-in 타입이다. `Region`처럼 할당기가 준 `Block` 하나를 소유하는 셀이고, `T` 값을 차례로 담는다. `Region`처럼 지금까지 채운 끝(`claimed`)을 기억하고, 그 뒤만 새로 채운다. 그래서 `push`는 버퍼를 함께 가진 다른 `Vec`과 상관없이 복사 없이 덧붙인다(`Bytes`의 덧붙이기와 같다). 이미 채운 자리를 바꾸는 `replace`만 버퍼를 혼자 가졌는지 본다. 연산은 core의 implicit cap `Elements`다:
-  #raw("cap Elements[T] { fn empty(): Buffer[T], fn load(b: Buffer[T], at: usize): T, fn claim{Alloc, AllocError}(mut b: Buffer[T], mut start: usize, len: usize, extra: usize), fn store(mut b: Buffer[T], at: usize, value: T), fn replace{Alloc, AllocError}(mut b: Buffer[T], mut start: usize, len: usize, at: usize, value: T) }")
-  `claim`과 `store`는 `Memory`의 것과 같다. `replace`는 `[start, start + len)` 안의 `at`에 `value`를 쓴다: 버퍼를 혼자 가졌으면 제자리에 쓰고, 아니면 `[start, start + len)`을 새 `Buffer`로 복사하고 `start`를 0으로 바꾼 뒤 쓴다. 버퍼가 해제될 때 담은 원소도 drop된다.
+  layout: 메모리의 의미는 바이트(`u8`)의 나열 하나이고, `T` 값을 바이트에 어떻게 놓는지는 `T`의 layout이 정한다(Rust의 `Layout`). 그래서 `Vec[T]`와 `Bytes`는 같은 `Region` 위에 놓이고, `Bytes`는 layout이 `u8`인 경우다. 연산은 core의 implicit cap `Layout[T]`이고, runtime이 `T`마다 준다:
+  #raw("cap Layout[T] { fn region{Alloc, AllocError}(count: usize): Region, fn load(r: Region, at: usize): T, fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize), fn store(mut r: Region, at: usize, value: T), fn replace{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, at: usize, value: T) }")
+  `at`, `start`, `len`, `extra`, `count`는 바이트가 아니라 `T`의 칸으로 센다. `claim`과 `store`는 `Memory`의 것과 같다. `replace`는 `[start, start + len)` 안의 `at`에 `value`를 쓴다: `Region`을 혼자 가졌으면 제자리에 쓰고, 아니면 `[start, start + len)`을 새 `Region`으로 복사하고 `start`를 0으로 바꾼 뒤 쓴다. `Layout[T]`로 만든 `Region`은 자기 layout을 기억하고, 해제될 때 담은 `T` 값을 drop한다. 한 `Region`은 하나의 layout으로만 읽고 쓴다. 타입은 이것을 확인하지 않으므로 core가 지킨다(`Layout`은 implicit cap이라 core 밖에서는 수행할 수 없다).
+
+  `Holds[T]`는 core의 크기 0인 표시 타입이다(Rust의 `PhantomData`). 값은 아무것도 담지 않지만, `Holds[T]`를 가진 값은 `T` 값이 가질 것(capture)을 가진다고 본다. `Region`은 바이트일 뿐이라 담은 값의 capture를 타입에 남기지 않으므로, `Vec[T]`는 `Holds[T]` 필드로 `T`를 가진다고 알린다. 그래서 scope에 묶인 값을 담은 `Vec`도 그 scope를 벗어날 수 없다.
+
+  타겟: C는 `T`의 witness가 layout이고, `Region`의 바이트에 값을 그대로 놓는다. JS는 바이트에 값을 놓을 수 없으므로, layout이 `u8`인 `Region`은 `Uint8Array`, 그 밖의 `Region`은 칸 하나에 값 하나인 배열로 나타낸다. 의미는 같다.
 
   연산은 타입 impl `impl[T] Vec[T]`의 fn이다: `Vec.new()`, `len(self): usize`, #raw("get{Raise[Missing]}(self: Self, at: usize): T"), #raw("set(mut self: Self, at: usize, value: T)"), #raw("push(mut self: Self, value: T)"). `Vec`은 `FromElements[T]`와 `Index[usize]`를 구현한다.
 
@@ -143,7 +147,7 @@
 
   `core`도 모듈 규칙대로 하위 모듈을 가진다: `#io` 폴더는 모듈 `core.io`이고 `import core.io`로 쓴다. 하위 모듈은 `core`의 prelude를 보고, `core`처럼 implicit cap의 operation을 수행할 수 있다. 하위 모듈의 선언은 prelude에 들지 않는다.
 
-  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `Vec`, `FromElements`, `Index`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
+  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `Vec`, `FromElements`, `Index`, `Holds`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
 
   `core.io`는 스트림을 값으로 다룬다. `Read`와 `Write`는 Rust처럼 스트림을 `Self`로 받고, Zig처럼 부르는 쪽이 가진 `Bytes`를 채우거나 비울 때만 부른다. OS 구현은 `std`와 플랫폼이 준다:
   #raw("cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled }"), #raw("cap Write { fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained, fn flush(mut self: Self): Option[WriteError] }"). 결과는 #raw("enum Filled { .more, .eof, .failed(ReadError) }")와 #raw("enum Drained { .wrote(usize), .failed(WriteError) }")이고, 오류는 연산마다 닫힌 enum이며 `.os(i32)`가 플랫폼의 오류 코드를 담는다. `fill`은 `into`를 늘리며 할당하므로 `fn!`다(cap 선언 항목): 그 절은 `AllocError`를 그대로 쓴다.
