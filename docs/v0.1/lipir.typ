@@ -26,6 +26,18 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 / 기본 타입: 정수 타입, `String`, `Region`, `Block`은 LTIR과 같은 built-in이다. tag 합은 번호를 매긴 정수다.
 
+/ 타입 문법: LIPIR의 타입은 이것뿐이다.
+
+  - 정수, built-in, `!`(돌아오지 않는 계산), 타입 매개변수, 선언한 타입 이름
+  - tag, 레코드 `(A, B)`, 합 `A | B`
+  - 셀 `mu l. T`: 셀 안에서 `l`은 셀 자신이다.
+  - 키 레코드 `{ k: T }`: operation bundle과 evidence 레코드. 기대보다 키가 많아도 된다.
+  - cap `cap C[A]`: cap의 operation을 슬롯으로 가진 명목 레코드. 그 operation을 모두 가진 키 레코드는 cap 자리에 설 수 있다.
+  - 함수 `fn! E (P…) -> R`(`E`는 evidence 레코드의 타입, `!`는 abort할 수 있음)와 `forall T. …`
+  - 경계 `boundary V`와 구멍 `hole V`: `catch`가 abort로 받는 값, `fill`이 쓰는 값의 타입이다.
+
+  capture 집합과 capture 변수는 투영할 때 지운다. 계산 타입은 그것이 돌려주는 값의 타입, thunk는 매개변수 없는 함수, handler는 경계와 required evidence 셀을 받아 cap 레코드를 돌려주는 함수가 된다. 이름 붙은 타입과 셀은 펼쳐서 비교하고, 비교 중인 쌍은 성립한다고 가정해 재귀 타입도 유한한 단계에 비교한다. tag 리터럴은 LTIR처럼 범위가 맞는 정수 타입과 `String`에도 속한다.
+
 / 레코드: 튜플은 필드를 차례로 담은 레코드다. 필드는 위치로 읽는다: `r.0`.
 
 / 합: 튜플 합과 `mu`는 variant의 합으로 남는다. 값은 `new Cons(x, xs)`처럼 variant를 적어 만들고, `switch`로 variant를 가려 필드를 읽는다(제어 흐름 항목). variant 정보를 지우지 않으므로 최적화가 "이 값은 이 생성자로 만들었다"를 볼 수 있다.
