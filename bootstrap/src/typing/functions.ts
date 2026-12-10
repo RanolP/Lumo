@@ -23,7 +23,7 @@ const globalsOf = (environment: Environment): Readonly<ReadonlyMap<string, Type>
 
 const parameterValues = (declaration: FunctionDeclaration, scene: { readonly aliases: Aliases; readonly globals: Readonly<ReadonlyMap<string, Type>> }): Readonly<ReadonlyMap<string, Type>> => {
   const values = new Map(scene.globals);
-  for (const [name, type] of receivedValues(declaration.parameters, { aliases: scene.aliases, values, clauses: [] })) {
+  for (const [name, type] of receivedValues(declaration.parameters, { aliases: scene.aliases, values, clauses: [], clause: false })) {
     const parameter = declaration.parameters.find((candidate) => candidate.name === name);
     if (values.has(name) && parameter !== undefined) {fail(parameter.loc, `duplicate parameter '${name}'`);}
     values.set(name, type);

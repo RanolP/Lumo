@@ -4,6 +4,7 @@ import type { CheckContext } from "#src/typing/context.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
+import { instanceFills } from "#src/types/equivalence.ts";
 import { substitute } from "#src/types/substitute.ts";
 
 // A capability a term uses, with its identity.
@@ -24,6 +25,12 @@ interface Unavailable {
   readonly message: string;
 }
 
+// The implicit cap a heap cell is built from; its unnamed requirement binds the capability variable of the same name (ltir.typ 셀 할당).
+const allocatorName = "Alloc";
+
+// The capture a cell built under these effects holds: the unnamed Alloc, when they require it.
+const allocators = (effects: readonly EffectReference[]): readonly string[] => effects.some((effect) => effect.name === undefined && effect.capability === allocatorName) ? [allocatorName] : [];
+
 const noDemand: EffectDemand = { unhandled: [] };
 
 const combineDemands = (demands: readonly EffectDemand[]): EffectDemand => ({
@@ -32,7 +39,8 @@ const combineDemands = (demands: readonly EffectDemand[]): EffectDemand => ({
 
 const demandCapability = (context: CheckContext, effect: CapabilityReference, unavailable: Unavailable): EffectDemand => {
   const demanded = { key: capabilityKey(context.aliases, effect), effect };
-  if (!context.effects.has(demanded.key)) {fail(unavailable.loc, unavailable.message);}
+  const available = context.effects.get(demanded.key);
+  if (available === undefined || !instanceFills(context.aliases, available, effect)) {fail(unavailable.loc, unavailable.message);}
   return { unhandled: [demanded] };
 };
 
@@ -95,4 +103,4 @@ const operationDemands = (capabilities: Capabilities, { instance, tag }: Operati
 };
 
 export type { Demand, EffectDemand, Evidence };
-export { atArguments, combineDemands, demandCapability, demandEvidence, effectEvidence, evidenceKeys, handedId, handedKey, inferredEffects, isUnnamedCapability, noDemand, operationDemands, requireEffects, resolve };
+export { allocatorName, allocators, atArguments, combineDemands, demandCapability, demandEvidence, effectEvidence, evidenceKeys, handedId, handedKey, inferredEffects, isUnnamedCapability, noDemand, operationDemands, requireEffects, resolve };

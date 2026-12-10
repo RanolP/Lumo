@@ -1,5 +1,5 @@
 import type { Parameter, Type } from "#src/syntax.ts";
-import { isComputation, normalize } from "#src/types/normalize.ts";
+import { atLocality, isComputation, normalize } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
 
@@ -15,15 +15,18 @@ const openScopes = (open: Open & { readonly aliases: Aliases }): number => new S
 const nextScope = (open: Open & { readonly aliases: Aliases }): string => `@${openScopes(open) + 1}`;
 
 // What a callee holds of a parameter: a computation, or a thunk with no written capture set, was made in its caller's scope, so the callee holds it local to its own call scope, which it cannot name.
-const received = (aliases: Aliases, type: Type, id: string): Type => {
+// A handler clause takes its arguments at any locality (perform.ts), so it holds every argument that has no written capture set in its own call scope.
+const received = (aliases: Aliases, type: Type, scene: { readonly id: string; readonly clause: boolean }): Type => {
+  const { id } = scene;
   if (isComputation(aliases, type)) {return { kind: "thunk", aborts: false, effects: [], computation: type, captures: [id], loc: type.loc };}
-  const thunk = normalize(aliases, type);
-  return thunk.kind === "thunk" && thunk.captures.length === 0 ? { ...thunk, captures: [id] } : type;
+  const normal = normalize(aliases, type);
+  if (normal.kind === "thunk") {return normal.captures.length === 0 ? { ...normal, captures: [id] } : type;}
+  return scene.clause && capturesOf(aliases, type).length === 0 ? atLocality(aliases, type, [id]) : type;
 };
 
-const receivedValues = (parameters: readonly Parameter[], scene: Open & { readonly aliases: Aliases }): readonly [string, Type][] => {
+const receivedValues = (parameters: readonly Parameter[], scene: Open & { readonly aliases: Aliases; readonly clause: boolean }): readonly [string, Type][] => {
   const opened = openScopes(scene);
-  return parameters.map(({ name, type }, index): [string, Type] => [name, received(scene.aliases, type, `@${opened + index + 1}`)]);
+  return parameters.map(({ name, type }, index): [string, Type] => [name, received(scene.aliases, type, { id: `@${opened + index + 1}`, clause: scene.clause })]);
 };
 
 // The names of the parameters that are computations: they are called, never consumed.

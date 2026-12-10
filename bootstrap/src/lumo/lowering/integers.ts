@@ -3,7 +3,7 @@ import type { CapabilityArgument, EffectReference, Loc } from "#src/syntax.ts";
 import { CaptureAnalysis, containsCell, isRecursive, wraps } from "#src/lumo/lowering/captures.ts";
 import { abortEffect, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { allocEffect, arithmeticCapabilities, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
-import { callerEffects, chosenEffects, unmetInBlock } from "#src/lumo/lowering/resolutions.ts";
+import { callerEffects, chosenEffects, implEffects, unmetInBlock } from "#src/lumo/lowering/resolutions.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -100,7 +100,12 @@ const callCaptures = (expression: Extract<Expression, { readonly kind: "call" }>
   const { callee } = expression;
   const fn = callee.kind === "reference" ? scope.module.functions.find((candidate) => candidate.binding === callee.binding) : undefined;
   if (callee.kind === "reference" && containsCell(expression.type) && scope.module.imported.includes(callee.binding)) { return fail(expression.loc, "calling an imported function that returns box is not yet supported"); }
-  return containsCell(expression.type) && fn !== undefined && !recursion.active.has(fn.binding) ? instantiated(expression, recursion.visit(fn.body, new Set([...recursion.active, fn.binding]))) : [];
+  if (!containsCell(expression.type)) { return []; }
+  // The result may be an argument handed back, as an impl's clause may return one, so it holds what its arguments hold,
+  // Or a cell an impl the call builds makes from the Alloc it takes.
+  const handedBack = expression.arguments.flatMap((argument) => containsCell(argument.slotType) ? recursion.visit(argument.expression, recursion.active) : []);
+  const builtByImpls = implEffects(expression, scope.effects).filter((effect) => effect.capability === allocEffect(effect.loc).capability);
+  return [...fn !== undefined && !recursion.active.has(fn.binding) ? instantiated(expression, recursion.visit(fn.body, new Set([...recursion.active, fn.binding]))) : [], ...handedBack, ...builtByImpls];
 };
 
 

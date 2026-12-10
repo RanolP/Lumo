@@ -1,14 +1,14 @@
 import type { CapabilityInstance, Loc, Type, WithCapability, WithHandler } from "#src/syntax.ts";
 import type { Checker, Elaborated } from "#src/typing/elaboration.ts";
 import type { TypedWithCapability, TypedWithHandler } from "#src/typing/typed.ts";
-import { combineDemands, effectEvidence, requireEffects, resolve } from "#src/effects/demand.ts";
+import { allocators, combineDemands, effectEvidence, requireEffects, resolve } from "#src/effects/demand.ts";
+import { capabilityKey, instanceFills } from "#src/types/equivalence.ts";
+import { element, fail } from "#src/diagnostic.ts";
 import { handlerType, requireSharedResult } from "#src/typing/with-scope.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { HandlerType } from "#src/typing/with-scope.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
-import { fail } from "#src/diagnostic.ts";
 import { requireWholeDestructuring } from "#src/typing/with-destructuring.ts";
 
 // A handler entry and its position among the with's entries.
@@ -28,7 +28,7 @@ const requiredEvidence = (handler: HandlerType, visible: CheckContext, loc: Loc)
   if (effect.name === undefined) {return effectEvidence(visible, [effect]).map(({ evidence }) => evidence);}
   const variable = visible.capabilities.get(effect.name);
   if (variable === undefined) {fail(loc, `capability '${effect.name}' required by the handler is not available`);}
-  if (capabilityKey(visible.aliases, variable) !== capabilityKey(visible.aliases, effect)) {fail(loc, `capability '${effect.name}' is ${describeCapability(variable)}, the handler requires ${describeCapability(effect)}`);}
+  if (!instanceFills(visible.aliases, variable, effect)) {fail(loc, `capability '${effect.name}' is ${describeCapability(variable)}, the handler requires ${describeCapability(effect)}`);}
   return [resolve(visible, effect.name)];
 });
 
@@ -39,9 +39,9 @@ const bindCapabilities = (bindings: readonly WithCapability[], handler: HandlerT
   const implemented = handler.capabilities.map((instance) => capabilityKey(context.aliases, instance));
   const typed = bindings.map((binding): TypedWithCapability => {
     const position = implemented.indexOf(capabilityKey(context.aliases, binding));
-    if (position === -1) {fail(binding.loc, `handler does not implement capability '${describeCapability(binding)}'`);}
+    if (position === -1 || !instanceFills(context.aliases, element(handler.capabilities, position, binding.loc), binding)) {fail(binding.loc, `handler does not implement capability '${describeCapability(binding)}'`);}
     if (capabilities.has(binding.name)) {fail(binding.loc, `duplicate capability variable '${binding.name}'`);}
-    capabilities.set(binding.name, binding);
+    capabilities.set(binding.name, { ...binding, handlerCaptures: [...handler.captures, ...allocators(handler.effects)] });
     return { ...binding, evidence: scene.installed[position] };
   });
   return { capabilities, bindings: typed };

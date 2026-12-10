@@ -1,6 +1,6 @@
 import type { Comput, Loc, Type, Value } from "#src/syntax.ts";
+import { allocatorName, combineDemands, demandCapability, noDemand, resolve } from "#src/effects/demand.ts";
 import { capabilityKey, normalize } from "#src/types/normalize.ts";
-import { combineDemands, demandCapability, noDemand, resolve } from "#src/effects/demand.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
@@ -10,8 +10,6 @@ import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
 
-// The implicit cap a heap cell is built from; its unnamed requirement binds the capability variable of the same name (ltir.typ 셀 할당).
-const allocatorName = "Alloc";
 
 // What building a cell needs from the effect set, and the evidence of the Alloc it builds the cell from.
 interface Allocation {

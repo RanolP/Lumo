@@ -1,5 +1,5 @@
 import type { CapabilityInstance, Cases, Loc, Type } from "#src/syntax.ts";
-import { capabilityKey, capturesAssignable, normalize, typeKey } from "#src/types/normalize.ts";
+import { capabilityKey, capturesAssignable, normalize, typeKey, withoutCaptures } from "#src/types/normalize.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { describe } from "#src/types/describe.ts";
@@ -49,13 +49,6 @@ const sameInstances = (aliases: Aliases, source: readonly CapabilityInstance[], 
   const sourceKeys = new Set(source.map((instance) => capabilityKey(aliases, instance)));
   const targetKeys = new Set(target.map((instance) => capabilityKey(aliases, instance)));
   return sourceKeys.size === targetKeys.size && [...sourceKeys].every((key) => targetKeys.has(key));
-};
-
-// The type with every capture set emptied, to compare two types apart from their localities.
-const withoutCaptures = (type: Type): Type => {
-  const inner = mapChildTypes(type, (child) => withoutCaptures(child));
-  if (inner.kind === "thunk" || inner.kind === "handler") {return { ...inner, captures: [] };}
-  return "captures" in inner && inner.captures !== undefined ? { ...inner, captures: undefined } : inner;
 };
 
 // Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
@@ -154,5 +147,11 @@ const requireAssignable = (aliases: Aliases, found: Found, target: Type): void =
   fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);
 };
 
-export { effectKey, typeKey } from "#src/types/normalize.ts";
-export { abortsOf, assignable, capturesOf, operationAssignable, renameCaptures, requireAssignable };
+// A cap instance fills a requirement for the same cap when its type arguments are no more local than the requirement's:
+// A clause takes arguments of any locality, and its results, typed at the filling instance, then fit the requirement's.
+const instanceFills = (aliases: Aliases, available: CapabilityInstance, required: CapabilityInstance): boolean =>
+  capabilityKey(aliases, available) === capabilityKey(aliases, required)
+  && (available.args ?? []).every((argument, index) => capturesAssignable(capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index, required.loc))));
+
+export { atLocality, capabilityKey, effectKey, typeKey, withoutCaptures } from "#src/types/normalize.ts";
+export { abortsOf, assignable, capturesOf, instanceFills, operationAssignable, renameCaptures, requireAssignable };

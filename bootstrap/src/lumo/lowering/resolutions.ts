@@ -146,7 +146,8 @@ const suppliedAt = (resolutions: readonly Resolution[], at: Readonly<Pick<Supply
   const runtime = names.length === 0 ? context.runtime : new Map([...context.runtime ?? [], ...names]);
   return { runtime, enclosing, wrap: (body) => entries.length === 0 ? body : { kind: "with", loc: at.loc, entries, body } };
 };
-const suppliedCall = (call: Readonly<Call>, context: Readonly<SupplyContext>): Supplied => { requireUnheld(call, context); return suppliedAt(call.instances, { loc: call.loc, result: lowerType(call.type, call.loc) }, context); };
+// The with's result is the call's, at the locality the call's value has: an impl may hand back an argument held in a cell.
+const suppliedCall = (call: Readonly<Call>, context: Readonly<SupplyContext>, result: SyntaxType = lowerType(call.type, call.loc)): Supplied => { requireUnheld(call, context); return suppliedAt(call.instances, { loc: call.loc, result }, context); };
 // A with's block runs inside an LMIR with that builds the impls it chose, as a call's are built, and its calls pass them on.
 // The with's result is the slot the block fills: a closure the block returns is a box there.
 const suppliedBlock = (block: Readonly<Block>, context: Readonly<SupplyContext>, result: SyntaxType = lowerType(block.type, block.loc)): Supplied => { requireUnheld(block, context); return suppliedAt(block.chosen ?? [], { loc: block.loc, result }, context); };
@@ -159,11 +160,13 @@ const unmetInBlock = (block: Readonly<Block>, required: readonly EffectReference
   return met.size === 0 ? required : required.filter((effect) => !met.has(key(effect)));
 };
 
+// What the impls a call builds take from its enclosing function.
+const implEffects = (call: Call, effects: Requirements): readonly EffectReference[] => call.instances.length === 0 ? [] : suppliedCall(call, { effects, runtime: undefined, used: new Set() }).enclosing;
 // What a call requires of its enclosing function: the callee's requirements less those impls meet, and what the impls take.
 const callerEffects = (call: Call, required: readonly EffectReference[], effects: Requirements): readonly EffectReference[] => {
   if (call.instances.length === 0) { return required; }
   const met = new Set(call.instances.map((resolution) => key(lowerCapability(resolution.instance, call.loc))));
-  return [...required.filter((effect) => !met.has(key(effect))), ...suppliedCall(call, { effects, runtime: undefined, used: new Set() }).enclosing];
+  return [...required.filter((effect) => !met.has(key(effect))), ...implEffects(call, effects)];
 };
 
 // The handlers of a block's withs that chose an impl that may abort or wrote one in place, with those of the withs around:
@@ -195,4 +198,4 @@ const performTarget = (binding: Binding, typeArguments: readonly Type[], { loc, 
   return name === undefined || name === describeCapability(effect) ? performedInstance(binding, typeArguments, loc) : { capability: name };
 };
 
-export { abortStep, callerEffects, chosenEffects, heldHandlers, performTarget, suppliedBlock, suppliedCall, unmetInBlock };
+export { abortStep, callerEffects, chosenEffects, heldHandlers, implEffects, performTarget, suppliedBlock, suppliedCall, unmetInBlock };

@@ -1,8 +1,8 @@
 import type { CapabilityArgument, CapabilityReference, EffectReference, Loc } from "#src/syntax.ts";
+import { capabilityKey, instanceFills, withoutCaptures } from "#src/types/equivalence.ts";
 import { isUnnamedCapability, resolve } from "#src/effects/demand.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypedCapabilityArgument } from "#src/typing/typed.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 
@@ -26,7 +26,7 @@ const checkCapabilityArgument = (parameter: NamedCapability, expression: Capabil
   if (argument === undefined) {fail(expression.loc, `missing named capability argument '${parameter.name}'`);}
   const capability = context.capabilities.get(argument.capability);
   if (capability === undefined) {fail(argument.loc, `unknown capability variable '${argument.capability}'`);}
-  if (capabilityKey(context.aliases, capability) !== capabilityKey(context.aliases, parameter)) {
+  if (!instanceFills(context.aliases, capability, parameter)) {
     fail(argument.loc, `capability '${argument.capability}' has type ${describeCapability(capability)}, expected ${describeCapability(parameter)}`);
   }
   return { ...argument, evidence: argumentEvidence(argument, context), parameter: true };
@@ -46,13 +46,16 @@ interface Handed {
   readonly argument: CapabilityArgument;
 }
 
+// The name a call hands an unnamed requirement by carries no locality, as the cap's identity does not (capabilityKey).
+const writtenName = (effect: EffectReference): string => describeCapability({ ...effect, ...effect.args === undefined ? {} : { args: effect.args.map((argument) => withoutCaptures(argument)) } });
+
 const handedRequirements = (expression: CapabilitySite, effects: readonly EffectReference[], context: CheckContext): readonly Handed[] => expression.capabilityArguments.flatMap((argument): Handed[] => {
-  const required = effects.filter((effect) => isUnnamedCapability(effect)).find((effect) => describeCapability(effect) === argument.name);
+  const required = effects.filter((effect) => isUnnamedCapability(effect)).find((effect) => writtenName(effect) === argument.name);
   if (required === undefined) {return [];}
   const variable = context.capabilities.get(argument.capability);
   if (variable === undefined) {fail(argument.loc, `unknown capability variable '${argument.capability}'`);}
   const key = capabilityKey(context.aliases, required);
-  if (capabilityKey(context.aliases, variable) !== key) {fail(argument.loc, `capability '${argument.capability}' has type ${describeCapability(variable)}, expected ${describeCapability(required)}`);}
+  if (!instanceFills(context.aliases, variable, required)) {fail(argument.loc, `capability '${argument.capability}' has type ${describeCapability(variable)}, expected ${describeCapability(required)}`);}
   return [{ key, argument }];
 });
 
@@ -63,6 +66,9 @@ interface CallCapabilities {
   readonly required: readonly EffectReference[];
   // Resolve supplied requirements after substituting the callee or operation's type arguments.
   readonly context: CheckContext;
+  // What the handlers of the capabilities handed in place of requirements hold: the callee may perform through one and
+  // Return the result, so the call's result is local to them too (perform.ts).
+  readonly held: readonly string[];
 }
 
 const rejectDuplicateArguments = (expression: CapabilitySite): void => {
@@ -79,7 +85,7 @@ const callCapabilities = (expression: CapabilitySite, effects: readonly EffectRe
   const handedNames = new Set(handed.map(({ argument }) => argument.name));
   const own = { ...expression, capabilityArguments: expression.capabilityArguments.filter(({ name }) => !handedNames.has(name)) };
   const named = checkCapabilityArguments(own, effects.filter((effect) => isNamedCapability(effect)), context);
-  return { arguments: [...named, ...handed.map(({ argument }) => ({ ...argument, evidence: argumentEvidence(argument, context), parameter: false }))], required: effects.filter((effect) => !(isUnnamedCapability(effect) && handedNames.has(describeCapability(effect)))), context: { ...context, evidence: new Map([...context.evidence, ...handed.map(({ key, argument }): [string, string] => [key, argumentEvidence(argument, context)])]) } };
+  return { arguments: [...named, ...handed.map(({ argument }) => ({ ...argument, evidence: argumentEvidence(argument, context), parameter: false }))], required: effects.filter((effect) => !(isUnnamedCapability(effect) && handedNames.has(writtenName(effect)))), held: handed.flatMap(({ argument }) => context.capabilities.get(argument.capability)?.handlerCaptures ?? []), context: { ...context, evidence: new Map([...context.evidence, ...handed.map(({ key, argument }): [string, string] => [key, argumentEvidence(argument, context)])]) } };
 };
 
 export { callCapabilities };

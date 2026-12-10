@@ -1,8 +1,8 @@
 import type { CapabilityInstance, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import { element, fail } from "#src/diagnostic.ts";
+import { mapChildTypes, substitute } from "#src/types/substitute.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { dispatch } from "#src/syntax.ts";
-import { substitute } from "#src/types/substitute.ts";
 
 // The type arguments a use site supplies to a polymorphic function, and where it supplies them.
 interface Application {
@@ -79,6 +79,13 @@ const captureValue = (type: Type, captures: readonly string[], expand: Visit): T
   return normal;
 };
 
+// The type with every capture set emptied, to compare two types apart from their localities.
+const withoutCaptures = (type: Type): Type => {
+  const inner = mapChildTypes(type, (child) => withoutCaptures(child));
+  if (inner.kind === "thunk" || inner.kind === "handler") {return { ...inner, captures: [] };}
+  return "captures" in inner && inner.captures !== undefined ? { ...inner, captures: undefined } : inner;
+};
+
 const expandAlias = (aliases: Aliases, type: Extract<Type, { readonly kind: "name" }>, expand: Visit): Type => {
   const alias = aliases.get(type.name);
   if (alias === undefined) {return type;}
@@ -106,9 +113,21 @@ const inCapabilityOrder = <Instance extends CapabilityInstance>(instances: reado
 
 const typeKey = (aliases: Aliases, type: Type): string => typeKeyWith((item) => normalize(aliases, item))(type);
 
+// A value, or the value a computation returns, placed in the scopes `captures` join to; plain data holds no locality and stays as it is.
+const atLocality = (aliases: Aliases, type: Type, captures: readonly string[]): Type => {
+  if (captures.length === 0) {return type;}
+  const normal = normalize(aliases, type);
+  if (normal.kind === "return") {return { ...normal, value: atLocality(aliases, normal.value, captures) };}
+  const placed = captureValue(normal, captures, (child) => normalize(aliases, child));
+  // An alias that holds a locality keeps its name, so diagnostics still say List at {c}.
+  if (type.kind !== "name" || typeKey(aliases, placed) === typeKey(aliases, normal)) {return placed;}
+  return { ...type, captures: [...new Set([...type.captures ?? [], ...captures])] };
+};
+
 // A cap instance's identity: its cap name and its normalized type arguments, so Raise[String] and Raise[i64] are different effects.
 // Effect sets, handler lookup, equivalence and the runtime capability slots all compare caps through this key.
-const capabilityKey = (aliases: Aliases, instance: CapabilityInstance): string => instanceKey(instance, (argument) => typeKey(aliases, argument));
+// Locality is tracked apart from types, so a type argument's capture sets do not tell instances apart: PartialEq[List] and PartialEq[List at {c}] are one cap.
+const capabilityKey = (aliases: Aliases, instance: CapabilityInstance): string => instanceKey(instance, (argument) => typeKey(aliases, withoutCaptures(argument)));
 
 const effectIdentity = (aliases: Aliases, effect: EffectReference): string => referenceKey(effect, (argument) => typeKey(aliases, argument));
 
@@ -136,4 +155,4 @@ const isComputation = (aliases: Aliases, type: Type): boolean => {
 
 export const capturesAssignable = (source: readonly string[], target: readonly string[]): boolean => source.every((capture) => target.includes(capture));
 
-export { capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, normalize, sameEffect, typeKey };
+export { atLocality, capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, normalize, sameEffect, typeKey, withoutCaptures };

@@ -1,5 +1,6 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, Of } from "#src/typing/elaboration.ts";
+import { allocators, noDemand } from "#src/effects/demand.ts";
 import { capabilityMap, effectSet } from "#src/effects/reference.ts";
 import { computationParameters, receivedValues } from "#src/typing/parameters.ts";
 import { validateEffectSet, validateType, validateTypeParameters } from "#src/types/validate.ts";
@@ -8,7 +9,6 @@ import { capturesOf } from "#src/types/equivalence.ts";
 import { elaborateFunctionBody } from "#src/typing/function-body.ts";
 import { fail } from "#src/diagnostic.ts";
 import { isComputation } from "#src/types/normalize.ts";
-import { noDemand } from "#src/effects/demand.ts";
 
 // The type variables a signature or body may name, and those among them with no runtime form.
 interface TypeVariables {
@@ -32,7 +32,7 @@ const validateSignature = (environment: Environment, shape: FunctionShape, types
 const functionContext = (expression: Of<"function">, context: CheckContext, types: TypeVariables): CheckContext => {
   const own = capabilityMap(expression.effects);
   const effects = effectSet(context.aliases, expression.effects);
-  const received = receivedValues(expression.parameters, context);
+  const received = receivedValues(expression.parameters, { ...context, clause: context.allowFunctionAbort });
   return {
     ...context,
     values: new Map([...context.values, ...received]),
@@ -58,7 +58,10 @@ const elaborateFunction: ComputRule<"function"> = (expression) => ({ context }, 
   const captures = expression.typeParameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name);
   const types = { captureVariables: new Set([...(context.captureVariables ?? []), ...captures]), variables: new Set([...context.types, ...own]), erased: new Set([...context.erased, ...own]) };
   validateSignature(checker.environment, expression, { ...types, enclosing: context.allowFunctionAbort || context.thunkBody === expression ? [...context.capabilities.keys()] : [] });
-  const elaborated = elaborateFunctionBody(expression, functionContext(expression, context, types), checker);
+  const inner = functionContext(expression, context, types);
+  // A handler clause may hand back an argument, or a cell it builds from its Alloc; the perform joins their localities.
+  const argumentScopes = context.allowFunctionAbort ? [...expression.parameters.flatMap(({ name, type }) => capturesOf(context.aliases, inner.values.get(name) ?? type).filter((capture) => capture.startsWith("@"))), ...allocators(expression.effects)] : [];
+  const elaborated = elaborateFunctionBody({ ...expression, argumentScopes }, inner, checker);
   return { term: { ...expression, body: elaborated.term.body, type: elaborated.term.type, evidenceKeys: elaborated.term.evidenceKeys }, demand: noDemand };
 };
 

@@ -3,6 +3,7 @@ import type { Checker, Elaborated } from "#src/typing/elaboration.ts";
 import type { FunctionDeclaration, Type } from "#src/syntax.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { TypedComput } from "#src/typing/typed.ts";
+import { atLocality } from "#src/types/normalize.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { checked } from "#src/typing/elaboration.ts";
 import { computationParameters } from "#src/typing/parameters.ts";
@@ -27,11 +28,12 @@ const checkParameterLinearity = (shape: FunctionShape, environment: Environment)
   checkConsumptionOrder(shape.body, linear.map(({ name }) => name), globals);
 };
 
-// The body checked against the written result.
-const elaborateFunctionBody = (shape: FunctionShape, context: CheckContext, checker: Checker): Elaborated<ElaboratedFunction> => {
+// The body checked against the written result. A handler clause's result may also be local to the scopes it holds its
+// Arguments in, `argumentScopes`: the perform joins their localities (perform.ts).
+const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?: readonly string[] }, context: CheckContext, checker: Checker): Elaborated<ElaboratedFunction> => {
   const { environment } = checker;
   const body = checker.comput(shape.body, { context, hint: shape.result, tail: true });
-  checked(environment, body.term, shape.result);
+  checked(environment, body.term, atLocality(environment.aliases, shape.result, shape.argumentScopes ?? []));
   requireNoLocalTail(body.term, { parameters: shape.parameters, context });
   if (!environment.lmir) {checkParameterLinearity(shape, environment);}
   const type: Type = {

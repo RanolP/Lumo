@@ -1,10 +1,10 @@
 import type { CapabilityInstance, OperationEntry, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, FunctionType, Of } from "#src/typing/elaboration.ts";
-import { capabilityAborts, requireAbortPath, requireAbortingCall, requireNonAbortingArguments } from "#src/typing/clause.ts";
-import { capabilityKey, instantiate, normalize } from "#src/types/normalize.ts";
+import { allocators, combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
+import { capabilityAborts, requireAbortPath, requireAbortingCall, requireNonAbortingArguments, resumedAt } from "#src/typing/clause.ts";
+import { capabilityKey, instantiate, normalize, withoutCaptures } from "#src/types/normalize.ts";
 import { checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
-import { combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
 import { callCapabilities } from "#src/typing/call-capabilities.ts";
 import { capabilityOperations } from "#src/types/validate.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -15,6 +15,8 @@ interface Performed {
   readonly capability: string;
   readonly instance: CapabilityInstance;
   readonly viaVariable: boolean;
+  // What a perform through a capability variable resumes at besides its arguments: the captures of the handler a with bound it to, or else the variable's own scope.
+  readonly held: readonly string[];
   readonly entries: readonly OperationEntry[];
 }
 
@@ -28,7 +30,8 @@ const performedCapability = (expression: Of<"perform">, context: CheckContext, e
   }
   const instance = shorthand ? expression : variable ?? expression;
   const entries = capabilityOperations(typeScope(environment, context), instance);
-  return { capability: describeCapability(instance), instance, viaVariable: variable !== undefined && !shorthand, entries };
+  const viaVariable = variable !== undefined && !shorthand;
+  return { capability: describeCapability(instance), instance, viaVariable, held: viaVariable ? variable.handlerCaptures ?? [expression.capability] : [], entries };
 };
 
 const operationType = (expression: Of<"perform">, performed: Performed, scene: { readonly environment: Environment; readonly context: CheckContext }): FunctionType => {
@@ -60,7 +63,8 @@ const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, ch
   requireAbortPaths(expression, { name: `${capability}\`${expression.tag}`, operation, types: typedArguments.term.map(({ type }) => type) }, { context, environment: checker.environment });
   const capabilities = callCapabilities({ ...expression, capabilityArguments: expression.capabilityArguments ?? [] }, operation.effects, context);
   const owed = requireEffects(capabilities.required, context, expression.loc);
-  checkArguments(checker.environment, typedArguments.term, { parameters: operation.parameters, loc: expression.loc });
+  // A clause holds its arguments in its own call scope, so an argument of any locality fits.
+  checkArguments(checker.environment, typedArguments.term.map((argument) => ({ ...argument, type: withoutCaptures(argument.type) })), { parameters: operation.parameters.map((parameter) => withoutCaptures(parameter)), loc: expression.loc });
   return {
     term: {
       ...expression,
@@ -70,7 +74,7 @@ const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, ch
       operationEffects: operation.effects,
       operationEvidence: demandEvidence(capabilities.context, operationDemands(checker.environment.capabilities, { instance: performed.instance, tag: expression.tag })),
       mayAbort: true,
-      type: operation.result,
+      type: resumedAt(checker.environment.aliases, operation.result, { held: [...performed.held, ...allocators(operation.effects)], arguments: typedArguments.term.map(({ type }) => type) }),
     },
     demand: combineDemands([used, typedArguments.demand, owed]),
   };

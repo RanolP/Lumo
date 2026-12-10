@@ -1,6 +1,6 @@
 import type { CapabilityArgument, Comput, EffectReference, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
-import { abortsOf, capturesOf } from "#src/types/equivalence.ts";
+import { abortsOf, atLocality, capturesOf } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
@@ -87,7 +87,12 @@ const abortingReason = (types: readonly Type[], context: CheckContext, environme
   return aborting === undefined ? undefined : `a value of type ${describe(aborting)} that may abort`;
 };
 
-export { abortSite, abortsOut, capabilityAborts, enterClause, handlerCaptures, handlerCell, handlerHeld, requireNonAborting, requireOutOfScope };
+// What a perform resumes with: a clause may hand back one of its arguments, so the result is local to the join of what
+// The handler holds (`held`) and the arguments' localities (ltir.typ perform).
+const resumedAt = (aliases: CheckContext["aliases"], result: Type, scene: { readonly held: readonly string[]; readonly arguments: readonly Type[] }): Type =>
+  atLocality(aliases, result, [...new Set([...scene.held, ...scene.arguments.flatMap((type) => capturesOf(aliases, type))])]);
+
+export { abortSite, abortsOut, capabilityAborts, enterClause, handlerCaptures, handlerCell, handlerHeld, requireNonAborting, requireOutOfScope, resumedAt };
 
 // Targets record how many boundaries surround their with; only later boundaries are crossed.
 export const requireAbortPath = (context: CheckContext, targets: readonly string[], scene: { readonly loc: Loc; readonly action: string }): void => {

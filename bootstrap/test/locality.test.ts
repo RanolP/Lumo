@@ -59,7 +59,7 @@ await test("a cell built from an Alloc a with installs cannot be the result of t
   const accepted = await readFile(new URL("fixtures/alloc-arena.ltir", import.meta.url), "utf8");
   checked(accepted);
   const escaping = await load("arena");
-  assert.throws(() => { checked(escaping); }, /return List at \{arena\} is local to the scope @1 of capability 'arena' and cannot be the result of the with that binds it/u);
+  assert.throws(() => { checked(escaping); }, /return List at \{arena[^}]*\} is local to the scope @1 of capability 'arena' and cannot be the result of the with that binds it/u);
 });
 
 // Call fixtures infer capture sets from argument types in both dialects.
@@ -125,4 +125,40 @@ await test("ltir: a function parameter may widen its capture set", async () => {
 await test("ltir: a captured thunk parameter cannot stand for an uncaptured one", async () => {
   const source = await readFile(new URL("fixtures/rejected-capture-parameter-uncaptured-widening.ltir", import.meta.url), "utf8");
   assert.throws(() => { checked(source); }, /type mismatch/u);
+});
+
+// A clause takes its arguments at any locality and holds them in its own call scope: it may hand one back, which the
+// Perform places at the join of what the handler holds and the arguments' localities, and may not abort with it. A
+// Capability parameter `p` names no handler, so a perform through it is also local to `p`.
+await test("a clause hands back its argument only at the argument's locality", () => {
+  const list = "type List = mu X. (`nil`) | (`cons`, String, X)\n";
+  const pick = (arrow: string): string => `${list}cap Pick { \`pick\`: ${arrow} (List) -> return List }\n${allocDeclarations}`;
+  const arena = "{arena: Alloc, owner: Owner} = handler[List] { Alloc { `allocate`: fn (size: usize, align: usize): return _L4core6Option[Block] := perform Alloc`allocate`(size, align), `resize`: fn (block: Block, align: usize, size: usize): return _L4core4Bool := perform Alloc`resize`(block, align, size), `remap`: fn (block: Block, align: usize, size: usize): return _L4core6Option[Block] := perform Alloc`remap`(block, align, size) }, Owner { `free`: fn (block: Block, align: usize): return () := perform Owner`free`(block, align) } }";
+  const inArena = (arrow: string, clause: string): string => `${pick(arrow)}fn build {Alloc} (head: String): return List at {Alloc} := return { roll (\`cons\`, head, { roll (\`nil\`) : List }) : List }
+fn main {Alloc, Owner} (): return List := with { {p: Pick} = handler[List] { Pick { \`pick\`: fn (l: List): return List := ${clause} } } } in with { ${arena} } in let inner = build {Alloc: arena} (\`arena\`) in perform p\`pick\`(inner)`;
+  checked(`${pick("fn")}fn choose[c: capture] {p: Pick} (l: List at {c}): return List at {p, c} := perform p\`pick\`(l)\n`);
+  assert.throws(() => { checked(`${pick("fn")}fn choose[c: capture] {p: Pick} (l: List at {c}): return List at {c} := perform p\`pick\`(l)\n`); }, /type mismatch: expected return List at \{c\}/u);
+  assert.throws(() => { checked(inArena("fn", "return l")); }, /at \{arena[^}]*\} is local to the scope @1 of capability 'arena'/u);
+  assert.throws(() => { checked(inArena("fn!", "abort l")); }, /at \{@2\} is local to the scope @2 and cannot be returned or stored out of it; expected List/u);
+});
+
+// A cap's identity ignores the locality of its type arguments, so a handler fills a requirement only when its type
+// Arguments are no more local: one for Get[thunk at {a}] handed to {Get[thunk]} would return a thunk of a's scope as global.
+await test("a capability fills a requirement only at type arguments no more local than the requirement's", () => {
+  const source = `cap A { \`go\`: fn () -> return String }\ncap Get[T] { \`get\`: fn () -> return T }\n${allocDeclarations}fn leak {Get[thunk return String]} (): return thunk return String := perform Get[thunk return String]\`get\`()
+fn main {Alloc} (): return thunk return String := with { {a: A} = ${handlerOk} } in let t = return thunk perform a\`go\`() in with { {g: Get[thunk return String at {a, Alloc}]} = handler[thunk return String] { Get[thunk return String at {a, Alloc}] { \`get\`: fn(): return thunk return String at {a, Alloc} := return t } } } in leak {Get[thunk return String]: g} ()`;
+  assert.throws(() => { checked(source); }, /capability 'g' has type Get\[thunk return String at \{a, Alloc\}\], expected Get\[thunk return String\]/u);
+});
+
+// A clause may return a cell it builds from the Alloc its handler requires. A perform through the with's variable, and a
+// Call handed that variable, resume at that Alloc, so a function returning the result must declare it.
+await test("a cell a clause builds is local to the Alloc its handler requires", () => {
+  const list = `type List = mu X. (\`nil\`) | (\`cons\`, String, X)\ncap Grow { \`grow\`: fn (List) -> return List }\n${allocDeclarations}fn cons[c: capture] {Alloc} (l: List at {c}): return List at {c, Alloc} := return { roll (\`cons\`, \`x\`, l) : List at {c, Alloc} }
+fn callee[c: capture] {Grow} (l: List at {c}): return List at {c} := perform Grow\`grow\`(l)\n`;
+  const grow = "handler[List at {Alloc}] { Grow { `grow`: fn {Alloc} (l: List): return List := cons(l) } }";
+  const inner = (result: string, call: string): string => `${list}fn inner {Alloc} (): return ${result} := with { {g: Grow} = ${grow} } in ${call}\n`;
+  for (const call of ["perform g`grow`({ roll (`nil`) : List })", "callee {Grow: g} ({ roll (`nil`) : List })"]) {
+    checked(inner("List at {Alloc}", call));
+    assert.throws(() => { checked(inner("List", call)); }, /type mismatch: expected return List, found return List at \{Alloc\}/u);
+  }
 });

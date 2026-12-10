@@ -250,7 +250,7 @@ const BodyLowering = class {
   }
   // A call whose requirements impls meet runs inside the with that builds them, and passes each by its variable.
   private call(expression: Extract<Expression, { readonly kind: "call" }>, outer: CaptureScope): Comput {
-    const supplied = suppliedCall(expression, { effects: this.effects, runtime: outer.runtime, used: this.used, held: () => heldOutsideClosures(expression, { module: this.module, effects: this.effects }) });
+    const supplied = suppliedCall(expression, { effects: this.effects, runtime: outer.runtime, used: this.used, held: () => heldOutsideClosures(expression, { module: this.module, effects: this.effects }) }, lowerType(expression.type, expression.loc, { captures: this.captures(expression, outer) }));
     const scope = { ...outer, runtime: supplied.runtime };
     return supplied.wrap(this.plainCall(expression, scope));
   }

@@ -4,12 +4,12 @@ import type { TypedComput, TypedNameValue } from "#src/typing/typed.ts";
 import { appliedArguments, calleeEvidence } from "#src/typing/call-types.ts";
 import { checkArguments, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, noDemand, requireEffects } from "#src/effects/demand.ts";
+import { requireAbortingCall, resumedAt } from "#src/typing/clause.ts";
 import { requireNoErased, validateValueType } from "#src/types/validate.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypeScope } from "#src/types/validate.ts";
 import { callCapabilities } from "#src/typing/call-capabilities.ts";
 import { fail } from "#src/diagnostic.ts";
-import { requireAbortingCall } from "#src/typing/clause.ts";
 
 interface ElaboratedCallee extends Elaborated<TypedNameValue | TypedComput> {
   // The computation type the callee is applied at: a forced global's computation, or the callee computation's own type.
@@ -66,7 +66,7 @@ const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker)
   checkArguments(checker.environment, typedArguments.term, { parameters: declared.parameters, loc: expression.loc });
   requireAbortingCall(context, checker.environment, { aborts: declared.aborts, held: heldThunk(callee.term), arguments: typedArguments.term.map(({ type }) => type), effects: declared.effects, capabilityArguments: expression.capabilityArguments, loc: expression.loc });
   return {
-    term: { ...expression, callee: callee.term, capabilityArguments: capabilities.arguments, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context: capabilities.context, environment: checker.environment }), mayAbort: declared.effects.length > 0, type: declared.result },
+    term: { ...expression, callee: callee.term, capabilityArguments: capabilities.arguments, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context: capabilities.context, environment: checker.environment }), mayAbort: declared.effects.length > 0, type: resumedAt(context.aliases, declared.result, { held: capabilities.held, arguments: [] }) },
     demand: combineDemands([callee.demand, typedArguments.demand, owed]),
   };
 };

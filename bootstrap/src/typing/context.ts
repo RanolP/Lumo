@@ -27,7 +27,8 @@ export interface CheckContext {
   readonly abortTargets: Readonly<ReadonlyMap<string, number>>;
   // The unnamed caps in the effect set, by identity (capabilityKey).
   readonly effects: Readonly<ReadonlyMap<string, CapabilityReference>>;
-  readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInstance>>;
+  // A variable a with binds also carries the captures of the handler it names: a perform through it resumes no more local than they are.
+  readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInstance & { readonly handlerCaptures?: readonly string[] }>>;
   // The handler instances a with installed in this function or thunk, by the variable name that binds each; the innermost wins. Any other name is the evidence the function or thunk was called with.
   readonly evidence: Readonly<ReadonlyMap<string, string>>;
 }

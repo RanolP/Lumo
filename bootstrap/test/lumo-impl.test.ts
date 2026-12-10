@@ -80,6 +80,46 @@ await test("comparison operators call core's eq, ne, lt, le, gt and ge, through 
   assert.throws(() => lower("fn f(): Bool = 1 < 2 < 3\n"), /comparisons do not chain; use parentheses/u);
 });
 
+// Regression: lowering instantiated core.eq at `List at {c}` while impl lookup built PartialEq[List], so the two named
+// One cap twice and the call found no handler; a cap's identity ignores the locality of its type arguments.
+await test("== and PartialEq.eq compare values of a recursive type through its impl", async () => {
+  const source = `enum List { .nil, .cons(i64, List) }
+impl List: PartialEq { fn eq(left: List, right: List): Bool = match (left, right) { (List.nil, List.nil) => Bool.true, (List.cons(a, l), List.cons(b, r)) => match a == b { Bool.true => l == r, Bool.false => Bool.false }, _ => Bool.false } }
+fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 10 }
+fn main(): i64 = code(List.cons(1, List.cons(2, List.nil)) == List.cons(1, List.cons(2, List.nil))) + code(List.cons(1, List.nil) != List.nil) + code(PartialEq.eq(List.cons(1, List.nil), List.cons(2, List.nil)))
+`;
+  const twoTrueOneFalse = 12n;
+  assert.equal(await run(source), twoTrueOneFalse);
+});
+
+// A perform through an impl's variable resumes at what the handler holds and its arguments, not at the with that binds it,
+// So an impl may hand back a list it was given, also through a generic function.
+await test("an impl hands back a heap argument out of the with lowering builds", async () => {
+  const source = `enum List { .nil, .cons(i64, List) }
+cap Pick { fn pick(left: Self, right: Self): Self }
+impl List: Pick { fn pick(left: List, right: List): List = right }
+fn len(l: List): i64 = match l { List.nil => 0, List.cons(_, rest) => 1 + len(rest) }
+fn first[T: Pick](a: T, b: T): T = Pick.pick(a, b)
+fn main(): i64 = { let a = List.cons(1, List.nil); len(Pick.pick(List.nil, List.cons(1, List.cons(2, List.cons(3, List.nil))))) + len(first(List.nil, a)) }
+`;
+  // Three from the list Pick.pick hands back and one from the list first hands back.
+  const threeAndOne = 4n;
+  assert.equal(await run(source), threeAndOne);
+});
+
+await test("an impl returns a list it builds, also through a generic function", async () => {
+  const source = `enum List { .nil, .cons(i64, List) }
+cap Grow { fn grow(list: Self): Self }
+impl List: Grow { fn grow(list: List): List = List.cons(9, list) }
+fn len(l: List): i64 = match l { List.nil => 0, List.cons(_, rest) => 1 + len(rest) }
+fn twice[T: Grow](a: T): T = Grow.grow(Grow.grow(a))
+fn main(): i64 = len(Grow.grow(List.nil)) + len(twice(List.cons(1, List.nil))) + len(twice(List.nil))
+`;
+  // One cell from the direct call, three and two from the generic ones.
+  const six = 6n;
+  assert.equal(await run(source), six);
+});
+
 // Core's unnamed impl compares i32 ascending; these named impls reverse it or pass it on, so each with shows which impl it used.
 const named = `import core
 impl descending() = i32: PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = match PartialOrd.partial_cmp(left, right) { Option.some(o) => Option.some(core.reverse(o)), Option.none => Option.none } }
