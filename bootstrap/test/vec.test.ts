@@ -60,3 +60,14 @@ fn main{Console}() = { let v: Vec[i64] = Vec.new(); fill(mut v, 200000); bump(mu
     assert.equal(stdout, "20000300000\n", target);
   }));
 });
+
+await test(`examples/tree-map.lumo orders keys, replaces and removes them, and keeps copies apart on ${targets.join(" and ")}`, async () => {
+  const file = path.resolve(root, "examples", "tree-map.lumo");
+  const keys = Array.from({ length: 22 }, (_key, index) => index + 1).join(" ");
+  const expected = [`22 ${keys}`, "20 22 none 1 0 2", "missing", "e 1=10 2=20 3=30", "3 apple pear 한 has pear"].map((line) => `${line}\n`).join("");
+  await Promise.all(targets.map(async (target) => {
+    const { stdout, stderr } = await run(target, file);
+    assert.equal(stdout, expected, target);
+    if (target === "c") { assert.equal(stderr, "lumo: 0 live objects\n"); }
+  }));
+});

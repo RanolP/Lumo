@@ -1,0 +1,149 @@
+// Maps and sets ordered by their keys, as Rust's BTreeMap and BTreeSet: an AVL tree of shared nodes, so a copy of a map is
+// A value, and changing it rebuilds only the path to the key it changes. Keys compare through PartialOrd, which must be a
+// Total order on the keys a map holds: a comparison that gives none traps. A map uses the PartialOrd its caller's scope
+// Chooses, so every call on one map must choose the same order, as `with PartialOrd[String] = core.scalar_order()` does.
+import core
+
+// An AVL tree: a node holds the keys of its left subtree below its own and those of its right subtree above, its height,
+// And subtrees whose heights differ by at most 1.
+enum Tree[K, V] { .leaf, .node(Tree[K, V], K, V, Tree[K, V], usize) }
+
+struct TreeMap[K, V] { priv root: Tree[K, V], priv len: usize }
+
+impl[K, V] TreeMap[K, V] {
+  fn new(): Self = TreeMap { root: Tree.leaf, len: 0 },
+  // How many keys it holds.
+  fn len(self: Self): usize = self.len,
+  // Its keys in order.
+  fn keys(self: Self): Vec[K] = { let out = Vec.new(); tree_keys(self.root, mut out); out },
+  // Its keys with their values, in the order of the keys.
+  fn entries(self: Self): Vec[(K, V)] = { let out = Vec.new(); tree_entries(self.root, mut out); out },
+}
+
+impl[K: PartialOrd, V] TreeMap[K, V] {
+  // The value of key, or none when it holds no key equal to key.
+  fn find(self: Self, key: K): Option[V] = tree_find(self.root, key),
+  // The value of key, or a raise of Missing when it holds no key equal to key.
+  fn get{Raise[Missing]}(self: Self, key: K): V = match tree_find(self.root, key) { Option.some(v) => v, Option.none => Raise.raise(Missing) },
+  fn contains(self: Self, key: K): Bool = match tree_find(self.root, key) { Option.some(_) => Bool.true, Option.none => Bool.false },
+  // Sets the value of key, replacing the key and value it held for a key equal to key.
+  fn insert(mut self: Self, key: K, value: V) = {
+    let TreeMap { root, len } = self;
+    let (root, added) = tree_insert(root, key, value);
+    self = TreeMap { root: root, len: match added { Bool.true => len + 1, Bool.false => len } };
+  },
+  // Takes out the key equal to key and its value, if it holds one.
+  fn remove(mut self: Self, key: K) = {
+    let TreeMap { root, len } = self;
+    let (root, removed) = tree_remove(root, key);
+    self = TreeMap { root: root, len: match removed { Bool.true => len - 1, Bool.false => len } };
+  },
+}
+
+// A set of keys in order: a TreeMap whose values are ().
+struct TreeSet[K] { priv map: TreeMap[K, ()] }
+
+impl[K] TreeSet[K] {
+  fn new(): Self = TreeSet { map: TreeMap.new() },
+  fn len(self: Self): usize = self.map.len(),
+  // Its keys in order.
+  fn keys(self: Self): Vec[K] = self.map.keys(),
+}
+
+impl[K: PartialOrd] TreeSet[K] {
+  fn contains(self: Self, key: K): Bool = self.map.contains(key),
+  fn insert(mut self: Self, key: K) = { let TreeSet { map } = self; map.insert(key, ()); self = TreeSet { map: map }; },
+  fn remove(mut self: Self, key: K) = { let TreeSet { map } = self; map.remove(key); self = TreeSet { map: map }; },
+}
+
+// The order of a and b, which must be comparable.
+fn order[K: PartialOrd](a: K, b: K): Ordering = match PartialOrd.partial_cmp(a, b) { Option.some(o) => o, Option.none => core.Trap.trap() }
+
+fn height[K, V](t: Tree[K, V]): usize = match t { Tree.leaf => 0, Tree.node(_, _, _, _, h) => h }
+
+// A node over l and r, which are balanced and differ in height by at most 1.
+fn node[K, V](l: Tree[K, V], k: K, v: V, r: Tree[K, V]): Tree[K, V] = {
+  let (hl, hr) = (height(l), height(r));
+  Tree.node(l, k, v, r, match hl < hr { Bool.true => hr + 1, Bool.false => hl + 1 })
+}
+
+// A balanced node over l and r, which are balanced and differ in height by at most 2, by one or two rotations.
+fn balance[K, V](l: Tree[K, V], k: K, v: V, r: Tree[K, V]): Tree[K, V] = {
+  let (hl, hr) = (height(l), height(r));
+  match hr + 1 < hl {
+    Bool.true => match l {
+      Tree.node(ll, lk, lv, lr, _) => match height(lr) <= height(ll) {
+        Bool.true => node(ll, lk, lv, node(lr, k, v, r)),
+        Bool.false => match lr {
+          Tree.node(lrl, lrk, lrv, lrr, _) => node(node(ll, lk, lv, lrl), lrk, lrv, node(lrr, k, v, r)),
+          Tree.leaf => core.Trap.trap(),
+        },
+      },
+      Tree.leaf => core.Trap.trap(),
+    },
+    Bool.false => match hl + 1 < hr {
+      Bool.true => match r {
+        Tree.node(rl, rk, rv, rr, _) => match height(rl) <= height(rr) {
+          Bool.true => node(node(l, k, v, rl), rk, rv, rr),
+          Bool.false => match rl {
+            Tree.node(rll, rlk, rlv, rlr, _) => node(node(l, k, v, rll), rlk, rlv, node(rlr, rk, rv, rr)),
+            Tree.leaf => core.Trap.trap(),
+          },
+        },
+        Tree.leaf => core.Trap.trap(),
+      },
+      Bool.false => node(l, k, v, r),
+    },
+  }
+}
+
+fn tree_find[K: PartialOrd, V](t: Tree[K, V], key: K): Option[V] = match t {
+  Tree.leaf => Option.none,
+  Tree.node(l, k, v, r, _) => match order(key, k) {
+    Ordering.less => tree_find(l, key),
+    Ordering.greater => tree_find(r, key),
+    Ordering.equal => Option.some(v),
+  },
+}
+
+// t with key set to value, and whether t held no key equal to key.
+fn tree_insert[K: PartialOrd, V](t: Tree[K, V], key: K, value: V): (Tree[K, V], Bool) = match t {
+  Tree.leaf => (Tree.node(Tree.leaf, key, value, Tree.leaf, 1), Bool.true),
+  Tree.node(l, k, v, r, h) => match order(key, k) {
+    Ordering.less => { let (l, added) = tree_insert(l, key, value); (balance(l, k, v, r), added) },
+    Ordering.greater => { let (r, added) = tree_insert(r, key, value); (balance(l, k, v, r), added) },
+    Ordering.equal => (Tree.node(l, key, value, r, h), Bool.false),
+  },
+}
+
+// t without the key equal to key, and whether it held one.
+fn tree_remove[K: PartialOrd, V](t: Tree[K, V], key: K): (Tree[K, V], Bool) = match t {
+  Tree.leaf => (Tree.leaf, Bool.false),
+  Tree.node(l, k, v, r, _) => match order(key, k) {
+    Ordering.less => { let (l, removed) = tree_remove(l, key); (balance(l, k, v, r), removed) },
+    Ordering.greater => { let (r, removed) = tree_remove(r, key); (balance(l, k, v, r), removed) },
+    Ordering.equal => (join(l, r), Bool.true),
+  },
+}
+
+// The keys of l, then those of r, which are all above them.
+fn join[K, V](l: Tree[K, V], r: Tree[K, V]): Tree[K, V] = match r {
+  Tree.leaf => l,
+  Tree.node(rl, rk, rv, rr, _) => { let (rest, k, v) = take_first(rl, rk, rv, rr); balance(l, k, v, rest) },
+}
+
+// The node over l, k, v and r without its first key, with that key and its value.
+fn take_first[K, V](l: Tree[K, V], k: K, v: V, r: Tree[K, V]): (Tree[K, V], K, V) = match l {
+  Tree.leaf => (r, k, v),
+  Tree.node(ll, lk, lv, lr, _) => { let (rest, first, value) = take_first(ll, lk, lv, lr); (balance(rest, k, v, r), first, value) },
+}
+
+fn tree_keys[K, V](t: Tree[K, V], mut out: Vec[K]) = match t {
+  Tree.leaf => (),
+  Tree.node(l, k, _, r, _) => { tree_keys(l, mut out); out.push(k); tree_keys(r, mut out) },
+}
+
+fn tree_entries[K, V](t: Tree[K, V], mut out: Vec[(K, V)]) = match t {
+  Tree.leaf => (),
+  Tree.node(l, k, v, r, _) => { tree_entries(l, mut out); out.push((k, v)); tree_entries(r, mut out) },
+}

@@ -1,12 +1,14 @@
+import { readCore, readCoreModules } from "#src/core-files.ts";
 import { readFile, readdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { ltirInterface } from "#src/interface.ts";
 import { print } from "#src/print.ts";
-import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
 
 const core = await readCore();
+// The libraries that ship with the toolchain, for examples that import a submodule such as core.collections.
+const libraries = await readCoreModules();
 
 type Dialect = "ltir" | "lmir" | "lumo";
 
@@ -19,7 +21,7 @@ const dialectOf = (file: string): Dialect => {
 };
 const canonical = async (file: string): Promise<string> => {
   const source = await readFile(new URL(file, examples), "utf8");
-  return print(toLtir(source, dialectOf(file), { core, moduleName: "m" }));
+  return print(toLtir(source, dialectOf(file), { core: libraries, moduleName: "m" }));
 };
 const interfaceTexts = (source: string): ReadonlyMap<string, string> => new Map(ltirInterface(toLtir(source, "lumo", { core })).map((entry) => [entry.name, entry.text]));
 

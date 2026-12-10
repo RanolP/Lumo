@@ -1,0 +1,34 @@
+// core.collections' TreeMap and TreeSet keep their keys in order whatever order they came in, and are values: changing a
+// Copy leaves the original as it was. String keys need a with that chooses their order.
+import core
+import core.collections
+cap Console { fn print(s: String) }
+
+fn ints(v: Vec[i64], at: usize, done: String): String = match at == v.len() { Bool.true => done, Bool.false => ints(v, at + 1, done + " " + v[at].to_string()) }
+fn texts(v: Vec[String], at: usize, done: String): String = match at == v.len() { Bool.true => done, Bool.false => texts(v, at + 1, done + " " + v[at]) }
+fn pairs(v: Vec[(i64, i64)], at: usize, done: String): String = match at == v.len() {
+  Bool.true => done,
+  Bool.false => { let (k, x) = v[at]; pairs(v, at + 1, done + " " + k.to_string() + "=" + x.to_string()) },
+}
+fn found(o: Option[i64]): String = match o { Option.some(x) => x.to_string(), Option.none => "none" }
+
+// Inserts (7n mod 23, n) for n from count down to 1: 7 is invertible mod 23, so the keys are 1 to 22 out of order.
+fn fill(mut m: collections.TreeMap[i64, i64], n: i64) = match n == 0 { Bool.true => (), Bool.false => { m.insert((n * 7) % 23, n); fill(mut m, n - 1) } }
+
+fn main{Console}() = {
+  let m: collections.TreeMap[i64, i64] = collections.TreeMap.new();
+  fill(mut m, 22);
+  Console.print(m.len().to_string() + ints(m.keys(), 0, ""));
+  let copy = m;
+  // Removing a key it does not hold changes nothing; inserting a key it holds replaces the value.
+  m.remove(7); m.remove(99); m.remove(1); m.insert(14, 0);
+  Console.print(m.len().to_string() + " " + copy.len().to_string() + " " + found(m.find(7)) + " " + found(copy.find(7)) + " " + found(m.find(14)) + " " + found(copy.find(14)));
+  Console.print(match { with Raise[Missing] = Option.capture(); m.get(1) } { Option.some(_) => "held", Option.none => "missing" });
+  let small: collections.TreeMap[i64, i64] = collections.TreeMap.new();
+  small.insert(3, 30); small.insert(1, 10); small.insert(2, 20);
+  Console.print(pairs(small.entries(), 0, "e"));
+  with PartialOrd[String] = core.scalar_order();
+  let s: collections.TreeSet[String] = collections.TreeSet.new();
+  s.insert("pear"); s.insert("apple"); s.insert("한"); s.insert("fig"); s.insert("apple"); s.remove("fig");
+  Console.print(s.len().to_string() + texts(s.keys(), 0, "") + " " + match s.contains("pear") { Bool.true => "has pear", Bool.false => "no pear" });
+}
