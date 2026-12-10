@@ -18,7 +18,7 @@ await test("C rejects a usize literal that does not fit a 32-bit target", () => 
 
 await test("C rejects mixed sums with an undecided representation while the checker accepts them", () => {
   const program = toLtir("fn discard(x: String | i64): return () := let _ = drop x in return ()\nfn main(): return () := let _ = discard({ `hello` : String }) in discard({ `7` : i64 })", "ltir");
-  assert.throws(() => emitC(program), /C representation of String \| i64 is undecided/u);
+  assert.throws(() => emitC(program), /C representation of \(String \| i64\) is undecided/u);
 });
 
 await test("compatible native tail calls retain the musttail annotation", () => {

@@ -1,106 +1,217 @@
-import type { CEmission, CScope, CValue } from "#src/target/c-block.ts";
-import { checkTargetLiteral, integerRanges } from "#src/types/integers.ts";
-import { field, move, storage } from "#src/target/c-values.ts";
-import type { CType } from "#src/target/c-types.ts";
-import type { Type } from "#src/syntax.ts";
-import { adaptClosure } from "#src/target/c-closure.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
-import { integerLiteral } from "#src/target/c-literal.ts";
+import type { Body, CValue } from "#src/target/c-values.ts";
+import type { CSignature, CType } from "#src/target/c-types.ts";
+import { addressOf, assign, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness } from "#src/target/c-values.ts";
+import { prototypeOf, sameBytes, sameForm } from "#src/target/c-represent.ts";
+import { prototypeParameters, resultC } from "#src/target/c-types.ts";
+import type { Type } from "#src/lipir/syntax.ts";
+import { expand } from "#src/lipir/types.ts";
 
-// A C string literal of the text's UTF-8 bytes. Octal escapes take at most three digits, so a following digit stays a character.
-const octal = 8;
-const octalDigits = 3;
-const cBytes = (text: string): string => [...Buffer.from(text, "utf8")].map((byte) => {
-  const character = String.fromCodePoint(byte);
-  return /[ -~]/u.test(character) && !String.raw`"\?`.includes(character) ? character : `\\${byte.toString(octal).padStart(octalDigits, "0")}`;
-}).join("");
-const stringLiteral = (text: string, scope: Readonly<CScope>): CValue => {
-  const name = scope.program.fresh("text");
-  scope.program.define(`static LumoString ${name} = {{0}, ${Buffer.byteLength(text, "utf8")}, "${cBytes(text)}"};`);
-  const type = scope.program.types.lower({ kind: "name", loc: { line: 1, column: 1 }, name: "String", args: [] });
-  return { expression: `&${name}`, type, constant: true };
-};
-const tagOf = (type: Type): string | undefined => {
-  if (type.kind === "tag") {return type.value;}
-  if (type.kind === "tuple") {const first = type.items.at(0); return first?.kind === "tag" ? first.value : undefined;}
-  return undefined;
-};
-const cast = (value: CValue, target: CType, context: Readonly<CEmission>): CValue => {
-  const result = storage(target, context, "cast");
-  context.out.line(`${result.expression} = (${target.native})(${value.expression});`);
-  return result;
-};
-const convertHandler = (value: CValue, target: CType, { scope, out }: Readonly<CEmission>): CValue => {
-  const [result, dispose] = [storage(target, { scope, out }, "handler_conversion"), scope.program.fresh("dispose_converted_handler")] as const;
-  scope.program.define(`static void ${dispose}(LumoHeader *header) { ${target.native} self = (void *)header; ${target.fields.map((member) => `lumo_release(self->${member.name});`).join(" ")} }`);
-  out.line(`${result.expression} = lumo_allocate(sizeof(*${result.expression}), ${dispose});`);
-  for (const [index, member] of target.fields.entries()) {
-    const instance = target.source.kind === "handler" ? target.source.capabilities.at(index) : undefined;
-    const sourceIndex = value.type.source.kind === "handler" ? value.type.source.capabilities.findIndex((item) => instance !== undefined && capabilityKey(scope.program.types.aliases, item) === capabilityKey(scope.program.types.aliases, instance)) : -1;
-    const original = field(value, sourceIndex, { scope, out });
-    out.line(`${result.expression}->${member.name} = ${original.expression};`, `lumo_retain(${original.expression});`);
+// A value of one LIPIR type where a supertype stands (lipir.typ 값과 타입): types the C backend gives one C form need
+// Nothing, and the rest are rebuilt: a tag or a record goes into its case of a sum, a numeral tag becomes an integer, a
+// Tag a String, and a record or a sum is converted part by part.
+// A value passed or returned where a different C form stands for the same LIPIR type: a type parameter's bytes for a
+// Native value or back, and a function value whose code takes its operands in another form (an adapter around it).
+
+const undecided = (from: Readonly<CType>, to: Readonly<CType>): never => {throw new Error(`C representation conversion of ${from.key} to ${to.key} is undecided`);};
+
+const caseIndex = (target: Readonly<CType>, tag: string | undefined): number => target.fields.findIndex((field) => field.tag === tag);
+
+// The forms an adapter takes a call in (`to`) and calls the original in (`from`). `direct` names the C function the
+// Adapter calls with its own `self`, when the adapter is the code of a function value built with the original's
+// Environment; `bound` gives the witnesses of type parameters the environment holds.
+interface AdapterShapes {
+  readonly from: Readonly<CSignature>;
+  readonly to: Readonly<CSignature>;
+  readonly direct?: string;
+  readonly bound?: Readonly<ReadonlyMap<string, string>>;
+}
+
+// Adapters that call a C function on the same environment, made once per program and pair of forms.
+const directAdapters = new WeakMap<object, Map<string, string>>();
+
+class Conversion {
+  private readonly body: Readonly<Body>;
+
+  public constructor(body: Readonly<Body>) {
+    this.body = body;
   }
-  out.line(`lumo_release(${value.expression});`);
-  return result;
-};
-const opaque = (value: CValue, target: CType, context: Readonly<CEmission>): CValue => {
-  const result = storage(target, context, "opaque");
-  move(result, value, context);
-  return result;
-};
-interface Conversion extends CEmission { readonly convert: (value: CValue, target: CType, context?: Readonly<CEmission>) => CValue }
-const injectSum = (value: CValue, target: CType, context: Readonly<Conversion>): CValue => {
-  const index = target.fields.findIndex((item) => item.tag === tagOf(value.type.source));
-  if (index === -1) {throw new Error(`internal error: cannot inject ${value.type.key} into ${target.key}`);}
-  const result = storage(target, context, "variant");
-  const member = field(result, index, context);
-  move(member, context.convert(value, member.type), context);
-  return result;
-};
-const convertTuple = (value: CValue, target: CType, context: Readonly<Conversion>): CValue => {
-  const result = storage(target, context, "converted");
-  for (const [index, member] of target.fields.entries()) {const original = field(value, index, context); move(field(result, index, context), context.convert(original, member.type), context);}
-  return result;
-};
-const numeralTags = (source: Type, scope: Readonly<CScope>): readonly string[] => {
-  const type = scope.program.types.expand(source);
-  if (type.kind === "tag") {return [type.value];}
-  return type.kind === "union" ? type.items.flatMap((item) => numeralTags(item, scope)) : [];
-};
-const numeralInteger = (value: CValue, target: CType, context: Readonly<CEmission>): CValue => {
-  const tags = [...new Set(numeralTags(value.type.source, context.scope))];
-  if (target.source.kind === "name") {for (const text of tags) {checkTargetLiteral(BigInt(text), target.source.name, context.scope.program.types.pointerWidth);}}
-  const result = storage(target, context, "numeral");
-  const cases = tags.map((text) => `case ${context.scope.program.types.tag(text)}: ${result.expression} = (${target.native})${integerLiteral(BigInt(text).toString())}; break;`);
-  context.out.line(`switch (${value.expression}) {`, ...cases, "default: __builtin_unreachable();", "}");
-  return result;
-};
-const convertScalar = (value: CValue, target: CType, context: Readonly<CEmission>): CValue => {
-  if (value.type.source.kind === "tag" && target.native === "LumoString *") {return stringLiteral(value.type.source.value, context.scope);}
-  if (value.type.native === "int" && target.source.kind === "name" && integerRanges.has(target.source.name)) {return numeralInteger(value, target, context);}
-  if (value.type.native === undefined || target.native === undefined) {return opaque(value, target, context);}
-  if (target.kind === value.type.kind && ["closure", "pointer", "plain"].includes(target.kind)) {return cast(value, target, context);}
-  throw new Error(`C representation conversion of ${value.type.key} to ${target.key} is undecided`);
-};
-const convertRepresentation = (value: CValue, target: CType, current: Readonly<Conversion>): CValue => {
-  if (target.kind === "closure" && value.type.kind === "closure") {return adaptClosure(value, target, current);}
-  if (target.kind === "sum" && value.type.kind !== "sum") {return injectSum(value, target, current);}
-  if (target.kind === "handler" && value.type.kind === "handler") {return convertHandler(value, target, current);}
-  if (target.kind === "tuple" && value.type.kind === "tuple") {return convertTuple(value, target, current);}
-  return convertScalar(value, target, current);
-};
-export const convert = (value: CValue, target: CType, context: Readonly<CEmission>): CValue => {
-  if (value.type.source.kind === "name" && value.type.source.name === "!") {context.out.line("__builtin_unreachable();"); return storage(target, context);}
-  if (value.type.native === target.native && (value.type.native !== undefined || value.type.key === target.key)) {return { ...value, type: target };}
-  return convertRepresentation(value, target, { ...context, convert: (original, type, inner = context) => convert(original, type, inner) });
-};
-export const literal = (text: string, type: CType, context: Readonly<CEmission>): CValue => {
-  const source = context.scope.program.types.lower({ kind: "tag", loc: { line: 1, column: 1 }, value: text });
-  const value = storage(source, context, "tag");
-  context.out.line(`${value.expression} = ${context.scope.program.types.tag(text)};`);
-  const converted = convert(value, type, context);
-  if (converted.type.native === "int") {return converted;}
-  const result = storage(type, context, "literal");
-  move(result, converted, context);
-  return result;
-};
+
+  // Converts a value to a type; the result may be the value itself.
+  public convert(value: Readonly<CValue>, to: Type): CValue {
+    const target = this.body.types.lower(to);
+    if (value.ctype.kind === "closure" && target.kind === "closure") {return { ...this.represent(value, target), type: to };}
+    if (value.ctype.key === target.key || (generic(value.ctype) && generic(target) && sameBytes(value.ctype, target))) {return { ...value, type: to, ctype: target };}
+    if (expand(this.body.types.declared, value.type).kind === "never") {return this.unreachable(to);}
+    if (generic(target) !== generic(value.ctype)) {return { ...this.represent(value, target), type: to };}
+    return this.rebuild(value, to);
+  }
+
+  // A value in the C form `target` gives for its own type.
+  public represent(value: Readonly<CValue>, target: Readonly<CType>): CValue {
+    if (value.ctype.kind === "closure" && target.kind === "closure") {return this.adaptClosure(value, target);}
+    if (generic(target) && !generic(value.ctype)) {return { expression: `&${held(this.body, value).expression}`, type: value.type, ctype: target };}
+    if (!generic(target) && generic(value.ctype)) {return { expression: `(*(${target.native} *)${value.expression})`, type: value.type, ctype: target };}
+    return { ...value, ctype: target };
+  }
+
+  // The code of a function value whose function `code` takes its operands in the form `from` and that is called in the
+  // Form `to`: the function itself, or an adapter that calls it on the same environment.
+  public codeIn(code: string, shapes: Omit<AdapterShapes, "direct">): string {
+    if (sameForm(shapes.from, shapes.to)) {return code;}
+    const known = directAdapters.get(this.body.types) ?? new Map<string, string>();
+    directAdapters.set(this.body.types, known);
+    const key = `${code} ${prototypeOf(shapes.to)} ${shapes.to.result.key} ${shapes.to.parameters.map(({ key: part }) => part).join(",")} ${[...shapes.bound ?? []].join(",")}`;
+    const found = known.get(key) ?? this.adapterCode(undefined, { ...shapes, direct: code });
+    known.set(key, found);
+    return found;
+  }
+
+  // A value of type never is never made; code after it does not run.
+  private unreachable(to: Type): CValue {
+    this.body.line("__builtin_unreachable();");
+    return storage(this.body, to);
+  }
+
+  private rebuild(value: Readonly<CValue>, to: Type): CValue {
+    const [from, target] = [value.ctype, this.body.types.lower(to)];
+    const source = expand(this.body.types.declared, value.type);
+    if (target.native === "int" && from.native === "int") {return { ...value, type: to, ctype: target };}
+    if (target.kind === "plain" && target.source.kind === "int" && from.native === "int") {return numeral(this.body, value, to);}
+    if (target.native === "LumoString *" && source.kind === "tag") {return stringLiteral(this.body, source.value, to);}
+    return this.restructure(value, to);
+  }
+
+  private restructure(value: Readonly<CValue>, to: Type): CValue {
+    const target = this.body.types.lower(to);
+    if (target.kind === "sum") {return this.inject(value, to);}
+    if (target.kind === "record" && value.ctype.kind === "record") {return this.fieldwise(value, to);}
+    if (target.native !== undefined && target.native === value.ctype.native) {return { ...value, type: to, ctype: target };}
+    return undecided(value.ctype, target);
+  }
+
+  // A tag, a record, or a narrower sum into a sum.
+  private inject(value: Readonly<CValue>, to: Type): CValue {
+    if (value.ctype.kind === "sum") {return this.resum(value, to);}
+    const result = storage(this.body, to, "variant");
+    if (value.ctype.native === "int" && value.ctype.kind === "plain" && expand(this.body.types.declared, value.type).kind !== "tag") {
+      this.body.line(`*(int *)&${result.expression} = ${value.expression};`);
+      return result;
+    }
+    this.intoCase(value, result);
+    return result;
+  }
+
+  // A tag or a record into its case of the sum `result` holds.
+  private intoCase(value: Readonly<CValue>, result: Readonly<CValue>): void {
+    const target = result.ctype;
+    const tag = tagOf(expand(this.body.types.declared, value.type));
+    const field = target.fields.at(caseIndex(target, tag));
+    if (field === undefined) {
+      undecided(value.ctype, target);
+      return;
+    }
+    const converted = this.convert(value, field.type.source);
+    if (generic(target)) {assign(this.body, `((unsigned char *)${result.expression})`, converted);}
+    else {this.body.line(`${result.expression}.${field.name} = ${converted.expression};`);}
+  }
+
+  // A sum into one with more cases or wider ones, case by case.
+  private resum(value: Readonly<CValue>, to: Type): CValue {
+    const result = storage(this.body, to, "resum");
+    const kept = held(this.body, value);
+    this.body.line(`switch (*(const int *)&${kept.expression}) {`);
+    for (const field of value.ctype.fields) {
+      this.body.line(`case ${this.body.types.tag(field.tag ?? "")}: {`);
+      const converted = this.convert({ expression: `(${kept.expression}).${field.name}`, type: field.type.source, ctype: field.type }, to);
+      this.body.line(`${result.expression} = ${converted.expression}; break; }`);
+    }
+    this.body.line("default: __builtin_unreachable();", "}");
+    return result;
+  }
+
+  private fieldwise(value: Readonly<CValue>, to: Type): CValue {
+    const result = storage(this.body, to, "converted");
+    const kept = held(this.body, value);
+    for (const [index, field] of result.ctype.fields.entries()) {
+      const converted = this.convert(fieldOf(this.body, kept, { index }), field.type.source);
+      assign(this.body, fieldOf(this.body, result, { index }).expression, converted);
+    }
+    return result;
+  }
+
+  // A value in the form `target` gives: a function value's form is the target's own, which an instantiated shape keeps
+  // Even where lowering its LIPIR type would give the form of the type arguments.
+  private toForm(value: Readonly<CValue>, target: Readonly<CType>): CValue {
+    return value.ctype.kind === "closure" && target.kind === "closure" ? this.adaptClosure(value, target) : this.convert(value, target.source);
+  }
+
+  // A function value in the form another function type gives; a static value gets a static adapter.
+  private adaptClosure(value: Readonly<CValue>, target: Readonly<CType>): CValue {
+    const [from, to] = [value.ctype.signature, target.signature];
+    if (from === undefined || to === undefined || sameForm(from, to)) {return { ...value, ctype: target };}
+    if (value.constant === true) {return this.staticAdapter(value, target, { from, to });}
+    const original = held(this.body, value);
+    const name = this.body.types.fresh("adapted");
+    this.body.line(`LumoClosure *${name} = (LumoClosure *)lumo_environment(NULL, sizeof(LumoClosure), 1, (const LumoWitness *[]){&lumo_w_pointer}, (const void *[]){&${original.expression}}, 0, NULL, NULL);`, `${name}->code = (void (*)(void))${this.adapterCode(undefined, { from, to })};`);
+    return { expression: name, type: value.type, ctype: target };
+  }
+
+  // A static function value's adapter is static too.
+  private staticAdapter(value: Readonly<CValue>, target: Readonly<CType>, shapes: Readonly<Pick<AdapterShapes, "from" | "to">>): CValue {
+    const name = this.body.types.fresh("static_adapter");
+    this.body.define(`static LumoClosure ${name} = {.env = {.header = {0}}, .code = (void (*)(void))${this.adapterCode(value.expression, shapes)}};`);
+    return { expression: `(&${name})`, type: value.type, ctype: target, constant: true };
+  }
+
+  // The C function that takes a call in the form `to` gives and calls the original, held by the adapter's environment or
+  // Static, in the form `from` gives, converting each operand and the result by its LIPIR type.
+  private adapterCode(original: string | undefined, shapes: AdapterShapes): string {
+    const lines: string[] = [];
+    const inner = new Conversion({ types: this.body.types, line: (...more): void => {lines.push(...more);}, define: (...more): void => {this.body.define(...more);}, witnesses: new Map([...shapes.bound ?? [], ...shapes.to.types.map((name, index) => [name, `type_${index}`] as const)]) });
+    const name = this.body.types.fresh("adapter");
+    if (shapes.direct === undefined) {lines.push(`LumoClosure *inner = ${original ?? "*(LumoClosure **)lumo_capture((const LumoEnv *)self, 0)"};`);}
+    inner.forward(shapes);
+    this.body.define(`static ${resultC(shapes.to)} ${name}(${prototypeParameters(shapes.to).join(", ")}) { ${lines.join(" ")} }`);
+    return name;
+  }
+
+  // An adapter's body: the call of the original and the return of its result.
+  private forward({ from, to, direct }: AdapterShapes): void {
+    const operands = from.parameters.map((type, index) => this.operand(type, to.parameters[index], index));
+    const types = from.types.length === to.types.length ? to.types.map((_type, index) => `type_${index}`) : [];
+    const out = generic(from.result) ? storage(this.body, from.result.source, "adapted") : undefined;
+    const call = `${direct ?? `((${prototypeOf(from)})inner->code)`}(${[direct === undefined ? "inner" : "self", "evidence", ...types, ...out === undefined ? [] : [addressOf(out)], ...operands].join(", ")})`;
+    const result = out ?? { expression: this.body.types.fresh("adapted"), type: from.result.source, ctype: from.result };
+    this.body.line(out === undefined ? `${from.result.native} ${result.expression} = ${call};` : `${call};`);
+    this.giveBack(result, to.result);
+  }
+
+  // The adapter's operand `arg_index`, given in the form `given`, in the form `type` the original takes it.
+  private operand(type: Readonly<CType>, given: Readonly<CType>, index: number): string {
+    const value = this.toForm({ expression: generic(given) ? `((unsigned char *)arg_${index})` : `arg_${index}`, type: given.source, ctype: given }, type);
+    if (generic(type)) {return generic(value.ctype) ? value.expression : addressOf(held(this.body, value));}
+    return generic(value.ctype) ? `(*(${type.native} *)${value.expression})` : value.expression;
+  }
+
+  // Returns the original's result in the form `target` the adapter's caller takes it. A result the caller takes as bytes
+  // May be of a type parameter only the caller knows, so the adapter copies as many bytes as the original returned.
+  private giveBack(result: Readonly<CValue>, target: Readonly<CType>): void {
+    if (generic(target) && !generic(result.ctype)) {
+      this.body.line(`memcpy(output, &${result.expression}, sizeof ${result.expression});`, "return;");
+      return;
+    }
+    if (generic(target)) {
+      const converted = this.convert(result, target.source);
+      this.body.line(`memcpy(output, ${converted.expression}, (${witness(this.body, converted.type)})->size);`, "return;");
+      return;
+    }
+    const converted = held(this.body, this.toForm(result, target));
+    this.body.line(`return ${generic(converted.ctype) ? `*(${target.native} *)${converted.expression}` : converted.expression};`);
+  }
+}
+
+const convert = (body: Readonly<Body>, value: Readonly<CValue>, to: Type): CValue => new Conversion(body).convert(value, to);
+const represent = (body: Readonly<Body>, value: Readonly<CValue>, target: Readonly<CType>): CValue => new Conversion(body).represent(value, target);
+const codeIn = (body: Readonly<Body>, code: string, shapes: Omit<AdapterShapes, "direct">): string => new Conversion(body).codeIn(code, shapes);
+
+export { codeIn, convert, represent };

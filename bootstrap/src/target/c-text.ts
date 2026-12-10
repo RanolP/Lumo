@@ -1,8 +1,8 @@
-import type { CProgram, OperationInfo } from "#src/target/c-block.ts";
-import { resultC, signatureArguments } from "#src/target/c-signature.ts";
+import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
+import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
+import type { CProgram } from "#src/target/c-program.ts";
 import type { CType } from "#src/target/c-types.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
-import { shapeOf } from "#src/target/c-block.ts";
 
 // The runtime's own Alloc cell, which main hands the program; a cell built from it takes the runtime's fast path.
 const defaultAlloc = "lumo_default_alloc";
@@ -11,21 +11,6 @@ const defaultAlloc = "lumo_default_alloc";
 // Allocates each String it makes as one Block from the Alloc it is handed, holding header, length and bytes together.
 // The String's header records the Owner that Block goes back to.
 
-const operation = (program: Readonly<CProgram>, capability: string, tag: string): OperationInfo => {
-  const found = program.capabilities.get(capability)?.operations.get(tag);
-  if (found === undefined) {throw new Error(`internal error: core declares no ${capability}.${tag}`);}
-  return found;
-};
-const caseTag = (program: Readonly<CProgram>, type: CType, suffix: string): number => {
-  const { source } = type;
-  const tag = (source.kind === "union" ? source.items : []).flatMap((item) => {
-    if (item.kind === "tag") {return [item.value];}
-    const first = item.kind === "tuple" ? item.items.at(0) : undefined;
-    return first?.kind === "tag" ? [first.value] : [];
-  }).find((value) => value.endsWith(suffix));
-  if (tag === undefined) {throw new Error(`internal error: ${type.key} has no ${suffix} case`);}
-  return program.types.tag(tag);
-};
 // Statements that return an Option[Block]: none when `failed` holds, otherwise some of `block`.
 const optionBlock = (program: Readonly<CProgram>, type: CType, outcome: { readonly failed: string; readonly block: string }): string => {
   const some = type.fields.find((member) => member.tag?.endsWith("Option.some") === true);
@@ -33,26 +18,20 @@ const optionBlock = (program: Readonly<CProgram>, type: CType, outcome: { readon
   if (some === undefined || tagField === undefined || blockField === undefined) {throw new Error("internal error: Option[Block] has no some case");}
   return `${type.native} result = {0}; if (${outcome.failed}) { *(int *)&result = ${caseTag(program, type, "Option.none")}; return result; } result.${some.name}.${tagField.name} = ${caseTag(program, type, "Option.some")}; result.${some.name}.${blockField.name} = ${outcome.block}; return result;`;
 };
-// The C expression that reads the Block out of an Option[Block] known to be some.
-const someBlock = (type: CType, value: string): string => {
-  const some = type.fields.find((member) => member.tag?.endsWith("Option.some") === true);
-  return `${value}.${some?.name ?? ""}.${some?.type.fields.at(1)?.name ?? ""}`;
-};
-
 type Body = (result: Readonly<CType>) => string;
 // A static cell of the runtime's cap `capability` whose operations have the C bodies given, named `name` if given.
 const runtimeCell = (program: Readonly<CProgram>, [capability, name]: readonly [string, string?], bodies: Readonly<ReadonlyMap<string, Body>>): string => {
   const slots = [...bodies].map(([tag, body]: readonly [string, Body]) => {
     const info = operation(program, capability, tag);
     const shape = shapeOf(info.type);
-    const code = program.fresh(`${capability.toLowerCase()}_${tag}`);
-    program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, `struct lumo_cap_${capability} *`).join(", ")}) { ${body(shape.result)} }`);
-    return `.${info.slot} = ${code}`;
+    const code = program.types.fresh(`${capability.toLowerCase()}_${tag}`);
+    define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body(shape.result)} }`);
+    return `.${info.slot} = ${staticClosure(program, code)}`;
   });
-  const cell = name ?? program.fresh(`${capability.toLowerCase()}_cell`);
+  const cell = name ?? program.types.fresh(`${capability.toLowerCase()}_cell`);
   // The runtime's Alloc is its own Owner's: its cells record the default Owner.
   const owner = capability === "Alloc" ? ", .owner = {lumo_default_free, NULL}" : "";
-  program.define(`static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}${owner}};`);
+  define(program, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}${owner}};`);
   return `&${cell}`;
 };
 const ownerCapability = (program: Readonly<CProgram>): string => runtimeCell(program, ["Owner"], new Map([["free", (): string => "lumo_block_free(arg_0, arg_1); return (LumoUnit){0};"]]));
@@ -65,11 +44,6 @@ const allocCapability = (program: Readonly<CProgram>): string => runtimeCell(pro
 // The default AllocError reports running out of memory and traps.
 const allocErrorCapability = (program: Readonly<CProgram>): string => runtimeCell(program, ["AllocError"], new Map([["out_of_memory", (): string => String.raw`(void)arg_0; lumo_trap_reason = "out of memory"; lumo_trap();`]]));
 
-// A call of an operation of `capability` through the cell `cell`, which needs no evidence of its own.
-const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args }: { readonly cell: string; readonly args: string }): string => {
-  const info = operation(program, capability, tag);
-  return `${cell}->${info.slot}(&(${shapeOf(info.type).evidence}){0}, ${cell}, ${cell}->env.boundary, ${args})`;
-};
 const allocCall = (program: Readonly<CProgram>, tag: string, args: string): string => cellCall(program, ["Alloc", tag], { cell: "alloc", args });
 
 // What the concat body needs: the allocator's results, the trampoline its Strings record as their Owner's free, and
@@ -122,8 +96,8 @@ const ownerFrees = new WeakMap<Readonly<CProgram>, string>();
 const ownerFree = (program: Readonly<CProgram>): string => {
   const known = ownerFrees.get(program);
   if (known !== undefined) {return known;}
-  const free = program.fresh("owner_free");
-  program.define(`static void ${free}(void *context, LumoBlock block, size_t align) { struct lumo_cap_Owner *owner = context; ${cellCall(program, ["Owner", "free"], { cell: "owner", args: "block, align" })}; lumo_release(owner); }`);
+  const free = program.types.fresh("owner_free");
+  define(program, `static void ${free}(void *context, LumoBlock block, size_t align) { struct lumo_cap_Owner *owner = context; ${cellCall(program, ["Owner", "free"], { cell: "owner", args: "block, align" })}; lumo_release(owner); }`);
   ownerFrees.set(program, free);
   return free;
 };
@@ -140,31 +114,30 @@ const concatParts = (program: Readonly<CProgram>): ConcatParts => {
 const textCapability = (program: Readonly<CProgram>): readonly [string, string] => {
   const concat = operation(program, "Text", "concat");
   const shape = shapeOf(concat.type);
-  const field = (capability: string): string => shape.effects.find((effect) => effect.capability === capability)?.field ?? "";
   const parts = concatParts(program);
-  const code = program.fresh("text_concat");
-  program.define(`static ${resultC(shape)} ${code}(${signatureArguments(shape, "struct lumo_cap_Text *").join(", ")}) {
+  const code = program.types.fresh("text_concat");
+  define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) {
   LumoString *left; LumoString *right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right);
-  struct lumo_cap_Alloc *alloc = evidence->${field("Alloc")};
-  struct lumo_cap_Owner *owner = evidence->${field("Owner")};
-  struct lumo_cap_AllocError *alloc_error = evidence->${field("AllocError")};
+  struct lumo_cap_Alloc *alloc = ${evidenceField(shape, "Alloc")};
+  struct lumo_cap_Owner *owner = ${evidenceField(shape, "Owner")};
+  struct lumo_cap_AllocError *alloc_error = ${evidenceField(shape, "AllocError")};
   size_t length = left->length + right->length;
   size_t size = sizeof(LumoString) + length;
   size_t capacity = sizeof(LumoString) + (length < 2 * left->length ? 2 * left->length : length);
   ${reuseBranch(parts)}
   ${copyBranch(parts)}
 }`);
-  const cell = program.fresh("text_cell");
-  program.define(`static struct lumo_cap_Text ${cell} = {.env = {.header = {0}}, .${concat.slot} = ${code}};`);
+  const cell = program.types.fresh("text_cell");
+  define(program, `static struct lumo_cap_Text ${cell} = {.env = {.header = {0}}, .${concat.slot} = ${staticClosure(program, code)}};`);
   const type = { kind: "name", name: "String", args: [], loc: { line: 1, column: 1 } } as const;
-  return [capabilityKey(program.types.aliases, { capability: "Text", args: [type], loc: type.loc }), `&${cell}`];
+  return [capabilityKey(program.aliases, { capability: "Text", args: [type], loc: type.loc }), `&${cell}`];
 };
 
 const textCapabilities = (program: Readonly<CProgram>): readonly (readonly [string, string])[] => [
-  ...program.capabilities.has("Owner") ? [["Owner", ownerCapability(program)] as const] : [],
-  ...program.capabilities.has("Alloc") ? [["Alloc", allocCapability(program)] as const] : [],
-  ...program.capabilities.has("AllocError") ? [["AllocError", allocErrorCapability(program)] as const] : [],
-  ...program.capabilities.has("Text") ? [textCapability(program)] : [],
+  ...hasCap(program, "Owner") ? [["Owner", ownerCapability(program)] as const] : [],
+  ...hasCap(program, "Alloc") ? [["Alloc", allocCapability(program)] as const] : [],
+  ...hasCap(program, "AllocError") ? [["AllocError", allocErrorCapability(program)] as const] : [],
+  ...hasCap(program, "Text") ? [textCapability(program)] : [],
 ];
 
-export { caseTag, cellCall, defaultAlloc, operation, ownerFree, someBlock, textCapabilities };
+export { defaultAlloc, ownerFree, textCapabilities };

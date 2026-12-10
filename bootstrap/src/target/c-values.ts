@@ -1,77 +1,140 @@
-import type { CEmission, CValue } from "#src/target/c-block.ts";
-import type { CType } from "#src/target/c-types.ts";
-import { propagate } from "#src/target/c-block.ts";
+import type { CField, CType, CTypeTable } from "#src/target/c-types.ts";
+import type { Type } from "#src/lipir/syntax.ts";
+import { alternatives } from "#src/lipir/subtype.ts";
+import { checkTargetLiteral } from "#src/types/integers.ts";
+import { expand } from "#src/lipir/types.ts";
+import { integerLiteral } from "#src/target/c-literal.ts";
 
-const genericWitness = (type: CType, { scope }: Readonly<CEmission>): string => {
-  const found = type.source.kind === "name" ? scope.witnesses.get(type.source.name) : undefined;
-  if (found === undefined) {throw new Error(`internal error: missing witness for ${type.key}`);}
-  return found;
+// Values in a C function body (lipir.typ 백엔드 C). A value of a native C type is an rvalue; a value of a type with a
+// Type parameter in it has no C type and is the address of bytes its witness sizes.
+
+// A constant value is a static cell, which needs no counting.
+interface CValue { readonly expression: string; readonly type: Type; readonly ctype: CType; readonly constant?: boolean }
+
+// Where emitted code goes, and what it can reach: the program's types and definitions, and the witnesses in scope.
+interface Body {
+  readonly types: CTypeTable;
+  readonly line: (...lines: readonly string[]) => void;
+  readonly define: (...lines: readonly string[]) => void;
+  readonly witnesses: Readonly<ReadonlyMap<string, string>>;
+}
+
+const generic = (type: CType): boolean => type.native === undefined;
+
+// A C string literal of the text's UTF-8 bytes. Octal escapes take at most three digits, so a following digit stays a
+// Character.
+const octal = 8;
+const octalDigits = 3;
+const cBytes = (text: string): string => [...Buffer.from(text, "utf8")].map((byte) => {
+  const character = String.fromCodePoint(byte);
+  return /[ -~]/u.test(character) && !String.raw`"\?`.includes(character) ? character : `\\${byte.toString(octal).padStart(octalDigits, "0")}`;
+}).join("");
+
+// The witness of a type: a static table, a type parameter's, or one the body composes at run time.
+const witness = (body: Readonly<Body>, type: Type): string => {
+  const ctype = body.types.lower(type);
+  if (ctype.witness !== undefined) {return ctype.witness;}
+  const source = expand(body.types.declared, type);
+  if (source.kind === "var") {return body.witnesses.get(source.name) ?? `(internal error: no witness for ${source.name})`;}
+  const children = ctype.fields.map((field) => `{${witness(body, field.type.source)}, 0, ${field.tag === undefined ? 0 : body.types.tag(field.tag)}}`);
+  const [fields, name] = [body.types.fresh("fields"), body.types.fresh("witness")];
+  body.line(`LumoField ${fields}[] = {${children.join(", ")}};`, `LumoWitness ${name} = lumo_compound(${children.length}, ${fields}, ${ctype.kind === "sum"});`);
+  return `(&${name})`;
 };
-export const witness = (type: CType, { scope, out }: Readonly<CEmission>): string => {
-  if (type.witness !== undefined) {return type.witness;}
-  if (type.kind === "generic") {return genericWitness(type, { scope, out });}
-  const children = type.fields.map((member) => `{${witness(member.type, { scope, out })}, 0, ${member.tag === undefined ? 0 : scope.program.types.tag(member.tag)}}`);
-  const fields = scope.program.fresh("fields");
-  const name = scope.program.fresh("witness");
-  out.line(`LumoField ${fields}[] = {${children.join(", ")}};`, `LumoWitness ${name} = lumo_compound(${children.length}, ${fields}, ${type.kind === "sum"});`);
-  return `&${name}`;
+
+// A fresh zeroed variable of a type.
+const storage = (body: Readonly<Body>, type: Type, prefix = "value"): CValue => {
+  const ctype = body.types.lower(type);
+  const name = body.types.fresh(prefix);
+  if (generic(ctype)) {body.line(`_Alignas(max_align_t) unsigned char ${name}[(${witness(body, type)})->size];`, `memset(${name}, 0, sizeof ${name});`);}
+  else {body.line(`${ctype.native} ${name} = {0};`);}
+  return { expression: name, type, ctype };
 };
-export const address = (value: CValue): string => value.type.native === undefined ? value.expression : `&(${value.expression})`;
-export const storage = (type: CType, { scope, out }: Readonly<CEmission>, prefix = "value"): CValue => {
-  const name = scope.program.fresh(prefix);
-  if (type.native === undefined) {const table = witness(type, { scope, out }); out.line(`_Alignas(max_align_t) unsigned char ${name}[(${table})->size];`, `memset(${name}, 0, sizeof ${name});`);}
-  else {out.line(`${type.native} ${name} = {0};`);}
-  return { expression: name, type };
+
+const addressOf = (value: Readonly<CValue>): string => generic(value.ctype) ? value.expression : `&(${value.expression})`;
+
+// A value in a variable of its own, so its address can be taken and it is evaluated once.
+const held = (body: Readonly<Body>, value: Readonly<CValue>): CValue => {
+  if (/^[A-Za-z_]\w*$/u.test(value.expression)) {return value;}
+  if (generic(value.ctype)) {return value;}
+  const name = body.types.fresh("held");
+  body.line(`${value.ctype.native} ${name} = ${value.expression};`);
+  return { ...value, expression: name };
 };
-export const move = (target: CValue, source: CValue, { scope, out }: Readonly<CEmission>): void => {
-  if (target.type.native === undefined || source.type.native === undefined) {out.line(`memcpy(${address(target)}, ${address(source)}, (${witness(target.type, { scope, out })})->size);`);}
-  else {out.line(`${target.expression} = ${source.expression};`);}
+
+const assign = (body: Readonly<Body>, target: string, value: Readonly<CValue>): void => {
+  if (generic(value.ctype)) {body.line(`memcpy(${target}, ${value.expression}, (${witness(body, value.type)})->size);`);}
+  else {body.line(`${target} = ${value.expression};`);}
 };
-export const drop = (value: CValue, { scope, out }: Readonly<CEmission>): void => {
-  if (value.constant === true || value.type.kind === "plain") {return;}
-  const table = witness(value.type, { scope, out });
-  out.line(`(${table})->drop(${table}, ${address(value)});`);
+
+const dropValue = (body: Readonly<Body>, value: Readonly<CValue>): void => {
+  if (value.ctype.kind === "plain") {return;}
+  if (value.ctype.native?.endsWith("*") === true && value.ctype.kind !== "keyed") {body.line(`lumo_release(${value.expression});`); return;}
+  if (value.ctype.kind === "keyed") {return;}
+  const table = witness(body, value.type);
+  body.line(`(${table})->drop(${table}, ${addressOf(held(body, value))});`);
 };
-export const duplicate = (value: CValue, { scope, out }: Readonly<CEmission>): CValue => {
-  if (value.constant === true) {return value;}
-  const result = storage(value.type, { scope, out }, "duplicate");
-  const table = witness(value.type, { scope, out });
-  out.line(`(${table})->dup(${table}, ${address(result)}, ${address(value)});`);
+
+// A copy of a value its witness makes, with the references it holds counted once more.
+const duplicate = (body: Readonly<Body>, value: Readonly<CValue>): CValue => {
+  const copy = storage(body, value.type, "duplicate");
+  const table = witness(body, value.type);
+  body.line(`(${table})->dup(${table}, ${addressOf(copy)}, ${addressOf(value)});`);
+  return copy;
+};
+
+// Another reference to a value: the value again, with the references it holds counted once more. Caps and keyed records
+// Are counted only where a witness later drops them, which `stored` marks.
+const dupValue = (body: Readonly<Body>, value: Readonly<CValue>, stored = false): CValue => {
+  const { kind, native } = value.ctype;
+  if (kind === "plain" || (kind === "keyed" && !stored)) {return value;}
+  const kept = held(body, value);
+  if (kind === "keyed" || native?.endsWith("*") === true) {
+    body.line(`lumo_retain(${kept.expression});`);
+    return kept;
+  }
+  return duplicate(body, kept);
+};
+
+// The witness fields of a record's bytes, or of case `selected` of a sum's.
+const fieldTable = (body: Readonly<Body>, value: Readonly<CValue>, selected: number | undefined): string => {
+  const table = witness(body, value.type);
+  return selected === undefined ? `(${table})->fields` : `(${table})->fields[${selected}].witness->fields`;
+};
+
+// Field `index` of a record or of case `selected` of a sum: an lvalue, or the address of its bytes.
+const fieldOf = (body: Readonly<Body>, value: Readonly<CValue>, path: { readonly index: number; readonly selected?: number }): CValue => {
+  const { ctype } = value;
+  const container: CField | undefined = path.selected === undefined ? undefined : ctype.fields[path.selected];
+  const record = container?.type ?? ctype;
+  const field = record.fields.at(path.index);
+  if (field === undefined) {throw new Error(`internal error: ${ctype.key} has no field ${path.index}`);}
+  if (!generic(ctype)) {return { expression: `(${value.expression})${container === undefined ? "" : `.${container.name}`}.${field.name}`, type: field.type.source, ctype: field.type };}
+  const address = `((unsigned char *)${value.expression} + ${fieldTable(body, value, path.selected)}[${path.index}].offset)`;
+  return { expression: generic(field.type) ? address : `(*(${field.type.native} *)${address})`, type: field.type.source, ctype: field.type };
+};
+
+// The integer a numeral tag converts to, by a switch over the tags the value may hold.
+const numeral = (body: Readonly<Body>, value: Readonly<CValue>, target: Type): CValue => {
+  const ctype = body.types.lower(target);
+  const tags = [...new Set(alternatives(body.types.declared, value.type).flatMap((item) => item.kind === "tag" ? [item.value] : []))];
+  if (ctype.source.kind === "int") {for (const text of tags) {checkTargetLiteral(BigInt(text), ctype.source.name, body.types.pointerWidth);}}
+  const result = storage(body, target, "numeral");
+  body.line(`switch (${value.expression}) {`, ...tags.map((text) => `case ${body.types.tag(text)}: ${result.expression} = (${ctype.native})${integerLiteral(BigInt(text).toString())}; break;`), "default: __builtin_unreachable();", "}");
   return result;
 };
-export const field = (value: CValue, index: number, { scope, out }: Readonly<CEmission>): CValue => {
-  const member = value.type.fields.at(index);
-  if (member === undefined) {throw new Error(`internal error: field ${index} of ${value.type.key}`);}
-  if (value.type.native !== undefined) {return { expression: `(${value.expression})${value.type.kind === "handler" || value.type.kind === "bundle" ? "->" : "."}${member.name}`, type: member.type };}
-  const table = witness(value.type, { scope, out });
-  const pointer = `((unsigned char *)${address(value)} + (${table})->fields[${index}].offset)`;
-  return { expression: member.type.native === undefined ? pointer : `*(${member.type.native} *)${pointer}`, type: member.type };
+
+const stringLiteral = (body: Readonly<Body>, text: string, target: Type): CValue => {
+  const name = body.types.fresh("text");
+  body.define(`static LumoString ${name} = {{0}, ${Buffer.byteLength(text, "utf8")}, "${cBytes(text)}"};`);
+  return { expression: `(&${name})`, type: target, ctype: body.types.lower(target) };
 };
-export const unit = ({ scope, out }: Readonly<CEmission>): CValue => storage(scope.program.types.lower({ kind: "tuple", loc: { line: 1, column: 1 }, items: [] }), { scope, out }, "unit");
-export const reuseDrops = ({ scope, out }: Readonly<CEmission>, start = 0, abort = false): void => {
-  for (const token of scope.reuse.tokens.slice(start)) {
-    if (!abort || token.abortLabel === scope.abortLabel) {out.line(`lumo_release(${token.expression});`, `${token.expression} = NULL;`);}
-  }
+
+const tagOf = (type: Type): string | undefined => {
+  if (type.kind === "tag") {return type.value;}
+  const first = type.kind === "record" ? type.items.at(0) : undefined;
+  return first?.kind === "tag" ? first.value : undefined;
 };
-export const frameDrops = ({ scope, out }: Readonly<CEmission>): void => {for (const value of scope.frame) {drop(value, { scope, out });}};
-export const dropOwed = (names: readonly string[] | undefined, { scope, out }: Readonly<CEmission>): void => {
-  for (const name of names ?? []) {
-    const value = scope.environment.get(name);
-    if (value === undefined) {throw new Error(`internal error: unbound abort obligation ${name}`);}
-    drop(value, { scope, out });
-  }
-};
-export const checkAbort = (aborts: boolean, owed: readonly string[] | undefined, { scope, out }: Readonly<CEmission>): void => {
-  if (!aborts) {return;}
-  out.line("if (lumo_abort.flag) {");
-  dropOwed(owed, { scope, out });
-  if (scope.abortLabel === undefined) {frameDrops({ scope, out });}
-  reuseDrops({ scope, out }, 0, true);
-  out.line(propagate(scope), "}");
-};
-export const local = (value: CValue, { scope, out }: Readonly<CEmission>): CValue => {
-  if (value.constant !== true) {return value;}
-  const result = storage(value.type, { scope, out }, "local");
-  out.line(`${result.expression} = ${value.expression};`);
-  return result;
-};
+
+export { addressOf, assign, dropValue, dupValue, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness };
+export type { Body, CValue };

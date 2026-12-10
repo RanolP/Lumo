@@ -1,34 +1,44 @@
-import type { CEmission, CScope, CValue } from "#src/target/c-block.ts";
-import { drop, field } from "#src/target/c-values.ts";
-import type { Pattern } from "#src/syntax.ts";
-import { bind } from "#src/target/c-block.ts";
+import type { Body, CValue } from "#src/target/c-values.ts";
+import { addressOf, fieldOf, generic } from "#src/target/c-values.ts";
+import type { Pattern } from "#src/lipir/syntax.ts";
 
-const patternTag = (pattern: Pattern): string | undefined => {
-  if (pattern.kind === "tagPattern") {return pattern.value;}
-  if (pattern.kind === "tuplePattern") {const first = pattern.items.at(0); return first?.kind === "tagPattern" ? first.value : undefined;}
-  return undefined;
+// LIPIR patterns as C (lipir.typ 백엔드 C): a condition on a value, and the parts of the value its binds name. A record
+// Pattern that starts with a tag selects that case of a sum.
+
+type Bind = Extract<Pattern, { readonly kind: "bind" }>;
+
+const tagOf = (value: Readonly<CValue>): string => generic(value.ctype) || value.ctype.kind === "sum" ? `(*(const int *)${addressOf(value)})` : `(${value.expression})`;
+
+const selected = (pattern: Pattern, value: Readonly<CValue>): number | undefined => {
+  if (value.ctype.kind !== "sum" || pattern.kind !== "record") {return undefined;}
+  const first = pattern.items.at(0);
+  const index = value.ctype.fields.findIndex((field) => first?.kind === "tag" && field.tag === first.value);
+  return index === -1 ? undefined : index;
 };
-const selected = (pattern: Pattern, value: CValue, { scope, out }: Readonly<CEmission>): CValue => {
-  if (value.type.kind !== "sum") {return value;}
-  const tag = patternTag(pattern);
-  const index = value.type.fields.findIndex((member) => member.tag === tag);
-  return index === -1 ? value : field(value, index, { scope, out });
-};
-export const patternCondition = (pattern: Pattern, value: CValue, { scope, out }: Readonly<CEmission>): string => {
-  if (pattern.kind === "capturePattern") {return "1";}
-  if (value.type.kind === "sum") {
-    const tag = patternTag(pattern);
-    if (tag === undefined) {throw new Error("C tuple sum pattern requires a tag");}
-    return `*(const int *)${value.type.native === undefined ? value.expression : `&(${value.expression})`} == ${scope.program.types.tag(tag)}`;
+
+const partOf = (body: Readonly<Body>, value: Readonly<CValue>, path: { readonly index: number; readonly selected: number | undefined }): CValue => fieldOf(body, value, { index: path.index, ...path.selected !== undefined && { selected: path.selected } });
+
+const condition = (body: Readonly<Body>, pattern: Pattern, value: Readonly<CValue>): string => {
+  switch (pattern.kind) {
+    case "bind": { return "1"; }
+    case "tag": { return `${tagOf(value)} == ${body.types.tag(pattern.value)}`; }
+    case "int": { return `${value.expression} == ${pattern.value}`; }
+    case "record": {
+      const chosen = selected(pattern, value);
+      const head = chosen === undefined ? [] : [`${tagOf(value)} == ${body.types.tag(value.ctype.fields[chosen].tag ?? "")}`];
+      const items = pattern.items.flatMap((item, index) => item.kind === "bind" || (chosen !== undefined && index === 0) ? [] : [`(${condition(body, item, partOf(body, value, { index, selected: chosen }))})`]);
+      return [...head, ...items].join(" && ") || "1";
+    }
+    default: { return pattern satisfies never; }
   }
-  if (pattern.kind === "tagPattern") {return `${value.expression} == ${scope.program.types.tag(pattern.value)}`;}
-  return pattern.items.map((item, index) => `(${patternCondition(item, field(value, index, { scope, out }), { scope, out })})`).join(" && ") || "1";
 };
-export const bindPattern = (pattern: Pattern, original: CValue, { scope, out }: Readonly<CEmission>): Readonly<CScope> => {
-  if (pattern.kind === "capturePattern") {return pattern.name === "_" ? (drop(original, { scope, out }), scope) : bind(scope, pattern.name, original);}
-  const value = selected(pattern, original, { scope, out });
-  if (pattern.kind === "tagPattern") {drop(value, { scope, out }); return scope;}
-  const current = { scope };
-  for (const [index, item] of pattern.items.entries()) {current.scope = bindPattern(item, field(value, index, { scope: current.scope, out }), { scope: current.scope, out });}
-  return current.scope;
+
+// Each bind of a pattern with the part of the value it names.
+const binds = (body: Readonly<Body>, pattern: Pattern, value: Readonly<CValue>): readonly (readonly [Bind, CValue])[] => {
+  if (pattern.kind === "bind") {return [[pattern, value]];}
+  if (pattern.kind !== "record") {return [];}
+  const chosen = selected(pattern, value);
+  return pattern.items.flatMap((item, index) => binds(body, item, partOf(body, value, { index, selected: chosen })));
 };
+
+export { binds, condition };

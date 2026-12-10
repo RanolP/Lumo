@@ -2,6 +2,7 @@ import type { Expr, LipirFunction, Pattern, Program, Stmt, Type } from "#src/lip
 import { alternatives, fieldTypes, isSubtype } from "#src/lipir/subtype.ts";
 import { declared, expand } from "#src/lipir/types.ts";
 import { expectSubtype, typeOf } from "#src/lipir/typing.ts";
+import { exprChildren, stmtParts } from "#src/lipir/names.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Typing } from "#src/lipir/typing.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -70,6 +71,12 @@ const typed = (stmt: { readonly value: Expr }, seen: Readonly<Seen>): Nested => 
   return none;
 };
 
+// A frame cell is made only inside a catch body, whose with's frame holds it (lipir.typ 프레임 셀).
+const framed = (expr: Expr): boolean => ((expr.kind === "new" || expr.kind === "closure" || expr.kind === "keyed") && expr.local === true) || exprChildren(expr).some((child) => framed(child));
+const frameRule = (stmt: Stmt, seen: Readonly<Seen>): void => {
+  if (!seen.guarded && stmtParts(stmt).exprs.some((expr) => framed(expr))) {seen.typing.fail("a frame cell outside a catch body");}
+};
+
 // The checks a statement makes of itself, and the blocks nested in it with what each sees.
 const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
   let: (stmt) => (seen) => {
@@ -125,6 +132,7 @@ const declares = (stmt: Stmt, seen: Readonly<Seen>): readonly (readonly [string,
 const checkBlock = (stmts: readonly Stmt[], seen: Readonly<Seen>): void => {
   let current = seen;
   for (const stmt of stmts) {
+    frameRule(stmt, current);
     for (const [block, inner] of dispatch(stmt, rules)(current)) {checkBlock(block, inner);}
     current = withVariables(current, declares(stmt, current));
   }

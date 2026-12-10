@@ -1,88 +1,150 @@
-import type { CEmission, CScope, CValue, Emitted, OperationInfo, TermOf } from "#src/target/c-block.ts";
-import { address, checkAbort, drop, local, move, storage, witness } from "#src/target/c-values.ts";
-import { evidenceValue, handout } from "#src/target/c-evidence.ts";
-import { shapeOf, writer } from "#src/target/c-block.ts";
-import type { CSignature } from "#src/target/c-types.ts";
-import type { Type } from "#src/syntax.ts";
-import { convert } from "#src/target/c-convert.ts";
-import { substitute } from "#src/types/substitute.ts";
+import type { CSignature, CType } from "#src/target/c-types.ts";
+import type { Emitted, Emitting, Statements } from "#src/target/c-emitting.ts";
+import type { Expr, Type } from "#src/lipir/syntax.ts";
+import { addressOf, dropValue, generic, held, storage } from "#src/target/c-values.ts";
+import { convert, represent } from "#src/target/c-convert.ts";
+import type { CValue } from "#src/target/c-values.ts";
+import type { Cases } from "#src/syntax.ts";
+import { CellBuilder } from "#src/target/c-cell.ts";
+import { ValueBuilder } from "#src/target/c-build.ts";
+import { dispatch } from "#src/syntax.ts";
+import { prototypeOf } from "#src/target/c-represent.ts";
 
-interface Invocation {
-  readonly shape: CSignature;
+// LIPIR expressions as C (lipir.typ 백엔드 C): each gives a value and whether the code owns it or only borrows it.
+
+type CallExpr = Extract<Expr, { readonly kind: "call" | "callRef" }>;
+
+// A call ready to make: its C callee and the operands, and what it returns.
+interface Prepared {
   readonly code: string;
   readonly self: string;
-  readonly boundary: string;
-  readonly typeArguments: readonly Type[];
-  readonly arguments: readonly CValue[];
-  readonly evidence: string;
-  readonly result: CValue;
+  readonly shape: CSignature;
+  readonly result: Type;
+  readonly operands: readonly string[];
   readonly release?: CValue;
-  readonly abortOwed?: readonly string[];
+  readonly local: boolean;
 }
-const invocationExpression = (call: Invocation, { scope, out }: Readonly<CEmission>, types: readonly string[]): string => {
-  const operands = call.arguments.map((value, index) => {
-    const parameter = call.shape.parameters.at(index);
-    if (parameter === undefined) {throw new Error("internal error: missing C parameter");}
-    return parameter.native === undefined ? address(local(value, { scope, out })) : convert(value, parameter, { scope, out }).expression;
-  });
-  const argumentsC = [call.evidence, ...types, call.self, call.boundary, ...call.shape.result.native === undefined ? [address(call.result)] : [], ...operands];
-  return `${call.code}(${argumentsC.join(", ")})`;
 
-};
-const operationOf = (cap: CValue, tag: string, scope: Readonly<CScope>): OperationInfo => {
-  const name = cap.type.key.slice("cap:".length);
-  const operation = scope.program.capabilities.get(name)?.operations.get(tag);
-  if (operation === undefined) {throw new Error(`internal error: missing ${name}.${tag}`);}
-  return operation;
-};
-const invocationContext = (call: Invocation, { scope, out }: Readonly<CEmission>): { readonly current: CEmission; readonly types: readonly string[] } => {
-  const types = call.typeArguments.map((type) => witness(scope.program.types.lower(type), { scope, out }));
-  const bindings = call.shape.types.flatMap((parameter, index) => {const table = types.at(index); return table === undefined ? [] : [[parameter.name, table] as const];});
-  return { current: { scope: { ...scope, witnesses: new Map([...scope.witnesses, ...bindings]) }, out }, types };
-};
-export const invoke = (call: Invocation, { scope, out }: Readonly<CEmission>): CValue => {
-  const { current, types } = invocationContext(call, { scope, out });
-  const expression = invocationExpression(call, current, types);
-  const result = call.shape.result.native === undefined ? call.result : storage(call.shape.result, { scope, out }, "call_result");
-  out.line(call.shape.result.native === undefined ? `${expression};` : `${result.expression} = ${expression};`);
-  if (call.release !== undefined) {drop(call.release, { scope, out });}
-  checkAbort(call.shape.aborts, call.abortOwed, { scope, out });
-  if (call.shape.result.native !== undefined) {move(call.result, convert(result, call.result.type, current), { scope, out });}
-  return call.result;
-};
-export const callTerm = (node: TermOf<"call">, scope: Readonly<CScope>): Emitted => {
-  const out = writer();
-  const global = node.callee.kind === "name" ? scope.program.functions.get(node.callee.name) : undefined;
-  const callee = global === undefined ? out.take(scope.program.emitTerm(node.callee, scope)) : undefined;
-  const shape = shapeOf(global?.type ?? callee?.type ?? scope.result);
-  const replacements = new Map(shape.types.flatMap((parameter, index) => {const type = node.typeArguments.at(index); return type === undefined ? [] : [[parameter.name, type] as const];}));
-  const values = node.arguments.map((argument, index) => {
-    const parameter = shape.parameters.at(index);
-    const expected = parameter === undefined ? undefined : scope.program.types.lower(substitute(parameter.source, replacements));
-    return out.take(scope.program.emitTerm(argument, scope, expected));
-  });
-  const evidence = handout(shape, { evidence: node.evidence, arguments: node.capabilityArguments }, { scope, out });
-  const result = storage(scope.program.types.lower(node.type), { scope, out }, "call");
-  return out.done(invoke({ shape, code: global?.name ?? `(${callee?.expression})->code`, self: callee?.expression ?? "NULL", boundary: callee === undefined ? "NULL" : `(${callee.expression})->env.boundary`, typeArguments: node.typeArguments.filter((type) => type.kind !== "name" || type.name !== "capture"), arguments: values, evidence, result, release: callee, abortOwed: node.abortOwed }, { scope, out }));
-};
-export const force = (node: TermOf<"force">, scope: Readonly<CScope>): Emitted => {
-  const out = writer();
-  const callee = out.take(scope.program.emitTerm(node.value, scope));
-  const shape = shapeOf(callee.type);
-  const evidence = handout(shape, { evidence: node.evidence }, { scope, out });
-  const result = storage(scope.program.types.lower(node.type), { scope, out }, "force");
-  return out.done(invoke({ shape, code: `(${callee.expression})->code`, self: callee.expression, boundary: `(${callee.expression})->env.boundary`, typeArguments: [], arguments: [], evidence, result, release: callee, abortOwed: node.abortOwed }, { scope, out }));
-};
-export const perform = (node: TermOf<"perform">, scope: Readonly<CScope>): Emitted => {
-  const out = writer();
-  const cap = scope.capabilities.get(node.capability) ?? evidenceValue(node.evidence ?? node.capability, scope);
-  const operation = operationOf(cap, node.tag, scope);
-  const declared = shapeOf(operation.type);
-  // An operation that requires a cap with an fn! operation, as Memory's region requires AllocError, may abort through it.
-  const shape = { ...declared, aborts: declared.aborts || declared.effects.some((effect) => [...scope.program.capabilities.get(effect.capability)?.operations.values() ?? []].some((each) => shapeOf(each.type).aborts)) };
-  const values = node.arguments.map((argument) => out.take(scope.program.emitTerm(argument, scope)));
-  const evidence = handout(shape, { evidence: node.operationEvidence }, { scope, out });
-  const result = storage(scope.program.types.lower(node.type), { scope, out }, "perform");
-  const args = node.args ?? (cap.type.source.kind === "name" ? cap.type.source.args : []);
-  return out.done(invoke({ shape, code: `(${cap.expression})->${operation.slot}`, self: cap.expression, boundary: `(${cap.expression})->env.boundary`, typeArguments: args, arguments: values, evidence, result, abortOwed: node.abortOwed }, { scope, out }));
-};
+const callText = (prepared: Readonly<Prepared>, output?: string): string => `${prepared.code}(${[prepared.self, ...prepared.operands.slice(0, 1 + prepared.shape.types.length), ...output === undefined ? [] : [output], ...prepared.operands.slice(1 + prepared.shape.types.length)].join(", ")})`;
+
+class CallEmitter {
+  private readonly owner: Readonly<Statements>;
+  private readonly values: ValueBuilder;
+  private readonly cells: CellBuilder;
+
+  private readonly exprCases: Cases<Expr, (expected?: Type) => Emitted> = {
+    var: (expr) => () => {
+      const found = this.owner.lookup(expr.name);
+      return { value: found.value, owned: !found.borrowed };
+    },
+    tag: (expr) => () => ({ value: { expression: String(this.owner.types.tag(expr.value)), type: expr, ctype: this.owner.types.lower(expr) }, owned: true }),
+    int: (expr) => () => ({ value: this.values.integer(expr), owned: true }),
+    record: (expr) => (expected) => ({ value: this.values.record(expr, expected), owned: true }),
+    keyed: (expr) => (expected) => ({ value: this.values.keyed(expr, expected), owned: true }),
+    field: (expr) => () => this.values.field(expr),
+    slot: (expr) => () => ({ value: this.values.slot(expr), owned: false }),
+    new: (expr) => () => ({ value: this.cells.built(expr), owned: true }),
+    empty: () => () => {throw new Error("internal error: an empty field outside a new");},
+    load: (expr) => () => ({ value: this.cells.payloadOf(this.expr(expr.cell).value), owned: false }),
+    unroll: (expr) => () => ({ value: this.cells.unroll(expr), owned: true }),
+    hole: (expr) => () => ({ value: this.cells.hole(expr), owned: true }),
+    closure: (expr) => (expected) => ({ value: this.cells.closure(expr, expected), owned: true }),
+    call: (expr) => () => ({ value: this.finish(expr, this.prepare(expr)), owned: true }),
+    callRef: (expr) => () => ({ value: this.finish(expr, this.prepare(expr)), owned: true }),
+  };
+
+  public constructor(owner: Readonly<Statements>) {
+    this.owner = owner;
+    const emitting: Emitting = { owner, expr: (expr, expected) => this.expr(expr, expected) };
+    this.values = new ValueBuilder(emitting);
+    this.cells = new CellBuilder(emitting);
+  }
+
+  public convert(value: Readonly<CValue>, type: Type): CValue {
+    return convert(this.owner, value, type);
+  }
+
+  public expr(expr: Expr, expected?: Type): Emitted {
+    return dispatch(expr, this.exprCases)(expected);
+  }
+
+  // A tail call runs in this frame's place when its callee takes the same C operands and nothing it is handed lives in
+  // This frame; otherwise it returns the value of an ordinary call.
+  public tail(expr: CallExpr): CValue | undefined {
+    const prepared = this.prepare(expr, true);
+    const eligible = !prepared.local && prepared.release === undefined && (expr.owed ?? []).length === 0 && this.owner.catches.length === 0 && prototypeOf(prepared.shape) === prototypeOf(this.owner.shape) && prepared.shape.parameters.every((type) => !generic(type));
+    if (!eligible) {return this.finish(expr, prepared);}
+    this.owner.exit();
+    this.owner.line(`LUMO_MUSTTAIL return ${callText(prepared, generic(prepared.shape.result) ? "output" : undefined)};`);
+    return undefined;
+  }
+
+  // The callee, its form, evidence, witnesses and operands.
+  private prepare(expr: CallExpr, tail = false): Prepared {
+    const head = expr.kind === "call" ? this.cells.direct(expr) : this.cells.indirect(expr);
+    const { witnesses } = head;
+    const evidence = this.evidence(expr.evidence, head.shape.evidence, tail);
+    const operands = expr.arguments.map((argument, index) => {
+      const value = this.owner.take(argument, head.fn.parameters[index], false);
+      return represent(this.owner, generic(head.shape.parameters[index]) ? held(this.owner, value) : value, head.shape.parameters[index]).expression;
+    });
+    const local = evidence.local || witnesses.some((text) => text.includes("lumo_witness_"));
+    return { code: head.code, self: head.self, shape: head.shape, result: head.fn.result, operands: [evidence.expression, ...witnesses, ...operands], ...head.release && { release: head.release }, local };
+  }
+
+  // The evidence record a callee is handed, in the layout its C form reads: none when it reads none, the record this
+  // Function got when the call hands that on unchanged, and otherwise a record in this frame.
+  private evidence(expr: Expr, target: Readonly<CType>, tail: boolean): { readonly expression: string; readonly local: boolean } {
+    if (target.fields.length === 0) {return { expression: "NULL", local: false };}
+    if (this.handsOn(expr, target)) {return { expression: "evidence", local: false };}
+    if (expr.kind === "var" && this.owner.lookup(expr.name).value.ctype.key === target.key) {return { expression: this.owner.lookup(expr.name).value.expression, local: expr.name !== this.owner.item.evidence.name };}
+    return { expression: this.evidenceRecord(expr, target), local: tail };
+  }
+
+  // Whether the evidence is a record of the slots of the record this function got, in its layout.
+  private handsOn(expr: Expr, target: Readonly<CType>): boolean {
+    const own = this.owner.item.evidence.name;
+    return expr.kind === "keyed" && target.key === this.owner.types.lower(this.owner.item.evidence.type).key && expr.entries.length === target.fields.length && expr.entries.every(({ key, value }) => value.kind === "var" && this.owner.slotAliases.get(value.name) === `${own}.${key}`);
+  }
+
+  private evidenceRecord(expr: Expr, target: Readonly<CType>): string {
+    const name = this.owner.types.fresh("evidence");
+    this.owner.line(`${target.native?.replace(/\s*\*$/u, "")} ${name} = {0};`);
+    const source = expr.kind === "keyed" ? undefined : held(this.owner, this.expr(expr).value);
+    for (const field of target.fields) {
+      const entry = expr.kind === "keyed" ? expr.entries.find(({ key }) => key === field.key)?.value : undefined;
+      const value = entry === undefined ? `(${source?.expression ?? "NULL"})->${source?.ctype.fields.find(({ key }) => key === field.key)?.name ?? ""}` : convert(this.owner, this.expr(entry, field.type.source).value, field.type.source).expression;
+      this.owner.line(`${name}.${field.name} = ${value};`);
+    }
+    return `(&${name})`;
+  }
+
+  private finish(expr: CallExpr, prepared: Readonly<Prepared>): CValue {
+    const value = this.result(prepared);
+    if (prepared.release !== undefined) {dropValue(this.owner, prepared.release);}
+    if (expr.aborts) {this.checkAbort(expr.owed ?? []);}
+    return represent(this.owner, value, this.owner.types.lower(prepared.result));
+  }
+
+  // The call, and the value it returns or writes to the bytes it is handed.
+  private result(prepared: Readonly<Prepared>): CValue {
+    if (generic(prepared.shape.result)) {
+      const out = storage(this.owner, prepared.result, "result");
+      this.owner.line(`${callText(prepared, addressOf(out))};`);
+      return out;
+    }
+    const name = this.owner.types.fresh("result");
+    this.owner.line(`${prepared.shape.result.native} ${name} = ${callText(prepared)};`);
+    return { expression: name, type: prepared.result, ctype: prepared.shape.result };
+  }
+
+  // After a call that may abort: when it did, the values the call owed are dropped and the abort goes on.
+  private checkAbort(owed: readonly string[]): void {
+    this.owner.line("if (lumo_abort.flag) {");
+    this.owner.dropOwed(owed);
+    this.owner.propagate();
+    this.owner.line("}");
+  }
+}
+
+export { CallEmitter };

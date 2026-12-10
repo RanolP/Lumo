@@ -1,9 +1,8 @@
 import type { At, Of, Projection, Scope } from "#src/lipir/projection.ts";
 import type { Binder, Expr, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { TypedBundleEntry, TypedComput, TypedHandlerCapability, TypedWithHandler } from "#src/typing/typed.ts";
-import { empty, evidenceOf, finish, noEvidence, owedOf, variable } from "#src/lipir/projection.ts";
+import { empty, evidenceOf, finish, noEvidence, owedOf, strip, variable } from "#src/lipir/projection.ts";
 import { expand, operation } from "#src/lipir/types.ts";
-import type { EffectReference } from "#src/syntax.ts";
 import { blockStmts } from "#src/lipir/control.ts";
 import { handlersOf } from "#src/with-entries.ts";
 import { typeText } from "#src/lipir/type-text.ts";
@@ -11,12 +10,9 @@ import { typeText } from "#src/lipir/type-text.ts";
 // Handlers and with blocks as LIPIR (lipir.typ evidence, abort): a handler is a function of its with's boundary that
 // Returns a record of its caps' operation bundles, and a with is a catch around the handlers it installs.
 
-// A handler clause takes its named requirements from its with, as evidence, so they are not parameters of its function.
-const unnamed = (effects: readonly EffectReference[]): readonly EffectReference[] => effects.filter((effect) => effect.name === undefined);
-const clauseFunction = (clause: TypedComput): TypedComput => {
-  if (clause.kind !== "function") {return clause;}
-  return { ...clause, effects: unnamed(clause.effects), type: clause.type.kind === "function" ? { ...clause.type, effects: unnamed(clause.type.effects) } : clause.type };
-};
+// A clause's named requirements are parameters of its function, as every function's named effects are, and its slot
+// Function passes them from the with's required evidence (ltir.typ handler·abort 경계).
+const namedEffects = (clause: TypedComput): readonly string[] => clause.kind === "function" ? clause.effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]) : [];
 
 // The function type a handler or an operation slot has.
 const functionType = (projection: Projection, type: Type): Extract<Type, { readonly kind: "fn" }> => {
@@ -25,51 +21,85 @@ const functionType = (projection: Projection, type: Type): Extract<Type, { reado
   return expanded;
 };
 
-interface Clause { readonly capability: TypedHandlerCapability; readonly clause: Expr; readonly required: Expr; readonly typeParameters: readonly string[]; readonly alloc?: Expr }
+interface Clause { readonly capability: TypedHandlerCapability; readonly clause: Expr; readonly named: readonly string[]; readonly required: Expr; readonly typeParameters: readonly string[]; readonly alloc?: Expr }
+
+// Where a clause's evidence comes from: the performer's record, by the cap declaration's key, or the with's required
+// Evidence.
+const clauseSources = (entry: TypedBundleEntry, from: { readonly performer: Expr; readonly required: Expr }): readonly { readonly key: string; readonly value: Expr }[] => (entry.clauseEvidence ?? []).flatMap(({ key, operation: performed, required: position }): { readonly key: string; readonly value: Expr }[] => {
+  if (performed !== undefined) {return [{ key, value: { kind: "slot", record: from.performer, key: performed } }];}
+  return position === undefined || position < 0 ? [] : [{ key, value: { kind: "field", record: { kind: "load", cell: from.required }, index: position } }];
+});
+
+// The evidence a clause's named requirement `key` is passed.
+const passed = (sources: readonly { readonly key: string; readonly value: Expr }[], key: string): Expr => {
+  const source = sources.find((each) => each.key === key);
+  if (source === undefined) {throw new Error(`internal error: a clause's requirement ${key} has no evidence`);}
+  return source.value;
+};
 
 // An operation's slot takes the performer's evidence record and the operands; the clause runs on a record of its own
 // Effects, drawn from the performer's record by the cap declaration's key or from the with's required evidence.
-const adapter = (entry: TypedBundleEntry, { capability, clause, required, typeParameters, alloc }: Readonly<Clause>, projection: Projection): Expr => {
+const adapter = (entry: TypedBundleEntry, { capability, clause, named, required, typeParameters, alloc }: Readonly<Clause>, projection: Projection): Expr => {
   const cap = projection.lowering.cap(capability);
   const found = cap.kind === "cap" ? operation(projection.declarations, cap, entry.tag) : undefined;
   if (found === undefined) {throw new Error(`internal error: no operation ${capability.capability}.${entry.tag}`);}
   const slot = functionType(projection, found);
   const performer: Binder = { name: projection.local("evidence", slot.evidence), type: slot.evidence };
   const operands = slot.parameters.map((type): Binder => ({ name: projection.local("operand", type), type }));
-  const sources = (entry.clauseEvidence ?? []).flatMap(({ key, operation: performed, required: position }): { readonly key: string; readonly value: Expr }[] => {
-    if (performed !== undefined) {return [{ key, value: { kind: "slot", record: variable(performer.name), key: performed } }];}
-    return position === undefined || position < 0 ? [] : [{ key, value: { kind: "field", record: { kind: "load", cell: required }, index: position } }];
-  });
-  const call: Expr = { kind: "callRef", callee: clause, typeArguments: [], evidence: { kind: "keyed", entries: sources }, arguments: operands.map(({ name }) => variable(name)), aborts: slot.aborts };
+  const sources = clauseSources(entry, { performer: variable(performer.name), required });
+  const call: Expr = { kind: "callRef", callee: clause, typeArguments: [], evidence: { kind: "keyed", entries: sources.filter(({ key }) => !named.includes(key)) }, arguments: [...named.map((key) => passed(sources, key)), ...operands.map(({ name }) => variable(name))], aborts: slot.aborts };
   return projection.lift("clause", { parameters: operands, evidence: performer, result: slot.result, aborts: slot.aborts, ...alloc && { alloc }, body: [{ kind: "return", value: call }] }, typeParameters);
 };
 
-// Each adapter that reads the cell of required evidence keeps a reference to it, and the handler gives up its own.
-const requiredShares = (required: string, bundles: readonly Expr[]): readonly Stmt[] => {
-  const readers = bundles.flatMap((bundle) => bundle.kind === "keyed" ? bundle.entries : []).filter(({ value }) => value.kind === "closure" && (value.environment ?? []).some((item) => item.kind === "var" && item.name === required));
-  const cell = variable(required);
-  return readers.length === 0 ? [{ kind: "drop", value: cell }] : readers.slice(1).map((): Stmt => ({ kind: "dup", value: cell }));
+// How many slot functions of a handler's bundles read its cell of required evidence; each keeps a reference to it.
+const requiredReaders = (required: string, bundles: readonly Expr[]): number => bundles.flatMap((bundle) => bundle.kind === "keyed" ? bundle.entries : []).filter(({ value }) => value.kind === "closure" && (value.environment ?? []).some((item) => item.kind === "var" && item.name === required)).length;
+
+// What a handler is made of, under a boundary and a cell of required evidence: the statements that bind its clauses, and
+// A bundle per cap, in the order its type lists them. An abort in a clause leaves the boundary, and the clauses'
+// Environments come from the handler's Alloc. Slot functions and bundles made in a with's frame are frame cells.
+const handlerParts = (node: Of<"handler">, at: { readonly scope: Readonly<Scope>; readonly boundary: Expr; readonly required: string; readonly local: boolean }, projection: Projection): { readonly stmts: readonly Stmt[]; readonly bundles: readonly Expr[] } => {
+  const { scope } = at;
+  const alloc = node.allocator === undefined ? undefined : evidenceOf(node.allocator, scope);
+  const inner: Scope = { env: scope.env, loops: new Map(), boundary: at.boundary, typeParameters: scope.typeParameters, ...alloc && { alloc } };
+  const stmts: Stmt[] = [];
+  const framed = <Item extends Expr>(expr: Item): Item => at.local && (expr.kind !== "closure" || expr.environment !== undefined) ? { ...expr, local: true } : expr;
+  const bundles = node.capabilities.map((capability): Expr => framed({
+    kind: "keyed",
+    entries: capability.entries.map((entry) => {
+      const clause = projection.named(entry.value, inner, "clause");
+      stmts.push(...clause.stmts);
+      return { key: entry.tag, value: framed(adapter(entry, { capability, clause: clause.expr, named: namedEffects(entry.value), required: variable(at.required), typeParameters: scope.typeParameters, ...alloc && !at.local && { alloc } }, projection)) };
+    }),
+  }));
+  return { stmts, bundles };
 };
 
-// A handler is a function of the boundary its with installs it under and the cell of its required evidence, which the
-// With fills once every handler of the block is installed. It returns a record of its caps' bundles, in the order its
-// Type lists them; an abort in a clause leaves the boundary. Its clauses' environments come from its Alloc.
+// A handler value is a function of the boundary its with installs it under and the cell of its required evidence, which
+// The with fills once every handler of the block is installed, and returns a record of its caps' bundles. It gives up
+// Its reference to the cell unless a slot function keeps it.
 const handlerExpr = (node: Of<"handler">, scope: Readonly<Scope>, projection: Projection): Expr => {
   const shape = functionType(projection, projection.lowering.lower(node.type));
   const [boundary, required] = shape.parameters.map((type): Binder => ({ name: projection.local("parameter", type), type }));
   const evidence: Binder = { name: projection.local("evidence", shape.evidence), type: shape.evidence };
   const alloc = node.allocator === undefined ? undefined : evidenceOf(node.allocator, scope);
-  const inner: Scope = { env: scope.env, loops: new Map(), boundary: variable(boundary.name), typeParameters: scope.typeParameters, ...alloc && { alloc } };
-  const stmts: Stmt[] = [];
-  const bundles = node.capabilities.map((capability): Expr => ({
-    kind: "keyed",
-    entries: capability.entries.map((entry) => {
-      const clause = projection.named(clauseFunction(entry.value), inner, "clause");
-      stmts.push(...clause.stmts);
-      return { key: entry.tag, value: adapter(entry, { capability, clause: clause.expr, required: variable(required.name), typeParameters: scope.typeParameters, ...alloc && { alloc } }, projection) };
-    }),
-  }));
-  return projection.lift("handler", { parameters: [boundary, required], evidence, result: shape.result, aborts: false, ...alloc && { alloc }, body: [...requiredShares(required.name, bundles), ...stmts, { kind: "return", value: { kind: "record", items: bundles } }] }, scope.typeParameters);
+  const { stmts, bundles } = handlerParts(node, { scope, boundary: variable(boundary.name), required: required.name, local: false }, projection);
+  const readers = requiredReaders(required.name, bundles);
+  const cell = variable(required.name);
+  const shares: readonly Stmt[] = readers === 0 ? [{ kind: "drop", value: cell }] : Array.from({ length: readers - 1 }, (): Stmt => ({ kind: "dup", value: cell }));
+  return projection.lift("handler", { parameters: [boundary, required], evidence, result: shape.result, aborts: false, ...alloc && { alloc }, body: [...shares, ...stmts, { kind: "return", value: { kind: "record", items: bundles } }] }, scope.typeParameters);
+};
+
+// The caps a with installs: a handler written at the with is made in the with's frame (lipir.typ 프레임 셀); another
+// Handler value is called with the boundary and the cell, which the call takes a reference to.
+const installedCaps = (entry: TypedWithHandler, at: { readonly boundary: Expr; readonly cell: string; readonly scope: Scope }, projection: Projection): { readonly stmts: readonly Stmt[]; readonly value: Expr } => {
+  const cell = variable(at.cell);
+  const written = strip(entry.handler);
+  if (written.kind === "handler") {
+    const { stmts, bundles } = handlerParts(written, { scope: at.scope, boundary: at.boundary, required: at.cell, local: true }, projection);
+    return { stmts: [...stmts, ...Array.from({ length: requiredReaders(at.cell, bundles) }, (): Stmt => ({ kind: "dup", value: cell }))], value: { kind: "record", items: bundles } };
+  }
+  const handler = projection.bound(entry.handler, at.scope, "handler");
+  return { stmts: [...handler.stmts, { kind: "dup", value: cell }], value: { kind: "callRef", callee: handler.expr, typeArguments: [], evidence: noEvidence, arguments: [at.boundary, cell], aborts: false } };
 };
 
 // The handlers installed so far: their statements, the scope they leave, and each one's cell of required evidence with
@@ -96,13 +126,12 @@ const install = (entry: TypedWithHandler, { boundary, installed: before }: { rea
   const [cellType, records] = [shape.parameters[1], expand(projection.declarations, shape.result)];
   const caps = records.kind === "record" ? records.items : [];
   const [cell, installed] = [projection.local("required", cellType), projection.local("installed", shape.result)];
-  const handler = projection.bound(entry.handler, before.scope, "handler");
   const { locals, named } = instanceLocals(entry, caps, projection);
+  const made = installedCaps(entry, { boundary, cell, scope: before.scope }, projection);
   const stmts: readonly Stmt[] = [
-    ...handler.stmts,
-    { kind: "assign", name: cell, value: { kind: "new", type: cellType, value: { kind: "record", items: entry.required.map(() => empty) } } },
-    { kind: "dup", value: variable(cell) },
-    { kind: "assign", name: installed, value: { kind: "callRef", callee: handler.expr, typeArguments: [], evidence: noEvidence, arguments: [boundary, variable(cell)], aborts: false } },
+    { kind: "assign", name: cell, value: { kind: "new", type: cellType, value: { kind: "record", items: entry.required.map(() => empty) }, local: true } },
+    ...made.stmts,
+    { kind: "assign", name: installed, value: made.value },
     ...locals.map(([, local], index): Stmt => ({ kind: "let", name: local.name, type: local.type, value: { kind: "field", record: variable(installed), index } })),
   ];
   const scope: Scope = { ...before.scope, env: new Map([...before.scope.env, ...locals.map(([key, local]) => [key, variable(local.name)] as const), ...named]) };

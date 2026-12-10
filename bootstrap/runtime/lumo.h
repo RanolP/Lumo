@@ -68,6 +68,8 @@ extern const LumoWitness lumo_w_i8, lumo_w_i16, lumo_w_i32, lumo_w_i64;
 extern const LumoWitness lumo_w_u8, lumo_w_u16, lumo_w_u32, lumo_w_u64;
 extern const LumoWitness lumo_w_usize, lumo_w_isize, lumo_w_tag, lumo_w_pointer;
 extern const LumoWitness lumo_w_string, lumo_w_unit, lumo_w_block, lumo_w_region;
+/* An address the program does not count, such as an abort boundary, a hole or a reuse token. */
+extern const LumoWitness lumo_w_address;
 
 typedef struct { unsigned char unused; } LumoUnit;
 /* A String's UTF-8 bytes, which may hold NUL, so the length counts them. A String made at run time keeps its bytes
@@ -92,6 +94,9 @@ typedef struct {
   void *value;
   const LumoWitness *witness;
 } LumoBoundary;
+/* A function value: its environment, and code that takes the value itself first. Calls cast the code to the prototype the
+   value's type gives. */
+typedef struct { LumoEnv env; void (*code)(void); } LumoClosure;
 typedef struct {
   bool flag;
   const LumoBoundary *boundary;
@@ -124,9 +129,17 @@ void lumo_aggregate_drop(const LumoWitness *, void *);
 LumoWitness lumo_compound(size_t count, LumoField *fields, bool sum);
 LumoEnv *lumo_environment(const LumoAllocator *allocator, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary);
 void *lumo_capture(const LumoEnv *env, size_t index);
+/* The same in a frame cell (lipir.typ 프레임 셀): `memory`, at least `length` bytes the frame holds, whose last release
+   disposes the contents and frees nothing. */
+LumoEnv *lumo_environment_in(void *memory, size_t length, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types);
 /* A reuse token is taken only when its Owner is the one `allocator` records; otherwise it is freed and a new Block taken. */
 LumoMu *lumo_roll(const LumoAllocator *allocator, const LumoWitness *witness, const void *value, LumoHeader **reuse);
+LumoMu *lumo_roll_in(void *memory, size_t length, const LumoWitness *witness, const void *value);
 LumoHeader *lumo_unroll_reuse(const LumoWitness *witness, void *value, LumoMu *cell);
+/* Drops a cell; when that gave up its last reference, keeps its Block as a reuse token, its contents dropped. */
+LumoHeader *lumo_drop_reuse(const LumoWitness *witness, LumoMu *cell);
+/* Frees a reuse token that a cell of another size cannot take, and gives NULL. */
+LumoHeader **lumo_reuse_none(LumoHeader **token);
 void lumo_unroll(const LumoWitness *witness, void *value, LumoMu *cell);
 void lumo_abort_set(const LumoBoundary *boundary, const void *value);
 LumoString *lumo_string_text(const char *text);

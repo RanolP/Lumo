@@ -91,7 +91,7 @@ class FunctionReuse {
     new: (expr) => (claim) => {
       const value = this.claimExpr(expr.value, claim);
       if (value !== undefined) {return { ...expr, value };}
-      const fits = expr.reuse === undefined && expr.value.kind === "record" && cellShape(this.declarations, expr.type) === claim.shape;
+      const fits = expr.reuse === undefined && expr.local !== true && expr.value.kind === "record" && cellShape(this.declarations, expr.type) === claim.shape;
       return fits ? { ...expr, reuse: { kind: "var", name: claim.token } } : undefined;
     },
     call: (expr) => (claim) => {

@@ -1,0 +1,117 @@
+import type { CSignature, CType, CTypeTable } from "#src/target/c-types.ts";
+import { CTypes, cIdentifier, prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
+import type { Expr, LipirFunction, Program, Stmt } from "#src/lipir/syntax.ts";
+import { exprChildren, stmtParts } from "#src/lipir/names.ts";
+import type { Aliases } from "#src/types/declarations.ts";
+import type { PointerWidth } from "#src/types/integers.ts";
+import type { TypedProgram } from "#src/typing/typed.ts";
+import { alternatives } from "#src/lipir/subtype.ts";
+import { declared } from "#src/lipir/types.ts";
+import { prototypeOf } from "#src/target/c-represent.ts";
+
+// What every part of the C backend shares: the program's C types and definitions, its LIPIR functions, and how many of
+// Each lifted function's type parameters its closures bind, which it reads from its environment instead of taking.
+
+interface CProgram {
+  readonly types: CTypeTable;
+  readonly lipir: Program;
+  readonly aliases: Aliases;
+  readonly functions: Readonly<ReadonlyMap<string, LipirFunction>>;
+  readonly bound: Readonly<ReadonlyMap<string, number>>;
+  readonly define: (...lines: readonly string[]) => void;
+  // Static function values, defined after every C function they may point to.
+  readonly defineClosure: (line: string) => void;
+}
+
+interface OperationInfo { readonly slot: string; readonly type: CType }
+
+const define = (program: Readonly<CProgram>, ...lines: readonly string[]): void => {
+  program.define(...lines);
+};
+
+// An operation's slot in its cap and the function value type the slot holds, at the cap's own parameters.
+const operation = (program: Readonly<CProgram>, capability: string, tag: string): OperationInfo => {
+  const found = program.types.cap(capability).fields.find((field) => field.key === tag);
+  if (found === undefined) {throw new Error(`internal error: core declares no ${capability}.${tag}`);}
+  return { slot: found.name, type: found.type };
+};
+
+const hasCap = (program: Readonly<CProgram>, name: string): boolean => program.lipir.caps.some((cap) => cap.name === name);
+
+// A static function value whose code is a C function.
+const staticClosure = (program: Readonly<CProgram>, code: string): string => {
+  const name = program.types.fresh("static_closure");
+  program.types.emitDeclaration(`static LumoClosure ${name};`);
+  program.defineClosure(`static LumoClosure ${name} = {.env = {.header = {0}}, .code = (void (*)(void))${code}};`);
+  return `(&${name})`;
+};
+
+// A call of an operation of `capability` through the cap cell `cell`, which takes no evidence and only native operands.
+const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args }: { readonly cell: string; readonly args: string }): string => {
+  const info = operation(program, capability, tag);
+  const slot = `(${cell})->${info.slot}`;
+  return `((${prototypeOf(shapeOf(info.type))})${slot}->code)(${slot}, NULL, ${args})`;
+};
+
+// The evidence record an operation is handed, read through a cap's slot in it.
+const evidenceField = (shape: Readonly<CSignature>, capability: string): string => {
+  const field = shape.evidence.fields.find((item) => item.type.key === `cap ${capability}`);
+  return field === undefined ? "NULL" : `((${shape.evidence.native})evidence)->${field.name}`;
+};
+
+// The discriminant of the case of a sum whose tag ends with `suffix`.
+const caseTag = (program: Readonly<CProgram>, type: CType, suffix: string): number => {
+  const tags = type.fields.length > 0 ? type.fields.map((field) => field.tag ?? "") : alternatives(program.types.declared, type.source).flatMap((item) => item.kind === "tag" ? [item.value] : []);
+  const tag = tags.find((value) => value.endsWith(suffix));
+  if (tag === undefined) {throw new Error(`internal error: ${type.key} has no ${suffix} case`);}
+  return program.types.tag(tag);
+};
+
+// The C expression that reads the Block out of an Option[Block] known to be some.
+const someBlock = (type: CType, value: string): string => {
+  const some = type.fields.find((member) => member.tag?.endsWith("Option.some") === true);
+  return `${value}.${some?.name ?? ""}.${some?.type.fields.at(1)?.name ?? ""}`;
+};
+
+const exprsOf = (body: readonly Stmt[]): readonly Expr[] => body.flatMap((stmt) => {
+  const { exprs, blocks } = stmtParts(stmt);
+  return [...exprs, ...blocks.flatMap((inner) => exprsOf(inner))];
+});
+const nested = (expr: Expr): readonly Expr[] => [expr, ...exprChildren(expr).flatMap((child) => nested(child))];
+
+// How many type parameters each function's closures bind: the type arguments of the closures that name it.
+const boundTypes = (functions: readonly LipirFunction[]): ReadonlyMap<string, number> => {
+  const bound = new Map<string, number>();
+  for (const expr of functions.flatMap((item) => exprsOf(item.body)).flatMap((each) => nested(each))) {
+    if (expr.kind === "closure" && (expr.typeArguments?.length ?? 0) > 0) {bound.set(expr.code, Math.max(bound.get(expr.code) ?? 0, expr.typeArguments?.length ?? 0));}
+  }
+  return bound;
+};
+
+// The program and where its definitions and static function values go.
+const prepare = (lipir: Program, checked: TypedProgram, pointerWidth: PointerWidth): readonly [CProgram, readonly string[], readonly string[]] => {
+  const aliases = new Map(checked.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
+  const [definitions, closures]: readonly [string[], string[]] = [[], []];
+  const program = { types: new CTypes(declared(lipir), pointerWidth), lipir, aliases, functions: new Map(lipir.functions.map((item) => [item.name, item])), bound: boundTypes(lipir.functions), define: (...lines: readonly string[]): void => {definitions.push(...lines);}, defineClosure: (line: string): void => {closures.push(line);} };
+  return [program, definitions, closures];
+};
+
+const functionName = (name: string): string => `lumo_fn_${cIdentifier(name)}`;
+const localName = (name: string): string => `v_${cIdentifier(name)}`;
+
+// A function's C form: its evidence, the type parameters its closures do not bind, its parameters and its result.
+const functionShape = (program: Readonly<CProgram>, item: Readonly<LipirFunction>): CSignature => ({
+  evidence: program.types.lower(item.evidence.type),
+  types: item.typeParameters.slice(program.bound.get(item.name) ?? 0),
+  parameters: item.parameters.map(({ type }) => program.types.lower(type)),
+  result: program.types.lower(item.result),
+  aborts: item.aborts,
+});
+
+const prototype = (program: Readonly<CProgram>, item: Readonly<LipirFunction>): string => {
+  const shape = functionShape(program, item);
+  return `static ${resultC(shape)} ${functionName(item.name)}(${prototypeParameters(shape).join(", ")})`;
+};
+
+export { caseTag, cellCall, define, evidenceField, functionName, functionShape, hasCap, localName, operation, prepare, prototype, someBlock, staticClosure };
+export type { CProgram, OperationInfo };

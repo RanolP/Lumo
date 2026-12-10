@@ -1,60 +1,50 @@
-import type { CProgram, CapabilityInfo, FunctionInfo } from "#src/target/c-block.ts";
-import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { defaultPointerWidth, tagDiscriminant } from "#src/types/integers.ts";
-import { mainBody, runtimeCapabilities } from "#src/target/c-runtime.ts";
-import { resultC, signatureArguments } from "#src/target/c-signature.ts";
-import { shapeOf, writer } from "#src/target/c-block.ts";
+import { functionName, functionShape, prepare, prototype } from "#src/target/c-program.ts";
+import type { CProgram } from "#src/target/c-program.ts";
+import { CallEmitter } from "#src/target/c-call.ts";
+import { FunctionEmitter } from "#src/target/c-function.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
-import type { Type } from "#src/syntax.ts";
-import { compileGlobal } from "#src/target/c-function.ts";
-import { createTypes } from "#src/target/c-types.ts";
-import { declareCapabilities } from "#src/target/c-handler.ts";
-import { emitTerm } from "#src/target/c-term.ts";
+import type { TypedProgram } from "#src/typing/typed.ts";
+import { cIdentifier } from "#src/target/c-types.ts";
+import { defaultPointerWidth } from "#src/types/integers.ts";
+import { mainArguments } from "#src/target/c-runtime.ts";
+import { toLipir } from "#src/lipir/lipir.ts";
 
-const functionType = (declaration: TypedFunctionDeclaration): Type => {
-  const body: Type = { kind: "function", aborts: declaration.aborts, parameters: declaration.parameters.map((parameter) => parameter.type), effects: declaration.effects, result: declaration.result, loc: declaration.loc };
-  return declaration.typeParameters.length === 0 ? body : { kind: "forall", parameters: declaration.typeParameters, body, loc: declaration.loc };
+// LIPIR as C (lipir.typ 백엔드 C): one C function per LIPIR function, caps as structs of function values, and main
+// Handed the runtime's caps.
+
+// A cap cell's last release releases the function values in its slots.
+const capDisposers = (program: Readonly<CProgram>): readonly string[] => program.lipir.caps.map(({ name }) => {
+  const type = program.types.cap(name);
+  const id = cIdentifier(name);
+  return `static void lumo_dispose_cap_${id}(LumoHeader *header) { struct lumo_cap_${id} *self = (void *)header; ${type.fields.map((field) => `lumo_release(self->${field.name});`).join(" ")} }`;
+});
+
+const mainBody = (program: Readonly<CProgram>): string => {
+  const code = program.lipir.exports.get("main");
+  const main = code === undefined ? undefined : program.functions.get(code);
+  if (main === undefined) {return String.raw`  fprintf(stderr, "program does not declare fn main\n");
+  return 1;`;}
+  const shape = functionShape(program, main);
+  const args = mainArguments(program, main, shape);
+  const { result } = shape;
+  const drop = result.kind === "plain" ? "" : `\n  (${result.witness})->drop(${result.witness}, &result);`;
+  return `  ${result.native} result = ${functionName(main.name)}(${["NULL", ...args].join(", ")});
+  if (lumo_abort.flag) return 1;${drop}
+  return lumo_runtime_finish();`;
 };
-const identifiers = (): { readonly fresh: CProgram["fresh"]; readonly tag: CProgram["types"]["tag"] } => {
-  const tags = new Map<string, number>();
-  const counter = { value: 0 };
-  return {
-    fresh: (prefix): string => {const name = `lumo_${prefix}_${counter.value}`; counter.value += 1; return name;},
-    // A tag with a discriminant is that integer; LTIR keeps such tags out of unions with any other tag.
-    tag: (name): number => {
-      const discriminant = tagDiscriminant(name);
-      if (discriminant !== undefined) {return Number(discriminant);}
-      const found = tags.get(name); if (found !== undefined) {return found;} const value = tags.size; tags.set(name, value); return value;
-    },
-  };
-};
-const prepareFunctions = (declarations: TypedProgram["declarations"], fresh: CProgram["fresh"], types: CProgram["types"]): Readonly<ReadonlyMap<string, FunctionInfo>> =>
-  new Map(declarations.flatMap((declaration): readonly (readonly [string, FunctionInfo])[] => declaration.kind === "functionDeclaration" ? [[declaration.name, { name: fresh("fn"), declaration, type: types.lower(functionType(declaration)) }]] : []))
-;
-const prepareProgram = ({ declarations }: TypedProgram, pointerWidth: PointerWidth): Readonly<CProgram> => {
-  const aliases = new Map(declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
-  const caps = new Map(declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? [[declaration.name, declaration] as const] : []));
-  const { fresh, tag } = identifiers();
-  const types = createTypes({ aliases, capabilities: caps, pointerWidth }, fresh, tag);
-  const capabilities = new Map<string, CapabilityInfo>();
-  const definitions: string[] = [];
-  for (const [name, declaration] of caps) {
-    const operations = new Map(declaration.entries.toSorted((left, right) => left.tag.localeCompare(right.tag)).map((entry, index) => [entry.tag, { type: types.lower(declaration.parameters.length === 0 ? entry.type : { kind: "forall", parameters: declaration.parameters, body: entry.type, loc: entry.loc }), slot: `slot_${index}`, capture: `capture_${index}` }]));
-    capabilities.set(name, { declaration, operations });
-  }
-  return { capabilities, functions: prepareFunctions(declarations, fresh, types), fresh, types, definitions, define: (...lines): void => {definitions.push(...lines);}, emitTerm };
-};
-const prototype = (info: FunctionInfo): string => {
-  const shape = shapeOf(info.type);
-  return `static ${resultC(shape)} ${info.name}(${signatureArguments(shape, info.type.native ?? "void *").join(", ")});`;
-};
-// The target fixes the width of usize and isize; LTIR leaves it open.
+
+/**
+ * The program as C.
+ * @param {TypedProgram} checked The checked LTIR program.
+ * @param {{ pointerWidth?: PointerWidth }} options The width the target fixes for usize and isize.
+ * @returns {string} The C translation unit.
+ */
 export const emitC = (checked: TypedProgram, options: { readonly pointerWidth?: PointerWidth } = {}): string => {
-  const program = prepareProgram(checked, options.pointerWidth ?? defaultPointerWidth);
-  declareCapabilities(program);
-  for (const info of program.functions.values()) {compileGlobal(info, program);}
-  const values = runtimeCapabilities(program);
-  const main = writer();
-  mainBody(program.functions.get("main"), values, main);
-  return ["/* Generated by lumo-bootstrap. */", '#include "lumo.h"', "#include <assert.h>", "#include <stdio.h>", "#include <string.h>", ...[...program.capabilities.keys()].map((name) => `struct lumo_cap_${name};`), ...program.types.declarations, ...[...program.functions.values()].map((info) => prototype(info)), ...program.definitions, `int main(void) {\n${main.lines.join("\n")}\n}`, ""].join("\n");
+  const lipir = toLipir(checked);
+  const [program, definitions, closures] = prepare(lipir, checked, options.pointerWidth ?? defaultPointerWidth);
+  const prototypes = lipir.functions.map((item) => `${prototype(program, item)};`);
+  const bodies = lipir.functions.map((item) => new FunctionEmitter(program, item, (owner) => new CallEmitter(owner)).emit());
+  const main = mainBody(program);
+  const disposers = capDisposers(program);
+  return ["/* Generated by lumo-bootstrap. */", '#include "lumo.h"', "#include <assert.h>", "#include <stdio.h>", "#include <string.h>", ...program.types.declarations, ...disposers, ...prototypes, ...definitions, ...bodies, ...closures, `int main(void) {\n${main}\n}`, ""].join("\n");
 };

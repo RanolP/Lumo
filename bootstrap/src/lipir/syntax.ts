@@ -43,13 +43,15 @@ export type Expr =
   // An integer literal of an LTIR integer type; the target fixes its representation.
   | { readonly kind: "int"; readonly value: string; readonly type: string }
   | { readonly kind: "record"; readonly items: readonly Expr[] }
-  // A record whose fields are named: an operation bundle, or the evidence a call hands its callee.
-  | { readonly kind: "keyed"; readonly entries: readonly { readonly key: string; readonly value: Expr }[] }
+  // A record whose fields are named: an operation bundle, or the evidence a call hands its callee. A `local` one that
+  // Stands for a cap is a frame cell (lipir.typ 프레임 셀).
+  | { readonly kind: "keyed"; readonly entries: readonly { readonly key: string; readonly value: Expr }[]; readonly local?: boolean }
   | { readonly kind: "field"; readonly record: Expr; readonly index: number }
   | { readonly kind: "slot"; readonly record: Expr; readonly key: string }
   // A heap cell of type `type`, built from the Alloc `alloc`, or the runtime's when it names none, in the token `reuse`
-  // Holds when it holds memory; a field written `_` is a hole that `fill` writes once.
-  | { readonly kind: "new"; readonly type: Type; readonly value: Expr; readonly reuse?: Expr; readonly alloc?: Expr }
+  // Holds when it holds memory; a field written `_` is a hole that `fill` writes once. A `local` cell is a frame cell
+  // (lipir.typ 프레임 셀): the frame holds it, and its last drop gives up only what it holds.
+  | { readonly kind: "new"; readonly type: Type; readonly value: Expr; readonly reuse?: Expr; readonly alloc?: Expr; readonly local?: boolean }
   | { readonly kind: "empty" }
   // What a cell holds; `load` reads a cell the function keeps, and `unroll` gives the cell up for what it holds.
   | { readonly kind: "load"; readonly cell: Expr }
@@ -58,8 +60,8 @@ export type Expr =
   | { readonly kind: "hole"; readonly cell: Expr; readonly index: number; readonly type: Type }
   // A function value: a top-level function at type arguments and the environment it closes over. A function with no
   // Environment takes no environment parameter; one with type parameters and no type arguments stays polymorphic. Its
-  // Environment is a cell built from the Alloc `alloc`, or the runtime's.
-  | { readonly kind: "closure"; readonly code: string; readonly typeArguments?: readonly Type[]; readonly environment?: readonly Expr[]; readonly alloc?: Expr }
+  // Environment is a cell built from the Alloc `alloc`, or the runtime's, or a frame cell when it is `local`.
+  | { readonly kind: "closure"; readonly code: string; readonly typeArguments?: readonly Type[]; readonly environment?: readonly Expr[]; readonly alloc?: Expr; readonly local?: boolean }
   // A call that aborts drops the variables `owed` names on its way out of the innermost catch or the function.
   | { readonly kind: "call"; readonly callee: string; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean; readonly owed?: readonly string[] }
   | { readonly kind: "callRef"; readonly callee: Expr; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean; readonly owed?: readonly string[] };

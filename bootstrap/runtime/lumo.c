@@ -87,6 +87,7 @@ PLAIN_WITNESS(u8, uint8_t); PLAIN_WITNESS(u16, uint16_t); PLAIN_WITNESS(u32, uin
 PLAIN_WITNESS(usize, size_t); PLAIN_WITNESS(isize, ptrdiff_t); PLAIN_WITNESS(unit, LumoUnit);
 const LumoWitness lumo_w_tag = {sizeof(int), _Alignof(int), lumo_plain_dup, lumo_plain_drop, 0, NULL, false, true};
 const LumoWitness lumo_w_pointer = {sizeof(void *), _Alignof(void *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
+const LumoWitness lumo_w_address = {sizeof(void *), _Alignof(void *), lumo_plain_dup, lumo_plain_drop, 0, NULL, false};
 const LumoWitness lumo_w_block = {sizeof(LumoBlock), _Alignof(LumoBlock), lumo_plain_dup, lumo_plain_drop, 0, NULL, false};
 const LumoWitness lumo_w_string = {sizeof(LumoString *), _Alignof(LumoString *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
 const LumoWitness lumo_w_region = {sizeof(LumoRegion *), _Alignof(LumoRegion *), lumo_pointer_dup, lumo_pointer_drop, 0, NULL, false};
@@ -145,13 +146,22 @@ static LumoHeader *reusable(LumoHeader *token, const LumoAllocator *allocator) {
   if (held.free != NULL) { held.free(held.context, (LumoBlock){token, token->length}, LUMO_CELL_ALIGN); }
   return NULL;
 }
-static LumoEnv *environment(const LumoAllocator *allocator, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary, LumoHeader *reuse) {
+/* Where an environment is built: a Block from `allocator`, the reuse token `reuse`, or the frame's `memory` of `length`
+   bytes, a frame cell whose last release disposes it and frees nothing. */
+typedef struct { const LumoAllocator *allocator; LumoHeader *reuse; void *memory; size_t length; } LumoPlace;
+static LumoEnv *environment(LumoPlace place, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {
   size_t size = lumo_align(prefix + count * sizeof(LumoField) + type_count * sizeof(LumoWitness *), _Alignof(max_align_t));
   for (size_t i = 0; i < count; i++) { size += witness_size(witnesses[i]) + lumo_align(witnesses[i]->size, _Alignof(max_align_t)); }
   for (size_t i = 0; i < type_count; i++) { size += witness_size(types[i]); }
   LumoEnv *env;
-  LumoHeader *token = reusable(reuse, allocator);
-  if (token == NULL) { env = lumo_allocate_from(allocator, size, dispose_environment); }
+  LumoHeader *token = reusable(place.reuse, place.allocator);
+  if (place.memory != NULL) {
+    assert(place.length >= size);
+    env = place.memory;
+    memset(env, 0, size);
+    env->header = (LumoHeader){LUMO_REFERENCE_ONE, dispose_environment, {NULL, NULL}, size};
+  }
+  else if (token == NULL) { env = lumo_allocate_from(place.allocator, size, dispose_environment); }
   else {
     /* A reuse token keeps its header, with its count of one, its Owner and its Block's length. */
     assert(token->length >= size);
@@ -172,7 +182,10 @@ static LumoEnv *environment(const LumoAllocator *allocator, size_t prefix, size_
   return env;
 }
 LumoEnv *lumo_environment(const LumoAllocator *allocator, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {
-  return environment(allocator, prefix, count, witnesses, values, type_count, types, boundary, NULL);
+  return environment((LumoPlace){allocator, NULL, NULL, 0}, prefix, count, witnesses, values, type_count, types, boundary);
+}
+LumoEnv *lumo_environment_in(void *memory, size_t length, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types) {
+  return environment((LumoPlace){NULL, NULL, memory, length}, prefix, count, witnesses, values, type_count, types, NULL);
 }
 void *lumo_capture(const LumoEnv *env, size_t index) { assert(index < env->count); return (char *)env + env->fields[index].offset; }
 
@@ -189,7 +202,12 @@ LumoMu *lumo_roll(const LumoAllocator *allocator, const LumoWitness *w, const vo
   const LumoWitness *witnesses[] = {w}; const void *values[] = {value};
   LumoHeader *token = reuse == NULL ? NULL : *reuse;
   if (reuse != NULL) { *reuse = NULL; }
-  return (LumoMu *)environment(allocator, sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL, token);
+  return (LumoMu *)environment((LumoPlace){allocator, token, NULL, 0}, sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL);
+}
+LumoMu *lumo_roll_in(void *memory, size_t length, const LumoWitness *w, const void *value) {
+  if (nullary(w, value)) { return lumo_roll(NULL, w, value, NULL); }
+  const LumoWitness *witnesses[] = {w}; const void *values[] = {value};
+  return (LumoMu *)environment((LumoPlace){NULL, NULL, memory, length}, sizeof(LumoMu), 1, witnesses, values, 0, NULL, NULL);
 }
 LumoHeader *lumo_unroll_reuse(const LumoWitness *w, void *value, LumoMu *cell) {
   if (((uintptr_t)cell & 1) != 0 || (cell->env.header.references >> LUMO_FLAG_BITS) != 1) {
@@ -200,6 +218,13 @@ LumoHeader *lumo_unroll_reuse(const LumoWitness *w, void *value, LumoMu *cell) {
   cell->env.header.dispose = NULL;
   return &cell->env.header;
 }
+LumoHeader *lumo_drop_reuse(const LumoWitness *w, LumoMu *cell) {
+  if (((uintptr_t)cell & 1) != 0 || !counted(cell) || (cell->env.header.references >> LUMO_FLAG_BITS) != 1) { lumo_release(cell); return NULL; }
+  w->drop(w, lumo_capture(&cell->env, 0));
+  cell->env.header.dispose = NULL;
+  return &cell->env.header;
+}
+LumoHeader **lumo_reuse_none(LumoHeader **token) { lumo_release(*token); *token = NULL; return NULL; }
 void lumo_unroll(const LumoWitness *w, void *value, LumoMu *cell) {
   if (((uintptr_t)cell & 1) != 0) { memset(value, 0, w->size); int tag = (int)((uintptr_t)cell >> 1); memcpy(value, &tag, sizeof tag); return; }
   w->dup(w, value, lumo_capture(&cell->env, 0)); lumo_release(cell);
