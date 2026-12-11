@@ -120,7 +120,9 @@ void lumo_pointer_dup(const LumoWitness *, void *, const void *);
 void lumo_pointer_drop(const LumoWitness *, void *);
 void lumo_aggregate_dup(const LumoWitness *, void *, const void *);
 void lumo_aggregate_drop(const LumoWitness *, void *);
-LumoWitness lumo_compound(size_t count, LumoField *fields, bool sum);
+/* The witness of a composed type (ltir.typ witness 전달): the interned one of its shape, which lives as long as the program.
+   `site` is the composing place's memory of the last one, which it returns when the fields' witnesses are the same. */
+const LumoWitness *lumo_intern(const LumoWitness **site, size_t count, const LumoField *fields, bool sum);
 LumoEnv *lumo_environment(const LumoAllocator *allocator, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary);
 void *lumo_capture(const LumoEnv *env, size_t index);
 /* The same in a frame cell (lipir.typ 프레임 셀): `memory`, at least `length` bytes the frame holds, whose last release

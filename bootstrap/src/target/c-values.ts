@@ -30,16 +30,21 @@ const cBytes = (text: string): string => [...Buffer.from(text, "utf8")].map((byt
   return /[ -~]/u.test(character) && !String.raw`"\?`.includes(character) ? character : `\\${byte.toString(octal).padStart(octalDigits, "0")}`;
 }).join("");
 
-// The witness of a type: a static table, a type parameter's, or one the body composes at run time.
+// The witness of a type: a static table, a type parameter's, or one the body composes at run time, which the runtime
+// Interns, so that cells hold it without copying (ltir.typ witness 전달). Each composing place keeps the last one.
 const witness = (body: Readonly<Body>, type: Type): string => {
   const ctype = body.types.lower(type);
   if (ctype.witness !== undefined) {return ctype.witness;}
   const source = expand(body.types.declared, type);
   if (source.kind === "var") {return body.witnesses.get(source.name) ?? `(internal error: no witness for ${source.name})`;}
   const children = ctype.fields.map((field) => `{${witness(body, field.type.source)}, 0, ${field.tag === undefined ? 0 : body.types.tag(field.tag)}}`);
-  const [fields, name] = [body.types.fresh("fields"), body.types.fresh("witness")];
-  body.line(`LumoField ${fields}[] = {${children.join(", ")}};`, `LumoWitness ${name} = lumo_compound(${children.length}, ${fields}, ${ctype.kind === "sum"});`);
-  return `(&${name})`;
+  const [fields, site, name] = [body.types.fresh("fields"), body.types.fresh("site"), body.types.fresh("witness")];
+  body.line(
+    `const LumoField ${fields}[] = {${children.join(", ")}};`,
+    `static const LumoWitness *${site};`,
+    `const LumoWitness *${name} = lumo_intern(&${site}, ${children.length}, ${fields}, ${ctype.kind === "sum"});`,
+  );
+  return name;
 };
 
 // A fresh zeroed variable of a type.

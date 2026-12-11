@@ -109,30 +109,64 @@ void lumo_aggregate_drop(const LumoWitness *w, void *value) {
     if (active(w, field, value)) { field->witness->drop(field->witness, (char *)value + field->offset); }
   }
 }
-LumoWitness lumo_compound(size_t count, LumoField *fields, bool sum) {
+/* Composed witnesses, one per shape (ltir.typ witness 전달): a sum flag and each field's witness and tag. A shape's
+   fields hold witnesses that are themselves static or interned, so comparing their addresses compares the shapes. The
+   table only grows and its witnesses are never freed, so they come from malloc and LUMO_CHECK does not count them. */
+typedef struct { LumoWitness witness; LumoField fields[]; } LumoInterned;
+static LumoInterned **interned;
+static size_t interned_count, interned_capacity;
+static bool same_shape(const LumoWitness *w, size_t count, const LumoField *fields, bool sum) {
+  if (w->count != count || w->sum != sum) { return false; }
+  for (size_t i = 0; i < count; i++) { if (w->fields[i].witness != fields[i].witness || w->fields[i].tag != fields[i].tag) { return false; } }
+  return true;
+}
+static size_t shape_hash(size_t count, const LumoField *fields, bool sum) {
+  uint64_t hash = 1469598103934665603u ^ (uint64_t)sum;
+  for (size_t i = 0; i < count; i++) { hash = (hash ^ (uint64_t)(uintptr_t)fields[i].witness ^ ((uint64_t)(unsigned)fields[i].tag << 48)) * 1099511628211u; }
+  return (size_t)(hash ^ (hash >> 29));
+}
+static void *interned_memory(size_t size) {
+  void *memory = calloc(1, size);
+  if (memory == NULL) { lumo_trap_reason = "out of memory"; lumo_trap(); }
+  return memory;
+}
+static void intern_grow(void) {
+  size_t capacity = interned_capacity == 0 ? 64 : 2 * interned_capacity;
+  LumoInterned **table = interned_memory(capacity * sizeof *table);
+  for (size_t i = 0; i < interned_capacity; i++) {
+    LumoInterned *entry = interned[i];
+    if (entry == NULL) { continue; }
+    size_t at = shape_hash(entry->witness.count, entry->fields, entry->witness.sum) & (capacity - 1);
+    while (table[at] != NULL) { at = (at + 1) & (capacity - 1); }
+    table[at] = entry;
+  }
+  free(interned);
+  interned = table; interned_capacity = capacity;
+}
+/* A new witness of the shape, its fields laid out in order, or all at offset 0 in a sum. */
+static LumoInterned *intern_new(size_t count, const LumoField *fields, bool sum) {
+  LumoInterned *entry = interned_memory(sizeof *entry + count * sizeof(LumoField));
   size_t size = 0, alignment = 1;
   for (size_t i = 0; i < count; i++) {
     const LumoWitness *w = fields[i].witness;
+    entry->fields[i] = fields[i];
     if (alignment < w->alignment) { alignment = w->alignment; }
-    fields[i].offset = sum ? 0 : lumo_align(size, w->alignment);
-    size = sum ? (size < w->size ? w->size : size) : fields[i].offset + w->size;
+    entry->fields[i].offset = sum ? 0 : lumo_align(size, w->alignment);
+    size = sum ? (size < w->size ? w->size : size) : entry->fields[i].offset + w->size;
   }
-  return (LumoWitness){lumo_align(size == 0 ? 1 : size, alignment), alignment, lumo_aggregate_dup, lumo_aggregate_drop, count, fields, sum};
+  entry->witness = (LumoWitness){lumo_align(size == 0 ? 1 : size, alignment), alignment, lumo_aggregate_dup, lumo_aggregate_drop, count, entry->fields, sum};
+  return entry;
+}
+const LumoWitness *lumo_intern(const LumoWitness **site, size_t count, const LumoField *fields, bool sum) {
+  if (*site != NULL && same_shape(*site, count, fields, sum)) { return *site; }
+  if (2 * (interned_count + 1) > interned_capacity) { intern_grow(); }
+  size_t at = shape_hash(count, fields, sum) & (interned_capacity - 1);
+  while (interned[at] != NULL && !same_shape(&interned[at]->witness, count, fields, sum)) { at = (at + 1) & (interned_capacity - 1); }
+  if (interned[at] == NULL) { interned[at] = intern_new(count, fields, sum); interned_count++; }
+  *site = &interned[at]->witness;
+  return *site;
 }
 
-static size_t witness_size(const LumoWitness *w) {
-  size_t size = sizeof *w + w->count * sizeof(LumoField);
-  for (size_t i = 0; i < w->count; i++) { size += witness_size(w->fields[i].witness); }
-  return lumo_align(size, _Alignof(max_align_t));
-}
-static const LumoWitness *copy_witness(const LumoWitness *w, char **cursor) {
-  LumoWitness *copy = (void *)*cursor; *cursor += sizeof *copy; *copy = *w;
-  LumoField *fields = (void *)*cursor; *cursor += w->count * sizeof *fields;
-  copy->fields = fields;
-  for (size_t i = 0; i < w->count; i++) { fields[i] = w->fields[i]; fields[i].witness = copy_witness(w->fields[i].witness, cursor); }
-  *cursor = (char *)lumo_align((uintptr_t)*cursor, _Alignof(max_align_t));
-  return copy;
-}
 static void dispose_environment(LumoHeader *header) {
   LumoEnv *env = (void *)header;
   for (size_t i = 0; i < env->count; i++) { const LumoField *f = env->fields + i; f->witness->drop(f->witness, (char *)env + f->offset); }
@@ -151,8 +185,7 @@ static LumoHeader *reusable(LumoHeader *token, const LumoAllocator *allocator) {
 typedef struct { const LumoAllocator *allocator; LumoHeader *reuse; void *memory; size_t length; } LumoPlace;
 static LumoEnv *environment(LumoPlace place, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {
   size_t size = lumo_align(prefix + count * sizeof(LumoField) + type_count * sizeof(LumoWitness *), _Alignof(max_align_t));
-  for (size_t i = 0; i < count; i++) { size += witness_size(witnesses[i]) + lumo_align(witnesses[i]->size, _Alignof(max_align_t)); }
-  for (size_t i = 0; i < type_count; i++) { size += witness_size(types[i]); }
+  for (size_t i = 0; i < count; i++) { size += lumo_align(witnesses[i]->size, _Alignof(max_align_t)); }
   LumoEnv *env;
   LumoHeader *token = reusable(place.reuse, place.allocator);
   if (place.memory != NULL) {
@@ -170,15 +203,15 @@ static LumoEnv *environment(LumoPlace place, size_t prefix, size_t count, const 
     env->header.dispose = dispose_environment;
   }
   LumoField *fields = (void *)((char *)env + prefix);
-  const LumoWitness **copied_types = (void *)(fields + count);
-  char *cursor = (char *)env + lumo_align(prefix + count * sizeof *fields + type_count * sizeof *copied_types, _Alignof(max_align_t));
-  env->boundary = boundary; env->count = count; env->fields = fields; env->type_count = type_count; env->types = copied_types;
+  const LumoWitness **held_types = (void *)(fields + count);
+  char *cursor = (char *)env + lumo_align(prefix + count * sizeof *fields + type_count * sizeof *held_types, _Alignof(max_align_t));
+  env->boundary = boundary; env->count = count; env->fields = fields; env->type_count = type_count; env->types = held_types;
   for (size_t i = 0; i < count; i++) {
-    fields[i].witness = copy_witness(witnesses[i], &cursor);
+    fields[i].witness = witnesses[i];
     fields[i].offset = (size_t)(cursor - (char *)env);
     memcpy(cursor, values[i], witnesses[i]->size); cursor += lumo_align(witnesses[i]->size, _Alignof(max_align_t));
   }
-  for (size_t i = 0; i < type_count; i++) { copied_types[i] = copy_witness(types[i], &cursor); }
+  for (size_t i = 0; i < type_count; i++) { held_types[i] = types[i]; }
   return env;
 }
 LumoEnv *lumo_environment(const LumoAllocator *allocator, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types, const void *boundary) {

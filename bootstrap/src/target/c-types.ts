@@ -74,21 +74,12 @@ const discriminant = (item: Type): string | undefined => {
   return first?.kind === "tag" ? first.value : undefined;
 };
 
-// Mirror lumo.c's environment() and witness_size() with C constants: a cell's Block length for a payload of a type.
-const witnessStorage = (type: CType): string | undefined => {
-  if (type.native === undefined) {return undefined;}
-  const fields = type.kind === "record" || type.kind === "sum" ? type.fields : [];
-  const children = fields.map((member) => witnessStorage(member.type));
-  return children.includes(undefined) ? undefined : `LUMO_ALIGN_CONSTANT(sizeof(LumoWitness) + ${fields.length} * sizeof(LumoField)${children.map((child) => ` + ${child}`).join("")})`;
-};
-// The length of an environment cell whose C struct is `prefix` and that holds values of `captures`, when every one of
-// Them has a C type.
+// Mirror lumo.c's environment() with C constants: an environment cell's Block length, when every value it holds has a C
+// Type. The cell holds each value's witness as a pointer in its field, so the witnesses add nothing more.
 const environmentLayout = (prefix: string, captures: readonly CType[]): string | undefined => {
-  const parts = captures.map((type) => {
-    const copied = witnessStorage(type);
-    return copied === undefined ? undefined : ` + ${copied} + LUMO_ALIGN_CONSTANT(sizeof(${type.native}))`;
-  });
-  return parts.includes(undefined) ? undefined : `(LUMO_ALIGN_CONSTANT(${prefix} + ${captures.length} * sizeof(LumoField))${parts.join("")})`;
+  if (captures.some((type) => type.native === undefined)) {return undefined;}
+  const parts = captures.map((type) => ` + LUMO_ALIGN_CONSTANT(sizeof(${type.native}))`);
+  return `(LUMO_ALIGN_CONSTANT(${prefix} + ${captures.length} * sizeof(LumoField))${parts.join("")})`;
 };
 const cellLayout = (payload: CType): string | undefined => environmentLayout("sizeof(LumoEnv)", [payload]);
 
