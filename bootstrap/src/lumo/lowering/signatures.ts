@@ -17,6 +17,9 @@ const arithmeticCapabilities = ["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"
 // IntCast[S, T] for each pair of distinct integer types.
 const castInstances = (loc: Loc): readonly EffectReference[] => integerCasts.map((pair) => ({ kind: "capability", loc, capability: "IntCast", args: pair.map((name): Type => ({ kind: "name", loc, name, args: [] })) }));
 
+// A mu binder: l, then l1, l2 and so on. LTIR identifiers are letters, digits and `_`.
+const binderName = (index: number): string => index === 0 ? "l" : `l${index}`;
+
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 // An enum's LTIR type name, and its tags, which name the module that declares it.
 export const enumName = (definition: EnumDefinition): string => definition.global ?? definition.name;
@@ -71,8 +74,8 @@ export const lowerEnum = (definition: EnumDefinition, moduleName: string, option
     const name = path.get(type.definition);
     if (name !== undefined) { return { kind: "name", loc: type.definition.loc, name, args: [] }; }
     const used = new Set([...reserved, ...path.values(), ...type.definition.typeParameters.map((parameter) => parameter.name), ...[...path.keys()].map((item) => item.name)]);
-    const fresh = (candidate: string): string => used.has(candidate) ? fresh(`${candidate}$`) : candidate;
-    const binder = fresh("l");
+    const fresh = (index: number): string => used.has(binderName(index)) ? fresh(index + 1) : binderName(index);
+    const binder = fresh(0);
     const nested = new Map([...path, [type.definition, binder]]);
     const body = enumBody(type, (field, loc) => field.definition.name >= definition.name && reaches(field.definition, definition) ? expand(field, nested) : lowerType(field, loc));
     return reaches(type.definition, type.definition) ? { kind: "mu", loc: type.definition.loc, name: binder, body } : body;

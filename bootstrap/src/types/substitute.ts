@@ -72,8 +72,9 @@ const substitutionFreeVariables = (substitutions: Substitutions): Readonly<Reado
 const freshTypeName = (base: string, body: Type, substitutions: Substitutions): string => {
   const used = new Set([...substitutions.keys(), ...freeTypeVariables(body, noNames), ...substitutionFreeVariables(substitutions)]);
   let index = 0;
-  while (used.has(`${base}$${index}`)) {index += 1;}
-  return `${base}$${index}`;
+  // LTIR identifiers are letters, digits and `_`, so the fresh name ends in `_` and a number.
+  while (used.has(`${base}_${index}`)) {index += 1;}
+  return `${base}_${index}`;
 };
 
 const renameTypeVariable = (type: Type, renaming: Renaming): Type => {

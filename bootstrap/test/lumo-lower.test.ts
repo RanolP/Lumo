@@ -130,7 +130,7 @@ await test("Lumo lowering: boxed callbacks pass unchanged to computation paramet
 });
 
 await test("Lumo lowering: mutual enums nest mu and accept separately constructed fields", () => {
-  assert.equal(print(lower("enum A { .end, .a(B) } enum B { .b(A) } fn wrap(b: B): A = A.a(b) fn back(a: A): B = B.b(a)")), `${allocDeclarations}type A = mu l. \`m#A.end\` | (\`m#A.a\`, mu l$. (\`m#B.b\`, l))\n\ntype B = mu l. (\`m#B.b\`, A)\n\nfn wrap[c: capture] {Alloc} (b: B at {c}): return A at {c, Alloc} :=\n  return { { roll { (\`m#A.a\`, b) } } : A at {c, Alloc} }\n\nfn back[c: capture] {Alloc} (a: A at {c}): return B at {c, Alloc} :=\n  return { { roll { (\`m#B.b\`, a) } } : B at {c, Alloc} }\n`);
+  assert.equal(print(lower("enum A { .end, .a(B) } enum B { .b(A) } fn wrap(b: B): A = A.a(b) fn back(a: A): B = B.b(a)")), `${allocDeclarations}type A = mu l. \`m#A.end\` | (\`m#A.a\`, mu l1. (\`m#B.b\`, l))\n\ntype B = mu l. (\`m#B.b\`, A)\n\nfn wrap[c: capture] {Alloc} (b: B at {c}): return A at {c, Alloc} :=\n  return { { roll { (\`m#A.a\`, b) } } : A at {c, Alloc} }\n\nfn back[c: capture] {Alloc} (a: A at {c}): return B at {c, Alloc} :=\n  return { { roll { (\`m#B.b\`, a) } } : B at {c, Alloc} }\n`);
 });
 
 await test("Lumo lowering: blocks and matches sequence in value argument slots", () => {
@@ -154,7 +154,7 @@ await test("Lumo lowering: a recursive variable pattern returns the original rol
 });
 
 await test("Lumo lowering: recursive binders avoid parameter and enum names", () => {
-  assert.equal(print(lower("enum l { .unit } enum List[l] { .nil, .cons(l, List[l]) }")), "type l = `m#l.unit`\n\ntype List[l] = mu l$. `m#List.nil` | (`m#List.cons`, l, l$)\n");
+  assert.equal(print(lower("enum l { .unit } enum List[l] { .nil, .cons(l, List[l]) }")), "type l = `m#l.unit`\n\ntype List[l] = mu l1. `m#List.nil` | (`m#List.cons`, l, l1)\n");
 });
 
 await test("Lumo lowering: nested recursive patterns unroll each inspected list", () => {

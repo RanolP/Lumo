@@ -1,0 +1,14 @@
+// A generic tree whose nodes hold children and whose children hold nodes. The two enums lower to one recursive type
+// inside the other, and the printed LTIR names each binder so that it reads back.
+enum Child[N] { .leaf(N), .node(Tree[N]) }
+struct Tree[N] { children: Vec[Child[N]] }
+
+fn total(children: Vec[Child[i64]], i: usize, sum: i64): i64 = match i < children.len() {
+  Bool.false => sum,
+  Bool.true => total(children, i + 1, sum + match children[i] { Child.leaf(n) => n, Child.node(t) => total(t.children, 0, 0) }),
+}
+
+fn main(): i32 = {
+  let inner = Tree { children: Vec[Child[i64]]#{ Child.leaf(2), Child.leaf(3) } };
+  match total(Vec[Child[i64]]#{ Child.leaf(1), Child.node(inner), Child.leaf(4) }, 0, 0) == 10 { Bool.true => 0, Bool.false => 1 }
+}
