@@ -3,7 +3,7 @@
 // block and must be safe to reenter. Owners free with the size and alignment the memory was allocated with, as in Zig
 // and Rust, so allocators keep no size headers.
 #[builtins.implicit]
-cap Owner { fn free(block: Block, align: usize) }
+cap Owner { fn free(block: Block, align: usize); }
 
 // The allocator the platform or the build injects; some platforms have none, and a program that reaches an allocation
 // then fails to build. An allocator is the Owner of what it gives. allocate may give more than the size asked for, which
@@ -11,28 +11,28 @@ cap Owner { fn free(block: Block, align: usize) }
 // allocator returns none when it is out of memory; operations that allocate for the program then perform AllocError.
 #[builtins.implicit]
 cap Alloc: Owner {
-  fn allocate(size: usize, align: usize): Option[Block],
-  fn resize(block: Block, align: usize, size: usize): Bool,
-  fn remap(block: Block, align: usize, size: usize): Option[Block],
+  fn allocate(size: usize, align: usize): Option[Block];
+  fn resize(block: Block, align: usize, size: usize): Bool;
+  fn remap(block: Block, align: usize, size: usize): Option[Block];
 }
 
 // What an allocation for the program does when its allocator has no memory for size bytes. out_of_memory does not
 // return; the runtime's default reports it and traps, and a with may abort instead.
 #[builtins.implicit]
-cap AllocError { fn! out_of_memory(size: usize): ! }
+cap AllocError { fn! out_of_memory(size: usize): !; }
 
 // Traps when out of memory, for code that must not abort, such as the clause of an operation that is not fn!.
-impl trap_on_oom() = AllocError { fn! out_of_memory(size: usize): ! = Trap.trap() }
+impl trap_on_oom() = AllocError { fn! out_of_memory(size: usize): ! = Trap.trap(); }
 
 // The String operations the platform implements. concat reuses its left String's buffer when nothing else holds it.
 // utf8_len counts text's UTF-8 bytes, encode copies them into a new Region laid out by Layout[u8] with all of them
 // Claimed, and decode makes the String the bytes [start, start + len) of a Region hold, which must be valid UTF-8.
 #[builtins.implicit]
 cap Text {
-  fn concat{Alloc, AllocError}(left: Self, right: Self): Self,
-  fn utf8_len(text: Self): usize,
-  fn encode{Alloc, AllocError}(text: Self): Region,
-  fn decode{Alloc, AllocError}(bytes: Region, start: usize, len: usize): Self,
+  fn concat{Alloc, AllocError}(left: Self, right: Self): Self;
+  fn utf8_len(text: Self): usize;
+  fn encode{Alloc, AllocError}(text: Self): Region;
+  fn decode{Alloc, AllocError}(bytes: Region, start: usize, len: usize): Self;
 }
 
 // The scalars of left followed by those of right.
@@ -43,7 +43,7 @@ struct Utf8Error { valid_up_to: usize }
 
 impl String {
   // The UTF-8 bytes of self, copied into a new Bytes.
-  fn into_bytes(self: Self): Bytes = Bytes { region: Text.encode(self), start: 0, len: Text.utf8_len(self) },
+  fn into_bytes(self: Self): Bytes = Bytes { region: Text.encode(self), start: 0, len: Text.utf8_len(self) };
   // The String whose UTF-8 bytes are bytes, copied, or a raise of Utf8Error when they are not valid UTF-8.
   fn from_utf8{Raise[Utf8Error]}(bytes: Bytes): Self = {
     let valid = utf8_valid_up_to(bytes, 0);
@@ -51,7 +51,7 @@ impl String {
       Bool.true => Text.decode(bytes.region, bytes.start, bytes.len),
       Bool.false => Raise.raise(Utf8Error { valid_up_to: valid }),
     }
-  },
+  };
 }
 
 // Where the first byte at or after at that starts no valid UTF-8 sequence is, or the length of bytes.

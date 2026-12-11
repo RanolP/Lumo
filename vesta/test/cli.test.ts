@@ -99,8 +99,8 @@ await test("a cap main requires is implemented by the module vesta.toml names fo
     await executeFile("mkdir", ["-p", path.join(directory, "src", "#util"), path.join(directory, "native")]);
     const manifest = '[package]\nname = "demo"\ntargets = ["js"]\n\n[caps.util.Clock]\njs = "native/clock.mjs"\n';
     await writeFile(path.join(directory, "vesta.toml"), manifest);
-    await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\ncap Out { fn show(x: i32) }\nfn main{Out, util.Clock}() = Out.show(util.Clock.now() + 2)\n");
-    await writeFile(path.join(directory, "src", "#util", "clock.lumo"), "cap Clock { fn now(): i32 }\n");
+    await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\ncap Out { fn show(x: i32); }\nfn main{Out, util.Clock}() = Out.show(util.Clock.now() + 2)\n");
+    await writeFile(path.join(directory, "src", "#util", "clock.lumo"), "cap Clock { fn now(): i32; }\n");
     await writeFile(path.join(directory, "native", "clock.mjs"), "export const now = () => 40;\n");
     await writeFile(path.join(directory, "native", "out.mjs"), "export const show = (x) => { console.log(`shown ${x}`); };\n");
     await assert.rejects(vesta("build"), /main requires cap Out, which has no js implementation; add js = "file\.mjs" under \[caps\.Out\]/u);
@@ -130,7 +130,7 @@ await test("a path dependency's git dependencies resolve once into vesta.lock, s
   const clock = path.join(directory, "deps", "clock");
   try {
     await write("deps/clock/vesta.toml", '[package]\nname = "clock"\n\n[caps.Clock]\njs = "native/clock.mjs"\n');
-    await write("deps/clock/src/clock.lumo", "cap Clock { fn now(): i32 }\nfn read{Clock}(): i32 = Clock.now()\n");
+    await write("deps/clock/src/clock.lumo", "cap Clock { fn now(): i32; }\nfn read{Clock}(): i32 = Clock.now()\n");
     await write("deps/clock/native/clock.mjs", "export const now = () => 30;\n");
     await git(clock, "init", "-q");
     await git(clock, "add", "-A");

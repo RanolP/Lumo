@@ -1,4 +1,4 @@
 // What an impl's clause ends the with that chose it with. Lowering turns `abort v` into raise(v), and the with installs
 // raise's clause, which aborts to that with. Programs never name it. LTIR keeps the name Abort for its builtin cap.
 #[builtins.implicit]
-cap AbortWith[R] { fn! raise(value: R): ! }
+cap AbortWith[R] { fn! raise(value: R): !; }

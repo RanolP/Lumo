@@ -15,11 +15,11 @@ enum Filled { .more, .eof, .failed(ReadError) }
 enum Drained { .wrote(usize), .failed(WriteError) }
 
 // fill appends at least min bytes to into, or reports why it could not.
-cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled }
+cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled; }
 
 // drain writes from the front of buf, then data repeated splat times (Zig's logical memset), and removes what it wrote
 // from buf. flush writes what the stream itself still holds.
 cap Write {
-  fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained,
-  fn flush(mut self: Self): Option[WriteError],
+  fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained;
+  fn flush(mut self: Self): Option[WriteError];
 }

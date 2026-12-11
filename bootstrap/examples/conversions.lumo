@@ -4,7 +4,7 @@
 import core
 
 struct Meters { value: i64 }
-impl Meters: From[i32] { fn from(value: i32): Meters = Meters { value: From.from(value) } }
+impl Meters: From[i32] { fn from(value: i32): Meters = Meters { value: From.from(value) }; }
 
 // Any argument that converts to i64 is accepted, as a Rust bound on Into does.
 fn total[A: Into[i64], B: Into[i64]](a: A, b: B): i64 = a.into() + b.into()

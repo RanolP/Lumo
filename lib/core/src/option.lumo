@@ -3,7 +3,7 @@ enum Option[T] { .none, .some(T) }
 
 // A value is captured as some, and Option.capture() turns any raise into none, dropping the error as Rust's .ok() does:
 // `{ with Raise[ParseIntError] = Option.capture(); i32.parse(s) }` is an Option[i32].
-impl[T] Option[T]: Capturable[T] { fn pure(value: T): Option[T] = Option.some(value) }
+impl[T] Option[T]: Capturable[T] { fn pure(value: T): Option[T] = Option.some(value); }
 impl[T] Option[T] {
-  impl capture[E]() = Raise[E] abort Option[T] { fn! raise(error: E): ! = abort Option.none },
+  impl capture[E]() = Raise[E] abort Option[T] { fn! raise(error: E): ! = abort Option.none; };
 }

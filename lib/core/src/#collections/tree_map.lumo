@@ -11,49 +11,49 @@ enum Tree[K, V] { .leaf, .node(Tree[K, V], K, V, Tree[K, V], usize) }
 struct TreeMap[K, V] { priv root: Tree[K, V], priv len: usize }
 
 impl[K, V] TreeMap[K, V] {
-  fn new(): Self = TreeMap { root: Tree.leaf, len: 0 },
+  fn new(): Self = TreeMap { root: Tree.leaf, len: 0 };
   // How many keys it holds.
-  fn len(self: Self): usize = self.len,
+  fn len(self: Self): usize = self.len;
   // Its keys in order.
-  fn keys(self: Self): Vec[K] = { let out = Vec.new(); tree_keys(self.root, mut out); out },
+  fn keys(self: Self): Vec[K] = { let out = Vec.new(); tree_keys(self.root, mut out); out };
   // Its keys with their values, in the order of the keys.
-  fn entries(self: Self): Vec[(K, V)] = { let out = Vec.new(); tree_entries(self.root, mut out); out },
+  fn entries(self: Self): Vec[(K, V)] = { let out = Vec.new(); tree_entries(self.root, mut out); out };
 }
 
 impl[K: PartialOrd, V] TreeMap[K, V] {
   // The value of key, or none when it holds no key equal to key.
-  fn find(self: Self, key: K): Option[V] = tree_find(self.root, key),
+  fn find(self: Self, key: K): Option[V] = tree_find(self.root, key);
   // The value of key, or a raise of Missing when it holds no key equal to key.
-  fn get{Raise[Missing]}(self: Self, key: K): V = match tree_find(self.root, key) { Option.some(v) => v, Option.none => Raise.raise(Missing) },
-  fn contains(self: Self, key: K): Bool = match tree_find(self.root, key) { Option.some(_) => Bool.true, Option.none => Bool.false },
+  fn get{Raise[Missing]}(self: Self, key: K): V = match tree_find(self.root, key) { Option.some(v) => v, Option.none => Raise.raise(Missing) };
+  fn contains(self: Self, key: K): Bool = match tree_find(self.root, key) { Option.some(_) => Bool.true, Option.none => Bool.false };
   // Sets the value of key, replacing the key and value it held for a key equal to key.
   fn insert(mut self: Self, key: K, value: V) = {
     let TreeMap { root, len } = self;
     let (root, added) = tree_insert(root, key, value);
     self = TreeMap { root: root, len: match added { Bool.true => len + 1, Bool.false => len } };
-  },
+  };
   // Takes out the key equal to key and its value, if it holds one.
   fn remove(mut self: Self, key: K) = {
     let TreeMap { root, len } = self;
     let (root, removed) = tree_remove(root, key);
     self = TreeMap { root: root, len: match removed { Bool.true => len - 1, Bool.false => len } };
-  },
+  };
 }
 
 // A set of keys in order: a TreeMap whose values are ().
 struct TreeSet[K] { priv map: TreeMap[K, ()] }
 
 impl[K] TreeSet[K] {
-  fn new(): Self = TreeSet { map: TreeMap.new() },
-  fn len(self: Self): usize = self.map.len(),
+  fn new(): Self = TreeSet { map: TreeMap.new() };
+  fn len(self: Self): usize = self.map.len();
   // Its keys in order.
-  fn keys(self: Self): Vec[K] = self.map.keys(),
+  fn keys(self: Self): Vec[K] = self.map.keys();
 }
 
 impl[K: PartialOrd] TreeSet[K] {
-  fn contains(self: Self, key: K): Bool = self.map.contains(key),
-  fn insert(mut self: Self, key: K) = { let TreeSet { map } = self; map.insert(key, ()); self = TreeSet { map: map }; },
-  fn remove(mut self: Self, key: K) = { let TreeSet { map } = self; map.remove(key); self = TreeSet { map: map }; },
+  fn contains(self: Self, key: K): Bool = self.map.contains(key);
+  fn insert(mut self: Self, key: K) = { let TreeSet { map } = self; map.insert(key, ()); self = TreeSet { map: map }; };
+  fn remove(mut self: Self, key: K) = { let TreeSet { map } = self; map.remove(key); self = TreeSet { map: map }; };
 }
 
 // The order of a and b, which must be comparable.

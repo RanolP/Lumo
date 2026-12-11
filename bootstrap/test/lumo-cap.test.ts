@@ -10,7 +10,7 @@ import { toLtir } from "#src/compile.ts";
 
 const core = await readCore();
 
-const clock = "cap Clock { fn now(): i32, fn tick(by: i32) }\n";
+const clock = "cap Clock { fn now(): i32; fn tick(by: i32); }\n";
 // The host's clock reads `start` before any tick; main ticks by `step` and adds it, so the expected result differs from both.
 const start = 38;
 const step = 3;

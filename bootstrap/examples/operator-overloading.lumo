@@ -4,15 +4,15 @@ import std.fs
 import std.io
 
 struct Money { cents: i64 }
-impl Money: Add[Money] { type Output = Money; fn add(left: Money, right: Money): Money = Money { cents: left.cents + right.cents } }
+impl Money: Add[Money] { type Output = Money; fn add(left: Money, right: Money): Money = Money { cents: left.cents + right.cents }; }
 // R need not be Self: a Money times an i64.
-impl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = Money { cents: left.cents * right } }
+impl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = Money { cents: left.cents * right }; }
 
 fn sum3[T: Add[T, T]](a: T, b: T, c: T): T = a + b + c
 
 impl wrapping() = u8: Add[u8] {
   type Output = u8;
-  fn add(left: u8, right: u8): u8 = match left < 255 - right { Bool.true => left + right, Bool.false => right - (255 - left) - 1 }
+  fn add(left: u8, right: u8): u8 = match left < 255 - right { Bool.true => left + right, Bool.false => right - (255 - left) - 1 };
 }
 fn wrap(a: u8, b: u8): u8 = { with Add[u8, u8] = wrapping(); a + b }
 

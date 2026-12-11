@@ -109,12 +109,11 @@ ImportTarget =
 ImportPath = path:sep(ident, '.')
 ImportString = path:lit.string ('as' alias:ident)?
 
-// GAP 14: the members of a cap or impl body take a `,` after each fn optionally, so fns with no `,` between them read too.
 CapDecl = 'cap' name:ident type_parameters:TypeParameters? (':' supers:sep(Type, '+'))? '{' members:CapMember* '}'
 CapMember =
   | Operation
   | AssociatedType
-Operation = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signature ','?
+Operation = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signature ';'
 AssociatedType = 'type' name:ident ('=' type:Type)? ';'
 
 // `impl[T] Option[T]: PartialEq { … }`, `impl[T] Option[T] { … }`, `impl none_on_oom[T]() = AllocError abort Option[T] { … }`.
@@ -139,8 +138,9 @@ ImplMember =
   | HeldImpl
   | AssociatedType
   | EffectEntry
-Method = 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr ','?
-HeldImpl = 'impl' name:ident type_parameters:TypeParameters? effects:Effects? rest:NamedImplRest ','?
+Method = 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr ';'
+HeldImpl = 'impl' name:ident type_parameters:TypeParameters? effects:Effects? rest:NamedImplRest ';'
+// GAP 8: a named impl's effects `{Raise[E], Alloc}` read as an ImplBody of these entries.
 EffectEntry = effect:NamedType ','?
 
 // === Types ===

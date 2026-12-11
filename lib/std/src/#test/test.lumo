@@ -7,36 +7,36 @@
 struct Failure { message: String, compared: Option[(String, String)] }
 
 cap Test {
-  fn! fail(failure: Failure): !,
-  fn! skip(reason: String): !,
-  fn check(failure: Failure),
-  fn note(key: String, value: String),
+  fn! fail(failure: Failure): !;
+  fn! skip(reason: String): !;
+  fn check(failure: Failure);
+  fn note(key: String, value: String);
 }
 
 // What the runtime of lumo test hears, in order. compared belongs to the failure just before it.
 cap TestReporter {
-  fn start(name: String),
-  fn failure(message: String),
-  fn compared(expected: String, actual: String),
-  fn note(key: String, value: String),
-  fn skip(reason: String),
-  fn finish(),
+  fn start(name: String);
+  fn failure(message: String);
+  fn compared(expected: String, actual: String);
+  fn note(key: String, value: String);
+  fn skip(reason: String);
+  fn finish();
 }
 
 // A value as assert_eq shows it, until core has a cap that writes values as text.
-cap Shown { fn! shown(self: Self): String }
+cap Shown { fn! shown(self: Self): String; }
 
-impl i8: Shown { fn! shown(self: i8): String = self.to_string() }
-impl i16: Shown { fn! shown(self: i16): String = self.to_string() }
-impl i32: Shown { fn! shown(self: i32): String = self.to_string() }
-impl i64: Shown { fn! shown(self: i64): String = self.to_string() }
-impl isize: Shown { fn! shown(self: isize): String = self.to_string() }
-impl u8: Shown { fn! shown(self: u8): String = self.to_string() }
-impl u16: Shown { fn! shown(self: u16): String = self.to_string() }
-impl u32: Shown { fn! shown(self: u32): String = self.to_string() }
-impl u64: Shown { fn! shown(self: u64): String = self.to_string() }
-impl usize: Shown { fn! shown(self: usize): String = self.to_string() }
-impl String: Shown { fn! shown(self: String): String = self }
+impl i8: Shown { fn! shown(self: i8): String = self.to_string(); }
+impl i16: Shown { fn! shown(self: i16): String = self.to_string(); }
+impl i32: Shown { fn! shown(self: i32): String = self.to_string(); }
+impl i64: Shown { fn! shown(self: i64): String = self.to_string(); }
+impl isize: Shown { fn! shown(self: isize): String = self.to_string(); }
+impl u8: Shown { fn! shown(self: u8): String = self.to_string(); }
+impl u16: Shown { fn! shown(self: u16): String = self.to_string(); }
+impl u32: Shown { fn! shown(self: u32): String = self.to_string(); }
+impl u64: Shown { fn! shown(self: u64): String = self.to_string(); }
+impl usize: Shown { fn! shown(self: usize): String = self.to_string(); }
+impl String: Shown { fn! shown(self: String): String = self; }
 
 // Ends the test as failed with message unless condition holds.
 fn assert{Test}(condition: Bool, message: String) = match condition {
@@ -57,10 +57,10 @@ fn report{TestReporter}(failure: Failure) = {
 
 // The Test of one test run by lumo test, whose with is the test's boundary: fail and skip end it there.
 impl reporting{TestReporter}() = Test abort () {
-  fn! fail(failure: Failure): ! = { report(failure); abort () },
-  fn! skip(reason: String): ! = { TestReporter.skip(reason); abort () },
-  fn check(failure: Failure) = report(failure),
-  fn note(key: String, value: String) = TestReporter.note(key, value),
+  fn! fail(failure: Failure): ! = { report(failure); abort () };
+  fn! skip(reason: String): ! = { TestReporter.skip(reason); abort () };
+  fn check(failure: Failure) = report(failure);
+  fn note(key: String, value: String) = TestReporter.note(key, value);
 }
 
 // What lumo test's main does before and after each test.

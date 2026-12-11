@@ -13,11 +13,11 @@ const run = async (source: string): Promise<unknown> => {
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   return module?.main(() => ({}));
 };
-const partialEq = "cap PartialEq { fn eq(left: Self, right: Self): Bool }\n";
-const ordered = "cap Order[R] { fn before(left: Self, right: R): Bool }\n";
+const partialEq = "cap PartialEq { fn eq(left: Self, right: Self): Bool; }\n";
+const ordered = "cap Order[R] { fn before(left: Self, right: R): Bool; }\n";
 
 await test("a cap that writes Self takes it as its first type parameter; one that does not keeps none", () => {
-  const printed = lower(`${partialEq}cap Clock { fn now(): i32 }\nfn main(): i32 = 1\n`);
+  const printed = lower(`${partialEq}cap Clock { fn now(): i32; }\nfn main(): i32 = 1\n`);
   assert.match(printed, /^cap PartialEq\[Self\] \{ `eq`: fn \(Self, Self\) -> return _L4core4Bool \}$/mu);
   assert.match(printed, /^cap Clock \{ `now`: fn \(\) -> return i32 \}$/mu);
   assert.match(lower(`${ordered}fn main(): i32 = 1\n`), /^cap Order\[Self, R\] \{ `before`: fn \(Self, R\) -> return _L4core4Bool \}$/mu);
@@ -36,15 +36,15 @@ await test("a bound must be met where the function is called", () => {
 });
 
 await test("bounds name caps with Self, on function type parameters only, at the cap's arity", () => {
-  assert.throws(() => lower("cap Clock { fn now(): i32 }\nfn f[T: Clock](a: T): T = a\n"), /cap Clock has no Self, so it cannot be a bound/u);
+  assert.throws(() => lower("cap Clock { fn now(): i32; }\nfn f[T: Clock](a: T): T = a\n"), /cap Clock has no Self, so it cannot be a bound/u);
   assert.throws(() => lower(`${partialEq}enum Box[T: PartialEq] { .full(T) }\n`), /only a function's type parameters take bounds/u);
   assert.throws(() => lower(`${ordered}fn f[T: Order](a: T): T = a\n`), /cap Order takes 2 type argument\(s\), got 1/u);
   assert.throws(() => lower("fn f[T: Bool](a: T): T = a\n"), /the name after `:` in a bound or impl must be a cap/u);
 });
 
 // Core implements PartialOrd for i32; the program adds Ord above it.
-const ord = "cap Ord: PartialOrd { fn cmp(left: Self, right: Self): Ordering }\n";
-const ordI32 = `${ord}impl i32: Ord { fn cmp(left: i32, right: i32): Ordering = match left < right { Bool.true => Ordering.less, Bool.false => match right < left { Bool.true => Ordering.greater, Bool.false => Ordering.equal } } }\n`;
+const ord = "cap Ord: PartialOrd { fn cmp(left: Self, right: Self): Ordering; }\n";
+const ordI32 = `${ord}impl i32: Ord { fn cmp(left: i32, right: i32): Ordering = match left < right { Bool.true => Ordering.less, Bool.false => match right < left { Bool.true => Ordering.greater, Bool.false => Ordering.equal } }; }\n`;
 const below = "fn below[T: Ord](a: T, b: T): Bool = a < b\n";
 
 await test("requiring a cap instance requires its supers, so a T: Ord function performs PartialOrd and its caller fills both", async () => {
@@ -62,13 +62,13 @@ fn near[T: Ord](a: T, b: T): Option[Ordering] = match Ord.cmp(a, b) { Ordering.e
 });
 
 await test("an impl implements only its own cap, so a type without its super's impl fails where the call fills the super", () => {
-  const source = `${ord}enum Light { .off, .on }\nimpl Light: Ord { fn cmp(left: Light, right: Light): Ordering = Ordering.equal }\n${below}fn main(): Bool = below(Light.off, Light.on)\n`;
+  const source = `${ord}enum Light { .off, .on }\nimpl Light: Ord { fn cmp(left: Light, right: Light): Ordering = Ordering.equal; }\n${below}fn main(): Bool = below(Light.off, Light.on)\n`;
   assert.throws(() => lower(source), /5:19: call requires unnamed effect \{PartialOrd\[Light\]\} in enclosing function, and no impl implements it/u);
 });
 
 await test("an impl's bound and a cap without operations bring their supers too", async () => {
   const wrapped = `${ordI32}enum Wrap[T] { .wrap(T) }
-impl[T: Ord] Wrap[T]: PartialOrd { fn partial_cmp(left: Wrap[T], right: Wrap[T]): Option[Ordering] = match (left, right) { (Wrap.wrap(x), Wrap.wrap(y)) => match x < y { Bool.true => Option.some(Ordering.less), Bool.false => Option.some(Ord.cmp(x, y)) } } }
+impl[T: Ord] Wrap[T]: PartialOrd { fn partial_cmp(left: Wrap[T], right: Wrap[T]): Option[Ordering] = match (left, right) { (Wrap.wrap(x), Wrap.wrap(y)) => match x < y { Bool.true => Option.some(Ordering.less), Bool.false => Option.some(Ord.cmp(x, y)) } }; }
 fn main(): Bool = Wrap.wrap(1) < Wrap.wrap(2)
 `;
   assert.equal(await run(wrapped), "core#Bool.true");
@@ -77,8 +77,8 @@ fn main(): Bool = Wrap.wrap(1) < Wrap.wrap(2)
 
 await test("a super is written without Self, never leads back to its cap, and is implicit exactly when its cap is", () => {
   assert.throws(() => lower("cap Ord: PartialOrd[Self] {}\nfn main(): i32 = 1\n"), /cap PartialOrd takes 1 type argument\(s\), got 2/u);
-  assert.throws(() => lower("cap A: B { fn a(x: Self): i32 }\ncap B: A { fn b(x: Self): i32 }\nfn main(): i32 = 1\n"), /1:1: cap A is its own super cap/u);
+  assert.throws(() => lower("cap A: B { fn a(x: Self): i32; }\ncap B: A { fn b(x: Self): i32; }\nfn main(): i32 = 1\n"), /1:1: cap A is its own super cap/u);
   assert.throws(() => lower("cap A: A {}\nfn main(): i32 = 1\n"), /cap A is its own super cap/u);
-  assert.throws(() => toLtir("fn main(): i32 = 1\n", "lumo", { moduleName: "demo", core: `${core}cap Halt: Trap { fn halt(): i32 }\n` }), /cap Halt is not implicit, so its super Trap may not be/u);
-  assert.throws(() => toLtir("fn main(): i32 = 1\n", "lumo", { moduleName: "demo", core: `${core}#[builtins.implicit]\ncap Halt: PartialOrd { fn halt(x: Self): i32 }\n` }), /implicit cap Halt has a super PartialOrd that is not implicit/u);
+  assert.throws(() => toLtir("fn main(): i32 = 1\n", "lumo", { moduleName: "demo", core: `${core}cap Halt: Trap { fn halt(): i32; }\n` }), /cap Halt is not implicit, so its super Trap may not be/u);
+  assert.throws(() => toLtir("fn main(): i32 = 1\n", "lumo", { moduleName: "demo", core: `${core}#[builtins.implicit]\ncap Halt: PartialOrd { fn halt(x: Self): i32; }\n` }), /implicit cap Halt has a super PartialOrd that is not implicit/u);
 });

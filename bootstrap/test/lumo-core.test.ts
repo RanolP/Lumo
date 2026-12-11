@@ -99,12 +99,12 @@ await test("the prelude holds core's caps, so a bound names PartialEq without an
 });
 
 await test("builtins attributes belong to core, each on its own kind of declaration", () => {
-  assert.throws(() => lower("#[builtins.implicit]\ncap Clock { fn now(): i32 }\nfn main(): i32 = 1\n"), /1:1: attribute builtins\.implicit is for the core library/u);
-  assert.throws(misplaced("#[builtins.trap]\ncap Stop { fn stop() }\n"), /unknown attribute builtins\.trap here/u);
-  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.implicit] fn stop() }\n"), /unknown attribute builtins\.implicit here/u);
-  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop(): i32 }\n"), /a trap operation's result is !/u);
-  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop() }\n"), /a trap operation's result is !/u);
-  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.diverge] fn stop(): ! }\n"), /unknown attribute builtins\.diverge here/u);
+  assert.throws(() => lower("#[builtins.implicit]\ncap Clock { fn now(): i32; }\nfn main(): i32 = 1\n"), /1:1: attribute builtins\.implicit is for the core library/u);
+  assert.throws(misplaced("#[builtins.trap]\ncap Stop { fn stop(); }\n"), /unknown attribute builtins\.trap here/u);
+  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.implicit] fn stop(); }\n"), /unknown attribute builtins\.implicit here/u);
+  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop(): i32; }\n"), /a trap operation's result is !/u);
+  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.trap] fn stop(); }\n"), /a trap operation's result is !/u);
+  assert.throws(misplaced("#[builtins.implicit]\ncap Stop { #[builtins.diverge] fn stop(): !; }\n"), /unknown attribute builtins\.diverge here/u);
   assert.throws(() => lower("#[builtins.implicit]\nfn main(): i32 = 1\n"), /unknown attribute builtins\.implicit here/u);
   assert.throws(() => lower("#[test]\nenum E { .a }\nfn main(): i32 = 1\n"), /only a cap, its operations or a fn take attributes/u);
   assert.throws(() => lower("#[test]\nfn t(x: i32) = ()\nfn main(): i32 = 1\n"), /a #\[test\] fn takes no type or value parameters and returns \(\)/u);
@@ -118,7 +118,7 @@ impl Counter: io.Read {
     self.reads = self.reads + 1;
     into.push(7);
     match self.reads < 3 { Bool.true => io.Filled.more, Bool.false => io.Filled.eof }
-  }
+  };
 }
 fn count[R: io.Read](mut r: R, mut b: Bytes): i32 = match r.fill(mut b, 1) { io.Filled.more => 1 + count(mut r, mut b), _ => 0 }
 fn main(): usize = { let c = Counter { reads: 0 }; let b = Bytes.empty(); let n = count(mut c, mut b); match n + c.reads == 5 { Bool.true => b.len(), Bool.false => 0 } }`;

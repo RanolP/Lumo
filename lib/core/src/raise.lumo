@@ -1,13 +1,13 @@
 // Failure is an effect, as Effekt's Exception[E] and Koka's exn: a fn that may fail requires Raise[E] and returns its
 // Value, and raise goes to the nearest with that chose an impl for the instance. Having no value raises Missing.
-cap Raise[E] { fn! raise(error: E): ! }
+cap Raise[E] { fn! raise(error: E): !; }
 
 // The error of a value that is not there.
 struct Missing
 
 // Self holds a captured T, as Haskell's pure: a with whose result's type differs from its impl's abort type captures the
 // Result with it.
-cap Capturable[T] { fn pure(value: T): Self }
+cap Capturable[T] { fn pure(value: T): Self; }
 
 // Traps on a raise, as Rust's unwrap panics: `{ with Raise[ParseIntError] = core.trap_on_raise(); i32.parse(s) }`.
-impl trap_on_raise[E]() = Raise[E] { fn! raise(error: E): ! = Trap.trap() }
+impl trap_on_raise[E]() = Raise[E] { fn! raise(error: E): ! = Trap.trap(); }

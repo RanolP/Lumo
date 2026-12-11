@@ -83,7 +83,7 @@ await test("Lumo: examples/mut-let.lumo passes places to mut parameters, names l
 await test("Lumo: a mut call updates its place before later operands read it, and cap operations take mut self", async () => {
   const expected = 42;
   assert.equal(await runMain("fn inc(mut x: i32): i32 = { x = x + 1; x } fn main(): i32 = { let a = 20; inc(mut a) + a }", "mut-order"), expected);
-  assert.equal(await runMain("cap Gen { fn next(mut self: Self): i32 } impl i32: Gen { fn next(mut self: i32): i32 = { self = self + 1; self } } fn run[T: Gen](g: T): i32 = { let x = g; Gen.next(mut x); Gen.next(mut x) } fn main(): i32 = run(40)", "mut-cap"), expected);
+  assert.equal(await runMain("cap Gen { fn next(mut self: Self): i32; } impl i32: Gen { fn next(mut self: i32): i32 = { self = self + 1; self }; } fn run[T: Gen](g: T): i32 = { let x = g; Gen.next(mut x); Gen.next(mut x) } fn main(): i32 = run(40)", "mut-cap"), expected);
 });
 
 await test("Lumo: examples/ufcs.lumo calls cap operations as methods, passing places and temporaries to mut self", async () => {
@@ -95,9 +95,9 @@ await test("Lumo: examples/ufcs.lumo calls cap operations as methods, passing pl
 await test("Lumo: UFCS reaches core's caps, generic impls, field places, and let arguments", async () => {
   const expected = 42;
   assert.equal(await runMain("fn main(): i32 = { let a: u8 = 3; match a.eq(3) { Bool.true => 42, Bool.false => 0 } }", "ufcs-core"), expected);
-  assert.equal(await runMain("cap Id { fn id(self: Self): i32 } impl[T] Option[T]: Id { fn id(self: Option[T]): i32 = 42 } fn main(): i32 = { let o = Option.some(1); o.id() }", "ufcs-generic"), expected);
-  assert.equal(await runMain("struct C { n: i32 } struct W { c: C } cap Inc { fn inc(mut self: Self): i32 } impl C: Inc { fn inc(mut self: C): i32 = { self.n = self.n + 1; self.n } } fn main(): i32 = { let w = W { c: C { n: 40 } }; w.c.inc(); w.c.inc() }", "ufcs-field"), expected);
-  assert.equal(await runMain("struct S { v: i32 } cap Split { fn split(self: Self, let rest: i32): i32 } impl S: Split { fn split(self: S, let rest: i32): i32 = { rest = 40; self.v } } fn main(): i32 = { let s = S { v: 2 }; let a = s.split(let r); a + r }", "ufcs-let"), expected);
+  assert.equal(await runMain("cap Id { fn id(self: Self): i32; } impl[T] Option[T]: Id { fn id(self: Option[T]): i32 = 42; } fn main(): i32 = { let o = Option.some(1); o.id() }", "ufcs-generic"), expected);
+  assert.equal(await runMain("struct C { n: i32 } struct W { c: C } cap Inc { fn inc(mut self: Self): i32; } impl C: Inc { fn inc(mut self: C): i32 = { self.n = self.n + 1; self.n }; } fn main(): i32 = { let w = W { c: C { n: 40 } }; w.c.inc(); w.c.inc() }", "ufcs-field"), expected);
+  assert.equal(await runMain("struct S { v: i32 } cap Split { fn split(self: Self, let rest: i32): i32; } impl S: Split { fn split(self: S, let rest: i32): i32 = { rest = 40; self.v }; } fn main(): i32 = { let s = S { v: 2 }; let a = s.split(let r); a + r }", "ufcs-let"), expected);
 });
 
 await test("Lumo: examples/type-impl.lumo calls type impl and ext impl fns qualified and through UFCS", async () => {
@@ -108,20 +108,20 @@ await test("Lumo: examples/type-impl.lumo calls type impl and ext impl fns quali
 
 await test("Lumo: a type's own fn comes before a cap operation of the same name, and impl bounds reach its fns", async () => {
   const expected = 42;
-  assert.equal(await runMain("struct C { n: i32 } cap Size { fn size(self: Self): i32 } impl C: Size { fn size(self: C): i32 = 0 } impl C { fn size(self: Self): i32 = 42 } fn main(): i32 = { let c = C { n: 1 }; c.size() }", "type-first"), expected);
-  assert.equal(await runMain("struct W[T] { v: T } impl[T: PartialEq] W[T] { fn has(self: Self, x: T): Bool = self.v == x } fn main(): i32 = { let w = W { v: 3u8 }; match w.has(3u8) { Bool.true => 42, Bool.false => 0 } }", "type-bound"), expected);
+  assert.equal(await runMain("struct C { n: i32 } cap Size { fn size(self: Self): i32; } impl C: Size { fn size(self: C): i32 = 0; } impl C { fn size(self: Self): i32 = 42; } fn main(): i32 = { let c = C { n: 1 }; c.size() }", "type-first"), expected);
+  assert.equal(await runMain("struct W[T] { v: T } impl[T: PartialEq] W[T] { fn has(self: Self, x: T): Bool = self.v == x; } fn main(): i32 = { let w = W { v: 3u8 }; match w.has(3u8) { Bool.true => 42, Bool.false => 0 } }", "type-bound"), expected);
 });
 
 await test("Lumo: type impls and ext impls are rejected where the spec forbids them", () => {
   const cases: readonly (readonly [string, RegExp])[] = [
-    ["impl Option[i64] { fn f(self: Self) = () }", /distinct type parameters/u],
-    ["struct P[A, B] { a: A, b: B } impl[T] P[T, T] { fn f(self: Self) = () }", /distinct type parameters/u],
-    ["impl[T] Option[T] { fn f(self: Self) = () }", /written only where Option is declared; use ext impl/u],
-    ["impl i32 { fn f(self: Self) = () }", /which is core; use ext impl/u],
-    ["struct C { n: i32 } ext impl C { fn f(self: Self) = () }", /C is declared here/u],
-    ["enum E { .a, .b } impl E { fn a(self: Self) = () }", /fn a has the name of a variant of E/u],
-    ["enum E { .a } impl E { fn f(self: Self) = () } impl E { fn f(self: Self) = () }", /duplicate fn f for E/u],
-    ["struct C { n: i32 } impl C { fn new(n: i32): Self = C { n: n } } fn main(): i32 = { let c = C { n: 1 }; c.new() }", /C has no function new/u],
+    ["impl Option[i64] { fn f(self: Self) = (); }", /distinct type parameters/u],
+    ["struct P[A, B] { a: A, b: B } impl[T] P[T, T] { fn f(self: Self) = (); }", /distinct type parameters/u],
+    ["impl[T] Option[T] { fn f(self: Self) = (); }", /written only where Option is declared; use ext impl/u],
+    ["impl i32 { fn f(self: Self) = (); }", /which is core; use ext impl/u],
+    ["struct C { n: i32 } ext impl C { fn f(self: Self) = (); }", /C is declared here/u],
+    ["enum E { .a, .b } impl E { fn a(self: Self) = (); }", /fn a has the name of a variant of E/u],
+    ["enum E { .a } impl E { fn f(self: Self) = (); } impl E { fn f(self: Self) = (); }", /duplicate fn f for E/u],
+    ["struct C { n: i32 } impl C { fn new(n: i32): Self = C { n: n }; } fn main(): i32 = { let c = C { n: 1 }; c.new() }", /C has no function new/u],
     ["ext impl i32: Clock { }", /names no cap/u],
   ];
   for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
@@ -130,7 +130,7 @@ await test("Lumo: type impls and ext impls are rejected where the spec forbids t
 await test("Lumo: a generic function returns what a callback it was passed returns", async () => {
   const expected = 42;
   assert.equal(await runMain("fn apply[T, U](x: T, f: fn(T) -> U): U = f(x) fn main(): i32 = apply(41, fn(x: i32): i32 = x + 1)", "indirect-apply"), expected);
-  assert.equal(await runMain("ext impl[T] Option[T] { fn map[U](self: Self, f: fn(T) -> U): Option[U] = match self { Option.some(v) => Option.some(f(v)), Option.none => Option.none } } fn main(): i32 = match Option.some(41).map(fn(x: i32): i32 = x + 1) { Option.some(v) => v, Option.none => 0 }", "indirect-map"), expected);
+  assert.equal(await runMain("ext impl[T] Option[T] { fn map[U](self: Self, f: fn(T) -> U): Option[U] = match self { Option.some(v) => Option.some(f(v)), Option.none => Option.none }; } fn main(): i32 = match Option.some(41).map(fn(x: i32): i32 = x + 1) { Option.some(v) => v, Option.none => 0 }", "indirect-map"), expected);
 });
 
 await test("Lumo: mut and let are rejected where the spec forbids them", () => {
@@ -143,7 +143,7 @@ await test("Lumo: mut and let are rejected where the spec forbids them", () => {
     ["fn f(let r: i32, x: i32) = { r = x; } fn main() = f(let r, r)", /unknown name r/u],
     ["fn f(mut x: i32) = { let g = fn(): i32 = x; }", /a closure cannot capture mut or let parameter x/u],
     ["fn inc(mut x: i32) = () fn main() = { let g = inc; }", /only called/u],
-    ["cap Gen { fn next(mut self: Self): i32 } impl i32: Gen { fn next(self: i32): i32 = self }", /unlike its operation/u],
+    ["cap Gen { fn next(mut self: Self): i32; } impl i32: Gen { fn next(self: i32): i32 = self; }", /unlike its operation/u],
   ];
   for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
 });
@@ -172,8 +172,8 @@ await test("Lumo: *, / and % run for every integer type, and trap on overflow an
   await assert.rejects(runMain("fn main(): i8 = (0i8 - 127i8 - 1i8) % (0i8 - 1i8)", "rem-minimum"), /lumo: integer overflow/u);
 });
 
-const money = "struct Money { cents: i64 }\nimpl Money: Add[Money] { type Output = Money; fn add(left: Money, right: Money): Money = Money { cents: left.cents + right.cents } }\nimpl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = Money { cents: left.cents * right } }\n";
-const wrapping = "impl wrapping() = u8: Add[u8] { type Output = u8; fn add(left: u8, right: u8): u8 = match left < 255 - right { Bool.true => left + right, Bool.false => right - (255 - left) - 1 } }\n";
+const money = "struct Money { cents: i64 }\nimpl Money: Add[Money] { type Output = Money; fn add(left: Money, right: Money): Money = Money { cents: left.cents + right.cents }; }\nimpl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = Money { cents: left.cents * right }; }\n";
+const wrapping = "impl wrapping() = u8: Add[u8] { type Output = u8; fn add(left: u8, right: u8): u8 = match left < 255 - right { Bool.true => left + right, Bool.false => right - (255 - left) - 1 }; }\n";
 await test("Lumo: a + b performs Add.add for the type of a, found as UFCS finds a cap operation, on TS", async () => {
   // Mul's R differs from Self, * binds tighter than +, and the result's Output is known at once for .cents.
   const cents = 700;
@@ -275,7 +275,7 @@ await test("Lumo: functions that return boxes pass to generic fn parameters by e
   assert.equal(await runMain(`${adder} fn main(): i32 = (apply(40, adder))(2)`, "eta-apply"), expected);
   const pass = "fn pass(g: box fn() -> i32): box fn() -> i32 = g fn apply[T, U](x: T, f: fn(T) -> U): U = f(x) fn run(b: box fn() -> i32): i32 = (apply(b, pass))()";
   assert.equal(await runMain(`${pass} fn main(): i32 = run(fn(): i32 = 42)`, "eta-pass"), expected);
-  const map = "struct W[T] { v: T } impl[T] W[T] { fn map[U](self: Self, f: fn(T) -> U): W[U] = W { v: f(self.v) } }";
+  const map = "struct W[T] { v: T } impl[T] W[T] { fn map[U](self: Self, f: fn(T) -> U): W[U] = W { v: f(self.v) }; }";
   assert.equal(await runMain(`${adder} ${map} fn main(): i32 = { let w = W { v: 40 }; (w.map(adder).v)(2) }`, "eta-map"), expected);
 });
 

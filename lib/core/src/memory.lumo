@@ -12,20 +12,20 @@ struct Holds[T]
 #[builtins.implicit]
 cap Layout[T] {
   // A static Region of capacity 0, which allocates nothing and holds no T until claim moves it.
-  fn empty(of: Holds[T]): Region,
+  fn empty(of: Holds[T]): Region;
   // A fresh Region with nothing claimed and room for at least count slots.
-  fn region{Alloc, AllocError}(count: usize, of: Holds[T]): Region,
+  fn region{Alloc, AllocError}(count: usize, of: Holds[T]): Region;
   // The value at slot at, which must be below the claimed end.
-  fn load(r: Region, at: usize): T,
+  fn load(r: Region, at: usize): T;
   // Lets the caller alone write the extra slots after [start, start + len). When start + len is the claimed end and the
   // capacity has room, it moves the claimed end in place; otherwise it copies [start, start + len) into a new Region at
   // least twice the size it needs and sets start to 0.
-  fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize, of: Holds[T]),
+  fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize, of: Holds[T]);
   // Writes value at slot at, which the caller got from claim.
-  fn store(mut r: Region, at: usize, value: T),
+  fn store(mut r: Region, at: usize, value: T);
   // Writes the n values of from at from_at to the slots at at, which the caller got from claim.
-  fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize, of: Holds[T]),
+  fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize, of: Holds[T]);
   // Writes value at the at-th slot of [start, start + len): in place when the caller holds the Region alone, and
   // otherwise after copying that slice to the front of a new Region and setting start to 0.
-  fn replace{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, at: usize, value: T),
+  fn replace{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, at: usize, value: T);
 }

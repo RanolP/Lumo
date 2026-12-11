@@ -112,7 +112,7 @@ export const DeclarationParser = class {
     if (this.cursor.at(":")) { return this.cursor.fail("ext impl attaches functions to a type and names no cap"); }
     return this.typeImpl({ typeParameters, self, loc }, true);
   }
-  // `impl[T] Option[T] { fn … , … }`: a type impl's fns, separated by `,`, and no associated types.
+  // `impl[T] Option[T] { fn …; … }`: a type impl's fns, each ending with `;`, and no associated types.
   private typeImpl(header: Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc">, extension: boolean): Declaration {
     const { items, associated } = this.impls.members((): MethodDeclaration | ImplDeclaration => this.cursor.at("impl") ? this.heldImpl(header, extension) : this.method());
     if (associated.length > 0) { return this.cursor.fail("only a cap impl gives associated types"); }

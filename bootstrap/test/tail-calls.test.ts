@@ -75,7 +75,7 @@ fn main(): String = say(sum(map(build(1000000), fn (x: usize): usize = x + 1), 0
 await test("an impl fn's self call through the handler lowering wraps around it loops", { skip: skipC }, async () => {
   await both("impl", `struct Down { n: usize }
 impl Down: PartialEq {
-  fn eq(left: Down, right: Down): Bool = match left.n == 0 { Bool.true => right.n == 0, Bool.false => PartialEq.eq(Down { n: left.n - 1 }, Down { n: right.n - 1 }) }
+  fn eq(left: Down, right: Down): Bool = match left.n == 0 { Bool.true => right.n == 0, Bool.false => PartialEq.eq(Down { n: left.n - 1 }, Down { n: right.n - 1 }) };
 }
 fn main(): String = say(PartialEq.eq(Down { n: 1000000 }, Down { n: 1000000 }))
 `);
@@ -83,8 +83,8 @@ fn main(): String = say(PartialEq.eq(Down { n: 1000000 }, Down { n: 1000000 }))
 
 // The abort leaves 600,000 cells built, which the with's abort drops; dropping them must not recurse a cell at a time.
 await test("an abort in the middle of filling a constructor context drops the cells built so far", { skip: skipC }, async () => {
-  await both("context-abort", `cap Fail { fn! fail(code: usize): ! }
-impl stop() = Fail abort usize { fn! fail(code: usize): ! = abort code }
+  await both("context-abort", `cap Fail { fn! fail(code: usize): !; }
+impl stop() = Fail abort usize { fn! fail(code: usize): ! = abort code; }
 enum List[T] { .nil, .cons(T, List[T]) }
 fn build{Fail}(n: usize): List[usize] = match n == 400000 { Bool.true => Fail.fail(n), Bool.false => match n == 0 { Bool.true => List.nil, Bool.false => List.cons(n, build(n - 1)) } }
 fn sum(xs: List[usize], acc: usize): usize = match xs { List.nil => acc, List.cons(x, rest) => sum(rest, acc + x) }

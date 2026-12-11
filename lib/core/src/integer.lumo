@@ -4,41 +4,41 @@
 
 // Trap ends the program instead of returning; no Lumo handler can catch it.
 #[builtins.implicit]
-cap Trap { #[builtins.trap] fn trap(): ! }
+cap Trap { #[builtins.trap] fn trap(): !; }
 
 // Integer `a + b` performs trapping_add, which traps on overflow.
 #[builtins.implicit]
-cap IntAdd[R, O] { fn trapping_add{Trap}(left: Self, right: R): O }
+cap IntAdd[R, O] { fn trapping_add{Trap}(left: Self, right: R): O; }
 
 // Integer `a - b` performs trapping_sub, which traps on overflow: below zero for unsigned types.
 #[builtins.implicit]
-cap IntSub[R, O] { fn trapping_sub{Trap}(left: Self, right: R): O }
+cap IntSub[R, O] { fn trapping_sub{Trap}(left: Self, right: R): O; }
 
 // Integer `a * b` performs trapping_mul, which traps on overflow.
 #[builtins.implicit]
-cap IntMul[R, O] { fn trapping_mul{Trap}(left: Self, right: R): O }
+cap IntMul[R, O] { fn trapping_mul{Trap}(left: Self, right: R): O; }
 
 // Integer `a / b` performs trapping_div, which rounds toward zero and traps on a zero divisor and on MIN / -1.
 #[builtins.implicit]
-cap IntDiv[R, O] { fn trapping_div{Trap}(left: Self, right: R): O }
+cap IntDiv[R, O] { fn trapping_div{Trap}(left: Self, right: R): O; }
 
 // Integer `a % b` performs trapping_rem, whose sign follows left, and traps on a zero divisor and on MIN % -1.
 #[builtins.implicit]
-cap IntRem[R, O] { fn trapping_rem{Trap}(left: Self, right: R): O }
+cap IntRem[R, O] { fn trapping_rem{Trap}(left: Self, right: R): O; }
 
 // Converts an integer to another integer type. cast is Rust's integer `as`: it truncates or extends the value's two's
 // Complement bits to T's width, and core's From impls perform it only where every value fits. try_cast gives none for a
 // Value outside T's range; core's TryFrom impls perform it.
 #[builtins.implicit]
-cap IntCast[T] { fn cast(value: Self): T, fn try_cast(value: Self): Option[T] }
+cap IntCast[T] { fn cast(value: Self): T; fn try_cast(value: Self): Option[T]; }
 
 // Decimal text of an integer type, a stopgap until formatting and parsing caps exist (pre-1.0): itoa writes the value in
 // Decimal, and atoi reads an optional sign and decimal digits as core's parse describes, giving the kind of error parse
 // Raises for anything else.
 #[builtins.implicit]
-cap Decimal { fn itoa{Alloc, AllocError}(value: Self): String, fn atoi(text: String): Result[Self, ParseIntError] }
+cap Decimal { fn itoa{Alloc, AllocError}(value: Self): String; fn atoi(text: String): Result[Self, ParseIntError]; }
 
 // The comparison of two integers of one type, or of two Strings by their scalar values in order; core's impls of
 // PartialEq and PartialOrd for them perform it.
 #[builtins.implicit]
-cap Compare { fn compare(left: Self, right: Self): Ordering }
+cap Compare { fn compare(left: Self, right: Self): Ordering; }

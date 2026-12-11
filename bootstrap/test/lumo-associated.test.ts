@@ -17,11 +17,11 @@ const run = async (source: string): Promise<unknown> => {
 const shifted = 64n;
 const wrapped = 42n;
 const doubled = 8n;
-const plus = "cap Plus[R] { type Output; fn plus(left: Self, right: R): Output }\n";
-const plusI64 = "impl i64: Plus[i64] { type Output = i64; fn plus(left: i64, right: i64): i64 = left + right }\n";
+const plus = "cap Plus[R] { type Output; fn plus(left: Self, right: R): Output; }\n";
+const plusI64 = "impl i64: Plus[i64] { type Output = i64; fn plus(left: i64, right: i64): i64 = left + right; }\n";
 // Pair + i64 gives a Pair, so a caller that takes the result to be Self or R is wrong.
 const pair = `${plus}${plusI64}enum Pair { .pair(i64, i64) }
-impl Pair: Plus[i64] { type Output = Pair; fn plus(left: Pair, right: i64): Pair = match left { Pair.pair(a, b) => Pair.pair(a + right, b + right + right) } }
+impl Pair: Plus[i64] { type Output = Pair; fn plus(left: Pair, right: i64): Pair = match left { Pair.pair(a, b) => Pair.pair(a + right, b + right + right) }; }
 fn twice[T: Plus[T]](x: T): Plus[T, T].Output = Plus.plus(x, x)
 fn shift[T: Plus[i64]](x: T): T.Output = Plus.plus(x, 10i64)
 fn second(p: Pair): i64 = match p { Pair.pair(_, b) => b }
@@ -30,7 +30,7 @@ fn second(p: Pair): i64 = match p { Pair.pair(_, b) => b }
 const wrap = `${plus}${plusI64}enum Wrap[T] { .wrap(T) }
 impl[T: Plus[T]] Wrap[T]: Plus[Wrap[T]] {
   type Output = Wrap[Plus[T, T].Output];
-  fn plus(left: Wrap[T], right: Wrap[T]): Wrap[T.Output] = match (left, right) { (Wrap.wrap(a), Wrap.wrap(b)) => Wrap.wrap(Plus.plus(a, b)) }
+  fn plus(left: Wrap[T], right: Wrap[T]): Wrap[T.Output] = match (left, right) { (Wrap.wrap(a), Wrap.wrap(b)) => Wrap.wrap(Plus.plus(a, b)) };
 }
 fn unwrap(w: Wrap[Wrap[i64]]): i64 = match w { Wrap.wrap(Wrap.wrap(x)) => x }
 `;
@@ -55,21 +55,21 @@ await test("a bound may write its associated types, which the impl must then giv
 
 await test("each impl gives every associated type of its cap once, and a cap gives none", () => {
   const fn = "fn plus(left: i64, right: i64): i64 = left";
-  assert.throws(() => lower("cap P { type O = i64; fn p(x: Self): O }\n"), /a cap's associated type takes no default/u);
-  assert.throws(() => lower("cap P { type O; type O; fn p(x: Self): O }\n"), /duplicate associated type O/u);
-  assert.throws(() => lower(`${plus}impl i64: Plus[i64] { ${fn} }\n`), /impl lacks type Output of Plus/u);
-  assert.throws(() => lower(`${plus}impl i64: Plus[i64] { type Output = i64; type Extra = i64; ${fn} }\n`), /Plus has no associated type Extra/u);
-  assert.throws(() => lower(`${plus}impl i64: Plus[i64] { type Output = i64; type Output = i64; ${fn} }\n`), /duplicate associated type Output/u);
-  assert.throws(() => lower(`${plus}impl i64: Plus[i64] { type Output = i32; ${fn} }\n`), /fn plus does not match its operation's signature/u);
+  assert.throws(() => lower("cap P { type O = i64; fn p(x: Self): O; }\n"), /a cap's associated type takes no default/u);
+  assert.throws(() => lower("cap P { type O; type O; fn p(x: Self): O; }\n"), /duplicate associated type O/u);
+  assert.throws(() => lower(`${plus}impl i64: Plus[i64] { ${fn}; }\n`), /impl lacks type Output of Plus/u);
+  assert.throws(() => lower(`${plus}impl i64: Plus[i64] { type Output = i64; type Extra = i64; ${fn}; }\n`), /Plus has no associated type Extra/u);
+  assert.throws(() => lower(`${plus}impl i64: Plus[i64] { type Output = i64; type Output = i64; ${fn}; }\n`), /duplicate associated type Output/u);
+  assert.throws(() => lower(`${plus}impl i64: Plus[i64] { type Output = i32; ${fn}; }\n`), /fn plus does not match its operation's signature/u);
 });
 
 await test("resolution matches impls on Self and the cap's arguments alone", () => {
-  const other = "impl i64: Plus[i64] { type Output = i32; fn plus(left: i64, right: i64): i32 = 1 }\n";
+  const other = "impl i64: Plus[i64] { type Output = i32; fn plus(left: i64, right: i64): i32 = 1; }\n";
   assert.throws(() => lower(`${plus}${plusI64}${other}fn main(): i32 = Plus.plus(1i64, 2i64)\n`), /two impls implement \{Plus\[i64, i64, /u);
 });
 
 await test("a projection names the one bound in scope that gives its member", () => {
-  const minus = "cap Minus[R] { type Output; fn minus(left: Self, right: R): Output }\n";
+  const minus = "cap Minus[R] { type Output; fn minus(left: Self, right: R): Output; }\n";
   assert.throws(() => lower(`${plus}fn f[T](x: T): T.Output = x\n`), /no bound in scope gives Output/u);
   assert.throws(() => lower(`${plus}${minus}fn f[T: Plus[T] + Minus[T]](x: T): T.Output = x\n`), /Output is ambiguous: Plus\[T, T, _Output0\] and Minus\[T, T, _Output1\] both give it/u);
   assert.match(lower(`${plus}${minus}fn f[T: Plus[T] + Minus[T]](x: T): Minus[T, T].Output = Minus.minus(x, x)\n`), /^fn f\[T, _Output0, _Output1\] .*: return _Output1 :=$/mu);
@@ -80,7 +80,7 @@ await test("the enclosing bound, then the one impl that fits, fixes an integer l
   assert.match(printed, /`plus`\(\{ %0 \}, \{ \{ `10` \} : i64 \}\)/u);
   // The one impl that fits is known, so the call goes to its fn.
   assert.match(printed, /_I0_plus\(\{ \{ `21` \} : i64 \}, \{ \{ `21` \} : i64 \}\)/u);
-  const i32Impl = "impl i32: Plus[i32] { type Output = i32; fn plus(left: i32, right: i32): i32 = left + right }\n";
+  const i32Impl = "impl i32: Plus[i32] { type Output = i32; fn plus(left: i32, right: i32): i32 = left + right; }\n";
   assert.match(lower(`${plus}${i32Impl}fn f{Plus[i64, i64]}(): Plus[i64, i64].Output = Plus.plus(1, 2)\n`), /`plus`\(\{ \{ `1` \} : i64 \}/u);
   assert.match(lower("fn main(): Bool = 1 < 2\n"), /\{ `1` \} : i32/u);
 });

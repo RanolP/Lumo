@@ -69,8 +69,8 @@ await test("a core submodule sees core's prelude, performs core's implicit caps,
   assert.throws(() => linkLumo([{ name: "demo", source: "import core\nfn main(): Ordering = core.Compare.compare(1, 2)\n" }, coreModule], "demo"), /performed only in core/u);
 });
 
-const shapes = { name: "demo.shapes", source: "struct Point { x: i32, y: i32 }\nimpl Point { fn norm(self: Self): i32 = self.x + self.y, fn origin(): Self = Point { x: 0, y: 0 } }\nfn make(): Point = Point { x: 40, y: 2 }\next impl[T] Option[T] { fn or(self: Self, d: T): T = match self { Option.some(v) => v, Option.none => d } }\next impl i32 { fn twice(self: Self): i32 = self + self }\n" };
-const other = { name: "demo.other", source: "ext impl i32 { fn twice(self: Self): i32 = self + self + 1 }\n" };
+const shapes = { name: "demo.shapes", source: "struct Point { x: i32, y: i32 }\nimpl Point { fn norm(self: Self): i32 = self.x + self.y; fn origin(): Self = Point { x: 0, y: 0 }; }\nfn make(): Point = Point { x: 40, y: 2 }\next impl[T] Option[T] { fn or(self: Self, d: T): T = match self { Option.some(v) => v, Option.none => d }; }\next impl i32 { fn twice(self: Self): i32 = self + self; }\n" };
+const other = { name: "demo.other", source: "ext impl i32 { fn twice(self: Self): i32 = self + self + 1; }\n" };
 const mid = { name: "demo.mid", source: "import demo.shapes\nfn get(): shapes.Point = shapes.make()\n" };
 const linkShapes = (root: string): ReturnType<typeof linkLumo> => linkLumo([{ name: "demo", source: root }, shapes, other, mid, coreModule], "demo");
 const runShapes = async (root: string): Promise<unknown> => {
@@ -83,17 +83,17 @@ await test("type impl fns reach every module that holds the type; ext impl fns a
   const expected = 42;
   assert.equal(await runShapes("import demo.mid\nfn main(): i32 = mid.get().norm()\n"), expected);
   assert.equal(await runShapes("import demo.shapes\nfn main(): i32 = { let o: Option[i32] = Option.none; o.or(40) + shapes.Option.or(Option.some(2), 0) + shapes.Point.origin().norm() }\n"), expected);
-  assert.equal(await runShapes("import demo.shapes\next impl shapes.Point { fn sum(self: Self): i32 = self.x + self.y }\nfn main(): i32 = shapes.make().sum()\n"), expected);
+  assert.equal(await runShapes("import demo.shapes\next impl shapes.Point { fn sum(self: Self): i32 = self.x + self.y; }\nfn main(): i32 = shapes.make().sum()\n"), expected);
   assert.equal(await runShapes("import demo.shapes\nimport demo.other\nfn main(): i32 = { let x: i32 = 20; shapes.i32.twice(x) + other.i32.twice(0) + 1 }\n"), expected);
 });
 
 await test("ext impl fns do not pass through imports, and two modules' fns of one name are called qualified", () => {
   assert.throws(() => linkShapes("import demo.mid\nfn main(): i32 = { let o: Option[i32] = Option.none; o.or(1) }\n"), failsIn("demo", /Option\[i32\] has no function or/u));
   assert.throws(() => linkShapes("import demo.shapes\nimport demo.other\nfn main(): i32 = { let x: i32 = 1; x.twice() }\n"), failsIn("demo", /could be shapes.i32.twice or other.i32.twice/u));
-  assert.throws(() => linkShapes("import demo.shapes\next impl shapes.Point { fn norm(self: Self): i32 = 0 }\n"), failsIn("demo", /fn norm is already Point's own/u));
+  assert.throws(() => linkShapes("import demo.shapes\next impl shapes.Point { fn norm(self: Self): i32 = 0; }\n"), failsIn("demo", /fn norm is already Point's own/u));
 });
 
-const hidden = { name: "demo.hidden", source: "struct Pair { x: i32, priv y: i32 }\nstruct Meters(priv i32)\nenum Tag { .open(i32), .shut(i32, priv i32) }\nimpl Meters { fn new(m: i32): Self = Meters(m), fn get(self: Self): i32 = self.0 }\nimpl Pair { fn new(x: i32): Self = Pair { x: x, y: 2 }, fn second(self: Self): i32 = self.y }\nfn sum(p: Pair): i32 = { let Pair { x, y } = p; x + y }\nfn shut(): Tag = match Tag.shut(1, 2) { Tag.shut(_, n) => Tag.open(n), t => t }\n" };
+const hidden = { name: "demo.hidden", source: "struct Pair { x: i32, priv y: i32 }\nstruct Meters(priv i32)\nenum Tag { .open(i32), .shut(i32, priv i32) }\nimpl Meters { fn new(m: i32): Self = Meters(m); fn get(self: Self): i32 = self.0; }\nimpl Pair { fn new(x: i32): Self = Pair { x: x, y: 2 }; fn second(self: Self): i32 = self.y; }\nfn sum(p: Pair): i32 = { let Pair { x, y } = p; x + y }\nfn shut(): Tag = match Tag.shut(1, 2) { Tag.shut(_, n) => Tag.open(n), t => t }\n" };
 const linkHidden = (root: string): ReturnType<typeof linkLumo> => linkLumo([{ name: "demo", source: root }, hidden, coreModule], "demo");
 
 await test("priv fields are read, matched and built in their module, and through its type impl fns from another", async () => {
@@ -109,20 +109,20 @@ await test("outside their module, priv fields are not read, assigned, named in p
     ["fn main(): i32 = hidden.Meters.new(1).0", /position 0 of Meters is priv/u],
     ["fn set(mut p: hidden.Pair): () = p.y = 1", /field y of Pair is priv/u],
     ["fn inc(mut n: i32): () = ()\nfn main(): () = { let p = hidden.Pair.new(1); inc(mut p.y) }", /field y of Pair is priv/u],
-    ["ext impl i32 { fn inc(mut self: Self): () = () }\nfn main(): () = { let p = hidden.Pair.new(1); p.y.inc() }", /field y of Pair is priv/u],
+    ["ext impl i32 { fn inc(mut self: Self): () = (); }\nfn main(): () = { let p = hidden.Pair.new(1); p.y.inc() }", /field y of Pair is priv/u],
     ["fn main(): i32 = { let hidden.Pair { y, .. } = hidden.Pair.new(1); y }", /field y of Pair is priv to module demo\.hidden; a pattern outside it cannot name it$/u],
     ["fn main(): i32 = { let hidden.Meters(_) = hidden.Meters.new(1); 0 }", /position 0 of Meters is priv to module demo\.hidden; a pattern outside it cannot name it, even as _/u],
     ["fn main(): i32 = match hidden.shut() { hidden.Tag.shut(_, _) => 0, _ => 1 }", /position 1 of Tag is priv/u],
     ["fn main(): hidden.Pair = hidden.Pair { x: 1, y: 2 }", /Pair is built only in module demo\.hidden, since its field y is priv/u],
     ["fn main(): hidden.Meters = hidden.Meters(1)", /Meters is built only in module demo\.hidden, since its position 0 is priv/u],
     ["fn main(): hidden.Tag = hidden.Tag.shut(1, 2)", /Tag\.shut is built only in module demo\.hidden/u],
-    ["ext impl hidden.Meters { fn peek(self: Self): i32 = self.0 }", /position 0 of Meters is priv/u],
+    ["ext impl hidden.Meters { fn peek(self: Self): i32 = self.0; }", /position 0 of Meters is priv/u],
   ];
   for (const [source, pattern] of failures) { assert.throws(() => linkHidden(`import demo.hidden\n${source}\n`), failsIn("demo", pattern), source); }
 });
 
 await test("a with names an imported module's named impl through the module", async () => {
-  const order = { name: "demo.order", source: "impl descending() = i32: PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = PartialOrd.partial_cmp(right, left) }\n" };
+  const order = { name: "demo.order", source: "impl descending() = i32: PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = PartialOrd.partial_cmp(right, left); }\n" };
   const program = linkLumo([{ name: "demo", source: "import demo.order\nfn code(b: Bool): i32 = match b { Bool.true => 1, Bool.false => 10 }\nfn main(): i32 = code({ with PartialOrd[i32] = order.descending(); 1 < 2 }) + code(1 < 2)\n" }, order, coreModule], "demo");
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
   const oneTrueOneFalse = 11;

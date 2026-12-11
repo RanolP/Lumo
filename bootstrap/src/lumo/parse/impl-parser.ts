@@ -33,17 +33,22 @@ export const ImplParser = class {
     this.cursor.expect(")");
   }
 
-  // A cap or impl body: `type Output;` or `type Output = T;` members end with `;`, fn members are separated by `,`.
+  // A cap or impl body: every member, `type Output;`, `type Output = T;` or a fn, ends with `;`.
   public members<Item>(item: () => Item): { readonly items: readonly Item[]; readonly associated: readonly AssociatedType[] } {
     this.cursor.expect("{");
     const items: Item[] = [];
     const associated: AssociatedType[] = [];
-    let open = true;
-    while (open && !this.cursor.eat("}")) {
+    while (!this.cursor.eat("}")) {
       if (this.cursor.at("type")) { associated.push(this.associatedType()); }
-      else { items.push(item()); open = this.cursor.eat(",") || (this.cursor.expect("}"), false); }
+      else { items.push(this.ended(item())); }
     }
     return { items, associated };
+  }
+  // A member, after which `;` ends it.
+  private ended<Item>(member: Item): Item {
+    if (this.cursor.at(",")) { this.cursor.fail("a member of a cap or impl ends with ';'"); }
+    this.cursor.expect(";");
+    return member;
   }
   private associatedType(): AssociatedType {
     const { loc } = this.cursor.expect("type");

@@ -6,18 +6,18 @@ struct Vec[T] { priv region: Region, priv start: usize, priv len: usize, priv ho
 
 // What `R#{a, b}` builds through: with_capacity(2), then push(a) and push(b). `R#{x; n}` is repeat(x, n).
 cap FromElements[T] {
-  fn with_capacity(n: usize): Self,
-  fn push(mut self: Self, value: T),
-  fn repeat(value: T, n: usize): Self,
+  fn with_capacity(n: usize): Self;
+  fn push(mut self: Self, value: T);
+  fn repeat(value: T, n: usize): Self;
 }
 
 impl[T] Vec[T] {
-  fn new(): Self = { let holds: Holds[T] = Holds; Vec { region: Layout.empty(holds), start: 0, len: 0, holds: holds } },
+  fn new(): Self = { let holds: Holds[T] = Holds; Vec { region: Layout.empty(holds), start: 0, len: 0, holds: holds } };
   // An empty Vec with room for n elements before push moves them.
-  fn with_capacity(n: usize): Self = { let holds: Holds[T] = Holds; Vec { region: Layout.region(n, holds), start: 0, len: 0, holds: holds } },
-  fn len(self: Self): usize = self.len,
+  fn with_capacity(n: usize): Self = { let holds: Holds[T] = Holds; Vec { region: Layout.region(n, holds), start: 0, len: 0, holds: holds } };
+  fn len(self: Self): usize = self.len;
   // The element at index at, or a raise of Missing when at is not below len.
-  fn get{Raise[Missing]}(self: Self, at: usize): T = match at < self.len { Bool.true => Layout.load(self.region, self.start + at), Bool.false => Raise.raise(Missing) },
+  fn get{Raise[Missing]}(self: Self, at: usize): T = match at < self.len { Bool.true => Layout.load(self.region, self.start + at), Bool.false => Raise.raise(Missing) };
   // Replaces the element at index at, which must be below len. self is taken apart first, so that its Region has no other
   // Holder when nothing else holds the Vec, and replace writes in place.
   fn set(mut self: Self, at: usize, value: T) = match at < self.len {
@@ -27,13 +27,13 @@ impl[T] Vec[T] {
       self = Vec { region: region, start: start, len: len, holds: holds };
     },
     Bool.false => Trap.trap(),
-  },
+  };
   fn push(mut self: Self, value: T) = {
     let Vec { region, start, len, holds } = self;
     Layout.claim(mut region, mut start, len, 1, holds);
     Layout.store(mut region, start + len, value);
     self = Vec { region: region, start: start, len: len + 1, holds: holds };
-  },
+  };
 }
 
 // v with n more copies of value.
@@ -44,13 +44,13 @@ fn vec_repeat[T](v: Vec[T], value: T, n: usize): Vec[T] = match n == 0 {
 
 // FromElements' operations are not fn!, so running out of memory traps, as String's Add does.
 impl[T] Vec[T]: FromElements[T] {
-  fn with_capacity(n: usize): Vec[T] = { with AllocError = trap_on_oom(); Vec.with_capacity(n) },
-  fn push(mut self: Vec[T], value: T) = { with AllocError = trap_on_oom(); self.push(value) },
-  fn repeat(value: T, n: usize): Vec[T] = { with AllocError = trap_on_oom(); vec_repeat(Vec.with_capacity(n), value, n) },
+  fn with_capacity(n: usize): Vec[T] = { with AllocError = trap_on_oom(); Vec.with_capacity(n) };
+  fn push(mut self: Vec[T], value: T) = { with AllocError = trap_on_oom(); self.push(value) };
+  fn repeat(value: T, n: usize): Vec[T] = { with AllocError = trap_on_oom(); vec_repeat(Vec.with_capacity(n), value, n) };
 }
 
 // `v[i]` traps when i is not below len, as Rust's does; get raises instead.
 impl[T] Vec[T]: Index[usize] {
   type Output = T;
-  fn index(self: Vec[T], at: usize): T = { with Raise[Missing] = trap_on_raise(); self.get(at) },
+  fn index(self: Vec[T], at: usize): T = { with Raise[Missing] = trap_on_raise(); self.get(at) };
 }

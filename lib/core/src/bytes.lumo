@@ -10,21 +10,21 @@ fn byte_layout(): Holds[u8] = Holds
 
 impl Bytes {
   // No bytes, in the static empty Region: allocates nothing.
-  fn empty(): Self = Bytes { region: Layout.empty(byte_layout()), start: 0, len: 0 },
+  fn empty(): Self = Bytes { region: Layout.empty(byte_layout()), start: 0, len: 0 };
   // No bytes, in a Region with room for at least n.
-  fn with_capacity(n: usize): Self = Bytes { region: Layout.region(n, byte_layout()), start: 0, len: 0 },
+  fn with_capacity(n: usize): Self = Bytes { region: Layout.region(n, byte_layout()), start: 0, len: 0 };
   // How many bytes it holds.
-  fn len(self: Self): usize = self.len,
+  fn len(self: Self): usize = self.len;
   // The byte at index at, or none past the end.
   fn get(self: Self, at: usize): Option[u8] = match at < self.len {
     Bool.true => Option.some(Layout.load(self.region, self.start + at)),
     Bool.false => Option.none,
-  },
+  };
   // The bytes [from, to), sharing the Region; traps when from > to or to > len.
   fn slice(self: Self, from: usize, to: usize): Self = match or(to < from, self.len < to) {
     Bool.true => Trap.trap(),
     Bool.false => Bytes { region: self.region, start: self.start + from, len: to - from },
-  },
+  };
   // The first n bytes, sharing the Region, and self keeps the rest; traps when n > len.
   fn split_to(mut self: Self, n: usize): Self = match self.len < n {
     Bool.true => Trap.trap(),
@@ -34,19 +34,19 @@ impl Bytes {
       self.len = self.len - n;
       front
     },
-  },
+  };
   // Appends b.
   fn push(mut self: Self, b: u8) = {
     Layout.claim(mut self.region, mut self.start, self.len, 1, byte_layout());
     Layout.store(mut self.region, self.start + self.len, b);
     self.len = self.len + 1;
-  },
+  };
   // Appends the bytes of other.
   fn append(mut self: Self, other: Bytes) = {
     Layout.claim(mut self.region, mut self.start, self.len, other.len, byte_layout());
     Layout.copy(mut self.region, self.start + self.len, other.region, other.start, other.len, byte_layout());
     self.len = self.len + other.len;
-  },
+  };
 }
 
 // Bytes compare byte by byte from index at, and a Bytes before every longer Bytes that starts with it.
@@ -56,5 +56,5 @@ fn compare_bytes(left: Bytes, right: Bytes, at: usize): Ordering = match (left.g
   (Option.none, Option.some(_)) => Ordering.less,
   (Option.some(_), Option.none) => Ordering.greater,
 }
-impl Bytes: PartialEq { fn eq(left: Bytes, right: Bytes): Bool = is_equal(compare_bytes(left, right, 0)) }
-impl Bytes: PartialOrd { fn partial_cmp(left: Bytes, right: Bytes): Option[Ordering] = Option.some(compare_bytes(left, right, 0)) }
+impl Bytes: PartialEq { fn eq(left: Bytes, right: Bytes): Bool = is_equal(compare_bytes(left, right, 0)); }
+impl Bytes: PartialOrd { fn partial_cmp(left: Bytes, right: Bytes): Option[Ordering] = Option.some(compare_bytes(left, right, 0)); }

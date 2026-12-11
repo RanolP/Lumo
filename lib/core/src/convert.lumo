@@ -1,152 +1,152 @@
 // Value-to-value conversions, as Rust's core::convert. A From impl must be lossless and must not fail: the converted
 // Value means the same as the original, so `1` does not become `"1"` (text has to_string and parse below). Implement From;
 // Into follows from it, and a bound that takes any convertible argument asks for Into.
-cap From[T] { fn from(value: T): Self }
-cap Into[T] { fn into(self: Self): T }
+cap From[T] { fn from(value: T): Self; }
+cap Into[T] { fn into(self: Self): T; }
 
 // Every type converts to itself, and Into is From read the other way.
-impl[T] T: From[T] { fn from(value: T): T = value }
-impl[T, U: From[T]] T: Into[U] { fn into(self: T): U = From.from(self) }
+impl[T] T: From[T] { fn from(value: T): T = value; }
+impl[T, U: From[T]] T: Into[U] { fn into(self: T): U = From.from(self); }
 
 // An integer converts to every type that holds all of its values on every platform, as in Rust: usize and isize may be as
 // Narrow as 16 bits there, so only u8 and u16 widen to usize, and u8, i8 and i16 to isize.
-impl u16: From[u8] { fn from(value: u8): u16 = IntCast.cast(value) }
-impl u32: From[u8] { fn from(value: u8): u32 = IntCast.cast(value) }
-impl u64: From[u8] { fn from(value: u8): u64 = IntCast.cast(value) }
-impl usize: From[u8] { fn from(value: u8): usize = IntCast.cast(value) }
-impl i16: From[u8] { fn from(value: u8): i16 = IntCast.cast(value) }
-impl i32: From[u8] { fn from(value: u8): i32 = IntCast.cast(value) }
-impl i64: From[u8] { fn from(value: u8): i64 = IntCast.cast(value) }
-impl isize: From[u8] { fn from(value: u8): isize = IntCast.cast(value) }
-impl u32: From[u16] { fn from(value: u16): u32 = IntCast.cast(value) }
-impl u64: From[u16] { fn from(value: u16): u64 = IntCast.cast(value) }
-impl usize: From[u16] { fn from(value: u16): usize = IntCast.cast(value) }
-impl i32: From[u16] { fn from(value: u16): i32 = IntCast.cast(value) }
-impl i64: From[u16] { fn from(value: u16): i64 = IntCast.cast(value) }
-impl u64: From[u32] { fn from(value: u32): u64 = IntCast.cast(value) }
-impl i64: From[u32] { fn from(value: u32): i64 = IntCast.cast(value) }
-impl i16: From[i8] { fn from(value: i8): i16 = IntCast.cast(value) }
-impl i32: From[i8] { fn from(value: i8): i32 = IntCast.cast(value) }
-impl i64: From[i8] { fn from(value: i8): i64 = IntCast.cast(value) }
-impl isize: From[i8] { fn from(value: i8): isize = IntCast.cast(value) }
-impl i32: From[i16] { fn from(value: i16): i32 = IntCast.cast(value) }
-impl i64: From[i16] { fn from(value: i16): i64 = IntCast.cast(value) }
-impl isize: From[i16] { fn from(value: i16): isize = IntCast.cast(value) }
-impl i64: From[i32] { fn from(value: i32): i64 = IntCast.cast(value) }
+impl u16: From[u8] { fn from(value: u8): u16 = IntCast.cast(value); }
+impl u32: From[u8] { fn from(value: u8): u32 = IntCast.cast(value); }
+impl u64: From[u8] { fn from(value: u8): u64 = IntCast.cast(value); }
+impl usize: From[u8] { fn from(value: u8): usize = IntCast.cast(value); }
+impl i16: From[u8] { fn from(value: u8): i16 = IntCast.cast(value); }
+impl i32: From[u8] { fn from(value: u8): i32 = IntCast.cast(value); }
+impl i64: From[u8] { fn from(value: u8): i64 = IntCast.cast(value); }
+impl isize: From[u8] { fn from(value: u8): isize = IntCast.cast(value); }
+impl u32: From[u16] { fn from(value: u16): u32 = IntCast.cast(value); }
+impl u64: From[u16] { fn from(value: u16): u64 = IntCast.cast(value); }
+impl usize: From[u16] { fn from(value: u16): usize = IntCast.cast(value); }
+impl i32: From[u16] { fn from(value: u16): i32 = IntCast.cast(value); }
+impl i64: From[u16] { fn from(value: u16): i64 = IntCast.cast(value); }
+impl u64: From[u32] { fn from(value: u32): u64 = IntCast.cast(value); }
+impl i64: From[u32] { fn from(value: u32): i64 = IntCast.cast(value); }
+impl i16: From[i8] { fn from(value: i8): i16 = IntCast.cast(value); }
+impl i32: From[i8] { fn from(value: i8): i32 = IntCast.cast(value); }
+impl i64: From[i8] { fn from(value: i8): i64 = IntCast.cast(value); }
+impl isize: From[i8] { fn from(value: i8): isize = IntCast.cast(value); }
+impl i32: From[i16] { fn from(value: i16): i32 = IntCast.cast(value); }
+impl i64: From[i16] { fn from(value: i16): i64 = IntCast.cast(value); }
+impl isize: From[i16] { fn from(value: i16): isize = IntCast.cast(value); }
+impl i64: From[i32] { fn from(value: i32): i64 = IntCast.cast(value); }
 
 // Conversions that may fail, as Rust's TryFrom and TryInto. Implement TryFrom; TryInto follows from it.
 // A conversion that fails raises its Error rather than returning a Result.
-cap TryFrom[T] { type Error; fn try_from{Raise[Error]}(value: T): Self }
-cap TryInto[T] { type Error; fn try_into{Raise[Error]}(self: Self): T }
-impl[T, U: TryFrom[T]] T: TryInto[U] { type Error = TryFrom[U, T].Error; fn try_into(self: T): U = TryFrom.try_from(self) }
+cap TryFrom[T] { type Error; fn try_from{Raise[Error]}(value: T): Self; }
+cap TryInto[T] { type Error; fn try_into{Raise[Error]}(self: Self): T; }
+impl[T, U: TryFrom[T]] T: TryInto[U] { type Error = TryFrom[U, T].Error; fn try_into(self: T): U = TryFrom.try_from(self); }
 
 // The error of an integer conversion whose value is outside the target type's range.
 struct TryFromIntError
 
 // Every integer converts to every other integer type when its value fits. Rust gives the pairs From covers a TryFrom
 // Through a blanket impl over Into, which would collide here with these impls, so core lists each pair.
-impl u8: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u8: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u8: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u8: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u8: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u8: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u8: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u8: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u8: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u16: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u32: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl u64: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl usize: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i8: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i16: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i32: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl i64: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
-impl isize: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) } }
+impl u8: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u8: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u8: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u8: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u8: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u8: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u8: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u8: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u8: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): u8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u16: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): u16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u32: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): u32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl u64: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): u64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl usize: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): usize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i8: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): i8 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i16: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): i16 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i32: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): i32 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl i64: TryFrom[isize] { type Error = TryFromIntError; fn try_from(value: isize): i64 = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[u8] { type Error = TryFromIntError; fn try_from(value: u8): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[u16] { type Error = TryFromIntError; fn try_from(value: u16): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[u32] { type Error = TryFromIntError; fn try_from(value: u32): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[u64] { type Error = TryFromIntError; fn try_from(value: u64): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[usize] { type Error = TryFromIntError; fn try_from(value: usize): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[i8] { type Error = TryFromIntError; fn try_from(value: i8): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[i16] { type Error = TryFromIntError; fn try_from(value: i16): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[i32] { type Error = TryFromIntError; fn try_from(value: i32): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
+impl isize: TryFrom[i64] { type Error = TryFromIntError; fn try_from(value: i64): isize = match IntCast.try_cast(value) { Option.some(v) => v, Option.none => Raise.raise(TryFromIntError) }; }
 
 // Decimal text, until formatting and a parsing cap exist (pre-1.0): `n.to_string()` and `i32.parse("-42")`. parse takes
 // What Rust's str::parse takes: an optional sign (`+`, or `-` for a signed type) then decimal digits, and raises the kind
 // Of error Rust's IntErrorKind names for anything else.
 enum ParseIntError { .empty, .invalid_digit, .pos_overflow, .neg_overflow }
-impl u8 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl u16 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl u32 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl u64 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl usize { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl i8 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl i16 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl i32 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl i64 { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
-impl isize { fn to_string(self: Self): String = Decimal.itoa(self), fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) } }
+impl u8 { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl u16 { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl u32 { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl u64 { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl usize { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl i8 { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl i16 { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl i32 { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl i64 { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
+impl isize { fn to_string(self: Self): String = Decimal.itoa(self); fn parse{Raise[ParseIntError]}(text: String): Self = match Decimal.atoi(text) { Result.ok(value) => value, Result.err(error) => Raise.raise(error) }; }
