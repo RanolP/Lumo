@@ -15,16 +15,17 @@ const clock = "cap Clock { fn now(): i32; fn tick(by: i32); }\n";
 const start = 38;
 const step = 3;
 const hostNow = 20;
-const runWith = async (program: TypedProgram, capabilities: Readonly<Record<string, unknown>>): Promise<unknown> => {
-  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+const runWith = async (program: TypedProgram, capabilities: Readonly<Record<string, unknown>>, root: string): Promise<unknown> => {
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { root }))}`);
   return module?.main(() => capabilities);
 };
 
 await test("a cap that main requires is implemented by the host, and operations run in order", async () => {
   const ticks: unknown[] = [];
-  const host = { Clock: { now: (): number => start + ticks.length, tick: (_capabilities: unknown, by: unknown): readonly [] => { ticks.push(by); return []; } } };
+  // The root module's Clock goes by its LTIR name, as every declaration does.
+  const host = { _L4main5Clock: { now: (): number => start + ticks.length, tick: (_capabilities: unknown, by: unknown): readonly [] => { ticks.push(by); return []; } } };
   const program = toLtir(`${clock}fn later{Clock}(x: i32): i32 = { Clock.tick(x); Clock.now() + x }\nfn main{Clock}(): i32 = later(${step})\n`, "lumo", { core });
-  assert.equal(await runWith(program, host), start + 1 + step);
+  assert.equal(await runWith(program, host, "main"), start + 1 + step);
   assert.deepEqual(ticks, [step]);
 });
 
@@ -38,12 +39,12 @@ await test("performing an operation needs its cap in the enclosing function's ef
 await test("an imported module's cap is required as util.Clock and keeps its module-qualified LTIR name", async () => {
   const util = { name: "demo.util", source: `${clock}fn read{Clock}(): i32 = Clock.now() + 1\n` };
   const program = linkLumo([{ name: "demo", source: "import demo.util\nfn main{util.Clock}(): i32 = util.read() + util.Clock.now()\n" }, util, { name: "core", source: core }], "demo");
-  assert.equal(await runWith(program, { _L4demo4util5Clock: { now: (): number => hostNow } }), hostNow + 1 + hostNow);
+  assert.equal(await runWith(program, { _L4demo4util5Clock: { now: (): number => hostNow } }, "demo"), hostNow + 1 + hostNow);
   assert.throws(() => linkLumo([{ name: "demo", source: "import demo.util\nfn main(): i32 = util.read()\n" }, util, { name: "core", source: core }], "demo"), /requires unnamed effect \{Clock\}/u);
 });
 
 await test("on the C target each operation calls an extern function that code linked into the program defines", () => {
-  const source = emitC(toLtir(`${clock}fn main{Clock}(): i32 = { Clock.tick(1); Clock.now() }\n`, "lumo", { core }));
+  const source = emitC(toLtir(`${clock}fn main{Clock}(): i32 = { Clock.tick(1); Clock.now() }\n`, "lumo", { core }), { root: "main" });
   assert.match(source, /^int32_t lumo_extern_Clock_now\(void\);$/mu);
   assert.match(source, /^void lumo_extern_Clock_tick\(int32_t\);$/mu);
 });

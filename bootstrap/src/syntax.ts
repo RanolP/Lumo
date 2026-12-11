@@ -33,9 +33,12 @@ export interface CapabilityInstance extends Node {
 export type CapabilityReference = CapabilityInstance & { readonly kind: "capability"; readonly name?: string };
 export type EffectReference = CapabilityReference;
 
+// A type variable a declaration, function or forall binds. name is unique in its declaration; source is the name the
+// Program wrote, which only diagnostics and the human form read.
 export interface TypeParameter extends Node {
   readonly name: string;
   readonly kindAnnotation?: string;
+  readonly source?: string;
 }
 
 export interface BundleTypeEntry extends Node {
@@ -138,9 +141,11 @@ export type Comput =
   | (Node & { readonly kind: "with"; readonly entries: readonly WithEntry[]; readonly body: Comput })
   | (Node & { readonly kind: "abort"; readonly value: Value });
 
+// A declaration's name is unique in the program; source is the name its module wrote (ltir.typ, 고유 이름).
 export interface TypeDeclaration extends Node {
   readonly kind: "typeDeclaration";
   readonly name: string;
+  readonly source?: string;
   readonly parameters: readonly TypeParameter[];
   readonly body: Type;
 }
@@ -149,6 +154,7 @@ export interface FunctionDeclaration extends Node {
   readonly kind: "functionDeclaration";
   readonly aborts: boolean;
   readonly name: string;
+  readonly source?: string;
   readonly typeParameters: readonly TypeParameter[];
   readonly effects: readonly EffectReference[];
   readonly parameters: readonly Parameter[];
@@ -162,6 +168,7 @@ export type OperationEntry = BundleTypeEntry;
 export interface CapabilityDeclaration extends Node {
   readonly kind: "capabilityDeclaration";
   readonly name: string;
+  readonly source?: string;
   readonly parameters: readonly TypeParameter[];
   readonly entries: readonly OperationEntry[];
 }

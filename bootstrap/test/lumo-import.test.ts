@@ -14,7 +14,7 @@ const util = { name: "demo.util", source: "enum Color { .red, .blue }\nfn score(
 const failsIn = (module: string, pattern: Readonly<RegExp>) => (error: unknown): boolean => error instanceof ModuleError && error.module === module && pattern.test(error.message);
 const runLinked = async (root: string): Promise<unknown> => {
   const program = linkLumo([{ name: "demo", source: root }, util, coreModule], "demo");
-  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { root: "demo" }))}`);
   return module?.main(() => ({}));
 };
 
@@ -25,11 +25,11 @@ await test("an imported module's functions, enum type, variants and patterns are
   assert.equal(await runLinked("import \"demo.util\" as u\nfn main(): i32 = u.twice(u.score(u.Color.red))\n"), expected);
 });
 
-await test("linked LTIR keeps the root's names, qualifies the imported module's, and tags variants with their own module", () => {
+await test("linked LTIR qualifies every module's names, the root's too, keeps each written name as a tag, and tags variants with their own module", () => {
   const printed = print(linkLumo([{ name: "demo", source: "import demo.util\nfn twice(x: i32): i32 = util.twice(x)\nfn main(): i32 = twice(1)\n" }, util, coreModule], "demo"));
-  assert.match(printed, /^fn main /mu);
-  assert.match(printed, /^fn twice /mu);
-  assert.match(printed, /^fn _L4demo4util5twice /mu);
+  assert.match(printed, /^fn _L4demo4main`main` /mu);
+  assert.match(printed, /^fn _L4demo5twice`twice` /mu);
+  assert.match(printed, /^fn _L4demo4util5twice`twice` /mu);
   assert.match(printed, /`demo\.util#Color\.red`/u);
   assert.equal(print(toLtir(printed, "ltir")), printed);
 });
@@ -37,7 +37,7 @@ await test("linked LTIR keeps the root's names, qualifies the imported module's,
 await test("a local of an imported module may share a name with a function of the root", async () => {
   const counter = { name: "demo.counter", source: "fn count(mut found: i32, n: i32): i32 = match n == 0 { Bool.true => found, Bool.false => { found = found + 1; count(mut found, n - 1) } }\n" };
   const program = linkLumo([{ name: "demo", source: "import demo.counter\nfn found(x: i32): i32 = x\nfn main(): i32 = { let n = found(40); counter.count(mut n, 2) }\n" }, counter, coreModule], "demo");
-  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { root: "demo" }))}`);
   const expected = 42;
   assert.equal(module?.main(() => ({})), expected);
 });
@@ -54,7 +54,7 @@ await test("an imported module's structs are built, read and matched without nam
   const structs = { name: "demo.shapes", source: "struct Point { x: i32, y: i32 }\nstruct Meters(i32)\nstruct Unit\n" };
   const source = "import demo.shapes\nfn main(): i32 = { let p = shapes.Point { x: 30, y: 2 }; let shapes.Point { y, .. } = p; let shapes.Meters(m) = shapes.Meters(8); match shapes.Unit { shapes.Unit => p.x + y + m + shapes.Meters(2).0 } }\n";
   const program = linkLumo([{ name: "demo", source }, structs, coreModule], "demo");
-  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { root: "demo" }))}`);
   const expected = 42;
   assert.equal(module?.main(() => ({})), expected);
 });
@@ -63,7 +63,7 @@ await test("a core submodule sees core's prelude, performs core's implicit caps,
   const io = { name: "core.io", source: "import core\nenum Flag { .on, .off }\nfn flag(b: Bool): Flag = match b { Bool.true => Flag.on, Bool.false => Flag.off }\nfn order(a: i32, b: i32): Ordering = core.Compare.compare(a, b)\nfn unused(): i32 = 7\n" };
   const program = linkLumo([{ name: "demo", source: "import core.io\nfn main(): i32 = match (io.flag(Bool.true), io.order(1, 2)) { (io.Flag.on, Ordering.less) => 42, _ => 0 }\n" }, io, coreModule], "demo");
   assert.doesNotMatch(print(program), /unused/u);
-  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { root: "demo" }))}`);
   const expected = 42;
   assert.equal(module?.main(() => ({})), expected);
   assert.throws(() => linkLumo([{ name: "demo", source: "import core\nfn main(): Ordering = core.Compare.compare(1, 2)\n" }, coreModule], "demo"), /performed only in core/u);
@@ -74,7 +74,7 @@ const other = { name: "demo.other", source: "ext impl i32 { fn twice(self: Self)
 const mid = { name: "demo.mid", source: "import demo.shapes\nfn get(): shapes.Point = shapes.make()\n" };
 const linkShapes = (root: string): ReturnType<typeof linkLumo> => linkLumo([{ name: "demo", source: root }, shapes, other, mid, coreModule], "demo");
 const runShapes = async (root: string): Promise<unknown> => {
-  const code = emit(linkShapes(root));
+  const code = emit(linkShapes(root), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   return module?.main(() => ({}));
 };
@@ -97,7 +97,7 @@ const hidden = { name: "demo.hidden", source: "struct Pair { x: i32, priv y: i32
 const linkHidden = (root: string): ReturnType<typeof linkLumo> => linkLumo([{ name: "demo", source: root }, hidden, coreModule], "demo");
 
 await test("priv fields are read, matched and built in their module, and through its type impl fns from another", async () => {
-  const code = emit(linkHidden("import demo.hidden\nfn main(): i32 = { let p = hidden.Pair.new(10); let hidden.Pair { x, .. } = p; let t = match hidden.shut() { hidden.Tag.open(n) => n, _ => 0 }; x + p.second() + hidden.sum(p) + hidden.Meters.new(16).get() + t }\n"));
+  const code = emit(linkHidden("import demo.hidden\nfn main(): i32 = { let p = hidden.Pair.new(10); let hidden.Pair { x, .. } = p; let t = match hidden.shut() { hidden.Tag.open(n) => n, _ => 0 }; x + p.second() + hidden.sum(p) + hidden.Meters.new(16).get() + t }\n"), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   const expected = 42;
   assert.equal(module?.main(() => ({})), expected);
@@ -124,7 +124,7 @@ await test("outside their module, priv fields are not read, assigned, named in p
 await test("a with names an imported module's named impl through the module", async () => {
   const order = { name: "demo.order", source: "impl descending() = i32: PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = PartialOrd.partial_cmp(right, left); }\n" };
   const program = linkLumo([{ name: "demo", source: "import demo.order\nfn code(b: Bool): i32 = match b { Bool.true => 1, Bool.false => 10 }\nfn main(): i32 = code({ with PartialOrd[i32] = order.descending(); 1 < 2 }) + code(1 < 2)\n" }, order, coreModule], "demo");
-  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { root: "demo" }))}`);
   const oneTrueOneFalse = 11;
   assert.equal(await module?.main(() => ({})), oneTrueOneFalse);
   assert.throws(() => linkLumo([{ name: "demo", source: "import demo.order\nfn f(): Bool = { with PartialOrd[i32] = order.ascending(); 1 < 2 }\nfn main(): i32 = 1\n" }, order, coreModule], "demo"), failsIn("demo", /unknown impl order\.ascending/u));

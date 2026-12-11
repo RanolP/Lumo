@@ -1,4 +1,4 @@
-import type { Ending, Target } from "#src/run.ts";
+import type { Run, Target } from "#src/run.ts";
 import { toLtir, withTestMain } from "./compile.ts";
 import type { Dialect } from "./compile.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
@@ -24,6 +24,8 @@ interface Request {
   readonly target: Target;
   readonly file: string;
   readonly dialect: Dialect;
+  // The module a Lumo file is, whose main the program starts at; LTIR and LMIR files name their main main.
+  readonly root: string | undefined;
 }
 
 type Action = (program: TypedProgram, request: Request) => Promise<void> | void;
@@ -56,10 +58,10 @@ const validate = ({ command, target, file }: Invocation): Request => {
   if (file === undefined || !isCommand(command)) {throw new Error(usage);}
   const dialect = dialectOf(file);
   if (dialect === undefined) {throw new Error(usage);}
-  return { command, target, file, dialect };
+  return { command, target, file, dialect, root: dialect === "lumo" ? path.basename(file, path.extname(file)) : undefined };
 };
 
-const emitFor = (target: Target, program: TypedProgram, ending?: Ending): string => target === "c" ? emitC(program, { ending }) : emit(program, { ending });
+const emitFor = (target: Target, program: TypedProgram, run: Partial<Run>): string => target === "c" ? emitC(program, run) : emit(program, run);
 
 const actions: Readonly<Record<Command, Action>> = {
   check: () => {
@@ -71,15 +73,15 @@ const actions: Readonly<Record<Command, Action>> = {
   project: (program) => {
     process.stdout.write(printProjection(program));
   },
-  emit: (program, { target }) => {
-    process.stdout.write(emitFor(target, program));
+  emit: (program, { target, root }) => {
+    process.stdout.write(emitFor(target, program, { root }));
   },
-  run: async (program, { target, file }) => {
-    await runEmitted(target, file, { emitted: emitFor(target, program, "exit"), ending: "exit" });
+  run: async (program, { target, file, root }) => {
+    await runEmitted(target, file, { emitted: emitFor(target, program, { ending: "exit", root }), ending: "exit" });
   },
   // A Lumo file gets the main that runs its #[test] fns; an LTIR or LMIR file writes that main itself.
-  test: async (program, { target, file }) => {
-    await runEmitted(target, file, { emitted: emitFor(target, program, "test"), ending: "test" });
+  test: async (program, { target, file, root }) => {
+    await runEmitted(target, file, { emitted: emitFor(target, program, { ending: "test", root }), ending: "test" });
   },
 };
 
@@ -87,7 +89,7 @@ const main = async (): Promise<void> => {
   const request = validate(readInvocation(process.argv));
   const written = await readFile(path.resolve(request.file), "utf8");
   const source = request.command === "test" && request.dialect === "lumo" ? withTestMain(written) : written;
-  const moduleName = path.basename(request.file, path.extname(request.file));
+  const moduleName = request.root ?? path.basename(request.file, path.extname(request.file));
   await actions[request.command](toLtir(source, request.dialect, { moduleName, core: await readCoreModules() }), request);
 };
 

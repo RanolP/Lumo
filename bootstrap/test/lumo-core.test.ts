@@ -11,7 +11,7 @@ const lower = (source: string): string => print(toLtir(source, "lumo", { moduleN
 // Compiles a trivial program against core with extra declarations, to check what core itself may declare.
 const misplaced = (extra: string) => (): unknown => toLtir("fn main(): i32 = 1\n", "lumo", { moduleName: "demo", core: `${core}${extra}` });
 const run = async (source: string): Promise<unknown> => {
-  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core }));
+  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core }), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   return module?.main(() => ({}));
 };
@@ -26,8 +26,8 @@ await test("Bool and Ordering come from core's prelude, and core's functions thr
 await test("a program keeps only the core declarations it reaches", () => {
   assert.doesNotMatch(lower("fn main(): i32 = 1\n"), /_L4core/u);
   const printed = lower("import core\nfn main(): Bool = core.not(Bool.true)\n");
-  assert.match(printed, /^type _L4core4Bool = `core#Bool\.false` \| `core#Bool\.true`$/mu);
-  assert.match(printed, /^fn _L4core3not /mu);
+  assert.match(printed, /^type _L4core4Bool`Bool` = `core#Bool\.false` \| `core#Bool\.true`$/mu);
+  assert.match(printed, /^fn _L4core3not`not` /mu);
   assert.doesNotMatch(printed, /_L4core3and|_L4core8Ordering/u);
 });
 
@@ -37,7 +37,7 @@ await test("a module's own declaration shadows a prelude type", async () => {
 
 await test("core declares Trap and IntAdd, which keep their names and stay out of signatures", () => {
   const printed = lower("fn main(): i32 = 1 + 2\n");
-  assert.ok(printed.startsWith("cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }\n\n"));
+  assert.ok(printed.startsWith("cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[_V0`Self`, _V1`R`, _V2`O`] { `trapping_add`: fn {Trap} (_V0, _V1) -> return _V2 }\n\n"));
   assert.throws(() => lower("import core\nfn f{core.Trap}() = ()\nfn main(): i32 = 1\n"), /cap Trap is implicit and is not written in effects/u);
   assert.throws(() => lower("import core\nfn main() = core.Trap.trap()\n"), /of an implicit cap is performed only in core/u);
 });
@@ -47,23 +47,23 @@ await test("core's Alloc is an Owner that allocates, and concat requires it with
   assert.match(printed, /^cap Owner \{ `free`: fn \(Block, usize\) -> return \(\) \}$/mu);
   assert.match(printed, /^cap Alloc \{ `allocate`: fn \(usize, usize\) -> return _L4core6Option\[Block\], `resize`: [^}]*, `remap`: fn \(Block, usize, usize\) -> return _L4core6Option\[Block\] \}$/mu);
   assert.match(printed, /^cap AllocError \{ `out_of_memory`: fn! \(usize\) -> return ! \}$/mu);
-  assert.match(printed, /^cap Text\[Self\] \{ `concat`: fn \{Alloc, Owner, AllocError\} \(Self, Self\) -> return Self, `utf8_len`: fn \(Self\) -> return usize, `encode`: fn \{Alloc, Owner, AllocError\} \(Self\) -> return Region, `decode`: fn \{Alloc, Owner, AllocError\} \(Region, usize, usize\) -> return Self \}$/mu);
-  assert.match(printed, /^fn! main \{Text\[String\], Alloc, Owner, AllocError\} /mu);
+  assert.match(printed, /^cap Text\[_V0`Self`\] \{ `concat`: fn \{Alloc, Owner, AllocError\} \(_V0, _V0\) -> return _V0, `utf8_len`: fn \(_V0\) -> return usize, `encode`: fn \{Alloc, Owner, AllocError\} \(_V0\) -> return Region, `decode`: fn \{Alloc, Owner, AllocError\} \(Region, usize, usize\) -> return _V0 \}$/mu);
+  assert.match(printed, /^fn! _L4demo4main`main` \{Text\[String\], Alloc, Owner, AllocError\} /mu);
   assert.equal(await run("import core\nfn main(): String = core.concat(\"a\", \"b\")\n"), "ab");
 });
 
 await test("core's Layout makes Regions, which only core names, and returns each mut parameter after its result", () => {
   const first = "fn first(): u8 = { let r = Layout.region(1, byte_layout()); let start: usize = 0; Layout.claim(mut r, mut start, 0, 1, byte_layout()); Layout.store(mut r, 0, 7u8); Layout.load(r, 0) }\n";
   const printed = print(toLtir("import core\nfn main(): u8 = core.first()\n", "lumo", { moduleName: "demo", core: `${core}${first}` }));
-  assert.match(printed, /^cap Layout\[T\] \{ .*`claim`: fn \{Alloc, Owner, AllocError\} \(Region, usize, usize, usize, _L4core5Holds\[T\]\) -> return \(\(\), Region, usize\).*`store`: fn \(Region, usize, T\) -> return \(\(\), Region\)/mu);
-  assert.match(printed, /^fn! main \{Layout\[u8\], Alloc, Owner, AllocError\} /mu);
+  assert.match(printed, /^cap Layout\[_V0`T`\] \{ .*`claim`: fn \{Alloc, Owner, AllocError\} \(Region, usize, usize, usize, _L4core5Holds\[_V0\]\) -> return \(\(\), Region, usize\).*`store`: fn \(Region, usize, _V0\) -> return \(\(\), Region\)/mu);
+  assert.match(printed, /^fn! _L4demo4main`main` \{Layout\[u8\], Alloc, Owner, AllocError\} /mu);
   assert.throws(() => lower("fn f(r: Region): i32 = 1\nfn main(): i32 = 1\n"), /unknown type Region/u);
 });
 
 await test("core performs Compare, which the runtime gives each integer type as Ordering", async () => {
   const comparing = `${core}fn cmp64(left: i64, right: i64): Ordering = Compare.compare(left, right)\nfn cmp8(left: u8, right: u8): Ordering = Compare.compare(left, right)\n`;
   const ordering = async (call: string): Promise<unknown> => {
-    const code = emit(toLtir(`import core\nfn main(): Ordering = ${call}\n`, "lumo", { moduleName: "demo", core: comparing }));
+    const code = emit(toLtir(`import core\nfn main(): Ordering = ${call}\n`, "lumo", { moduleName: "demo", core: comparing }), { root: "demo" });
     const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
     return module?.main(() => ({}));
   };
@@ -80,7 +80,7 @@ await test("core performs ! operations, and a call whose result is ! fits any sl
 fn stop(): ! = Trap.trap()
 fn first(o: Option[String]): String = match o { Option.none => stop(), Option.some(s) => s }\n`;
   const main = async (body: string): Promise<unknown> => {
-    const code = emit(toLtir(`import core\nfn main(): ${body}\n`, "lumo", { moduleName: "demo", core: stopping }));
+    const code = emit(toLtir(`import core\nfn main(): ${body}\n`, "lumo", { moduleName: "demo", core: stopping }), { root: "demo" });
     const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
     return module?.main(() => ({}));
   };
@@ -94,8 +94,8 @@ fn first(o: Option[String]): String = match o { Option.none => stop(), Option.so
 
 await test("the prelude holds core's caps, so a bound names PartialEq without an import", () => {
   const printed = lower("fn same[T: PartialEq](a: T, b: T): Bool = PartialEq.eq(a, b)\nfn main{PartialEq[i32]}(): Bool = same(1, 2)\n");
-  assert.match(printed, /^cap _L4core9PartialEq\[Self\] \{ `eq`: fn \(Self, Self\) -> return _L4core4Bool \}$/mu);
-  assert.match(printed, /^fn main \{_L4core9PartialEq\[i32\]\} /mu);
+  assert.match(printed, /^cap _L4core9PartialEq`PartialEq`\[_V0`Self`\] \{ `eq`: fn \(_V0, _V0\) -> return _L4core4Bool \}$/mu);
+  assert.match(printed, /^fn _L4demo4main`main` \{_L4core9PartialEq\[i32\]\} /mu);
 });
 
 await test("builtins attributes belong to core, each on its own kind of declaration", () => {
@@ -122,7 +122,7 @@ impl Counter: io.Read {
 }
 fn count[R: io.Read](mut r: R, mut b: Bytes): i32 = match r.fill(mut b, 1) { io.Filled.more => 1 + count(mut r, mut b), _ => 0 }
 fn main(): usize = { let c = Counter { reads: 0 }; let b = Bytes.empty(); let n = count(mut c, mut b); match n + c.reads == 5 { Bool.true => b.len(), Bool.false => 0 } }`;
-  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core: await readCoreModules() }));
+  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core: await readCoreModules() }), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   // Each of the three fills pushed a byte into the caller's Bytes; a usize is a bigint on JavaScript.
   const pushed = 3n;

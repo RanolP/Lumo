@@ -71,3 +71,13 @@ await test(`examples/tree-map.lumo orders keys, replaces and removes them, and k
     if (target === "c") { assert.equal(stderr, "lumo: 0 live objects\n"); }
   }));
 });
+
+// Regression: a user's enum T and struct E took the names of core's type parameters, so instantiating compare_bytes bound
+// T twice and Result[T, E] lost its E.
+await test(`a user's T and E stay apart from core's type parameters on ${targets.join(" and ")}`, async () => {
+  const file = path.resolve(root, "test", "fixtures", "shadowing-type-names.lumo");
+  await Promise.all(targets.map(async (target) => {
+    const { stdout } = await run(target, file);
+    assert.equal(stdout, "same\n7\n", target);
+  }));
+});

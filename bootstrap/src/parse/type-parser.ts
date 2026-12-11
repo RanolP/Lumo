@@ -65,8 +65,9 @@ class TypeParser {
 
   private typeParameter(end: string): TypeParameter {
     const name = this.cursor.identifier();
+    const source = this.cursor.current().kind === "tag" ? this.cursor.tag().text : undefined;
     const kindAnnotation = this.cursor.at(":") ? this.kindAnnotation(end) : undefined;
-    return { name: name.text, kindAnnotation, loc: name.loc };
+    return { name: name.text, kindAnnotation, ...source === undefined ? {} : { source }, loc: name.loc };
   }
 
   // A kind annotation is kept as the text of its tokens, up to the next parameter or the end of the list.

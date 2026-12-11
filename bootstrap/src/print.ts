@@ -11,7 +11,10 @@ const tag = (value: string): string => {
   const padded = width > 1 && (value === "" || /^`|`$/u.test(value) || /^ .* $/su.test(value)) ? ` ${value} ` : value;
   return `${delimiter}${padded}${delimiter}`;
 };
-const typeParameter = ({ name, kindAnnotation }: TypeParameter): string => kindAnnotation === undefined ? name : `${name}: ${kindAnnotation}`;
+// A type variable, its written name as a tag after it, then its kind.
+const typeParameter = ({ name, kindAnnotation, source }: TypeParameter): string => `${name}${source === undefined ? "" : tag(source)}${kindAnnotation === undefined ? "" : `: ${kindAnnotation}`}`;
+// A declaration's name, with the name its module wrote as a tag after it.
+const declared = ({ name, source }: Declaration): string => `${name}${source === undefined ? "" : tag(source)}`;
 const typeParameters = (parameters: readonly TypeParameter[]): string => parameters.length === 0 ? "" : `[${parameters.map((parameter) => typeParameter(parameter)).join(", ")}]`;
 type TypeText = (type: Type) => string;
 const instance = (item: CapabilityInstance, typeText: TypeText): string => item.args === undefined ? item.capability : `${item.capability}[${item.args.map(typeText).join(", ")}]`;
@@ -83,16 +86,16 @@ class LtirPrinter {
   // What an importer can see of a declaration: everything except a function's body.
   public header(declaration: Declaration): string {
     if (declaration.kind !== "functionDeclaration") {return this.declaration(declaration);}
-    return `fn${declaration.aborts ? "!" : ""} ${declaration.name}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)}`;
+    return `fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)}`;
   }
 
   private declaration(declaration: Declaration): string {
     switch (declaration.kind) {
-      case "typeDeclaration": { return `type ${declaration.name}${typeParameters(declaration.parameters)} = ${this.type(declaration.body)}`;
+      case "typeDeclaration": { return `type ${declared(declaration)}${typeParameters(declaration.parameters)} = ${this.type(declaration.body)}`;
       }
-      case "capabilityDeclaration": { return `cap ${declaration.name}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
+      case "capabilityDeclaration": { return `cap ${declared(declaration)}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
       }
-      case "functionDeclaration": { return `fn${declaration.aborts ? "!" : ""} ${declaration.name}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
+      case "functionDeclaration": { return `fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
       }
       default: { return unreachable(declaration);
       }

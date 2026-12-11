@@ -1,0 +1,11 @@
+// A user's T and E share their names with core's type parameters, as in Option[T] and Result[T, E].
+enum T { .a, .b }
+struct E { at: usize }
+
+fn raise_at{Raise[E]}(n: usize): usize = Raise.raise(E { at: n })
+
+fn main(): (String, String) = {
+  let same = match "ab".into_bytes() == "ab".into_bytes() { Bool.true => "same", Bool.false => "differ" };
+  let raised = match { with Raise[E] = Result.capture(); raise_at(7) } { Result.ok(_) => "returned", Result.err(e) => e.at.to_string() };
+  (same, raised)
+}

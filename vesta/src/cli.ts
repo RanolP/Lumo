@@ -163,13 +163,13 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
     return owner.modules.map((module) => ({ name: inScope(scope, module.name), files: module.files, imports: module.imports.map((imported) => inScope(scope, imported)), owner, scope }));
   });
   const files = (module: (typeof modules)[number]): Files => module.files.map((file) => [display(module.owner, file), file]);
-  // Each package implements its own caps; the root module's caps keep their names, every other cap gets its module's LTIR name.
+  // Each package implements its own caps, which main requires by their LTIR names.
   const ownFile = (owner: Package, file: string): readonly [string, string] => [display(owner, path.resolve(owner.root, file)), path.resolve(owner.root, file)];
   const externs = new Map(packages.flatMap((owner) => owner.manifest.externs.map((declared): readonly [string, ExternSource] => {
     const module = inScope(scopeOf(owner), declared.module);
-    return [module === program ? declared.capability : globalName(module, declared.capability), { key: declared.key, c: declared.c.map((file) => ownFile(owner, file)), js: declared.js === undefined ? undefined : ownFile(owner, declared.js) }];
+    return [globalName(module, declared.capability), { key: declared.key, c: declared.c.map((file) => ownFile(owner, file)), js: declared.js === undefined ? undefined : ownFile(owner, declared.js) }];
   })));
-  const described = packages.map((owner) => ({ name: internal.get(owner) ?? owner.manifest.name, manifest: owner === found ? "vesta.toml" : display(owner, path.join(owner.root, "vesta.toml")), modules: modules.filter((module) => module.owner === owner).map((module) => module.name), root: owner === found }));
+  const described = packages.map((owner) => ({ name: internal.get(owner) ?? owner.manifest.name, manifest: owner === found ? "vesta.toml" : display(owner, path.join(owner.root, "vesta.toml")), modules: modules.filter((module) => module.owner === owner).map((module) => module.name) }));
   for (const module of modules.filter((candidate) => candidate.owner !== found)) {
     if (modules.some((candidate) => candidate.owner === found && candidate.name === module.name)) {throw new Error(`module ${module.name} of dependency ${module.owner.manifest.name} clashes with a module of ${program}`);}
   }

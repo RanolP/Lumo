@@ -18,6 +18,8 @@ interface CProgram {
   readonly aliases: Aliases;
   readonly functions: Readonly<ReadonlyMap<string, LipirFunction>>;
   readonly bound: Readonly<ReadonlyMap<string, number>>;
+  // The module whose main the program starts at; LTIR written by hand has none.
+  readonly root: string | undefined;
   readonly define: (...lines: readonly string[]) => void;
   // Static function values, defined after every C function they may point to.
   readonly defineClosure: (line: string) => void;
@@ -89,10 +91,10 @@ const boundTypes = (functions: readonly LipirFunction[]): ReadonlyMap<string, nu
 };
 
 // The program and where its definitions and static function values go.
-const prepare = (lipir: Program, checked: TypedProgram, pointerWidth: PointerWidth): readonly [CProgram, readonly string[], readonly string[]] => {
+const prepare = (lipir: Program, checked: TypedProgram, { pointerWidth, root }: { readonly pointerWidth: PointerWidth; readonly root: string | undefined }): readonly [CProgram, readonly string[], readonly string[]] => {
   const aliases = new Map(checked.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
   const [definitions, closures]: readonly [string[], string[]] = [[], []];
-  const program = { types: new CTypes(declared(lipir), pointerWidth), lipir, aliases, functions: new Map(lipir.functions.map((item) => [item.name, item])), bound: boundTypes(lipir.functions), define: (...lines: readonly string[]): void => {definitions.push(...lines);}, defineClosure: (line: string): void => {closures.push(line);} };
+  const program = { types: new CTypes(declared(lipir), pointerWidth), lipir, aliases, functions: new Map(lipir.functions.map((item) => [item.name, item])), bound: boundTypes(lipir.functions), root, define: (...lines: readonly string[]): void => {definitions.push(...lines);}, defineClosure: (line: string): void => {closures.push(line);} };
   return [program, definitions, closures];
 };
 

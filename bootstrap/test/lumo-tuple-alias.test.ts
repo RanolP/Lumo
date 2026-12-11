@@ -58,7 +58,7 @@ await Promise.all(([
   ["grouped match patterns accept scalar scrutinees", "fn main(): i32 = match 1 { (x) => x }", 1],
 ] as const).map(async ([name, source, expected]) => {
   await test(name, async () => {
-    const code = emit(toLtir(source, "lumo", { core, moduleName: "pattern-grouping" }));
+    const code = emit(toLtir(source, "lumo", { core, moduleName: "pattern-grouping" }), { root: "pattern-grouping" });
     const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
     assert.notEqual(module, undefined);
     assert.equal(module?.main(() => ({})), expected);

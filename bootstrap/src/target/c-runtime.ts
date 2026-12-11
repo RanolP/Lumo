@@ -8,6 +8,7 @@ import { capabilityKey } from "#src/types/normalize.ts";
 import { expand } from "#src/lipir/types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
 import { layoutCapabilities } from "#src/target/c-layout.ts";
+import { rootLocal } from "#src/link.ts";
 import { textCapabilities } from "#src/target/c-text.ts";
 
 // Fs.read's Got: the byte, the end, or the error code the runtime gives.
@@ -30,8 +31,9 @@ const fsBody = (program: Readonly<CProgram>, tag: string, result: CType): string
   }
 };
 const passable: ReadonlySet<string> = new Set(["uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "size_t", "ptrdiff_t"]);
-// The C function that implements an operation outside the program: `lumo_extern_Clock_now` for `Clock`'s `now`.
-const externSymbol = (capability: string, tag: string): string => `lumo_extern_${cIdentifier(capability)}_${cIdentifier(tag)}`;
+// The C function that implements an operation outside the program: `lumo_extern_Clock_now` for the root module's `Clock`'s
+// `now`, and the cap's LTIR name for another module's (ltir.typ, 고유 이름).
+const externSymbol = (program: Readonly<CProgram>, capability: string, tag: string): string => `lumo_extern_${cIdentifier(rootLocal(program.root, capability))}_${cIdentifier(tag)}`;
 
 // An operation of a cap from outside the program calls its extern C function; only integers and () cross that boundary.
 const externOperation = (program: Readonly<CProgram>, name: string, [tag, info]: readonly [string, OperationInfo]): string => {
@@ -39,7 +41,7 @@ const externOperation = (program: Readonly<CProgram>, name: string, [tag, info]:
   const natives = shape.parameters.map((type) => type.native ?? "");
   const unit = shape.result.native === "LumoUnit";
   if (natives.some((native) => !passable.has(native)) || (!unit && !passable.has(shape.result.native ?? ""))) {throw new Error(`${name}.${tag}: an operation implemented outside the program takes and returns only integers and () on the C target`);}
-  const symbol = externSymbol(name, tag);
+  const symbol = externSymbol(program, name, tag);
   const call = `${symbol}(${natives.map((_native, index) => `arg_${index}`).join(", ")})`;
   const code = program.types.fresh("extern_operation");
   define(program, `${unit ? "void" : resultC(shape)} ${symbol}(${natives.join(", ") || "void"});`, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${unit ? `${call}; return (LumoUnit){0};` : `return ${call};`} }`);

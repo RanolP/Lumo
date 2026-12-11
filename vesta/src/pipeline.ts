@@ -74,6 +74,10 @@ const concatenate = (files: readonly (readonly [string, string])[]): { readonly 
 };
 
 // Lumo source to canonical LTIR and its interface. Only this action reads source text, so everything after it keys on LTIR.
+// A Lumo module, or one that imports others, links them and becomes the program's root, whose main the program starts at;
+// Another file compiles alone in its own dialect and names its main main.
+const rootOf = ({ moduleName, dialect, imports }: Pick<Sources, "dialect" | "imports" | "moduleName">): string | undefined => imports.length > 0 || dialect === "lumo" ? moduleName : undefined;
+
 // A package module links with the modules it imports; a single file compiles alone in its own dialect.
 const elaborate = async (context: Context, { moduleName, dialect, files, scope, imports }: Sources): Promise<Hashes> => {
   const modules = [{ name: moduleName, files, scope }, ...imports, ...dialect === "lumo" ? context.core : []];
@@ -86,8 +90,9 @@ const elaborate = async (context: Context, { moduleName, dialect, files, scope, 
       const joined = new Map(modules.map((module) => [module.name, concatenate(module.files.map(([name]) => [name, text(inputs, name)]))]));
       const locate = (module: string, error: unknown): string => joined.get(module)?.locate(error instanceof Error ? error.message : String(error)) ?? String(error);
       try {
-        const program = imports.length === 0 && dialect !== "lumo" ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo(modules.map((module) => ({ name: module.name, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), moduleName);
-        return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program))}\n` };
+        const root = rootOf({ moduleName, dialect, imports });
+        const program = root === undefined ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo(modules.map((module) => ({ name: module.name, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), moduleName);
+        return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program, root))}\n` };
       } catch (error) {
         throw new Error(locate(error instanceof ModuleError ? error.module : moduleName, error), { cause: error });
       }
@@ -131,13 +136,13 @@ const externFiles = async (context: Context, required: readonly string[], declar
   return new Map(linked);
 };
 
-const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile, externs, ending }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files; readonly ending: Ending | undefined }): Promise<string> => {
+const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile, externs, ending, root }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<string> => {
   const { pointerWidth, triple } = target;
   const emitted = await context.engine.run({
-    kind: "c.emit", label: `c ${moduleName} ${triple}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending } }, inputs: { ltir },
+    kind: "c.emit", label: `c ${moduleName} ${triple}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending }, ...root === undefined ? {} : { root } }, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
-      return { c: emitC(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth, ending }) };
+      return { c: emitC(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth, ending, root }) };
     },
   });
   const compile = ["cc", "-target", triple, ...optimization[profile], "-c"];
@@ -167,12 +172,12 @@ const bundleJs = (program: string, externs: readonly (readonly [string, string])
   "",
 ].join("\n");
 
-const buildJs = async (context: Context, ltir: string, moduleName: string, { pointerWidth, externs, ending }: { readonly pointerWidth: 32 | 64; readonly externs: ReadonlyMap<string, Files>; readonly ending: Ending | undefined }): Promise<string> => {
+const buildJs = async (context: Context, ltir: string, moduleName: string, { pointerWidth, externs, ending, root }: { readonly pointerWidth: 32 | 64; readonly externs: ReadonlyMap<string, Files>; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<string> => {
   const outputs = await context.engine.run({
-    kind: "js.emit", label: `js ${moduleName}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending } }, inputs: { ltir },
+    kind: "js.emit", label: `js ${moduleName}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending }, ...root === undefined ? {} : { root } }, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
-      return { module: emit(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth, ending }) };
+      return { module: emit(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth, ending, root }) };
     },
   });
   const module = outputs.module ?? "";
@@ -209,12 +214,14 @@ const buildModule = async (context: Context, module: { readonly name: string; re
   const [first = ["", ""]] = module.files;
   const store = async (files: Files): Promise<Files> => Promise.all(files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
   const imports = await Promise.all((module.imports ?? []).map(async (imported) => ({ name: imported.name, files: await store(imported.files), scope: imported.scope })));
-  const { ltir = "", externs: required = "" } = await elaborate(context, { moduleName: module.name, dialect: dialectOf(first[1]), files: await store(module.files), scope: module.scope, imports });
+  const sources = { moduleName: module.name, dialect: dialectOf(first[1]), files: await store(module.files), scope: module.scope, imports };
+  const { ltir = "", externs: required = "" } = await elaborate(context, sources);
+  const root = rootOf(sources);
   if (!program) {return { ltir, artifact: undefined, executable: false };}
   const names: unknown = JSON.parse(await context.store.text(required));
   const externs = await externFiles(context, Array.isArray(names) ? names.map(String) : [], module, target.backend);
-  if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, module.name, { pointerWidth: target.pointerWidth, externs, ending }), executable: false };}
-  return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile, externs: [...externs.values()].flat(), ending }), executable: true };
+  if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, module.name, { pointerWidth: target.pointerWidth, externs, ending, root }), executable: false };}
+  return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile, externs: [...externs.values()].flat(), ending, root }), executable: true };
 };
 
 export { type Built, type Context, type ExternSource, type Profile, buildModule };

@@ -22,7 +22,7 @@ const requireReturningClause = (fn: { readonly loc: Loc; readonly aborts: boolea
 };
 
 // Lowers a module whose mut and let parameters are already threaded through values.
-const lowerThreaded = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>>; readonly reserved?: Readonly<ReadonlySet<string>> }): Program => {
+const lowerThreaded = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>>}): Program => {
   const imported = importedEffects(module, options.imported);
   const effects = functionEffects(module, imported);
   const analysis = new CaptureAnalysis(module.functions);
@@ -30,15 +30,14 @@ const lowerThreaded = (module: ElaboratedModule, moduleName: string, options: { 
   const typeNames = module.enums.flatMap((item) => [enumName(item), ...item.typeParameters.map((parameter) => parameter.name)]);
   const clauses = new Map(module.impls.flatMap((impl) => impl.methods.map((method) => [method.binding, impl.instance.definition.operations.find((operation) => operation.name === method.operation)] as const)));
   const lowered = (fn: ElaboratedModule["functions"][number]): Program["declarations"][number] => {
-    const declaration = new BodyLowering(module, moduleName, { analysis, effects, imported, aborting, reserved: options.reserved ?? new Set() }).function(fn, { captures: new Map(), typeNames: [] });
+    const declaration = new BodyLowering(module, moduleName, { analysis, effects, imported, aborting }).function(fn, { captures: new Map(), typeNames: [] });
     requireReturningClause(declaration, clauses.get(fn.binding), aborting);
     return { ...declaration, kind: "functionDeclaration", name: fn.binding.name };
   };
   const declarations: Program["declarations"] = [ ...module.capabilities.map((definition) => capabilityDeclaration(definition)), ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: enumName(definition), parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames }) } satisfies Program["declarations"][number])), ...module.functions.map(lowered)];
   return { declarations };
 };
-// Lowers an elaborated module to LMIR; options.imported has the LTIR effects of every function it may import, by LTIR name,
-// And options.reserved the global names its locals must not take, such as the unqualified names of the program's root module.
-const lowerModule = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>>; readonly reserved?: Readonly<ReadonlySet<string>> } = {}): Program => lowerThreaded(threadModule(module), moduleName, options);
+// Lowers an elaborated module to LMIR; options.imported has the LTIR effects of every function it may import, by LTIR name.
+const lowerModule = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>>} = {}): Program => lowerThreaded(threadModule(module), moduleName, options);
 
 export { lowerModule };

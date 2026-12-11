@@ -11,7 +11,7 @@ import { toLtir } from "#src/compile.ts";
 const core = await readCore();
 
 const runMain = async (source: string, moduleName: string, options: { readonly pointerWidth?: PointerWidth } = {}): Promise<unknown> => {
-  const code = emit(toLtir(source, "lumo", { core, moduleName }), options);
+  const code = emit(toLtir(source, "lumo", { core, moduleName }), { ...options, root: moduleName });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   if (module === undefined) {throw new Error("the emitted program does not export main");}
   return module.main(() => ({}));
@@ -198,7 +198,7 @@ await test("Lumo: boxing a global adding function captures its runtime requireme
 await test("Lumo: one LTIR program gives usize the width of each JS target it is emitted for", async () => {
   const program = toLtir("fn main(): usize = 4294967295 + 1", "lumo", { core, moduleName: "usize-width" });
   const runWith = async (pointerWidth: PointerWidth): Promise<unknown> => {
-    const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { pointerWidth }))}`);
+    const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { pointerWidth, root: "usize-width" }))}`);
     return module?.main(() => ({}));
   };
   const narrow = 32;
@@ -281,7 +281,7 @@ await test("Lumo: functions that return boxes pass to generic fn parameters by e
 
 await test("Lumo: string literals are Strings that compare by scalar value on TS", async () => {
   const source = await readFile(new URL("../examples/string-compare.lumo", import.meta.url), "utf8");
-  const code = emit(toLtir(source, "lumo", { core, moduleName: "string-compare" }));
+  const code = emit(toLtir(source, "lumo", { core, moduleName: "string-compare" }), { root: "string-compare" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   assert.deepEqual(lines(module?.main(() => ({}))), ["true", "true", "true", "true", "true", "false", String.raw`raw \n and \#(kept)`, 'tab\there, quote " and `ticks`']);
 });

@@ -36,26 +36,32 @@ class DeclarationParser {
 
   private typeDeclaration(): TypeDeclaration {
     const start = this.cursor.take("type");
-    const name = this.cursor.identifier();
+    const name = this.named();
     const parameters = this.types.typeParameters();
     this.cursor.take("=");
-    return { kind: "typeDeclaration", name: name.text, parameters, body: this.types.type(), loc: start.loc };
+    return { kind: "typeDeclaration", ...name, parameters, body: this.types.type(), loc: start.loc };
   }
 
   private capabilityDeclaration(): CapabilityDeclaration {
     const start = this.cursor.take("cap");
-    const name = this.cursor.identifier();
-    if (name.text === "Abort") {throw new LtirSyntaxError(name.loc, "Abort is a builtin capability and cannot be declared");}
+    const { loc } = this.cursor.current();
+    const name = this.named();
+    if (name.name === "Abort") {throw new LtirSyntaxError(loc, "Abort is a builtin capability and cannot be declared");}
     const parameters = this.types.typeParameters();
-    return { kind: "capabilityDeclaration", name: name.text, parameters, entries: this.types.operationEntries(), loc: start.loc };
+    return { kind: "capabilityDeclaration", ...name, parameters, entries: this.types.operationEntries(), loc: start.loc };
   }
 
   private functionDeclaration(): FunctionDeclaration {
     const start = this.cursor.take("fn");
     const aborts = this.cursor.at("!");
     if (aborts) {this.cursor.take("!");}
-    const name = this.cursor.identifier();
-    return { kind: "functionDeclaration", aborts, name: name.text, ...this.expressions.functionDefinition(), loc: start.loc };
+    return { kind: "functionDeclaration", aborts, ...this.named(), ...this.expressions.functionDefinition(), loc: start.loc };
+  }
+
+  // A declaration's name and the tag after it, the name its module wrote.
+  private named(): { readonly name: string; readonly source?: string } {
+    const { text } = this.cursor.identifier();
+    return this.cursor.current().kind === "tag" ? { name: text, source: this.cursor.tag().text } : { name: text };
   }
 }
 

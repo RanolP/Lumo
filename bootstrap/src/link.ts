@@ -7,6 +7,7 @@ import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { finishLmir } from "#src/finish.ts";
 import { lowerModule } from "#src/lumo/lowering/module.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
+import { uniqueTypeNames } from "#src/lowering/unique-names.ts";
 
 type Declaration = Program["declarations"][number];
 
@@ -35,11 +36,31 @@ const inModule = <Result>(module: string, step: () => Result): Result => {
 
 const escapeSegment = (part: string): string => part.replaceAll(/[^A-Za-z0-9_]/gu, (character) => `_${character.codePointAt(0)?.toString(hexadecimal) ?? ""}_`);
 
-// The LTIR name of a declaration of a module other than the root: length-prefixed segments keep it within LTIR's identifier
-// Characters and keep different modules apart; a clash with a root name is reported when the program is linked.
+// The LTIR name of a module's declaration: length-prefixed segments keep it within LTIR's identifier characters and keep
+// Different modules apart, and the _L keeps it apart from type variables (ltir.typ, 고유 이름).
 const globalName = (module: string, name: string): string => {
   const segments = [...module.split("."), name].map((part) => `${part.length}${escapeSegment(part)}`);
   return `_L${segments.join("")}`;
+};
+
+/**
+ * The LTIR name of the function a program starts at: the root module's main, or main itself in LTIR written by hand.
+ * @param {string | undefined} root The root module, or undefined for LTIR that no module lowered to.
+ * @returns {string} The entry function's LTIR name.
+ */
+const entryName = (root?: string): string => root === undefined ? "main" : globalName(root, "main");
+
+/**
+ * The name the root module wrote for one of its declarations, which C extern functions go by, as in lumo_extern_Clock_now.
+ * @param {string | undefined} root The root module, or undefined for LTIR that no module lowered to.
+ * @param {string} name An LTIR declaration name.
+ * @returns {string} The written name when the root declares it, or else name itself.
+ */
+const rootLocal = (root: string | undefined, name: string): string => {
+  if (root === undefined) { return name; }
+  const prefix = globalName(root, "").slice(0, -1);
+  const local = name.slice(prefix.length).replace(/^\d+/u, "");
+  return globalName(root, local) === name ? local : name;
 };
 
 const importsOf = (module: Readonly<Module>): readonly string[] => {
@@ -86,23 +107,22 @@ const Linker = class {
   private readonly declarations: Declaration[] = [];
   private readonly core = new Set<Declaration>();
   private readonly resolve: Resolve;
-  private readonly rootNames: Readonly<ReadonlySet<string>>;
-  public constructor(root: string, options: IntegerOptions, { resolve, rootNames }: { readonly resolve: Resolve; readonly rootNames: Readonly<ReadonlySet<string>> }) {
+  // The name each module wrote, by LTIR name.
+  private readonly sources = new Map<string, string>();
+  public constructor(root: string, options: IntegerOptions, resolve: Resolve) {
     this.root = root;
     this.options = options;
     this.resolve = resolve;
-    this.rootNames = rootNames;
   }
   public add(name: string, module: Readonly<Module>): void {
     const elaborated = elaborate(module, {
       defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" },
-      naming: { module: name, global: (declared) => name === this.root ? declared : globalName(name, declared) },
+      naming: { module: name, global: (declared) => this.global(name, declared) },
       resolveImport: (imported) => this.scope(this.resolve(name, imported)),
       ...name === coreName ? {} : { prelude: this.scope(coreName) },
     });
     this.elaborated.set(name, elaborated);
-    // The root's functions and named impls keep their own names, which another module's locals must then avoid.
-    const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations), ...name === this.root ? {} : { reserved: this.rootNames } });
+    const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
     if (isCoreModule(name)) { for (const declaration of declarations) { this.core.add(declaration); } }
     this.declarations.push(...declarations);
   }
@@ -110,11 +130,21 @@ const Linker = class {
     const seen = new Set<string>();
     const declarations = this.used();
     for (const declaration of declarations) {
-      if (seen.has(declaration.name)) { throw new ModuleError(this.root, new Error(`linking defines ${declaration.name} twice; rename the root module's ${declaration.name}`)); }
+      if (seen.has(declaration.name)) { throw new ModuleError(this.root, new Error(`internal error: linking defines ${declaration.name} twice`)); }
       seen.add(declaration.name);
     }
     const capabilities = declarations.filter((declaration) => declaration.kind === "capabilityDeclaration");
-    return { declarations: [...capabilities, ...declarations.filter((declaration) => declaration.kind !== "capabilityDeclaration")] };
+    const ordered = [...capabilities, ...declarations.filter((declaration) => declaration.kind !== "capabilityDeclaration")];
+    return uniqueTypeNames({ declarations: ordered.map((declaration) => this.withSource(declaration)) });
+  }
+  private withSource(declaration: Declaration): Declaration {
+    const source = this.sources.get(declaration.name);
+    return source === undefined ? declaration : { ...declaration, source };
+  }
+  private global(module: string, declared: string): string {
+    const name = globalName(module, declared);
+    this.sources.set(name, declared);
+    return name;
   }
   // A program keeps only the core declarations the rest of it reaches. LTIR refers to a declaration by its name, which
   // Appears as a string somewhere in the referring declaration.
@@ -142,7 +172,7 @@ const Linker = class {
 
 /**
  * Elaborates the root module, core and every module the root imports, and links them into one LMIR program.
- * The root keeps its own names, so its main stays main; other modules' declarations get module-qualified LTIR names.
+ * Every module's declarations get module-qualified LTIR names, the root's too, so the host finds main by entryName.
  * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
  * @param {string} root The module to compile.
  * @param {IntegerOptions} options Lumo integer options.
@@ -156,8 +186,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
     const [first = "", ...rest] = imported.split(".");
     return [scopes.get(importer)?.[first] ?? first, ...rest].join(".");
   };
-  const rootNames = new Set((parsed.get(root)?.declarations ?? []).flatMap((declaration) => declaration.kind === "functionDeclaration" || (declaration.kind === "implDeclaration" && declaration.name !== undefined) ? [declaration.name ?? ""] : []));
-  const linker = new Linker(root, options, { resolve, rootNames });
+  const linker = new Linker(root, options, resolve);
   // Every module sees core's prelude, so core comes first.
   for (const name of [coreName, ...dependencyOrder(parsed, root, resolve).filter((module) => module !== coreName)]) {
     inModule(name, () => { linker.add(name, parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } }); });
@@ -174,6 +203,6 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
  */
 const linkLumo = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): TypedProgram => finishLmir(linkLmir(modules, root, options));
 
-export { coreName, globalName, isCoreModule, linkLmir, linkLumo };
+export { coreName, entryName, globalName, rootLocal, isCoreModule, linkLmir, linkLumo };
 export { ModuleError } from "#src/module-error.ts";
 export type { ModuleSource };

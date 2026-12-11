@@ -120,11 +120,11 @@ const readDependencies = (values: ReadonlyMap<string, Value>, file: string): rea
   return [...fields].map(([name, given]) => dependencyOf(name, given, file)).toSorted((left, right) => (left.name < right.name ? -1 : Number(left.name > right.name)));
 };
 
-// Where the [caps.*] entry for a cap goes, from its LTIR name: a module-qualified name is the module's length-prefixed
-// segments followed by the length-prefixed cap name. A name with no module prefix is a cap of the program's root module.
-const externKey = (ltir: string, packages: readonly { readonly name: string; readonly manifest: string; readonly modules: readonly string[]; readonly root: boolean }[]): { readonly key: string; readonly manifest: string } => {
+// Where the [caps.*] entry for a cap goes, from its LTIR name: the module's length-prefixed segments followed by the
+// length-prefixed cap name. A package's root module's cap goes by its own name.
+const externKey = (ltir: string, packages: readonly { readonly name: string; readonly manifest: string; readonly modules: readonly string[] }[]): { readonly key: string; readonly manifest: string } => {
   for (const found of packages) {
-    for (const module of found.modules.filter((name) => !(found.root && name === found.name))) {
+    for (const module of found.modules) {
       const prefix = globalName(module, "").slice(0, -1);
       const rest = ltir.startsWith(prefix) ? /^(\d+)(.+)$/u.exec(ltir.slice(prefix.length)) : null;
       if (rest !== null && Number(rest[1]) === rest[2]?.length) {return { key: [...module.split(".").slice(1), rest[2]].join("."), manifest: found.manifest };}

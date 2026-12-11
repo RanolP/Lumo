@@ -9,7 +9,7 @@ import { toLtir } from "#src/compile.ts";
 const core = await readCore();
 const lower = (source: string): string => print(toLtir(source, "lumo", { moduleName: "demo", core }));
 const run = async (source: string): Promise<unknown> => {
-  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core }));
+  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core }), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   return module?.main(() => ({}));
 };
@@ -37,15 +37,15 @@ fn unwrap(w: Wrap[Wrap[i64]]): i64 = match w { Wrap.wrap(Wrap.wrap(x)) => x }
 
 await test("an associated type is a cap's last type parameter, and a bound that leaves it unwritten adds a hidden one", () => {
   const printed = lower(`${pair}fn main(): i64 = 1\n`);
-  assert.match(printed, /^cap Plus\[Self, R, Output\] /mu);
-  assert.match(printed, /^fn twice\[T, _Output0\] \{Plus\[T, T, _Output0\]\} \(%0: T\): return _Output0 :=$/mu);
-  assert.match(printed, /^fn _I1_plus \{IntAdd\[i64, i64, i64\], Trap\} \(%0: Pair, %1: i64\): return Pair :=$/mu);
+  assert.match(printed, /^cap _L4demo4Plus`Plus`\[_V0`Self`, _V1`R`, _V2`Output`\] /mu);
+  assert.match(printed, /^fn _L4demo5twice`twice`\[_V0`T`, _V1`_Output0`\] \{_L4demo4Plus\[_V0, _V0, _V1\]\} \(%0: _V0\): return _V1 :=$/mu);
+  assert.match(printed, /^fn _L4demo8_I1_plus`_I1_plus` \{IntAdd\[i64, i64, i64\], Trap\} \(%0: _L4demo4Pair, %1: i64\): return _L4demo4Pair :=$/mu);
 });
 
 await test("a call infers associated types from the impl that meets its bound, through impls that require others", async () => {
   assert.equal(await run(`${pair}fn main(): i64 = { let a: i64 = twice(21i64); a + second(shift(Pair.pair(1, 2))) }\n`), shifted);
   assert.equal(await run(`${wrap}fn main(): i64 = unwrap(Plus.plus(Wrap.wrap(Wrap.wrap(40i64)), Wrap.wrap(Wrap.wrap(2i64))))\n`), wrapped);
-  assert.match(lower(`${wrap}fn main(): i64 = unwrap(Plus.plus(Wrap.wrap(Wrap.wrap(40i64)), Wrap.wrap(Wrap.wrap(2i64))))\n`), /_I1_plus\[Wrap\[i64\], Wrap\[i64\]\]\{Plus\[Wrap\[i64\], Wrap\[i64\], Wrap\[i64\]\]: \{ impl1 \}\}/u);
+  assert.match(lower(`${wrap}fn main(): i64 = unwrap(Plus.plus(Wrap.wrap(Wrap.wrap(40i64)), Wrap.wrap(Wrap.wrap(2i64))))\n`), /_L4demo8_I1_plus\[_L4demo4Wrap\[i64\], _L4demo4Wrap\[i64\]\]\{_L4demo4Plus\[_L4demo4Wrap\[i64\], _L4demo4Wrap\[i64\], _L4demo4Wrap\[i64\]\]: \{ impl1 \}\}/u);
 });
 
 await test("a bound may write its associated types, which the impl must then give", async () => {
@@ -72,7 +72,7 @@ await test("a projection names the one bound in scope that gives its member", ()
   const minus = "cap Minus[R] { type Output; fn minus(left: Self, right: R): Output; }\n";
   assert.throws(() => lower(`${plus}fn f[T](x: T): T.Output = x\n`), /no bound in scope gives Output/u);
   assert.throws(() => lower(`${plus}${minus}fn f[T: Plus[T] + Minus[T]](x: T): T.Output = x\n`), /Output is ambiguous: Plus\[T, T, _Output0\] and Minus\[T, T, _Output1\] both give it/u);
-  assert.match(lower(`${plus}${minus}fn f[T: Plus[T] + Minus[T]](x: T): Minus[T, T].Output = Minus.minus(x, x)\n`), /^fn f\[T, _Output0, _Output1\] .*: return _Output1 :=$/mu);
+  assert.match(lower(`${plus}${minus}fn f[T: Plus[T] + Minus[T]](x: T): Minus[T, T].Output = Minus.minus(x, x)\n`), /^fn _L4demo1f`f`\[_V0`T`, _V1`_Output0`, _V2`_Output1`\] .*: return _V2 :=$/mu);
 });
 
 await test("the enclosing bound, then the one impl that fits, fixes an integer literal before it takes its default type", () => {

@@ -9,7 +9,7 @@ import { toLtir } from "#src/compile.ts";
 const core = await readCore();
 const lower = (source: string): string => print(toLtir(`${source}fn main(): i32 = 1\n`, "lumo", { moduleName: "demo", core }));
 const run = async (source: string): Promise<unknown> => {
-  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core }));
+  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core }), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   return module?.main(() => ({}));
 };
@@ -25,20 +25,20 @@ fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 10 }
 
 await test("an impl lowers to its methods, which require the impl's bounds, and no function builds its handler", () => {
   const printed = lower(maybe);
-  assert.match(printed, /^fn _I0_eq \(%0: Light, %1: Light\): return _L4core4Bool :=$/mu);
-  assert.match(printed, /^fn _I1_eq\[T\] \{_L4core9PartialEq\[T\]\} /mu);
-  assert.doesNotMatch(printed, /^fn _I\d+\[/mu);
+  assert.match(printed, /^fn _L4demo6_I0_eq`_I0_eq` \(%0: _L4demo5Light, %1: _L4demo5Light\): return _L4core4Bool :=$/mu);
+  assert.match(printed, /^fn _L4demo6_I1_eq`_I1_eq`\[_V0`T`\] \{_L4core9PartialEq\[_V0\]\} /mu);
+  assert.doesNotMatch(printed, /^fn _L4demo\d+_I\d+`_I\d+`\[/mu);
 });
 
 await test("a clause requires the implicit caps its method performs, and the caller passes them", () => {
   const printed = lower(`${light}impl Light: PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = { let s = 1i64 + 2i64; Option.none }; }\nfn cmp[T: PartialOrd](a: T, b: T): Option[Ordering] = PartialOrd.partial_cmp(a, b)\nfn f(): Option[Ordering] = cmp(Light.on, Light.off)\n`);
-  assert.match(printed, /^fn _I0_partial_cmp \{IntAdd\[i64, i64, i64\], Trap\} /mu);
-  assert.match(printed, /^fn f \{IntAdd\[i64, i64, i64\], Trap\} .*\n {2}with \{ \{impl0: _L4core10PartialOrd\[Light\]\} = handler\[.*`partial_cmp`: fn \{IntAdd\[i64, i64, i64\], Trap\} /mu);
+  assert.match(printed, /^fn _L4demo15_I0_partial_cmp`_I0_partial_cmp` \{IntAdd\[i64, i64, i64\], Trap\} /mu);
+  assert.match(printed, /^fn _L4demo1f`f` \{IntAdd\[i64, i64, i64\], Trap\} .*\n {2}with \{ \{impl0: _L4core10PartialOrd\[_L4demo5Light\]\} = handler\[.*`partial_cmp`: fn \{IntAdd\[i64, i64, i64\], Trap\} /mu);
 });
 
 await test("a named impl lowers like an unnamed one", () => {
   const printed = lower("import core\nimpl descending[T: PartialOrd]() = T: PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = match PartialOrd.partial_cmp(left, right) { Option.some(o) => Option.some(core.reverse(o)), Option.none => Option.none }; }\n");
-  assert.match(printed, /^fn _I0_partial_cmp\[T\] \{_L4core10PartialOrd\[T\]\} \(%0: T, %1: T\): return _L4core6Option\[_L4core8Ordering\] :=$/mu);
+  assert.match(printed, /^fn _L4demo15_I0_partial_cmp`_I0_partial_cmp`\[_V0`T`\] \{_L4core10PartialOrd\[_V0\]\} \(%0: _V0, %1: _V0\): return _L4core6Option\[_L4core8Ordering\] :=$/mu);
 });
 
 await test("an impl implements each operation of its cap once, at the operation's signature", () => {
@@ -56,11 +56,11 @@ await test("a call whose enclosing function lacks a requirement builds the unnam
   assert.equal(await run(`${maybe}fn main(): i64 = code(same(Maybe.just(Light.on), Maybe.just(Light.on))) + code(same(Maybe.just(Light.on), Maybe.nothing)) + code(PartialEq.eq(Light.off, Light.on))\n`), oneTrueTwoFalse);
   const printed = lower(`${maybe}fn f(): Bool = same(Maybe.just(Light.on), Maybe.nothing)\n`);
   // Each handler is written at the with, and a clause takes the impl built before it as a requirement rather than a capture.
-  assert.match(printed, /^fn f \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core9PartialEq\[Light\]\} = handler\[_L4core4Bool\] \{ _L4core9PartialEq\[Light\] \{ `eq`: fn \(%0: Light, %1: Light\): return _L4core4Bool := _I0_eq\(.*\{impl1: _L4core9PartialEq\[Maybe\[Light\]\]\} = handler\[_L4core4Bool\] \{ _L4core9PartialEq\[Maybe\[Light\]\] \{ `eq`: fn \{impl0: _L4core9PartialEq\[Light\]\} .*_I1_eq\[Light\]\{_L4core9PartialEq\[Light\]: \{ impl0 \}\}.* in same/mu);
+  assert.match(printed, /^fn _L4demo1f`f` \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core9PartialEq\[_L4demo5Light\]\} = handler\[_L4core4Bool\] \{ _L4core9PartialEq\[_L4demo5Light\] \{ `eq`: fn \(%0: _L4demo5Light, %1: _L4demo5Light\): return _L4core4Bool := _L4demo6_I0_eq\(.*\{impl1: _L4core9PartialEq\[_L4demo5Maybe\[_L4demo5Light\]\]\} = handler\[_L4core4Bool\] \{ _L4core9PartialEq\[_L4demo5Maybe\[_L4demo5Light\]\] \{ `eq`: fn \{impl0: _L4core9PartialEq\[_L4demo5Light\]\} .*_L4demo6_I1_eq\[_L4demo5Light\]\{_L4core9PartialEq\[_L4demo5Light\]: \{ impl0 \}\}.* in _L4demo4same/mu);
 });
 
 await test("a requirement of the enclosing function comes before any impl", () => {
-  assert.match(lower(`${lightEq}fn g[T: PartialEq](a: T): Bool = PartialEq.eq(a, a)\nfn f{PartialEq[Light]}(): Bool = g(Light.on)\n`), /^fn f \{_L4core9PartialEq\[Light\]\} \(\): return _L4core4Bool :=\n {2}g\[/mu);
+  assert.match(lower(`${lightEq}fn g[T: PartialEq](a: T): Bool = PartialEq.eq(a, a)\nfn f{PartialEq[Light]}(): Bool = g(Light.on)\n`), /^fn _L4demo1f`f` \{_L4core9PartialEq\[_L4demo5Light\]\} \(\): return _L4core4Bool :=\n {2}_L4demo1g\[/mu);
 });
 
 await test("only one unnamed impl may meet a requirement, and it may not require itself", () => {
@@ -134,7 +134,7 @@ const oneTrueOneFalse = 11n;
 await test("a with chooses a named impl for the rest of its block, ahead of the unnamed impl", async () => {
   assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = descending(); 1 < 2 }) + code(1 < 2)\n`), oneTrueOneFalse);
   // The with installs the named impl's handler around the block, and the call passes it on rather than building core's.
-  assert.match(lower(`${named}fn f(): Bool = { with PartialOrd[i32] = descending(); 1 < 2 }\n`), /^fn f \{Compare\[i32\]\} \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core10PartialOrd\[i32\]\} = handler\[_L4core4Bool\] \{ _L4core10PartialOrd\[i32\] \{ `partial_cmp`: fn \{Compare\[i32\]\} \(%0: i32, %1: i32\): return _L4core6Option\[_L4core8Ordering\] := _I0_partial_cmp\(.* in _L4core2lt\[i32\]\{_L4core10PartialOrd\[i32\]: \{ impl0 \}\}/mu);
+  assert.match(lower(`${named}fn f(): Bool = { with PartialOrd[i32] = descending(); 1 < 2 }\n`), /^fn _L4demo1f`f` \{Compare\[i32\]\} \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core10PartialOrd\[i32\]\} = handler\[_L4core4Bool\] \{ _L4core10PartialOrd\[i32\] \{ `partial_cmp`: fn \{Compare\[i32\]\} \(%0: i32, %1: i32\): return _L4core6Option\[_L4core8Ordering\] := _L4demo15_I0_partial_cmp\(.* in _L4core2lt\[i32\]\{_L4core10PartialOrd\[i32\]: \{ impl0 \}\}/mu);
 });
 
 await test("a generic function called in a with's block meets its bound by the chosen impl", async () => {
@@ -152,7 +152,7 @@ await test("a generic named impl takes its type parameters from the written inst
   // A with around the with meets the bound, so rev reverses descending; the enclosing function's bound meets it too.
   assert.equal(await run(`${named}fn main(): i64 = { with PartialOrd[i32] = descending(); code({ with PartialOrd[i32] = rev(); 1 < 2 }) + code(1 < 2) }\n`), oneTrueOneFalse);
   assert.equal(await run(`${named}fn f[T: PartialOrd](a: T, b: T): Bool = { with PartialOrd[T] = rev(); a < b }\nfn main(): i64 = code(f(1, 2)) + code(f(2, 1))\n`), oneTrueOneFalse);
-  assert.match(lower(`${named}fn f[T: PartialOrd](a: T, b: T): Bool = { with PartialOrd[T] = rev(); a < b }\n`), /^fn f\[T\] \{_L4core10PartialOrd\[T\]\} /mu);
+  assert.match(lower(`${named}fn f[T: PartialOrd](a: T, b: T): Bool = { with PartialOrd[T] = rev(); a < b }\n`), /^fn _L4demo1f`f`\[_V0`T`\] \{_L4core10PartialOrd\[_V0\]\} /mu);
 });
 
 // Closures that compare, made under a bound or a with: less and lr return one, and lt passes one to a fn parameter.

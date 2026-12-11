@@ -1,4 +1,5 @@
 import type { Program } from "#src/syntax.ts";
+import { entryName } from "#src/link.ts";
 import { printHeader } from "#src/print.ts";
 
 interface InterfaceEntry {
@@ -29,8 +30,9 @@ const reporterCapability = "_L3std4test12TestReporter";
 const runtimeProvided: ReadonlySet<string> = new Set([reporterCapability, "IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem", "Compare", "IntCast", "Decimal", "Trap", "Owner", "Alloc", "AllocError", "Text", "Layout", fsCapability]);
 
 // The caps main requires that code outside the program implements: main's effects, less the caps the runtime provides.
-const externCapabilities = (program: Program): readonly string[] => {
-  const main = program.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "main");
+// Main is the root module's, or main itself in LTIR written by hand.
+const externCapabilities = (program: Program, root?: string): readonly string[] => {
+  const main = program.declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === entryName(root));
   const effects = main?.kind === "functionDeclaration" ? main.effects : [];
   return [...new Set(effects.map((effect) => effect.capability))].filter((name) => !runtimeProvided.has(name)).toSorted();
 };

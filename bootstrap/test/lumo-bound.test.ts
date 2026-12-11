@@ -9,7 +9,7 @@ import { toLtir } from "#src/compile.ts";
 const core = await readCore();
 const lower = (source: string): string => print(toLtir(source, "lumo", { moduleName: "demo", core }));
 const run = async (source: string): Promise<unknown> => {
-  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core }));
+  const code = emit(toLtir(source, "lumo", { moduleName: "demo", core }), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   return module?.main(() => ({}));
 };
@@ -18,16 +18,16 @@ const ordered = "cap Order[R] { fn before(left: Self, right: R): Bool; }\n";
 
 await test("a cap that writes Self takes it as its first type parameter; one that does not keeps none", () => {
   const printed = lower(`${partialEq}cap Clock { fn now(): i32; }\nfn main(): i32 = 1\n`);
-  assert.match(printed, /^cap PartialEq\[Self\] \{ `eq`: fn \(Self, Self\) -> return _L4core4Bool \}$/mu);
-  assert.match(printed, /^cap Clock \{ `now`: fn \(\) -> return i32 \}$/mu);
-  assert.match(lower(`${ordered}fn main(): i32 = 1\n`), /^cap Order\[Self, R\] \{ `before`: fn \(Self, R\) -> return _L4core4Bool \}$/mu);
+  assert.match(printed, /^cap _L4demo9PartialEq`PartialEq`\[_V0`Self`\] \{ `eq`: fn \(_V0, _V0\) -> return _L4core4Bool \}$/mu);
+  assert.match(printed, /^cap _L4demo5Clock`Clock` \{ `now`: fn \(\) -> return i32 \}$/mu);
+  assert.match(lower(`${ordered}fn main(): i32 = 1\n`), /^cap _L4demo5Order`Order`\[_V0`Self`, _V1`R`\] \{ `before`: fn \(_V0, _V1\) -> return _L4core4Bool \}$/mu);
 });
 
 await test("a bound is the effect whose Self is its parameter, and a call instantiates the callee's requirements", () => {
   const printed = lower(`${ordered}fn first[T: Order[i64]](a: T, b: i64): Bool = Order.before(a, b)\nfn second[U: Order[i64]](a: U): Bool = first(a, 1)\nfn third{Order[u8, i64]}(a: u8): Bool = second(a)\n`);
-  assert.match(printed, /^fn first\[T\] \{Order\[T, i64\]\} .*\n {2}perform Order\[T, i64\]`before`/mu);
-  assert.match(printed, /^fn second\[U\] \{Order\[U, i64\]\} /mu);
-  assert.match(printed, /^fn third \{Order\[u8, i64\]\} .*\n {2}second\[u8\]/mu);
+  assert.match(printed, /^fn _L4demo5first`first`\[_V0`T`\] \{_L4demo5Order\[_V0, i64\]\} .*\n {2}perform _L4demo5Order\[_V0, i64\]`before`/mu);
+  assert.match(printed, /^fn _L4demo6second`second`\[_V0`U`\] \{_L4demo5Order\[_V0, i64\]\} /mu);
+  assert.match(printed, /^fn _L4demo5third`third` \{_L4demo5Order\[u8, i64\]\} .*\n {2}_L4demo6second\[u8\]/mu);
 });
 
 await test("a bound must be met where the function is called", () => {
@@ -56,9 +56,9 @@ fn near[T: Ord](a: T, b: T): Option[Ordering] = match Ord.cmp(a, b) { Ordering.e
   const main = "fn main(): Bool = match near(2, 2) { Option.some(Ordering.equal) => Bool.true, _ => Bool.false }\n";
   assert.equal(await run(`${generic}${main}`), "core#Bool.true");
   const printed = lower(`${generic}${main}`);
-  assert.match(printed, /^cap Ord\[Self\] \{ `cmp`: fn \(Self, Self\) -> return _L4core8Ordering \}$/mu);
-  assert.match(printed, /^fn below\[T\] \{_L4core10PartialOrd\[T\]\} /mu);
-  assert.match(printed, /^fn near\[T\] \{Ord\[T\], _L4core10PartialOrd\[T\]\} /mu);
+  assert.match(printed, /^cap _L4demo3Ord`Ord`\[_V0`Self`\] \{ `cmp`: fn \(_V0, _V0\) -> return _L4core8Ordering \}$/mu);
+  assert.match(printed, /^fn _L4demo5below`below`\[_V0`T`\] \{_L4core10PartialOrd\[_V0\]\} /mu);
+  assert.match(printed, /^fn _L4demo4near`near`\[_V0`T`\] \{_L4demo3Ord\[_V0\], _L4core10PartialOrd\[_V0\]\} /mu);
 });
 
 await test("an impl implements only its own cap, so a type without its super's impl fails where the call fills the super", () => {

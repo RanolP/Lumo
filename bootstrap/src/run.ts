@@ -114,4 +114,4 @@ const runEmitted = async (target: Target, file: string, { emitted, ending }: { r
 };
 
 export { type Target, runEmitted };
-export type { Ending } from "#src/target/main-result.ts";
+export type { Ending, Run } from "#src/target/main-result.ts";

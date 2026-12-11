@@ -35,7 +35,7 @@ fn main(): i32 = match core.${check}() { Bool.true => 0, Bool.false => 1 }
 `, "lumo", { moduleName: "demo", core: `${core}${load8}${extra}` });
 
 const runJavaScript = async (check: string, extra: string): Promise<string> => {
-  const code = emit(program(check, extra));
+  const code = emit(program(check, extra), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   return String(module?.main(() => ({})));
 };
@@ -49,7 +49,7 @@ const outcome = (error: unknown): Ran => {
 const runC = async (check: string, extra: string): Promise<Ran> => {
   await mkdir(output, { recursive: true });
   const [source, binary] = [`${output}/memory-${check}.c`, `${output}/memory-${check}-c`];
-  await writeFile(source, emitC(program(check, extra)));
+  await writeFile(source, emitC(program(check, extra), { root: "demo" }));
   await executeFile("mise", ["-C", repository, "exec", "--", "zig", "cc", "-O1", "-g", "-DLUMO_CHECK", source, `${runtime}/lumo.c`, "-I", runtime, "-o", binary]);
   try {
     const { stdout, stderr } = await executeFile("env", ["LUMO_STATS=1", binary]);

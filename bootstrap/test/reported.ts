@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import type { Dialect } from "#src/compile.ts";
 import type { Type } from "#src/syntax.ts";
+import { entryName } from "#src/link.ts";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -23,6 +24,9 @@ const dialectOf = (file: string): Dialect => {
   throw new Error(`${file} is not a Lumo, LTIR or LMIR file`);
 };
 
+// The main toLtir names the root module of a Lumo file it gets as a string; LTIR and LMIR name their own main.
+const mainName = (dialect: Dialect): string => entryName(dialect === "lumo" ? "main" : undefined);
+
 // What main returns: a String or an integer, named by its LTIR type, or a tuple of them, which may nest.
 type Shape = string | readonly Shape[];
 const shapeOf = (type: Type): Shape => {
@@ -38,7 +42,7 @@ const pattern = (shape: Shape, first: number): string => {
 };
 
 const shapeOfMain = (source: string, dialect: Dialect, core: Awaited<ReturnType<typeof readCoreModules>>): Shape => {
-  const main = toLtir(source, dialect, { core }).declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "main");
+  const main = toLtir(source, dialect, { core }).declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === mainName(dialect));
   if (main?.kind !== "functionDeclaration") { throw new Error("the program does not declare fn main"); }
   const { result } = main;
   return shapeOf(result.kind === "return" ? result.value : result);
