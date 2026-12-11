@@ -1,11 +1,12 @@
 import type { Annotation, JavaScriptTypes } from "#src/target/javascript-types.ts";
 import type { EffectReference, Type } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { arrowGenerics, local } from "#src/target/javascript-types.ts";
+import { arrowGenerics, generics, local } from "#src/target/javascript-types.ts";
 import { checkTargetLiteral, targetInteger, targetIntegerRange } from "#src/types/integers.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
+import { orderedKeyedEntries } from "#src/lipir/types.ts";
 import { runtimeSource } from "#src/target/javascript-runtime-source.ts";
 
 // The runtime an emitted JavaScript module's main runs on: the integer, text and layout caps the host provides.
@@ -110,26 +111,35 @@ const hostRuntime = (annotate: Annotation): string => `// The host supplies oper
 
 const hostSignature = (item: Readonly<LipirFunction>, runtime: Readonly<EntryRuntime> | undefined, extra: Readonly<ReadonlySet<string>>): LipirFunction => {
   const { evidence, parameters } = item;
-  const type = evidence.type.kind === "keyed" ? { ...evidence.type, entries: evidence.type.entries.filter(({ key }) => runtime?.keys.has(key) !== true && !extra.has(key)) } : evidence.type;
+  const type = evidence.type.kind === "keyed" ? { kind: evidence.type.kind, entries: evidence.type.entries.filter(({ key }) => runtime?.keys.has(key) !== true && !extra.has(key)) } : evidence.type;
   return { ...item, evidence: { ...evidence, type }, parameters: parameters.filter((_item, index) => runtime?.named[index] === undefined) };
 };
 
-interface Entry { readonly emitted: string; readonly entry: string; readonly item: LipirFunction; readonly signature: LipirFunction; readonly runtime: Readonly<EntryRuntime> }
+interface Entry { readonly emitted: string; readonly entry: string; readonly item: LipirFunction; readonly runtime: Readonly<EntryRuntime> | undefined; readonly external: Readonly<ReadonlySet<string>> }
 interface Rendering { readonly types: Readonly<JavaScriptTypes>; readonly annotate: Annotation }
 
-const integerEntry = ({ emitted, entry, item, signature, runtime }: Readonly<Entry>, { types, annotate }: Readonly<Rendering>): string => {
-  const parameters = types.parameters(signature, annotate).join(", ");
+const hostEntry = ({ emitted, entry, item, runtime, external }: Readonly<Entry>, { types, annotate }: Readonly<Rendering>): string => {
+  const signature = hostSignature(item, runtime, external);
+  const [thunk, ...parameters] = types.parameters(signature, annotate);
   const evidence = `${local(item.evidence.name)}_thunk`;
-  const expected = annotate(() => `<${types.type(item.evidence.type)}>`);
+  const fallback = external.size > 0 && signature.evidence.type.kind === "keyed" && signature.evidence.type.entries.length === 0 ? " = () => ({})" : "";
+  const entries = item.evidence.type.kind === "keyed" ? orderedKeyedEntries(item.evidence.type.entries) : [];
+  const provided = `${evidence}()`;
+  const snapshot = entries.length === 0 ? "" : `const received = ${runtime === undefined && external.size === 0 ? provided : `{ ...${provided} }`}; `;
+  const slots = entries.map(({ key, type }) => {
+    const name = JSON.stringify(key);
+    if (runtime?.keys.has(key) === true) { return `$ltir_host${annotate(() => `<${types.type(type)}>`)}(supplied[${name}])`; }
+    return `${external.has(key) ? "externs" : "received"}[${name}]`;
+  });
   const operands = [
-    `() => $ltir_host${expected}({ ...${evidence}(), ...supplied })`,
+    `() => { ${snapshot}return [${slots.join(", ")}]; }`,
     ...item.parameters.map(({ name, type }, index) => {
-      const key = runtime.named[index];
-      return key === undefined ? local(name) : `$ltir_host${annotate(() => `<${types.type(type)}>`)}({ ...supplied }[${JSON.stringify(key)}])`;
+      const key = runtime?.named[index];
+      return key === undefined ? local(name) : `$ltir_host${annotate(() => `<${types.type(type)}>`)}(supplied[${JSON.stringify(key)}])`;
     }),
   ];
-  return `const ${entry} = ${annotate(() => arrowGenerics(item.typeParameters))}(${parameters}) => { ${runtime.setup(annotate)} return ${emitted}(${operands.join(", ")}); };`;
+  return `const ${entry} = ${annotate(() => arrowGenerics(item.typeParameters))}(${[`${thunk}${fallback}`, ...parameters].join(", ")}) => { ${runtime?.setup(annotate) ?? ""} return ${emitted}${annotate(() => generics(item.typeParameters))}(${operands.join(", ")}); };`;
 };
 
 export type { EntryRuntime };
-export { hostRuntime, hostSignature, integerEntry, integerLiteral, runtimeSetup };
+export { hostEntry, hostRuntime, hostSignature, integerLiteral, runtimeSetup };

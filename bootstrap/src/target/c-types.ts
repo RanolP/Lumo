@@ -1,6 +1,6 @@
 import type { CapDeclaration, Type } from "#src/lipir/syntax.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
-import { expand, substitute } from "#src/lipir/types.ts";
+import { expand, orderedKeyedEntries, substitute } from "#src/lipir/types.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
@@ -132,7 +132,7 @@ class CTypes implements CTypeTable {
     record: (type) => (source) => type.items.length === 0 ? unitType(source) : this.compound(source, type.items.map((item, index) => ({ name: `field_${index}`, type: this.lower(item) })), false),
     union: () => (source) => this.sum(source),
     cell: () => (source) => ({ key: typeText(source), source, kind: "pointer", native: "LumoMu *", witness: "&lumo_w_pointer", fields: [] }),
-    keyed: (type) => (source) => this.keyed(source, type.entries.toSorted((left, right) => left.key.localeCompare(right.key)).map((entry, index) => ({ name: `slot_${index}`, key: entry.key, type: this.lower(entry.type) }))),
+    keyed: (type) => (source) => this.keyed(source, orderedKeyedEntries(type.entries).map((entry, index) => ({ name: `slot_${index}`, key: entry.key, type: this.lower(entry.type) }))),
     cap: (type) => () => this.cap(type.name),
     fn: (type) => (source) => this.closure(source, type, []),
     forall: (type) => (source) => {

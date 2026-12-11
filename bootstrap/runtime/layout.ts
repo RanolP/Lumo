@@ -11,7 +11,7 @@ interface Diff { readonly at: number; readonly old: unknown; readonly next: Regi
 interface Region { readonly store: Store; readonly diff: Diff | undefined }
 // A usize arrives as a number, or as a bigint where usize is 64 bits; a result keeps the kind of its operand.
 type Size = number | bigint;
-type Capabilities = () => { readonly AllocError: { readonly out_of_memory: (capabilities: unknown, size: Size) => never } };
+type Capabilities = () => readonly [unknown, { readonly out_of_memory: (capabilities: unknown, size: Size) => never }];
 interface LayoutHandler {
   readonly empty: () => Region;
   readonly region: (capabilities: Capabilities, count: Size, of: unknown) => Region;
@@ -60,7 +60,7 @@ const layoutRuntime = (bytes: boolean, { reroot: rerooted, within: inRange, read
   const growth = 2;
   // A new Region of count slots whose first claimed slots are claimed.
   const fresh = (capabilities: Capabilities, count: number, claimed = 0): Region => {
-    try { return { store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }; } catch { return capabilities().AllocError.out_of_memory(capabilities, count); }
+    try { return { store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }; } catch { return capabilities()[1].out_of_memory(capabilities, count); }
   };
   const empty: Region = { store: { bytes: bytes ? new Uint8Array(0) : [], claimed: 0 }, diff: undefined };
   return {

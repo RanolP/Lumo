@@ -1,19 +1,29 @@
 import type { Annotation, JavaScriptTypes, PointerWidth } from "#src/target/javascript-types.ts";
+import type { Declared, Of } from "#src/lipir/types.ts";
 import { alternatives, isSubtype } from "#src/lipir/subtype.ts";
-import { expand, unfold } from "#src/lipir/types.ts";
+import { expand, orderedKeyedEntries, unfold } from "#src/lipir/types.ts";
 import { freeTypeVariables, generics } from "#src/target/javascript-types.ts";
-import type { Declared } from "#src/lipir/types.ts";
 import { JavaScriptTailEncoding } from "#src/target/javascript-tail-encoding.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { integerLiteral } from "#src/target/javascript-runtime.ts";
 import { sumTag } from "#src/target/sum-types.ts";
 import { targetInteger } from "#src/types/integers.ts";
 
-interface Pair { readonly from: Type; readonly to: Type }
+interface Pair<Item extends Type = Type> { readonly from: Item; readonly to: Item }
 interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
 
 const pairKey = ({ from, to }: Pair): string => JSON.stringify([from, to]);
 const value = "$ltir_value";
+
+// Tuple slots belong to their record's layout, even when the callee reads only a subset of its requirements.
+const evidenceIndices = (from: Of<"keyed">, to: Of<"keyed">): readonly number[] => {
+  const positions = new Map(orderedKeyedEntries(from.entries).map(({ key }, index) => [key, index]));
+  return orderedKeyedEntries(to.entries).map(({ key }) => {
+    const index = positions.get(key);
+    if (index === undefined) { throw new Error(`internal error: no evidence supplied for ${key}`); }
+    return index;
+  });
+};
 
 interface Discriminant { readonly tag: string; readonly length?: number }
 
@@ -43,6 +53,7 @@ class JavaScriptCoercions {
   }
 
   public tailArguments(from: Type, to: Type, convert: string): string {
+    if (this.changes({ from, to }, new Set(), false)) { return convert; }
     const { annotate, types } = this.rendering;
     const raw = (type: Type): string => `$ltir_RawStep<$ltir_Raw<${types.type(type)}>>`;
     const widen = `(${value}${annotate(() => `: ${raw(from)}`)})${annotate(() => `: ${raw(to)}`)} => ${value}`;
@@ -70,21 +81,34 @@ class JavaScriptCoercions {
     return targetInteger(type, pointerWidth).endsWith("64") ? "BigInt" : "Number";
   }
 
-  private changes(pair: Pair, seen: Readonly<ReadonlySet<string>>): boolean {
+  private changes(pair: Pair, seen: Readonly<ReadonlySet<string>>, numeric = true): boolean {
     if (JSON.stringify(pair.from) === JSON.stringify(pair.to)) { return false; }
     const key = pairKey(pair);
     if (seen.has(key)) { return false; }
     const next = new Set([...seen, key]);
     const from = expand(this.declarations, pair.from);
-    if (from.kind === "union") { return from.items.some((item) => this.changes({ from: item, to: pair.to }, next)); }
-    return this.changesShape({ from, to: expand(this.declarations, this.target(from, pair.to, next)) }, next);
+    if (from.kind === "union") { return from.items.some((item) => this.changes({ from: item, to: pair.to }, next, numeric)); }
+    return this.changesShape({ from, to: expand(this.declarations, this.target(from, pair.to, next)) }, next, numeric);
   }
 
-  private changesShape({ from, to }: Pair, seen: Readonly<ReadonlySet<string>>): boolean {
-    if (from.kind === "tag") { return to.kind === "int"; }
-    if (from.kind === "cell" && to.kind === "cell") { return this.changes({ from: unfold(from), to: unfold(to) }, seen); }
-    if (from.kind !== "record" || to.kind !== "record") { return false; }
-    return from.items.some((item, index) => this.changes({ from: item, to: to.items[index] }, seen));
+  private changesShape({ from, to }: Pair, seen: Readonly<ReadonlySet<string>>, numeric: boolean): boolean {
+    if (from.kind === "tag") { return numeric && to.kind === "int"; }
+    if (from.kind === "cell" && to.kind === "cell") { return this.changes({ from: unfold(from), to: unfold(to) }, seen, numeric); }
+    if (from.kind === "keyed" && to.kind === "keyed") { return this.changesKeyed({ from, to }, seen, numeric); }
+    if (from.kind === "fn" && to.kind === "fn") {
+      return this.changes({ from: to.evidence, to: from.evidence }, seen)
+        || from.parameters.some((type, index) => this.changes({ from: to.parameters[index], to: type }, seen))
+        || this.changes({ from: from.result, to: to.result }, seen);
+    }
+    return from.kind === "record" && to.kind === "record" && from.items.some((item, index) => this.changes({ from: item, to: to.items[index] }, seen, numeric));
+  }
+
+  private changesKeyed({ from, to }: Pair<Of<"keyed">>, seen: Readonly<ReadonlySet<string>>, numeric: boolean): boolean {
+    if (from.evidence === true && to.evidence === true) { return from.entries.length !== to.entries.length || evidenceIndices(from, to).some((index, slot) => index !== slot); }
+    return to.entries.some(({ key, type }) => {
+      const entry = from.entries.find((item) => item.key === key);
+      return entry !== undefined && this.changes({ from: entry.type, to: type }, seen, numeric);
+    });
   }
 
   // Reserve a name before rendering children. A recursive field calls back into this converter.
@@ -110,12 +134,45 @@ class JavaScriptCoercions {
     const from = expand(this.declarations, pair.from);
     if (from.kind === "union") { return this.branches(from, pair.to); }
     const to = expand(this.declarations, this.target(from, pair.to));
+    const compound = this.compound({ from, to });
+    const integer = from.kind === "tag" && to.kind === "int" ? integerLiteral(from.value, to.name, this.rendering.pointerWidth) : value;
+    return compound ?? `return ${integer};`;
+  }
+
+  private compound({ from, to }: Pair): string | undefined {
     if (from.kind === "cell" && to.kind === "cell") { return `return ${this.apply({ from: unfold(from), to: unfold(to) }, value)};`; }
     if (from.kind === "record" && to.kind === "record") {
       return `return [${from.items.map((item, index) => this.apply({ from: item, to: to.items[index] }, `${value}[${index}]`)).join(", ")}];`;
     }
-    const integer = from.kind === "tag" && to.kind === "int" ? integerLiteral(from.value, to.name, this.rendering.pointerWidth) : value;
-    return `return ${integer};`;
+    if (from.kind === "keyed" && to.kind === "keyed") { return this.keyed(from, to); }
+    if (from.kind === "fn" && to.kind === "fn") { return this.functionAdapter(from, to); }
+    return undefined;
+  }
+
+  private keyed(from: Of<"keyed">, to: Of<"keyed">): string {
+    if (from.evidence === true && to.evidence === true) { return `return [${evidenceIndices(from, to).map((index) => `${value}[${index}]`).join(", ")}];`; }
+    const entries = to.entries.flatMap(({ key, type }) => {
+      const entry = from.entries.find((item) => item.key === key);
+      const convert = entry === undefined ? undefined : this.converter(entry.type, type);
+      const name = JSON.stringify(key);
+      return convert === undefined ? [] : [`[${name}]: ${convert}(${value}[${name}])`];
+    });
+    return `return { ...${value}, ${entries.join(", ")} };`;
+  }
+
+  private functionAdapter(from: Of<"fn">, to: Of<"fn">): string {
+    const { annotate, types } = this.rendering;
+    const evidence = this.converter(to.evidence, from.evidence);
+    const parameters = [`$evidence${annotate(() => `: () => ${types.type(to.evidence)}`)}`, ...to.parameters.map((type, index) => `$operand${index}${annotate(() => `: ${types.type(type)}`)}`)];
+    const operands = [evidence === undefined ? "$evidence" : `() => ${evidence}($evidence())`, ...to.parameters.map((type, index) => this.apply({ from: type, to: from.parameters[index] }, `$operand${index}`))].join(", ");
+    const convert = this.converter(from.result, to.result);
+    const result = convert === undefined ? `${value}(${operands})` : this.adaptResult({ from: from.result, to: to.result }, operands, convert);
+    return `return (${parameters.join(", ")}) => ${result};`;
+  }
+
+  private adaptResult({ from, to }: Pair, operands: string, convert: string): string {
+    if (!this.rendering.types.bouncing) { return `${convert}(${value}(${operands}))`; }
+    return `$ltir_converting_bounce(${value}, [${operands}], ${this.tailArguments(from, to, convert)})`;
   }
 
   private apply({ from, to }: Pair, operand: string): string {

@@ -17,7 +17,7 @@ export type Type =
   | { readonly kind: "union"; readonly items: readonly Type[] }
   // A heap cell; inside its body, `name` stands for the cell type itself.
   | { readonly kind: "cell"; readonly name?: string; readonly body: Type }
-  | { readonly kind: "keyed"; readonly entries: readonly KeyedType[] }
+  | { readonly kind: "keyed"; readonly entries: readonly KeyedType[]; readonly evidence?: true }
   | { readonly kind: "cap"; readonly name: string; readonly args: readonly Type[] }
   | { readonly kind: "fn"; readonly evidence: Type; readonly parameters: readonly Type[]; readonly result: Type; readonly aborts: boolean }
   | { readonly kind: "forall"; readonly parameters: readonly string[]; readonly body: Type }

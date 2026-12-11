@@ -181,7 +181,7 @@ class Projector implements Projection {
   private globalValue(name: string): Expr {
     const declaration = this.globals.get(name);
     if (declaration === undefined) {throw new Error(`internal error: unbound name ${name}`);}
-    const evidence: Type = { kind: "keyed", entries: [] };
+    const evidence = this.lowering.evidence([]);
     const known = this.globalThunks.get(name) ?? this.lift("global", { parameters: [], evidence: { name: this.local("evidence", evidence), type: evidence }, result: this.lowering.lower(valueType(declaration)), aborts: false, body: [{ kind: "return", value: { kind: "closure", code: name } }] }, []);
     this.globalThunks.set(name, known);
     return known;

@@ -3,7 +3,7 @@ import type { ReporterHandler } from "#runtime/reporter.ts";
 import { fsRuntime } from "#runtime/fs.ts";
 import { reporterRuntime } from "#runtime/reporter.ts";
 
-type Arithmetic = (capabilities: () => { readonly Trap: TrapHandler }, left: string | number | bigint, right: string | number | bigint) => number | bigint;
+type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = Readonly<Partial<Record<"trapping_add" | "trapping_sub" | "trapping_mul" | "trapping_div" | "trapping_rem", Arithmetic>>>;
 interface TrapHandler { readonly trap: (reason?: unknown) => never }
 // JavaScript's garbage collector owns memory, so nothing on this target performs Owner or Alloc, nor runs out of memory
@@ -49,10 +49,10 @@ export const integerRuntime = (instances: readonly (readonly [string, string, st
       "%": ["trapping_rem", (left: bigint, right: bigint): readonly [bigint, bigint] => [left / right, left % right]],
     } as const)[operator];
     const zero = 0n;
-    const apply = (capabilities: () => { Trap: typeof Trap }, left: string | number | bigint, right: string | number | bigint): number | bigint => {
-      if ((operator === "/" || operator === "%") && BigInt(right) === zero) { return capabilities().Trap.trap("division by zero"); }
+    const apply = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint): number | bigint => {
+      if ((operator === "/" || operator === "%") && BigInt(right) === zero) { return capabilities()[0].trap("division by zero"); }
       const [checked, result] = calculate(BigInt(left), BigInt(right));
-      if (checked < BigInt(minimum) || checked > BigInt(maximum)) { return capabilities().Trap.trap("integer overflow"); }
+      if (checked < BigInt(minimum) || checked > BigInt(maximum)) { return capabilities()[0].trap("integer overflow"); }
       return BigInt(maximum) <= maximumNumberInteger ? Number(result) : result;
     };
     return [key, { [operation]: apply }];

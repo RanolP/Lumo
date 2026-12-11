@@ -24,8 +24,8 @@ const $ltir_step = ${annotate(() => "<Value,>")}(state${annotate(() => ": $ltir_
   if ("convert" in action) { action.convert(state, sink); } else { action.callee(state, sink); }
 };
 const $ltir_bounce = ${annotate(() => "<Operands extends unknown[], Value>")}(callee${annotate(() => ": (...operands: Operands) => Value | $ltir_Bounce<Value>")}, operands${annotate(() => ": Operands")}) => new $ltir_Bounce${annotate(() => "<Value>")}({ callee: (state, sink) => { state.next = () => $ltir_step(state, sink, callee(...operands)); } }, new $ltir_RawBounce(() => $ltir_raw_step(callee(...operands))));
-const $ltir_converting_bounce = ${annotate(() => "<Operands extends unknown[], From, To>")}(callee${annotate(() => ": (...operands: Operands) => From | $ltir_Bounce<From>")}, operands${annotate(() => ": Operands")}, convert${annotate(() => ": (value: From) => To")}, widen${annotate(() => ": (value: $ltir_RawStep<$ltir_Raw<From>>) => $ltir_RawStep<$ltir_Raw<To>>")}, encode${annotate(() => "?: (value: $ltir_Raw<To>) => To")}) => {
-  const raw = new $ltir_RawBounce(() => widen($ltir_raw_step(callee(...operands))));
+const $ltir_converting_bounce = ${annotate(() => "<Operands extends unknown[], From, To>")}(callee${annotate(() => ": (...operands: Operands) => From | $ltir_Bounce<From>")}, operands${annotate(() => ": Operands")}, convert${annotate(() => ": (value: From) => To")}, widen${annotate(() => "?: (value: $ltir_RawStep<$ltir_Raw<From>>) => $ltir_RawStep<$ltir_Raw<To>>")}, encode${annotate(() => "?: (value: $ltir_Raw<To>) => To")}) => {
+  const raw = new $ltir_RawBounce${annotate(() => "<$ltir_Raw<To>>")}(() => widen === undefined ? convert($ltir_run(callee(...operands))) : widen($ltir_raw_step(callee(...operands))));
   return new $ltir_Bounce${annotate(() => "<To>")}({ convert: (state, sink) => {
     if (encode !== undefined) { state.pending.push({ apply: () => sink(encode($ltir_run_raw(raw))) }); return; }
     let stored${annotate(() => ": { value: From } | undefined")};

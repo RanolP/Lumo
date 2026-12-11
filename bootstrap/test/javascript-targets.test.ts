@@ -95,3 +95,50 @@ export const head: bigint | undefined = cons === "nil" ? undefined : cons[1];
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+const zedKey = JSON.stringify('Zed["name:String[]captures[]"]');
+
+const assertHostRequirementNames = (source: string, entry: string): void => {
+  const lines = source.split("\n");
+  const boundary = lines.find((line) => line.startsWith(entry)) ?? assert.fail(`missing ${entry}`);
+  for (const name of [zedKey, '"Extra"']) {
+    assert.ok(boundary.includes(name), `missing host capability ${name}`);
+    assert.ok(lines.every((line) => line === boundary || !line.includes(name)), `internal requirement name ${name}`);
+  }
+};
+
+const checkEvidenceArtifacts = async (artifacts: Readonly<{ typed: string; js: string; declarations: string }>): Promise<void> => {
+  const directory = await mkdtemp(`${tmpdir()}/lumo-js-evidence-`);
+  try {
+    const evidenceRunner = `import assert from "node:assert/strict";
+const host = () => ({ Extra: { extra: () => "wrong cap" }, [${zedKey}]: { read: () => "correct cap" } });
+for (const module of [await import("./compiled-ts.mts"), await import("./compiled.mjs")]) {
+  assert.deepEqual(module.main(host), ["correct cap", "correct cap"]);
+}`;
+    const files = { "compiled-ts.mts": artifacts.typed, "compiled.mjs": artifacts.js, "compiled.d.mts": artifacts.declarations, "runner.mts": evidenceRunner };
+    await Promise.all(Object.entries(files).map(async ([name, content]: readonly [string, string]) => { await writeFile(`${directory}/${name}`, content); }));
+    await executeFile(tsc, [...flags, "--allowImportingTsExtensions", "--types", "node", "--typeRoots", new URL("../node_modules/@types", import.meta.url).pathname, "./runner.mts"], { cwd: directory });
+    await executeFile(process.execPath, ["runner.mts"], { cwd: directory });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+};
+
+await test("JavaScript targets project wider evidence into the callee's tuple and keep requirement names at main", async () => {
+  const program = toLtir([
+    "cap Extra { `extra`: fn () -> return String }",
+    "cap Zed[T] { `read`: fn () -> return T }",
+    "fn narrow {Zed[String]} (): return String := perform Zed[String]`read`()",
+    "fn invoke {Zed[String], Extra} (f: fn {Zed[String], Extra} () -> return String): return String := f()",
+    "fn main {Zed[String], Extra} (): return (String, String) := let direct = narrow() in let indirect = invoke(narrow) in return (direct, indirect)",
+  ].join("\n"), "ltir");
+  const typed = emitArtifacts(program, { mode: "ts" }).module;
+  const js = emitArtifacts(program, { mode: "js" }).module;
+  const declared = emitArtifacts(program, { mode: "js:dts" });
+  const declarations = declared.declarations ?? assert.fail("missing declarations");
+  assert.equal(declared.module, js);
+  assertHostRequirementNames(typed, "const $ltir_entry =");
+  assertHostRequirementNames(js, "const $ltir_entry =");
+  assertHostRequirementNames(declarations, "export declare function main(");
+  await checkEvidenceArtifacts({ typed, js, declarations });
+});

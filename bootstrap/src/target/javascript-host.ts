@@ -1,12 +1,8 @@
 import type { Annotation, HostCap, JavaScriptTypes } from "#src/target/javascript-types.ts";
-import { arrowGenerics, generics, local } from "#src/target/javascript-types.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
 
 interface Bundle {
-  readonly emitted: string;
-  readonly main: string;
   readonly item: LipirFunction;
-  readonly signature: LipirFunction;
   readonly caps: readonly HostCap[];
 }
 
@@ -31,14 +27,8 @@ const hostValues = ({ item, caps }: Readonly<Bundle>, { types, annotate }: Reado
 };
 
 const hostBundle = (bundle: Readonly<Bundle>, rendering: Readonly<Rendering>): string => {
-  const { types, annotate } = rendering;
-  const { emitted, main, item, signature, caps } = bundle;
-  const [thunk, ...parameters] = types.parameters(signature, annotate);
-  const evidence = `${local(item.evidence.name)}_thunk`;
-  const fallback = signature.evidence.type.kind === "keyed" && signature.evidence.type.entries.length === 0 ? " = () => ({})" : "";
-  const operands = [`() => ({ ...${evidence}(), ...externs })`, ...signature.parameters.map(({ name }) => local(name))];
-  const generic = annotate(() => arrowGenerics(signature.typeParameters));
-  return `${imports(caps, annotate)}\n${hostOperations(annotate)}\nconst externs = { ${hostValues(bundle, rendering)} };\nconst ${emitted} = ${generic}(${[`${thunk}${fallback}`, ...parameters].join(", ")}) => ${main}${annotate(() => generics(item.typeParameters))}(${operands.join(", ")});`;
+  const { annotate } = rendering;
+  return `${imports(bundle.caps, annotate)}\n${hostOperations(annotate)}\nconst externs = { ${hostValues(bundle, rendering)} };`;
 };
 
 export { hostBundle };

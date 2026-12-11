@@ -33,7 +33,7 @@ class TypeLowering {
     },
     bundle: (type) => ({ kind: "keyed", entries: type.entries.map((entry) => ({ key: entry.tag, type: this.lower(entry.type) })) }),
     // A handler is installed with its with's boundary and the cell of its required evidence, and gives its caps' bundles.
-    handler: (type) => ({ kind: "fn", evidence: { kind: "keyed", entries: [] }, parameters: [{ kind: "boundary", value: this.lower(type.result) }, { kind: "cell", body: { kind: "record", items: type.effects.map((effect) => this.cap(effect)) } }], result: { kind: "record", items: inCapabilityOrder(type.capabilities).map((instance) => this.cap(instance)) }, aborts: false }),
+    handler: (type) => ({ kind: "fn", evidence: this.evidence([]), parameters: [{ kind: "boundary", value: this.lower(type.result) }, { kind: "cell", body: { kind: "record", items: type.effects.map((effect) => this.cap(effect)) } }], result: { kind: "record", items: inCapabilityOrder(type.capabilities).map((instance) => this.cap(instance)) }, aborts: false }),
   };
 
   public constructor(aliases: Aliases) {
@@ -51,7 +51,7 @@ class TypeLowering {
 
   // A parameter of computation type is passed as a thunk, as the checker types it in the body.
   public parameter(type: LtirType): Type {
-    return isComputation(this.aliases, type) ? { kind: "fn", evidence: { kind: "keyed", entries: [] }, parameters: [], result: this.lower(type), aborts: false } : this.lower(type);
+    return isComputation(this.aliases, type) ? { kind: "fn", evidence: this.evidence([]), parameters: [], result: this.lower(type), aborts: false } : this.lower(type);
   }
 
   public cap(instance: CapabilityInstance): Type {
@@ -61,7 +61,7 @@ class TypeLowering {
   // The evidence record a function takes: its unnamed effects, by the key its callers hand them under.
   public evidence(effects: readonly EffectReference[]): Type {
     const entries = new Map(effects.flatMap((effect): readonly (readonly [string, KeyedType])[] => effect.name === undefined ? [[capabilityKey(this.aliases, effect), { key: capabilityKey(this.aliases, effect), type: this.cap(effect) }]] : []));
-    return { kind: "keyed", entries: [...entries.values()] };
+    return { kind: "keyed", entries: [...entries.values()], evidence: true };
   }
 
   // An operation's slot takes the performer's evidence and the operands, and the clause's abort leaves its with.

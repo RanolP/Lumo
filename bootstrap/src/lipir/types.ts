@@ -12,6 +12,8 @@ interface Declared { readonly types: Readonly<ReadonlyMap<string, TypeDeclaratio
 
 const declared = (program: Readonly<Pick<Program, "types" | "caps">>): Declared => ({ types: new Map(program.types.map((item) => [item.name, item])), caps: new Map(program.caps.map((item) => [item.name, item])) });
 
+const orderedKeyedEntries = <Entry extends { readonly key: string }>(entries: readonly Entry[]): readonly Entry[] => entries.toSorted((left, right) => left.key.localeCompare(right.key));
+
 const without = (by: Substitution, names: readonly string[]): Substitution => new Map([...by].filter((entry: readonly [string, Type]) => !names.includes(entry[0])));
 
 // Substitution recurses through its case table, so the table and the method that dispatches to it live together.
@@ -72,5 +74,5 @@ const instantiate = (type: Type, args: readonly Type[]): Type | undefined => {
   return type.parameters.length === args.length ? substitute(type.body, binding(type.parameters, args)) : undefined;
 };
 
-export { declared, expand, instantiate, operation, substitute, unfold };
+export { declared, expand, instantiate, operation, orderedKeyedEntries, substitute, unfold };
 export type { Declared, Of, Substitution };

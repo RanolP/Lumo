@@ -1,7 +1,7 @@
 import type { Annotation, JavaScriptTypes, PointerWidth } from "#src/target/javascript-types.ts";
 import type { Binder, Expr, LipirFunction, Pattern, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
-import { declared, expand, instantiate, operation, substitute, unfold } from "#src/lipir/types.ts";
+import { declared, expand, instantiate, operation, orderedKeyedEntries, substitute, unfold } from "#src/lipir/types.ts";
 import { JavaScriptCoercions } from "#src/target/javascript-coercions.ts";
 import { checkJavaScriptSums } from "#src/target/javascript-sums.ts";
 import { integerLiteral } from "#src/target/javascript-runtime.ts";
@@ -104,6 +104,18 @@ class JavaScriptValues {
     return target.kind === "keyed" ? target.entries.find((item) => item.key === key)?.type : undefined;
   }
 
+  public static evidenceEntries(expr: Extract<Expr, { readonly kind: "keyed" }>, expected: Of<"keyed">): readonly { readonly value: Expr; readonly type: Type }[] {
+    const values = new Map(expr.entries.map(({ key, value }) => [key, value]));
+    return orderedKeyedEntries(expected.entries).map(({ key, type }) => ({ value: values.get(key) ?? missing(`no evidence supplied for ${key}`), type }));
+  }
+
+  public slotName(record: Expr, key: string): string {
+    const type = expand(this.declarations, this.of(record));
+    if (type.kind !== "keyed" || type.evidence !== true) { return JSON.stringify(key); }
+    const index = orderedKeyedEntries(type.entries).findIndex((entry) => entry.key === key);
+    return index === -1 ? missing(`no evidence slot ${key}`) : String(index);
+  }
+
   public literal(value: string, type: string): string {
     return integerLiteral(value, type, this.pointerWidth);
   }
@@ -115,7 +127,7 @@ class JavaScriptValues {
 
   public conversion(expr: Expr, expected: Type): string | undefined {
     const target = expand(this.declarations, expected);
-    if (target.kind !== "cell" && target.kind !== "record" && target.kind !== "union" && target.kind !== "int") { return undefined; }
+    if (target.kind !== "cell" && target.kind !== "record" && target.kind !== "union" && target.kind !== "int" && target.kind !== "fn" && target.kind !== "keyed") { return undefined; }
     return this.coercions.converter(this.of(expr), expected);
   }
 

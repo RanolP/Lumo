@@ -2,6 +2,7 @@ import type { Binder, LipirFunction, Program, Type } from "#src/lipir/syntax.ts"
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { dispatch } from "#src/syntax.ts";
+import { orderedKeyedEntries } from "#src/lipir/types.ts";
 import { targetInteger } from "#src/types/integers.ts";
 
 type Mode = "ts" | "js" | "js:dts";
@@ -49,7 +50,7 @@ const freeTypeVariables = (type: Type): readonly string[] => {
 class JavaScriptTypes {
   private readonly program: Readonly<Program>;
   private readonly pointerWidth: PointerWidth;
-  private readonly bouncing: boolean;
+  public readonly bouncing: boolean;
   private readonly definitions = new Map<string, string>();
   private readonly recursive = new Map<string, string>();
 
@@ -64,7 +65,7 @@ class JavaScriptTypes {
     record: ({ items }) => (scope) => `[${this.list(items, scope)}]`,
     union: ({ items }) => (scope) => items.length === 0 ? "never" : `(${items.map((item) => this.type(item, scope)).join(" | ")})`,
     cell: (type) => (scope) => this.cell(type, scope),
-    keyed: ({ entries }) => (scope) => `{ ${entries.map(({ key, type }) => `${JSON.stringify(key)}: ${this.type(type, scope)}`).join("; ")} }`,
+    keyed: ({ entries, evidence }) => (scope) => evidence === true ? `[${orderedKeyedEntries(entries).map(({ type }) => this.type(type, scope)).join(", ")}]` : `{ ${entries.map(({ key, type }) => `${JSON.stringify(key)}: ${this.type(type, scope)}`).join("; ")} }`,
     fn: (type) => (scope) => `(${this.functionType(type, scope)})`,
     forall: (type) => (scope) => this.polymorphic(type, scope),
     boundary: () => () => "symbol",
