@@ -1,0 +1,263 @@
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core6Option[_V0] = (`core#Option.none` | (`core#Option.some`, _V0))
+
+type _L4core8Ordering = (`core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`)
+
+cap _L4core9PartialEq[_V0] { `eq`: fn {} (_V0, _V0) -> _L4core4Bool }
+
+cap _L4core10PartialOrd[_V0] { `partial_cmp`: fn {} (_V0, _V0) -> _L4core6Option[_L4core8Ordering] }
+
+cap Compare[_V0] { `compare`: fn {} (_V0, _V0) -> _L4core8Ordering }
+
+fn _L4core3not(evidence_0: {}; value_1: _L4core4Bool) -> _L4core4Bool {
+  switch value_1 {
+    case `core#Bool.false` => {
+      return `core#Bool.true`;
+    }
+    case `core#Bool.true` => {
+      return `core#Bool.false`;
+    }
+  }
+}
+
+fn _L4core2eq[_V0](evidence_2: { `_L4core9PartialEq["name:_V0[]captures[]"]`: cap _L4core9PartialEq[_V0] }; value_3: _V0, value_4: _V0) -> _L4core4Bool {
+  let evidence_5: cap _L4core9PartialEq[_V0] = evidence_2.`_L4core9PartialEq["name:_V0[]captures[]"]`;
+  tail call! ref evidence_5.`eq`(value_3, value_4);
+}
+
+fn _L4core2ne[_V0](evidence_6: { `_L4core9PartialEq["name:_V0[]captures[]"]`: cap _L4core9PartialEq[_V0] }; value_7: _V0, value_8: _V0) -> _L4core4Bool {
+  let evidence_9: cap _L4core9PartialEq[_V0] = evidence_6.`_L4core9PartialEq["name:_V0[]captures[]"]`;
+  let value_10: _L4core4Bool;
+  let value_11: _L4core4Bool = call! ref evidence_9.`eq`(value_7, value_8);
+  value_10 = value_11;
+  tail call _L4core3not(value_10);
+}
+
+fn _L4core2lt[_V0](evidence_12: { `_L4core10PartialOrd["name:_V0[]captures[]"]`: cap _L4core10PartialOrd[_V0] }; value_13: _V0, value_14: _V0) -> _L4core4Bool {
+  let evidence_15: cap _L4core10PartialOrd[_V0] = evidence_12.`_L4core10PartialOrd["name:_V0[]captures[]"]`;
+  let value_16: _L4core6Option[_L4core8Ordering];
+  let value_17: _L4core6Option[_L4core8Ordering] = call! ref evidence_15.`partial_cmp`(value_13, value_14);
+  value_16 = value_17;
+  switch value_16 {
+    case `core#Option.none` => {
+      return `core#Bool.false`;
+    }
+    case (`core#Option.some`, value_18: _L4core8Ordering) => {
+      switch value_18 {
+        case `core#Ordering.less=-1` => {
+          return `core#Bool.true`;
+        }
+        case `core#Ordering.equal=0` => {
+          return `core#Bool.false`;
+        }
+        case `core#Ordering.greater=1` => {
+          return `core#Bool.false`;
+        }
+      }
+    }
+  }
+}
+
+fn _L4core2gt[_V0](evidence_19: { `_L4core10PartialOrd["name:_V0[]captures[]"]`: cap _L4core10PartialOrd[_V0] }; value_20: _V0, value_21: _V0) -> _L4core4Bool {
+  let evidence_22: cap _L4core10PartialOrd[_V0] = evidence_19.`_L4core10PartialOrd["name:_V0[]captures[]"]`;
+  let value_23: _L4core6Option[_L4core8Ordering];
+  let value_24: _L4core6Option[_L4core8Ordering] = call! ref evidence_22.`partial_cmp`(value_20, value_21);
+  value_23 = value_24;
+  switch value_23 {
+    case `core#Option.none` => {
+      return `core#Bool.false`;
+    }
+    case (`core#Option.some`, value_25: _L4core8Ordering) => {
+      switch value_25 {
+        case `core#Ordering.less=-1` => {
+          return `core#Bool.false`;
+        }
+        case `core#Ordering.equal=0` => {
+          return `core#Bool.false`;
+        }
+        case `core#Ordering.greater=1` => {
+          return `core#Bool.true`;
+        }
+      }
+    }
+  }
+}
+
+fn _L4core8is_equal(evidence_26: {}; value_27: _L4core8Ordering) -> _L4core4Bool {
+  switch value_27 {
+    case `core#Ordering.equal=0` => {
+      return `core#Bool.true`;
+    }
+    case value_28: _L4core8Ordering => {
+      drop value_28;
+      let discard_29: () = ();
+      return `core#Bool.false`;
+    }
+  }
+}
+
+fn _L4core7_I22_eq(evidence_30: { `Compare["name:String[]captures[]"]`: cap Compare[String] }; value_31: String, value_32: String) -> _L4core4Bool {
+  let evidence_33: cap Compare[String] = evidence_30.`Compare["name:String[]captures[]"]`;
+  let value_34: _L4core8Ordering;
+  let value_35: _L4core8Ordering = call! ref evidence_33.`compare`(value_31, value_32);
+  value_34 = value_35;
+  tail call _L4core8is_equal(value_34);
+}
+
+fn _L4core16_I23_partial_cmp(evidence_36: { `Compare["name:String[]captures[]"]`: cap Compare[String] }; value_37: String, value_38: String) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_39: cap Compare[String] = evidence_36.`Compare["name:String[]captures[]"]`;
+  let value_40: _L4core8Ordering;
+  let value_41: _L4core8Ordering = call! ref evidence_39.`compare`(value_37, value_38);
+  value_40 = value_41;
+  return (`core#Option.some`, value_40);
+}
+
+fn _L14string_2d_compare4show(evidence_42: {}; value_43: _L4core4Bool) -> String {
+  switch value_43 {
+    case `core#Bool.true` => {
+      return `true`;
+    }
+    case `core#Bool.false` => {
+      return `false`;
+    }
+  }
+}
+
+fn %function_56(evidence_52: { `Compare["name:String[]captures[]"]`: cap Compare[String] }; value_53: String, value_54: String) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_55: cap Compare[String] = evidence_52.`Compare["name:String[]captures[]"]`;
+  tail call! _L4core16_I23_partial_cmp{{ `Compare["name:String[]captures[]"]`: evidence_55 }}(value_53, value_54);
+}
+
+fn %clause_61{clause_57: fn { `Compare["name:String[]captures[]"]`: cap Compare[String] } (String, String) -> _L4core6Option[_L4core8Ordering], required_49: cell (cap Compare[String])}(evidence_58: {}; operand_59: String, operand_60: String) -> _L4core6Option[_L4core8Ordering] {
+  return call ref clause_57{{ `Compare["name:String[]captures[]"]`: (*required_49).0 }}(operand_59, operand_60);
+}
+
+fn %function_75(evidence_71: { `Compare["name:String[]captures[]"]`: cap Compare[String] }; value_72: String, value_73: String) -> _L4core4Bool {
+  let evidence_74: cap Compare[String] = evidence_71.`Compare["name:String[]captures[]"]`;
+  tail call! _L4core7_I22_eq{{ `Compare["name:String[]captures[]"]`: evidence_74 }}(value_72, value_73);
+}
+
+fn %clause_80{clause_76: fn { `Compare["name:String[]captures[]"]`: cap Compare[String] } (String, String) -> _L4core4Bool, required_68: cell (cap Compare[String])}(evidence_77: {}; operand_78: String, operand_79: String) -> _L4core4Bool {
+  return call ref clause_76{{ `Compare["name:String[]captures[]"]`: (*required_68).0 }}(operand_78, operand_79);
+}
+
+fn %function_94(evidence_90: { `Compare["name:String[]captures[]"]`: cap Compare[String] }; value_91: String, value_92: String) -> _L4core4Bool {
+  let evidence_93: cap Compare[String] = evidence_90.`Compare["name:String[]captures[]"]`;
+  tail call! _L4core7_I22_eq{{ `Compare["name:String[]captures[]"]`: evidence_93 }}(value_91, value_92);
+}
+
+fn %clause_99{clause_95: fn { `Compare["name:String[]captures[]"]`: cap Compare[String] } (String, String) -> _L4core4Bool, required_87: cell (cap Compare[String])}(evidence_96: {}; operand_97: String, operand_98: String) -> _L4core4Bool {
+  return call ref clause_95{{ `Compare["name:String[]captures[]"]`: (*required_87).0 }}(operand_97, operand_98);
+}
+
+fn %function_122(evidence_118: { `Compare["name:String[]captures[]"]`: cap Compare[String] }; value_119: String, value_120: String) -> _L4core4Bool {
+  let evidence_121: cap Compare[String] = evidence_118.`Compare["name:String[]captures[]"]`;
+  tail call! _L4core7_I22_eq{{ `Compare["name:String[]captures[]"]`: evidence_121 }}(value_119, value_120);
+}
+
+fn %clause_127{clause_123: fn { `Compare["name:String[]captures[]"]`: cap Compare[String] } (String, String) -> _L4core4Bool, required_115: cell (cap Compare[String])}(evidence_124: {}; operand_125: String, operand_126: String) -> _L4core4Bool {
+  return call ref clause_123{{ `Compare["name:String[]captures[]"]`: (*required_115).0 }}(operand_125, operand_126);
+}
+
+fn _L14string_2d_compare4main(evidence_44: { `Compare["name:String[]captures[]"]`: cap Compare[String] }) -> (String, String, String, String, String, String, String, String) {
+  let evidence_45: cap Compare[String] = evidence_44.`Compare["name:String[]captures[]"]`;
+  let result_48: (String, String, String, String, String, String, String, String);
+  let required_49: cell (cap Compare[String]);
+  let installed_50: (cap _L4core10PartialOrd[String]);
+  catch boundary_46: (String, String, String, String, String, String, String, String) owing required_49, installed_50 {
+    required_49 = new[cell (cap Compare[String])] (_) local;
+    let clause_57: fn { `Compare["name:String[]captures[]"]`: cap Compare[String] } (String, String) -> _L4core6Option[_L4core8Ordering] = %function_56;
+    dup required_49;
+    installed_50 = ({ `partial_cmp`: %clause_61{clause_57, required_49} local } local);
+    let instance_51: cap _L4core10PartialOrd[String] = installed_50.0;
+    fill &required_49.0 with evidence_45;
+    let value_62: String;
+    let value_63: _L4core4Bool;
+    let value_64: _L4core4Bool;
+    let result_67: _L4core4Bool;
+    let required_68: cell (cap Compare[String]);
+    let installed_69: (cap _L4core9PartialEq[String]);
+    catch boundary_65: _L4core4Bool owing required_68, installed_69 {
+      required_68 = new[cell (cap Compare[String])] (_) local;
+      let clause_76: fn { `Compare["name:String[]captures[]"]`: cap Compare[String] } (String, String) -> _L4core4Bool = %function_75;
+      dup required_68;
+      installed_69 = ({ `eq`: %clause_80{clause_76, required_68} local } local);
+      let instance_70: cap _L4core9PartialEq[String] = installed_69.0;
+      fill &required_68.0 with evidence_45;
+      result_67 = call! _L4core2eq[String]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_70 }}(`abc`, `abc`);
+    } on caught_66 => {
+      result_67 = caught_66;
+    }
+    drop required_68;
+    drop installed_69;
+    value_64 = result_67;
+    value_63 = value_64;
+    value_62 = call _L14string_2d_compare4show(value_63);
+    let value_81: String;
+    let value_82: _L4core4Bool;
+    let value_83: _L4core4Bool;
+    let result_86: _L4core4Bool;
+    let required_87: cell (cap Compare[String]);
+    let installed_88: (cap _L4core9PartialEq[String]);
+    catch boundary_84: _L4core4Bool owing value_62, required_87, installed_88 {
+      required_87 = new[cell (cap Compare[String])] (_) local;
+      let clause_95: fn { `Compare["name:String[]captures[]"]`: cap Compare[String] } (String, String) -> _L4core4Bool = %function_94;
+      dup required_87;
+      installed_88 = ({ `eq`: %clause_99{clause_95, required_87} local } local);
+      let instance_89: cap _L4core9PartialEq[String] = installed_88.0;
+      fill &required_87.0 with evidence_45;
+      result_86 = call! _L4core2ne[String]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_89 }}(`abc`, `abd`);
+    } on caught_85 => {
+      result_86 = caught_85;
+    }
+    drop required_87;
+    drop installed_88;
+    value_83 = result_86;
+    value_82 = value_83;
+    value_81 = call _L14string_2d_compare4show(value_82);
+    let value_100: String;
+    let value_101: _L4core4Bool;
+    let value_102: _L4core4Bool = call! _L4core2lt[String]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_51 }}(`ab`, `abc`) owing value_62, value_81;
+    value_101 = value_102;
+    value_100 = call _L14string_2d_compare4show(value_101);
+    let value_103: String;
+    let value_104: _L4core4Bool;
+    let value_105: _L4core4Bool = call! _L4core2lt[String]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_51 }}(``, `😀`) owing value_62, value_81, value_100;
+    value_104 = value_105;
+    value_103 = call _L14string_2d_compare4show(value_104);
+    let value_106: String;
+    let value_107: _L4core4Bool;
+    let value_108: _L4core4Bool = call! _L4core2gt[String]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_51 }}(`a b`, `a`) owing value_62, value_81, value_100, value_103;
+    value_107 = value_108;
+    value_106 = call _L14string_2d_compare4show(value_107);
+    let value_109: String;
+    let value_110: _L4core4Bool;
+    let value_111: _L4core4Bool;
+    let result_114: _L4core4Bool;
+    let required_115: cell (cap Compare[String]);
+    let installed_116: (cap _L4core9PartialEq[String]);
+    catch boundary_112: _L4core4Bool owing value_62, value_81, value_100, value_103, value_106, required_115, installed_116 {
+      required_115 = new[cell (cap Compare[String])] (_) local;
+      let clause_123: fn { `Compare["name:String[]captures[]"]`: cap Compare[String] } (String, String) -> _L4core4Bool = %function_122;
+      dup required_115;
+      installed_116 = ({ `eq`: %clause_127{clause_123, required_115} local } local);
+      let instance_117: cap _L4core9PartialEq[String] = installed_116.0;
+      fill &required_115.0 with evidence_45;
+      result_114 = call! _L4core2eq[String]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_117 }}(`é`, `é`);
+    } on caught_113 => {
+      result_114 = caught_113;
+    }
+    drop required_115;
+    drop installed_116;
+    value_111 = result_114;
+    value_110 = value_111;
+    value_109 = call _L14string_2d_compare4show(value_110);
+    result_48 = (value_62, value_81, value_100, value_103, value_106, value_109, `raw \n and \#(kept)`, `tab	here, quote " and `ticks``);
+  } on caught_47 => {
+    result_48 = caught_47;
+  }
+  drop required_49;
+  drop installed_50;
+  return result_48;
+}

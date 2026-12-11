@@ -1,0 +1,29 @@
+cap Fail { `fail`: fn! {} (String) -> String }
+
+fn %function_10{boundary_2: boundary String}(evidence_8: {}; value_9: String) -> String {
+  abort boundary_2 value_9;
+}
+
+fn! %clause_14{clause_11: fn {} (String) -> String}(evidence_12: {}; operand_13: String) -> String {
+  return call! ref clause_11(operand_13);
+}
+
+fn main(evidence_0: {}) -> String {
+  let value_1: String;
+  let result_4: String;
+  let required_5: cell ();
+  let installed_6: (cap Fail);
+  catch boundary_2: String owing required_5, installed_6 {
+    required_5 = new[cell ()] () local;
+    let clause_11: fn {} (String) -> String = %function_10{boundary_2};
+    installed_6 = ({ `fail`: %clause_14{clause_11} local } local);
+    let instance_7: cap Fail = installed_6.0;
+    result_4 = call! ref instance_7.`fail`(`empty list`);
+  } on caught_3 => {
+    result_4 = caught_3;
+  }
+  drop required_5;
+  drop installed_6;
+  value_1 = result_4;
+  return value_1;
+}

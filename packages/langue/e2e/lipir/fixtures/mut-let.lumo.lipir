@@ -1,0 +1,258 @@
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core6Option[_V0] = (`core#Option.none` | (`core#Option.some`, _V0))
+
+type _L4core8Ordering = (`core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`)
+
+type _L7mut_2d_let7Counter = (`mut-let#Counter.Counter`, i32, i32)
+
+cap _L4core10PartialOrd[_V0] { `partial_cmp`: fn {} (_V0, _V0) -> _L4core6Option[_L4core8Ordering] }
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntSub[_V0, _V1, _V2] { `trapping_sub`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap Compare[_V0] { `compare`: fn {} (_V0, _V0) -> _L4core8Ordering }
+
+fn _L4core2gt[_V0](evidence_0: { `_L4core10PartialOrd["name:_V0[]captures[]"]`: cap _L4core10PartialOrd[_V0] }; value_1: _V0, value_2: _V0) -> _L4core4Bool {
+  let evidence_3: cap _L4core10PartialOrd[_V0] = evidence_0.`_L4core10PartialOrd["name:_V0[]captures[]"]`;
+  let value_4: _L4core6Option[_L4core8Ordering];
+  let value_5: _L4core6Option[_L4core8Ordering] = call! ref evidence_3.`partial_cmp`(value_1, value_2);
+  value_4 = value_5;
+  switch value_4 {
+    case `core#Option.none` => {
+      return `core#Bool.false`;
+    }
+    case (`core#Option.some`, value_6: _L4core8Ordering) => {
+      switch value_6 {
+        case `core#Ordering.less=-1` => {
+          return `core#Bool.false`;
+        }
+        case `core#Ordering.equal=0` => {
+          return `core#Bool.false`;
+        }
+        case `core#Ordering.greater=1` => {
+          return `core#Bool.true`;
+        }
+      }
+    }
+  }
+}
+
+fn _L4core16_I17_partial_cmp(evidence_7: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_8: i32, value_9: i32) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_10: cap Compare[i32] = evidence_7.`Compare["name:i32[]captures[]"]`;
+  let value_11: _L4core8Ordering;
+  let value_12: _L4core8Ordering = call! ref evidence_10.`compare`(value_8, value_9);
+  value_11 = value_12;
+  return (`core#Option.some`, value_11);
+}
+
+fn _L4core9_I181_add(evidence_13: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_14: i32, value_15: i32) -> i32 {
+  let evidence_16: cap IntAdd[i32, i32, i32] = evidence_13.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_17: cap Trap = evidence_13.`Trap`;
+  tail call! ref evidence_16.`trapping_add`{{ `Trap`: evidence_17 }}(value_14, value_15);
+}
+
+fn _L4core9_I182_sub(evidence_18: { `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32], `Trap`: cap Trap }; value_19: i32, value_20: i32) -> i32 {
+  let evidence_21: cap IntSub[i32, i32, i32] = evidence_18.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_22: cap Trap = evidence_18.`Trap`;
+  tail call! ref evidence_21.`trapping_sub`{{ `Trap`: evidence_22 }}(value_19, value_20);
+}
+
+fn _L7mut_2d_let4tick(evidence_23: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_24: _L7mut_2d_let7Counter) -> (i32, _L7mut_2d_let7Counter) {
+  let evidence_25: cap IntAdd[i32, i32, i32] = evidence_23.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_26: cap Trap = evidence_23.`Trap`;
+  let value_27: _L7mut_2d_let7Counter;
+  dup value_24;
+  switch value_24 {
+    case (`mut-let#Counter.Counter`, value_28: i32, value_29: i32) => {
+      drop value_28;
+      let discard_30: () = ();
+      let value_31: i32;
+      let value_32: i32;
+      dup value_24;
+      switch value_24 {
+        case (`mut-let#Counter.Counter`, value_33: i32, value_34: i32) => {
+          drop value_34;
+          let discard_35: () = ();
+          value_32 = value_33;
+        }
+      }
+      let value_36: i32;
+      switch value_24 {
+        case (`mut-let#Counter.Counter`, value_37: i32, value_38: i32) => {
+          drop value_37;
+          let discard_39: () = ();
+          value_36 = value_38;
+        }
+      }
+      value_31 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_25, `Trap`: evidence_26 }}(value_32, value_36) owing value_29;
+      value_27 = (`mut-let#Counter.Counter`, value_31, value_29);
+    }
+  }
+  let value_40: i32;
+  dup value_27;
+  switch value_27 {
+    case (`mut-let#Counter.Counter`, value_41: i32, value_42: i32) => {
+      drop value_42;
+      let discard_43: () = ();
+      value_40 = value_41;
+    }
+  }
+  return (value_40, value_27);
+}
+
+fn %function_62(evidence_58: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_59: i32, value_60: i32) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_61: cap Compare[i32] = evidence_58.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core16_I17_partial_cmp{{ `Compare["name:i32[]captures[]"]`: evidence_61 }}(value_59, value_60);
+}
+
+fn %clause_67{clause_63: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core6Option[_L4core8Ordering], required_55: cell (cap Compare[i32])}(evidence_64: {}; operand_65: i32, operand_66: i32) -> _L4core6Option[_L4core8Ordering] {
+  return call ref clause_63{{ `Compare["name:i32[]captures[]"]`: (*required_55).0 }}(operand_65, operand_66);
+}
+
+fn _L7mut_2d_let5split(evidence_44: { `Compare["name:i32[]captures[]"]`: cap Compare[i32], `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32], `Trap`: cap Trap }; value_45: i32) -> (i32, i32) {
+  let evidence_46: cap Compare[i32] = evidence_44.`Compare["name:i32[]captures[]"]`;
+  let evidence_47: cap IntSub[i32, i32, i32] = evidence_44.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_48: cap Trap = evidence_44.`Trap`;
+  let value_49: (i32, i32);
+  let value_50: _L4core4Bool;
+  let value_51: _L4core4Bool;
+  let result_54: _L4core4Bool;
+  let required_55: cell (cap Compare[i32]);
+  let installed_56: (cap _L4core10PartialOrd[i32]);
+  catch boundary_52: _L4core4Bool owing value_45, required_55, installed_56 {
+    required_55 = new[cell (cap Compare[i32])] (_) local;
+    let clause_63: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core6Option[_L4core8Ordering] = %function_62;
+    dup required_55;
+    installed_56 = ({ `partial_cmp`: %clause_67{clause_63, required_55} local } local);
+    let instance_57: cap _L4core10PartialOrd[i32] = installed_56.0;
+    fill &required_55.0 with evidence_46;
+    dup value_45;
+    result_54 = call! _L4core2gt[i32]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_57 }}(value_45, 10i32);
+  } on caught_53 => {
+    result_54 = caught_53;
+  }
+  drop required_55;
+  drop installed_56;
+  value_51 = result_54;
+  value_50 = value_51;
+  switch value_50 {
+    case `core#Bool.true` => {
+      let value_68: i32 = call! _L4core9_I182_sub{{ `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_47, `Trap`: evidence_48 }}(value_45, 10i32);
+      value_49 = (10i32, value_68);
+    }
+    case `core#Bool.false` => {
+      value_49 = (0i32, value_45);
+    }
+  }
+  switch value_49 {
+    case (value_69: i32, value_70: i32) => {
+      return (value_69, value_70);
+    }
+  }
+}
+
+fn _L7mut_2d_let4main(evidence_71: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap, `Compare["name:i32[]captures[]"]`: cap Compare[i32], `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32] }) -> i32 {
+  let evidence_72: cap IntAdd[i32, i32, i32] = evidence_71.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_73: cap Trap = evidence_71.`Trap`;
+  let evidence_74: cap Compare[i32] = evidence_71.`Compare["name:i32[]captures[]"]`;
+  let evidence_75: cap IntSub[i32, i32, i32] = evidence_71.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let value_76: _L7mut_2d_let7Counter = (`mut-let#Counter.Counter`, 1i32, 4i32);
+  let value_77: (i32, _L7mut_2d_let7Counter) = call! _L7mut_2d_let4tick{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_72, `Trap`: evidence_73 }}(value_76);
+  switch value_77 {
+    case (value_78: i32, value_79: _L7mut_2d_let7Counter) => {
+      let value_80: (_L7mut_2d_let7Counter, i32) = (value_79, 13i32);
+      let value_81: (i32, _L7mut_2d_let7Counter);
+      let value_82: _L7mut_2d_let7Counter;
+      let value_83: (_L7mut_2d_let7Counter, i32);
+      dup value_80;
+      value_83 = value_80;
+      switch value_83 {
+        case (value_84: _L7mut_2d_let7Counter, value_85: i32) => {
+          drop value_85;
+          let discard_86: () = ();
+          value_82 = value_84;
+        }
+      }
+      value_81 = call! _L7mut_2d_let4tick{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_72, `Trap`: evidence_73 }}(value_82) owing value_78, value_80;
+      switch value_81 {
+        case (value_87: i32, value_88: _L7mut_2d_let7Counter) => {
+          drop value_87;
+          let discard_89: () = ();
+          let value_90: (_L7mut_2d_let7Counter, i32);
+          switch value_80 {
+            case (value_91: _L7mut_2d_let7Counter, value_92: i32) => {
+              drop value_91;
+              let discard_93: () = ();
+              value_90 = (value_88, value_92);
+            }
+          }
+          let value_94: (i32, i32);
+          let value_95: i32;
+          let value_96: i32;
+          let value_97: _L7mut_2d_let7Counter;
+          let value_98: (_L7mut_2d_let7Counter, i32);
+          dup value_90;
+          value_98 = value_90;
+          switch value_98 {
+            case (value_99: _L7mut_2d_let7Counter, value_100: i32) => {
+              drop value_100;
+              let discard_101: () = ();
+              value_97 = value_99;
+            }
+          }
+          switch value_97 {
+            case (`mut-let#Counter.Counter`, value_102: i32, value_103: i32) => {
+              drop value_103;
+              let discard_104: () = ();
+              value_96 = value_102;
+            }
+          }
+          value_95 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_72, `Trap`: evidence_73 }}(value_96, 6i32) owing value_78, value_90;
+          value_94 = call! _L7mut_2d_let5split{{ `Compare["name:i32[]captures[]"]`: evidence_74, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_75, `Trap`: evidence_73 }}(value_95) owing value_78, value_90;
+          switch value_94 {
+            case (value_105: i32, value_106: i32) => {
+              let value_107: i32;
+              let value_108: i32;
+              let value_109: i32;
+              let value_110: i32;
+              let value_111: _L7mut_2d_let7Counter;
+              let value_112: (_L7mut_2d_let7Counter, i32);
+              dup value_90;
+              value_112 = value_90;
+              switch value_112 {
+                case (value_113: _L7mut_2d_let7Counter, value_114: i32) => {
+                  drop value_114;
+                  let discard_115: () = ();
+                  value_111 = value_113;
+                }
+              }
+              switch value_111 {
+                case (`mut-let#Counter.Counter`, value_116: i32, value_117: i32) => {
+                  drop value_117;
+                  let discard_118: () = ();
+                  value_110 = value_116;
+                }
+              }
+              value_109 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_72, `Trap`: evidence_73 }}(value_78, value_110) owing value_90, value_106, value_105;
+              value_108 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_72, `Trap`: evidence_73 }}(value_109, value_105) owing value_90, value_106;
+              value_107 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_72, `Trap`: evidence_73 }}(value_108, value_106) owing value_90;
+              let value_119: i32;
+              switch value_90 {
+                case (value_120: _L7mut_2d_let7Counter, value_121: i32) => {
+                  drop value_120;
+                  let discard_122: () = ();
+                  value_119 = value_121;
+                }
+              }
+              tail call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_72, `Trap`: evidence_73 }}(value_107, value_119);
+            }
+          }
+        }
+      }
+    }
+  }
+}

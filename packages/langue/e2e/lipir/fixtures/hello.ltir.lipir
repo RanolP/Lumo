@@ -1,0 +1,3 @@
+fn main(evidence_0: {}) -> String {
+  return `Hello from Lumo!`;
+}

@@ -1,0 +1,96 @@
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core6Option[_V0] = (`core#Option.none` | (`core#Option.some`, _V0))
+
+type _L6struct5Point = (`struct#Point.Point`, i32, i32)
+
+type _L6struct6Meters = (`struct#Meters.Meters`, i32)
+
+type _L6struct6Origin = `struct#Origin.Origin`
+
+type _L6struct5Shift = (`struct#Shift.Shift`, fn {} () -> fn {} (i32) -> i32)
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntSub[_V0, _V1, _V2] { `trapping_sub`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap Alloc { `allocate`: fn {} (usize, usize) -> _L4core6Option[Block], `resize`: fn {} (Block, usize, usize) -> _L4core4Bool, `remap`: fn {} (Block, usize, usize) -> _L4core6Option[Block] }
+
+fn _L4core9_I181_add(evidence_0: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_1: i32, value_2: i32) -> i32 {
+  let evidence_3: cap IntAdd[i32, i32, i32] = evidence_0.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_4: cap Trap = evidence_0.`Trap`;
+  tail call! ref evidence_3.`trapping_add`{{ `Trap`: evidence_4 }}(value_1, value_2);
+}
+
+fn _L4core9_I182_sub(evidence_5: { `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32], `Trap`: cap Trap }; value_6: i32, value_7: i32) -> i32 {
+  let evidence_8: cap IntSub[i32, i32, i32] = evidence_5.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_9: cap Trap = evidence_5.`Trap`;
+  tail call! ref evidence_8.`trapping_sub`{{ `Trap`: evidence_9 }}(value_6, value_7);
+}
+
+fn _L6struct2at(evidence_10: {}; value_11: _L6struct6Origin) -> _L6struct5Point {
+  switch value_11 {
+    case `struct#Origin.Origin` => {
+      return (`struct#Point.Point`, 30i32, 2i32);
+    }
+  }
+}
+
+fn %function_27{capability_13: cap IntAdd[i32, i32, i32], capability_14: cap Trap}(evidence_25: {}; value_26: i32) -> i32 {
+  tail call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: capability_13, `Trap`: capability_14 }}(value_26, 5i32);
+}
+
+fn %thunk_28{capability_13: cap IntAdd[i32, i32, i32], capability_14: cap Trap}(evidence_24: {}) -> fn {} (i32) -> i32 {
+  return %function_27{capability_13, capability_14};
+}
+
+fn _L6struct4main(evidence_12: { `Alloc`: cap Alloc, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32] }; capability_13: cap IntAdd[i32, i32, i32], capability_14: cap Trap) -> i32 {
+  let evidence_15: cap Alloc = evidence_12.`Alloc`;
+  let evidence_16: cap IntSub[i32, i32, i32] = evidence_12.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let value_17: _L6struct5Point;
+  let value_18: _L6struct5Point = call _L6struct2at(`struct#Origin.Origin`);
+  value_17 = value_18;
+  dup value_17;
+  switch value_17 {
+    case (`struct#Point.Point`, value_19: i32, value_20: i32) => {
+      drop value_20;
+      let discard_21: () = ();
+      let value_22: (`struct#Meters.Meters`, i32) = (`struct#Meters.Meters`, 5i32);
+      switch value_22 {
+        case (`struct#Meters.Meters`, value_23: i32) => {
+          let value_29: (`struct#Shift.Shift`, fn {} () -> fn {} (i32) -> i32) = (`struct#Shift.Shift`, %thunk_28{capability_13, capability_14} in evidence_15);
+          let value_30: i32;
+          let value_31: i32;
+          let value_32: i32;
+          let value_33: fn {} () -> fn {} (i32) -> i32;
+          switch value_29 {
+            case (`struct#Shift.Shift`, value_34: fn {} () -> fn {} (i32) -> i32) => {
+              value_33 = value_34;
+            }
+          }
+          value_32 = call ref call! ref value_33() owing value_17, value_19, value_23(value_19);
+          let value_35: i32;
+          switch value_17 {
+            case (`struct#Point.Point`, value_36: i32, value_37: i32) => {
+              drop value_36;
+              let discard_38: () = ();
+              value_35 = value_37;
+            }
+          }
+          value_31 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: capability_13, `Trap`: capability_14 }}(value_32, value_35) owing value_23;
+          let value_39: i32;
+          let value_40: (`struct#Meters.Meters`, i32) = (`struct#Meters.Meters`, value_23);
+          switch value_40 {
+            case (`struct#Meters.Meters`, value_41: i32) => {
+              value_39 = value_41;
+            }
+          }
+          value_30 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: capability_13, `Trap`: capability_14 }}(value_31, value_39);
+          tail call! _L4core9_I182_sub{{ `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_16, `Trap`: capability_14 }}(value_30, 5i32);
+        }
+      }
+    }
+  }
+}

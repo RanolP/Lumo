@@ -1,0 +1,11 @@
+fn first(evidence_0: {}) -> String {
+  tail call second();
+}
+
+fn second(evidence_1: {}) -> String {
+  return `mutual recursion works`;
+}
+
+fn main(evidence_2: {}) -> String {
+  tail call first();
+}

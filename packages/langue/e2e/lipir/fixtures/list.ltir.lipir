@@ -1,0 +1,25 @@
+type List[A] = mu X. ((`nil`) | (`cons`, A, X))
+
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core6Option[T] = (`core#Option.none` | (`core#Option.some`, T))
+
+cap Owner { `free`: fn {} (Block, usize) -> () }
+
+cap Alloc { `allocate`: fn {} (usize, usize) -> _L4core6Option[Block], `resize`: fn {} (Block, usize, usize) -> _L4core4Bool, `remap`: fn {} (Block, usize, usize) -> _L4core6Option[Block] }
+
+fn main(evidence_0: { `Alloc`: cap Alloc }) -> String {
+  let evidence_1: cap Alloc = evidence_0.`Alloc`;
+  let value_2: List[String] = new[List[String]] (`cons`, `hello from a list`, new[List[String]] (`nil`)) in evidence_1;
+  let value_3: ((`nil`) | (`cons`, String, mu X. ((`nil`) | (`cons`, String, X)))) = unroll value_2;
+  switch value_3 {
+    case (`nil`) => {
+      return `empty`;
+    }
+    case (`cons`, value_4: String, value_5: mu X. ((`nil`) | (`cons`, String, X))) => {
+      drop value_5;
+      let discard_6: () = ();
+      return value_4;
+    }
+  }
+}

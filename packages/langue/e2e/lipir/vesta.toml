@@ -1,0 +1,6 @@
+[package]
+name = "lipir_syntax"
+targets = ["js", "c"]
+
+[dependencies]
+langue_rt = { path = "../../../langue-rt" }

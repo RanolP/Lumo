@@ -1,0 +1,644 @@
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core6Option[_V0] = (`core#Option.none` | (`core#Option.some`, _V0))
+
+type _L4core8Ordering = (`core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`)
+
+cap _L4core9PartialEq[_V0] { `eq`: fn {} (_V0, _V0) -> _L4core4Bool }
+
+cap _L4core10PartialOrd[_V0] { `partial_cmp`: fn {} (_V0, _V0) -> _L4core6Option[_L4core8Ordering] }
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntSub[_V0, _V1, _V2] { `trapping_sub`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntMul[_V0, _V1, _V2] { `trapping_mul`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntDiv[_V0, _V1, _V2] { `trapping_div`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntRem[_V0, _V1, _V2] { `trapping_rem`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap Compare[_V0] { `compare`: fn {} (_V0, _V0) -> _L4core8Ordering }
+
+cap Owner { `free`: fn {} (Block, usize) -> () }
+
+cap Alloc { `allocate`: fn {} (usize, usize) -> _L4core6Option[Block], `resize`: fn {} (Block, usize, usize) -> _L4core4Bool, `remap`: fn {} (Block, usize, usize) -> _L4core6Option[Block] }
+
+cap AllocError { `out_of_memory`: fn! {} (usize) -> ! }
+
+cap Text[_V0] { `concat`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (_V0, _V0) -> _V0, `utf8_len`: fn {} (_V0) -> usize, `encode`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (_V0) -> Region, `decode`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (Region, usize, usize) -> _V0 }
+
+fn _L4core2eq[_V0](evidence_0: { `_L4core9PartialEq["name:_V0[]captures[]"]`: cap _L4core9PartialEq[_V0] }; value_1: _V0, value_2: _V0) -> _L4core4Bool {
+  let evidence_3: cap _L4core9PartialEq[_V0] = evidence_0.`_L4core9PartialEq["name:_V0[]captures[]"]`;
+  tail call! ref evidence_3.`eq`(value_1, value_2);
+}
+
+fn _L4core2lt[_V0](evidence_4: { `_L4core10PartialOrd["name:_V0[]captures[]"]`: cap _L4core10PartialOrd[_V0] }; value_5: _V0, value_6: _V0) -> _L4core4Bool {
+  let evidence_7: cap _L4core10PartialOrd[_V0] = evidence_4.`_L4core10PartialOrd["name:_V0[]captures[]"]`;
+  let value_8: _L4core6Option[_L4core8Ordering];
+  let value_9: _L4core6Option[_L4core8Ordering] = call! ref evidence_7.`partial_cmp`(value_5, value_6);
+  value_8 = value_9;
+  switch value_8 {
+    case `core#Option.none` => {
+      return `core#Bool.false`;
+    }
+    case (`core#Option.some`, value_10: _L4core8Ordering) => {
+      switch value_10 {
+        case `core#Ordering.less=-1` => {
+          return `core#Bool.true`;
+        }
+        case `core#Ordering.equal=0` => {
+          return `core#Bool.false`;
+        }
+        case `core#Ordering.greater=1` => {
+          return `core#Bool.false`;
+        }
+      }
+    }
+  }
+}
+
+fn _L4core8is_equal(evidence_11: {}; value_12: _L4core8Ordering) -> _L4core4Bool {
+  switch value_12 {
+    case `core#Ordering.equal=0` => {
+      return `core#Bool.true`;
+    }
+    case value_13: _L4core8Ordering => {
+      drop value_13;
+      let discard_14: () = ();
+      return `core#Bool.false`;
+    }
+  }
+}
+
+fn! _L4core6concat(evidence_15: { `Text["name:String[]captures[]"]`: cap Text[String], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError }; value_16: String, value_17: String) -> String {
+  let evidence_18: cap Text[String] = evidence_15.`Text["name:String[]captures[]"]`;
+  let evidence_19: cap Alloc = evidence_15.`Alloc`;
+  let evidence_20: cap Owner = evidence_15.`Owner`;
+  let evidence_21: cap AllocError = evidence_15.`AllocError`;
+  tail call! ref evidence_18.`concat`{{ `Alloc`: evidence_19, `Owner`: evidence_20, `AllocError`: evidence_21 }}(value_16, value_17);
+}
+
+fn _L4core7_I16_eq(evidence_22: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_23: i32, value_24: i32) -> _L4core4Bool {
+  let evidence_25: cap Compare[i32] = evidence_22.`Compare["name:i32[]captures[]"]`;
+  let value_26: _L4core8Ordering;
+  let value_27: _L4core8Ordering = call! ref evidence_25.`compare`(value_23, value_24);
+  value_26 = value_27;
+  tail call _L4core8is_equal(value_26);
+}
+
+fn _L4core16_I17_partial_cmp(evidence_28: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_29: i32, value_30: i32) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_31: cap Compare[i32] = evidence_28.`Compare["name:i32[]captures[]"]`;
+  let value_32: _L4core8Ordering;
+  let value_33: _L4core8Ordering = call! ref evidence_31.`compare`(value_29, value_30);
+  value_32 = value_33;
+  return (`core#Option.some`, value_32);
+}
+
+fn _L4core9_I181_add(evidence_34: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_35: i32, value_36: i32) -> i32 {
+  let evidence_37: cap IntAdd[i32, i32, i32] = evidence_34.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_38: cap Trap = evidence_34.`Trap`;
+  tail call! ref evidence_37.`trapping_add`{{ `Trap`: evidence_38 }}(value_35, value_36);
+}
+
+fn _L4core9_I182_sub(evidence_39: { `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32], `Trap`: cap Trap }; value_40: i32, value_41: i32) -> i32 {
+  let evidence_42: cap IntSub[i32, i32, i32] = evidence_39.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_43: cap Trap = evidence_39.`Trap`;
+  tail call! ref evidence_42.`trapping_sub`{{ `Trap`: evidence_43 }}(value_40, value_41);
+}
+
+fn _L4core9_I183_mul(evidence_44: { `IntMul["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntMul[i32, i32, i32], `Trap`: cap Trap }; value_45: i32, value_46: i32) -> i32 {
+  let evidence_47: cap IntMul[i32, i32, i32] = evidence_44.`IntMul["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_48: cap Trap = evidence_44.`Trap`;
+  tail call! ref evidence_47.`trapping_mul`{{ `Trap`: evidence_48 }}(value_45, value_46);
+}
+
+fn _L4core9_I184_div(evidence_49: { `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntDiv[i32, i32, i32], `Trap`: cap Trap }; value_50: i32, value_51: i32) -> i32 {
+  let evidence_52: cap IntDiv[i32, i32, i32] = evidence_49.`IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_53: cap Trap = evidence_49.`Trap`;
+  tail call! ref evidence_52.`trapping_div`{{ `Trap`: evidence_53 }}(value_50, value_51);
+}
+
+fn _L4core9_I185_rem(evidence_54: { `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntRem[i32, i32, i32], `Trap`: cap Trap }; value_55: i32, value_56: i32) -> i32 {
+  let evidence_57: cap IntRem[i32, i32, i32] = evidence_54.`IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_58: cap Trap = evidence_54.`Trap`;
+  tail call! ref evidence_57.`trapping_rem`{{ `Trap`: evidence_58 }}(value_55, value_56);
+}
+
+fn %function_74(evidence_70: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_71: i32, value_72: i32) -> _L4core4Bool {
+  let evidence_73: cap Compare[i32] = evidence_70.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_73 }}(value_71, value_72);
+}
+
+fn %clause_79{clause_75: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_67: cell (cap Compare[i32])}(evidence_76: {}; operand_77: i32, operand_78: i32) -> _L4core4Bool {
+  return call ref clause_75{{ `Compare["name:i32[]captures[]"]`: (*required_67).0 }}(operand_77, operand_78);
+}
+
+fn %function_93(evidence_89: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_90: i32, value_91: i32) -> _L4core4Bool {
+  let evidence_92: cap Compare[i32] = evidence_89.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_92 }}(value_90, value_91);
+}
+
+fn %clause_98{clause_94: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_86: cell (cap Compare[i32])}(evidence_95: {}; operand_96: i32, operand_97: i32) -> _L4core4Bool {
+  return call ref clause_94{{ `Compare["name:i32[]captures[]"]`: (*required_86).0 }}(operand_96, operand_97);
+}
+
+fn %function_112(evidence_108: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_109: i32, value_110: i32) -> _L4core4Bool {
+  let evidence_111: cap Compare[i32] = evidence_108.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_111 }}(value_109, value_110);
+}
+
+fn %clause_117{clause_113: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_105: cell (cap Compare[i32])}(evidence_114: {}; operand_115: i32, operand_116: i32) -> _L4core4Bool {
+  return call ref clause_113{{ `Compare["name:i32[]captures[]"]`: (*required_105).0 }}(operand_115, operand_116);
+}
+
+fn %function_131(evidence_127: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_128: i32, value_129: i32) -> _L4core4Bool {
+  let evidence_130: cap Compare[i32] = evidence_127.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_130 }}(value_128, value_129);
+}
+
+fn %clause_136{clause_132: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_124: cell (cap Compare[i32])}(evidence_133: {}; operand_134: i32, operand_135: i32) -> _L4core4Bool {
+  return call ref clause_132{{ `Compare["name:i32[]captures[]"]`: (*required_124).0 }}(operand_134, operand_135);
+}
+
+fn %function_150(evidence_146: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_147: i32, value_148: i32) -> _L4core4Bool {
+  let evidence_149: cap Compare[i32] = evidence_146.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_149 }}(value_147, value_148);
+}
+
+fn %clause_155{clause_151: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_143: cell (cap Compare[i32])}(evidence_152: {}; operand_153: i32, operand_154: i32) -> _L4core4Bool {
+  return call ref clause_151{{ `Compare["name:i32[]captures[]"]`: (*required_143).0 }}(operand_153, operand_154);
+}
+
+fn %function_169(evidence_165: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_166: i32, value_167: i32) -> _L4core4Bool {
+  let evidence_168: cap Compare[i32] = evidence_165.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_168 }}(value_166, value_167);
+}
+
+fn %clause_174{clause_170: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_162: cell (cap Compare[i32])}(evidence_171: {}; operand_172: i32, operand_173: i32) -> _L4core4Bool {
+  return call ref clause_170{{ `Compare["name:i32[]captures[]"]`: (*required_162).0 }}(operand_172, operand_173);
+}
+
+fn %function_188(evidence_184: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_185: i32, value_186: i32) -> _L4core4Bool {
+  let evidence_187: cap Compare[i32] = evidence_184.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_187 }}(value_185, value_186);
+}
+
+fn %clause_193{clause_189: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_181: cell (cap Compare[i32])}(evidence_190: {}; operand_191: i32, operand_192: i32) -> _L4core4Bool {
+  return call ref clause_189{{ `Compare["name:i32[]captures[]"]`: (*required_181).0 }}(operand_191, operand_192);
+}
+
+fn %function_207(evidence_203: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_204: i32, value_205: i32) -> _L4core4Bool {
+  let evidence_206: cap Compare[i32] = evidence_203.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_206 }}(value_204, value_205);
+}
+
+fn %clause_212{clause_208: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_200: cell (cap Compare[i32])}(evidence_209: {}; operand_210: i32, operand_211: i32) -> _L4core4Bool {
+  return call ref clause_208{{ `Compare["name:i32[]captures[]"]`: (*required_200).0 }}(operand_210, operand_211);
+}
+
+fn %function_226(evidence_222: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_223: i32, value_224: i32) -> _L4core4Bool {
+  let evidence_225: cap Compare[i32] = evidence_222.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_225 }}(value_223, value_224);
+}
+
+fn %clause_231{clause_227: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_219: cell (cap Compare[i32])}(evidence_228: {}; operand_229: i32, operand_230: i32) -> _L4core4Bool {
+  return call ref clause_227{{ `Compare["name:i32[]captures[]"]`: (*required_219).0 }}(operand_229, operand_230);
+}
+
+fn _L15integer_2d_mul_2d_div5digit(evidence_59: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_60: i32) -> String {
+  let evidence_61: cap Compare[i32] = evidence_59.`Compare["name:i32[]captures[]"]`;
+  let value_62: _L4core4Bool;
+  let value_63: _L4core4Bool;
+  let result_66: _L4core4Bool;
+  let required_67: cell (cap Compare[i32]);
+  let installed_68: (cap _L4core9PartialEq[i32]);
+  catch boundary_64: _L4core4Bool owing value_60, required_67, installed_68 {
+    required_67 = new[cell (cap Compare[i32])] (_) local;
+    let clause_75: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_74;
+    dup required_67;
+    installed_68 = ({ `eq`: %clause_79{clause_75, required_67} local } local);
+    let instance_69: cap _L4core9PartialEq[i32] = installed_68.0;
+    fill &required_67.0 with evidence_61;
+    dup value_60;
+    result_66 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_69 }}(value_60, 0i32);
+  } on caught_65 => {
+    result_66 = caught_65;
+  }
+  drop required_67;
+  drop installed_68;
+  value_63 = result_66;
+  value_62 = value_63;
+  switch value_62 {
+    case `core#Bool.true` => {
+      drop value_60;
+      let discard_80: () = ();
+      return `0`;
+    }
+    case `core#Bool.false` => {
+      let value_81: _L4core4Bool;
+      let value_82: _L4core4Bool;
+      let result_85: _L4core4Bool;
+      let required_86: cell (cap Compare[i32]);
+      let installed_87: (cap _L4core9PartialEq[i32]);
+      catch boundary_83: _L4core4Bool owing value_60, required_86, installed_87 {
+        required_86 = new[cell (cap Compare[i32])] (_) local;
+        let clause_94: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_93;
+        dup required_86;
+        installed_87 = ({ `eq`: %clause_98{clause_94, required_86} local } local);
+        let instance_88: cap _L4core9PartialEq[i32] = installed_87.0;
+        fill &required_86.0 with evidence_61;
+        dup value_60;
+        result_85 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_88 }}(value_60, 1i32);
+      } on caught_84 => {
+        result_85 = caught_84;
+      }
+      drop required_86;
+      drop installed_87;
+      value_82 = result_85;
+      value_81 = value_82;
+      switch value_81 {
+        case `core#Bool.true` => {
+          drop value_60;
+          let discard_99: () = ();
+          return `1`;
+        }
+        case `core#Bool.false` => {
+          let value_100: _L4core4Bool;
+          let value_101: _L4core4Bool;
+          let result_104: _L4core4Bool;
+          let required_105: cell (cap Compare[i32]);
+          let installed_106: (cap _L4core9PartialEq[i32]);
+          catch boundary_102: _L4core4Bool owing value_60, required_105, installed_106 {
+            required_105 = new[cell (cap Compare[i32])] (_) local;
+            let clause_113: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_112;
+            dup required_105;
+            installed_106 = ({ `eq`: %clause_117{clause_113, required_105} local } local);
+            let instance_107: cap _L4core9PartialEq[i32] = installed_106.0;
+            fill &required_105.0 with evidence_61;
+            dup value_60;
+            result_104 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_107 }}(value_60, 2i32);
+          } on caught_103 => {
+            result_104 = caught_103;
+          }
+          drop required_105;
+          drop installed_106;
+          value_101 = result_104;
+          value_100 = value_101;
+          switch value_100 {
+            case `core#Bool.true` => {
+              drop value_60;
+              let discard_118: () = ();
+              return `2`;
+            }
+            case `core#Bool.false` => {
+              let value_119: _L4core4Bool;
+              let value_120: _L4core4Bool;
+              let result_123: _L4core4Bool;
+              let required_124: cell (cap Compare[i32]);
+              let installed_125: (cap _L4core9PartialEq[i32]);
+              catch boundary_121: _L4core4Bool owing value_60, required_124, installed_125 {
+                required_124 = new[cell (cap Compare[i32])] (_) local;
+                let clause_132: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_131;
+                dup required_124;
+                installed_125 = ({ `eq`: %clause_136{clause_132, required_124} local } local);
+                let instance_126: cap _L4core9PartialEq[i32] = installed_125.0;
+                fill &required_124.0 with evidence_61;
+                dup value_60;
+                result_123 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_126 }}(value_60, 3i32);
+              } on caught_122 => {
+                result_123 = caught_122;
+              }
+              drop required_124;
+              drop installed_125;
+              value_120 = result_123;
+              value_119 = value_120;
+              switch value_119 {
+                case `core#Bool.true` => {
+                  drop value_60;
+                  let discard_137: () = ();
+                  return `3`;
+                }
+                case `core#Bool.false` => {
+                  let value_138: _L4core4Bool;
+                  let value_139: _L4core4Bool;
+                  let result_142: _L4core4Bool;
+                  let required_143: cell (cap Compare[i32]);
+                  let installed_144: (cap _L4core9PartialEq[i32]);
+                  catch boundary_140: _L4core4Bool owing value_60, required_143, installed_144 {
+                    required_143 = new[cell (cap Compare[i32])] (_) local;
+                    let clause_151: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_150;
+                    dup required_143;
+                    installed_144 = ({ `eq`: %clause_155{clause_151, required_143} local } local);
+                    let instance_145: cap _L4core9PartialEq[i32] = installed_144.0;
+                    fill &required_143.0 with evidence_61;
+                    dup value_60;
+                    result_142 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_145 }}(value_60, 4i32);
+                  } on caught_141 => {
+                    result_142 = caught_141;
+                  }
+                  drop required_143;
+                  drop installed_144;
+                  value_139 = result_142;
+                  value_138 = value_139;
+                  switch value_138 {
+                    case `core#Bool.true` => {
+                      drop value_60;
+                      let discard_156: () = ();
+                      return `4`;
+                    }
+                    case `core#Bool.false` => {
+                      let value_157: _L4core4Bool;
+                      let value_158: _L4core4Bool;
+                      let result_161: _L4core4Bool;
+                      let required_162: cell (cap Compare[i32]);
+                      let installed_163: (cap _L4core9PartialEq[i32]);
+                      catch boundary_159: _L4core4Bool owing value_60, required_162, installed_163 {
+                        required_162 = new[cell (cap Compare[i32])] (_) local;
+                        let clause_170: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_169;
+                        dup required_162;
+                        installed_163 = ({ `eq`: %clause_174{clause_170, required_162} local } local);
+                        let instance_164: cap _L4core9PartialEq[i32] = installed_163.0;
+                        fill &required_162.0 with evidence_61;
+                        dup value_60;
+                        result_161 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_164 }}(value_60, 5i32);
+                      } on caught_160 => {
+                        result_161 = caught_160;
+                      }
+                      drop required_162;
+                      drop installed_163;
+                      value_158 = result_161;
+                      value_157 = value_158;
+                      switch value_157 {
+                        case `core#Bool.true` => {
+                          drop value_60;
+                          let discard_175: () = ();
+                          return `5`;
+                        }
+                        case `core#Bool.false` => {
+                          let value_176: _L4core4Bool;
+                          let value_177: _L4core4Bool;
+                          let result_180: _L4core4Bool;
+                          let required_181: cell (cap Compare[i32]);
+                          let installed_182: (cap _L4core9PartialEq[i32]);
+                          catch boundary_178: _L4core4Bool owing value_60, required_181, installed_182 {
+                            required_181 = new[cell (cap Compare[i32])] (_) local;
+                            let clause_189: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_188;
+                            dup required_181;
+                            installed_182 = ({ `eq`: %clause_193{clause_189, required_181} local } local);
+                            let instance_183: cap _L4core9PartialEq[i32] = installed_182.0;
+                            fill &required_181.0 with evidence_61;
+                            dup value_60;
+                            result_180 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_183 }}(value_60, 6i32);
+                          } on caught_179 => {
+                            result_180 = caught_179;
+                          }
+                          drop required_181;
+                          drop installed_182;
+                          value_177 = result_180;
+                          value_176 = value_177;
+                          switch value_176 {
+                            case `core#Bool.true` => {
+                              drop value_60;
+                              let discard_194: () = ();
+                              return `6`;
+                            }
+                            case `core#Bool.false` => {
+                              let value_195: _L4core4Bool;
+                              let value_196: _L4core4Bool;
+                              let result_199: _L4core4Bool;
+                              let required_200: cell (cap Compare[i32]);
+                              let installed_201: (cap _L4core9PartialEq[i32]);
+                              catch boundary_197: _L4core4Bool owing value_60, required_200, installed_201 {
+                                required_200 = new[cell (cap Compare[i32])] (_) local;
+                                let clause_208: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_207;
+                                dup required_200;
+                                installed_201 = ({ `eq`: %clause_212{clause_208, required_200} local } local);
+                                let instance_202: cap _L4core9PartialEq[i32] = installed_201.0;
+                                fill &required_200.0 with evidence_61;
+                                dup value_60;
+                                result_199 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_202 }}(value_60, 7i32);
+                              } on caught_198 => {
+                                result_199 = caught_198;
+                              }
+                              drop required_200;
+                              drop installed_201;
+                              value_196 = result_199;
+                              value_195 = value_196;
+                              switch value_195 {
+                                case `core#Bool.true` => {
+                                  drop value_60;
+                                  let discard_213: () = ();
+                                  return `7`;
+                                }
+                                case `core#Bool.false` => {
+                                  let value_214: _L4core4Bool;
+                                  let value_215: _L4core4Bool;
+                                  let result_218: _L4core4Bool;
+                                  let required_219: cell (cap Compare[i32]);
+                                  let installed_220: (cap _L4core9PartialEq[i32]);
+                                  catch boundary_216: _L4core4Bool owing required_219, installed_220 {
+                                    required_219 = new[cell (cap Compare[i32])] (_) local;
+                                    let clause_227: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_226;
+                                    dup required_219;
+                                    installed_220 = ({ `eq`: %clause_231{clause_227, required_219} local } local);
+                                    let instance_221: cap _L4core9PartialEq[i32] = installed_220.0;
+                                    fill &required_219.0 with evidence_61;
+                                    result_218 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_221 }}(value_60, 8i32);
+                                  } on caught_217 => {
+                                    result_218 = caught_217;
+                                  }
+                                  drop required_219;
+                                  drop installed_220;
+                                  value_215 = result_218;
+                                  value_214 = value_215;
+                                  switch value_214 {
+                                    case `core#Bool.true` => {
+                                      return `8`;
+                                    }
+                                    case `core#Bool.false` => {
+                                      return `9`;
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn %function_254(evidence_250: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_251: i32, value_252: i32) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_253: cap Compare[i32] = evidence_250.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core16_I17_partial_cmp{{ `Compare["name:i32[]captures[]"]`: evidence_253 }}(value_251, value_252);
+}
+
+fn %clause_259{clause_255: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core6Option[_L4core8Ordering], required_247: cell (cap Compare[i32])}(evidence_256: {}; operand_257: i32, operand_258: i32) -> _L4core6Option[_L4core8Ordering] {
+  return call ref clause_255{{ `Compare["name:i32[]captures[]"]`: (*required_247).0 }}(operand_257, operand_258);
+}
+
+fn! _L15integer_2d_mul_2d_div6digits(evidence_232: { `Compare["name:i32[]captures[]"]`: cap Compare[i32], `Text["name:String[]captures[]"]`: cap Text[String], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntDiv[i32, i32, i32], `Trap`: cap Trap, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntRem[i32, i32, i32] }; value_233: i32) -> String {
+  let evidence_234: cap Compare[i32] = evidence_232.`Compare["name:i32[]captures[]"]`;
+  let evidence_235: cap Text[String] = evidence_232.`Text["name:String[]captures[]"]`;
+  let evidence_236: cap Alloc = evidence_232.`Alloc`;
+  let evidence_237: cap Owner = evidence_232.`Owner`;
+  let evidence_238: cap AllocError = evidence_232.`AllocError`;
+  let evidence_239: cap IntDiv[i32, i32, i32] = evidence_232.`IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_240: cap Trap = evidence_232.`Trap`;
+  let evidence_241: cap IntRem[i32, i32, i32] = evidence_232.`IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let value_242: _L4core4Bool;
+  let value_243: _L4core4Bool;
+  let result_246: _L4core4Bool;
+  let required_247: cell (cap Compare[i32]);
+  let installed_248: (cap _L4core10PartialOrd[i32]);
+  catch boundary_244: _L4core4Bool owing value_233, required_247, installed_248 {
+    required_247 = new[cell (cap Compare[i32])] (_) local;
+    let clause_255: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core6Option[_L4core8Ordering] = %function_254;
+    dup required_247;
+    installed_248 = ({ `partial_cmp`: %clause_259{clause_255, required_247} local } local);
+    let instance_249: cap _L4core10PartialOrd[i32] = installed_248.0;
+    fill &required_247.0 with evidence_234;
+    dup value_233;
+    result_246 = call! _L4core2lt[i32]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_249 }}(value_233, 10i32);
+  } on caught_245 => {
+    result_246 = caught_245;
+  }
+  drop required_247;
+  drop installed_248;
+  value_243 = result_246;
+  value_242 = value_243;
+  switch value_242 {
+    case `core#Bool.true` => {
+      tail call! _L15integer_2d_mul_2d_div5digit{{ `Compare["name:i32[]captures[]"]`: evidence_234 }}(value_233);
+    }
+    case `core#Bool.false` => {
+      let value_260: String;
+      let value_261: i32;
+      dup value_233;
+      value_261 = call! _L4core9_I184_div{{ `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_239, `Trap`: evidence_240 }}(value_233, 10i32) owing value_233;
+      value_260 = call! _L15integer_2d_mul_2d_div6digits{{ `Compare["name:i32[]captures[]"]`: evidence_234, `Text["name:String[]captures[]"]`: evidence_235, `Alloc`: evidence_236, `Owner`: evidence_237, `AllocError`: evidence_238, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_239, `Trap`: evidence_240, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_241 }}(value_261) owing value_233;
+      let value_262: String;
+      let value_263: i32 = call! _L4core9_I185_rem{{ `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_241, `Trap`: evidence_240 }}(value_233, 10i32) owing value_260;
+      value_262 = call! _L15integer_2d_mul_2d_div5digit{{ `Compare["name:i32[]captures[]"]`: evidence_234 }}(value_263) owing value_260;
+      tail call! _L4core6concat{{ `Text["name:String[]captures[]"]`: evidence_235, `Alloc`: evidence_236, `Owner`: evidence_237, `AllocError`: evidence_238 }}(value_260, value_262);
+    }
+  }
+}
+
+fn %function_287(evidence_283: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_284: i32, value_285: i32) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_286: cap Compare[i32] = evidence_283.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core16_I17_partial_cmp{{ `Compare["name:i32[]captures[]"]`: evidence_286 }}(value_284, value_285);
+}
+
+fn %clause_292{clause_288: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core6Option[_L4core8Ordering], required_280: cell (cap Compare[i32])}(evidence_289: {}; operand_290: i32, operand_291: i32) -> _L4core6Option[_L4core8Ordering] {
+  return call ref clause_288{{ `Compare["name:i32[]captures[]"]`: (*required_280).0 }}(operand_290, operand_291);
+}
+
+fn! _L15integer_2d_mul_2d_div4show(evidence_264: { `Compare["name:i32[]captures[]"]`: cap Compare[i32], `Text["name:String[]captures[]"]`: cap Text[String], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntDiv[i32, i32, i32], `Trap`: cap Trap, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntRem[i32, i32, i32], `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32] }; value_265: i32) -> String {
+  let evidence_266: cap Compare[i32] = evidence_264.`Compare["name:i32[]captures[]"]`;
+  let evidence_267: cap Text[String] = evidence_264.`Text["name:String[]captures[]"]`;
+  let evidence_268: cap Alloc = evidence_264.`Alloc`;
+  let evidence_269: cap Owner = evidence_264.`Owner`;
+  let evidence_270: cap AllocError = evidence_264.`AllocError`;
+  let evidence_271: cap IntDiv[i32, i32, i32] = evidence_264.`IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_272: cap Trap = evidence_264.`Trap`;
+  let evidence_273: cap IntRem[i32, i32, i32] = evidence_264.`IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_274: cap IntSub[i32, i32, i32] = evidence_264.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let value_275: _L4core4Bool;
+  let value_276: _L4core4Bool;
+  let result_279: _L4core4Bool;
+  let required_280: cell (cap Compare[i32]);
+  let installed_281: (cap _L4core10PartialOrd[i32]);
+  catch boundary_277: _L4core4Bool owing value_265, required_280, installed_281 {
+    required_280 = new[cell (cap Compare[i32])] (_) local;
+    let clause_288: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core6Option[_L4core8Ordering] = %function_287;
+    dup required_280;
+    installed_281 = ({ `partial_cmp`: %clause_292{clause_288, required_280} local } local);
+    let instance_282: cap _L4core10PartialOrd[i32] = installed_281.0;
+    fill &required_280.0 with evidence_266;
+    dup value_265;
+    result_279 = call! _L4core2lt[i32]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_282 }}(value_265, 0i32);
+  } on caught_278 => {
+    result_279 = caught_278;
+  }
+  drop required_280;
+  drop installed_281;
+  value_276 = result_279;
+  value_275 = value_276;
+  switch value_275 {
+    case `core#Bool.true` => {
+      let value_293: String;
+      let value_294: i32 = call! _L4core9_I182_sub{{ `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_274, `Trap`: evidence_272 }}(0i32, value_265);
+      value_293 = call! _L15integer_2d_mul_2d_div6digits{{ `Compare["name:i32[]captures[]"]`: evidence_266, `Text["name:String[]captures[]"]`: evidence_267, `Alloc`: evidence_268, `Owner`: evidence_269, `AllocError`: evidence_270, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_271, `Trap`: evidence_272, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_273 }}(value_294);
+      tail call! _L4core6concat{{ `Text["name:String[]captures[]"]`: evidence_267, `Alloc`: evidence_268, `Owner`: evidence_269, `AllocError`: evidence_270 }}(`-`, value_293);
+    }
+    case `core#Bool.false` => {
+      tail call! _L15integer_2d_mul_2d_div6digits{{ `Compare["name:i32[]captures[]"]`: evidence_266, `Text["name:String[]captures[]"]`: evidence_267, `Alloc`: evidence_268, `Owner`: evidence_269, `AllocError`: evidence_270, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_271, `Trap`: evidence_272, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_273 }}(value_265);
+    }
+  }
+}
+
+fn! _L15integer_2d_mul_2d_div4main(evidence_295: { `Compare["name:i32[]captures[]"]`: cap Compare[i32], `Text["name:String[]captures[]"]`: cap Text[String], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntDiv[i32, i32, i32], `Trap`: cap Trap, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntRem[i32, i32, i32], `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32], `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `IntMul["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntMul[i32, i32, i32] }) -> (String, String, String, String, String, String, String) {
+  let evidence_296: cap Compare[i32] = evidence_295.`Compare["name:i32[]captures[]"]`;
+  let evidence_297: cap Text[String] = evidence_295.`Text["name:String[]captures[]"]`;
+  let evidence_298: cap Alloc = evidence_295.`Alloc`;
+  let evidence_299: cap Owner = evidence_295.`Owner`;
+  let evidence_300: cap AllocError = evidence_295.`AllocError`;
+  let evidence_301: cap IntDiv[i32, i32, i32] = evidence_295.`IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_302: cap Trap = evidence_295.`Trap`;
+  let evidence_303: cap IntRem[i32, i32, i32] = evidence_295.`IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_304: cap IntSub[i32, i32, i32] = evidence_295.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_305: cap IntAdd[i32, i32, i32] = evidence_295.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_306: cap IntMul[i32, i32, i32] = evidence_295.`IntMul["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let value_307: String;
+  let value_308: i32;
+  let value_309: i32 = call! _L4core9_I183_mul{{ `IntMul["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_306, `Trap`: evidence_302 }}(3i32, 4i32);
+  value_308 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_305, `Trap`: evidence_302 }}(2i32, value_309);
+  value_307 = call! _L15integer_2d_mul_2d_div4show{{ `Compare["name:i32[]captures[]"]`: evidence_296, `Text["name:String[]captures[]"]`: evidence_297, `Alloc`: evidence_298, `Owner`: evidence_299, `AllocError`: evidence_300, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304 }}(value_308);
+  let value_310: String;
+  let value_311: i32;
+  let value_312: i32 = call! _L4core9_I184_div{{ `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302 }}(20i32, 2i32) owing value_307;
+  value_311 = call! _L4core9_I183_mul{{ `IntMul["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_306, `Trap`: evidence_302 }}(value_312, 5i32) owing value_307;
+  value_310 = call! _L15integer_2d_mul_2d_div4show{{ `Compare["name:i32[]captures[]"]`: evidence_296, `Text["name:String[]captures[]"]`: evidence_297, `Alloc`: evidence_298, `Owner`: evidence_299, `AllocError`: evidence_300, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304 }}(value_311) owing value_307;
+  let value_313: String;
+  let value_314: i32;
+  let value_315: i32 = call! _L4core9_I183_mul{{ `IntMul["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_306, `Trap`: evidence_302 }}(7i32, 6i32) owing value_307, value_310;
+  value_314 = call! _L4core9_I185_rem{{ `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `Trap`: evidence_302 }}(value_315, 5i32) owing value_307, value_310;
+  value_313 = call! _L15integer_2d_mul_2d_div4show{{ `Compare["name:i32[]captures[]"]`: evidence_296, `Text["name:String[]captures[]"]`: evidence_297, `Alloc`: evidence_298, `Owner`: evidence_299, `AllocError`: evidence_300, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304 }}(value_314) owing value_307, value_310;
+  let value_316: String;
+  let value_317: i32;
+  let value_318: i32 = call! _L4core9_I182_sub{{ `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304, `Trap`: evidence_302 }}(0i32, 7i32) owing value_307, value_310, value_313;
+  value_317 = call! _L4core9_I184_div{{ `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302 }}(value_318, 2i32) owing value_307, value_310, value_313;
+  value_316 = call! _L15integer_2d_mul_2d_div4show{{ `Compare["name:i32[]captures[]"]`: evidence_296, `Text["name:String[]captures[]"]`: evidence_297, `Alloc`: evidence_298, `Owner`: evidence_299, `AllocError`: evidence_300, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304 }}(value_317) owing value_307, value_310, value_313;
+  let value_319: String;
+  let value_320: i32;
+  let value_321: i32 = call! _L4core9_I182_sub{{ `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304, `Trap`: evidence_302 }}(0i32, 7i32) owing value_307, value_310, value_313, value_316;
+  value_320 = call! _L4core9_I185_rem{{ `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `Trap`: evidence_302 }}(value_321, 2i32) owing value_307, value_310, value_313, value_316;
+  value_319 = call! _L15integer_2d_mul_2d_div4show{{ `Compare["name:i32[]captures[]"]`: evidence_296, `Text["name:String[]captures[]"]`: evidence_297, `Alloc`: evidence_298, `Owner`: evidence_299, `AllocError`: evidence_300, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304 }}(value_320) owing value_307, value_310, value_313, value_316;
+  let value_322: String;
+  let value_323: i32;
+  let value_324: i32 = call! _L4core9_I182_sub{{ `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304, `Trap`: evidence_302 }}(0i32, 2i32) owing value_307, value_310, value_313, value_316, value_319;
+  value_323 = call! _L4core9_I185_rem{{ `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `Trap`: evidence_302 }}(7i32, value_324) owing value_307, value_310, value_313, value_316, value_319;
+  value_322 = call! _L15integer_2d_mul_2d_div4show{{ `Compare["name:i32[]captures[]"]`: evidence_296, `Text["name:String[]captures[]"]`: evidence_297, `Alloc`: evidence_298, `Owner`: evidence_299, `AllocError`: evidence_300, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304 }}(value_323) owing value_307, value_310, value_313, value_316, value_319;
+  let value_325: String;
+  let value_326: i32;
+  let value_327: i32;
+  let value_328: i32 = call! _L4core9_I184_div{{ `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302 }}(2147483647i32, 10i32) owing value_307, value_310, value_313, value_316, value_319, value_322;
+  value_327 = call! _L4core9_I183_mul{{ `IntMul["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_306, `Trap`: evidence_302 }}(value_328, 10i32) owing value_307, value_310, value_313, value_316, value_319, value_322;
+  let value_329: i32 = call! _L4core9_I185_rem{{ `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `Trap`: evidence_302 }}(2147483647i32, 10i32) owing value_307, value_310, value_313, value_316, value_319, value_322, value_327;
+  value_326 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_305, `Trap`: evidence_302 }}(value_327, value_329) owing value_307, value_310, value_313, value_316, value_319, value_322;
+  value_325 = call! _L15integer_2d_mul_2d_div4show{{ `Compare["name:i32[]captures[]"]`: evidence_296, `Text["name:String[]captures[]"]`: evidence_297, `Alloc`: evidence_298, `Owner`: evidence_299, `AllocError`: evidence_300, `IntDiv["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_301, `Trap`: evidence_302, `IntRem["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_303, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_304 }}(value_326) owing value_307, value_310, value_313, value_316, value_319, value_322;
+  return (value_307, value_310, value_313, value_316, value_319, value_322, value_325);
+}

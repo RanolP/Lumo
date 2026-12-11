@@ -1,0 +1,109 @@
+type _L4core6Option[_V0] = (`core#Option.none` | (`core#Option.some`, _V0))
+
+type _L9type_2d_impl7Counter = (`type-impl#Counter.Counter`, i32, i32)
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+fn _L4core9_I181_add(evidence_0: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_1: i32, value_2: i32) -> i32 {
+  let evidence_3: cap IntAdd[i32, i32, i32] = evidence_0.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_4: cap Trap = evidence_0.`Trap`;
+  tail call! ref evidence_3.`trapping_add`{{ `Trap`: evidence_4 }}(value_1, value_2);
+}
+
+fn _L9type_2d_impl4main(evidence_5: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }) -> i32 {
+  let evidence_6: cap IntAdd[i32, i32, i32] = evidence_5.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_7: cap Trap = evidence_5.`Trap`;
+  let value_8: _L9type_2d_impl7Counter;
+  let value_9: _L9type_2d_impl7Counter = call _L9type_2d_impl7_T0_new(5i32);
+  value_8 = value_9;
+  let value_10: (i32, _L9type_2d_impl7Counter) = call! _L9type_2d_impl8_T0_tick{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_6, `Trap`: evidence_7 }}(value_8);
+  switch value_10 {
+    case (value_11: i32, value_12: _L9type_2d_impl7Counter) => {
+      drop value_11;
+      let discard_13: () = ();
+      let value_14: (i32, _L9type_2d_impl7Counter) = call! _L9type_2d_impl8_T0_tick{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_6, `Trap`: evidence_7 }}(value_12);
+      switch value_14 {
+        case (value_15: i32, value_16: _L9type_2d_impl7Counter) => {
+          drop value_16;
+          let discard_17: () = ();
+          let value_18: _L4core6Option[i32] = `core#Option.none`;
+          let value_19: i32;
+          let value_20: i32 = call! _L9type_2d_impl9_E2_twice{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_6, `Trap`: evidence_7 }}(value_15) owing value_18;
+          let value_21: i32 = call _L9type_2d_impl6_E1_or[i32](value_18, 2i32);
+          value_19 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_6, `Trap`: evidence_7 }}(value_20, value_21);
+          let value_22: i32 = call _L9type_2d_impl6_E1_or[i32]((`core#Option.some`, 20i32), 0i32);
+          tail call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_6, `Trap`: evidence_7 }}(value_19, value_22);
+        }
+      }
+    }
+  }
+}
+
+fn _L9type_2d_impl7_T0_new(evidence_23: {}; value_24: i32) -> _L9type_2d_impl7Counter {
+  return (`type-impl#Counter.Counter`, 0i32, value_24);
+}
+
+fn _L9type_2d_impl8_T0_tick(evidence_25: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_26: _L9type_2d_impl7Counter) -> (i32, _L9type_2d_impl7Counter) {
+  let evidence_27: cap IntAdd[i32, i32, i32] = evidence_25.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_28: cap Trap = evidence_25.`Trap`;
+  let value_29: _L9type_2d_impl7Counter;
+  dup value_26;
+  switch value_26 {
+    case (`type-impl#Counter.Counter`, value_30: i32, value_31: i32) => {
+      drop value_30;
+      let discard_32: () = ();
+      let value_33: i32;
+      let value_34: i32;
+      dup value_26;
+      switch value_26 {
+        case (`type-impl#Counter.Counter`, value_35: i32, value_36: i32) => {
+          drop value_36;
+          let discard_37: () = ();
+          value_34 = value_35;
+        }
+      }
+      let value_38: i32;
+      switch value_26 {
+        case (`type-impl#Counter.Counter`, value_39: i32, value_40: i32) => {
+          drop value_39;
+          let discard_41: () = ();
+          value_38 = value_40;
+        }
+      }
+      value_33 = call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_27, `Trap`: evidence_28 }}(value_34, value_38) owing value_31;
+      value_29 = (`type-impl#Counter.Counter`, value_33, value_31);
+    }
+  }
+  let value_42: i32;
+  dup value_29;
+  switch value_29 {
+    case (`type-impl#Counter.Counter`, value_43: i32, value_44: i32) => {
+      drop value_44;
+      let discard_45: () = ();
+      value_42 = value_43;
+    }
+  }
+  return (value_42, value_29);
+}
+
+fn _L9type_2d_impl6_E1_or[_V0](evidence_46: {}; value_47: _L4core6Option[_V0], value_48: _V0) -> _V0 {
+  switch value_47 {
+    case (`core#Option.some`, value_49: _V0) => {
+      drop value_48;
+      let discard_50: () = ();
+      return value_49;
+    }
+    case `core#Option.none` => {
+      return value_48;
+    }
+  }
+}
+
+fn _L9type_2d_impl9_E2_twice(evidence_51: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_52: i32) -> i32 {
+  let evidence_53: cap IntAdd[i32, i32, i32] = evidence_51.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_54: cap Trap = evidence_51.`Trap`;
+  dup value_52;
+  tail call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_53, `Trap`: evidence_54 }}(value_52, value_52);
+}

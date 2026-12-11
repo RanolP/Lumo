@@ -1,0 +1,50 @@
+type Step = ((`again`, i64) | (`done`))
+
+type _L4core8Ordering = (`core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`)
+
+cap Compare[Self] { `compare`: fn {} (Self, Self) -> _L4core8Ordering }
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntSub[Self, R, O] { `trapping_sub`: fn { `Trap`: cap Trap } (Self, R) -> O }
+
+fn count_down(evidence_0: { `Compare["name:i64[]captures[]"]`: cap Compare[i64], `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntSub[i64, i64, i64], `Trap`: cap Trap }; value_1: i64) -> Step {
+  let evidence_2: cap Compare[i64] = evidence_0.`Compare["name:i64[]captures[]"]`;
+  let evidence_3: cap IntSub[i64, i64, i64] = evidence_0.`IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let evidence_4: cap Trap = evidence_0.`Trap`;
+  dup value_1;
+  let value_5: _L4core8Ordering = call! ref evidence_2.`compare`(value_1, `1`) owing value_1;
+  switch value_5 {
+    case `core#Ordering.greater=1` => {
+      let value_6: i64 = call! ref evidence_3.`trapping_sub`{{ `Trap`: evidence_4 }}(value_1, `1`);
+      return (`again`, value_6);
+    }
+    case value_7: _L4core8Ordering => {
+      drop value_7;
+      let discard_8: () = ();
+      drop value_1;
+      let discard_9: () = ();
+      return (`done`);
+    }
+  }
+}
+
+fn main(evidence_10: { `Compare["name:i64[]captures[]"]`: cap Compare[i64], `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntSub[i64, i64, i64], `Trap`: cap Trap }) -> () {
+  let evidence_11: cap Compare[i64] = evidence_10.`Compare["name:i64[]captures[]"]`;
+  let evidence_12: cap IntSub[i64, i64, i64] = evidence_10.`IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let evidence_13: cap Trap = evidence_10.`Trap`;
+  let parameter_15: i64;
+  parameter_15 = `1000000`;
+  loop loop_14 {
+    let value_16: Step = call! count_down{{ `Compare["name:i64[]captures[]"]`: evidence_11, `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_12, `Trap`: evidence_13 }}(parameter_15);
+    switch value_16 {
+      case (`again`, value_17: i64) => {
+        parameter_15 = value_17;
+        continue loop_14;
+      }
+      case (`done`) => {
+        return ();
+      }
+    }
+  }
+}

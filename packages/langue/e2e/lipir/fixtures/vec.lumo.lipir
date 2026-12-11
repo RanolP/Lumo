@@ -1,0 +1,1120 @@
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core13ParseIntError = (`core#ParseIntError.empty` | `core#ParseIntError.invalid_digit` | `core#ParseIntError.pos_overflow` | `core#ParseIntError.neg_overflow`)
+
+type _L4core5Holds[_V0] = `core#Holds.Holds`
+
+type _L4core6Option[_V0] = (`core#Option.none` | (`core#Option.some`, _V0))
+
+type _L4core8Ordering = (`core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`)
+
+type _L4core7Missing = `core#Missing.Missing`
+
+type _L4core6Result[_V0, _V1] = ((`core#Result.ok`, _V0) | (`core#Result.err`, _V1))
+
+type _L4core3Vec[_V0] = (`core#Vec.Vec`, Region, usize, usize, _L4core5Holds[_V0])
+
+type _L3vec4List = mu l. (`vec#List.nil` | (`vec#List.cons`, i64, l))
+
+cap AbortWith[_V0] { `raise`: fn! {} (_V0) -> ! }
+
+cap _L4core9PartialEq[_V0] { `eq`: fn {} (_V0, _V0) -> _L4core4Bool }
+
+cap _L4core10PartialOrd[_V0] { `partial_cmp`: fn {} (_V0, _V0) -> _L4core6Option[_L4core8Ordering] }
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntSub[_V0, _V1, _V2] { `trapping_sub`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap Decimal[_V0] { `itoa`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (_V0) -> String, `atoi`: fn {} (String) -> _L4core6Result[_V0, _L4core13ParseIntError] }
+
+cap Compare[_V0] { `compare`: fn {} (_V0, _V0) -> _L4core8Ordering }
+
+cap Layout[_V0] { `empty`: fn {} (_L4core5Holds[_V0]) -> Region, `region`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (usize, _L4core5Holds[_V0]) -> Region, `load`: fn {} (Region, usize) -> _V0, `claim`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (Region, usize, usize, usize, _L4core5Holds[_V0]) -> ((), Region, usize), `store`: fn {} (Region, usize, _V0) -> ((), Region), `copy`: fn {} (Region, usize, Region, usize, usize, _L4core5Holds[_V0]) -> ((), Region), `replace`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (Region, usize, usize, usize, _V0) -> ((), Region, usize) }
+
+cap _L4core5Raise[_V0] { `raise`: fn! {} (_V0) -> ! }
+
+cap Owner { `free`: fn {} (Block, usize) -> () }
+
+cap Alloc { `allocate`: fn {} (usize, usize) -> _L4core6Option[Block], `resize`: fn {} (Block, usize, usize) -> _L4core4Bool, `remap`: fn {} (Block, usize, usize) -> _L4core6Option[Block] }
+
+cap AllocError { `out_of_memory`: fn! {} (usize) -> ! }
+
+cap Text[_V0] { `concat`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (_V0, _V0) -> _V0, `utf8_len`: fn {} (_V0) -> usize, `encode`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (_V0) -> Region, `decode`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (Region, usize, usize) -> _V0 }
+
+fn _L4core2eq[_V0](evidence_0: { `_L4core9PartialEq["name:_V0[]captures[]"]`: cap _L4core9PartialEq[_V0] }; value_1: _V0, value_2: _V0) -> _L4core4Bool {
+  let evidence_3: cap _L4core9PartialEq[_V0] = evidence_0.`_L4core9PartialEq["name:_V0[]captures[]"]`;
+  tail call! ref evidence_3.`eq`(value_1, value_2);
+}
+
+fn _L4core2lt[_V0](evidence_4: { `_L4core10PartialOrd["name:_V0[]captures[]"]`: cap _L4core10PartialOrd[_V0] }; value_5: _V0, value_6: _V0) -> _L4core4Bool {
+  let evidence_7: cap _L4core10PartialOrd[_V0] = evidence_4.`_L4core10PartialOrd["name:_V0[]captures[]"]`;
+  let value_8: _L4core6Option[_L4core8Ordering];
+  let value_9: _L4core6Option[_L4core8Ordering] = call! ref evidence_7.`partial_cmp`(value_5, value_6);
+  value_8 = value_9;
+  switch value_8 {
+    case `core#Option.none` => {
+      return `core#Bool.false`;
+    }
+    case (`core#Option.some`, value_10: _L4core8Ordering) => {
+      switch value_10 {
+        case `core#Ordering.less=-1` => {
+          return `core#Bool.true`;
+        }
+        case `core#Ordering.equal=0` => {
+          return `core#Bool.false`;
+        }
+        case `core#Ordering.greater=1` => {
+          return `core#Bool.false`;
+        }
+      }
+    }
+  }
+}
+
+fn _L4core8is_equal(evidence_11: {}; value_12: _L4core8Ordering) -> _L4core4Bool {
+  switch value_12 {
+    case `core#Ordering.equal=0` => {
+      return `core#Bool.true`;
+    }
+    case value_13: _L4core8Ordering => {
+      drop value_13;
+      let discard_14: () = ();
+      return `core#Bool.false`;
+    }
+  }
+}
+
+fn! _L4core6concat(evidence_15: { `Text["name:String[]captures[]"]`: cap Text[String], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError }; value_16: String, value_17: String) -> String {
+  let evidence_18: cap Text[String] = evidence_15.`Text["name:String[]captures[]"]`;
+  let evidence_19: cap Alloc = evidence_15.`Alloc`;
+  let evidence_20: cap Owner = evidence_15.`Owner`;
+  let evidence_21: cap AllocError = evidence_15.`AllocError`;
+  tail call! ref evidence_18.`concat`{{ `Alloc`: evidence_19, `Owner`: evidence_20, `AllocError`: evidence_21 }}(value_16, value_17);
+}
+
+fn %function_50[_V0](evidence_46: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_47: usize, value_48: usize) -> _L4core4Bool {
+  let evidence_49: cap Compare[usize] = evidence_46.`Compare["name:usize[]captures[]"]`;
+  tail call! _L4core7_I10_eq{{ `Compare["name:usize[]captures[]"]`: evidence_49 }}(value_47, value_48);
+}
+
+fn %clause_55[_V0]{clause_51: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core4Bool, required_43: cell (cap Compare[usize])}(evidence_52: {}; operand_53: usize, operand_54: usize) -> _L4core4Bool {
+  return call ref clause_51{{ `Compare["name:usize[]captures[]"]`: (*required_43).0 }}(operand_53, operand_54);
+}
+
+fn! _L4core10vec_repeat[_V0](evidence_22: { `Compare["name:usize[]captures[]"]`: cap Compare[usize], `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap, `IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntSub[usize, usize, usize] }; value_23: _L4core3Vec[_V0], value_24: _V0, value_25: usize) -> _L4core3Vec[_V0] {
+  let evidence_26: cap Compare[usize] = evidence_22.`Compare["name:usize[]captures[]"]`;
+  let evidence_27: cap Layout[_V0] = evidence_22.`Layout["name:_V0[]captures[]"]`;
+  let evidence_28: cap Alloc = evidence_22.`Alloc`;
+  let evidence_29: cap Owner = evidence_22.`Owner`;
+  let evidence_30: cap AllocError = evidence_22.`AllocError`;
+  let evidence_31: cap IntAdd[usize, usize, usize] = evidence_22.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_32: cap Trap = evidence_22.`Trap`;
+  let evidence_33: cap IntSub[usize, usize, usize] = evidence_22.`IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let parameter_35: _L4core3Vec[_V0];
+  let parameter_36: _V0;
+  let parameter_37: usize;
+  parameter_35 = value_23;
+  parameter_36 = value_24;
+  parameter_37 = value_25;
+  loop loop_34 {
+    let value_38: _L4core4Bool;
+    let value_39: _L4core4Bool;
+    let result_42: _L4core4Bool;
+    let required_43: cell (cap Compare[usize]);
+    let installed_44: (cap _L4core9PartialEq[usize]);
+    catch boundary_40: _L4core4Bool owing parameter_35, parameter_36, parameter_37, required_43, installed_44 {
+      required_43 = new[cell (cap Compare[usize])] (_) local;
+      let clause_51: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core4Bool = %function_50[_V0];
+      dup required_43;
+      installed_44 = ({ `eq`: %clause_55[_V0]{clause_51, required_43} local } local);
+      let instance_45: cap _L4core9PartialEq[usize] = installed_44.0;
+      fill &required_43.0 with evidence_26;
+      dup parameter_37;
+      result_42 = call! _L4core2eq[usize]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_45 }}(parameter_37, 0usize);
+    } on caught_41 => {
+      result_42 = caught_41;
+    }
+    drop required_43;
+    drop installed_44;
+    value_39 = result_42;
+    value_38 = value_39;
+    switch value_38 {
+      case `core#Bool.true` => {
+        drop parameter_37;
+        let discard_56: () = ();
+        drop parameter_36;
+        let discard_57: () = ();
+        return parameter_35;
+      }
+      case `core#Bool.false` => {
+        let value_58: ((), _L4core3Vec[_V0]);
+        dup parameter_36;
+        value_58 = call! _L4core9_T14_push[_V0]{{ `Layout["name:_V0[]captures[]"]`: evidence_27, `Alloc`: evidence_28, `Owner`: evidence_29, `AllocError`: evidence_30, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_31, `Trap`: evidence_32 }}(parameter_35, parameter_36) owing parameter_36, parameter_37;
+        switch value_58 {
+          case (value_59: (), value_60: _L4core3Vec[_V0]) => {
+            drop value_59;
+            let discard_61: () = ();
+            let value_62: usize = call! _L4core9_I167_sub{{ `IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_33, `Trap`: evidence_32 }}(parameter_37, 1usize) owing parameter_36, value_60;
+            parameter_35 = value_60;
+            parameter_37 = value_62;
+            continue loop_34;
+          }
+        }
+      }
+    }
+  }
+}
+
+fn _L4core7_I10_eq(evidence_63: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_64: usize, value_65: usize) -> _L4core4Bool {
+  let evidence_66: cap Compare[usize] = evidence_63.`Compare["name:usize[]captures[]"]`;
+  let value_67: _L4core8Ordering;
+  let value_68: _L4core8Ordering = call! ref evidence_66.`compare`(value_64, value_65);
+  value_67 = value_68;
+  tail call _L4core8is_equal(value_67);
+}
+
+fn _L4core16_I11_partial_cmp(evidence_69: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_70: usize, value_71: usize) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_72: cap Compare[usize] = evidence_69.`Compare["name:usize[]captures[]"]`;
+  let value_73: _L4core8Ordering;
+  let value_74: _L4core8Ordering = call! ref evidence_72.`compare`(value_70, value_71);
+  value_73 = value_74;
+  return (`core#Option.some`, value_73);
+}
+
+fn _L4core9_I166_add(evidence_75: { `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap }; value_76: usize, value_77: usize) -> usize {
+  let evidence_78: cap IntAdd[usize, usize, usize] = evidence_75.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_79: cap Trap = evidence_75.`Trap`;
+  tail call! ref evidence_78.`trapping_add`{{ `Trap`: evidence_79 }}(value_76, value_77);
+}
+
+fn _L4core9_I167_sub(evidence_80: { `IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntSub[usize, usize, usize], `Trap`: cap Trap }; value_81: usize, value_82: usize) -> usize {
+  let evidence_83: cap IntSub[usize, usize, usize] = evidence_80.`IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_84: cap Trap = evidence_80.`Trap`;
+  tail call! ref evidence_83.`trapping_sub`{{ `Trap`: evidence_84 }}(value_81, value_82);
+}
+
+fn _L4core9_I187_sub(evidence_85: { `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntSub[i64, i64, i64], `Trap`: cap Trap }; value_86: i64, value_87: i64) -> i64 {
+  let evidence_88: cap IntSub[i64, i64, i64] = evidence_85.`IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let evidence_89: cap Trap = evidence_85.`Trap`;
+  tail call! ref evidence_88.`trapping_sub`{{ `Trap`: evidence_89 }}(value_86, value_87);
+}
+
+fn! %function_106(evidence_103: { `Trap`: cap Trap }; value_104: usize) -> ! {
+  let evidence_105: cap Trap = evidence_103.`Trap`;
+  tail call! _L4core19_I202_out_of_memory{{ `Trap`: evidence_105 }}(value_104);
+}
+
+fn! %clause_110{clause_107: fn! { `Trap`: cap Trap } (usize) -> !, required_100: cell (cap Trap)}(evidence_108: {}; operand_109: usize) -> ! {
+  return call! ref clause_107{{ `Trap`: (*required_100).0 }}(operand_109);
+}
+
+fn _L4core9_I196_add(evidence_90: { `Trap`: cap Trap, `Text["name:String[]captures[]"]`: cap Text[String], `Alloc`: cap Alloc, `Owner`: cap Owner }; value_91: String, value_92: String) -> String {
+  let evidence_93: cap Trap = evidence_90.`Trap`;
+  let evidence_94: cap Text[String] = evidence_90.`Text["name:String[]captures[]"]`;
+  let evidence_95: cap Alloc = evidence_90.`Alloc`;
+  let evidence_96: cap Owner = evidence_90.`Owner`;
+  let result_99: String;
+  let required_100: cell (cap Trap);
+  let installed_101: (cap AllocError);
+  catch boundary_97: String owing required_100, installed_101 {
+    required_100 = new[cell (cap Trap)] (_) local;
+    let clause_107: fn! { `Trap`: cap Trap } (usize) -> ! = %function_106;
+    dup required_100;
+    installed_101 = ({ `out_of_memory`: %clause_110{clause_107, required_100} local } local);
+    let instance_102: cap AllocError = installed_101.0;
+    fill &required_100.0 with evidence_93;
+    result_99 = call! _L4core6concat{{ `Text["name:String[]captures[]"]`: evidence_94, `Alloc`: evidence_95, `Owner`: evidence_96, `AllocError`: instance_102 }}(value_91, value_92);
+  } on caught_98 => {
+    result_99 = caught_98;
+  }
+  drop required_100;
+  drop installed_101;
+  return result_99;
+}
+
+fn _L4core10_I197_pure[_V0](evidence_111: {}; value_112: _V0) -> _L4core6Option[_V0] {
+  return (`core#Option.some`, value_112);
+}
+
+fn! _L4core11_I198_raise[_V0, _V1](evidence_113: { `AbortWith["union(tag:\"core#Option.none\"captures[],tuple(tag:\"core#Option.some\"captures[],name:_V0[]captures[])captures[])captures[]"]`: cap AbortWith[_L4core6Option[_V0]] }; value_114: _V1) -> ! {
+  let evidence_115: cap AbortWith[_L4core6Option[_V0]] = evidence_113.`AbortWith["union(tag:\"core#Option.none\"captures[],tuple(tag:\"core#Option.some\"captures[],name:_V0[]captures[])captures[])captures[]"]`;
+  drop value_114;
+  let discard_116: () = ();
+  tail call! ref evidence_115.`raise`(`core#Option.none`);
+}
+
+fn _L4core11_I199_raise[_V0](evidence_117: { `Trap`: cap Trap }; value_118: _V0) -> ! {
+  let evidence_119: cap Trap = evidence_117.`Trap`;
+  drop value_118;
+  let discard_120: () = ();
+  tail call! ref evidence_119.`trap`();
+}
+
+fn _L4core19_I202_out_of_memory(evidence_121: { `Trap`: cap Trap }; value_122: usize) -> ! {
+  let evidence_123: cap Trap = evidence_121.`Trap`;
+  drop value_122;
+  let discard_124: () = ();
+  tail call! ref evidence_123.`trap`();
+}
+
+fn! %function_140[_V0](evidence_137: { `Trap`: cap Trap }; value_138: usize) -> ! {
+  let evidence_139: cap Trap = evidence_137.`Trap`;
+  tail call! _L4core19_I202_out_of_memory{{ `Trap`: evidence_139 }}(value_138);
+}
+
+fn! %clause_144[_V0]{clause_141: fn! { `Trap`: cap Trap } (usize) -> !, required_134: cell (cap Trap)}(evidence_142: {}; operand_143: usize) -> ! {
+  return call! ref clause_141{{ `Trap`: (*required_134).0 }}(operand_143);
+}
+
+fn _L4core19_I203_with_capacity[_V0](evidence_125: { `Trap`: cap Trap, `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner }; value_126: usize) -> _L4core3Vec[_V0] {
+  let evidence_127: cap Trap = evidence_125.`Trap`;
+  let evidence_128: cap Layout[_V0] = evidence_125.`Layout["name:_V0[]captures[]"]`;
+  let evidence_129: cap Alloc = evidence_125.`Alloc`;
+  let evidence_130: cap Owner = evidence_125.`Owner`;
+  let result_133: _L4core3Vec[_V0];
+  let required_134: cell (cap Trap);
+  let installed_135: (cap AllocError);
+  catch boundary_131: _L4core3Vec[_V0] owing required_134, installed_135 {
+    required_134 = new[cell (cap Trap)] (_) local;
+    let clause_141: fn! { `Trap`: cap Trap } (usize) -> ! = %function_140[_V0];
+    dup required_134;
+    installed_135 = ({ `out_of_memory`: %clause_144[_V0]{clause_141, required_134} local } local);
+    let instance_136: cap AllocError = installed_135.0;
+    fill &required_134.0 with evidence_127;
+    result_133 = call! _L4core18_T14_with_capacity[_V0]{{ `Layout["name:_V0[]captures[]"]`: evidence_128, `Alloc`: evidence_129, `Owner`: evidence_130, `AllocError`: instance_136 }}(value_126);
+  } on caught_132 => {
+    result_133 = caught_132;
+  }
+  drop required_134;
+  drop installed_135;
+  return result_133;
+}
+
+fn! %function_163[_V0](evidence_160: { `Trap`: cap Trap }; value_161: usize) -> ! {
+  let evidence_162: cap Trap = evidence_160.`Trap`;
+  tail call! _L4core19_I202_out_of_memory{{ `Trap`: evidence_162 }}(value_161);
+}
+
+fn! %clause_167[_V0]{clause_164: fn! { `Trap`: cap Trap } (usize) -> !, required_157: cell (cap Trap)}(evidence_165: {}; operand_166: usize) -> ! {
+  return call! ref clause_164{{ `Trap`: (*required_157).0 }}(operand_166);
+}
+
+fn _L4core10_I203_push[_V0](evidence_145: { `Trap`: cap Trap, `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize] }; value_146: _L4core3Vec[_V0], value_147: _V0) -> ((), _L4core3Vec[_V0]) {
+  let evidence_148: cap Trap = evidence_145.`Trap`;
+  let evidence_149: cap Layout[_V0] = evidence_145.`Layout["name:_V0[]captures[]"]`;
+  let evidence_150: cap Alloc = evidence_145.`Alloc`;
+  let evidence_151: cap Owner = evidence_145.`Owner`;
+  let evidence_152: cap IntAdd[usize, usize, usize] = evidence_145.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let value_153: ((), _L4core3Vec[_V0]);
+  let result_156: ((), _L4core3Vec[_V0]);
+  let required_157: cell (cap Trap);
+  let installed_158: (cap AllocError);
+  catch boundary_154: ((), _L4core3Vec[_V0]) owing required_157, installed_158 {
+    required_157 = new[cell (cap Trap)] (_) local;
+    let clause_164: fn! { `Trap`: cap Trap } (usize) -> ! = %function_163[_V0];
+    dup required_157;
+    installed_158 = ({ `out_of_memory`: %clause_167[_V0]{clause_164, required_157} local } local);
+    let instance_159: cap AllocError = installed_158.0;
+    fill &required_157.0 with evidence_148;
+    let value_168: ((), _L4core3Vec[_V0]) = call! _L4core9_T14_push[_V0]{{ `Layout["name:_V0[]captures[]"]`: evidence_149, `Alloc`: evidence_150, `Owner`: evidence_151, `AllocError`: instance_159, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_152, `Trap`: evidence_148 }}(value_146, value_147);
+    switch value_168 {
+      case (value_169: (), value_170: _L4core3Vec[_V0]) => {
+        result_156 = (value_169, value_170);
+      }
+    }
+  } on caught_155 => {
+    result_156 = caught_155;
+  }
+  drop required_157;
+  drop installed_158;
+  value_153 = result_156;
+  switch value_153 {
+    case (value_171: (), value_172: _L4core3Vec[_V0]) => {
+      return (value_171, value_172);
+    }
+  }
+}
+
+fn! %function_192[_V0](evidence_189: { `Trap`: cap Trap }; value_190: usize) -> ! {
+  let evidence_191: cap Trap = evidence_189.`Trap`;
+  tail call! _L4core19_I202_out_of_memory{{ `Trap`: evidence_191 }}(value_190);
+}
+
+fn! %clause_196[_V0]{clause_193: fn! { `Trap`: cap Trap } (usize) -> !, required_186: cell (cap Trap)}(evidence_194: {}; operand_195: usize) -> ! {
+  return call! ref clause_193{{ `Trap`: (*required_186).0 }}(operand_195);
+}
+
+fn _L4core12_I203_repeat[_V0](evidence_173: { `Trap`: cap Trap, `Compare["name:usize[]captures[]"]`: cap Compare[usize], `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntSub[usize, usize, usize] }; value_174: _V0, value_175: usize) -> _L4core3Vec[_V0] {
+  let evidence_176: cap Trap = evidence_173.`Trap`;
+  let evidence_177: cap Compare[usize] = evidence_173.`Compare["name:usize[]captures[]"]`;
+  let evidence_178: cap Layout[_V0] = evidence_173.`Layout["name:_V0[]captures[]"]`;
+  let evidence_179: cap Alloc = evidence_173.`Alloc`;
+  let evidence_180: cap Owner = evidence_173.`Owner`;
+  let evidence_181: cap IntAdd[usize, usize, usize] = evidence_173.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_182: cap IntSub[usize, usize, usize] = evidence_173.`IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let result_185: _L4core3Vec[_V0];
+  let required_186: cell (cap Trap);
+  let installed_187: (cap AllocError);
+  catch boundary_183: _L4core3Vec[_V0] owing required_186, installed_187 {
+    required_186 = new[cell (cap Trap)] (_) local;
+    let clause_193: fn! { `Trap`: cap Trap } (usize) -> ! = %function_192[_V0];
+    dup required_186;
+    installed_187 = ({ `out_of_memory`: %clause_196[_V0]{clause_193, required_186} local } local);
+    let instance_188: cap AllocError = installed_187.0;
+    fill &required_186.0 with evidence_176;
+    let value_197: _L4core3Vec[_V0];
+    let value_198: _L4core3Vec[_V0];
+    dup value_175;
+    value_198 = call! _L4core18_T14_with_capacity[_V0]{{ `Layout["name:_V0[]captures[]"]`: evidence_178, `Alloc`: evidence_179, `Owner`: evidence_180, `AllocError`: instance_188 }}(value_175) owing value_174, value_175;
+    value_197 = value_198;
+    result_185 = call! _L4core10vec_repeat[_V0]{{ `Compare["name:usize[]captures[]"]`: evidence_177, `Layout["name:_V0[]captures[]"]`: evidence_178, `Alloc`: evidence_179, `Owner`: evidence_180, `AllocError`: instance_188, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_181, `Trap`: evidence_176, `IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_182 }}(value_197, value_174, value_175);
+  } on caught_184 => {
+    result_185 = caught_184;
+  }
+  drop required_186;
+  drop installed_187;
+  return result_185;
+}
+
+fn! %function_215[_V0](evidence_212: { `Trap`: cap Trap }; value_213: _L4core7Missing) -> ! {
+  let evidence_214: cap Trap = evidence_212.`Trap`;
+  tail call! _L4core11_I199_raise[_L4core7Missing]{{ `Trap`: evidence_214 }}(value_213);
+}
+
+fn! %clause_219[_V0]{clause_216: fn! { `Trap`: cap Trap } (_L4core7Missing) -> !, required_209: cell (cap Trap)}(evidence_217: {}; operand_218: _L4core7Missing) -> ! {
+  return call! ref clause_216{{ `Trap`: (*required_209).0 }}(operand_218);
+}
+
+fn _L4core11_I204_index[_V0](evidence_199: { `Trap`: cap Trap, `Compare["name:usize[]captures[]"]`: cap Compare[usize], `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize] }; value_200: _L4core3Vec[_V0], value_201: usize) -> _V0 {
+  let evidence_202: cap Trap = evidence_199.`Trap`;
+  let evidence_203: cap Compare[usize] = evidence_199.`Compare["name:usize[]captures[]"]`;
+  let evidence_204: cap Layout[_V0] = evidence_199.`Layout["name:_V0[]captures[]"]`;
+  let evidence_205: cap IntAdd[usize, usize, usize] = evidence_199.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let result_208: _V0;
+  let required_209: cell (cap Trap);
+  let installed_210: (cap _L4core5Raise[_L4core7Missing]);
+  catch boundary_206: _V0 owing required_209, installed_210 {
+    required_209 = new[cell (cap Trap)] (_) local;
+    let clause_216: fn! { `Trap`: cap Trap } (_L4core7Missing) -> ! = %function_215[_V0];
+    dup required_209;
+    installed_210 = ({ `raise`: %clause_219[_V0]{clause_216, required_209} local } local);
+    let instance_211: cap _L4core5Raise[_L4core7Missing] = installed_210.0;
+    fill &required_209.0 with evidence_202;
+    result_208 = call! _L4core8_T14_get[_V0]{{ `Compare["name:usize[]captures[]"]`: evidence_203, `Layout["name:_V0[]captures[]"]`: evidence_204, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_205, `Trap`: evidence_202, `_L4core5Raise["tag:\"core#Missing.Missing\"captures[]"]`: instance_211 }}(value_200, value_201);
+  } on caught_207 => {
+    result_208 = caught_207;
+  }
+  drop required_209;
+  drop installed_210;
+  return result_208;
+}
+
+fn! _L4core13_T5_to_string(evidence_220: { `Decimal["name:usize[]captures[]"]`: cap Decimal[usize], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError }; value_221: usize) -> String {
+  let evidence_222: cap Decimal[usize] = evidence_220.`Decimal["name:usize[]captures[]"]`;
+  let evidence_223: cap Alloc = evidence_220.`Alloc`;
+  let evidence_224: cap Owner = evidence_220.`Owner`;
+  let evidence_225: cap AllocError = evidence_220.`AllocError`;
+  tail call! ref evidence_222.`itoa`{{ `Alloc`: evidence_223, `Owner`: evidence_224, `AllocError`: evidence_225 }}(value_221);
+}
+
+fn! _L4core13_T9_to_string(evidence_226: { `Decimal["name:i64[]captures[]"]`: cap Decimal[i64], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError }; value_227: i64) -> String {
+  let evidence_228: cap Decimal[i64] = evidence_226.`Decimal["name:i64[]captures[]"]`;
+  let evidence_229: cap Alloc = evidence_226.`Alloc`;
+  let evidence_230: cap Owner = evidence_226.`Owner`;
+  let evidence_231: cap AllocError = evidence_226.`AllocError`;
+  tail call! ref evidence_228.`itoa`{{ `Alloc`: evidence_229, `Owner`: evidence_230, `AllocError`: evidence_231 }}(value_227);
+}
+
+fn! _L4core18_T14_with_capacity[_V0](evidence_232: { `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError }; value_233: usize) -> _L4core3Vec[_V0] {
+  let evidence_234: cap Layout[_V0] = evidence_232.`Layout["name:_V0[]captures[]"]`;
+  let evidence_235: cap Alloc = evidence_232.`Alloc`;
+  let evidence_236: cap Owner = evidence_232.`Owner`;
+  let evidence_237: cap AllocError = evidence_232.`AllocError`;
+  let value_238: _L4core5Holds[_V0] = `core#Holds.Holds`;
+  let value_239: Region;
+  dup value_238;
+  value_239 = call! ref evidence_234.`region`{{ `Alloc`: evidence_235, `Owner`: evidence_236, `AllocError`: evidence_237 }}(value_233, value_238) owing value_238;
+  return (`core#Vec.Vec`, value_239, 0usize, 0usize, value_238);
+}
+
+fn _L4core8_T14_len[_V0](evidence_240: {}; value_241: _L4core3Vec[_V0]) -> usize {
+  switch value_241 {
+    case (`core#Vec.Vec`, value_242: Region, value_243: usize, value_244: usize, value_245: _L4core5Holds[_V0]) => {
+      drop value_245;
+      let discard_246: () = ();
+      drop value_243;
+      let discard_247: () = ();
+      drop value_242;
+      let discard_248: () = ();
+      return value_244;
+    }
+  }
+}
+
+fn %function_269[_V0](evidence_265: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_266: usize, value_267: usize) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_268: cap Compare[usize] = evidence_265.`Compare["name:usize[]captures[]"]`;
+  tail call! _L4core16_I11_partial_cmp{{ `Compare["name:usize[]captures[]"]`: evidence_268 }}(value_266, value_267);
+}
+
+fn %clause_274[_V0]{clause_270: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core6Option[_L4core8Ordering], required_262: cell (cap Compare[usize])}(evidence_271: {}; operand_272: usize, operand_273: usize) -> _L4core6Option[_L4core8Ordering] {
+  return call ref clause_270{{ `Compare["name:usize[]captures[]"]`: (*required_262).0 }}(operand_272, operand_273);
+}
+
+fn! _L4core8_T14_get[_V0](evidence_249: { `Compare["name:usize[]captures[]"]`: cap Compare[usize], `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap, `_L4core5Raise["tag:\"core#Missing.Missing\"captures[]"]`: cap _L4core5Raise[_L4core7Missing] }; value_250: _L4core3Vec[_V0], value_251: usize) -> _V0 {
+  let evidence_252: cap Compare[usize] = evidence_249.`Compare["name:usize[]captures[]"]`;
+  let evidence_253: cap Layout[_V0] = evidence_249.`Layout["name:_V0[]captures[]"]`;
+  let evidence_254: cap IntAdd[usize, usize, usize] = evidence_249.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_255: cap Trap = evidence_249.`Trap`;
+  let evidence_256: cap _L4core5Raise[_L4core7Missing] = evidence_249.`_L4core5Raise["tag:\"core#Missing.Missing\"captures[]"]`;
+  let value_257: _L4core4Bool;
+  let value_258: _L4core4Bool;
+  let result_261: _L4core4Bool;
+  let required_262: cell (cap Compare[usize]);
+  let installed_263: (cap _L4core10PartialOrd[usize]);
+  catch boundary_259: _L4core4Bool owing value_250, value_251, required_262, installed_263 {
+    required_262 = new[cell (cap Compare[usize])] (_) local;
+    let clause_270: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core6Option[_L4core8Ordering] = %function_269[_V0];
+    dup required_262;
+    installed_263 = ({ `partial_cmp`: %clause_274[_V0]{clause_270, required_262} local } local);
+    let instance_264: cap _L4core10PartialOrd[usize] = installed_263.0;
+    fill &required_262.0 with evidence_252;
+    let value_275: usize;
+    dup value_250;
+    switch value_250 {
+      case (`core#Vec.Vec`, value_276: Region, value_277: usize, value_278: usize, value_279: _L4core5Holds[_V0]) => {
+        drop value_279;
+        let discard_280: () = ();
+        drop value_277;
+        let discard_281: () = ();
+        drop value_276;
+        let discard_282: () = ();
+        value_275 = value_278;
+      }
+    }
+    dup value_251;
+    result_261 = call! _L4core2lt[usize]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_264 }}(value_251, value_275);
+  } on caught_260 => {
+    result_261 = caught_260;
+  }
+  drop required_262;
+  drop installed_263;
+  value_258 = result_261;
+  value_257 = value_258;
+  switch value_257 {
+    case `core#Bool.true` => {
+      let value_283: Region;
+      dup value_250;
+      switch value_250 {
+        case (`core#Vec.Vec`, value_284: Region, value_285: usize, value_286: usize, value_287: _L4core5Holds[_V0]) => {
+          drop value_287;
+          let discard_288: () = ();
+          drop value_286;
+          let discard_289: () = ();
+          drop value_285;
+          let discard_290: () = ();
+          value_283 = value_284;
+        }
+      }
+      let value_291: usize;
+      let value_292: usize;
+      switch value_250 {
+        case (`core#Vec.Vec`, value_293: Region, value_294: usize, value_295: usize, value_296: _L4core5Holds[_V0]) => {
+          drop value_296;
+          let discard_297: () = ();
+          drop value_295;
+          let discard_298: () = ();
+          drop value_293;
+          let discard_299: () = ();
+          value_292 = value_294;
+        }
+      }
+      value_291 = call! _L4core9_I166_add{{ `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_254, `Trap`: evidence_255 }}(value_292, value_251) owing value_283;
+      tail call! ref evidence_253.`load`(value_283, value_291);
+    }
+    case `core#Bool.false` => {
+      drop value_251;
+      let discard_300: () = ();
+      drop value_250;
+      let discard_301: () = ();
+      tail call! ref evidence_256.`raise`(`core#Missing.Missing`);
+    }
+  }
+}
+
+fn %function_325[_V0](evidence_321: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_322: usize, value_323: usize) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_324: cap Compare[usize] = evidence_321.`Compare["name:usize[]captures[]"]`;
+  tail call! _L4core16_I11_partial_cmp{{ `Compare["name:usize[]captures[]"]`: evidence_324 }}(value_322, value_323);
+}
+
+fn %clause_330[_V0]{clause_326: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core6Option[_L4core8Ordering], required_318: cell (cap Compare[usize])}(evidence_327: {}; operand_328: usize, operand_329: usize) -> _L4core6Option[_L4core8Ordering] {
+  return call ref clause_326{{ `Compare["name:usize[]captures[]"]`: (*required_318).0 }}(operand_328, operand_329);
+}
+
+fn! _L4core8_T14_set[_V0](evidence_302: { `Compare["name:usize[]captures[]"]`: cap Compare[usize], `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError, `Trap`: cap Trap }; value_303: _L4core3Vec[_V0], value_304: usize, value_305: _V0) -> ((), _L4core3Vec[_V0]) {
+  let evidence_306: cap Compare[usize] = evidence_302.`Compare["name:usize[]captures[]"]`;
+  let evidence_307: cap Layout[_V0] = evidence_302.`Layout["name:_V0[]captures[]"]`;
+  let evidence_308: cap Alloc = evidence_302.`Alloc`;
+  let evidence_309: cap Owner = evidence_302.`Owner`;
+  let evidence_310: cap AllocError = evidence_302.`AllocError`;
+  let evidence_311: cap Trap = evidence_302.`Trap`;
+  let value_312: ((), _L4core3Vec[_V0]);
+  let value_313: _L4core4Bool;
+  let value_314: _L4core4Bool;
+  let result_317: _L4core4Bool;
+  let required_318: cell (cap Compare[usize]);
+  let installed_319: (cap _L4core10PartialOrd[usize]);
+  catch boundary_315: _L4core4Bool owing value_303, value_304, value_305, required_318, installed_319 {
+    required_318 = new[cell (cap Compare[usize])] (_) local;
+    let clause_326: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core6Option[_L4core8Ordering] = %function_325[_V0];
+    dup required_318;
+    installed_319 = ({ `partial_cmp`: %clause_330[_V0]{clause_326, required_318} local } local);
+    let instance_320: cap _L4core10PartialOrd[usize] = installed_319.0;
+    fill &required_318.0 with evidence_306;
+    let value_331: usize;
+    dup value_303;
+    switch value_303 {
+      case (`core#Vec.Vec`, value_332: Region, value_333: usize, value_334: usize, value_335: _L4core5Holds[_V0]) => {
+        drop value_335;
+        let discard_336: () = ();
+        drop value_333;
+        let discard_337: () = ();
+        drop value_332;
+        let discard_338: () = ();
+        value_331 = value_334;
+      }
+    }
+    dup value_304;
+    result_317 = call! _L4core2lt[usize]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_320 }}(value_304, value_331);
+  } on caught_316 => {
+    result_317 = caught_316;
+  }
+  drop required_318;
+  drop installed_319;
+  value_314 = result_317;
+  value_313 = value_314;
+  switch value_313 {
+    case `core#Bool.true` => {
+      let value_339: ((), _L4core3Vec[_V0]);
+      switch value_303 {
+        case (`core#Vec.Vec`, value_340: Region, value_341: usize, value_342: usize, value_343: _L4core5Holds[_V0]) => {
+          let value_344: ((), Region, usize);
+          dup value_342;
+          value_344 = call! ref evidence_307.`replace`{{ `Alloc`: evidence_308, `Owner`: evidence_309, `AllocError`: evidence_310 }}(value_340, value_341, value_342, value_304, value_305) owing value_342, value_343;
+          switch value_344 {
+            case (value_345: (), value_346: Region, value_347: usize) => {
+              drop value_345;
+              let discard_348: () = ();
+              let value_349: _L4core3Vec[_V0] = (`core#Vec.Vec`, value_346, value_347, value_342, value_343);
+              value_339 = ((), value_349);
+            }
+          }
+        }
+      }
+      switch value_339 {
+        case (value_350: (), value_351: _L4core3Vec[_V0]) => {
+          value_312 = (value_350, value_351);
+        }
+      }
+    }
+    case `core#Bool.false` => {
+      drop value_305;
+      let discard_352: () = ();
+      drop value_304;
+      let discard_353: () = ();
+      let value_354: ! = call! ref evidence_311.`trap`() owing value_303;
+      value_312 = (value_354, value_303);
+    }
+  }
+  switch value_312 {
+    case (value_355: (), value_356: _L4core3Vec[_V0]) => {
+      return (value_355, value_356);
+    }
+  }
+}
+
+fn! _L4core9_T14_push[_V0](evidence_357: { `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap }; value_358: _L4core3Vec[_V0], value_359: _V0) -> ((), _L4core3Vec[_V0]) {
+  let evidence_360: cap Layout[_V0] = evidence_357.`Layout["name:_V0[]captures[]"]`;
+  let evidence_361: cap Alloc = evidence_357.`Alloc`;
+  let evidence_362: cap Owner = evidence_357.`Owner`;
+  let evidence_363: cap AllocError = evidence_357.`AllocError`;
+  let evidence_364: cap IntAdd[usize, usize, usize] = evidence_357.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_365: cap Trap = evidence_357.`Trap`;
+  let value_366: ((), _L4core3Vec[_V0]);
+  switch value_358 {
+    case (`core#Vec.Vec`, value_367: Region, value_368: usize, value_369: usize, value_370: _L4core5Holds[_V0]) => {
+      let value_371: ((), Region, usize);
+      dup value_369;
+      dup value_370;
+      value_371 = call! ref evidence_360.`claim`{{ `Alloc`: evidence_361, `Owner`: evidence_362, `AllocError`: evidence_363 }}(value_367, value_368, value_369, 1usize, value_370) owing value_359, value_369, value_370;
+      switch value_371 {
+        case (value_372: (), value_373: Region, value_374: usize) => {
+          drop value_372;
+          let discard_375: () = ();
+          let value_376: ((), Region);
+          let value_377: usize;
+          dup value_374;
+          dup value_369;
+          value_377 = call! _L4core9_I166_add{{ `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_364, `Trap`: evidence_365 }}(value_374, value_369) owing value_359, value_369, value_370, value_373, value_374;
+          value_376 = call! ref evidence_360.`store`(value_373, value_377, value_359) owing value_369, value_370, value_374;
+          switch value_376 {
+            case (value_378: (), value_379: Region) => {
+              drop value_378;
+              let discard_380: () = ();
+              let value_381: _L4core3Vec[_V0];
+              let value_382: usize = call! _L4core9_I166_add{{ `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_364, `Trap`: evidence_365 }}(value_369, 1usize) owing value_370, value_374, value_379;
+              value_381 = (`core#Vec.Vec`, value_379, value_374, value_382, value_370);
+              value_366 = ((), value_381);
+            }
+          }
+        }
+      }
+    }
+  }
+  switch value_366 {
+    case (value_383: (), value_384: _L4core3Vec[_V0]) => {
+      return (value_383, value_384);
+    }
+  }
+}
+
+fn %function_414(evidence_410: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_411: usize, value_412: usize) -> _L4core4Bool {
+  let evidence_413: cap Compare[usize] = evidence_410.`Compare["name:usize[]captures[]"]`;
+  tail call! _L4core7_I10_eq{{ `Compare["name:usize[]captures[]"]`: evidence_413 }}(value_411, value_412);
+}
+
+fn %clause_419{clause_415: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core4Bool, required_407: cell (cap Compare[usize])}(evidence_416: {}; operand_417: usize, operand_418: usize) -> _L4core4Bool {
+  return call ref clause_415{{ `Compare["name:usize[]captures[]"]`: (*required_407).0 }}(operand_417, operand_418);
+}
+
+fn! _L3vec4join(evidence_385: { `Compare["name:usize[]captures[]"]`: cap Compare[usize], `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap, `Text["name:String[]captures[]"]`: cap Text[String], `Alloc`: cap Alloc, `Owner`: cap Owner, `Layout["name:i64[]captures[]"]`: cap Layout[i64], `Decimal["name:i64[]captures[]"]`: cap Decimal[i64], `AllocError`: cap AllocError }; value_386: _L4core3Vec[i64], value_387: usize, value_388: String) -> String {
+  let evidence_389: cap Compare[usize] = evidence_385.`Compare["name:usize[]captures[]"]`;
+  let evidence_390: cap IntAdd[usize, usize, usize] = evidence_385.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_391: cap Trap = evidence_385.`Trap`;
+  let evidence_392: cap Text[String] = evidence_385.`Text["name:String[]captures[]"]`;
+  let evidence_393: cap Alloc = evidence_385.`Alloc`;
+  let evidence_394: cap Owner = evidence_385.`Owner`;
+  let evidence_395: cap Layout[i64] = evidence_385.`Layout["name:i64[]captures[]"]`;
+  let evidence_396: cap Decimal[i64] = evidence_385.`Decimal["name:i64[]captures[]"]`;
+  let evidence_397: cap AllocError = evidence_385.`AllocError`;
+  let parameter_399: _L4core3Vec[i64];
+  let parameter_400: usize;
+  let parameter_401: String;
+  parameter_399 = value_386;
+  parameter_400 = value_387;
+  parameter_401 = value_388;
+  loop loop_398 {
+    let value_402: _L4core4Bool;
+    let value_403: _L4core4Bool;
+    let result_406: _L4core4Bool;
+    let required_407: cell (cap Compare[usize]);
+    let installed_408: (cap _L4core9PartialEq[usize]);
+    catch boundary_404: _L4core4Bool owing parameter_399, parameter_400, parameter_401, required_407, installed_408 {
+      required_407 = new[cell (cap Compare[usize])] (_) local;
+      let clause_415: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core4Bool = %function_414;
+      dup required_407;
+      installed_408 = ({ `eq`: %clause_419{clause_415, required_407} local } local);
+      let instance_409: cap _L4core9PartialEq[usize] = installed_408.0;
+      fill &required_407.0 with evidence_389;
+      let value_420: usize;
+      dup parameter_399;
+      value_420 = call _L4core8_T14_len[i64](parameter_399);
+      dup parameter_400;
+      result_406 = call! _L4core2eq[usize]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_409 }}(parameter_400, value_420);
+    } on caught_405 => {
+      result_406 = caught_405;
+    }
+    drop required_407;
+    drop installed_408;
+    value_403 = result_406;
+    value_402 = value_403;
+    switch value_402 {
+      case `core#Bool.true` => {
+        drop parameter_400;
+        let discard_421: () = ();
+        drop parameter_399;
+        let discard_422: () = ();
+        return parameter_401;
+      }
+      case `core#Bool.false` => {
+        let value_423: usize;
+        dup parameter_400;
+        value_423 = call! _L4core9_I166_add{{ `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_390, `Trap`: evidence_391 }}(parameter_400, 1usize) owing parameter_399, parameter_400, parameter_401;
+        let value_424: String;
+        let value_425: String = call! _L4core9_I196_add{{ `Trap`: evidence_391, `Text["name:String[]captures[]"]`: evidence_392, `Alloc`: evidence_393, `Owner`: evidence_394 }}(parameter_401, ` `) owing parameter_399, parameter_400, value_423;
+        let value_426: String;
+        let value_427: i64;
+        dup parameter_399;
+        value_427 = call! _L4core11_I204_index[i64]{{ `Trap`: evidence_391, `Compare["name:usize[]captures[]"]`: evidence_389, `Layout["name:_V0[]captures[]"]`: evidence_395, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_390 }}(parameter_399, parameter_400) owing parameter_399, value_423, value_425;
+        value_426 = call! _L4core13_T9_to_string{{ `Decimal["name:i64[]captures[]"]`: evidence_396, `Alloc`: evidence_393, `Owner`: evidence_394, `AllocError`: evidence_397 }}(value_427) owing parameter_399, value_423, value_425;
+        value_424 = call! _L4core9_I196_add{{ `Trap`: evidence_391, `Text["name:String[]captures[]"]`: evidence_392, `Alloc`: evidence_393, `Owner`: evidence_394 }}(value_425, value_426) owing parameter_399, value_423;
+        parameter_400 = value_423;
+        parameter_401 = value_424;
+        continue loop_398;
+      }
+    }
+  }
+}
+
+fn! _L3vec4show(evidence_428: { `Compare["name:usize[]captures[]"]`: cap Compare[usize], `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap, `Text["name:String[]captures[]"]`: cap Text[String], `Alloc`: cap Alloc, `Owner`: cap Owner, `Layout["name:i64[]captures[]"]`: cap Layout[i64], `Decimal["name:i64[]captures[]"]`: cap Decimal[i64], `AllocError`: cap AllocError }; value_429: _L4core3Vec[i64]) -> String {
+  let evidence_430: cap Compare[usize] = evidence_428.`Compare["name:usize[]captures[]"]`;
+  let evidence_431: cap IntAdd[usize, usize, usize] = evidence_428.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_432: cap Trap = evidence_428.`Trap`;
+  let evidence_433: cap Text[String] = evidence_428.`Text["name:String[]captures[]"]`;
+  let evidence_434: cap Alloc = evidence_428.`Alloc`;
+  let evidence_435: cap Owner = evidence_428.`Owner`;
+  let evidence_436: cap Layout[i64] = evidence_428.`Layout["name:i64[]captures[]"]`;
+  let evidence_437: cap Decimal[i64] = evidence_428.`Decimal["name:i64[]captures[]"]`;
+  let evidence_438: cap AllocError = evidence_428.`AllocError`;
+  tail call! _L3vec4join{{ `Compare["name:usize[]captures[]"]`: evidence_430, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_431, `Trap`: evidence_432, `Text["name:String[]captures[]"]`: evidence_433, `Alloc`: evidence_434, `Owner`: evidence_435, `Layout["name:i64[]captures[]"]`: evidence_436, `Decimal["name:i64[]captures[]"]`: evidence_437, `AllocError`: evidence_438 }}(value_429, 0usize, `v`);
+}
+
+fn! _L3vec5found(evidence_439: { `Decimal["name:i64[]captures[]"]`: cap Decimal[i64], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError }; value_440: _L4core6Option[i64]) -> String {
+  let evidence_441: cap Decimal[i64] = evidence_439.`Decimal["name:i64[]captures[]"]`;
+  let evidence_442: cap Alloc = evidence_439.`Alloc`;
+  let evidence_443: cap Owner = evidence_439.`Owner`;
+  let evidence_444: cap AllocError = evidence_439.`AllocError`;
+  switch value_440 {
+    case (`core#Option.some`, value_445: i64) => {
+      tail call! _L4core13_T9_to_string{{ `Decimal["name:i64[]captures[]"]`: evidence_441, `Alloc`: evidence_442, `Owner`: evidence_443, `AllocError`: evidence_444 }}(value_445);
+    }
+    case `core#Option.none` => {
+      return `missing`;
+    }
+  }
+}
+
+fn _L3vec4head(evidence_446: { `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntSub[i64, i64, i64], `Trap`: cap Trap }; value_447: _L3vec4List) -> i64 {
+  let evidence_448: cap IntSub[i64, i64, i64] = evidence_446.`IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let evidence_449: cap Trap = evidence_446.`Trap`;
+  let value_450: (`vec#List.nil` | (`vec#List.cons`, i64, mu l. (`vec#List.nil` | (`vec#List.cons`, i64, l)))) = unroll value_447;
+  switch value_450 {
+    case `vec#List.nil` => {
+      tail call! _L4core9_I187_sub{{ `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_448, `Trap`: evidence_449 }}(0i64, 1i64);
+    }
+    case (`vec#List.cons`, value_451: i64, value_452: mu l. (`vec#List.nil` | (`vec#List.cons`, i64, l))) => {
+      drop value_452;
+      let discard_453: () = ();
+      return value_451;
+    }
+  }
+}
+
+fn! %function_548{boundary_540: boundary _L4core6Option[i64]}(evidence_546: {}; value_547: _L4core6Option[i64]) -> ! {
+  abort boundary_540 value_547;
+}
+
+fn! %clause_552{clause_549: fn! {} (_L4core6Option[i64]) -> !}(evidence_550: {}; operand_551: _L4core6Option[i64]) -> ! {
+  return call! ref clause_549(operand_551);
+}
+
+fn! %function_559(evidence_556: {}; capability_557: cap AbortWith[_L4core6Option[i64]], value_558: _L4core7Missing) -> ! {
+  tail call! _L4core11_I198_raise[i64, _L4core7Missing]{{ `AbortWith["union(tag:\"core#Option.none\"captures[],tuple(tag:\"core#Option.some\"captures[],name:_V0[]captures[])captures[])captures[]"]`: capability_557 }}(value_558);
+}
+
+fn! %clause_563{clause_560: fn! {} (cap AbortWith[_L4core6Option[i64]], _L4core7Missing) -> !, required_553: cell (cap AbortWith[_L4core6Option[i64]])}(evidence_561: {}; operand_562: _L4core7Missing) -> ! {
+  return call! ref clause_560((*required_553).0, operand_562);
+}
+
+fn! %function_576{boundary_568: boundary _L4core6Option[i64]}(evidence_574: {}; value_575: _L4core6Option[i64]) -> ! {
+  abort boundary_568 value_575;
+}
+
+fn! %clause_580{clause_577: fn! {} (_L4core6Option[i64]) -> !}(evidence_578: {}; operand_579: _L4core6Option[i64]) -> ! {
+  return call! ref clause_577(operand_579);
+}
+
+fn! %function_587(evidence_584: {}; capability_585: cap AbortWith[_L4core6Option[i64]], value_586: _L4core7Missing) -> ! {
+  tail call! _L4core11_I198_raise[i64, _L4core7Missing]{{ `AbortWith["union(tag:\"core#Option.none\"captures[],tuple(tag:\"core#Option.some\"captures[],name:_V0[]captures[])captures[])captures[]"]`: capability_585 }}(value_586);
+}
+
+fn! %clause_591{clause_588: fn! {} (cap AbortWith[_L4core6Option[i64]], _L4core7Missing) -> !, required_581: cell (cap AbortWith[_L4core6Option[i64]])}(evidence_589: {}; operand_590: _L4core7Missing) -> ! {
+  return call! ref clause_588((*required_581).0, operand_590);
+}
+
+fn! _L3vec4main(evidence_454: { `Trap`: cap Trap, `Layout["name:i64[]captures[]"]`: cap Layout[i64], `Alloc`: cap Alloc, `Owner`: cap Owner, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Compare["name:usize[]captures[]"]`: cap Compare[usize], `IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntSub[usize, usize, usize], `Text["name:String[]captures[]"]`: cap Text[String], `Decimal["name:i64[]captures[]"]`: cap Decimal[i64], `AllocError`: cap AllocError, `Decimal["name:usize[]captures[]"]`: cap Decimal[usize], `Layout["tuple(tag:\"core#Vec.Vec\"captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\"core#Holds.Holds\"captures[])captures[]"]`: cap Layout[_L4core3Vec[i64]], `Layout["mu.union(tag:\"vec#List.nil\"captures[],tuple(tag:\"vec#List.cons\"captures[],name:i64[]captures[],name:0[]captures[])captures[])captures[]captures[]"]`: cap Layout[_L3vec4List], `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntSub[i64, i64, i64] }) -> (String, String, String, String, String, String, String) {
+  let evidence_455: cap Trap = evidence_454.`Trap`;
+  let evidence_456: cap Layout[i64] = evidence_454.`Layout["name:i64[]captures[]"]`;
+  let evidence_457: cap Alloc = evidence_454.`Alloc`;
+  let evidence_458: cap Owner = evidence_454.`Owner`;
+  let evidence_459: cap IntAdd[usize, usize, usize] = evidence_454.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_460: cap Compare[usize] = evidence_454.`Compare["name:usize[]captures[]"]`;
+  let evidence_461: cap IntSub[usize, usize, usize] = evidence_454.`IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_462: cap Text[String] = evidence_454.`Text["name:String[]captures[]"]`;
+  let evidence_463: cap Decimal[i64] = evidence_454.`Decimal["name:i64[]captures[]"]`;
+  let evidence_464: cap AllocError = evidence_454.`AllocError`;
+  let evidence_465: cap Decimal[usize] = evidence_454.`Decimal["name:usize[]captures[]"]`;
+  let evidence_466: cap Layout[_L4core3Vec[i64]] = evidence_454.`Layout["tuple(tag:\"core#Vec.Vec\"captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\"core#Holds.Holds\"captures[])captures[]"]`;
+  let evidence_467: cap Layout[_L3vec4List] = evidence_454.`Layout["mu.union(tag:\"vec#List.nil\"captures[],tuple(tag:\"vec#List.cons\"captures[],name:i64[]captures[],name:0[]captures[])captures[])captures[]captures[]"]`;
+  let evidence_468: cap IntSub[i64, i64, i64] = evidence_454.`IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let value_469: _L4core3Vec[i64];
+  let value_470: _L4core3Vec[i64] = call! _L4core19_I203_with_capacity[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458 }}(7usize);
+  value_469 = value_470;
+  let value_471: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_469, 10i64);
+  switch value_471 {
+    case (value_472: (), value_473: _L4core3Vec[i64]) => {
+      drop value_472;
+      let discard_474: () = ();
+      let value_475: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_473, 11i64);
+      switch value_475 {
+        case (value_476: (), value_477: _L4core3Vec[i64]) => {
+          drop value_476;
+          let discard_478: () = ();
+          let value_479: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_477, 12i64);
+          switch value_479 {
+            case (value_480: (), value_481: _L4core3Vec[i64]) => {
+              drop value_480;
+              let discard_482: () = ();
+              let value_483: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_481, 13i64);
+              switch value_483 {
+                case (value_484: (), value_485: _L4core3Vec[i64]) => {
+                  drop value_484;
+                  let discard_486: () = ();
+                  let value_487: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_485, 14i64);
+                  switch value_487 {
+                    case (value_488: (), value_489: _L4core3Vec[i64]) => {
+                      drop value_488;
+                      let discard_490: () = ();
+                      let value_491: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_489, 15i64);
+                      switch value_491 {
+                        case (value_492: (), value_493: _L4core3Vec[i64]) => {
+                          drop value_492;
+                          let discard_494: () = ();
+                          let value_495: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_493, 16i64);
+                          switch value_495 {
+                            case (value_496: (), value_497: _L4core3Vec[i64]) => {
+                              drop value_496;
+                              let discard_498: () = ();
+                              let value_499: String = call! _L3vec4show{{ `Compare["name:usize[]captures[]"]`: evidence_460, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459, `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458, `Layout["name:i64[]captures[]"]`: evidence_456, `Decimal["name:i64[]captures[]"]`: evidence_463, `AllocError`: evidence_464 }}(value_497);
+                              let value_500: _L4core3Vec[i64];
+                              let value_501: _L4core3Vec[i64] = call! _L4core19_I203_with_capacity[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458 }}(3usize) owing value_499;
+                              value_500 = value_501;
+                              let value_502: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_500, 1i64) owing value_499;
+                              switch value_502 {
+                                case (value_503: (), value_504: _L4core3Vec[i64]) => {
+                                  drop value_503;
+                                  let discard_505: () = ();
+                                  let value_506: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_504, 2i64) owing value_499;
+                                  switch value_506 {
+                                    case (value_507: (), value_508: _L4core3Vec[i64]) => {
+                                      drop value_507;
+                                      let discard_509: () = ();
+                                      let value_510: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_508, 3i64) owing value_499;
+                                      switch value_510 {
+                                        case (value_511: (), value_512: _L4core3Vec[i64]) => {
+                                          drop value_511;
+                                          let discard_513: () = ();
+                                          let value_514: _L4core3Vec[i64];
+                                          dup value_512;
+                                          value_514 = value_512;
+                                          let value_515: ((), _L4core3Vec[i64]) = call! _L4core8_T14_set[i64]{{ `Compare["name:usize[]captures[]"]`: evidence_460, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `AllocError`: evidence_464, `Trap`: evidence_455 }}(value_514, 1usize, 9i64) owing value_499, value_512;
+                                          switch value_515 {
+                                            case (value_516: (), value_517: _L4core3Vec[i64]) => {
+                                              drop value_516;
+                                              let discard_518: () = ();
+                                              let value_519: ((), _L4core3Vec[i64]) = call! _L4core9_T14_push[i64]{{ `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `AllocError`: evidence_464, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459, `Trap`: evidence_455 }}(value_517, 4i64) owing value_499, value_512;
+                                              switch value_519 {
+                                                case (value_520: (), value_521: _L4core3Vec[i64]) => {
+                                                  drop value_520;
+                                                  let discard_522: () = ();
+                                                  let value_523: String;
+                                                  let value_524: String;
+                                                  let value_525: String;
+                                                  dup value_512;
+                                                  value_525 = call! _L3vec4show{{ `Compare["name:usize[]captures[]"]`: evidence_460, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459, `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458, `Layout["name:i64[]captures[]"]`: evidence_456, `Decimal["name:i64[]captures[]"]`: evidence_463, `AllocError`: evidence_464 }}(value_512) owing value_499, value_512, value_521;
+                                                  value_524 = call! _L4core9_I196_add{{ `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458 }}(value_525, ` /`) owing value_499, value_512, value_521;
+                                                  let value_526: String = call! _L3vec4show{{ `Compare["name:usize[]captures[]"]`: evidence_460, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459, `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458, `Layout["name:i64[]captures[]"]`: evidence_456, `Decimal["name:i64[]captures[]"]`: evidence_463, `AllocError`: evidence_464 }}(value_521) owing value_499, value_512, value_524;
+                                                  value_523 = call! _L4core9_I196_add{{ `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458 }}(value_524, value_526) owing value_499, value_512;
+                                                  let value_527: String;
+                                                  let value_528: _L4core3Vec[i64];
+                                                  let value_529: _L4core3Vec[i64] = call! _L4core12_I203_repeat[i64]{{ `Trap`: evidence_455, `Compare["name:usize[]captures[]"]`: evidence_460, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459, `IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_461 }}(7i64, 3usize) owing value_499, value_512, value_523;
+                                                  value_528 = value_529;
+                                                  value_527 = call! _L3vec4show{{ `Compare["name:usize[]captures[]"]`: evidence_460, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459, `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458, `Layout["name:i64[]captures[]"]`: evidence_456, `Decimal["name:i64[]captures[]"]`: evidence_463, `AllocError`: evidence_464 }}(value_528) owing value_499, value_512, value_523;
+                                                  let value_530: _L4core3Vec[i64];
+                                                  let value_531: _L4core3Vec[i64];
+                                                  let value_532: _L4core3Vec[i64] = call! _L4core19_I203_with_capacity[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458 }}(0usize) owing value_499, value_512, value_523, value_527;
+                                                  value_531 = value_532;
+                                                  value_530 = value_531;
+                                                  let value_533: String;
+                                                  let value_534: usize = call _L4core8_T14_len[i64](value_530);
+                                                  value_533 = call! _L4core13_T5_to_string{{ `Decimal["name:usize[]captures[]"]`: evidence_465, `Alloc`: evidence_457, `Owner`: evidence_458, `AllocError`: evidence_464 }}(value_534) owing value_499, value_512, value_523, value_527;
+                                                  let value_535: String;
+                                                  let value_536: String;
+                                                  let value_537: String;
+                                                  let value_538: _L4core6Option[i64];
+                                                  let value_539: _L4core6Option[i64];
+                                                  let result_542: _L4core6Option[i64];
+                                                  let required_543: cell ();
+                                                  let installed_544: (cap AbortWith[_L4core6Option[i64]]);
+                                                  let required_553: cell (cap AbortWith[_L4core6Option[i64]]);
+                                                  let installed_554: (cap _L4core5Raise[_L4core7Missing]);
+                                                  catch boundary_540: _L4core6Option[i64] owing value_499, value_512, value_523, value_527, value_533, required_543, installed_544, required_553, installed_554 {
+                                                    required_543 = new[cell ()] () local;
+                                                    let clause_549: fn! {} (_L4core6Option[i64]) -> ! = %function_548{boundary_540};
+                                                    installed_544 = ({ `raise`: %clause_552{clause_549} local } local);
+                                                    let instance_545: cap AbortWith[_L4core6Option[i64]] = installed_544.0;
+                                                    required_553 = new[cell (cap AbortWith[_L4core6Option[i64]])] (_) local;
+                                                    let clause_560: fn! {} (cap AbortWith[_L4core6Option[i64]], _L4core7Missing) -> ! = %function_559;
+                                                    dup required_553;
+                                                    installed_554 = ({ `raise`: %clause_563{clause_560, required_553} local } local);
+                                                    let instance_555: cap _L4core5Raise[_L4core7Missing] = installed_554.0;
+                                                    fill &required_553.0 with instance_545;
+                                                    let value_564: i64;
+                                                    dup value_512;
+                                                    value_564 = call! _L4core8_T14_get[i64]{{ `Compare["name:usize[]captures[]"]`: evidence_460, `Layout["name:_V0[]captures[]"]`: evidence_456, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459, `Trap`: evidence_455, `_L4core5Raise["tag:\"core#Missing.Missing\"captures[]"]`: instance_555 }}(value_512, 2usize);
+                                                    result_542 = call _L4core10_I197_pure[i64](value_564);
+                                                  } on caught_541 => {
+                                                    result_542 = caught_541;
+                                                  }
+                                                  drop required_543;
+                                                  drop installed_544;
+                                                  drop required_553;
+                                                  drop installed_554;
+                                                  value_539 = result_542;
+                                                  value_538 = value_539;
+                                                  value_537 = call! _L3vec5found{{ `Decimal["name:i64[]captures[]"]`: evidence_463, `Alloc`: evidence_457, `Owner`: evidence_458, `AllocError`: evidence_464 }}(value_538) owing value_499, value_512, value_523, value_527, value_533;
+                                                  value_536 = call! _L4core9_I196_add{{ `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458 }}(value_537, ` `) owing value_499, value_512, value_523, value_527, value_533;
+                                                  let value_565: String;
+                                                  let value_566: _L4core6Option[i64];
+                                                  let value_567: _L4core6Option[i64];
+                                                  let result_570: _L4core6Option[i64];
+                                                  let required_571: cell ();
+                                                  let installed_572: (cap AbortWith[_L4core6Option[i64]]);
+                                                  let required_581: cell (cap AbortWith[_L4core6Option[i64]]);
+                                                  let installed_582: (cap _L4core5Raise[_L4core7Missing]);
+                                                  catch boundary_568: _L4core6Option[i64] owing value_499, value_523, value_527, value_533, value_536, required_571, installed_572, required_581, installed_582 {
+                                                    required_571 = new[cell ()] () local;
+                                                    let clause_577: fn! {} (_L4core6Option[i64]) -> ! = %function_576{boundary_568};
+                                                    installed_572 = ({ `raise`: %clause_580{clause_577} local } local);
+                                                    let instance_573: cap AbortWith[_L4core6Option[i64]] = installed_572.0;
+                                                    required_581 = new[cell (cap AbortWith[_L4core6Option[i64]])] (_) local;
+                                                    let clause_588: fn! {} (cap AbortWith[_L4core6Option[i64]], _L4core7Missing) -> ! = %function_587;
+                                                    dup required_581;
+                                                    installed_582 = ({ `raise`: %clause_591{clause_588, required_581} local } local);
+                                                    let instance_583: cap _L4core5Raise[_L4core7Missing] = installed_582.0;
+                                                    fill &required_581.0 with instance_573;
+                                                    let value_592: i64 = call! _L4core8_T14_get[i64]{{ `Compare["name:usize[]captures[]"]`: evidence_460, `Layout["name:_V0[]captures[]"]`: evidence_456, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459, `Trap`: evidence_455, `_L4core5Raise["tag:\"core#Missing.Missing\"captures[]"]`: instance_583 }}(value_512, 3usize);
+                                                    result_570 = call _L4core10_I197_pure[i64](value_592);
+                                                  } on caught_569 => {
+                                                    result_570 = caught_569;
+                                                  }
+                                                  drop required_571;
+                                                  drop installed_572;
+                                                  drop required_581;
+                                                  drop installed_582;
+                                                  value_567 = result_570;
+                                                  value_566 = value_567;
+                                                  value_565 = call! _L3vec5found{{ `Decimal["name:i64[]captures[]"]`: evidence_463, `Alloc`: evidence_457, `Owner`: evidence_458, `AllocError`: evidence_464 }}(value_566) owing value_499, value_523, value_527, value_533, value_536;
+                                                  value_535 = call! _L4core9_I196_add{{ `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458 }}(value_536, value_565) owing value_499, value_523, value_527, value_533;
+                                                  let value_593: _L4core3Vec[_L4core3Vec[i64]];
+                                                  let value_594: _L4core3Vec[_L4core3Vec[i64]] = call! _L4core19_I203_with_capacity[_L4core3Vec[i64]]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_466, `Alloc`: evidence_457, `Owner`: evidence_458 }}(2usize) owing value_499, value_523, value_527, value_533, value_535;
+                                                  value_593 = value_594;
+                                                  let value_595: _L4core3Vec[i64];
+                                                  let value_596: _L4core3Vec[i64] = call! _L4core19_I203_with_capacity[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458 }}(1usize) owing value_499, value_523, value_527, value_533, value_535, value_593;
+                                                  value_595 = value_596;
+                                                  let value_597: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_595, 1i64) owing value_499, value_523, value_527, value_533, value_535, value_593;
+                                                  switch value_597 {
+                                                    case (value_598: (), value_599: _L4core3Vec[i64]) => {
+                                                      drop value_598;
+                                                      let discard_600: () = ();
+                                                      let value_601: ((), _L4core3Vec[_L4core3Vec[i64]]) = call! _L4core10_I203_push[_L4core3Vec[i64]]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_466, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_593, value_599) owing value_499, value_523, value_527, value_533, value_535;
+                                                      switch value_601 {
+                                                        case (value_602: (), value_603: _L4core3Vec[_L4core3Vec[i64]]) => {
+                                                          drop value_602;
+                                                          let discard_604: () = ();
+                                                          let value_605: _L4core3Vec[i64];
+                                                          let value_606: _L4core3Vec[i64] = call! _L4core19_I203_with_capacity[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458 }}(2usize) owing value_499, value_523, value_527, value_533, value_535, value_603;
+                                                          value_605 = value_606;
+                                                          let value_607: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_605, 2i64) owing value_499, value_523, value_527, value_533, value_535, value_603;
+                                                          switch value_607 {
+                                                            case (value_608: (), value_609: _L4core3Vec[i64]) => {
+                                                              drop value_608;
+                                                              let discard_610: () = ();
+                                                              let value_611: ((), _L4core3Vec[i64]) = call! _L4core10_I203_push[i64]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_456, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_609, 3i64) owing value_499, value_523, value_527, value_533, value_535, value_603;
+                                                              switch value_611 {
+                                                                case (value_612: (), value_613: _L4core3Vec[i64]) => {
+                                                                  drop value_612;
+                                                                  let discard_614: () = ();
+                                                                  let value_615: ((), _L4core3Vec[_L4core3Vec[i64]]) = call! _L4core10_I203_push[_L4core3Vec[i64]]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_466, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_603, value_613) owing value_499, value_523, value_527, value_533, value_535;
+                                                                  switch value_615 {
+                                                                    case (value_616: (), value_617: _L4core3Vec[_L4core3Vec[i64]]) => {
+                                                                      drop value_616;
+                                                                      let discard_618: () = ();
+                                                                      let value_619: String;
+                                                                      let value_620: i64;
+                                                                      let value_621: _L4core3Vec[i64];
+                                                                      let value_622: _L4core3Vec[i64] = call! _L4core11_I204_index[_L4core3Vec[i64]]{{ `Trap`: evidence_455, `Compare["name:usize[]captures[]"]`: evidence_460, `Layout["name:_V0[]captures[]"]`: evidence_466, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_617, 1usize) owing value_499, value_523, value_527, value_533, value_535;
+                                                                      value_621 = value_622;
+                                                                      value_620 = call! _L4core11_I204_index[i64]{{ `Trap`: evidence_455, `Compare["name:usize[]captures[]"]`: evidence_460, `Layout["name:_V0[]captures[]"]`: evidence_456, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_621, 1usize) owing value_499, value_523, value_527, value_533, value_535;
+                                                                      value_619 = call! _L4core13_T9_to_string{{ `Decimal["name:i64[]captures[]"]`: evidence_463, `Alloc`: evidence_457, `Owner`: evidence_458, `AllocError`: evidence_464 }}(value_620) owing value_499, value_523, value_527, value_533, value_535;
+                                                                      let value_623: _L4core3Vec[_L3vec4List];
+                                                                      let value_624: _L4core3Vec[_L3vec4List] = call! _L4core19_I203_with_capacity[_L3vec4List]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_467, `Alloc`: evidence_457, `Owner`: evidence_458 }}(2usize) owing value_499, value_523, value_527, value_533, value_535, value_619;
+                                                                      value_623 = value_624;
+                                                                      let value_625: ((), _L4core3Vec[_L3vec4List]) = call! _L4core10_I203_push[_L3vec4List]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_467, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_623, new[_L3vec4List] (`vec#List.cons`, 5i64, new[_L3vec4List] `vec#List.nil`) in evidence_457) owing value_499, value_523, value_527, value_533, value_535, value_619;
+                                                                      switch value_625 {
+                                                                        case (value_626: (), value_627: _L4core3Vec[_L3vec4List]) => {
+                                                                          drop value_626;
+                                                                          let discard_628: () = ();
+                                                                          let value_629: ((), _L4core3Vec[_L3vec4List]) = call! _L4core10_I203_push[_L3vec4List]{{ `Trap`: evidence_455, `Layout["name:_V0[]captures[]"]`: evidence_467, `Alloc`: evidence_457, `Owner`: evidence_458, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_627, new[_L3vec4List] `vec#List.nil`) owing value_499, value_523, value_527, value_533, value_535, value_619;
+                                                                          switch value_629 {
+                                                                            case (value_630: (), value_631: _L4core3Vec[_L3vec4List]) => {
+                                                                              drop value_630;
+                                                                              let discard_632: () = ();
+                                                                              let value_633: String;
+                                                                              let value_634: String;
+                                                                              let value_635: String;
+                                                                              let value_636: i64;
+                                                                              let value_637: _L3vec4List;
+                                                                              dup value_631;
+                                                                              value_637 = call! _L4core11_I204_index[_L3vec4List]{{ `Trap`: evidence_455, `Compare["name:usize[]captures[]"]`: evidence_460, `Layout["name:_V0[]captures[]"]`: evidence_467, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_631, 0usize) owing value_499, value_523, value_527, value_533, value_535, value_619, value_631;
+                                                                              value_636 = call! _L3vec4head{{ `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_468, `Trap`: evidence_455 }}(value_637) owing value_499, value_523, value_527, value_533, value_535, value_619, value_631;
+                                                                              value_635 = call! _L4core13_T9_to_string{{ `Decimal["name:i64[]captures[]"]`: evidence_463, `Alloc`: evidence_457, `Owner`: evidence_458, `AllocError`: evidence_464 }}(value_636) owing value_499, value_523, value_527, value_533, value_535, value_619, value_631;
+                                                                              value_634 = call! _L4core9_I196_add{{ `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458 }}(value_635, ` `) owing value_499, value_523, value_527, value_533, value_535, value_619, value_631;
+                                                                              let value_638: String;
+                                                                              let value_639: i64;
+                                                                              let value_640: _L3vec4List = call! _L4core11_I204_index[_L3vec4List]{{ `Trap`: evidence_455, `Compare["name:usize[]captures[]"]`: evidence_460, `Layout["name:_V0[]captures[]"]`: evidence_467, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_459 }}(value_631, 1usize) owing value_499, value_523, value_527, value_533, value_535, value_619, value_634;
+                                                                              value_639 = call! _L3vec4head{{ `IntSub["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_468, `Trap`: evidence_455 }}(value_640) owing value_499, value_523, value_527, value_533, value_535, value_619, value_634;
+                                                                              value_638 = call! _L4core13_T9_to_string{{ `Decimal["name:i64[]captures[]"]`: evidence_463, `Alloc`: evidence_457, `Owner`: evidence_458, `AllocError`: evidence_464 }}(value_639) owing value_499, value_523, value_527, value_533, value_535, value_619, value_634;
+                                                                              value_633 = call! _L4core9_I196_add{{ `Trap`: evidence_455, `Text["name:String[]captures[]"]`: evidence_462, `Alloc`: evidence_457, `Owner`: evidence_458 }}(value_634, value_638) owing value_499, value_523, value_527, value_533, value_535, value_619;
+                                                                              return (value_499, value_523, value_527, value_533, value_535, value_619, value_633);
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,257 @@
+// The `.lipir` text form (docs/v0.1/lipir.typ 사람용 표현), as bootstrap/src/lipir/print.ts and type-text.ts write it.
+// LIPIR is never shipped, so this text exists for reading a projection; this grammar reads what the printer writes.
+// Where Langue cannot say what LIPIR needs, this grammar says the nearest thing it can and marks the place with GAP and
+// the number of the gap; the gaps are listed at the end of the file.
+
+// === Tokens ===
+
+trivia space = /[ \t\r\n]+/
+
+token keyword.type       = 'type'
+token keyword.cap        = 'cap'
+token keyword.fn         = 'fn'
+token keyword.fn_aborts  = 'fn!'
+token keyword.forall     = 'forall'
+token keyword.mu         = 'mu'
+token keyword.cell       = 'cell'
+token keyword.boundary   = 'boundary'
+token keyword.hole       = 'hole'
+token keyword.token      = 'token'
+token keyword.let        = 'let'
+token keyword.dup        = 'dup'
+token keyword.drop       = 'drop'
+token keyword.drop_reuse = 'drop_reuse'
+token keyword.reuse      = 'reuse'
+token keyword.fill       = 'fill'
+token keyword.with       = 'with'
+token keyword.switch     = 'switch'
+token keyword.case       = 'case'
+token keyword.loop       = 'loop'
+token keyword.break      = 'break'
+token keyword.continue   = 'continue'
+token keyword.return     = 'return'
+token keyword.tail       = 'tail'
+token keyword.catch      = 'catch'
+token keyword.on         = 'on'
+token keyword.abort      = 'abort'
+token keyword.owing      = 'owing'
+token keyword.call       = 'call'
+token keyword.call_aborts = 'call!'
+token keyword.ref        = 'ref'
+token keyword.new        = 'new'
+token keyword.reusing    = 'reusing'
+token keyword.in         = 'in'
+token keyword.local      = 'local'
+token keyword.unroll     = 'unroll'
+token wildcard           = '_'
+
+// Names the projection makes start with `%` (`%clause_14`), so no name it makes collides with a Lumo one.
+token ident = /[%a-zA-Z_$][a-zA-Z0-9_$]*/                 // GAP 1: a name spelled like a keyword
+// An integer literal carries its type (`1i32`, `0usize`); a field position and an integer pattern are bare digits.
+token number = /-?[0-9]+[a-zA-Z0-9_]*/
+// A tag, a string literal, and a key of a keyed record or cap are written between backquotes, unescaped. A backquoted
+// word inside one (`a `word` b`) is read as part of it.
+token tag = /`[^`]*(`[a-zA-Z0-9_]+`[^`]*)*`/               // GAP 2: a backquote inside a tag
+
+token paren.open    = '('
+token paren.close   = ')'
+token bracket.open  = '['
+token bracket.close = ']'
+token brace.open    = '{'
+token brace.close   = '}'
+token comma         = ','
+token semi          = ';'
+token colon         = ':'
+token dot           = '.'
+token bar           = '|'
+token bang          = '!'
+token star          = '*'
+token amp           = '&'
+token eq            = '='
+token arrow.fat     = '=>'
+token arrow.thin    = '->'
+
+// === Declarations ===
+
+File = items:Item*
+Item =
+  | TypeDecl
+  | CapDecl
+  | FnDecl
+
+TypeDecl = 'type' name:ident parameters:TypeParameters? '=' body:Type
+TypeParameters = '[' parameters:sep(ident, ',') ']'
+// A cap is a nominal record of its operations' slots.
+CapDecl = 'cap' name:ident parameters:TypeParameters? '{' operations:sep(KeyedTypeEntry, ',')? '}'
+
+// `fn! name[T]{env: E}(evidence: {…}; x: A, y: B) -> R { … }`: the environment a closure's code reads, then the
+// evidence record every function takes first, then its parameters.
+FnDecl = ('fn' | aborts:'fn!') name:ident type_parameters:TypeParameters? environment:Captures? '(' evidence:Binder (';' parameters:sep(Binder, ','))? ')' '->' result:Type body:Block
+Captures = '{' binders:sep(Binder, ',')? '}'
+Binder = name:ident ':' type:Type
+
+// === Types ===
+
+// A union nested in another type is parenthesized, and the printer parenthesizes every union, so `|` appears only in
+// ParenType.
+Type =
+  | NeverType
+  | FnType
+  | ForallType
+  | CellType
+  | MuType
+  | CapType
+  | BoundaryType
+  | HoleType
+  | TokenType
+  | KeyedType
+  | ParenType
+  | TagType
+  | NamedType
+NeverType = '!'
+FnType = ('fn' | aborts:'fn!') evidence:Type '(' parameters:sep(Type, ',')? ')' '->' result:Type
+ForallType = 'forall' parameters:sep(ident, ',') '.' body:Type
+// A cell that does not name itself, and `mu l. T`, inside which `l` is the cell type itself.
+CellType = 'cell' body:Type
+MuType = 'mu' name:ident '.' body:Type
+CapType = 'cap' name:ident arguments:TypeArguments?
+BoundaryType = 'boundary' value:Type
+HoleType = 'hole' value:Type
+TokenType = 'token' cell:Type
+KeyedType = '{' entries:sep(KeyedTypeEntry, ',')? '}'
+KeyedTypeEntry = key:tag ':' type:Type
+// `()` and `(A)` are records, `(A, B)` a record of two, `(A | B)` a union.
+ParenType = '(' (first:Type rest:ParenTypeRest?)? ')'
+ParenTypeRest =
+  | RecordTypeRest
+  | UnionTypeRest
+RecordTypeRest = ',' items:sep(Type, ',')
+UnionTypeRest = '|' items:sep(Type, '|')
+TagType = value:tag
+// An integer, a built-in, a type parameter, or a declared type at its arguments.
+NamedType = name:ident arguments:TypeArguments?
+TypeArguments = '[' arguments:sep(Type, ',')? ']'
+
+// === Statements ===
+
+Block = '{' statements:Statement* '}'
+Statement =
+  | LetStatement
+  | DupStatement
+  | DropStatement
+  | FillStatement
+  | SwitchStatement
+  | LoopStatement
+  | BreakStatement
+  | ContinueStatement
+  | ReturnStatement
+  | TailStatement
+  | CatchStatement
+  | AbortStatement
+  | PlainStatement
+// `x = e;` and `e;` both start with an expression's first token.
+PlainStatement = AssignStatement || ExprStatement
+AssignStatement = name:ident '=' value:Expr owing:Owing? ';'
+ExprStatement = value:Expr owing:Owing? ';'
+
+// `let x: T;` declares a variable a later assignment fills. `let t = drop_reuse x;` and `let v: T = unroll x reuse t;`
+// keep the cell's memory in the token `t` when they give up its last reference.
+LetStatement = 'let' name:ident (':' type:Type)? ('=' value:LetValue owing:Owing? ('reuse' reused:ident)?)? ';'
+LetValue =
+  | DropReuse
+  | Expr
+DropReuse = 'drop_reuse' value:Expr
+DupStatement = 'dup' value:Expr ';'
+DropStatement = 'drop' value:Expr ';'
+FillStatement = 'fill' hole:Expr 'with' value:Expr ';'
+
+// The first case whose pattern matches runs.
+SwitchStatement = 'switch' value:Expr without '{' '{' cases:SwitchCase* '}'
+SwitchCase = 'case' pattern:Pattern '=>' body:Block
+Pattern =
+  | BindPattern
+  | TagPattern
+  | IntPattern
+  | RecordPattern
+BindPattern = name:ident ':' type:Type
+TagPattern = value:tag
+IntPattern = value:number
+RecordPattern = '(' items:sep(Pattern, ',')? ')'
+
+LoopStatement = 'loop' label:ident body:Block
+BreakStatement = 'break' label:ident ';'
+ContinueStatement = 'continue' label:ident ';'
+ReturnStatement = 'return' value:Expr ';'
+// A call that returns what it returns without keeping this frame.
+TailStatement = 'tail' value:Expr owing:Owing? ';'
+
+// `catch b: V owing z { … } on v => { … }`: `abort b x` leaves the body with `x` in `v`, and an abort to another boundary
+// drops `z` as it passes.
+CatchStatement = 'catch' boundary:ident ':' type:Type owing:Owing? body:Block 'on' caught:ident '=>' handler:Block
+Owing = 'owing' names:sep(ident, ',')
+// The boundary is read without `{`, so that a value written as a keyed record is not taken for an environment.
+AbortStatement = 'abort' boundary:Expr without '{' value:Expr ';'
+
+// === Expressions ===
+
+NameExpr = name:ident
+TagExpr = value:tag
+IntExpr = value:number
+EmptyExpr = '_'
+ParenExpr = '(' items:sep(Expr, ',')? ')'
+KeyedExpr = '{' entries:sep(KeyedEntry, ',')? '}'
+KeyedEntry = key:tag ':' value:Expr
+// The value of a new cell is a record or a tag; reading it as a whole expression would take the `in`, `reusing` and
+// `local` that follow for its own.
+NewExpr = 'new' '[' type:Type ']' value:NewValue
+NewValue =
+  | ParenExpr
+  | TagExpr
+  | NameExpr
+// `&c.0`: the empty field 0 of a cell built with it empty.
+HoleExpr = '&' cell:HoleCell '.' index:number               // GAP 3: a hole in a cell read through a field
+HoleCell =
+  | NameExpr
+  | ParenExpr
+// `call f[T]{evidence}(args)` calls a function by name, `call ref e(args)` a function value. The evidence is left out
+// when it is the empty keyed record.
+CallExpr = ('call' | aborts:'call!') callee:Callee type_arguments:TypeArguments? evidence:Evidence? '(' arguments:sep(Expr, ',')? ')'
+Callee =
+  | DirectCallee
+  | RefCallee
+DirectCallee = name:ident
+RefCallee = 'ref' value:Expr without '{' owing:Owing?                // GAP 4: owing after a call
+Evidence = '{' value:Expr '}'
+
+ClosureEnvironment = items:sep(Expr, ',')?
+ClosureTypeArguments = arguments:sep(Type, ',')?
+Member = index:number | key:tag
+
+// No operator is infix. A field or slot binds tighter than a load or an unroll, as the printer parenthesizes `(*c).0`.
+// A closure's type arguments and environment, and a cell's token, Alloc and `local` follow the expression they
+// belong to.
+Expr = praat {
+  simple = NameExpr | TagExpr | IntExpr | EmptyExpr | ParenExpr | KeyedExpr | NewExpr | HoleExpr | CallExpr
+  operators {
+    '*' | 'unroll' @90,
+    @100 '.' Member,
+    @100 '[' ClosureTypeArguments ']',
+    @100 '{' ClosureEnvironment '}',
+    @100 'reusing' NameExpr,
+    @100 'in' NameExpr,
+    @100 'local',
+  }
+}
+
+// GAPS
+//  1. The printer does not escape a name spelled like a keyword (`local`, `in`, `token`, …), so a Lumo function or
+//     type with such a name prints text this grammar reads as the keyword.
+//  2. The printer writes a tag's text between backquotes without escaping, so a tag holding a backquote has no one
+//     reading. The tag token takes a backquoted word inside a tag as part of it, which reads the string literal
+//     "tab\there, quote \" and `ticks`" of bootstrap/examples/string-compare.lumo; any other backquote in a tag ends it.
+//  3. The printer writes a hole as `&` before its cell and `.index` after it, so `&c.0.1` could be the hole 1 of `c.0`
+//     or a field of a hole; this grammar reads holes only in a named or parenthesized cell, as the projection makes them.
+//  4. The printer writes `owing x, y` after a call wherever the call stands, but a comma-separated owing list inside a
+//     comma-separated argument or record list would leave `,` ambiguous, so this grammar reads `owing` only after the
+//     value of a `let`, an assignment, an expression statement, a `tail`, and a `ref` callee, where the projection puts
+//     it; the owing of a call written as a `ref` callee attaches to the callee, not to the inner call.

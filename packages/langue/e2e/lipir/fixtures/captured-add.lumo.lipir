@@ -1,0 +1,58 @@
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core6Option[_V0] = (`core#Option.none` | (`core#Option.some`, _V0))
+
+type _L12captured_2d_add2Cb = (`captured-add#Cb.mk`, fn {} () -> fn {} (i32) -> i32)
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap Alloc { `allocate`: fn {} (usize, usize) -> _L4core6Option[Block], `resize`: fn {} (Block, usize, usize) -> _L4core4Bool, `remap`: fn {} (Block, usize, usize) -> _L4core6Option[Block] }
+
+fn _L4core9_I181_add(evidence_0: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_1: i32, value_2: i32) -> i32 {
+  let evidence_3: cap IntAdd[i32, i32, i32] = evidence_0.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_4: cap Trap = evidence_0.`Trap`;
+  tail call! ref evidence_3.`trapping_add`{{ `Trap`: evidence_4 }}(value_1, value_2);
+}
+
+fn %function_12{capability_6: cap IntAdd[i32, i32, i32], capability_7: cap Trap}(evidence_10: {}; value_11: i32) -> i32 {
+  tail call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: capability_6, `Trap`: capability_7 }}(value_11, 1i32);
+}
+
+fn %thunk_13{capability_6: cap IntAdd[i32, i32, i32], capability_7: cap Trap}(evidence_9: {}) -> fn {} (i32) -> i32 {
+  return %function_12{capability_6, capability_7};
+}
+
+fn _L12captured_2d_add3inc(evidence_5: { `Alloc`: cap Alloc }; capability_6: cap IntAdd[i32, i32, i32], capability_7: cap Trap) -> _L12captured_2d_add2Cb {
+  let evidence_8: cap Alloc = evidence_5.`Alloc`;
+  return (`captured-add#Cb.mk`, %thunk_13{capability_6, capability_7} in evidence_8);
+}
+
+fn %function_18(evidence_16: {}; value_17: i32) -> i32 {
+  return value_17;
+}
+
+fn %thunk_19(evidence_15: {}) -> fn {} (i32) -> i32 {
+  return %function_18;
+}
+
+fn _L12captured_2d_add4same(evidence_14: {}) -> _L12captured_2d_add2Cb {
+  return (`captured-add#Cb.mk`, %thunk_19);
+}
+
+fn _L12captured_2d_add3run(evidence_20: {}; value_21: _L12captured_2d_add2Cb, value_22: i32) -> i32 {
+  switch value_21 {
+    case (`captured-add#Cb.mk`, value_23: fn {} () -> fn {} (i32) -> i32) => {
+      tail call ref call! ref value_23() owing value_22(value_22);
+    }
+  }
+}
+
+fn _L12captured_2d_add4main(evidence_24: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap, `Alloc`: cap Alloc }) -> i32 {
+  let evidence_25: cap IntAdd[i32, i32, i32] = evidence_24.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_26: cap Trap = evidence_24.`Trap`;
+  let evidence_27: cap Alloc = evidence_24.`Alloc`;
+  let value_28: _L12captured_2d_add2Cb = call! _L12captured_2d_add3inc{{ `Alloc`: evidence_27 }}(evidence_25, evidence_26);
+  tail call _L12captured_2d_add3run(value_28, 41i32);
+}

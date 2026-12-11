@@ -1,0 +1,111 @@
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core8Ordering = (`core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`)
+
+type _L9catch_2d_all6Reason = (`catch-all#Reason.reset` | (`catch-all#Reason.os`, i32))
+
+type _L9catch_2d_all6Filled = (`catch-all#Filled.more` | `catch-all#Filled.eof` | (`catch-all#Filled.failed`, _L9catch_2d_all6Reason))
+
+cap _L4core9PartialEq[_V0] { `eq`: fn {} (_V0, _V0) -> _L4core4Bool }
+
+cap Compare[_V0] { `compare`: fn {} (_V0, _V0) -> _L4core8Ordering }
+
+fn _L4core2eq[_V0](evidence_0: { `_L4core9PartialEq["name:_V0[]captures[]"]`: cap _L4core9PartialEq[_V0] }; value_1: _V0, value_2: _V0) -> _L4core4Bool {
+  let evidence_3: cap _L4core9PartialEq[_V0] = evidence_0.`_L4core9PartialEq["name:_V0[]captures[]"]`;
+  tail call! ref evidence_3.`eq`(value_1, value_2);
+}
+
+fn _L4core8is_equal(evidence_4: {}; value_5: _L4core8Ordering) -> _L4core4Bool {
+  switch value_5 {
+    case `core#Ordering.equal=0` => {
+      return `core#Bool.true`;
+    }
+    case value_6: _L4core8Ordering => {
+      drop value_6;
+      let discard_7: () = ();
+      return `core#Bool.false`;
+    }
+  }
+}
+
+fn _L4core7_I16_eq(evidence_8: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_9: i32, value_10: i32) -> _L4core4Bool {
+  let evidence_11: cap Compare[i32] = evidence_8.`Compare["name:i32[]captures[]"]`;
+  let value_12: _L4core8Ordering;
+  let value_13: _L4core8Ordering = call! ref evidence_11.`compare`(value_9, value_10);
+  value_12 = value_13;
+  tail call _L4core8is_equal(value_12);
+}
+
+fn %function_32(evidence_28: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_29: i32, value_30: i32) -> _L4core4Bool {
+  let evidence_31: cap Compare[i32] = evidence_28.`Compare["name:i32[]captures[]"]`;
+  tail call! _L4core7_I16_eq{{ `Compare["name:i32[]captures[]"]`: evidence_31 }}(value_29, value_30);
+}
+
+fn %clause_37{clause_33: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool, required_25: cell (cap Compare[i32])}(evidence_34: {}; operand_35: i32, operand_36: i32) -> _L4core4Bool {
+  return call ref clause_33{{ `Compare["name:i32[]captures[]"]`: (*required_25).0 }}(operand_35, operand_36);
+}
+
+fn _L9catch_2d_all8describe(evidence_14: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }; value_15: _L9catch_2d_all6Filled) -> String {
+  let evidence_16: cap Compare[i32] = evidence_14.`Compare["name:i32[]captures[]"]`;
+  switch value_15 {
+    case `catch-all#Filled.more` => {
+      return `more`;
+    }
+    case value_17: _L9catch_2d_all6Filled => {
+      switch value_17 {
+        case `catch-all#Filled.more` => {
+          return `other`;
+        }
+        case `catch-all#Filled.eof` => {
+          return `eof`;
+        }
+        case (`catch-all#Filled.failed`, value_18: _L9catch_2d_all6Reason) => {
+          switch value_18 {
+            case `catch-all#Reason.reset` => {
+              return `other`;
+            }
+            case (`catch-all#Reason.os`, value_19: i32) => {
+              let value_20: _L4core4Bool;
+              let value_21: _L4core4Bool;
+              let result_24: _L4core4Bool;
+              let required_25: cell (cap Compare[i32]);
+              let installed_26: (cap _L4core9PartialEq[i32]);
+              catch boundary_22: _L4core4Bool owing required_25, installed_26 {
+                required_25 = new[cell (cap Compare[i32])] (_) local;
+                let clause_33: fn { `Compare["name:i32[]captures[]"]`: cap Compare[i32] } (i32, i32) -> _L4core4Bool = %function_32;
+                dup required_25;
+                installed_26 = ({ `eq`: %clause_37{clause_33, required_25} local } local);
+                let instance_27: cap _L4core9PartialEq[i32] = installed_26.0;
+                fill &required_25.0 with evidence_16;
+                result_24 = call! _L4core2eq[i32]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_27 }}(value_19, 5i32);
+              } on caught_23 => {
+                result_24 = caught_23;
+              }
+              drop required_25;
+              drop installed_26;
+              value_21 = result_24;
+              value_20 = value_21;
+              switch value_20 {
+                case `core#Bool.true` => {
+                  return `os 5`;
+                }
+                case `core#Bool.false` => {
+                  return `os other`;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn _L9catch_2d_all4main(evidence_38: { `Compare["name:i32[]captures[]"]`: cap Compare[i32] }) -> (String, String, String, String) {
+  let evidence_39: cap Compare[i32] = evidence_38.`Compare["name:i32[]captures[]"]`;
+  let value_40: String = call! _L9catch_2d_all8describe{{ `Compare["name:i32[]captures[]"]`: evidence_39 }}(`catch-all#Filled.more`);
+  let value_41: String = call! _L9catch_2d_all8describe{{ `Compare["name:i32[]captures[]"]`: evidence_39 }}(`catch-all#Filled.eof`) owing value_40;
+  let value_42: String = call! _L9catch_2d_all8describe{{ `Compare["name:i32[]captures[]"]`: evidence_39 }}((`catch-all#Filled.failed`, (`catch-all#Reason.os`, 5i32))) owing value_40, value_41;
+  let value_43: String = call! _L9catch_2d_all8describe{{ `Compare["name:i32[]captures[]"]`: evidence_39 }}((`catch-all#Filled.failed`, `catch-all#Reason.reset`)) owing value_40, value_41, value_42;
+  return (value_40, value_41, value_42, value_43);
+}

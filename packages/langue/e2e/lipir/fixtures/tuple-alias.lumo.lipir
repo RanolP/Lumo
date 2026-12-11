@@ -1,0 +1,129 @@
+type _L11tuple_2d_alias6Option[_V0] = (`tuple-alias#Option.none` | (`tuple-alias#Option.some`, _V0))
+
+type _L11tuple_2d_alias7Wrapped = (`tuple-alias#Wrapped.value`, (i64, _L11tuple_2d_alias6Option[i64]))
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+fn _L4core9_I186_add(evidence_0: { `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntAdd[i64, i64, i64], `Trap`: cap Trap }; value_1: i64, value_2: i64) -> i64 {
+  let evidence_3: cap IntAdd[i64, i64, i64] = evidence_0.`IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let evidence_4: cap Trap = evidence_0.`Trap`;
+  tail call! ref evidence_3.`trapping_add`{{ `Trap`: evidence_4 }}(value_1, value_2);
+}
+
+fn _L11tuple_2d_alias4pair(evidence_5: {}) -> (i64, i64) {
+  return (20i64, 21i64);
+}
+
+fn _L11tuple_2d_alias4main(evidence_6: { `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntAdd[i64, i64, i64], `Trap`: cap Trap }) -> i64 {
+  let evidence_7: cap IntAdd[i64, i64, i64] = evidence_6.`IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let evidence_8: cap Trap = evidence_6.`Trap`;
+  let value_9: (i64) = (1i64);
+  let value_10: ((i64, i64), (i64));
+  let value_11: (i64, i64) = call _L11tuple_2d_alias4pair();
+  dup value_9;
+  value_10 = (value_11, value_9);
+  let value_12: (i64, i64) = call _L11tuple_2d_alias4pair();
+  switch value_12 {
+    case (value_13: i64, value_14: i64) => {
+      let value_15: i64;
+      let value_16: (i64);
+      let value_17: ((i64, i64), (i64));
+      dup value_10;
+      value_17 = value_10;
+      switch value_17 {
+        case (value_18: (i64, i64), value_19: (i64)) => {
+          drop value_18;
+          let discard_20: () = ();
+          value_16 = value_19;
+        }
+      }
+      switch value_16 {
+        case (value_21: i64) => {
+          value_15 = value_21;
+        }
+      }
+      switch value_15 {
+        case value_22: i64 => {
+          drop value_22;
+          let discard_23: () = ();
+          let value_24: _L11tuple_2d_alias7Wrapped = (`tuple-alias#Wrapped.value`, (value_13, (`tuple-alias#Option.some`, value_14)));
+          let value_25: i64;
+          let value_26: (i64, i64);
+          let value_27: ((i64, i64), (i64));
+          dup value_10;
+          value_27 = value_10;
+          switch value_27 {
+            case (value_28: (i64, i64), value_29: (i64)) => {
+              drop value_29;
+              let discard_30: () = ();
+              value_26 = value_28;
+            }
+          }
+          switch value_26 {
+            case (value_31: i64, value_32: i64) => {
+              drop value_32;
+              let discard_33: () = ();
+              value_25 = value_31;
+            }
+          }
+          let value_34: i64;
+          let value_35: (i64, i64);
+          switch value_10 {
+            case (value_36: (i64, i64), value_37: (i64)) => {
+              drop value_37;
+              let discard_38: () = ();
+              value_35 = value_36;
+            }
+          }
+          switch value_35 {
+            case (value_39: i64, value_40: i64) => {
+              drop value_39;
+              let discard_41: () = ();
+              value_34 = value_40;
+            }
+          }
+          let value_42: (i64, _L11tuple_2d_alias7Wrapped, i64) = (value_25, value_24, value_34);
+          switch value_42 {
+            case (value_43: i64, value_44: _L11tuple_2d_alias7Wrapped, value_45: i64) => {
+              drop value_45;
+              let discard_46: () = ();
+              switch value_44 {
+                case (`tuple-alias#Wrapped.value`, value_47: (i64, _L11tuple_2d_alias6Option[i64])) => {
+                  switch value_47 {
+                    case (value_48: i64, value_49: _L11tuple_2d_alias6Option[i64]) => {
+                      switch value_49 {
+                        case `tuple-alias#Option.none` => {
+                          drop value_9;
+                          let discard_50: () = ();
+                          drop value_43;
+                          let discard_51: () = ();
+                          drop value_48;
+                          let discard_52: () = ();
+                          return 0i64;
+                        }
+                        case (`tuple-alias#Option.some`, value_53: i64) => {
+                          let value_54: i64;
+                          let value_55: i64 = call! _L4core9_I186_add{{ `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_7, `Trap`: evidence_8 }}(value_43, value_48) owing value_9, value_53;
+                          value_54 = call! _L4core9_I186_add{{ `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_7, `Trap`: evidence_8 }}(value_55, value_53) owing value_9;
+                          let value_56: i64;
+                          switch value_9 {
+                            case (value_57: i64) => {
+                              value_56 = value_57;
+                            }
+                          }
+                          tail call! _L4core9_I186_add{{ `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_7, `Trap`: evidence_8 }}(value_54, value_56);
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

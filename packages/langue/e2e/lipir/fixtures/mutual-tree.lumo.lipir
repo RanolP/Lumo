@@ -1,0 +1,574 @@
+type _L4core4Bool = (`core#Bool.false` | `core#Bool.true`)
+
+type _L4core5Holds[_V0] = `core#Holds.Holds`
+
+type _L4core6Option[_V0] = (`core#Option.none` | (`core#Option.some`, _V0))
+
+type _L4core8Ordering = (`core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`)
+
+type _L4core7Missing = `core#Missing.Missing`
+
+type _L4core3Vec[_V0] = (`core#Vec.Vec`, Region, usize, usize, _L4core5Holds[_V0])
+
+type _L11mutual_2d_tree5Child[_V0] = mu l. ((`mutual-tree#Child.leaf`, _V0) | (`mutual-tree#Child.node`, mu l1. (`mutual-tree#Tree.Tree`, _L4core3Vec[_L11mutual_2d_tree5Child[_V0]])))
+
+type _L11mutual_2d_tree4Tree[_V0] = mu l. (`mutual-tree#Tree.Tree`, _L4core3Vec[_L11mutual_2d_tree5Child[_V0]])
+
+cap _L4core9PartialEq[_V0] { `eq`: fn {} (_V0, _V0) -> _L4core4Bool }
+
+cap _L4core10PartialOrd[_V0] { `partial_cmp`: fn {} (_V0, _V0) -> _L4core6Option[_L4core8Ordering] }
+
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntSub[_V0, _V1, _V2] { `trapping_sub`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap Compare[_V0] { `compare`: fn {} (_V0, _V0) -> _L4core8Ordering }
+
+cap Layout[_V0] { `empty`: fn {} (_L4core5Holds[_V0]) -> Region, `region`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (usize, _L4core5Holds[_V0]) -> Region, `load`: fn {} (Region, usize) -> _V0, `claim`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (Region, usize, usize, usize, _L4core5Holds[_V0]) -> ((), Region, usize), `store`: fn {} (Region, usize, _V0) -> ((), Region), `copy`: fn {} (Region, usize, Region, usize, usize, _L4core5Holds[_V0]) -> ((), Region), `replace`: fn { `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError } (Region, usize, usize, usize, _V0) -> ((), Region, usize) }
+
+cap _L4core5Raise[_V0] { `raise`: fn! {} (_V0) -> ! }
+
+cap Owner { `free`: fn {} (Block, usize) -> () }
+
+cap Alloc { `allocate`: fn {} (usize, usize) -> _L4core6Option[Block], `resize`: fn {} (Block, usize, usize) -> _L4core4Bool, `remap`: fn {} (Block, usize, usize) -> _L4core6Option[Block] }
+
+cap AllocError { `out_of_memory`: fn! {} (usize) -> ! }
+
+fn _L4core2eq[_V0](evidence_0: { `_L4core9PartialEq["name:_V0[]captures[]"]`: cap _L4core9PartialEq[_V0] }; value_1: _V0, value_2: _V0) -> _L4core4Bool {
+  let evidence_3: cap _L4core9PartialEq[_V0] = evidence_0.`_L4core9PartialEq["name:_V0[]captures[]"]`;
+  tail call! ref evidence_3.`eq`(value_1, value_2);
+}
+
+fn _L4core2lt[_V0](evidence_4: { `_L4core10PartialOrd["name:_V0[]captures[]"]`: cap _L4core10PartialOrd[_V0] }; value_5: _V0, value_6: _V0) -> _L4core4Bool {
+  let evidence_7: cap _L4core10PartialOrd[_V0] = evidence_4.`_L4core10PartialOrd["name:_V0[]captures[]"]`;
+  let value_8: _L4core6Option[_L4core8Ordering];
+  let value_9: _L4core6Option[_L4core8Ordering] = call! ref evidence_7.`partial_cmp`(value_5, value_6);
+  value_8 = value_9;
+  switch value_8 {
+    case `core#Option.none` => {
+      return `core#Bool.false`;
+    }
+    case (`core#Option.some`, value_10: _L4core8Ordering) => {
+      switch value_10 {
+        case `core#Ordering.less=-1` => {
+          return `core#Bool.true`;
+        }
+        case `core#Ordering.equal=0` => {
+          return `core#Bool.false`;
+        }
+        case `core#Ordering.greater=1` => {
+          return `core#Bool.false`;
+        }
+      }
+    }
+  }
+}
+
+fn _L4core8is_equal(evidence_11: {}; value_12: _L4core8Ordering) -> _L4core4Bool {
+  switch value_12 {
+    case `core#Ordering.equal=0` => {
+      return `core#Bool.true`;
+    }
+    case value_13: _L4core8Ordering => {
+      drop value_13;
+      let discard_14: () = ();
+      return `core#Bool.false`;
+    }
+  }
+}
+
+fn _L4core16_I11_partial_cmp(evidence_15: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_16: usize, value_17: usize) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_18: cap Compare[usize] = evidence_15.`Compare["name:usize[]captures[]"]`;
+  let value_19: _L4core8Ordering;
+  let value_20: _L4core8Ordering = call! ref evidence_18.`compare`(value_16, value_17);
+  value_19 = value_20;
+  return (`core#Option.some`, value_19);
+}
+
+fn _L4core7_I18_eq(evidence_21: { `Compare["name:i64[]captures[]"]`: cap Compare[i64] }; value_22: i64, value_23: i64) -> _L4core4Bool {
+  let evidence_24: cap Compare[i64] = evidence_21.`Compare["name:i64[]captures[]"]`;
+  let value_25: _L4core8Ordering;
+  let value_26: _L4core8Ordering = call! ref evidence_24.`compare`(value_22, value_23);
+  value_25 = value_26;
+  tail call _L4core8is_equal(value_25);
+}
+
+fn _L4core9_I166_add(evidence_27: { `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap }; value_28: usize, value_29: usize) -> usize {
+  let evidence_30: cap IntAdd[usize, usize, usize] = evidence_27.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_31: cap Trap = evidence_27.`Trap`;
+  tail call! ref evidence_30.`trapping_add`{{ `Trap`: evidence_31 }}(value_28, value_29);
+}
+
+fn _L4core9_I186_add(evidence_32: { `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntAdd[i64, i64, i64], `Trap`: cap Trap }; value_33: i64, value_34: i64) -> i64 {
+  let evidence_35: cap IntAdd[i64, i64, i64] = evidence_32.`IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let evidence_36: cap Trap = evidence_32.`Trap`;
+  tail call! ref evidence_35.`trapping_add`{{ `Trap`: evidence_36 }}(value_33, value_34);
+}
+
+fn _L4core11_I199_raise[_V0](evidence_37: { `Trap`: cap Trap }; value_38: _V0) -> ! {
+  let evidence_39: cap Trap = evidence_37.`Trap`;
+  drop value_38;
+  let discard_40: () = ();
+  tail call! ref evidence_39.`trap`();
+}
+
+fn _L4core19_I202_out_of_memory(evidence_41: { `Trap`: cap Trap }; value_42: usize) -> ! {
+  let evidence_43: cap Trap = evidence_41.`Trap`;
+  drop value_42;
+  let discard_44: () = ();
+  tail call! ref evidence_43.`trap`();
+}
+
+fn! %function_60[_V0](evidence_57: { `Trap`: cap Trap }; value_58: usize) -> ! {
+  let evidence_59: cap Trap = evidence_57.`Trap`;
+  tail call! _L4core19_I202_out_of_memory{{ `Trap`: evidence_59 }}(value_58);
+}
+
+fn! %clause_64[_V0]{clause_61: fn! { `Trap`: cap Trap } (usize) -> !, required_54: cell (cap Trap)}(evidence_62: {}; operand_63: usize) -> ! {
+  return call! ref clause_61{{ `Trap`: (*required_54).0 }}(operand_63);
+}
+
+fn _L4core19_I203_with_capacity[_V0](evidence_45: { `Trap`: cap Trap, `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner }; value_46: usize) -> _L4core3Vec[_V0] {
+  let evidence_47: cap Trap = evidence_45.`Trap`;
+  let evidence_48: cap Layout[_V0] = evidence_45.`Layout["name:_V0[]captures[]"]`;
+  let evidence_49: cap Alloc = evidence_45.`Alloc`;
+  let evidence_50: cap Owner = evidence_45.`Owner`;
+  let result_53: _L4core3Vec[_V0];
+  let required_54: cell (cap Trap);
+  let installed_55: (cap AllocError);
+  catch boundary_51: _L4core3Vec[_V0] owing required_54, installed_55 {
+    required_54 = new[cell (cap Trap)] (_) local;
+    let clause_61: fn! { `Trap`: cap Trap } (usize) -> ! = %function_60[_V0];
+    dup required_54;
+    installed_55 = ({ `out_of_memory`: %clause_64[_V0]{clause_61, required_54} local } local);
+    let instance_56: cap AllocError = installed_55.0;
+    fill &required_54.0 with evidence_47;
+    result_53 = call! _L4core18_T14_with_capacity[_V0]{{ `Layout["name:_V0[]captures[]"]`: evidence_48, `Alloc`: evidence_49, `Owner`: evidence_50, `AllocError`: instance_56 }}(value_46);
+  } on caught_52 => {
+    result_53 = caught_52;
+  }
+  drop required_54;
+  drop installed_55;
+  return result_53;
+}
+
+fn! %function_83[_V0](evidence_80: { `Trap`: cap Trap }; value_81: usize) -> ! {
+  let evidence_82: cap Trap = evidence_80.`Trap`;
+  tail call! _L4core19_I202_out_of_memory{{ `Trap`: evidence_82 }}(value_81);
+}
+
+fn! %clause_87[_V0]{clause_84: fn! { `Trap`: cap Trap } (usize) -> !, required_77: cell (cap Trap)}(evidence_85: {}; operand_86: usize) -> ! {
+  return call! ref clause_84{{ `Trap`: (*required_77).0 }}(operand_86);
+}
+
+fn _L4core10_I203_push[_V0](evidence_65: { `Trap`: cap Trap, `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize] }; value_66: _L4core3Vec[_V0], value_67: _V0) -> ((), _L4core3Vec[_V0]) {
+  let evidence_68: cap Trap = evidence_65.`Trap`;
+  let evidence_69: cap Layout[_V0] = evidence_65.`Layout["name:_V0[]captures[]"]`;
+  let evidence_70: cap Alloc = evidence_65.`Alloc`;
+  let evidence_71: cap Owner = evidence_65.`Owner`;
+  let evidence_72: cap IntAdd[usize, usize, usize] = evidence_65.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let value_73: ((), _L4core3Vec[_V0]);
+  let result_76: ((), _L4core3Vec[_V0]);
+  let required_77: cell (cap Trap);
+  let installed_78: (cap AllocError);
+  catch boundary_74: ((), _L4core3Vec[_V0]) owing required_77, installed_78 {
+    required_77 = new[cell (cap Trap)] (_) local;
+    let clause_84: fn! { `Trap`: cap Trap } (usize) -> ! = %function_83[_V0];
+    dup required_77;
+    installed_78 = ({ `out_of_memory`: %clause_87[_V0]{clause_84, required_77} local } local);
+    let instance_79: cap AllocError = installed_78.0;
+    fill &required_77.0 with evidence_68;
+    let value_88: ((), _L4core3Vec[_V0]) = call! _L4core9_T14_push[_V0]{{ `Layout["name:_V0[]captures[]"]`: evidence_69, `Alloc`: evidence_70, `Owner`: evidence_71, `AllocError`: instance_79, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_72, `Trap`: evidence_68 }}(value_66, value_67);
+    switch value_88 {
+      case (value_89: (), value_90: _L4core3Vec[_V0]) => {
+        result_76 = (value_89, value_90);
+      }
+    }
+  } on caught_75 => {
+    result_76 = caught_75;
+  }
+  drop required_77;
+  drop installed_78;
+  value_73 = result_76;
+  switch value_73 {
+    case (value_91: (), value_92: _L4core3Vec[_V0]) => {
+      return (value_91, value_92);
+    }
+  }
+}
+
+fn! %function_109[_V0](evidence_106: { `Trap`: cap Trap }; value_107: _L4core7Missing) -> ! {
+  let evidence_108: cap Trap = evidence_106.`Trap`;
+  tail call! _L4core11_I199_raise[_L4core7Missing]{{ `Trap`: evidence_108 }}(value_107);
+}
+
+fn! %clause_113[_V0]{clause_110: fn! { `Trap`: cap Trap } (_L4core7Missing) -> !, required_103: cell (cap Trap)}(evidence_111: {}; operand_112: _L4core7Missing) -> ! {
+  return call! ref clause_110{{ `Trap`: (*required_103).0 }}(operand_112);
+}
+
+fn _L4core11_I204_index[_V0](evidence_93: { `Trap`: cap Trap, `Compare["name:usize[]captures[]"]`: cap Compare[usize], `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize] }; value_94: _L4core3Vec[_V0], value_95: usize) -> _V0 {
+  let evidence_96: cap Trap = evidence_93.`Trap`;
+  let evidence_97: cap Compare[usize] = evidence_93.`Compare["name:usize[]captures[]"]`;
+  let evidence_98: cap Layout[_V0] = evidence_93.`Layout["name:_V0[]captures[]"]`;
+  let evidence_99: cap IntAdd[usize, usize, usize] = evidence_93.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let result_102: _V0;
+  let required_103: cell (cap Trap);
+  let installed_104: (cap _L4core5Raise[_L4core7Missing]);
+  catch boundary_100: _V0 owing required_103, installed_104 {
+    required_103 = new[cell (cap Trap)] (_) local;
+    let clause_110: fn! { `Trap`: cap Trap } (_L4core7Missing) -> ! = %function_109[_V0];
+    dup required_103;
+    installed_104 = ({ `raise`: %clause_113[_V0]{clause_110, required_103} local } local);
+    let instance_105: cap _L4core5Raise[_L4core7Missing] = installed_104.0;
+    fill &required_103.0 with evidence_96;
+    result_102 = call! _L4core8_T14_get[_V0]{{ `Compare["name:usize[]captures[]"]`: evidence_97, `Layout["name:_V0[]captures[]"]`: evidence_98, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_99, `Trap`: evidence_96, `_L4core5Raise["tag:\"core#Missing.Missing\"captures[]"]`: instance_105 }}(value_94, value_95);
+  } on caught_101 => {
+    result_102 = caught_101;
+  }
+  drop required_103;
+  drop installed_104;
+  return result_102;
+}
+
+fn! _L4core18_T14_with_capacity[_V0](evidence_114: { `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError }; value_115: usize) -> _L4core3Vec[_V0] {
+  let evidence_116: cap Layout[_V0] = evidence_114.`Layout["name:_V0[]captures[]"]`;
+  let evidence_117: cap Alloc = evidence_114.`Alloc`;
+  let evidence_118: cap Owner = evidence_114.`Owner`;
+  let evidence_119: cap AllocError = evidence_114.`AllocError`;
+  let value_120: _L4core5Holds[_V0] = `core#Holds.Holds`;
+  let value_121: Region;
+  dup value_120;
+  value_121 = call! ref evidence_116.`region`{{ `Alloc`: evidence_117, `Owner`: evidence_118, `AllocError`: evidence_119 }}(value_115, value_120) owing value_120;
+  return (`core#Vec.Vec`, value_121, 0usize, 0usize, value_120);
+}
+
+fn _L4core8_T14_len[_V0](evidence_122: {}; value_123: _L4core3Vec[_V0]) -> usize {
+  switch value_123 {
+    case (`core#Vec.Vec`, value_124: Region, value_125: usize, value_126: usize, value_127: _L4core5Holds[_V0]) => {
+      drop value_127;
+      let discard_128: () = ();
+      drop value_125;
+      let discard_129: () = ();
+      drop value_124;
+      let discard_130: () = ();
+      return value_126;
+    }
+  }
+}
+
+fn %function_151[_V0](evidence_147: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_148: usize, value_149: usize) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_150: cap Compare[usize] = evidence_147.`Compare["name:usize[]captures[]"]`;
+  tail call! _L4core16_I11_partial_cmp{{ `Compare["name:usize[]captures[]"]`: evidence_150 }}(value_148, value_149);
+}
+
+fn %clause_156[_V0]{clause_152: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core6Option[_L4core8Ordering], required_144: cell (cap Compare[usize])}(evidence_153: {}; operand_154: usize, operand_155: usize) -> _L4core6Option[_L4core8Ordering] {
+  return call ref clause_152{{ `Compare["name:usize[]captures[]"]`: (*required_144).0 }}(operand_154, operand_155);
+}
+
+fn! _L4core8_T14_get[_V0](evidence_131: { `Compare["name:usize[]captures[]"]`: cap Compare[usize], `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap, `_L4core5Raise["tag:\"core#Missing.Missing\"captures[]"]`: cap _L4core5Raise[_L4core7Missing] }; value_132: _L4core3Vec[_V0], value_133: usize) -> _V0 {
+  let evidence_134: cap Compare[usize] = evidence_131.`Compare["name:usize[]captures[]"]`;
+  let evidence_135: cap Layout[_V0] = evidence_131.`Layout["name:_V0[]captures[]"]`;
+  let evidence_136: cap IntAdd[usize, usize, usize] = evidence_131.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_137: cap Trap = evidence_131.`Trap`;
+  let evidence_138: cap _L4core5Raise[_L4core7Missing] = evidence_131.`_L4core5Raise["tag:\"core#Missing.Missing\"captures[]"]`;
+  let value_139: _L4core4Bool;
+  let value_140: _L4core4Bool;
+  let result_143: _L4core4Bool;
+  let required_144: cell (cap Compare[usize]);
+  let installed_145: (cap _L4core10PartialOrd[usize]);
+  catch boundary_141: _L4core4Bool owing value_132, value_133, required_144, installed_145 {
+    required_144 = new[cell (cap Compare[usize])] (_) local;
+    let clause_152: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core6Option[_L4core8Ordering] = %function_151[_V0];
+    dup required_144;
+    installed_145 = ({ `partial_cmp`: %clause_156[_V0]{clause_152, required_144} local } local);
+    let instance_146: cap _L4core10PartialOrd[usize] = installed_145.0;
+    fill &required_144.0 with evidence_134;
+    let value_157: usize;
+    dup value_132;
+    switch value_132 {
+      case (`core#Vec.Vec`, value_158: Region, value_159: usize, value_160: usize, value_161: _L4core5Holds[_V0]) => {
+        drop value_161;
+        let discard_162: () = ();
+        drop value_159;
+        let discard_163: () = ();
+        drop value_158;
+        let discard_164: () = ();
+        value_157 = value_160;
+      }
+    }
+    dup value_133;
+    result_143 = call! _L4core2lt[usize]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_146 }}(value_133, value_157);
+  } on caught_142 => {
+    result_143 = caught_142;
+  }
+  drop required_144;
+  drop installed_145;
+  value_140 = result_143;
+  value_139 = value_140;
+  switch value_139 {
+    case `core#Bool.true` => {
+      let value_165: Region;
+      dup value_132;
+      switch value_132 {
+        case (`core#Vec.Vec`, value_166: Region, value_167: usize, value_168: usize, value_169: _L4core5Holds[_V0]) => {
+          drop value_169;
+          let discard_170: () = ();
+          drop value_168;
+          let discard_171: () = ();
+          drop value_167;
+          let discard_172: () = ();
+          value_165 = value_166;
+        }
+      }
+      let value_173: usize;
+      let value_174: usize;
+      switch value_132 {
+        case (`core#Vec.Vec`, value_175: Region, value_176: usize, value_177: usize, value_178: _L4core5Holds[_V0]) => {
+          drop value_178;
+          let discard_179: () = ();
+          drop value_177;
+          let discard_180: () = ();
+          drop value_175;
+          let discard_181: () = ();
+          value_174 = value_176;
+        }
+      }
+      value_173 = call! _L4core9_I166_add{{ `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_136, `Trap`: evidence_137 }}(value_174, value_133) owing value_165;
+      tail call! ref evidence_135.`load`(value_165, value_173);
+    }
+    case `core#Bool.false` => {
+      drop value_133;
+      let discard_182: () = ();
+      drop value_132;
+      let discard_183: () = ();
+      tail call! ref evidence_138.`raise`(`core#Missing.Missing`);
+    }
+  }
+}
+
+fn! _L4core9_T14_push[_V0](evidence_184: { `Layout["name:_V0[]captures[]"]`: cap Layout[_V0], `Alloc`: cap Alloc, `Owner`: cap Owner, `AllocError`: cap AllocError, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap }; value_185: _L4core3Vec[_V0], value_186: _V0) -> ((), _L4core3Vec[_V0]) {
+  let evidence_187: cap Layout[_V0] = evidence_184.`Layout["name:_V0[]captures[]"]`;
+  let evidence_188: cap Alloc = evidence_184.`Alloc`;
+  let evidence_189: cap Owner = evidence_184.`Owner`;
+  let evidence_190: cap AllocError = evidence_184.`AllocError`;
+  let evidence_191: cap IntAdd[usize, usize, usize] = evidence_184.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_192: cap Trap = evidence_184.`Trap`;
+  let value_193: ((), _L4core3Vec[_V0]);
+  switch value_185 {
+    case (`core#Vec.Vec`, value_194: Region, value_195: usize, value_196: usize, value_197: _L4core5Holds[_V0]) => {
+      let value_198: ((), Region, usize);
+      dup value_196;
+      dup value_197;
+      value_198 = call! ref evidence_187.`claim`{{ `Alloc`: evidence_188, `Owner`: evidence_189, `AllocError`: evidence_190 }}(value_194, value_195, value_196, 1usize, value_197) owing value_186, value_196, value_197;
+      switch value_198 {
+        case (value_199: (), value_200: Region, value_201: usize) => {
+          drop value_199;
+          let discard_202: () = ();
+          let value_203: ((), Region);
+          let value_204: usize;
+          dup value_201;
+          dup value_196;
+          value_204 = call! _L4core9_I166_add{{ `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_191, `Trap`: evidence_192 }}(value_201, value_196) owing value_186, value_196, value_197, value_200, value_201;
+          value_203 = call! ref evidence_187.`store`(value_200, value_204, value_186) owing value_196, value_197, value_201;
+          switch value_203 {
+            case (value_205: (), value_206: Region) => {
+              drop value_205;
+              let discard_207: () = ();
+              let value_208: _L4core3Vec[_V0];
+              let value_209: usize = call! _L4core9_I166_add{{ `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_191, `Trap`: evidence_192 }}(value_196, 1usize) owing value_197, value_201, value_206;
+              value_208 = (`core#Vec.Vec`, value_206, value_201, value_209, value_197);
+              value_193 = ((), value_208);
+            }
+          }
+        }
+      }
+    }
+  }
+  switch value_193 {
+    case (value_210: (), value_211: _L4core3Vec[_V0]) => {
+      return (value_210, value_211);
+    }
+  }
+}
+
+fn %function_237(evidence_233: { `Compare["name:usize[]captures[]"]`: cap Compare[usize] }; value_234: usize, value_235: usize) -> _L4core6Option[_L4core8Ordering] {
+  let evidence_236: cap Compare[usize] = evidence_233.`Compare["name:usize[]captures[]"]`;
+  tail call! _L4core16_I11_partial_cmp{{ `Compare["name:usize[]captures[]"]`: evidence_236 }}(value_234, value_235);
+}
+
+fn %clause_242{clause_238: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core6Option[_L4core8Ordering], required_230: cell (cap Compare[usize])}(evidence_239: {}; operand_240: usize, operand_241: usize) -> _L4core6Option[_L4core8Ordering] {
+  return call ref clause_238{{ `Compare["name:usize[]captures[]"]`: (*required_230).0 }}(operand_240, operand_241);
+}
+
+fn _L11mutual_2d_tree5total(evidence_212: { `Compare["name:usize[]captures[]"]`: cap Compare[usize], `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Trap`: cap Trap, `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntAdd[i64, i64, i64], `Layout["mu.union(tuple(tag:\"mutual-tree#Child.leaf\"captures[],name:i64[]captures[])captures[],tuple(tag:\"mutual-tree#Child.node\"captures[],mu.tuple(tag:\"mutual-tree#Tree.Tree\"captures[],tuple(tag:\"core#Vec.Vec\"captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\"core#Holds.Holds\"captures[])captures[])captures[]captures[])captures[])captures[]captures[]"]`: cap Layout[_L11mutual_2d_tree5Child[i64]] }; value_213: _L4core3Vec[_L11mutual_2d_tree5Child[i64]], value_214: usize, value_215: i64) -> i64 {
+  let evidence_216: cap Compare[usize] = evidence_212.`Compare["name:usize[]captures[]"]`;
+  let evidence_217: cap IntAdd[usize, usize, usize] = evidence_212.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_218: cap Trap = evidence_212.`Trap`;
+  let evidence_219: cap IntAdd[i64, i64, i64] = evidence_212.`IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let evidence_220: cap Layout[_L11mutual_2d_tree5Child[i64]] = evidence_212.`Layout["mu.union(tuple(tag:\"mutual-tree#Child.leaf\"captures[],name:i64[]captures[])captures[],tuple(tag:\"mutual-tree#Child.node\"captures[],mu.tuple(tag:\"mutual-tree#Tree.Tree\"captures[],tuple(tag:\"core#Vec.Vec\"captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\"core#Holds.Holds\"captures[])captures[])captures[]captures[])captures[])captures[]captures[]"]`;
+  let parameter_222: _L4core3Vec[_L11mutual_2d_tree5Child[i64]];
+  let parameter_223: usize;
+  let parameter_224: i64;
+  parameter_222 = value_213;
+  parameter_223 = value_214;
+  parameter_224 = value_215;
+  loop loop_221 {
+    let value_225: _L4core4Bool;
+    let value_226: _L4core4Bool;
+    let result_229: _L4core4Bool;
+    let required_230: cell (cap Compare[usize]);
+    let installed_231: (cap _L4core10PartialOrd[usize]);
+    catch boundary_227: _L4core4Bool owing parameter_222, parameter_223, parameter_224, required_230, installed_231 {
+      required_230 = new[cell (cap Compare[usize])] (_) local;
+      let clause_238: fn { `Compare["name:usize[]captures[]"]`: cap Compare[usize] } (usize, usize) -> _L4core6Option[_L4core8Ordering] = %function_237;
+      dup required_230;
+      installed_231 = ({ `partial_cmp`: %clause_242{clause_238, required_230} local } local);
+      let instance_232: cap _L4core10PartialOrd[usize] = installed_231.0;
+      fill &required_230.0 with evidence_216;
+      let value_243: usize;
+      dup parameter_222;
+      value_243 = call _L4core8_T14_len[_L11mutual_2d_tree5Child[i64]](parameter_222);
+      dup parameter_223;
+      result_229 = call! _L4core2lt[usize]{{ `_L4core10PartialOrd["name:_V0[]captures[]"]`: instance_232 }}(parameter_223, value_243);
+    } on caught_228 => {
+      result_229 = caught_228;
+    }
+    drop required_230;
+    drop installed_231;
+    value_226 = result_229;
+    value_225 = value_226;
+    switch value_225 {
+      case `core#Bool.false` => {
+        drop parameter_223;
+        let discard_244: () = ();
+        drop parameter_222;
+        let discard_245: () = ();
+        return parameter_224;
+      }
+      case `core#Bool.true` => {
+        let value_246: usize;
+        dup parameter_223;
+        value_246 = call! _L4core9_I166_add{{ `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_217, `Trap`: evidence_218 }}(parameter_223, 1usize) owing parameter_222, parameter_223, parameter_224;
+        let value_247: i64;
+        let value_248: i64;
+        let value_249: _L11mutual_2d_tree5Child[i64];
+        dup parameter_222;
+        value_249 = call! _L4core11_I204_index[_L11mutual_2d_tree5Child[i64]]{{ `Trap`: evidence_218, `Compare["name:usize[]captures[]"]`: evidence_216, `Layout["name:_V0[]captures[]"]`: evidence_220, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_217 }}(parameter_222, parameter_223) owing parameter_222, parameter_224, value_246;
+        let value_250: ((`mutual-tree#Child.leaf`, i64) | (`mutual-tree#Child.node`, mu l1. (`mutual-tree#Tree.Tree`, _L4core3Vec[_L11mutual_2d_tree5Child[i64]]))) = unroll value_249;
+        switch value_250 {
+          case (`mutual-tree#Child.leaf`, value_251: i64) => {
+            value_248 = value_251;
+          }
+          case (`mutual-tree#Child.node`, value_252: mu l1. (`mutual-tree#Tree.Tree`, _L4core3Vec[_L11mutual_2d_tree5Child[i64]])) => {
+            let value_253: _L4core3Vec[_L11mutual_2d_tree5Child[i64]];
+            let value_254: (`mutual-tree#Tree.Tree`, _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) = unroll value_252;
+            switch value_254 {
+              case (`mutual-tree#Tree.Tree`, value_255: _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) => {
+                value_253 = value_255;
+              }
+            }
+            value_248 = call! _L11mutual_2d_tree5total{{ `Compare["name:usize[]captures[]"]`: evidence_216, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_217, `Trap`: evidence_218, `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_219, `Layout["mu.union(tuple(tag:\"mutual-tree#Child.leaf\"captures[],name:i64[]captures[])captures[],tuple(tag:\"mutual-tree#Child.node\"captures[],mu.tuple(tag:\"mutual-tree#Tree.Tree\"captures[],tuple(tag:\"core#Vec.Vec\"captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\"core#Holds.Holds\"captures[])captures[])captures[]captures[])captures[])captures[]captures[]"]`: evidence_220 }}(value_253, 0usize, 0i64) owing parameter_222, parameter_224, value_246;
+          }
+        }
+        value_247 = call! _L4core9_I186_add{{ `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_219, `Trap`: evidence_218 }}(parameter_224, value_248) owing parameter_222, value_246;
+        parameter_223 = value_246;
+        parameter_224 = value_247;
+        continue loop_221;
+      }
+    }
+  }
+}
+
+fn %function_303(evidence_299: { `Compare["name:i64[]captures[]"]`: cap Compare[i64] }; value_300: i64, value_301: i64) -> _L4core4Bool {
+  let evidence_302: cap Compare[i64] = evidence_299.`Compare["name:i64[]captures[]"]`;
+  tail call! _L4core7_I18_eq{{ `Compare["name:i64[]captures[]"]`: evidence_302 }}(value_300, value_301);
+}
+
+fn %clause_308{clause_304: fn { `Compare["name:i64[]captures[]"]`: cap Compare[i64] } (i64, i64) -> _L4core4Bool, required_296: cell (cap Compare[i64])}(evidence_305: {}; operand_306: i64, operand_307: i64) -> _L4core4Bool {
+  return call ref clause_304{{ `Compare["name:i64[]captures[]"]`: (*required_296).0 }}(operand_306, operand_307);
+}
+
+fn _L11mutual_2d_tree4main(evidence_256: { `Trap`: cap Trap, `Layout["mu.union(tuple(tag:\"mutual-tree#Child.leaf\"captures[],name:i64[]captures[])captures[],tuple(tag:\"mutual-tree#Child.node\"captures[],mu.tuple(tag:\"mutual-tree#Tree.Tree\"captures[],tuple(tag:\"core#Vec.Vec\"captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\"core#Holds.Holds\"captures[])captures[])captures[]captures[])captures[])captures[]captures[]"]`: cap Layout[_L11mutual_2d_tree5Child[i64]], `Alloc`: cap Alloc, `Owner`: cap Owner, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntAdd[usize, usize, usize], `Compare["name:usize[]captures[]"]`: cap Compare[usize], `IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: cap IntSub[usize, usize, usize], `Compare["name:i64[]captures[]"]`: cap Compare[i64], `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: cap IntAdd[i64, i64, i64] }) -> i32 {
+  let evidence_257: cap Trap = evidence_256.`Trap`;
+  let evidence_258: cap Layout[_L11mutual_2d_tree5Child[i64]] = evidence_256.`Layout["mu.union(tuple(tag:\"mutual-tree#Child.leaf\"captures[],name:i64[]captures[])captures[],tuple(tag:\"mutual-tree#Child.node\"captures[],mu.tuple(tag:\"mutual-tree#Tree.Tree\"captures[],tuple(tag:\"core#Vec.Vec\"captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\"core#Holds.Holds\"captures[])captures[])captures[]captures[])captures[])captures[]captures[]"]`;
+  let evidence_259: cap Alloc = evidence_256.`Alloc`;
+  let evidence_260: cap Owner = evidence_256.`Owner`;
+  let evidence_261: cap IntAdd[usize, usize, usize] = evidence_256.`IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_262: cap Compare[usize] = evidence_256.`Compare["name:usize[]captures[]"]`;
+  let evidence_263: cap IntSub[usize, usize, usize] = evidence_256.`IntSub["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`;
+  let evidence_264: cap Compare[i64] = evidence_256.`Compare["name:i64[]captures[]"]`;
+  let evidence_265: cap IntAdd[i64, i64, i64] = evidence_256.`IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`;
+  let value_266: _L4core3Vec[_L11mutual_2d_tree5Child[i64]];
+  let value_267: _L4core3Vec[_L11mutual_2d_tree5Child[i64]] = call! _L4core19_I203_with_capacity[_L11mutual_2d_tree5Child[i64]]{{ `Trap`: evidence_257, `Layout["name:_V0[]captures[]"]`: evidence_258, `Alloc`: evidence_259, `Owner`: evidence_260 }}(2usize);
+  value_266 = value_267;
+  let value_268: ((), _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) = call! _L4core10_I203_push[_L11mutual_2d_tree5Child[i64]]{{ `Trap`: evidence_257, `Layout["name:_V0[]captures[]"]`: evidence_258, `Alloc`: evidence_259, `Owner`: evidence_260, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_261 }}(value_266, new[_L11mutual_2d_tree5Child[i64]] (`mutual-tree#Child.leaf`, 2i64) in evidence_259);
+  switch value_268 {
+    case (value_269: (), value_270: _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) => {
+      drop value_269;
+      let discard_271: () = ();
+      let value_272: ((), _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) = call! _L4core10_I203_push[_L11mutual_2d_tree5Child[i64]]{{ `Trap`: evidence_257, `Layout["name:_V0[]captures[]"]`: evidence_258, `Alloc`: evidence_259, `Owner`: evidence_260, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_261 }}(value_270, new[_L11mutual_2d_tree5Child[i64]] (`mutual-tree#Child.leaf`, 3i64) in evidence_259);
+      switch value_272 {
+        case (value_273: (), value_274: _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) => {
+          drop value_273;
+          let discard_275: () = ();
+          let value_276: _L11mutual_2d_tree4Tree[i64] = new[_L11mutual_2d_tree4Tree[i64]] (`mutual-tree#Tree.Tree`, value_274) in evidence_259;
+          let value_277: _L4core3Vec[_L11mutual_2d_tree5Child[i64]];
+          let value_278: _L4core3Vec[_L11mutual_2d_tree5Child[i64]] = call! _L4core19_I203_with_capacity[_L11mutual_2d_tree5Child[i64]]{{ `Trap`: evidence_257, `Layout["name:_V0[]captures[]"]`: evidence_258, `Alloc`: evidence_259, `Owner`: evidence_260 }}(3usize) owing value_276;
+          value_277 = value_278;
+          let value_279: ((), _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) = call! _L4core10_I203_push[_L11mutual_2d_tree5Child[i64]]{{ `Trap`: evidence_257, `Layout["name:_V0[]captures[]"]`: evidence_258, `Alloc`: evidence_259, `Owner`: evidence_260, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_261 }}(value_277, new[_L11mutual_2d_tree5Child[i64]] (`mutual-tree#Child.leaf`, 1i64) in evidence_259) owing value_276;
+          switch value_279 {
+            case (value_280: (), value_281: _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) => {
+              drop value_280;
+              let discard_282: () = ();
+              let value_283: ((), _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) = call! _L4core10_I203_push[_L11mutual_2d_tree5Child[i64]]{{ `Trap`: evidence_257, `Layout["name:_V0[]captures[]"]`: evidence_258, `Alloc`: evidence_259, `Owner`: evidence_260, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_261 }}(value_281, new[_L11mutual_2d_tree5Child[i64]] (`mutual-tree#Child.node`, value_276) in evidence_259);
+              switch value_283 {
+                case (value_284: (), value_285: _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) => {
+                  drop value_284;
+                  let discard_286: () = ();
+                  let value_287: ((), _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) = call! _L4core10_I203_push[_L11mutual_2d_tree5Child[i64]]{{ `Trap`: evidence_257, `Layout["name:_V0[]captures[]"]`: evidence_258, `Alloc`: evidence_259, `Owner`: evidence_260, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_261 }}(value_285, new[_L11mutual_2d_tree5Child[i64]] (`mutual-tree#Child.leaf`, 4i64) in evidence_259);
+                  switch value_287 {
+                    case (value_288: (), value_289: _L4core3Vec[_L11mutual_2d_tree5Child[i64]]) => {
+                      drop value_288;
+                      let discard_290: () = ();
+                      let value_291: _L4core4Bool;
+                      let value_292: _L4core4Bool;
+                      let result_295: _L4core4Bool;
+                      let required_296: cell (cap Compare[i64]);
+                      let installed_297: (cap _L4core9PartialEq[i64]);
+                      catch boundary_293: _L4core4Bool owing required_296, installed_297 {
+                        required_296 = new[cell (cap Compare[i64])] (_) local;
+                        let clause_304: fn { `Compare["name:i64[]captures[]"]`: cap Compare[i64] } (i64, i64) -> _L4core4Bool = %function_303;
+                        dup required_296;
+                        installed_297 = ({ `eq`: %clause_308{clause_304, required_296} local } local);
+                        let instance_298: cap _L4core9PartialEq[i64] = installed_297.0;
+                        fill &required_296.0 with evidence_264;
+                        let value_309: i64 = call! _L11mutual_2d_tree5total{{ `Compare["name:usize[]captures[]"]`: evidence_262, `IntAdd["name:usize[]captures[]","name:usize[]captures[]","name:usize[]captures[]"]`: evidence_261, `Trap`: evidence_257, `IntAdd["name:i64[]captures[]","name:i64[]captures[]","name:i64[]captures[]"]`: evidence_265, `Layout["mu.union(tuple(tag:\"mutual-tree#Child.leaf\"captures[],name:i64[]captures[])captures[],tuple(tag:\"mutual-tree#Child.node\"captures[],mu.tuple(tag:\"mutual-tree#Tree.Tree\"captures[],tuple(tag:\"core#Vec.Vec\"captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\"core#Holds.Holds\"captures[])captures[])captures[]captures[])captures[])captures[]captures[]"]`: evidence_258 }}(value_289, 0usize, 0i64);
+                        result_295 = call! _L4core2eq[i64]{{ `_L4core9PartialEq["name:_V0[]captures[]"]`: instance_298 }}(value_309, 10i64);
+                      } on caught_294 => {
+                        result_295 = caught_294;
+                      }
+                      drop required_296;
+                      drop installed_297;
+                      value_292 = result_295;
+                      value_291 = value_292;
+                      switch value_291 {
+                        case `core#Bool.true` => {
+                          return 0i32;
+                        }
+                        case `core#Bool.false` => {
+                          return 1i32;
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

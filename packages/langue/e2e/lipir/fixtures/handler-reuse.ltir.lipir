@@ -1,0 +1,51 @@
+type OptS = ((`none`) | (`some`, String))
+
+cap Fail { `fail`: fn! {} (String) -> String }
+
+fn %function_7{parameter_1: boundary OptS}(evidence_4: {}; value_5: String) -> String {
+  drop value_5;
+  let discard_6: () = ();
+  abort parameter_1 (`none`);
+}
+
+fn! %clause_11{clause_8: fn {} (String) -> String}(evidence_9: {}; operand_10: String) -> String {
+  return call! ref clause_8(operand_10);
+}
+
+fn %handler_12(evidence_3: {}; parameter_1: boundary OptS, parameter_2: cell ()) -> (cap Fail) {
+  drop parameter_2;
+  let clause_8: fn {} (String) -> String = %function_7{parameter_1};
+  return ({ `fail`: %clause_11{clause_8} });
+}
+
+fn noneOnFail(evidence_0: {}) -> fn {} (boundary OptS, cell ()) -> (cap Fail) {
+  return %handler_12;
+}
+
+fn main(evidence_13: {}) -> String {
+  let value_14: OptS;
+  let result_17: OptS;
+  let required_18: cell ();
+  let installed_19: (cap Fail);
+  catch boundary_15: OptS owing required_18, installed_19 {
+    required_18 = new[cell ()] () local;
+    dup required_18;
+    installed_19 = call ref call noneOnFail()(boundary_15, required_18);
+    let instance_20: cap Fail = installed_19.0;
+    let value_21: String = call! ref instance_20.`fail`(`empty list`);
+    result_17 = (`some`, value_21);
+  } on caught_16 => {
+    result_17 = caught_16;
+  }
+  drop required_18;
+  drop installed_19;
+  value_14 = result_17;
+  switch value_14 {
+    case (`none`) => {
+      return `none`;
+    }
+    case (`some`, value_22: String) => {
+      return value_22;
+    }
+  }
+}

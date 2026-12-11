@@ -1,0 +1,31 @@
+cap Trap { `trap`: fn {} () -> ! }
+
+cap IntAdd[_V0, _V1, _V2] { `trapping_add`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+cap IntSub[_V0, _V1, _V2] { `trapping_sub`: fn { `Trap`: cap Trap } (_V0, _V1) -> _V2 }
+
+fn _L4core9_I181_add(evidence_0: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap }; value_1: i32, value_2: i32) -> i32 {
+  let evidence_3: cap IntAdd[i32, i32, i32] = evidence_0.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_4: cap Trap = evidence_0.`Trap`;
+  tail call! ref evidence_3.`trapping_add`{{ `Trap`: evidence_4 }}(value_1, value_2);
+}
+
+fn _L4core9_I182_sub(evidence_5: { `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32], `Trap`: cap Trap }; value_6: i32, value_7: i32) -> i32 {
+  let evidence_8: cap IntSub[i32, i32, i32] = evidence_5.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_9: cap Trap = evidence_5.`Trap`;
+  tail call! ref evidence_8.`trapping_sub`{{ `Trap`: evidence_9 }}(value_6, value_7);
+}
+
+fn _L11integer_2d_sub8drop_ten(evidence_10: { `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32], `Trap`: cap Trap }; value_11: i32) -> i32 {
+  let evidence_12: cap IntSub[i32, i32, i32] = evidence_10.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_13: cap Trap = evidence_10.`Trap`;
+  tail call! _L4core9_I182_sub{{ `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_12, `Trap`: evidence_13 }}(value_11, 10i32);
+}
+
+fn _L11integer_2d_sub4main(evidence_14: { `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntAdd[i32, i32, i32], `Trap`: cap Trap, `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: cap IntSub[i32, i32, i32] }) -> i32 {
+  let evidence_15: cap IntAdd[i32, i32, i32] = evidence_14.`IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let evidence_16: cap Trap = evidence_14.`Trap`;
+  let evidence_17: cap IntSub[i32, i32, i32] = evidence_14.`IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`;
+  let value_18: i32 = call! _L11integer_2d_sub8drop_ten{{ `IntSub["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_17, `Trap`: evidence_16 }}(50i32);
+  tail call! _L4core9_I181_add{{ `IntAdd["name:i32[]captures[]","name:i32[]captures[]","name:i32[]captures[]"]`: evidence_15, `Trap`: evidence_16 }}(value_18, 2i32);
+}
