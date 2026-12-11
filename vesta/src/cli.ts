@@ -12,7 +12,11 @@ import { Store } from "#vesta/store.ts";
 import { homedir } from "node:os";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
 import { coreModules, libraryDirectory } from "../../bootstrap/src/core-files.ts";
-import { io } from "../../bootstrap/runtime/io.ts";
+import { flushFiles, io } from "../../bootstrap/runtime/io.ts";
+import { reporterCapability } from "../../bootstrap/src/interface.ts";
+import { reporterRuntime } from "../../bootstrap/runtime/reporter.ts";
+import type { Ending } from "../../bootstrap/src/target/main-result.ts";
+import { testMain } from "../../bootstrap/src/test-main.ts";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
@@ -20,6 +24,7 @@ import { spawn } from "node:child_process";
 const usage = `usage:
   vesta build [<file>...] [--target js|c|c:<triple>]... [--release] [--check] [--no-sandbox]
   vesta run [<file>] [--target ...] [--release] [--no-sandbox] [--locked]
+  vesta test [--target ...] [--release] [--no-sandbox] [--locked]   run the #[test] fns of each module of the package
   vesta update [<name>...]   resolve every dependency, or the named ones, again and rewrite vesta.lock
   Without files, vesta builds the package whose vesta.toml is in the current directory.
   vesta why       explain the actions the last build ran
@@ -44,6 +49,10 @@ const defaultMaxMegabytes = 4096;
 const defaultMaxDays = 30;
 const millisecondsPerDay = 86_400_000;
 const bytesPerMegabyte = 1_048_576;
+// A trap ends a program with 101 (ltir.typ, runtime).
+const trapCode = 101;
+// POSIX keeps the low 8 bits of an exit code.
+const exitCodeBits = 8;
 
 const parse = (argv: readonly string[]): Options => {
   const [command = "", ...rest] = argv;
@@ -96,7 +105,34 @@ const inScope = (scope: Scope, name: string): string => {
   const [first = "", ...rest] = name.split(".");
   return [scope[first] ?? first, ...rest].join(".");
 };
-interface Job { readonly output: string; readonly module: string; readonly files: Files; readonly scope?: Scope; readonly imports: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[]; readonly program: boolean; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }
+interface Job { readonly output: string; readonly module: string; readonly files: Files; readonly scope?: Scope; readonly imports: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[]; readonly program: boolean; readonly ending?: Ending; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }
+
+// Under vesta test, each module of the package that declares #[test] fns becomes a program: its files and the main lumo test
+// makes for it, which vesta writes under .vesta/test.
+const testJobs = async (jobs: readonly Job[], own: ReadonlySet<string>): Promise<readonly Job[]> => {
+  const made = await Promise.all(jobs.filter((job) => own.has(job.module)).map(async (job): Promise<readonly Job[]> => {
+    const texts = await Promise.all(job.files.map(async ([, file]) => readFile(file, "utf8")));
+    const source = texts.map((text) => text.endsWith("\n") ? text : `${text}\n`).join("");
+    const main = ((): string | undefined | Error => {
+      try {
+        return testMain(source);
+      } catch (error) {
+        return error instanceof Error ? error : new Error(String(error));
+      }
+    })();
+    // A module that does not parse builds as it is, so elaboration reports the error at its file and line.
+    if (main instanceof Error) {
+      if (/^\d+:\d+: /u.test(main.message)) {return [job];}
+      throw new Error(`module ${job.module}: ${main.message}`, { cause: main });
+    }
+    if (main === undefined) {return [];}
+    const file = path.join(workspace, "test", `${job.module}.lumo`);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, main);
+    return [{ ...job, output: `test-${job.module}`, files: [...job.files, [`.vesta/test/${job.module}.lumo`, file]], program: true, ending: "test" }];
+  }));
+  return made.flat();
+};
 const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; readonly targets: readonly Target[] }> => {
   if (options.files.length > 0) {
     const jobs = options.files.map((file): Job => {
@@ -137,16 +173,17 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
   for (const module of modules.filter((candidate) => candidate.owner !== found)) {
     if (modules.some((candidate) => candidate.owner === found && candidate.name === module.name)) {throw new Error(`module ${module.name} of dependency ${module.owner.manifest.name} clashes with a module of ${program}`);}
   }
-  const jobs = modules.map((module): Job => ({
+  const all = modules.map((module): Job => ({
     output: program, module: module.name, files: files(module), scope: module.scope, program: module.name === program, externs, externKey: (name) => externKey(name, described),
     imports: closureOf(modules, module.name).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported), scope: imported.scope })),
   }));
+  const jobs = options.command === "test" ? await testJobs(all, new Set(modules.filter((module) => module.owner === found).map((module) => module.name))) : all;
   return { jobs, targets: options.targets ?? found.manifest.targets.map((target) => parseTarget(target)) };
 };
 
 const build = async (options: Options): Promise<{ readonly store: Store; readonly built: readonly (readonly [string, Target, Built])[] }> => {
   const { jobs, targets: planned } = await plan(options);
-  const targets = options.command === "run" ? planned.slice(0, 1) : planned;
+  const targets = options.command === "build" ? planned : planned.slice(0, 1);
   const store = await Store.open(storeRoot);
   const sandboxed = options.sandbox && targets.some((target) => target.backend === "c");
   if (sandboxed && !await sandboxAvailable()) {throw new Error("vesta cannot isolate C actions here (it needs Linux user namespaces through unshare); pass --no-sandbox to build without isolation");}
@@ -162,7 +199,7 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   } };
   try {
     const built = await Promise.all(jobs.flatMap((job) => targets.map(async (target): Promise<readonly [string, Target, Built]> => {
-      const result = await buildModule(context, { name: job.module, files: job.files, imports: job.imports, ...job.scope === undefined ? {} : { scope: job.scope }, ...job.externs === undefined ? {} : { externs: job.externs }, ...job.externKey === undefined ? {} : { externKey: job.externKey } }, { target, profile: options.profile, program: job.program });
+      const result = await buildModule(context, { name: job.module, files: job.files, imports: job.imports, ...job.scope === undefined ? {} : { scope: job.scope }, ...job.externs === undefined ? {} : { externs: job.externs }, ...job.externKey === undefined ? {} : { externKey: job.externKey } }, { target, profile: options.profile, program: job.program, ...job.ending === undefined ? {} : { ending: job.ending } });
       if (result.artifact !== undefined) {await store.materialize(result.artifact, artifactPath(job.output, target), result.executable);}
       return [job.output, target, result];
     })));
@@ -174,13 +211,30 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   }
 };
 
-const execute = async (name: string, target: Target): Promise<number> => {
+// Runs a JS program in this process, as a C binary would run: main's result, or under vesta test the report's counts, gives
+// The exit code, and a trap gives 101 and ends the test that ran as crashed.
+const executeJs = (main: (capabilities: typeof io) => unknown, ending: Ending | undefined): number => {
+  const reporter = reporterRuntime(flushFiles);
+  try {
+    const result = main(() => ({ ...io(), [reporterCapability]: reporter }));
+    flushFiles();
+    if (ending === "test") {return reporter.summary();}
+    return typeof result === "number" || typeof result === "bigint" ? Number(BigInt.asUintN(exitCodeBits, BigInt(result))) : 0;
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.startsWith("lumo: ")) {throw error;}
+    flushFiles();
+    reporter.crashed();
+    process.stderr.write(`${error.message}\n`);
+    return trapCode;
+  }
+};
+
+const execute = async (name: string, target: Target, ending?: Ending): Promise<number> => {
   const artifact = artifactPath(name, target);
   if (target.backend === "js") {
     const module = await importEmitted(`${pathToFileURL(artifact).href}?v=${Date.now()}`);
     if (module === undefined) {throw new Error(`${name} does not declare fn main`);}
-    module.main(io);
-    return 0;
+    return executeJs(module.main, ending);
   }
   const child = spawn(artifact, [], { stdio: "inherit" });
   const { promise, resolve } = Promise.withResolvers<number>();
@@ -210,6 +264,18 @@ const main = async (): Promise<number> => {
       if (program === undefined) {throw new Error("nothing to run: the package has no root module");}
       const [name, target] = program;
       return execute(name, target);
+    }
+    case "test": {
+      if (options.files.length > 0) {throw new Error(usage);}
+      const { store, built } = await build(options);
+      store.close();
+      if (built.length === 0) {throw new Error("no module of the package declares a #[test] fn");}
+      // One module's tests at a time, so each report stays whole; the worst exit code is vesta's.
+      return built.reduce(async (previous, [name, target]) => {
+        const code = await previous;
+        process.stdout.write(`${name.slice("test-".length)}\n`);
+        return Math.max(code, await execute(name, target, "test"));
+      }, Promise.resolve(0));
     }
     case "update": {
       const found = await readPackage(process.cwd());

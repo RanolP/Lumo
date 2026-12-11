@@ -203,10 +203,51 @@ await test("two stores at different paths build the same C binary, and it runs",
     }));
     assert.ok(built[0]?.equals(built[1] ?? Buffer.alloc(0)));
     assert.ok(!built[0]?.includes(sessions[0]?.directory ?? "unreachable"));
-    if (process.arch === "x64") {await executeFile(path.join(sessions[0]?.directory ?? "", ".vesta", "out", "x86_64-linux-musl", "add"));}
+    // Main's result, add1(41), is the exit code.
+    if (process.arch === "x64") {await assert.rejects(executeFile(path.join(sessions[0]?.directory ?? "", ".vesta", "out", "x86_64-linux-musl", "add")), { code: 42 });}
   } finally {
     await Promise.all(sessions.map(async ({ done }) => {
       await done();
     }));
+  }
+});
+
+await test("vesta test runs the #[test] fns of each module that declares them, and fails when one fails", async () => {
+  const { directory, done } = await session();
+  try {
+    await executeFile("mkdir", ["-p", path.join(directory, "src", "#util"), path.join(directory, "src", "#other")]);
+    await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n');
+    await writeFile(path.join(directory, "src", "main.lumo"), "fn main() = ()\n");
+    await writeFile(path.join(directory, "src", "#other", "other.lumo"), "fn three(): i32 = 3\n");
+    await writeFile(path.join(directory, "src", "#util", "math.lumo"), [
+      "import std.test",
+      "fn twice(x: i32): i32 = x + x",
+      "#[test] fn doubles{test.Test}() = test.assert_eq(twice(21), 42)",
+      "#[test] fn wrong{test.Test}() = test.assert_eq(twice(2), 5)",
+      "",
+    ].join("\n"));
+    const run = executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    await assert.rejects(run, (error: unknown) => {
+      assert.ok(error instanceof Error && "stdout" in error && "code" in error);
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, "demo.util\ntest doubles\n  ok\ntest wrong\n  failed: values differ\n    expected: 5\n    actual: 4\n  FAILED\n1 passed, 1 failed, 0 skipped\n");
+      return true;
+    });
+    await writeFile(path.join(directory, "src", "#util", "math.lumo"), "import std.test\nfn twice(x: i32): i32 = x + x\n#[test] fn doubles{test.Test}() = test.assert_eq(twice(21), 42)\n");
+    const { stdout } = await executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    assert.equal(stdout, "demo.util\ntest doubles\n  ok\n1 passed, 0 failed, 0 skipped\n");
+  } finally {
+    await done();
+  }
+});
+
+await test("vesta run on JS writes what main printed and exits with main's result", async () => {
+  const { directory, done } = await session();
+  try {
+    await writeFile(path.join(directory, "say.lumo"), "import std.fs\nimport std.io\nfn main{fs.Fs}(): i32 = { io.println(\"hi\"); 3 }\n");
+    const run = executeFile(process.execPath, [cli, "run", "say.lumo", "--target", "js"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    await assert.rejects(run, { code: 3, stdout: "hi\n" });
+  } finally {
+    await done();
   }
 });

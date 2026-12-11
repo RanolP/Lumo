@@ -5,6 +5,7 @@ Vesta builds Lumo programs through a content-addressed store. Each step (elabora
 ```sh
 node vesta/src/cli.ts build hello.lumo --target c --target c:aarch64-linux-musl --target js
 node vesta/src/cli.ts run hello.lumo
+node vesta/src/cli.ts test       # run the #[test] fns of the package's modules
 node vesta/src/cli.ts why        # what the last build ran, and which input changed for each
 node vesta/src/cli.ts build hello.lumo --check   # rebuild everything and fail on any output that differs
 node vesta/src/cli.ts gc --max-mb 4096 --max-days 30
@@ -22,6 +23,8 @@ targets = ["c", "js"]   # used when no --target is given
 Every `.lumo` file under `src/` outside a `#`-folder belongs to module `demo`, and each `#name` folder is module `demo.name`. A module's files are read as their concatenation in path order. Errors name the original file and line. The root module `demo` is the program, built to `.vesta/out/<target>/demo`. `import demo.util` gives a module the members of `demo.util` as `util.twice(x)`, `util.Color` and `util.Color.red`. A module rebuilds when any file of a module it reaches changes.
 
 Every program links `core`, the library in `lib/core` that ships with the toolchain, so no package may be named `core`. Its types (`Bool`, `Ordering`) are in scope everywhere without an import, and `import core` reaches its functions, as in `core.not(b)`. The program keeps only the core declarations it reaches, and an edit to core reruns elaboration like an edit to any module.
+
+`vesta test` builds each module of the package that declares `#[test]` fns as a program of its own, with the main `lumo test` makes (lumo.typ, std.test), and runs it on the first target. It prints the module's name above its report and exits 1 when a test failed, or 101 when one trapped. Such a module cannot declare `main`, so the tests of a program live in its submodules.
 
 Dependencies follow Cargo's form, and their resolution follows Yarn Berry's split between what a manifest asks for and what it resolved to:
 

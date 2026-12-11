@@ -12,6 +12,7 @@ import { print } from "../../bootstrap/src/print.ts";
 import { runZig } from "#vesta/toolchain.ts";
 import { ModuleError, linkLumo } from "../../bootstrap/src/link.ts";
 import { toLtir } from "../../bootstrap/src/compile.ts";
+import type { Ending } from "../../bootstrap/src/target/main-result.ts";
 
 type Dialect = "ltir" | "lmir" | "lumo";
 type Profile = "dev" | "release";
@@ -130,13 +131,13 @@ const externFiles = async (context: Context, required: readonly string[], declar
   return new Map(linked);
 };
 
-const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile, externs }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files }): Promise<string> => {
+const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile, externs, ending }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files; readonly ending: Ending | undefined }): Promise<string> => {
   const { pointerWidth, triple } = target;
   const emitted = await context.engine.run({
-    kind: "c.emit", label: `c ${moduleName} ${triple}`, tool: context.compiler, args: { pointerWidth }, inputs: { ltir },
+    kind: "c.emit", label: `c ${moduleName} ${triple}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending } }, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
-      return { c: emitC(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth }) };
+      return { c: emitC(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth, ending }) };
     },
   });
   const compile = ["cc", "-target", triple, ...optimization[profile], "-c"];
@@ -166,12 +167,12 @@ const bundleJs = (program: string, externs: readonly (readonly [string, string])
   "",
 ].join("\n");
 
-const buildJs = async (context: Context, ltir: string, moduleName: string, { pointerWidth, externs }: { readonly pointerWidth: 32 | 64; readonly externs: ReadonlyMap<string, Files> }): Promise<string> => {
+const buildJs = async (context: Context, ltir: string, moduleName: string, { pointerWidth, externs, ending }: { readonly pointerWidth: 32 | 64; readonly externs: ReadonlyMap<string, Files>; readonly ending: Ending | undefined }): Promise<string> => {
   const outputs = await context.engine.run({
-    kind: "js.emit", label: `js ${moduleName}`, tool: context.compiler, args: { pointerWidth }, inputs: { ltir },
+    kind: "js.emit", label: `js ${moduleName}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending } }, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
-      return { module: emit(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth }) };
+      return { module: emit(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth, ending }) };
     },
   });
   const module = outputs.module ?? "";
@@ -200,10 +201,11 @@ const storeFile = async (store: Store, file: string): Promise<string> => {
  * Builds one module for one target through the store: LTIR always, and the target's artifact when the module is a program.
  * @param {Context} context The engine, store and tools.
  * @param {{ name: string, files: readonly (readonly [string, string])[] }} module The module name and its files as display name and path.
- * @param {{ target: Target, profile: Profile, program: boolean }} options The target, the build profile, and whether to emit an artifact.
+ * @param {{ target: Target, profile: Profile, program: boolean, ending: Ending }} options The target, the build profile, whether to
+ * emit an artifact, and whether main's result or a test report ends the run.
  * @returns {Promise<Built>} The LTIR hash, and the artifact hash when one was built.
  */
-const buildModule = async (context: Context, module: { readonly name: string; readonly files: Files; readonly scope?: Scope; readonly imports?: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[]; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }, { target, profile, program }: { readonly target: Target; readonly profile: Profile; readonly program: boolean }): Promise<Built> => {
+const buildModule = async (context: Context, module: { readonly name: string; readonly files: Files; readonly scope?: Scope; readonly imports?: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[]; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }, { target, profile, program, ending }: { readonly target: Target; readonly profile: Profile; readonly program: boolean; readonly ending?: Ending }): Promise<Built> => {
   const [first = ["", ""]] = module.files;
   const store = async (files: Files): Promise<Files> => Promise.all(files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
   const imports = await Promise.all((module.imports ?? []).map(async (imported) => ({ name: imported.name, files: await store(imported.files), scope: imported.scope })));
@@ -211,8 +213,8 @@ const buildModule = async (context: Context, module: { readonly name: string; re
   if (!program) {return { ltir, artifact: undefined, executable: false };}
   const names: unknown = JSON.parse(await context.store.text(required));
   const externs = await externFiles(context, Array.isArray(names) ? names.map(String) : [], module, target.backend);
-  if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, module.name, { pointerWidth: target.pointerWidth, externs }), executable: false };}
-  return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile, externs: [...externs.values()].flat() }), executable: true };
+  if (target.backend === "js") {return { ltir, artifact: await buildJs(context, ltir, module.name, { pointerWidth: target.pointerWidth, externs, ending }), executable: false };}
+  return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile, externs: [...externs.values()].flat(), ending }), executable: true };
 };
 
 export { type Built, type Context, type ExternSource, type Profile, buildModule };

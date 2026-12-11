@@ -16,19 +16,30 @@ const effectText = (type: Type): string => {
 const isTest = (declaration: Declaration): declaration is Extract<Declaration, { readonly kind: "functionDeclaration" }> => declaration.kind === "functionDeclaration" && (declaration.attributes ?? []).some(({ path }) => path.join(".") === "test");
 
 /**
- * The file with the main lumo test makes (lumo.typ, std.test): it runs each #[test] fn in order inside a with that fills
+ * The main lumo test makes for a module (lumo.typ, std.test): it runs each #[test] fn in order inside a with that fills
  * std.test's Test with reporting, and requires TestReporter and what the tests require besides Test.
- * @param {string} source A Lumo file that imports std.test and declares no main.
+ * @param {string} source A module's Lumo source, which imports std.test and declares no main.
+ * @returns {string | undefined} The main's source, or undefined when the module declares no #[test] fn.
+ */
+const testMain = (source: string): string | undefined => {
+  const { declarations } = parse(source);
+  const tests = declarations.filter((declaration) => isTest(declaration));
+  if (tests.length === 0) { return undefined; }
+  if (declarations.some((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "main")) { throw new Error("lumo test makes the module's main; a module with #[test] fns cannot declare one"); }
+  const effects = new Set(tests.flatMap(({ effects: written }) => written.map((effect) => effectText(effect))).filter((effect) => effect !== "test.Test"));
+  const runs = tests.map(({ name }) => `test.begin(${JSON.stringify(name)}); { with test.Test = test.reporting(); ${name}() }; test.end();`);
+  return `fn main{${["test.TestReporter", ...effects].join(", ")}}() = {\n  ${runs.join("\n  ")}\n}\n`;
+};
+
+/**
+ * A Lumo file with the main lumo test makes for it.
+ * @param {string} source A Lumo file that imports std.test, declares #[test] fns and declares no main.
  * @returns {string} The file with its main.
  */
 const withTestMain = (source: string): string => {
-  const { declarations } = parse(source);
-  if (declarations.some((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "main")) { throw new Error("lumo test makes the file's main; the file cannot declare one"); }
-  const tests = declarations.filter((declaration) => isTest(declaration));
-  if (tests.length === 0) { throw new Error("the file declares no #[test] fn"); }
-  const effects = new Set(tests.flatMap(({ effects: written }) => written.map((effect) => effectText(effect))).filter((effect) => effect !== "test.Test"));
-  const runs = tests.map(({ name }) => `test.begin(${JSON.stringify(name)}); { with test.Test = test.reporting(); ${name}() }; test.end();`);
-  return `${source}\nfn main{${["test.TestReporter", ...effects].join(", ")}}() = {\n  ${runs.join("\n  ")}\n}\n`;
+  const main = testMain(source);
+  if (main === undefined) { throw new Error("the file declares no #[test] fn"); }
+  return `${source}\n${main}`;
 };
 
-export { withTestMain };
+export { testMain, withTestMain };
