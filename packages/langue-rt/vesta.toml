@@ -1,0 +1,3 @@
+[package]
+name = "langue_rt"
+targets = ["js", "c"]

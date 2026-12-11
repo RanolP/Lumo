@@ -1,0 +1,31 @@
+import std.test
+
+enum Nk { .root, .pair }
+enum Tk { .a, .b }
+enum Fd { .left }
+
+fn token(kind: Tk, text: String, at: usize): Token[Tk] = Token { kind: kind, text: text.into_bytes(), at: at }
+
+#[test]
+fn print_joins_every_token_in_order_across_nodes{test.Test}() = {
+  let inner = Node { kind: Nk.pair, children: Vec[Child[Nk, Tk, Fd]]#{ Child.token(token(Tk.a, "x", 0), Option.some(Fd.left)), Child.token(token(Tk.b, " ", 1), Option.none) } };
+  let root = Node { kind: Nk.root, children: Vec[Child[Nk, Tk, Fd]]#{ Child.node(inner, Option.none), Child.token(token(Tk.a, "y", 2), Option.none) } };
+  test.assert(print(root) == "x y".into_bytes(), "print joins the tokens")
+}
+
+// A match as `length kind`, or `none`.
+fn shown(m: Option[(usize, Tk)]): String = match m {
+  Option.none => "none",
+  Option.some((n, k)) => n.to_string() + match k { Tk.a => " a", Tk.b => " b" },
+}
+
+#[test]
+fn a_counted_pattern_matches_in_place_and_wins_a_tie{test.Test}() = {
+  let want = repeated("\"".into_bytes(), "#".into_bytes(), 2);
+  test.assert(matches("a\"##b".into_bytes(), 1, want) == Option.some(3), "matches at 1");
+  test.assert(matches("a\"#b".into_bytes(), 1, want) == Option.none, "one # is too few");
+  test.assert_eq(shown(longer(Option.some((3, Tk.a)), Option.some(3), Tk.b)), "3 b");
+  test.assert_eq(shown(longer(Option.some((4, Tk.a)), Option.some(3), Tk.b)), "4 a");
+  test.assert_eq(shown(longer(Option.some((2, Tk.a)), Option.none, Tk.b)), "2 a");
+  test.assert_eq(shown(longer(Option.none, Option.some(1), Tk.b)), "1 b")
+}

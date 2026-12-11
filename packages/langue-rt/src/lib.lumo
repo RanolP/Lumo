@@ -1,0 +1,78 @@
+// The lossless tree that code Langue generates builds (langue.typ, 생성한 코드), generic over the grammar's kinds: K for
+// nodes, T for tokens, F for fields. The generated lexer and parser call the helpers here.
+import core
+
+// A token's kind, its bytes, and the byte offset in the input where it starts.
+struct Token[T] { kind: T, text: Bytes, at: usize }
+
+// A child of a node, with the field it was read at when a label named that place.
+enum Child[K, T, F] { .token(Token[T], Option[F]), .node(Node[K, T, F], Option[F]) }
+
+struct Node[K, T, F] { kind: K, children: Vec[Child[K, T, F]] }
+
+// Where parsing stopped: the byte offset, the names of the tokens that could have come next, and what came instead.
+struct ParseError { at: usize, expected: Vec[String], found: String }
+
+// The node's text: its tokens' bytes in order, trivia included.
+fn print[K, T, F](node: Node[K, T, F]): Bytes = { let out = Bytes.empty(); texts(node.children, 0, mut out); out }
+
+fn texts[K, T, F](children: Vec[Child[K, T, F]], i: usize, mut out: Bytes) = match i < children.len() {
+  Bool.false => (),
+  Bool.true => {
+    match children[i] {
+      Child.token(t, _) => out.append(t.text),
+      Child.node(n, _) => texts(n.children, 0, mut out),
+    };
+    texts(children, i + 1, mut out)
+  },
+}
+
+// Lexing
+
+// bytes written times in a row after out.
+fn repeated(out: Bytes, bytes: Bytes, times: usize): Bytes = match times == 0 {
+  Bool.true => out,
+  Bool.false => { let more = out; more.append(bytes); repeated(more, bytes, times - 1) },
+}
+
+// The length of want when input has it at at, for a counted pattern the lexer matches in place.
+fn matches(input: Bytes, at: usize, want: Bytes): Option[usize] = match same(input, at, want, 0) {
+  Bool.true => Option.some(want.len()),
+  Bool.false => Option.none,
+}
+
+fn same(input: Bytes, at: usize, want: Bytes, i: usize): Bool = match want.get(i) {
+  Option.none => Bool.true,
+  Option.some(b) => match input.get(at + i) {
+    Option.none => Bool.false,
+    Option.some(c) => match b == c { Bool.true => same(input, at, want, i + 1), Bool.false => Bool.false },
+  },
+}
+
+// The longer of a DFA's match and a counted pattern's; the counted pattern wins a tie.
+fn longer[T](best: Option[(usize, T)], len: Option[usize], kind: T): Option[(usize, T)] = match (best, len) {
+  (_, Option.none) => best,
+  (Option.none, Option.some(n)) => Option.some((n, kind)),
+  (Option.some((other, _)), Option.some(n)) => match n < other { Bool.true => best, Bool.false => Option.some((n, kind)) },
+}
+
+// The mode stack after a token pushes frame: a mode's index and its count. Entries past depth are stale and reused.
+fn push(stack: Vec[(usize, usize)], depth: usize, frame: (usize, usize)): (Vec[(usize, usize)], usize) = {
+  let out = stack;
+  match depth < out.len() { Bool.true => out.set(depth, frame), Bool.false => out.push(frame) };
+  (out, depth + 1)
+}
+
+// The mode stack after a token pops; with main alone on it, a pop does nothing.
+fn pop(stack: Vec[(usize, usize)], depth: usize): (Vec[(usize, usize)], usize) = match depth == 1 {
+  Bool.true => (stack, 1),
+  Bool.false => (stack, depth - 1),
+}
+
+// How many times b occurs in text, the count a counting mode is pushed with.
+fn count(text: Bytes, b: u8): usize = occurrences(text, b, 0, 0)
+
+fn occurrences(text: Bytes, b: u8, i: usize, n: usize): usize = match text.get(i) {
+  Option.none => n,
+  Option.some(c) => occurrences(text, b, i + 1, match c == b { Bool.true => n + 1, Bool.false => n }),
+}
