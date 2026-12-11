@@ -16,7 +16,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 / 지역 변수: 지역 변수는 다시 대입할 수 있다. LTIR의 SSA 이름은 투영할 때 변수가 되고, join의 매개변수와 루프를 도는 값은 대입으로 넘긴다.
 
-/ 타입: LIPIR은 타입이 있다. effect와 capability는 없다: evidence는 평범한 레코드 인자다(evidence 항목). 타입 매개변수는 남기고, C 백엔드는 지금처럼 value witness로 내린다. JS 백엔드는 지운다.
+/ 타입: LIPIR은 타입이 있다. effect와 capability는 없다: evidence는 평범한 레코드 인자다(evidence 항목). 타입 매개변수는 남기고, C 백엔드는 지금처럼 value witness로 내린다. JS 백엔드는 TypeScript의 타입 매개변수로 옮기고, JavaScript를 낼 때는 지운다.
 
 / dup/drop: LTIR의 `dup`, `drop`은 문장으로 남는다. 참조 계수를 세지 않는 타겟(JS)에서는 아무 일도 하지 않는다.
 
@@ -116,6 +116,10 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
   - `tailcall`은 callee의 C 원형이 자기 원형과 같고, 바이트로 받는 인자가 없고, 넘기는 것이 이 프레임에 살지 않고, `owing`이 없을 때 `musttail`이다. 아니면 일반 호출 뒤 반환한다. 미정: 원형이 다른 함수끼리, 특히 함수 값끼리 서로 꼬리 호출할 때 스택을 쌓지 않는 방법. 지금은 JS 백엔드만 그 경우를 보장한다.
 
 / JS: 레코드는 배열, variant는 tag를 앞에 둔 배열, 루프는 라벨 루프, abort는 `throw`다. `dup`, `drop`, 재사용 token은 버린다.
+
+/ JS 출력: JS 백엔드는 세 가지를 낸다. 대상 `ts`는 타입을 단 TypeScript다. `js`는 같은 코드에서 타입만 뺀 JavaScript다. `js:dts`는 그 JavaScript와, 내보낸 함수의 선언을 담은 `.d.ts`다. 세 출력은 한 emitter에서 나온다: 타입 주석을 쓸지만 다르고, 코드는 바이트 하나 다르지 않다. TypeScript 출력은 타입만 지우면 실행되는 문법만 쓴다(`enum`, `namespace`, 매개변수 속성 없음). 그래서 Node는 `ts` 출력을 그대로 실행한다. `.d.ts`는 `tsc` 없이 같은 타입 번역으로 만든다. 내보낸 함수마다 `export declare function`과, 그 시그니처가 닿는 타입 별칭을 적는다.
+
+  LIPIR 타입은 이렇게 옮긴다. 64비트 정수는 `bigint`, 그 밖의 정수는 `number`다. tag는 문자열 리터럴 타입, 레코드는 튜플, union은 `|`다. 셀은 담은 값의 타입이고, 자기 이름을 묶는 셀은 재귀 `type` 별칭이 된다. keyed 레코드와 cap은 키를 속성으로 가진 객체 타입이다. 함수 타입은 환경, evidence thunk, 매개변수를 차례로 받는 함수 타입이다. `forall`은 제네릭, never는 `never`, 경계는 `symbol`이다. 구멍은 그 셀과 번호의 튜플이다. trampoline 값을 돌려줄 수 있는 함수의 결과는 그 값과의 union이다. `Region`, `Block` 같은 built-in은 JS 런타임이 정한 타입이다.
 
 / WebAssembly: 기준으로 삼은 표현력 안에 있으므로, 타겟을 더할 때 LIPIR을 거의 그대로 WasmGC로 옮긴다.
 
