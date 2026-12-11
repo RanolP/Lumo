@@ -1,0 +1,48 @@
+import std.test
+
+// "ok" when src parses and passes the checks, or where and why it was rejected.
+fn checked(src: String): String = match { with Raise[syn.SynError] = Result.capture(); let _ = check(syn.parse(src.into_bytes())); "ok" } {
+  Result.ok(text) => text,
+  Result.err(e) => syn.position(src.into_bytes(), e.at) + ": " + e.message,
+}
+
+#[test]
+fn a_grammar_one_token_decides_passes{test.Test}() = test.assert_eq(checked(
+  "token ident = /[a-z]+/\ntoken num = /[0-9]+/\ntoken lp = '('\ntoken rp = ')'\ntoken comma = ','\ntoken plus = '+'\ntoken minus = '-'\ntoken star = '*'\ntoken q = '?'\ntoken colon = ':'\ntoken bang = '!'\ntoken kw = 'let'\ntoken eq = '='\ntoken semi = ';'\ntrivia space = / +/\n"
+  + "File = items:Stmt*\nStmt = ('let' name:ident '=' value:Expr | Expr) ';'\nArgs = sep(Expr, ',')?\nName = ident\nNum = num\nParen = '(' Expr ')'\n"
+  + "Expr = praat {\n  simple = Name | Num | Paren\n  operators { '-' | '!' @100, @110 '(' Args ')', @80 '*' @79, @70 '+' | '-' @69, @40 '?' @0 ':' @39 }\n}\n"
+), "ok")
+
+#[test]
+fn names_resolve_to_declarations{test.Test}() = {
+  test.assert_eq(checked("token a = 'a'\nA = a"), "1:1: the grammar has no rule `File`, where parsing starts");
+  test.assert_eq(checked("token a = 'a'\nFile = b"), "2:8: unknown token `b`");
+  test.assert_eq(checked("token a = 'a'\nFile = 'c'"), "2:8: no token declares the literal 'c'");
+  test.assert_eq(checked("trivia s = / /\nFile = s"), "2:8: `s` is trivia, which the parser skips");
+  test.assert_eq(checked("token a = 'a'\nFile = X"), "2:8: unknown rule `X`");
+  test.assert_eq(checked("token a = 'a'\nFile = a\nFile = a"), "3:1: `File` is declared twice");
+  test.assert_eq(checked("token a = 'a'\ntoken a = /b/\nFile = a"), "2:7: `a` is declared twice");
+  test.assert_eq(checked("token a = 'a'\nFile = E\nE = praat { simple = N operators { } }\nN = a\nEInfix = a"), "5:1: `EInfix` names the operator nodes of `E`")
+}
+
+#[test]
+fn one_token_must_decide_each_choice{test.Test}() = {
+  test.assert_eq(checked("token a = 'a'\ntoken b = 'b'\nFile = a b | a"), "3:14: two alternatives can both start with 'a'");
+  test.assert_eq(checked("token a = 'a'\ntoken b = 'b'\nFile = a? | b*"), "3:13: two alternatives can both match nothing");
+  test.assert_eq(checked("token a = 'a'\ntoken b = 'b'\nFile = (a | b?) a"), "3:9: 'a' can start an alternative and also come after the alternatives, one of which can match nothing");
+  test.assert_eq(checked("token a = 'a'\nFile = a? a"), "2:8: 'a' can start the shape under `?` and also come after it");
+  test.assert_eq(checked("token a = 'a'\nFile = (a?)*"), "2:9: the shape under `*` can match nothing");
+  test.assert_eq(checked("token a = 'a'\ntoken c = ','\nFile = sep(a, ',') ','"), "3:12: the separator ',' can also come after the list, so one token cannot tell whether the list goes on");
+  test.assert_eq(checked("token a = 'a'\nFile = A\nA = A a | a"), "3:1: `A` can start with itself without reading a token; write operators with praat")
+}
+
+#[test]
+fn operator_rows_have_one_shape_and_one_reading{test.Test}() = {
+  let head = "token a = 'a'\ntoken p = '+'\nFile = E\nN = a\nE = praat { simple = N operators { ";
+  test.assert_eq(checked(head + "@1 '+' @1 } }"), "5:36: the two sides of an operator row bind equally; make the left one higher for left associativity, or lower for right");
+  test.assert_eq(checked(head + "@2 '+' @1, @4 '+' @3 } }"), "5:47: '+' already leads another operator row");
+  test.assert_eq(checked(head + "'+' @1, '+' @2 } }"), "5:44: '+' already leads another prefix row");
+  test.assert_eq(checked(head + "'+' @1, @2 '+' @1 } }"), "ok");
+  test.assert_eq(checked(head + "'a' @1 } }"), "5:1: 'a' starts both an operand and a prefix row");
+  test.assert_eq(checked(head + "@1 @2 } }"), "5:36: an operator row is prefix (`'-' @100`), infix (`@80 '*' @79`), postfix (`@110 '!'`) or mixfix (`@40 '?' @0 ':' @39`)")
+}

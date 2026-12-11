@@ -1,0 +1,103 @@
+// FOLLOW sets: the tokens that may come right after each rule. File is followed by the end of the input.
+
+fn follows(rules: Vec[Rule], end: usize, sets: Vec[First]): Vec[collections.TreeSet[usize]] = {
+  let out: Vec[collections.TreeSet[usize]] = Vec.repeat(collections.TreeSet.new(), rules.len());
+  out.set(index_of(rules, "File", 0), with_one(collections.TreeSet.new(), end));
+  follow_rounds(rules, sets, mut out)
+}
+
+fn index_of(rules: Vec[Rule], name: String, i: usize): usize = match rules[i].name == name { Bool.true => i, Bool.false => index_of(rules, name, i + 1) }
+
+// Sets only grow, so a round that leaves the total size unchanged changed nothing.
+fn follow_rounds(rules: Vec[Rule], sets: Vec[First], mut out: Vec[collections.TreeSet[usize]]): Vec[collections.TreeSet[usize]] = {
+  let before = total(out, 0, 0);
+  follow_rule(rules, sets, 0, mut out);
+  match total(out, 0, 0) == before { Bool.true => out, Bool.false => follow_rounds(rules, sets, mut out) }
+}
+
+fn total(found: Vec[collections.TreeSet[usize]], i: usize, acc: usize): usize = match i < found.len() {
+  Bool.false => acc,
+  Bool.true => total(found, i + 1, acc + found[i].len()),
+}
+
+fn follow_rule(rules: Vec[Rule], sets: Vec[First], r: usize, mut out: Vec[collections.TreeSet[usize]]) = match r < rules.len() {
+  Bool.false => (),
+  Bool.true => {
+    let after = out[r];
+    match rules[r].body {
+      Body.shape(n) => follow_node(n, after, sets, mut out),
+      Body.praat(simple, rows) => follow_praat(r, simple, rows, after, sets, mut out),
+    };
+    follow_rule(rules, sets, r + 1, mut out)
+  },
+}
+
+fn add_after(mut out: Vec[collections.TreeSet[usize]], r: usize, after: collections.TreeSet[usize]) = out.set(r, union(out[r], after))
+
+fn follow_node(n: Node, after: collections.TreeSet[usize], sets: Vec[First], mut out: Vec[collections.TreeSet[usize]]) = match n {
+  Node.seq(items) => follow_items(items, 0, after, sets, mut out),
+  Node.alt(arms) => follow_arms(arms, 0, after, sets, mut out),
+  Node.opt(inner) => follow_node(inner, after, sets, mut out),
+  Node.rep(inner) => follow_node(inner, union(node_first(inner, sets).tokens, after), sets, mut out),
+  Node.label(_, inner) => follow_node(inner, after, sets, mut out),
+  Node.token(_, _) => (),
+  Node.rule(r, _) => add_after(mut out, r, after),
+  Node.sep(item, s) => follow_node(item, with_one(after, s), sets, mut out),
+}
+
+fn follow_items(items: Vec[Node], i: usize, after: collections.TreeSet[usize], sets: Vec[First], mut out: Vec[collections.TreeSet[usize]]) = match i < items.len() {
+  Bool.false => (),
+  Bool.true => { follow_node(items[i], seq_after(items, i + 1, after, sets), sets, mut out); follow_items(items, i + 1, after, sets, mut out) },
+}
+
+fn follow_arms(arms: Vec[Node], i: usize, after: collections.TreeSet[usize], sets: Vec[First], mut out: Vec[collections.TreeSet[usize]]) = match i < arms.len() {
+  Bool.false => (),
+  Bool.true => { follow_node(arms[i], after, sets, mut out); follow_arms(arms, i + 1, after, sets, mut out) },
+}
+
+// An operand, the praat rule itself or one of its atoms, may be followed by what follows the rule, by a token that
+// Continues the Pratt loop, and by the tokens between a mixfix row's operands.
+fn follow_praat(r: usize, simple: Vec[(usize, usize)], rows: Vec[Row], after: collections.TreeSet[usize], sets: Vec[First], mut out: Vec[collections.TreeSet[usize]]) = {
+  let around = union(union(after, loop_leads(rows, 0, collections.TreeSet.new())), mixfix_inner(rows, 0, collections.TreeSet.new()));
+  add_after(mut out, r, around);
+  follow_atoms(simple, 0, around, mut out);
+  follow_tails(rows, 0, around, mut out)
+}
+
+fn mixfix_inner(rows: Vec[Row], i: usize, acc: collections.TreeSet[usize]): collections.TreeSet[usize] = match i < rows.len() {
+  Bool.false => acc,
+  Bool.true => mixfix_inner(rows, i + 1, match rows[i].op { Op.mixfix(_, _, inner, _) => inner_toks(inner, 0, acc), _ => acc }),
+}
+
+fn inner_toks(inner: Vec[(usize, Vec[usize])], i: usize, acc: collections.TreeSet[usize]): collections.TreeSet[usize] = match i < inner.len() {
+  Bool.false => acc,
+  Bool.true => { let (_, toks) = inner[i]; inner_toks(inner, i + 1, union(acc, set_of(toks))) },
+}
+
+fn follow_atoms(simple: Vec[(usize, usize)], i: usize, around: collections.TreeSet[usize], mut out: Vec[collections.TreeSet[usize]]) = match i < simple.len() {
+  Bool.false => (),
+  Bool.true => { let (r, _) = simple[i]; add_after(mut out, r, around); follow_atoms(simple, i + 1, around, mut out) },
+}
+
+// A rule in a postfix tail is followed by the tokens after it in the row, or, last in the row, by what follows an operand.
+fn follow_tails(rows: Vec[Row], i: usize, around: collections.TreeSet[usize], mut out: Vec[collections.TreeSet[usize]]) = match i < rows.len() {
+  Bool.false => (),
+  Bool.true => {
+    match rows[i].op { Op.postfix(_, parts) => follow_parts(parts, 0, around, mut out), _ => () };
+    follow_tails(rows, i + 1, around, mut out)
+  },
+}
+
+fn follow_parts(parts: Vec[Part], i: usize, around: collections.TreeSet[usize], mut out: Vec[collections.TreeSet[usize]]) = match i < parts.len() {
+  Bool.false => (),
+  Bool.true => {
+    match parts[i] {
+      Part.rule(r) => add_after(mut out, r, match i + 1 < parts.len() {
+        Bool.false => around,
+        Bool.true => match parts[i + 1] { Part.toks(toks) => set_of(toks), Part.rule(_) => around },
+      }),
+      Part.toks(_) => (),
+    };
+    follow_parts(parts, i + 1, around, mut out)
+  },
+}

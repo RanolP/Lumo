@@ -1,0 +1,146 @@
+// The checks that let one token decide every choice (langue.typ, 파서), and what they found, which code generation reads.
+
+struct Facts { decls: Vec[syn.TokenDecl], rules: Vec[Rule], firsts: Vec[First], follows: Vec[collections.TreeSet[usize]] }
+
+fn check{Raise[syn.SynError]}(g: syn.Grammar): Facts = {
+  let resolved = resolve(g);
+  let sets = firsts(resolved);
+  no_left_recursion(resolved, sets);
+  let facts = Facts { decls: g.tokens, rules: resolved, firsts: sets, follows: follows(resolved, g.tokens.len(), sets) };
+  check_rules(facts, 0);
+  facts
+}
+
+// A token as the grammar wrote it: a literal quoted, a named token by its name. The index after the last is the end.
+fn tok_name(f: Facts, t: usize): String = match t < f.decls.len() {
+  Bool.false => "the end of the input",
+  Bool.true => match f.decls[t].pattern {
+    syn.Pattern.literal(bytes) => syn.quote(bytes),
+    syn.Pattern.regex(_) => "`" + f.decls[t].name + "`",
+  },
+}
+
+fn check_rules{Raise[syn.SynError]}(f: Facts, r: usize) = match r < f.rules.len() {
+  Bool.false => (),
+  Bool.true => {
+    let current = f.rules[r];
+    match current.body {
+      Body.shape(n) => check_node(f, n, f.follows[r], current.at),
+      Body.praat(simple, rows) => check_praat(f, simple, rows, current),
+    };
+    check_rules(f, r + 1)
+  },
+}
+
+// at is where the rule starts, for a shape that holds no token or rule to point at.
+fn check_node{Raise[syn.SynError]}(f: Facts, n: Node, after: collections.TreeSet[usize], at: usize) = match n {
+  Node.seq(items) => check_items(f, items, 0, after, at),
+  Node.alt(arms) => { check_arms(f, arms, 0, after, at, collections.TreeSet.new(), Bool.false); each_arm(f, arms, 0, after, at) },
+  Node.opt(inner) => { optional(f, inner, after, at, "?"); check_node(f, inner, after, at) },
+  Node.rep(inner) => { optional(f, inner, after, at, "*"); check_node(f, inner, union(node_first(inner, f.firsts).tokens, after), at) },
+  Node.label(_, inner) => check_node(f, inner, after, at),
+  Node.token(_, _) => (),
+  Node.rule(_, _) => (),
+  Node.sep(item, s) => {
+    match node_first(item, f.firsts).nullable {
+      Bool.false => (),
+      Bool.true => fail(start_or(item, at), "the item of `sep` can match nothing"),
+    };
+    match after.contains(s) {
+      Bool.false => (),
+      Bool.true => fail(start_or(item, at), "the separator " + tok_name(f, s) + " can also come after the list, so one token cannot tell whether the list goes on"),
+    };
+    check_node(f, item, with_one(after, s), at)
+  },
+}
+
+fn check_items{Raise[syn.SynError]}(f: Facts, items: Vec[Node], i: usize, after: collections.TreeSet[usize], at: usize) = match i < items.len() {
+  Bool.false => (),
+  Bool.true => { check_node(f, items[i], seq_after(items, i + 1, after, f.firsts), at); check_items(f, items, i + 1, after, at) },
+}
+
+fn each_arm{Raise[syn.SynError]}(f: Facts, arms: Vec[Node], i: usize, after: collections.TreeSet[usize], at: usize) = match i < arms.len() {
+  Bool.false => (),
+  Bool.true => { check_node(f, arms[i], after, at); each_arm(f, arms, i + 1, after, at) },
+}
+
+// `A?` and `A*` read A when the next token starts it, so A must read a token and no token after them may start it.
+fn optional{Raise[syn.SynError]}(f: Facts, inner: Node, after: collections.TreeSet[usize], at: usize, mark: String) = {
+  let starts = node_first(inner, f.firsts);
+  match starts.nullable {
+    Bool.true => fail(start_or(inner, at), "the shape under `" + mark + "` can match nothing"),
+    Bool.false => match common(starts.tokens, after) {
+      Option.none => (),
+      Option.some(t) => fail(start_or(inner, at), tok_name(f, t) + " can start the shape under `" + mark + "` and also come after it"),
+    },
+  }
+}
+
+// Alternatives start with distinct tokens, at most one matches nothing, and when one does, no token after them starts one.
+fn check_arms{Raise[syn.SynError]}(f: Facts, arms: Vec[Node], i: usize, after: collections.TreeSet[usize], at: usize, seen: collections.TreeSet[usize], empty: Bool) = match i < arms.len() {
+  Bool.false => match empty {
+    Bool.false => (),
+    Bool.true => match common(seen, after) {
+      Option.none => (),
+      Option.some(t) => fail(start_or(arms[0], at), tok_name(f, t) + " can start an alternative and also come after the alternatives, one of which can match nothing"),
+    },
+  },
+  Bool.true => {
+    let arm = node_first(arms[i], f.firsts);
+    let spot = start_or(arms[i], at);
+    match common(arm.tokens, seen) {
+      Option.none => (),
+      Option.some(t) => fail(spot, "two alternatives can both start with " + tok_name(f, t)),
+    };
+    match core.and(arm.nullable, empty) {
+      Bool.false => (),
+      Bool.true => fail(spot, "two alternatives can both match nothing"),
+    };
+    check_arms(f, arms, i + 1, after, at, union(seen, arm.tokens), core.or(empty, arm.nullable))
+  },
+}
+
+// praat
+
+// Operands start with distinct tokens and never with a prefix row's token; a token leads at most one prefix row and at
+// Most one of the other rows.
+fn check_praat{Raise[syn.SynError]}(f: Facts, simple: Vec[(usize, usize)], rows: Vec[Row], current: Rule) = {
+  let atoms = check_atoms(f, simple, 0, collections.TreeSet.new());
+  let _ = unique_leads(f, rows, 0, Bool.true, collections.TreeSet.new());
+  let _ = unique_leads(f, rows, 0, Bool.false, collections.TreeSet.new());
+  match common(prefix_leads(rows, 0, collections.TreeSet.new()), atoms) {
+    Option.none => (),
+    Option.some(t) => fail(current.at, tok_name(f, t) + " starts both an operand and a prefix row"),
+  }
+}
+
+fn check_atoms{Raise[syn.SynError]}(f: Facts, simple: Vec[(usize, usize)], i: usize, seen: collections.TreeSet[usize]): collections.TreeSet[usize] = match i < simple.len() {
+  Bool.false => seen,
+  Bool.true => {
+    let (r, at) = simple[i];
+    let starts = f.firsts[r];
+    match starts.nullable {
+      Bool.true => fail(at, "the operand `" + f.rules[r].name + "` can match nothing"),
+      Bool.false => match common(starts.tokens, seen) {
+        Option.some(t) => fail(at, "two operands can both start with " + tok_name(f, t)),
+        Option.none => check_atoms(f, simple, i + 1, union(seen, starts.tokens)),
+      },
+    }
+  },
+}
+
+fn unique_leads{Raise[syn.SynError]}(f: Facts, rows: Vec[Row], i: usize, prefix: Bool, seen: collections.TreeSet[usize]): collections.TreeSet[usize] = match i < rows.len() {
+  Bool.false => seen,
+  Bool.true => match is_prefix(rows[i].op) == prefix {
+    Bool.false => unique_leads(f, rows, i + 1, prefix, seen),
+    Bool.true => unique_leads(f, rows, i + 1, prefix, add_leads(f, lead(rows[i].op), 0, seen, rows[i].at, prefix)),
+  },
+}
+
+fn add_leads{Raise[syn.SynError]}(f: Facts, toks: Vec[usize], j: usize, seen: collections.TreeSet[usize], at: usize, prefix: Bool): collections.TreeSet[usize] = match j < toks.len() {
+  Bool.false => seen,
+  Bool.true => match seen.contains(toks[j]) {
+    Bool.true => fail(at, tok_name(f, toks[j]) + " already leads another " + match prefix { Bool.true => "prefix row", Bool.false => "operator row" }),
+    Bool.false => add_leads(f, toks, j + 1, with_one(seen, toks[j]), at, prefix),
+  },
+}

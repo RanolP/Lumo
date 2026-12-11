@@ -1,0 +1,72 @@
+// A rule that can start with itself without reading a token loops in recursive descent.
+
+// Adds the rules n can start with, and gives whether n can match nothing.
+fn left_edges(n: Node, sets: Vec[First], mut out: Vec[usize]): Bool = match n {
+  Node.seq(items) => left_items(items, 0, sets, mut out),
+  Node.alt(arms) => left_arms(arms, 0, sets, mut out, Bool.false),
+  Node.opt(inner) => { let _ = left_edges(inner, sets, mut out); Bool.true },
+  Node.rep(inner) => { let _ = left_edges(inner, sets, mut out); Bool.true },
+  Node.label(_, inner) => left_edges(inner, sets, mut out),
+  Node.token(_, _) => Bool.false,
+  Node.rule(r, _) => { out.push(r); sets[r].nullable },
+  Node.sep(item, _) => left_edges(item, sets, mut out),
+}
+
+fn left_items(items: Vec[Node], i: usize, sets: Vec[First], mut out: Vec[usize]): Bool = match i < items.len() {
+  Bool.false => Bool.true,
+  Bool.true => match left_edges(items[i], sets, mut out) {
+    Bool.true => left_items(items, i + 1, sets, mut out),
+    Bool.false => Bool.false,
+  },
+}
+
+fn left_arms(arms: Vec[Node], i: usize, sets: Vec[First], mut out: Vec[usize], nullable: Bool): Bool = match i < arms.len() {
+  Bool.false => nullable,
+  Bool.true => { let arm = left_edges(arms[i], sets, mut out); left_arms(arms, i + 1, sets, mut out, core.or(nullable, arm)) },
+}
+
+// A praat rule starts with its operands; its own operand before an infix or postfix row is the Pratt loop's, not a call.
+fn rule_edges(r: Rule, sets: Vec[First]): Vec[usize] = {
+  let out = Vec.new();
+  match r.body {
+    Body.shape(n) => { let _ = left_edges(n, sets, mut out); () },
+    Body.praat(simple, _) => atom_edges(simple, 0, mut out),
+  };
+  out
+}
+
+fn atom_edges(simple: Vec[(usize, usize)], i: usize, mut out: Vec[usize]) = match i < simple.len() {
+  Bool.false => (),
+  Bool.true => { let (r, _) = simple[i]; out.push(r); atom_edges(simple, i + 1, mut out) },
+}
+
+fn no_left_recursion{Raise[syn.SynError]}(rules: Vec[Rule], sets: Vec[First]) = {
+  let edges = Vec.new();
+  all_edges(rules, sets, 0, mut edges);
+  let states: Vec[usize] = Vec.repeat(0, rules.len());
+  visit_from(rules, edges, 0, mut states)
+}
+
+fn all_edges(rules: Vec[Rule], sets: Vec[First], i: usize, mut out: Vec[Vec[usize]]) = match i < rules.len() {
+  Bool.false => (),
+  Bool.true => { out.push(rule_edges(rules[i], sets)); all_edges(rules, sets, i + 1, mut out) },
+}
+
+fn visit_from{Raise[syn.SynError]}(rules: Vec[Rule], edges: Vec[Vec[usize]], r: usize, mut states: Vec[usize]) = match r < rules.len() {
+  Bool.false => (),
+  Bool.true => { visit(rules, edges, r, mut states); visit_from(rules, edges, r + 1, mut states) },
+}
+
+// A depth-first walk: 1 marks a rule on the path, 2 one already walked. Reaching a rule on the path closes a cycle.
+fn visit{Raise[syn.SynError]}(rules: Vec[Rule], edges: Vec[Vec[usize]], r: usize, mut states: Vec[usize]) = match states[r] == 1 {
+  Bool.true => fail(rules[r].at, "`" + rules[r].name + "` can start with itself without reading a token; write operators with praat"),
+  Bool.false => match states[r] == 2 {
+    Bool.true => (),
+    Bool.false => { states.set(r, 1); visit_each(rules, edges, edges[r], 0, mut states); states.set(r, 2) },
+  },
+}
+
+fn visit_each{Raise[syn.SynError]}(rules: Vec[Rule], edges: Vec[Vec[usize]], next: Vec[usize], i: usize, mut states: Vec[usize]) = match i < next.len() {
+  Bool.false => (),
+  Bool.true => { visit(rules, edges, next[i], mut states); visit_each(rules, edges, next, i + 1, mut states) },
+}

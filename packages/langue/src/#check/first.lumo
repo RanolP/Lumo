@@ -1,0 +1,120 @@
+// FIRST and FOLLOW sets, and the sets of tokens they are made of.
+
+// The tokens that can start a shape, and whether it can match nothing.
+struct First { tokens: collections.TreeSet[usize], nullable: Bool }
+
+fn union(a: collections.TreeSet[usize], b: collections.TreeSet[usize]): collections.TreeSet[usize] = { let out = a; add_all(mut out, b.keys(), 0); out }
+
+fn add_all(mut set: collections.TreeSet[usize], keys: Vec[usize], i: usize) = match i < keys.len() {
+  Bool.false => (),
+  Bool.true => { set.insert(keys[i]); add_all(mut set, keys, i + 1) },
+}
+
+fn set_of(keys: Vec[usize]): collections.TreeSet[usize] = { let out = collections.TreeSet.new(); add_all(mut out, keys, 0); out }
+
+fn with_one(set: collections.TreeSet[usize], key: usize): collections.TreeSet[usize] = { let out = set; out.insert(key); out }
+
+// The least token in both a and b.
+fn common(a: collections.TreeSet[usize], b: collections.TreeSet[usize]): Option[usize] = common_from(a.keys(), b, 0)
+
+fn common_from(keys: Vec[usize], b: collections.TreeSet[usize], i: usize): Option[usize] = match i < keys.len() {
+  Bool.false => Option.none,
+  Bool.true => match b.contains(keys[i]) { Bool.true => Option.some(keys[i]), Bool.false => common_from(keys, b, i + 1) },
+}
+
+fn nothing(): First = First { tokens: collections.TreeSet.new(), nullable: Bool.true }
+
+// FIRST of each rule, grown from nothing until no set changes. Sets only grow, so sizes tell when they stop.
+fn firsts(rules: Vec[Rule]): Vec[First] = {
+  let sets: Vec[First] = Vec.repeat(First { tokens: collections.TreeSet.new(), nullable: Bool.false }, rules.len());
+  first_rounds(rules, mut sets)
+}
+
+fn first_rounds(rules: Vec[Rule], mut sets: Vec[First]): Vec[First] = match first_round(rules, 0, mut sets, Bool.false) {
+  Bool.true => first_rounds(rules, mut sets),
+  Bool.false => sets,
+}
+
+fn first_round(rules: Vec[Rule], r: usize, mut sets: Vec[First], changed: Bool): Bool = match r < rules.len() {
+  Bool.false => changed,
+  Bool.true => {
+    let old = sets[r];
+    let new = body_first(rules[r].body, sets);
+    sets.set(r, new);
+    let grew = core.or(core.not(new.tokens.len() == old.tokens.len()), core.not(new.nullable == old.nullable));
+    first_round(rules, r + 1, mut sets, core.or(changed, grew))
+  },
+}
+
+// A praat rule starts with an operand or a prefix row's token.
+fn body_first(body: Body, sets: Vec[First]): First = match body {
+  Body.shape(n) => node_first(n, sets),
+  Body.praat(simple, rows) => {
+    let atoms = atoms_first(simple, sets, 0, First { tokens: collections.TreeSet.new(), nullable: Bool.false });
+    First { tokens: union(atoms.tokens, prefix_leads(rows, 0, collections.TreeSet.new())), nullable: atoms.nullable }
+  },
+}
+
+fn atoms_first(simple: Vec[(usize, usize)], sets: Vec[First], i: usize, acc: First): First = match i < simple.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let (r, _) = simple[i];
+    atoms_first(simple, sets, i + 1, First { tokens: union(acc.tokens, sets[r].tokens), nullable: core.or(acc.nullable, sets[r].nullable) })
+  },
+}
+
+fn prefix_leads(rows: Vec[Row], i: usize, acc: collections.TreeSet[usize]): collections.TreeSet[usize] = match i < rows.len() {
+  Bool.false => acc,
+  Bool.true => prefix_leads(rows, i + 1, match rows[i].op { Op.prefix(toks, _) => union(acc, set_of(toks)), _ => acc }),
+}
+
+// The tokens that lead the rows the Pratt loop continues with: infix, postfix and mixfix.
+fn loop_leads(rows: Vec[Row], i: usize, acc: collections.TreeSet[usize]): collections.TreeSet[usize] = match i < rows.len() {
+  Bool.false => acc,
+  Bool.true => loop_leads(rows, i + 1, match is_prefix(rows[i].op) { Bool.true => acc, Bool.false => union(acc, set_of(lead(rows[i].op))) }),
+}
+
+fn lead(op: Op): Vec[usize] = match op {
+  Op.prefix(toks, _) => toks,
+  Op.infix(_, toks, _) => toks,
+  Op.postfix(_, parts) => match parts[0] { Part.toks(toks) => toks, Part.rule(_) => Vec.new() },
+  Op.mixfix(_, head, _, _) => head,
+}
+
+fn is_prefix(op: Op): Bool = match op { Op.prefix(_, _) => Bool.true, _ => Bool.false }
+
+fn node_first(n: Node, sets: Vec[First]): First = match n {
+  Node.seq(items) => seq_first(items, 0, sets),
+  Node.alt(arms) => alt_first(arms, 0, sets, First { tokens: collections.TreeSet.new(), nullable: Bool.false }),
+  Node.opt(inner) => First { tokens: node_first(inner, sets).tokens, nullable: Bool.true },
+  Node.rep(inner) => First { tokens: node_first(inner, sets).tokens, nullable: Bool.true },
+  Node.label(_, inner) => node_first(inner, sets),
+  Node.token(t, _) => First { tokens: with_one(collections.TreeSet.new(), t), nullable: Bool.false },
+  Node.rule(r, _) => sets[r],
+  Node.sep(item, _) => node_first(item, sets),
+}
+
+fn seq_first(items: Vec[Node], i: usize, sets: Vec[First]): First = match i < items.len() {
+  Bool.false => nothing(),
+  Bool.true => {
+    let head = node_first(items[i], sets);
+    match head.nullable {
+      Bool.false => head,
+      Bool.true => { let rest = seq_first(items, i + 1, sets); First { tokens: union(head.tokens, rest.tokens), nullable: rest.nullable } },
+    }
+  },
+}
+
+fn alt_first(arms: Vec[Node], i: usize, sets: Vec[First], acc: First): First = match i < arms.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let arm = node_first(arms[i], sets);
+    alt_first(arms, i + 1, sets, First { tokens: union(acc.tokens, arm.tokens), nullable: core.or(acc.nullable, arm.nullable) })
+  },
+}
+
+// The tokens that may come after items from i on, when after may follow them all.
+fn seq_after(items: Vec[Node], i: usize, after: collections.TreeSet[usize], sets: Vec[First]): collections.TreeSet[usize] = {
+  let rest = seq_first(items, i, sets);
+  match rest.nullable { Bool.true => union(rest.tokens, after), Bool.false => rest.tokens }
+}
