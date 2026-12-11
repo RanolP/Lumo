@@ -117,31 +117,27 @@ Operation = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signatur
 AssociatedType = 'type' name:ident ('=' type:Type)? ';'
 
 // `impl[T] Option[T]: PartialEq { … }`, `impl[T] Option[T] { … }`, `impl none_on_oom[T]() = AllocError abort Option[T] { … }`.
-// GAP 8: a named impl's name and type parameters read as a type, and its effects as the braces a type impl's body is in,
-// since one token cannot tell `impl name[T]{E}() = …` from `impl Name[T] { … }`. GAP 9: an impl's own type is a named or
-// parenthesized type, since an array type's `[` would read as its type parameters.
-ImplDecl = 'impl' type_parameters:TypeParameters? effects:Effects? self:ImplSelf rest:ImplRest
-ExtImplDecl = 'ext' 'impl' type_parameters:TypeParameters? self:ImplSelf body:ImplBody
-ImplSelf =
-  | NamedType
-  | ParenType
-ImplRest =
-  | CapImplRest
-  | BracedImplRest
-  | NamedImplRest
-CapImplRest = ':' cap:Type body:ImplBody
-BracedImplRest = body:ImplBody named:NamedImplRest?
+// A named impl's name and type parameters look like a type until its `(`, and an impl's own type may start with the `[`
+// of type parameters, so these try one reading and then the other.
+ImplDecl = 'impl' form:ImplForm
+ImplForm = NamedImpl || UnnamedImpl
+NamedImpl = name:ident type_parameters:TypeParameters? effects:Effects? rest:NamedImplRest
+UnnamedImpl = head:ImplHead (':' cap:Type)? body:ImplBody
+ImplHead =
+  || type_parameters:TypeParameters effects:Effects? self:Type
+  || effects:Effects? self:Type
+ExtImplDecl = 'ext' 'impl' head:ExtImplHead body:ImplBody
+ExtImplHead =
+  || type_parameters:TypeParameters self:Type
+  || self:Type
 NamedImplRest = '(' ')' '=' written:Type (':' cap:Type)? ('abort' abort:Type)? body:ImplBody
 ImplBody = '{' members:ImplMember* '}'
 ImplMember =
   | Method
   | HeldImpl
   | AssociatedType
-  | EffectEntry
 Method = 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr ';'
-HeldImpl = 'impl' name:ident type_parameters:TypeParameters? effects:Effects? rest:NamedImplRest ';'
-// GAP 8: a named impl's effects `{Raise[E], Alloc}` read as an ImplBody of these entries.
-EffectEntry = effect:NamedType ','?
+HeldImpl = 'impl' impl:NamedImpl ';'
 
 // === Types ===
 
@@ -155,15 +151,15 @@ Type =
 NeverType = '!'
 BoxType = 'box' inner:Type
 FnType = 'fn' type_parameters:TypeParameters? effects:Effects? '(' parameters:sep(FnTypeParameter, ',', trailing)? ')' ('->' result:Type)?
-// GAP 10: `name: T` reads `name` as a type, since one token cannot tell it from a type that starts with a name.
-FnTypeParameter = type:Type (':' named:Type)?
+// `name: T` and a type that starts with a name share their first token.
+FnTypeParameter =
+  || name:ident ':' type:Type
+  || type:Type
 ArrayType = '[' element:Type (';' length:lit.number)? ']'
 ParenType = '(' elements:sep(Type, ',', trailing)? ')'
 NamedType = name:ident arguments:TypeArguments? projections:Projection*
 Projection = '.' member:ident arguments:TypeArguments?
-TypeArguments = '[' arguments:sep(TypeArgument, ',', trailing)? ']'
-// A type argument takes bounds only so that a named impl's type parameters (GAP 8) read as type arguments.
-TypeArgument = type:Type (':' bounds:sep(Type, '+'))?
+TypeArguments = '[' arguments:sep(Type, ',', trailing)? ']'
 
 // === Patterns ===
 
@@ -229,8 +225,10 @@ CallArgument =
   | Expr
 MutArgument = 'mut' place:Expr
 LetArgument = 'let' name:ident
-// GAP 11: `Vec[i32]#{…}` gives an element literal's type type arguments, which read here as index expressions.
-IndexArgs = arguments:sep(Expr, ',', trailing)?
+// `Vec[i32]#{…}` gives an element literal's type type arguments; without the `#{` after `]`, `[…]` indexes.
+BracketTail = ElementsTail || IndexTail
+ElementsTail = arguments:sep(Type, ',', trailing)? ']' '#{' body:ElementsBody '}'
+IndexTail = index:Expr ']'
 MemberName = name:ident | position:lit.number
 RecordFields = fields:sep(FieldValue, ',', trailing)?
 FieldValue = name:ident ':' value:Expr
@@ -247,7 +245,7 @@ Expr = praat {
     @31 '+' | '-' @30,
     @41 '*' | '/' | '%' @40,
     @100 '(' CallArgs ')',
-    @100 '[' IndexArgs ']',
+    @100 '[' BracketTail,
     @100 '#{' ElementsBody '}',
     @100 '.' MemberName,
     @100 '{' RecordFields '}',
@@ -261,8 +259,4 @@ Expr = praat {
 //  4. Tuple positions after `.`: the lexer must know the token before.
 //  5. String interpolation: an expression inside a string token.
 //  6. Raw strings: the closing `#` count must match the opening one.
-//  8. Named impls: telling them from impls of a type needs more than one token.
-//  9. Array types as an impl's own type: their `[` meets the type parameters'.
-// 10. Named fn type parameters: `name: T` against a type that starts with a name.
-// 11. Element literals with type arguments: `[…]` before `#{` against an index.
 // 12. Comparisons that do not chain: a non-associative row.

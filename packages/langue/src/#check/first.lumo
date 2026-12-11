@@ -86,6 +86,7 @@ fn is_prefix(op: Op): Bool = match op { Op.prefix(_, _) => Bool.true, _ => Bool.
 fn node_first(n: Node, sets: Vec[First]): First = match n {
   Node.seq(items) => seq_first(items, 0, sets),
   Node.alt(arms) => alt_first(arms, 0, sets, First { tokens: collections.TreeSet.new(), nullable: Bool.false }),
+  Node.ordered(arms) => alt_first(arms, 0, sets, First { tokens: collections.TreeSet.new(), nullable: Bool.false }),
   Node.opt(inner) => First { tokens: node_first(inner, sets).tokens, nullable: Bool.true },
   Node.rep(inner) => First { tokens: node_first(inner, sets).tokens, nullable: Bool.true },
   Node.label(_, inner) => node_first(inner, sets),

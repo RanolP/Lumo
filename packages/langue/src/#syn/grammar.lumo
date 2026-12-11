@@ -7,11 +7,12 @@ enum Pattern { .literal(Bytes), .regex(Bytes) }
 // `token name = pattern` or `trivia name = pattern`. pattern_at is where the pattern's first byte inside its quotes is.
 struct TokenDecl { name: String, pattern: Pattern, trivia: Bool, at: usize, pattern_at: usize }
 
-// A rule body. A group `(A)` leaves no node of its own; a token or rule name keeps where it was written. A sep's Bool is
+// A rule body. `.ordered` is `A || B`, which tries its arms in order. A group `(A)` leaves no node of its own; a token or rule name keeps where it was written. A sep's Bool is
 // Whether a separator may end the list. `Expr without '{'` is a praat rule read without the rows the literal leads.
 enum Shape {
   .seq(Vec[Shape]),
   .alt(Vec[Shape]),
+  .ordered(Vec[Shape]),
   .opt(Shape),
   .rep(Shape),
   .label(String, Shape),

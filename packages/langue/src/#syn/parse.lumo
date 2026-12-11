@@ -141,21 +141,32 @@ fn rule_decl{Raise[SynError]}(p: Parser, i: usize): (Rule, usize) = match core.a
 
 fn word_kind(p: Parser, i: usize): Bool = match tok(p, i).kind { Kind.name => Bool.true, _ => Bool.false }
 
-// `A | B | C`, with an optional `|` before the first. One alternative is that alternative itself.
+// `A | B | C` or `A || B || C`, with an optional bar before the first. One alternative is that alternative itself.
 fn alternatives{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = {
-  let start = match punct(p, i, 124) { Bool.true => i + 1, Bool.false => i };
-  let (first, next) = sequence(p, start);
+  let lead = bars(p, i);
+  let (first, next) = sequence(p, i + lead);
   let arms = Vec.new();
   arms.push(first);
-  more_alternatives(p, next, mut arms)
+  let kind = match lead == 0 { Bool.true => bars(p, next), Bool.false => lead };
+  more_alternatives(p, next, kind, mut arms)
 }
 
-fn more_alternatives{Raise[SynError]}(p: Parser, i: usize, mut arms: Vec[Shape]): (Shape, usize) = match punct(p, i, 124) {
-  Bool.true => { let (arm, next) = sequence(p, i + 1); arms.push(arm); more_alternatives(p, next, mut arms) },
-  Bool.false => match arms.len() == 1 {
+// kind is 1 for `|` and 2 for `||`, the separator the first one used.
+fn more_alternatives{Raise[SynError]}(p: Parser, i: usize, kind: usize, mut arms: Vec[Shape]): (Shape, usize) = match bars(p, i) == 0 {
+  Bool.true => match arms.len() == 1 {
     Bool.true => (arms[0], i),
-    Bool.false => (Shape.alt(arms), i),
+    Bool.false => match kind == 2 { Bool.true => (Shape.ordered(arms), i), Bool.false => (Shape.alt(arms), i) },
   },
+  Bool.false => match bars(p, i) == kind {
+    Bool.true => { let (arm, next) = sequence(p, i + kind); arms.push(arm); more_alternatives(p, next, kind, mut arms) },
+    Bool.false => Raise.raise(SynError { at: tok(p, i).start, message: "`|` and `||` mix only inside parentheses" }),
+  },
+}
+
+// 2 for `||`, two `|` with nothing between them, 1 for `|`, and 0 for anything else.
+fn bars(p: Parser, i: usize): usize = match punct(p, i, 124) {
+  Bool.false => 0,
+  Bool.true => match core.and(punct(p, i + 1, 124), tok(p, i + 1).start == tok(p, i).end) { Bool.true => 2, Bool.false => 1 },
 }
 
 // One or more labeled shapes in a row. A sequence ends before a token that cannot start a shape, and before a rule name

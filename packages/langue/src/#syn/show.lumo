@@ -49,6 +49,7 @@ fn show_body(body: Body): String = match body {
 // A shape where level allows: 0 anything, 1 a sequence or tighter, 2 a label or tighter, 3 a postfixed or atomic shape.
 fn shape(s: Shape, level: usize): String = match s {
   Shape.alt(arms) => wrap(level > 0, joined(arms, 0, 1, " | ", "")),
+  Shape.ordered(arms) => wrap(level > 0, joined(arms, 0, 1, " || ", "")),
   Shape.seq(items) => wrap(level > 1, joined(items, 0, 2, " ", "")),
   Shape.label(name, inner) => wrap(level > 2, name + ":" + shape(inner, 2)),
   Shape.opt(inner) => shape(inner, 3) + "?",

@@ -35,6 +35,10 @@ fn one_token_must_decide_each_choice{test.Test}() = {
   test.assert_eq(checked("token a = 'a'\ntoken c = ','\nFile = sep(a, ',') ','"), "3:12: the separator ',' can also come after the list, so one token cannot tell whether the list goes on");
   test.assert_eq(checked("token a = 'a'\ntoken c = ','\ntoken s = ';'\nFile = sep(a, ',', trailing) ';'"), "ok");
   test.assert_eq(checked("token a = 'a'\ntoken c = ','\nFile = sep(a, ',', trailing) a"), "3:12: 'a' can start the item of `sep` and also come after the list, so one token cannot tell whether a trailing separator ends it");
+  test.assert_eq(checked("token a = 'a'\ntoken b = 'b'\nFile = a b || a"), "ok");
+  test.assert_eq(checked("token a = 'a'\ntoken b = 'b'\nFile = a (b | b) || a"), "3:15: two alternatives can both start with 'b'");
+  test.assert_eq(checked("token a = 'a'\nFile = A\nA = a A || a"), "ok");
+  test.assert_eq(checked("token a = 'a'\nFile = A\nA = A a || a"), "3:1: `A` can start with itself without reading a token; write operators with praat");
   test.assert_eq(checked("token a = 'a'\nFile = A\nA = A a | a"), "3:1: `A` can start with itself without reading a token; write operators with praat")
 }
 

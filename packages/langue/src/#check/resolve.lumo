@@ -4,7 +4,7 @@ import core
 import core.collections
 import langue.syn
 
-enum Node { .seq(Vec[Node]), .alt(Vec[Node]), .opt(Node), .rep(Node), .label(String, Node), .token(usize, usize), .rule(usize, usize), .sep(Node, usize, Bool), .without(usize, usize, usize) }
+enum Node { .seq(Vec[Node]), .alt(Vec[Node]), .ordered(Vec[Node]), .opt(Node), .rep(Node), .label(String, Node), .token(usize, usize), .rule(usize, usize), .sep(Node, usize, Bool), .without(usize, usize, usize) }
 
 // One part of a postfix row's tail after its leading tokens.
 enum Part { .toks(Vec[usize]), .rule(usize) }
@@ -113,6 +113,7 @@ fn resolve_rules{Raise[syn.SynError]}(n: Names, rules: Vec[syn.Rule], i: usize, 
 fn node{Raise[syn.SynError]}(n: Names, s: syn.Shape): Node = match s {
   syn.Shape.seq(items) => { let out = Vec.new(); Node.seq(nodes(n, items, 0, mut out)) },
   syn.Shape.alt(arms) => { let out = Vec.new(); Node.alt(nodes(n, arms, 0, mut out)) },
+  syn.Shape.ordered(arms) => { let out = Vec.new(); Node.ordered(nodes(n, arms, 0, mut out)) },
   syn.Shape.opt(inner) => Node.opt(node(n, inner)),
   syn.Shape.rep(inner) => Node.rep(node(n, inner)),
   syn.Shape.label(name, inner) => Node.label(name, node(n, inner)),
@@ -150,6 +151,7 @@ fn rule{Raise[syn.SynError]}(n: Names, name: String, at: usize): usize = match n
 fn start_or(n: Node, fallback: usize): usize = match n {
   Node.seq(items) => match items.len() == 0 { Bool.true => fallback, Bool.false => start_or(items[0], fallback) },
   Node.alt(arms) => match arms.len() == 0 { Bool.true => fallback, Bool.false => start_or(arms[0], fallback) },
+  Node.ordered(arms) => start_or(arms[0], fallback),
   Node.opt(inner) => start_or(inner, fallback),
   Node.rep(inner) => start_or(inner, fallback),
   Node.label(_, inner) => start_or(inner, fallback),

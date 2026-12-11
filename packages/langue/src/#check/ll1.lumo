@@ -36,6 +36,8 @@ fn check_rules{Raise[syn.SynError]}(f: Facts, r: usize) = match r < f.rules.len(
 fn check_node{Raise[syn.SynError]}(f: Facts, n: Node, after: collections.TreeSet[usize], at: usize) = match n {
   Node.seq(items) => check_items(f, items, 0, after, at),
   Node.alt(arms) => { check_arms(f, arms, 0, after, at, collections.TreeSet.new(), Bool.false); each_arm(f, arms, 0, after, at) },
+  // `||` tries its arms in order, so they may start alike; each arm is still checked inside.
+  Node.ordered(arms) => each_arm(f, arms, 0, after, at),
   Node.opt(inner) => { optional(f, inner, after, at, "?"); check_node(f, inner, after, at) },
   Node.rep(inner) => { optional(f, inner, after, at, "*"); check_node(f, inner, union(node_first(inner, f.firsts).tokens, after), at) },
   Node.label(_, inner) => check_node(f, inner, after, at),

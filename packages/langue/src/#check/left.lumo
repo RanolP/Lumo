@@ -4,6 +4,7 @@
 fn left_edges(n: Node, sets: Vec[First], mut out: Vec[usize]): Bool = match n {
   Node.seq(items) => left_items(items, 0, sets, mut out),
   Node.alt(arms) => left_arms(arms, 0, sets, mut out, Bool.false),
+  Node.ordered(arms) => left_arms(arms, 0, sets, mut out, Bool.false),
   Node.opt(inner) => { let _ = left_edges(inner, sets, mut out); Bool.true },
   Node.rep(inner) => { let _ = left_edges(inner, sets, mut out); Bool.true },
   Node.label(_, inner) => left_edges(inner, sets, mut out),
