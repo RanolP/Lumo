@@ -1,0 +1,42 @@
+// src/syntax.lumo is generated: build packages/langue for c, then in this directory run
+// ../../.vesta/out/x86_64-linux-musl/langue < ../../grammars/ltir.syn.langue > src/syntax.lumo
+// Each test holds one of bootstrap/examples/*.ltir as it is.
+import std.test
+import core
+
+// The text parses with no error, and printing the tree gives the text back byte for byte.
+fn check{test.Test}(text: String) = {
+  let p = parse(text);
+  test.assert_eq(errors(p.errors, 0, ""), "");
+  test.assert(print(p.root) == text.into_bytes(), "print(parse(text)) is text")
+}
+
+fn errors(es: Vec[langue_rt.ParseError], i: usize, acc: String): String = match i < es.len() {
+  Bool.false => acc,
+  Bool.true => errors(es, i + 1, acc + "; " + error(es[i])),
+}
+
+fn error(e: langue_rt.ParseError): String = "error at " + e.at.to_string() + ": expected" + joined_names(e.expected, 0, "") + ", found " + e.found
+
+fn joined_names(names: Vec[String], i: usize, acc: String): String = match i < names.len() {
+  Bool.false => acc,
+  Bool.true => joined_names(names, i + 1, acc + " " + names[i]),
+}
+
+#[test]
+fn handler_reuse_parses_without_errors_and_prints_back{test.Test}() = check("type OptS = (`none`) | (`some`, String)\ncap Fail { `fail`: fn! (String) -> return String }\n\nfn noneOnFail(): handler[OptS] for Fail :=\n  handler[OptS] {\n    Fail { `fail`: fn(msg: String): return String := let _ = drop msg in abort (`none`) }\n  }\n\nfn main (): return String :=\n  let result = with { {fail: Fail} = noneOnFail() } in\n    let s = perform fail`fail`(`empty list`) in\n    return (`some`, s)\n  in result match {\n    case (`none`) => return `none`,\n    case (`some`, s) => return s,\n  }\n")
+
+#[test]
+fn hello_parses_without_errors_and_prints_back{test.Test}() = check("fn main (): return String :=\n  return `Hello from Lumo!`\n")
+
+#[test]
+fn list_parses_without_errors_and_prints_back{test.Test}() = check("type List[A] = mu X. (`nil`) | (`cons`, A, X)\n\nfn main {Alloc} (): return String :=\n  let list = return { roll (`cons`, `hello from a list`, { roll (`nil`) : List[String] }) : List[String] } in\n  let raw = return unroll list in\n  raw match {\n    case (`nil`) => return `empty`,\n    case (`cons`, head, tail) => let _ = drop tail in return head,\n  }\n\ncap Owner { `free`: fn (Block, usize) -> return () }\ncap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }\ntype _L4core4Bool = `core\#Bool.false` | `core\#Bool.true`\ntype _L4core6Option[T] = `core\#Option.none` | (`core\#Option.some`, T)\n")
+
+#[test]
+fn loop_parses_without_errors_and_prints_back{test.Test}() = check("type Step = (`again`, i64) | (`done`)\ncap Compare[Self] { `compare`: fn (Self, Self) -> return _L4core8Ordering }\ncap Trap { `trap`: fn () -> return ! }\ncap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }\ntype _L4core8Ordering = `core\#Ordering.less=-1` | `core\#Ordering.equal=0` | `core\#Ordering.greater=1`\n\nfn count_down {Compare[i64], IntSub[i64, i64, i64], Trap} (n: i64): return Step :=\n  let k = dup n in\n  let o = perform Compare[i64]`compare`(k, `1`) in\n  o match {\n    case `core\#Ordering.greater=1` => let m = perform IntSub[i64, i64, i64]`trapping_sub`(n, `1`) in return (`again`, m),\n    case rest => let _ = drop rest in let _ = drop n in return (`done`),\n  }\n\nfn main {Compare[i64], IntSub[i64, i64, i64], Trap} (): return () :=\n  with { loop = join (n: i64) :=\n    let step = count_down(n) in\n    step match {\n      case (`again`, next) => jump loop(next),\n      case (`done`) => return (),\n    }\n  } in jump loop(`1000000`)\n")
+
+#[test]
+fn mutual_parses_without_errors_and_prints_back{test.Test}() = check("fn first (): return String := second()\n\nfn second (): return String := return `mutual recursion works`\n\nfn main (): return String := first()\n")
+
+#[test]
+fn with_parses_without_errors_and_prints_back{test.Test}() = check("cap Fail { `fail`: fn! (String) -> return String }\n\nfn main (): return String :=\n  let result = with { {c1: Fail} = handler[String] {\n    Fail { `fail`: fn(msg: String): return String := abort msg }\n  } } in perform c1`fail`(`empty list`) in\n  return result\n")

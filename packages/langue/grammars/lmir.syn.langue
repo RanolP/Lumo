@@ -1,0 +1,221 @@
+// The textual syntax of LMIR (docs/v0.1/lmir.typ): LTIR's syntax (docs/v0.1/ltir.typ) without `dup` and `drop`, as the
+// bootstrap compiler's LTIR lexer and parser read it in LMIR mode.
+// Where Langue cannot say what LTIR needs, this grammar says the nearest thing it can and marks the place with GAP and
+// the number of the gap; the gaps are listed at the end of the file.
+
+// === Tokens ===
+
+// LTIR has no comments.
+trivia space = /[ \t\r\n]+/                               // GAP 1: whitespace beyond ASCII
+
+token keyword.type    = 'type'
+token keyword.cap     = 'cap'
+token keyword.fn      = 'fn'
+token keyword.let     = 'let'
+token keyword.in      = 'in'
+token keyword.with    = 'with'
+token keyword.join    = 'join'
+token keyword.jump    = 'jump'
+token keyword.abort   = 'abort'
+token keyword.match   = 'match'
+token keyword.case    = 'case'
+token keyword.thunk   = 'thunk'
+token keyword.bundle  = 'bundle'
+token keyword.handler = 'handler'
+token keyword.perform = 'perform'
+token keyword.roll    = 'roll'
+token keyword.unroll  = 'unroll'
+token keyword.force   = 'force'
+token keyword.return  = 'return'
+// `dup` and `drop` stay reserved, so that a name in LMIR is still a name after lowering to LTIR.
+token keyword.dup     = 'dup'
+token keyword.drop    = 'drop'
+token keyword.forall  = 'forall'
+token keyword.mu      = 'mu'
+token keyword.at      = 'at'
+token keyword.for     = 'for'
+// A `!` glued to `fn` or `thunk` marks a type that may abort; a spaced `!` is the never type.
+token keyword.fn_abort    = 'fn!'
+token keyword.thunk_abort = 'thunk!'
+
+// A name may start with a digit: `1` in `perform add`trapping_add`(x, 1)` is a name.
+token ident = /[A-Za-z_0-9]+/
+// LMIR has no `%0`-style value names: lowering to LTIR makes them up.
+
+// A tag opened with n backticks closes at the next run of n, so it holds shorter runs. Inside a delimiter of two or
+// more, one space at each end is padding when both ends have one; the padding stays in the tree.
+// A one-backtick opener is a literal so that bundle access can lead an operator row.
+token tag.open      = /``+/ push tag(count '`')
+token tag.open.one  = '`' push tag(count '`')
+
+token paren.open    = '('
+token paren.close   = ')'
+token bracket.open  = '['
+token bracket.close = ']'
+token brace.open    = '{'
+token brace.close   = '}'
+token comma         = ','
+token dot           = '.'
+token colon         = ':'
+token bar           = '|'
+token eq            = '='
+token star          = '*'
+token bang          = '!'
+token define        = ':='
+token arrow.fat     = '=>'
+token arrow.thin    = '->'
+
+mode tag(n) {
+  token tag.text  = /[^`]+/
+  token tag.ticks = /`+/                                  // GAP 2: a run longer than n
+  token tag.close = '`'{n} pop
+}
+
+// === Declarations ===
+
+File = declarations:Declaration*
+Declaration =
+  | TypeDecl
+  | CapDecl
+  | FnDecl
+
+// A declared name may carry, as a tag, the source name it was lowered from: type _L4core4Bool`Bool` = ….
+TypeDecl = 'type' name:ident source:Tag? type_parameters:TypeParameters? '=' type:Type
+CapDecl = 'cap' name:ident source:Tag? type_parameters:TypeParameters? '{' operations:sep(Operation, ',', trailing)? '}'
+Operation = tag:Tag ':' type:Type
+FnDecl = ('fn' aborts:'!'? | aborts:'fn!') name:ident source:Tag? definition:FunctionDefinition
+
+FunctionDefinition = type_parameters:TypeParameters? effects:Effects? '(' parameters:sep(Parameter, ',', trailing)? ')' ':' result:Type ':=' body:Expr
+Parameter = name:ValueName ':' type:Type
+TypeParameters = '[' parameters:sep(TypeParameter, ',', trailing)? ']'
+TypeParameter = name:ident source:Tag? (':' kind:Kind)?
+// `*`, `* -> *`, `capture`.
+Kind = parts:sep(KindPart, '->')
+KindPart = star:'*' | name:ident
+// `{Log, exc: Exc, Raise[String]}`: a cap, or a named capability before its cap.
+Effects = '{' effects:sep(Effect, ',', trailing)? '}'
+Effect = NamedEffect || CapabilityRef
+NamedEffect = name:ident ':' capability:CapabilityRef
+// A type assertion's type may end in a name, and an expression's `[` may follow it; the type takes the `[`.
+CapabilityRef =
+  || name:ident arguments:TypeArguments
+  || name:ident
+
+ValueName = name:ident
+Tag = open:tag.open.one rest:TagRest | open:tag.open rest:TagRest
+TagPart = text:tag.text | text:tag.ticks
+
+// === Types ===
+
+TagType = tag:Tag
+NeverType = '!'
+TupleType = '(' elements:sep(Type, ',', trailing)? ')'
+NamedType =
+  || name:ident arguments:TypeArguments
+  || name:ident
+TypeArguments = '[' arguments:sep(Type, ',', trailing)? ']'
+FnType = ('fn' | aborts:'fn!') effects:Effects? '(' parameters:sep(FnTypeParameter, ',', trailing)? ')' '->' result:Type
+// `name: T` and a type that starts with a name share their first token.
+FnTypeParameter =
+  || name:ident ':' type:Type
+  || type:Type
+// A thunk type holds one term: `thunk A | B` is `(thunk A) | B`, and an `at` after it is the thunk's.
+ThunkType = ('thunk' | aborts:'thunk!') effects:Effects? body:Type without '|' 'at'
+ReturnType = 'return' value:Type
+BundleType = 'bundle' '{' entries:sep(BundleTypeEntry, ',', trailing)? '}'
+BundleTypeEntry = tag:Tag ':' type:Type
+HandlerType = 'handler' '[' result:Type ']' effects:Effects? 'for' capabilities:HandlerCapabilities
+// A `,` after a cap may go on with the next cap or close the list that holds the handler type, as in a tuple type:
+// the list takes the next cap when one follows.
+HandlerCapabilities =
+  || first:CapabilityRef ',' rest:HandlerCapabilities
+  || first:CapabilityRef
+ForallType = 'forall' parameters:sep(TypeParameter, ',') '.' body:Type
+// A recursive type's own captures come after it: `mu X. T at {c}` puts `at {c}` on the `mu`.
+MuType = 'mu' name:ident '.' body:Type without 'at'
+Captures = '{' names:sep(ident, ',', trailing)? '}'
+
+// `forall X.` and `mu X.` reach to the right end.
+Type = praat {
+  simple = TagType | NeverType | TupleType | NamedType | FnType | ThunkType | ReturnType | BundleType | HandlerType | ForallType | MuType
+  operators {
+    @2 'at' Captures,
+    @11 '|' @10,
+  }
+}
+
+// === Patterns ===
+
+Pattern =
+  | TagPattern
+  | TuplePattern
+  | CapturePattern
+TagPattern = tag:Tag
+TuplePattern = '(' items:sep(Pattern, ',', trailing)? ')'
+CapturePattern = name:ValueName
+
+// === Expressions ===
+
+TagExpr = tag:Tag
+// Parentheses always make a tuple, `()` and `(a)` included.
+TupleExpr = '(' items:sep(Expr, ',', trailing)? ')'
+// `{ e }` groups one expression.
+GroupExpr = '{' expr:Expr '}'
+NameExpr = name:ValueName
+
+LetExpr = 'let' name:ValueName '=' value:Expr 'in' body:Expr
+WithExpr = 'with' '{' entries:sep(WithEntry, ',', trailing) '}' 'in' body:Expr
+WithEntry =
+  | HandlerEntry
+  | JoinEntry
+HandlerEntry = '{' bindings:sep(WithBinding, ',', trailing)? '}' '=' handler:Expr
+WithBinding = name:ident ':' capability:CapabilityRef
+JoinEntry = name:ident '=' 'join' '(' parameters:sep(Parameter, ',', trailing)? ')' ':=' body:Expr
+JumpExpr = 'jump' name:ident '(' arguments:CallArgs ')'
+
+BundleExpr = 'bundle' '{' entries:sep(BundleEntry, ',', trailing)? '}'
+BundleEntry = tag:Tag ':' value:Expr
+HandlerExpr = 'handler' '[' result:Type ']' '{' clauses:sep(HandlerClause, ',', trailing)? '}'
+HandlerClause = capability:CapabilityRef '{' entries:sep(BundleEntry, ',', trailing)? '}'
+// A local fn may have a name, which binds nothing.
+FnExpr = ('fn' aborts:'!'? | aborts:'fn!') name:ident? definition:FunctionDefinition
+PerformExpr = 'perform' capability:CapabilityRef operation:Tag ('{' capabilities:CapabilityArgs '}')? '(' arguments:CallArgs ')'
+
+CallArgs = arguments:sep(Expr, ',', trailing)?
+// `f {Exc: exc, Log: log} ()`: a named capability argument is a capability variable, which braces may group.
+CapabilityArgs = arguments:sep(CapabilityArgument, ',', trailing)?
+CapabilityArgument = capability:CapabilityRef ':' variable:CapabilityVariable
+CapabilityVariable = BracedCapabilityVariable | CapabilityRef
+BracedCapabilityVariable = '{' variable:CapabilityVariable '}'
+// Type arguments are followed by a call.
+CallTail = PlainCall | CapabilityCall
+PlainCall = '(' arguments:CallArgs ')'
+CapabilityCall = '{' capabilities:CapabilityArgs '}' '(' arguments:CallArgs ')'
+TagRest = parts:TagPart* tag.close
+MatchCases = cases:sep(MatchCase, ',', trailing)?
+MatchCase = 'case' pattern:Pattern '=>' body:Expr
+
+// `:` binds loosest and asserts the type of the whole expression to its left. The value operators and `thunk` take
+// a postfix chain; `abort` takes a whole expression.
+Expr = praat {
+  simple = TagExpr | TupleExpr | GroupExpr | NameExpr | LetExpr | WithExpr | JumpExpr | BundleExpr | HandlerExpr | FnExpr | PerformExpr
+  operators {
+    'abort' @0,
+    'thunk' | 'roll' | 'unroll' | 'force' | 'return' @90,
+    @1 ':' Type,
+    // Bundle access, a tag glued to its bundle: a`tag`.
+    @100 '`' TagRest,                                     // GAP 4: a tag of two or more backticks
+    @100 '(' CallArgs ')',
+    @100 '{' CapabilityArgs '}' '(' CallArgs ')',
+    @100 '[' TypeArguments ']' CallTail,
+    @100 'match' '{' MatchCases '}',
+  }
+}
+
+// GAPS
+//  1. Whitespace beyond ASCII: a class holds ASCII bytes only, and the bootstrap skips JavaScript's \s.
+//  2. A backtick run longer than the delimiter inside a tag: the bootstrap closes the tag at the first n backticks of
+//     the run, and the longest match here reads the whole run as text.
+//  3. Bundle access is written with no space between the bundle and the tag; trivia may stand anywhere here.
+//  4. Bundle access by a tag opened with two or more backticks: an operator row starts with a literal, and only the
+//     one-backtick opener is one.

@@ -1,0 +1,6 @@
+[package]
+name = "lmir_syntax"
+targets = ["js", "c"]
+
+[dependencies]
+langue_rt = { path = "../../../langue-rt" }
