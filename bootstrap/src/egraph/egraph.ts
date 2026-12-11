@@ -31,6 +31,26 @@ class EGraph<Node> {
     this.#language = language;
   }
 
+  public get language(): Language<Node> { return this.#language; }
+
+  public get nodeCount(): number { return this.hashcons.size; }
+
+  public *classApplications(): IterableIterator<AppliedId> {
+    for (const { id, parent } of this.classes) {
+      if (id === parent.id) { yield { id, slots: parent.slots }; }
+    }
+  }
+
+  // Read representatives in the application's slot context, refreshing private and retired slots.
+  public *nodesApplied(applied: AppliedId): IterableIterator<Node> {
+    const root = this.findApplied(applied);
+    for (const key of this.#class(root.id).nodes) {
+      const { shape } = this.#row(key);
+      const renaming = shape.slots.composePartial(root.slots);
+      yield applySlots(this.#language, shape.node, renaming);
+    }
+  }
+
   #class(id: number): EClass {
     const entry = this.classes.at(id);
     if (entry?.id !== id) { throw new Error(`Unknown e-class ${id}`); }
