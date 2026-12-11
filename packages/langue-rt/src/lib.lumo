@@ -35,12 +35,41 @@ fn with_token[K, T, F](kids: Vec[Child[K, T, F]], token: Token[T], field: Option
 // kids with a node after them, read at field.
 fn with_node[K, T, F](kids: Vec[Child[K, T, F]], node: Node[K, T, F], field: Option[F]): Vec[Child[K, T, F]] = { let out = kids; out.push(Child.node(node, field)); out }
 
-// The node a transparent rule read: the one child of the children it read into, which is a node. It is built again
-// Because a node taken out of a Child is typed as holding Alloc, unlike the one the rule's function returns. A token
-// Cannot be there; indexing no children traps.
-fn only[K, T, F](kids: Vec[Child[K, T, F]]): Node[K, T, F] = match kids[0] {
-  Child.node(node, _) => Node { kind: node.kind, children: node.children },
-  Child.token(_, _) => only(Vec.new()),
+// The node a transparent rule read: the one child of the children it read into.
+fn only[K, T, F](kids: Vec[Child[K, T, F]]): Node[K, T, F] = node_of(kids[0])
+
+// A child that is a node. The node is built again because a node taken out of a Child is typed as holding Alloc,
+// Unlike one a function returns. A token cannot be there; indexing no children traps.
+fn node_of[K, T, F](child: Child[K, T, F]): Node[K, T, F] = match child {
+  Child.node(n, _) => Node { kind: n.kind, children: n.children },
+  Child.token(_, _) => { let none: Vec[Child[K, T, F]] = Vec.new(); node_of(none[0]) },
+}
+
+// A child that is a token. A node cannot be there; indexing no children traps.
+fn token_of[K, T, F](child: Child[K, T, F]): Token[T] = match child {
+  Child.token(t, _) => t,
+  Child.node(_, _) => { let none: Vec[Child[K, T, F]] = Vec.new(); token_of(none[0]) },
+}
+
+// The field a child was read at.
+fn field_of[K, T, F](child: Child[K, T, F]): Option[F] = match child { Child.token(_, f) => f, Child.node(_, f) => f }
+
+// Children that are all tokens, as tokens.
+fn tokens[K, T, F](kids: Vec[Child[K, T, F]]): Vec[Token[T]] = each_token(kids, 0, Vec.new())
+
+// By value, so that the recursion is a loop.
+fn each_token[K, T, F](kids: Vec[Child[K, T, F]], i: usize, out: Vec[Token[T]]): Vec[Token[T]] = match i < kids.len() {
+  Bool.false => out,
+  Bool.true => { let more = out; more.push(token_of(kids[i])); each_token(kids, i + 1, more) },
+}
+
+// Children that are all nodes, as nodes.
+fn nodes[K, T, F](kids: Vec[Child[K, T, F]]): Vec[Node[K, T, F]] = each_node(kids, 0, Vec.new())
+
+// By value, so that the recursion is a loop.
+fn each_node[K, T, F](kids: Vec[Child[K, T, F]], i: usize, out: Vec[Node[K, T, F]]): Vec[Node[K, T, F]] = match i < kids.len() {
+  Bool.false => out,
+  Bool.true => { let more = out; more.push(node_of(kids[i])); each_node(kids, i + 1, more) },
 }
 
 // The byte offset where the input ends, after its last token.
