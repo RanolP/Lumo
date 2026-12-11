@@ -41,6 +41,13 @@ fn check_node{Raise[syn.SynError]}(f: Facts, n: Node, after: collections.TreeSet
   Node.label(_, inner) => check_node(f, inner, after, at),
   Node.token(_, _) => (),
   Node.rule(_, _) => (),
+  Node.without(r, at, t) => match f.rules[r].body {
+    Body.shape(_) => fail(at, "`without` leaves out operator rows, and `" + f.rules[r].name + "` is not a praat rule"),
+    Body.praat(_, rows) => match loop_leads(rows, 0, collections.TreeSet.new()).contains(t) {
+      Bool.true => (),
+      Bool.false => fail(at, tok_name(f, t) + " leads no infix, postfix or mixfix row of `" + f.rules[r].name + "`, so `without` leaves out nothing"),
+    },
+  },
   Node.sep(item, s, trailing) => {
     match node_first(item, f.firsts).nullable {
       Bool.false => (),

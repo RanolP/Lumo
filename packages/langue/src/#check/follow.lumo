@@ -42,6 +42,7 @@ fn follow_node(n: Node, after: collections.TreeSet[usize], sets: Vec[First], mut
   Node.label(_, inner) => follow_node(inner, after, sets, mut out),
   Node.token(_, _) => (),
   Node.rule(r, _) => add_after(mut out, r, after),
+  Node.without(r, _, _) => add_after(mut out, r, after),
   Node.sep(item, s, _) => follow_node(item, with_one(after, s), sets, mut out),
 }
 

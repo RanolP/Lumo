@@ -8,7 +8,7 @@ enum Pattern { .literal(Bytes), .regex(Bytes) }
 struct TokenDecl { name: String, pattern: Pattern, trivia: Bool, at: usize, pattern_at: usize }
 
 // A rule body. A group `(A)` leaves no node of its own; a token or rule name keeps where it was written. A sep's Bool is
-// Whether a separator may end the list.
+// Whether a separator may end the list. `Expr without '{'` is a praat rule read without the rows the literal leads.
 enum Shape {
   .seq(Vec[Shape]),
   .alt(Vec[Shape]),
@@ -19,6 +19,7 @@ enum Shape {
   .token(String, usize),
   .rule(String, usize),
   .sep(Shape, Bytes, Bool),
+  .without(String, usize, Bytes),
 }
 
 // One element of an operator row: an operand at a binding power, the alternative literals at a position, or a rule.

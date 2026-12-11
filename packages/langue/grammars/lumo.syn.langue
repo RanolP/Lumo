@@ -204,7 +204,7 @@ ElementsRest =
 CountRest = ';' count:Expr
 ListRest = ',' items:sep(Expr, ',', trailing)?
 
-MatchExpr = 'match' subject:Expr '{' arms:sep(MatchArm, ',', trailing)? '}'
+MatchExpr = 'match' subject:Expr without '{' '{' arms:sep(MatchArm, ',', trailing)? '}'
 MatchArm = pattern:Pattern '=>' body:Expr
 
 BlockExpr = '{' statements:Statement* '}'
@@ -250,8 +250,6 @@ Expr = praat {
     @100 '[' IndexArgs ']',
     @100 '#{' ElementsBody '}',
     @100 '.' MemberName,
-    // GAP 13: a match subject cannot build a record, so that its `{` opens the arms; a row cannot depend on where the
-    // expression is.
     @100 '{' RecordFields '}',
   }
 }
@@ -268,4 +266,3 @@ Expr = praat {
 // 10. Named fn type parameters: `name: T` against a type that starts with a name.
 // 11. Element literals with type arguments: `[…]` before `#{` against an index.
 // 12. Comparisons that do not chain: a non-associative row.
-// 13. No record construction in a match subject: a rule that depends on where it is.

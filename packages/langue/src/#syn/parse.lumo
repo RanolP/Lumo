@@ -217,12 +217,21 @@ fn atom{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match tok(p, i).
     Bool.false => {
       let name = text(p, i);
       match is_rule_name(name) {
-        Bool.true => (Shape.rule(string_of(name), tok(p, i).start), i + 1),
+        Bool.true => without(p, i),
         Bool.false => (Shape.token(string_of(name), tok(p, i).start), i + 1),
       }
     },
   },
   _ => { let (inner, next) = alternatives(p, i + 1); (inner, expect(p, next, 41, "`)`")) },
+}
+
+// A rule name, and `without 'lit'` after it.
+fn without{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match word(p, i + 1, "without") {
+  Bool.false => (Shape.rule(string_of(text(p, i)), tok(p, i).start), i + 1),
+  Bool.true => match tok(p, i + 2).kind {
+    Kind.literal => (Shape.without(string_of(text(p, i)), tok(p, i).start, literal(p, i + 2)), i + 3),
+    _ => fail(p, i + 2, "the literal that leads the operator rows to leave out"),
+  },
 }
 
 // `, trailing` after a sep's separator, or nothing.

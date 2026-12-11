@@ -46,5 +46,8 @@ fn operator_rows_have_one_shape_and_one_reading{test.Test}() = {
   test.assert_eq(checked(head + "'+' @1, '+' @2 } }"), "5:44: '+' already leads another prefix row");
   test.assert_eq(checked(head + "'+' @1, @2 '+' @1 } }"), "ok");
   test.assert_eq(checked(head + "'a' @1 } }"), "5:1: 'a' starts both an operand and a prefix row");
+  test.assert_eq(checked(head + "@2 '+' @1 } }\nM = E without '+'"), "ok");
+  test.assert_eq(checked(head + "'+' @1 } }\nM = E without '+'"), "6:5: '+' leads no infix, postfix or mixfix row of `E`, so `without` leaves out nothing");
+  test.assert_eq(checked(head + "@2 '+' @1 } }\nM = N without '+'"), "6:5: `without` leaves out operator rows, and `N` is not a praat rule");
   test.assert_eq(checked(head + "@1 @2 } }"), "5:36: an operator row is prefix (`'-' @100`), infix (`@80 '*' @79`), postfix (`@110 '!'`) or mixfix (`@40 '?' @0 ':' @39`)")
 }
