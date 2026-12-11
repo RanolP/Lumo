@@ -49,7 +49,7 @@ const $ltir_run = <Value,>(result: Value | $ltir_Bounce<Value>): Value => {
 const $ltir_tag = <Tag extends string>(value: unknown, tag: Tag): value is Tag => value === tag;
 const $ltir_length = <Length extends number>(value: { readonly length: number }, length: Length): value is { readonly length: Length } => value.length === length;
 
-const $ltir_function_0 = <$type_A,>($ltir_evidence_0_thunk: () => [], $ltir_value_1: $type_A, $ltir_value_2: ("go" | "stop")): bigint | $ltir_Bounce<bigint> => {  let $ltir_discard_3: [] = []; { if ($ltir_tag($ltir_value_2, "go")) { return $ltir_bounce($ltir_function_1<bigint>, [() => ([]), 5n, "stop"]); } else if ($ltir_tag($ltir_value_2, "stop")) { return 1n; } else { throw new Error("non-exhaustive LTIR match"); } } };
+const $ltir_function_0 = <$type_A,>($ltir_evidence_0_thunk: () => [], $ltir_value_1: $type_A, $ltir_value_2: ("go" | "stop")): bigint | $ltir_Bounce<bigint> => {  let $ltir_discard_3: [] = []; { switch ($ltir_value_2) { case "go": { return $ltir_bounce($ltir_function_1<bigint>, [() => ([]), 5n, "stop"]); } case "stop": { return 1n; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
 const $ltir_function_1 = <$type_B,>($ltir_evidence_4_thunk: () => [], $ltir_value_5: $type_B, $ltir_value_6: ("go" | "stop")): bigint | $ltir_Bounce<bigint> => {  return $ltir_bounce($ltir_function_0<$type_B>, [() => ([]), $ltir_value_5, $ltir_value_6]); };
 

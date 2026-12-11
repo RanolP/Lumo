@@ -1,13 +1,17 @@
 import type { Expr, Pattern, Stmt, Type } from "#src/lipir/syntax.ts";
+import { language, printCost, printSimpleTs, switchRules } from "#src/target/javascript-switch-rules.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
+import { EGraph } from "#src/egraph/egraph.ts";
+import type { SimpleTsNode } from "#src/target/simple-ts-ast.ts";
 import { local } from "#src/target/javascript-types.ts";
+import { run } from "#src/egraph/runner.ts";
 
 const nonExhaustive = 'throw new Error("non-exhaustive LTIR match");';
 
-const condition = (pattern: Pattern, value: string, tag?: string): string => {
+const condition = (pattern: Pattern, value: string): string => {
   switch (pattern.kind) {
     case "bind": { return "true"; }
-    case "tag": { return `${value} === ${tag ?? JSON.stringify(pattern.value)}`; }
+    case "tag": { return `${value} === ${JSON.stringify(pattern.value)}`; }
     case "int": { return `${value} === ${pattern.value}`; }
     case "record": { return `Array.isArray(${value}) && $ltir_length(${value}, ${pattern.items.length})${pattern.items.map((item, index) => ` && (${condition(item, `${value}[${index}]`)})`).join("")}`; }
     default: { return pattern satisfies never; }
@@ -27,15 +31,40 @@ interface Body {
   readonly integerTag: (value: string, subject: Expr) => string | undefined;
 }
 
+const terminates = (stmts: readonly Stmt[]): boolean => {
+  const last = stmts.at(-1);
+  // The emitted default throws if none of the cases match.
+  if (last?.kind === "switch") { return last.cases.every(({ body }) => terminates(body)); }
+  return last?.kind === "return" || last?.kind === "tailcall" || last?.kind === "break" || last?.kind === "continue" || last?.kind === "abort";
+};
+
+const switchTest = (pattern: Pattern, subject: string, integer: string | undefined): SimpleTsNode<never> => {
+  if (pattern.kind === "tag") {
+    const literal = integer ?? JSON.stringify(pattern.value);
+    const code = integer === undefined ? `$ltir_tag(${subject}, ${literal})` : `${subject} === ${literal}`;
+    return { kind: "tagTest", subject, literal, code };
+  }
+  const code = condition(pattern, subject);
+  return pattern.kind === "int" ? { kind: "tagTest", subject, literal: String(pattern.value), code } : { kind: "raw", code, terminates: false };
+};
+
 const emitSwitch = (stmt: Extract<Stmt, { readonly kind: "switch" }>, body: Readonly<Body>): string => {
   const subject = stmt.value.kind === "var" ? local(stmt.value.name) : "$ltir_subject";
   const head = stmt.value.kind === "var" ? "" : `const ${subject} = ${body.expr(stmt.value)}; `;
+  const graph = new EGraph(language);
   const cases = stmt.cases.map(({ pattern, body: branch }) => {
     const integer = pattern.kind === "tag" ? body.integerTag(pattern.value, stmt.value) : undefined;
-    const test = pattern.kind === "tag" && integer === undefined ? `$ltir_tag(${subject}, ${JSON.stringify(pattern.value)})` : condition(pattern, subject, integer);
-    return `if (${test}) { ${[...bindings(pattern, subject), body.stmts(branch)].join(" ")} }`;
+    const test = switchTest(pattern, subject, integer);
+    const code = `{ ${[...bindings(pattern, subject), body.stmts(branch)].join(" ")} }`;
+    return { test: graph.add(test), consequent: graph.add({ kind: "raw", code, terminates: terminates(branch) }) };
   });
-  return `{ ${head}${cases.join(" else ")} else { ${nonExhaustive} } }`;
+  let root = graph.add({ kind: "raw", code: `${cases.length === 0 ? " else " : ""}{ ${nonExhaustive} }`, terminates: true });
+  for (const arm of cases.toReversed()) { root = graph.add({ kind: "if", ...arm, otherwise: root }); }
+  // Each rewrite round can extend the switch by one arm, starting at the last case.
+  if (stmt.cases.every(({ pattern }) => pattern.kind === "tag" || pattern.kind === "int")) {
+    run(graph, switchRules, { iterationLimit: cases.length + 1 });
+  }
+  return `{ ${head}${printSimpleTs(graph.extract(root, printCost))} }`;
 };
 
 const emitCatch = (stmt: Extract<Stmt, { readonly kind: "catch" }>, body: Readonly<Body>): string => {

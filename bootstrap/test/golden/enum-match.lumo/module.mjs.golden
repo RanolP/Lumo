@@ -47,9 +47,9 @@ function $ltir_convert_4($ltir_value) { return ($evidence, $operand0) => $ltir_v
 function $ltir_convert_5($ltir_value) { return []; }
 const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3 = ($ltir_evidence_0)[0]; let $ltir_evidence_4 = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["trapping_add"]), [() => ([$ltir_evidence_4]), $ltir_value_1, $ltir_value_2]); };
 
-const $ltir_function_1 = ($ltir_evidence_5_thunk, $ltir_value_6) => {  { if ($ltir_tag($ltir_value_6, "enum-match#Color.red")) { return "enum-match#Color.green"; } else if ($ltir_tag($ltir_value_6, "enum-match#Color.green")) { return "enum-match#Color.blue"; } else if ($ltir_tag($ltir_value_6, "enum-match#Color.blue")) { return "enum-match#Color.red"; } else { throw new Error("non-exhaustive LTIR match"); } } };
+const $ltir_function_1 = ($ltir_evidence_5_thunk, $ltir_value_6) => {  { switch ($ltir_value_6) { case "enum-match#Color.red": { return "enum-match#Color.green"; } case "enum-match#Color.green": { return "enum-match#Color.blue"; } case "enum-match#Color.blue": { return "enum-match#Color.red"; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
-const $ltir_function_2 = ($ltir_evidence_7_thunk, $ltir_value_8) => {  { if ($ltir_tag($ltir_value_8, "enum-match#Color.red")) { return 0n; } else if ($ltir_tag($ltir_value_8, "enum-match#Color.green")) { return 1n; } else if ($ltir_tag($ltir_value_8, "enum-match#Color.blue")) { return 2n; } else { throw new Error("non-exhaustive LTIR match"); } } };
+const $ltir_function_2 = ($ltir_evidence_7_thunk, $ltir_value_8) => {  { switch ($ltir_value_8) { case "enum-match#Color.red": { return 0n; } case "enum-match#Color.green": { return 1n; } case "enum-match#Color.blue": { return 2n; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
 const $ltir_function_3 = ($ltir_evidence_9_thunk, $ltir_value_10) => { const $ltir_evidence_9 = $ltir_evidence_9_thunk(); let $ltir_evidence_11 = ($ltir_evidence_9)[0]; let $ltir_evidence_12 = ($ltir_evidence_9)[1]; return $ltir_function_0(() => ([$ltir_evidence_11, $ltir_evidence_12]), $ltir_value_10, 1n); };
 

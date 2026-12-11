@@ -39,7 +39,7 @@ const $ltir_run = (result) => {
 const $ltir_tag = (value, tag) => value === tag;
 const $ltir_length = (value, length) => value.length === length;
 
-const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => {  let $ltir_discard_3 = []; { if ($ltir_tag($ltir_value_2, "go")) { return $ltir_bounce($ltir_function_1, [() => ([]), 5n, "stop"]); } else if ($ltir_tag($ltir_value_2, "stop")) { return 1n; } else { throw new Error("non-exhaustive LTIR match"); } } };
+const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => {  let $ltir_discard_3 = []; { switch ($ltir_value_2) { case "go": { return $ltir_bounce($ltir_function_1, [() => ([]), 5n, "stop"]); } case "stop": { return 1n; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
 const $ltir_function_1 = ($ltir_evidence_4_thunk, $ltir_value_5, $ltir_value_6) => {  return $ltir_bounce($ltir_function_0, [() => ([]), $ltir_value_5, $ltir_value_6]); };
 
