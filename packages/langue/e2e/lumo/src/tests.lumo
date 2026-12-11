@@ -54,16 +54,15 @@ fn a_raw_string_closes_and_interpolates_by_its_own_count{test.Test}() = test.ass
 
 // Parsing
 
-// The tree of src as `(kind child …)`, with each token's text and no spaces, or where and why parsing stopped.
-fn tree(src: String): String = match { with Raise[langue_rt.ParseError] = Result.capture(); shown_node(parse(src)) } {
-  Result.ok(text) => text,
-  Result.err(e) => error(e),
-}
+// The tree of src as `(kind child …)`, with each token's text and no spaces, then the errors recovery met, each after `;`.
+fn tree(src: String): String = { let p = parse(src); shown_node(p.root) + errors(p.errors, 0, "") }
 
-// The tree of the body of `fn f() = src`.
-fn body(src: String): String = match { with Raise[langue_rt.ParseError] = Result.capture(); labeled(parse("fn f() = " + src), "body") } {
-  Result.ok(text) => text,
-  Result.err(e) => error(e),
+// The tree of the body of `fn f() = src`, then the errors.
+fn body(src: String): String = { let p = parse("fn f() = " + src); labeled(p.root, "body") + errors(p.errors, 0, "") }
+
+fn errors(es: Vec[langue_rt.ParseError], i: usize, acc: String): String = match i < es.len() {
+  Bool.false => acc,
+  Bool.true => errors(es, i + 1, acc + "; " + error(es[i])),
 }
 
 fn error(e: langue_rt.ParseError): String = "error at " + e.at.to_string() + ": expected" + joined_names(e.expected, 0, "") + ", found " + e.found
@@ -101,7 +100,10 @@ fn shown_kids(kids: Kids, i: usize, acc: String): String = match i < kids.len() 
   Bool.true => {
     let more = match kids[i] {
       langue_rt.Child.node(n, _) => " " + shown_node(n),
-      langue_rt.Child.token(t, _) => match t.kind { TokenKind.space => "", _ => " " + { with Raise[Utf8Error] = core.trap_on_raise(); String.from_utf8(t.text) } },
+      langue_rt.Child.token(t, _) => match t.missing {
+        Bool.true => " (MISSING " + token_name(t.kind) + ")",
+        Bool.false => match t.kind { TokenKind.space => "", _ => " " + { with Raise[Utf8Error] = core.trap_on_raise(); String.from_utf8(t.text) } },
+      },
     };
     shown_kids(kids, i + 1, acc + more)
   },
@@ -136,13 +138,19 @@ fn kind_name(k: NodeKind): String = match k {
   NodeKind.expr_prefix => "prefix",
   NodeKind.expr_infix => "infix",
   NodeKind.expr_postfix => "postfix",
+  NodeKind.block_expr => "block",
+  NodeKind.let_statement => "let",
+  NodeKind.expr_statement => "stmt",
+  NodeKind.path_pattern => "path",
+  NodeKind.closure_expr => "closure",
+  NodeKind.error => "error",
   _ => "?",
 }
 
 #[test]
 fn print_gives_back_the_text_with_its_trivia{test.Test}() = {
   let text = "// lead\nfn f(x: i32): i32 = { /* a */ let y = x +1;  y }   // tail\n";
-  let printed = { with Raise[langue_rt.ParseError] = core.trap_on_raise(); print(parse(text)) };
+  let printed = print(parse(text).root);
   test.assert(printed == text.into_bytes(), "print(parse(text)) is text")
 }
 
@@ -161,8 +169,8 @@ fn rows_bind_by_power_and_group_by_side{test.Test}() = {
 
 #[test]
 fn a_row_whose_sides_bind_equally_does_not_chain{test.Test}() = {
-  test.assert_eq(body("a == b == c"), "error at 16: expected, found '=='");
-  test.assert_eq(body("a < b == c"), "error at 15: expected, found '=='");
+  test.assert_eq(body("a == b == c"), "(infix (infix (ident a) == (ident b)) == (ident c)); error at 16: expected, found '=='");
+  test.assert_eq(body("a < b == c"), "(infix (infix (ident a) < (ident b)) == (ident c)); error at 15: expected, found '=='");
   test.assert_eq(body("a == b + c"), "(infix (ident a) == (infix (ident b) + (ident c)))")
 }
 
@@ -189,52 +197,60 @@ fn ordered_choice_tries_the_next_reading_where_one_fails{test.Test}() = {
 
 #[test]
 fn an_error_names_the_tokens_that_could_have_come{test.Test}() = {
-  test.assert_eq(tree("fn f( = x"), "error at 6: expected ')', found '='");
-  test.assert_eq(tree("fn f() = x y"), "error at 11: expected the end of the input, found `ident`");
-  test.assert_eq(tree("fn f() = "), "error at 9: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found the end of the input")
+  test.assert_eq(tree("fn f( = x"), "(file (item (fn_decl fn f (signature ( (MISSING ')')) = (ident x)))); error at 6: expected ')', found '='");
+  test.assert_eq(tree("fn f() = x y"), "(file (item (fn_decl fn f (signature ( )) = (ident x))) (error y)); error at 11: expected 'fn' 'enum' 'struct' 'cap' 'impl' 'ext' 'type' 'import' '\#[', found `ident`");
+  test.assert_eq(tree("fn f() = "), "(file (item (fn_decl fn f (signature ( )) = (ident (MISSING `ident`))))); error at 9: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found the end of the input")
 }
 
 #[test]
 fn a_label_names_the_child_read_under_it{test.Test}() = {
-  test.assert_eq({ with Raise[langue_rt.ParseError] = core.trap_on_raise(); labeled(parse("fn f() = match x {}"), "subject") }, "(ident x)");
-  test.assert_eq({ with Raise[langue_rt.ParseError] = core.trap_on_raise(); labeled(parse("fn f(a: i32) = a"), "type") }, "(named_type i32)")
+  test.assert_eq(labeled(parse("fn f() = match x {}").root, "subject"), "(ident x)");
+  test.assert_eq(labeled(parse("fn f(a: i32) = a").root, "type"), "(named_type i32)")
 }
 
 // Accessors
 
 fn text_of(t: langue_rt.Token[TokenKind]): String = { with Raise[Utf8Error] = core.trap_on_raise(); String.from_utf8(t.text) }
 
+// The text of the token o, or "none".
+fn text_or(o: Option[langue_rt.Token[TokenKind]]): String = match o { Option.some(t) => text_of(t), Option.none => "none" }
+
 // The first declaration of src, which is a fn.
 fn first_fn(src: String): FnDecl = {
-  let file = { with Raise[langue_rt.ParseError] = core.trap_on_raise(); File.of(parse(src)) };
+  let file = File.of(parse(src).root);
   match file.items()[0].declaration() {
-    Declaration.fn_decl(d) => d,
+    Option.some(Declaration.fn_decl(d)) => d,
     _ => { let none: Vec[FnDecl] = Vec.new(); none[0] },
   }
 }
 
 #[test]
-fn a_label_gives_one_value_an_option_or_a_vec_by_how_many_children_it_can_name{test.Test}() = {
+fn a_label_gives_an_option_or_a_vec_by_how_many_children_it_can_name{test.Test}() = {
   let d = first_fn("fn! f(a: i32, mut b: i32): i32 = g(a)(b) + 1");
-  test.assert_eq(text_of(d.name()), "f");
+  test.assert_eq(text_or(d.name()), "f");
   test.assert(match d.aborts() { Option.some(_) => Bool.true, Option.none => Bool.false }, "fn! aborts");
-  let params = d.signature().parameters();
-  test.assert(params.len() == 2, "two parameters");
-  test.assert_eq(text_of(params[1].name()), "b");
-  test.assert(match params[0].mode() { Option.none => Bool.true, Option.some(_) => Bool.false }, "a has no mode");
-  test.assert(match d.signature().result() { Option.some(Type.named_type(t)) => text_of(t.name()) == "i32", _ => Bool.false }, "the result is i32");
+  match d.signature() {
+    Option.some(sig) => {
+      let params = sig.parameters();
+      test.assert(params.len() == 2, "two parameters");
+      test.assert_eq(text_or(params[1].name()), "b");
+      test.assert(match params[0].mode() { Option.none => Bool.true, Option.some(_) => Bool.false }, "a has no mode");
+      test.assert(match sig.result() { Option.some(Type.named_type(t)) => text_or(t.name()) == "i32", _ => Bool.false }, "the result is i32")
+    },
+    Option.none => test.assert(Bool.false, "f has a signature"),
+  };
   test.assert(match first_fn("fn g() = x").aborts() { Option.none => Bool.true, Option.some(_) => Bool.false }, "fn does not abort")
 }
 
 #[test]
 fn a_transparent_or_praat_label_gives_the_enum_of_its_arms{test.Test}() = match first_fn("fn f() = g(a)(b) + 1").body() {
-  Expr.expr_infix(sum) => {
-    test.assert_eq(text_of(sum.op()), "+");
-    test.assert(match sum.rhs() { Expr.number_expr(n) => text_of(n.value()) == "1", _ => Bool.false }, "the right side is 1");
+  Option.some(Expr.expr_infix(sum)) => {
+    test.assert_eq(text_or(sum.op()), "+");
+    test.assert(match sum.rhs() { Option.some(Expr.number_expr(n)) => text_or(n.value()) == "1", _ => Bool.false }, "the right side is 1");
     match sum.lhs() {
-      Expr.expr_postfix(call) => {
+      Option.some(Expr.expr_postfix(call)) => {
         test.assert(call.op().len() == 2, "a call's op is its two parentheses");
-        test.assert(match call.operand() { Expr.expr_postfix(_) => Bool.true, _ => Bool.false }, "g(a) is called")
+        test.assert(match call.operand() { Option.some(Expr.expr_postfix(_)) => Bool.true, _ => Bool.false }, "g(a) is called")
       },
       _ => test.assert(Bool.false, "the left side is a call"),
     }
@@ -244,9 +260,36 @@ fn a_transparent_or_praat_label_gives_the_enum_of_its_arms{test.Test}() = match 
 
 #[test]
 fn a_postfix_node_gives_its_tail_rule_as_the_enum_of_the_tails{test.Test}() = match first_fn("fn f() = g(a, b).0").body() {
-  Expr.expr_postfix(member) => {
-    test.assert(match member.tail() { ExprTail.member_name(m) => match m.position() { Option.some(p) => text_of(p) == "0", Option.none => Bool.false }, _ => Bool.false }, "the tail of .0 is its position");
-    test.assert(match member.operand() { Expr.expr_postfix(call) => match call.tail() { ExprTail.call_args(args) => args.arguments().len() == 2, _ => Bool.false }, _ => Bool.false }, "g is called with two arguments")
+  Option.some(Expr.expr_postfix(member)) => {
+    test.assert(match member.tail() { Option.some(ExprTail.member_name(m)) => match m.position() { Option.some(p) => text_of(p) == "0", Option.none => Bool.false }, _ => Bool.false }, "the tail of .0 is its position");
+    test.assert(match member.operand() { Option.some(Expr.expr_postfix(call)) => match call.tail() { Option.some(ExprTail.call_args(args)) => args.arguments().len() == 2, _ => Bool.false }, _ => Bool.false }, "g is called with two arguments")
   },
   _ => test.assert(Bool.false, "the body is a member"),
+}
+
+// Recovery
+
+#[test]
+fn a_missing_token_goes_in_where_the_next_token_could_follow_it{test.Test}() = {
+  test.assert_eq(body("{ let y = 1 y }"), "(block { (let let (path y) = (number 1) (MISSING ';')) (stmt (ident y)) }); error at 21: expected ';', found `ident`");
+  test.assert_eq(tree("fn f(a: i32 b: i32) = a"), "(file (item (fn_decl fn f (signature ( (parameter a : (named_type i32)) (MISSING ',') (parameter b : (named_type i32)) )) = (ident a)))); error at 12: expected ',', found `ident`");
+  test.assert_eq(body("g(a b)"), "(postfix (ident g) ( (args (ident a) (MISSING ',') (ident b)) )); error at 13: expected ',', found `ident`")
+}
+
+#[test]
+fn recovery_skips_into_an_error_node_up_to_a_token_an_open_place_takes{test.Test}() = {
+  test.assert_eq(body("{ a ) b }"), "(block { (stmt (ident a)) (error )) (stmt (ident b)) }); error at 13: expected 'fn' 'let' 'match' 'with' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '}' '\#{', found ')'");
+  test.assert_eq(tree(") fn f() = x"), "(file (error )) (item (fn_decl fn f (signature ( )) = (ident x)))); error at 0: expected 'fn' 'enum' 'struct' 'cap' 'impl' 'ext' 'type' 'import' '\#[', found ')'")
+}
+
+#[test]
+fn the_end_of_the_input_closes_every_open_place_with_missing_tokens{test.Test}() = {
+  test.assert_eq(tree("fn f("), "(file (item (fn_decl fn f (signature ( (MISSING ')')) (MISSING '=') (ident (MISSING `ident`))))); error at 5: expected ')', found the end of the input; error at 5: expected '=', found the end of the input; error at 5: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found the end of the input");
+  test.assert_eq(body("match x { _ => }"), "(match match (ident x) { (arm (wildcard _) => (ident (MISSING `ident`))) }); error at 24: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found '}'")
+}
+
+#[test]
+fn print_gives_back_broken_text_too{test.Test}() = {
+  let text = "fn f( = { a ) b\n  let = ; } fn";
+  test.assert(print(parse(text).root) == text.into_bytes(), "print(parse(text).root) is text")
 }

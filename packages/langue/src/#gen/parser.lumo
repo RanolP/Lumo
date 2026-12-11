@@ -1,7 +1,11 @@
 // The generated parser (langue.typ, 파서): NodeKind and Field, one function per rule, and for a praat rule a Pratt loop
-// With one function per operator row. A shape reads at i into kids, the children read so far, and gives both after it.
-// It decides by the next token's kind, which a function starts_N tests against one set of tokens.
+// With one function per operator row. A shape reads at i into kids, the children read so far, and gives both after it,
+// With st, the State of the parse. It decides by the next token's kind, which a function starts_N tests against one set
+// Of tokens, and recovers from errors as tree-sitter does (langue.typ, 오류 복구).
 import langue.check
+
+// The tests of the sets of tokens by their tokens: each test's number, which in_set takes too, and its code.
+type Sets = collections.TreeMap[Bytes, (usize, String)]
 
 // The checked grammar, and each rule's name in snake_case, which its function and NodeKind variant take.
 struct Gen { f: check.Facts, snakes: Vec[String] }
@@ -13,11 +17,14 @@ fn parser{Raise[syn.SynError]}(f: check.Facts): String = {
   rule_snakes(f.rules, 0, mut snakes);
   let g = Gen { f: f, snakes: snakes };
   let kinds = collections.TreeSet.new();
+  kinds.insert("error".into_bytes());
   unique_kinds(g, 0, mut kinds);
   let aux = Vec.new();
-  let sets: collections.TreeMap[Bytes, (String, String)] = collections.TreeMap.new();
+  let sets: Sets = collections.TreeMap.new();
+  let end = set_id(g, Vec[usize]#{ f.decls.len() }, mut sets);
   let rules = rules_code(g, 0, "", mut aux, mut sets);
-  node_kinds(g) + fields(g) + prelude(g) + rules + joined(aux, 0, "") + set_tests(sets.entries(), 0, "") + views(g)
+  let tests = set_tests(sets.entries(), 0, "");
+  node_kinds(g) + fields(g) + prelude(g, end) + recovery() + rules + joined(aux, 0, "") + tests + in_set(sets.len()) + views(g)
 }
 
 fn joined(parts: Vec[String], i: usize, acc: String): String = match i < parts.len() {
@@ -25,7 +32,7 @@ fn joined(parts: Vec[String], i: usize, acc: String): String = match i < parts.l
   Bool.true => joined(parts, i + 1, acc + parts[i]),
 }
 
-fn set_tests(entries: Vec[(Bytes, (String, String))], i: usize, acc: String): String = match i < entries.len() {
+fn set_tests(entries: Vec[(Bytes, (usize, String))], i: usize, acc: String): String = match i < entries.len() {
   Bool.false => acc,
   Bool.true => { let (_, (_, code)) = entries[i]; set_tests(entries, i + 1, acc + code) },
 }
@@ -78,7 +85,7 @@ fn unique_kind{Raise[syn.SynError]}(name: String, at: usize, mut seen: collectio
   let s = snake(name).into_bytes();
   match seen.contains(s) {
     Bool.false => seen.insert(s),
-    Bool.true => Raise.raise(syn.SynError { at: at, message: "`" + name + "` becomes `" + snake(name) + "` in the generated code, which another rule or operator node already is" }),
+    Bool.true => Raise.raise(syn.SynError { at: at, message: "`" + name + "` becomes `" + snake(name) + "` in the generated code, which another rule, operator node or the error node already is" }),
   }
 }
 
@@ -118,7 +125,7 @@ fn all_rules(arms: Vec[check.Node], i: usize): Bool = match i < arms.len() {
 
 // NodeKind and Field
 
-fn node_kinds(g: Gen): String = "enum NodeKind { " + kind_variants(g, 0, "") + "}\n\n"
+fn node_kinds(g: Gen): String = "enum NodeKind { " + kind_variants(g, 0, "") + ".error }\n\n"
 
 fn kind_variants(g: Gen, r: usize, acc: String): String = match r < g.f.rules.len() {
   Bool.false => acc,
@@ -205,21 +212,21 @@ fn each_labels(items: Vec[check.Node], i: usize, mut seen: collections.TreeSet[B
 
 // The functions every parser has
 
-fn prelude(g: Gen): String = "// The tree a parse builds, the children a rule has read, and the tokens the lexer made.\n"
+fn prelude(g: Gen, end: usize): String = "// The tree a parse builds, the children a rule has read, and the tokens the lexer made.\n"
   + "type Tree = langue_rt.Node[NodeKind, TokenKind, Field]\n\n"
   + "type Kids = Vec[langue_rt.Child[NodeKind, TokenKind, Field]]\n\n"
   + "type Toks = Vec[langue_rt.Token[TokenKind]]\n\n"
   + "// What a choice of `||` read, which a with captures.\n"
   + "struct Read { kids: Kids, at: usize }\n\n"
-  + "// The tree of text, read from File to the end of the input.\n"
-  + "fn parse{Raise[langue_rt.ParseError]}(text: String): Tree = {\n"
+  + "// The tree of text, read from File to the end of the input, and the errors recovery met on the way.\n"
+  + "fn parse(text: String): langue_rt.Parsed[NodeKind, TokenKind, Field] = {\n"
   + "  let toks = lex(text);\n"
-  + "  let (root, i) = parse_" + g.snakes[check.index_of(g.f.rules, "File", 0)] + "(toks, 0);\n"
-  + "  let (kids, i) = trivia(toks, i, root.children);\n"
-  + "  match i < toks.len() {\n"
-  + "    Bool.false => langue_rt.Node { kind: root.kind, children: kids },\n"
-  + "    Bool.true => fail(toks, i, Vec[String]#{ \"the end of the input\" }),\n"
-  + "  }\n"
+  + "  let st = State { errors: Vec.new(), unwind: 0, strict: Bool.false };\n"
+  + "  let fr = langue_rt.Frames.at(" + end.to_string() + ", Bool.false, 1, langue_rt.Frames.root);\n"
+  + "  let (root, i, st) = { with Raise[langue_rt.ParseError] = core.trap_on_raise(); parse_" + g.snakes[check.index_of(g.f.rules, "File", 0)] + "(toks, 0, st, fr) };\n"
+  + "  let (kids, i, st) = left(toks, i, root.children, st);\n"
+  + "  let (kids, _) = trivia(toks, i, kids);\n"
+  + "  langue_rt.Parsed { root: langue_rt.Node { kind: root.kind, children: kids }, errors: st.errors }\n"
   + "}\n\n"
   + "// The text of node: its tokens' bytes in order, trivia included.\n"
   + "fn print(node: Tree): Bytes = langue_rt.print(node)\n\n"
@@ -237,14 +244,6 @@ fn prelude(g: Gen): String = "// The tree a parse builds, the children a rule ha
   + "}\n\n"
   + "// kids with the next token the parser reads, which peek has seen, at field, after the trivia before it.\n"
   + "fn take(toks: Toks, i: usize, kids: Kids, field: Option[Field]): (Kids, usize) = { let (kids, j) = trivia(toks, i, kids); (langue_rt.with_token(kids, toks[j], field), j + 1) }\n\n"
-  + "// Stops at the next token the parser reads: where it starts, the tokens that could have come, and the one that came.\n"
-  + "fn fail{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, expected: Vec[String]): ! = {\n"
-  + "  let j = skip(toks, i);\n"
-  + "  match j < toks.len() {\n"
-  + "    Bool.true => Raise.raise(langue_rt.ParseError { at: toks[j].at, expected: expected, found: token_name(toks[j].kind) }),\n"
-  + "    Bool.false => Raise.raise(langue_rt.ParseError { at: langue_rt.end(toks), expected: expected, found: \"the end of the input\" }),\n"
-  + "  }\n"
-  + "}\n\n"
   + "fn token_name(kind: TokenKind): String = match kind {\n" + name_arms(g.f, 0, "") + "  TokenKind.unknown => \"a byte no token matches\",\n}\n\n"
 
 fn trivia_arms(decls: Vec[syn.TokenDecl], i: usize, seen: collections.TreeSet[Bytes], acc: String): String = match i < decls.len() {
@@ -266,21 +265,135 @@ fn name_arms(f: check.Facts, i: usize, acc: String): String = match i < f.decls.
   },
 }
 
+// Error recovery (langue.typ, 오류 복구): the State a parse threads, and the steps of recovery.
+fn recovery(): String = "// What a parse threads through: the errors so far, the depth of the place recovery returns to, or 0, and whether an\n"
+  + "// Error raises instead, as in the choices of `||`.\n"
+  + "struct State { errors: Vec[langue_rt.ParseError], unwind: usize, strict: Bool }\n\n"
+  + "fn strict(st: State): State = State { errors: st.errors, unwind: 0, strict: Bool.true }\n\n"
+  + "// st once recovery has returned to the place at depth d.\n"
+  + "fn landed(st: State, d: usize): State = match st.unwind == d { Bool.true => State { errors: st.errors, unwind: 0, strict: st.strict }, Bool.false => st }\n\n"
+  + "fn unwinding(st: State, d: usize): State = State { errors: st.errors, unwind: d, strict: st.strict }\n\n"
+  + "// st with the error e, which raises instead when st is strict.\n"
+  + "fn noted{Raise[langue_rt.ParseError]}(st: State, e: langue_rt.ParseError): State = match st.strict {\n"
+  + "  Bool.false => { let errors = st.errors; errors.push(e); State { errors: errors, unwind: st.unwind, strict: Bool.false } },\n"
+  + "  Bool.true => Raise.raise(e),\n"
+  + "}\n\n"
+  + "// The error at the next token the parser reads: where it starts, the tokens that could have come, and the one that came.\n"
+  + "fn error_at(toks: Toks, i: usize, expected: Vec[String]): langue_rt.ParseError = {\n"
+  + "  let j = skip(toks, i);\n"
+  + "  match j < toks.len() {\n"
+  + "    Bool.true => langue_rt.ParseError { at: toks[j].at, expected: expected, found: token_name(toks[j].kind) },\n"
+  + "    Bool.false => langue_rt.ParseError { at: langue_rt.end(toks), expected: expected, found: \"the end of the input\" },\n"
+  + "  }\n"
+  + "}\n\n"
+  + "// A MISSING token of kind m, where the next token starts.\n"
+  + "fn missing(toks: Toks, i: usize, m: TokenKind): langue_rt.Token[TokenKind] = {\n"
+  + "  let j = skip(toks, i);\n"
+  + "  langue_rt.Token { kind: m, text: Bytes.empty(), at: match j < toks.len() { Bool.true => toks[j].at, Bool.false => langue_rt.end(toks) }, missing: Bool.true }\n"
+  + "}\n\n"
+  + "fn no_kids(): Kids = Vec.new()\n\n"
+  + "fn error_node(kids: Kids): Tree = langue_rt.Node { kind: NodeKind.error, children: kids }\n\n"
+  + "// kids with node at field; an error node takes no field.\n"
+  + "fn attach(kids: Kids, node: Tree, field: Option[Field]): Kids = match node.kind { NodeKind.error => langue_rt.with_node(kids, node, Option.none), _ => langue_rt.with_node(kids, node, field) }\n\n"
+  + "// The error node a rule gives when recovery returns past it: its children, with those of error nodes among them in place.\n"
+  + "fn unwound(kids: Kids): Tree = error_node(flat(kids, 0, no_kids()))\n\n"
+  + "fn flat(kids: Kids, i: usize, out: Kids): Kids = match i < kids.len() {\n"
+  + "  Bool.false => out,\n"
+  + "  Bool.true => match kids[i] {\n"
+  + "    langue_rt.Child.node(n, _) => match n.kind { NodeKind.error => flat(kids, i + 1, langue_rt.appended(out, n.children)), _ => flat(kids, i + 1, langue_rt.pushed(out, kids[i])) },\n"
+  + "    langue_rt.Child.token(_, _) => flat(kids, i + 1, langue_rt.pushed(out, kids[i])),\n"
+  + "  },\n"
+  + "}\n\n"
+  + "// Whether next may come where the frames fr are, going outward while the rule around each can end there.\n"
+  + "fn follows(fr: langue_rt.Frames, next: Option[TokenKind]): Bool = match fr {\n"
+  + "  langue_rt.Frames.root => Bool.false,\n"
+  + "  langue_rt.Frames.at(set, ends, _, outer) => match in_set(set, next) { Bool.true => Bool.true, Bool.false => match ends { Bool.true => follows(outer, next), Bool.false => Bool.false } },\n"
+  + "}\n\n"
+  + "// The depth of the innermost of the 16 innermost places in fr that takes next, or 0.\n"
+  + "fn taker(fr: langue_rt.Frames, next: Option[TokenKind], n: usize): usize = match n < 16 {\n"
+  + "  Bool.false => 0,\n"
+  + "  Bool.true => match fr {\n"
+  + "    langue_rt.Frames.root => 0,\n"
+  + "    langue_rt.Frames.at(set, _, d, outer) => match in_set(set, next) { Bool.true => d, Bool.false => taker(outer, next, n + 1) },\n"
+  + "  },\n"
+  + "}\n\n"
+  + "// Whether a repetition ends before the next token: at the end of the input, before a token that may come after it,\n"
+  + "// where an error raises, or, when its rule can end there, before a token an outer place takes.\n"
+  + "fn stops(toks: Toks, i: usize, st: State, fr: langue_rt.Frames, a: usize, ae: Bool): Bool = {\n"
+  + "  let next = peek(toks, i);\n"
+  + "  match next { Option.none => Bool.true, Option.some(_) => core.or(st.strict, core.or(in_set(a, next), core.and(ae, core.or(follows(fr, next), core.not(taker(fr, next, 0) == 0))))) }\n"
+  + "}\n\n"
+  + "// Recovery at a place that expects the set e, after which the set a comes, or what comes after the rule when ae. It notes\n"
+  + "// The error and gives what to do: 0 put a MISSING token in, which has tells is possible, 1 read the place again after\n"
+  + "// Skipping tokens into an error node, 2 go on, as recovery returns to an outer place or the input has ended.\n"
+  + "fn recover{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids, st: State, fr: langue_rt.Frames, e: usize, a: usize, ae: Bool, expected: Vec[String], has: Bool): (Kids, usize, State, usize) = {\n"
+  + "  let st = noted(st, error_at(toks, i, expected));\n"
+  + "  let next = peek(toks, i);\n"
+  + "  match next {\n"
+  + "    Option.none => match has { Bool.true => (kids, i, st, 0), Bool.false => (langue_rt.with_node(kids, error_node(no_kids()), Option.none), i, st, 2) },\n"
+  + "    Option.some(_) => match core.and(has, core.or(in_set(a, next), core.and(ae, follows(fr, next)))) {\n"
+  + "      Bool.true => (kids, i, st, 0),\n"
+  + "      Bool.false => { let d = taker(fr, next, 0); match d == 0 { Bool.false => (kids, i, unwinding(st, d), 2), Bool.true => skipping(toks, i, no_kids(), kids, st, fr, e, has) } },\n"
+  + "    },\n"
+  + "  }\n"
+  + "}\n\n"
+  + "// Skips the next token into bad, then goes on as the token after it allows.\n"
+  + "fn skipping(toks: Toks, i: usize, bad: Kids, kids: Kids, st: State, fr: langue_rt.Frames, e: usize, has: Bool): (Kids, usize, State, usize) = {\n"
+  + "  let (bad, i) = take(toks, i, bad, Option.none);\n"
+  + "  let next = peek(toks, i);\n"
+  + "  match next {\n"
+  + "    Option.none => (langue_rt.with_node(kids, error_node(bad), Option.none), i, st, match has { Bool.true => 0, Bool.false => 2 }),\n"
+  + "    Option.some(_) => match in_set(e, next) {\n"
+  + "      Bool.true => (langue_rt.with_node(kids, error_node(bad), Option.none), i, st, 1),\n"
+  + "      Bool.false => {\n"
+  + "        let d = taker(fr, next, 0);\n"
+  + "        match d == 0 { Bool.true => skipping(toks, i, bad, kids, st, fr, e, has), Bool.false => (langue_rt.with_node(kids, error_node(bad), Option.none), i, unwinding(st, d), 2) }\n"
+  + "      },\n"
+  + "    },\n"
+  + "  }\n"
+  + "}\n\n"
+  + "// A token of the set e at field, or recovery, which puts the MISSING token m in.\n"
+  + "fn expect{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids, st: State, fr: langue_rt.Frames, e: usize, a: usize, ae: Bool, expected: Vec[String], m: TokenKind, field: Option[Field]): (Kids, usize, State) = {\n"
+  + "  let (kids, i, st, act) = recover(toks, i, kids, st, fr, e, a, ae, expected, Bool.true);\n"
+  + "  match act == 0 {\n"
+  + "    Bool.true => (langue_rt.with_token(kids, missing(toks, i, m), field), i, st),\n"
+  + "    Bool.false => match act == 1 { Bool.true => { let (kids, i) = take(toks, i, kids, field); (kids, i, st) }, Bool.false => (kids, i, st) },\n"
+  + "  }\n"
+  + "}\n\n"
+  + "// The tokens left after File, in one error node with one error.\n"
+  + "fn left(toks: Toks, i: usize, kids: Kids, st: State): (Kids, usize, State) = match peek(toks, i) {\n"
+  + "  Option.none => (kids, i, st),\n"
+  + "  Option.some(_) => {\n"
+  + "    let errors = st.errors;\n"
+  + "    errors.push(error_at(toks, i, Vec[String]#{ \"the end of the input\" }));\n"
+  + "    let (bad, i) = rest(toks, i, no_kids());\n"
+  + "    (langue_rt.with_node(kids, error_node(bad), Option.none), i, State { errors: errors, unwind: 0, strict: Bool.false })\n"
+  + "  },\n"
+  + "}\n\n"
+  + "fn rest(toks: Toks, i: usize, bad: Kids): (Kids, usize) = match peek(toks, i) {\n"
+  + "  Option.none => (bad, i),\n"
+  + "  Option.some(_) => { let (bad, i) = take(toks, i, bad, Option.none); rest(toks, i, bad) },\n"
+  + "}\n\n"
+
 // Token sets
 
-// The name of the function that tests whether the next token is one of toks.
-fn starts(g: Gen, toks: Vec[usize], mut sets: collections.TreeMap[Bytes, (String, String)]): String = {
+// The number of the test of the set toks, made the first time it is asked for. The index past the last token is the end
+// Of the input.
+fn set_id(g: Gen, toks: Vec[usize], mut sets: Sets): usize = {
   let key = Bytes.empty();
   set_key(toks, 0, mut key);
   match sets.find(key) {
-    Option.some((name, _)) => name,
+    Option.some((n, _)) => n,
     Option.none => {
-      let name = "starts_" + sets.len().to_string();
-      sets.insert(key, (name, "fn " + name + "(next: Option[TokenKind]): Bool = match next {\n" + set_arms(g, toks, 0, "") + "  _ => Bool.false,\n}\n\n"));
-      name
+      let n = sets.len();
+      sets.insert(key, (n, "fn starts_" + n.to_string() + "(next: Option[TokenKind]): Bool = match next {\n" + set_arms(g, toks, 0, "") + "  _ => Bool.false,\n}\n\n"));
+      n
     },
   }
 }
+
+// The name of the function that tests whether the next token is one of toks.
+fn starts(g: Gen, toks: Vec[usize], mut sets: Sets): String = "starts_" + set_id(g, toks, mut sets).to_string()
 
 fn set_key(toks: Vec[usize], i: usize, mut out: Bytes) = match i < toks.len() {
   Bool.false => (),
@@ -289,7 +402,18 @@ fn set_key(toks: Vec[usize], i: usize, mut out: Bytes) = match i < toks.len() {
 
 fn set_arms(g: Gen, toks: Vec[usize], i: usize, acc: String): String = match i < toks.len() {
   Bool.false => acc,
-  Bool.true => set_arms(g, toks, i + 1, acc + "  Option.some(TokenKind." + kind(g.f.decls[toks[i]].name) + ") => Bool.true,\n"),
+  Bool.true => set_arms(g, toks, i + 1, acc + match toks[i] < g.f.decls.len() {
+    Bool.true => "  Option.some(TokenKind." + kind(g.f.decls[toks[i]].name) + ") => Bool.true,\n",
+    Bool.false => "  Option.none => Bool.true,\n",
+  }),
+}
+
+// in_set, which tests the set of a number, by a binary search over the numbers.
+fn in_set(count: usize): String = "// Whether next is in the set numbered set.\nfn in_set(set: usize, next: Option[TokenKind]): Bool = " + set_split(0, count) + "\n\n"
+
+fn set_split(i: usize, j: usize): String = match j - i == 1 {
+  Bool.true => "starts_" + i.to_string() + "(next)",
+  Bool.false => { let mid = i + (j - i) / 2; "match set < " + mid.to_string() + " { Bool.true => " + set_split(i, mid) + ", Bool.false => " + set_split(mid, j) + " }" },
 }
 
 // `Vec[String]#{ … }` of the tokens' names.
@@ -302,9 +426,24 @@ fn names_from(g: Gen, toks: Vec[usize], i: usize, acc: String): String = match i
 
 fn first_of(g: Gen, n: check.Node): check.First = check.node_first(n, g.f.firsts)
 
+fn lumo_bool(b: Bool): String = match b { Bool.true => "Bool.true", Bool.false => "Bool.false" }
+
+// The arguments of recovery at a place that expects the tokens expect, with after coming next: e, a, ae and the names.
+fn site(g: Gen, expect: Vec[usize], after: check.First, mut sets: Sets): String =
+  set_id(g, expect, mut sets).to_string() + ", " + set_id(g, after.tokens.keys(), mut sets).to_string() + ", " + lumo_bool(after.nullable) + ", " + names(g, expect)
+
+// What may come after items from i on in their rule: their tokens, and after's when they can match nothing.
+fn after_items(g: Gen, items: Vec[check.Node], i: usize, after: check.First): check.First = {
+  let rest = check.seq_first(items, i, g.f.firsts);
+  match rest.nullable {
+    Bool.true => check.First { tokens: check.union(rest.tokens, after.tokens), nullable: after.nullable },
+    Bool.false => rest,
+  }
+}
+
 // Rules
 
-fn rules_code(g: Gen, r: usize, acc: String, mut aux: Vec[String], mut sets: collections.TreeMap[Bytes, (String, String)]): String = match r < g.f.rules.len() {
+fn rules_code(g: Gen, r: usize, acc: String, mut aux: Vec[String], mut sets: Sets): String = match r < g.f.rules.len() {
   Bool.false => acc,
   Bool.true => {
     let code = rule_code(g, r, mut aux, mut sets);
@@ -312,82 +451,138 @@ fn rules_code(g: Gen, r: usize, acc: String, mut aux: Vec[String], mut sets: col
   },
 }
 
-fn rule_code(g: Gen, r: usize, mut aux: Vec[String], mut sets: collections.TreeMap[Bytes, (String, String)]): String = {
+// A rule's function reads its node, or gives the error node of what it read when recovery returns past it.
+fn rule_code(g: Gen, r: usize, mut aux: Vec[String], mut sets: Sets): String = {
   let rule = g.f.rules[r];
   match rule.body {
     check.Body.praat(simple, rows) => praat(g, r, simple, rows, mut aux, mut sets),
     check.Body.shape(n) => {
-      let body = read(g, n, "Option.none", mut aux, mut sets);
+      let body = read(g, n, "Option.none", check.First { tokens: collections.TreeSet.new(), nullable: Bool.true }, mut aux, mut sets);
       let made = match transparent(rule.body) {
-        Bool.true => "langue_rt.only(kids)",
+        Bool.true => "langue_rt.one(kids, NodeKind.error)",
         Bool.false => "langue_rt.Node { kind: NodeKind." + lumo_name(g.snakes[r]) + ", children: kids }",
       };
-      "fn parse_" + g.snakes[r] + "{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {\n  let kids: Kids = Vec.new();\n  let (kids, i) = "
-        + body + ";\n  (" + made + ", i)\n}\n\n"
+      "fn parse_" + g.snakes[r] + "{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, st: State, fr: langue_rt.Frames): (Tree, usize, State) = {\n  let kids: Kids = Vec.new();\n  let (kids, i, st) = "
+        + body + ";\n  match st.unwind == 0 { Bool.true => (" + made + ", i, st), Bool.false => (unwound(kids), i, st) }\n}\n\n"
     },
   }
 }
 
 // Shapes
 
-// An expression of (Kids, usize) that reads n at i into kids, each token and node it reads at field.
-fn read(g: Gen, n: check.Node, field: String, mut aux: Vec[String], mut sets: collections.TreeMap[Bytes, (String, String)]): String = match n {
-  check.Node.seq(items) => "{ " + reads(g, items, 0, field, "", mut aux, mut sets) + "(kids, i) }",
-  check.Node.alt(arms) => {
-    let last = match nullable_arm(g, arms, 0) {
-      Option.some(k) => read(g, arms[k], field, mut aux, mut sets),
-      Option.none => "fail(toks, i, " + names(g, first_of(g, n).tokens.keys()) + ")",
-    };
-    choice(g, arms, 0, field, last, mut aux, mut sets)
+// An expression of (Kids, usize, State) that reads n at i into kids, each token and node it reads at field. after is what
+// May come after n in its rule, and whether the rule may end there.
+fn read(g: Gen, n: check.Node, field: String, after: check.First, mut aux: Vec[String], mut sets: Sets): String = match n {
+  check.Node.seq(items) => { let parts = Vec.new(); steps(g, items, 0, field, after, mut parts, mut aux, mut sets); chain(parts, 0) },
+  check.Node.alt(arms) => match nullable_arm(g, arms, 0) {
+    Option.some(k) => { let last = read(g, arms[k], field, after, mut aux, mut sets); choice(g, arms, 0, field, after, last, mut aux, mut sets) },
+    Option.none => {
+      let k = aux.len();
+      aux.push("");
+      let again = "shape_" + k.to_string() + "(toks, i, kids, st, fr)";
+      let last = recovered(g, first_of(g, n).tokens.keys(), after, missing_arms(g, arms, 0, field), again, mut sets);
+      let body = choice(g, arms, 0, field, after, last, mut aux, mut sets);
+      aux.set(k, shape_fn(k, body));
+      again
+    },
   },
-  check.Node.ordered(arms) => ordered(g, arms, 0, field, "", mut aux, mut sets),
+  check.Node.ordered(arms) => { let ks = Vec.new(); arm_fns(g, arms, 0, field, after, mut ks, mut aux, mut sets); tries(ks, 0) },
   check.Node.opt(inner) => {
     let test = starts(g, first_of(g, inner).tokens.keys(), mut sets);
-    "match " + test + "(peek(toks, i)) { Bool.true => " + read(g, inner, field, mut aux, mut sets) + ", Bool.false => (kids, i) }"
+    "match " + test + "(peek(toks, i)) { Bool.true => " + read(g, inner, field, after, mut aux, mut sets) + ", Bool.false => (kids, i, st) }"
   },
   check.Node.rep(inner) => {
     let k = aux.len();
     aux.push("");
-    let test = starts(g, first_of(g, inner).tokens.keys(), mut sets);
-    let body = read(g, inner, field, mut aux, mut sets);
-    aux.set(k, shape_fn(k, "match " + test + "(peek(toks, i)) {\n  Bool.true => { let (kids, i) = " + body + "; shape_" + k.to_string() + "(toks, i, kids) },\n  Bool.false => (kids, i),\n}"));
-    "shape_" + k.to_string() + "(toks, i, kids)"
-  },
-  check.Node.label(name, inner) => read(g, inner, "Option.some(Field." + lumo_name(name) + ")", mut aux, mut sets),
-  check.Node.token(t, _) => token_read(g, Vec[usize]#{ t }, field, mut sets),
-  check.Node.rule(r, _) => node_read("parse_" + g.snakes[r] + "(toks, i)", field),
-  check.Node.without(r, _, t) => node_read(g.snakes[r] + "_bp(toks, i, 0, Vec[usize]#{ " + t.to_string() + " })", field),
-  check.Node.sep(item, s, trailing) => {
-    let k = aux.len();
-    aux.push("");
-    let again = "shape_" + k.to_string() + "(toks, i, kids)";
-    let more = match trailing {
-      Bool.false => again,
-      Bool.true => "match " + starts(g, first_of(g, item).tokens.keys(), mut sets) + "(peek(toks, i)) { Bool.true => " + again + ", Bool.false => (kids, i) }",
-    };
-    let test = starts(g, Vec[usize]#{ s }, mut sets);
-    let body = read(g, item, field, mut aux, mut sets);
-    aux.set(k, shape_fn(k, "{\n  let (kids, i) = " + body + ";\n  match " + test + "(peek(toks, i)) {\n    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); " + more + " },\n    Bool.false => (kids, i),\n  }\n}"));
+    let first = first_of(g, inner).tokens;
+    let r = check.union(first, after.tokens);
+    let again = "shape_" + k.to_string() + "(toks, i, kids, st, fr)";
+    let test = starts(g, first.keys(), mut sets);
+    let body = read(g, inner, field, check.First { tokens: r, nullable: after.nullable }, mut aux, mut sets);
+    let item = framed(set_id(g, r.keys(), mut sets), after.nullable, body, again);
+    let a = set_id(g, after.tokens.keys(), mut sets).to_string() + ", " + lumo_bool(after.nullable);
+    let stray = "{ let (kids, i, st, act) = recover(toks, i, kids, st, fr, " + site(g, r.keys(), after, mut sets) + ", Bool.false); match act == 1 { Bool.true => " + again + ", Bool.false => (kids, i, st) } }";
+    aux.set(k, shape_fn(k, "match " + test + "(peek(toks, i)) {\n  Bool.true => " + item + ",\n  Bool.false => match stops(toks, i, st, fr, " + a + ") { Bool.true => (kids, i, st), Bool.false => " + stray + " },\n}"));
     again
   },
+  check.Node.label(name, inner) => read(g, inner, "Option.some(Field." + lumo_name(name) + ")", after, mut aux, mut sets),
+  check.Node.token(t, _) => token_read(g, Vec[usize]#{ t }, field, after, mut sets),
+  check.Node.rule(r, _) => node_read(g, "parse_" + g.snakes[r] + "(toks, i, st, fr)", field, after, mut sets),
+  check.Node.without(r, _, t) => node_read(g, g.snakes[r] + "_bp(toks, i, 0, Vec[usize]#{ " + t.to_string() + " }, st, fr)", field, after, mut sets),
+  check.Node.sep(item, s, trailing) => sep_read(g, item, s, trailing, field, after, mut aux, mut sets),
 }
 
-fn shape_fn(k: usize, body: String): String = "fn shape_" + k.to_string() + "{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = " + body + "\n\n"
+// sep(item, s): shape_k reads an item and shape_j what comes after it, a separator, a missing one before an item, the
+// End of the list, or tokens to skip.
+fn sep_read(g: Gen, item: check.Node, s: usize, trailing: Bool, field: String, after: check.First, mut aux: Vec[String], mut sets: Sets): String = {
+  let k = aux.len();
+  aux.push("");
+  let j = aux.len();
+  aux.push("");
+  let first = first_of(g, item).tokens;
+  let r = check.union(check.with_one(first, s), after.tokens);
+  let read_again = "shape_" + k.to_string() + "(toks, i, kids, st, fr)";
+  let after_again = "shape_" + j.to_string() + "(toks, i, kids, st, fr)";
+  let body = read(g, item, field, check.First { tokens: check.with_one(after.tokens, s), nullable: after.nullable }, mut aux, mut sets);
+  aux.set(k, shape_fn(k, framed(set_id(g, r.keys(), mut sets), after.nullable, body, after_again)));
+  let starts_item = starts(g, first.keys(), mut sets);
+  let more = match trailing {
+    Bool.false => read_again,
+    Bool.true => "match " + starts_item + "(peek(toks, i)) { Bool.true => " + read_again + ", Bool.false => (kids, i, st) }",
+  };
+  let a = set_id(g, after.tokens.keys(), mut sets).to_string() + ", " + lumo_bool(after.nullable);
+  let missing_sep = "shape_" + k.to_string() + "(toks, i, langue_rt.with_token(kids, missing(toks, i, TokenKind." + kind(g.f.decls[s].name) + "), Option.none), noted(st, error_at(toks, i, " + names(g, Vec[usize]#{ s }) + ")), fr)";
+  let stray = "{ let (kids, i, st, act) = recover(toks, i, kids, st, fr, " + site(g, r.keys(), after, mut sets) + ", Bool.false); match act == 1 { Bool.true => " + after_again + ", Bool.false => (kids, i, st) } }";
+  aux.set(j, shape_fn(j, "match " + starts(g, Vec[usize]#{ s }, mut sets) + "(peek(toks, i)) {\n"
+    + "  Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); " + more + " },\n"
+    + "  Bool.false => match stops(toks, i, st, fr, " + a + ") {\n"
+    + "    Bool.true => (kids, i, st),\n"
+    + "    Bool.false => match " + starts_item + "(peek(toks, i)) { Bool.true => " + missing_sep + ", Bool.false => " + stray + " },\n"
+    + "  },\n}"));
+  read_again
+}
 
-fn reads(g: Gen, items: Vec[check.Node], i: usize, field: String, acc: String, mut aux: Vec[String], mut sets: collections.TreeMap[Bytes, (String, String)]): String = match i < items.len() {
-  Bool.false => acc,
+fn shape_fn(k: usize, body: String): String = "fn shape_" + k.to_string() + "{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids, st: State, fr: langue_rt.Frames): (Kids, usize, State) = " + body + "\n\n"
+
+// body read with a place recovery can return to, which takes the set numbered set; then cont, unless recovery returns
+// Further out.
+fn framed(set: usize, ends: Bool, body: String, cont: String): String = "{ let d = langue_rt.depth(fr) + 1; let (kids, i, st) = { let fr = langue_rt.Frames.at("
+  + set.to_string() + ", " + lumo_bool(ends) + ", d, fr); " + body + " }; let st = landed(st, d); match st.unwind == 0 { Bool.false => (kids, i, st), Bool.true => " + cont + " } }"
+
+fn steps(g: Gen, items: Vec[check.Node], i: usize, field: String, after: check.First, mut out: Vec[String], mut aux: Vec[String], mut sets: Sets) = match i < items.len() {
+  Bool.false => (),
   Bool.true => {
-    let item = read(g, items[i], field, mut aux, mut sets);
-    reads(g, items, i + 1, field, acc + "let (kids, i) = " + item + "; ", mut aux, mut sets)
+    out.push(read(g, items[i], field, after_items(g, items, i + 1, after), mut aux, mut sets));
+    steps(g, items, i + 1, field, after, mut out, mut aux, mut sets)
   },
 }
 
-// The next token, one of toks, at field.
-fn token_read(g: Gen, toks: Vec[usize], field: String, mut sets: collections.TreeMap[Bytes, (String, String)]): String =
-  "match " + starts(g, toks, mut sets) + "(peek(toks, i)) { Bool.true => take(toks, i, kids, " + field + "), Bool.false => fail(toks, i, " + names(g, toks) + ") }"
+// The parts read one after another, each of (Kids, usize, State); the rest stops once recovery returns past them.
+fn chain(parts: Vec[String], i: usize): String = match i < parts.len() {
+  Bool.false => "(kids, i, st)",
+  Bool.true => match i + 1 == parts.len() {
+    Bool.true => parts[i],
+    Bool.false => "{ let (kids, i, st) = " + parts[i] + "; match st.unwind == 0 { Bool.false => (kids, i, st), Bool.true => " + chain(parts, i + 1) + " } }",
+  },
+}
 
-// The node that call reads, at field.
-fn node_read(call: String, field: String): String = "{ let (node, i) = " + call + "; (langue_rt.with_node(kids, node, " + field + "), i) }"
+// The next token, one of toks, at field; recovery puts the first declared of them in when it is missing.
+fn token_read(g: Gen, toks: Vec[usize], field: String, after: check.First, mut sets: Sets): String = {
+  let test = starts(g, toks, mut sets);
+  let m = kind(g.f.decls[least(toks, 1, toks[0])].name);
+  "match " + test + "(peek(toks, i)) { Bool.true => { let (kids, i) = take(toks, i, kids, " + field + "); (kids, i, st) }, Bool.false => expect(toks, i, kids, st, fr, "
+    + site(g, toks, after, mut sets) + ", TokenKind." + m + ", " + field + ") }"
+}
+
+fn least(toks: Vec[usize], i: usize, best: usize): usize = match i < toks.len() {
+  Bool.false => best,
+  Bool.true => least(toks, i + 1, match toks[i] < best { Bool.true => toks[i], Bool.false => best }),
+}
+
+// The node that call reads, at field, with the place after it, which takes what comes after the node in its rule.
+fn node_read(g: Gen, call: String, field: String, after: check.First, mut sets: Sets): String =
+  "{ let d = langue_rt.depth(fr) + 1; let (node, i, st) = { let fr = langue_rt.Frames.at(" + set_id(g, after.tokens.keys(), mut sets).to_string() + ", " + lumo_bool(after.nullable)
+    + ", d, fr); " + call + " }; (attach(kids, node, " + field + "), i, landed(st, d)) }"
 
 fn nullable_arm(g: Gen, arms: Vec[check.Node], i: usize): Option[usize] = match i < arms.len() {
   Bool.false => Option.none,
@@ -395,69 +590,152 @@ fn nullable_arm(g: Gen, arms: Vec[check.Node], i: usize): Option[usize] = match 
 }
 
 // The arms from i that cannot match nothing, each tried when the next token starts it, then last.
-fn choice(g: Gen, arms: Vec[check.Node], i: usize, field: String, last: String, mut aux: Vec[String], mut sets: collections.TreeMap[Bytes, (String, String)]): String = match i < arms.len() {
+fn choice(g: Gen, arms: Vec[check.Node], i: usize, field: String, after: check.First, last: String, mut aux: Vec[String], mut sets: Sets): String = match i < arms.len() {
   Bool.false => last,
   Bool.true => {
     let first = first_of(g, arms[i]);
     match first.nullable {
-      Bool.true => choice(g, arms, i + 1, field, last, mut aux, mut sets),
+      Bool.true => choice(g, arms, i + 1, field, after, last, mut aux, mut sets),
       Bool.false => {
         let test = starts(g, first.tokens.keys(), mut sets);
-        let arm = read(g, arms[i], field, mut aux, mut sets);
-        "match " + test + "(peek(toks, i)) { Bool.true => " + arm + ", Bool.false => " + choice(g, arms, i + 1, field, last, mut aux, mut sets) + " }"
+        let arm = read(g, arms[i], field, after, mut aux, mut sets);
+        "match " + test + "(peek(toks, i)) { Bool.true => " + arm + ", Bool.false => " + choice(g, arms, i + 1, field, after, last, mut aux, mut sets) + " }"
       },
     }
   },
 }
 
-// `||`: arm k read where every arm before it failed, errs the error of the one that went furthest.
-fn ordered(g: Gen, arms: Vec[check.Node], k: usize, field: String, errs: String, mut aux: Vec[String], mut sets: collections.TreeMap[Bytes, (String, String)]): String = {
-  let e = "e" + k.to_string();
-  let all = match k == 0 { Bool.true => e, Bool.false => "langue_rt.farther(" + errs + ", " + e + ")" };
-  let arm = read(g, arms[k], field, mut aux, mut sets);
-  let failed = match k + 1 < arms.len() {
-    Bool.true => ordered(g, arms, k + 1, field, all, mut aux, mut sets),
-    Bool.false => "Raise.raise(" + all + ")",
+// Recovery where no arm starts with the next token: fix, when some, reads an arm of one MISSING token; again reads the place
+// Once more.
+fn recovered(g: Gen, expect: Vec[usize], after: check.First, fix: Option[String], again: String, mut sets: Sets): String = {
+  let (has, put) = match fix { Option.some(x) => ("Bool.true", "(" + x + ", i, st)"), Option.none => ("Bool.false", "(kids, i, st)") };
+  "{ let (kids, i, st, act) = recover(toks, i, kids, st, fr, " + site(g, expect, after, mut sets) + ", " + has + "); match act == 0 { Bool.true => " + put
+    + ", Bool.false => match act == 1 { Bool.true => " + again + ", Bool.false => (kids, i, st) } } }"
+}
+
+// MISSING arms: kids with the first arm that reads one token, that token MISSING.
+fn missing_arms(g: Gen, arms: Vec[check.Node], i: usize, field: String): Option[String] = match i < arms.len() {
+  Bool.false => Option.none,
+  Bool.true => match missing_arm(g, arms[i], field, 0) { Option.some(x) => Option.some(x), Option.none => missing_arms(g, arms, i + 1, field) },
+}
+
+fn missing_arm(g: Gen, n: check.Node, field: String, depth: usize): Option[String] = match n {
+  check.Node.token(t, _) => Option.some("langue_rt.with_token(kids, missing(toks, i, TokenKind." + kind(g.f.decls[t].name) + "), " + field + ")"),
+  check.Node.label(name, inner) => missing_arm(g, inner, "Option.some(Field." + lumo_name(name) + ")", depth),
+  check.Node.rule(r, _) => match missing_node(g, r, depth + 1) { Option.some(x) => Option.some("attach(kids, " + x + ", " + field + ")"), Option.none => Option.none },
+  _ => Option.none,
+}
+
+// The node of rule r when it reads one MISSING token, if it can read one token alone.
+fn missing_node(g: Gen, r: usize, depth: usize): Option[String] = match depth < 8 {
+  Bool.false => Option.none,
+  Bool.true => match g.f.rules[r].body {
+    check.Body.praat(simple, _) => missing_simple(g, simple, 0, depth),
+    check.Body.shape(n) => match transparent(g.f.rules[r].body) {
+      Bool.true => match n { check.Node.alt(arms) => missing_rules(g, arms, 0, depth), check.Node.ordered(arms) => missing_rules(g, arms, 0, depth), _ => Option.none },
+      Bool.false => match one_token(g, n, "Option.none") {
+        Option.some(kids) => Option.some("langue_rt.Node { kind: NodeKind." + lumo_name(g.snakes[r]) + ", children: " + kids + " }"),
+        Option.none => Option.none,
+      },
+    },
+  },
+}
+
+fn one_token(g: Gen, n: check.Node, field: String): Option[String] = match n {
+  check.Node.token(t, _) => Option.some("langue_rt.with_token(no_kids(), missing(toks, i, TokenKind." + kind(g.f.decls[t].name) + "), " + field + ")"),
+  check.Node.label(name, inner) => one_token(g, inner, "Option.some(Field." + lumo_name(name) + ")"),
+  _ => Option.none,
+}
+
+fn missing_rules(g: Gen, arms: Vec[check.Node], i: usize, depth: usize): Option[String] = match i < arms.len() {
+  Bool.false => Option.none,
+  Bool.true => match arms[i] {
+    check.Node.rule(r, _) => match missing_node(g, r, depth + 1) { Option.some(x) => Option.some(x), Option.none => missing_rules(g, arms, i + 1, depth) },
+    _ => missing_rules(g, arms, i + 1, depth),
+  },
+}
+
+fn missing_simple(g: Gen, simple: Vec[(usize, usize)], i: usize, depth: usize): Option[String] = match i < simple.len() {
+  Bool.false => Option.none,
+  Bool.true => { let (r, _) = simple[i]; match missing_node(g, r, depth + 1) { Option.some(x) => Option.some(x), Option.none => missing_simple(g, simple, i + 1, depth) } },
+}
+
+// `||`: each arm a function, tried in order with errors raising. When all fail, the one that went furthest reads again
+// With recovery, or its error raises when errors already do.
+fn arm_fns(g: Gen, arms: Vec[check.Node], i: usize, field: String, after: check.First, mut ks: Vec[usize], mut aux: Vec[String], mut sets: Sets) = match i < arms.len() {
+  Bool.false => (),
+  Bool.true => {
+    let k = aux.len();
+    aux.push("");
+    let body = read(g, arms[i], field, after, mut aux, mut sets);
+    aux.set(k, shape_fn(k, body));
+    ks.push(k);
+    arm_fns(g, arms, i + 1, field, after, mut ks, mut aux, mut sets)
+  },
+}
+
+fn tries(ks: Vec[usize], j: usize): String = {
+  let failed = match j + 1 < ks.len() {
+    Bool.true => tries(ks, j + 1),
+    Bool.false => "{ let errs = Vec[langue_rt.ParseError]#{ " + errs(ks.len(), 0, "") + "}; let pick = langue_rt.farthest(errs); match st.strict { Bool.false => " + picked(ks, 0) + ", Bool.true => Raise.raise(errs[pick]) } }",
   };
-  "match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = " + arm + "; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(" + e + ") => " + failed + " }"
+  "match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i, _) = shape_" + ks[j].to_string() + "(toks, i, kids, strict(st), fr); Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at, st), Result.err(e"
+    + j.to_string() + ") => " + failed + " }"
+}
+
+fn errs(n: usize, j: usize, acc: String): String = match j < n { Bool.false => acc, Bool.true => errs(n, j + 1, acc + "e" + j.to_string() + ", ") }
+
+fn picked(ks: Vec[usize], j: usize): String = {
+  let call = "shape_" + ks[j].to_string() + "(toks, i, kids, st, fr)";
+  match j + 1 < ks.len() {
+    Bool.false => call,
+    Bool.true => "match pick == " + j.to_string() + " { Bool.true => " + call + ", Bool.false => " + picked(ks, j + 1) + " }",
+  }
 }
 
 // praat
 
 // parse_r reads with every row; r_bp reads the operators that bind tighter than min, without the rows the tokens in off
-// Lead; r_loop continues lhs with a row; r_row_N reads row N.
-fn praat(g: Gen, r: usize, simple: Vec[(usize, usize)], rows: Vec[check.Row], mut aux: Vec[String], mut sets: collections.TreeMap[Bytes, (String, String)]): String = {
+// Lead; r_operand reads an operand; r_loop continues lhs with a row; r_row_N reads row N.
+fn praat(g: Gen, r: usize, simple: Vec[(usize, usize)], rows: Vec[check.Row], mut aux: Vec[String], mut sets: Sets): String = {
   let base = g.snakes[r];
   let effect = "{Raise[langue_rt.ParseError]}";
-  let operand = operands(g, simple, 0, rows, base, mut sets);
-  "fn parse_" + base + effect + "(toks: Toks, i: usize): (Tree, usize) = " + base + "_bp(toks, i, 0, Vec.new())\n\n"
-    + "fn " + base + "_bp" + effect + "(toks: Toks, i: usize, min: usize, off: Vec[usize]): (Tree, usize) = {\n  let (lhs, i) = " + operand + ";\n  " + base + "_loop(toks, i, min, off, lhs, Option.none)\n}\n\n"
-    + "fn " + base + "_loop" + effect + "(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = match peek(toks, i) {\n"
-    + loop_arms(g, rows, 0, base, "") + "  _ => (lhs, i),\n}\n\n"
-    + rows_code(g, g.f.rules[r], rows, 0, "", mut sets)
+  let around = check.union(check.loop_leads(rows, 0, collections.TreeSet.new()), check.mixfix_inner(rows, 0, collections.TreeSet.new()));
+  let operand_starts = check.prefix_leads(rows, 0, check.atoms_first(simple, g.f.firsts, 0, check.First { tokens: collections.TreeSet.new(), nullable: Bool.false }).tokens);
+  let fix = match missing_simple(g, simple, 0, 0) { Option.some(x) => Option.some("attach(kids, " + x + ", Option.none)"), Option.none => Option.none };
+  let last = recovered(g, operand_starts.keys(), check.First { tokens: around, nullable: Bool.true }, fix, base + "_operand(toks, i, kids, st, fr, off)", mut sets);
+  let operand = operands(g, simple, 0, rows, base, last, mut sets);
+  "fn parse_" + base + effect + "(toks: Toks, i: usize, st: State, fr: langue_rt.Frames): (Tree, usize, State) = " + base + "_bp(toks, i, 0, Vec.new(), st, fr)\n\n"
+    + "fn " + base + "_bp" + effect + "(toks: Toks, i: usize, min: usize, off: Vec[usize], st: State, fr: langue_rt.Frames): (Tree, usize, State) = {\n"
+    + "  let (kids, i, st) = " + base + "_operand(toks, i, no_kids(), st, fr, off);\n"
+    + "  let lhs = langue_rt.one(kids, NodeKind.error);\n"
+    + "  match st.unwind == 0 { Bool.false => (lhs, i, st), Bool.true => " + base + "_loop(toks, i, min, off, lhs, Option.none, st, fr) }\n}\n\n"
+    + "fn " + base + "_operand" + effect + "(toks: Toks, i: usize, kids: Kids, st: State, fr: langue_rt.Frames, off: Vec[usize]): (Kids, usize, State) = " + operand + "\n\n"
+    + "fn " + base + "_loop" + effect + "(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize], st: State, fr: langue_rt.Frames): (Tree, usize, State) = match peek(toks, i) {\n"
+    + loop_arms(g, rows, 0, base, "") + "  _ => (lhs, i, st),\n}\n\n"
+    + rows_code(g, r, rows, 0, around, "", mut sets)
 }
 
-// The simple rules, then the prefix rows, each read when the next token starts it.
-fn operands(g: Gen, simple: Vec[(usize, usize)], i: usize, rows: Vec[check.Row], base: String, mut sets: collections.TreeMap[Bytes, (String, String)]): String = match i < simple.len() {
+// The simple rules, then the prefix rows, each read when the next token starts it, then last.
+fn operands(g: Gen, simple: Vec[(usize, usize)], i: usize, rows: Vec[check.Row], base: String, last: String, mut sets: Sets): String = match i < simple.len() {
   Bool.true => {
     let (r, _) = simple[i];
     let test = starts(g, g.f.firsts[r].tokens.keys(), mut sets);
-    "match " + test + "(peek(toks, i)) { Bool.true => parse_" + g.snakes[r] + "(toks, i), Bool.false => " + operands(g, simple, i + 1, rows, base, mut sets) + " }"
+    "match " + test + "(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_" + g.snakes[r] + "(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => "
+      + operands(g, simple, i + 1, rows, base, last, mut sets) + " }"
   },
-  Bool.false => prefixes(g, rows, 0, base, simple, mut sets),
+  Bool.false => prefixes(g, rows, 0, base, last, mut sets),
 }
 
-fn prefixes(g: Gen, rows: Vec[check.Row], k: usize, base: String, simple: Vec[(usize, usize)], mut sets: collections.TreeMap[Bytes, (String, String)]): String = match k < rows.len() {
-  Bool.false => {
-    let all = check.prefix_leads(rows, 0, check.atoms_first(simple, g.f.firsts, 0, check.First { tokens: collections.TreeSet.new(), nullable: Bool.false }).tokens);
-    "fail(toks, i, " + names(g, all.keys()) + ")"
-  },
+fn prefixes(g: Gen, rows: Vec[check.Row], k: usize, base: String, last: String, mut sets: Sets): String = match k < rows.len() {
+  Bool.false => last,
   Bool.true => match rows[k].op {
     check.Op.prefix(toks, _) => {
       let test = starts(g, toks, mut sets);
-      "match " + test + "(peek(toks, i)) { Bool.true => " + base + "_row_" + k.to_string() + "(toks, i, off), Bool.false => " + prefixes(g, rows, k + 1, base, simple, mut sets) + " }"
+      "match " + test + "(peek(toks, i)) { Bool.true => { let (node, i, st) = " + base + "_row_" + k.to_string() + "(toks, i, off, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => "
+        + prefixes(g, rows, k + 1, base, last, mut sets) + " }"
     },
-    _ => prefixes(g, rows, k + 1, base, simple, mut sets),
+    _ => prefixes(g, rows, k + 1, base, last, mut sets),
   },
 }
 
@@ -469,7 +747,7 @@ fn loop_arms(g: Gen, rows: Vec[check.Row], k: usize, base: String, acc: String):
     let power = match op { check.Op.infix(_, _, rbp) => rbp, check.Op.postfix(p, _) => p, check.Op.mixfix(_, _, _, rbp) => rbp, check.Op.prefix(_, p) => p };
     let arms = match op {
       check.Op.prefix(_, _) => "",
-      _ => lead_arms(g, check.lead(op), 0, "min < " + power.to_string(), base + "_row_" + k.to_string() + "(toks, i, min, off, lhs, last)", ""),
+      _ => lead_arms(g, check.lead(op), 0, "min < " + power.to_string(), base + "_row_" + k.to_string() + "(toks, i, min, off, lhs, last, st, fr)", ""),
     };
     loop_arms(g, rows, k + 1, base, acc + arms)
   },
@@ -479,78 +757,108 @@ fn lead_arms(g: Gen, toks: Vec[usize], i: usize, binds: String, call: String, ac
   Bool.false => acc,
   Bool.true => {
     let t = toks[i];
-    let arm = "  Option.some(TokenKind." + kind(g.f.decls[t].name) + ") => match core.and(" + binds + ", core.not(langue_rt.has(off, " + t.to_string() + "))) { Bool.true => " + call + ", Bool.false => (lhs, i) },\n";
+    let arm = "  Option.some(TokenKind." + kind(g.f.decls[t].name) + ") => match core.and(" + binds + ", core.not(langue_rt.has(off, " + t.to_string() + "))) { Bool.true => " + call + ", Bool.false => (lhs, i, st) },\n";
     lead_arms(g, toks, i + 1, binds, call, acc + arm)
   },
 }
 
-fn rows_code(g: Gen, rule: check.Rule, rows: Vec[check.Row], k: usize, acc: String, mut sets: collections.TreeMap[Bytes, (String, String)]): String = match k < rows.len() {
+fn rows_code(g: Gen, r: usize, rows: Vec[check.Row], k: usize, around: collections.TreeSet[usize], acc: String, mut sets: Sets): String = match k < rows.len() {
   Bool.false => acc,
   Bool.true => {
-    let code = row_code(g, rule, rows[k].op, k, mut sets);
-    rows_code(g, rule, rows, k + 1, acc + code, mut sets)
+    let code = row_code(g, r, rows[k].op, k, around, mut sets);
+    rows_code(g, r, rows, k + 1, around, acc + code, mut sets)
   },
 }
 
-fn row_code(g: Gen, rule: check.Rule, op: check.Op, k: usize, mut sets: collections.TreeMap[Bytes, (String, String)]): String = {
+// A row reads into its operator node, then the loop continues with it; when recovery returns past the row, the row gives
+// The error node of what it read.
+fn row_code(g: Gen, r: usize, op: check.Op, k: usize, around: collections.TreeSet[usize], mut sets: Sets): String = {
+  let rule = g.f.rules[r];
   let base = snake(rule.name);
   let made = "langue_rt.Node { kind: NodeKind." + op_variant(rule, op) + ", children: kids }";
-  let head = "fn " + base + "_row_" + k.to_string() + "{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, ";
-  let continued = "toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {\n";
+  let effect = "{Raise[langue_rt.ParseError]}";
+  let continued = "fn " + base + "_row_" + k.to_string() + effect + "(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize], st: State, fr: langue_rt.Frames): (Tree, usize, State) = {\n";
   let field = "Option.some(Field.";
+  let unwound = "(unwound(kids), i, st)";
+  let operand_after = check.First { tokens: g.f.firsts[r].tokens, nullable: Bool.false };
   match op {
-    check.Op.prefix(_, power) => head + "off: Vec[usize]): (Tree, usize) = {\n"
+    check.Op.prefix(_, power) => "fn " + base + "_row_" + k.to_string() + effect + "(toks: Toks, i: usize, off: Vec[usize], st: State, fr: langue_rt.Frames): (Tree, usize, State) = {\n"
       + "  let kids: Kids = Vec.new();\n"
       + "  let (kids, i) = take(toks, i, kids, " + field + "op));\n"
-      + "  let (operand, i) = " + base + "_bp(toks, i, " + power.to_string() + ", off);\n"
-      + "  let kids = langue_rt.with_node(kids, operand, " + field + "operand));\n"
-      + "  (" + made + ", i)\n}\n\n",
-    check.Op.infix(lbp, _, rbp) => "fn " + base + "_row_" + k.to_string() + "{Raise[langue_rt.ParseError]}(" + continued
+      + "  let (operand, i, st) = " + base + "_bp(toks, i, " + power.to_string() + ", off, st, fr);\n"
+      + "  let kids = attach(kids, operand, " + field + "operand));\n"
+      + "  match st.unwind == 0 { Bool.true => (" + made + ", i, st), Bool.false => " + unwound + " }\n}\n\n",
+    check.Op.infix(lbp, _, rbp) => continued
       + associative(rbp)
-      + "  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, " + field + "lhs));\n"
+      + "  let kids: Kids = attach(Vec.new(), lhs, " + field + "lhs));\n"
       + "  let (kids, i) = take(toks, i, kids, " + field + "op));\n"
-      + "  let (rhs, i) = " + base + "_bp(toks, i, " + lbp.to_string() + ", off);\n"
-      + "  let kids = langue_rt.with_node(kids, rhs, " + field + "rhs));\n"
-      + "  " + base + "_loop(toks, i, min, off, " + made + ", " + last_after(lbp, rbp) + ")\n}\n\n",
-    check.Op.postfix(_, parts) => "fn " + base + "_row_" + k.to_string() + "{Raise[langue_rt.ParseError]}(" + continued
-      + "  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, " + field + "operand));\n"
-      + "  let (kids, i) = take(toks, i, kids, " + field + "op));\n"
-      + tail_reads(g, parts, 1, "", mut sets)
-      + "  " + base + "_loop(toks, i, min, off, " + made + ", Option.none)\n}\n\n",
-    check.Op.mixfix(lbp, _, inner, rbp) => "fn " + base + "_row_" + k.to_string() + "{Raise[langue_rt.ParseError]}(" + continued
-      + associative(rbp)
-      + "  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, " + field + "operands));\n"
-      + "  let (kids, i) = take(toks, i, kids, " + field + "ops));\n"
-      + inner_reads(g, base, inner, 0, "", mut sets)
-      + "  let (operand, i) = " + base + "_bp(toks, i, " + lbp.to_string() + ", off);\n"
-      + "  let kids = langue_rt.with_node(kids, operand, " + field + "operands));\n"
-      + "  " + base + "_loop(toks, i, min, off, " + made + ", " + last_after(lbp, rbp) + ")\n}\n\n",
+      + "  let (rhs, i, st) = " + base + "_bp(toks, i, " + lbp.to_string() + ", off, st, fr);\n"
+      + "  let kids = attach(kids, rhs, " + field + "rhs));\n"
+      + "  " + continue_loop(base, made, last_after(lbp, rbp)) + "\n}\n\n",
+    check.Op.postfix(_, parts) => {
+      let tail = Vec.new();
+      tail_steps(g, parts, 1, around, mut tail, mut sets);
+      continued
+        + "  let kids: Kids = attach(Vec.new(), lhs, " + field + "operand));\n"
+        + "  let (kids, i) = take(toks, i, kids, " + field + "op));\n"
+        + "  let (kids, i, st) = " + chain(tail, 0) + ";\n"
+        + "  " + continue_loop(base, made, "Option.none") + "\n}\n\n"
+    },
+    check.Op.mixfix(lbp, _, inner, rbp) => {
+      let parts = Vec.new();
+      inner_steps(g, base, inner, 0, operand_after, mut parts, mut sets);
+      parts.push(operand_step(base, lbp));
+      continued
+        + associative(rbp)
+        + "  let kids: Kids = attach(Vec.new(), lhs, " + field + "operands));\n"
+        + "  let (kids, i) = take(toks, i, kids, " + field + "ops));\n"
+        + "  let (kids, i, st) = " + chain(parts, 0) + ";\n"
+        + "  " + continue_loop(base, made, last_after(lbp, rbp)) + "\n}\n\n"
+    },
   }
 }
 
-// A row whose sides bind equally cannot continue a node such a row made at the same power.
-fn associative(rbp: usize): String = "  match last { Option.none => (), Option.some(p) => match p == " + rbp.to_string() + " { Bool.false => (), Bool.true => fail(toks, i, Vec.new()) } };\n"
+fn continue_loop(base: String, made: String, last: String): String =
+  "match st.unwind == 0 { Bool.true => " + base + "_loop(toks, i, min, off, " + made + ", " + last + ", st, fr), Bool.false => (unwound(kids), i, st) }"
+
+// A row whose sides bind equally cannot continue a node such a row made at the same power: an error, and the row goes on.
+fn associative(rbp: usize): String = "  let st = match last { Option.none => st, Option.some(p) => match p == " + rbp.to_string() + " { Bool.false => st, Bool.true => noted(st, error_at(toks, i, Vec.new())) } };\n"
 
 fn last_after(lbp: usize, rbp: usize): String = match lbp == rbp { Bool.true => "Option.some(" + rbp.to_string() + ")", Bool.false => "Option.none" }
 
-fn tail_reads(g: Gen, parts: Vec[check.Part], i: usize, acc: String, mut sets: collections.TreeMap[Bytes, (String, String)]): String = match i < parts.len() {
-  Bool.false => acc,
+fn tail_steps(g: Gen, parts: Vec[check.Part], i: usize, around: collections.TreeSet[usize], mut out: Vec[String], mut sets: Sets) = match i < parts.len() {
+  Bool.false => (),
   Bool.true => {
-    let part = match parts[i] {
-      check.Part.toks(toks) => token_read(g, toks, "Option.some(Field.op)", mut sets),
-      check.Part.rule(r) => node_read("parse_" + g.snakes[r] + "(toks, i)", "Option.some(Field.tail)"),
-    };
-    tail_reads(g, parts, i + 1, acc + "  let (kids, i) = " + part + ";\n", mut sets)
+    let after = part_after(g, parts, i + 1, around);
+    out.push(match parts[i] {
+      check.Part.toks(toks) => token_read(g, toks, "Option.some(Field.op)", after, mut sets),
+      check.Part.rule(r) => node_read(g, "parse_" + g.snakes[r] + "(toks, i, st, fr)", "Option.some(Field.tail)", after, mut sets),
+    });
+    tail_steps(g, parts, i + 1, around, mut out, mut sets)
   },
 }
 
-fn inner_reads(g: Gen, base: String, inner: Vec[(usize, Vec[usize])], i: usize, acc: String, mut sets: collections.TreeMap[Bytes, (String, String)]): String = match i < inner.len() {
-  Bool.false => acc,
+// What may come after the parts of a postfix row before j: the next part's tokens, or what follows an operand.
+fn part_after(g: Gen, parts: Vec[check.Part], j: usize, around: collections.TreeSet[usize]): check.First = match j < parts.len() {
+  Bool.false => check.First { tokens: around, nullable: Bool.true },
+  Bool.true => match parts[j] {
+    check.Part.toks(toks) => check.First { tokens: check.set_of(toks), nullable: Bool.false },
+    check.Part.rule(r) => match g.f.firsts[r].nullable {
+      Bool.false => check.First { tokens: g.f.firsts[r].tokens, nullable: Bool.false },
+      Bool.true => { let rest = part_after(g, parts, j + 1, around); check.First { tokens: check.union(g.f.firsts[r].tokens, rest.tokens), nullable: rest.nullable } },
+    },
+  },
+}
+
+fn operand_step(base: String, power: usize): String =
+  "{ let (operand, i, st) = " + base + "_bp(toks, i, " + power.to_string() + ", off, st, fr); (attach(kids, operand, Option.some(Field.operands)), i, st) }"
+
+fn inner_steps(g: Gen, base: String, inner: Vec[(usize, Vec[usize])], i: usize, operand_after: check.First, mut out: Vec[String], mut sets: Sets) = match i < inner.len() {
+  Bool.false => (),
   Bool.true => {
     let (power, toks) = inner[i];
-    let code = "  let (operand, i) = " + base + "_bp(toks, i, " + power.to_string() + ", off);\n"
-      + "  let kids = langue_rt.with_node(kids, operand, Option.some(Field.operands));\n"
-      + "  let (kids, i) = " + token_read(g, toks, "Option.some(Field.ops)", mut sets) + ";\n";
-    inner_reads(g, base, inner, i + 1, acc + code, mut sets)
+    out.push(operand_step(base, power));
+    out.push(token_read(g, toks, "Option.some(Field.ops)", operand_after, mut sets));
+    inner_steps(g, base, inner, i + 1, operand_after, mut out, mut sets)
   },
 }

@@ -105,7 +105,7 @@ fn lex_loop(): String = "// The tokens of text; every byte is in exactly one, an
   + "    let (len, kind) = match next_token(mode, count, input, at) { Option.some(found) => found, Option.none => (1, TokenKind.unknown) };\n"
   + "    let text = input.slice(at, at + len);\n"
   + "    let tokens = out;\n"
-  + "    tokens.push(langue_rt.Token { kind: kind, text: text, at: at });\n"
+  + "    tokens.push(langue_rt.Token { kind: kind, text: text, at: at, missing: Bool.false });\n"
   + "    let (next, deeper) = act(mode, kind, text, stack, depth);\n"
   + "    lex_from(input, at + len, next, deeper, tokens)\n"
   + "  },\n"

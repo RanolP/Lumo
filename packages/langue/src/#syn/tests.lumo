@@ -44,7 +44,6 @@ fn errors_name_line_and_column{test.Test}() = {
   test.assert_eq(shown("token a = 'x"), "1:11: unterminated literal");
   test.assert_eq(shown("token r = /a\n/"), "1:11: unterminated regex");
   test.assert_eq(shown("A = 'a' |"), "1:10: expected a shape: a literal, a name, `(` or `sep(`, found the end of the grammar");
-  test.assert_eq(shown("A = B\nextern recover Expr"), "2:1: extern items are not supported yet");
   test.assert_eq(shown("token Foo = 'f'"), "1:7: expected a token name, which starts with a lowercase letter or `_`, found `Foo`");
   test.assert_eq(shown("A = 'a\\q'"), "1:7: a literal escapes only `\\'`, `\\\\`, `\\n` and `\\t`");
   test.assert_eq(shown("A = ''"), "1:5: a literal cannot be empty");

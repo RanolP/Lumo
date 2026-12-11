@@ -8,8 +8,10 @@ fn generated(src: String): String = match { with Raise[syn.SynError] = Result.ca
 
 #[test]
 fn rule_names_stay_apart_in_snake_case{test.Test}() = {
-  test.assert_eq(generated("token a = 'a'\nFile = AB A_b\nAB = a\nA_b = a"), "4:1: `A_b` becomes `a_b` in the generated code, which another rule or operator node already is");
-  test.assert_eq(generated("token a = 'a'\ntoken m = '-'\nFile = E\nE = praat { simple = N operators { '-' @1 } }\nN = a\nE_prefix = a"), "6:1: `E_prefix` becomes `e_prefix` in the generated code, which another rule or operator node already is");
+  test.assert_eq(generated("token a = 'a'\nFile = AB A_b\nAB = a\nA_b = a"), "4:1: `A_b` becomes `a_b` in the generated code, which another rule, operator node or the error node already is");
+  test.assert_eq(generated("token a = 'a'\ntoken m = '-'\nFile = E\nE = praat { simple = N operators { '-' @1 } }\nN = a\nE_prefix = a"), "6:1: `E_prefix` becomes `e_prefix` in the generated code, which another rule, operator node or the error node already is");
+  test.assert_eq(generated("token a = 'a'\nFile = Error\nError = a"), "3:1: `Error` becomes `error` in the generated code, which another rule, operator node or the error node already is");
+  test.assert_eq(generated("token a = 'a'\nFile = State\nState = a"), "3:1: `State` names a type the generated code declares");
   test.assert_eq(generated("token a = 'a'\nFile = Type\nType = a"), "ok")
 }
 

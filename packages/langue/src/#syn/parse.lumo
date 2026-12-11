@@ -14,10 +14,7 @@ fn items{Raise[SynError]}(p: Parser, i: usize, mut g: Grammar): Grammar = match 
     Bool.true => { let (decl, next) = token_decl(p, i, Mode { name: "main", counter: Option.none, at: 0 }); g.tokens.push(decl); items(p, next, mut g) },
     Bool.false => match word(p, i, "mode") {
       Bool.true => { let next = mode_decl(p, i, mut g); items(p, next, mut g) },
-      Bool.false => match word(p, i, "extern") {
-        Bool.true => Raise.raise(SynError { at: tok(p, i).start, message: "extern items are not supported yet" }),
-        Bool.false => { let (rule, next) = rule_decl(p, i); g.rules.push(rule); items(p, next, mut g) },
-      },
+      Bool.false => { let (rule, next) = rule_decl(p, i); g.rules.push(rule); items(p, next, mut g) },
     },
   },
 }
@@ -66,7 +63,7 @@ fn contains_dot(name: Bytes, i: usize): Bool = match name.get(i) {
 }
 
 // Names that start an item, which no token may take.
-fn reserved(name: Bytes): Bool = core.or(core.or(name == "token".into_bytes(), name == "trivia".into_bytes()), name == "extern".into_bytes())
+fn reserved(name: Bytes): Bool = core.or(name == "token".into_bytes(), name == "trivia".into_bytes())
 
 // Token declarations
 

@@ -13,7 +13,7 @@ fn reserved{Raise[syn.SynError]}(rules: Vec[check.Rule], r: usize) = match r < r
   Bool.false => (),
   Bool.true => {
     let rule = rules[r];
-    match keyword(rule.name.into_bytes(), Vec[String]#{ "TokenKind", "NodeKind", "Field", "Tree", "Kids", "Toks", "Read" }, 0) {
+    match keyword(rule.name.into_bytes(), Vec[String]#{ "TokenKind", "NodeKind", "Field", "Tree", "Kids", "Toks", "Read", "State" }, 0) {
       Bool.false => (),
       Bool.true => Raise.raise(syn.SynError { at: rule.at, message: "`" + rule.name + "` names a type the generated code declares" }),
     };
@@ -195,25 +195,23 @@ fn methods_from(g: Gen, n: check.Node, names: Vec[String], i: usize, acc: String
   Bool.true => methods_from(g, n, names, i + 1, acc + method(g, n, names[i])),
 }
 
-// A label's method gives one value, an Option or a Vec, by how many children the shape can read at it.
+// A label's method gives an Option or a Vec, by how many children the shape can read at it. One it always reads is an
+// Option too, as recovery may have left it out.
 fn method(g: Gen, n: check.Node, label: String): String = {
-  let (least, most) = tally(n, label, Option.none);
+  let (_, most) = tally(n, label, Option.none);
   let what = named(n, label, Option.none, Named { token: Bool.false, rules: Vec.new() });
   let found = "children_at(self.node, Field." + lumo_name(label) + ")";
-  shaped(Shaped { name: lumo_name(label), ty: elem_type(g, what), found: found, least: least, most: most }, convert(g, what, found + "[0]"), convert(g, what, "found[0]"), convert_all(g, what, found))
+  shaped(Shaped { name: lumo_name(label), ty: elem_type(g, what), found: found, most: most }, convert(g, what, "found[0]"), convert_all(g, what, found))
 }
 
-// A method named name that gives the children found, of type ty: one, the first of them or all of them.
-struct Shaped { name: String, ty: String, found: String, least: usize, most: usize }
+// A method named name that gives the children found, of type ty: the first of them or all of them.
+struct Shaped { name: String, ty: String, found: String, most: usize }
 
-fn shaped(m: Shaped, one: String, first: String, all: String): String = {
+fn shaped(m: Shaped, first: String, all: String): String = {
   let head = "  fn " + m.name + "(self: Self): ";
   match 1 < m.most {
     Bool.true => head + "Vec[" + m.ty + "] = " + all + ";\n",
-    Bool.false => match m.least == 0 {
-      Bool.true => head + "Option[" + m.ty + "] = { let found = " + m.found + "; match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(" + first + ") } };\n",
-      Bool.false => head + m.ty + " = " + one + ";\n",
-    },
+    Bool.false => head + "Option[" + m.ty + "] = { let found = " + m.found + "; match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(" + first + ") } };\n",
   }
 }
 
@@ -335,11 +333,13 @@ fn op_methods(g: Gen, base: String, rows: Vec[check.Row], suffix: String): Strin
   }
 }
 
-fn token_method(name: String): String = "  fn " + name + "(self: Self): langue_rt.Token[TokenKind] = langue_rt.token_of(children_at(self.node, Field." + name + ")[0]);\n"
+fn token_method(name: String): String = shaped(one_of(name, "langue_rt.Token[TokenKind]"), "langue_rt.token_of(found[0])", "")
 
 fn tokens_method(name: String): String = "  fn " + name + "(self: Self): Vec[langue_rt.Token[TokenKind]] = langue_rt.tokens(children_at(self.node, Field." + name + "));\n"
 
-fn operand_method(name: String, base: String): String = "  fn " + name + "(self: Self): " + base + " = " + base + ".of(langue_rt.node_of(children_at(self.node, Field." + name + ")[0]));\n"
+fn operand_method(name: String, base: String): String = shaped(one_of(name, base), base + ".of(langue_rt.node_of(found[0]))", "")
+
+fn one_of(name: String, ty: String): Shaped = Shaped { name: name, ty: ty, found: "children_at(self.node, Field." + name + ")", most: 1 }
 
 fn operands_method(name: String, base: String): String = "  fn " + name + "(self: Self): Vec[" + base + "] = " + base + ".each(langue_rt.nodes(children_at(self.node, Field." + name + ")), 0, Vec.new());\n"
 
@@ -396,9 +396,9 @@ fn tail_method(g: Gen, base: String, rows: Vec[check.Row]): String = {
     Bool.true => "",
     Bool.false => {
       let ty = tail_name(g, base, rules);
-      let (least, most) = tail_tally(rows, 0, 2, 0);
+      let (_, most) = tail_tally(rows, 0, 2, 0);
       let found = "children_at(self.node, Field.tail)";
-      shaped(Shaped { name: "tail", ty: ty, found: found, least: least, most: most }, ty + ".of(langue_rt.node_of(" + found + "[0]))", ty + ".of(langue_rt.node_of(found[0]))", ty + ".each(langue_rt.nodes(" + found + "), 0, Vec.new())")
+      shaped(Shaped { name: "tail", ty: ty, found: found, most: most }, ty + ".of(langue_rt.node_of(found[0]))", ty + ".each(langue_rt.nodes(" + found + "), 0, Vec.new())")
     },
   }
 }
