@@ -17,6 +17,13 @@
 
   표기: `let y = dup { x }`, `drop x`
 / SSA 이름: 값 이름은 범위 안에서 다시 바인딩할 수 없다. 서로 다른 형제 범위(예: `match`의 두 branch)에서는 같은 이름을 다시 쓸 수 있다.
+/ 고유 이름: LTIR 프로그램이 묶는 선언 이름, 타입 매개변수, capture 변수는 프로그램 전체에서 하나뿐이다. 프런트엔드는 lowering할 때 이 이름을 모두 새로 짓고(alpha-renaming), 소스에 적힌 이름은 메타데이터로만 남긴다. 그래서 사용자가 지은 `enum T`가 core의 `Option[T]`의 타입 매개변수를 가리지 않는다.
+
+  - 선언은 모듈 경로와 이름을 길이와 함께 이어 `_L`로 시작한다. 루트 모듈도 같다: 모듈 `m`의 `T`는 `_L1m1T`다.
+  - 타입 매개변수는 `_V0`, `_V1`…, capture 변수는 `_C0`, `_C1`…로 짓는다. 번호는 선언마다 0부터 센다. 선언 이름이 `_L`로 시작하므로 타입 변수와 겹치지 않고, 한 선언을 고쳐도 다른 선언의 이름은 바뀌지 않는다.
+  - 값 이름은 지금처럼 `%N`이다.
+
+  메타데이터는 진단과 사람용 표현만 본다. 타입 검사, 대입, 코드 생성은 고유 이름만 본다. 사람용 표현은 묶는 자리에서 고유 이름 뒤에 원래 이름을 태그로 붙인다: #raw("fn _L1m1f`f`[_V0`T`] …"). 쓰는 자리에는 고유 이름만 적는다. 태그가 없으면 원래 이름은 고유 이름과 같다. 진입점은 루트 모듈의 `main`이다: 호스트가 루트 모듈 경로를 넘기고, 모듈 `m`이면 진입점은 `_L1m4main`이다. 모듈이 lowering하지 않고 손으로 쓴 LTIR은 `main`이 진입점이다. C 백엔드의 extern 함수는 루트 모듈의 cap이면 원래 이름으로(`lumo_extern_Clock_now`), 다른 모듈의 cap이면 LTIR 이름으로 짓는다.
 / abort: effectful call, `perform`, `force`가 abort하면 그 지점에 남아 있는 모든 소비 의무의 값을 drop한 뒤 abort를 바깥으로 전파한다.
 
   abort는 builtin cap `Abort[R]`이다(Koka의 `exn`과 같은 방식). cap 선언은 operation마다 그 handler 절이 `Abort`를 받는지 operation 타입을 `fn`과 `fn!`로 나눠 적어 밝힌다. 받는 operation을 perform하는 계산은 돌아오지 않을 수 있고, 이는 effect 집합을 따라 전파된다. `fn!` operation이 있는 cap의 capability 변수를 capture한 계산도 abort를 쓰는 계산이다. 표시가 없는 operation의 절은 abort할 수 없고, abort하는 operation도 perform할 수 없다. 예: 할당기의 free.
