@@ -291,11 +291,11 @@ fn classify{Raise[syn.SynError]}(elems: Vec[Elem], at: usize): Op = {
   match shape == "to".into_bytes() {
     Bool.true => Op.prefix(toks_of(elems[0]), power(elems[1])),
     Bool.false => match shape == "oto".into_bytes() {
-      Bool.true => sides(at, Op.infix(power(elems[0]), toks_of(elems[1]), power(elems[2]))),
+      Bool.true => Op.infix(power(elems[0]), toks_of(elems[1]), power(elems[2])),
       Bool.false => match is_postfix(shape) {
         Bool.true => { let parts = Vec.new(); Op.postfix(power(elems[0]), tail(elems, 1, mut parts)) },
         Bool.false => match mixfix_shape(shape) {
-          Bool.true => { let inner = Vec.new(); sides(at, Op.mixfix(power(elems[0]), toks_of(elems[1]), inner_operands(elems, 2, mut inner), power(elems[elems.len() - 1]))) },
+          Bool.true => { let inner = Vec.new(); Op.mixfix(power(elems[0]), toks_of(elems[1]), inner_operands(elems, 2, mut inner), power(elems[elems.len() - 1])) },
           Bool.false => fail(at, "an operator row is prefix (`'-' @100`), infix (`@80 '*' @79`), postfix (`@110 '!'`) or mixfix (`@40 '?' @0 ':' @39`)"),
         },
       },
@@ -333,13 +333,4 @@ fn tail(elems: Vec[Elem], i: usize, mut out: Vec[Part]): Vec[Part] = match i < e
 fn inner_operands(elems: Vec[Elem], i: usize, mut out: Vec[(usize, Vec[usize])]): Vec[(usize, Vec[usize])] = match i + 1 < elems.len() {
   Bool.false => out,
   Bool.true => { out.push((power(elems[i]), toks_of(elems[i + 1]))); inner_operands(elems, i + 2, mut out) },
-}
-
-// An infix or mixfix row whose sides bind equally has no associativity.
-fn sides{Raise[syn.SynError]}(at: usize, op: Op): Op = {
-  let (lbp, rbp) = match op { Op.infix(l, _, r) => (l, r), Op.mixfix(l, _, _, r) => (l, r), _ => (0, 1) };
-  match lbp == rbp {
-    Bool.true => fail(at, "the two sides of an operator row bind equally; make the left one higher for left associativity, or lower for right"),
-    Bool.false => op,
-  }
 }

@@ -269,8 +269,8 @@ Expr = praat {
   operators {
     'abort' @0,
     @10 '=' @11,
-    // GAP 12: comparisons do not chain in Lumo; a row cannot say so.
-    @21 '==' | '!=' | '<' | '<=' | '>' | '>=' @20,
+    // Sides that bind equally make comparisons non-associative: `a == b == c` does not parse.
+    @20 '==' | '!=' | '<' | '<=' | '>' | '>=' @20,
     @31 '+' | '-' @30,
     @41 '*' | '/' | '%' @40,
     @100 '(' CallArgs ')',
@@ -285,4 +285,3 @@ Expr = praat {
 //  1. Whitespace beyond ASCII: a class holds ASCII bytes only.
 //  2. Nested block comments: not a regular language.
 //  3. UAX #31 identifiers and NFC: classes of Unicode properties.
-// 12. Comparisons that do not chain: a non-associative row.

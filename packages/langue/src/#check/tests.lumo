@@ -59,7 +59,7 @@ fn modes_are_declared_once_and_pushed_as_declared{test.Test}() = {
 #[test]
 fn operator_rows_have_one_shape_and_one_reading{test.Test}() = {
   let head = "token a = 'a'\ntoken p = '+'\nFile = E\nN = a\nE = praat { simple = N operators { ";
-  test.assert_eq(checked(head + "@1 '+' @1 } }"), "5:36: the two sides of an operator row bind equally; make the left one higher for left associativity, or lower for right");
+  test.assert_eq(checked(head + "@1 '+' @1 } }"), "ok");
   test.assert_eq(checked(head + "@2 '+' @1, @4 '+' @3 } }"), "5:47: '+' already leads another operator row");
   test.assert_eq(checked(head + "'+' @1, '+' @2 } }"), "5:44: '+' already leads another prefix row");
   test.assert_eq(checked(head + "'+' @1, @2 '+' @1 } }"), "ok");
