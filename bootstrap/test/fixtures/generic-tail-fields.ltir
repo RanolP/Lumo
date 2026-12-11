@@ -1,0 +1,8 @@
+fn leaf[A] (): return (`5`, `7`) := return (`5`, `7`)
+fn first (): return (i64, `7`) := leaf[String]()
+fn unchanged (): return (`5`, `7`) := leaf[String]()
+fn second[A] (next: fn () -> return (A, `7`)): return (A, i64) := next()
+fn main (): return ((i64, i64), (`5`, i64)) :=
+  let wide = second[i64](first) in
+  let tag = second[`5`](unchanged) in
+  return (wide, tag)

@@ -1,0 +1,131 @@
+import type { Annotation, JavaScriptTypes, PointerWidth } from "#src/target/javascript-types.ts";
+import type { Binder, Expr, LipirFunction, Pattern, Program, Stmt, Type } from "#src/lipir/syntax.ts";
+import type { Declared, Of } from "#src/lipir/types.ts";
+import { declared, expand, instantiate, operation, substitute, unfold } from "#src/lipir/types.ts";
+import { JavaScriptCoercions } from "#src/target/javascript-coercions.ts";
+import { checkJavaScriptSums } from "#src/target/javascript-sums.ts";
+import { integerLiteral } from "#src/target/javascript-runtime.ts";
+import { stmtParts } from "#src/lipir/names.ts";
+import { typeOf } from "#src/lipir/typing.ts";
+
+type Call = Extract<Expr, { readonly kind: "call" | "callRef" }>;
+type ClosedOver = Extract<Expr, { readonly kind: "closure" }>;
+type Local = Binder | { readonly name: string; readonly cell: Expr };
+
+const binds = (pattern: Pattern): readonly Binder[] => {
+  if (pattern.kind === "bind") { return [pattern]; }
+  return pattern.kind === "record" ? pattern.items.flatMap((item) => binds(item)) : [];
+};
+
+const variables = (stmts: readonly Stmt[]): readonly Local[] => stmts.flatMap<Local>((stmt) => {
+  if (stmt.kind === "let") { return [stmt]; }
+  if (stmt.kind === "dropReuse") { return [{ name: stmt.token, cell: stmt.value }]; }
+  if (stmt.kind === "unrollReuse") { return [{ name: stmt.name, type: stmt.type }, { name: stmt.token, cell: stmt.cell }]; }
+  const nested = stmtParts(stmt).blocks.flatMap((block) => variables(block));
+  if (stmt.kind === "switch") { return [...nested, ...stmt.cases.flatMap(({ pattern }) => binds(pattern))]; }
+  return stmt.kind === "catch" ? [...nested, { name: stmt.boundary, type: { kind: "boundary", value: stmt.type } }, { name: stmt.caught, type: stmt.type }] : nested;
+});
+
+const substituteArguments = (item: Readonly<LipirFunction>, args: readonly Type[]): ReadonlyMap<string, Type> => new Map(args.map((type, index) => [item.typeParameters[index], type]));
+
+const missing = (message: string): never => { throw new Error(`internal error: JavaScript emitter: ${message}`); };
+
+// Projection gives each local its own name, so a function's checked types can be indexed across its blocks.
+class JavaScriptValues {
+  private readonly declarations: Declared;
+  private readonly functions: ReadonlyMap<string, LipirFunction>;
+  private readonly pointerWidth: PointerWidth;
+  private readonly coercions: JavaScriptCoercions;
+  private locals: ReadonlyMap<string, Type> = new Map();
+  public result: Type = { kind: "never" };
+
+  public constructor(program: Readonly<Program>, functions: Readonly<ReadonlyMap<string, LipirFunction>>, rendering: { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }) {
+    checkJavaScriptSums(program);
+    this.declarations = declared(program);
+    this.functions = functions;
+    this.pointerWidth = rendering.pointerWidth;
+    this.coercions = new JavaScriptCoercions(this.declarations, rendering);
+  }
+
+  public begin(item: Readonly<LipirFunction>): void {
+    const binders = [...item.environment ?? [], item.evidence, ...item.parameters, ...variables(item.body)];
+    const locals = new Map(binders.flatMap((binder) => "type" in binder ? [[binder.name, binder.type] as const] : []));
+    this.locals = locals;
+    for (const binder of binders) {
+      if ("cell" in binder) { locals.set(binder.name, { kind: "token", cell: this.of(binder.cell) }); }
+    }
+    this.result = item.result;
+  }
+
+  public local(name: string): Type {
+    return this.locals.get(name) ?? missing(`no variable ${name}`);
+  }
+
+  public of(expr: Expr): Type {
+    return typeOf(expr, { declarations: this.declarations, functions: this.functions, variables: this.locals, fail: missing });
+  }
+
+  public call(expr: Call): { readonly evidence: Type; readonly parameters: readonly Type[] } {
+    if (expr.kind === "call") {
+      const item = this.functions.get(expr.callee) ?? missing(`no function ${expr.callee}`);
+      const args = substituteArguments(item, expr.typeArguments);
+      return { evidence: substitute(item.evidence.type, args), parameters: item.parameters.map(({ type }) => substitute(type, args)) };
+    }
+    const instance = instantiate(expand(this.declarations, this.of(expr.callee)), expr.typeArguments);
+    const type = instance === undefined ? undefined : expand(this.declarations, instance);
+    return type?.kind === "fn" ? type : missing("a call through a value of non-function type");
+  }
+
+  public environment(expr: ClosedOver): readonly Type[] {
+    const item = this.functions.get(expr.code) ?? missing(`no function ${expr.code}`);
+    const types = substituteArguments(item, expr.typeArguments ?? []);
+    return (item.environment ?? []).map(({ type }) => substitute(type, types));
+  }
+
+  public payload(type: Type): Type {
+    const cell = expand(this.declarations, type);
+    return cell.kind === "cell" ? unfold(cell) : missing("a new value of non-cell type");
+  }
+
+  public items(expr: Extract<Expr, { readonly kind: "record" }>, expected: Type | undefined): readonly Type[] {
+    if (expected === undefined) { return []; }
+    const target = expand(this.declarations, expected);
+    if (target.kind === "record") { return target.items; }
+    if (target.kind !== "union") { return []; }
+    const actual = { kind: "record", items: expr.items.map((item): Type => item.kind === "empty" ? { kind: "never" } : this.of(item)) } as const;
+    const matching = expand(this.declarations, this.coercions.target(actual, expected));
+    return matching.kind === "record" ? matching.items : [];
+  }
+
+  public slot(expected: Type | undefined, key: string): Type | undefined {
+    if (expected === undefined) { return undefined; }
+    const target = expand(this.declarations, expected);
+    if (target.kind === "cap") { return operation(this.declarations, target, key); }
+    return target.kind === "keyed" ? target.entries.find((item) => item.key === key)?.type : undefined;
+  }
+
+  public literal(value: string, type: string): string {
+    return integerLiteral(value, type, this.pointerWidth);
+  }
+
+  public numeric(expr: Expr, expected: Type): Of<"int"> | undefined {
+    const target = expand(this.declarations, expr.kind === "tag" ? this.coercions.target(expr, expected) : expected);
+    return target.kind === "int" ? target : undefined;
+  }
+
+  public conversion(expr: Expr, expected: Type): string | undefined {
+    const target = expand(this.declarations, expected);
+    if (target.kind !== "cell" && target.kind !== "record" && target.kind !== "union" && target.kind !== "int") { return undefined; }
+    return this.coercions.converter(this.of(expr), expected);
+  }
+
+  public tailArguments(expr: Call, convert: string): string {
+    return this.coercions.tailArguments(this.of(expr), this.result, convert);
+  }
+
+  public converters(): readonly string[] {
+    return this.coercions.definitions();
+  }
+}
+
+export { JavaScriptValues };

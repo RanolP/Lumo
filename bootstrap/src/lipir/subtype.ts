@@ -1,9 +1,9 @@
 import type { Declared, Of } from "#src/lipir/types.ts";
 import type { KeyedType, Type } from "#src/lipir/syntax.ts";
 import { expand, operation, substitute, unfold } from "#src/lipir/types.ts";
+import { integerRanges, integerTag } from "#src/types/integers.ts";
 import type { Cases } from "#src/syntax.ts";
 import { dispatch } from "#src/syntax.ts";
-import { integerRanges } from "#src/types/integers.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 
 // Subtyping between LIPIR types. A named type and a cell are compared by what they stand for, assuming the pair being
@@ -15,7 +15,8 @@ type Check = (right: Type) => boolean;
 const literalWidens = (value: string, target: Type): boolean => {
   if (target.kind === "builtin") {return target.name === "String";}
   const range = target.kind === "int" ? integerRanges.get(target.name) : undefined;
-  return range !== undefined && /^-?\d+$/u.test(value) && range[0] <= BigInt(value) && BigInt(value) <= range[1];
+  const integer = integerTag(value);
+  return range !== undefined && integer !== undefined && range[0] <= integer && integer <= range[1];
 };
 
 const rename = (type: Of<"forall">, names: readonly string[]): Type => substitute(type.body, new Map(type.parameters.map((name, index) => [name, { kind: "var", name: names[index] ?? name } as const])));

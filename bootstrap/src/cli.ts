@@ -74,7 +74,7 @@ const actions: Readonly<Record<Command, Action>> = {
     process.stdout.write(printProjection(program));
   },
   emit: (program, { target, root }) => {
-    process.stdout.write(emitFor(target, program, { root }));
+    process.stdout.write(target === "c" ? emitC(program, { root }) : emit(program, { mode: "ts", root }));
   },
   run: async (program, { target, file, root }) => {
     await runEmitted(target, file, { emitted: emitFor(target, program, { ending: "exit", root }), ending: "exit" });

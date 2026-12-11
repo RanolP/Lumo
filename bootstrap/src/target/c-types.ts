@@ -5,6 +5,7 @@ import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { dispatch } from "#src/syntax.ts";
+import { sumRepresentation } from "#src/target/sum-types.ts";
 import { tagDiscriminant } from "#src/types/integers.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 
@@ -65,13 +66,6 @@ const canonical = (declared: Readonly<Declared>, type: Type): string => {
     var: typeText,
   };
   return dispatch(expand(declared, type), cases);
-};
-
-// The tag that tells a sum's case apart: the tag itself, or a record's first item.
-const discriminant = (item: Type): string | undefined => {
-  if (item.kind === "tag") {return item.value;}
-  const first = item.kind === "record" ? item.items.at(0) : undefined;
-  return first?.kind === "tag" ? first.value : undefined;
 };
 
 // Mirror lumo.c's environment() with C constants: an environment cell's Block length, when every value it holds has a C
@@ -230,11 +224,9 @@ class CTypes implements CTypeTable {
   }
 
   private sum(source: Type): CType {
-    const cases = alternatives(this.declared, source);
-    if (cases.every((item) => item.kind === "tag")) {return { key: typeText(source), source, kind: "plain", native: "int", witness: "&lumo_w_tag", fields: [] };}
-    const tags = cases.map((item) => discriminant(item));
-    if (tags.includes(undefined) || new Set(tags).size !== tags.length) {throw new Error(`C representation of ${typeText(source)} is undecided`);}
-    return this.compound(source, cases.map((item, index) => ({ name: `case_${index}`, type: this.lower(item), tag: tags[index] })), true);
+    const representation = sumRepresentation(this.declared, source, "C");
+    if (representation.kind === "tags") {return { key: typeText(source), source, kind: "plain", native: "int", witness: "&lumo_w_tag", fields: [] };}
+    return this.compound(source, representation.cases.map(({ type, tag }, index) => ({ name: `case_${index}`, type: this.lower(type), tag })), true);
   }
 
   private compound(source: Type, fields: readonly CField[], sum: boolean): CType {

@@ -1,0 +1,10 @@
+fn f (): return i64 := g(`stop`)
+fn g (state: `again` | `stop`): return `0` | i64 :=
+  state match {
+    case `again` => f(),
+    case `stop` => return `0`,
+  }
+fn main (): return (`0` | i64, `0` | i64) :=
+  let direct = g(`stop`) in
+  let through_f = g(`again`) in
+  return (direct, through_f)

@@ -1,0 +1,3 @@
+fn f[A] (x: A, k: `go` | `stop`): return i64 := let _ = drop x in k match { case `go` => g[i64](`5`, `stop`), case `stop` => return `1` }
+fn g[B] (y: B, k: `go` | `stop`): return i64 := f[B](y, k)
+fn main (): return i64 := f[String](`hi`, `go`)

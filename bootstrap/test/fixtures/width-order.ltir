@@ -1,0 +1,22 @@
+type Mixed = `5` | i32 | i64
+type NarrowFirst = i32 | i64
+type WideFirst = i64 | i32
+type State = `outer-ab` | `outer-aba` | `last-b` | `b-then-a` | `last-a` | `stop`
+
+fn narrow (state: State): return NarrowFirst := route(state)
+fn wide (state: State): return WideFirst := route(state)
+
+fn route (state: State): return Mixed :=
+  state match {
+    case `outer-ab` => narrow(`last-b`),
+    case `outer-aba` => narrow(`b-then-a`),
+    case `last-b` => wide(`stop`),
+    case `b-then-a` => wide(`last-a`),
+    case `last-a` => narrow(`stop`),
+    case `stop` => return `5`,
+  }
+
+fn main (): return (Mixed, Mixed) :=
+  let ab = route(`outer-ab`) in
+  let aba = route(`outer-aba`) in
+  return (ab, aba)

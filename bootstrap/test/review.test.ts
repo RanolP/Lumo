@@ -13,7 +13,8 @@ await test("alias substitution avoids capture and forall comparison is alpha-equ
   const source = `type K[A] = forall B. fn (B) -> return A
 fn use[A](k: thunk K[A]): return A := { force k }[\`b\`](\`b\`)
 fn main (): return i64 := use[i64](thunk fn[X](x: X): return i64 := let _ = drop x in return \`5\`)`;
-  assert.equal(await run(source), "5");
+  const expected = 5n;
+  assert.equal(await run(source), expected);
 });
 
 await test("jumps are tail-only and cannot be captured by closures", () => {
@@ -79,10 +80,12 @@ await test("closure bodies preserve consumption order", () => {
 
 await test("joins of one with block see each other", async () => {
   const source = "fn main (): return i64 := with { first = join (n: i64) := jump second(n), second = join (n: i64) := return n } in jump first(`7`)";
-  assert.equal(await run(source), "7");
+  const expected = 7n;
+  assert.equal(await run(source), expected);
 });
 
 await test("join parameters do not affect names in the in-part", async () => {
   const source = "fn main (): return i64 := let n = return `3` in with { loop = join (current: i64) := return current } in jump loop(n)";
-  assert.equal(await run(source), "3");
+  const expected = 3n;
+  assert.equal(await run(source), expected);
 });

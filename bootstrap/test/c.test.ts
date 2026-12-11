@@ -121,10 +121,10 @@ await test("subtracting below an unsigned minimum, dividing by zero and dividing
   await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "division-by-zero.lumo")), /lumo: division by zero/u);
   await assert.rejects(run("c", path.resolve(root, "test", "fixtures", "division-overflow.lumo")), /lumo: integer overflow/u);
 });
-
-await suite("C backend matches TypeScript and releases every example value", { skip: unlessZig("C backend integration test") }, async () => {
+await suite("C backend matches TypeScript and releases every runnable example value", { skip: unlessZig("C backend integration test") }, async () => {
+  const javascriptResultExamples: ReadonlySet<string> = new Set(["generic-mutual-tail.ltir", "tag-record-to-int-record.ltir", "tag-list-to-int-list.ltir"]);
   const files = await readdir(path.resolve(root, "examples"));
-  const examples = files.filter((file) => file.endsWith(".ltir") || file.endsWith(".lmir") || file.endsWith(".lumo")).toSorted();
+  const examples = files.filter((file) => /\.(?:ltir|lmir|lumo)$/u.test(file) && !javascriptResultExamples.has(file)).toSorted();
   // Tests inside a suite run one after another, in registration order.
   await Promise.all(examples.map(async (example) => {
     await test(example, async () => {

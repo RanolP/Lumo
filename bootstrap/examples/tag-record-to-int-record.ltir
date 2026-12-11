@@ -1,0 +1,2 @@
+fn first (x: (i64, i32)): return i64 := x match { case (a, b) => let _ = drop b in return a }
+fn main (): return i64 := let t = return (`5`, `7`) in first(t)

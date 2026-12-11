@@ -17,10 +17,10 @@ Without file arguments, vesta builds the package in the working directory:
 # vesta.toml
 [package]
 name = "demo"
-targets = ["c", "js"]   # used when no --target is given
+targets = ["c", "ts", "js", "js:dts"]   # used when no --target is given
 ```
 
-Every `.lumo` file under `src/` outside a `#`-folder belongs to module `demo`, and each `#name` folder is module `demo.name`. A module's files are read as their concatenation in path order. Errors name the original file and line. The root module `demo` is the program, built to `.vesta/out/<target>/demo`. `import demo.util` gives a module the members of `demo.util` as `util.twice(x)`, `util.Color` and `util.Color.red`. A module rebuilds when any file of a module it reaches changes.
+Every `.lumo` file under `src/` outside a `#`-folder belongs to module `demo`, and each `#name` folder is module `demo.name`. A module's files are read as their concatenation in path order. Errors name the original file and line. Vesta builds `demo`, the root program, under `.vesta/out/`. `import demo.util` gives a module the members of `demo.util` as `util.twice(x)`, `util.Color` and `util.Color.red`. A module rebuilds when any file of a module it reaches changes.
 
 Every program links `core`, the library in `lib/core` that ships with the toolchain, so no package may be named `core`. Its types (`Bool`, `Ordering`) are in scope everywhere without an import, and `import core` reaches its functions, as in `core.not(b)`. The program keeps only the core declarations it reaches, and an edit to core reruns elaboration like an edit to any module.
 
@@ -52,7 +52,9 @@ js = "native/out.mjs"   # one self-contained module; exports `show`
 js = "native/clock.mjs"
 ```
 
-A target without an implementation stops the build with the line to add. On C, operation `op` of a root-module cap `Cap` is the function `lumo_extern_Cap_op`. A cap of another module uses its LTIR name, as in `lumo_extern__L4demo4util5Clock_now`. Only integers and `()` cross the boundary for now, and each C file is compiled alone with `lumo.h` beside it. On JS, vesta bundles the program and the cap modules into the one `.mjs` output.
+A target without an implementation stops the build with the line to add. On C, operation `op` of a root-module cap `Cap` is the function `lumo_extern_Cap_op`. A cap of another module uses its LTIR name, as in `lumo_extern__L4demo4util5Clock_now`. Only integers and `()` cross the boundary for now, and each C file is compiled alone with `lumo.h` beside it.
+
+The `ts`, `js`, and `js:dts` targets all use the `.mjs` cap modules from the `js` entries. For package `demo`, `ts` writes `.vesta/out/ts/demo.ts` and `js` writes `.vesta/out/js/demo.mjs`. The `js:dts` target writes both `demo.mjs` and its TypeScript declarations `demo.d.mts` in `.vesta/out/js-dts/`.
 
 - Downstream actions key on the output hash of the actions before them. An edit that leaves LTIR unchanged (a comment, formatting) reruns elaboration only.
 - The target first enters a key at C or JS emission. C emission depends only on the pointer width, so `x86_64` and `aarch64` share one C file.

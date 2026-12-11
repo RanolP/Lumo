@@ -1,0 +1,13 @@
+type Either = `05` | `5` | i64
+
+fn classify (value: Either): return String :=
+  value match {
+    case `05` => return `padded`,
+    case `5` => return `plain`,
+    case other => let _ = drop other in return `other`,
+  }
+
+fn main (): return (String, String) :=
+  let padded = classify(`05`) in
+  let plain = classify(`5`) in
+  return (padded, plain)

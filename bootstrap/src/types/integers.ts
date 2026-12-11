@@ -28,6 +28,8 @@ export const integerRanges: ReadonlyMap<string, readonly [bigint, bigint]> = new
   ["isize", [i64Minimum, i64Maximum]],
 ]);
 
+export const integerTag = (value: string): bigint | undefined => /^(?:0|-?[1-9][0-9]*)$/u.test(value) ? BigInt(value) : undefined;
+
 export type PointerWidth = typeof narrowPointerWidth | typeof widePointerWidth;
 export const defaultPointerWidth: PointerWidth = widePointerWidth;
 

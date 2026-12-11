@@ -1,0 +1,13 @@
+type Either = `9007199254740992` | `9007199254740993` | i32
+
+fn classify (value: Either): return String :=
+  value match {
+    case `9007199254740992` => return `first`,
+    case `9007199254740993` => return `second`,
+    case other => let _ = drop other in return `ordinary`,
+  }
+
+fn main (): return (String, String) :=
+  let first = classify(`9007199254740992`) in
+  let second = classify(`9007199254740993`) in
+  return (first, second)

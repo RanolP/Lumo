@@ -1,5 +1,7 @@
-// A target is a closed set of attributes: the backend, and for C the zig triple. The pointer width follows from the triple.
-type Target = { readonly backend: "js"; readonly pointerWidth: 32 | 64 } | { readonly backend: "c"; readonly triple: string; readonly pointerWidth: 32 | 64 };
+import type { Mode } from "../../bootstrap/src/target/javascript.ts";
+
+// The JavaScript backend has three output modes. C sets the pointer width from the Zig triple.
+type Target = { readonly backend: "js"; readonly mode: Mode; readonly pointerWidth: 32 | 64 } | { readonly backend: "c"; readonly triple: string; readonly pointerWidth: 32 | 64 };
 
 const narrowArchitectures: ReadonlySet<string> = new Set(["x86", "arm", "armeb", "thumb", "thumbeb", "wasm32", "riscv32", "mips", "mipsel", "powerpc", "powerpcle", "sparc", "hexagon", "csky", "m68k", "xtensa"]);
 const architectures: Readonly<Record<string, string>> = { x64: "x86_64", arm64: "aarch64", ia32: "x86", arm: "arm", riscv64: "riscv64" };
@@ -19,9 +21,8 @@ const pointerWidthOf = (triple: string): 32 | 64 => {
   return narrowArchitectures.has(architecture) ? 32 : 64;
 };
 
-// Parses `js`, `c` (the host), or `c:<zig triple>`.
 const parseTarget = (text: string): Target => {
-  if (text === "js") {return { backend: "js", pointerWidth: 64 };}
+  if (text === "js" || text === "ts" || text === "js:dts") {return { backend: "js", mode: text, pointerWidth: 64 };}
   if (text === "c") {
     const triple = hostTriple();
     return { backend: "c", triple, pointerWidth: pointerWidthOf(triple) };
@@ -30,9 +31,9 @@ const parseTarget = (text: string): Target => {
     const triple = text.slice("c:".length);
     return { backend: "c", triple, pointerWidth: pointerWidthOf(triple) };
   }
-  throw new Error(`unknown target ${text}: use js, c, or c:<zig triple> such as c:aarch64-linux-musl`);
+  throw new Error(`unknown target ${text}: use ts, js, js:dts, c, or c:<zig triple> such as c:aarch64-linux-musl`);
 };
 
-const targetName = (target: Target): string => target.backend === "js" ? "js" : target.triple;
+const targetDirectory = (target: Target): string => target.backend === "js" ? target.mode.replace(":", "-") : target.triple;
 
-export { type Target, hostTriple, parseTarget, pointerWidthOf, targetName };
+export { type Target, hostTriple, parseTarget, pointerWidthOf, targetDirectory };

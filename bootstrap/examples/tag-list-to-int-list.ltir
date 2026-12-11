@@ -1,0 +1,2 @@
+type L = `nil` | (`cons`, i64, L)
+fn main (): return L := let t = return (`cons`, `5`, `nil`) in return t

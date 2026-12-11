@@ -1,0 +1,24 @@
+type Box = mu X. `5` | (`link`, X)
+type Before = Box | `5`
+type After = Box | `5` | i32
+
+fn plain (): return Before := return `5`
+fn boxed {Alloc} (): return Before := return { roll `5` : Box }
+fn widen (value: Before): return After := return value
+fn distinguish (value: After): return String :=
+  value match {
+    case `5` => return `plain`,
+    case other => let _ = drop other in return `boxed`,
+  }
+fn main {Alloc} (): return (String, String) :=
+  let plainValue = plain() in
+  let boxedValue = boxed() in
+  let plainAfter = widen(plainValue) in
+  let boxedAfter = widen(boxedValue) in
+  let plainResult = distinguish(plainAfter) in
+  let boxedResult = distinguish(boxedAfter) in
+  return (plainResult, boxedResult)
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

@@ -5,7 +5,7 @@ import { globalName } from "../../bootstrap/src/link.ts";
 import { type Edge, resolveDependencies } from "#vesta/dependencies.ts";
 import { sha256 } from "#vesta/hash.ts";
 import { Engine, type TraceEntry } from "#vesta/engine.ts";
-import { type Target, parseTarget, targetName } from "#vesta/target.ts";
+import { type Target, parseTarget, targetDirectory } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Store } from "#vesta/store.ts";
@@ -22,7 +22,7 @@ import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 
 const usage = `usage:
-  vesta build [<file>...] [--target js|c|c:<triple>]... [--release] [--check] [--no-sandbox]
+  vesta build [<file>...] [--target ts|js|js:dts|c|c:<triple>]... [--release] [--check] [--no-sandbox]
   vesta run [<file>] [--target ...] [--release] [--no-sandbox] [--locked]
   vesta test [--target ...] [--release] [--no-sandbox] [--locked]   run the #[test] fns of each module of the package
   vesta update [<name>...]   resolve every dependency, or the named ones, again and rewrite vesta.lock
@@ -95,7 +95,8 @@ const report = (trace: readonly TraceEntry[]): string => {
   return `${trace.length} actions, ${ran.length} ran, ${trace.length - ran.length} cached\n${lines.join("\n")}${lines.length > 0 ? "\n" : ""}`;
 };
 
-const artifactPath = (name: string, target: Target): string => path.join(workspace, "out", targetName(target), target.backend === "js" ? `${name}.mjs` : name);
+const artifactPath = (name: string, target: Target): string => path.join(workspace, "out", targetDirectory(target), target.backend === "js" ? `${name}${target.mode === "ts" ? ".ts" : ".mjs"}` : name);
+const declarationPath = (name: string, target: Target): string => path.join(workspace, "out", targetDirectory(target), `${name}.d.mts`);
 
 // What to build: each named file as its own program, or else the package in the working directory, whose root module is the program.
 type Files = readonly (readonly [string, string])[];
@@ -201,6 +202,7 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
     const built = await Promise.all(jobs.flatMap((job) => targets.map(async (target): Promise<readonly [string, Target, Built]> => {
       const result = await buildModule(context, { name: job.module, files: job.files, imports: job.imports, ...job.scope === undefined ? {} : { scope: job.scope }, ...job.externs === undefined ? {} : { externs: job.externs }, ...job.externKey === undefined ? {} : { externKey: job.externKey } }, { target, profile: options.profile, program: job.program, ...job.ending === undefined ? {} : { ending: job.ending } });
       if (result.artifact !== undefined) {await store.materialize(result.artifact, artifactPath(job.output, target), result.executable);}
+      if (result.declarations !== undefined) {await store.materialize(result.declarations, declarationPath(job.output, target), false);}
       return [job.output, target, result];
     })));
     return { store, built };
@@ -253,6 +255,7 @@ const main = async (): Promise<number> => {
       store.close();
       for (const [name, target, result] of built) {
         if (result.artifact !== undefined) {process.stdout.write(`${artifactPath(name, target)} (ltir ${result.ltir.slice(0, 12)}, artifact ${result.artifact.slice(0, 12)})\n`);}
+        if (result.declarations !== undefined) {process.stdout.write(`${declarationPath(name, target)} (declarations ${result.declarations.slice(0, 12)})\n`);}
       }
       return 0;
     }

@@ -1,0 +1,10 @@
+type Text = thunk fn () -> return String
+
+fn leaf[A] (): return (`5`, `7`, Text, `7`) := return (`5`, `7`, thunk fn (): return String := return `ok`, `7`)
+fn first (): return (i64, `7`, Text, String) := leaf[String]()
+fn second (next: fn () -> return (i64, `7`, Text, String)): return (i64, i64, Text, String) := next()
+fn main (): return (i64, i64, String, String) :=
+  let fields = second(first) in
+  fields match {
+    case (wide, next, text, stringTag) => let label = { force text }() in return (wide, next, label, stringTag),
+  }

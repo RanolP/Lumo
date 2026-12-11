@@ -1,12 +1,12 @@
 import type { Binder, Expr, LipirFunction, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
+import { integerRanges, integerTag } from "#src/types/integers.ts";
 import type { Comput } from "#src/syntax.ts";
 import type { ContextSite } from "#src/lowering/tail-loops.ts";
 import type { Declared } from "#src/lipir/types.ts";
 import type { Evidence } from "#src/effects/demand.ts";
 import type { TypeLowering } from "#src/lipir/lower-type.ts";
 import { handedKey } from "#src/effects/demand.ts";
-import { integerRanges } from "#src/types/integers.ts";
 
 // What the parts of the projection LTIR → LIPIR (lipir.typ 투영) share: where a computation's result goes, the joins
 // And holes in scope, and the projector the parts call back into.
@@ -81,7 +81,7 @@ const finish = (dest: Readonly<Dest>, expr: Expr): readonly Stmt[] => {
 };
 
 const integerLiteral = (node: Extract<TypedValue, { readonly kind: "assertValue" }>): Expr | undefined => {
-  if (node.type.kind !== "name" || !integerRanges.has(node.type.name) || node.value.kind !== "tag" || !/^-?\d+$/u.test(node.value.value)) {return undefined;}
+  if (node.type.kind !== "name" || !integerRanges.has(node.type.name) || node.value.kind !== "tag" || integerTag(node.value.value) === undefined) {return undefined;}
   return { kind: "int", value: node.value.value, type: node.type.name };
 };
 

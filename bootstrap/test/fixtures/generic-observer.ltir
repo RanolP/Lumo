@@ -1,0 +1,13 @@
+type Mixed = i32 | i64
+cap Witness {
+  `narrow`: fn (i32) -> return (),
+  `wide`: fn (Mixed) -> return (),
+}
+
+fn send[A] {Witness} (observer: fn {wit: Witness} (i32 | A) -> return ()): return () := observer {wit: Witness} (`5`)
+fn narrow {wit: Witness} (value: i32): return () := perform wit`narrow`(value)
+fn wide {wit: Witness} (value: Mixed): return () := perform wit`wide`(value)
+fn main {Witness} (): return () :=
+  let _ = send[i32](narrow) in
+  let _ = send[i64](wide) in
+  perform Witness`wide`(`5`)

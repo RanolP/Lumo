@@ -105,11 +105,19 @@ await test("a cap main requires is implemented by the module vesta.toml names fo
     await writeFile(path.join(directory, "native", "out.mjs"), "export const show = (x) => { console.log(`shown ${x}`); };\n");
     await assert.rejects(vesta("build"), /main requires cap Out, which has no js implementation; add js = "file\.mjs" under \[caps\.Out\]/u);
     await writeFile(path.join(directory, "vesta.toml"), `${manifest}\n[caps.Out]\njs = "native/out.mjs"\n`);
-    assert.deepEqual(ran(await vesta("build")), ["bundle demo", "js demo"]);
+    assert.deepEqual(ran(await vesta("build")), ["bundle demo"]);
     const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); m.main()`]);
     assert.equal(stdout.trim(), "shown 42");
     await writeFile(path.join(directory, "native", "clock.mjs"), "export const now = () => 41;\n");
     assert.deepEqual(ran(await vesta("build")), ["bundle demo"]);
+    await vesta("build", "--target", "ts", "--target", "js:dts");
+    const output = path.join(directory, ".vesta", "out");
+    const typed = path.join(output, "ts", "demo.ts");
+    const declared = path.join(output, "js-dts", "demo");
+    assert.equal(await readFile(`${declared}.mjs`, "utf8"), await readFile(path.join(output, "js", "demo.mjs"), "utf8"));
+    assert.match(await readFile(`${declared}.d.mts`, "utf8"), /export declare function main\([^)]*\?/u);
+    const runTyped = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(typed)}); m.main()`]);
+    assert.equal(runTyped.stdout.trim(), "shown 43");
   } finally {
     await done();
   }

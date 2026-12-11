@@ -35,7 +35,7 @@ for (const dialect of ["ltir", "lmir"] satisfies readonly ("ltir" | "lmir")[]) {
   }
 
   pendingTests.push(test(`${dialect} integer types reject noninteger tags and type arguments`, () => {
-    for (const value of ["hello", "1.0", "1e2", "0xff", " 1"]) {
+    for (const value of ["hello", "1.0", "1e2", "0xff", " 1", "05", "-0"]) {
       assert.throws(() => toLtir(`fn n(): return i32 := return \`${value}\``, dialect), /type mismatch/u);
     }
     assert.throws(() => toLtir("fn n(): return u8[String] := return `3`", dialect), /does not take arguments/u);
@@ -57,7 +57,9 @@ for (const dialect of ["ltir", "lmir"] satisfies readonly ("ltir" | "lmir")[]) {
 
 await Promise.all(pendingTests);
 
-await test("integer tags retain their exact spelling when emitted and run", async () => {
-  assert.equal(await run("fn main(): return u64 := return `18446744073709551615`"), "18446744073709551615");
-  assert.equal(await run("fn main(): return i8 := return `-128`"), "-128");
+await test("integer tags emit bigint for a wide integer and number for a narrow integer", async () => {
+  const maximumU64 = 18_446_744_073_709_551_615n;
+  const minimumI8 = -128;
+  assert.equal(await run("fn main(): return u64 := return `18446744073709551615`"), maximumU64);
+  assert.equal(await run("fn main(): return i8 := return `-128`"), minimumI8);
 });

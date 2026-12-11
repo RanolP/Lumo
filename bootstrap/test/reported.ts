@@ -118,4 +118,4 @@ const reported = async (target: string, file: string, environment: Readonly<Reco
   return { stdout: values, stderr };
 };
 
-export { reported };
+export { executeFile, reported };

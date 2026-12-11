@@ -1,11 +1,12 @@
+import type { Annotation, JavaScriptTypes } from "#src/target/javascript-types.ts";
 import type { EffectReference, Type } from "#src/syntax.ts";
-import type { TypedComput, TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { checkTargetLiteral, integerRanges, targetInteger, targetIntegerRange } from "#src/types/integers.ts";
-import { layoutSource, textSource } from "#runtime/layout.ts";
+import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
+import { arrowGenerics, local } from "#src/target/javascript-types.ts";
+import { checkTargetLiteral, targetInteger, targetIntegerRange } from "#src/types/integers.ts";
+import type { LipirFunction } from "#src/lipir/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
-import { conversionRuntime } from "#runtime/convert.ts";
-import { integerRuntime } from "#runtime/io.ts";
+import { runtimeSource } from "#src/target/javascript-runtime-source.ts";
 
 // The runtime an emitted JavaScript module's main runs on: the integer, text and layout caps the host provides.
 
@@ -62,20 +63,73 @@ const layoutKeys = (program: TypedProgram, effects: readonly EffectReference[]):
   return effects.flatMap((effect) => effect.capability === "Layout" ? [[capabilityKey(aliases, effect), effect.args?.[0]?.kind === "name" && effect.args[0].name === "u8"] as const] : []);
 };
 
-export const integerLiteral = (node: Extract<TypedComput, { readonly kind: "return" }>["value"], pointerWidth: PointerWidth): string | undefined => {
-  if (node.kind !== "assertValue" || node.type.kind !== "name" || !integerRanges.has(node.type.name) || node.value.kind !== "tag" || !/^-?\d+$/u.test(node.value.value)) { return undefined; }
-  checkTargetLiteral(BigInt(node.value.value), node.type.name, pointerWidth);
-  return targetInteger(node.type.name, pointerWidth).endsWith("64") ? `${node.value.value}n` : node.value.value;
+const integerLiteral = (text: string, type: string, pointerWidth: PointerWidth): string => {
+  const value = BigInt(text);
+  checkTargetLiteral(value, type, pointerWidth);
+  return `${value}${targetInteger(type, pointerWidth).endsWith("64") ? "n" : ""}`;
 };
 
-export const integerEntry = (program: TypedProgram, emitted: string, { entry, main: mainName, pointerWidth }: { readonly entry: string; readonly main: string; readonly pointerWidth: PointerWidth }): string => {
-  const main = program.declarations.find((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration" && declaration.name === mainName);
-  const instances = main?.effects.flatMap((effect) => ([["IntAdd", "+"], ["IntSub", "-"], ["IntMul", "*"], ["IntDiv", "/"], ["IntRem", "%"]] as const).flatMap(([capability, operator]) => integerKey(effect, capability, pointerWidth).map(([key, minimum, maximum]) => [key, minimum, maximum, operator] as const))) ?? [];
-  const compared = main?.effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]) ?? [];
-  const texts = main?.effects.flatMap((effect) => stringKey(effect, "Text")) ?? [];
-  const [casts, decimals] = conversions(main?.effects ?? [], pointerWidth);
-  const layouts = layoutKeys(program, main?.effects ?? []);
-  const runtimeKeys = new Set(["Trap", "Owner", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
-  if (main === undefined || !main.effects.some((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)))) { return ""; }
-  return `const ${entry} = (capabilities, ...args) => { const runtime = (${integerRuntime.toString()})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program) })}); const conversions = (${conversionRuntime.toString()})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))}); const layouts = Object.fromEntries(${JSON.stringify(layouts)}.map(([key, bytes]) => [key, ${layoutSource}(bytes)])); const texts = Object.fromEntries(${JSON.stringify(texts)}.map((key) => [key, ${textSource}(${String(targetInteger("usize", pointerWidth).endsWith("64"))})])); return ${emitted}(() => ({ ...capabilities(), ...runtime, ...conversions, ...layouts, ...texts }), ${[...main.effects.filter((effect) => effect.name !== undefined).map((effect) => runtimeKeys.has(capabilityKey(new Map(), effect)) ? `{ ...runtime, ...conversions, ...layouts, ...texts }[${JSON.stringify(capabilityKey(new Map(), effect))}]` : "args.shift()"), "...args"].join(", ")}); };`;
+const integerInstances = (effects: readonly EffectReference[], pointerWidth: PointerWidth): readonly (readonly [string, string, string, string])[] => effects.flatMap((effect) => ([["IntAdd", "+"], ["IntSub", "-"], ["IntMul", "*"], ["IntDiv", "/"], ["IntRem", "%"]] as const).flatMap(([capability, operator]) => integerKey(effect, capability, pointerWidth).map(([key, minimum, maximum]) => [key, minimum, maximum, operator] as const)));
+
+interface EntryRuntime {
+  readonly keys: Readonly<ReadonlySet<string>>;
+  readonly named: readonly (string | undefined)[];
+  readonly setup: (annotate: Annotation) => string;
+}
+
+const entriesFor = (program: TypedProgram, effects: readonly EffectReference[], pointerWidth: PointerWidth): Omit<EntryRuntime, "named"> => {
+  const instances = integerInstances(effects, pointerWidth);
+  const compared = effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]);
+  const texts = effects.flatMap((effect) => stringKey(effect, "Text"));
+  const [casts, decimals] = conversions(effects, pointerWidth);
+  const layouts = layoutKeys(program, effects);
+  const keys = new Set(["Trap", "Owner", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
+  return { keys, setup: (annotate: Annotation): string => {
+    const factory = runtimeSource(annotate);
+    return `${factory.types}
+const runtime = (${factory.integer})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program) })});
+const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))});
+const layoutKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(layouts)};
+const textKeys${annotate(() => ": readonly string[]")} = ${JSON.stringify(texts)};
+const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ${factory.layout}(bytes)]));
+const texts = Object.fromEntries(textKeys.map((key) => [key, ${factory.text}(${String(targetInteger("usize", pointerWidth).endsWith("64"))})]));
+const supplied = { ...runtime, ...conversions, ...layouts, ...texts };`;
+  } };
 };
+
+const runtimeSetup = (program: TypedProgram, { main: mainName, pointerWidth }: { readonly main: string; readonly pointerWidth: PointerWidth }): EntryRuntime | undefined => {
+  const main = program.declarations.find((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration" && declaration.name === mainName);
+  if (main === undefined) { return undefined; }
+  const runtime = entriesFor(program, main.effects, pointerWidth);
+  if (!main.effects.some((effect) => runtime.keys.has(capabilityKey(new Map(), effect)))) { return undefined; }
+  const named = main.effects.flatMap((effect) => effect.name === undefined ? [] : [capabilityKey(new Map(), effect)]).map((key) => runtime.keys.has(key) ? key : undefined);
+  return { ...runtime, named };
+};
+
+const hostRuntime = (annotate: Annotation): string => `// The host supplies operations at the LIPIR signatures selected for this entry.\nconst $ltir_host = ${annotate(() => "<Capability,>")}(value${annotate(() => ": unknown")})${annotate(() => ": Capability")} => value${annotate(() => " as Capability")};\n`;
+
+const hostSignature = (item: Readonly<LipirFunction>, runtime: Readonly<EntryRuntime> | undefined, extra: Readonly<ReadonlySet<string>>): LipirFunction => {
+  const { evidence, parameters } = item;
+  const type = evidence.type.kind === "keyed" ? { ...evidence.type, entries: evidence.type.entries.filter(({ key }) => runtime?.keys.has(key) !== true && !extra.has(key)) } : evidence.type;
+  return { ...item, evidence: { ...evidence, type }, parameters: parameters.filter((_item, index) => runtime?.named[index] === undefined) };
+};
+
+interface Entry { readonly emitted: string; readonly entry: string; readonly item: LipirFunction; readonly signature: LipirFunction; readonly runtime: Readonly<EntryRuntime> }
+interface Rendering { readonly types: Readonly<JavaScriptTypes>; readonly annotate: Annotation }
+
+const integerEntry = ({ emitted, entry, item, signature, runtime }: Readonly<Entry>, { types, annotate }: Readonly<Rendering>): string => {
+  const parameters = types.parameters(signature, annotate).join(", ");
+  const evidence = `${local(item.evidence.name)}_thunk`;
+  const expected = annotate(() => `<${types.type(item.evidence.type)}>`);
+  const operands = [
+    `() => $ltir_host${expected}({ ...${evidence}(), ...supplied })`,
+    ...item.parameters.map(({ name, type }, index) => {
+      const key = runtime.named[index];
+      return key === undefined ? local(name) : `$ltir_host${annotate(() => `<${types.type(type)}>`)}({ ...supplied }[${JSON.stringify(key)}])`;
+    }),
+  ];
+  return `const ${entry} = ${annotate(() => arrowGenerics(item.typeParameters))}(${parameters}) => { ${runtime.setup(annotate)} return ${emitted}(${operands.join(", ")}); };`;
+};
+
+export type { EntryRuntime };
+export { hostRuntime, hostSignature, integerEntry, integerLiteral, runtimeSetup };

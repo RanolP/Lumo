@@ -1,0 +1,20 @@
+type BothTags = (`5`, `7`)
+type SecondInt = (`5`, i32)
+type BothInts = (i64, i32)
+type Mixed = BothTags | SecondInt | BothInts
+type AfterA = BothTags | BothInts
+type AfterB = SecondInt | BothInts
+type State = `outer-aba` | `b-then-a` | `last-a` | `stop`
+
+fn a (state: State): return AfterA := route(state)
+fn b (state: State): return AfterB := route(state)
+
+fn route (state: State): return Mixed :=
+  state match {
+    case `outer-aba` => a(`b-then-a`),
+    case `b-then-a` => b(`last-a`),
+    case `last-a` => a(`stop`),
+    case `stop` => return (`5`, `7`),
+  }
+
+fn main (): return Mixed := route(`outer-aba`)
