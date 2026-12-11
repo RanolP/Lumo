@@ -116,13 +116,14 @@ Effects = '{' effects:sep(Type, ',', trailing)? '}'
 EnumDecl = 'enum' name:ident type_parameters:TypeParameters? '{' variants:sep(Variant, ',', trailing)? '}'
 Variant = '.' name:ident fields:Fields? ('=' discriminant:Discriminant)?
 Discriminant = negative:'-'? value:lit.number
+// A variant, struct, record or variant pattern without fields is written without `()` or `{}`.
 StructDecl = 'struct' name:ident type_parameters:TypeParameters? fields:Fields?
 Fields =
   | PositionalFields
   | NamedFields
-PositionalFields = '(' fields:sep(PositionalField, ',', trailing)? ')'
+PositionalFields = '(' fields:sep(PositionalField, ',', trailing) ')'
 PositionalField = private:'priv'? type:Type
-NamedFields = '{' fields:sep(NamedField, ',', trailing)? '}'
+NamedFields = '{' fields:sep(NamedField, ',', trailing) '}'
 NamedField = private:'priv'? name:ident ':' type:Type
 
 AliasDecl = 'type' name:ident type_parameters:TypeParameters? '=' type:Type
@@ -202,8 +203,8 @@ PathPattern = path:sep(ident, '.') fields:PatternFields?
 PatternFields =
   | PositionalPatternFields
   | NamedPatternFields
-PositionalPatternFields = '(' items:sep(PatternItem, ',', trailing)? ')'
-NamedPatternFields = '{' items:sep(NamedPatternItem, ',', trailing)? '}'
+PositionalPatternFields = '(' items:sep(PatternItem, ',', trailing) ')'
+NamedPatternFields = '{' items:sep(NamedPatternItem, ',', trailing) '}'
 NamedPatternItem =
   | FieldPattern
   | RestPattern
@@ -259,7 +260,7 @@ BracketTail = ElementsTail || IndexTail
 ElementsTail = arguments:sep(Type, ',', trailing)? ']' '#{' body:ElementsBody '}'
 IndexTail = index:Expr ']'
 MemberName = name:ident | position:position
-RecordFields = fields:sep(FieldValue, ',', trailing)?
+RecordFields = fields:sep(FieldValue, ',', trailing)
 FieldValue = name:ident ':' value:Expr
 
 // Binding powers follow langue.typ: a row binds while its right power is above the current one and reads its right
