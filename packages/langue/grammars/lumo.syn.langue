@@ -1,0 +1,291 @@
+// The syntax of current Lumo (docs/v0.1/lumo.typ), as the bootstrap compiler's lexer and parser read it.
+// Where Langue cannot say what Lumo needs, this grammar says the nearest thing it can and marks the place with GAP and
+// the number of the gap; the gaps are listed at the end of the file.
+
+// === Tokens ===
+
+trivia space         = /[ \t\r\n]+/                       // GAP 1: Pattern_White_Space beyond ASCII
+trivia comment.line  = /\/\/[^\n]*/
+trivia comment.block = /\/\*([^*]|\*+[^*\/])*\*+\//       // GAP 2: block comments nest
+
+token keyword.fn     = 'fn'
+token keyword.enum   = 'enum'
+token keyword.struct = 'struct'
+token keyword.cap    = 'cap'
+token keyword.impl   = 'impl'
+token keyword.ext    = 'ext'
+token keyword.type   = 'type'
+token keyword.let    = 'let'
+token keyword.mut    = 'mut'
+token keyword.match  = 'match'
+token keyword.import = 'import'
+token keyword.box    = 'box'
+token keyword.as     = 'as'
+token keyword.priv   = 'priv'
+token keyword.with   = 'with'
+token keyword.abort  = 'abort'
+token wildcard       = '_'
+
+token ident = /[a-zA-Z_$][a-zA-Z0-9_$]*/                  // GAP 3: XID_Start and XID_Continue, NFC
+
+// `1`, `10_00`, `3.1`, `1e-2`, `1u8`, `1e-4f32`. A `.` belongs to a number only before a digit, so `1.max(2)` is
+// `1`, `.`, `max`. GAP 4: in `t.0.1` the positions lex as `.`, `0.1`.
+token lit.number = /[0-9]([0-9]|_[0-9])*(\.[0-9]+)?(e[+\-]?[0-9]+)?[a-zA-Z0-9_]*/
+// `"…"` and prefixed `b"…"`. GAP 5: `#(…)` interpolation that holds a `"`.
+token lit.string = /([a-zA-Z_$][a-zA-Z0-9_$]*)?"([^"\\\n]|\\.)*"/
+// GAP 6: raw strings close with as many `#` as they open with; this reads one `#` only.
+token lit.raw    = /([a-zA-Z_$][a-zA-Z0-9_$]*)?#"([^"\n]|"[^#\n])*"#/
+
+token paren.open    = '('
+token paren.close   = ')'
+token bracket.open  = '['
+token bracket.close = ']'
+token brace.open    = '{'
+token brace.close   = '}'
+token attribute.open = '#['
+token elements.open = '#{'
+token comma         = ','
+token semi          = ';'
+token colon         = ':'
+token dot           = '.'
+token dotdot        = '..'
+token bang          = '!'
+token arrow.fat     = '=>'
+token arrow.thin    = '->'
+token op.eq         = '='
+token op.eqeq       = '=='
+token op.ne         = '!='
+token op.lt         = '<'
+token op.le         = '<='
+token op.gt         = '>'
+token op.ge         = '>='
+token op.plus       = '+'
+token op.minus      = '-'
+token op.star       = '*'
+token op.slash      = '/'
+token op.percent    = '%'
+
+// === Declarations ===
+
+File = items:Item*
+Item = attributes:Attribute* declaration:Declaration
+Attribute = '#[' path:sep(ident, '.') ']'
+Declaration =
+  | FnDecl
+  | EnumDecl
+  | StructDecl
+  | CapDecl
+  | ImplDecl
+  | ExtImplDecl
+  | AliasDecl
+  | ImportDecl
+
+FnDecl = 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr
+Signature = type_parameters:TypeParameters? effects:Effects? '(' parameters:ParameterList? ')' (':' result:Type)?
+Parameter = mode:ParameterMode? name:ident ':' type:Type
+ParameterMode = 'mut' | 'let'
+TypeParameters = '[' parameters:TypeParameterList? ']'
+TypeParameter = name:ident (':' bounds:sep(Type, '+'))?
+Effects = '{' effects:TypeList? '}'
+
+EnumDecl = 'enum' name:ident type_parameters:TypeParameters? '{' variants:VariantList? '}'
+Variant = '.' name:ident fields:Fields? ('=' discriminant:Discriminant)?
+Discriminant = negative:'-'? value:lit.number
+StructDecl = 'struct' name:ident type_parameters:TypeParameters? fields:Fields?
+Fields =
+  | PositionalFields
+  | NamedFields
+PositionalFields = '(' fields:PositionalFieldList? ')'
+PositionalField = private:'priv'? type:Type
+NamedFields = '{' fields:NamedFieldList? '}'
+NamedField = private:'priv'? name:ident ':' type:Type
+
+AliasDecl = 'type' name:ident type_parameters:TypeParameters? '=' type:Type
+
+ImportDecl = 'import' target:ImportTarget
+ImportTarget =
+  | ImportPath
+  | ImportString
+ImportPath = path:sep(ident, '.')
+ImportString = path:lit.string ('as' alias:ident)?
+
+// GAP 14: the members of a cap or impl body take a `,` after each fn optionally, so fns with no `,` between them read too.
+CapDecl = 'cap' name:ident type_parameters:TypeParameters? (':' supers:sep(Type, '+'))? '{' members:CapMember* '}'
+CapMember =
+  | Operation
+  | AssociatedType
+Operation = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signature ','?
+AssociatedType = 'type' name:ident ('=' type:Type)? ';'
+
+// `impl[T] Option[T]: PartialEq { … }`, `impl[T] Option[T] { … }`, `impl none_on_oom[T]() = AllocError abort Option[T] { … }`.
+// GAP 8: a named impl's name and type parameters read as a type, and its effects as the braces a type impl's body is in,
+// since one token cannot tell `impl name[T]{E}() = …` from `impl Name[T] { … }`. GAP 9: an impl's own type is a named or
+// parenthesized type, since an array type's `[` would read as its type parameters.
+ImplDecl = 'impl' type_parameters:TypeParameters? effects:Effects? self:ImplSelf rest:ImplRest
+ExtImplDecl = 'ext' 'impl' type_parameters:TypeParameters? self:ImplSelf body:ImplBody
+ImplSelf =
+  | NamedType
+  | ParenType
+ImplRest =
+  | CapImplRest
+  | BracedImplRest
+  | NamedImplRest
+CapImplRest = ':' cap:Type body:ImplBody
+BracedImplRest = body:ImplBody named:NamedImplRest?
+NamedImplRest = '(' ')' '=' written:Type (':' cap:Type)? ('abort' abort:Type)? body:ImplBody
+ImplBody = '{' members:ImplMember* '}'
+ImplMember =
+  | Method
+  | HeldImpl
+  | AssociatedType
+  | EffectEntry
+Method = 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr ','?
+HeldImpl = 'impl' name:ident type_parameters:TypeParameters? effects:Effects? rest:NamedImplRest ','?
+EffectEntry = effect:NamedType ','?
+
+// === Types ===
+
+Type =
+  | NeverType
+  | BoxType
+  | FnType
+  | ArrayType
+  | ParenType
+  | NamedType
+NeverType = '!'
+BoxType = 'box' inner:Type
+FnType = 'fn' type_parameters:TypeParameters? effects:Effects? '(' parameters:FnTypeParameterList? ')' ('->' result:Type)?
+// GAP 10: `name: T` reads `name` as a type, since one token cannot tell it from a type that starts with a name.
+FnTypeParameter = type:Type (':' named:Type)?
+ArrayType = '[' element:Type (';' length:lit.number)? ']'
+ParenType = '(' elements:TypeList? ')'
+NamedType = name:ident arguments:TypeArguments? projections:Projection*
+Projection = '.' member:ident arguments:TypeArguments?
+TypeArguments = '[' arguments:TypeArgumentList? ']'
+// A type argument takes bounds only so that a named impl's type parameters (GAP 8) read as type arguments.
+TypeArgument = type:Type (':' bounds:sep(Type, '+'))?
+
+// === Patterns ===
+
+Pattern =
+  | ParenPattern
+  | WildcardPattern
+  | PathPattern
+WildcardPattern = '_'
+ParenPattern = '(' items:PatternItemList? ')'
+PatternItem =
+  | Pattern
+  | RestPattern
+RestPattern = '..'
+PathPattern = path:sep(ident, '.') fields:PatternFields?
+PatternFields =
+  | PositionalPatternFields
+  | NamedPatternFields
+PositionalPatternFields = '(' items:PatternItemList? ')'
+NamedPatternFields = '{' items:NamedPatternItemList? '}'
+NamedPatternItem =
+  | FieldPattern
+  | RestPattern
+FieldPattern = name:ident (':' pattern:Pattern)?
+
+// === Expressions ===
+
+IdentExpr = name:ident
+NumberExpr = value:lit.number
+StringExpr = value:lit.string
+RawStringExpr = value:lit.raw
+ParenExpr = '(' items:ExprList? ')'
+ClosureExpr = 'fn' signature:Signature '=' body:Expr
+ElementsExpr = '#{' body:ElementsBody '}'
+ElementsBody = (first:Expr rest:ElementsRest?)?
+ElementsRest =
+  | CountRest
+  | ListRest
+CountRest = ';' count:Expr
+ListRest = ',' items:ExprList?
+
+MatchExpr = 'match' subject:Expr '{' arms:MatchArmList? '}'
+MatchArm = pattern:Pattern '=>' body:Expr
+
+BlockExpr = '{' statements:Statement* '}'
+Statement =
+  | LetStatement
+  | WithStatement
+  | ExprStatement
+LetStatement = 'let' pattern:Pattern (':' type:Type)? '=' value:Expr ';'
+// A with holds the rest of its block; the tree keeps it as a statement among the others.
+WithStatement = 'with' instance:Type choice:Choice ';'
+Choice =
+  | NamedChoice
+  | InlineChoice
+NamedChoice = '=' path:sep(ident, '.') '(' ')'
+InlineChoice = ('abort' abort:Type)? body:ImplBody
+ExprStatement = expr:Expr ';'?
+
+CallArgs = arguments:CallArgumentList?
+CallArgument =
+  | MutArgument
+  | LetArgument
+  | Expr
+MutArgument = 'mut' place:Expr
+LetArgument = 'let' name:ident
+// GAP 11: `Vec[i32]#{…}` gives an element literal's type type arguments, which read here as index expressions.
+IndexArgs = arguments:ExprList?
+MemberName = name:ident | position:lit.number
+RecordFields = fields:FieldValueList?
+FieldValue = name:ident ':' value:Expr
+
+// Binding powers follow langue.typ: a row binds while its right power is above the current one and reads its right
+// operand at its left power, so a higher left power groups to the left.
+Expr = praat {
+  simple = IdentExpr | NumberExpr | StringExpr | RawStringExpr | ParenExpr | BlockExpr | MatchExpr | ClosureExpr | ElementsExpr
+  operators {
+    'abort' @0,
+    @10 '=' @11,
+    // GAP 12: comparisons do not chain in Lumo; a row cannot say so.
+    @21 '==' | '!=' | '<' | '<=' | '>' | '>=' @20,
+    @31 '+' | '-' @30,
+    @41 '*' | '/' | '%' @40,
+    @100 '(' CallArgs ')',
+    @100 '[' IndexArgs ']',
+    @100 '#{' ElementsBody '}',
+    @100 '.' MemberName,
+    // GAP 13: a match subject cannot build a record, so that its `{` opens the arms; a row cannot depend on where the
+    // expression is.
+    @100 '{' RecordFields '}',
+  }
+}
+
+// === Comma lists ===
+
+// GAP 7: a list that may end with its separator nests: each item holds the rest of the list after its `,`.
+ParameterList = item:Parameter (',' rest:ParameterList?)?
+TypeParameterList = item:TypeParameter (',' rest:TypeParameterList?)?
+TypeList = item:Type (',' rest:TypeList?)?
+VariantList = item:Variant (',' rest:VariantList?)?
+PositionalFieldList = item:PositionalField (',' rest:PositionalFieldList?)?
+NamedFieldList = item:NamedField (',' rest:NamedFieldList?)?
+FnTypeParameterList = item:FnTypeParameter (',' rest:FnTypeParameterList?)?
+TypeArgumentList = item:TypeArgument (',' rest:TypeArgumentList?)?
+PatternItemList = item:PatternItem (',' rest:PatternItemList?)?
+NamedPatternItemList = item:NamedPatternItem (',' rest:NamedPatternItemList?)?
+ExprList = item:Expr (',' rest:ExprList?)?
+MatchArmList = item:MatchArm (',' rest:MatchArmList?)?
+CallArgumentList = item:CallArgument (',' rest:CallArgumentList?)?
+FieldValueList = item:FieldValue (',' rest:FieldValueList?)?
+
+// GAPS
+//  1. Whitespace beyond ASCII: a class holds ASCII bytes only.
+//  2. Nested block comments: not a regular language.
+//  3. UAX #31 identifiers and NFC: classes of Unicode properties.
+//  4. Tuple positions after `.`: the lexer must know the token before.
+//  5. String interpolation: an expression inside a string token.
+//  6. Raw strings: the closing `#` count must match the opening one.
+//  7. Comma lists with an optional trailing comma: sep cannot end with its separator, so lists nest.
+//  8. Named impls: telling them from impls of a type needs more than one token.
+//  9. Array types as an impl's own type: their `[` meets the type parameters'.
+// 10. Named fn type parameters: `name: T` against a type that starts with a name.
+// 11. Element literals with type arguments: `[…]` before `#{` against an index.
+// 12. Comparisons that do not chain: a non-associative row.
+// 13. No record construction in a match subject: a rule that depends on where it is.
+// 14. Members that a `,` separates, after `type X;` members that end with `;`.
