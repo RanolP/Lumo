@@ -19,7 +19,18 @@ fn lexer{Raise[syn.SynError]}(g: syn.Grammar): String = {
 fn kind(name: String): String = {
   let out = Bytes.empty();
   dots(name.into_bytes(), 0, mut out);
-  syn.string_of(out)
+  lumo_name(syn.string_of(out))
+}
+
+// name, with `_` after it when it is a Lumo keyword, which cannot be a name.
+fn lumo_name(name: String): String = match keyword(name.into_bytes(), Vec[String]#{ "fn", "enum", "struct", "cap", "impl", "ext", "type", "let", "mut", "match", "import", "box", "as", "priv", "with", "abort" }, 0) {
+  Bool.true => name + "_",
+  Bool.false => name,
+}
+
+fn keyword(name: Bytes, words: Vec[String], i: usize): Bool = match i < words.len() {
+  Bool.false => Bool.false,
+  Bool.true => match words[i].into_bytes() == name { Bool.true => Bool.true, Bool.false => keyword(name, words, i + 1) },
 }
 
 fn dots(bytes: Bytes, i: usize, mut out: Bytes) = match bytes.get(i) {

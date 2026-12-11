@@ -962,3 +962,1475 @@ fn lex_raw_s1(input: Bytes, at: usize, len: usize, best: Option[(usize, TokenKin
 
 fn lex_raw_s2(input: Bytes, at: usize, len: usize, best: Option[(usize, TokenKind)]): Option[(usize, TokenKind)] = Option.some((len, TokenKind.raw_quote))
 
+enum NodeKind { .file, .item, .attribute, .fn_decl, .signature, .parameter, .parameter_mode, .type_parameters, .type_parameter, .effects, .enum_decl, .variant, .discriminant, .struct_decl, .positional_fields, .positional_field, .named_fields, .named_field, .alias_decl, .import_decl, .import_path, .import_string, .cap_decl, .operation, .associated_type, .impl_decl, .named_impl, .unnamed_impl, .impl_head, .ext_impl_decl, .ext_impl_head, .named_impl_rest, .impl_body, .method, .held_impl, .never_type, .box_type, .fn_type, .fn_type_parameter, .array_type, .paren_type, .named_type, .projection, .type_arguments, .wildcard_pattern, .paren_pattern, .rest_pattern, .path_pattern, .positional_pattern_fields, .named_pattern_fields, .field_pattern, .ident_expr, .number_expr, .string_expr, .string_part, .interpolation, .raw_string_expr, .raw_part, .raw_interpolation, .paren_expr, .closure_expr, .elements_expr, .elements_body, .count_rest, .list_rest, .match_expr, .match_arm, .block_expr, .let_statement, .with_statement, .named_choice, .inline_choice, .expr_statement, .call_args, .mut_argument, .let_argument, .elements_tail, .index_tail, .member_name, .record_fields, .field_value, .expr_prefix, .expr_infix, .expr_postfix, }
+
+enum Field { .items, .attributes, .declaration, .path, .aborts, .name, .signature, .body, .type_parameters, .effects, .parameters, .result, .mode, .type_, .bounds, .variants, .fields, .discriminant, .negative, .value, .private, .target, .alias, .supers, .members, .form, .rest, .head, .cap_, .self, .written, .abort_, .impl_, .inner, .element, .length, .elements, .arguments, .projections, .member, .pattern, .open, .parts, .text, .first, .count, .subject, .arms, .statements, .instance, .choice, .expr, .place, .index, .position, .op, .operand, .lhs, .rhs, }
+
+// The tree a parse builds, the children a rule has read, and the tokens the lexer made.
+type Tree = langue_rt.Node[NodeKind, TokenKind, Field]
+
+type Kids = Vec[langue_rt.Child[NodeKind, TokenKind, Field]]
+
+type Toks = Vec[langue_rt.Token[TokenKind]]
+
+// What a choice of `||` read, which a with captures.
+struct Read { kids: Kids, at: usize }
+
+// The tree of text, read from File to the end of the input.
+fn parse{Raise[langue_rt.ParseError]}(text: String): Tree = {
+  let toks = lex(text);
+  let (root, i) = parse_file(toks, 0);
+  let (kids, i) = trivia(toks, i, root.children);
+  match i < toks.len() {
+    Bool.false => langue_rt.Node { kind: root.kind, children: kids },
+    Bool.true => fail(toks, i, Vec[String]#{ "the end of the input" }),
+  }
+}
+
+// The text of node: its tokens' bytes in order, trivia included.
+fn print(node: Tree): Bytes = langue_rt.print(node)
+
+fn is_trivia(kind: TokenKind): Bool = match kind {
+  TokenKind.space => Bool.true,
+  TokenKind.comment_line => Bool.true,
+  TokenKind.comment_block => Bool.true,
+  _ => Bool.false,
+}
+
+// The index of the next token the parser reads, past trivia.
+fn skip(toks: Toks, i: usize): usize = match i < toks.len() {
+  Bool.false => i,
+  Bool.true => match is_trivia(toks[i].kind) { Bool.true => skip(toks, i + 1), Bool.false => i },
+}
+
+fn peek(toks: Toks, i: usize): Option[TokenKind] = { let j = skip(toks, i); match j < toks.len() { Bool.true => Option.some(toks[j].kind), Bool.false => Option.none } }
+
+// kids with the trivia from i on, and the index after it.
+fn trivia(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match i < toks.len() {
+  Bool.false => (kids, i),
+  Bool.true => match is_trivia(toks[i].kind) { Bool.true => trivia(toks, i + 1, langue_rt.with_token(kids, toks[i], Option.none)), Bool.false => (kids, i) },
+}
+
+// kids with the next token the parser reads, which peek has seen, at field, after the trivia before it.
+fn take(toks: Toks, i: usize, kids: Kids, field: Option[Field]): (Kids, usize) = { let (kids, j) = trivia(toks, i, kids); (langue_rt.with_token(kids, toks[j], field), j + 1) }
+
+// Stops at the next token the parser reads: where it starts, the tokens that could have come, and the one that came.
+fn fail{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, expected: Vec[String]): ! = {
+  let j = skip(toks, i);
+  match j < toks.len() {
+    Bool.true => Raise.raise(langue_rt.ParseError { at: toks[j].at, expected: expected, found: token_name(toks[j].kind) }),
+    Bool.false => Raise.raise(langue_rt.ParseError { at: langue_rt.end(toks), expected: expected, found: "the end of the input" }),
+  }
+}
+
+fn token_name(kind: TokenKind): String = match kind {
+  TokenKind.space => "`space`",
+  TokenKind.comment_line => "`comment.line`",
+  TokenKind.comment_block => "`comment.block`",
+  TokenKind.keyword_fn => "'fn'",
+  TokenKind.keyword_enum => "'enum'",
+  TokenKind.keyword_struct => "'struct'",
+  TokenKind.keyword_cap => "'cap'",
+  TokenKind.keyword_impl => "'impl'",
+  TokenKind.keyword_ext => "'ext'",
+  TokenKind.keyword_type => "'type'",
+  TokenKind.keyword_let => "'let'",
+  TokenKind.keyword_mut => "'mut'",
+  TokenKind.keyword_match => "'match'",
+  TokenKind.keyword_import => "'import'",
+  TokenKind.keyword_box => "'box'",
+  TokenKind.keyword_as => "'as'",
+  TokenKind.keyword_priv => "'priv'",
+  TokenKind.keyword_with => "'with'",
+  TokenKind.keyword_abort => "'abort'",
+  TokenKind.wildcard => "'_'",
+  TokenKind.ident => "`ident`",
+  TokenKind.lit_number => "`lit.number`",
+  TokenKind.string_open => "`string.open`",
+  TokenKind.raw_open => "`raw.open`",
+  TokenKind.paren_open => "'('",
+  TokenKind.paren_close => "')'",
+  TokenKind.bracket_open => "'['",
+  TokenKind.bracket_close => "']'",
+  TokenKind.brace_open => "'{'",
+  TokenKind.brace_close => "'}'",
+  TokenKind.attribute_open => "'\#['",
+  TokenKind.elements_open => "'\#{'",
+  TokenKind.comma => "','",
+  TokenKind.semi => "';'",
+  TokenKind.colon => "':'",
+  TokenKind.dot => "'.'",
+  TokenKind.dotdot => "'..'",
+  TokenKind.bang => "'!'",
+  TokenKind.arrow_fat => "'=>'",
+  TokenKind.arrow_thin => "'->'",
+  TokenKind.op_eq => "'='",
+  TokenKind.op_eqeq => "'=='",
+  TokenKind.op_ne => "'!='",
+  TokenKind.op_lt => "'<'",
+  TokenKind.op_le => "'<='",
+  TokenKind.op_gt => "'>'",
+  TokenKind.op_ge => "'>='",
+  TokenKind.op_plus => "'+'",
+  TokenKind.op_minus => "'-'",
+  TokenKind.op_star => "'*'",
+  TokenKind.op_slash => "'/'",
+  TokenKind.op_percent => "'%'",
+  TokenKind.position => "`position`",
+  TokenKind.string_text => "`string.text`",
+  TokenKind.string_hash => "'\#'",
+  TokenKind.string_interpolation => "'\#('",
+  TokenKind.string_close => "'\"'",
+  TokenKind.raw_text => "`raw.text`",
+  TokenKind.raw_quote => "`raw.quote`",
+  TokenKind.raw_interpolation => "`raw.interpolation`",
+  TokenKind.raw_close => "`raw.close`",
+  TokenKind.unknown => "a byte no token matches",
+}
+
+fn parse_file{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = shape_0(toks, i, kids);
+  (langue_rt.Node { kind: NodeKind.file, children: kids }, i)
+}
+
+fn parse_item{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = shape_1(toks, i, kids); let (kids, i) = { let (node, i) = parse_declaration(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.declaration)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.item, children: kids }, i)
+}
+
+fn parse_attribute{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_1(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'\#['", }) }; let (kids, i) = shape_2(toks, i, kids); let (kids, i) = match starts_4(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "']'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.attribute, children: kids }, i)
+}
+
+fn parse_declaration{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_5(peek(toks, i)) { Bool.true => { let (node, i) = parse_fn_decl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_6(peek(toks, i)) { Bool.true => { let (node, i) = parse_enum_decl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_7(peek(toks, i)) { Bool.true => { let (node, i) = parse_struct_decl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_8(peek(toks, i)) { Bool.true => { let (node, i) = parse_cap_decl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_9(peek(toks, i)) { Bool.true => { let (node, i) = parse_impl_decl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_10(peek(toks, i)) { Bool.true => { let (node, i) = parse_ext_impl_decl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_11(peek(toks, i)) { Bool.true => { let (node, i) = parse_alias_decl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_12(peek(toks, i)) { Bool.true => { let (node, i) = parse_import_decl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'fn'", "'enum'", "'struct'", "'cap'", "'impl'", "'ext'", "'type'", "'import'", }) } } } } } } } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_fn_decl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_5(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'fn'", }) }; let (kids, i) = match starts_13(peek(toks, i)) { Bool.true => match starts_13(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.aborts)), Bool.false => fail(toks, i, Vec[String]#{ "'!'", }) }, Bool.false => (kids, i) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = { let (node, i) = parse_signature(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.signature)), i) }; let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.fn_decl, children: kids }, i)
+}
+
+fn parse_signature{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => { let (node, i) = parse_effects(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.effects)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_18(peek(toks, i)) { Bool.true => shape_3(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.result)), i) }; (kids, i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.signature, children: kids }, i)
+}
+
+fn parse_parameter{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_22(peek(toks, i)) { Bool.true => { let (node, i) = parse_parameter_mode(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.mode)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.parameter, children: kids }, i)
+}
+
+fn parse_parameter_mode{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_23(peek(toks, i)) { Bool.true => match starts_23(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'mut'", }) }, Bool.false => match starts_24(peek(toks, i)) { Bool.true => match starts_24(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'let'", }) }, Bool.false => fail(toks, i, Vec[String]#{ "'let'", "'mut'", }) } };
+  (langue_rt.Node { kind: NodeKind.parameter_mode, children: kids }, i)
+}
+
+fn parse_type_parameters{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'['", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => shape_4(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_4(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "']'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.type_parameters, children: kids }, i)
+}
+
+fn parse_type_parameter{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = shape_5(toks, i, kids); (kids, i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.type_parameter, children: kids }, i)
+}
+
+fn parse_effects{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'{'", }) }; let (kids, i) = match starts_26(peek(toks, i)) { Bool.true => shape_6(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.effects, children: kids }, i)
+}
+
+fn parse_enum_decl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_6(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'enum'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'{'", }) }; let (kids, i) = match starts_2(peek(toks, i)) { Bool.true => shape_7(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.enum_decl, children: kids }, i)
+}
+
+fn parse_variant{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_2(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'.'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_28(peek(toks, i)) { Bool.true => { let (node, i) = parse_fields(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.fields)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = { let (node, i) = parse_discriminant(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.discriminant)), i) }; (kids, i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.variant, children: kids }, i)
+}
+
+fn parse_discriminant{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_29(peek(toks, i)) { Bool.true => match starts_29(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.negative)), Bool.false => fail(toks, i, Vec[String]#{ "'-'", }) }, Bool.false => (kids, i) }; let (kids, i) = match starts_30(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.value)), Bool.false => fail(toks, i, Vec[String]#{ "`lit.number`", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.discriminant, children: kids }, i)
+}
+
+fn parse_struct_decl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_7(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'struct'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_28(peek(toks, i)) { Bool.true => { let (node, i) = parse_fields(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.fields)), i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.struct_decl, children: kids }, i)
+}
+
+fn parse_fields{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => { let (node, i) = parse_positional_fields(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_16(peek(toks, i)) { Bool.true => { let (node, i) = parse_named_fields(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'('", "'{'", }) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_positional_fields{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_31(peek(toks, i)) { Bool.true => shape_8(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.positional_fields, children: kids }, i)
+}
+
+fn parse_positional_field{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_32(peek(toks, i)) { Bool.true => match starts_32(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.private)), Bool.false => fail(toks, i, Vec[String]#{ "'priv'", }) }, Bool.false => (kids, i) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.positional_field, children: kids }, i)
+}
+
+fn parse_named_fields{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'{'", }) }; let (kids, i) = match starts_33(peek(toks, i)) { Bool.true => shape_9(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.named_fields, children: kids }, i)
+}
+
+fn parse_named_field{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_32(peek(toks, i)) { Bool.true => match starts_32(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.private)), Bool.false => fail(toks, i, Vec[String]#{ "'priv'", }) }, Bool.false => (kids, i) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.named_field, children: kids }, i)
+}
+
+fn parse_alias_decl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_11(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'type'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.alias_decl, children: kids }, i)
+}
+
+fn parse_import_decl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_12(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'import'", }) }; let (kids, i) = { let (node, i) = parse_import_target(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.target)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.import_decl, children: kids }, i)
+}
+
+fn parse_import_target{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => { let (node, i) = parse_import_path(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_34(peek(toks, i)) { Bool.true => { let (node, i) = parse_import_string(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "`ident`", "`string.open`", }) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_import_path{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = shape_10(toks, i, kids);
+  (langue_rt.Node { kind: NodeKind.import_path, children: kids }, i)
+}
+
+fn parse_import_string{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = { let (node, i) = parse_string_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.path)), i) }; let (kids, i) = match starts_35(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_35(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'as'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.alias)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; (kids, i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.import_string, children: kids }, i)
+}
+
+fn parse_cap_decl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_8(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'cap'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = shape_11(toks, i, kids); (kids, i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'{'", }) }; let (kids, i) = shape_12(toks, i, kids); let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.cap_decl, children: kids }, i)
+}
+
+fn parse_cap_member{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_37(peek(toks, i)) { Bool.true => { let (node, i) = parse_operation(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_11(peek(toks, i)) { Bool.true => { let (node, i) = parse_associated_type(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'fn'", "'type'", "'\#['", }) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_operation{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = shape_13(toks, i, kids); let (kids, i) = match starts_5(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'fn'", }) }; let (kids, i) = match starts_13(peek(toks, i)) { Bool.true => match starts_13(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.aborts)), Bool.false => fail(toks, i, Vec[String]#{ "'!'", }) }, Bool.false => (kids, i) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = { let (node, i) = parse_signature(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.signature)), i) }; let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.operation, children: kids }, i)
+}
+
+fn parse_associated_type{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_11(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'type'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_)), i) }; (kids, i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.associated_type, children: kids }, i)
+}
+
+fn parse_impl_decl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_9(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'impl'", }) }; let (kids, i) = { let (node, i) = parse_impl_form(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.form)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.impl_decl, children: kids }, i)
+}
+
+fn parse_impl_form{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (node, i) = parse_named_impl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e0) => match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (node, i) = parse_unnamed_impl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e1) => Raise.raise(langue_rt.farther(e0, e1)) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_named_impl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => { let (node, i) = parse_effects(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.effects)), i) }, Bool.false => (kids, i) }; let (kids, i) = { let (node, i) = parse_named_impl_rest(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.rest)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.named_impl, children: kids }, i)
+}
+
+fn parse_unnamed_impl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = { let (node, i) = parse_impl_head(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.head)), i) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.cap_)), i) }; (kids, i) }, Bool.false => (kids, i) }; let (kids, i) = { let (node, i) = parse_impl_body(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.unnamed_impl, children: kids }, i)
+}
+
+fn parse_impl_head{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (kids, i) = { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }; let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => { let (node, i) = parse_effects(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.effects)), i) }, Bool.false => (kids, i) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.self)), i) }; (kids, i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e0) => match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => { let (node, i) = parse_effects(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.effects)), i) }, Bool.false => (kids, i) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.self)), i) }; (kids, i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e1) => Raise.raise(langue_rt.farther(e0, e1)) } };
+  (langue_rt.Node { kind: NodeKind.impl_head, children: kids }, i)
+}
+
+fn parse_ext_impl_decl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_10(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'ext'", }) }; let (kids, i) = match starts_9(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'impl'", }) }; let (kids, i) = { let (node, i) = parse_ext_impl_head(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.head)), i) }; let (kids, i) = { let (node, i) = parse_impl_body(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.ext_impl_decl, children: kids }, i)
+}
+
+fn parse_ext_impl_head{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (kids, i) = { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.self)), i) }; (kids, i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e0) => match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.self)), i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e1) => Raise.raise(langue_rt.farther(e0, e1)) } };
+  (langue_rt.Node { kind: NodeKind.ext_impl_head, children: kids }, i)
+}
+
+fn parse_named_impl_rest{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.written)), i) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.cap_)), i) }; (kids, i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_39(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_39(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'abort'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.abort_)), i) }; (kids, i) }, Bool.false => (kids, i) }; let (kids, i) = { let (node, i) = parse_impl_body(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.named_impl_rest, children: kids }, i)
+}
+
+fn parse_impl_body{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'{'", }) }; let (kids, i) = shape_14(toks, i, kids); let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.impl_body, children: kids }, i)
+}
+
+fn parse_impl_member{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_5(peek(toks, i)) { Bool.true => { let (node, i) = parse_method(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_9(peek(toks, i)) { Bool.true => { let (node, i) = parse_held_impl(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_11(peek(toks, i)) { Bool.true => { let (node, i) = parse_associated_type(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'fn'", "'impl'", "'type'", }) } } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_method{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_5(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'fn'", }) }; let (kids, i) = match starts_13(peek(toks, i)) { Bool.true => match starts_13(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.aborts)), Bool.false => fail(toks, i, Vec[String]#{ "'!'", }) }, Bool.false => (kids, i) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = { let (node, i) = parse_signature(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.signature)), i) }; let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.method, children: kids }, i)
+}
+
+fn parse_held_impl{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_9(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'impl'", }) }; let (kids, i) = { let (node, i) = parse_named_impl(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.impl_)), i) }; let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.held_impl, children: kids }, i)
+}
+
+fn parse_type{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_13(peek(toks, i)) { Bool.true => { let (node, i) = parse_never_type(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_41(peek(toks, i)) { Bool.true => { let (node, i) = parse_box_type(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_5(peek(toks, i)) { Bool.true => { let (node, i) = parse_fn_type(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_array_type(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_17(peek(toks, i)) { Bool.true => { let (node, i) = parse_paren_type(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_3(peek(toks, i)) { Bool.true => { let (node, i) = parse_named_type(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'fn'", "'box'", "`ident`", "'('", "'['", "'!'", }) } } } } } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_never_type{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_13(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'!'", }) };
+  (langue_rt.Node { kind: NodeKind.never_type, children: kids }, i)
+}
+
+fn parse_box_type{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_41(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'box'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.inner)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.box_type, children: kids }, i)
+}
+
+fn parse_fn_type{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_5(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'fn'", }) }; let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_parameters(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_parameters)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => { let (node, i) = parse_effects(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.effects)), i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_26(peek(toks, i)) { Bool.true => shape_15(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; let (kids, i) = match starts_42(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_42(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'->'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.result)), i) }; (kids, i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.fn_type, children: kids }, i)
+}
+
+fn parse_fn_type_parameter{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_)), i) }; (kids, i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e0) => match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_)), i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e1) => Raise.raise(langue_rt.farther(e0, e1)) } };
+  (langue_rt.Node { kind: NodeKind.fn_type_parameter, children: kids }, i)
+}
+
+fn parse_array_type{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'['", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.element)), i) }; let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }; let (kids, i) = match starts_30(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.length)), Bool.false => fail(toks, i, Vec[String]#{ "`lit.number`", }) }; (kids, i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_4(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "']'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.array_type, children: kids }, i)
+}
+
+fn parse_paren_type{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_26(peek(toks, i)) { Bool.true => shape_16(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.paren_type, children: kids }, i)
+}
+
+fn parse_named_type{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_arguments(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.arguments)), i) }, Bool.false => (kids, i) }; let (kids, i) = shape_17(toks, i, kids); (kids, i) };
+  (langue_rt.Node { kind: NodeKind.named_type, children: kids }, i)
+}
+
+fn parse_projection{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_2(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'.'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.member)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => { let (node, i) = parse_type_arguments(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.arguments)), i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.projection, children: kids }, i)
+}
+
+fn parse_type_arguments{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_15(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'['", }) }; let (kids, i) = match starts_26(peek(toks, i)) { Bool.true => shape_18(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_4(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "']'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.type_arguments, children: kids }, i)
+}
+
+fn parse_pattern{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => { let (node, i) = parse_paren_pattern(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_43(peek(toks, i)) { Bool.true => { let (node, i) = parse_wildcard_pattern(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_3(peek(toks, i)) { Bool.true => { let (node, i) = parse_path_pattern(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'_'", "`ident`", "'('", }) } } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_wildcard_pattern{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_43(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'_'", }) };
+  (langue_rt.Node { kind: NodeKind.wildcard_pattern, children: kids }, i)
+}
+
+fn parse_paren_pattern{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_44(peek(toks, i)) { Bool.true => shape_19(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.paren_pattern, children: kids }, i)
+}
+
+fn parse_pattern_item{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_45(peek(toks, i)) { Bool.true => { let (node, i) = parse_pattern(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_46(peek(toks, i)) { Bool.true => { let (node, i) = parse_rest_pattern(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'_'", "`ident`", "'('", "'..'", }) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_rest_pattern{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_46(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'..'", }) };
+  (langue_rt.Node { kind: NodeKind.rest_pattern, children: kids }, i)
+}
+
+fn parse_path_pattern{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = shape_20(toks, i, kids); let (kids, i) = match starts_28(peek(toks, i)) { Bool.true => { let (node, i) = parse_pattern_fields(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.fields)), i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.path_pattern, children: kids }, i)
+}
+
+fn parse_pattern_fields{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => { let (node, i) = parse_positional_pattern_fields(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_16(peek(toks, i)) { Bool.true => { let (node, i) = parse_named_pattern_fields(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'('", "'{'", }) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_positional_pattern_fields{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_44(peek(toks, i)) { Bool.true => shape_21(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.positional_pattern_fields, children: kids }, i)
+}
+
+fn parse_named_pattern_fields{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'{'", }) }; let (kids, i) = match starts_47(peek(toks, i)) { Bool.true => shape_22(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.named_pattern_fields, children: kids }, i)
+}
+
+fn parse_named_pattern_item{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => { let (node, i) = parse_field_pattern(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_46(peek(toks, i)) { Bool.true => { let (node, i) = parse_rest_pattern(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "`ident`", "'..'", }) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_field_pattern{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_pattern(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.pattern)), i) }; (kids, i) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.field_pattern, children: kids }, i)
+}
+
+fn parse_ident_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) };
+  (langue_rt.Node { kind: NodeKind.ident_expr, children: kids }, i)
+}
+
+fn parse_number_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_30(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.value)), Bool.false => fail(toks, i, Vec[String]#{ "`lit.number`", }) };
+  (langue_rt.Node { kind: NodeKind.number_expr, children: kids }, i)
+}
+
+fn parse_string_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_34(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.open)), Bool.false => fail(toks, i, Vec[String]#{ "`string.open`", }) }; let (kids, i) = shape_23(toks, i, kids); let (kids, i) = match starts_49(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'\"'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.string_expr, children: kids }, i)
+}
+
+fn parse_string_part{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_50(peek(toks, i)) { Bool.true => match starts_50(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.text)), Bool.false => fail(toks, i, Vec[String]#{ "`string.text`", }) }, Bool.false => match starts_51(peek(toks, i)) { Bool.true => match starts_51(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.text)), Bool.false => fail(toks, i, Vec[String]#{ "'\#'", }) }, Bool.false => match starts_52(peek(toks, i)) { Bool.true => { let (node, i) = parse_interpolation(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "`string.text`", "'\#'", "'\#('", }) } } };
+  (langue_rt.Node { kind: NodeKind.string_part, children: kids }, i)
+}
+
+fn parse_interpolation{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_52(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'\#('", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.value)), i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.interpolation, children: kids }, i)
+}
+
+fn parse_raw_string_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_53(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.open)), Bool.false => fail(toks, i, Vec[String]#{ "`raw.open`", }) }; let (kids, i) = shape_24(toks, i, kids); let (kids, i) = match starts_55(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "`raw.close`", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.raw_string_expr, children: kids }, i)
+}
+
+fn parse_raw_part{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_56(peek(toks, i)) { Bool.true => match starts_56(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.text)), Bool.false => fail(toks, i, Vec[String]#{ "`raw.text`", }) }, Bool.false => match starts_57(peek(toks, i)) { Bool.true => match starts_57(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.text)), Bool.false => fail(toks, i, Vec[String]#{ "`raw.quote`", }) }, Bool.false => match starts_58(peek(toks, i)) { Bool.true => { let (node, i) = parse_raw_interpolation(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "`raw.text`", "`raw.quote`", "`raw.interpolation`", }) } } };
+  (langue_rt.Node { kind: NodeKind.raw_part, children: kids }, i)
+}
+
+fn parse_raw_interpolation{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_58(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "`raw.interpolation`", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.value)), i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.raw_interpolation, children: kids }, i)
+}
+
+fn parse_paren_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_59(peek(toks, i)) { Bool.true => shape_25(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.paren_expr, children: kids }, i)
+}
+
+fn parse_closure_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_5(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'fn'", }) }; let (kids, i) = { let (node, i) = parse_signature(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.signature)), i) }; let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.closure_expr, children: kids }, i)
+}
+
+fn parse_elements_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_60(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'\#{'", }) }; let (kids, i) = { let (node, i) = parse_elements_body(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.elements_expr, children: kids }, i)
+}
+
+fn parse_elements_body{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_59(peek(toks, i)) { Bool.true => { let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.first)), i) }; let (kids, i) = match starts_61(peek(toks, i)) { Bool.true => { let (node, i) = parse_elements_rest(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.rest)), i) }, Bool.false => (kids, i) }; (kids, i) }, Bool.false => (kids, i) };
+  (langue_rt.Node { kind: NodeKind.elements_body, children: kids }, i)
+}
+
+fn parse_elements_rest{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => { let (node, i) = parse_count_rest(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_19(peek(toks, i)) { Bool.true => { let (node, i) = parse_list_rest(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "','", "';'", }) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_count_rest{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.count)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.count_rest, children: kids }, i)
+}
+
+fn parse_list_rest{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_19(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "','", }) }; let (kids, i) = match starts_59(peek(toks, i)) { Bool.true => shape_26(toks, i, kids), Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.list_rest, children: kids }, i)
+}
+
+fn parse_match_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_62(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'match'", }) }; let (kids, i) = { let (node, i) = expr_bp(toks, i, 0, Vec[usize]#{ 28 }); (langue_rt.with_node(kids, node, Option.some(Field.subject)), i) }; let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'{'", }) }; let (kids, i) = match starts_45(peek(toks, i)) { Bool.true => shape_27(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.match_expr, children: kids }, i)
+}
+
+fn parse_match_arm{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = { let (node, i) = parse_pattern(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.pattern)), i) }; let (kids, i) = match starts_63(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'=>'", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.match_arm, children: kids }, i)
+}
+
+fn parse_block_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_16(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'{'", }) }; let (kids, i) = shape_28(toks, i, kids); let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.block_expr, children: kids }, i)
+}
+
+fn parse_statement{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_24(peek(toks, i)) { Bool.true => { let (node, i) = parse_let_statement(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_65(peek(toks, i)) { Bool.true => { let (node, i) = parse_with_statement(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_59(peek(toks, i)) { Bool.true => { let (node, i) = parse_expr_statement(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'fn'", "'let'", "'match'", "'with'", "'abort'", "`ident`", "`lit.number`", "`string.open`", "`raw.open`", "'('", "'{'", "'\#{'", }) } } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_let_statement{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_24(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'let'", }) }; let (kids, i) = { let (node, i) = parse_pattern(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.pattern)), i) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.type_)), i) }; (kids, i) }, Bool.false => (kids, i) }; let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.value)), i) }; let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.let_statement, children: kids }, i)
+}
+
+fn parse_with_statement{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_65(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'with'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.instance)), i) }; let (kids, i) = { let (node, i) = parse_choice(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.choice)), i) }; let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.with_statement, children: kids }, i)
+}
+
+fn parse_choice{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => { let (node, i) = parse_named_choice(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_66(peek(toks, i)) { Bool.true => { let (node, i) = parse_inline_choice(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'abort'", "'{'", "'='", }) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_named_choice{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_14(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'='", }) }; let (kids, i) = shape_29(toks, i, kids); let (kids, i) = match starts_17(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'('", }) }; let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.named_choice, children: kids }, i)
+}
+
+fn parse_inline_choice{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_39(peek(toks, i)) { Bool.true => { let (kids, i) = match starts_39(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'abort'", }) }; let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.abort_)), i) }; (kids, i) }, Bool.false => (kids, i) }; let (kids, i) = { let (node, i) = parse_impl_body(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.inline_choice, children: kids }, i)
+}
+
+fn parse_expr_statement{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.expr)), i) }; let (kids, i) = match starts_38(peek(toks, i)) { Bool.true => match starts_38(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "';'", }) }, Bool.false => (kids, i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.expr_statement, children: kids }, i)
+}
+
+fn parse_call_args{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_67(peek(toks, i)) { Bool.true => shape_30(toks, i, kids), Bool.false => (kids, i) };
+  (langue_rt.Node { kind: NodeKind.call_args, children: kids }, i)
+}
+
+fn parse_call_argument{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_23(peek(toks, i)) { Bool.true => { let (node, i) = parse_mut_argument(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_24(peek(toks, i)) { Bool.true => { let (node, i) = parse_let_argument(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => match starts_59(peek(toks, i)) { Bool.true => { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }, Bool.false => fail(toks, i, Vec[String]#{ "'fn'", "'let'", "'mut'", "'match'", "'abort'", "`ident`", "`lit.number`", "`string.open`", "`raw.open`", "'('", "'{'", "'\#{'", }) } } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_mut_argument{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_23(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'mut'", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.place)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.mut_argument, children: kids }, i)
+}
+
+fn parse_let_argument{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_24(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'let'", }) }; let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.let_argument, children: kids }, i)
+}
+
+fn parse_bracket_tail{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (node, i) = parse_elements_tail(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e0) => match { with Raise[langue_rt.ParseError] = Result.capture(); let (kids, i) = { let (node, i) = parse_index_tail(toks, i); (langue_rt.with_node(kids, node, Option.none), i) }; Read { kids: kids, at: i } } { Result.ok(read) => (read.kids, read.at), Result.err(e1) => Raise.raise(langue_rt.farther(e0, e1)) } };
+  (langue_rt.only(kids), i)
+}
+
+fn parse_elements_tail{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_26(peek(toks, i)) { Bool.true => shape_31(toks, i, kids), Bool.false => (kids, i) }; let (kids, i) = match starts_4(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "']'", }) }; let (kids, i) = match starts_60(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'\#{'", }) }; let (kids, i) = { let (node, i) = parse_elements_body(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.body)), i) }; let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.elements_tail, children: kids }, i)
+}
+
+fn parse_index_tail{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.index)), i) }; let (kids, i) = match starts_4(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "']'", }) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.index_tail, children: kids }, i)
+}
+
+fn parse_member_name{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }, Bool.false => match starts_68(peek(toks, i)) { Bool.true => match starts_68(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.position)), Bool.false => fail(toks, i, Vec[String]#{ "`position`", }) }, Bool.false => fail(toks, i, Vec[String]#{ "`ident`", "`position`", }) } };
+  (langue_rt.Node { kind: NodeKind.member_name, children: kids }, i)
+}
+
+fn parse_record_fields{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => shape_32(toks, i, kids), Bool.false => (kids, i) };
+  (langue_rt.Node { kind: NodeKind.record_fields, children: kids }, i)
+}
+
+fn parse_field_value{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = { let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.name)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) }; let (kids, i) = match starts_21(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.none), Bool.false => fail(toks, i, Vec[String]#{ "':'", }) }; let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.value)), i) }; (kids, i) };
+  (langue_rt.Node { kind: NodeKind.field_value, children: kids }, i)
+}
+
+fn parse_expr{Raise[langue_rt.ParseError]}(toks: Toks, i: usize): (Tree, usize) = expr_bp(toks, i, 0, Vec.new())
+
+fn expr_bp{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize]): (Tree, usize) = {
+  let (lhs, i) = match starts_3(peek(toks, i)) { Bool.true => parse_ident_expr(toks, i), Bool.false => match starts_30(peek(toks, i)) { Bool.true => parse_number_expr(toks, i), Bool.false => match starts_34(peek(toks, i)) { Bool.true => parse_string_expr(toks, i), Bool.false => match starts_53(peek(toks, i)) { Bool.true => parse_raw_string_expr(toks, i), Bool.false => match starts_17(peek(toks, i)) { Bool.true => parse_paren_expr(toks, i), Bool.false => match starts_16(peek(toks, i)) { Bool.true => parse_block_expr(toks, i), Bool.false => match starts_62(peek(toks, i)) { Bool.true => parse_match_expr(toks, i), Bool.false => match starts_5(peek(toks, i)) { Bool.true => parse_closure_expr(toks, i), Bool.false => match starts_60(peek(toks, i)) { Bool.true => parse_elements_expr(toks, i), Bool.false => match starts_39(peek(toks, i)) { Bool.true => expr_row_0(toks, i, off), Bool.false => fail(toks, i, Vec[String]#{ "'fn'", "'match'", "'abort'", "`ident`", "`lit.number`", "`string.open`", "`raw.open`", "'('", "'{'", "'\#{'", }) } } } } } } } } } };
+  expr_loop(toks, i, min, off, lhs, Option.none)
+}
+
+fn expr_loop{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = match peek(toks, i) {
+  Option.some(TokenKind.op_eq) => match core.and(min < 11, core.not(langue_rt.has(off, 40))) { Bool.true => expr_row_1(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_eqeq) => match core.and(min < 20, core.not(langue_rt.has(off, 41))) { Bool.true => expr_row_2(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_ne) => match core.and(min < 20, core.not(langue_rt.has(off, 42))) { Bool.true => expr_row_2(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_lt) => match core.and(min < 20, core.not(langue_rt.has(off, 43))) { Bool.true => expr_row_2(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_le) => match core.and(min < 20, core.not(langue_rt.has(off, 44))) { Bool.true => expr_row_2(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_gt) => match core.and(min < 20, core.not(langue_rt.has(off, 45))) { Bool.true => expr_row_2(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_ge) => match core.and(min < 20, core.not(langue_rt.has(off, 46))) { Bool.true => expr_row_2(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_plus) => match core.and(min < 30, core.not(langue_rt.has(off, 47))) { Bool.true => expr_row_3(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_minus) => match core.and(min < 30, core.not(langue_rt.has(off, 48))) { Bool.true => expr_row_3(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_star) => match core.and(min < 40, core.not(langue_rt.has(off, 49))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_slash) => match core.and(min < 40, core.not(langue_rt.has(off, 50))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.op_percent) => match core.and(min < 40, core.not(langue_rt.has(off, 51))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.paren_open) => match core.and(min < 100, core.not(langue_rt.has(off, 24))) { Bool.true => expr_row_5(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.bracket_open) => match core.and(min < 100, core.not(langue_rt.has(off, 26))) { Bool.true => expr_row_6(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.elements_open) => match core.and(min < 100, core.not(langue_rt.has(off, 31))) { Bool.true => expr_row_7(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.dot) => match core.and(min < 100, core.not(langue_rt.has(off, 35))) { Bool.true => expr_row_8(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  Option.some(TokenKind.brace_open) => match core.and(min < 100, core.not(langue_rt.has(off, 28))) { Bool.true => expr_row_9(toks, i, min, off, lhs, last), Bool.false => (lhs, i) },
+  _ => (lhs, i),
+}
+
+fn expr_row_0{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, off: Vec[usize]): (Tree, usize) = {
+  let kids: Kids = Vec.new();
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (operand, i) = expr_bp(toks, i, 0, off);
+  let kids = langue_rt.with_node(kids, operand, Option.some(Field.operand));
+  (langue_rt.Node { kind: NodeKind.expr_prefix, children: kids }, i)
+}
+
+fn expr_row_1{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  match last { Option.none => (), Option.some(p) => match p == 11 { Bool.false => (), Bool.true => fail(toks, i, Vec.new()) } };
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.lhs));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (rhs, i) = expr_bp(toks, i, 10, off);
+  let kids = langue_rt.with_node(kids, rhs, Option.some(Field.rhs));
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_infix, children: kids }, Option.none)
+}
+
+fn expr_row_2{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  match last { Option.none => (), Option.some(p) => match p == 20 { Bool.false => (), Bool.true => fail(toks, i, Vec.new()) } };
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.lhs));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (rhs, i) = expr_bp(toks, i, 20, off);
+  let kids = langue_rt.with_node(kids, rhs, Option.some(Field.rhs));
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_infix, children: kids }, Option.some(20))
+}
+
+fn expr_row_3{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  match last { Option.none => (), Option.some(p) => match p == 30 { Bool.false => (), Bool.true => fail(toks, i, Vec.new()) } };
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.lhs));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (rhs, i) = expr_bp(toks, i, 31, off);
+  let kids = langue_rt.with_node(kids, rhs, Option.some(Field.rhs));
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_infix, children: kids }, Option.none)
+}
+
+fn expr_row_4{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  match last { Option.none => (), Option.some(p) => match p == 40 { Bool.false => (), Bool.true => fail(toks, i, Vec.new()) } };
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.lhs));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (rhs, i) = expr_bp(toks, i, 41, off);
+  let kids = langue_rt.with_node(kids, rhs, Option.some(Field.rhs));
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_infix, children: kids }, Option.none)
+}
+
+fn expr_row_5{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (kids, i) = { let (node, i) = parse_call_args(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.op)), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) };
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
+}
+
+fn expr_row_6{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (kids, i) = { let (node, i) = parse_bracket_tail(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
+}
+
+fn expr_row_7{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (kids, i) = { let (node, i) = parse_elements_body(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.op)), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) };
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
+}
+
+fn expr_row_8{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (kids, i) = { let (node, i) = parse_member_name(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
+}
+
+fn expr_row_9{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
+  let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
+  let (kids, i) = take(toks, i, kids, Option.some(Field.op));
+  let (kids, i) = { let (node, i) = parse_record_fields(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.op)), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) };
+  expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
+}
+
+fn shape_0{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_0(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_item(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.items)), i) }; shape_0(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_1{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_1(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_attribute(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.attributes)), i) }; shape_1(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_2{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.path)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) };
+  match starts_2(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); shape_2(toks, i, kids) },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_3{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_parameter(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.parameters)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_18(peek(toks, i)) { Bool.true => shape_3(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_4{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_type_parameter(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.parameters)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_3(peek(toks, i)) { Bool.true => shape_4(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_5{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.bounds)), i) };
+  match starts_25(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); shape_5(toks, i, kids) },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_6{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.effects)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_26(peek(toks, i)) { Bool.true => shape_6(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_7{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_variant(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.variants)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_2(peek(toks, i)) { Bool.true => shape_7(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_8{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_positional_field(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.fields)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_31(peek(toks, i)) { Bool.true => shape_8(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_9{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_named_field(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.fields)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_33(peek(toks, i)) { Bool.true => shape_9(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_10{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.path)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) };
+  match starts_2(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); shape_10(toks, i, kids) },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_11{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.supers)), i) };
+  match starts_25(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); shape_11(toks, i, kids) },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_12{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_36(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_cap_member(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.members)), i) }; shape_12(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_13{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_1(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_attribute(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.attributes)), i) }; shape_13(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_14{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_40(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_impl_member(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.members)), i) }; shape_14(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_15{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_fn_type_parameter(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.parameters)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_26(peek(toks, i)) { Bool.true => shape_15(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_16{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.elements)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_26(peek(toks, i)) { Bool.true => shape_16(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_17{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_2(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_projection(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.projections)), i) }; shape_17(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_18{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.arguments)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_26(peek(toks, i)) { Bool.true => shape_18(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_19{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_pattern_item(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.items)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_44(peek(toks, i)) { Bool.true => shape_19(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_20{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.path)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) };
+  match starts_2(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); shape_20(toks, i, kids) },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_21{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_pattern_item(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.items)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_44(peek(toks, i)) { Bool.true => shape_21(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_22{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_named_pattern_item(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.items)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_47(peek(toks, i)) { Bool.true => shape_22(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_23{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_48(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_string_part(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.parts)), i) }; shape_23(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_24{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_54(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_raw_part(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.parts)), i) }; shape_24(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_25{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.items)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_59(peek(toks, i)) { Bool.true => shape_25(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_26{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_expr(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.items)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_59(peek(toks, i)) { Bool.true => shape_26(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_27{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_match_arm(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.arms)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_45(peek(toks, i)) { Bool.true => shape_27(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_28{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = match starts_64(peek(toks, i)) {
+  Bool.true => { let (kids, i) = { let (node, i) = parse_statement(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.statements)), i) }; shape_28(toks, i, kids) },
+  Bool.false => (kids, i),
+}
+
+fn shape_29{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = match starts_3(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.path)), Bool.false => fail(toks, i, Vec[String]#{ "`ident`", }) };
+  match starts_2(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); shape_29(toks, i, kids) },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_30{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_call_argument(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.arguments)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_67(peek(toks, i)) { Bool.true => shape_30(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_31{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_type(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.arguments)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_26(peek(toks, i)) { Bool.true => shape_31(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn shape_32{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids): (Kids, usize) = {
+  let (kids, i) = { let (node, i) = parse_field_value(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.fields)), i) };
+  match starts_19(peek(toks, i)) {
+    Bool.true => { let (kids, i) = take(toks, i, kids, Option.none); match starts_3(peek(toks, i)) { Bool.true => shape_32(toks, i, kids), Bool.false => (kids, i) } },
+    Bool.false => (kids, i),
+  }
+}
+
+fn starts_24(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_let) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_22(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_let) => Bool.true,
+  Option.some(TokenKind.keyword_mut) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_18(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_let) => Bool.true,
+  Option.some(TokenKind.keyword_mut) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_23(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_mut) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_62(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_match) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_12(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_import) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_41(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_box) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_35(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_as) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_32(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_priv) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_33(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_priv) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_65(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_with) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_39(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_abort) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_66(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_abort) => Bool.true,
+  Option.some(TokenKind.brace_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_43(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.wildcard) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_45(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.wildcard) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.paren_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_44(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.wildcard) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.paren_open) => Bool.true,
+  Option.some(TokenKind.dotdot) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_3(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.ident) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_47(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.dotdot) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_30(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.lit_number) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_34(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.string_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_53(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.raw_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_17(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.paren_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_28(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.paren_open) => Bool.true,
+  Option.some(TokenKind.brace_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_20(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.paren_close) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_15(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.bracket_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_4(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.bracket_close) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_16(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.brace_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_27(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.brace_close) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_5(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_67(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.keyword_let) => Bool.true,
+  Option.some(TokenKind.keyword_mut) => Bool.true,
+  Option.some(TokenKind.keyword_match) => Bool.true,
+  Option.some(TokenKind.keyword_abort) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.lit_number) => Bool.true,
+  Option.some(TokenKind.string_open) => Bool.true,
+  Option.some(TokenKind.raw_open) => Bool.true,
+  Option.some(TokenKind.paren_open) => Bool.true,
+  Option.some(TokenKind.brace_open) => Bool.true,
+  Option.some(TokenKind.elements_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_64(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.keyword_let) => Bool.true,
+  Option.some(TokenKind.keyword_match) => Bool.true,
+  Option.some(TokenKind.keyword_with) => Bool.true,
+  Option.some(TokenKind.keyword_abort) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.lit_number) => Bool.true,
+  Option.some(TokenKind.string_open) => Bool.true,
+  Option.some(TokenKind.raw_open) => Bool.true,
+  Option.some(TokenKind.paren_open) => Bool.true,
+  Option.some(TokenKind.brace_open) => Bool.true,
+  Option.some(TokenKind.elements_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_59(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.keyword_match) => Bool.true,
+  Option.some(TokenKind.keyword_abort) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.lit_number) => Bool.true,
+  Option.some(TokenKind.string_open) => Bool.true,
+  Option.some(TokenKind.raw_open) => Bool.true,
+  Option.some(TokenKind.paren_open) => Bool.true,
+  Option.some(TokenKind.brace_open) => Bool.true,
+  Option.some(TokenKind.elements_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_31(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.keyword_box) => Bool.true,
+  Option.some(TokenKind.keyword_priv) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.paren_open) => Bool.true,
+  Option.some(TokenKind.bracket_open) => Bool.true,
+  Option.some(TokenKind.bang) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_26(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.keyword_box) => Bool.true,
+  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.paren_open) => Bool.true,
+  Option.some(TokenKind.bracket_open) => Bool.true,
+  Option.some(TokenKind.bang) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_37(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.attribute_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_0(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.keyword_enum) => Bool.true,
+  Option.some(TokenKind.keyword_struct) => Bool.true,
+  Option.some(TokenKind.keyword_cap) => Bool.true,
+  Option.some(TokenKind.keyword_impl) => Bool.true,
+  Option.some(TokenKind.keyword_ext) => Bool.true,
+  Option.some(TokenKind.keyword_type) => Bool.true,
+  Option.some(TokenKind.keyword_import) => Bool.true,
+  Option.some(TokenKind.attribute_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_40(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.keyword_impl) => Bool.true,
+  Option.some(TokenKind.keyword_type) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_36(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_fn) => Bool.true,
+  Option.some(TokenKind.keyword_type) => Bool.true,
+  Option.some(TokenKind.attribute_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_1(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.attribute_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_60(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.elements_open) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_19(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.comma) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_61(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.semi) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_38(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.semi) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_21(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.colon) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_2(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.dot) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_46(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.dotdot) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_13(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.bang) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_63(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.arrow_fat) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_42(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.arrow_thin) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_6(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_enum) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_14(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.op_eq) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_25(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.op_plus) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_29(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.op_minus) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_7(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_struct) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_68(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.position) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_50(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.string_text) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_48(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.string_text) => Bool.true,
+  Option.some(TokenKind.string_hash) => Bool.true,
+  Option.some(TokenKind.string_interpolation) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_51(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.string_hash) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_52(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.string_interpolation) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_8(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_cap) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_49(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.string_close) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_56(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.raw_text) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_54(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.raw_text) => Bool.true,
+  Option.some(TokenKind.raw_quote) => Bool.true,
+  Option.some(TokenKind.raw_interpolation) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_57(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.raw_quote) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_58(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.raw_interpolation) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_55(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.raw_close) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_9(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_impl) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_10(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_ext) => Bool.true,
+  _ => Bool.false,
+}
+
+fn starts_11(next: Option[TokenKind]): Bool = match next {
+  Option.some(TokenKind.keyword_type) => Bool.true,
+  _ => Bool.false,
+}
+

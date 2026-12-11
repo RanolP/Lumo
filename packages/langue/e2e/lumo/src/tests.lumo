@@ -51,3 +51,151 @@ fn a_raw_string_closes_and_interpolates_by_its_own_count{test.Test}() = test.ass
   shown(###"##"a"#b###(x)"##"###),
   ###"raw_open`##"` raw_text`a` raw_quote`"` raw_quote`#` raw_text`b` raw_interp`###(` ident`x` )`)` raw_close`"##` "###,
 )
+
+// Parsing
+
+// The tree of src as `(kind child …)`, with each token's text and no spaces, or where and why parsing stopped.
+fn tree(src: String): String = match { with Raise[langue_rt.ParseError] = Result.capture(); shown_node(parse(src)) } {
+  Result.ok(text) => text,
+  Result.err(e) => error(e),
+}
+
+// The tree of the body of `fn f() = src`.
+fn body(src: String): String = match { with Raise[langue_rt.ParseError] = Result.capture(); labeled(parse("fn f() = " + src), "body") } {
+  Result.ok(text) => text,
+  Result.err(e) => error(e),
+}
+
+fn error(e: langue_rt.ParseError): String = "error at " + e.at.to_string() + ": expected" + joined_names(e.expected, 0, "") + ", found " + e.found
+
+fn joined_names(names: Vec[String], i: usize, acc: String): String = match i < names.len() {
+  Bool.false => acc,
+  Bool.true => joined_names(names, i + 1, acc + " " + names[i]),
+}
+
+// The first node under n read at field, shown, found depth first.
+fn labeled(n: Tree, field: String): String = match find(n.children, 0, field) { Option.some(found) => shown_node(found), Option.none => "none" }
+
+fn find(kids: Kids, i: usize, field: String): Option[Tree] = match i < kids.len() {
+  Bool.false => Option.none,
+  Bool.true => match kids[i] {
+    langue_rt.Child.node(n, f) => match field_name(f) == field {
+      Bool.true => Option.some(n),
+      Bool.false => match find(n.children, 0, field) { Option.some(found) => Option.some(found), Option.none => find(kids, i + 1, field) },
+    },
+    langue_rt.Child.token(_, _) => find(kids, i + 1, field),
+  },
+}
+
+fn field_name(f: Option[Field]): String = match f {
+  Option.some(Field.body) => "body",
+  Option.some(Field.subject) => "subject",
+  Option.some(Field.type_) => "type",
+  _ => "",
+}
+
+fn shown_node(n: Tree): String = "(" + kind_name(n.kind) + shown_kids(n.children, 0, "") + ")"
+
+fn shown_kids(kids: Kids, i: usize, acc: String): String = match i < kids.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let more = match kids[i] {
+      langue_rt.Child.node(n, _) => " " + shown_node(n),
+      langue_rt.Child.token(t, _) => match t.kind { TokenKind.space => "", _ => " " + { with Raise[Utf8Error] = core.trap_on_raise(); String.from_utf8(t.text) } },
+    };
+    shown_kids(kids, i + 1, acc + more)
+  },
+}
+
+fn kind_name(k: NodeKind): String = match k {
+  NodeKind.file => "file",
+  NodeKind.item => "item",
+  NodeKind.fn_decl => "fn_decl",
+  NodeKind.signature => "signature",
+  NodeKind.parameter => "parameter",
+  NodeKind.impl_decl => "impl_decl",
+  NodeKind.named_impl => "named_impl",
+  NodeKind.unnamed_impl => "unnamed_impl",
+  NodeKind.impl_head => "impl_head",
+  NodeKind.named_impl_rest => "named_impl_rest",
+  NodeKind.impl_body => "impl_body",
+  NodeKind.type_parameters => "type_parameters",
+  NodeKind.type_parameter => "type_parameter",
+  NodeKind.type_arguments => "type_arguments",
+  NodeKind.named_type => "named_type",
+  NodeKind.ident_expr => "ident",
+  NodeKind.number_expr => "number",
+  NodeKind.paren_expr => "paren",
+  NodeKind.match_expr => "match",
+  NodeKind.match_arm => "arm",
+  NodeKind.wildcard_pattern => "wildcard",
+  NodeKind.call_args => "args",
+  NodeKind.record_fields => "record",
+  NodeKind.field_value => "field",
+  NodeKind.member_name => "member",
+  NodeKind.expr_prefix => "prefix",
+  NodeKind.expr_infix => "infix",
+  NodeKind.expr_postfix => "postfix",
+  _ => "?",
+}
+
+#[test]
+fn print_gives_back_the_text_with_its_trivia{test.Test}() = {
+  let text = "// lead\nfn f(x: i32): i32 = { /* a */ let y = x +1;  y }   // tail\n";
+  let printed = { with Raise[langue_rt.ParseError] = core.trap_on_raise(); print(parse(text)) };
+  test.assert(printed == text.into_bytes(), "print(parse(text)) is text")
+}
+
+#[test]
+fn trivia_joins_the_innermost_node_open_when_the_next_token_is_read{test.Test}() = test.assert_eq(
+  tree("fn f() = /* c */ x // d\n"),
+  "(file (item (fn_decl fn f (signature ( )) = (ident /* c */ x))) // d)",
+)
+
+#[test]
+fn rows_bind_by_power_and_group_by_side{test.Test}() = {
+  test.assert_eq(body("a - b - c * d"), "(infix (infix (ident a) - (ident b)) - (infix (ident c) * (ident d)))");
+  test.assert_eq(body("a = b = c"), "(infix (ident a) = (infix (ident b) = (ident c)))");
+  test.assert_eq(body("abort f(x).y + 1"), "(prefix abort (infix (postfix (postfix (ident f) ( (args (ident x)) )) . (member y)) + (number 1)))")
+}
+
+#[test]
+fn a_row_whose_sides_bind_equally_does_not_chain{test.Test}() = {
+  test.assert_eq(body("a == b == c"), "error at 16: expected, found '=='");
+  test.assert_eq(body("a < b == c"), "error at 15: expected, found '=='");
+  test.assert_eq(body("a == b + c"), "(infix (ident a) == (infix (ident b) + (ident c)))")
+}
+
+#[test]
+fn without_leaves_a_row_out_of_the_subject_but_not_inside_parentheses{test.Test}() = {
+  test.assert_eq(body("match x { _ => y }"), "(match match (ident x) { (arm (wildcard _) => (ident y)) })");
+  test.assert_eq(
+    body("match (s { a: 1 }) { _ => y }"),
+    "(match match (paren ( (postfix (ident s) { (record (field a : (number 1))) }) )) { (arm (wildcard _) => (ident y)) })",
+  )
+}
+
+#[test]
+fn ordered_choice_tries_the_next_reading_where_one_fails{test.Test}() = {
+  test.assert_eq(
+    tree("impl[T] Option[T] {}"),
+    "(file (item (impl_decl impl (unnamed_impl (impl_head (type_parameters [ (type_parameter T) ]) (named_type Option (type_arguments [ (named_type T) ]))) (impl_body { })))))",
+  );
+  test.assert_eq(
+    tree("impl none_on_oom[T]() = AllocError {}"),
+    "(file (item (impl_decl impl (named_impl none_on_oom (type_parameters [ (type_parameter T) ]) (named_impl_rest ( ) = (named_type AllocError) (impl_body { }))))))",
+  )
+}
+
+#[test]
+fn an_error_names_the_tokens_that_could_have_come{test.Test}() = {
+  test.assert_eq(tree("fn f( = x"), "error at 6: expected ')', found '='");
+  test.assert_eq(tree("fn f() = x y"), "error at 11: expected the end of the input, found `ident`");
+  test.assert_eq(tree("fn f() = "), "error at 9: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found the end of the input")
+}
+
+#[test]
+fn a_label_names_the_child_read_under_it{test.Test}() = {
+  test.assert_eq({ with Raise[langue_rt.ParseError] = core.trap_on_raise(); labeled(parse("fn f() = match x {}"), "subject") }, "(ident x)");
+  test.assert_eq({ with Raise[langue_rt.ParseError] = core.trap_on_raise(); labeled(parse("fn f(a: i32) = a"), "type") }, "(named_type i32)")
+}

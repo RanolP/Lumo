@@ -1,0 +1,14 @@
+import std.test
+
+// "ok" when Langue generates code for src, or where and why it was rejected.
+fn generated(src: String): String = match { with Raise[syn.SynError] = Result.capture(); let g = syn.parse(src.into_bytes()); let _ = generate(g, check.check(g)); "ok" } {
+  Result.ok(text) => text,
+  Result.err(e) => syn.position(src.into_bytes(), e.at) + ": " + e.message,
+}
+
+#[test]
+fn rule_names_stay_apart_in_snake_case{test.Test}() = {
+  test.assert_eq(generated("token a = 'a'\nFile = AB A_b\nAB = a\nA_b = a"), "4:1: `A_b` becomes `a_b` in the generated code, which another rule or operator node already is");
+  test.assert_eq(generated("token a = 'a'\ntoken m = '-'\nFile = E\nE = praat { simple = N operators { '-' @1 } }\nN = a\nE_prefix = a"), "6:1: `E_prefix` becomes `e_prefix` in the generated code, which another rule or operator node already is");
+  test.assert_eq(generated("token a = 'a'\nFile = Type\nType = a"), "ok")
+}
