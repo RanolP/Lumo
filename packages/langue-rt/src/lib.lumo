@@ -27,6 +27,39 @@ fn texts[K, T, F](children: Vec[Child[K, T, F]], i: usize, mut out: Bytes) = mat
   },
 }
 
+// Parsing
+
+// kids with a token after them, read at field.
+fn with_token[K, T, F](kids: Vec[Child[K, T, F]], token: Token[T], field: Option[F]): Vec[Child[K, T, F]] = { let out = kids; out.push(Child.token(token, field)); out }
+
+// kids with a node after them, read at field.
+fn with_node[K, T, F](kids: Vec[Child[K, T, F]], node: Node[K, T, F], field: Option[F]): Vec[Child[K, T, F]] = { let out = kids; out.push(Child.node(node, field)); out }
+
+// The node a transparent rule read: the one child of the children it read into, which is a node. It is built again
+// Because a node taken out of a Child is typed as holding Alloc, unlike the one the rule's function returns. A token
+// Cannot be there; indexing no children traps.
+fn only[K, T, F](kids: Vec[Child[K, T, F]]): Node[K, T, F] = match kids[0] {
+  Child.node(node, _) => Node { kind: node.kind, children: node.children },
+  Child.token(_, _) => only(Vec.new()),
+}
+
+// The byte offset where the input ends, after its last token.
+fn end[T](tokens: Vec[Token[T]]): usize = match tokens.len() == 0 {
+  Bool.true => 0,
+  Bool.false => { let last = tokens[tokens.len() - 1]; last.at + last.text.len() },
+}
+
+// Whether off holds the token t, which a `without` left out.
+fn has(off: Vec[usize], t: usize): Bool = has_from(off, t, 0)
+
+fn has_from(off: Vec[usize], t: usize, i: usize): Bool = match i < off.len() {
+  Bool.false => Bool.false,
+  Bool.true => match off[i] == t { Bool.true => Bool.true, Bool.false => has_from(off, t, i + 1) },
+}
+
+// Of two choices that `||` tried, the error of the one that went further into the input; the first on a tie.
+fn farther(a: ParseError, b: ParseError): ParseError = match a.at < b.at { Bool.true => b, Bool.false => a }
+
 // Lexing
 
 // bytes written times in a row after out.
