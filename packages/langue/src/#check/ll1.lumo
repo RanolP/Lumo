@@ -41,7 +41,7 @@ fn check_node{Raise[syn.SynError]}(f: Facts, n: Node, after: collections.TreeSet
   Node.label(_, inner) => check_node(f, inner, after, at),
   Node.token(_, _) => (),
   Node.rule(_, _) => (),
-  Node.sep(item, s) => {
+  Node.sep(item, s, trailing) => {
     match node_first(item, f.firsts).nullable {
       Bool.false => (),
       Bool.true => fail(start_or(item, at), "the item of `sep` can match nothing"),
@@ -49,6 +49,13 @@ fn check_node{Raise[syn.SynError]}(f: Facts, n: Node, after: collections.TreeSet
     match after.contains(s) {
       Bool.false => (),
       Bool.true => fail(start_or(item, at), "the separator " + tok_name(f, s) + " can also come after the list, so one token cannot tell whether the list goes on"),
+    };
+    match trailing {
+      Bool.false => (),
+      Bool.true => match common(node_first(item, f.firsts).tokens, after) {
+        Option.none => (),
+        Option.some(t) => fail(start_or(item, at), tok_name(f, t) + " can start the item of `sep` and also come after the list, so one token cannot tell whether a trailing separator ends it"),
+      },
     };
     check_node(f, item, with_one(after, s), at)
   },

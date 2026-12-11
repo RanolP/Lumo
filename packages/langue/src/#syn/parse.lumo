@@ -207,7 +207,10 @@ fn atom{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match tok(p, i).
       let (item, next) = alternatives(p, i + 2);
       let at = expect(p, next, 44, "`,` and the separator");
       match tok(p, at).kind {
-        Kind.literal => (Shape.sep(item, literal(p, at)), expect(p, at + 1, 41, "`)`")),
+        Kind.literal => {
+          let (trailing, close) = trailing(p, at + 1);
+          (Shape.sep(item, literal(p, at), trailing), expect(p, close, 41, "`)`"))
+        },
         _ => fail(p, at, "a literal separator"),
       }
     },
@@ -220,6 +223,15 @@ fn atom{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match tok(p, i).
     },
   },
   _ => { let (inner, next) = alternatives(p, i + 1); (inner, expect(p, next, 41, "`)`")) },
+}
+
+// `, trailing` after a sep's separator, or nothing.
+fn trailing{Raise[SynError]}(p: Parser, i: usize): (Bool, usize) = match punct(p, i, 44) {
+  Bool.false => (Bool.false, i),
+  Bool.true => match word(p, i + 1, "trailing") {
+    Bool.true => (Bool.true, i + 2),
+    Bool.false => fail(p, i + 1, "`trailing`"),
+  },
 }
 
 // praat

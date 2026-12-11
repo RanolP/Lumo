@@ -14,8 +14,8 @@ fn tokens_keep_their_patterns{test.Test}() = test.assert_eq(
 
 #[test]
 fn shapes_print_with_only_the_parentheses_they_need{test.Test}() = test.assert_eq(
-  shown("FnDecl = 'fn' name:ident '(' params:sep(Param, ',')? ')' ret:(':' Type)?\nElse =\n  | IfElse\n  | Block\nX = (a b)* (c | d) e:f:G ((h))\nY = (x:A)? sep(B | C, ';')"),
-  "FnDecl = 'fn' name:ident '(' params:sep(Param, ',')? ')' ret:(':' Type)?\nElse = IfElse | Block\nX = (a b)* (c | d) e:f:G h\nY = (x:A)? sep(B | C, ';')\n",
+  shown("FnDecl = 'fn' name:ident '(' params:sep(Param, ',')? ')' ret:(':' Type)?\nElse =\n  | IfElse\n  | Block\nX = (a b)* (c | d) e:f:G ((h))\nY = (x:A)? sep(B | C, ';')\nZ = sep(B, ',' , trailing)"),
+  "FnDecl = 'fn' name:ident '(' params:sep(Param, ',')? ')' ret:(':' Type)?\nElse = IfElse | Block\nX = (a b)* (c | d) e:f:G h\nY = (x:A)? sep(B | C, ';')\nZ = sep(B, ',', trailing)\n",
 )
 
 #[test]
@@ -42,6 +42,7 @@ fn errors_name_line_and_column{test.Test}() = {
   test.assert_eq(shown("token Foo = 'f'"), "1:7: expected a token name, which starts with a lowercase letter or `_`, found `Foo`");
   test.assert_eq(shown("A = 'a\\q'"), "1:7: a literal escapes only `\\'`, `\\\\`, `\\n` and `\\t`");
   test.assert_eq(shown("A = ''"), "1:5: a literal cannot be empty");
+  test.assert_eq(shown("A = sep(B, ',', x)"), "1:17: expected `trailing`, found `x`");
   test.assert_eq(shown("A = sep(B)"), "1:10: expected `,` and the separator, found `)`");
   test.assert_eq(shown("lower = 'a'"), "1:1: expected an item: `token`, `trivia`, or a rule whose name starts with an uppercase letter, found `lower`");
   test.assert_eq(shown("A = 'a' # 'b'"), "1:9: unexpected character");

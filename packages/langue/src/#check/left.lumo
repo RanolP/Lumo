@@ -9,7 +9,7 @@ fn left_edges(n: Node, sets: Vec[First], mut out: Vec[usize]): Bool = match n {
   Node.label(_, inner) => left_edges(inner, sets, mut out),
   Node.token(_, _) => Bool.false,
   Node.rule(r, _) => { out.push(r); sets[r].nullable },
-  Node.sep(item, _) => left_edges(item, sets, mut out),
+  Node.sep(item, _, _) => left_edges(item, sets, mut out),
 }
 
 fn left_items(items: Vec[Node], i: usize, sets: Vec[First], mut out: Vec[usize]): Bool = match i < items.len() {

@@ -91,7 +91,7 @@ fn node_first(n: Node, sets: Vec[First]): First = match n {
   Node.label(_, inner) => node_first(inner, sets),
   Node.token(t, _) => First { tokens: with_one(collections.TreeSet.new(), t), nullable: Bool.false },
   Node.rule(r, _) => sets[r],
-  Node.sep(item, _) => node_first(item, sets),
+  Node.sep(item, _, _) => node_first(item, sets),
 }
 
 fn seq_first(items: Vec[Node], i: usize, sets: Vec[First]): First = match i < items.len() {

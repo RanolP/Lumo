@@ -7,7 +7,8 @@ enum Pattern { .literal(Bytes), .regex(Bytes) }
 // `token name = pattern` or `trivia name = pattern`. pattern_at is where the pattern's first byte inside its quotes is.
 struct TokenDecl { name: String, pattern: Pattern, trivia: Bool, at: usize, pattern_at: usize }
 
-// A rule body. A group `(A)` leaves no node of its own; a token or rule name keeps where it was written.
+// A rule body. A group `(A)` leaves no node of its own; a token or rule name keeps where it was written. A sep's Bool is
+// Whether a separator may end the list.
 enum Shape {
   .seq(Vec[Shape]),
   .alt(Vec[Shape]),
@@ -17,7 +18,7 @@ enum Shape {
   .lit(Bytes, usize),
   .token(String, usize),
   .rule(String, usize),
-  .sep(Shape, Bytes),
+  .sep(Shape, Bytes, Bool),
 }
 
 // One element of an operator row: an operand at a binding power, the alternative literals at a position, or a rule.

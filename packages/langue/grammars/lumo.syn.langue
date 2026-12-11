@@ -81,23 +81,23 @@ Declaration =
   | ImportDecl
 
 FnDecl = 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr
-Signature = type_parameters:TypeParameters? effects:Effects? '(' parameters:ParameterList? ')' (':' result:Type)?
+Signature = type_parameters:TypeParameters? effects:Effects? '(' parameters:sep(Parameter, ',', trailing)? ')' (':' result:Type)?
 Parameter = mode:ParameterMode? name:ident ':' type:Type
 ParameterMode = 'mut' | 'let'
-TypeParameters = '[' parameters:TypeParameterList? ']'
+TypeParameters = '[' parameters:sep(TypeParameter, ',', trailing)? ']'
 TypeParameter = name:ident (':' bounds:sep(Type, '+'))?
-Effects = '{' effects:TypeList? '}'
+Effects = '{' effects:sep(Type, ',', trailing)? '}'
 
-EnumDecl = 'enum' name:ident type_parameters:TypeParameters? '{' variants:VariantList? '}'
+EnumDecl = 'enum' name:ident type_parameters:TypeParameters? '{' variants:sep(Variant, ',', trailing)? '}'
 Variant = '.' name:ident fields:Fields? ('=' discriminant:Discriminant)?
 Discriminant = negative:'-'? value:lit.number
 StructDecl = 'struct' name:ident type_parameters:TypeParameters? fields:Fields?
 Fields =
   | PositionalFields
   | NamedFields
-PositionalFields = '(' fields:PositionalFieldList? ')'
+PositionalFields = '(' fields:sep(PositionalField, ',', trailing)? ')'
 PositionalField = private:'priv'? type:Type
-NamedFields = '{' fields:NamedFieldList? '}'
+NamedFields = '{' fields:sep(NamedField, ',', trailing)? '}'
 NamedField = private:'priv'? name:ident ':' type:Type
 
 AliasDecl = 'type' name:ident type_parameters:TypeParameters? '=' type:Type
@@ -154,14 +154,14 @@ Type =
   | NamedType
 NeverType = '!'
 BoxType = 'box' inner:Type
-FnType = 'fn' type_parameters:TypeParameters? effects:Effects? '(' parameters:FnTypeParameterList? ')' ('->' result:Type)?
+FnType = 'fn' type_parameters:TypeParameters? effects:Effects? '(' parameters:sep(FnTypeParameter, ',', trailing)? ')' ('->' result:Type)?
 // GAP 10: `name: T` reads `name` as a type, since one token cannot tell it from a type that starts with a name.
 FnTypeParameter = type:Type (':' named:Type)?
 ArrayType = '[' element:Type (';' length:lit.number)? ']'
-ParenType = '(' elements:TypeList? ')'
+ParenType = '(' elements:sep(Type, ',', trailing)? ')'
 NamedType = name:ident arguments:TypeArguments? projections:Projection*
 Projection = '.' member:ident arguments:TypeArguments?
-TypeArguments = '[' arguments:TypeArgumentList? ']'
+TypeArguments = '[' arguments:sep(TypeArgument, ',', trailing)? ']'
 // A type argument takes bounds only so that a named impl's type parameters (GAP 8) read as type arguments.
 TypeArgument = type:Type (':' bounds:sep(Type, '+'))?
 
@@ -172,7 +172,7 @@ Pattern =
   | WildcardPattern
   | PathPattern
 WildcardPattern = '_'
-ParenPattern = '(' items:PatternItemList? ')'
+ParenPattern = '(' items:sep(PatternItem, ',', trailing)? ')'
 PatternItem =
   | Pattern
   | RestPattern
@@ -181,8 +181,8 @@ PathPattern = path:sep(ident, '.') fields:PatternFields?
 PatternFields =
   | PositionalPatternFields
   | NamedPatternFields
-PositionalPatternFields = '(' items:PatternItemList? ')'
-NamedPatternFields = '{' items:NamedPatternItemList? '}'
+PositionalPatternFields = '(' items:sep(PatternItem, ',', trailing)? ')'
+NamedPatternFields = '{' items:sep(NamedPatternItem, ',', trailing)? '}'
 NamedPatternItem =
   | FieldPattern
   | RestPattern
@@ -194,7 +194,7 @@ IdentExpr = name:ident
 NumberExpr = value:lit.number
 StringExpr = value:lit.string
 RawStringExpr = value:lit.raw
-ParenExpr = '(' items:ExprList? ')'
+ParenExpr = '(' items:sep(Expr, ',', trailing)? ')'
 ClosureExpr = 'fn' signature:Signature '=' body:Expr
 ElementsExpr = '#{' body:ElementsBody '}'
 ElementsBody = (first:Expr rest:ElementsRest?)?
@@ -202,9 +202,9 @@ ElementsRest =
   | CountRest
   | ListRest
 CountRest = ';' count:Expr
-ListRest = ',' items:ExprList?
+ListRest = ',' items:sep(Expr, ',', trailing)?
 
-MatchExpr = 'match' subject:Expr '{' arms:MatchArmList? '}'
+MatchExpr = 'match' subject:Expr '{' arms:sep(MatchArm, ',', trailing)? '}'
 MatchArm = pattern:Pattern '=>' body:Expr
 
 BlockExpr = '{' statements:Statement* '}'
@@ -222,7 +222,7 @@ NamedChoice = '=' path:sep(ident, '.') '(' ')'
 InlineChoice = ('abort' abort:Type)? body:ImplBody
 ExprStatement = expr:Expr ';'?
 
-CallArgs = arguments:CallArgumentList?
+CallArgs = arguments:sep(CallArgument, ',', trailing)?
 CallArgument =
   | MutArgument
   | LetArgument
@@ -230,9 +230,9 @@ CallArgument =
 MutArgument = 'mut' place:Expr
 LetArgument = 'let' name:ident
 // GAP 11: `Vec[i32]#{…}` gives an element literal's type type arguments, which read here as index expressions.
-IndexArgs = arguments:ExprList?
+IndexArgs = arguments:sep(Expr, ',', trailing)?
 MemberName = name:ident | position:lit.number
-RecordFields = fields:FieldValueList?
+RecordFields = fields:sep(FieldValue, ',', trailing)?
 FieldValue = name:ident ':' value:Expr
 
 // Binding powers follow langue.typ: a row binds while its right power is above the current one and reads its right
@@ -256,24 +256,6 @@ Expr = praat {
   }
 }
 
-// === Comma lists ===
-
-// GAP 7: a list that may end with its separator nests: each item holds the rest of the list after its `,`.
-ParameterList = item:Parameter (',' rest:ParameterList?)?
-TypeParameterList = item:TypeParameter (',' rest:TypeParameterList?)?
-TypeList = item:Type (',' rest:TypeList?)?
-VariantList = item:Variant (',' rest:VariantList?)?
-PositionalFieldList = item:PositionalField (',' rest:PositionalFieldList?)?
-NamedFieldList = item:NamedField (',' rest:NamedFieldList?)?
-FnTypeParameterList = item:FnTypeParameter (',' rest:FnTypeParameterList?)?
-TypeArgumentList = item:TypeArgument (',' rest:TypeArgumentList?)?
-PatternItemList = item:PatternItem (',' rest:PatternItemList?)?
-NamedPatternItemList = item:NamedPatternItem (',' rest:NamedPatternItemList?)?
-ExprList = item:Expr (',' rest:ExprList?)?
-MatchArmList = item:MatchArm (',' rest:MatchArmList?)?
-CallArgumentList = item:CallArgument (',' rest:CallArgumentList?)?
-FieldValueList = item:FieldValue (',' rest:FieldValueList?)?
-
 // GAPS
 //  1. Whitespace beyond ASCII: a class holds ASCII bytes only.
 //  2. Nested block comments: not a regular language.
@@ -281,11 +263,9 @@ FieldValueList = item:FieldValue (',' rest:FieldValueList?)?
 //  4. Tuple positions after `.`: the lexer must know the token before.
 //  5. String interpolation: an expression inside a string token.
 //  6. Raw strings: the closing `#` count must match the opening one.
-//  7. Comma lists with an optional trailing comma: sep cannot end with its separator, so lists nest.
 //  8. Named impls: telling them from impls of a type needs more than one token.
 //  9. Array types as an impl's own type: their `[` meets the type parameters'.
 // 10. Named fn type parameters: `name: T` against a type that starts with a name.
 // 11. Element literals with type arguments: `[…]` before `#{` against an index.
 // 12. Comparisons that do not chain: a non-associative row.
 // 13. No record construction in a match subject: a rule that depends on where it is.
-// 14. Members that a `,` separates, after `type X;` members that end with `;`.

@@ -4,7 +4,7 @@ import core
 import core.collections
 import langue.syn
 
-enum Node { .seq(Vec[Node]), .alt(Vec[Node]), .opt(Node), .rep(Node), .label(String, Node), .token(usize, usize), .rule(usize, usize), .sep(Node, usize) }
+enum Node { .seq(Vec[Node]), .alt(Vec[Node]), .opt(Node), .rep(Node), .label(String, Node), .token(usize, usize), .rule(usize, usize), .sep(Node, usize, Bool) }
 
 // One part of a postfix row's tail after its leading tokens.
 enum Part { .toks(Vec[usize]), .rule(usize) }
@@ -119,7 +119,7 @@ fn node{Raise[syn.SynError]}(n: Names, s: syn.Shape): Node = match s {
   syn.Shape.lit(bytes, at) => Node.token(literal(n, bytes, at), at),
   syn.Shape.token(name, at) => Node.token(token(n, name, at), at),
   syn.Shape.rule(name, at) => Node.rule(rule(n, name, at), at),
-  syn.Shape.sep(item, bytes) => { let inner = node(n, item); Node.sep(inner, literal(n, bytes, start_or(inner, 0))) },
+  syn.Shape.sep(item, bytes, trailing) => { let inner = node(n, item); Node.sep(inner, literal(n, bytes, start_or(inner, 0)), trailing) },
 }
 
 fn nodes{Raise[syn.SynError]}(n: Names, shapes: Vec[syn.Shape], i: usize, mut out: Vec[Node]): Vec[Node] = match i < shapes.len() {
@@ -154,7 +154,7 @@ fn start_or(n: Node, fallback: usize): usize = match n {
   Node.label(_, inner) => start_or(inner, fallback),
   Node.token(_, at) => at,
   Node.rule(_, at) => at,
-  Node.sep(item, _) => start_or(item, fallback),
+  Node.sep(item, _, _) => start_or(item, fallback),
 }
 
 // praat

@@ -56,7 +56,7 @@ fn shape(s: Shape, level: usize): String = match s {
   Shape.lit(bytes, _) => quote(bytes),
   Shape.token(name, _) => name,
   Shape.rule(name, _) => name,
-  Shape.sep(item, bytes) => "sep(" + shape(item, 0) + ", " + quote(bytes) + ")",
+  Shape.sep(item, bytes, trailing) => "sep(" + shape(item, 0) + ", " + quote(bytes) + match trailing { Bool.true => ", trailing)", Bool.false => ")" },
 }
 
 fn wrap(parenthesized: Bool, text: String): String = match parenthesized { Bool.true => "(" + text + ")", Bool.false => text }
