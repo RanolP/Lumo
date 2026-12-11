@@ -1,0 +1,306 @@
+// Every token pattern joins one Thompson NFA, and subset construction turns it into one byte DFA (langue.typ, 하나의 DFA).
+import core
+import core.collections
+import langue.syn
+
+enum Edge { .eps(usize), .range(u8, u8, usize) }
+
+// An NFA state; accept holds the rank of the pattern that ends here.
+struct NState { edges: Vec[Edge], accept: Option[usize] }
+
+// A DFA state: the token it accepts, by its index among the declarations, and its moves as byte ranges in byte order.
+struct DState { accept: Option[usize], moves: Vec[(u8, u8, usize)] }
+
+// State 0 starts. A byte without a move ends the match.
+struct Dfa { states: Vec[DState] }
+
+// The DFA of every token and trivia declaration. Patterns rank literals first, then regexes, each in declaration order,
+// So on an equal-length match a literal beats a regex and an earlier declaration a later one.
+fn build{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl]): Dfa = {
+  let ranked = Vec.new();
+  rank(tokens, 0, Bool.true, mut ranked);
+  rank(tokens, 0, Bool.false, mut ranked);
+  let nfa = Vec.new();
+  let start = state(mut nfa);
+  add_patterns(tokens, ranked, 0, start, mut nfa);
+  subsets(nfa, ranked)
+}
+
+fn is_literal(decl: syn.TokenDecl): Bool = match decl.pattern { syn.Pattern.literal(_) => Bool.true, syn.Pattern.regex(_) => Bool.false }
+
+// Appends the indices of the literal declarations, or of the regex ones, in order. A literal declared twice is an error.
+fn rank{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], i: usize, literals: Bool, mut ranked: Vec[usize]) = match i < tokens.len() {
+  Bool.false => (),
+  Bool.true => {
+    let decl = tokens[i];
+    match is_literal(decl) == literals {
+      Bool.false => (),
+      Bool.true => { same_literal(tokens, decl, 0, i); ranked.push(i) },
+    };
+    rank(tokens, i + 1, literals, mut ranked)
+  },
+}
+
+fn same_literal{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], decl: syn.TokenDecl, j: usize, i: usize) = match j < i {
+  Bool.false => (),
+  Bool.true => match (tokens[j].pattern, decl.pattern) {
+    (syn.Pattern.literal(a), syn.Pattern.literal(b)) => match a == b {
+      Bool.true => Raise.raise(syn.SynError { at: decl.at, message: "`" + tokens[j].name + "` already matches this literal" }),
+      Bool.false => same_literal(tokens, decl, j + 1, i),
+    },
+    _ => same_literal(tokens, decl, j + 1, i),
+  },
+}
+
+fn add_patterns{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], ranked: Vec[usize], r: usize, start: usize, mut nfa: Vec[NState]) = match r < ranked.len() {
+  Bool.false => (),
+  Bool.true => {
+    let decl = tokens[ranked[r]];
+    let re = pattern_re(decl);
+    match nullable(re) {
+      Bool.true => Raise.raise(syn.SynError { at: decl.pattern_at, message: "the pattern of `" + decl.name + "` matches the empty string" }),
+      Bool.false => {
+        let (from, to) = fragment(re, mut nfa);
+        edge(mut nfa, start, Edge.eps(from));
+        let s = nfa[to];
+        nfa.set(to, NState { edges: s.edges, accept: Option.some(r) });
+        add_patterns(tokens, ranked, r + 1, start, mut nfa)
+      },
+    }
+  },
+}
+
+// Thompson construction
+
+fn state(mut nfa: Vec[NState]): usize = { nfa.push(NState { edges: Vec.new(), accept: Option.none }); nfa.len() - 1 }
+
+fn edge(mut nfa: Vec[NState], from: usize, e: Edge) = {
+  let s = nfa[from];
+  let edges = s.edges;
+  edges.push(e);
+  nfa.set(from, NState { edges: edges, accept: s.accept })
+}
+
+// The start and end states of re's states, which it adds to nfa. Nothing leaves the end yet.
+fn fragment(re: Re, mut nfa: Vec[NState]): (usize, usize) = match re {
+  Re.set(ranges) => { let from = state(mut nfa); let to = state(mut nfa); ranges_to(ranges, 0, from, to, mut nfa); (from, to) },
+  Re.cat(items) => { let from = state(mut nfa); let to = chain(items, 0, from, mut nfa); (from, to) },
+  Re.alt(arms) => { let from = state(mut nfa); let to = state(mut nfa); branches(arms, 0, from, to, mut nfa); (from, to) },
+  Re.star(inner) => {
+    let from = state(mut nfa);
+    let to = state(mut nfa);
+    let (a, b) = fragment(inner, mut nfa);
+    edge(mut nfa, from, Edge.eps(a)); edge(mut nfa, from, Edge.eps(to)); edge(mut nfa, b, Edge.eps(a)); edge(mut nfa, b, Edge.eps(to));
+    (from, to)
+  },
+  Re.plus(inner) => {
+    let to = state(mut nfa);
+    let (a, b) = fragment(inner, mut nfa);
+    edge(mut nfa, b, Edge.eps(a)); edge(mut nfa, b, Edge.eps(to));
+    (a, to)
+  },
+  Re.opt(inner) => {
+    let from = state(mut nfa);
+    let to = state(mut nfa);
+    let (a, b) = fragment(inner, mut nfa);
+    edge(mut nfa, from, Edge.eps(a)); edge(mut nfa, from, Edge.eps(to)); edge(mut nfa, b, Edge.eps(to));
+    (from, to)
+  },
+}
+
+fn ranges_to(ranges: Vec[(u8, u8)], i: usize, from: usize, to: usize, mut nfa: Vec[NState]) = match i < ranges.len() {
+  Bool.false => (),
+  Bool.true => { let (low, high) = ranges[i]; edge(mut nfa, from, Edge.range(low, high, to)); ranges_to(ranges, i + 1, from, to, mut nfa) },
+}
+
+// Links the fragments of items one after another from state at, and gives the last end.
+fn chain(items: Vec[Re], i: usize, at: usize, mut nfa: Vec[NState]): usize = match i < items.len() {
+  Bool.false => at,
+  Bool.true => { let (a, b) = fragment(items[i], mut nfa); edge(mut nfa, at, Edge.eps(a)); chain(items, i + 1, b, mut nfa) },
+}
+
+fn branches(arms: Vec[Re], i: usize, from: usize, to: usize, mut nfa: Vec[NState]) = match i < arms.len() {
+  Bool.false => (),
+  Bool.true => {
+    let (a, b) = fragment(arms[i], mut nfa);
+    edge(mut nfa, from, Edge.eps(a));
+    edge(mut nfa, b, Edge.eps(to));
+    branches(arms, i + 1, from, to, mut nfa)
+  },
+}
+
+// Subset construction
+
+// Adds s and the states its ε edges reach.
+fn closure(nfa: Vec[NState], s: usize, mut set: collections.TreeSet[usize]) = match set.contains(s) {
+  Bool.true => (),
+  Bool.false => { set.insert(s); eps_edges(nfa, nfa[s].edges, 0, mut set) },
+}
+
+fn eps_edges(nfa: Vec[NState], edges: Vec[Edge], i: usize, mut set: collections.TreeSet[usize]) = match i < edges.len() {
+  Bool.false => (),
+  Bool.true => {
+    match edges[i] { Edge.eps(to) => closure(nfa, to, mut set), Edge.range(_, _, _) => () };
+    eps_edges(nfa, edges, i + 1, mut set)
+  },
+}
+
+// The bytes where a class of bytes that every edge treats alike starts, ascending from 0; 256 ends the last.
+fn bounds(nfa: Vec[NState]): Vec[usize] = {
+  let points = collections.TreeSet.new();
+  points.insert(0);
+  points.insert(256);
+  state_bounds(nfa, 0, mut points);
+  points.keys()
+}
+
+fn state_bounds(nfa: Vec[NState], s: usize, mut points: collections.TreeSet[usize]) = match s < nfa.len() {
+  Bool.false => (),
+  Bool.true => { edge_bounds(nfa[s].edges, 0, mut points); state_bounds(nfa, s + 1, mut points) },
+}
+
+fn edge_bounds(edges: Vec[Edge], i: usize, mut points: collections.TreeSet[usize]) = match i < edges.len() {
+  Bool.false => (),
+  Bool.true => {
+    match edges[i] {
+      Edge.range(low, high, _) => { points.insert(usize.from(low)); points.insert(usize.from(high) + 1) },
+      Edge.eps(_) => (),
+    };
+    edge_bounds(edges, i + 1, mut points)
+  },
+}
+
+// A set of NFA states as a collections.TreeMap key: each state in three bytes, ascending.
+fn set_key(set: Vec[usize], i: usize, mut out: Bytes): Bytes = match i < set.len() {
+  Bool.false => out,
+  Bool.true => {
+    let s = set[i];
+    out.push(narrow(s / 65536)); out.push(narrow(s / 256 % 256)); out.push(narrow(s % 256));
+    set_key(set, i + 1, mut out)
+  },
+}
+
+// The working state of subset construction: each DFA state's NFA states, and the index of each set already seen.
+struct Subsets { sets: Vec[Vec[usize]], index: collections.TreeMap[Bytes, usize] }
+
+fn subsets(nfa: Vec[NState], ranked: Vec[usize]): Dfa = {
+  let start = collections.TreeSet.new();
+  closure(nfa, 0, mut start);
+  let work = Subsets { sets: Vec.new(), index: collections.TreeMap.new() };
+  let _ = found(mut work, start.keys());
+  let states = Vec.new();
+  explore(nfa, ranked, bounds(nfa), 0, mut work, mut states);
+  Dfa { states: states }
+}
+
+// The DFA state of an NFA set, added when it is new.
+fn found(mut work: Subsets, set: Vec[usize]): usize = {
+  let out = Bytes.empty();
+  let k = set_key(set, 0, mut out);
+  match work.index.find(k) {
+    Option.some(d) => d,
+    Option.none => {
+      let d = work.sets.len();
+      work.sets.push(set);
+      work.index.insert(k, d);
+      d
+    },
+  }
+}
+
+// Builds DFA state d and every state after it, including the ones its moves add.
+fn explore(nfa: Vec[NState], ranked: Vec[usize], classes: Vec[usize], d: usize, mut work: Subsets, mut states: Vec[DState]) = match d < work.sets.len() {
+  Bool.false => (),
+  Bool.true => {
+    let set = work.sets[d];
+    let moves = Vec.new();
+    class_moves(nfa, set, classes, 0, mut work, mut moves);
+    states.push(DState { accept: best(nfa, ranked, set, 0, Option.none), moves: moves });
+    explore(nfa, ranked, classes, d + 1, mut work, mut states)
+  },
+}
+
+// The moves of set on each class from c on, a class's moves joined to the one before when both go to the same state.
+fn class_moves(nfa: Vec[NState], set: Vec[usize], classes: Vec[usize], c: usize, mut work: Subsets, mut moves: Vec[(u8, u8, usize)]) = match c + 1 < classes.len() {
+  Bool.false => (),
+  Bool.true => {
+    let low = classes[c];
+    let high = classes[c + 1] - 1;
+    let next = collections.TreeSet.new();
+    step(nfa, set, narrow(low), 0, mut next);
+    let targets = next.keys();
+    match targets.len() == 0 {
+      Bool.true => (),
+      Bool.false => {
+        let to = found(mut work, targets);
+        joined_move(mut moves, narrow(low), narrow(high), to)
+      },
+    };
+    class_moves(nfa, set, classes, c + 1, mut work, mut moves)
+  },
+}
+
+fn joined_move(mut moves: Vec[(u8, u8, usize)], low: u8, high: u8, to: usize) = {
+  let n = moves.len();
+  match n == 0 {
+    Bool.true => moves.push((low, high, to)),
+    Bool.false => {
+      let (first, last, target) = moves[n - 1];
+      match core.and(target == to, usize.from(last) + 1 == usize.from(low)) {
+        Bool.true => moves.set(n - 1, (first, high, to)),
+        Bool.false => moves.push((low, high, to)),
+      }
+    },
+  }
+}
+
+// Adds the closure of every state an edge from set reaches on byte b.
+fn step(nfa: Vec[NState], set: Vec[usize], b: u8, i: usize, mut next: collections.TreeSet[usize]) = match i < set.len() {
+  Bool.false => (),
+  Bool.true => { range_edges(nfa, nfa[set[i]].edges, b, 0, mut next); step(nfa, set, b, i + 1, mut next) },
+}
+
+fn range_edges(nfa: Vec[NState], edges: Vec[Edge], b: u8, i: usize, mut next: collections.TreeSet[usize]) = match i < edges.len() {
+  Bool.false => (),
+  Bool.true => {
+    match edges[i] {
+      Edge.range(low, high, to) => match in(b, low, high) { Bool.true => closure(nfa, to, mut next), Bool.false => () },
+      Edge.eps(_) => (),
+    };
+    range_edges(nfa, edges, b, i + 1, mut next)
+  },
+}
+
+// The declaration index of the best-ranked pattern that ends in set.
+fn best(nfa: Vec[NState], ranked: Vec[usize], set: Vec[usize], i: usize, found: Option[usize]): Option[usize] = match i < set.len() {
+  Bool.false => match found { Option.some(r) => Option.some(ranked[r]), Option.none => Option.none },
+  Bool.true => best(nfa, ranked, set, i + 1, match (nfa[set[i]].accept, found) {
+    (Option.some(r), Option.some(f)) => match r < f { Bool.true => Option.some(r), Bool.false => Option.some(f) },
+    (Option.some(r), Option.none) => Option.some(r),
+    (Option.none, _) => found,
+  }),
+}
+
+// Matching
+
+// The longest match from at: its length and the declaration index of its token.
+fn longest(dfa: Dfa, input: Bytes, at: usize): Option[(usize, usize)] = walk(dfa, input, at, 0, 0, Option.none)
+
+fn walk(dfa: Dfa, input: Bytes, at: usize, s: usize, len: usize, last: Option[(usize, usize)]): Option[(usize, usize)] = {
+  let here = match dfa.states[s].accept { Option.some(t) => Option.some((len, t)), Option.none => last };
+  match input.get(at + len) {
+    Option.none => here,
+    Option.some(b) => match target(dfa.states[s].moves, b, 0) {
+      Option.none => here,
+      Option.some(to) => walk(dfa, input, at, to, len + 1, here),
+    },
+  }
+}
+
+fn target(moves: Vec[(u8, u8, usize)], b: u8, i: usize): Option[usize] = match i < moves.len() {
+  Bool.false => Option.none,
+  Bool.true => {
+    let (low, high, to) = moves[i];
+    match in(b, low, high) { Bool.true => Option.some(to), Bool.false => target(moves, b, i + 1) }
+  },
+}

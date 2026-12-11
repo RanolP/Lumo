@@ -1,0 +1,216 @@
+// The regexes of token declarations (langue.typ, 렉서): bytes, `.`, classes, escapes, `*`, `+`, `?`, `|` and groups,
+// Read byte by byte. A literal is the sequence of its bytes.
+
+// A set holds bytes as ranges, each from low to high inclusive.
+enum Re { .set(Vec[(u8, u8)]), .cat(Vec[Re]), .alt(Vec[Re]), .star(Re), .plus(Re), .opt(Re) }
+
+// A regex's text and where its first byte is in the grammar, so errors name the line and column of the byte.
+struct Source { text: Bytes, at: usize }
+
+fn fail{Raise[syn.SynError]}(src: Source, i: usize, message: String): ! = Raise.raise(syn.SynError { at: src.at + i, message: message })
+
+fn byte(src: Source, i: usize): u8 = match src.text.get(i) { Option.some(b) => b, Option.none => 0 }
+
+fn at_end(src: Source, i: usize): Bool = core.not(i < src.text.len())
+
+fn is(src: Source, i: usize, b: u8): Bool = core.and(core.not(at_end(src, i)), byte(src, i) == b)
+
+// What a declaration's pattern matches.
+fn pattern_re{Raise[syn.SynError]}(decl: syn.TokenDecl): Re = match decl.pattern {
+  syn.Pattern.literal(bytes) => { let items = Vec.new(); literal_re(bytes, 0, mut items) },
+  syn.Pattern.regex(text) => {
+    let src = Source { text: text, at: decl.pattern_at };
+    let (re, end) = alternatives(src, 0);
+    match at_end(src, end) {
+      Bool.true => re,
+      Bool.false => fail(src, end, "unmatched `)`"),
+    }
+  },
+}
+
+fn literal_re(bytes: Bytes, i: usize, mut items: Vec[Re]): Re = match bytes.get(i) {
+  Option.none => Re.cat(items),
+  Option.some(b) => { items.push(single(b)); literal_re(bytes, i + 1, mut items) },
+}
+
+fn single(b: u8): Re = { let ranges = Vec.new(); ranges.push((b, b)); Re.set(ranges) }
+
+// `a|b|c`, which ends before `)` or at the end.
+fn alternatives{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = {
+  let (first, next) = sequence(src, i, Vec.new());
+  let arms = Vec.new();
+  arms.push(first);
+  more_alternatives(src, next, mut arms)
+}
+
+fn more_alternatives{Raise[syn.SynError]}(src: Source, i: usize, mut arms: Vec[Re]): (Re, usize) = match is(src, i, 124) {
+  Bool.true => { let (arm, next) = sequence(src, i + 1, Vec.new()); arms.push(arm); more_alternatives(src, next, mut arms) },
+  Bool.false => match arms.len() == 1 { Bool.true => (arms[0], i), Bool.false => (Re.alt(arms), i) },
+}
+
+// Repeated atoms up to `|`, `)` or the end. An empty sequence matches the empty string.
+fn sequence{Raise[syn.SynError]}(src: Source, i: usize, items: Vec[Re]): (Re, usize) = match core.or(at_end(src, i), core.or(is(src, i, 124), is(src, i, 41))) {
+  Bool.true => match items.len() == 1 { Bool.true => (items[0], i), Bool.false => (Re.cat(items), i) },
+  Bool.false => {
+    let (item, next) = atom(src, i);
+    let (item, next) = repeats(src, next, item);
+    let more = items;
+    more.push(item);
+    sequence(src, next, more)
+  },
+}
+
+fn repeats(src: Source, i: usize, re: Re): (Re, usize) = match is(src, i, 42) {
+  Bool.true => repeats(src, i + 1, Re.star(re)),
+  Bool.false => match is(src, i, 43) {
+    Bool.true => repeats(src, i + 1, Re.plus(re)),
+    Bool.false => match is(src, i, 63) { Bool.true => repeats(src, i + 1, Re.opt(re)), Bool.false => (re, i) },
+  },
+}
+
+fn atom{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = {
+  let b = byte(src, i);
+  match b == 40 {
+    Bool.true => {
+      let (inner, next) = alternatives(src, i + 1);
+      match is(src, next, 41) { Bool.true => (inner, next + 1), Bool.false => fail(src, i, "unclosed `(`") }
+    },
+    Bool.false => match b == 91 {
+      Bool.true => class(src, i),
+      Bool.false => match b == 46 {
+        Bool.true => { let ranges = Vec.new(); ranges.push((0, 9)); ranges.push((11, 255)); (Re.set(ranges), i + 1) },
+        Bool.false => match b == 92 {
+          Bool.true => (single(escaped(src, i)), i + 2),
+          Bool.false => match one_of(b, "*+?".into_bytes(), 0) {
+            Bool.true => fail(src, i, "nothing to repeat before `" + syn.string_of(src.text.slice(i, i + 1)) + "`"),
+            Bool.false => match one_of(b, "{}^$]".into_bytes(), 0) {
+              Bool.true => fail(src, i, "`" + syn.string_of(src.text.slice(i, i + 1)) + "` is not supported; write `\\" + syn.string_of(src.text.slice(i, i + 1)) + "` to match it"),
+              Bool.false => (single(b), i + 1),
+            },
+          },
+        },
+      },
+    },
+  }
+}
+
+fn one_of(b: u8, set: Bytes, i: usize): Bool = match set.get(i) {
+  Option.none => Bool.false,
+  Option.some(c) => core.or(b == c, one_of(b, set, i + 1)),
+}
+
+// The byte `\x` at i stands for: `\n`, `\t`, `\r`, or x itself when x is ASCII punctuation.
+fn escaped{Raise[syn.SynError]}(src: Source, i: usize): u8 = {
+  let b = byte(src, i + 1);
+  match b == 110 {
+    Bool.true => 10,
+    Bool.false => match b == 116 {
+      Bool.true => 9,
+      Bool.false => match b == 114 {
+        Bool.true => 13,
+        Bool.false => match is_punctuation(b) {
+          Bool.true => b,
+          Bool.false => fail(src, i, "unknown escape; a regex escapes `\\n`, `\\t`, `\\r` and punctuation"),
+        },
+      },
+    },
+  }
+}
+
+fn is_punctuation(b: u8): Bool = core.or(core.or(in(b, 33, 47), in(b, 58, 64)), core.or(in(b, 91, 96), in(b, 123, 126)))
+
+fn in(b: u8, low: u8, high: u8): Bool = core.and(core.not(b < low), core.not(high < b))
+
+// Classes
+
+// `[…]` or `[^…]` at i. Its items are ASCII bytes, escapes and ranges `a-z`; `-` first or last is itself.
+fn class{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = {
+  let negated = is(src, i + 1, 94);
+  let start = match negated { Bool.true => i + 2, Bool.false => i + 1 };
+  let marks: Vec[Bool] = Vec.repeat(Bool.false, 256);
+  let end = class_items(src, i, start, mut marks);
+  match end == start {
+    Bool.true => fail(src, i, "an empty class matches nothing"),
+    Bool.false => {
+      let ranges = Vec.new();
+      (Re.set(marked(marks, negated, 0, mut ranges)), end + 1)
+    },
+  }
+}
+
+// Marks the items from i up to the closing `]`, and gives its index.
+fn class_items{Raise[syn.SynError]}(src: Source, open: usize, i: usize, mut marks: Vec[Bool]): usize = match at_end(src, i) {
+  Bool.true => fail(src, open, "unclosed `[`"),
+  Bool.false => match is(src, i, 93) {
+    Bool.true => i,
+    Bool.false => {
+      let (low, next) = class_byte(src, i);
+      match core.and(is(src, next, 45), core.and(core.not(at_end(src, next + 1)), core.not(is(src, next + 1, 93)))) {
+        Bool.true => {
+          let (high, after) = class_byte(src, next + 1);
+          match high < low {
+            Bool.true => fail(src, i, "a range must go from a lower byte to a higher one"),
+            Bool.false => { mark(mut marks, usize.from(low), usize.from(high)); class_items(src, open, after, mut marks) },
+          }
+        },
+        Bool.false => { mark(mut marks, usize.from(low), usize.from(low)); class_items(src, open, next, mut marks) },
+      }
+    },
+  },
+}
+
+fn class_byte{Raise[syn.SynError]}(src: Source, i: usize): (u8, usize) = {
+  let b = byte(src, i);
+  match b == 92 {
+    Bool.true => (escaped(src, i), i + 2),
+    Bool.false => match b < 128 {
+      Bool.true => (b, i + 1),
+      Bool.false => fail(src, i, "a class holds ASCII bytes only"),
+    },
+  }
+}
+
+fn mark(mut marks: Vec[Bool], low: usize, high: usize) = match high < low {
+  Bool.true => (),
+  Bool.false => { marks.set(low, Bool.true); mark(mut marks, low + 1, high) },
+}
+
+// The ranges of the bytes from b on whose mark is not negated.
+fn marked(marks: Vec[Bool], negated: Bool, b: usize, mut ranges: Vec[(u8, u8)]): Vec[(u8, u8)] = match b < 256 {
+  Bool.false => ranges,
+  Bool.true => match marks[b] == core.not(negated) {
+    Bool.false => marked(marks, negated, b + 1, mut ranges),
+    Bool.true => {
+      let end = run_end(marks, negated, b);
+      ranges.push((narrow(b), narrow(end - 1)));
+      marked(marks, negated, end, mut ranges)
+    },
+  },
+}
+
+fn run_end(marks: Vec[Bool], negated: Bool, b: usize): usize = match b < 256 {
+  Bool.false => b,
+  Bool.true => match marks[b] == core.not(negated) { Bool.true => run_end(marks, negated, b + 1), Bool.false => b },
+}
+
+fn narrow(b: usize): u8 = { with Raise[TryFromIntError] = core.trap_on_raise(); u8.try_from(b) }
+
+// Whether re matches the empty string.
+fn nullable(re: Re): Bool = match re {
+  Re.set(_) => Bool.false,
+  Re.cat(items) => all_nullable(items, 0),
+  Re.alt(arms) => any_nullable(arms, 0),
+  Re.star(_) => Bool.true,
+  Re.plus(inner) => nullable(inner),
+  Re.opt(_) => Bool.true,
+}
+
+fn all_nullable(items: Vec[Re], i: usize): Bool = match i < items.len() {
+  Bool.false => Bool.true,
+  Bool.true => core.and(nullable(items[i]), all_nullable(items, i + 1)),
+}
+
+fn any_nullable(items: Vec[Re], i: usize): Bool = match i < items.len() {
+  Bool.false => Bool.false,
+  Bool.true => core.or(nullable(items[i]), any_nullable(items, i + 1)),
+}

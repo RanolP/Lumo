@@ -83,7 +83,7 @@ fn token_decl{Raise[SynError]}(p: Parser, i: usize): (TokenDecl, usize) = {
         Kind.regex => Pattern.regex(p.src.slice(t.start + 1, t.end - 1)),
         _ => fail(p, at, "a literal or a regex"),
       };
-      (TokenDecl { name: string_of(name), pattern: pattern, trivia: word(p, i, "trivia"), at: tok(p, i + 1).start }, at + 1)
+      (TokenDecl { name: string_of(name), pattern: pattern, trivia: word(p, i, "trivia"), at: tok(p, i + 1).start, pattern_at: t.start + 1 }, at + 1)
     },
   }
 }

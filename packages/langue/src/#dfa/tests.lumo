@@ -1,0 +1,62 @@
+import std.test
+
+// Input split into the tokens the grammar's DFA matches, each as name`text`, with `unknown` for an unmatched byte, or
+// Where and why the grammar was rejected.
+fn lexed(grammar: String, input: String): String = match {
+  with Raise[syn.SynError] = Result.capture();
+  let tokens = syn.parse(grammar.into_bytes()).tokens;
+  split(build(tokens), tokens, input.into_bytes(), 0, "")
+} {
+  Result.ok(text) => text,
+  Result.err(e) => syn.position(grammar.into_bytes(), e.at) + ": " + e.message,
+}
+
+fn split(dfa: Dfa, tokens: Vec[syn.TokenDecl], input: Bytes, at: usize, acc: String): String = match at < input.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let lead = match at == 0 { Bool.true => "", Bool.false => " " };
+    let (len, name) = match longest(dfa, input, at) { Option.some((len, t)) => (len, tokens[t].name), Option.none => (1, "unknown") };
+    split(dfa, tokens, input, at + len, acc + lead + name + "`" + syn.string_of(input.slice(at, at + len)) + "`")
+  },
+}
+
+#[test]
+fn a_literal_beats_a_regex_of_equal_length_and_the_longest_match_wins{test.Test}() = test.assert_eq(
+  lexed("token ident = /[a-z_][a-z0-9_]*/\ntoken keyword.fn = 'fn'\ntrivia space = /[ \\t\\n]+/", "fn fnord f\tfn_"),
+  "keyword.fn`fn` space` ` ident`fnord` space` ` ident`f` space`\t` ident`fn_`",
+)
+
+#[test]
+fn literals_that_share_a_prefix_take_the_longest{test.Test}() = test.assert_eq(
+  lexed("token eq = '='\ntoken eqeq = '=='\ntoken arrow = '=>'", "===>="),
+  "eqeq`==` arrow`=>` eq`=`",
+)
+
+#[test]
+fn among_regexes_the_earlier_declaration_wins{test.Test}() = test.assert_eq(lexed("token wide = /[a-z]+/\ntoken narrow = /[a-c]+/", "abc"), "wide`abc`")
+
+#[test]
+fn classes_escapes_and_any_byte_read_strings{test.Test}() = test.assert_eq(
+  lexed("token string = /\"([^\"\\\\]|\\\\.)*\"/\ntoken space = / /\ntoken any = /./", "\"a\\\"b\" \"한\" \n"),
+  "string`\"a\\\"b\"` space` ` string`\"한\"` space` ` unknown`\n`",
+)
+
+#[test]
+fn repetition_alternatives_and_groups{test.Test}() = test.assert_eq(
+  lexed("token t = /ab?(c|d)+/\ntoken num = /[0-9]+(\\.[0-9]+)?/\ntoken dot = '.'", "acdcabd1.5 2."),
+  "t`acdc` t`abd` num`1.5` unknown` ` num`2` dot`.`",
+)
+
+#[test]
+fn bad_patterns_name_where_they_are{test.Test}() = {
+  test.assert_eq(lexed("token a = /b*/", ""), "1:12: the pattern of `a` matches the empty string");
+  test.assert_eq(lexed("token a = '+'\ntoken b = '+'", ""), "2:7: `a` already matches this literal");
+  test.assert_eq(lexed("token a = /x{2}/", ""), "1:13: `{` is not supported; write `\\{` to match it");
+  test.assert_eq(lexed("token a = /(ab/", ""), "1:12: unclosed `(`");
+  test.assert_eq(lexed("token a = /ab)/", ""), "1:14: unmatched `)`");
+  test.assert_eq(lexed("token a = /[]/", ""), "1:12: an empty class matches nothing");
+  test.assert_eq(lexed("token a = /\\d/", ""), "1:12: unknown escape; a regex escapes `\\n`, `\\t`, `\\r` and punctuation");
+  test.assert_eq(lexed("token a = /*a/", ""), "1:12: nothing to repeat before `*`");
+  test.assert_eq(lexed("token a = /[z-a]/", ""), "1:13: a range must go from a lower byte to a higher one");
+  test.assert_eq(lexed("token a = /[한]/", ""), "1:13: a class holds ASCII bytes only")
+}
