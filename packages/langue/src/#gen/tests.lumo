@@ -12,3 +12,10 @@ fn rule_names_stay_apart_in_snake_case{test.Test}() = {
   test.assert_eq(generated("token a = 'a'\ntoken m = '-'\nFile = E\nE = praat { simple = N operators { '-' @1 } }\nN = a\nE_prefix = a"), "6:1: `E_prefix` becomes `e_prefix` in the generated code, which another rule or operator node already is");
   test.assert_eq(generated("token a = 'a'\nFile = Type\nType = a"), "ok")
 }
+
+#[test]
+fn rules_and_labels_leave_the_generated_names_free{test.Test}() = {
+  test.assert_eq(generated("token a = 'a'\nFile = Tree\nTree = a"), "3:1: `Tree` names a type the generated code declares");
+  test.assert_eq(generated("token a = 'a'\nFile = of:a"), "2:11: `of` names a method every generated type has");
+  test.assert_eq(generated("token a = 'a'\nFile = x:(each:a)"), "2:16: `each` names a method every generated type has")
+}

@@ -17,7 +17,7 @@ fn parser{Raise[syn.SynError]}(f: check.Facts): String = {
   let aux = Vec.new();
   let sets: collections.TreeMap[Bytes, (String, String)] = collections.TreeMap.new();
   let rules = rules_code(g, 0, "", mut aux, mut sets);
-  node_kinds(g) + fields(g) + prelude(g) + rules + joined(aux, 0, "") + set_tests(sets.entries(), 0, "")
+  node_kinds(g) + fields(g) + prelude(g) + rules + joined(aux, 0, "") + set_tests(sets.entries(), 0, "") + views(g)
 }
 
 fn joined(parts: Vec[String], i: usize, acc: String): String = match i < parts.len() {
@@ -138,11 +138,13 @@ fn listed_snakes(base: String, suffixes: Vec[String], i: usize, acc: String): St
 }
 
 // Each label once, in the order the grammar first writes it, then the fields of the operator nodes.
-fn fields(g: Gen): String = {
+fn fields(g: Gen): String = "enum Field { " + listed(field_names(g), 0, "") + "}\n\n"
+
+fn field_names(g: Gen): Vec[String] = {
   let seen = collections.TreeSet.new();
   let out = Vec.new();
   rule_labels(g.f.rules, 0, mut seen, mut out);
-  "enum Field { " + listed(out, 0, "") + "}\n\n"
+  out
 }
 
 fn rule_labels(rules: Vec[check.Rule], r: usize, mut seen: collections.TreeSet[Bytes], mut out: Vec[String]) = match r < rules.len() {

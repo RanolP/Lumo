@@ -199,3 +199,45 @@ fn a_label_names_the_child_read_under_it{test.Test}() = {
   test.assert_eq({ with Raise[langue_rt.ParseError] = core.trap_on_raise(); labeled(parse("fn f() = match x {}"), "subject") }, "(ident x)");
   test.assert_eq({ with Raise[langue_rt.ParseError] = core.trap_on_raise(); labeled(parse("fn f(a: i32) = a"), "type") }, "(named_type i32)")
 }
+
+// Accessors
+
+fn text_of(t: langue_rt.Token[TokenKind]): String = { with Raise[Utf8Error] = core.trap_on_raise(); String.from_utf8(t.text) }
+
+// The first declaration of src, which is a fn.
+fn first_fn(src: String): FnDecl = {
+  let file = { with Raise[langue_rt.ParseError] = core.trap_on_raise(); File.of(parse(src)) };
+  match file.items()[0].declaration() {
+    Declaration.fn_decl(d) => d,
+    _ => { let none: Vec[FnDecl] = Vec.new(); none[0] },
+  }
+}
+
+#[test]
+fn a_label_gives_one_value_an_option_or_a_vec_by_how_many_children_it_can_name{test.Test}() = {
+  let d = first_fn("fn! f(a: i32, mut b: i32): i32 = g(a)(b) + 1");
+  test.assert_eq(text_of(d.name()), "f");
+  test.assert(match d.aborts() { Option.some(_) => Bool.true, Option.none => Bool.false }, "fn! aborts");
+  let params = d.signature().parameters();
+  test.assert(params.len() == 2, "two parameters");
+  test.assert_eq(text_of(params[1].name()), "b");
+  test.assert(match params[0].mode() { Option.none => Bool.true, Option.some(_) => Bool.false }, "a has no mode");
+  test.assert(match d.signature().result() { Option.some(Type.named_type(t)) => text_of(t.name()) == "i32", _ => Bool.false }, "the result is i32");
+  test.assert(match first_fn("fn g() = x").aborts() { Option.none => Bool.true, Option.some(_) => Bool.false }, "fn does not abort")
+}
+
+#[test]
+fn a_transparent_or_praat_label_gives_the_enum_of_its_arms{test.Test}() = match first_fn("fn f() = g(a)(b) + 1").body() {
+  Expr.expr_infix(sum) => {
+    test.assert_eq(text_of(sum.op()), "+");
+    test.assert(match sum.rhs() { Expr.number_expr(n) => text_of(n.value()) == "1", _ => Bool.false }, "the right side is 1");
+    match sum.lhs() {
+      Expr.expr_postfix(call) => {
+        test.assert(call.op().len() == 2, "a call's op is its two parentheses");
+        test.assert(match call.operand() { Expr.expr_postfix(_) => Bool.true, _ => Bool.false }, "g(a) is called")
+      },
+      _ => test.assert(Bool.false, "the left side is a call"),
+    }
+  },
+  _ => test.assert(Bool.false, "the body is a sum"),
+}

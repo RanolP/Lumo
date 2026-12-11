@@ -1,0 +1,352 @@
+// The typed view of the tree (langue.typ, 감싼 타입, 접근자): a type for each rule and operator node, T.of that wraps a
+// Node, T.each that wraps nodes in order, and a method for each label, which finds the children read at it.
+
+fn views{Raise[syn.SynError]}(g: Gen): String = {
+  reserved(g.f.rules, 0);
+  let names = field_names(g);
+  let lookup = match names.len() == 0 { Bool.true => "", Bool.false => lookup_code(names) };
+  lookup + views_from(g, 0, "")
+}
+
+// Rule names that the generated code's own types take, and labels that the methods every type has take.
+fn reserved{Raise[syn.SynError]}(rules: Vec[check.Rule], r: usize) = match r < rules.len() {
+  Bool.false => (),
+  Bool.true => {
+    let rule = rules[r];
+    match keyword(rule.name.into_bytes(), Vec[String]#{ "TokenKind", "NodeKind", "Field", "Tree", "Kids", "Toks", "Read" }, 0) {
+      Bool.false => (),
+      Bool.true => Raise.raise(syn.SynError { at: rule.at, message: "`" + rule.name + "` names a type the generated code declares" }),
+    };
+    match rule.body { check.Body.shape(n) => reserved_labels(n, rule.at), check.Body.praat(_, _) => () };
+    reserved(rules, r + 1)
+  },
+}
+
+fn reserved_labels{Raise[syn.SynError]}(n: check.Node, at: usize) = match n {
+  check.Node.seq(items) => each_reserved(items, 0, at),
+  check.Node.alt(arms) => each_reserved(arms, 0, at),
+  check.Node.ordered(arms) => each_reserved(arms, 0, at),
+  check.Node.opt(inner) => reserved_labels(inner, at),
+  check.Node.rep(inner) => reserved_labels(inner, at),
+  check.Node.sep(item, _, _) => reserved_labels(item, at),
+  check.Node.label(name, inner) => match keyword(name.into_bytes(), Vec[String]#{ "of", "each" }, 0) {
+    Bool.false => reserved_labels(inner, at),
+    Bool.true => Raise.raise(syn.SynError { at: check.start_or(inner, at), message: "`" + name + "` names a method every generated type has" }),
+  },
+  _ => (),
+}
+
+fn each_reserved{Raise[syn.SynError]}(items: Vec[check.Node], i: usize, at: usize) = match i < items.len() {
+  Bool.false => (),
+  Bool.true => { reserved_labels(items[i], at); each_reserved(items, i + 1, at) },
+}
+
+// children_at, which the methods find children with. Field has no ==, so fields compare by their index.
+fn lookup_code(names: Vec[String]): String = "// The children of node read at field.\n"
+  + "fn children_at(node: Tree, field: Field): Kids = children_from(node.children, 0, field_index(field), Vec.new())\n\n"
+  + "fn children_from(kids: Kids, i: usize, want: usize, out: Kids): Kids = match i < kids.len() {\n"
+  + "  Bool.false => out,\n"
+  + "  Bool.true => match langue_rt.field_of(kids[i]) {\n"
+  + "    Option.some(f) => match field_index(f) == want { Bool.true => { let more = out; more.push(kids[i]); children_from(kids, i + 1, want, more) }, Bool.false => children_from(kids, i + 1, want, out) },\n"
+  + "    Option.none => children_from(kids, i + 1, want, out),\n"
+  + "  },\n"
+  + "}\n\n"
+  + "fn field_index(field: Field): usize = match field {\n" + index_arms(names, 0, "") + "}\n\n"
+
+fn index_arms(names: Vec[String], i: usize, acc: String): String = match i < names.len() {
+  Bool.false => acc,
+  Bool.true => index_arms(names, i + 1, acc + "  Field." + names[i] + " => " + i.to_string() + ",\n"),
+}
+
+fn views_from(g: Gen, r: usize, acc: String): String = match r < g.f.rules.len() {
+  Bool.false => acc,
+  Bool.true => views_from(g, r + 1, acc + view(g, r)),
+}
+
+fn view(g: Gen, r: usize): String = {
+  let rule = g.f.rules[r];
+  match rule.body {
+    check.Body.praat(simple, rows) => choice_type(rule.name, praat_arms(g, rule, simple, rows)) + op_views(rule.name, rows, op_kinds(rows), 0, ""),
+    check.Body.shape(n) => match transparent(rule.body) {
+      Bool.true => choice_type(rule.name, rule_arms(g, n)),
+      Bool.false => wrapper(rule.name, label_methods(g, n)),
+    },
+  }
+}
+
+// Types
+
+fn wrapper(name: String, methods: String): String = "struct " + name + " { node: Tree }\n\n"
+  + "impl " + name + " {\n  fn of(node: Tree): Self = " + name + " { node: node };\n" + each_fn(name) + methods + "}\n\n"
+
+fn each_fn(name: String): String = "  fn each(nodes: Vec[Tree], i: usize, out: Vec[" + name + "]): Vec[" + name + "] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push("
+  + name + ".of(nodes[i])); " + name + ".each(nodes, i + 1, more) } };\n"
+
+// An enum with a variant for each arm, an arm being a type and the kinds of node it wraps. of picks the first arm whose
+// Kinds hold the node's kind, and the last arm for the rest.
+fn choice_type(name: String, arms: Vec[(String, Vec[String])]): String = "enum " + name + " { " + variants(arms, 0, "") + "}\n\n"
+  + "impl " + name + " {\n  fn of(node: Tree): Self = match node.kind {\n" + of_arms(name, arms, 0, collections.TreeSet.new(), "") + "  };\n" + each_fn(name) + "}\n\n"
+
+fn variant(type_name: String): String = lumo_name(snake(type_name))
+
+fn variants(arms: Vec[(String, Vec[String])], i: usize, acc: String): String = match i < arms.len() {
+  Bool.false => acc,
+  Bool.true => { let (t, _) = arms[i]; variants(arms, i + 1, acc + "." + variant(t) + "(" + t + "), ") },
+}
+
+fn of_arms(name: String, arms: Vec[(String, Vec[String])], i: usize, seen: collections.TreeSet[Bytes], acc: String): String = {
+  let (t, ks) = arms[i];
+  let made = name + "." + variant(t) + "(" + t + ".of(node))";
+  match i + 1 < arms.len() {
+    Bool.false => acc + "    _ => " + made + ",\n",
+    Bool.true => { let more = seen; let code = kind_arms(ks, 0, mut more, made, ""); of_arms(name, arms, i + 1, more, acc + code) },
+  }
+}
+
+fn kind_arms(ks: Vec[String], j: usize, mut seen: collections.TreeSet[Bytes], made: String, acc: String): String = match j < ks.len() {
+  Bool.false => acc,
+  Bool.true => match seen.contains(ks[j].into_bytes()) {
+    Bool.true => kind_arms(ks, j + 1, mut seen, made, acc),
+    Bool.false => { seen.insert(ks[j].into_bytes()); kind_arms(ks, j + 1, mut seen, made, acc + "    NodeKind." + ks[j] + " => " + made + ",\n") },
+  },
+}
+
+// The NodeKind variants of the nodes rule r's function gives.
+fn kinds(g: Gen, r: usize): Vec[String] = {
+  let rule = g.f.rules[r];
+  match rule.body {
+    check.Body.praat(simple, rows) => all_kinds(praat_arms(g, rule, simple, rows), 0, Vec.new()),
+    check.Body.shape(n) => match transparent(rule.body) {
+      Bool.true => all_kinds(rule_arms(g, n), 0, Vec.new()),
+      Bool.false => Vec[String]#{ lumo_name(g.snakes[r]) },
+    },
+  }
+}
+
+fn all_kinds(arms: Vec[(String, Vec[String])], i: usize, out: Vec[String]): Vec[String] = match i < arms.len() {
+  Bool.false => out,
+  Bool.true => { let (_, ks) = arms[i]; let more = out; append_all(mut more, ks, 0); all_kinds(arms, i + 1, more) },
+}
+
+fn append_all(mut out: Vec[String], ks: Vec[String], j: usize) = match j < ks.len() {
+  Bool.false => (),
+  Bool.true => { out.push(ks[j]); append_all(mut out, ks, j + 1) },
+}
+
+// A transparent rule's arms are its rules.
+fn rule_arms(g: Gen, n: check.Node): Vec[(String, Vec[String])] = match n {
+  check.Node.alt(arms) => arms_from(g, arms, 0, Vec.new()),
+  check.Node.ordered(arms) => arms_from(g, arms, 0, Vec.new()),
+  _ => Vec.new(),
+}
+
+fn arms_from(g: Gen, arms: Vec[check.Node], i: usize, out: Vec[(String, Vec[String])]): Vec[(String, Vec[String])] = match i < arms.len() {
+  Bool.false => out,
+  Bool.true => match arms[i] {
+    check.Node.rule(a, _) => { let more = out; more.push((g.f.rules[a].name, kinds(g, a))); arms_from(g, arms, i + 1, more) },
+    _ => arms_from(g, arms, i + 1, out),
+  },
+}
+
+// A praat rule's arms are its simple rules, then its operator nodes.
+fn praat_arms(g: Gen, rule: check.Rule, simple: Vec[(usize, usize)], rows: Vec[check.Row]): Vec[(String, Vec[String])] = op_arms(rule.name, op_kinds(rows), 0, simple_arms(g, simple, 0, Vec.new()))
+
+fn simple_arms(g: Gen, simple: Vec[(usize, usize)], i: usize, out: Vec[(String, Vec[String])]): Vec[(String, Vec[String])] = match i < simple.len() {
+  Bool.false => out,
+  Bool.true => { let (a, _) = simple[i]; let more = out; more.push((g.f.rules[a].name, kinds(g, a))); simple_arms(g, simple, i + 1, more) },
+}
+
+fn op_arms(base: String, suffixes: Vec[String], i: usize, out: Vec[(String, Vec[String])]): Vec[(String, Vec[String])] = match i < suffixes.len() {
+  Bool.false => out,
+  Bool.true => { let more = out; more.push((base + suffixes[i], Vec[String]#{ variant(base + suffixes[i]) })); op_arms(base, suffixes, i + 1, more) },
+}
+
+// Label methods
+
+fn label_methods(g: Gen, n: check.Node): String = {
+  let seen = collections.TreeSet.new();
+  let names = Vec.new();
+  raw_labels(n, mut seen, mut names);
+  methods_from(g, n, names, 0, "")
+}
+
+// Each label of a shape once, as written.
+fn raw_labels(n: check.Node, mut seen: collections.TreeSet[Bytes], mut out: Vec[String]) = match n {
+  check.Node.seq(items) => each_raw(items, 0, mut seen, mut out),
+  check.Node.alt(arms) => each_raw(arms, 0, mut seen, mut out),
+  check.Node.ordered(arms) => each_raw(arms, 0, mut seen, mut out),
+  check.Node.opt(inner) => raw_labels(inner, mut seen, mut out),
+  check.Node.rep(inner) => raw_labels(inner, mut seen, mut out),
+  check.Node.sep(item, _, _) => raw_labels(item, mut seen, mut out),
+  check.Node.label(name, inner) => {
+    match seen.contains(name.into_bytes()) { Bool.true => (), Bool.false => { seen.insert(name.into_bytes()); out.push(name) } };
+    raw_labels(inner, mut seen, mut out)
+  },
+  _ => (),
+}
+
+fn each_raw(items: Vec[check.Node], i: usize, mut seen: collections.TreeSet[Bytes], mut out: Vec[String]) = match i < items.len() {
+  Bool.false => (),
+  Bool.true => { raw_labels(items[i], mut seen, mut out); each_raw(items, i + 1, mut seen, mut out) },
+}
+
+fn methods_from(g: Gen, n: check.Node, names: Vec[String], i: usize, acc: String): String = match i < names.len() {
+  Bool.false => acc,
+  Bool.true => methods_from(g, n, names, i + 1, acc + method(g, n, names[i])),
+}
+
+// A label's method gives one value, an Option or a Vec, by how many children the shape can read at it.
+fn method(g: Gen, n: check.Node, label: String): String = {
+  let (least, most) = tally(n, label, Option.none);
+  let what = named(n, label, Option.none, Named { token: Bool.false, rules: Vec.new() });
+  let found = "children_at(self.node, Field." + lumo_name(label) + ")";
+  let ty = elem_type(g, what);
+  let head = "  fn " + lumo_name(label) + "(self: Self): ";
+  match 1 < most {
+    Bool.true => head + "Vec[" + ty + "] = " + convert_all(g, what, found) + ";\n",
+    Bool.false => match least == 0 {
+      Bool.true => head + "Option[" + ty + "] = { let found = " + found + "; match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(" + convert(g, what, "found[0]") + ") } };\n",
+      Bool.false => head + ty + " = " + convert(g, what, found + "[0]") + ";\n",
+    },
+  }
+}
+
+// What a label reads: whether a token, and which rules, each once.
+struct Named { token: Bool, rules: Vec[usize] }
+
+fn elem_type(g: Gen, what: Named): String = match what.rules.len() == 0 {
+  Bool.true => "langue_rt.Token[TokenKind]",
+  Bool.false => match what.token {
+    Bool.true => "langue_rt.Child[NodeKind, TokenKind, Field]",
+    Bool.false => match what.rules.len() == 1 { Bool.true => g.f.rules[what.rules[0]].name, Bool.false => "Tree" },
+  },
+}
+
+fn convert(g: Gen, what: Named, child: String): String = match what.rules.len() == 0 {
+  Bool.true => "langue_rt.token_of(" + child + ")",
+  Bool.false => match what.token {
+    Bool.true => child,
+    Bool.false => match what.rules.len() == 1 {
+      Bool.true => g.f.rules[what.rules[0]].name + ".of(langue_rt.node_of(" + child + "))",
+      Bool.false => "langue_rt.node_of(" + child + ")",
+    },
+  },
+}
+
+fn convert_all(g: Gen, what: Named, kids: String): String = match what.rules.len() == 0 {
+  Bool.true => "langue_rt.tokens(" + kids + ")",
+  Bool.false => match what.token {
+    Bool.true => kids,
+    Bool.false => match what.rules.len() == 1 {
+      Bool.true => g.f.rules[what.rules[0]].name + ".each(langue_rt.nodes(" + kids + "), 0, Vec.new())",
+      Bool.false => "langue_rt.nodes(" + kids + ")",
+    },
+  },
+}
+
+// Whether the label in effect, the innermost one around a token or rule, is label.
+fn under(cur: Option[String], label: String): Bool = match cur {
+  Option.some(name) => name.into_bytes() == label.into_bytes(),
+  Option.none => Bool.false,
+}
+
+fn named(n: check.Node, label: String, cur: Option[String], acc: Named): Named = match n {
+  check.Node.seq(items) => named_all(items, 0, label, cur, acc),
+  check.Node.alt(arms) => named_all(arms, 0, label, cur, acc),
+  check.Node.ordered(arms) => named_all(arms, 0, label, cur, acc),
+  check.Node.opt(inner) => named(inner, label, cur, acc),
+  check.Node.rep(inner) => named(inner, label, cur, acc),
+  check.Node.sep(item, _, _) => named(item, label, cur, acc),
+  check.Node.label(name, inner) => named(inner, label, Option.some(name), acc),
+  check.Node.token(_, _) => match under(cur, label) { Bool.true => Named { token: Bool.true, rules: acc.rules }, Bool.false => acc },
+  check.Node.rule(r, _) => named_rule(acc, r, under(cur, label)),
+  check.Node.without(r, _, _) => named_rule(acc, r, under(cur, label)),
+}
+
+fn named_all(items: Vec[check.Node], i: usize, label: String, cur: Option[String], acc: Named): Named = match i < items.len() {
+  Bool.false => acc,
+  Bool.true => named_all(items, i + 1, label, cur, named(items[i], label, cur, acc)),
+}
+
+fn named_rule(acc: Named, r: usize, here: Bool): Named = match core.and(here, core.not(holds(acc.rules, r, 0))) {
+  Bool.true => { let rules = acc.rules; rules.push(r); Named { token: acc.token, rules: rules } },
+  Bool.false => acc,
+}
+
+fn holds(rules: Vec[usize], r: usize, i: usize): Bool = match i < rules.len() {
+  Bool.false => Bool.false,
+  Bool.true => match rules[i] == r { Bool.true => Bool.true, Bool.false => holds(rules, r, i + 1) },
+}
+
+// How many children a shape reads at label, at least and at most, with 2 for two or more.
+fn tally(n: check.Node, label: String, cur: Option[String]): (usize, usize) = match n {
+  check.Node.seq(items) => tally_seq(items, 0, label, cur, 0, 0),
+  check.Node.alt(arms) => tally_alt(arms, 1, label, cur, tally(arms[0], label, cur)),
+  check.Node.ordered(arms) => tally_alt(arms, 1, label, cur, tally(arms[0], label, cur)),
+  check.Node.opt(inner) => { let (_, most) = tally(inner, label, cur); (0, most) },
+  check.Node.rep(inner) => { let (_, most) = tally(inner, label, cur); (0, many_if(most)) },
+  check.Node.sep(item, _, _) => { let (least, most) = tally(item, label, cur); (least, many_if(most)) },
+  check.Node.label(name, inner) => tally(inner, label, Option.some(name)),
+  _ => match under(cur, label) { Bool.true => (1, 1), Bool.false => (0, 0) },
+}
+
+fn many_if(most: usize): usize = match most == 0 { Bool.true => 0, Bool.false => 2 }
+
+fn capped(count: usize): usize = match count < 2 { Bool.true => count, Bool.false => 2 }
+
+fn tally_seq(items: Vec[check.Node], i: usize, label: String, cur: Option[String], least: usize, most: usize): (usize, usize) = match i < items.len() {
+  Bool.false => (least, most),
+  Bool.true => { let (low, high) = tally(items[i], label, cur); tally_seq(items, i + 1, label, cur, capped(least + low), capped(most + high)) },
+}
+
+fn tally_alt(arms: Vec[check.Node], i: usize, label: String, cur: Option[String], acc: (usize, usize)): (usize, usize) = match i < arms.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let (least, most) = acc;
+    let (low, high) = tally(arms[i], label, cur);
+    tally_alt(arms, i + 1, label, cur, (match low < least { Bool.true => low, Bool.false => least }, match most < high { Bool.true => high, Bool.false => most }))
+  },
+}
+
+// Operator nodes
+
+fn op_views(base: String, rows: Vec[check.Row], suffixes: Vec[String], i: usize, acc: String): String = match i < suffixes.len() {
+  Bool.false => acc,
+  Bool.true => op_views(base, rows, suffixes, i + 1, acc + wrapper(base + suffixes[i], op_methods(base, rows, suffixes[i]))),
+}
+
+fn op_methods(base: String, rows: Vec[check.Row], suffix: String): String = {
+  let k = suffix.into_bytes();
+  match k == "Prefix".into_bytes() {
+    Bool.true => token_method("op") + operand_method("operand", base),
+    Bool.false => match k == "Infix".into_bytes() {
+      Bool.true => operand_method("lhs", base) + token_method("op") + operand_method("rhs", base),
+      Bool.false => match k == "Postfix".into_bytes() {
+        Bool.true => operand_method("operand", base) + match one_token_tails(rows, 0) { Bool.true => token_method("op"), Bool.false => tokens_method("op") },
+        Bool.false => operands_method("operands", base) + tokens_method("ops"),
+      },
+    },
+  }
+}
+
+fn token_method(name: String): String = "  fn " + name + "(self: Self): langue_rt.Token[TokenKind] = langue_rt.token_of(children_at(self.node, Field." + name + ")[0]);\n"
+
+fn tokens_method(name: String): String = "  fn " + name + "(self: Self): Vec[langue_rt.Token[TokenKind]] = langue_rt.tokens(children_at(self.node, Field." + name + "));\n"
+
+fn operand_method(name: String, base: String): String = "  fn " + name + "(self: Self): " + base + " = " + base + ".of(langue_rt.node_of(children_at(self.node, Field." + name + ")[0]));\n"
+
+fn operands_method(name: String, base: String): String = "  fn " + name + "(self: Self): Vec[" + base + "] = " + base + ".each(langue_rt.nodes(children_at(self.node, Field." + name + ")), 0, Vec.new());\n"
+
+// Whether every postfix row reads one token, so that a postfix node's op is one token.
+fn one_token_tails(rows: Vec[check.Row], i: usize): Bool = match i < rows.len() {
+  Bool.false => Bool.true,
+  Bool.true => match rows[i].op {
+    check.Op.postfix(_, parts) => match token_parts(parts, 0, 0) == 1 { Bool.true => one_token_tails(rows, i + 1), Bool.false => Bool.false },
+    _ => one_token_tails(rows, i + 1),
+  },
+}
+
+fn token_parts(parts: Vec[check.Part], i: usize, found: usize): usize = match i < parts.len() {
+  Bool.false => found,
+  Bool.true => token_parts(parts, i + 1, match parts[i] { check.Part.toks(_) => found + 1, check.Part.rule(_) => found }),
+}
