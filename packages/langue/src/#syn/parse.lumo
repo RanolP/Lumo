@@ -1,0 +1,311 @@
+// The .syn.langue parser: recursive descent over the tokens of lex. Each step takes the index of the token it starts at and
+// gives what it read with the index after it.
+
+struct Parser { src: Bytes, toks: Vec[Tok] }
+
+fn parse{Raise[SynError]}(src: Bytes): Grammar = {
+  let g = Grammar { tokens: Vec.new(), rules: Vec.new() };
+  items(Parser { src: src, toks: lex(src) }, 0, mut g)
+}
+
+fn items{Raise[SynError]}(p: Parser, i: usize, mut g: Grammar): Grammar = match tok(p, i).kind {
+  Kind.end => g,
+  _ => match core.or(word(p, i, "token"), word(p, i, "trivia")) {
+    Bool.true => { let (decl, next) = token_decl(p, i); g.tokens.push(decl); items(p, next, mut g) },
+    Bool.false => match word(p, i, "extern") {
+      Bool.true => Raise.raise(SynError { at: tok(p, i).start, message: "extern items are not supported yet" }),
+      Bool.false => { let (rule, next) = rule_decl(p, i); g.rules.push(rule); items(p, next, mut g) },
+    },
+  },
+}
+
+// Token reading
+
+// Token i, or the end token after the last.
+fn tok(p: Parser, i: usize): Tok = match i < p.toks.len() {
+  Bool.true => p.toks[i],
+  Bool.false => p.toks[p.toks.len() - 1],
+}
+
+fn text(p: Parser, i: usize): Bytes = { let t = tok(p, i); p.src.slice(t.start, t.end) }
+
+fn string_of(bytes: Bytes): String = { with Raise[Utf8Error] = core.trap_on_raise(); String.from_utf8(bytes) }
+
+fn word(p: Parser, i: usize, w: String): Bool = match tok(p, i).kind {
+  Kind.name => text(p, i) == w.into_bytes(),
+  _ => Bool.false,
+}
+
+// Whether token i is the punctuation byte b.
+fn punct(p: Parser, i: usize, b: u8): Bool = match tok(p, i).kind {
+  Kind.punct => byte(p.src, tok(p, i).start) == b,
+  _ => Bool.false,
+}
+
+fn found(p: Parser, i: usize): String = match tok(p, i).kind {
+  Kind.end => "the end of the grammar",
+  _ => "`" + string_of(text(p, i)) + "`",
+}
+
+fn fail{Raise[SynError]}(p: Parser, i: usize, expected: String): ! = Raise.raise(SynError { at: tok(p, i).start, message: "expected " + expected + ", found " + found(p, i) })
+
+// The index after punctuation b at i.
+fn expect{Raise[SynError]}(p: Parser, i: usize, b: u8, what: String): usize = match punct(p, i, b) {
+  Bool.true => i + 1,
+  Bool.false => fail(p, i, what),
+}
+
+fn is_rule_name(name: Bytes): Bool = core.and(in_range(byte(name, 0), 65, 90), core.not(contains_dot(name, 0)))
+
+fn contains_dot(name: Bytes, i: usize): Bool = match name.get(i) {
+  Option.none => Bool.false,
+  Option.some(b) => core.or(b == 46, contains_dot(name, i + 1)),
+}
+
+// Names that start an item, which no token may take.
+fn reserved(name: Bytes): Bool = core.or(core.or(name == "token".into_bytes(), name == "trivia".into_bytes()), name == "extern".into_bytes())
+
+// Token declarations
+
+fn token_decl{Raise[SynError]}(p: Parser, i: usize): (TokenDecl, usize) = {
+  let name = text(p, i + 1);
+  let named = match tok(p, i + 1).kind {
+    Kind.name => core.not(core.or(is_rule_name(name), reserved(name))),
+    _ => Bool.false,
+  };
+  match named {
+    Bool.false => fail(p, i + 1, "a token name, which starts with a lowercase letter or `_`"),
+    Bool.true => {
+      let at = expect(p, i + 2, 61, "`=`");
+      let t = tok(p, at);
+      let pattern = match t.kind {
+        Kind.literal => Pattern.literal(literal(p, at)),
+        Kind.regex => Pattern.regex(p.src.slice(t.start + 1, t.end - 1)),
+        _ => fail(p, at, "a literal or a regex"),
+      };
+      (TokenDecl { name: string_of(name), pattern: pattern, trivia: word(p, i, "trivia"), at: tok(p, i + 1).start }, at + 1)
+    },
+  }
+}
+
+// The bytes a literal token at i stands for. It may not be empty.
+fn literal{Raise[SynError]}(p: Parser, i: usize): Bytes = {
+  let t = tok(p, i);
+  let out = Bytes.empty();
+  let bytes = unescape(p.src, t.start + 1, t.end - 1, mut out);
+  match bytes.len() == 0 {
+    Bool.true => Raise.raise(SynError { at: t.start, message: "a literal cannot be empty" }),
+    Bool.false => bytes,
+  }
+}
+
+fn unescape{Raise[SynError]}(src: Bytes, i: usize, end: usize, mut out: Bytes): Bytes = match i < end {
+  Bool.false => out,
+  Bool.true => {
+    let b = byte(src, i);
+    match b == 92 {
+      Bool.true => { out.push(escaped(src, i)); unescape(src, i + 2, end, mut out) },
+      Bool.false => { out.push(b); unescape(src, i + 1, end, mut out) },
+    }
+  },
+}
+
+// The byte an escape at i stands for: `\'`, `\\`, `\n` or `\t`.
+fn escaped{Raise[SynError]}(src: Bytes, i: usize): u8 = {
+  let b = byte(src, i + 1);
+  match core.or(b == 39, b == 92) {
+    Bool.true => b,
+    Bool.false => match b == 110 {
+      Bool.true => 10,
+      Bool.false => match b == 116 {
+        Bool.true => 9,
+        Bool.false => Raise.raise(SynError { at: i, message: "a literal escapes only `\\'`, `\\\\`, `\\n` and `\\t`" }),
+      },
+    },
+  }
+}
+
+// Rules
+
+fn rule_decl{Raise[SynError]}(p: Parser, i: usize): (Rule, usize) = match core.and(word_kind(p, i), is_rule_name(text(p, i))) {
+  Bool.false => fail(p, i, "an item: `token`, `trivia`, or a rule whose name starts with an uppercase letter"),
+  Bool.true => {
+    let at = expect(p, i + 1, 61, "`=`");
+    let (body, next) = match word(p, at, "praat") {
+      Bool.true => praat(p, at + 1),
+      Bool.false => { let (shape, next) = alternatives(p, at); (Body.shape(shape), next) },
+    };
+    (Rule { name: string_of(text(p, i)), body: body, at: tok(p, i).start }, next)
+  },
+}
+
+fn word_kind(p: Parser, i: usize): Bool = match tok(p, i).kind { Kind.name => Bool.true, _ => Bool.false }
+
+// `A | B | C`, with an optional `|` before the first. One alternative is that alternative itself.
+fn alternatives{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = {
+  let start = match punct(p, i, 124) { Bool.true => i + 1, Bool.false => i };
+  let (first, next) = sequence(p, start);
+  let arms = Vec.new();
+  arms.push(first);
+  more_alternatives(p, next, mut arms)
+}
+
+fn more_alternatives{Raise[SynError]}(p: Parser, i: usize, mut arms: Vec[Shape]): (Shape, usize) = match punct(p, i, 124) {
+  Bool.true => { let (arm, next) = sequence(p, i + 1); arms.push(arm); more_alternatives(p, next, mut arms) },
+  Bool.false => match arms.len() == 1 {
+    Bool.true => (arms[0], i),
+    Bool.false => (Shape.alt(arms), i),
+  },
+}
+
+// One or more labeled shapes in a row. A sequence ends before a token that cannot start a shape, and before a rule name
+// followed by `=`, which starts the next rule.
+fn sequence{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match starts_shape(p, i) {
+  Bool.false => fail(p, i, "a shape: a literal, a name, `(` or `sep(`"),
+  Bool.true => { let items = Vec.new(); more_sequence(p, i, mut items) },
+}
+
+fn more_sequence{Raise[SynError]}(p: Parser, i: usize, mut items: Vec[Shape]): (Shape, usize) = match starts_shape(p, i) {
+  Bool.true => { let (item, next) = labeled(p, i); items.push(item); more_sequence(p, next, mut items) },
+  Bool.false => match items.len() == 1 {
+    Bool.true => (items[0], i),
+    Bool.false => (Shape.seq(items), i),
+  },
+}
+
+fn starts_shape(p: Parser, i: usize): Bool = match tok(p, i).kind {
+  Kind.literal => Bool.true,
+  Kind.name => core.not(core.or(punct(p, i + 1, 61), reserved(text(p, i)))),
+  Kind.punct => punct(p, i, 40),
+  _ => Bool.false,
+}
+
+// `name:A`, whose shape is again labeled, or a postfixed shape.
+fn labeled{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match core.and(word_kind(p, i), punct(p, i + 1, 58)) {
+  Bool.true => match is_rule_name(text(p, i)) {
+    Bool.true => fail(p, i, "a label, which starts with a lowercase letter or `_`"),
+    Bool.false => match starts_shape(p, i + 2) {
+      Bool.false => fail(p, i + 2, "the shape after a label"),
+      Bool.true => { let (shape, next) = labeled(p, i + 2); (Shape.label(string_of(text(p, i)), shape), next) },
+    },
+  },
+  Bool.false => { let (atom, next) = atom(p, i); postfix(p, next, atom) },
+}
+
+fn postfix(p: Parser, i: usize, shape: Shape): (Shape, usize) = match punct(p, i, 63) {
+  Bool.true => postfix(p, i + 1, Shape.opt(shape)),
+  Bool.false => match punct(p, i, 42) {
+    Bool.true => postfix(p, i + 1, Shape.rep(shape)),
+    Bool.false => (shape, i),
+  },
+}
+
+fn atom{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match tok(p, i).kind {
+  Kind.literal => (Shape.lit(literal(p, i), tok(p, i).start), i + 1),
+  Kind.name => match core.and(word(p, i, "sep"), punct(p, i + 1, 40)) {
+    Bool.true => {
+      let (item, next) = alternatives(p, i + 2);
+      let at = expect(p, next, 44, "`,` and the separator");
+      match tok(p, at).kind {
+        Kind.literal => (Shape.sep(item, literal(p, at)), expect(p, at + 1, 41, "`)`")),
+        _ => fail(p, at, "a literal separator"),
+      }
+    },
+    Bool.false => {
+      let name = text(p, i);
+      match is_rule_name(name) {
+        Bool.true => (Shape.rule(string_of(name), tok(p, i).start), i + 1),
+        Bool.false => (Shape.token(string_of(name), tok(p, i).start), i + 1),
+      }
+    },
+  },
+  _ => { let (inner, next) = alternatives(p, i + 1); (inner, expect(p, next, 41, "`)`")) },
+}
+
+// praat
+
+// `praat { simple = A | B operators { row, … } }`, after `praat`.
+fn praat{Raise[SynError]}(p: Parser, i: usize): (Body, usize) = {
+  let open = expect(p, i, 123, "`{`");
+  match word(p, open, "simple") {
+    Bool.false => fail(p, open, "`simple`"),
+    Bool.true => {
+      let first = expect(p, open + 1, 61, "`=`");
+      let start = match punct(p, first, 124) { Bool.true => first + 1, Bool.false => first };
+      let names = Vec.new();
+      let (simple, next) = simple_rules(p, start, mut names);
+      match word(p, next, "operators") {
+        Bool.false => fail(p, next, "`|` or `operators`"),
+        Bool.true => {
+          let found = Vec.new();
+          let (rows, close) = rows(p, expect(p, next + 1, 123, "`{`"), mut found);
+          (Body.praat(simple, rows), expect(p, close, 125, "`}`"))
+        },
+      }
+    },
+  }
+}
+
+fn simple_rules{Raise[SynError]}(p: Parser, i: usize, mut names: Vec[(String, usize)]): (Vec[(String, usize)], usize) = match core.and(word_kind(p, i), is_rule_name(text(p, i))) {
+  Bool.false => fail(p, i, "a rule name"),
+  Bool.true => {
+    names.push((string_of(text(p, i)), tok(p, i).start));
+    match punct(p, i + 1, 124) {
+      Bool.true => simple_rules(p, i + 2, mut names),
+      Bool.false => (names, i + 1),
+    }
+  },
+}
+
+// Rows separated by `,`, with an optional `,` after the last, up to the `}` that closes them.
+fn rows{Raise[SynError]}(p: Parser, i: usize, mut found: Vec[Row]): (Vec[Row], usize) = match punct(p, i, 125) {
+  Bool.true => (found, i + 1),
+  Bool.false => {
+    let row = Vec.new();
+    let (row, next) = elems(p, i, mut row);
+    found.push(Row { elems: row, at: tok(p, i).start });
+    match punct(p, next, 44) {
+      Bool.true => rows(p, next + 1, mut found),
+      Bool.false => match punct(p, next, 125) {
+        Bool.true => (found, next + 1),
+        Bool.false => fail(p, next, "`,` or `}`"),
+      },
+    }
+  },
+}
+
+fn elems{Raise[SynError]}(p: Parser, i: usize, mut found: Vec[Elem]): (Vec[Elem], usize) = match core.or(punct(p, i, 44), punct(p, i, 125)) {
+  Bool.true => match found.len() == 0 {
+    Bool.true => fail(p, i, "an operator row"),
+    Bool.false => (found, i),
+  },
+  Bool.false => { let (elem, next) = elem(p, i); found.push(elem); elems(p, next, mut found) },
+}
+
+fn elem{Raise[SynError]}(p: Parser, i: usize): (Elem, usize) = match punct(p, i, 64) {
+  Bool.true => match tok(p, i + 1).kind {
+    Kind.number => (Elem.operand(number(text(p, i + 1), 0, 0)), i + 2),
+    _ => fail(p, i + 1, "a binding power after `@`"),
+  },
+  Bool.false => match tok(p, i).kind {
+    Kind.literal => { let found = Vec.new(); let (toks, next) = alternative_literals(p, i, mut found); (Elem.toks(toks), next) },
+    Kind.name => match is_rule_name(text(p, i)) {
+      Bool.true => (Elem.rule(string_of(text(p, i)), tok(p, i).start), i + 1),
+      Bool.false => fail(p, i, "`@`, a literal or a rule name"),
+    },
+    _ => fail(p, i, "`@`, a literal or a rule name"),
+  },
+}
+
+fn alternative_literals{Raise[SynError]}(p: Parser, i: usize, mut toks: Vec[Bytes]): (Vec[Bytes], usize) = {
+  toks.push(literal(p, i));
+  match core.and(punct(p, i + 1, 124), match tok(p, i + 2).kind { Kind.literal => Bool.true, _ => Bool.false }) {
+    Bool.true => alternative_literals(p, i + 2, mut toks),
+    Bool.false => (toks, i + 1),
+  }
+}
+
+fn number(digits: Bytes, i: usize, value: usize): usize = match digits.get(i) {
+  Option.none => value,
+  Option.some(b) => number(digits, i + 1, value * 10 + usize.from(b - 48)),
+}

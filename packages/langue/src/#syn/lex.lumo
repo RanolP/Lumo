@@ -1,0 +1,109 @@
+// The tokens of the .syn.langue format itself. Spaces and `//` comments separate tokens and leave none.
+
+enum Kind { .name, .literal, .regex, .number, .punct, .end }
+
+// A token covers the bytes from start to end. A literal or regex covers its delimiters.
+struct Tok { kind: Kind, start: usize, end: usize }
+
+fn lex{Raise[SynError]}(src: Bytes): Vec[Tok] = { let toks = Vec.new(); lex_from(src, 0, mut toks) }
+
+fn lex_from{Raise[SynError]}(src: Bytes, at: usize, mut toks: Vec[Tok]): Vec[Tok] = match src.get(at) {
+  Option.none => { toks.push(Tok { kind: Kind.end, start: at, end: at }); toks },
+  Option.some(b) => match is_space(b) {
+    Bool.true => lex_from(src, at + 1, mut toks),
+    Bool.false => match core.and(b == 47, byte(src, at + 1) == 47) {
+      Bool.true => lex_from(src, line_end(src, at), mut toks),
+      Bool.false => {
+        let tok = token_at(src, at, b);
+        toks.push(tok);
+        lex_from(src, tok.end, mut toks)
+      },
+    },
+  },
+}
+
+// The byte at i, or 0 past the end, which no check below accepts.
+fn byte(src: Bytes, i: usize): u8 = match src.get(i) { Option.some(b) => b, Option.none => 0 }
+
+fn is_space(b: u8): Bool = core.or(core.or(b == 32, b == 9), core.or(b == 10, b == 13))
+
+fn in_range(b: u8, low: u8, high: u8): Bool = core.and(core.not(b < low), core.not(high < b))
+
+fn is_name_start(b: u8): Bool = core.or(core.or(in_range(b, 97, 122), in_range(b, 65, 90)), b == 95)
+
+fn is_name_byte(b: u8): Bool = core.or(is_name_start(b), in_range(b, 48, 57))
+
+fn is_punct(b: u8): Bool = one_of(b, "=|?*(){},:@".into_bytes(), 0)
+
+fn one_of(b: u8, set: Bytes, i: usize): Bool = match set.get(i) {
+  Option.none => Bool.false,
+  Option.some(c) => core.or(b == c, one_of(b, set, i + 1)),
+}
+
+fn line_end(src: Bytes, at: usize): usize = match src.get(at) {
+  Option.none => at,
+  Option.some(b) => match b == 10 { Bool.true => at, Bool.false => line_end(src, at + 1) },
+}
+
+fn token_at{Raise[SynError]}(src: Bytes, at: usize, b: u8): Tok = match is_name_start(b) {
+  Bool.true => Tok { kind: Kind.name, start: at, end: name_end(src, at + 1) },
+  Bool.false => match in_range(b, 48, 57) {
+    Bool.true => Tok { kind: Kind.number, start: at, end: digits_end(src, at + 1) },
+    Bool.false => match b == 39 {
+      Bool.true => Tok { kind: Kind.literal, start: at, end: quoted_end(src, at, at + 1, 39, "literal") },
+      Bool.false => match b == 47 {
+        Bool.true => Tok { kind: Kind.regex, start: at, end: quoted_end(src, at, at + 1, 47, "regex") },
+        Bool.false => match is_punct(b) {
+          Bool.true => Tok { kind: Kind.punct, start: at, end: at + 1 },
+          Bool.false => Raise.raise(SynError { at: at, message: "unexpected character" }),
+        },
+      },
+    },
+  },
+}
+
+// A dotted name continues after a `.` only when a name starts right after it: `lit.number`.
+fn name_end(src: Bytes, at: usize): usize = match src.get(at) {
+  Option.none => at,
+  Option.some(b) => match is_name_byte(b) {
+    Bool.true => name_end(src, at + 1),
+    Bool.false => match core.and(b == 46, is_name_start(byte(src, at + 1))) {
+      Bool.true => name_end(src, at + 2),
+      Bool.false => at,
+    },
+  },
+}
+
+fn digits_end(src: Bytes, at: usize): usize = match src.get(at) {
+  Option.some(b) => match in_range(b, 48, 57) { Bool.true => digits_end(src, at + 1), Bool.false => at },
+  Option.none => at,
+}
+
+// The end of a literal or regex that opened at start, after its closing quote. A backslash keeps the byte after it.
+fn quoted_end{Raise[SynError]}(src: Bytes, start: usize, at: usize, quote: u8, what: String): usize = match src.get(at) {
+  Option.none => Raise.raise(SynError { at: start, message: "unterminated " + what }),
+  Option.some(b) => match core.or(b == 10, b == quote) {
+    Bool.true => match b == quote {
+      Bool.true => at + 1,
+      Bool.false => Raise.raise(SynError { at: start, message: "unterminated " + what }),
+    },
+    Bool.false => match b == 92 {
+      Bool.true => match byte(src, at + 1) == 10 {
+        Bool.true => Raise.raise(SynError { at: start, message: "unterminated " + what }),
+        Bool.false => quoted_end(src, start, at + 2, quote, what),
+      },
+      Bool.false => quoted_end(src, start, at + 1, quote, what),
+    },
+  },
+}
+
+// Line and column, both from 1, of a byte offset; the column counts bytes.
+fn position(src: Bytes, at: usize): String = position_from(src, at, 0, 1, 1)
+
+fn position_from(src: Bytes, at: usize, i: usize, line: usize, column: usize): String = match i < at {
+  Bool.false => line.to_string() + ":" + column.to_string(),
+  Bool.true => match byte(src, i) == 10 {
+    Bool.true => position_from(src, at, i + 1, line + 1, 1),
+    Bool.false => position_from(src, at, i + 1, line, column + 1),
+  },
+}

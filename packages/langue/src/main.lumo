@@ -1,0 +1,30 @@
+// Langue reads a .syn.langue grammar on standard input (langue.typ, 배치). For now it writes the grammar's canonical text
+// To standard output, or where and why it rejected the grammar to standard error, and ends with 1.
+import core
+import core.io
+import std.fs
+import langue.syn
+
+fn main{fs.Fs}(): i32 = {
+  let file = fs.standard(fs.Stream.input);
+  let input = Bytes.empty();
+  match read_all(mut file, mut input) {
+    Option.none => { write(fs.Stream.error, "langue: cannot read standard input\n"); 1 },
+    Option.some(input) => match { with Raise[syn.SynError] = Result.capture(); syn.show(syn.parse(input)) } {
+      Result.ok(text) => { write(fs.Stream.output, text); 0 },
+      Result.err(e) => { write(fs.Stream.error, syn.position(input, e.at) + ": " + e.message + "\n"); 1 },
+    },
+  }
+}
+
+fn read_all{fs.Fs}(mut file: fs.File, mut into: Bytes): Option[Bytes] = match { with AllocError = core.trap_on_oom(); file.fill(mut into, 4096) } {
+  io.Filled.more => read_all(mut file, mut into),
+  io.Filled.eof => Option.some(into),
+  io.Filled.failed(_) => Option.none,
+}
+
+fn write{fs.Fs}(stream: fs.Stream, text: String) = {
+  let file = fs.standard(stream);
+  let bytes = text.into_bytes();
+  let _ = file.drain(mut bytes, Bytes.empty(), 0);
+}

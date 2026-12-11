@@ -1,0 +1,105 @@
+// The canonical text of a grammar: tokens, then rules, one declaration a line, single spaces, and parentheses only where
+// The shape needs them. Parsing it again gives the same grammar.
+
+fn show(g: Grammar): String = show_rules(g.rules, 0, show_tokens(g.tokens, 0, ""))
+
+fn show_tokens(tokens: Vec[TokenDecl], i: usize, acc: String): String = match i < tokens.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let t = tokens[i];
+    let keyword = match t.trivia { Bool.true => "trivia ", Bool.false => "token " };
+    show_tokens(tokens, i + 1, acc + keyword + t.name + " = " + show_pattern(t.pattern) + "\n")
+  },
+}
+
+fn show_pattern(pattern: Pattern): String = match pattern {
+  Pattern.literal(bytes) => quote(bytes),
+  Pattern.regex(bytes) => "/" + string_of(bytes) + "/",
+}
+
+fn quote(bytes: Bytes): String = { let out = Bytes.empty(); "'" + string_of(escape(bytes, 0, mut out)) + "'" }
+
+fn escape(bytes: Bytes, i: usize, mut out: Bytes): Bytes = match bytes.get(i) {
+  Option.none => out,
+  Option.some(b) => {
+    match core.or(b == 39, b == 92) {
+      Bool.true => { out.push(92); out.push(b) },
+      Bool.false => match b == 10 {
+        Bool.true => { out.push(92); out.push(110) },
+        Bool.false => match b == 9 {
+          Bool.true => { out.push(92); out.push(116) },
+          Bool.false => out.push(b),
+        },
+      },
+    };
+    escape(bytes, i + 1, mut out)
+  },
+}
+
+fn show_rules(rules: Vec[Rule], i: usize, acc: String): String = match i < rules.len() {
+  Bool.false => acc,
+  Bool.true => { let r = rules[i]; show_rules(rules, i + 1, acc + r.name + " = " + show_body(r.body) + "\n") },
+}
+
+fn show_body(body: Body): String = match body {
+  Body.shape(s) => shape(s, 0),
+  Body.praat(simple, rows) => "praat {\n  simple = " + simple_names(simple, 0, "") + "\n  operators {\n" + show_rows(rows, 0, "") + "  }\n}",
+}
+
+// A shape where level allows: 0 anything, 1 a sequence or tighter, 2 a label or tighter, 3 a postfixed or atomic shape.
+fn shape(s: Shape, level: usize): String = match s {
+  Shape.alt(arms) => wrap(level > 0, joined(arms, 0, 1, " | ", "")),
+  Shape.seq(items) => wrap(level > 1, joined(items, 0, 2, " ", "")),
+  Shape.label(name, inner) => wrap(level > 2, name + ":" + shape(inner, 2)),
+  Shape.opt(inner) => shape(inner, 3) + "?",
+  Shape.rep(inner) => shape(inner, 3) + "*",
+  Shape.lit(bytes, _) => quote(bytes),
+  Shape.token(name, _) => name,
+  Shape.rule(name, _) => name,
+  Shape.sep(item, bytes) => "sep(" + shape(item, 0) + ", " + quote(bytes) + ")",
+}
+
+fn wrap(parenthesized: Bool, text: String): String = match parenthesized { Bool.true => "(" + text + ")", Bool.false => text }
+
+fn joined(shapes: Vec[Shape], i: usize, level: usize, between: String, acc: String): String = match i < shapes.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let lead = match i == 0 { Bool.true => "", Bool.false => between };
+    joined(shapes, i + 1, level, between, acc + lead + shape(shapes[i], level))
+  },
+}
+
+fn simple_names(names: Vec[(String, usize)], i: usize, acc: String): String = match i < names.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let (name, _) = names[i];
+    let lead = match i == 0 { Bool.true => "", Bool.false => " | " };
+    simple_names(names, i + 1, acc + lead + name)
+  },
+}
+
+fn show_rows(rows: Vec[Row], i: usize, acc: String): String = match i < rows.len() {
+  Bool.false => acc,
+  Bool.true => show_rows(rows, i + 1, acc + "    " + show_elems(rows[i].elems, 0, "") + ",\n"),
+}
+
+fn show_elems(elems: Vec[Elem], i: usize, acc: String): String = match i < elems.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let lead = match i == 0 { Bool.true => "", Bool.false => " " };
+    let text = match elems[i] {
+      Elem.operand(power) => "@" + power.to_string(),
+      Elem.toks(toks) => literals(toks, 0, ""),
+      Elem.rule(name, _) => name,
+    };
+    show_elems(elems, i + 1, acc + lead + text)
+  },
+}
+
+fn literals(toks: Vec[Bytes], i: usize, acc: String): String = match i < toks.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let lead = match i == 0 { Bool.true => "", Bool.false => " | " };
+    literals(toks, i + 1, acc + lead + quote(toks[i]))
+  },
+}

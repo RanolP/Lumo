@@ -1,0 +1,37 @@
+// A .syn.langue grammar as written, before any check (langue.typ, 문법 파일). Positions are byte offsets in the source.
+import core
+
+// What a token declaration matches: a literal's bytes after unescaping, or a regex's text as written between the slashes.
+enum Pattern { .literal(Bytes), .regex(Bytes) }
+
+// `token name = pattern` or `trivia name = pattern`.
+struct TokenDecl { name: String, pattern: Pattern, trivia: Bool, at: usize }
+
+// A rule body. A group `(A)` leaves no node of its own; a token or rule name keeps where it was written.
+enum Shape {
+  .seq(Vec[Shape]),
+  .alt(Vec[Shape]),
+  .opt(Shape),
+  .rep(Shape),
+  .label(String, Shape),
+  .lit(Bytes, usize),
+  .token(String, usize),
+  .rule(String, usize),
+  .sep(Shape, Bytes),
+}
+
+// One element of an operator row: an operand at a binding power, the alternative literals at a position, or a rule.
+enum Elem { .operand(usize), .toks(Vec[Bytes]), .rule(String, usize) }
+
+struct Row { elems: Vec[Elem], at: usize }
+
+// A plain body, or praat's simple rules and operator rows.
+enum Body { .shape(Shape), .praat(Vec[(String, usize)], Vec[Row]) }
+
+struct Rule { name: String, body: Body, at: usize }
+
+// Declarations in source order.
+struct Grammar { tokens: Vec[TokenDecl], rules: Vec[Rule] }
+
+// Why a grammar was rejected, and where.
+struct SynError { at: usize, message: String }

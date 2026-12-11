@@ -1,0 +1,49 @@
+import std.test
+
+// The canonical text of src, or where and why it was rejected.
+fn shown(src: String): String = match { with Raise[SynError] = Result.capture(); show(parse(src.into_bytes())) } {
+  Result.ok(text) => text,
+  Result.err(e) => position(src.into_bytes(), e.at) + ": " + e.message,
+}
+
+#[test]
+fn tokens_keep_their_patterns{test.Test}() = test.assert_eq(
+  shown("// keywords\ntoken keyword.fn = 'fn'\n  trivia space=/[ \\t\\n]+/ // spaces\ntoken quote = '\\''\ntoken slash = /\\//\n"),
+  "token keyword.fn = 'fn'\ntrivia space = /[ \\t\\n]+/\ntoken quote = '\\''\ntoken slash = /\\//\n",
+)
+
+#[test]
+fn shapes_print_with_only_the_parentheses_they_need{test.Test}() = test.assert_eq(
+  shown("FnDecl = 'fn' name:ident '(' params:sep(Param, ',')? ')' ret:(':' Type)?\nElse =\n  | IfElse\n  | Block\nX = (a b)* (c | d) e:f:G ((h))\nY = (x:A)? sep(B | C, ';')"),
+  "FnDecl = 'fn' name:ident '(' params:sep(Param, ',')? ')' ret:(':' Type)?\nElse = IfElse | Block\nX = (a b)* (c | d) e:f:G h\nY = (x:A)? sep(B | C, ';')\n",
+)
+
+#[test]
+fn a_rule_name_before_equals_starts_the_next_rule{test.Test}() = test.assert_eq(shown("A = B c\nC = 'd'"), "A = B c\nC = 'd'\n")
+
+#[test]
+fn praat_rows_keep_their_operands_and_tokens{test.Test}() = test.assert_eq(
+  shown("Expr = praat { simple = | Ident | Paren operators { '-'|'!' @100, @110 '(' Args ')', @40 '?' @0 ':' @39 } }"),
+  "Expr = praat {\n  simple = Ident | Paren\n  operators {\n    '-' | '!' @100,\n    @110 '(' Args ')',\n    @40 '?' @0 ':' @39,\n  }\n}\n",
+)
+
+#[test]
+fn canonical_text_parses_to_itself{test.Test}() = {
+  let once = shown("token a = 'x\\n'\nA = (b:C | 'x')* D?\nE = praat { simple = A operators { @1 '+' @2 } }");
+  test.assert_eq(shown(once), once)
+}
+
+#[test]
+fn errors_name_line_and_column{test.Test}() = {
+  test.assert_eq(shown("token a = 'x"), "1:11: unterminated literal");
+  test.assert_eq(shown("token r = /a\n/"), "1:11: unterminated regex");
+  test.assert_eq(shown("A = 'a' |"), "1:10: expected a shape: a literal, a name, `(` or `sep(`, found the end of the grammar");
+  test.assert_eq(shown("A = B\nextern recover Expr"), "2:1: extern items are not supported yet");
+  test.assert_eq(shown("token Foo = 'f'"), "1:7: expected a token name, which starts with a lowercase letter or `_`, found `Foo`");
+  test.assert_eq(shown("A = 'a\\q'"), "1:7: a literal escapes only `\\'`, `\\\\`, `\\n` and `\\t`");
+  test.assert_eq(shown("A = ''"), "1:5: a literal cannot be empty");
+  test.assert_eq(shown("A = sep(B)"), "1:10: expected `,` and the separator, found `)`");
+  test.assert_eq(shown("lower = 'a'"), "1:1: expected an item: `token`, `trivia`, or a rule whose name starts with an uppercase letter, found `lower`");
+  test.assert_eq(shown("A = 'a' # 'b'"), "1:9: unexpected character");
+  test.assert_eq(shown("E = praat { simple = A operators { @1 '+' @2 @ } }"), "1:48: expected a binding power after `@`, found `}`")
+}
