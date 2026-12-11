@@ -57,3 +57,12 @@ await test("a with that aborts on AllocError ends its block on both targets and 
   assert.equal(compiled.stdout, typescript.stdout);
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
+
+// A raise caught by a with leaves a name its body only copied to the code after it, which reads it once more.
+await test("a raise caught by a with keeps a value its body only copied, on both targets, and releases every cell", { skip: unlessZig("C raise test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "raise-keeps-copied.lumo");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "abc survived\nlit survived\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});

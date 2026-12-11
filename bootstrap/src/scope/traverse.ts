@@ -242,13 +242,19 @@ export const renameFreeValue = (expression: Comput, from: string, to: string): C
 
 export { childrenOf, computChild };
 export type { Binder, Binds, Bound, Child, ComputChild, FreeNames, Mapper, Namespace, Reference, Slot, Sort, ValueChild };
-// An abort a with catches resumes after it, where the names its body does not reference are still needed.
-// So the body owns only the live names it references; the rest stay with the with, dropped only when an abort passes through it.
+// An abort a with catches resumes after it, where the names its body does not consume are still needed.
+// So the body owns only the live names it consumes, which is any reference but a dup's; the rest stay with the with,
+// Dropped only when an abort passes through it.
 export const withBodyOwns = (node: Of<"with">, live: Names): string[] => {
+  // The body with no dup naming its operand, since a dup copies a name and leaves it owned where it was.
+  const withoutDupOperands: Mapper = {
+    value: ({ node: value }) => mapValueChildren(value, withoutDupOperands),
+    comput: ({ node: comput }) => comput.kind === "dup" ? { ...comput, value: { kind: "tag", value: "", loc: comput.loc } } : mapComputChildren(comput, withoutDupOperands),
+  };
   const referenced = new Set<string>();
   for (const child of withChildren(node).filter(({ slot }) => slot !== "handler")) {
     const bound = { values: child.binds.values.map(({ name }) => name), capabilities: child.binds.capabilities.map(({ name }) => name), joins: child.binds.joins.map(({ name }) => name) };
-    for (const name of freeNames(child.node, bound).values) {referenced.add(name);}
+    for (const name of freeNames(withoutDupOperands.comput(child), bound).values) {referenced.add(name);}
   }
   return [...live].filter((name) => referenced.has(name));
 };

@@ -1,0 +1,13 @@
+// A with body that only copies a name leaves it to the code after the with, so a raise caught there still finds it.
+import core
+
+struct Oops { at: usize }
+
+fn fail{Raise[Oops]}(b: Bytes): Bytes = Raise.raise(Oops { at: b.len() })
+
+fn caught(src: String): String = match { with Raise[Oops] = Result.capture(); fail(src.into_bytes()) } {
+  Result.ok(_) => "ok",
+  Result.err(_) => src + " survived",
+}
+
+fn main(): (String, String) = (caught(core.concat("ab", "c")), caught("lit"))
