@@ -33,7 +33,7 @@ fn is_name_start(b: u8): Bool = core.or(core.or(in_range(b, 97, 122), in_range(b
 
 fn is_name_byte(b: u8): Bool = core.or(is_name_start(b), in_range(b, 48, 57))
 
-fn is_punct(b: u8): Bool = one_of(b, "=|?*(){},:@".into_bytes(), 0)
+fn is_punct(b: u8): Bool = one_of(b, "=|?*(){},:@+".into_bytes(), 0)
 
 fn one_of(b: u8, set: Bytes, i: usize): Bool = match set.get(i) {
   Option.none => Bool.false,

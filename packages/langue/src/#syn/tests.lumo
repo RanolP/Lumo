@@ -19,6 +19,12 @@ fn shapes_print_with_only_the_parentheses_they_need{test.Test}() = test.assert_e
 )
 
 #[test]
+fn modes_print_after_main_with_their_actions{test.Test}() = test.assert_eq(
+  shown("mode raw(n) { token close = '\"' '#'{n} pop token text = /[^\"]+/ }\ntoken open = /#+\"/ push raw(count '#')\nmode member { trivia space token id pop }"),
+  "token open = /#+\"/ push raw(count '#')\nmode raw(n) {\n  token close = '\"' '#'{n} pop\n  token text = /[^\"]+/\n}\nmode member {\n  trivia space\n  token id pop\n}\n",
+)
+
+#[test]
 fn a_rule_name_before_equals_starts_the_next_rule{test.Test}() = test.assert_eq(shown("A = B c\nC = 'd'"), "A = B c\nC = 'd'\n")
 
 #[test]
@@ -48,7 +54,7 @@ fn errors_name_line_and_column{test.Test}() = {
   test.assert_eq(shown("A = a || b | c"), "1:12: `|` and `||` mix only inside parentheses");
   test.assert_eq(shown("A = a | | b"), "1:9: expected a shape: a literal, a name, `(` or `sep(`, found `|`");
   test.assert_eq(shown("A = sep(B)"), "1:10: expected `,` and the separator, found `)`");
-  test.assert_eq(shown("lower = 'a'"), "1:1: expected an item: `token`, `trivia`, or a rule whose name starts with an uppercase letter, found `lower`");
+  test.assert_eq(shown("lower = 'a'"), "1:1: expected an item: `token`, `trivia`, `mode`, or a rule whose name starts with an uppercase letter, found `lower`");
   test.assert_eq(shown("A = 'a' # 'b'"), "1:9: unexpected character");
   test.assert_eq(shown("E = praat { simple = A operators { @1 '+' @2 @ } }"), "1:48: expected a binding power after `@`, found `}`")
 }

@@ -1,11 +1,23 @@
 // A .syn.langue grammar as written, before any check (langue.typ, 문법 파일). Positions are byte offsets in the source.
 import core
 
-// What a token declaration matches: a literal's bytes after unescaping, or a regex's text as written between the slashes.
-enum Pattern { .literal(Bytes), .regex(Bytes) }
+// What a token declaration matches: a literal's bytes after unescaping, a regex's text as written between the slashes,
+// literals a counting mode repeats, or, for a bare name in a mode, the pattern another mode declares for it.
+enum Pattern { .literal(Bytes), .regex(Bytes), .counted(Vec[Piece]), .reuse }
 
-// `token name = pattern` or `trivia name = pattern`. pattern_at is where the pattern's first byte inside its quotes is.
-struct TokenDecl { name: String, pattern: Pattern, trivia: Bool, at: usize, pattern_at: usize }
+// A literal of a counted pattern, written once, or n + extra times when it is `'#'{n + extra}`.
+struct Piece { bytes: Bytes, extra: Option[usize] }
+
+// What the lexer does after the token: nothing, push a mode, with the count of a byte in the token for a counting mode, or
+// pop the top mode. at is where the mode's name is.
+enum Action { .stay, .push(String, Option[u8], usize), .pop }
+
+// `token name = pattern` or `trivia name = pattern` in a mode, `main` at the top level. pattern_at is where the pattern's
+// first byte inside its quotes is.
+struct TokenDecl { name: String, pattern: Pattern, trivia: Bool, at: usize, pattern_at: usize, mode: String, action: Action }
+
+// `mode name { … }` or `mode name(n) { … }`, whose patterns may repeat a literal n times.
+struct Mode { name: String, counter: Option[String], at: usize }
 
 // A rule body. `.ordered` is `A || B`, which tries its arms in order. A group `(A)` leaves no node of its own; a token or rule name keeps where it was written. A sep's Bool is
 // Whether a separator may end the list. `Expr without '{'` is a praat rule read without the rows the literal leads.
@@ -33,8 +45,8 @@ enum Body { .shape(Shape), .praat(Vec[(String, usize)], Vec[Row]) }
 
 struct Rule { name: String, body: Body, at: usize }
 
-// Declarations in source order.
-struct Grammar { tokens: Vec[TokenDecl], rules: Vec[Rule] }
+// Declarations in source order; a mode's tokens follow the tokens before it.
+struct Grammar { tokens: Vec[TokenDecl], modes: Vec[Mode], rules: Vec[Rule] }
 
 // Why a grammar was rejected, and where.
 struct SynError { at: usize, message: String }

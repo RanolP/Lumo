@@ -29,15 +29,15 @@ token wildcard       = '_'
 token ident = /[a-zA-Z_$][a-zA-Z0-9_$]*/                  // GAP 3: XID_Start and XID_Continue, NFC
 
 // `1`, `10_00`, `3.1`, `1e-2`, `1u8`, `1e-4f32`. A `.` belongs to a number only before a digit, so `1.max(2)` is
-// `1`, `.`, `max`. GAP 4: in `t.0.1` the positions lex as `.`, `0.1`.
+// `1`, `.`, `max`.
 token lit.number = /[0-9]([0-9]|_[0-9])*(\.[0-9]+)?(e[+\-]?[0-9]+)?[a-zA-Z0-9_]*/
-// `"…"` and prefixed `b"…"`. GAP 5: `#(…)` interpolation that holds a `"`.
-token lit.string = /([a-zA-Z_$][a-zA-Z0-9_$]*)?"([^"\\\n]|\\.)*"/
-// GAP 6: raw strings close with as many `#` as they open with; this reads one `#` only.
-token lit.raw    = /([a-zA-Z_$][a-zA-Z0-9_$]*)?#"([^"\n]|"[^#\n])*"#/
+// `"…"` and prefixed `b"…"` read in the string mode, and `#"…"#` in the raw mode, which counts its `#`s.
+token string.open = /([a-zA-Z_$][a-zA-Z0-9_$]*)?"/ push string
+token raw.open    = /([a-zA-Z_$][a-zA-Z0-9_$]*)?#+"/ push raw(count '#')
 
-token paren.open    = '('
-token paren.close   = ')'
+// An interpolation's `)` returns to its string, so every `(` pushes main and every `)` pops it.
+token paren.open    = '(' push main
+token paren.close   = ')' pop
 token bracket.open  = '['
 token bracket.close = ']'
 token brace.open    = '{'
@@ -47,7 +47,7 @@ token elements.open = '#{'
 token comma         = ','
 token semi          = ';'
 token colon         = ':'
-token dot           = '.'
+token dot           = '.' push member
 token dotdot        = '..'
 token bang          = '!'
 token arrow.fat     = '=>'
@@ -64,6 +64,31 @@ token op.minus      = '-'
 token op.star       = '*'
 token op.slash      = '/'
 token op.percent    = '%'
+
+// After `.`, digits are a tuple position: `t.0.1` is `t`, `.`, `0`, `.`, `1`.
+mode member {
+  trivia space
+  trivia comment.line
+  trivia comment.block
+  token ident pop
+  token position = /[0-9]+/ pop
+}
+
+// `#(` interpolates an expression, which may hold strings, up to its `)`. A `#` before anything else is text.
+mode string {
+  token string.text = /([^"\\\n#]|\\.)+/
+  token string.hash = '#'
+  token string.interpolation = '#(' push main
+  token string.close = '"' pop
+}
+
+// A raw string opened with n `#`s escapes nothing, interpolates after n + 1 `#`s, and closes with n `#`s.
+mode raw(n) {
+  token raw.text = /[^"#\n]+/
+  token raw.quote = /["#]/
+  token raw.interpolation = '#'{n + 1} '(' push main
+  token raw.close = '"' '#'{n} pop
+}
 
 // === Declarations ===
 
@@ -107,7 +132,7 @@ ImportTarget =
   | ImportPath
   | ImportString
 ImportPath = path:sep(ident, '.')
-ImportString = path:lit.string ('as' alias:ident)?
+ImportString = path:StringExpr ('as' alias:ident)?
 
 CapDecl = 'cap' name:ident type_parameters:TypeParameters? (':' supers:sep(Type, '+'))? '{' members:CapMember* '}'
 CapMember =
@@ -188,8 +213,12 @@ FieldPattern = name:ident (':' pattern:Pattern)?
 
 IdentExpr = name:ident
 NumberExpr = value:lit.number
-StringExpr = value:lit.string
-RawStringExpr = value:lit.raw
+StringExpr = open:string.open parts:StringPart* string.close
+StringPart = text:string.text | text:string.hash | Interpolation
+Interpolation = string.interpolation value:Expr ')'
+RawStringExpr = open:raw.open parts:RawPart* raw.close
+RawPart = text:raw.text | text:raw.quote | RawInterpolation
+RawInterpolation = raw.interpolation value:Expr ')'
 ParenExpr = '(' items:sep(Expr, ',', trailing)? ')'
 ClosureExpr = 'fn' signature:Signature '=' body:Expr
 ElementsExpr = '#{' body:ElementsBody '}'
@@ -229,7 +258,7 @@ LetArgument = 'let' name:ident
 BracketTail = ElementsTail || IndexTail
 ElementsTail = arguments:sep(Type, ',', trailing)? ']' '#{' body:ElementsBody '}'
 IndexTail = index:Expr ']'
-MemberName = name:ident | position:lit.number
+MemberName = name:ident | position:position
 RecordFields = fields:sep(FieldValue, ',', trailing)?
 FieldValue = name:ident ':' value:Expr
 
@@ -256,7 +285,4 @@ Expr = praat {
 //  1. Whitespace beyond ASCII: a class holds ASCII bytes only.
 //  2. Nested block comments: not a regular language.
 //  3. UAX #31 identifiers and NFC: classes of Unicode properties.
-//  4. Tuple positions after `.`: the lexer must know the token before.
-//  5. String interpolation: an expression inside a string token.
-//  6. Raw strings: the closing `#` count must match the opening one.
 // 12. Comparisons that do not chain: a non-associative row.

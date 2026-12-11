@@ -26,13 +26,16 @@ struct Rule { name: String, body: Body, at: usize }
 
 fn fail{Raise[syn.SynError]}(at: usize, message: String): ! = Raise.raise(syn.SynError { at: at, message: message })
 
-// The lookups names resolve through: token and rule names, and the literal tokens by their bytes.
-struct Names { decls: Vec[syn.TokenDecl], tokens: collections.TreeMap[Bytes, usize], literals: collections.TreeMap[Bytes, usize], rules: collections.TreeMap[Bytes, usize] }
+// The lookups names resolve through: token and rule names, the literal tokens by their bytes, and the literals that more
+// Than one token declares, in different modes.
+struct Names { decls: Vec[syn.TokenDecl], tokens: collections.TreeMap[Bytes, usize], literals: collections.TreeMap[Bytes, usize], shared: collections.TreeSet[Bytes], rules: collections.TreeMap[Bytes, usize] }
 
 fn resolve{Raise[syn.SynError]}(g: syn.Grammar): Vec[Rule] = {
   let tokens = collections.TreeMap.new();
   let literals = collections.TreeMap.new();
-  token_names(g.tokens, 0, mut tokens, mut literals);
+  let shared = collections.TreeSet.new();
+  token_names(g.tokens, 0, mut tokens, mut literals, mut shared);
+  check_modes(g, tokens);
   let rules = collections.TreeMap.new();
   rule_names(g.rules, 0, mut rules);
   operator_names(g.rules, 0, rules);
@@ -40,25 +43,93 @@ fn resolve{Raise[syn.SynError]}(g: syn.Grammar): Vec[Rule] = {
     Bool.true => (),
     Bool.false => fail(0, "the grammar has no rule `File`, where parsing starts"),
   };
-  let names = Names { decls: g.tokens, tokens: tokens, literals: literals, rules: rules };
+  let names = Names { decls: g.tokens, tokens: tokens, literals: literals, shared: shared, rules: rules };
   let out = Vec.new();
   resolve_rules(names, g.rules, 0, mut out)
 }
 
-fn token_names{Raise[syn.SynError]}(decls: Vec[syn.TokenDecl], i: usize, mut names: collections.TreeMap[Bytes, usize], mut literals: collections.TreeMap[Bytes, usize]) = match i < decls.len() {
+// A token's name stands for the declaration that gives its pattern; a bare name in a mode reuses it (check_modes).
+fn token_names{Raise[syn.SynError]}(decls: Vec[syn.TokenDecl], i: usize, mut names: collections.TreeMap[Bytes, usize], mut literals: collections.TreeMap[Bytes, usize], mut shared: collections.TreeSet[Bytes]) = match i < decls.len() {
   Bool.false => (),
   Bool.true => {
     let d = decls[i];
-    match names.contains(d.name.into_bytes()) {
-      Bool.false => names.insert(d.name.into_bytes(), i),
-      Bool.true => fail(d.at, "`" + d.name + "` is declared twice"),
+    match d.pattern {
+      syn.Pattern.reuse => (),
+      _ => match names.contains(d.name.into_bytes()) {
+        Bool.false => names.insert(d.name.into_bytes(), i),
+        Bool.true => fail(d.at, "`" + d.name + "` is declared twice"),
+      },
     };
     match d.pattern {
-      syn.Pattern.literal(bytes) => match literals.contains(bytes) { Bool.true => (), Bool.false => literals.insert(bytes, i) },
-      syn.Pattern.regex(_) => (),
+      syn.Pattern.literal(bytes) => match literals.contains(bytes) { Bool.true => shared.insert(bytes), Bool.false => literals.insert(bytes, i) },
+      _ => (),
     };
-    token_names(decls, i + 1, mut names, mut literals)
+    token_names(decls, i + 1, mut names, mut literals, mut shared)
   },
+}
+
+// Mode names are unique, main included; a push names a mode and counts exactly when that mode does; a bare name reuses a
+// pattern another mode declares, as the same kind, once per mode.
+fn check_modes{Raise[syn.SynError]}(g: syn.Grammar, names: collections.TreeMap[Bytes, usize]) = {
+  let modes = collections.TreeMap.new();
+  modes.insert("main".into_bytes(), Bool.false);
+  mode_names(g.modes, 0, mut modes);
+  let reused = collections.TreeSet.new();
+  decl_modes(g.tokens, 0, names, modes, mut reused)
+}
+
+fn mode_names{Raise[syn.SynError]}(ms: Vec[syn.Mode], i: usize, mut modes: collections.TreeMap[Bytes, Bool]) = match i < ms.len() {
+  Bool.false => (),
+  Bool.true => {
+    let m = ms[i];
+    match modes.contains(m.name.into_bytes()) {
+      Bool.false => modes.insert(m.name.into_bytes(), match m.counter { Option.some(_) => Bool.true, Option.none => Bool.false }),
+      Bool.true => fail(m.at, "the mode `" + m.name + "` is declared twice"),
+    };
+    mode_names(ms, i + 1, mut modes)
+  },
+}
+
+fn decl_modes{Raise[syn.SynError]}(decls: Vec[syn.TokenDecl], i: usize, names: collections.TreeMap[Bytes, usize], modes: collections.TreeMap[Bytes, Bool], mut reused: collections.TreeSet[Bytes]) = match i < decls.len() {
+  Bool.false => (),
+  Bool.true => {
+    let d = decls[i];
+    match d.action {
+      syn.Action.push(m, count, at) => pushed(modes, m, match count { Option.some(_) => Bool.true, Option.none => Bool.false }, at),
+      _ => (),
+    };
+    match d.pattern {
+      syn.Pattern.reuse => reuse(decls, d, names, mut reused),
+      _ => (),
+    };
+    decl_modes(decls, i + 1, names, modes, mut reused)
+  },
+}
+
+fn pushed{Raise[syn.SynError]}(modes: collections.TreeMap[Bytes, Bool], m: String, counts: Bool, at: usize) = match modes.find(m.into_bytes()) {
+  Option.some(counting) => match counting == counts {
+    Bool.true => (),
+    Bool.false => match counting {
+      Bool.true => fail(at, "the mode `" + m + "` counts, so its push writes `(count '…')`"),
+      Bool.false => fail(at, "the mode `" + m + "` takes no count"),
+    },
+  },
+  Option.none => fail(at, "unknown mode `" + m + "`"),
+}
+
+fn reuse{Raise[syn.SynError]}(decls: Vec[syn.TokenDecl], d: syn.TokenDecl, names: collections.TreeMap[Bytes, usize], mut reused: collections.TreeSet[Bytes]) = match names.find(d.name.into_bytes()) {
+  Option.some(o) => {
+    let key = (d.mode + " " + d.name).into_bytes();
+    match core.or(reused.contains(key), decls[o].mode.into_bytes() == d.mode.into_bytes()) {
+      Bool.false => reused.insert(key),
+      Bool.true => fail(d.at, "`" + d.name + "` is declared twice in the mode `" + d.mode + "`"),
+    };
+    match decls[o].trivia == d.trivia {
+      Bool.true => (),
+      Bool.false => fail(d.at, "`" + d.name + "` is " + match decls[o].trivia { Bool.true => "trivia", Bool.false => "a token" } + " where its pattern is declared"),
+    }
+  },
+  Option.none => fail(d.at, "`" + d.name + "` has no pattern in any mode"),
 }
 
 fn rule_names{Raise[syn.SynError]}(rules: Vec[syn.Rule], i: usize, mut names: collections.TreeMap[Bytes, usize]) = match i < rules.len() {
@@ -130,7 +201,10 @@ fn nodes{Raise[syn.SynError]}(n: Names, shapes: Vec[syn.Shape], i: usize, mut ou
 }
 
 fn literal{Raise[syn.SynError]}(n: Names, bytes: Bytes, at: usize): usize = match n.literals.find(bytes) {
-  Option.some(t) => t,
+  Option.some(t) => match n.shared.contains(bytes) {
+    Bool.false => t,
+    Bool.true => fail(at, "tokens of more than one mode declare the literal " + syn.quote(bytes) + "; write the token's name"),
+  },
   Option.none => fail(at, "no token declares the literal " + syn.quote(bytes)),
 }
 

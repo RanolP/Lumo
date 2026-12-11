@@ -1,20 +1,61 @@
 // The canonical text of a grammar: tokens, then rules, one declaration a line, single spaces, and parentheses only where
 // The shape needs them. Parsing it again gives the same grammar.
 
-fn show(g: Grammar): String = show_rules(g.rules, 0, show_tokens(g.tokens, 0, ""))
+fn show(g: Grammar): String = {
+  let main = Mode { name: "main", counter: Option.none, at: 0 };
+  show_rules(g.rules, 0, show_modes(g, 0, show_tokens(g.tokens, main, "", 0, "")))
+}
 
-fn show_tokens(tokens: Vec[TokenDecl], i: usize, acc: String): String = match i < tokens.len() {
+fn show_modes(g: Grammar, i: usize, acc: String): String = match i < g.modes.len() {
   Bool.false => acc,
   Bool.true => {
-    let t = tokens[i];
-    let keyword = match t.trivia { Bool.true => "trivia ", Bool.false => "token " };
-    show_tokens(tokens, i + 1, acc + keyword + t.name + " = " + show_pattern(t.pattern) + "\n")
+    let m = g.modes[i];
+    let head = "mode " + m.name + match m.counter { Option.some(n) => "(" + n + ")", Option.none => "" } + " {\n";
+    show_modes(g, i + 1, show_tokens(g.tokens, m, "  ", 0, acc + head) + "}\n")
   },
 }
 
-fn show_pattern(pattern: Pattern): String = match pattern {
-  Pattern.literal(bytes) => quote(bytes),
-  Pattern.regex(bytes) => "/" + string_of(bytes) + "/",
+// The tokens of mode m, each on a line after indent.
+fn show_tokens(tokens: Vec[TokenDecl], m: Mode, indent: String, i: usize, acc: String): String = match i < tokens.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let t = tokens[i];
+    let line = match t.mode.into_bytes() == m.name.into_bytes() {
+      Bool.false => "",
+      Bool.true => {
+        let keyword = match t.trivia { Bool.true => "trivia ", Bool.false => "token " };
+        indent + keyword + t.name + show_pattern(t.pattern, m) + show_action(t.action) + "\n"
+      },
+    };
+    show_tokens(tokens, m, indent, i + 1, acc + line)
+  },
+}
+
+fn show_pattern(pattern: Pattern, m: Mode): String = match pattern {
+  Pattern.literal(bytes) => " = " + quote(bytes),
+  Pattern.regex(bytes) => " = /" + string_of(bytes) + "/",
+  Pattern.counted(pieces) => " =" + show_pieces(pieces, match m.counter { Option.some(n) => n, Option.none => "n" }, 0, ""),
+  Pattern.reuse => "",
+}
+
+fn show_pieces(pieces: Vec[Piece], n: String, i: usize, acc: String): String = match i < pieces.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let times = match pieces[i].extra {
+      Option.none => "",
+      Option.some(k) => match k == 0 { Bool.true => "{" + n + "}", Bool.false => "{" + n + " + " + k.to_string() + "}" },
+    };
+    show_pieces(pieces, n, i + 1, acc + " " + quote(pieces[i].bytes) + times)
+  },
+}
+
+fn show_action(action: Action): String = match action {
+  Action.stay => "",
+  Action.pop => " pop",
+  Action.push(name, count, _) => " push " + name + match count {
+    Option.none => "",
+    Option.some(b) => { let one = Bytes.empty(); one.push(b); "(count " + quote(one) + ")" },
+  },
 }
 
 fn quote(bytes: Bytes): String = { let out = Bytes.empty(); "'" + string_of(escape(bytes, 0, mut out)) + "'" }

@@ -16,7 +16,7 @@ fn tok_name(f: Facts, t: usize): String = match t < f.decls.len() {
   Bool.false => "the end of the input",
   Bool.true => match f.decls[t].pattern {
     syn.Pattern.literal(bytes) => syn.quote(bytes),
-    syn.Pattern.regex(_) => "`" + f.decls[t].name + "`",
+    _ => "`" + f.decls[t].name + "`",
   },
 }
 

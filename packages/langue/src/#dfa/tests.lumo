@@ -60,3 +60,35 @@ fn bad_patterns_name_where_they_are{test.Test}() = {
   test.assert_eq(lexed("token a = /[z-a]/", ""), "1:13: a range must go from a lower byte to a higher one");
   test.assert_eq(lexed("token a = /[한]/", ""), "1:13: a class holds ASCII bytes only")
 }
+
+// Input split by the lexer with modes, as in lexed, and the depth of the mode stack at the end.
+fn scanned(grammar: String, input: String): String = match {
+  with Raise[syn.SynError] = Result.capture();
+  let l = lexer(syn.parse(grammar.into_bytes()));
+  let (lexemes, depth) = scan(l, input.into_bytes());
+  shown_lexemes(l, input.into_bytes(), lexemes, 0, "") + " | depth " + depth.to_string()
+} {
+  Result.ok(text) => text,
+  Result.err(e) => syn.position(grammar.into_bytes(), e.at) + ": " + e.message,
+}
+
+fn shown_lexemes(l: Lexer, input: Bytes, lexemes: Vec[Lexeme], i: usize, acc: String): String = match i < lexemes.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let x = lexemes[i];
+    let lead = match i == 0 { Bool.true => "", Bool.false => " " };
+    let name = match x.token { Option.some(t) => l.tokens[t].name, Option.none => "unknown" };
+    shown_lexemes(l, input, lexemes, i + 1, acc + lead + name + "`" + syn.string_of(input.slice(x.start, x.end)) + "`")
+  },
+}
+
+#[test]
+fn modes_follow_a_stack_and_counted_patterns_match_the_count{test.Test}() = test.assert_eq(
+  scanned(
+    "trivia space = / +/\ntoken ident = /[a-z]+/\ntoken lp = '(' push main\ntoken rp = ')' pop\ntoken dot = '.' push member\ntoken raw.open = /#+\"/ push raw(count '#')\n"
+    + "mode member {\n  trivia space\n  token ident pop\n  token position = /[0-9]+/ pop\n}\n"
+    + "mode raw(n) {\n  token raw.text = /[^\"#]+/\n  token raw.quote = /[\"#]/\n  token raw.interp = '#'{n + 1} '(' push main\n  token raw.close = '\"' '#'{n} pop\n}\n",
+    "a. b.0 ##\"x\"#y##\#(f(a))\"##)",
+  ),
+  "ident`a` dot`.` space` ` ident`b` dot`.` position`0` space` ` raw.open`##\"` raw.text`x` raw.quote`\"` raw.quote`#` raw.text`y` raw.interp`##\#(` ident`f` lp`(` ident`a` rp`)` rp`)` raw.close`\"##` rp`)` | depth 1",
+)

@@ -4,17 +4,20 @@
 struct Parser { src: Bytes, toks: Vec[Tok] }
 
 fn parse{Raise[SynError]}(src: Bytes): Grammar = {
-  let g = Grammar { tokens: Vec.new(), rules: Vec.new() };
+  let g = Grammar { tokens: Vec.new(), modes: Vec.new(), rules: Vec.new() };
   items(Parser { src: src, toks: lex(src) }, 0, mut g)
 }
 
 fn items{Raise[SynError]}(p: Parser, i: usize, mut g: Grammar): Grammar = match tok(p, i).kind {
   Kind.end => g,
   _ => match core.or(word(p, i, "token"), word(p, i, "trivia")) {
-    Bool.true => { let (decl, next) = token_decl(p, i); g.tokens.push(decl); items(p, next, mut g) },
-    Bool.false => match word(p, i, "extern") {
-      Bool.true => Raise.raise(SynError { at: tok(p, i).start, message: "extern items are not supported yet" }),
-      Bool.false => { let (rule, next) = rule_decl(p, i); g.rules.push(rule); items(p, next, mut g) },
+    Bool.true => { let (decl, next) = token_decl(p, i, Mode { name: "main", counter: Option.none, at: 0 }); g.tokens.push(decl); items(p, next, mut g) },
+    Bool.false => match word(p, i, "mode") {
+      Bool.true => { let next = mode_decl(p, i, mut g); items(p, next, mut g) },
+      Bool.false => match word(p, i, "extern") {
+        Bool.true => Raise.raise(SynError { at: tok(p, i).start, message: "extern items are not supported yet" }),
+        Bool.false => { let (rule, next) = rule_decl(p, i); g.rules.push(rule); items(p, next, mut g) },
+      },
     },
   },
 }
@@ -67,25 +70,135 @@ fn reserved(name: Bytes): Bool = core.or(core.or(name == "token".into_bytes(), n
 
 // Token declarations
 
-fn token_decl{Raise[SynError]}(p: Parser, i: usize): (TokenDecl, usize) = {
-  let name = text(p, i + 1);
-  let named = match tok(p, i + 1).kind {
-    Kind.name => core.not(core.or(is_rule_name(name), reserved(name))),
-    _ => Bool.false,
-  };
-  match named {
-    Bool.false => fail(p, i + 1, "a token name, which starts with a lowercase letter or `_`"),
-    Bool.true => {
-      let at = expect(p, i + 2, 61, "`=`");
-      let t = tok(p, at);
-      let pattern = match t.kind {
-        Kind.literal => Pattern.literal(literal(p, at)),
-        Kind.regex => Pattern.regex(p.src.slice(t.start + 1, t.end - 1)),
-        _ => fail(p, at, "a literal or a regex"),
-      };
-      (TokenDecl { name: string_of(name), pattern: pattern, trivia: word(p, i, "trivia"), at: tok(p, i + 1).start, pattern_at: t.start + 1 }, at + 1)
+// `mode name {` or `mode name(`, which opens a mode item rather than continuing a rule.
+fn mode_start(p: Parser, i: usize): Bool = core.and(core.and(word(p, i, "mode"), lower_name(p, i + 1)), core.or(punct(p, i + 2, 123), punct(p, i + 2, 40)))
+
+// A lowercase name at i, which names a token or a mode.
+fn lower_name(p: Parser, i: usize): Bool = match tok(p, i).kind {
+  Kind.name => core.not(core.or(is_rule_name(text(p, i)), reserved(text(p, i)))),
+  _ => Bool.false,
+}
+
+// `mode name { … }` or `mode name(n) { … }`, at `mode`: adds the mode and its tokens, and gives the index after its `}`.
+fn mode_decl{Raise[SynError]}(p: Parser, i: usize, mut g: Grammar): usize = match lower_name(p, i + 1) {
+  Bool.true => {
+    let (counter, open) = counter(p, i + 2);
+    let mode = Mode { name: string_of(text(p, i + 1)), counter: counter, at: tok(p, i + 1).start };
+    g.modes.push(mode);
+    mode_items(p, expect(p, open, 123, "`{`"), mode, mut g)
+  },
+  Bool.false => fail(p, i + 1, "a mode name, which starts with a lowercase letter or `_`"),
+}
+
+// `(n)` after a mode's name, or nothing.
+fn counter{Raise[SynError]}(p: Parser, i: usize): (Option[String], usize) = match punct(p, i, 40) {
+  Bool.false => (Option.none, i),
+  Bool.true => match lower_name(p, i + 1) {
+    Bool.true => (Option.some(string_of(text(p, i + 1))), expect(p, i + 2, 41, "`)`")),
+    Bool.false => fail(p, i + 1, "the name of the mode's count"),
+  },
+}
+
+fn mode_items{Raise[SynError]}(p: Parser, i: usize, mode: Mode, mut g: Grammar): usize = match punct(p, i, 125) {
+  Bool.true => i + 1,
+  Bool.false => match core.or(word(p, i, "token"), word(p, i, "trivia")) {
+    Bool.true => { let (decl, next) = token_decl(p, i, mode); g.tokens.push(decl); mode_items(p, next, mode, mut g) },
+    Bool.false => fail(p, i, "`token`, `trivia` or `}`"),
+  },
+}
+
+// `token name = pattern` and what follows it, at `token` or `trivia`. In a mode other than main the pattern may be left out.
+fn token_decl{Raise[SynError]}(p: Parser, i: usize, mode: Mode): (TokenDecl, usize) = match lower_name(p, i + 1) {
+  Bool.true => {
+    let (pattern, pattern_at, after) = pattern(p, i + 2, mode);
+    let (action, next) = action(p, after);
+    (TokenDecl { name: string_of(text(p, i + 1)), pattern: pattern, trivia: word(p, i, "trivia"), at: tok(p, i + 1).start, pattern_at: pattern_at, mode: mode.name, action: action }, next)
+  },
+  Bool.false => fail(p, i + 1, "a token name, which starts with a lowercase letter or `_`"),
+}
+
+// The pattern after a token's name, where its first byte is, and the index after it.
+fn pattern{Raise[SynError]}(p: Parser, i: usize, mode: Mode): (Pattern, usize, usize) = match punct(p, i, 61) {
+  Bool.true => {
+    let t = tok(p, i + 1);
+    match t.kind {
+      Kind.literal => counted(p, i + 1, mode),
+      Kind.regex => (Pattern.regex(p.src.slice(t.start + 1, t.end - 1)), t.start + 1, i + 2),
+      _ => fail(p, i + 1, "a literal or a regex"),
+    }
+  },
+  Bool.false => match mode.name.into_bytes() == "main".into_bytes() {
+    Bool.false => (Pattern.reuse, tok(p, i - 1).start, i),
+    Bool.true => fail(p, i, "`=`"),
+  },
+}
+
+// A literal, or in a counting mode, literals that may repeat: `'"' '#'{n}`.
+fn counted{Raise[SynError]}(p: Parser, i: usize, mode: Mode): (Pattern, usize, usize) = match mode.counter {
+  Option.none => (Pattern.literal(literal(p, i)), tok(p, i).start + 1, i + 1),
+  Option.some(n) => {
+    let found = Vec.new();
+    let (pieces, next) = pieces(p, i, n, mut found);
+    match core.and(pieces.len() == 1, match pieces[0].extra { Option.none => Bool.true, Option.some(_) => Bool.false }) {
+      Bool.true => (Pattern.literal(pieces[0].bytes), tok(p, i).start + 1, next),
+      Bool.false => (Pattern.counted(pieces), tok(p, i).start + 1, next),
+    }
+  },
+}
+
+fn pieces{Raise[SynError]}(p: Parser, i: usize, n: String, mut out: Vec[Piece]): (Vec[Piece], usize) = match tok(p, i).kind {
+  Kind.literal => {
+    let bytes = literal(p, i);
+    let (extra, next) = repeat(p, i + 1, n);
+    out.push(Piece { bytes: bytes, extra: extra });
+    pieces(p, next, n, mut out)
+  },
+  _ => (out, i),
+}
+
+// `{n}` or `{n + k}` after a literal, or nothing.
+fn repeat{Raise[SynError]}(p: Parser, i: usize, n: String): (Option[usize], usize) = match punct(p, i, 123) {
+  Bool.false => (Option.none, i),
+  Bool.true => match word(p, i + 1, n) {
+    Bool.false => fail(p, i + 1, "the mode's count `" + n + "`"),
+    Bool.true => match punct(p, i + 2, 125) {
+      Bool.true => (Option.some(0), i + 3),
+      Bool.false => match core.and(punct(p, i + 2, 43), match tok(p, i + 3).kind { Kind.number => Bool.true, _ => Bool.false }) {
+        Bool.true => (Option.some(number(text(p, i + 3), 0, 0)), expect(p, i + 4, 125, "`}`")),
+        Bool.false => fail(p, i + 2, "`}` or `+` and a number"),
+      },
     },
-  }
+  },
+}
+
+// `push m`, `push m(count 'b')` or `pop` after a pattern, or nothing.
+fn action{Raise[SynError]}(p: Parser, i: usize): (Action, usize) = match word(p, i, "push") {
+  Bool.true => match lower_name(p, i + 1) {
+    Bool.true => { let (count, next) = count(p, i + 2); (Action.push(string_of(text(p, i + 1)), count, tok(p, i + 1).start), next) },
+    Bool.false => fail(p, i + 1, "a mode name after `push`"),
+  },
+  Bool.false => match word(p, i, "pop") {
+    Bool.true => (Action.pop, i + 1),
+    Bool.false => (Action.stay, i),
+  },
+}
+
+// `(count 'b')` after a pushed mode's name, or nothing.
+fn count{Raise[SynError]}(p: Parser, i: usize): (Option[u8], usize) = match punct(p, i, 40) {
+  Bool.false => (Option.none, i),
+  Bool.true => match word(p, i + 1, "count") {
+    Bool.false => fail(p, i + 1, "`count`"),
+    Bool.true => match tok(p, i + 2).kind {
+      Kind.literal => {
+        let bytes = literal(p, i + 2);
+        match bytes.len() == 1 {
+          Bool.true => (Option.some(byte(bytes, 0)), expect(p, i + 3, 41, "`)`")),
+          Bool.false => Raise.raise(SynError { at: tok(p, i + 2).start, message: "`count` counts one byte" }),
+        }
+      },
+      _ => fail(p, i + 2, "the literal byte to count"),
+    },
+  },
 }
 
 // The bytes a literal token at i stands for. It may not be empty.
@@ -128,7 +241,7 @@ fn escaped{Raise[SynError]}(src: Bytes, i: usize): u8 = {
 // Rules
 
 fn rule_decl{Raise[SynError]}(p: Parser, i: usize): (Rule, usize) = match core.and(word_kind(p, i), is_rule_name(text(p, i))) {
-  Bool.false => fail(p, i, "an item: `token`, `trivia`, or a rule whose name starts with an uppercase letter"),
+  Bool.false => fail(p, i, "an item: `token`, `trivia`, `mode`, or a rule whose name starts with an uppercase letter"),
   Bool.true => {
     let at = expect(p, i + 1, 61, "`=`");
     let (body, next) = match word(p, at, "praat") {
@@ -169,8 +282,8 @@ fn bars(p: Parser, i: usize): usize = match punct(p, i, 124) {
   Bool.true => match core.and(punct(p, i + 1, 124), tok(p, i + 1).start == tok(p, i).end) { Bool.true => 2, Bool.false => 1 },
 }
 
-// One or more labeled shapes in a row. A sequence ends before a token that cannot start a shape, and before a rule name
-// followed by `=`, which starts the next rule.
+// One or more labeled shapes in a row. A sequence ends before a token that cannot start a shape, before a rule name
+// followed by `=`, which starts the next rule, and before `mode name {`.
 fn sequence{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match starts_shape(p, i) {
   Bool.false => fail(p, i, "a shape: a literal, a name, `(` or `sep(`"),
   Bool.true => { let items = Vec.new(); more_sequence(p, i, mut items) },
@@ -186,7 +299,7 @@ fn more_sequence{Raise[SynError]}(p: Parser, i: usize, mut items: Vec[Shape]): (
 
 fn starts_shape(p: Parser, i: usize): Bool = match tok(p, i).kind {
   Kind.literal => Bool.true,
-  Kind.name => core.not(core.or(punct(p, i + 1, 61), reserved(text(p, i)))),
+  Kind.name => core.not(core.or(core.or(punct(p, i + 1, 61), reserved(text(p, i))), mode_start(p, i))),
   Kind.punct => punct(p, i, 40),
   _ => Bool.false,
 }

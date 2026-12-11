@@ -1,0 +1,119 @@
+// The lexer a generated one will be, run directly (langue.typ, 렉서 모드): each mode's DFA, counted patterns matched in
+// place, and a mode stack that starts at main.
+
+// The modes by index, main first, and each mode's DFA at the same index.
+struct Lexer { tokens: Vec[syn.TokenDecl], modes: Vec[String], dfas: Vec[Dfa] }
+
+// An entry of the mode stack: a mode's index, and the count it was pushed with.
+struct Frame { mode: usize, count: usize }
+
+// The bytes from start to end, as a declaration's token, or none for an unknown byte.
+struct Lexeme { token: Option[usize], start: usize, end: usize }
+
+fn lexer{Raise[syn.SynError]}(g: syn.Grammar): Lexer = {
+  let names = Vec.new();
+  names.push("main");
+  mode_names(g.modes, 0, mut names);
+  let dfas = Vec.new();
+  mode_dfas(g.tokens, names, 0, mut dfas);
+  Lexer { tokens: g.tokens, modes: names, dfas: dfas }
+}
+
+fn mode_names(ms: Vec[syn.Mode], i: usize, mut names: Vec[String]) = match i < ms.len() {
+  Bool.false => (),
+  Bool.true => { names.push(ms[i].name); mode_names(ms, i + 1, mut names) },
+}
+
+fn mode_dfas{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], names: Vec[String], i: usize, mut dfas: Vec[Dfa]) = match i < names.len() {
+  Bool.false => (),
+  Bool.true => { dfas.push(build_mode(tokens, names[i])); mode_dfas(tokens, names, i + 1, mut dfas) },
+}
+
+// Every byte of input in exactly one lexeme, and how deep the mode stack is at the end.
+fn scan(l: Lexer, input: Bytes): (Vec[Lexeme], usize) = {
+  let stack = Vec.new();
+  stack.push(Frame { mode: 0, count: 0 });
+  let out = Vec.new();
+  scan_from(l, input, 0, mut stack, 1, mut out)
+}
+
+fn scan_from(l: Lexer, input: Bytes, at: usize, mut stack: Vec[Frame], depth: usize, mut out: Vec[Lexeme]): (Vec[Lexeme], usize) = match at < input.len() {
+  Bool.false => (out, depth),
+  Bool.true => match next(l, stack[depth - 1], input, at) {
+    Option.none => { out.push(Lexeme { token: Option.none, start: at, end: at + 1 }); scan_from(l, input, at + 1, mut stack, depth, mut out) },
+    Option.some((len, t)) => {
+      out.push(Lexeme { token: Option.some(t), start: at, end: at + len });
+      let d = act(l, l.tokens[t].action, input.slice(at, at + len), mut stack, depth);
+      scan_from(l, input, at + len, mut stack, d, mut out)
+    },
+  },
+}
+
+// The stack's depth after a token's action. A pop with main alone on the stack does nothing.
+fn act(l: Lexer, action: syn.Action, text: Bytes, mut stack: Vec[Frame], depth: usize): usize = match action {
+  syn.Action.stay => depth,
+  syn.Action.pop => match depth == 1 { Bool.true => 1, Bool.false => depth - 1 },
+  syn.Action.push(name, count, _) => {
+    let frame = Frame { mode: mode_index(l.modes, name, 0), count: match count { Option.some(b) => occurrences(text, b, 0, 0), Option.none => 0 } };
+    match depth < stack.len() { Bool.true => stack.set(depth, frame), Bool.false => stack.push(frame) };
+    depth + 1
+  },
+}
+
+fn mode_index(modes: Vec[String], name: String, i: usize): usize = match modes[i].into_bytes() == name.into_bytes() {
+  Bool.true => i,
+  Bool.false => mode_index(modes, name, i + 1),
+}
+
+fn occurrences(text: Bytes, b: u8, i: usize, n: usize): usize = match text.get(i) {
+  Option.none => n,
+  Option.some(c) => occurrences(text, b, i + 1, match c == b { Bool.true => n + 1, Bool.false => n }),
+}
+
+// The longest match in the top mode: its DFA's, or a counted pattern's, which beats a regex of the same length.
+fn next(l: Lexer, top: Frame, input: Bytes, at: usize): Option[(usize, usize)] = counted_best(l, top, input, at, 0, longest(l.dfas[top.mode], input, at))
+
+fn counted_best(l: Lexer, top: Frame, input: Bytes, at: usize, i: usize, best: Option[(usize, usize)]): Option[(usize, usize)] = match i < l.tokens.len() {
+  Bool.false => best,
+  Bool.true => {
+    let here = match l.tokens[i].pattern {
+      syn.Pattern.counted(pieces) => match in_mode(l.tokens[i], l.modes[top.mode]) {
+        Bool.false => best,
+        Bool.true => {
+          let buf = Bytes.empty();
+          let want = expand(pieces, top.count, 0, mut buf);
+          match core.and(starts_with(input, at, want, 0), beats(l, want.len(), best)) { Bool.true => Option.some((want.len(), i)), Bool.false => best }
+        },
+      },
+      _ => best,
+    };
+    counted_best(l, top, input, at, i + 1, here)
+  },
+}
+
+fn beats(l: Lexer, len: usize, best: Option[(usize, usize)]): Bool = match best {
+  Option.none => Bool.true,
+  Option.some((other, t)) => core.or(other < len, core.and(other == len, kind(effective(l.tokens, t)) == 2)),
+}
+
+// The bytes a counted pattern stands for when the mode's count is n.
+fn expand(pieces: Vec[syn.Piece], n: usize, i: usize, mut out: Bytes): Bytes = match i < pieces.len() {
+  Bool.false => out,
+  Bool.true => {
+    repeated(mut out, pieces[i].bytes, match pieces[i].extra { Option.none => 1, Option.some(k) => n + k });
+    expand(pieces, n, i + 1, mut out)
+  },
+}
+
+fn repeated(mut out: Bytes, bytes: Bytes, times: usize) = match times == 0 {
+  Bool.true => (),
+  Bool.false => { out.append(bytes); repeated(mut out, bytes, times - 1) },
+}
+
+fn starts_with(input: Bytes, at: usize, want: Bytes, i: usize): Bool = match want.get(i) {
+  Option.none => Bool.true,
+  Option.some(b) => match input.get(at + i) {
+    Option.none => Bool.false,
+    Option.some(c) => match b == c { Bool.true => starts_with(input, at, want, i + 1), Bool.false => Bool.false },
+  },
+}

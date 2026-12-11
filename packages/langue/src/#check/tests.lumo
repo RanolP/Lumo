@@ -43,6 +43,20 @@ fn one_token_must_decide_each_choice{test.Test}() = {
 }
 
 #[test]
+fn modes_are_declared_once_and_pushed_as_declared{test.Test}() = {
+  let file = "token a = 'a'\nFile = a\n";
+  test.assert_eq(checked(file + "token b = 'b' push m\nmode m { token a pop }"), "ok");
+  test.assert_eq(checked(file + "token b = 'b' push n"), "3:20: unknown mode `n`");
+  test.assert_eq(checked(file + "mode m { }\nmode m { }"), "4:6: the mode `m` is declared twice");
+  test.assert_eq(checked(file + "token b = 'b' push m\nmode m(n) { token c = 'c'{n} }"), "3:20: the mode `m` counts, so its push writes `(count '…')`");
+  test.assert_eq(checked(file + "token b = 'b' push m(count 'b')\nmode m { token a }"), "3:20: the mode `m` takes no count");
+  test.assert_eq(checked(file + "mode m { token c }"), "3:16: `c` has no pattern in any mode");
+  test.assert_eq(checked(file + "mode m { token a token a }"), "3:24: `a` is declared twice in the mode `m`");
+  test.assert_eq(checked(file + "mode m { trivia a }"), "3:17: `a` is a token where its pattern is declared");
+  test.assert_eq(checked("token a = 'a'\nmode m { token b = 'a' }\nFile = 'a'"), "3:8: tokens of more than one mode declare the literal 'a'; write the token's name")
+}
+
+#[test]
 fn operator_rows_have_one_shape_and_one_reading{test.Test}() = {
   let head = "token a = 'a'\ntoken p = '+'\nFile = E\nN = a\nE = praat { simple = N operators { ";
   test.assert_eq(checked(head + "@1 '+' @1 } }"), "5:36: the two sides of an operator row bind equally; make the left one higher for left associativity, or lower for right");

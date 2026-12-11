@@ -25,7 +25,8 @@ fn pattern_re{Raise[syn.SynError]}(decl: syn.TokenDecl): Re = match decl.pattern
       Bool.true => re,
       Bool.false => fail(src, end, "unmatched `)`"),
     }
-  },
+  },  // build_mode leaves counted patterns out and gives bare names the pattern they reuse.
+  _ => Re.cat(Vec.new()),
 }
 
 fn literal_re(bytes: Bytes, i: usize, mut items: Vec[Re]): Re = match bytes.get(i) {

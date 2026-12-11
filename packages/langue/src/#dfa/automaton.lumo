@@ -1,4 +1,4 @@
-// Every token pattern joins one Thompson NFA, and subset construction turns it into one byte DFA (langue.typ, 하나의 DFA).
+// Each mode's token patterns join one Thompson NFA, and subset construction turns it into one byte DFA (langue.typ, 모드마다 DFA).
 import core
 import core.collections
 import langue.syn
@@ -14,48 +14,65 @@ struct DState { accept: Option[usize], moves: Vec[(u8, u8, usize)] }
 // State 0 starts. A byte without a move ends the match.
 struct Dfa { states: Vec[DState] }
 
-// The DFA of every token and trivia declaration. Patterns rank literals first, then regexes, each in declaration order,
-// So on an equal-length match a literal beats a regex and an earlier declaration a later one.
-fn build{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl]): Dfa = {
+// The DFA of the tokens and trivia of main (langue.typ, 모드마다 DFA).
+fn build{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl]): Dfa = build_mode(tokens, "main")
+
+// The DFA of mode's declarations, except the counted ones, which the lexer matches in place. Patterns rank literals
+// First, then regexes, each in declaration order, so on an equal-length match a literal beats a regex and an earlier
+// Declaration a later one. A state accepts a declaration of this mode, whose action is this mode's.
+fn build_mode{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], mode: String): Dfa = {
   let ranked = Vec.new();
-  rank(tokens, 0, Bool.true, mut ranked);
-  rank(tokens, 0, Bool.false, mut ranked);
+  rank(tokens, mode, 0, 1, mut ranked);
+  rank(tokens, mode, 0, 2, mut ranked);
   let nfa = Vec.new();
   let start = state(mut nfa);
   add_patterns(tokens, ranked, 0, start, mut nfa);
   subsets(nfa, ranked)
 }
 
-fn is_literal(decl: syn.TokenDecl): Bool = match decl.pattern { syn.Pattern.literal(_) => Bool.true, syn.Pattern.regex(_) => Bool.false }
+// The declaration whose pattern token i matches: i itself, or for a bare name in a mode, the one that declares it.
+fn effective(tokens: Vec[syn.TokenDecl], i: usize): syn.TokenDecl = match tokens[i].pattern {
+  syn.Pattern.reuse => source(tokens, tokens[i].name, 0),
+  _ => tokens[i],
+}
 
-// Appends the indices of the literal declarations, or of the regex ones, in order. A literal declared twice is an error.
-fn rank{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], i: usize, literals: Bool, mut ranked: Vec[usize]) = match i < tokens.len() {
+fn source(tokens: Vec[syn.TokenDecl], name: String, j: usize): syn.TokenDecl = match tokens[j].pattern {
+  syn.Pattern.reuse => source(tokens, name, j + 1),
+  _ => match tokens[j].name.into_bytes() == name.into_bytes() { Bool.true => tokens[j], Bool.false => source(tokens, name, j + 1) },
+}
+
+// 1 for a literal, 2 for a regex, 0 for a counted pattern.
+fn kind(decl: syn.TokenDecl): usize = match decl.pattern { syn.Pattern.literal(_) => 1, syn.Pattern.regex(_) => 2, _ => 0 }
+
+fn in_mode(decl: syn.TokenDecl, mode: String): Bool = decl.mode.into_bytes() == mode.into_bytes()
+
+// Appends the indices of mode's declarations of kind k, in order. A literal declared twice in one mode is an error.
+fn rank{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], mode: String, i: usize, k: usize, mut ranked: Vec[usize]) = match i < tokens.len() {
   Bool.false => (),
   Bool.true => {
-    let decl = tokens[i];
-    match is_literal(decl) == literals {
+    match core.and(in_mode(tokens[i], mode), kind(effective(tokens, i)) == k) {
       Bool.false => (),
-      Bool.true => { same_literal(tokens, decl, 0, i); ranked.push(i) },
+      Bool.true => { same_literal(tokens, mode, i, 0); ranked.push(i) },
     };
-    rank(tokens, i + 1, literals, mut ranked)
+    rank(tokens, mode, i + 1, k, mut ranked)
   },
 }
 
-fn same_literal{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], decl: syn.TokenDecl, j: usize, i: usize) = match j < i {
+fn same_literal{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], mode: String, i: usize, j: usize) = match j < i {
   Bool.false => (),
-  Bool.true => match (tokens[j].pattern, decl.pattern) {
-    (syn.Pattern.literal(a), syn.Pattern.literal(b)) => match a == b {
-      Bool.true => Raise.raise(syn.SynError { at: decl.at, message: "`" + tokens[j].name + "` already matches this literal" }),
-      Bool.false => same_literal(tokens, decl, j + 1, i),
+  Bool.true => match (in_mode(tokens[j], mode), effective(tokens, j).pattern, effective(tokens, i).pattern) {
+    (Bool.true, syn.Pattern.literal(a), syn.Pattern.literal(b)) => match a == b {
+      Bool.true => Raise.raise(syn.SynError { at: tokens[i].at, message: "`" + tokens[j].name + "` already matches this literal" }),
+      Bool.false => same_literal(tokens, mode, i, j + 1),
     },
-    _ => same_literal(tokens, decl, j + 1, i),
+    _ => same_literal(tokens, mode, i, j + 1),
   },
 }
 
 fn add_patterns{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], ranked: Vec[usize], r: usize, start: usize, mut nfa: Vec[NState]) = match r < ranked.len() {
   Bool.false => (),
   Bool.true => {
-    let decl = tokens[ranked[r]];
+    let decl = effective(tokens, ranked[r]);
     let re = pattern_re(decl);
     match nullable(re) {
       Bool.true => Raise.raise(syn.SynError { at: decl.pattern_at, message: "the pattern of `" + decl.name + "` matches the empty string" }),
