@@ -1,0 +1,53 @@
+// src/syntax.lumo is generated: build packages/langue for c, then in this directory run
+// ../../.vesta/out/x86_64-linux-musl/langue < ../../grammars/lumo.syn.langue > src/syntax.lumo
+import std.test
+import core
+
+// Each token as kind`text`, joined by spaces, for the tokens that are not space.
+fn shown(text: String): String = joined(lex(text), 0, "")
+
+fn joined(tokens: Vec[langue_rt.Token[TokenKind]], i: usize, acc: String): String = match i < tokens.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let t = tokens[i];
+    let word = match t.kind { TokenKind.space => "", _ => name(t.kind) + "`" + { with Raise[Utf8Error] = core.trap_on_raise(); String.from_utf8(t.text) } + "` " };
+    joined(tokens, i + 1, acc + word)
+  },
+}
+
+fn name(k: TokenKind): String = match k {
+  TokenKind.ident => "ident",
+  TokenKind.dot => "dot",
+  TokenKind.position => "position",
+  TokenKind.lit_number => "number",
+  TokenKind.string_open => "open",
+  TokenKind.string_text => "text",
+  TokenKind.string_hash => "hash",
+  TokenKind.string_interpolation => "interp",
+  TokenKind.string_close => "close",
+  TokenKind.raw_open => "raw_open",
+  TokenKind.raw_text => "raw_text",
+  TokenKind.raw_quote => "raw_quote",
+  TokenKind.raw_interpolation => "raw_interp",
+  TokenKind.raw_close => "raw_close",
+  TokenKind.paren_open => "(",
+  TokenKind.paren_close => ")",
+  TokenKind.op_plus => "+",
+  TokenKind.unknown => "unknown",
+  _ => "other",
+}
+
+#[test]
+fn tuple_positions_lex_one_by_one_after_a_dot{test.Test}() = test.assert_eq(shown("t.0.1 + 1.5"), "ident`t` dot`.` position`0` dot`.` position`1` +`+` number`1.5` ")
+
+#[test]
+fn an_interpolation_holds_an_expression_that_holds_a_string{test.Test}() = test.assert_eq(
+  shown(#""a #(f("b")) \# c""#),
+  #"open`"` text`a ` interp`#(` ident`f` (`(` open`"` text`b` close`"` )`)` )`)` text` \# c` close`"` "#,
+)
+
+#[test]
+fn a_raw_string_closes_and_interpolates_by_its_own_count{test.Test}() = test.assert_eq(
+  shown(###"##"a"#b###(x)"##"###),
+  ###"raw_open`##"` raw_text`a` raw_quote`"` raw_quote`#` raw_text`b` raw_interp`###(` ident`x` )`)` raw_close`"##` "###,
+)

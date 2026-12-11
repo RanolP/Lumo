@@ -1,0 +1,220 @@
+// The generated lexer (langue.typ, 렉서): TokenKind, one function per DFA state of each mode, and lex, which keeps the
+// mode stack. Mode i is main for 0, then the declared modes in order.
+import core
+import core.collections
+import langue.dfa
+import langue.syn
+
+fn lexer{Raise[syn.SynError]}(g: syn.Grammar): String = {
+  let kinds = Vec.new();
+  let seen = collections.TreeSet.new();
+  kind_names(g.tokens, 0, mut seen, mut kinds);
+  let modes = mode_names(g);
+  "enum TokenKind { " + listed(kinds, 0, "") + ".unknown }\n\n" + lex_loop() + next_token(modes) + act(g, modes) + modes_code(g, modes, 0, "")
+}
+
+// Names
+
+// A token's variant: its name with each `.` as `_`.
+fn kind(name: String): String = {
+  let out = Bytes.empty();
+  dots(name.into_bytes(), 0, mut out);
+  syn.string_of(out)
+}
+
+fn dots(bytes: Bytes, i: usize, mut out: Bytes) = match bytes.get(i) {
+  Option.none => (),
+  Option.some(b) => { out.push(match b == 46 { Bool.true => 95, Bool.false => b }); dots(bytes, i + 1, mut out) },
+}
+
+// Each token name once, in declaration order. Two names that become one variant, or one named unknown, are an error.
+fn kind_names{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], i: usize, mut seen: collections.TreeSet[Bytes], mut out: Vec[String]) = match i < tokens.len() {
+  Bool.false => (),
+  Bool.true => {
+    let t = tokens[i];
+    match t.pattern {
+      syn.Pattern.reuse => (),
+      _ => {
+        let k = kind(t.name).into_bytes();
+        match core.or(seen.contains(k), k == "unknown".into_bytes()) {
+          Bool.true => Raise.raise(syn.SynError { at: t.at, message: "`" + t.name + "` becomes the TokenKind `" + kind(t.name) + "`, which another token or the unknown token already is" }),
+          Bool.false => { seen.insert(k); out.push(kind(t.name)) },
+        }
+      },
+    };
+    kind_names(tokens, i + 1, mut seen, mut out)
+  },
+}
+
+fn mode_names(g: syn.Grammar): Vec[String] = { let out = Vec.new(); out.push("main"); more_modes(g.modes, 0, mut out); out }
+
+fn more_modes(ms: Vec[syn.Mode], i: usize, mut out: Vec[String]) = match i < ms.len() {
+  Bool.false => (),
+  Bool.true => { out.push(ms[i].name); more_modes(ms, i + 1, mut out) },
+}
+
+fn index_of(names: Vec[String], name: String, i: usize): usize = match names[i].into_bytes() == name.into_bytes() {
+  Bool.true => i,
+  Bool.false => index_of(names, name, i + 1),
+}
+
+fn listed(kinds: Vec[String], i: usize, acc: String): String = match i < kinds.len() {
+  Bool.false => acc,
+  Bool.true => listed(kinds, i + 1, acc + "." + kinds[i] + ", "),
+}
+
+// A Lumo string literal of bytes, which hold UTF-8 text.
+fn string_literal(bytes: Bytes): String = { let out = Bytes.empty(); escape(bytes, 0, mut out); "\"" + syn.string_of(out) + "\"" }
+
+fn escape(bytes: Bytes, i: usize, mut out: Bytes) = match bytes.get(i) {
+  Option.none => (),
+  Option.some(b) => {
+    match core.or(core.or(b == 34, b == 92), b == 35) {
+      Bool.true => { out.push(92); out.push(b) },
+      Bool.false => match b == 10 {
+        Bool.true => { out.push(92); out.push(110) },
+        Bool.false => match b == 9 {
+          Bool.true => { out.push(92); out.push(116) },
+          Bool.false => match b == 13 { Bool.true => { out.push(92); out.push(114) }, Bool.false => out.push(b) },
+        },
+      },
+    };
+    escape(bytes, i + 1, mut out)
+  },
+}
+
+// The loop and the dispatch on the mode
+
+fn lex_loop(): String = "// The tokens of text; every byte is in exactly one, and a byte no pattern matches is an unknown token.\n"
+  + "fn lex(text: String): Vec[langue_rt.Token[TokenKind]] = lex_from(text.into_bytes(), 0, Vec[(usize, usize)]#{ (0, 0) }, 1, Vec.new())\n\n"
+  + "fn lex_from(input: Bytes, at: usize, stack: Vec[(usize, usize)], depth: usize, out: Vec[langue_rt.Token[TokenKind]]): Vec[langue_rt.Token[TokenKind]] = match at < input.len() {\n"
+  + "  Bool.false => out,\n"
+  + "  Bool.true => {\n"
+  + "    let (mode, count) = stack[depth - 1];\n"
+  + "    let (len, kind) = match next_token(mode, count, input, at) { Option.some(found) => found, Option.none => (1, TokenKind.unknown) };\n"
+  + "    let text = input.slice(at, at + len);\n"
+  + "    let tokens = out;\n"
+  + "    tokens.push(langue_rt.Token { kind: kind, text: text, at: at });\n"
+  + "    let (next, deeper) = act(mode, kind, text, stack, depth);\n"
+  + "    lex_from(input, at + len, next, deeper, tokens)\n"
+  + "  },\n"
+  + "}\n\n"
+
+// `match mode == 0 { Bool.true => lead main rest, Bool.false => match mode == 1 { … } }`, the last mode without a test.
+fn by_mode(modes: Vec[String], i: usize, lead: String, rest: String): String = match i + 1 < modes.len() {
+  Bool.false => lead + modes[i] + rest,
+  Bool.true => "match mode == " + i.to_string() + " { Bool.true => " + lead + modes[i] + rest + ", Bool.false => " + by_mode(modes, i + 1, lead, rest) + " }",
+}
+
+fn next_token(modes: Vec[String]): String = "fn next_token(mode: usize, count: usize, input: Bytes, at: usize): Option[(usize, TokenKind)] = "
+  + by_mode(modes, 0, "lex_mode_", "(count, input, at)") + "\n\n"
+
+fn act(g: syn.Grammar, modes: Vec[String]): String = "fn act(mode: usize, kind: TokenKind, text: Bytes, stack: Vec[(usize, usize)], depth: usize): (Vec[(usize, usize)], usize) = "
+  + by_mode(modes, 0, "act_", "(kind, text, stack, depth)") + "\n\n"
+  + acts(g, modes, 0, "")
+
+fn acts(g: syn.Grammar, modes: Vec[String], i: usize, acc: String): String = match i < modes.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let arms = action_arms(g.tokens, modes, modes[i], 0, "");
+    let body = match arms.into_bytes().len() == 0 { Bool.true => "(stack, depth)", Bool.false => "match kind {\n" + arms + "  _ => (stack, depth),\n}" };
+    acts(g, modes, i + 1, acc + "fn act_" + modes[i] + "(kind: TokenKind, text: Bytes, stack: Vec[(usize, usize)], depth: usize): (Vec[(usize, usize)], usize) = " + body + "\n\n")
+  },
+}
+
+// The arms of the tokens of mode that push or pop.
+fn action_arms(tokens: Vec[syn.TokenDecl], modes: Vec[String], mode: String, i: usize, acc: String): String = match i < tokens.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let t = tokens[i];
+    let arm = match core.not(t.mode.into_bytes() == mode.into_bytes()) {
+      Bool.true => "",
+      Bool.false => match t.action {
+        syn.Action.stay => "",
+        syn.Action.pop => "  TokenKind." + kind(t.name) + " => langue_rt.pop(stack, depth),\n",
+        syn.Action.push(target, count, _) => {
+          let n = match count { Option.none => "0", Option.some(b) => "langue_rt.count(text, " + b.to_string() + ")" };
+          "  TokenKind." + kind(t.name) + " => langue_rt.push(stack, depth, (" + index_of(modes, target, 0).to_string() + ", " + n + ")),\n"
+        },
+      },
+    };
+    action_arms(tokens, modes, mode, i + 1, acc + arm)
+  },
+}
+
+// Each mode: its DFA's states and the counted patterns the lexer matches in place
+
+fn modes_code{Raise[syn.SynError]}(g: syn.Grammar, modes: Vec[String], i: usize, acc: String): String = match i < modes.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let m = modes[i];
+    let d = dfa.build_mode(g.tokens, m);
+    let entry = "fn lex_mode_" + m + "(count: usize, input: Bytes, at: usize): Option[(usize, TokenKind)] = "
+      + counted(g.tokens, m, 0, "lex_" + m + "_s0(input, at, 0, Option.none)") + "\n\n";
+    modes_code(g, modes, i + 1, acc + entry + states(g.tokens, d, m, 0, ""))
+  },
+}
+
+// base wrapped so that each counted pattern of mode competes with it.
+fn counted(tokens: Vec[syn.TokenDecl], mode: String, i: usize, base: String): String = match i < tokens.len() {
+  Bool.false => base,
+  Bool.true => {
+    let t = tokens[i];
+    let wrapped = match (t.pattern, t.mode.into_bytes() == mode.into_bytes()) {
+      (syn.Pattern.counted(pieces), Bool.true) => "langue_rt.longer(" + base + ", langue_rt.matches(input, at, " + pieces_text(pieces, 0, "Bytes.empty()") + "), TokenKind." + kind(t.name) + ")",
+      _ => base,
+    };
+    counted(tokens, mode, i + 1, wrapped)
+  },
+}
+
+fn pieces_text(pieces: Vec[syn.Piece], i: usize, acc: String): String = match i < pieces.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let times = match pieces[i].extra { Option.none => "1", Option.some(k) => match k == 0 { Bool.true => "count", Bool.false => "count + " + k.to_string() } };
+    pieces_text(pieces, i + 1, "langue_rt.repeated(" + acc + ", " + string_literal(pieces[i].bytes) + ".into_bytes(), " + times + ")")
+  },
+}
+
+fn states(tokens: Vec[syn.TokenDecl], d: dfa.Dfa, mode: String, s: usize, acc: String): String = match s < d.states.len() {
+  Bool.false => acc,
+  Bool.true => states(tokens, d, mode, s + 1, acc + state(tokens, d.states[s], mode, s)),
+}
+
+// A state: the match it accepts, or the best one before it, and the state the next byte goes to.
+fn state(tokens: Vec[syn.TokenDecl], st: dfa.DState, mode: String, s: usize): String = {
+  let here = match st.accept { Option.some(t) => "Option.some((len, TokenKind." + kind(tokens[t].name) + "))", Option.none => "best" };
+  let head = "fn lex_" + mode + "_s" + s.to_string() + "(input: Bytes, at: usize, len: usize, best: Option[(usize, TokenKind)]): Option[(usize, TokenKind)] = ";
+  match st.moves.len() == 0 {
+    Bool.true => head + here + "\n\n",
+    Bool.false => {
+      let segs = Vec.new();
+      segments(st.moves, 0, 0, mut segs);
+      head + "{\n  let here = " + here + ";\n  match input.get(at + len) {\n    Option.none => here,\n    Option.some(b) => " + split(segs, 0, segs.len(), mode) + ",\n  }\n}\n\n"
+    },
+  }
+}
+
+// The bytes 0 to 255 as runs, each with the state it goes to or none.
+fn segments(moves: Vec[(u8, u8, usize)], i: usize, from: usize, mut out: Vec[(usize, Option[usize])]) = match i < moves.len() {
+  Bool.false => match from < 256 { Bool.true => out.push((from, Option.none)), Bool.false => () },
+  Bool.true => {
+    let (low, high, to) = moves[i];
+    match from < usize.from(low) { Bool.true => out.push((from, Option.none)), Bool.false => () };
+    out.push((usize.from(low), Option.some(to)));
+    segments(moves, i + 1, usize.from(high) + 1, mut out)
+  },
+}
+
+// A binary search over the runs from i to j: each test splits them at a run's first byte.
+fn split(segs: Vec[(usize, Option[usize])], i: usize, j: usize, mode: String): String = match j - i == 1 {
+  Bool.true => {
+    let (_, to) = segs[i];
+    match to { Option.none => "here", Option.some(t) => "lex_" + mode + "_s" + t.to_string() + "(input, at, len + 1, here)" }
+  },
+  Bool.false => {
+    let mid = i + (j - i) / 2;
+    let (low, _) = segs[mid];
+    "match b < " + low.to_string() + " { Bool.true => " + split(segs, i, mid, mode) + ", Bool.false => " + split(segs, mid, j, mode) + " }"
+  },
+}

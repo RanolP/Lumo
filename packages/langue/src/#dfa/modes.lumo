@@ -70,7 +70,7 @@ fn occurrences(text: Bytes, b: u8, i: usize, n: usize): usize = match text.get(i
   Option.some(c) => occurrences(text, b, i + 1, match c == b { Bool.true => n + 1, Bool.false => n }),
 }
 
-// The longest match in the top mode: its DFA's, or a counted pattern's, which beats a regex of the same length.
+// The longest match in the top mode: its DFA's, or a counted pattern's, which wins a tie.
 fn next(l: Lexer, top: Frame, input: Bytes, at: usize): Option[(usize, usize)] = counted_best(l, top, input, at, 0, longest(l.dfas[top.mode], input, at))
 
 fn counted_best(l: Lexer, top: Frame, input: Bytes, at: usize, i: usize, best: Option[(usize, usize)]): Option[(usize, usize)] = match i < l.tokens.len() {
@@ -82,7 +82,7 @@ fn counted_best(l: Lexer, top: Frame, input: Bytes, at: usize, i: usize, best: O
         Bool.true => {
           let buf = Bytes.empty();
           let want = expand(pieces, top.count, 0, mut buf);
-          match core.and(starts_with(input, at, want, 0), beats(l, want.len(), best)) { Bool.true => Option.some((want.len(), i)), Bool.false => best }
+          match core.and(starts_with(input, at, want, 0), beats(want.len(), best)) { Bool.true => Option.some((want.len(), i)), Bool.false => best }
         },
       },
       _ => best,
@@ -91,9 +91,9 @@ fn counted_best(l: Lexer, top: Frame, input: Bytes, at: usize, i: usize, best: O
   },
 }
 
-fn beats(l: Lexer, len: usize, best: Option[(usize, usize)]): Bool = match best {
+fn beats(len: usize, best: Option[(usize, usize)]): Bool = match best {
   Option.none => Bool.true,
-  Option.some((other, t)) => core.or(other < len, core.and(other == len, kind(effective(l.tokens, t)) == 2)),
+  Option.some((other, _)) => core.not(len < other),
 }
 
 // The bytes a counted pattern stands for when the mode's count is n.

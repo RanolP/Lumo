@@ -1,9 +1,10 @@
-// Langue reads a .syn.langue grammar on standard input (langue.typ, 배치). For now it checks the grammar and writes its canonical text
+// Langue reads a .syn.langue grammar on standard input (langue.typ, 배치). It checks the grammar and writes the Lumo source it generates
 // To standard output, or where and why it rejected the grammar to standard error, and ends with 1.
 import core
 import core.io
 import std.fs
 import langue.check
+import langue.gen
 import langue.syn
 
 fn main{fs.Fs}(): i32 = {
@@ -11,7 +12,7 @@ fn main{fs.Fs}(): i32 = {
   let input = Bytes.empty();
   match read_all(mut file, mut input) {
     Option.none => { write(fs.Stream.error, "langue: cannot read standard input\n"); 1 },
-    Option.some(input) => match { with Raise[syn.SynError] = Result.capture(); { let g = syn.parse(input); let _ = check.check(g); syn.show(g) } } {
+    Option.some(input) => match { with Raise[syn.SynError] = Result.capture(); { let g = syn.parse(input); let _ = check.check(g); gen.generate(g) } } {
       Result.ok(text) => { write(fs.Stream.output, text); 0 },
       Result.err(e) => { write(fs.Stream.error, syn.position(input, e.at) + ": " + e.message + "\n"); 1 },
     },
