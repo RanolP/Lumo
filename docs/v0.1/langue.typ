@@ -164,6 +164,25 @@ Langue는 언어의 문법을 적은 `.syn.langue` 파일에서 그 언어의 �
   - `fn parse{Raise[ParseError]}(text: String): Node[NodeKind, TokenKind, Field]`
   - `fn print(node: Node[…]): Bytes`: 노드의 텍스트.
 
-/ 접근자: 노드를 만드는 규칙마다 노드 하나를 감싼 타입(`struct FnDecl { node: Node[…] }`)과 라벨마다 접근 함수를 만든다. 접근 함수는 그 `Field`가 붙은 자식을 찾는다. `?` 아래의 라벨은 `Option`, `*`나 `sep` 아래의 라벨은 `Vec`, 그 밖의 라벨은 값 하나를 돌려준다. 값은 토큰이면 `Token`, 규칙이면 `Node`다.
+/ 감싼 타입: 노드를 만드는 규칙과 연산자 노드마다 노드 하나를 감싼 타입을 만든다: `struct FnDecl { node: Node[…] }`, `struct ExprInfix { node: Node[…] }`. 투명 규칙과 `praat` 규칙은 갈래마다 감싼 타입 하나를 고르는 `enum`이 된다:
 
-  미정: 투명 규칙을 가리키는 라벨이 갈래마다 감싼 타입을 고르는 `enum`을 돌려주는 것.
+  ```
+  enum Declaration { .fn_decl(FnDecl), .enum_decl(EnumDecl), … }
+  enum Expr { .ident_expr(IdentExpr), …, .expr_infix(ExprInfix), .expr_postfix(ExprPostfix) }
+  ```
+
+  variant 이름은 담는 타입의 이름을 snake_case로 바꾼 것이다. 갈래가 투명 규칙이나 `praat` 규칙이면 그 규칙의 `enum`을 담는다: `PatternItem = Pattern | RestPattern`의 `.pattern`은 `Pattern`을 담는다. `praat` 규칙의 `enum`은 `simple`의 규칙들과 그 규칙이 만드는 연산자 노드들을 갈래로 가진다.
+
+  감싼 타입 `T`마다 `T.of(node)`는 노드를 `T`로 감싼다. `enum`은 노드의 종류로 variant를 고른다. `parse`의 결과는 `File.of(parse(text))`로 감싼다.
+
+/ 접근자: 라벨마다 감싼 타입에 같은 이름의 메서드가 생긴다: `decl.name()`. 메서드는 그 `Field`가 붙은 자식들을 찾는다. 돌려주는 개수는 규칙의 모양이 그 라벨로 읽을 수 있는 자식 수로 정한다.
+
+  - 늘 하나이면 값 하나.
+  - 없거나 하나이면 `Option`이다. 라벨이 `?` 안이나 밖에 있을 때(`aborts:'!'?`, `(':' result:Type)?`), 또는 그 라벨이 없는 갈래가 있을 때(`text:string.text | Interpolation`)다.
+  - 둘 이상일 수 있으면 `Vec`이다. `*`나 `sep` 아래, 또는 한 차례에 같은 라벨이 두 번 있을 때다.
+
+  값의 타입은 그 라벨로 읽는 것에 따른다. 토큰뿐이면 `Token`, 한 규칙뿐이면 그 규칙의 감싼 타입, 둘 이상의 규칙이면 `Node`, 토큰과 규칙이 섞이면 `Child`다.
+
+  연산자 노드의 메서드: 피연산자 `operand`, `lhs`, `rhs`, `operands`는 그 `praat` 규칙의 `enum`이다. 전위와 중위의 `op`는 토큰 하나다. 후위의 `op`는 모든 후위 줄이 토큰을 하나씩 읽으면 토큰 하나, 아니면 `Vec`이다. 혼합의 `operands`와 `ops`는 `Vec`이다. 후위 꼬리의 규칙 자식에는 메서드가 없다: `node.children`으로 찾는다.
+
+  `TokenKind`, `NodeKind`, `Field`와 생성한 코드가 쓰는 타입 `Tree`, `Kids`, `Toks`, `Read`는 규칙 이름으로 쓸 수 없다. 감싼 타입이 쓰는 메서드 `of`와 `each`는 라벨로 쓸 수 없다.
