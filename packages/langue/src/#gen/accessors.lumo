@@ -66,7 +66,7 @@ fn views_from(g: Gen, r: usize, acc: String): String = match r < g.f.rules.len()
 fn view(g: Gen, r: usize): String = {
   let rule = g.f.rules[r];
   match rule.body {
-    check.Body.praat(simple, rows) => choice_type(rule.name, praat_arms(g, rule, simple, rows)) + op_views(rule.name, rows, op_kinds(rows), 0, ""),
+    check.Body.praat(simple, rows) => choice_type(rule.name, praat_arms(g, rule, simple, rows)) + op_views(g, rule.name, rows, op_kinds(rows), 0, "") + tail_type(g, rule.name, rows),
     check.Body.shape(n) => match transparent(rule.body) {
       Bool.true => choice_type(rule.name, rule_arms(g, n)),
       Bool.false => wrapper(rule.name, label_methods(g, n)),
@@ -200,13 +200,19 @@ fn method(g: Gen, n: check.Node, label: String): String = {
   let (least, most) = tally(n, label, Option.none);
   let what = named(n, label, Option.none, Named { token: Bool.false, rules: Vec.new() });
   let found = "children_at(self.node, Field." + lumo_name(label) + ")";
-  let ty = elem_type(g, what);
-  let head = "  fn " + lumo_name(label) + "(self: Self): ";
-  match 1 < most {
-    Bool.true => head + "Vec[" + ty + "] = " + convert_all(g, what, found) + ";\n",
-    Bool.false => match least == 0 {
-      Bool.true => head + "Option[" + ty + "] = { let found = " + found + "; match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(" + convert(g, what, "found[0]") + ") } };\n",
-      Bool.false => head + ty + " = " + convert(g, what, found + "[0]") + ";\n",
+  shaped(Shaped { name: lumo_name(label), ty: elem_type(g, what), found: found, least: least, most: most }, convert(g, what, found + "[0]"), convert(g, what, "found[0]"), convert_all(g, what, found))
+}
+
+// A method named name that gives the children found, of type ty: one, the first of them or all of them.
+struct Shaped { name: String, ty: String, found: String, least: usize, most: usize }
+
+fn shaped(m: Shaped, one: String, first: String, all: String): String = {
+  let head = "  fn " + m.name + "(self: Self): ";
+  match 1 < m.most {
+    Bool.true => head + "Vec[" + m.ty + "] = " + all + ";\n",
+    Bool.false => match m.least == 0 {
+      Bool.true => head + "Option[" + m.ty + "] = { let found = " + m.found + "; match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(" + first + ") } };\n",
+      Bool.false => head + m.ty + " = " + one + ";\n",
     },
   }
 }
@@ -310,19 +316,19 @@ fn tally_alt(arms: Vec[check.Node], i: usize, label: String, cur: Option[String]
 
 // Operator nodes
 
-fn op_views(base: String, rows: Vec[check.Row], suffixes: Vec[String], i: usize, acc: String): String = match i < suffixes.len() {
+fn op_views(g: Gen, base: String, rows: Vec[check.Row], suffixes: Vec[String], i: usize, acc: String): String = match i < suffixes.len() {
   Bool.false => acc,
-  Bool.true => op_views(base, rows, suffixes, i + 1, acc + wrapper(base + suffixes[i], op_methods(base, rows, suffixes[i]))),
+  Bool.true => op_views(g, base, rows, suffixes, i + 1, acc + wrapper(base + suffixes[i], op_methods(g, base, rows, suffixes[i]))),
 }
 
-fn op_methods(base: String, rows: Vec[check.Row], suffix: String): String = {
+fn op_methods(g: Gen, base: String, rows: Vec[check.Row], suffix: String): String = {
   let k = suffix.into_bytes();
   match k == "Prefix".into_bytes() {
     Bool.true => token_method("op") + operand_method("operand", base),
     Bool.false => match k == "Infix".into_bytes() {
       Bool.true => operand_method("lhs", base) + token_method("op") + operand_method("rhs", base),
       Bool.false => match k == "Postfix".into_bytes() {
-        Bool.true => operand_method("operand", base) + match one_token_tails(rows, 0) { Bool.true => token_method("op"), Bool.false => tokens_method("op") },
+        Bool.true => operand_method("operand", base) + match one_token_tails(rows, 0) { Bool.true => token_method("op"), Bool.false => tokens_method("op") } + tail_method(g, base, rows),
         Bool.false => operands_method("operands", base) + tokens_method("ops"),
       },
     },
@@ -349,4 +355,66 @@ fn one_token_tails(rows: Vec[check.Row], i: usize): Bool = match i < rows.len() 
 fn token_parts(parts: Vec[check.Part], i: usize, found: usize): usize = match i < parts.len() {
   Bool.false => found,
   Bool.true => token_parts(parts, i + 1, match parts[i] { check.Part.toks(_) => found + 1, check.Part.rule(_) => found }),
+}
+
+// Postfix tails
+
+// The rules the postfix rows' tails read, each once.
+fn tail_rules(rows: Vec[check.Row], i: usize, out: Vec[usize]): Vec[usize] = match i < rows.len() {
+  Bool.false => out,
+  Bool.true => tail_rules(rows, i + 1, match rows[i].op { check.Op.postfix(_, parts) => part_rules(parts, 0, out), _ => out }),
+}
+
+fn part_rules(parts: Vec[check.Part], i: usize, out: Vec[usize]): Vec[usize] = match i < parts.len() {
+  Bool.false => out,
+  Bool.true => part_rules(parts, i + 1, match parts[i] {
+    check.Part.rule(r) => match holds(out, r, 0) { Bool.true => out, Bool.false => { let more = out; more.push(r); more } },
+    check.Part.toks(_) => out,
+  }),
+}
+
+// The type of a tail rule: the one rule's, or ExprTail when there are several.
+fn tail_name(g: Gen, base: String, rules: Vec[usize]): String = match rules.len() == 1 { Bool.true => g.f.rules[rules[0]].name, Bool.false => base + "Tail" }
+
+fn tail_type(g: Gen, base: String, rows: Vec[check.Row]): String = {
+  let rules = tail_rules(rows, 0, Vec.new());
+  match rules.len() < 2 {
+    Bool.true => "",
+    Bool.false => choice_type(base + "Tail", tail_arms(g, rules, 0, Vec.new())),
+  }
+}
+
+fn tail_arms(g: Gen, rules: Vec[usize], i: usize, out: Vec[(String, Vec[String])]): Vec[(String, Vec[String])] = match i < rules.len() {
+  Bool.false => out,
+  Bool.true => { let more = out; more.push((g.f.rules[rules[i]].name, kinds(g, rules[i]))); tail_arms(g, rules, i + 1, more) },
+}
+
+// tail gives as many children as the postfix rows read rules: the fewest and the most of any row.
+fn tail_method(g: Gen, base: String, rows: Vec[check.Row]): String = {
+  let rules = tail_rules(rows, 0, Vec.new());
+  match rules.len() == 0 {
+    Bool.true => "",
+    Bool.false => {
+      let ty = tail_name(g, base, rules);
+      let (least, most) = tail_tally(rows, 0, 2, 0);
+      let found = "children_at(self.node, Field.tail)";
+      shaped(Shaped { name: "tail", ty: ty, found: found, least: least, most: most }, ty + ".of(langue_rt.node_of(" + found + "[0]))", ty + ".of(langue_rt.node_of(found[0]))", ty + ".each(langue_rt.nodes(" + found + "), 0, Vec.new())")
+    },
+  }
+}
+
+fn tail_tally(rows: Vec[check.Row], i: usize, least: usize, most: usize): (usize, usize) = match i < rows.len() {
+  Bool.false => (least, most),
+  Bool.true => match rows[i].op {
+    check.Op.postfix(_, parts) => {
+      let here = capped(part_rules_count(parts, 0, 0));
+      tail_tally(rows, i + 1, match here < least { Bool.true => here, Bool.false => least }, match most < here { Bool.true => here, Bool.false => most })
+    },
+    _ => tail_tally(rows, i + 1, least, most),
+  },
+}
+
+fn part_rules_count(parts: Vec[check.Part], i: usize, found: usize): usize = match i < parts.len() {
+  Bool.false => found,
+  Bool.true => part_rules_count(parts, i + 1, match parts[i] { check.Part.rule(_) => found + 1, check.Part.toks(_) => found }),
 }

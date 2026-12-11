@@ -152,7 +152,10 @@ fn rule_labels(rules: Vec[check.Rule], r: usize, mut seen: collections.TreeSet[B
   Bool.true => {
     match rules[r].body {
       check.Body.shape(n) => labels(n, mut seen, mut out),
-      check.Body.praat(_, rows) => op_fields(op_kinds(rows), 0, mut seen, mut out),
+      check.Body.praat(_, rows) => {
+        op_fields(op_kinds(rows), 0, mut seen, mut out);
+        match tail_rules(rows, 0, Vec.new()).len() == 0 { Bool.true => (), Bool.false => add_field("tail", mut seen, mut out) }
+      },
     };
     rule_labels(rules, r + 1, mut seen, mut out)
   },
@@ -535,7 +538,7 @@ fn tail_reads(g: Gen, parts: Vec[check.Part], i: usize, acc: String, mut sets: c
   Bool.true => {
     let part = match parts[i] {
       check.Part.toks(toks) => token_read(g, toks, "Option.some(Field.op)", mut sets),
-      check.Part.rule(r) => node_read("parse_" + g.snakes[r] + "(toks, i)", "Option.none"),
+      check.Part.rule(r) => node_read("parse_" + g.snakes[r] + "(toks, i)", "Option.some(Field.tail)"),
     };
     tail_reads(g, parts, i + 1, acc + "  let (kids, i) = " + part + ";\n", mut sets)
   },

@@ -964,7 +964,7 @@ fn lex_raw_s2(input: Bytes, at: usize, len: usize, best: Option[(usize, TokenKin
 
 enum NodeKind { .file, .item, .attribute, .fn_decl, .signature, .parameter, .parameter_mode, .type_parameters, .type_parameter, .effects, .enum_decl, .variant, .discriminant, .struct_decl, .positional_fields, .positional_field, .named_fields, .named_field, .alias_decl, .import_decl, .import_path, .import_string, .cap_decl, .operation, .associated_type, .impl_decl, .named_impl, .unnamed_impl, .impl_head, .ext_impl_decl, .ext_impl_head, .named_impl_rest, .impl_body, .method, .held_impl, .never_type, .box_type, .fn_type, .fn_type_parameter, .array_type, .paren_type, .named_type, .projection, .type_arguments, .wildcard_pattern, .paren_pattern, .rest_pattern, .path_pattern, .positional_pattern_fields, .named_pattern_fields, .field_pattern, .ident_expr, .number_expr, .string_expr, .string_part, .interpolation, .raw_string_expr, .raw_part, .raw_interpolation, .paren_expr, .closure_expr, .elements_expr, .elements_body, .count_rest, .list_rest, .match_expr, .match_arm, .block_expr, .let_statement, .with_statement, .named_choice, .inline_choice, .expr_statement, .call_args, .mut_argument, .let_argument, .elements_tail, .index_tail, .member_name, .record_fields, .field_value, .expr_prefix, .expr_infix, .expr_postfix, }
 
-enum Field { .items, .attributes, .declaration, .path, .aborts, .name, .signature, .body, .type_parameters, .effects, .parameters, .result, .mode, .type_, .bounds, .variants, .fields, .discriminant, .negative, .value, .private, .target, .alias, .supers, .members, .form, .rest, .head, .cap_, .self, .written, .abort_, .impl_, .inner, .element, .length, .elements, .arguments, .projections, .member, .pattern, .open, .parts, .text, .first, .count, .subject, .arms, .statements, .instance, .choice, .expr, .place, .index, .position, .op, .operand, .lhs, .rhs, }
+enum Field { .items, .attributes, .declaration, .path, .aborts, .name, .signature, .body, .type_parameters, .effects, .parameters, .result, .mode, .type_, .bounds, .variants, .fields, .discriminant, .negative, .value, .private, .target, .alias, .supers, .members, .form, .rest, .head, .cap_, .self, .written, .abort_, .impl_, .inner, .element, .length, .elements, .arguments, .projections, .member, .pattern, .open, .parts, .text, .first, .count, .subject, .arms, .statements, .instance, .choice, .expr, .place, .index, .position, .op, .operand, .lhs, .rhs, .tail, }
 
 // The tree a parse builds, the children a rule has read, and the tokens the lexer made.
 type Tree = langue_rt.Node[NodeKind, TokenKind, Field]
@@ -1745,7 +1745,7 @@ fn expr_row_4{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off
 fn expr_row_5{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
   let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
   let (kids, i) = take(toks, i, kids, Option.some(Field.op));
-  let (kids, i) = { let (node, i) = parse_call_args(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  let (kids, i) = { let (node, i) = parse_call_args(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.tail)), i) };
   let (kids, i) = match starts_20(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.op)), Bool.false => fail(toks, i, Vec[String]#{ "')'", }) };
   expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
 }
@@ -1753,14 +1753,14 @@ fn expr_row_5{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off
 fn expr_row_6{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
   let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
   let (kids, i) = take(toks, i, kids, Option.some(Field.op));
-  let (kids, i) = { let (node, i) = parse_bracket_tail(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  let (kids, i) = { let (node, i) = parse_bracket_tail(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.tail)), i) };
   expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
 }
 
 fn expr_row_7{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
   let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
   let (kids, i) = take(toks, i, kids, Option.some(Field.op));
-  let (kids, i) = { let (node, i) = parse_elements_body(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  let (kids, i) = { let (node, i) = parse_elements_body(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.tail)), i) };
   let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.op)), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) };
   expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
 }
@@ -1768,14 +1768,14 @@ fn expr_row_7{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off
 fn expr_row_8{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
   let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
   let (kids, i) = take(toks, i, kids, Option.some(Field.op));
-  let (kids, i) = { let (node, i) = parse_member_name(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  let (kids, i) = { let (node, i) = parse_member_name(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.tail)), i) };
   expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
 }
 
 fn expr_row_9{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize]): (Tree, usize) = {
   let kids: Kids = langue_rt.with_node(Vec.new(), lhs, Option.some(Field.operand));
   let (kids, i) = take(toks, i, kids, Option.some(Field.op));
-  let (kids, i) = { let (node, i) = parse_record_fields(toks, i); (langue_rt.with_node(kids, node, Option.none), i) };
+  let (kids, i) = { let (node, i) = parse_record_fields(toks, i); (langue_rt.with_node(kids, node, Option.some(Field.tail)), i) };
   let (kids, i) = match starts_27(peek(toks, i)) { Bool.true => take(toks, i, kids, Option.some(Field.op)), Bool.false => fail(toks, i, Vec[String]#{ "'}'", }) };
   expr_loop(toks, i, min, off, langue_rt.Node { kind: NodeKind.expr_postfix, children: kids }, Option.none)
 }
@@ -2505,6 +2505,7 @@ fn field_index(field: Field): usize = match field {
   Field.operand => 56,
   Field.lhs => 57,
   Field.rhs => 58,
+  Field.tail => 59,
 }
 
 struct File { node: Tree }
@@ -3441,5 +3442,20 @@ impl ExprPostfix {
   fn each(nodes: Vec[Tree], i: usize, out: Vec[ExprPostfix]): Vec[ExprPostfix] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ExprPostfix.of(nodes[i])); ExprPostfix.each(nodes, i + 1, more) } };
   fn operand(self: Self): Expr = Expr.of(langue_rt.node_of(children_at(self.node, Field.operand)[0]));
   fn op(self: Self): Vec[langue_rt.Token[TokenKind]] = langue_rt.tokens(children_at(self.node, Field.op));
+  fn tail(self: Self): ExprTail = ExprTail.of(langue_rt.node_of(children_at(self.node, Field.tail)[0]));
+}
+
+enum ExprTail { .call_args(CallArgs), .bracket_tail(BracketTail), .elements_body(ElementsBody), .member_name(MemberName), .record_fields(RecordFields), }
+
+impl ExprTail {
+  fn of(node: Tree): Self = match node.kind {
+    NodeKind.call_args => ExprTail.call_args(CallArgs.of(node)),
+    NodeKind.elements_tail => ExprTail.bracket_tail(BracketTail.of(node)),
+    NodeKind.index_tail => ExprTail.bracket_tail(BracketTail.of(node)),
+    NodeKind.elements_body => ExprTail.elements_body(ElementsBody.of(node)),
+    NodeKind.member_name => ExprTail.member_name(MemberName.of(node)),
+    _ => ExprTail.record_fields(RecordFields.of(node)),
+  };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[ExprTail]): Vec[ExprTail] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ExprTail.of(nodes[i])); ExprTail.each(nodes, i + 1, more) } };
 }
 

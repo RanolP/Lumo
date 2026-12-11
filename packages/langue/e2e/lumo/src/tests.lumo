@@ -241,3 +241,12 @@ fn a_transparent_or_praat_label_gives_the_enum_of_its_arms{test.Test}() = match 
   },
   _ => test.assert(Bool.false, "the body is a sum"),
 }
+
+#[test]
+fn a_postfix_node_gives_its_tail_rule_as_the_enum_of_the_tails{test.Test}() = match first_fn("fn f() = g(a, b).0").body() {
+  Expr.expr_postfix(member) => {
+    test.assert(match member.tail() { ExprTail.member_name(m) => match m.position() { Option.some(p) => text_of(p) == "0", Option.none => Bool.false }, _ => Bool.false }, "the tail of .0 is its position");
+    test.assert(match member.operand() { Expr.expr_postfix(call) => match call.tail() { ExprTail.call_args(args) => args.arguments().len() == 2, _ => Bool.false }, _ => Bool.false }, "g is called with two arguments")
+  },
+  _ => test.assert(Bool.false, "the body is a member"),
+}

@@ -144,22 +144,29 @@ fn rule_names{Raise[syn.SynError]}(rules: Vec[syn.Rule], i: usize, mut names: co
   },
 }
 
-// A praat rule's operator rows become the nodes ExprPrefix, ExprInfix, ExprPostfix and ExprMixfix, which no rule may take.
+// A praat rule's operator rows become the nodes ExprPrefix, ExprInfix, ExprPostfix and ExprMixfix, and the rules of its
+// Postfix tails the type ExprTail, which no rule may take.
 fn operator_names{Raise[syn.SynError]}(rules: Vec[syn.Rule], i: usize, names: collections.TreeMap[Bytes, usize]) = match i < rules.len() {
   Bool.false => (),
   Bool.true => {
     let r = rules[i];
     match r.body {
-      syn.Body.praat(_, _) => { operator_name(rules, r, "Prefix", names); operator_name(rules, r, "Infix", names); operator_name(rules, r, "Postfix", names); operator_name(rules, r, "Mixfix", names) },
+      syn.Body.praat(_, _) => {
+        operator_name(rules, r, "Prefix", names, "the operator nodes");
+        operator_name(rules, r, "Infix", names, "the operator nodes");
+        operator_name(rules, r, "Postfix", names, "the operator nodes");
+        operator_name(rules, r, "Mixfix", names, "the operator nodes");
+        operator_name(rules, r, "Tail", names, "the postfix tails")
+      },
       syn.Body.shape(_) => (),
     };
     operator_names(rules, i + 1, names)
   },
 }
 
-fn operator_name{Raise[syn.SynError]}(rules: Vec[syn.Rule], r: syn.Rule, suffix: String, names: collections.TreeMap[Bytes, usize]) = match names.find((r.name + suffix).into_bytes()) {
+fn operator_name{Raise[syn.SynError]}(rules: Vec[syn.Rule], r: syn.Rule, suffix: String, names: collections.TreeMap[Bytes, usize], what: String) = match names.find((r.name + suffix).into_bytes()) {
   Option.none => (),
-  Option.some(clash) => fail(rules[clash].at, "`" + r.name + suffix + "` names the operator nodes of `" + r.name + "`"),
+  Option.some(clash) => fail(rules[clash].at, "`" + r.name + suffix + "` names " + what + " of `" + r.name + "`"),
 }
 
 fn resolve_rules{Raise[syn.SynError]}(n: Names, rules: Vec[syn.Rule], i: usize, mut out: Vec[Rule]): Vec[Rule] = match i < rules.len() {

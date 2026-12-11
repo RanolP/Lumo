@@ -22,7 +22,8 @@ fn names_resolve_to_declarations{test.Test}() = {
   test.assert_eq(checked("token a = 'a'\nFile = X"), "2:8: unknown rule `X`");
   test.assert_eq(checked("token a = 'a'\nFile = a\nFile = a"), "3:1: `File` is declared twice");
   test.assert_eq(checked("token a = 'a'\ntoken a = /b/\nFile = a"), "2:7: `a` is declared twice");
-  test.assert_eq(checked("token a = 'a'\nFile = E\nE = praat { simple = N operators { } }\nN = a\nEInfix = a"), "5:1: `EInfix` names the operator nodes of `E`")
+  test.assert_eq(checked("token a = 'a'\nFile = E\nE = praat { simple = N operators { } }\nN = a\nEInfix = a"), "5:1: `EInfix` names the operator nodes of `E`");
+  test.assert_eq(checked("token a = 'a'\nFile = E\nE = praat { simple = N operators { } }\nN = a\nETail = a"), "5:1: `ETail` names the postfix tails of `E`")
 }
 
 #[test]
