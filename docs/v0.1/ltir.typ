@@ -44,7 +44,7 @@
 
   문자열 tag는 core의 built-in `Region`으로 넓혀진다. 그 값은 tag의 UTF-8 바이트를 담은 정적 `Region`이다. LTIR에는 built-in `String`이 없다. 문자열은 core가 정한다.
 
-  `u64`, `i64` 같은 정수 타입은 built-in이다. 각 타입은 그 범위에 있는 수 tag의 합 타입이다. C 백엔드는 이 tag에 매칭해 `uint64_t`, `int64_t`처럼 C의 정수 타입으로 unlowering한다.
+  `u64`, `i64` 같은 정수 타입은 built-in이다. 각 타입은 그 범위에 있는 수 tag의 합 타입이다. 수 tag는 10진 정수의 정규 철자로 된 tag다: 앞자리 0이 없고 `-0`이 아니다. 그래서 정수 하나에 수 tag는 하나다. #raw("`05`")는 수 tag가 아닌 보통 tag다. C 백엔드는 이 tag에 매칭해 `uint64_t`, `int64_t`처럼 C의 정수 타입으로 unlowering한다.
 
   built-in 정수 타입은 `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64`, `isize`이다.
 
