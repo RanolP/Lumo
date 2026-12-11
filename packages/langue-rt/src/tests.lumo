@@ -4,7 +4,7 @@ enum Nk { .root, .pair }
 enum Tk { .a, .b }
 enum Fd { .left }
 
-fn token(kind: Tk, text: String, at: usize): Token[Tk] = Token { kind: kind, text: text.into_bytes(), at: at }
+fn token(kind: Tk, text: String, at: usize): Token[Tk] = Token { kind: kind, text: text.into_bytes(), at: at, missing: Bool.false }
 
 #[test]
 fn print_joins_every_token_in_order_across_nodes{test.Test}() = {

@@ -2,16 +2,20 @@
 // nodes, T for tokens, F for fields. The generated lexer and parser call the helpers here.
 import core
 
-// A token's kind, its bytes, and the byte offset in the input where it starts.
-struct Token[T] { kind: T, text: Bytes, at: usize }
+// A token's kind, its bytes, the byte offset in the input where it starts, and whether error recovery put it in. A
+// MISSING token has no bytes and starts where the next token does.
+struct Token[T] { kind: T, text: Bytes, at: usize, missing: Bool }
 
 // A child of a node, with the field it was read at when a label named that place.
 enum Child[K, T, F] { .token(Token[T], Option[F]), .node(Node[K, T, F], Option[F]) }
 
 struct Node[K, T, F] { kind: K, children: Vec[Child[K, T, F]] }
 
-// Where parsing stopped: the byte offset, the names of the tokens that could have come next, and what came instead.
+// Where parsing met an error: the byte offset, the names of the tokens that could have come next, and what came instead.
 struct ParseError { at: usize, expected: Vec[String], found: String }
+
+// What a parse gives: the tree of the whole input, and the errors it recovered from, in input order.
+struct Parsed[K, T, F] { root: Node[K, T, F], errors: Vec[ParseError] }
 
 // The node's text: its tokens' bytes in order, trivia included.
 fn print[K, T, F](node: Node[K, T, F]): Bytes = { let out = Bytes.empty(); texts(node.children, 0, mut out); out }
@@ -86,8 +90,39 @@ fn has_from(off: Vec[usize], t: usize, i: usize): Bool = match i < off.len() {
   Bool.true => match off[i] == t { Bool.true => Bool.true, Bool.false => has_from(off, t, i + 1) },
 }
 
-// Of two choices that `||` tried, the error of the one that went further into the input; the first on a tie.
-fn farther(a: ParseError, b: ParseError): ParseError = match a.at < b.at { Bool.true => b, Bool.false => a }
+// Of the choices that `||` tried, the index of the one whose error went furthest into the input; the first on a tie.
+fn farthest(errors: Vec[ParseError]): usize = farthest_from(errors, 1, 0)
+
+fn farthest_from(errors: Vec[ParseError], i: usize, best: usize): usize = match i < errors.len() {
+  Bool.false => best,
+  Bool.true => farthest_from(errors, i + 1, match errors[best].at < errors[i].at { Bool.true => i, Bool.false => best }),
+}
+
+// Recovery
+
+// The places error recovery can return to, innermost first. Each has the number of the set of tokens it takes, whether
+// The rule around it can end there, so that the places outside it may take a token too, and its depth.
+enum Frames { .root, .at(usize, Bool, usize, Frames) }
+
+// The depth of the innermost place, or 0.
+fn depth(fr: Frames): usize = match fr { Frames.root => 0, Frames.at(_, _, d, _) => d }
+
+// The node of kids when they are one node; otherwise a node of kind holding them, as when recovery has skipped tokens
+// Around it.
+fn one[K, T, F](kids: Vec[Child[K, T, F]], kind: K): Node[K, T, F] = match kids.len() == 1 {
+  Bool.true => match kids[0] { Child.node(_, _) => node_of(kids[0]), Child.token(_, _) => Node { kind: kind, children: kids } },
+  Bool.false => Node { kind: kind, children: kids },
+}
+
+fn pushed[X](v: Vec[X], x: X): Vec[X] = { let out = v; out.push(x); out }
+
+// v, then the items of more.
+fn appended[X](v: Vec[X], more: Vec[X]): Vec[X] = appended_from(v, more, 0)
+
+fn appended_from[X](v: Vec[X], more: Vec[X], i: usize): Vec[X] = match i < more.len() {
+  Bool.false => v,
+  Bool.true => appended_from(pushed(v, more[i]), more, i + 1),
+}
 
 // Lexing
 
