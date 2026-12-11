@@ -433,7 +433,7 @@
 
 / abort 전파: abort는 Koka처럼 스레드 로컬 플래그로 전파한다. 정상 반환은 결과값 하나다. abort할 때는 플래그를 세우고, abort 값과 경계를 context에 담고, 반환한다. `fn!`·`thunk!` 호출 뒤에서만 플래그를 확인한다. 확인한 쪽은 `:20`대로 자기 프레임의 소비 의무를 drop한 뒤 반환한다. 경계인 `with`는 자기 경계의 abort이면 플래그를 내리고 그 값으로 끝난다. handler 절은 continuation을 잡지 않으므로 Koka의 `yield_extend`에 해당하는 것은 없다.
 
-/ witness 전달: value witness는 타입 매개변수마다 숨은 인자로 하나씩, 0번 evidence 바로 뒤에 넘긴다. 구체 타입의 witness는 컴파일할 때 만든 정적 테이블이다. 타입 매개변수가 든 복합 타입(예: `(T, i32)`, `Result[T, E]`)의 witness는 부르는 쪽이 런타임에 조합한다. 제네릭 값을 캡처한 클로저는 그 witness도 환경 셀에 담는다.
+/ witness 전달: value witness는 타입 매개변수마다 숨은 인자로 하나씩, 0번 evidence 바로 뒤에 넘긴다. 구체 타입의 witness는 컴파일할 때 만든 정적 테이블이다. 타입 매개변수가 든 복합 타입(예: `(T, i32)`, `Result[T, E]`)의 witness는 부르는 쪽이 런타임에 조합한다. 런타임은 조합한 witness를 구조마다 하나로 모은다(intern): 합인지, 필드마다의 witness와 tag가 같으면 같은 witness다. 모은 witness는 해제하지 않는다. 그 수는 프로그램이 쓰는 복합 타입의 수이고, 다형 재귀(`f[T]`가 `f[Pair[T, T]]`를 부르는 것)에서는 재귀가 닿은 깊이만큼 는다. witness는 만든 뒤 바뀌지 않으므로, 정적 테이블이든 모은 것이든 witness 포인터는 늘 유효하다. 그래서 제네릭 값을 담은 셀과 그것을 캡처한 클로저는 witness를 복사하지 않고 포인터만 환경에 담는다. 조합하는 자리마다 마지막으로 얻은 witness를 기억해, 필드 witness가 같으면 다시 찾지 않는다. 지금은 스레드가 없으므로 모으는 표와 자리마다의 기억을 잠그지 않는다.
 
 / handler·abort 경계: handler는 bundle 레이아웃의 operation 슬롯과 캡처를 담은 셀의 포인터다. abort 경계는 `with` 프레임의 스택 주소로 식별한다. handler는 만들 때가 아니라 `with`에서 구조 분해할 때 그 경계를 받는다. 설치하는 `with`는 cap 셀을 자기 스택 프레임으로 복사하고 경계와 요구를 적는다. 설치된 capability는 locality상 그 `with`를 벗어나지 않으므로 할당하지 않는다. 이 셀은 마지막 release에서 캡처를 놓지만 해제되지는 않는다.
 
