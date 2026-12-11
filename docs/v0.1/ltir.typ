@@ -182,7 +182,7 @@
 
   최상위 연결이 정적으로 정해지면 lowering은 `import`를 그 모듈의 심볼 참조로 직접 바꾼다. handler를 바꿔 끼우는 경우(예: 테스트의 mock)에만 간접 호출이 남는다.
 
-  이 변환은 LTIR 단계에서 한다. 최상위 연결에서 모듈 함수를 정적 `import` bundle에 대해 specialization한 뒤, 알려진 bundle의 operation 호출을 구현 심볼 호출로 바꾸는 패턴 rewrite로 한다. e-graph는 나중에 대상 언어마다 idiomatic한 출력을 만드는 데 쓴다. 이 e-graph는 slotted e-graph다: e-class가 자유 변수를 slot으로 받아, 변수 이름만 다른 식을 한 class로 공유한다.
+  이 변환은 LTIR 단계에서 한다. 최상위 연결에서 모듈 함수를 정적 `import` bundle에 대해 specialization한 뒤, 알려진 bundle의 operation 호출을 구현 심볼 호출로 바꾸는 패턴 rewrite로 한다. e-graph는 나중에 대상 언어마다 idiomatic한 출력을 만드는 데 쓴다. 이 e-graph는 slotted e-graph다: e-class가 자유 변수를 slot으로 받아, 변수 이름만 다른 식을 한 class로 공유한다. slot의 순열 대칭(`c[x,y] = c[y,x]`)은 기록하지 않는다: 그런 식은 다른 class로 남아 노드가 늘 뿐, 동치를 잘못 합치지는 않는다.
 
   `import`는 plain bundle이다.
 
