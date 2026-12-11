@@ -34,6 +34,14 @@ await test("linked LTIR keeps the root's names, qualifies the imported module's,
   assert.equal(print(toLtir(printed, "ltir")), printed);
 });
 
+await test("a local of an imported module may share a name with a function of the root", async () => {
+  const counter = { name: "demo.counter", source: "fn count(mut found: i32, n: i32): i32 = match n == 0 { Bool.true => found, Bool.false => { found = found + 1; count(mut found, n - 1) } }\n" };
+  const program = linkLumo([{ name: "demo", source: "import demo.counter\nfn found(x: i32): i32 = x\nfn main(): i32 = { let n = found(40); counter.count(mut n, 2) }\n" }, counter, coreModule], "demo");
+  const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program))}`);
+  const expected = 42;
+  assert.equal(module?.main(() => ({})), expected);
+});
+
 await test("import errors name the module they are in", () => {
   assert.throws(() => linkLumo([{ name: "demo", source: "import demo.nope\nfn main(): i32 = 1\n" }, coreModule], "demo"), failsIn("demo", /unknown module demo\.nope/u));
   assert.throws(() => linkLumo([{ name: "demo", source: "import demo.util\nfn main(): i32 = util.missing(1)\n" }, util, coreModule], "demo"), failsIn("demo", /^2:18: unknown function missing/u));

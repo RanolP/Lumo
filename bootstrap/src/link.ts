@@ -86,10 +86,12 @@ const Linker = class {
   private readonly declarations: Declaration[] = [];
   private readonly core = new Set<Declaration>();
   private readonly resolve: Resolve;
-  public constructor(root: string, options: IntegerOptions, resolve: Resolve) {
+  private readonly rootNames: Readonly<ReadonlySet<string>>;
+  public constructor(root: string, options: IntegerOptions, { resolve, rootNames }: { readonly resolve: Resolve; readonly rootNames: Readonly<ReadonlySet<string>> }) {
     this.root = root;
     this.options = options;
     this.resolve = resolve;
+    this.rootNames = rootNames;
   }
   public add(name: string, module: Readonly<Module>): void {
     const elaborated = elaborate(module, {
@@ -99,7 +101,8 @@ const Linker = class {
       ...name === coreName ? {} : { prelude: this.scope(coreName) },
     });
     this.elaborated.set(name, elaborated);
-    const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
+    // The root's functions and named impls keep their own names, which another module's locals must then avoid.
+    const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations), ...name === this.root ? {} : { reserved: this.rootNames } });
     if (isCoreModule(name)) { for (const declaration of declarations) { this.core.add(declaration); } }
     this.declarations.push(...declarations);
   }
@@ -153,7 +156,8 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
     const [first = "", ...rest] = imported.split(".");
     return [scopes.get(importer)?.[first] ?? first, ...rest].join(".");
   };
-  const linker = new Linker(root, options, resolve);
+  const rootNames = new Set((parsed.get(root)?.declarations ?? []).flatMap((declaration) => declaration.kind === "functionDeclaration" || (declaration.kind === "implDeclaration" && declaration.name !== undefined) ? [declaration.name ?? ""] : []));
+  const linker = new Linker(root, options, { resolve, rootNames });
   // Every module sees core's prelude, so core comes first.
   for (const name of [coreName, ...dependencyOrder(parsed, root, resolve).filter((module) => module !== coreName)]) {
     inModule(name, () => { linker.add(name, parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } }); });

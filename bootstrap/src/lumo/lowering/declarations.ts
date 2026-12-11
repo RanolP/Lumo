@@ -62,14 +62,14 @@ const BodyLowering = class {
   private readonly names = new Map<Binding, string>();
   private readonly used: Set<string>;
   private readonly aborting: ReadonlySet<string>;
-  public constructor(module: ElaboratedModule, moduleName: string, options: { readonly analysis: Readonly<InstanceType<typeof CaptureAnalysis>>; readonly effects: Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>; readonly imported: Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>; readonly aborting: Readonly<ReadonlySet<string>> }) {
+  public constructor(module: ElaboratedModule, moduleName: string, options: { readonly analysis: Readonly<InstanceType<typeof CaptureAnalysis>>; readonly effects: Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>; readonly imported: Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>; readonly aborting: Readonly<ReadonlySet<string>>; readonly reserved: Readonly<ReadonlySet<string>> }) {
     this.effects = options.effects;
     this.imported = options.imported;
     this.module = module;
     this.moduleName = moduleName;
     this.analysis = options.analysis;
     this.aborting = options.aborting;
-    this.used = new Set(["_", ...module.functions.map((fn) => fn.binding.name), ...module.imported.map((binding) => binding.name)]);
+    this.used = new Set(["_", ...module.functions.map((fn) => fn.binding.name), ...module.imported.map((binding) => binding.name), ...options.reserved]);
   }
   private name(binding: Binding): string {
     if (binding.kind === "function") { return binding.name; }
