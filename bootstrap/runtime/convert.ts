@@ -1,4 +1,4 @@
-// Integers arrive as numbers, or as bigints where the type's values exceed 32 bits; Strings as JavaScript strings.
+// Integers arrive as numbers, or as bigints where the type's range exceeds the exact numbers; Strings as JavaScript strings.
 type Integer = number | bigint;
 // A value of core's Option or Result: a bare tag, or a tag and its payload.
 type Tagged = string | readonly [string, Integer | string];
@@ -20,14 +20,14 @@ type Ranged = readonly (readonly [string, string, string])[];
 // ParseIntError kind Rust's IntErrorKind names. Tags names core's Option, Result and ParseIntError tags by their
 // Variants, such as `Option.none`.
 export const conversionRuntime = (casts: Ranged, decimals: Ranged, tags: Readonly<Record<string, string>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
-  // A type whose values all fit 32 bits represents them as numbers.
-  const limits = { zero: 0n, one: 1n, numberMaximum: 4_294_967_295n };
+  // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
+  const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
   const tag = (name: string): string => tags[name] ?? "";
-  const represent = (value: bigint, maximum: string): Integer => BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
+  const represent = (value: bigint, minimum: string, maximum: string): Integer => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value: bigint, minimum: bigint, maximum: bigint): bigint => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum]): readonly [string, CastHandler] => [key, {
-    cast: (_capabilities: unknown, value: Integer): Integer => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), maximum),
-    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), maximum)] : tag("Option.none"),
+    cast: (_capabilities: unknown, value: Integer): Integer => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
+    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), minimum, maximum)] : tag("Option.none"),
   }]);
   const decimal = (): ((text: string, minimum: string, maximum: string) => Tagged) => {
     const ten = 10n;
@@ -49,7 +49,7 @@ export const conversionRuntime = (casts: Ranged, decimals: Ranged, tags: Readonl
     };
     const parse = (text: string, minimum: string, maximum: string): Tagged => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, maximum)];
+      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, minimum, maximum)];
     };
     return parse;
   };

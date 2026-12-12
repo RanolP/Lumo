@@ -12,7 +12,19 @@ const i32Maximum = 2_147_483_647n;
 const i64Minimum = -9_223_372_036_854_775_808n;
 const i64Maximum = 9_223_372_036_854_775_807n;
 const narrowPointerWidth = 32;
+const javascriptPointerWidth = 53;
 const widePointerWidth = 64;
+const one = 1n;
+const two = 2n;
+// The largest magnitude a JavaScript number holds with every integer below it exact: Number.MAX_SAFE_INTEGER.
+const exactNumberMaximum = 9_007_199_254_740_991n;
+
+// The range of uN or iN for any width N, two's complement for iN.
+const widthRange = (name: string): readonly [bigint, bigint] | undefined => {
+  if (!/^[ui][1-9][0-9]*$/u.test(name)) {return undefined;}
+  const width = BigInt(name.slice(1));
+  return name.startsWith("u") ? [zero, two ** width - one] : [-(two ** (width - one)), two ** (width - one) - one];
+};
 
 export const integerRanges: ReadonlyMap<string, readonly [bigint, bigint]> = new Map([
   ["u8", [zero, u8Maximum]],
@@ -30,17 +42,28 @@ export const integerRanges: ReadonlyMap<string, readonly [bigint, bigint]> = new
 
 export const integerTag = (value: string): bigint | undefined => /^(?:0|-?[1-9][0-9]*)$/u.test(value) ? BigInt(value) : undefined;
 
-export type PointerWidth = typeof narrowPointerWidth | typeof widePointerWidth;
-export const defaultPointerWidth: PointerWidth = widePointerWidth;
+// The width a target gives usize and isize. JavaScript has no addresses, so its width is that of the largest integers a
+// Number holds exactly; C takes the platform's.
+export type PointerWidth = typeof narrowPointerWidth | typeof javascriptPointerWidth | typeof widePointerWidth;
+export type CPointerWidth = Exclude<PointerWidth, typeof javascriptPointerWidth>;
+export const defaultPointerWidth: CPointerWidth = widePointerWidth;
+export const defaultJavaScriptPointerWidth: PointerWidth = javascriptPointerWidth;
 
 // The fixed-width integer a target represents an LTIR integer type with.
 export const targetInteger = (name: string, pointerWidth: PointerWidth): string => {
-  if (name === "usize") {return pointerWidth === narrowPointerWidth ? "u32" : "u64";}
-  if (name === "isize") {return pointerWidth === narrowPointerWidth ? "i32" : "i64";}
+  if (name === "usize") {return `u${pointerWidth}`;}
+  if (name === "isize") {return `i${pointerWidth}`;}
   return name;
 };
 
-export const targetIntegerRange = (name: string, pointerWidth: PointerWidth): readonly [bigint, bigint] | undefined => integerRanges.get(targetInteger(name, pointerWidth));
+export const targetIntegerRange = (name: string, pointerWidth: PointerWidth): readonly [bigint, bigint] | undefined => widthRange(targetInteger(name, pointerWidth));
+
+// JavaScript represents an integer type as a number when every value of it and every overflow past it stays exact or
+// Rounds outside the range, so the range check of a number result is exact; any other integer type is a bigint.
+export const representsAsNumber = (name: string, pointerWidth: PointerWidth): boolean => {
+  const range = targetIntegerRange(name, pointerWidth);
+  return range !== undefined && range[0] >= -exactNumberMaximum && range[1] <= exactNumberMaximum;
+};
 
 // A target emits an integer literal only when it fits the integer's width on that target.
 export const checkTargetLiteral = (value: bigint, name: string, pointerWidth: PointerWidth): void => {

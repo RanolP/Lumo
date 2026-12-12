@@ -50,7 +50,7 @@ await test("Lumo: addition runs for every concrete integer type on TS", async ()
   const expected = 42;
   await Promise.all(["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"].map(async (type) => {
     const result = await runMain(`fn main(): ${type} = 41${type} + 1${type}`, `add-${type}`);
-    assert.equal(result, /64$|size$/u.test(type) ? BigInt(expected) : expected);
+    assert.equal(result, type.endsWith("64") ? BigInt(expected) : expected);
   }));
 });
 
@@ -62,7 +62,7 @@ await test("Lumo: subtraction groups left with addition, runs for every integer 
   const expected = 40;
   await Promise.all(["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"].map(async (type) => {
     const result = await runMain(`fn main(): ${type} = 41${type} - 1${type}`, `sub-${type}`);
-    assert.equal(result, /64$|size$/u.test(type) ? BigInt(expected) : expected);
+    assert.equal(result, type.endsWith("64") ? BigInt(expected) : expected);
   }));
   await assert.rejects(runMain("fn main(): u8 = 1 - 2", "underflow"), /lumo: integer overflow/u);
   await assert.rejects(runMain("fn main(): i8 = 0i8 - 127i8 - 2i8", "signed-underflow"), /lumo: integer overflow/u);
@@ -163,7 +163,7 @@ await test("Lumo: *, / and % run for every integer type, and trap on overflow an
   const expected = 42;
   await Promise.all(["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"].map(async (type) => {
     const result = await runMain(`fn main(): ${type} = 6${type} * 7${type} + 86${type} / 2${type} % 42${type}`, `mul-${type}`);
-    assert.equal(result, /64$|size$/u.test(type) ? BigInt(expected + 1) : expected + 1);
+    assert.equal(result, type.endsWith("64") ? BigInt(expected + 1) : expected + 1);
   }));
   await assert.rejects(runMain("fn main(): u8 = 16 * 16", "mul-overflow"), /lumo: integer overflow/u);
   await assert.rejects(runMain("fn main(): i32 = 1 / 0", "div-zero"), /lumo: division by zero/u);
@@ -209,6 +209,16 @@ await test("Lumo: one LTIR program gives usize the width of each JS target it is
   const expected = 42;
   assert.equal(await runMain("fn main(): usize = 41 + 1", "usize32", { pointerWidth: narrow }), expected);
   assert.throws(() => emit(toLtir(`fn main(): usize = ${u32Overflow}`, "lumo", { core }), { pointerWidth: narrow }), /does not fit usize on a 32-bit target/u);
+});
+
+// JS gives usize and isize 53 bits by default, so they run as numbers; a regression to bigint or to a wider range would let
+// A sum past Number.MAX_SAFE_INTEGER round silently instead of trapping.
+await test("Lumo: the default JS target runs usize and isize as 53-bit numbers that trap past their range", async () => {
+  const counter = 4_294_967_296;
+  assert.equal(await runMain("fn main(): usize = 4294967295 + 1", "usize53"), counter);
+  await assert.rejects(runMain("fn main(): usize = 9007199254740991 + 1", "usize53-overflow"), /lumo: integer overflow/u);
+  await assert.rejects(runMain("fn main(): isize = (0 - 4503599627370495 - 1) / (0 - 1)", "isize53-divide"), /lumo: integer overflow/u);
+  assert.throws(() => emit(toLtir("fn main(): usize = 9007199254740992", "lumo", { core })), /does not fit usize on a 53-bit target/u);
 });
 
 await test("Lumo: large integer literals remain exact and overflow traps for u64", async () => {

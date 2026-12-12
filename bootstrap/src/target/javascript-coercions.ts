@@ -6,8 +6,8 @@ import { freeTypeVariables, generics } from "#src/target/javascript-types.ts";
 import { JavaScriptTailEncoding } from "#src/target/javascript-tail-encoding.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { integerLiteral } from "#src/target/javascript-runtime.ts";
+import { representsAsNumber } from "#src/types/integers.ts";
 import { sumTag } from "#src/target/sum-types.ts";
-import { targetInteger } from "#src/types/integers.ts";
 
 interface Pair<Item extends Type = Type> { readonly from: Item; readonly to: Item }
 interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
@@ -78,7 +78,7 @@ class JavaScriptCoercions {
     for (const item of alternatives(this.declarations, from)) {
       if (item.kind === "tag") { integerLiteral(item.value, type, pointerWidth); }
     }
-    return targetInteger(type, pointerWidth).endsWith("64") ? "BigInt" : "Number";
+    return representsAsNumber(type, pointerWidth) ? "Number" : "BigInt";
   }
 
   private changes(pair: Pair, seen: Readonly<ReadonlySet<string>>, numeric = true): boolean {
@@ -233,7 +233,7 @@ class JavaScriptCoercions {
   private atom(type: Exclude<Type, { readonly kind: "record" | "union" | "cell" }>, operand: string): string {
     switch (type.kind) {
       case "tag": { return `${operand} === ${JSON.stringify(type.value)}`; }
-      case "int": { return `typeof ${operand} === ${targetInteger(type.name, this.rendering.pointerWidth).endsWith("64") ? '"bigint"' : '"number"'}`; }
+      case "int": { return `typeof ${operand} === ${representsAsNumber(type.name, this.rendering.pointerWidth) ? '"number"' : '"bigint"'}`; }
       case "builtin": { return type.name === "String" ? `typeof ${operand} === "string"` : "true"; }
       case "never": { return "false"; }
       case "boundary": case "cap": case "fn": case "forall": case "hole": case "keyed": case "named": case "token": case "var": { return "true"; }

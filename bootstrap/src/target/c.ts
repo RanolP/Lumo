@@ -1,8 +1,8 @@
 import { functionName, functionShape, prepare, prototype } from "#src/target/c-program.ts";
+import type { CPointerWidth } from "#src/types/integers.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import { CallEmitter } from "#src/target/c-call.ts";
 import { FunctionEmitter } from "#src/target/c-function.ts";
-import type { PointerWidth } from "#src/types/integers.ts";
 import type { Run } from "#src/target/main-result.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { cIdentifier } from "#src/target/c-types.ts";
@@ -49,12 +49,12 @@ const mainBody = (program: Readonly<CProgram>, run: Run): string => {
 /**
  * The program as C.
  * @param {TypedProgram} checked The checked LTIR program.
- * @param {{ pointerWidth?: PointerWidth, ending?: Ending, root?: string }} options The width the target fixes for usize and isize,
+ * @param {{ pointerWidth?: CPointerWidth, ending?: Ending, root?: string }} options The width the target fixes for usize and isize,
  * the root module whose main the program starts at, and
  * whether main's result is the exit code, as for lumo run, or the report is, as for lumo test.
  * @returns {string} The C translation unit.
  */
-export const emitC = (checked: TypedProgram, options: { readonly pointerWidth?: PointerWidth } & Partial<Run> = {}): string => {
+export const emitC = (checked: TypedProgram, options: { readonly pointerWidth?: CPointerWidth } & Partial<Run> = {}): string => {
   const lipir = toLipir(checked);
   const [program, definitions, closures] = prepare(lipir, checked, { pointerWidth: options.pointerWidth ?? defaultPointerWidth, root: options.root });
   const prototypes = lipir.functions.map((item) => `${prototype(program, item)};`);

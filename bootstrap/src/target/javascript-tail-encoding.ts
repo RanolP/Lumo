@@ -3,8 +3,8 @@ import { expand, unfold } from "#src/lipir/types.ts";
 import type { Declared } from "#src/lipir/types.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
+import { representsAsNumber } from "#src/types/integers.ts";
 import { sumTag } from "#src/target/sum-types.ts";
-import { targetInteger } from "#src/types/integers.ts";
 
 interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
 
@@ -49,7 +49,7 @@ class JavaScriptTailEncoding {
 
   private body(type: Type): string {
     switch (type.kind) {
-      case "int": {return `return ${targetInteger(type.name, this.rendering.pointerWidth).endsWith("64") ? "BigInt" : "Number"}(${value});`;}
+      case "int": {return `return ${representsAsNumber(type.name, this.rendering.pointerWidth) ? "Number" : "BigInt"}(${value});`;}
       case "tag": {return `return ${JSON.stringify(type.value)};`;}
       case "record": {return `return [${type.items.map((item, index) => `${this.encoder(item)}(${value}[${index}])`).join(", ")}];`;}
       case "cell": {return `return ${this.encoder(unfold(type))}(${value});`;}

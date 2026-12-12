@@ -69,38 +69,52 @@ const $ltir_export_4 = ($ltir_evidence_24_thunk) => $ltir_run($ltir_function_8($
 const $ltir_host = (value) => value;
 
 const $ltir_entry = ($ltir_evidence_24_thunk) => { 
-const runtime = ((instances                                                                             , { compared, tags }                                                                                                               )                                                                                                                            => {
-  const maximumNumberInteger = 4_294_967_295n;
-  // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
-  const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
+const arithmetic = ((instances                                                                             )                                           => {
+  // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
+  const exactNumberMaximum = 9_007_199_254_740_991n;
+  const zero = 0n;
   // Each operator gives the value to check against the type's range and its result. BigInt's / and % round toward zero as
   // Lumo's do; % checks the quotient, so MIN % -1 traps as in Rust.
-  const additions = Object.fromEntries(instances.map(([key, minimum, maximum, operator]) => {
-    const [operation, calculate] = ({
-      "+": ["trapping_add", (left        , right        )         => left + right],
-      "-": ["trapping_sub", (left        , right        )         => left - right],
-      "*": ["trapping_mul", (left        , right        )         => left * right],
-      "/": ["trapping_div", (left        , right        )         => left / right],
-      "%": ["trapping_rem", (left        , right        )         => left % right],
+  return Object.fromEntries(instances.map(([key, minimum, maximum, operator]) => {
+    const [operation, calculate, calculateNumber] = ({
+      "+": ["trapping_add", (left        , right        )         => left + right, (left        , right        )         => left + right],
+      "-": ["trapping_sub", (left        , right        )         => left - right, (left        , right        )         => left - right],
+      "*": ["trapping_mul", (left        , right        )         => left * right, (left        , right        )         => left * right],
+      "/": ["trapping_div", (left        , right        )         => left / right, (left        , right        )         => (left - left % right) / right],
+      "%": ["trapping_rem", (left        , right        )         => left % right, (left        , right        )         => left % right],
     }         )[operator];
-    const zero = 0n;
     const [low, high] = [BigInt(minimum), BigInt(maximum)];
-    const narrow = high <= maximumNumberInteger;
-    const apply = (capabilities                              , left                          , right                          )                  => {
+    const [lowNumber, highNumber] = [Number(low), Number(high)];
+    const divides = operator === "/" || operator === "%";
+    // Operands and results of a number type are exact, and a result past the range rounds to a number still past it, so
+    // The range check stays exact. Adding zero turns a -0 result into 0.
+    const applyNumber = (capabilities                              , left                          , right                          )         => {
+      const [narrowLeft, narrowRight] = [Number(left), Number(right)];
+      if (divides && narrowRight === 0) { return capabilities()[0].trap("division by zero"); }
+      const result = calculateNumber(narrowLeft, narrowRight) + 0;
+      const checked = operator === "%" ? (narrowLeft - result) / narrowRight : result;
+      if (checked < lowNumber || checked > highNumber) { return capabilities()[0].trap("integer overflow"); }
+      return result;
+    };
+    const applyBigint = (capabilities                              , left                          , right                          )         => {
       const [wideLeft, wideRight] = [BigInt(left), BigInt(right)];
-      if ((operator === "/" || operator === "%") && wideRight === zero) { return capabilities()[0].trap("division by zero"); }
+      if (divides && wideRight === zero) { return capabilities()[0].trap("division by zero"); }
       const result = calculate(wideLeft, wideRight);
       const checked = operator === "%" ? wideLeft / wideRight : result;
       if (checked < low || checked > high) { return capabilities()[0].trap("integer overflow"); }
-      return narrow ? Number(result) : result;
+      return result;
     };
-    return [key, { [operation]: apply }];
+    return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
   }));
+})([["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","+"]]);
+const runtime = (({ compared, tags }                                                                                                               )                                                                                                           => {
+  // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
+  const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
   const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
     compare: (_capabilities         , left            , right            )                     => {
-      if (kind === "integer") { return tags[Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
+      if (kind === "integer") { return tags[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
@@ -117,17 +131,17 @@ const runtime = ((instances                                                     
     remap: ()        => { throw new Error(unperformed); },
   };
   const AllocError                    = { out_of_memory: ()        => { throw new Error("lumo: out of memory"); } };
-  return { ...additions, ...comparisons, Owner, Alloc, AllocError, Trap };
-})([["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","+"]], {"compared":[],"tags":[]});
+  return { ...comparisons, Owner, Alloc, AllocError, Trap };
+})({"compared":[],"tags":[]});
 const conversions = ((casts        , decimals        , tags                                  )                                                         => {
-  // A type whose values all fit 32 bits represents them as numbers.
-  const limits = { zero: 0n, one: 1n, numberMaximum: 4_294_967_295n };
+  // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
+  const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
   const tag = (name        )         => tags[name] ?? "";
-  const represent = (value        , maximum        )          => BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
+  const represent = (value        , minimum        , maximum        )          => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value        , minimum        , maximum        )         => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum])                                 => [key, {
-    cast: (_capabilities         , value         )          => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), maximum),
-    try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), maximum)] : tag("Option.none"),
+    cast: (_capabilities         , value         )          => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
+    try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), minimum, maximum)] : tag("Option.none"),
   }]);
   const decimal = ()                                                               => {
     const ten = 10n;
@@ -149,7 +163,7 @@ const conversions = ((casts        , decimals        , tags                     
     };
     const parse = (text        , minimum        , maximum        )         => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, maximum)];
+      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, minimum, maximum)];
     };
     return parse;
   };
@@ -258,6 +272,6 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
     return new TextDecoder().decode(bytes);
   },
-}))(wide, { reroot, within, read, write, zero }); })(true)]));
-const supplied = { ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_4(() => { const received = { ...$ltir_evidence_24_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+}))(wide, { reroot, within, read, write, zero }); })(false)]));
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_4(() => { const received = { ...$ltir_evidence_24_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
 export { $ltir_export_0 as "_L4core9_I181_add", $ltir_function_3 as "_L12captured_2d_add3inc", $ltir_function_6 as "_L12captured_2d_add4same", $ltir_export_3 as "_L12captured_2d_add3run", $ltir_entry as "main" };

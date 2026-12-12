@@ -124,7 +124,7 @@ fn count[R: io.Read](mut r: R, mut b: Bytes): i32 = match r.fill(mut b, 1) { io.
 fn main(): usize = { let c = Counter { reads: 0 }; let b = Bytes.empty(); let n = count(mut c, mut b); match n + c.reads == 5 { Bool.true => b.len(), Bool.false => 0 } }`;
   const code = emit(toLtir(source, "lumo", { moduleName: "demo", core: await readCoreModules() }), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
-  // Each of the three fills pushed a byte into the caller's Bytes; a usize is a bigint on JavaScript.
-  const pushed = 3n;
+  // Each of the three fills pushed a byte into the caller's Bytes; a usize is a number on JavaScript.
+  const pushed = 3;
   assert.equal(module?.main(() => ({})), pushed);
 });

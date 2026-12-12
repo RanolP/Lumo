@@ -3,7 +3,7 @@ import { Emitter } from "#src/target/javascript-emitter.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import type { Run } from "#src/target/main-result.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
-import { defaultPointerWidth } from "#src/types/integers.ts";
+import { defaultJavaScriptPointerWidth } from "#src/types/integers.ts";
 import { emitDeclarations } from "#src/target/javascript-declarations.ts";
 import { entryName } from "#src/link.ts";
 import { planTails } from "#src/target/javascript-tails.ts";
@@ -18,7 +18,7 @@ interface Artifacts { readonly module: string; readonly declarations?: string }
 const emitArtifacts = (program: TypedProgram, options: Options = {}): Artifacts => {
   const lipir = toLipir(program);
   if (options.ending !== undefined) { returnsCode(lipir, { ending: options.ending, root: options.root }); }
-  const { pointerWidth = defaultPointerWidth, mode = "js", hostCaps = [] } = options;
+  const { pointerWidth = defaultJavaScriptPointerWidth, mode = "js", hostCaps = [] } = options;
   const entry = entryName(options.root);
   const plan = planTails(lipir);
   const runtime = runtimeSetup(program, { main: entry, pointerWidth });

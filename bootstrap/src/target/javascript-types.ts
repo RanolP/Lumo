@@ -3,7 +3,7 @@ import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { dispatch } from "#src/syntax.ts";
 import { orderedKeyedEntries } from "#src/lipir/types.ts";
-import { targetInteger } from "#src/types/integers.ts";
+import { representsAsNumber } from "#src/types/integers.ts";
 
 type Mode = "ts" | "js" | "js:dts";
 interface HostCap { readonly key: string; readonly url: string }
@@ -55,7 +55,7 @@ class JavaScriptTypes {
   private readonly recursive = new Map<string, string>();
 
   private readonly cases: Cases<Type, (scope: Scope) => string> = {
-    int: ({ name }) => () => targetInteger(name, this.pointerWidth).endsWith("64") ? "bigint" : "number",
+    int: ({ name }) => () => representsAsNumber(name, this.pointerWidth) ? "number" : "bigint",
     builtin: ({ name }) => () => this.runtime(name),
     never: () => () => "never",
     var: ({ name }) => (scope) => scope.get(name) ?? variable(name),

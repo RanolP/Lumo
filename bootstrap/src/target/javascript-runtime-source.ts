@@ -1,10 +1,10 @@
+import { arithmeticRuntime, integerRuntime } from "#runtime/io.ts";
 import { layoutSource, textSource } from "#runtime/layout.ts";
 import { runtimeOverlays, runtimeTypeDeclarations } from "#src/target/javascript-runtime-annotations.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
 import { conversionRuntime } from "#runtime/convert.ts";
-import { integerRuntime } from "#runtime/io.ts";
 
-interface Factories { readonly types: string; readonly integer: string; readonly conversion: string; readonly layout: string; readonly text: string }
+interface Factories { readonly types: string; readonly arithmetic: string; readonly integer: string; readonly conversion: string; readonly layout: string; readonly text: string }
 
 type Overlay = Readonly<Record<number, string>>;
 
@@ -28,10 +28,12 @@ const restore = (source: string, patches: Overlay): string => {
 };
 
 const runtimeSource = (annotate: Annotation): Factories => {
+  const arithmetic = arithmeticRuntime.toString();
   const integer = integerRuntime.toString();
   const conversion = conversionRuntime.toString();
   return {
     types: annotate(() => runtimeTypeDeclarations),
+    arithmetic: annotate(() => restore(arithmetic, runtimeOverlays.arithmetic)) || arithmetic,
     integer: annotate(() => restore(integer, runtimeOverlays.integer)) || integer,
     conversion: annotate(() => restore(conversion, runtimeOverlays.conversion)) || conversion,
     layout: annotate(() => restore(layoutSource, runtimeOverlays.layout)) || layoutSource,

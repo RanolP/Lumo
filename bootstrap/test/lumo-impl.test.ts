@@ -232,7 +232,7 @@ await test("the fn of an impl for an operation that is not fn! allocates only wh
   const make = "import core\ncap Make { fn make(self: Self): Bytes; }\n";
   assert.throws(() => lower(`${make}impl i64: Make { fn make(self: i64): Bytes = Bytes.with_capacity(4); }\n`), /fn make may abort through \{AllocError\}, but operation make is not fn!; a with in it meets AllocError without aborting: with AllocError = core\.trap_on_oom\(\);/u);
   // Make pushes one byte into the Bytes it allocates.
-  const pushed = 1n;
+  const pushed = 1;
   const trapping = `${make}impl i64: Make { fn make(self: i64): Bytes = { with AllocError = core.trap_on_oom(); let b = Bytes.with_capacity(4); b.push(1); b }; }\n`;
   assert.equal(await run(`${trapping}fn main(): usize = Make.make(1i64).len()\n`), pushed);
 });

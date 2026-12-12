@@ -2,7 +2,7 @@ import type { Annotation, JavaScriptTypes } from "#src/target/javascript-types.t
 import type { EffectReference, Type } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { arrowGenerics, generics, local } from "#src/target/javascript-types.ts";
-import { checkTargetLiteral, targetInteger, targetIntegerRange } from "#src/types/integers.ts";
+import { checkTargetLiteral, representsAsNumber, targetIntegerRange } from "#src/types/integers.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
@@ -67,7 +67,7 @@ const layoutKeys = (program: TypedProgram, effects: readonly EffectReference[]):
 const integerLiteral = (text: string, type: string, pointerWidth: PointerWidth): string => {
   const value = BigInt(text);
   checkTargetLiteral(value, type, pointerWidth);
-  return `${value}${targetInteger(type, pointerWidth).endsWith("64") ? "n" : ""}`;
+  return `${value}${representsAsNumber(type, pointerWidth) ? "" : "n"}`;
 };
 
 const integerInstances = (effects: readonly EffectReference[], pointerWidth: PointerWidth): readonly (readonly [string, string, string, string])[] => effects.flatMap((effect) => ([["IntAdd", "+"], ["IntSub", "-"], ["IntMul", "*"], ["IntDiv", "/"], ["IntRem", "%"]] as const).flatMap(([capability, operator]) => integerKey(effect, capability, pointerWidth).map(([key, minimum, maximum]) => [key, minimum, maximum, operator] as const)));
@@ -88,13 +88,14 @@ const entriesFor = (program: TypedProgram, effects: readonly EffectReference[], 
   return { keys, setup: (annotate: Annotation): string => {
     const factory = runtimeSource(annotate);
     return `${factory.types}
-const runtime = (${factory.integer})(${JSON.stringify(instances)}, ${JSON.stringify({ compared, tags: orderingTags(program) })});
+const arithmetic = (${factory.arithmetic})(${JSON.stringify(instances)});
+const runtime = (${factory.integer})(${JSON.stringify({ compared, tags: orderingTags(program) })});
 const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))});
 const layoutKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(layouts)};
 const textKeys${annotate(() => ": readonly string[]")} = ${JSON.stringify(texts)};
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ${factory.layout}(bytes)]));
-const texts = Object.fromEntries(textKeys.map((key) => [key, ${factory.text}(${String(targetInteger("usize", pointerWidth).endsWith("64"))})]));
-const supplied = { ...runtime, ...conversions, ...layouts, ...texts };`;
+const texts = Object.fromEntries(textKeys.map((key) => [key, ${factory.text}(${String(!representsAsNumber("usize", pointerWidth))})]));
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };`;
   } };
 };
 
