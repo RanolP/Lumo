@@ -1,9 +1,9 @@
 import type { EffectReference, Program } from "#src/syntax.ts";
+import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
 import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
 import type { IntegerOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { ModuleError } from "#src/module-error.ts";
-import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { finishLmir } from "#src/finish.ts";
 import { lowerModule } from "#src/lumo/lowering/module.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
@@ -16,7 +16,7 @@ type Declaration = Program["declarations"][number];
 const coreName = "core";
 // Core's submodules, such as core.io, ship with it: they see its prelude, and the program keeps only what it reaches of them.
 const isCoreModule = (name: string): boolean => name === coreName || name.startsWith(`${coreName}.`);
-type Elaborated = ReturnType<typeof elaborate>;
+type Declared = ReturnType<typeof declareModule> & { readonly module: Readonly<Module> };
 
 const hexadecimal = 16;
 
@@ -103,7 +103,7 @@ const declaredEffects = (declarations: readonly Declaration[]): ReadonlyMap<stri
 const Linker = class {
   private readonly root: string;
   private readonly options: IntegerOptions;
-  private readonly elaborated = new Map<string, Elaborated>();
+  private readonly declared = new Map<string, Declared>();
   private readonly declarations: Declaration[] = [];
   private readonly core = new Set<Declaration>();
   private readonly resolve: Resolve;
@@ -114,15 +114,21 @@ const Linker = class {
     this.options = options;
     this.resolve = resolve;
   }
-  public add(name: string, module: Readonly<Module>): void {
-    const elaborated = elaborate(module, {
-      defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" },
+  // Declares a module's headers, its impls' among them. Every module is declared before any is checked, so each finds the
+  // Unnamed impls of the whole program, and one instance meets the same impl in every module (lumo.typ, orphan 규칙).
+  public headers(name: string, module: Readonly<Module>): void {
+    this.declared.set(name, { module, ...declareModule(module, {
       naming: { module: name, global: (declared) => this.global(name, declared) },
       resolveImport: (imported) => this.scope(this.resolve(name, imported)),
+      linked: () => [...this.declared.values()].map((declared) => declared.scope),
       ...name === coreName ? {} : { prelude: this.scope(coreName) },
-    });
-    this.elaborated.set(name, elaborated);
-    const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
+    }) });
+  }
+  // Checks a declared module's bodies and lowers it, after the modules it imports.
+  public add(name: string): void {
+    const declared = this.declared.get(name);
+    if (declared === undefined) { throw new Error(`internal error: ${name} is not declared`); }
+    const { declarations } = lowerModule(elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared }), name, { imported: declaredEffects(this.declarations) });
     if (isCoreModule(name)) { for (const declaration of declarations) { this.core.add(declaration); } }
     this.declarations.push(...declarations);
   }
@@ -163,9 +169,9 @@ const Linker = class {
     }
     return this.declarations.filter((declaration) => kept.has(declaration));
   }
-  private scope(name: string): Elaborated["scope"] {
-    const module = this.elaborated.get(name);
-    if (module === undefined) { throw new Error(`internal error: ${name} is not elaborated`); }
+  private scope(name: string): Declared["scope"] {
+    const module = this.declared.get(name);
+    if (module === undefined) { throw new Error(`internal error: ${name} is not declared`); }
     return module.scope;
   }
 };
@@ -192,8 +198,9 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
     const linker = new Linker(root, options, resolve);
     for (const name of order) {
       const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
-      inModule(name, () => { linker.add(name, name === coreName ? withIntegerImpls(module, integers) : module); });
+      inModule(name, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });
     }
+    for (const name of order) { inModule(name, () => { linker.add(name); }); }
     return linker.program();
   });
 };

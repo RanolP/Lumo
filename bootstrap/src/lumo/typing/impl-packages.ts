@@ -24,9 +24,8 @@ const packagesOf = (instance: Readonly<CapabilityType>, open?: (type: Type) => b
 // Whether an unnamed impl is declared in one of the packages the instance sees, or in any when they are not yet known.
 const inPackages = (impl: { readonly module?: string | undefined }, packages: Readonly<ReadonlySet<string>> | undefined): boolean => packages === undefined || packages.has(packageOf(impl.module));
 
-// The unnamed impls a module may find: those of every module it reaches through imports, core and core's own imports
-// Among them. Which of them an instance sees is the packages' choice, not the imports'.
-const reachableImpls = (environment: Scope): readonly ImplDefinition[] => {
+// The modules a module reaches through imports, core and core's own imports among them.
+const importedModules = (environment: Scope): ReadonlySet<Scope> => {
   const modules = new Set<Scope>();
   const visit = (module: Scope): void => {
     if (modules.has(module)) { return; }
@@ -35,8 +34,15 @@ const reachableImpls = (environment: Scope): readonly ImplDefinition[] => {
   };
   visit(environment.root);
   if (environment.options.prelude !== undefined) { visit(environment.options.prelude); }
+  return modules;
+};
+
+// The unnamed impls a module may find: in a linked program, those of every module linked, so one instance meets the same
+// Impl in every module whatever it imports; else those of the modules it reaches through imports. Which of them an
+// Instance sees is the packages' choice, not the imports'.
+const reachableImpls = (environment: Scope): readonly ImplDefinition[] => {
   const impls: ImplDefinition[] = [];
-  for (const module of modules) { impls.push(...module.impls.values()); }
+  for (const module of environment.options.linked?.() ?? importedModules(environment)) { impls.push(...module.impls.values()); }
   return impls;
 };
 

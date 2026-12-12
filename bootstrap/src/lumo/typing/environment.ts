@@ -34,7 +34,9 @@ export const Environment = class EnvironmentScope {
   public readonly imports: Readonly<Map<string, Readonly<EnvironmentScope>>>;
   // The resolver returns the top-level scope of the module an import names. The prelude is core's top-level scope, whose
   // Types every module sees without an import; the module's own declarations shadow them.
-  public readonly options: { readonly naming?: Naming; readonly resolveImport?: (moduleName: string, loc: Loc) => Readonly<EnvironmentScope>; readonly prelude?: Readonly<EnvironmentScope> };
+  // A linked program's modules, every one's headers declared before any body is checked, so each module finds the same
+  // Unnamed impls whatever it imports; without them, a module finds those of the modules it reaches through imports.
+  public readonly options: { readonly naming?: Naming; readonly resolveImport?: (moduleName: string, loc: Loc) => Readonly<EnvironmentScope>; readonly prelude?: Readonly<EnvironmentScope>; readonly linked?: () => Iterable<Readonly<EnvironmentScope>> };
   private readonly locals: Readonly<Map<string, Binding>> = new Map();
   // The cap instances this scope's bounds and effects give, which projections such as `L.Output` read.
   private readonly instances: CapabilityType[] = [];
@@ -278,6 +280,13 @@ export const Environment = class EnvironmentScope {
   }
 };
 export type Scope = Readonly<InstanceType<typeof Environment>>;
+export type DeclaredHeaders = ReturnType<Scope["module"]>;
+// Declares a module's types, caps, function signatures and impl headers in a new top-level scope, before its bodies are
+// Checked, so a linker can declare every module of a program before it checks any.
+export const declareModule = (module: Module, options: Scope["options"]): { readonly scope: Scope; readonly headers: DeclaredHeaders } => {
+  const scope = new Environment(undefined, options);
+  return { scope, headers: scope.module(module) };
+};
 // How a module names its declarations in LTIR, so that several modules can be linked into one program.
 export interface Naming { readonly module: string; readonly global: (name: string) => string }
 export type ImportResolver = (moduleName: string, loc: Loc) => Scope;

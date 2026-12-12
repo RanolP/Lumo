@@ -65,3 +65,13 @@ await test("an unnamed impl is found in the packages of its cap and head types, 
   const expected = 42;
   assert.equal(await run([{ name: "app", source: "import shapes\nimport display\nfn main(): i32 = display.display(shapes.Circle(21))\n" }, display, show, shapes]), expected);
 });
+
+await test("an instance resolves to the same impl in every module, whatever each imports and whenever it is elaborated", async () => {
+  // Regression: app.c, which imports only app.a, took the blanket impl while app took app.b's Money impl for the same instance.
+  const declaring = { name: "app.a", source: "cap Describe { fn describe(it: Self): i32; }\nstruct Money(i32)\nimpl[T] T: Describe { fn describe(it: T): i32 = 1; }\n" };
+  const implementing = { name: "app.b", source: "import app.a\nimpl a.Money: a.Describe { fn describe(it: a.Money): i32 = 40; }\n" };
+  const calling = { name: "app.c", source: "import app.a\nfn c(): i32 = a.Describe.describe(a.Money(5))\n" };
+  const app = { name: "app", source: "import app.b\nimport app.c\nimport app.a\nfn main(): i32 = c.c() * 100 + a.Describe.describe(a.Money(5))\n" };
+  const expected = 4040;
+  assert.equal(await run([app, declaring, implementing, calling]), expected);
+});

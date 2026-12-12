@@ -1,6 +1,6 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
-import type { ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
+import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
@@ -34,15 +34,14 @@ const Elaborator = class {
     this.defaultInteger = defaultInteger;
     this.options = options;
   }
-  public module(source: Module): ElaboratedModule {
-    const root = new Environment(undefined, this.options);
-    const environment = root.module(source);
+  public module(source: Module, declared?: { readonly scope: Scope; readonly headers: DeclaredHeaders }): ElaboratedModule {
+    const root = declared?.scope ?? new Environment(undefined, this.options);
+    const environment = declared?.headers ?? root.module(source);
     const functions = environment.functions.map((header) => this.function(header));
     for (const [index, found] of resolveRequirements(this.effectRequirements, this.inference, this.defaultInteger).entries()) { this.effectRequirements[index].instances.push(...found); }
     const finished = functions.map((fn) => this.finishFunction(fn));
-    const imported = importedFunctions(root).map((binding) => this.tree.binding(binding));
     const impls = [...root.impls.values()].map((impl) => this.finishImpl(impl));
-    return { kind: "module", loc: source.loc, enums: environment.enums, capabilities: environment.capabilities, functions: finished, impls, imported, scope: root };
+    return { kind: "module", loc: source.loc, enums: environment.enums, capabilities: environment.capabilities, functions: finished, impls, imported: importedFunctions(root).map((binding) => this.tree.binding(binding)), scope: root };
   }
   private finishImpl(impl: ImplDefinition): ImplDefinition {
     return { ...impl, methods: impl.methods.map((method) => ({ operation: method.operation, binding: this.tree.binding(method.binding) })) };
@@ -297,4 +296,5 @@ const Elaborator = class {
     });
   }
 };
-export const elaborate = (module: Module, options: { readonly defaultInteger: IntegerType; readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }): ElaboratedModule => new Elaborator(options.defaultInteger, options).module(module);
+export const elaborate = (module: Module, options: { readonly defaultInteger: IntegerType; readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope; readonly declared?: { readonly scope: Scope; readonly headers: DeclaredHeaders } }): ElaboratedModule => new Elaborator(options.defaultInteger, options).module(module, options.declared);
+export { declareModule } from "#src/lumo/typing/environment.ts";
