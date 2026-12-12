@@ -46,7 +46,7 @@
 
   `u64`, `i64` 같은 정수 타입은 built-in이다. 각 타입은 그 범위에 있는 수 tag의 합 타입이다. 수 tag는 10진 정수의 정규 철자로 된 tag다: 앞자리 0이 없고 `-0`이 아니다. 그래서 정수 하나에 수 tag는 하나다. #raw("`05`")는 수 tag가 아닌 보통 tag다. C 백엔드는 이 tag에 매칭해 `uint64_t`, `int64_t`처럼 C의 정수 타입으로 unlowering한다.
 
-  built-in 정수 타입은 `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64`, `isize`이다.
+  built-in 정수 타입은 `uN`, `iN`(`N` ≥ 1)과 `usize`, `isize`이다(Lumo 문서의 정수 연산 절). C 백엔드는 폭 `N`을 담는 가장 작은 `uint8_t`…`uint64_t`(부호 있는 타입은 `int8_t`…`int64_t`)에 담고, 산술은 그 타입의 범위로 trap한다. 미정: 64비트보다 넓은 정수의 C 표현. 지금은 build 오류다.
 
   `usize`, `isize`의 크기는 LTIR에서 정하지 않는다. 그래서 LTIR 하나를 모든 타겟에서 쓸 수 있다. 크기는 타겟으로 내릴 때 타겟의 pointer width(32 또는 64)로 정한다. LTIR 타입 검사에서 `usize`, `isize`는 어떤 고정 크기 정수 타입과도 다른 타입이고, 자기 `Add` instance(`Add[usize, usize, usize]`)를 가진다. 수 tag 범위는 64비트 타겟의 범위(`u64`, `i64`와 같은 범위)를 따르고, 32비트 타겟으로 내릴 때 그 범위를 벗어나는 리터럴은 오류다. C 백엔드는 `size_t`, `ptrdiff_t`를 내보내고, 크기가 타겟과 맞는지 확인하는 `_Static_assert`(예: `SIZE_MAX == UINT32_MAX`)를 함께 내보낸다.
 

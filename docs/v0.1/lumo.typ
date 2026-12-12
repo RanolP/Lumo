@@ -30,7 +30,7 @@
 
   접미사 없는 정수는 그 자리의 타입을 따른다: `let y: u8 = 1`의 `1`은 `u8`이다. 호출이 요구하는 cap instance도 자리의 타입을 정한다. 둘러싼 함수의 bound를 먼저 보고, 맞는 bound가 없으면 이름 없는 impl을 본다. 맞는 후보가 하나일 때만 정한다: #raw("fn shift[T: Add[i64]](x: T): T.Output = Add.add(x, 10)")의 `10`은 `i64`이다. 그래도 타입이 없으면 build config의 기본 정수 타입이다: `let y = 1`.
 
-  접미사로 타입을 적는다. built-in 정수 타입은 모두 접미사로 쓸 수 있다: `1u8`, `1u16`, `1u32`, `1u64`, `1i8`, `1i16`, `1i32`, `1i64`, `1usize`, `1isize`. UDL(user-defined literal)은 나중에 지원한다.
+  접미사로 타입을 적는다. built-in 정수 타입은 모두 접미사로 쓸 수 있다: `1u8`, `1i7`, `1u24`, `1usize`. UDL(user-defined literal)은 나중에 지원한다.
 
   미정: 실수. 어떻게 구현할지 정하지 않았다.
 
@@ -187,13 +187,13 @@
 
   `a`가 정수 타입(또는 아직 정해지지 않은 정수 리터럴)이면 Rust의 built-in 연산자처럼 `R`와 `Output`도 `a`의 타입이다. 그래서 `u8` 자리의 `1 + 2`는 `u8`끼리의 덧셈이다. 찾기는 같으므로 `with`가 고른 impl은 정수 연산자에도 쓰인다.
 
-  `core`는 정수 타입마다 다섯 산술 cap을 implicit cap `IntAdd`, `IntSub`, `IntMul`, `IntDiv`, `IntRem`으로 구현하고(정수 연산 절), `String`에 `Add[String]`을 구현한다: `"a" + "b"`는 이어 붙인 `String`이다. `add`는 `fn!`가 아니므로 이 impl은 메모리가 모자라면 `trap_on_oom()`으로 trap한다. 메모리 부족을 받으려면 `core.concat`을 쓴다.
+  컴파일러는 프로그램이 쓰는 정수 타입마다 다섯 산술 cap을 implicit cap `IntAdd`, `IntSub`, `IntMul`, `IntDiv`, `IntRem`으로 구현한 impl을 `core`에 넣는다(정수 연산 절). Rust가 매크로로 만드는 impl과 같은 자리다. 이 impl은 보통 impl이라 `u7`도 `u8`과 같은 구현 찾기로 찾는다. `PartialEq`, `PartialOrd`(`Compare`), 아래의 `From`, `TryFrom`, 십진 문자열 fn도 같다. `core`는 `String`에 `Add[String]`을 구현한다: `"a" + "b"`는 이어 붙인 `String`이다. `add`는 `fn!`가 아니므로 이 impl은 메모리가 모자라면 `trap_on_oom()`으로 trap한다. 메모리 부족을 받으려면 `core.concat`을 쓴다.
 
   변환 cap: `core`는 #raw("cap From[T] { fn from(value: T): Self; }")와 #raw("cap Into[T] { fn into(self: Self): T; }")를 선언한다(Rust의 `core::convert`). `From` impl은 Rust처럼 값을 잃지 않고 실패하지 않으며, 변환한 값은 원래 값과 같은 것을 뜻한다. 그래서 `1`은 `"1"`이 되지 않는다. `core`는 두 blanket impl #raw("impl[T] T: From[T]")와 #raw("impl[T, U: From[T]] T: Into[U] { fn into(self: T): U = From.from(self); }")를 둔다: 모든 타입은 자기로 변환되고, `From`을 구현하면 `Into`가 따른다. 그래서 타입은 `From`을 구현하고, 변환할 수 있는 인자를 받는 bound는 `Into`를 요구한다: #raw("fn f[T: Into[i64]](x: T): i64 = x.into()"). 결과 타입은 받는 자리가 정하거나, 타입 이름으로 한정한 호출이 정한다(호출 절의 타입 한정 operation): #raw("let y: i64 = x.into()"), #raw("i64.from(x)").
 
-  `core`는 정수 사이의 `From`을 Rust와 같은 쌍에만 구현한다: 모든 플랫폼에서 원래 타입의 값을 다 담는 타입으로. `usize`와 `isize`는 16비트일 수 있으므로 `usize`는 `u8`, `u16`에서, `isize`는 `u8`, `i8`, `i16`에서만 온다. 쌍은 `u8` → `u16`, `u32`, `u64`, `usize`, `i16`, `i32`, `i64`, `isize`; `u16` → `u32`, `u64`, `usize`, `i32`, `i64`; `u32` → `u64`, `i64`; `i8` → `i16`, `i32`, `i64`, `isize`; `i16` → `i32`, `i64`, `isize`; `i32` → `i64`이다. 이 impl은 implicit cap `IntCast`의 `cast`를 수행한다.
+  정수 사이의 `From`은 Rust처럼 모든 플랫폼에서 원래 타입의 값을 다 담는 타입으로만 있다: 원래 타입의 범위가 대상 타입의 범위 안에 든다. `usize`와 `isize`는 16비트일 수 있으므로 대상일 때는 `u16`, `i16`으로 보고, 원래 타입일 때는 어디로도 넓히지 않는다. 예: `u8` → `u16`, `usize`, `i16`; `i7` → `i8`, `isize`; `u32` → `u64`, `i64`. 기존 10개 타입 사이의 쌍은 Rust의 것과 같다. 이 impl은 implicit cap `IntCast`의 `cast`를 수행한다.
 
-  실패할 수 있는 변환: #raw("cap TryFrom[T] { type Error; fn try_from{Raise[Error]}(value: T): Self; }")와 #raw("cap TryInto[T] { type Error; fn try_into{Raise[Error]}(self: Self): T; }")(Rust의 `TryFrom`, `TryInto`). 실패는 결과 타입이 아니라 operation의 effect `Raise[Error]`다(실패 항목). blanket impl #raw("impl[T, U: TryFrom[T]] T: TryInto[U] { type Error = TryFrom[U, T].Error; fn try_into(self: T): U = TryFrom.try_from(self); }")가 `TryFrom`에서 `TryInto`를 준다. Rust는 `From`이 있는 쌍에도 blanket impl로 `TryFrom`을 주지만, 구현 찾기는 `Self`와 cap 인자만 보므로(구현 찾기 항목) 그 blanket impl은 정수 impl과 충돌한다. 그래서 `core`는 서로 다른 정수 타입의 모든 쌍(90개)에 `TryFrom`을 직접 구현한다. `Error`는 #raw("struct TryFromIntError")이고, 값이 대상 타입의 범위 밖이면 #raw("Raise.raise(TryFromIntError)")를 수행한다: #raw("{ with Raise[TryFromIntError] = Result.capture(); u8.try_from(300i32) }")는 #raw("Result.err(TryFromIntError)"), `300i32` 대신 `200i32`이면 #raw("Result.ok(200)")이다. 이 impl은 `IntCast`의 `try_cast`를 수행한다. 같은 타입 사이(`i32` → `i32`)의 `TryFrom`은 없다.
+  실패할 수 있는 변환: #raw("cap TryFrom[T] { type Error; fn try_from{Raise[Error]}(value: T): Self; }")와 #raw("cap TryInto[T] { type Error; fn try_into{Raise[Error]}(self: Self): T; }")(Rust의 `TryFrom`, `TryInto`). 실패는 결과 타입이 아니라 operation의 effect `Raise[Error]`다(실패 항목). blanket impl #raw("impl[T, U: TryFrom[T]] T: TryInto[U] { type Error = TryFrom[U, T].Error; fn try_into(self: T): U = TryFrom.try_from(self); }")가 `TryFrom`에서 `TryInto`를 준다. `TryFrom`은 `From`이 있는 쌍을 포함해 프로그램이 쓰는 서로 다른 정수 타입의 모든 순서쌍에 있다. `Error`는 #raw("struct TryFromIntError")이고, 값이 대상 타입의 범위 밖이면 #raw("Raise.raise(TryFromIntError)")를 수행한다: #raw("{ with Raise[TryFromIntError] = Result.capture(); u8.try_from(300i32) }")는 #raw("Result.err(TryFromIntError)"), `300i32` 대신 `200i32`이면 #raw("Result.ok(200)")이다. 이 impl은 `IntCast`의 `try_cast`를 수행한다. 같은 타입 사이(`i32` → `i32`)의 `TryFrom`은 없다.
 
   십진 문자열(1.0 전까지의 임시 장치): 정수 타입마다 type impl fn #raw("fn to_string(self: Self): String")과 #raw("fn parse{Raise[ParseIntError]}(text: String): Self")가 있다: #raw("n.to_string()"), #raw("i32.parse(\"-42\")"). 서식과 파싱의 cap이 생기면 그것으로 바꾼다. `to_string`은 십진수로 쓰고, 음수는 `-`로 시작한다. `parse`는 Rust의 `str::parse`가 받는 것을 받는다: 부호 하나(`+`, 부호 있는 타입이면 `-`도)를 붙일 수 있는 십진 숫자열. 그 밖의 문자열은 Rust의 `IntErrorKind`처럼 실패 종류를 raise한다: #raw("enum ParseIntError { .empty, .invalid_digit, .pos_overflow, .neg_overflow }"). 빈 문자열은 `.empty`, 숫자가 아닌 문자와 부호뿐인 문자열(부호 없는 타입의 `-` 포함)은 `.invalid_digit`, 최댓값보다 큰 값은 `.pos_overflow`, 최솟값보다 작은 값은 `.neg_overflow`다. `to_string`은 할당하므로 `fn!`다. 둘은 implicit cap `Decimal`의 `itoa`와 `atoi`를 수행한다.
 
@@ -311,7 +311,9 @@
 
 == 정수 연산
 
-built-in 정수 타입은 `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64`, `isize`이다.
+built-in 정수 타입은 폭이 `N`비트(`N` ≥ 1)인 부호 없는 `uN`과 부호 있는 `iN`, 그리고 `usize`, `isize`이다(Zig와 같다): `u8`, `i7`, `u24`, `i64`. `uN`의 범위는 0부터 2#super[N] − 1까지이고, `iN`은 −2#super[N−1]부터 2#super[N−1] − 1까지다.
+
+프로그램이 쓰는 정수 타입은 build config의 기본 정수 타입과, 링크한 모듈이 타입이나 리터럴 접미사로 적은 정수 타입이다. 정수 타입마다, 또는 정수 타입의 쌍마다 있는 impl과 RuntimeCapabilities는 이 타입들에만 있다.
 
 `usize`, `isize`의 크기는 build config가 정한다.
 
@@ -337,7 +339,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   `box` fn 타입은 예외다. `box`에 든 fn은 쓰는 RuntimeCapabilities를 만들 때 캡처한다. 그래서 LMIR thunk 타입의 effect 집합에는 RuntimeCapabilities가 들지 않는다. 캡처한 RuntimeCapabilities는 그 fn을 만드는 함수의 required set에 든다.
 
-  RuntimeCapabilities는 built-in 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, `Decimal[T]`, 서로 다른 정수 타입의 쌍 `S`, `T`마다 둔 `IntCast[S, T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. std.fs의 `Fs` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
+  RuntimeCapabilities는 프로그램이 쓰는 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, `Decimal[T]`, 서로 다른 정수 타입의 쌍 `S`, `T`마다 둔 `IntCast[S, T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. std.fs의 `Fs` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
@@ -427,7 +429,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering은 impl의 fn마다 최상위 함수를 둔다: #raw("fn _I1_eq[T] {PartialEq[T]} (…)"). impl의 타입 매개변수가 함수의 타입 매개변수이고, impl의 요구와 fn이 쓰는 implicit cap이 함수의 요구다. handler는 impl을 쓰는 자리마다 만든다(아래 구현 찾기). 그 절은 이 함수를 부르고 abort하지 않는다. operation을 부르는 자리의 instance를 타입 매개변수와 요구가 없고 abort하지 않는 이름 없는 impl이 채우면, 그 handler의 절은 이 함수를 부를 뿐이므로 lowering은 handler를 만들지 않고 이 함수를 바로 부른다: `i32`의 `a + b`는 `core`의 `i32` `add` 호출이다.
 
-  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 요구도 같은 방법으로 채운다. 그래서 `File`을 `R: io.Read`로 받는 함수를 부르는 자리는 `fs.Fs`를 가져야 한다. 보이는 impl은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. 이름 있는 impl은 후보가 아니다. 후보가 없거나 둘이면 오류이고, 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다.
+  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 요구도 같은 방법으로 채운다. 그래서 `File`을 `R: io.Read`로 받는 함수를 부르는 자리는 `fs.Fs`를 가져야 한다. 보이는 impl은 cap을 선언한 package와, instance의 머리 타입(`Self`와 cap 인자의 머리 타입)을 선언한 package의 것이다. `import`하지 않아도 보인다. package는 모듈 이름의 첫 마디이고(`money.shown`의 package는 `money`), built-in 타입의 package는 `core`다. 이름 있는 impl은 후보가 아니다. 후보가 없으면 오류다. 후보가 여럿이면 다른 모든 후보보다 엄격히 구체적인 하나를 고른다: 그 instance가 다른 후보의 instance에 타입을 대입한 꼴이고, 그 역은 아닌 것이다. `impl[T] T: Shown`과 `impl Money: Shown`이 있으면 `Money`의 instance는 뒤의 것을 쓴다. 그런 하나가 없으면 오류다. 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다. 미정: 타입 변수가 남은 instance에 더 구체적인 impl이 맞을 수 있는 자리(generic 함수 안의 `Show[Vec[T]]`와 `impl Vec[u8]: Show`). 지금은 타입 매개변수에 맞는 impl을 고르므로 `f[u8]` 안과 직접 호출이 다른 impl을 쓸 수 있다.
+
+  orphan 규칙: 이름 없는 impl은 cap을 선언한 package나 instance의 머리 타입을 선언한 package에만 둘 수 있다. 다른 package에 두면 오류다(Rust의 orphan rule). 그래서 같은 instance는 어디서 찾아도 같은 impl이 된다. 이름 있는 impl은 `with`로 고르므로 어느 package에나 둔다.
 
   lowering은 찾은 impl의 handler 식을 그 호출을 감싼 `with`에 바로 쓴다: #raw("with { {impl0: PartialEq[Bool]} = handler[Bool] { PartialEq[Bool] { `eq`: fn (…) := _I0_eq(…) } }, {impl1: PartialEq[Option[Bool]]} = handler[Bool] { PartialEq[Option[Bool]] { `eq`: fn {impl0: PartialEq[Bool]} (…) := _I1_eq[Bool]{PartialEq[Bool]: impl0}(…) } } } in same[Option[Bool]]{PartialEq[Option[Bool]]: impl1}(…)"). 절은 fn이 쓰는 요구를 캡처하지 않고 자기 요구로 받으므로, `with`가 evidence로 넘긴다. 그래서 handler는 아무것도 캡처하지 않고 타겟은 그것을 정적으로 둘 수 있다. handler의 결과 타입은 호출의 결과 타입이다. 절은 abort하지 않으므로 이 `with`는 호출의 결과를 그대로 돌려준다.
 
