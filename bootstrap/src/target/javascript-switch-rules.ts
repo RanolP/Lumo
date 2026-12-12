@@ -12,7 +12,7 @@ const language: Language<Node> = {
   kind: (node) => node.kind,
   dataKey: (node) => {
     switch (node.kind) {
-      case "raw": { return JSON.stringify([node.code, node.terminates]); }
+      case "raw": { return JSON.stringify([node.code, node.terminates, node.switchCode, node.cost]); }
       case "tagTest": { return JSON.stringify([node.subject, node.literal, node.code]); }
       case "if": { return ""; }
       case "switch": { return JSON.stringify([node.subject, node.cases.map(({ literal, terminates }) => [literal, terminates])]); }
@@ -22,19 +22,20 @@ const language: Language<Node> = {
   visit: (node, { child }) => mapSimpleTs(node, child),
 };
 
-const printSimpleTs = ({ node, children }: Readonly<RecExpr<Node>>): string => {
+const printSimpleTs = ({ node, children }: Readonly<RecExpr<Node>>, keyAnnotation: string): string => {
   const ordered = children.values();
   const rendered = mapSimpleTs(node, () => {
     const next = ordered.next();
     if (next.done === true) { throw new Error(`missing child of JS ${node.kind}`); }
-    return printSimpleTs(next.value);
+    return printSimpleTs(next.value, keyAnnotation);
   });
-  return printSimpleTsNode(rendered);
+  return printSimpleTsNode(rendered, keyAnnotation);
 };
 
 const printCost: CostFunction<Node> = (node, childCosts) => {
   const syntax = mapSimpleTs(node, () => "");
-  const own = Buffer.byteLength(printSimpleTsNode(syntax), "utf8");
+  const override = node.kind === "raw" ? node.cost : undefined;
+  const own = override ?? Buffer.byteLength(printSimpleTsNode(syntax), "utf8");
   return childCosts.reduce((total, cost) => total + cost, own);
 };
 
@@ -52,6 +53,12 @@ interface TaggedArm {
   readonly otherwise: AppliedId;
 }
 
+type Raw = Extract<Node, { readonly kind: "raw" }>;
+
+const switchBody = (graph: RewriteGraph<Node>, id: Readonly<AppliedId>, raw: Raw): AppliedId => (
+  raw.switchCode === undefined ? id : graph.add({ kind: "raw", ...raw.switchCode, terminates: raw.terminates })
+);
+
 const taggedArm = (graph: RewriteGraph<Node>, { substitution }: Readonly<PatternMatch>): TaggedArm | undefined => {
   const testId = substitution.get("test");
   const bodyId = substitution.get("consequent");
@@ -60,7 +67,7 @@ const taggedArm = (graph: RewriteGraph<Node>, { substitution }: Readonly<Pattern
   const test = [...graph.nodesApplied(testId)].find((node) => node.kind === "tagTest");
   const body = [...graph.nodesApplied(bodyId)].find((node) => node.kind === "raw");
   if (test === undefined || body === undefined) { return undefined; }
-  return { subject: test.subject, arm: { literal: test.literal, body: bodyId, terminates: body.terminates }, otherwise };
+  return { subject: test.subject, arm: { literal: test.literal, body: switchBody(graph, bodyId, body), terminates: body.terminates }, otherwise };
 };
 
 const switchRules: readonly Rewrite<Node>[] = [
@@ -70,8 +77,9 @@ const switchRules: readonly Rewrite<Node>[] = [
       const tagged = taggedArm(graph, match);
       if (tagged === undefined) { return tagged; }
       const { subject, arm, otherwise } = tagged;
-      const fallback = [...graph.nodesApplied(otherwise)].some((node) => node.kind === "raw");
-      return fallback ? graph.add({ kind: "switch", subject, cases: [arm], otherwise }) : undefined;
+      const fallback = [...graph.nodesApplied(otherwise)].find((node) => node.kind === "raw");
+      if (fallback === undefined) { return undefined; }
+      return graph.add({ kind: "switch", subject, cases: [arm], otherwise: switchBody(graph, otherwise, fallback) });
     },
   },
   {

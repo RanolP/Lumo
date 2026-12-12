@@ -4,7 +4,7 @@
 const $ltir_tag = (value, tag) => value === tag;
 const $ltir_length = (value, length) => value.length === length;
 
-const $ltir_function_0 = ($ltir_evidence_0_thunk) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_1 = ($ltir_evidence_0)[0]; let $ltir_value_2 = ["cons", "hello from a list", ["nil"]]; let $ltir_value_3 = $ltir_value_2; { if (Array.isArray($ltir_value_3) && $ltir_length($ltir_value_3, 1) && ($ltir_value_3[0] === "nil")) { return "empty"; } else if (Array.isArray($ltir_value_3) && $ltir_length($ltir_value_3, 3) && ($ltir_value_3[0] === "cons") && (true) && (true)) { const $ltir_value_4 = $ltir_value_3[1]; const $ltir_value_5 = $ltir_value_3[2]; let $ltir_discard_6 = []; return $ltir_value_4; } else { throw new Error("non-exhaustive LTIR match"); } } };
+const $ltir_function_0 = ($ltir_evidence_0_thunk) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_1 = ($ltir_evidence_0)[0]; let $ltir_value_2 = ["cons", "hello from a list", ["nil"]]; let $ltir_value_3 = $ltir_value_2; { switch ($ltir_value_3[0]) { case "nil": { return "empty"; } case "cons": { const $ltir_value_4 = $ltir_value_3[1]; const $ltir_value_5 = $ltir_value_3[2]; let $ltir_discard_6 = []; return $ltir_value_4; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
 
 // The host supplies operations at the LIPIR signatures selected for this entry.

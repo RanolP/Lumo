@@ -1,5 +1,7 @@
+interface RawCode { readonly code: string; readonly cost?: number }
+
 type SimpleTsNode<Child> =
-  | { readonly kind: "raw"; readonly code: string; readonly terminates: boolean }
+  | (RawCode & { readonly kind: "raw"; readonly terminates: boolean; readonly switchCode?: RawCode })
   | { readonly kind: "tagTest"; readonly subject: string; readonly literal: string; readonly code: string }
   | { readonly kind: "if"; readonly test: Child; readonly consequent: Child; readonly otherwise: Child }
   | { readonly kind: "switch"; readonly subject: string; readonly cases: readonly SwitchArm<Child>[]; readonly otherwise: Child };
@@ -23,14 +25,14 @@ const mapSimpleTs = <From, To>(node: Readonly<SimpleTsNode<From>>, child: (value
   }
 };
 
-const printSimpleTsNode = (node: Readonly<SimpleTsNode<string>>): string => {
+const printSimpleTsNode = (node: Readonly<SimpleTsNode<string>>, keyAnnotation = ""): string => {
   switch (node.kind) {
     case "raw":
     case "tagTest": { return node.code; }
     case "if": { return `if (${node.test}) ${node.consequent} else ${node.otherwise}`; }
     case "switch": {
       const cases = node.cases.map(({ literal, body, terminates }) => `case ${literal}: ${body}${terminates ? "" : " break;"} `).join("");
-      return `switch (${node.subject}) { ${cases}default: ${node.otherwise} }`;
+      return `switch (${node.subject}${keyAnnotation}) { ${cases}default: ${node.otherwise} }`;
     }
     default: { return node satisfies never; }
   }

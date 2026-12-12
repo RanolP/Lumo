@@ -48,7 +48,7 @@ const $ltir_length = (value, length) => value.length === length;
 
 const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3 = ($ltir_evidence_0)[0]; return $ltir_bounce((($ltir_evidence_3)["eq"]), [() => ([]), $ltir_value_1, $ltir_value_2]); };
 
-const $ltir_function_1 = ($ltir_evidence_4_thunk, $ltir_value_5) => {  { if ($ltir_tag($ltir_value_5, "core#Ordering.equal=0")) { return "core#Bool.true"; } else if (true) { const $ltir_value_6 = $ltir_value_5; let $ltir_discard_7 = []; return "core#Bool.false"; } else { throw new Error("non-exhaustive LTIR match"); } } };
+const $ltir_function_1 = ($ltir_evidence_4_thunk, $ltir_value_5) => {  { switch ($ltir_value_5) { case "core#Ordering.equal=0": { return "core#Bool.true"; } default: { const $ltir_value_6 = $ltir_value_5; let $ltir_discard_7 = []; return "core#Bool.false"; } } } };
 
 const $ltir_function_2 = ($ltir_evidence_8_thunk, $ltir_value_9, $ltir_value_10) => { const $ltir_evidence_8 = $ltir_evidence_8_thunk(); let $ltir_evidence_11 = ($ltir_evidence_8)[0]; let $ltir_value_12; let $ltir_value_13 = $ltir_run((($ltir_evidence_11)["compare"])(() => ([]), $ltir_value_9, $ltir_value_10)); $ltir_value_12 = $ltir_value_13; return $ltir_function_1(() => ([]), $ltir_value_12); };
 

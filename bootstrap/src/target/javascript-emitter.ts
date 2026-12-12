@@ -102,6 +102,7 @@ export class Emitter {
     expr: (expr: Expr): string => this.expr(expr),
     stmts: (stmts: readonly Stmt[]): string => this.stmts(stmts),
     type: (type: LipirFunction["result"]): string => this.types.type(type),
+    typeOf: (expr: Expr): string => this.types.type(this.values.of(expr)),
     annotate: (content: () => string): string => this.annotate(content),
     integerTag: (value: string, subject: Expr): string | undefined => {
       const target = this.values.numeric({ kind: "tag", value }, this.values.of(subject));
