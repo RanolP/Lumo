@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 const rejected: readonly (readonly [string, RegExp])[] = [
-  ["rejected-with-bind-handler", /'h' cannot bind a handler; a handler is bound only by destructuring/u],
+  ["rejected-with-bind-handler", /3:37: expected 'join', found 'handler'/u],
   ["rejected-with-partial-destructuring", /the handler implements 'Log', which the destructuring does not name/u],
   ["rejected-with-missing-slot", /capability 'Log' is not available/u],
   ["rejected-with-extra-slot", /capability 'Log' is bound more than once/u],

@@ -1,6 +1,5 @@
 import type { Declaration, Expression } from "#src/lumo/syntax.ts";
 import assert from "node:assert/strict";
-import { createCursor } from "#src/lumo/parse/cursor.ts";
 import { parse } from "#src/lumo/parse.ts";
 import { test } from "node:test";
 
@@ -253,36 +252,42 @@ await test("imports retain paths, aliases and source locations", () => {
 });
 
 const errors: readonly (readonly [string, string, string, string])[] = [
-  ["unexpected declaration", "\n", "let x = 1", "expected a declaration"],
-  ["missing declaration name", "\nfn ", "()", "expected an identifier"],
-  ["missing parameter colon", "\nfn f(x ", "i32)", "expected ':'"],
-  ["missing list separator", "\nfn f(x: i32 ", "y: i32)", "expected ')'"],
-  ["missing declaration body at EOF", "fn f()", "", "expected '='"],
-  ["missing declaration body before next declaration", "\nfn f() ", "fn g() = ()", "expected '='"],
-  ["missing projection member", "\nfn f(): Add[L, R].", "= x", "expected an identifier"],
-  ["missing expression", "\nfn f() = ", ";", "expected an expression"],
-  ["missing let semicolon", "\nfn f() = { let x = 1 ", "}", "expected ';'"],
-  ["missing block end", "\nfn f() = { x ", "y", "expected '}'"],
-  ["invalid array length", "\nfn f(x: [i32; ", "n])", "expected an integer array length"],
-  ["missing type", "\nfn f(x: ", ")", "expected an identifier"],
-  ["empty named construction", "\nfn f(): E = E.b {", "}", "a variant without fields is written without () or {}"], ["empty positional declaration", "\nenum E { .b(", ") }", "a variant without fields is written without () or {}"], ["empty named declaration", "\nenum E { .b {", "} }", "a variant without fields is written without () or {}"],
-  ["empty positional pattern", "\nfn f() = match e { E.b(", ") => () }", "a variant without fields is written without () or {}"], ["empty named pattern", "\nfn f() = match e { E.b {", "} => () }", "a variant without fields is written without () or {}"],
-  ["missing variant dot", "\nenum E { ", "v }", "expected '.'"],
-  ["missing named field colon", "\nenum E { .v { x ", "i32 } }", "expected ':'"],
-  ["missing match arrow", "\nfn f() = match x { _ ", "x }", "expected '=>'"],
-  ["invalid pattern", "\nfn f() = match x { ", "1 => x }", "expected an identifier"],
-  ["rest must be last", "\nfn f() = match x { E.v(.., ", "x) => x }", "expected ')'"],
-  ["named rest must be last", "\nfn f() = match x { E.v { .., ", "x } => x }", "expected '}'"],
-  ["missing named field pattern", "\nfn f() = match xs { Shape.rect { w: ", "} => x }", "expected an identifier"],
-  ["missing closure equals", "\nfn f() = fn(x: i32) ", "x", "expected '='"],
-  ["missing dotted member", "\nfn f() = x.", "()", "expected an identifier"],
-  ["bare dot after a number", "\nfn f() = 1.", ")", "expected an identifier"],
-  ["interpolation trailing tokens", '\nfn f() = "#(x ', 'y)"', "expected the end of interpolation"],
-  ["interpolation missing operand", '\nfn f() = "#(x + ', ')"', "expected an expression"],
-  ["raw interpolation missing operand", '\nfn f() = ##"###(x + ', ')"##', "expected an expression"],
-  ["empty interpolation", '\nfn f() = "#(', ')"', "expected an expression"],
-  ["EOF after trailing trivia", "\nfn f() =\n  ", "", "expected an expression"],
-  ["string cannot act as identifier", "\nfn", '"x"', "expected an identifier"],
+  ["unexpected declaration", "\n", "let x = 1", "expected 'fn', 'enum', 'struct', 'cap', 'impl', 'ext', 'type', 'import', '#[', found 'let'"],
+  ["missing declaration name", "\nfn ", "()", "expected `ident`, found '('"],
+  ["missing parameter colon", "\nfn f(x ", "i32)", "expected ':', found `ident`"],
+  ["missing list separator", "\nfn f(x: i32 ", "y: i32)", "expected ',', found `ident`"],
+  ["missing declaration body at EOF", "fn f()", "", "expected '=', found the end of the input"],
+  ["missing declaration body before next declaration", "\nfn f() ", "fn g() = ()", "expected '=', found 'fn'"],
+  ["missing projection member", "\nfn f(): Add[L, R].", "= x", "expected `ident`, found a byte no token matches"],
+  ["missing expression", "\nfn f() = ", ";", "expected 'fn', 'match', 'abort', `ident`, `lit.number`, `string.open`, `raw.open`, '(', '{', '#{', found ';'"],
+  ["missing let semicolon", "\nfn f() = { let x = 1 ", "}", "expected ';', found '}'"],
+  ["missing block end", "\nfn f() = { x ", "y }", "expected ';' or '}' after an expression"],
+  ["invalid array length", "\nfn f(x: [i32; ", "n]) = ()", "expected an integer array length"],
+  ["missing type", "\nfn f(x: ", ")", "expected 'fn', 'box', `ident`, '(', '[', '!', found ')'"],
+  ["empty named construction", "\nfn f(): E = E.b {", "}", "a variant without fields is written without () or {}"],
+  ["empty positional declaration", "\nenum E { .b(", ") }", "a variant without fields is written without () or {}"],
+  ["empty named declaration", "\nenum E { .b {", "} }", "a variant without fields is written without () or {}"],
+  ["empty positional pattern", "\nfn f() = match e { E.b(", ") => () }", "a variant without fields is written without () or {}"],
+  ["empty named pattern", "\nfn f() = match e { E.b {", "} => () }", "a variant without fields is written without () or {}"],
+  ["missing variant dot", "\nenum E { ", "v }", "expected '}', found `ident`"],
+  ["missing named field colon", "\nenum E { .v { x ", "i32 } }", "expected ':', found `ident`"],
+  ["missing match arrow", "\nfn f() = match x { _ ", "x }", "expected '=>', found `ident`"],
+  ["invalid pattern", "\nfn f() = match x { ", "1 => x }", "expected '}', found `lit.number`"],
+  ["rest must be last", "\nfn f() = match x { E.v(.., ", "x) => x }", "expected the end of the pattern list after '..'"],
+  ["named rest must be last", "\nfn f() = match x { E.v { .., ", "x } => x }", "expected the end of the pattern list after '..'"],
+  ["missing named field pattern", "\nfn f() = match xs { Shape.rect { w: ", "} => x }", "expected '_', `ident`, '(', found '}'"],
+  ["missing closure equals", "\nfn f() = fn(x: i32) ", "x", "expected '=', found `ident`"],
+  ["missing dotted member", "\nfn f() = x.", "()", "expected `ident`, `position`, found a byte no token matches"],
+  ["bare dot after a number", "\nfn f() = 1.", ")", "expected `ident`, `position`, found a byte no token matches"],
+  ["interpolation trailing tokens", "\nfn f() = \"#(x ", "y)\"", "expected ')', found `ident`"],
+  ["interpolation missing operand", "\nfn f() = \"#(x + ", ")\"", "expected 'fn', 'match', 'abort', `ident`, `lit.number`, `string.open`, `raw.open`, '(', '{', '#{', found ')'"],
+  ["raw interpolation missing operand", "\nfn f() = ##\"###(x + ", ")\"##", "expected 'fn', 'match', 'abort', `ident`, `lit.number`, `string.open`, `raw.open`, '(', '{', '#{', found ')'"],
+  ["empty interpolation", "\nfn f() = \"#(", ")\"", "expected 'fn', 'match', 'abort', `ident`, `lit.number`, `string.open`, `raw.open`, '(', '{', '#{', found ')'"],
+  ["EOF after trailing trivia", "\nfn f() =\n  ", "", "expected 'fn', 'match', 'abort', `ident`, `lit.number`, `string.open`, `raw.open`, '(', '{', '#{', found the end of the input"],
+  ["string cannot act as identifier", "\nfn ", "\"x\"", "expected `ident`, found `string.open`"],
+  ["record after a call", "\nfn f() = f() ", "{ w: 1 }", "only a name or a dotted name builds a record, such as Point { x: 1 } or Shape.Circle { r: 1 }"],
+  ["record after a parenthesized expression", "\nfn f() = (x) ", "{ w: 1 }", "only a name or a dotted name builds a record, such as Point { x: 1 } or Shape.Circle { r: 1 }"],
+  ["record after a record", "\nfn f() = S.r { w: 1 } ", "{ w: 1 }", "only a name or a dotted name builds a record, such as Point { x: 1 } or Shape.Circle { r: 1 }"],
 ];
 
 await Promise.all(errors.map(async ([name, before, after, message]) => { await test(`syntax error location: ${name}`, () => {
@@ -293,8 +298,3 @@ await Promise.all(errors.map(async ([name, before, after, message]) => { await t
     });
   }); }));
 
-await test("cursor reports its explicit EOF location when consumed", () => {
-  const loc = { line: 2, column: 3 };
-  const cursor = createCursor([], loc);
-  assert.throws(() => cursor.take(), { name: "LumoSyntaxError", loc, message: "2:3: unexpected end of input" });
-});

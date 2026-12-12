@@ -283,7 +283,6 @@ await Promise.all([
   "match id(S.r { w: 1 }) { S.r { w } => w }",
   "match S.r { _ => 1 }",
   "match { S.r { w: 1 } } { S.r { w } => w, }",
-  "match fn(): S = S.r { w: 1 } { _ => 1 }",
   "match S.r { _ => S.r { w: 1 } }",
   "match a + S.r { _ => 1 }",
 ].map(async (source) => { await test(`match scrutinee construction boundary: ${source}`, () => {
@@ -293,8 +292,9 @@ await test("parenthesized named-field match subject elaborates", () => {
   check("enum S { .r { w: u8 } } fn f(): u8 = match (S.r { w: 1 }) { S.r { w } => w }");
 });
 await Promise.all([
-  "match S.r { w: 1 } { _ => 1 }",
-  "x match { _ => 1 }",
+  "match S.r { w: 1 } { _ => 1 }", "x match { _ => 1 }",
+  // The Langue grammar reads the arms' `{` as a second record.
+  "match fn(): S = S.r { w: 1 } { _ => 1 }",
 ].map(async (source) => { await test(`rejected match syntax: ${source}`, () => {
   assert.throws(() => parse(`fn f() = ${source}`), { name: "LumoSyntaxError" });
 }); }));

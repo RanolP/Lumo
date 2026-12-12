@@ -70,7 +70,7 @@ await test("an aborting thunk passed to an fn! is accepted and runs", async () =
 });
 
 await test("function and thunk types are written with fn and fn!, and a thunk! is written only before return", () => {
-  assert.throws(() => { parse("fn f (g: (String) -> return String): return String := g(`x`)"); }, /a function type is written 'fn \(A\) -> R'/u);
+  assert.throws(() => { parse("fn f (g: (String) -> return String): return String := g(`x`)"); }, /1:19: expected .*, found '->'/u);
   assert.throws(() => { parse("fn f (g: thunk! fn () -> return String): return String := return `x`"); }, /thunk! is written only before 'return T'/u);
   const source = "fn f (g: thunk fn! () -> return String, h: thunk! return String): return String := return `x`";
   const printed = print(parse(source));

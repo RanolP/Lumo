@@ -51,7 +51,7 @@ fn counts {Log} (n: i64): return () := let _ = drop n in return ()
 // Regression: `..e` once named an effect row variable; effect sets now hold only caps, so it is a parse error.
 await test("an effect set rejects a row variable", async () => {
   const source = await readFile(new URL("fixtures/rejected-effect-row-variable.ltir", import.meta.url), "utf8");
-  assert.throws(() => { checked(source); }, /2:12: an effect set holds only caps and named capabilities; there are no effect row variables/u);
+  assert.throws(() => { checked(source); }, /2:12: expected '\}', found '\.'/u);
 });
 
 // Regression: an unnamed capability in a thunk type read as a callback that takes whatever the caller has; thunks take only named capability parameters.

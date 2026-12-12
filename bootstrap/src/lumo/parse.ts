@@ -1,19 +1,13 @@
-import type { Declaration, Module } from "#src/lumo/syntax.ts";
-import { DeclarationParser } from "#src/lumo/parse/declaration-parser.ts";
-import { createCursor } from "#src/lumo/parse/cursor.ts";
-import { createSourceReader } from "#src/lumo/lex/source-reader.ts";
-import { lex } from "#src/lumo/lex/lexer.ts";
+import type { Module } from "#src/lumo/syntax.ts";
+import { readLumo } from "#src/stage0/lumo-ast.ts";
 
-const withHeld = (declaration: Declaration): readonly Declaration[] => declaration.kind === "typeImplDeclaration" ? [declaration, ...declaration.impls] : [declaration];
+// Each source read once per process: every link reads the same core modules again, and the AST is never changed.
+const read = new Map<string, Module>();
 
 export const parse = (source: string): Module => {
-  const tokens = lex(source);
-  const reader = createSourceReader(source);
-  while (reader.peek() !== "") { reader.take(); }
-  const cursor = createCursor(tokens, reader.loc());
-  const declarations: Declaration[] = [];
-  const parser = new DeclarationParser(cursor);
-  // A type impl's named impls are the module's impls.
-  while (cursor.peek() !== undefined) { declarations.push(...withHeld(parser.declaration())); }
-  return { kind: "module", declarations, loc: { line: 1, column: 1 } };
+  const known = read.get(source);
+  if (known !== undefined) { return known; }
+  const module = readLumo(source);
+  read.set(source, module);
+  return module;
 };

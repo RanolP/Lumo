@@ -10,7 +10,7 @@ import { toLtir } from "#src/compile.ts";
 const lowerSource = (source: string): string => print(toLtir(source, "lmir"));
 
 await test("LMIR rejects explicit dup", () => {
-  assert.throws(() => parseLmir("fn bad(x: String): return () := let _ = dup x in return ()"), /dup is not part of LMIR/u);
+  assert.throws(() => parseLmir("fn bad(x: String): return () := let _ = dup x in return ()"), /1:41: expected .*, found 'dup'/u);
 });
 
 await test("lowering dups before each non-last use", () => {
@@ -50,7 +50,7 @@ await test("a match pattern shadowing an outer binding lowers and passes check",
 });
 
 await test("LMIR reserves de Bruijn level names for lowering", () => {
-  assert.throws(() => parseLmir("fn bad(%0: String): return String := return %0"), /reserved for LMIR lowering/u);
+  assert.throws(() => parseLmir("fn bad(%0: String): return String := return %0"), /1:8: expected '\)', found a byte no token matches/u);
 });
 
 type Ltir = ReturnType<typeof toLtir>;

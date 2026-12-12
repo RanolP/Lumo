@@ -113,13 +113,15 @@ NamedType =
   || name:ident arguments:TypeArguments
   || name:ident
 TypeArguments = '[' arguments:sep(Type, ',', trailing)? ']'
+// The arguments of a generic call, whose brackets its operator row reads.
+TypeArgumentList = arguments:sep(Type, ',', trailing)?
 FnType = ('fn' | aborts:'fn!') effects:Effects? '(' parameters:sep(FnTypeParameter, ',', trailing)? ')' '->' result:Type
 // `name: T` and a type that starts with a name share their first token.
 FnTypeParameter =
   || name:ident ':' type:Type
   || type:Type
-// A thunk type holds one term: `thunk A | B` is `(thunk A) | B`, and an `at` after it is the thunk's.
-ThunkType = ('thunk' | aborts:'thunk!') effects:Effects? body:Type without '|' 'at'
+// A thunk type holds one term: `thunk A | B` is `(thunk A) | B`. An `at` that ends it is the thunk's; the reader moves it there.
+ThunkType = ('thunk' | aborts:'thunk!') effects:Effects? body:Type without '|'
 ReturnType = 'return' value:Type
 BundleType = 'bundle' '{' entries:sep(BundleTypeEntry, ',', trailing)? '}'
 BundleTypeEntry = tag:Tag ':' type:Type
@@ -206,7 +208,7 @@ Expr = praat {
     @100 '`' TagRest,                                     // GAP 4: a tag of two or more backticks
     @100 '(' CallArgs ')',
     @100 '{' CapabilityArgs '}' '(' CallArgs ')',
-    @100 '[' TypeArguments ']' CallTail,
+    @100 '[' TypeArgumentList ']' CallTail,
     @100 'match' '{' MatchCases '}',
   }
 }

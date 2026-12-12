@@ -101,3 +101,8 @@ await test("the removed with forms and the standalone join are syntax errors", (
   assert.throws(() => parse(`${exc}fn main (): return String := with {exc: Exc} = ${handlerText} in return \`x\``));
   assert.throws(() => parse("fn main (): return `x` := join j(v: `x`) := return v in jump j(`x`)"));
 });
+
+await test("a type takes one capture list; a second at is a syntax error, not a silent overwrite", () => {
+  assert.throws(() => parse("type T = A at {x} at {y}\n"), /1:19: expected the end of the type, found 'at'/u);
+  assert.throws(() => parse("type T = thunk A at {x} at {y}\n"), /1:25: expected the end of the type, found 'at'/u);
+});

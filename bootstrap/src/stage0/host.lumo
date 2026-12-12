@@ -1,0 +1,54 @@
+// The boundary between a generated parser and the TypeScript that calls it (regenerate.ts joins this file to the parser
+// Langue generates). main reads the text from the host, parses it, and hands the lossless tree to the host depth first, a
+// Child's label before the child, then the errors in input order, each error's expected names before it.
+import core
+
+cap Host {
+  fn text(): String;
+  fn open(kind: NodeKind);
+  fn close();
+  fn label(field: Field);
+  fn token(kind: TokenKind, at: usize, len: usize);
+  fn missing(kind: TokenKind, at: usize);
+  fn expected(name: String);
+  fn error(at: usize, found: String);
+}
+
+fn main{Host}() = {
+  let parsed = parse(Host.text());
+  walk(parsed.root);
+  report(parsed.errors, 0)
+}
+
+fn walk{Host}(node: langue_rt.Node[NodeKind, TokenKind, Field]) = {
+  Host.open(node.kind);
+  children(node.children, 0);
+  Host.close()
+}
+
+fn children{Host}(kids: Vec[langue_rt.Child[NodeKind, TokenKind, Field]], i: usize) = match i < kids.len() {
+  Bool.false => (),
+  Bool.true => { child(kids[i]); children(kids, i + 1) },
+}
+
+fn child{Host}(kid: langue_rt.Child[NodeKind, TokenKind, Field]) = match kid {
+  langue_rt.Child.token(token, field) => { label(field); leaf(token) },
+  langue_rt.Child.node(node, field) => { label(field); walk(node) },
+}
+
+fn leaf{Host}(token: langue_rt.Token[TokenKind]) = match token.missing {
+  Bool.true => Host.missing(token.kind, token.at),
+  Bool.false => Host.token(token.kind, token.at, token.text.len()),
+}
+
+fn label{Host}(field: Option[Field]) = match field { Option.some(name) => Host.label(name), Option.none => () }
+
+fn report{Host}(errors: Vec[langue_rt.ParseError], i: usize) = match i < errors.len() {
+  Bool.false => (),
+  Bool.true => { let e = errors[i]; expecting(e.expected, 0); Host.error(e.at, e.found); report(errors, i + 1) },
+}
+
+fn expecting{Host}(names: Vec[String], i: usize) = match i < names.len() {
+  Bool.false => (),
+  Bool.true => { Host.expected(names[i]); expecting(names, i + 1) },
+}

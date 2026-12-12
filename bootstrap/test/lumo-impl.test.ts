@@ -77,7 +77,7 @@ await test("comparison operators call core's eq, ne, lt, le, gt and ge, through 
   const oneTrue = 1n;
   assert.equal(await run(source), trueOnes);
   assert.equal(await run("fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 0 }\nfn main(): i64 = code(1 + 1 == 2)\n"), oneTrue);
-  assert.throws(() => lower("fn f(): Bool = 1 < 2 < 3\n"), /comparisons do not chain; use parentheses/u);
+  assert.throws(() => lower("fn f(): Bool = 1 < 2 < 3\n"), /1:22: comparisons do not chain; use parentheses/u);
 });
 
 // Regression: lowering instantiated core.eq at `List at {c}` while impl lookup built PartialEq[List], so the two named
@@ -196,8 +196,8 @@ await test("a with names a visible named impl whose instance is the one written,
   assert.throws(() => lower(`${named}fn f(): Bool = { with Light = descending(); 1 < 2 }\n`), /unknown type Light/u);
   assert.throws(() => lower(`${light}${named}fn f(): Bool = { with PartialOrd[Light] = rev(); Light.on < Light.off }\n`), /call requires unnamed effect \{PartialOrd\[Light\]\} in enclosing function, and no impl implements it/u);
   assert.throws(() => lower(`${named}fn f(): Bool = { 1 < 2; with PartialOrd[i32] = descending(); }\n`), /a with is followed by the statements it applies to/u);
-  assert.throws(() => lower(`${named}fn f(): Bool = with PartialOrd[i32] = descending(); 1 < 2\n`), /a with is a statement of a block/u);
-  assert.throws(() => lower("fn f(): i32 = { let with = 1; with }\n"), /expected an identifier/u);
+  assert.throws(() => lower(`${named}fn f(): Bool = with PartialOrd[i32] = descending(); 1 < 2\n`), /7:16: expected .*, found 'with'/u);
+  assert.throws(() => lower("fn f(): i32 = { let with = 1; with }\n"), /1:21: expected '_', `ident`, '\(', found 'with'/u);
 });
 
 // H(true) + h(false) below: 10 + 0 + 11 + 1000 when the clause aborts with 0, and 10 + (7 + 11) + 11 + 1000 when it
@@ -220,7 +220,7 @@ await test("abort is written only in a fn! clause of an impl that may abort", ()
   assert.throws(() => lower(`${cap}fn f(): i64 = abort 1\n`), /abort is written only in a fn! fn of an impl that may abort: a named impl whose header ends in abort R, or one written in a with/u);
   assert.throws(() => lower("import core\ncap Ask { fn ask(): i64; }\nfn f(): i64 = { with Ask { fn ask(): i64 = abort 1; }; Ask.ask() }\n"), /operation ask is not fn!/u);
   assert.throws(() => lower(`${cap}impl zero() = Fail { fn! fail(code: i64): ! = abort 0; }\n`), /impl zero does not end its header in abort R/u);
-  assert.throws(() => lower("import core\ncap Pick[T] { fn! pick(self: T): T; }\nimpl i64: Pick abort i64 { fn! pick(self: i64): i64 = abort 0; }\n"), /only a named impl may abort/u);
+  assert.throws(() => lower("import core\ncap Pick[T] { fn! pick(self: T): T; }\nimpl i64: Pick abort i64 { fn! pick(self: i64): i64 = abort 0; }\n"), /3:16: expected '\.', found 'abort'/u);
   assert.throws(() => lower(`${cap}impl zero() = Fail abort i64 { fn fail(code: i64): ! = abort 0; }\n`), /fn fail is written fn! as its operation is/u);
 });
 

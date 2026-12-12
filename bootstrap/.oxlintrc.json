@@ -1,5 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": [
+    "src/stage0/lumo.js",
+    "src/stage0/ltir.js",
+    "src/stage0/lmir.js"
+  ],
   "plugins": [
     "typescript",
     "unicorn",
@@ -57,6 +62,7 @@
     {
       "files": [
         "src/cli.ts",
+        "src/stage0/regenerate.ts",
         "src/core-files.ts",
         "src/run.ts",
         "test/*.test.ts",
@@ -70,6 +76,7 @@
     {
       "files": [
         "src/cli.ts",
+        "src/stage0/regenerate.ts",
         "test/golden-emit.ts",
         "test/*.test.ts"
       ],
@@ -80,6 +87,7 @@
     {
       "files": [
         "src/run.ts",
+        "src/stage0/regenerate.ts",
         "test/c.test.ts",
         "test/c-alloc.test.ts",
         "test/convert.test.ts",

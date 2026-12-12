@@ -122,7 +122,7 @@ await test("Lumo: type impls and ext impls are rejected where the spec forbids t
     ["enum E { .a, .b } impl E { fn a(self: Self) = (); }", /fn a has the name of a variant of E/u],
     ["enum E { .a } impl E { fn f(self: Self) = (); } impl E { fn f(self: Self) = (); }", /duplicate fn f for E/u],
     ["struct C { n: i32 } impl C { fn new(n: i32): Self = C { n: n }; } fn main(): i32 = { let c = C { n: 1 }; c.new() }", /C has no function new/u],
-    ["ext impl i32: Clock { }", /names no cap/u],
+    ["ext impl i32: Clock { }", /1:13: expected '\{', found ':'/u],
   ];
   for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
 });
