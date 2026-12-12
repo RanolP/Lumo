@@ -6,9 +6,11 @@
 // The root module is the concatenation of its files plus --append, which is where a bench `fn main(...)` goes.
 // Every program links core, as vesta does.
 import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const args = process.argv.slice(2);
-const [checkout, out, root] = args;
+const [checkoutArg, out, root] = args;
+const checkout = checkoutArg === undefined ? undefined : resolve(checkoutArg);
 const take = (flag: string): string[] => args.flatMap((value, index) => (args[index - 1] === flag ? [value] : []));
 const files = args.slice(3).filter((value, index, all) => !value.startsWith("--") && !(all[index - 1] ?? "").startsWith("--"));
 if (checkout === undefined || out === undefined || root === undefined || files.length === 0) {

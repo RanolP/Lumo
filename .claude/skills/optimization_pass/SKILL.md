@@ -39,3 +39,5 @@ One pass: measure baseline and candidate on the same program, name the limiter f
 ## Last measurement (2026-12-12, LTIR parser, JS target)
 
 On 14.9 KB of `bootstrap/examples/*.ltir` plus one 11.7 KB file, the generated parser took 340-1100 ms against 1.5 ms for the hand parser in `bootstrap/src/parse.ts`. Self time: integer-op `apply` (BigInt round trips) about 10%, byte-region `read`/`write` (`Array.from`, `Object.assign` per byte) about 18%, GC about 6%; match dispatch was not in the top rows, so the tag-switch rule gained about 10%, inside the noise.
+
+After the record-pattern switch rule (e7b711a), 7 alternating runs at load 1.7 put the generated parser at a 301 ms median against 328 ms before any switch rule (per-run ratio 0.85-0.96, median 0.95, every run faster, results identical); the bottlenecks above still dominate.
