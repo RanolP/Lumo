@@ -64,6 +64,11 @@ await suite("integer widths on TS", async () => {
     assert.equal(await runMain(source), expected);
   });
 
+  // Regression: a type named only as a call head, as i64 in i64.from, must still get its impls.
+  await test("i64.from links with no other mention of i64", async () => {
+    assert.equal(await runMain("fn main(): String = i64.from(5i32).to_string()\n"), "5");
+  });
+
   // Regression: to_string must exist for a generated width.
   await test("i7 prints through to_string", async () => {
     assert.equal(await runMain("fn main(): String = (0i7 - 5i7).to_string()\n"), "-5");
@@ -82,6 +87,18 @@ await suite("integer widths on C", async () => {
   // Regression: C's int8_t holds 64, so the i7 range check must trap explicitly.
   await test("i7 overflow traps", { skip: unlessZig("C i7 overflow test") }, async () => {
     await assert.rejects(reported("c", fixture("odd-width-overflow"), { LUMO_CHECK: "1" }), /lumo: integer overflow/u);
+  });
+
+  // Regression: negating i7's MIN does not overflow int8_t, so MIN % -1 needs its own check.
+  await test("i7 MIN % -1 traps", { skip: unlessZig("C i7 remainder test") }, async () => {
+    await assert.rejects(reported("c", fixture("narrow-minimum-remainder"), { LUMO_CHECK: "1" }), /lumo: integer overflow/u);
+  });
+
+  // Regression: parse's overflow test wrapped its unsigned limit when a digit exceeded the type's maximum.
+  await test("u3 and i4 parse rejects out-of-range digits as TS does", { skip: unlessZig("C narrow parse test") }, async () => {
+    const typescript = await reported("ts", fixture("narrow-parse"), {});
+    const compiled = await reported("c", fixture("narrow-parse"), { LUMO_CHECK: "1" });
+    assert.equal(compiled.stdout, typescript.stdout);
   });
 
   // Regression: a width above 64 has no C container and must be rejected by name.

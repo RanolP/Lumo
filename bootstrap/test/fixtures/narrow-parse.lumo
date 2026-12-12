@@ -1,0 +1,12 @@
+// u3 tops out at 7 and i4 spans -8..7, so "9", "8" and "-9" must fail to parse rather than wrap.
+fn id3(x: u3): u3 = x
+fn id4(x: i4): i4 = x
+fn p(text: String): String = match { with Raise[ParseIntError] = Result.capture(); u3.parse(text) } {
+  Result.ok(n) => n.to_string(),
+  Result.err(_) => "err",
+}
+fn q(text: String): String = match { with Raise[ParseIntError] = Result.capture(); i4.parse(text) } {
+  Result.ok(n) => n.to_string(),
+  Result.err(_) => "err",
+}
+fn main(): (String, String, String, String) = (p("7"), p("9"), q("8"), q("-9"))

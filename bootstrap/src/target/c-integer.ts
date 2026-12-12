@@ -5,6 +5,7 @@ import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { conversionCapabilities } from "#src/target/c-conversion.ts";
+import { integerRange } from "#src/types/integers.ts";
 import { integersUsed } from "#src/target/c-integers-used.ts";
 
 const trapCapability = (program: Readonly<CProgram>): string | undefined => {
@@ -20,16 +21,18 @@ const arithmeticTrap = (slot: OperationInfo, program: Readonly<CProgram>, reason
 type Arithmetic = "IntAdd" | "IntSub" | "IntMul" | "IntDiv" | "IntRem";
 // IntAdd, IntSub and IntMul trap when the checked builtin reports overflow. IntDiv and IntRem round toward zero, as C does.
 // They trap first on a zero divisor and on a signed MIN / -1, whose quotient overflows; C leaves both undefined.
-// Negating MIN is the only signed negation that overflows, so it finds MIN without naming each type's limit.
-const containerResult = (capability: Arithmetic, trap: (reason: string) => string, signed: boolean): string => {
+// Negating MIN is the only signed negation that overflows, so it finds a full-width type's MIN without naming its limit.
+// A narrower type, as i7 in int8_t, negates its MIN without overflow, so it compares with its own MIN instead.
+const containerResult = (capability: Arithmetic, trap: (reason: string) => string, name: string): string => {
   if (capability !== "IntDiv" && capability !== "IntRem") { return `if (__builtin_${capability.slice("Int".length).toLowerCase()}_overflow(left, right, &result)) { ${trap("integer overflow")} }`; }
-  const minimum = signed ? `if (right == -1 && __builtin_sub_overflow(0, left, &result)) { ${trap("integer overflow")} } ` : "";
+  const isMinimum = isNarrow(name) ? `left == ${integerRange(name)?.[0] ?? 0}` : "__builtin_sub_overflow(0, left, &result)";
+  const minimum = name.startsWith("i") ? `if (right == -1 && ${isMinimum}) { ${trap("integer overflow")} } ` : "";
   return `if (right == 0) { ${trap("division by zero")} } ${minimum}result = left ${capability === "IntDiv" ? "/" : "%"} right;`;
 };
 // A type narrower than its container, as i7 in int8_t, also traps when the result leaves the type's own range: i7's
 // MIN / -1 is 64, which int8_t holds but i7 does not.
 const arithmeticResult = (capability: Arithmetic, trap: (reason: string) => string, name: string): string => {
-  const checked = containerResult(capability, trap, name.startsWith("i"));
+  const checked = containerResult(capability, trap, name);
   return isNarrow(name) ? `${checked} if (${outsideRange(name, "result")}) { ${trap("integer overflow")} }` : checked;
 };
 const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {

@@ -1,0 +1,3 @@
+// i7's MIN % -1 must trap as Rust's does, though negating -64 fits the int8_t container.
+fn rem(a: i7, b: i7): i7 = a % b
+fn main(): i32 = From.from(rem(0i7 - 63i7 - 1i7, 0i7 - 1i7))

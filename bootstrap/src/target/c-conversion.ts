@@ -103,7 +103,7 @@ const atoi = (program: Readonly<CProgram>, name: string): string => {
   uint64_t limit = (uint64_t)${maximumC(name)} + (negative ? 1 : 0); uint64_t magnitude = 0;
   for (; kind == 0 && index < length; index++) {
     unsigned digit = (unsigned)(unsigned char)bytes[index] - '0';
-    if (digit > 9) { kind = 2; } else if (magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
+    if (digit > 9) { kind = 2; } else if (digit > limit || magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
   }
   lumo_release(text);
   ${result.native} result = {0};

@@ -1,9 +1,9 @@
 import { isIntegerName } from "#src/types/integers.ts";
 
 // The integer types a tree names: a Lumo module, an LMIR program or a LIPIR program, or any part of one. A type names
-// One as a name, a literal as its suffix or its type.
+// One as a name, a literal as its suffix or its type, and a call such as `u3.parse(text)` as its head identifier.
 
-const typeKinds: ReadonlySet<unknown> = new Set(["nameType", "int"]);
+const typeKinds: ReadonlySet<unknown> = new Set(["nameType", "int", "identifier"]);
 // The integer type one object of the tree names, if it names one.
 const ownName = (field: (key: string) => unknown): string | undefined => {
   const kind = field("kind");

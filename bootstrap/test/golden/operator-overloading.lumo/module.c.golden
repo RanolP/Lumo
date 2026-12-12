@@ -495,7 +495,7 @@ static void lumo_decimal_atoi_830(void *self, const void *evidence, const LumoWi
   uint64_t limit = (uint64_t)INT32_MAX + (negative ? 1 : 0); uint64_t magnitude = 0;
   for (; kind == 0 && index < length; index++) {
     unsigned digit = (unsigned)(unsigned char)bytes[index] - '0';
-    if (digit > 9) { kind = 2; } else if (magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
+    if (digit > 9) { kind = 2; } else if (digit > limit || magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
   }
   lumo_release(text);
   lumo_sum_829 result = {0};
@@ -526,7 +526,7 @@ static void lumo_decimal_atoi_837(void *self, const void *evidence, const LumoWi
   uint64_t limit = (uint64_t)INT64_MAX + (negative ? 1 : 0); uint64_t magnitude = 0;
   for (; kind == 0 && index < length; index++) {
     unsigned digit = (unsigned)(unsigned char)bytes[index] - '0';
-    if (digit > 9) { kind = 2; } else if (magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
+    if (digit > 9) { kind = 2; } else if (digit > limit || magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
   }
   lumo_release(text);
   lumo_sum_836 result = {0};
@@ -557,7 +557,7 @@ static void lumo_decimal_atoi_844(void *self, const void *evidence, const LumoWi
   uint64_t limit = (uint64_t)UINT8_MAX + (negative ? 1 : 0); uint64_t magnitude = 0;
   for (; kind == 0 && index < length; index++) {
     unsigned digit = (unsigned)(unsigned char)bytes[index] - '0';
-    if (digit > 9) { kind = 2; } else if (magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
+    if (digit > 9) { kind = 2; } else if (digit > limit || magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
   }
   lumo_release(text);
   lumo_sum_843 result = {0};
@@ -588,7 +588,7 @@ static void lumo_decimal_atoi_851(void *self, const void *evidence, const LumoWi
   uint64_t limit = (uint64_t)SIZE_MAX + (negative ? 1 : 0); uint64_t magnitude = 0;
   for (; kind == 0 && index < length; index++) {
     unsigned digit = (unsigned)(unsigned char)bytes[index] - '0';
-    if (digit > 9) { kind = 2; } else if (magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
+    if (digit > 9) { kind = 2; } else if (digit > limit || magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
   }
   lumo_release(text);
   lumo_sum_850 result = {0};
