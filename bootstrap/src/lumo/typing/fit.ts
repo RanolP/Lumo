@@ -1,4 +1,5 @@
 import type { CapabilityType, ImplDefinition, Type, TypeInference, TypeParameter } from "#src/lumo/typing/types.ts";
+import { inPackages, packagesOf } from "#src/lumo/typing/impl-packages.ts";
 import { parametersIn, substitute } from "#src/lumo/typing/types.ts";
 import { inputs } from "#src/lumo/typing/associated.ts";
 
@@ -64,7 +65,9 @@ const fitted = (candidate: CapabilityType, wanted: CapabilityType, { free, infer
 const candidates = (wanted: CapabilityType, { allowed, impls }: Readonly<Candidates>, inference: Inference): readonly Fixes[] => {
   const bounds = allowed.flatMap((bound) => bound.kind === "capability" ? fitted(bound, wanted, { free: new Set(), inference }) : []);
   if (bounds.length > 0) { return bounds; }
-  return impls.flatMap((impl) => impl.name === undefined ? fitted(impl.instance, wanted, { free: new Set(impl.typeParameters), inference }) : []);
+  // A part not yet known may become a type of any package, whose impls the instance would then see.
+  const packages = packagesOf(wanted, (part) => { const resolved = inference.resolve(part); return resolved.kind === "parameter" && !inference.settled(resolved); });
+  return impls.flatMap((impl) => impl.name === undefined && inPackages(impl, packages) ? fitted(impl.instance, wanted, { free: new Set(impl.typeParameters), inference }) : []);
 };
 
 // Fixes the unknown arguments of a requirement from the one bound or impl that can meet it, before integer literals take

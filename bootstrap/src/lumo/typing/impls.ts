@@ -1,11 +1,12 @@
 import type { CapabilityDefinition, FunctionType, ImplDefinition, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import type { Declaration, MethodDeclaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
-import { TypeInference, fail, substitute, withSupers } from "#src/lumo/typing/types.ts";
+import { TypeInference, fail, substitute, typeName, withSupers } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { hiddenParameters } from "#src/lumo/typing/associated.ts";
+import { orphanReason } from "#src/lumo/typing/impl-packages.ts";
 
 type ImplSource = Extract<Declaration, { readonly kind: "implDeclaration" }>;
 type Instance = ImplDefinition["instance"];
@@ -130,18 +131,28 @@ const ownerOf = (source: Readonly<ImplSource>, scope: Scope, environment: Scope)
   if (owned?.kind === "enum") { return { owner: owned.definition }; }
   return owned?.kind === "integer" || owned?.kind === "primitive" ? { owner: owned.name } : {};
 };
+// The module that declares an impl, when the scope is a named module.
+const moduleOf = (scope: Scope): Pick<ImplDefinition, "module"> => {
+  const module = scope.options.naming?.module;
+  return module === undefined ? {} : { module };
+};
+// An unnamed impl outside the packages of its cap and of the head types in its instance is a declaration error.
+const notOrphan = (source: Readonly<ImplSource>, instance: Instance, scope: Scope): Instance => {
+  const orphan = orphanReason({ name: source.name, instance, ...moduleOf(scope) });
+  return orphan === undefined ? instance : fail(source.loc, `impl of {${typeName(instance)}} is an orphan: ${orphan}`);
+};
 // `impl[T: PartialEq] Option[T]: PartialEq { … }`: the bounds become requirements of every method.
 const implHeader = (source: Readonly<ImplSource>, index: number, context: Readonly<ImplScope>): ImplHeader => {
   const { scope } = context;
   const environment = context.child(scope);
   const { typeParameters, requirements } = implBounds(source, scope, environment);
-  const instance = implInstance(source, scope, environment);
+  const instance = notOrphan(source, implInstance(source, scope, environment), scope);
   const name = hiddenName(index);
   uniqueName(context.names, { name, loc: source.loc }, "top-level name");
   const abort = source.abort === undefined ? undefined : scope.resolveType(source.abort, environment);
   const methods = source.methods.map((method) => methodHeader(method, { ...context, environment, index, instance, typeParameters, requirements, abort, implName: source.name }));
   const bindings = methods.map((method) => ({ operation: method.source.name.slice(name.length + 1), binding: method.binding }));
-  return { definition: { name: source.name, global: scope.options.naming?.global(name) ?? name, loc: source.loc, typeParameters, requirements, instance, methods: bindings, ...abort === undefined ? {} : { abort }, ...ownerOf(source, scope, environment) }, methods };
+  return { definition: { name: source.name, global: scope.options.naming?.global(name) ?? name, ...moduleOf(scope), loc: source.loc, typeParameters, requirements, instance, methods: bindings, ...abort === undefined ? {} : { abort }, ...ownerOf(source, scope, environment) }, methods };
 };
 
 // An impl written in a with checks its fns as an impl declaration does, against the instance the with writes.

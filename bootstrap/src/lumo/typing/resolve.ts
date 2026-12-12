@@ -1,5 +1,6 @@
 import type { CapabilityType, ImplDefinition, IntegerType, Resolution, Type, TypeInference, TypeParameter } from "#src/lumo/typing/types.ts";
 import { fail, substitute, typeName } from "#src/lumo/typing/types.ts";
+import { inPackages, packagesOf, reachableImpls } from "#src/lumo/typing/impl-packages.ts";
 import { inputs, outputs } from "#src/lumo/typing/associated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
@@ -68,19 +69,31 @@ const match = (impl: ImplDefinition, instance: CapabilityType, equal: Search["eq
   return inputs(impl.instance).every((argument, index) => visit(argument, wanted[index])) ? { impl, bound } : undefined;
 };
 
-// Only unnamed impls are candidates; a named impl is chosen by its name.
-const candidates = (instance: CapabilityType, search: Readonly<Search>): readonly Candidate[] => search.impls.flatMap((impl) => {
-  if (impl.name !== undefined || impl.instance.definition !== instance.definition) { return []; }
-  const found = match(impl, instance, search.equal);
-  return found === undefined ? [] : [found];
-});
+// Only unnamed impls are candidates, those the packages of the cap and of the instance's head types declare; a named impl
+// Is chosen by its name.
+const candidates = (instance: CapabilityType, search: Readonly<Search>): readonly Candidate[] => {
+  const packages = packagesOf(instance);
+  return search.impls.flatMap((impl) => {
+    if (impl.name !== undefined || impl.instance.definition !== instance.definition || !inPackages(impl, packages)) { return []; }
+    const found = match(impl, instance, search.equal);
+    return found === undefined ? [] : [found];
+  });
+};
+
+// One impl is more specific than another when its instance is a substitution instance of the other's and not the
+// Reverse; only the shape of Self and the cap arguments counts, never the bounds.
+const moreSpecific = (specific: ImplDefinition, general: ImplDefinition, equal: Search["equal"]): boolean => match(general, specific.instance, equal) !== undefined && match(specific, general.instance, equal) === undefined;
+// Of several impls that match, the one more specific than every other.
+const mostSpecific = (found: readonly Pick<Candidate, "impl">[], equal: Search["equal"]): number => found.findIndex((candidate) => found.every((other) => other === candidate || moreSpecific(candidate.impl, other.impl, equal)));
 
 const chosen = (instance: CapabilityType, search: Readonly<Search>, active: readonly string[]): Candidate => {
   const key = typeName(instance);
   const found = candidates(instance, search);
-  if (found.length > 1) { return fail(search.loc, `two impls implement {${key}}`); }
+  // Open question: at a generic site an instance with type parameters keeps the impl that matches it now, even when a more specific impl may match once they are known.
+  const index = found.length > 1 ? mostSpecific(found, search.equal) : 0;
+  if (index === -1) { return fail(search.loc, `two impls implement {${key}}, and neither is more specific than the other`); }
   if (active.includes(key) || active.length >= depthLimit) { return fail(search.loc, `the impl for {${active[0] ?? key}} requires itself`); }
-  return found[0] ?? fail(search.loc, `call requires unnamed effect {${key}} in enclosing function, and no impl implements it`);
+  return found.at(index) ?? fail(search.loc, `call requires unnamed effect {${key}} in enclosing function, and no impl implements it`);
 };
 
 const sameInstance = (candidate: Type, needed: CapabilityType, equal: Search["equal"]): candidate is CapabilityType => {
@@ -153,16 +166,8 @@ const provide = (needed: CapabilityType, search: Readonly<Search>, path: Path): 
   return { resolution: { impl, instance: instance.kind === "capability" ? instance : needed, typeArguments, requirements } };
 };
 
-// A module sees its own impls, core's and those of the modules it imports directly.
-const visibleImpls = (environment: Scope): readonly ImplDefinition[] => {
-  const modules = new Set([environment, ...environment.imports.values(), ...environment.options.prelude === undefined ? [] : [environment.options.prelude]]);
-  const impls = new Set<ImplDefinition>();
-  for (const module of modules) { for (const impl of module.impls.values()) { impls.add(impl); } }
-  return [...impls];
-};
-
 const searchFor = ({ allowed, environment, loc, chosen: around }: Called, inference: Inference): Search => ({
-  impls: visibleImpls(environment), allowed, loc, chosen: around,
+  impls: reachableImpls(environment), allowed, loc, chosen: around,
   resolve: (type): Type => inference.resolve(type),
   equal: (left, right): boolean => inference.equal(left, right),
   unify: (left, right): void => { inference.unify(left, right, loc); },
@@ -215,5 +220,5 @@ const resolveRequirements = (requirements: readonly Called[], inference: Inferen
   return requirements.map((requirement) => requireEffects(requirement, inference));
 };
 
-export { resolveRequirements, settle, visibleImpls };
+export { resolveRequirements, settle };
 export type { Requirement };

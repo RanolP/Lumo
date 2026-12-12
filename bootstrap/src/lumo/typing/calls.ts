@@ -3,11 +3,11 @@ import type { Head, Method } from "#src/lumo/typing/type-impls.ts";
 import type { Expression as SourceExpression, Statement as SourceStatement, Type as SyntaxType } from "#src/lumo/syntax.ts";
 import { builtinType, fail, typeName } from "#src/lumo/typing/types.ts";
 import { declaredMembers, extensionMethods, headOf, typeMethod } from "#src/lumo/typing/type-impls.ts";
+import { inPackages, instancePackages, reachableImpls } from "#src/lumo/typing/impl-packages.ts";
 import { isStruct, namedFields, requireVisible } from "#src/lumo/typing/exhaustiveness.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import { visibleImpls } from "#src/lumo/typing/resolve.ts";
 
 type Dotted = Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" | "recordConstruction" }>;
 type Operation = CapabilityDefinition["operations"][number];
@@ -42,18 +42,14 @@ const reachable = (root: Scope, visible: Readonly<Set<Scope>>): readonly Scope[]
   return [...seen].filter((module) => module !== root);
 };
 // Every function of the modules a module imports, by the binding the module refers to it with, and the methods of the
-// Impls it sees: those of core and of the modules it imports.
-const moduleBindings = (module: Scope): readonly Binding[] => {
-  const bindings = [...module.functions.values()];
-  for (const impl of module.impls.values()) { for (const method of impl.methods) { bindings.push(method.binding); } }
-  return bindings;
-};
+// Impls it may find: those of every module it reaches, since an unnamed impl is found by its packages, not by imports.
+const implMethods = (module: Scope): readonly Binding[] => [...module.impls.values()].flatMap((impl) => impl.methods.map((method) => method.binding));
 const importedFunctions = (root: Scope): readonly Binding[] => {
   const bindings = new Set<Binding>();
   const visible = new Set([...root.imports.values(), ...root.options.prelude === undefined ? [] : [root.options.prelude]]);
-  for (const module of visible) { for (const binding of moduleBindings(module)) { bindings.add(binding); } }
+  for (const module of visible) { for (const binding of module.functions.values()) { bindings.add(binding); } }
   // A type impl's fns are called without an import, so those of every module the module reaches are included.
-  for (const module of reachable(root, visible)) { for (const binding of declaredMembers(module)) { bindings.add(binding); } }
+  for (const module of reachable(root, visible)) { for (const binding of [...implMethods(module), ...declaredMembers(module)]) { bindings.add(binding); } }
   return [...bindings];
 };
 // The function a callee holds, unboxed.
@@ -97,7 +93,9 @@ const headMatches = ({ pattern, free }: { readonly pattern: Type; readonly free:
 // An instance is found as requirements are met: from the enclosing function's bounds, else from a visible unnamed impl.
 const hasInstance = (capability: CapabilityDefinition, receiver: Type, { environment, effects, inference }: Lookup): boolean => {
   const bound = effects.some((effect) => effect.kind === "capability" && effect.definition === capability && effect.arguments.length > 0 && inference.equal(effect.arguments[0], receiver));
-  return bound || visibleImpls(environment).some((impl: Readonly<ImplDefinition>) => impl.name === undefined && impl.instance.definition === capability && impl.instance.arguments.length > 0 && headMatches({ pattern: impl.instance.arguments[0], free: impl.typeParameters }, receiver, inference));
+  // The cap's other arguments are not known here, so their packages may hold the impl too.
+  const packages = capability.typeParameters.length - capability.associated.length > 1 ? undefined : instancePackages(capability, [receiver], (part) => { const resolved = inference.resolve(part); return resolved.kind === "parameter" && !inference.settled(resolved); });
+  return bound || reachableImpls(environment).some((impl: Readonly<ImplDefinition>) => impl.name === undefined && impl.instance.definition === capability && impl.instance.arguments.length > 0 && inPackages(impl, packages) && headMatches({ pattern: impl.instance.arguments[0], free: impl.typeParameters }, receiver, inference));
 };
 
 // The caps a module sees: its own, core's, and those of the modules it imports directly.
