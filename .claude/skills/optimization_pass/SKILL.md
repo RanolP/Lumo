@@ -1,0 +1,41 @@
+---
+name: optimization_pass
+description: Use when making Lumo's generated code or the bootstrap compiler faster - measuring a codegen change end to end, comparing two compiler revisions on the same program, finding where generated code spends its time, or before claiming a speedup.
+---
+
+# Optimization pass
+
+One pass: measure baseline and candidate on the same program, name the limiter from a profile, change the compiler, measure again. Scripts are in `scripts/` beside this file; each prints its usage when run without arguments.
+
+## 1. Two builds of the same program
+
+- Baseline compiler: `git worktree add --detach <scratchpad>/wt-base <rev>`; remove it with `git worktree remove` when the pass ends.
+- Emit both with `scripts/emit-at.ts <checkout> <out.mjs> <root-module> <files...> [--module name=file] [--append "<lumo>"]`. It reproduces what vesta emits for the JS target.
+- The bench entry goes in `--append` as `fn main(text: String): <int> = ...`, returning a value that proves the work happened. Example for a Langue-generated parser (`packages/langue/e2e/<lang>`): `fn main(text: String): usize = { let p = parse(text); p.errors.len() * 1000000000 + print(p.root).len() }` with `--module langue_rt=packages/langue-rt/src/lib.lumo`.
+
+## 2. A/B timing
+
+`node scripts/ab.mjs --runs 5 -- node scripts/bench-main.mjs base.mjs <inputs...> --- node scripts/bench-main.mjs cand.mjs <inputs...>`
+
+- Runs alternate order per run, one process each; it exits 1 when the two sides computed different results.
+- A `NOISE` line means the spread inside one side exceeds the difference: the ratio is not a result yet. This machine is shared with other agents and test suites, so check the load lines it prints and rerun when load jumped.
+- Report median, range, the per-run ratio median and the load, plus the input set and its size.
+
+## 3. Find the limiter before changing anything
+
+`node scripts/profile.mjs run <dir> [--top n] [--focus <regex>] [--folded f] -- <node args...>` (or `read <file.cpuprofile>`).
+
+- Read the self-time table first: it says where the CPU is. Inclusive time says which caller owns it. `--focus '<frame regex>'` lists a frame's callers and callees with their share.
+- Frames are `name file:line` in the emitted module, so open that line to see what the code is.
+- `--svg out.svg` renders a flamegraph for a human report only (needs `inferno-flamegraph`; `mise use cargo:inferno`). Explore with the tables and `--focus`.
+
+## 4. Change the compiler, then verify
+
+- Optimizations of generated code are e-graph rewrite rules over the target's expression tree, not hand-written passes (example: `bootstrap/src/target/javascript-switch-rules.ts` over `simple-ts-ast.ts`).
+- An intended output change regenerates the goldens: remove `bootstrap/test/golden/.baseline-lock`, `node test/golden-emit.ts --write`, recreate the lock, then read the golden diff to confirm only the intended shape changed.
+- Gates in `bootstrap/`: `npm test`, `npx tsc --noEmit`, `npm run lint`.
+- Rerun step 2 with the new build as candidate and report before/after with the limiter it targeted.
+
+## Last measurement (2026-12-12, LTIR parser, JS target)
+
+On 14.9 KB of `bootstrap/examples/*.ltir` plus one 11.7 KB file, the generated parser took 340-1100 ms against 1.5 ms for the hand parser in `bootstrap/src/parse.ts`. Self time: integer-op `apply` (BigInt round trips) about 10%, byte-region `read`/`write` (`Array.from`, `Object.assign` per byte) about 18%, GC about 6%; match dispatch was not in the top rows, so the tag-switch rule gained about 10%, inside the noise.

@@ -1,0 +1,30 @@
+// Emit a Lumo program to one JS module with the bootstrap of a given checkout, so two compiler versions build the same program.
+//
+//   node emit-at.ts <checkout> <out.mjs> <root-module> <root.lumo>... [--module name=file.lumo]... [--append "<lumo source>"]
+//
+// <checkout> is a repository root (this one, or a `git worktree add --detach <dir> <rev>` of the baseline).
+// The root module is the concatenation of its files plus --append, which is where a bench `fn main(...)` goes.
+// Every program links core, as vesta does.
+import { readFileSync, writeFileSync } from "node:fs";
+
+const args = process.argv.slice(2);
+const [checkout, out, root] = args;
+const take = (flag: string): string[] => args.flatMap((value, index) => (args[index - 1] === flag ? [value] : []));
+const files = args.slice(3).filter((value, index, all) => !value.startsWith("--") && !(all[index - 1] ?? "").startsWith("--"));
+if (checkout === undefined || out === undefined || root === undefined || files.length === 0) {
+  console.error("usage: emit-at.ts <checkout> <out.mjs> <root-module> <root.lumo>... [--module name=file.lumo]... [--append source]");
+  process.exit(2);
+}
+
+const { linkLumo } = await import(`${checkout}/bootstrap/src/link.ts`);
+const { readCoreModules } = await import(`${checkout}/bootstrap/src/core-files.ts`);
+const { emit } = await import(`${checkout}/bootstrap/src/target/javascript.ts`);
+// A generated module calls core.* without importing it; vesta adds the import, so do the same here.
+const source = ["import core\n", ...files.map((file) => readFileSync(file, "utf8")), ...take("--append").map((text) => `\n${text}\n`)].join("");
+const modules = take("--module").map((pair) => {
+  const [name, file] = pair.split("=");
+  return { name, source: readFileSync(file ?? "", "utf8") };
+});
+const program = linkLumo([{ name: root, source }, ...modules, ...(await readCoreModules())], root);
+writeFileSync(out, emit(program, { mode: "js", root, pointerWidth: 64 }));
+console.log(`${out}: ${readFileSync(out).length} bytes`);
