@@ -76,7 +76,11 @@ const cycleError = (path: readonly string[], name: string): Error => {
   return new ModuleError(name, new Error(`import cycle: ${cycle.join(" -> ")}`));
 };
 
-// Modules the root reaches through imports, dependencies first.
+// A module's package is the first segment of its name, as vesta names a package's modules.
+const packageOf = (module: string): string => module.split(".")[0] ?? "";
+
+// Every module of the root's package and the modules they reach through imports, dependencies first. A package's modules
+// Are all linked, as Rust compiles every module of a crate, so an unnamed impl is seen without an import (lumo.typ, 구현 찾기).
 const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: string, resolve: Resolve): readonly string[] => {
   const order: string[] = [];
   const visit = (name: string, path: readonly string[]): void => {
@@ -88,6 +92,9 @@ const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: st
     order.push(name);
   };
   visit(root, []);
+  if (!isCoreModule(root)) {
+    for (const name of parsed.keys()) { if (packageOf(name) === packageOf(root)) { visit(name, []); } }
+  }
   return order;
 };
 
@@ -177,7 +184,7 @@ const Linker = class {
 };
 
 /**
- * Elaborates the root module, core and every module the root imports, and links them into one LMIR program.
+ * Elaborates core, every module of the root's package and every module those import, and links them into one LMIR program.
  * Every module's declarations get module-qualified LTIR names, the root's too, so the host finds main by entryName.
  * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
  * @param {string} root The module to compile.

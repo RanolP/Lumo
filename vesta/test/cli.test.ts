@@ -93,6 +93,23 @@ await test("a module imports another by its path, and editing the imported body 
   }
 });
 
+await test("an unnamed impl in a module of the package that nothing imports is still linked and found", async () => {
+  // Regression: vesta handed the linker only the modules main reached through imports, so demo.money's impl was missed.
+  const { vesta, directory, done } = await session();
+  try {
+    await executeFile("mkdir", ["-p", path.join(directory, "src", "#shapes"), path.join(directory, "src", "#money")]);
+    await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n');
+    await writeFile(path.join(directory, "src", "#shapes", "shapes.lumo"), "cap Describe { fn describe(it: Self): i32; }\nstruct Money(i32)\nimpl[T] T: Describe { fn describe(it: T): i32 = 1; }\n");
+    await writeFile(path.join(directory, "src", "#money", "money.lumo"), "import demo.shapes\nimpl shapes.Money: shapes.Describe { fn describe(it: shapes.Money): i32 = 40; }\n");
+    await writeFile(path.join(directory, "src", "main.lumo"), "import demo.shapes\nfn main(): i32 = shapes.Describe.describe(shapes.Money(5))\n");
+    await vesta("build");
+    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); console.log(m.main(() => ({})))`]);
+    assert.equal(stdout.trim(), "40");
+  } finally {
+    await done();
+  }
+});
+
 await test("a cap main requires is implemented by the module vesta.toml names for the target, and a missing one stops the build", async () => {
   const { vesta, directory, done } = await session();
   try {

@@ -176,7 +176,8 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
   }
   const all = modules.map((module): Job => ({
     output: program, module: module.name, files: files(module), scope: module.scope, program: module.name === program, externs, externKey: (name) => externKey(name, described),
-    imports: closureOf(modules, module.name).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported), scope: imported.scope })),
+    // The linker links every module of the module's package, as Rust compiles every module of a crate, so each job carries them all.
+    imports: [...new Set(modules.filter((member) => member.owner === module.owner).flatMap((member) => closureOf(modules, member.name)))].filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported), scope: imported.scope })),
   }));
   const jobs = options.command === "test" ? await testJobs(all, new Set(modules.filter((module) => module.owner === found).map((module) => module.name))) : all;
   return { jobs, targets: options.targets ?? found.manifest.targets.map((target) => parseTarget(target)) };

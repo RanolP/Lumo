@@ -51,7 +51,7 @@ await test("an unnamed impl of a foreign cap for a foreign type, in a third pack
 await test("an unnamed impl may live in any module of the package of its cap or of a head type in its instance", async () => {
   const impl = "import caps\nimport money\nimpl money.Money: caps.Shown { fn shown(it: money.Money): i32 = 7; }\n";
   const expected = 7;
-  // Modules are elaborated only when imported, so app imports the one that declares the impl.
+  // Only the modules of app's package are linked without an import, so app imports the one in another package that declares the impl.
   const program = (name: string): readonly { readonly name: string; readonly source: string }[] => [{ name: "app", source: `import caps\nimport money\nimport "${name}" as extra\nfn main(): i32 = caps.Shown.shown(money.Money(1))\n` }, { name, source: impl }, caps, money];
   assert.equal(await run(program("caps.money")), expected);
   assert.equal(await run(program("money.shown")), expected);
@@ -74,4 +74,13 @@ await test("an instance resolves to the same impl in every module, whatever each
   const app = { name: "app", source: "import app.b\nimport app.c\nimport app.a\nfn main(): i32 = c.c() * 100 + a.Describe.describe(a.Money(5))\n" };
   const expected = 4040;
   assert.equal(await run([app, declaring, implementing, calling]), expected);
+});
+
+await test("an unnamed impl in a module of the program's package is seen though no module imports that module", async () => {
+  // Regression: app.b, which nothing imported, was never linked, so the call took the blanket impl.
+  const declaring = { name: "app.a", source: "cap Describe { fn describe(it: Self): i32; }\nstruct Money(i32)\nimpl[T] T: Describe { fn describe(it: T): i32 = 1; }\n" };
+  const implementing = { name: "app.b", source: "import app.a\nimpl a.Money: a.Describe { fn describe(it: a.Money): i32 = 40; }\n" };
+  const app = { name: "app", source: "import app.a\nfn main(): i32 = a.Describe.describe(a.Money(5))\n" };
+  const expected = 40;
+  assert.equal(await run([app, declaring, implementing]), expected);
 });
