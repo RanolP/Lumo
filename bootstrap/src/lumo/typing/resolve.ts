@@ -89,7 +89,8 @@ const mostSpecific = (found: readonly Pick<Candidate, "impl">[], equal: Search["
 const chosen = (instance: CapabilityType, search: Readonly<Search>, active: readonly string[]): Candidate => {
   const key = typeName(instance);
   const found = candidates(instance, search);
-  // Open question: at a generic site an instance with type parameters keeps the impl that matches it now, even when a more specific impl may match once they are known.
+  // The spec leaves an instance with type parameters to the enclosing function's inferred requirements (lumo.typ, 구현 찾기);
+  // Until effect inference lands, it keeps the impl that matches it now, even when a more specific impl may match later.
   const index = found.length > 1 ? mostSpecific(found, search.equal) : 0;
   if (index === -1) { return fail(search.loc, `two impls implement {${key}}, and neither is more specific than the other`); }
   if (active.includes(key) || active.length >= depthLimit) { return fail(search.loc, `the impl for {${active[0] ?? key}} requires itself`); }
