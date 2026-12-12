@@ -42,18 +42,22 @@ export const integerRuntime = (instances: readonly (readonly [string, string, st
   // Lumo's do; % checks the quotient, so MIN % -1 traps as in Rust.
   const additions = Object.fromEntries(instances.map(([key, minimum, maximum, operator]) => {
     const [operation, calculate] = ({
-      "+": ["trapping_add", (left: bigint, right: bigint): readonly [bigint, bigint] => [left + right, left + right]],
-      "-": ["trapping_sub", (left: bigint, right: bigint): readonly [bigint, bigint] => [left - right, left - right]],
-      "*": ["trapping_mul", (left: bigint, right: bigint): readonly [bigint, bigint] => [left * right, left * right]],
-      "/": ["trapping_div", (left: bigint, right: bigint): readonly [bigint, bigint] => [left / right, left / right]],
-      "%": ["trapping_rem", (left: bigint, right: bigint): readonly [bigint, bigint] => [left / right, left % right]],
+      "+": ["trapping_add", (left: bigint, right: bigint): bigint => left + right],
+      "-": ["trapping_sub", (left: bigint, right: bigint): bigint => left - right],
+      "*": ["trapping_mul", (left: bigint, right: bigint): bigint => left * right],
+      "/": ["trapping_div", (left: bigint, right: bigint): bigint => left / right],
+      "%": ["trapping_rem", (left: bigint, right: bigint): bigint => left % right],
     } as const)[operator];
     const zero = 0n;
+    const [low, high] = [BigInt(minimum), BigInt(maximum)];
+    const narrow = high <= maximumNumberInteger;
     const apply = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint): number | bigint => {
-      if ((operator === "/" || operator === "%") && BigInt(right) === zero) { return capabilities()[0].trap("division by zero"); }
-      const [checked, result] = calculate(BigInt(left), BigInt(right));
-      if (checked < BigInt(minimum) || checked > BigInt(maximum)) { return capabilities()[0].trap("integer overflow"); }
-      return BigInt(maximum) <= maximumNumberInteger ? Number(result) : result;
+      const [wideLeft, wideRight] = [BigInt(left), BigInt(right)];
+      if ((operator === "/" || operator === "%") && wideRight === zero) { return capabilities()[0].trap("division by zero"); }
+      const result = calculate(wideLeft, wideRight);
+      const checked = operator === "%" ? wideLeft / wideRight : result;
+      if (checked < low || checked > high) { return capabilities()[0].trap("integer overflow"); }
+      return narrow ? Number(result) : result;
     };
     return [key, { [operation]: apply }];
   }));

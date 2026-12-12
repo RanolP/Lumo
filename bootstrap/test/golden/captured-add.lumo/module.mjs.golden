@@ -77,18 +77,22 @@ const runtime = ((instances                                                     
   // Lumo's do; % checks the quotient, so MIN % -1 traps as in Rust.
   const additions = Object.fromEntries(instances.map(([key, minimum, maximum, operator]) => {
     const [operation, calculate] = ({
-      "+": ["trapping_add", (left        , right        )                            => [left + right, left + right]],
-      "-": ["trapping_sub", (left        , right        )                            => [left - right, left - right]],
-      "*": ["trapping_mul", (left        , right        )                            => [left * right, left * right]],
-      "/": ["trapping_div", (left        , right        )                            => [left / right, left / right]],
-      "%": ["trapping_rem", (left        , right        )                            => [left / right, left % right]],
+      "+": ["trapping_add", (left        , right        )         => left + right],
+      "-": ["trapping_sub", (left        , right        )         => left - right],
+      "*": ["trapping_mul", (left        , right        )         => left * right],
+      "/": ["trapping_div", (left        , right        )         => left / right],
+      "%": ["trapping_rem", (left        , right        )         => left % right],
     }         )[operator];
     const zero = 0n;
+    const [low, high] = [BigInt(minimum), BigInt(maximum)];
+    const narrow = high <= maximumNumberInteger;
     const apply = (capabilities                              , left                          , right                          )                  => {
-      if ((operator === "/" || operator === "%") && BigInt(right) === zero) { return capabilities()[0].trap("division by zero"); }
-      const [checked, result] = calculate(BigInt(left), BigInt(right));
-      if (checked < BigInt(minimum) || checked > BigInt(maximum)) { return capabilities()[0].trap("integer overflow"); }
-      return BigInt(maximum) <= maximumNumberInteger ? Number(result) : result;
+      const [wideLeft, wideRight] = [BigInt(left), BigInt(right)];
+      if ((operator === "/" || operator === "%") && wideRight === zero) { return capabilities()[0].trap("division by zero"); }
+      const result = calculate(wideLeft, wideRight);
+      const checked = operator === "%" ? wideLeft / wideRight : result;
+      if (checked < low || checked > high) { return capabilities()[0].trap("integer overflow"); }
+      return narrow ? Number(result) : result;
     };
     return [key, { [operation]: apply }];
   }));
@@ -167,11 +171,13 @@ const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((byte
 }; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )                     => {
   const store = reroot(region);
   within(from + length <= store.claimed);
-  return Array.from({ length }, (_slot, index) => store.bytes[from + index]);
+  const values            = [];
+  for (let index = from; index < from + length; index += 1) { values.push(store.bytes[index]); }
+  return values;
 }; const write = (region        , to        , values                    )       => {
   const store = reroot(region);
   within(to + values.length <= store.claimed);
-  for (const [index, value] of values.entries()) { Object.assign(store.bytes, { [to + index]: value }); }
+  for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
 }; const zero = (start      )       => {
   const origin = 0n;
   return typeof start === "bigint" ? origin : 0;
@@ -186,7 +192,11 @@ const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((byte
   return {
     empty: ()         => empty,
     region: (capabilities              , count      )         => fresh(capabilities, Number(count)),
-    load: (_capabilities         , region        , at      )          => slots(region, Number(at), 1)[0],
+    load: (_capabilities         , region        , at      )          => {
+      const [slot, store] = [Number(at), rerooted(region)];
+      inRange(slot < store.claimed);
+      return store.bytes[slot];
+    },
     // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
     // The front of a new Region of twice the slots they need.
     claim: (...[capabilities, region, start, len, extra]                                                            )                     => {
@@ -207,7 +217,7 @@ const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((byte
       inRange(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
       const made         = { store, diff: undefined };
       Object.assign(region, { diff: { at: slot, old: store.bytes[slot], next: made } });
-      Object.assign(store.bytes, { [slot]: value });
+      Reflect.set(store.bytes, slot, value);
       return [[], made, start];
     },
   };
@@ -224,11 +234,13 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 }; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )                     => {
   const store = reroot(region);
   within(from + length <= store.claimed);
-  return Array.from({ length }, (_slot, index) => store.bytes[from + index]);
+  const values            = [];
+  for (let index = from; index < from + length; index += 1) { values.push(store.bytes[index]); }
+  return values;
 }; const write = (region        , to        , values                    )       => {
   const store = reroot(region);
   within(to + values.length <= store.claimed);
-  for (const [index, value] of values.entries()) { Object.assign(store.bytes, { [to + index]: value }); }
+  for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
 }; const zero = (start      )       => {
   const origin = 0n;
   return typeof start === "bigint" ? origin : 0;

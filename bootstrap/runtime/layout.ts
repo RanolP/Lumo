@@ -38,14 +38,16 @@ const within = (condition: boolean): void => { if (!condition) { throw new Error
 const read = (region: Region, from: number, length: number): readonly unknown[] => {
   const store = reroot(region);
   within(from + length <= store.claimed);
-  return Array.from({ length }, (_slot, index) => store.bytes[from + index]);
+  const values: unknown[] = [];
+  for (let index = from; index < from + length; index += 1) { values.push(store.bytes[index]); }
+  return values;
 };
 // Writes values to the slots of region from to on, which its caller claimed. No other version reads those slots, so the
 // Write leaves no difference.
 const write = (region: Region, to: number, values: readonly unknown[]): void => {
   const store = reroot(region);
   within(to + values.length <= store.claimed);
-  for (const [index, value] of values.entries()) { Object.assign(store.bytes, { [to + index]: value }); }
+  for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
 };
 const zero = (start: Size): Size => {
   const origin = 0n;
@@ -66,7 +68,11 @@ const layoutRuntime = (bytes: boolean, { reroot: rerooted, within: inRange, read
   return {
     empty: (): Region => empty,
     region: (capabilities: Capabilities, count: Size): Region => fresh(capabilities, Number(count)),
-    load: (_capabilities: unknown, region: Region, at: Size): unknown => slots(region, Number(at), 1)[0],
+    load: (_capabilities: unknown, region: Region, at: Size): unknown => {
+      const [slot, store] = [Number(at), rerooted(region)];
+      inRange(slot < store.claimed);
+      return store.bytes[slot];
+    },
     // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
     // The front of a new Region of twice the slots they need.
     claim: (...[capabilities, region, start, len, extra]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
@@ -87,7 +93,7 @@ const layoutRuntime = (bytes: boolean, { reroot: rerooted, within: inRange, read
       inRange(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
       const made: Region = { store, diff: undefined };
       Object.assign(region, { diff: { at: slot, old: store.bytes[slot], next: made } });
-      Object.assign(store.bytes, { [slot]: value });
+      Reflect.set(store.bytes, slot, value);
       return [[], made, start];
     },
   };
