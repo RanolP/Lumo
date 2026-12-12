@@ -11,11 +11,11 @@ type $ltir_cap_Compare<$type__V0> = { "compare": (($evidence: () => [], $operand
 type $ltir_cap__L4ufcs4Next<$type__V0> = { "next": (($evidence: () => [], $operand0: $type__V0) => [$ltir_named__L4core6Option<number>, $type__V0] | $ltir_Bounce<[$ltir_named__L4core6Option<number>, $type__V0]>) };
 type $ltir_named__L4ufcs9Countdown = ["ufcs#Countdown.Countdown", number];
 export declare function _L4core2gt<$type__V0>($ltir_evidence_0_thunk: () => [$ltir_cap__L4core10PartialOrd<$type__V0>], $ltir_value_1: $type__V0, $ltir_value_2: $type__V0): $ltir_named__L4core4Bool;
-export declare function _L4core8_I22_add($ltir_evidence_7_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_8: number, $ltir_value_9: number): number;
-export declare function _L4core8_I23_sub($ltir_evidence_12_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_13: number, $ltir_value_14: number): number;
-export declare function _L4core16_I28_partial_cmp($ltir_evidence_17_thunk: () => [$ltir_cap_Compare<number>], $ltir_value_18: number, $ltir_value_19: number): $ltir_named__L4core6Option<$ltir_named__L4core8Ordering>;
-export declare function _L4ufcs5total<$type__V0>($ltir_evidence_23_thunk: () => [$ltir_cap__L4ufcs4Next<$type__V0>, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_24: $type__V0, $ltir_value_25: number): [number, $type__V0];
-export declare function main($ltir_evidence_37_thunk: () => {  }): number;
-export declare function _L4ufcs8_I0_next($ltir_evidence_79_thunk: () => [$ltir_cap_Compare<number>, $ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_80: $ltir_named__L4ufcs9Countdown): [$ltir_named__L4core6Option<number>, $ltir_named__L4ufcs9Countdown];
-export declare function _L4ufcs8_I1_size($ltir_evidence_115_thunk: () => [], $ltir_value_116: $ltir_named__L4ufcs9Countdown): number;
+export declare function _L4core8_I22_add($ltir_evidence_6_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_7: number, $ltir_value_8: number): number;
+export declare function _L4core8_I23_sub($ltir_evidence_11_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_12: number, $ltir_value_13: number): number;
+export declare function _L4core16_I28_partial_cmp($ltir_evidence_16_thunk: () => [$ltir_cap_Compare<number>], $ltir_value_17: number, $ltir_value_18: number): $ltir_named__L4core6Option<$ltir_named__L4core8Ordering>;
+export declare function _L4ufcs5total<$type__V0>($ltir_evidence_21_thunk: () => [$ltir_cap__L4ufcs4Next<$type__V0>, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_22: $type__V0, $ltir_value_23: number): [number, $type__V0];
+export declare function main($ltir_evidence_35_thunk: () => {  }): number;
+export declare function _L4ufcs8_I0_next($ltir_evidence_77_thunk: () => [$ltir_cap_Compare<number>, $ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_78: $ltir_named__L4ufcs9Countdown): [$ltir_named__L4core6Option<number>, $ltir_named__L4ufcs9Countdown];
+export declare function _L4ufcs8_I1_size($ltir_evidence_113_thunk: () => [], $ltir_value_114: $ltir_named__L4ufcs9Countdown): number;
 export {};

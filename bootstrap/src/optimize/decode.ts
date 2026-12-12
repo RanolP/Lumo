@@ -1,0 +1,225 @@
+import type { CapabilityArgument, Cases, Comput, Loc, Value, WithEntry } from "#src/syntax.ts";
+import type { OptNode, Part, Term } from "#src/optimize/language.ts";
+import type { RecExpr, Slot } from "#src/egraph/egraph.ts";
+import { dispatch, isValue } from "#src/syntax.ts";
+import { patternCaptures, renamePattern } from "#src/optimize/language.ts";
+
+// Decoding reads a chosen node's parts in order: the names its slots stand for, its binders' names and its children.
+interface Decoded {
+  readonly references: readonly string[];
+  readonly binders: readonly string[];
+  readonly children: readonly Term[];
+  // Which of the node's optional references are present, as the encoder recorded them.
+  readonly slotted: readonly boolean[];
+}
+
+const valueAt = (children: readonly Term[], index: number): Value => {
+  const child = children.at(index);
+  if (child === undefined || !isValue(child)) { throw new Error("internal error: an optimized LMIR value is missing"); }
+  return child;
+};
+
+const computAt = (children: readonly Term[], index: number): Comput => {
+  const child = children.at(index);
+  if (child === undefined || isValue(child)) { throw new Error("internal error: an optimized LMIR computation is missing"); }
+  return child;
+};
+
+const valuesFrom = (children: readonly Term[], start: number): readonly Value[] => children.slice(start).map((_child, index) => valueAt(children, start + index));
+
+// Slotted capability arguments take the next references in order; the others keep their written capability.
+const capabilityArgumentsFrom = (written: readonly CapabilityArgument[], slotted: readonly boolean[], references: readonly string[]): readonly CapabilityArgument[] => {
+  let next = 0;
+  return written.map((argument, index) => {
+    if (slotted.at(index) !== true) { return argument; }
+    const capability = references.at(next) ?? argument.capability;
+    next += 1;
+    return { ...argument, capability };
+  });
+};
+
+const assembleWith = (source: Extract<Comput, { readonly kind: "with" }>, { binders, children }: Decoded): Comput => {
+  let next = 0;
+  const take = (fallback: string): string => {
+    const name = binders.at(next) ?? fallback;
+    next += 1;
+    return name;
+  };
+  const outer = source.entries.map((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => take(binding.name)) : [take(entry.name)]);
+  const entries = source.entries.map((entry, index): WithEntry => {
+    const names = outer.at(index) ?? [];
+    if (entry.kind === "handlerEntry") { return { ...entry, bindings: entry.bindings.map((binding, position) => ({ ...binding, name: names.at(position) ?? binding.name })), handler: computAt(children, index) }; }
+    return { ...entry, name: names.at(0) ?? entry.name, parameters: entry.parameters.map((parameter) => ({ ...parameter, name: take(parameter.name) })), joinBody: computAt(children, index) };
+  });
+  return { ...source, entries, body: computAt(children, source.entries.length) };
+};
+
+const assemblePerform = (source: Extract<Comput, { readonly kind: "perform" }>, { references, children, slotted }: Decoded): Comput => {
+  const variable = slotted.at(0) === true;
+  const performed = variable ? { capability: references.at(0) ?? source.capability } : {};
+  const rest = variable ? references.slice(1) : references;
+  const capabilityArguments = source.capabilityArguments === undefined ? {} : { capabilityArguments: capabilityArgumentsFrom(source.capabilityArguments, slotted.slice(1), rest) };
+  return { ...source, ...performed, ...capabilityArguments, arguments: valuesFrom(children, 0) };
+};
+
+const assembleCall = (source: Extract<Comput, { readonly kind: "call" }>, { references, children, slotted }: Decoded): Comput => {
+  const capabilityArguments = capabilityArgumentsFrom(source.capabilityArguments, slotted, references);
+  if (source.callee.kind !== "name") { return { ...source, capabilityArguments, callee: computAt(children, 0), arguments: valuesFrom(children, 1) }; }
+  const local = slotted.at(source.capabilityArguments.length) === true ? references.at(-1) : undefined;
+  return { ...source, callee: local === undefined ? source.callee : { ...source.callee, name: local }, capabilityArguments, arguments: valuesFrom(children, 0) };
+};
+
+// Filled named effects take the references in order, the others the binders before the parameters'.
+const assembleFunction = (source: Extract<Comput, { readonly kind: "function" }>, { references, binders, children, slotted }: Decoded): Comput => {
+  const fresh = binders.slice(0, slotted.filter((filled) => !filled).length);
+  let effectIndex = 0;
+  const effects = source.effects.map((effect) => {
+    if (effect.name === undefined) { return effect; }
+    const filled = slotted.at(effectIndex) === true;
+    const position = slotted.slice(0, effectIndex).filter((other) => other === filled).length;
+    effectIndex += 1;
+    return { ...effect, name: (filled ? references.at(position) : fresh.at(position)) ?? effect.name };
+  });
+  const parameters = source.parameters.map((parameter, index) => ({ ...parameter, name: binders.at(fresh.length + index) ?? parameter.name }));
+  return { ...source, effects, parameters, body: computAt(children, 0) };
+};
+
+const assembleMatch = (source: Extract<Comput, { readonly kind: "match" }>, { binders, children }: Decoded): Comput => {
+  let next = 0;
+  const cases = source.cases.map((matchCase, index) => {
+    const count = patternCaptures(matchCase.pattern).length;
+    const pattern = renamePattern(matchCase.pattern, binders.slice(next, next + count));
+    next += count;
+    return { ...matchCase, pattern, body: computAt(children, index + 1) };
+  });
+  return { ...source, value: valueAt(children, 0), cases };
+};
+
+const assembleHandler = (source: Extract<Comput, { readonly kind: "handler" }>, { children }: Decoded): Comput => {
+  let index = 0;
+  const take = (): Comput => {
+    index += 1;
+    return computAt(children, index - 1);
+  };
+  return { ...source, capabilities: source.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: take() })) })) };
+};
+
+const noDupDrop = (): never => { throw new Error("internal error: LMIR has no dup or drop"); };
+
+type Assemble = (decoded: Decoded) => Term;
+
+const assembling: Cases<Term, Assemble> = {
+  name: (source) => ({ references }) => ({ ...source, name: references.at(0) ?? source.name }),
+  tag: (source) => () => source,
+  tuple: (source) => ({ children }) => ({ ...source, items: valuesFrom(children, 0) }),
+  thunk: (source) => ({ children }) => ({ ...source, body: computAt(children, 0) }),
+  roll: (source) => ({ children }) => ({ ...source, value: valueAt(children, 0) }),
+  unroll: (source) => ({ children }) => ({ ...source, value: valueAt(children, 0) }),
+  assertValue: (source) => ({ children }) => ({ ...source, value: valueAt(children, 0) }),
+  force: (source) => ({ children }) => ({ ...source, value: valueAt(children, 0) }),
+  return: (source) => ({ children }) => ({ ...source, value: valueAt(children, 0) }),
+  abort: (source) => ({ children }) => ({ ...source, value: valueAt(children, 0) }),
+  assertComput: (source) => ({ children }) => ({ ...source, value: computAt(children, 0) }),
+  call: (source) => (decoded) => assembleCall(source, decoded),
+  bundleAccess: (source) => ({ children }) => ({ ...source, bundle: computAt(children, 0) }),
+  bundle: (source) => ({ children }) => ({ ...source, entries: source.entries.map((entry, index) => ({ ...entry, value: computAt(children, index) })) }),
+  function: (source) => (decoded) => assembleFunction(source, decoded),
+  perform: (source) => (decoded) => assemblePerform(source, decoded),
+  let: (source) => ({ binders, children }) => ({ ...source, name: binders.at(0) ?? source.name, value: computAt(children, 0), body: computAt(children, 1) }),
+  match: (source) => (decoded) => assembleMatch(source, decoded),
+  jump: (source) => ({ references, children }) => ({ ...source, name: references.at(0) ?? source.name, arguments: valuesFrom(children, 0) }),
+  handler: (source) => (decoded) => assembleHandler(source, decoded),
+  with: (source) => (decoded) => assembleWith(source, decoded),
+  dup: noDupDrop,
+  drop: noDupDrop,
+};
+
+type Parsed = Omit<Decoded, "slotted">;
+
+interface Position {
+  readonly binders: number;
+  readonly children: number;
+}
+
+const unparsed: Parsed = { references: [], binders: [], children: [] };
+
+const joined = (left: Parsed, right: Parsed): Parsed => ({ references: [...left.references, ...right.references], binders: [...left.binders, ...right.binders], children: [...left.children, ...right.children] });
+
+class Decoder {
+  readonly #names = new Map<Slot, string>();
+  readonly #used = new Map<string, number>();
+  readonly #reserved: Readonly<ReadonlySet<string>>;
+
+  // Free slots decode to the given names; a binder never takes a reserved name, so it cannot shadow a global.
+  public constructor(free: Readonly<ReadonlyMap<Slot, string>>, reserved: Readonly<ReadonlySet<string>>) {
+    for (const [slot, name] of free) { this.#bindName(slot, name); }
+    this.#reserved = reserved;
+  }
+
+  #bindName(slot: Slot, name: string): void {
+    this.#names.set(slot, name);
+    this.#used.set(name, (this.#used.get(name) ?? 0) + 1);
+  }
+
+  #unbind(slot: Slot, name: string): void {
+    this.#names.delete(slot);
+    const count = (this.#used.get(name) ?? 1) - 1;
+    if (count === 0) { this.#used.delete(name); }
+    else { this.#used.set(name, count); }
+  }
+
+  #taken(name: string): boolean {
+    return this.#used.has(name) || this.#reserved.has(name);
+  }
+
+  // A binder keeps its source name unless that would shadow a name in scope. A new name stays in the LTIR ident token
+  // ([A-Za-z_0-9]+), since the printed program is parsed again.
+  #fresh(hint: string): string {
+    if (!this.#taken(hint)) { return hint; }
+    let index = 1;
+    while (this.#taken(`${hint}_o${index}`)) { index += 1; }
+    return `${hint}_o${index}`;
+  }
+
+  #name(slot: Slot): string {
+    const name = this.#names.get(slot);
+    if (name === undefined) { throw new Error(`internal error: the optimized LMIR has an unbound slot ${String(slot)}`); }
+    return name;
+  }
+
+  #child(expression: Readonly<RecExpr<OptNode>>, index: number): Parsed {
+    const next = expression.children.at(index);
+    if (next === undefined) { throw new Error("internal error: an optimized LMIR node is missing a child"); }
+    return { ...unparsed, children: [this.term(next)] };
+  }
+
+  #part(part: Readonly<Part>, expression: Readonly<RecExpr<OptNode>>, at: Readonly<Position>): Parsed {
+    if (part.kind === "slot") { return { ...unparsed, references: [this.#name(part.slot)] }; }
+    if (part.kind === "child") { return this.#child(expression, at.children); }
+    const name = this.#fresh(expression.node.hints.at(at.binders) ?? "x");
+    this.#bindName(part.slot, name);
+    const inner = this.#walk(part.body, expression, { binders: at.binders + 1, children: at.children });
+    this.#unbind(part.slot, name);
+    return joined({ ...unparsed, binders: [name] }, inner);
+  }
+
+  // The parts in order, since a binder's name must be in scope while its body decodes.
+  #walk(parts: readonly Part[], expression: Readonly<RecExpr<OptNode>>, start: Readonly<Position>): Parsed {
+    let parsed = unparsed;
+    for (const part of parts) {
+      parsed = joined(parsed, this.#part(part, expression, { binders: start.binders + parsed.binders.length, children: start.children + parsed.children.length }));
+    }
+    return parsed;
+  }
+
+  public term(expression: RecExpr<OptNode>): Term {
+    const { source, parts, slotted } = expression.node;
+    const decoded = { ...this.#walk(parts, expression, { binders: 0, children: 0 }), slotted };
+    return isValue(source) ? dispatch<Value, Value["kind"], Assemble>(source, assembling)(decoded) : dispatch<Comput, Comput["kind"], Assemble>(source, assembling)(decoded);
+  }
+}
+
+// A placeholder child of a term a rule builds; the parts give the real children.
+const hole = (loc: Loc): Comput => ({ kind: "return", value: { kind: "tag", value: "", loc }, loc });
+
+export { Decoder, hole };

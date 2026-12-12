@@ -10,6 +10,6 @@ export declare function _L4core2eq<$type__V0>($ltir_evidence_0_thunk: () => [$lt
 export declare function _L4core8is_equal($ltir_evidence_4_thunk: () => [], $ltir_value_5: $ltir_named__L4core8Ordering): $ltir_named__L4core4Bool;
 export declare function _L4core8_I29_add($ltir_evidence_8_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_9: number, $ltir_value_10: number): number;
 export declare function _L4core7_I34_eq($ltir_evidence_13_thunk: () => [$ltir_cap_Compare<number>], $ltir_value_14: number, $ltir_value_15: number): $ltir_named__L4core4Bool;
-export declare function _L12compare_2d_loop5count($ltir_evidence_19_thunk: () => [$ltir_cap_Compare<number>, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_20: number): number;
-export declare function main($ltir_evidence_45_thunk: () => {  }): string;
+export declare function _L12compare_2d_loop5count($ltir_evidence_20_thunk: () => [$ltir_cap_Compare<number>, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_21: number): number;
+export declare function main($ltir_evidence_32_thunk: () => {  }): string;
 export {};

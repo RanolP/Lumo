@@ -36,9 +36,6 @@ const $ltir_run = (result) => {
   return done.value;
 };
 
-// A cell containing a hole is never read before fill writes the slot.
-const $ltir_empty = () => undefined;
-
 const $ltir_tag = (value, tag) => value === tag;
 const $ltir_length = (value, length) => value.length === length;
 
@@ -46,15 +43,11 @@ const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) 
 
 const $ltir_function_1 = ($ltir_evidence_4_thunk, $ltir_value_5) => {  { switch ($ltir_value_5) { case "core#Ordering.equal=0": { return "core#Bool.true"; } default: { const $ltir_value_6 = $ltir_value_5; let $ltir_discard_7 = []; return "core#Bool.false"; } } } };
 
-const $ltir_function_2 = ($ltir_evidence_8_thunk, $ltir_value_9, $ltir_value_10) => { const $ltir_evidence_8 = $ltir_evidence_8_thunk(); let $ltir_evidence_11 = ($ltir_evidence_8)[0]; let $ltir_value_12; let $ltir_value_13 = $ltir_run((($ltir_evidence_11)["compare"])(() => ([]), $ltir_value_9, $ltir_value_10)); $ltir_value_12 = $ltir_value_13; return $ltir_function_1(() => ([]), $ltir_value_12); };
+const $ltir_function_2 = ($ltir_evidence_8_thunk, $ltir_value_9, $ltir_value_10) => { const $ltir_evidence_8 = $ltir_evidence_8_thunk(); let $ltir_evidence_11 = ($ltir_evidence_8)[0]; let $ltir_value_12 = $ltir_run((($ltir_evidence_11)["compare"])(() => ([]), $ltir_value_9, $ltir_value_10)); { switch ($ltir_value_12) { case "core#Ordering.equal=0": { return "core#Bool.true"; } default: { const $ltir_value_13 = $ltir_value_12; let $ltir_discard_14 = []; return "core#Bool.false"; } } } };
 
-const $ltir_function_3 = ($ltir_evidence_28_thunk, $ltir_value_29, $ltir_value_30) => { const $ltir_evidence_28 = $ltir_evidence_28_thunk(); let $ltir_evidence_31 = ($ltir_evidence_28)[0]; return $ltir_function_2(() => ([$ltir_evidence_31]), $ltir_value_29, $ltir_value_30); };
+const $ltir_function_3 = ($ltir_evidence_15_thunk, $ltir_value_16) => { const $ltir_evidence_15 = $ltir_evidence_15_thunk(); let $ltir_evidence_17 = ($ltir_evidence_15)[0]; { switch ($ltir_value_16) { case "catch-all#Filled.more": { return "more"; } default: { const $ltir_value_18 = $ltir_value_16; { switch (typeof $ltir_value_18 === "string" ? $ltir_value_18 : $ltir_value_18[0]) { case "catch-all#Filled.more": { return "other"; } case "catch-all#Filled.eof": { return "eof"; } case "catch-all#Filled.failed": { const $ltir_value_19 = $ltir_value_18[1]; { switch (typeof $ltir_value_19 === "string" ? $ltir_value_19 : $ltir_value_19[0]) { case "catch-all#Reason.reset": { return "other"; } case "catch-all#Reason.os": { const $ltir_value_20 = $ltir_value_19[1]; let $ltir_value_21; let $ltir_value_22 = $ltir_run((($ltir_evidence_17)["compare"])(() => ([]), $ltir_value_20, 5)); { switch ($ltir_value_22) { case "core#Ordering.equal=0": { $ltir_value_21 = "core#Bool.true"; } break; default: { const $ltir_value_23 = $ltir_value_22; let $ltir_discard_24 = []; $ltir_value_21 = "core#Bool.false"; } } } { switch ($ltir_value_21) { case "core#Bool.true": { return "os 5"; } case "core#Bool.false": { return "os other"; } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } } } } };
 
-const $ltir_function_4 = ($ltir_clause_33, $ltir_required_25, $ltir_evidence_34_thunk, $ltir_operand_35, $ltir_operand_36) => {  return $ltir_run(($ltir_clause_33)(() => ([($ltir_required_25)[0]]), $ltir_operand_35, $ltir_operand_36)); };
-
-const $ltir_function_5 = ($ltir_evidence_14_thunk, $ltir_value_15) => { const $ltir_evidence_14 = $ltir_evidence_14_thunk(); let $ltir_evidence_16 = ($ltir_evidence_14)[0]; { switch ($ltir_value_15) { case "catch-all#Filled.more": { return "more"; } default: { const $ltir_value_17 = $ltir_value_15; { switch (typeof $ltir_value_17 === "string" ? $ltir_value_17 : $ltir_value_17[0]) { case "catch-all#Filled.more": { return "other"; } case "catch-all#Filled.eof": { return "eof"; } case "catch-all#Filled.failed": { const $ltir_value_18 = $ltir_value_17[1]; { switch (typeof $ltir_value_18 === "string" ? $ltir_value_18 : $ltir_value_18[0]) { case "catch-all#Reason.reset": { return "other"; } case "catch-all#Reason.os": { const $ltir_value_19 = $ltir_value_18[1]; let $ltir_value_20; let $ltir_value_21; let $ltir_result_24; let $ltir_required_25; let $ltir_installed_26; { $ltir_required_25 = [$ltir_empty()]; let $ltir_clause_33 = ($ltir_function_3); $ltir_installed_26 = [({["eq"]: ($ltir_function_4).bind(undefined, $ltir_clause_33, $ltir_required_25)})]; let $ltir_instance_27 = ($ltir_installed_26)[0]; $ltir_required_25[0] = $ltir_evidence_16; $ltir_result_24 = $ltir_run($ltir_function_0(() => ([$ltir_instance_27]), $ltir_value_19, 5)); } $ltir_value_21 = $ltir_result_24; $ltir_value_20 = $ltir_value_21; { switch ($ltir_value_20) { case "core#Bool.true": { return "os 5"; } case "core#Bool.false": { return "os other"; } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } } } } };
-
-const $ltir_function_6 = ($ltir_evidence_38_thunk) => { const $ltir_evidence_38 = $ltir_evidence_38_thunk(); let $ltir_evidence_39 = ($ltir_evidence_38)[0]; let $ltir_value_40 = $ltir_function_5(() => ([$ltir_evidence_39]), "catch-all#Filled.more"); let $ltir_value_41 = $ltir_function_5(() => ([$ltir_evidence_39]), "catch-all#Filled.eof"); let $ltir_value_42 = $ltir_function_5(() => ([$ltir_evidence_39]), ["catch-all#Filled.failed", ["catch-all#Reason.os", 5]]); let $ltir_value_43 = $ltir_function_5(() => ([$ltir_evidence_39]), ["catch-all#Filled.failed", "catch-all#Reason.reset"]); return [$ltir_value_40, $ltir_value_41, $ltir_value_42, $ltir_value_43]; };
+const $ltir_function_4 = ($ltir_evidence_25_thunk) => { const $ltir_evidence_25 = $ltir_evidence_25_thunk(); let $ltir_evidence_26 = ($ltir_evidence_25)[0]; let $ltir_value_27 = $ltir_function_3(() => ([$ltir_evidence_26]), "catch-all#Filled.more"); let $ltir_value_28 = $ltir_function_3(() => ([$ltir_evidence_26]), "catch-all#Filled.eof"); let $ltir_value_29 = $ltir_function_3(() => ([$ltir_evidence_26]), ["catch-all#Filled.failed", ["catch-all#Reason.os", 5]]); let $ltir_value_30 = $ltir_function_3(() => ([$ltir_evidence_26]), ["catch-all#Filled.failed", "catch-all#Reason.reset"]); return [$ltir_value_27, $ltir_value_28, $ltir_value_29, $ltir_value_30]; };
 
 const $ltir_export_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
 
@@ -65,7 +58,7 @@ const $ltir_export_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) =>
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
-const $ltir_entry = ($ltir_evidence_38_thunk) => { 
+const $ltir_entry = ($ltir_evidence_25_thunk) => { 
 const arithmetic = ((instances                                                                             )                                           => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const exactNumberMaximum = 9_007_199_254_740_991n;
@@ -270,5 +263,5 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     return new TextDecoder().decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_function_6(() => { const received = { ...$ltir_evidence_38_thunk() }; return [$ltir_host(supplied["Compare[\"name:i32[]captures[]\"]"])]; }); };
-export { $ltir_export_0 as "_L4core2eq", $ltir_function_1 as "_L4core8is_equal", $ltir_function_2 as "_L4core7_I27_eq", $ltir_function_5 as "_L9catch_2d_all8describe", $ltir_entry as "main" };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_function_4(() => { const received = { ...$ltir_evidence_25_thunk() }; return [$ltir_host(supplied["Compare[\"name:i32[]captures[]\"]"])]; }); };
+export { $ltir_export_0 as "_L4core2eq", $ltir_function_1 as "_L4core8is_equal", $ltir_function_2 as "_L4core7_I27_eq", $ltir_function_3 as "_L9catch_2d_all8describe", $ltir_entry as "main" };

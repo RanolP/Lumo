@@ -78,8 +78,8 @@ await test("a projection names the one bound in scope that gives its member", ()
 await test("the enclosing bound, then the one impl that fits, fixes an integer literal before it takes its default type", () => {
   const printed = lower(`${plus}${plusI64}fn shift[T: Plus[i64]](x: T): T.Output = Plus.plus(x, 10)\nfn main(): i64 = Plus.plus(21, 21) + shift(1)\n`);
   assert.match(printed, /`plus`\(\{ %0 \}, \{ \{ `10` \} : i64 \}\)/u);
-  // The one impl that fits is known, so the call goes to its fn.
-  assert.match(printed, /_I0_plus\(\{ \{ `21` \} : i64 \}, \{ \{ `21` \} : i64 \}\)/u);
+  // The one impl that fits is known, so the call goes to its fn, which the optimizer inlines; a perform of Plus would stay.
+  assert.match(printed, /^fn _L4demo4main`main` .*\n {2}let %0 = \{ perform IntAdd\[i64, i64, i64\]`trapping_add`\(\{ \{ `21` \} : i64 \}, \{ \{ `21` \} : i64 \}\)/mu);
   const i32Impl = "impl i32: Plus[i32] { type Output = i32; fn plus(left: i32, right: i32): i32 = left + right; }\n";
   assert.match(lower(`${plus}${i32Impl}fn f{Plus[i64, i64]}(): Plus[i64, i64].Output = Plus.plus(1, 2)\n`), /`plus`\(\{ \{ `1` \} : i64 \}/u);
   assert.match(lower("fn main(): Bool = 1 < 2\n"), /\{ `1` \} : i32/u);

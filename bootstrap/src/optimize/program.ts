@@ -1,0 +1,147 @@
+import type { Comput, Declaration, FunctionDeclaration, Program as LmirProgram, Type } from "#src/syntax.ts";
+import { atLocality, isComputation, typeKey } from "#src/types/normalize.ts";
+import type { Aliases } from "#src/types/declarations.ts";
+import type { Program } from "#src/optimize/rules.ts";
+import type { Term } from "#src/optimize/language.ts";
+import type { TypedProgram } from "#src/typing/typed.ts";
+import { capabilityHead } from "#src/optimize/language.ts";
+import { childrenOf } from "#src/scope/traverse.ts";
+
+// R2 inlines a function whose body has at most this many terms, or whose body is one call of another global.
+const smallBody = 16;
+
+// A capture no program writes, placed on a type to see whether the type has anywhere to hold it.
+const localityProbe = "$locality";
+
+const isFunction = (declaration: Declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration";
+
+const walk = (term: Term, visit: (term: Term) => void): void => {
+  visit(term);
+  for (const child of childrenOf(term)) { walk(child.node, visit); }
+};
+
+const termCount = (term: Term): number => {
+  let count = 0;
+  walk(term, () => { count += 1; });
+  return count;
+};
+
+const callees = (term: Term, globals: Readonly<ReadonlySet<string>>): ReadonlySet<string> => {
+  const found = new Set<string>();
+  walk(term, (inner) => {
+    if (inner.kind === "name" && globals.has(inner.name)) { found.add(inner.name); }
+    if (inner.kind === "call" && inner.callee.kind === "name") { found.add(inner.callee.name); }
+  });
+  return found;
+};
+
+// The functions in a cycle of the call graph, mutual recursion included: Tarjan's strongly connected components.
+class Components {
+  readonly #edges: Readonly<ReadonlyMap<string, ReadonlySet<string>>>;
+  readonly #index = new Map<string, number>();
+  readonly #low = new Map<string, number>();
+  readonly #stack: string[] = [];
+  readonly #onStack = new Set<string>();
+  readonly #cyclic = new Set<string>();
+
+  public constructor(edges: Readonly<ReadonlyMap<string, ReadonlySet<string>>>) {
+    this.#edges = edges;
+  }
+
+  public cyclic(): ReadonlySet<string> {
+    for (const name of this.#edges.keys()) { if (!this.#index.has(name)) { this.#connect(name); } }
+    return this.#cyclic;
+  }
+
+  #lower(name: string, bound: number): void {
+    this.#low.set(name, Math.min(this.#low.get(name) ?? 0, bound));
+  }
+
+  #connect(name: string): void {
+    this.#index.set(name, this.#index.size);
+    this.#low.set(name, this.#index.get(name) ?? 0);
+    this.#stack.push(name);
+    this.#onStack.add(name);
+    for (const next of this.#edges.get(name) ?? []) { this.#follow(name, next); }
+    if (this.#low.get(name) === this.#index.get(name)) { this.#close(name); }
+  }
+
+  #follow(name: string, next: string): void {
+    if (!this.#index.has(next)) {
+      this.#connect(next);
+      this.#lower(name, this.#low.get(next) ?? 0);
+    } else if (this.#onStack.has(next)) { this.#lower(name, this.#index.get(next) ?? 0); }
+  }
+
+  #close(name: string): void {
+    const component: string[] = [];
+    for (let member = this.#stack.pop(); member !== undefined; member = member === name ? undefined : this.#stack.pop()) {
+      this.#onStack.delete(member);
+      component.push(member);
+    }
+    if (component.length > 1 || this.#edges.get(name)?.has(name) === true) { for (const member of component) { this.#cyclic.add(member); } }
+  }
+}
+
+const capturesKinded = (declaration: FunctionDeclaration): boolean => declaration.typeParameters.some((parameter) => parameter.kindAnnotation !== undefined);
+
+const handsCapabilities = (term: Term): boolean => {
+  let found = false;
+  walk(term, (inner) => {
+    if ((inner.kind === "call" && inner.capabilityArguments.length > 0) || (inner.kind === "perform" && (inner.capabilityArguments?.length ?? 0) > 0)) { found = true; }
+  });
+  return found;
+};
+
+// Whether the body is a single global call, the shape of a forwarder.
+const forwards = (body: Comput): boolean => body.kind === "call" && body.callee.kind === "name";
+
+interface Scene {
+  readonly cyclic: Readonly<ReadonlySet<string>>;
+  readonly aliases: Aliases;
+}
+
+// R2 let-binds each argument with return, which takes only a value: a parameter of function type stays a call.
+const inlinable = (declaration: FunctionDeclaration, scene: Readonly<Scene>): boolean => !declaration.aborts && !scene.cyclic.has(declaration.name)
+  && declaration.parameters.every((parameter) => !isComputation(scene.aliases, parameter.type))
+  && declaration.effects.every((effect) => effect.name === undefined) && !capturesKinded(declaration)
+  && (declaration.typeParameters.length === 0 || !handsCapabilities(declaration.body))
+  && (termCount(declaration.body) <= smallBody || forwards(declaration.body));
+
+// No term that resolves a capability by written form without naming it: a call, a force, a cell built from Alloc, a
+// Handler or a perform whose operation takes effects of its own.
+const handable = (body: Comput, operations: Readonly<ReadonlyMap<string, readonly string[]>>): boolean => {
+  let found = false;
+  walk(body, (inner) => {
+    const implicit = inner.kind === "call" || inner.kind === "force" || inner.kind === "thunk" || inner.kind === "roll" || inner.kind === "with" || inner.kind === "handler" || inner.kind === "function" || inner.kind === "bundle";
+    if (implicit || (inner.kind === "perform" && (operations.get(`${inner.capability}\`${inner.tag}`)?.length ?? 1) > 0)) { found = true; }
+  });
+  return !found;
+};
+
+const operationHeads = (type: Type): readonly string[] => type.kind === "function" || type.kind === "thunk" ? type.effects.map((effect) => capabilityHead(effect.capability)) : [];
+
+// What the rules ask of the whole program: which globals they may inline or hand, and the effects callees and operations take.
+const programOf = (program: LmirProgram, typed: TypedProgram): Program => {
+  const functions = new Map(program.declarations.filter(isFunction).map((declaration) => [declaration.name, declaration]));
+  const globals = new Set(functions.keys());
+  const aliases: Aliases = new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
+  const cyclic = new Components(new Map(program.declarations.filter(isFunction).map((declaration) => [declaration.name, callees(declaration.body, globals)]))).cyclic();
+  const evidence = new Map(typed.declarations.flatMap((declaration) => declaration.kind === "functionDeclaration" ? [[declaration.name, declaration.evidenceKeys.map(capabilityHead)] as const] : []));
+  const operations = new Map(program.declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? declaration.entries.map((entry) => [`${declaration.name}\`${entry.tag}`, operationHeads(entry.type)] as const) : []));
+  return {
+    inlinable: (name): FunctionDeclaration | undefined => {
+      const declaration = functions.get(name);
+      return declaration !== undefined && inlinable(declaration, { cyclic, aliases }) ? declaration : undefined;
+    },
+    handable: (name): boolean => {
+      const declaration = functions.get(name);
+      return declaration !== undefined && handable(declaration.body, operations);
+    },
+    calleeEffects: (name) => evidence.get(name),
+    holdsLocality: (type) => typeKey(aliases, atLocality(aliases, type, [localityProbe])) !== typeKey(aliases, type),
+    operationEffects: (capability, tag) => operations.get(`${capability}\`${tag}`) ?? [],
+  };
+};
+
+export { isFunction, programOf };

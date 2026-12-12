@@ -15,10 +15,10 @@ export declare function _L4core8_I23_sub($ltir_evidence_5_thunk: () => [$ltir_ca
 export declare function _L4core8_I30_sub($ltir_evidence_10_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_11: number, $ltir_value_12: number): number;
 export declare function _L4core8_I38_mul($ltir_evidence_15_thunk: () => [$ltir_cap_IntMul<number, number, number>, $ltir_cap_Trap], $ltir_value_16: number, $ltir_value_17: number): number;
 export declare function _L4core13_I64_try_from($ltir_evidence_20_thunk: () => [$ltir_cap__L4core5Raise<$ltir_named__L4core15TryFromIntError>, $ltir_cap_IntCast<number, number>], $ltir_value_21: number): number;
-export declare function _L4core9_I69_from($ltir_evidence_27_thunk: () => [$ltir_cap_IntCast<number, number>], $ltir_value_28: number): number;
-export declare function _L4core9_I78_from($ltir_evidence_30_thunk: () => [$ltir_cap_IntCast<number, number>], $ltir_value_31: number): number;
-export declare function _L18odd_2d_width_2d_integers3sub($ltir_evidence_33_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_34: number, $ltir_value_35: number): number;
-export declare function _L18odd_2d_width_2d_integers3mul($ltir_evidence_38_thunk: () => [$ltir_cap_IntMul<number, number, number>, $ltir_cap_Trap], $ltir_value_39: number, $ltir_value_40: number): number;
-export declare function _L18odd_2d_width_2d_integers4fits($ltir_evidence_43_thunk: () => [$ltir_cap_IntCast<number, number>, $ltir_cap_IntCast<number, number>], $ltir_value_44: number): number;
-export declare function main($ltir_evidence_93_thunk: () => {  }): [number, number, number, number];
+export declare function _L4core9_I69_from($ltir_evidence_26_thunk: () => [$ltir_cap_IntCast<number, number>], $ltir_value_27: number): number;
+export declare function _L4core9_I78_from($ltir_evidence_29_thunk: () => [$ltir_cap_IntCast<number, number>], $ltir_value_30: number): number;
+export declare function _L18odd_2d_width_2d_integers3sub($ltir_evidence_32_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_33: number, $ltir_value_34: number): number;
+export declare function _L18odd_2d_width_2d_integers3mul($ltir_evidence_37_thunk: () => [$ltir_cap_IntMul<number, number, number>, $ltir_cap_Trap], $ltir_value_38: number, $ltir_value_39: number): number;
+export declare function _L18odd_2d_width_2d_integers4fits($ltir_evidence_42_thunk: () => [$ltir_cap_IntCast<number, number>, $ltir_cap_IntCast<number, number>], $ltir_value_43: number): number;
+export declare function main($ltir_evidence_90_thunk: () => {  }): [number, number, number, number];
 export {};

@@ -27,7 +27,7 @@ await test("a bound is the effect whose Self is its parameter, and a call instan
   const printed = lower(`${ordered}fn first[T: Order[i64]](a: T, b: i64): Bool = Order.before(a, b)\nfn second[U: Order[i64]](a: U): Bool = first(a, 1)\nfn third{Order[u8, i64]}(a: u8): Bool = second(a)\n`);
   assert.match(printed, /^fn _L4demo5first`first`\[_V0`T`\] \{_L4demo5Order\[_V0, i64\]\} .*\n {2}perform _L4demo5Order\[_V0, i64\]`before`/mu);
   assert.match(printed, /^fn _L4demo6second`second`\[_V0`U`\] \{_L4demo5Order\[_V0, i64\]\} /mu);
-  assert.match(printed, /^fn _L4demo5third`third` \{_L4demo5Order\[u8, i64\]\} .*\n {2}_L4demo6second\[u8\]/mu);
+  assert.match(printed, /^fn _L4demo5third`third` \{_L4demo5Order\[u8, i64\]\} .*\n {2}\{ perform _L4demo5Order\[u8, i64\]`before`/mu);
 });
 
 await test("a bound must be met where the function is called", () => {

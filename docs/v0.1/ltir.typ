@@ -184,6 +184,14 @@
 
   이 변환은 LTIR 단계에서 한다. 최상위 연결에서 모듈 함수를 정적 `import` bundle에 대해 specialization한 뒤, 알려진 bundle의 operation 호출을 구현 심볼 호출로 바꾸는 패턴 rewrite로 한다. e-graph는 나중에 대상 언어마다 idiomatic한 출력을 만드는 데 쓴다. 이 e-graph는 slotted e-graph다: e-class가 자유 변수를 slot으로 받아, 변수 이름만 다른 식을 한 class로 공유한다. slot의 순열 대칭(`c[x,y] = c[y,x]`)은 기록하지 않는다: 그런 식은 다른 class로 남아 노드가 늘 뿐, 동치를 잘못 합치지는 않는다. e-graph는 두 층에서 돈다: LMIR 층은 dup/drop을 넣기 전에 대상과 무관한 규칙(beta 축약, let 병합, 한 번만 쓰는 값 인라인)을 맡고, 대상 식 트리 층(JS라면 emitter가 만드는 JS 식 트리)은 대상다운 출력을 만드는 규칙을 맡는다. dup/drop과 재사용은 e-graph가 고른 프로그램에서 계산하므로, 규칙은 소유권을 따지지 않는다. 손으로 쓴 최적화 pass는 두지 않는다.
 
+  LMIR 층 규칙은 수행하거나, abort하거나, 관측 가능하게 할당하는 계산을 복제하거나 지우지 않는다. LMIR은 CBPV이므로 마음대로 대입할 수 있는 것은 값뿐이다. 규칙은 다음과 같다.
+  - beta 축약: `let x = return v in m`에서 `v`가 원자 값(변수, tag, 원자 값의 튜플)이면 `m`의 `x`를 `v`로 바꾼다. `x`를 쓰지 않으면 let을 지운다. 다만 `v`가 셀을 만드는 thunk를 담으면 지우지 않는다. 셀을 만드는지는 셀 할당 항목과 같은 기준으로 정한다: 지역 값이나 capability 변수를 하나라도 캡처하면 셀을 만든다. 적힌 이름으로 부르는 capability도 캡처다. `force (thunk m)`은 그 thunk가 셀을 만들지 않을 때 `m`이 된다. 그 자리에 쓴 fn을 바로 부르면(`(fn (p: T) := m)(v)`) `let p = return (v : T) in m`이 된다. fn이 타입 매개변수, 이름 있는 effect, abort를 가지면 하지 않는다.
+  - let 병합: `let x = (let y = a in b) in c`는 `let y = a in let x = b in c`가 된다. `let x = m in return x`는 `m`이 된다.
+  - 이미 아는 생성자의 match: 방금 만든 값(tag, 튜플)에 대한 match는 맞는 case의 본문이 되고, case의 패턴 변수는 값의 성분으로 let 바인딩된다.
+  - 절 직접 호출: `with`에 그 자리에서 쓴 handler가 설치한 cap을 본문이 perform하면, perform을 그 절의 호출로 바꾼다. 절이 abort할 수 있거나, 그 `with`가 설치하는 cap을 요구하거나, 절의 매개변수 타입이 locality를 가질 수 있는 값(thunk, mu, handler나 그것을 담은 튜플·합)이면 하지 않는다. perform은 어떤 locality의 인자든 받지만 직접 호출은 매개변수 타입을 그대로 요구하기 때문이다. abort할 수 있는 절은 후속 작업으로 남긴다.
+  - 쓰지 않는 handler 제거: `with`가 묶은 capability 변수를 본문도 다른 handler도 쓰지 않고, 본문이 그 handler의 cap을 적힌 이름으로 요구하지 않으면 그 handler 항목을 지운다. 다만 항목이 그 자리에 쓴 handler 식이고 셀을 만들지 않을 때만 지운다. 셀을 만드는지는 beta 축약과 같은 기준으로 정한다. 항목의 계산이 handler를 만들기 전에 perform하거나 함수를 부르면 그 계산을 지울 수 없다. 캡처가 있는 handler를 만들면 scope의 `Alloc`이 `allocate`를 부르고, 사용자가 정의한 `Alloc`은 그 호출을 관측한다. Alloc을 설치하는 handler도 지우지 않는다. 항목이 남지 않은 `with`는 본문이 된다.
+  - 작은 함수 인라인: 본문이 작은 전역 fn이나 다른 fn을 그대로 부르는 fn의 호출은 그 본문이 된다. 인자는 let으로 묶고 타입 인자는 대입하고 넘긴 capability는 호출하는 쪽의 변수로 바꾼다. 호출 그래프의 SCC로 재귀를 판정해, 상호 재귀를 포함해 재귀하는 fn은 인라인하지 않는다. abort하는 fn, 이름 있는 effect를 받는 fn, 계산 타입 매개변수를 받는 fn도 인라인하지 않는다. capability를 넘긴 호출은 대입한 결과 타입이 locality를 가질 수 있으면 인라인하지 않는다. 넘긴 handler를 거친 perform은 handler의 locality로 돌아오지만 호출은 시그니처의 타입으로 돌아오기 때문이다. 이름 없는 capability를 적힌 이름으로 찾을 때는 타입 인자의 locality를 무시한다.
+
   `import`는 plain bundle이다.
 
   모듈 경로는 `import`의 operation 이름으로 적는다: #raw("import`sys.io`()"). 따라서 `import`의 타입은 #raw("{ `sys.io`: fn () -> return thunk IoBundle, … }")처럼 정해진다.

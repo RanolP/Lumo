@@ -8,6 +8,8 @@ import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
 
 const lowerSource = (source: string): string => print(toLtir(source, "lmir"));
+// The optimizer (ltir.typ, 최적화) substitutes a let of a value and removes one nobody uses, so an input whose lowering a test pins binds its
+// Names as parameters, performs or matches, which stay.
 
 await test("LMIR rejects explicit dup", () => {
   assert.throws(() => parseLmir("fn bad(x: String): return () := let _ = dup x in return ()"), /1:41: expected .*, found 'dup'/u);
@@ -20,8 +22,8 @@ await test("lowering dups before each non-last use", () => {
 
 // Regression: each name's copies were hoisted on its own pass, so y's copy ran before x's although x's use comes first.
 await test("hoisted dup copies of two names run in use-site order", () => {
-  const source = lowerSource("fn pairs(): return (String, String, String, String) := let x = return `a` in let y = return `b` in return (x, y, x, y)");
-  assert.equal(source, "fn pairs (): return (String, String, String, String) :=\n  let %0 = return { `a` } in let %1 = return { `b` } in let %3 = dup { %0 } in let %2 = dup { %1 } in return { (%3, %2, %0, %1) }\n");
+  const source = lowerSource("fn pairs(x: String, y: String): return (String, String, String, String) := return (x, y, x, y)");
+  assert.equal(source, "fn pairs (%0: String, %1: String): return (String, String, String, String) :=\n  let %2 = dup { %0 } in let %3 = dup { %1 } in return { (%2, %3, %0, %1) }\n");
 });
 
 await test("LMIR drops an unused value and produces valid LTIR", () => {
@@ -30,7 +32,7 @@ await test("LMIR drops an unused value and produces valid LTIR", () => {
 });
 
 await test("LMIR drops an outer binding at the start of a match branch that does not use it", () => {
-  const source = lowerSource("fn choose(x: String, choice: `use` | `skip`): return () := choice match { case `use` => let _ = return x in return (), case `skip` => return () }");
+  const source = lowerSource("fn choose(x: String, choice: `use` | `skip`): return String := choice match { case `use` => return x, case `skip` => return `none` }");
   assert.match(source, /case `skip` => let _ = drop \{ %0 \}/u);
 });
 
@@ -40,8 +42,8 @@ await test("a fn parameter shadowing an outer binding does not count as a captur
 });
 
 await test("lowering renames binders to de Bruijn levels", () => {
-  const source = lowerSource(`fn levels {Alloc} (first: String, second: String): return String := let local = return first in let f = return thunk fn(inner: String): return String := return local in let ignored = return second in {force f}(local)${allocDeclarations}`);
-  assert.equal(source.split("\n\n")[0], "fn levels {Alloc} (%0: String, %1: String): return String :=\n  let %2 = return { %0 } in let %3 = let %5 = dup { %2 } in return { thunk { fn (%3: String): return String := let _ = drop { %3 } in return { %5 } } } in let %4 = return { %1 } in let _ = drop { %4 } in { force { %3 } }({ %2 })");
+  const source = lowerSource(`cap Get { \`get\`: fn (String) -> return String } fn levels {g: Get, Alloc} (first: String, second: String): return (thunk fn(String) -> return String at {Alloc}, String) := let local = perform g\`get\`(first) in let f = return thunk fn(inner: String): return String := return local in let ignored = perform g\`get\`(second) in return (f, local)${allocDeclarations}`);
+  assert.equal(source.split("\n\n")[1], "fn levels {g: Get, Alloc} (%0: String, %1: String): return (thunk fn (String) -> return String at {Alloc}, String) :=\n  let %2 = perform g`get`({ %0 }) in let %3 = let %5 = dup { %2 } in return { thunk { fn (%3: String): return String := let _ = drop { %3 } in return { %5 } } } in let %4 = perform g`get`({ %1 }) in let _ = drop { %4 } in return { (%3, %2) }");
 });
 
 await test("a match pattern shadowing an outer binding lowers and passes check", () => {
@@ -64,7 +66,7 @@ const firstLetOwed = (ltir: Ltir, name: string, kind: "call" | "perform"): unkno
 };
 
 await test("abort drops owed bindings through an intermediate function", async () => {
-  const source = "cap Fail { `fail`: fn! () -> return String } fn! h {f: Fail} (held: String): return String := let result = perform f`fail`() in let _ = return held in return result fn! g {f: Fail} (held: String): return String := let result = h {f: f} (`inner`) in let _ = return held in return result fn main(): return String := with { {c1: Fail} = handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } } in g {f: c1} (`held`)";
+  const source = "cap Fail { `fail`: fn! () -> return String } fn! h {f: Fail} (held: String): return String := let result = perform f`fail`() in return held fn! g {f: Fail} (held: String): return String := let result = h {f: f} (`inner`) in return held fn main(): return String := with { {c1: Fail} = handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } } in g {f: c1} (`held`)";
   const ltir = toLtir(source, "lmir");
   assert.deepEqual(firstLetOwed(ltir, "g", "call"), ["%0"]);
   assert.deepEqual(firstLetOwed(ltir, "h", "perform"), ["%0"]);
@@ -87,8 +89,8 @@ const owedOf = (source: string): { force: unknown; call: unknown } => {
 // Regression: with the thunk's effects moved onto the function, an abort from the thunk body would be cleaned up at the call, after the force had leaked.
 // The thunk body aborts through a capability it captured, so the abort comes from the force; a function's named capability aborts from the call. A thunk the callee received may abort too, whatever its caller captured, so its force owes as well.
 await test("abort cleanup sits on the force for a thunk body and on the call for function effects", () => {
-  assert.deepEqual(owedOf(`cap Fail { \`fail\`: fn! () -> return String } ${allocDeclarations} fn! use {u: Fail, Alloc} (held: String): return String := let f = return thunk { let _ = perform u\`fail\`() in fn(): return String := return \`ok\` } in let r = {force f}() in let _ = return held in return r fn main {Alloc} (): return String := with { {c2: Fail} = handler[String] { Fail { \`fail\`: fn(): return String := abort \`aborted\` } } } in use {u: c2} (\`h\`)`), { force: ["%0"], call: undefined });
-  assert.deepEqual(owedOf("cap Fail { `fail`: fn! () -> return String } type F = fn! {l: Fail} () -> return String fn! use {u: Fail} (held: String, f: thunk F): return String := let r = {force f} {l: u} () in let _ = return held in return r fn! boom {l: Fail} (): return String := perform l`fail`() fn main (): return String := with { {c3: Fail} = handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } } in use {u: c3} (`h`, boom)"), { force: ["%0"], call: ["%0"] });
+  assert.deepEqual(owedOf(`cap Fail { \`fail\`: fn! () -> return String } ${allocDeclarations} fn! use {u: Fail, Alloc} (held: String, pick: \`a\` | \`b\`): return String := let f = pick match { case \`a\` => return thunk { let _ = perform u\`fail\`() in fn(): return String := return \`ok\` }, case \`b\` => return thunk { let _ = perform u\`fail\`() in fn(): return String := return \`no\` } } in let r = {force f}() in return held fn main {Alloc} (): return String := with { {c2: Fail} = handler[String] { Fail { \`fail\`: fn(): return String := abort \`aborted\` } } } in use {u: c2} (\`h\`, \`a\`)`), { force: ["%0"], call: undefined });
+  assert.deepEqual(owedOf("cap Fail { `fail`: fn! () -> return String } type F = fn! {l: Fail} () -> return String fn! use {u: Fail} (held: String, f: thunk F): return String := let r = {force f} {l: u} () in return held fn! boom {l: Fail} (): return String := perform l`fail`() fn main (): return String := with { {c3: Fail} = handler[String] { Fail { `fail`: fn(): return String := abort `aborted` } } } in use {u: c3} (`h`, boom)"), { force: ["%0"], call: ["%0"] });
 });
 
 await test("lowering keeps capability arguments in the capability namespace", () => {

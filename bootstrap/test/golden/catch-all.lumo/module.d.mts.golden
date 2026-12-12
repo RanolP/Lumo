@@ -9,6 +9,6 @@ type $ltir_named__L9catch_2d_all6Reason = ("catch-all#Reason.reset" | ["catch-al
 export declare function _L4core2eq<$type__V0>($ltir_evidence_0_thunk: () => [$ltir_cap__L4core9PartialEq<$type__V0>], $ltir_value_1: $type__V0, $ltir_value_2: $type__V0): $ltir_named__L4core4Bool;
 export declare function _L4core8is_equal($ltir_evidence_4_thunk: () => [], $ltir_value_5: $ltir_named__L4core8Ordering): $ltir_named__L4core4Bool;
 export declare function _L4core7_I27_eq($ltir_evidence_8_thunk: () => [$ltir_cap_Compare<number>], $ltir_value_9: number, $ltir_value_10: number): $ltir_named__L4core4Bool;
-export declare function _L9catch_2d_all8describe($ltir_evidence_14_thunk: () => [$ltir_cap_Compare<number>], $ltir_value_15: $ltir_named__L9catch_2d_all6Filled): string;
-export declare function main($ltir_evidence_38_thunk: () => {  }): [string, string, string, string];
+export declare function _L9catch_2d_all8describe($ltir_evidence_15_thunk: () => [$ltir_cap_Compare<number>], $ltir_value_16: $ltir_named__L9catch_2d_all6Filled): string;
+export declare function main($ltir_evidence_25_thunk: () => {  }): [string, string, string, string];
 export {};
