@@ -14,12 +14,12 @@ type $ltir_named__L4core5Bytes = ["core#Bytes.Bytes", $ltir_Region, number, numb
 type $ltir_cap__L4core5Raise<$type__V0> = { "raise": (($evidence: () => [], $operand0: $type__V0) => never | $ltir_Bounce<never>) };
 type $ltir_named__L18raise_2d_keeps_2d_copied4Oops = ["raise-keeps-copied#Oops.Oops", number];
 export declare function _L4core6concat($ltir_evidence_0_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner, $ltir_cap_Text<string>], $ltir_value_1: string, $ltir_value_2: string): string;
-export declare function _L4core9_I196_add($ltir_evidence_7_thunk: () => [$ltir_cap_Alloc, $ltir_cap_Owner, $ltir_cap_Text<string>, $ltir_cap_Trap], $ltir_value_8: string, $ltir_value_9: string): string;
-export declare function _L4core10_I200_pure<$type__V0, $type__V1>($ltir_evidence_28_thunk: () => [], $ltir_value_29: $type__V0): $ltir_named__L4core6Result<$type__V0, $type__V1>;
-export declare function _L4core11_I201_raise<$type__V0, $type__V1>($ltir_evidence_30_thunk: () => [$ltir_cap_AbortWith<$ltir_named__L4core6Result<$type__V0, $type__V1>>], $ltir_value_31: $type__V1): never;
-export declare function _L4core19_I202_out_of_memory($ltir_evidence_33_thunk: () => [$ltir_cap_Trap], $ltir_value_34: number): never;
+export declare function _L4core8_I13_add($ltir_evidence_7_thunk: () => [$ltir_cap_Alloc, $ltir_cap_Owner, $ltir_cap_Text<string>, $ltir_cap_Trap], $ltir_value_8: string, $ltir_value_9: string): string;
+export declare function _L4core9_I17_pure<$type__V0, $type__V1>($ltir_evidence_28_thunk: () => [], $ltir_value_29: $type__V0): $ltir_named__L4core6Result<$type__V0, $type__V1>;
+export declare function _L4core10_I18_raise<$type__V0, $type__V1>($ltir_evidence_30_thunk: () => [$ltir_cap_AbortWith<$ltir_named__L4core6Result<$type__V0, $type__V1>>], $ltir_value_31: $type__V1): never;
+export declare function _L4core18_I19_out_of_memory($ltir_evidence_33_thunk: () => [$ltir_cap_Trap], $ltir_value_34: number): never;
 export declare function _L4core7_T0_len($ltir_evidence_37_thunk: () => [], $ltir_value_38: $ltir_named__L4core5Bytes): number;
-export declare function _L4core15_T13_into_bytes($ltir_evidence_44_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner, $ltir_cap_Text<string>], $ltir_value_45: string): $ltir_named__L4core5Bytes;
+export declare function _L4core14_T3_into_bytes($ltir_evidence_44_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner, $ltir_cap_Text<string>], $ltir_value_45: string): $ltir_named__L4core5Bytes;
 export declare function _L18raise_2d_keeps_2d_copied4fail($ltir_evidence_52_thunk: () => [$ltir_cap__L4core5Raise<$ltir_named__L18raise_2d_keeps_2d_copied4Oops>], $ltir_value_53: $ltir_named__L4core5Bytes): $ltir_named__L4core5Bytes;
 export declare function _L18raise_2d_keeps_2d_copied6caught($ltir_evidence_56_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner, $ltir_cap_Text<string>, $ltir_cap_Trap], $ltir_value_57: string): string;
 export declare function main($ltir_evidence_98_thunk: () => {  }): [string, string];

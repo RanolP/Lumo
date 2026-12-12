@@ -2,7 +2,7 @@
 declare class $ltir_Bounce<Result> { callee: () => Result | $ltir_Bounce<Result>; }
 type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
-export declare function _L4core9_I186_add($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<bigint, bigint, bigint>, $ltir_cap_Trap], $ltir_value_1: bigint, $ltir_value_2: bigint): bigint;
+export declare function _L4core8_I29_add($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<bigint, bigint, bigint>, $ltir_cap_Trap], $ltir_value_1: bigint, $ltir_value_2: bigint): bigint;
 export declare function _L11tuple_2d_alias4pair($ltir_evidence_5_thunk: () => []): [bigint, bigint];
 export declare function main($ltir_evidence_6_thunk: () => {  }): bigint;
 export {};

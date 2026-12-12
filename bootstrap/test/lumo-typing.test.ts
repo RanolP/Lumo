@@ -7,7 +7,7 @@ import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { parse } from "#src/lumo/parse.ts";
 import { test } from "node:test";
 
-const prelude = await corePrelude();
+const prelude = await corePrelude(["u16"]);
 const check = (source: string): ElaboratedModule => elaborate(parse(source), { defaultInteger: { kind: "integer", name: "i32" }, prelude });
 const operands = (node: Expression): readonly Expression[] => node.kind === "call" ? node.arguments.map((argument) => argument.expression) : [];
 const body = (source: string): Expression => check(source).functions.at(-1)?.body ?? assert.fail("expected a function");

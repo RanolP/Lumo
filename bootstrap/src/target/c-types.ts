@@ -1,5 +1,6 @@
 import type { CapDeclaration, Type } from "#src/lipir/syntax.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
+import { cInteger, containerType } from "#src/target/c-width.ts";
 import { expand, orderedKeyedEntries, substitute } from "#src/lipir/types.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
@@ -31,11 +32,6 @@ interface CType {
   readonly signature?: CSignature;
 }
 
-const nativeIntegers: ReadonlyMap<string, string> = new Map([
-  ["u8", "uint8_t"], ["u16", "uint16_t"], ["u32", "uint32_t"], ["u64", "uint64_t"],
-  ["i8", "int8_t"], ["i16", "int16_t"], ["i32", "int32_t"], ["i64", "int64_t"],
-  ["usize", "size_t"], ["isize", "ptrdiff_t"],
-]);
 // The built-in types besides integers, with their C type and witness.
 const builtins: ReadonlyMap<string, readonly [string, string, CType["kind"]]> = new Map([["String", ["LumoString *", "string", "pointer"]], ["Region", ["LumoRegion *", "region", "pointer"]], ["Block", ["LumoBlock", "block", "plain"]]]);
 
@@ -217,10 +213,9 @@ class CTypes implements CTypeTable {
   }
 
   private integer(type: Of<"int">): CType {
-    const native = nativeIntegers.get(type.name);
-    if (native === undefined) {throw new Error(`C representation of ${type.name} is undecided`);}
+    const native = cInteger(type.name);
     if (type.name === "usize" || type.name === "isize") {this.emitDeclaration(`_Static_assert(${type.name === "usize" ? `SIZE_MAX == UINT${this.pointerWidth}_MAX` : `PTRDIFF_MAX == INT${this.pointerWidth}_MAX`}, "Lumo pointer width must be ${this.pointerWidth}");`);}
-    return { key: type.name, source: type, kind: "plain", native, witness: `&lumo_w_${type.name}`, fields: [] };
+    return { key: type.name, source: type, kind: "plain", native, witness: `&lumo_w_${containerType(type.name)}`, fields: [] };
   }
 
   private sum(source: Type): CType {

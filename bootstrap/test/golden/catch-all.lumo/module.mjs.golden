@@ -275,4 +275,4 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_function_6(() => { const received = { ...$ltir_evidence_38_thunk() }; return [$ltir_host(supplied["Compare[\"name:i32[]captures[]\"]"])]; }); };
-export { $ltir_export_0 as "_L4core2eq", $ltir_function_1 as "_L4core8is_equal", $ltir_function_2 as "_L4core7_I16_eq", $ltir_function_5 as "_L9catch_2d_all8describe", $ltir_entry as "main" };
+export { $ltir_export_0 as "_L4core2eq", $ltir_function_1 as "_L4core8is_equal", $ltir_function_2 as "_L4core7_I27_eq", $ltir_function_5 as "_L9catch_2d_all8describe", $ltir_entry as "main" };

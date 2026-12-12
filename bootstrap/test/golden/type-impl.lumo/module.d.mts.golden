@@ -4,7 +4,7 @@ type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($ev
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
 type $ltir_named__L9type_2d_impl7Counter = ["type-impl#Counter.Counter", number, number];
 type $ltir_named__L4core6Option<$type__V0> = ("core#Option.none" | ["core#Option.some", $type__V0]);
-export declare function _L4core9_I181_add($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number;
+export declare function _L4core8_I22_add($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number;
 export declare function main($ltir_evidence_5_thunk: () => {  }): number;
 export declare function _L9type_2d_impl7_T0_new($ltir_evidence_23_thunk: () => [], $ltir_value_24: number): $ltir_named__L9type_2d_impl7Counter;
 export declare function _L9type_2d_impl8_T0_tick($ltir_evidence_25_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_26: $ltir_named__L9type_2d_impl7Counter): [number, $ltir_named__L9type_2d_impl7Counter];

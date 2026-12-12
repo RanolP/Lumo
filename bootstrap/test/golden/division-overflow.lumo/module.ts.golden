@@ -339,4 +339,4 @@ const reroot = (region: Region): Store => {
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_2(() => { const received = { ...$ltir_evidence_10_thunk() }; return [$ltir_host<$ltir_cap_IntDiv<bigint, bigint, bigint>>(supplied["IntDiv[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<bigint, bigint, bigint>>(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
-export { $ltir_export_0 as "_L4core9_I187_sub", $ltir_export_1 as "_L4core9_I189_div", $ltir_entry as "main" };
+export { $ltir_export_0 as "_L4core8_I30_sub", $ltir_export_1 as "_L4core8_I32_div", $ltir_entry as "main" };

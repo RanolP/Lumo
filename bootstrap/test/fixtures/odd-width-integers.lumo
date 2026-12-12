@@ -1,0 +1,8 @@
+// i7 and u24 arithmetic, comparison and conversion: each result stays in its own width's range.
+fn sub(a: i7, b: i7): i7 = a - b
+fn mul(a: u24, b: u24): u24 = a * b
+fn fits(value: i32): i32 = match { with Raise[TryFromIntError] = Result.capture(); let n: i7 = TryFrom.try_from(value); n } {
+  Result.ok(n) => From.from(n),
+  Result.err(_) => 99,
+}
+fn main(): (i32, u32, i32, i32) = (From.from(sub(63i7, 1i7)), From.from(mul(4095u24, 4097u24)), fits(100), fits(0 - 64))

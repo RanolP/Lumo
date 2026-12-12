@@ -1,7 +1,7 @@
 import type { Declared, Of } from "#src/lipir/types.ts";
 import type { KeyedType, Type } from "#src/lipir/syntax.ts";
 import { expand, operation, substitute, unfold } from "#src/lipir/types.ts";
-import { integerRanges, integerTag } from "#src/types/integers.ts";
+import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Cases } from "#src/syntax.ts";
 import { dispatch } from "#src/syntax.ts";
 import { typeText } from "#src/lipir/type-text.ts";
@@ -14,7 +14,7 @@ type Check = (right: Type) => boolean;
 // A tag literal also inhabits the primitive its spelling fits: an integer type whose range holds it, or String.
 const literalWidens = (value: string, target: Type): boolean => {
   if (target.kind === "builtin") {return target.name === "String";}
-  const range = target.kind === "int" ? integerRanges.get(target.name) : undefined;
+  const range = target.kind === "int" ? integerRange(target.name) : undefined;
   const integer = integerTag(value);
   return range !== undefined && integer !== undefined && range[0] <= integer && integer <= range[1];
 };

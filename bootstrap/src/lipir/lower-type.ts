@@ -6,7 +6,7 @@ import type { Declared } from "#src/lipir/types.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { declared } from "#src/lipir/types.ts";
 import { dispatch } from "#src/syntax.ts";
-import { integerRanges } from "#src/types/integers.ts";
+import { isIntegerName } from "#src/types/integers.ts";
 
 // LTIR's types as LIPIR's (lipir.typ 값과 타입). A computation type becomes the type of what it returns, a function or
 // Thunk the function value it is, and a handler the function that installs it; capture sets and capture variables go.
@@ -76,7 +76,7 @@ class TypeLowering {
   }
 
   private name(type: Extract<LtirType, { readonly kind: "name" }>): Type {
-    if (integerRanges.has(type.name)) {return { kind: "int", name: type.name };}
+    if (isIntegerName(type.name)) {return { kind: "int", name: type.name };}
     if (builtins.has(type.name)) {return { kind: "builtin", name: type.name };}
     if (type.name === "!") {return { kind: "never" };}
     return this.aliases.has(type.name) ? { kind: "named", name: type.name, args: type.args.map((item) => this.lower(item)) } : { kind: "var", name: type.name };

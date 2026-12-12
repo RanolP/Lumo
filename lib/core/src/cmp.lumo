@@ -16,27 +16,8 @@ fn ge[T: PartialOrd](left: T, right: T): Bool = match PartialOrd.partial_cmp(lef
 
 fn is_equal(o: Ordering): Bool = match o { Ordering.equal => Bool.true, _ => Bool.false }
 
-// Integers compare through the platform's Compare. Each type has its own impls, as Rust's are macro-generated.
-impl u8: PartialEq { fn eq(left: u8, right: u8): Bool = is_equal(Compare.compare(left, right)); }
-impl u8: PartialOrd { fn partial_cmp(left: u8, right: u8): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl u16: PartialEq { fn eq(left: u16, right: u16): Bool = is_equal(Compare.compare(left, right)); }
-impl u16: PartialOrd { fn partial_cmp(left: u16, right: u16): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl u32: PartialEq { fn eq(left: u32, right: u32): Bool = is_equal(Compare.compare(left, right)); }
-impl u32: PartialOrd { fn partial_cmp(left: u32, right: u32): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl u64: PartialEq { fn eq(left: u64, right: u64): Bool = is_equal(Compare.compare(left, right)); }
-impl u64: PartialOrd { fn partial_cmp(left: u64, right: u64): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl usize: PartialEq { fn eq(left: usize, right: usize): Bool = is_equal(Compare.compare(left, right)); }
-impl usize: PartialOrd { fn partial_cmp(left: usize, right: usize): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl i8: PartialEq { fn eq(left: i8, right: i8): Bool = is_equal(Compare.compare(left, right)); }
-impl i8: PartialOrd { fn partial_cmp(left: i8, right: i8): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl i16: PartialEq { fn eq(left: i16, right: i16): Bool = is_equal(Compare.compare(left, right)); }
-impl i16: PartialOrd { fn partial_cmp(left: i16, right: i16): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl i32: PartialEq { fn eq(left: i32, right: i32): Bool = is_equal(Compare.compare(left, right)); }
-impl i32: PartialOrd { fn partial_cmp(left: i32, right: i32): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl i64: PartialEq { fn eq(left: i64, right: i64): Bool = is_equal(Compare.compare(left, right)); }
-impl i64: PartialOrd { fn partial_cmp(left: i64, right: i64): Option[Ordering] = Option.some(Compare.compare(left, right)); }
-impl isize: PartialEq { fn eq(left: isize, right: isize): Bool = is_equal(Compare.compare(left, right)); }
-impl isize: PartialOrd { fn partial_cmp(left: isize, right: isize): Option[Ordering] = Option.some(Compare.compare(left, right)); }
+// Integers compare through the platform's Compare: the compiler gives every integer type the program names its own
+// PartialEq and PartialOrd impls, as Rust's macros do (bootstrap/src/lumo/integer-impls.ts).
 
 // Strings compare scalar by scalar, and a String before every longer String that starts with it. Equal Strings hold the
 // same scalars: no normalization, so "é" as one scalar differs from "e" and a combining accent.

@@ -1,0 +1,3 @@
+// 63 + 1 leaves i7's range (-64..63), so the addition traps even though its i8 container could hold 64.
+fn add(a: i7, b: i7): i7 = a + b
+fn main(): i32 = From.from(add(63i7, 1i7))

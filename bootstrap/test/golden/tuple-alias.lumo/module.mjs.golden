@@ -259,4 +259,4 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_2(() => { const received = { ...$ltir_evidence_6_thunk() }; return [$ltir_host(supplied["IntAdd[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
-export { $ltir_export_0 as "_L4core9_I186_add", $ltir_function_1 as "_L11tuple_2d_alias4pair", $ltir_entry as "main" };
+export { $ltir_export_0 as "_L4core8_I29_add", $ltir_function_1 as "_L11tuple_2d_alias4pair", $ltir_entry as "main" };

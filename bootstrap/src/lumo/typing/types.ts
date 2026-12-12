@@ -2,6 +2,7 @@ import type { Binding, Expression as ElaboratedExpression } from "#src/lumo/typi
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Expression as SourceExpression } from "#src/lumo/syntax.ts";
+import { isIntegerName } from "#src/types/integers.ts";
 
 const computationType = (type: Type): FunctionType => {
   if (type.kind !== "function") { throw new Error("substitution changed a computation type"); }
@@ -20,8 +21,8 @@ const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Ty
   }
 };
 
-export const integerNames = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"] as const;
-export interface IntegerType { readonly kind: "integer"; readonly name: typeof integerNames[number] }
+// An integer type: uN or iN for any width N, usize or isize.
+export interface IntegerType { readonly kind: "integer"; readonly name: string }
 export type Mode = "value" | "computation";
 export interface TypeParameter { readonly kind: "parameter"; readonly name: string; readonly loc: Loc }
 export interface FunctionType {
@@ -119,10 +120,7 @@ export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] 
   | { readonly kind: "capability"; readonly definition: CapabilityDefinition; readonly arguments: readonly Type[] };
 
 export const modeOf = (type: Type): Mode => type.kind === "function" ? "computation" : "value";
-export const integerType = (name: string): IntegerType | undefined => {
-  const found = integerNames.find((candidate) => candidate === name);
-  return found === undefined ? undefined : { kind: "integer", name: found };
-};
+export const integerType = (name: string): IntegerType | undefined => isIntegerName(name) ? { kind: "integer", name } : undefined;
 // A type the compiler defines under a name: the integer types and String, and in core Block and Region.
 export const builtinType = (name: string, inCore = false): IntegerType | PrimitiveType | undefined =>
   name === "String" || (inCore && (name === "Block" || name === "Region")) ? { kind: "primitive", name } : integerType(name);

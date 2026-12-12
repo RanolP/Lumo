@@ -1,25 +1,40 @@
 import type { Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import type { EnumDefinition, FunctionType, Type as LumoType } from "#src/lumo/typing/types.ts";
 import { containsCell, reaches } from "#src/lumo/lowering/captures.ts";
-import { integerNames, substitute } from "#src/lumo/typing/types.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { integerCasts } from "#src/types/integers.ts";
+import { substitute } from "#src/lumo/typing/types.ts";
 
 type EnumType = Extract<LumoType, { readonly kind: "enum" }>;
 type EnumLowering = (type: EnumType, loc: Loc) => Type;
 
+// The integer types of the program being lowered, whose instances of the implicit caps a function value may perform.
+// Integer types have no bound, so the linker collects the ones a program names and sets them while it lowers.
+const programIntegers: { names: readonly string[] } = { names: [] };
+
 // The arithmetic caps, such as IntAdd[Self, R, O], take the integer type three times; Compare[Self] once.
 const additionArguments = 3;
-const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => integerNames.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
+const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => programIntegers.names.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
 // The implicit caps core's integer impls of Add, Sub, Mul, Div and Rem perform.
 const arithmeticCapabilities = ["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"];
-// IntCast[S, T] for each pair of distinct integer types.
-const castInstances = (loc: Loc): readonly EffectReference[] => integerCasts.map((pair) => ({ kind: "capability", loc, capability: "IntCast", args: pair.map((name): Type => ({ kind: "name", loc, name, args: [] })) }));
+// IntCast[S, T] for each pair of distinct integer types of the program.
+const castInstances = (loc: Loc): readonly EffectReference[] => integerCasts(programIntegers.names).map((pair) => ({ kind: "capability", loc, capability: "IntCast", args: pair.map((name): Type => ({ kind: "name", loc, name, args: [] })) }));
 
 // A mu binder: l, then l1, l2 and so on. LTIR identifiers are letters, digits and `_`.
 const binderName = (index: number): string => index === 0 ? "l" : `l${index}`;
 
+/**
+ * Runs a lowering whose function types perform the implicit caps at the given integer types only.
+ * @param {readonly string[]} names The program's integer types.
+ * @param {() => Result} lower The lowering.
+ * @returns {Result} What lower returns.
+ */
+export const withIntegers = <Result>(names: readonly string[], lower: () => Result): Result => {
+  const outer = programIntegers.names;
+  programIntegers.names = names;
+  try { return lower(); } finally { programIntegers.names = outer; }
+};
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 // An enum's LTIR type name, and its tags, which name the module that declares it.
 export const enumName = (definition: EnumDefinition): string => definition.global ?? definition.name;

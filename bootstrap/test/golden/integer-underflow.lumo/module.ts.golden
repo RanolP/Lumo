@@ -334,4 +334,4 @@ const reroot = (region: Region): Store => {
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_1(() => { const received = { ...$ltir_evidence_5_thunk() }; return [$ltir_host<$ltir_cap_IntSub<number, number, number>>(supplied["IntSub[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
-export { $ltir_export_0 as "_L4core9_I147_sub", $ltir_entry as "main" };
+export { $ltir_export_0 as "_L4core8_I30_sub", $ltir_entry as "main" };

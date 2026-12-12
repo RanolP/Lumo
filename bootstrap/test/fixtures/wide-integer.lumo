@@ -1,0 +1,3 @@
+// u65 has no C container; the C target rejects it while JS handles it.
+fn twice(value: u65): u65 = value + value
+fn main(): String = twice(1u65).to_string()

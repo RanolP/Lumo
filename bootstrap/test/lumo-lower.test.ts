@@ -11,7 +11,17 @@ const core = await readCore();
 
 // Core's Alloc and the types its operations name, which a module that builds heap cells links.
 const allocDeclarations = "cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }\n\ntype _L4core4Bool`Bool` = `core#Bool.false` | `core#Bool.true`\n\ntype _L4core6Option`Option`[_V0`T`] = `core#Option.none` | (`core#Option.some`, _V0)\n\n";
-const runtimeSet = "IntAdd[u8, u8, u8], IntAdd[u16, u16, u16], IntAdd[u32, u32, u32], IntAdd[u64, u64, u64], IntAdd[usize, usize, usize], IntAdd[i8, i8, i8], IntAdd[i16, i16, i16], IntAdd[i32, i32, i32], IntAdd[i64, i64, i64], IntAdd[isize, isize, isize], IntSub[u8, u8, u8], IntSub[u16, u16, u16], IntSub[u32, u32, u32], IntSub[u64, u64, u64], IntSub[usize, usize, usize], IntSub[i8, i8, i8], IntSub[i16, i16, i16], IntSub[i32, i32, i32], IntSub[i64, i64, i64], IntSub[isize, isize, isize], IntMul[u8, u8, u8], IntMul[u16, u16, u16], IntMul[u32, u32, u32], IntMul[u64, u64, u64], IntMul[usize, usize, usize], IntMul[i8, i8, i8], IntMul[i16, i16, i16], IntMul[i32, i32, i32], IntMul[i64, i64, i64], IntMul[isize, isize, isize], IntDiv[u8, u8, u8], IntDiv[u16, u16, u16], IntDiv[u32, u32, u32], IntDiv[u64, u64, u64], IntDiv[usize, usize, usize], IntDiv[i8, i8, i8], IntDiv[i16, i16, i16], IntDiv[i32, i32, i32], IntDiv[i64, i64, i64], IntDiv[isize, isize, isize], IntRem[u8, u8, u8], IntRem[u16, u16, u16], IntRem[u32, u32, u32], IntRem[u64, u64, u64], IntRem[usize, usize, usize], IntRem[i8, i8, i8], IntRem[i16, i16, i16], IntRem[i32, i32, i32], IntRem[i64, i64, i64], IntRem[isize, isize, isize], Trap, Compare[u8], Compare[u16], Compare[u32], Compare[u64], Compare[usize], Compare[i8], Compare[i16], Compare[i32], Compare[i64], Compare[isize], IntCast[u8, u16], IntCast[u8, u32], IntCast[u8, u64], IntCast[u8, i8], IntCast[u8, i16], IntCast[u8, i32], IntCast[u8, i64], IntCast[u8, usize], IntCast[u8, isize], IntCast[u16, u8], IntCast[u16, u32], IntCast[u16, u64], IntCast[u16, i8], IntCast[u16, i16], IntCast[u16, i32], IntCast[u16, i64], IntCast[u16, usize], IntCast[u16, isize], IntCast[u32, u8], IntCast[u32, u16], IntCast[u32, u64], IntCast[u32, i8], IntCast[u32, i16], IntCast[u32, i32], IntCast[u32, i64], IntCast[u32, usize], IntCast[u32, isize], IntCast[u64, u8], IntCast[u64, u16], IntCast[u64, u32], IntCast[u64, i8], IntCast[u64, i16], IntCast[u64, i32], IntCast[u64, i64], IntCast[u64, usize], IntCast[u64, isize], IntCast[i8, u8], IntCast[i8, u16], IntCast[i8, u32], IntCast[i8, u64], IntCast[i8, i16], IntCast[i8, i32], IntCast[i8, i64], IntCast[i8, usize], IntCast[i8, isize], IntCast[i16, u8], IntCast[i16, u16], IntCast[i16, u32], IntCast[i16, u64], IntCast[i16, i8], IntCast[i16, i32], IntCast[i16, i64], IntCast[i16, usize], IntCast[i16, isize], IntCast[i32, u8], IntCast[i32, u16], IntCast[i32, u32], IntCast[i32, u64], IntCast[i32, i8], IntCast[i32, i16], IntCast[i32, i64], IntCast[i32, usize], IntCast[i32, isize], IntCast[i64, u8], IntCast[i64, u16], IntCast[i64, u32], IntCast[i64, u64], IntCast[i64, i8], IntCast[i64, i16], IntCast[i64, i32], IntCast[i64, usize], IntCast[i64, isize], IntCast[usize, u8], IntCast[usize, u16], IntCast[usize, u32], IntCast[usize, u64], IntCast[usize, i8], IntCast[usize, i16], IntCast[usize, i32], IntCast[usize, i64], IntCast[usize, isize], IntCast[isize, u8], IntCast[isize, u16], IntCast[isize, u32], IntCast[isize, u64], IntCast[isize, i8], IntCast[isize, i16], IntCast[isize, i32], IntCast[isize, i64], IntCast[isize, usize], Alloc";
+// The implicit caps a function value performs over a program's integer set, sorted as linking sorts it: each arithmetic
+// Cap per type, Trap, Compare per type, IntCast per ordered pair of distinct types, and Alloc.
+const runtimeSetOver = (integers: readonly string[]): string => [
+  ...["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"].flatMap((cap) => integers.map((name) => `${cap}[${name}, ${name}, ${name}]`)),
+  "Trap",
+  ...integers.map((name) => `Compare[${name}]`),
+  ...integers.flatMap((source) => integers.filter((target) => target !== source).map((target) => `IntCast[${source}, ${target}]`)),
+  "Alloc",
+].join(", ");
+// An i32 program's integer set: the default integer and the u8 and usize core's own code names.
+const runtimeSet = runtimeSetOver(["i32", "u8", "usize"]);
 const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[_V0`Self`, _V1`R`, _V2`O`] { `trapping_add`: fn {Trap} (_V0, _V1) -> return _V2 }\n\n";
 // A function value may compare and widen integers too, so it also links IntCast, Compare and its Ordering.
 const runtimeDeclarations = `${additionDeclarations}cap IntSub[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_sub\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntMul[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_mul\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntDiv[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_div\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntRem[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_rem\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntCast[_V0\`Self\`, _V1\`T\`] { \`cast\`: fn (_V0) -> return _V1, \`try_cast\`: fn (_V0) -> return _L4core6Option[_V1] }\n\ncap Compare[_V0\`Self\`] { \`compare\`: fn (_V0, _V0) -> return _L4core8Ordering }\n\n${allocDeclarations}type _L4core8Ordering\`Ordering\` = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
@@ -192,12 +202,13 @@ await test("Lumo lowering: recursive construction captures the union of its fiel
   assert.match(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`)), /fn _L1m1f`f`\[_C0`c`: capture, _C1`c1`: capture\] \{Alloc\} \(t: _L1m1T at \{_C0\}, xs: _L1m1L at \{_C1\}\): return _L1m1L at \{_C0, _C1, Alloc\} :=\n {2}return \{ \{ roll \{ \(`m#L\.cons`, t, xs\) \} \} : _L1m1L at \{_C0, _C1, Alloc\} \}/u);
 });
 
-await test("Lumo lowering: computation parameters require ten of each arithmetic cap, Trap, ten Compares, 90 IntCasts and Alloc", () => {
+await test("Lumo lowering: computation parameters require each arithmetic cap, Trap, Compare and IntCast over the integer set, and Alloc", () => {
   const program = lower("fn apply(f: fn (i32) -> i32, x: i32): i32 = f(x)");
   assert.ok(print(program).includes(`fn _L1m5apply\`apply\` {${runtimeSet}}`));
   const apply = program.declarations.find((declaration) => declaration.kind === "functionDeclaration");
   assert.equal(apply?.kind, "functionDeclaration");
-  const expectedEffects = 152;
+  // Five arithmetic caps and a Compare for each of three integer types, six IntCasts, Trap and Alloc.
+  const expectedEffects = 26;
   assert.equal(apply.effects.length, expectedEffects);
   const parameter = apply.parameters[0].type;
   assert.equal(parameter.kind, "function");
@@ -218,7 +229,7 @@ await test("Lumo lowering: size integers stay abstract in LTIR with their own Ad
   const program = lower("fn add(x: usize): usize = x + 1 fn apply(f: fn (isize) -> isize, x: isize): isize = f(x)");
   const printed = print(program);
   assert.match(printed, /fn _L1m3add`add` \{IntAdd\[usize, usize, usize\], Trap\} \(x: usize\): return usize/u);
-  assert.ok(printed.includes(`fn _L1m5apply\`apply\` {${runtimeSet}}`));
+  assert.ok(printed.includes(`fn _L1m5apply\`apply\` {${runtimeSetOver(["i32", "isize", "u8", "usize"])}}`));
   assert.match(printed, /f: fn \{[^}]+\} \(isize\) -> return isize/u);
 });
 

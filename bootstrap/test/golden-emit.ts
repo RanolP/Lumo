@@ -49,9 +49,11 @@ const SKIPPED = {
     ["test/fixtures/integer-overflow.lumo", "main returns u8, but its result is the exit code: () or i32"],
     ["test/fixtures/integer-underflow.lumo", "main returns u8, but its result is the exit code: () or i32"],
     ["test/fixtures/list-map.lumo", "main returns String, but its result is the exit code: () or i32"],
+    ["test/fixtures/odd-width-integers.lumo", "main returns (i32, u32, i32, i32), but its result is the exit code: () or i32"],
     ["test/fixtures/raise-keeps-copied.lumo", "main returns (String, String), but its result is the exit code: () or i32"],
     ["test/fixtures/shadowing-type-names.lumo", "main returns String, but its result is the exit code: () or i32"],
     ["test/fixtures/string-concat.lumo", "main returns String, but its result is the exit code: () or i32"],
+    ["test/fixtures/wide-integer.lumo", "C representation of u65 is undecided: widths above 64 are not supported"],
   ]),
 };
 

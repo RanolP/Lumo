@@ -388,4 +388,4 @@ const reroot = (region: Region): Store => {
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_function_17(() => { const received = { ...$ltir_evidence_44_thunk() }; return [$ltir_host<$ltir_cap_Compare<string>>(supplied["Compare[\"name:String[]captures[]\"]"])]; }); };
-export { $ltir_function_0 as "_L4core3not", $ltir_export_1 as "_L4core2eq", $ltir_export_2 as "_L4core2ne", $ltir_function_3 as "_L4core2lt", $ltir_function_4 as "_L4core2gt", $ltir_function_5 as "_L4core8is_equal", $ltir_function_6 as "_L4core7_I22_eq", $ltir_function_7 as "_L4core16_I23_partial_cmp", $ltir_function_8 as "_L14string_2d_compare4show", $ltir_entry as "main" };
+export { $ltir_function_0 as "_L4core3not", $ltir_export_1 as "_L4core2eq", $ltir_export_2 as "_L4core2ne", $ltir_function_3 as "_L4core2lt", $ltir_function_4 as "_L4core2gt", $ltir_function_5 as "_L4core8is_equal", $ltir_function_6 as "_L4core6_I2_eq", $ltir_function_7 as "_L4core15_I3_partial_cmp", $ltir_function_8 as "_L14string_2d_compare4show", $ltir_entry as "main" };

@@ -1,6 +1,7 @@
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { SourceReader } from "#src/lumo/lex/source-reader.ts";
+import { isIntegerName } from "#src/types/integers.ts";
 
 const digits = (reader: SourceReader): string => {
   if (!/[0-9]/u.test(reader.peek())) {throw new LumoSyntaxError(reader.loc(), "expected a digit");}
@@ -35,7 +36,7 @@ const scanSuffix = (reader: SourceReader, fraction: boolean, power: boolean): st
   const loc = reader.loc();
   let suffix = "";
   while (/[\p{XID_Continue}$]/u.test(reader.peek())) {suffix += reader.take();}
-  const integer = /^[ui](?:8|16|32|64|size)$/u.test(suffix);
+  const integer = isIntegerName(suffix);
   if (suffix !== "" && ((fraction && !power) || (!integer && (!power || suffix !== "f32")))) {
     throw new LumoSyntaxError(loc, "numeric suffix is not yet specified");
   }

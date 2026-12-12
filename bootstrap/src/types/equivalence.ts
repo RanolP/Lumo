@@ -1,7 +1,7 @@
 import type { CapabilityInstance, Cases, Loc, Type } from "#src/syntax.ts";
 import { capabilityKey, capturesAssignable, normalize, typeKey, withoutCaptures } from "#src/types/normalize.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import { integerRanges, integerTag } from "#src/types/integers.ts";
+import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { describe } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -35,7 +35,7 @@ const parameterAssignable = (relation: Relation, target: Type, source: Type): bo
 // A tag literal also inhabits the primitive its spelling fits.
 const literalWidens = (value: string, target: Type): boolean => {
   if (target.kind !== "name") {return false;}
-  const range = integerRanges.get(target.name);
+  const range = integerRange(target.name);
   if (range !== undefined) {
     const integer = integerTag(value);
     return integer !== undefined && range[0] <= integer && integer <= range[1];

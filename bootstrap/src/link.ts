@@ -1,8 +1,8 @@
 import type { EffectReference, Program } from "#src/syntax.ts";
+import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
 import type { IntegerOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { ModuleError } from "#src/module-error.ts";
-import type { TypedProgram } from "#src/typing/typed.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { finishLmir } from "#src/finish.ts";
 import { lowerModule } from "#src/lumo/lowering/module.ts";
@@ -186,12 +186,16 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
     const [first = "", ...rest] = imported.split(".");
     return [scopes.get(importer)?.[first] ?? first, ...rest].join(".");
   };
-  const linker = new Linker(root, options, resolve);
   // Every module sees core's prelude, so core comes first.
-  for (const name of [coreName, ...dependencyOrder(parsed, root, resolve).filter((module) => module !== coreName)]) {
-    inModule(name, () => { linker.add(name, parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } }); });
-  }
-  return linker.program();
+  const order = [coreName, ...dependencyOrder(parsed, root, resolve).filter((module) => module !== coreName)];
+  return linkOverIntegers(options.defaultInteger?.name ?? "i32", order.map((name) => parsed.get(name)), (integers) => {
+    const linker = new Linker(root, options, resolve);
+    for (const name of order) {
+      const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
+      inModule(name, () => { linker.add(name, name === coreName ? withIntegerImpls(module, integers) : module); });
+    }
+    return linker.program();
+  });
 };
 
 /**
@@ -201,7 +205,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
  * @param {IntegerOptions} options Lumo integer options.
  * @returns {TypedProgram} The linked, checked LTIR program.
  */
-const linkLumo = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): TypedProgram => finishLmir(linkLmir(modules, root, options));
+const linkLumo = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): ReturnType<typeof finishLmir> => finishLmir(linkLmir(modules, root, options));
 
 export { coreName, entryName, globalName, rootLocal, isCoreModule, linkLmir, linkLumo };
 export { ModuleError } from "#src/module-error.ts";

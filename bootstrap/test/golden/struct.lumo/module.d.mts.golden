@@ -5,8 +5,8 @@ type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<n
 type $ltir_cap_IntSub<$type__V0, $type__V1, $type__V2> = { "trapping_sub": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_named__L6struct6Origin = "struct#Origin.Origin";
 type $ltir_named__L6struct5Point = ["struct#Point.Point", number, number];
-export declare function _L4core9_I181_add($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number;
-export declare function _L4core9_I182_sub($ltir_evidence_5_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_6: number, $ltir_value_7: number): number;
+export declare function _L4core8_I22_add($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number;
+export declare function _L4core8_I23_sub($ltir_evidence_5_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_6: number, $ltir_value_7: number): number;
 export declare function _L6struct2at($ltir_evidence_10_thunk: () => [], $ltir_value_11: $ltir_named__L6struct6Origin): $ltir_named__L6struct5Point;
 export declare function main($ltir_evidence_12_thunk: () => {  }): number;
 export {};

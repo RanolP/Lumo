@@ -89,7 +89,8 @@
         "test/bytes.test.ts",
         "test/std-fs.test.ts",
         "test/tail-calls.test.ts",
-        "test/reported.ts"
+        "test/reported.ts",
+        "test/lumo-integer-widths.test.ts"
       ],
       "rules": {
         "node/no-process-env": "off",

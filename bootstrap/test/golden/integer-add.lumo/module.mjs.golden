@@ -257,4 +257,4 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_2(() => { const received = { ...$ltir_evidence_9_thunk() }; return [$ltir_host(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
-export { $ltir_export_0 as "_L4core9_I181_add", $ltir_export_1 as "_L11integer_2d_add4add1", $ltir_entry as "main" };
+export { $ltir_export_0 as "_L4core8_I22_add", $ltir_export_1 as "_L11integer_2d_add4add1", $ltir_entry as "main" };

@@ -1,4 +1,5 @@
 import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
+import { maximumC, wrapC } from "#src/target/c-width.ts";
 import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CType } from "#src/target/c-types.ts";
@@ -12,8 +13,6 @@ import { ownerFree } from "#src/target/c-text.ts";
 const loc = { line: 1, column: 1 } as const;
 const named = (name: string): { readonly kind: "name"; readonly name: string; readonly args: readonly []; readonly loc: typeof loc } => ({ kind: "name", name, args: [], loc });
 const nativeOf = (program: Readonly<CProgram>, name: string): string => program.types.lower({ kind: "int", name }).native ?? "";
-// The largest value of a native integer type, by the C macro that names it.
-const maximumOf = (native: string): string => ({ size_t: "SIZE_MAX", ptrdiff_t: "PTRDIFF_MAX" } as Readonly<Record<string, string>>)[native] ?? native.replace(/_t$/u, "_MAX").toUpperCase();
 const cell = (program: Readonly<CProgram>, capability: string, slots: readonly string[]): string => {
   const name = program.types.fresh(`${capability.toLowerCase()}_cell`);
   define(program, `static struct lumo_cap_${capability} ${name} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
@@ -50,10 +49,10 @@ const optionOutput = (program: Readonly<CProgram>, performed: Operation, { valid
 };
 
 // Cast converts as C does, which GCC and Clang define as Rust's `as`: the value modulo the target's size. Try_cast keeps
-// The value when converting back gives it again with the same sign.
+// The value when converting back gives it again with the same sign. A narrow target, as i7, keeps its low bits as well.
 const castCapability = (program: Readonly<CProgram>, [source, target]: readonly [string, string]): readonly [string, string] => {
   const [from, to] = [nativeOf(program, source), nativeOf(program, target)];
-  const read = `${from} value; memcpy(&value, arg_0, sizeof value); ${to} cast = (${to})value;`;
+  const read = `${from} value; memcpy(&value, arg_0, sizeof value); ${to} cast = ${wrapC(target, `(${to})value`)};`;
   const fits = `(${from})cast == value && (value < 0) == (cast < 0)`;
   const slots = [
     slot(program, ["IntCast", "cast"], `${read} memcpy(output, &cast, sizeof cast);`),
@@ -101,7 +100,7 @@ const atoi = (program: Readonly<CProgram>, name: string): string => {
   int negative = ${name.startsWith("i") ? "length > 0 && bytes[0] == '-'" : "0"};
   size_t index = length > 0 && (bytes[0] == '+' || negative) ? 1 : 0;
   int kind = length == 0 ? 1 : index == length ? 2 : 0;
-  uint64_t limit = (uint64_t)${maximumOf(native)} + (negative ? 1 : 0); uint64_t magnitude = 0;
+  uint64_t limit = (uint64_t)${maximumC(name)} + (negative ? 1 : 0); uint64_t magnitude = 0;
   for (; kind == 0 && index < length; index++) {
     unsigned digit = (unsigned)(unsigned char)bytes[index] - '0';
     if (digit > 9) { kind = 2; } else if (magnitude > (limit - digit) / 10) { kind = negative ? 4 : 3; } else { magnitude = magnitude * 10 + digit; }
@@ -119,6 +118,6 @@ const decimalCapability = (program: Readonly<CProgram>, name: string): readonly 
 ];
 
 export const conversionCapabilities = (program: Readonly<CProgram>, integers: readonly string[]): readonly (readonly [string, string])[] => [
-  ...hasCap(program, "IntCast") ? integerCasts.map((pair) => castCapability(program, pair)) : [],
+  ...hasCap(program, "IntCast") ? integerCasts(integers).map((pair) => castCapability(program, pair)) : [],
   ...hasCap(program, "Decimal") ? integers.map((name) => decimalCapability(program, name)) : [],
 ];

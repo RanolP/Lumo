@@ -1,3 +1,4 @@
+import { integerSet, withIntegerImpls } from "#src/lumo/integer-impls.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { check } from "#src/typing/program.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
@@ -33,6 +34,12 @@ const run = async (source: string, capabilities: () => unknown = io): Promise<un
 };
 
 // Core's scope, the prelude a module elaborated on its own sees as it does when linked: its operators perform core's caps.
-const corePrelude = async (): Promise<Scope> => elaborate(parseLumo(await readCore()), { defaultInteger: { kind: "integer", name: "i32" }, naming: { module: "core", global: (declared): string => declared } }).scope;
+// Core's integer impls cover the integer types core names, the default integer and `integers`, as linking a program that
+// Names them would give.
+const corePrelude = async (integers: readonly string[] = []): Promise<Scope> => {
+  const core = parseLumo(await readCore());
+  const withImpls = withIntegerImpls(core, [...new Set([...integerSet("i32", [core]), ...integers])]);
+  return elaborate(withImpls, { defaultInteger: { kind: "integer", name: "i32" }, naming: { module: "core", global: (declared): string => declared } }).scope;
+};
 
 export { allocDeclarations, type Capabilities, checked, corePrelude, lines, run };

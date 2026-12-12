@@ -1,9 +1,11 @@
 import type { CProgram, OperationInfo } from "#src/target/c-program.ts";
 import { cellCall, define, evidenceField, hasCap, operation, staticClosure } from "#src/target/c-program.ts";
+import { isNarrow, outsideRange } from "#src/target/c-width.ts";
 import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { conversionCapabilities } from "#src/target/c-conversion.ts";
+import { integersUsed } from "#src/target/c-integers-used.ts";
 
 const trapCapability = (program: Readonly<CProgram>): string | undefined => {
   if (!hasCap(program, "Trap")) {return undefined;}
@@ -19,10 +21,16 @@ type Arithmetic = "IntAdd" | "IntSub" | "IntMul" | "IntDiv" | "IntRem";
 // IntAdd, IntSub and IntMul trap when the checked builtin reports overflow. IntDiv and IntRem round toward zero, as C does.
 // They trap first on a zero divisor and on a signed MIN / -1, whose quotient overflows; C leaves both undefined.
 // Negating MIN is the only signed negation that overflows, so it finds MIN without naming each type's limit.
-const arithmeticResult = (capability: Arithmetic, trap: (reason: string) => string, signed: boolean): string => {
+const containerResult = (capability: Arithmetic, trap: (reason: string) => string, signed: boolean): string => {
   if (capability !== "IntDiv" && capability !== "IntRem") { return `if (__builtin_${capability.slice("Int".length).toLowerCase()}_overflow(left, right, &result)) { ${trap("integer overflow")} }`; }
   const minimum = signed ? `if (right == -1 && __builtin_sub_overflow(0, left, &result)) { ${trap("integer overflow")} } ` : "";
   return `if (right == 0) { ${trap("division by zero")} } ${minimum}result = left ${capability === "IntDiv" ? "/" : "%"} right;`;
+};
+// A type narrower than its container, as i7 in int8_t, also traps when the result leaves the type's own range: i7's
+// MIN / -1 is 64, which int8_t holds but i7 does not.
+const arithmeticResult = (capability: Arithmetic, trap: (reason: string) => string, name: string): string => {
+  const checked = containerResult(capability, trap, name.startsWith("i"));
+  return isNarrow(name) ? `${checked} if (${outsideRange(name, "result")}) { ${trap("integer overflow")} }` : checked;
 };
 const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
   const shape = shapeOf(slot.type);
@@ -31,7 +39,7 @@ const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: Op
   const prefix = capability.slice("Int".length).toLowerCase();
   const code = program.types.fresh(`${prefix}_${name}`);
   const cell = program.types.fresh(`${prefix}_${name}_cell`);
-  const result = arithmeticResult(capability, (reason) => arithmeticTrap(slot, program, reason), name.startsWith("i"));
+  const result = arithmeticResult(capability, (reason) => arithmeticTrap(slot, program, reason), name);
   define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${result} memcpy(output, &result, sizeof result); }`, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, .${slot.slot} = ${staticClosure(program, code)}};`);
   return [capabilityKey(program.aliases, { capability, args: [type, type, type], loc: type.loc }), `&${cell}`];
 };
@@ -51,15 +59,16 @@ const compareCapability = (name: string, compare: OperationInfo, program: Readon
   define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} return ((int[]){${tags.join(", ")}})[sign + 1]; }`, `static struct lumo_cap_Compare ${cell} = {.env = {.header = {0}}, .${compare.slot} = ${staticClosure(program, code)}};`);
   return [capabilityKey(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
 };
-const integers = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
-const arithmetic = (["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"] as const).map((capability) => [capability, `trapping_${capability.slice("Int".length).toLowerCase()}`, arithmeticCapability(capability), integers] as const);
-const integerOperations = [...arithmetic, ["Compare", "compare", compareCapability, [...integers, "String"]]] as const;
+const arithmetic = (["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"] as const).map((capability) => [capability, `trapping_${capability.slice("Int".length).toLowerCase()}`, arithmeticCapability(capability), false] as const);
+const integerOperations = [...arithmetic, ["Compare", "compare", compareCapability, true]] as const;
+// The integer capabilities of every integer type the program names; Compare also of String.
 export const integerCapabilities = (program: Readonly<CProgram>): Readonly<ReadonlyMap<string, string>> => {
   const values = new Map<string, string>();
   const trap = trapCapability(program);
   if (trap !== undefined) {values.set("Trap", trap);}
-  for (const [capability, tag, instance, names] of integerOperations) {
-    if (hasCap(program, capability)) {for (const name of names) {values.set(...instance(name, operation(program, capability, tag), program));}}
+  const integers = integersUsed(program.lipir);
+  for (const [capability, tag, instance, strings] of integerOperations) {
+    if (hasCap(program, capability)) {for (const name of strings ? [...integers, "String"] : integers) {values.set(...instance(name, operation(program, capability, tag), program));}}
   }
   return new Map([...values, ...conversionCapabilities(program, integers)]);
 };

@@ -1,6 +1,6 @@
 import type { Binder, Expr, LipirFunction, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
-import { integerRanges, integerTag } from "#src/types/integers.ts";
+import { integerTag, isIntegerName } from "#src/types/integers.ts";
 import type { Comput } from "#src/syntax.ts";
 import type { ContextSite } from "#src/lowering/tail-loops.ts";
 import type { Declared } from "#src/lipir/types.ts";
@@ -81,7 +81,7 @@ const finish = (dest: Readonly<Dest>, expr: Expr): readonly Stmt[] => {
 };
 
 const integerLiteral = (node: Extract<TypedValue, { readonly kind: "assertValue" }>): Expr | undefined => {
-  if (node.type.kind !== "name" || !integerRanges.has(node.type.name) || node.value.kind !== "tag" || integerTag(node.value.value) === undefined) {return undefined;}
+  if (node.type.kind !== "name" || !isIntegerName(node.type.name) || node.value.kind !== "tag" || integerTag(node.value.value) === undefined) {return undefined;}
   return { kind: "int", value: node.value.value, type: node.type.name };
 };
 
