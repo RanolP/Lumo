@@ -79,8 +79,9 @@ const cycleError = (path: readonly string[], name: string): Error => {
 // A module's package is the first segment of its name, as vesta names a package's modules.
 const packageOf = (module: string): string => module.split(".")[0] ?? "";
 
-// Every module of the root's package and the modules they reach through imports, dependencies first. A package's modules
-// Are all linked, as Rust compiles every module of a crate, so an unnamed impl is seen without an import (lumo.typ, 구현 찾기).
+// Every module of every package the root reaches, its own and core included, dependencies first. A package's modules are all
+// Linked, as Rust compiles every module of a crate, so an unnamed impl is seen without an import (lumo.typ, 구현 찾기). The
+// Program keeps only what it reaches of packages other than the root's, so the unimported modules do not grow it.
 const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: string, resolve: Resolve): readonly string[] => {
   const order: string[] = [];
   const visit = (name: string, path: readonly string[]): void => {
@@ -92,9 +93,14 @@ const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: st
     order.push(name);
   };
   visit(root, []);
-  if (!isCoreModule(root)) {
-    for (const name of parsed.keys()) { if (packageOf(name) === packageOf(root)) { visit(name, []); } }
-  }
+  if (isCoreModule(root)) { return order; }
+  // Linking a package's module can import another package, whose modules then are all linked too, until no new package is
+  // Reached. Core is reached by every module through its prelude.
+  const pending = (): readonly string[] => {
+    const packages = new Set([coreName, ...order].map((name) => packageOf(name)));
+    return [...parsed.keys()].filter((name) => !order.includes(name) && packages.has(packageOf(name)));
+  };
+  for (let next = pending(); next.length > 0; next = pending()) { for (const name of next) { visit(name, []); } }
   return order;
 };
 
@@ -112,7 +118,8 @@ const Linker = class {
   private readonly options: IntegerOptions;
   private readonly declared = new Map<string, Declared>();
   private readonly declarations: Declaration[] = [];
-  private readonly core = new Set<Declaration>();
+  // The declarations of packages other than the root's, core among them, which the program keeps only when it reaches them.
+  private readonly prunable = new Set<Declaration>();
   private readonly resolve: Resolve;
   // The name each module wrote, by LTIR name.
   private readonly sources = new Map<string, string>();
@@ -136,7 +143,7 @@ const Linker = class {
     const declared = this.declared.get(name);
     if (declared === undefined) { throw new Error(`internal error: ${name} is not declared`); }
     const { declarations } = lowerModule(elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared }), name, { imported: declaredEffects(this.declarations) });
-    if (isCoreModule(name)) { for (const declaration of declarations) { this.core.add(declaration); } }
+    if (isCoreModule(name) || packageOf(name) !== packageOf(this.root)) { for (const declaration of declarations) { this.prunable.add(declaration); } }
     this.declarations.push(...declarations);
   }
   public program(): Program {
@@ -159,20 +166,20 @@ const Linker = class {
     this.sources.set(name, declared);
     return name;
   }
-  // A program keeps only the core declarations the rest of it reaches. LTIR refers to a declaration by its name, which
-  // Appears as a string somewhere in the referring declaration.
+  // A program keeps all of the root's package and only the declarations of other packages, core's among them, that it
+  // Reaches. LTIR refers to a declaration by its name, which appears as a string somewhere in the referring declaration.
   private used(): readonly Declaration[] {
-    const kept = new Set(this.declarations.filter((declaration) => !this.core.has(declaration)));
+    const kept = new Set(this.declarations.filter((declaration) => !this.prunable.has(declaration)));
     const strings = (node: unknown): readonly string[] => {
       if (typeof node === "string") { return [node]; }
       return typeof node === "object" && node !== null ? Object.values(node).flatMap((child) => strings(child)) : [];
     };
     const reached = new Set([...kept].flatMap((declaration) => strings(declaration)));
-    let found = [...this.core].find((declaration) => !kept.has(declaration) && reached.has(declaration.name));
+    let found = [...this.prunable].find((declaration) => !kept.has(declaration) && reached.has(declaration.name));
     while (found !== undefined) {
       kept.add(found);
       for (const name of strings(found)) { reached.add(name); }
-      found = [...this.core].find((declaration) => !kept.has(declaration) && reached.has(declaration.name));
+      found = [...this.prunable].find((declaration) => !kept.has(declaration) && reached.has(declaration.name));
     }
     return this.declarations.filter((declaration) => kept.has(declaration));
   }
@@ -184,7 +191,7 @@ const Linker = class {
 };
 
 /**
- * Elaborates core, every module of the root's package and every module those import, and links them into one LMIR program.
+ * Elaborates every module of every package the root reaches, core's too, and links them into one LMIR program.
  * Every module's declarations get module-qualified LTIR names, the root's too, so the host finds main by entryName.
  * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
  * @param {string} root The module to compile.

@@ -110,6 +110,28 @@ await test("an unnamed impl in a module of the package that nothing imports is s
   }
 });
 
+await test("an unnamed impl in a module of a dependency package that nothing imports is still linked and found", async () => {
+  // Regression: vesta handed the linker only the program's package and the dependency modules it imported, so caps.b's impl
+  // Was missed and the call took the blanket impl.
+  const { vesta, directory, done } = await session();
+  try {
+    await executeFile("mkdir", ["-p", path.join(directory, "src"), path.join(directory, "deps", "caps", "src", "#a"), path.join(directory, "deps", "caps", "src", "#b")]);
+    await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n\n[dependencies]\ncaps = { path = "deps/caps" }\n');
+    await writeFile(path.join(directory, "deps", "caps", "vesta.toml"), '[package]\nname = "caps"\n');
+    await writeFile(path.join(directory, "deps", "caps", "src", "#a", "a.lumo"), "cap Describe { fn describe(it: Self): i32; }\nstruct Money(i32)\nimpl[T] T: Describe { fn describe(it: T): i32 = 1; }\n");
+    await writeFile(path.join(directory, "deps", "caps", "src", "#b", "b.lumo"), "import caps.a\nimpl a.Money: a.Describe { fn describe(it: a.Money): i32 = 40; }\nfn unreachedHelper(): i32 = 99\n");
+    await writeFile(path.join(directory, "src", "main.lumo"), "import caps.a\nfn main(): i32 = a.Describe.describe(a.Money(5))\n");
+    await vesta("build");
+    const bundle = path.join(directory, ".vesta", "out", "js", "demo.mjs");
+    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(bundle)}); console.log(m.main(() => ({})))`]);
+    assert.equal(stdout.trim(), "40");
+    // The linked caps.b adds only what the program reaches.
+    assert.doesNotMatch(await readFile(bundle, "utf8"), /unreachedHelper/u);
+  } finally {
+    await done();
+  }
+});
+
 await test("a cap main requires is implemented by the module vesta.toml names for the target, and a missing one stops the build", async () => {
   const { vesta, directory, done } = await session();
   try {

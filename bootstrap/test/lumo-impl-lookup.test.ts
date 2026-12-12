@@ -84,3 +84,16 @@ await test("an unnamed impl in a module of the program's package is seen though 
   const expected = 40;
   assert.equal(await run([app, declaring, implementing]), expected);
 });
+
+await test("an unnamed impl in any module of a package the program uses is seen though no module imports that module", async () => {
+  // Regression: only the root's package was linked whole, so caps.b, which nothing imported, was never linked and the call
+  // Took the blanket impl. Its unreached declarations are pruned, so linking the whole package does not grow the program.
+  const declaring = { name: "caps.a", source: "cap Describe { fn describe(it: Self): i32; }\nstruct Money(i32)\nimpl[T] T: Describe { fn describe(it: T): i32 = 1; }\n" };
+  const implementing = { name: "caps.b", source: "import caps.a\nimpl a.Money: a.Describe { fn describe(it: a.Money): i32 = 40; }\nfn unreachedHelper(): i32 = 99\n" };
+  const app = { name: "app", source: "import caps.a\nfn main(): i32 = a.Describe.describe(a.Money(5))\n" };
+  const modules = [app, declaring, implementing];
+  const expected = 40;
+  assert.equal(await run(modules), expected);
+  const linked = linkLumo([...modules, coreModule], "app").declarations.map((declaration) => declaration.name);
+  assert.ok(!linked.some((name) => name.includes("unreachedHelper")), `unreached caps.b declaration kept: ${linked.join(", ")}`);
+});

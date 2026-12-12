@@ -174,10 +174,21 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
   for (const module of modules.filter((candidate) => candidate.owner !== found)) {
     if (modules.some((candidate) => candidate.owner === found && candidate.name === module.name)) {throw new Error(`module ${module.name} of dependency ${module.owner.manifest.name} clashes with a module of ${program}`);}
   }
+  // The linker links every module of every package a module reaches, as Rust compiles every module of a crate, so a job
+  // Carries the modules of its own package, of each package they import, and so on until no new package is reached.
+  const linkedWith = (module: (typeof modules)[number]): readonly (typeof modules)[number][] => {
+    const owners = new Set([module.owner]);
+    const reach = (): readonly (typeof modules)[number][] => [...new Set(modules.filter((member) => owners.has(member.owner)).flatMap((member) => closureOf(modules, member.name)))];
+    let linked = reach();
+    while (linked.some((member) => !owners.has(member.owner))) {
+      for (const member of linked) { owners.add(member.owner); }
+      linked = reach();
+    }
+    return linked;
+  };
   const all = modules.map((module): Job => ({
     output: program, module: module.name, files: files(module), scope: module.scope, program: module.name === program, externs, externKey: (name) => externKey(name, described),
-    // The linker links every module of the module's package, as Rust compiles every module of a crate, so each job carries them all.
-    imports: [...new Set(modules.filter((member) => member.owner === module.owner).flatMap((member) => closureOf(modules, member.name)))].filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported), scope: imported.scope })),
+    imports: linkedWith(module).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported), scope: imported.scope })),
   }));
   const jobs = options.command === "test" ? await testJobs(all, new Set(modules.filter((module) => module.owner === found).map((module) => module.name))) : all;
   return { jobs, targets: options.targets ?? found.manifest.targets.map((target) => parseTarget(target)) };
