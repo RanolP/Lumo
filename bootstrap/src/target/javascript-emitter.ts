@@ -88,7 +88,9 @@ export class Emitter {
     continue: (stmt) => `continue ${local(stmt.label)};`,
     return: (stmt) => `return ${this.expr(stmt.value, this.values.result)};`,
     tailcall: (stmt) => this.tail(stmt.value),
+    // Only a body that names the boundary can abort to it: a with whose clauses never abort is a plain block.
     catch: (stmt) => {
+      if (!freeVariables(stmt.body, []).includes(stmt.boundary)) { return `{ ${this.control.stmts(stmt.body)} }`; }
       this.usesCatch = true;
       return emitCatch(stmt, this.control);
     },
