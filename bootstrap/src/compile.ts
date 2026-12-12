@@ -24,8 +24,9 @@ export const toLtir = (source: string, dialect: Dialect, options: IntegerOptions
   if (dialect === "ltir") {return annotateAbortOwed(check(parse(source)));}
   if (dialect === "lumo") {
     const name = options.moduleName ?? defaultModuleName;
-    const core = typeof options.core === "string" ? [{ name: coreName, source: options.core }] : options.core ?? [];
-    return linkLumo([{ name, source }, ...core], name, options);
+    const core = typeof options.core === "string" ? [{ name: coreName, source: options.core, package: coreName }] : options.core ?? [];
+    // Without a manifest, the root module's package is the name it is compiled under (lumo.typ, 패키지).
+    return linkLumo([{ name, source, package: name }, ...core], name, options);
   }
   return finishLmir(parseLmir(source));
 };

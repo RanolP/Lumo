@@ -145,10 +145,12 @@
 
   import 경로는 식별자를 `.`로 이은 `import pkg.inner`나 문자열 `import "pkg.inner-module"`로 쓴다. 마지막 조각이 식별자가 아니면 `as 이름`으로 소스에서 쓸 이름을 붙여야 한다. LMIR tag는 backtick으로 감싸므로 `-`를 그대로 담는다: #raw("`pkg.inner-module#Option.some`").
 
+  모듈마다 속한 package가 하나 있고, package는 manifest가 정한다: 그 manifest의 `src` 아래 모듈이 모두 그 package의 것이다. package 이름에는 `.`이 들어갈 수 있으므로(`x.unicode.normalizer`) 모듈 이름만 보고 package를 알 수는 없다. 컴파일러는 모듈마다 package를 받는다. 프로그램은 닿은 package의 모듈을 `import`하지 않았어도 모두 링크한다(Rust가 crate의 모든 모듈을 컴파일하듯이). 루트 package 밖의 선언은 프로그램이 닿은 것만 LTIR에 남는다.
+
   manifest가 없으면 package 이름은 매개변수로 넘긴 이름이다. 파일을 여러 개 읽으면 이어 붙여(cat) 모듈 하나로 읽는다.
   미정: 다른 모듈이 내보낸 bundle의 이름을 범위에 풀어 놓는 문법.
 
-/ core: 표준 라이브러리는 Rust처럼 `core`와 `std` 두 층이다. `core`는 OS 없이 runtime만으로 되는 것을 담고, `std`는 그 위에 IO 같은 것을 얹는다. `std`도 toolchain과 함께 배포되고, 프로그램은 `import`한 `std`의 모듈만 링크한다.
+/ core: 표준 라이브러리는 Rust처럼 `core`와 `std` 두 층이다. `core`는 OS 없이 runtime만으로 되는 것을 담고, `std`는 그 위에 IO 같은 것을 얹는다. `std`도 toolchain과 함께 배포되고, 다른 package처럼 프로그램이 닿은 선언만 LTIR에 남는다.
 
   `core`는 toolchain과 함께 배포되는 모듈이다. package 이름 `core`는 쓸 수 없다. 모든 프로그램은 `core`를 링크하며, 프로그램이 닿지 않는 `core`의 선언은 LTIR에 남지 않는다.
 
@@ -429,7 +431,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering은 impl의 fn마다 최상위 함수를 둔다: #raw("fn _I1_eq[T] {PartialEq[T]} (…)"). impl의 타입 매개변수가 함수의 타입 매개변수이고, impl의 요구와 fn이 쓰는 implicit cap이 함수의 요구다. handler는 impl을 쓰는 자리마다 만든다(아래 구현 찾기). 그 절은 이 함수를 부르고 abort하지 않는다. operation을 부르는 자리의 instance를 타입 매개변수와 요구가 없고 abort하지 않는 이름 없는 impl이 채우면, 그 handler의 절은 이 함수를 부를 뿐이므로 lowering은 handler를 만들지 않고 이 함수를 바로 부른다: `i32`의 `a + b`는 `core`의 `i32` `add` 호출이다.
 
-  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 요구도 같은 방법으로 채운다. 그래서 `File`을 `R: io.Read`로 받는 함수를 부르는 자리는 `fs.Fs`를 가져야 한다. 보이는 impl은 cap을 선언한 package와, instance의 머리 타입(`Self`와 cap 인자의 머리 타입)을 선언한 package의 것이다. `import`하지 않아도 보인다. package는 모듈 이름의 첫 마디이고(`money.shown`의 package는 `money`), built-in 타입의 package는 `core`다. 이름 있는 impl은 후보가 아니다. 후보가 없으면 오류다. 후보가 여럿이면 다른 모든 후보보다 엄격히 구체적인 하나를 고른다: 그 instance가 다른 후보의 instance에 타입을 대입한 꼴이고, 그 역은 아닌 것이다. `impl[T] T: Shown`과 `impl Money: Shown`이 있으면 `Money`의 instance는 뒤의 것을 쓴다. 그런 하나가 없으면 오류다. 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다. 미정: 타입 변수가 남은 instance에 더 구체적인 impl이 맞을 수 있는 자리(generic 함수 안의 `Show[Vec[T]]`와 `impl Vec[u8]: Show`). 지금은 타입 매개변수에 맞는 impl을 고르므로 `f[u8]` 안과 직접 호출이 다른 impl을 쓸 수 있다.
+  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 요구도 같은 방법으로 채운다. 그래서 `File`을 `R: io.Read`로 받는 함수를 부르는 자리는 `fs.Fs`를 가져야 한다. 보이는 impl은 cap을 선언한 package와, instance의 머리 타입(`Self`와 cap 인자의 머리 타입)을 선언한 package의 것이다. `import`하지 않아도 보인다. 모듈의 package는 모듈 항목대로 manifest가 정하고, built-in 타입의 package는 `core`다. 이름 있는 impl은 후보가 아니다. 후보가 없으면 오류다. 후보가 여럿이면 다른 모든 후보보다 엄격히 구체적인 하나를 고른다: 그 instance가 다른 후보의 instance에 타입을 대입한 꼴이고, 그 역은 아닌 것이다. `impl[T] T: Shown`과 `impl Money: Shown`이 있으면 `Money`의 instance는 뒤의 것을 쓴다. 그런 하나가 없으면 오류다. 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다. 미정: 타입 변수가 남은 instance에 더 구체적인 impl이 맞을 수 있는 자리(generic 함수 안의 `Show[Vec[T]]`와 `impl Vec[u8]: Show`). 지금은 타입 매개변수에 맞는 impl을 고르므로 `f[u8]` 안과 직접 호출이 다른 impl을 쓸 수 있다.
 
   orphan 규칙: 이름 없는 impl은 cap을 선언한 package나 instance의 머리 타입을 선언한 package에만 둘 수 있다. 다른 package에 두면 오류다(Rust의 orphan rule). 그래서 같은 instance는 어디서 찾아도 같은 impl이 된다. 이름 있는 impl은 `with`로 고르므로 어느 package에나 둔다.
 

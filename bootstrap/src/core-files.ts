@@ -1,4 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
+import type { ModuleSource } from "#src/link.ts";
 import { coreName } from "#src/link.ts";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -8,8 +9,8 @@ import path from "node:path";
 const libraryDirectory = fileURLToPath(new URL("../../lib/", import.meta.url));
 const standardName = "std";
 
-// A module's files, in the path order that joins them into the module.
-interface CoreModule { readonly name: string; readonly files: readonly string[] }
+// A module's files, in the path order that joins them into the module, and its package: the library it ships in.
+interface CoreModule { readonly name: string; readonly package: string; readonly files: readonly string[] }
 
 const libraryModules = async (library: string): Promise<readonly CoreModule[]> => {
   const directory = path.join(libraryDirectory, library, "src");
@@ -22,7 +23,7 @@ const libraryModules = async (library: string): Promise<readonly CoreModule[]> =
       modules.set(name, [...modules.get(name) ?? [], path.join(entry.parentPath, entry.name)]);
     }
   }
-  return [...modules.keys()].toSorted().map((name) => ({ name, files: (modules.get(name) ?? []).toSorted() }));
+  return [...modules.keys()].toSorted().map((name) => ({ name, package: library, files: (modules.get(name) ?? []).toSorted() }));
 };
 
 /**
@@ -45,11 +46,11 @@ const joinFiles = async (files: readonly string[]): Promise<string> => {
 
 /**
  * The source of every module of the libraries that ship with the toolchain, each module's files joined in path order.
- * @returns {Promise<readonly { readonly name: string; readonly source: string }[]>} Each module's name and Lumo source, core first.
+ * @returns {Promise<readonly ModuleSource[]>} Each module's name, package and Lumo source, core first.
  */
-const readCoreModules = async (): Promise<readonly { readonly name: string; readonly source: string }[]> => {
+const readCoreModules = async (): Promise<readonly ModuleSource[]> => {
   const modules = await coreModules();
-  return Promise.all(modules.map(async (module) => ({ name: module.name, source: await joinFiles(module.files) })));
+  return Promise.all(modules.map(async (module) => ({ name: module.name, package: module.package, source: await joinFiles(module.files) })));
 };
 
 /**

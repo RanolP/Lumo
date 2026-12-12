@@ -39,7 +39,7 @@ const run = async (source: string, capabilities: () => unknown = io): Promise<un
 const corePrelude = async (integers: readonly string[] = []): Promise<Scope> => {
   const core = parseLumo(await readCore());
   const withImpls = withIntegerImpls(core, [...new Set([...integerSet("i32", [core]), ...integers])]);
-  return elaborate(withImpls, { defaultInteger: { kind: "integer", name: "i32" }, naming: { module: "core", global: (declared): string => declared } }).scope;
+  return elaborate(withImpls, { defaultInteger: { kind: "integer", name: "i32" }, naming: { module: "core", package: "core", global: (declared): string => declared } }).scope;
 };
 
 export { allocDeclarations, type Capabilities, checked, corePrelude, lines, run };

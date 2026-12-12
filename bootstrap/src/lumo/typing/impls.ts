@@ -131,10 +131,10 @@ const ownerOf = (source: Readonly<ImplSource>, scope: Scope, environment: Scope)
   if (owned?.kind === "enum") { return { owner: owned.definition }; }
   return owned?.kind === "integer" || owned?.kind === "primitive" ? { owner: owned.name } : {};
 };
-// The module that declares an impl, when the scope is a named module.
-const moduleOf = (scope: Scope): Pick<ImplDefinition, "module"> => {
-  const module = scope.options.naming?.module;
-  return module === undefined ? {} : { module };
+// The module that declares an impl and its package, when the scope is a named module.
+const moduleOf = (scope: Scope): Pick<ImplDefinition, "module" | "package"> => {
+  const { naming } = scope.options;
+  return naming === undefined ? {} : { module: naming.module, package: naming.package };
 };
 // An unnamed impl outside the packages of its cap and of the head types in its instance is a declaration error.
 const notOrphan = (source: Readonly<ImplSource>, instance: Instance, scope: Scope): Instance => {

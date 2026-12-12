@@ -20,10 +20,16 @@ type Declared = ReturnType<typeof declareModule> & { readonly module: Readonly<M
 
 const hexadecimal = 16;
 
+const fail = (message: string): never => { throw new Error(message); };
+
 // A module's scope maps the first segment of an import path to the module-name prefix it stands for, so two packages can
-// Each import their own clock. A segment the scope does not name is a module name as written.
-interface ModuleSource { readonly name: string; readonly source: string; readonly scope?: Readonly<Record<string, string>> }
+// Each import their own clock. A segment the scope does not name is a module name as written. Its package is the one the
+// Caller names, as vesta knows each module's owner: a package name may hold dots, as x.unicode.normalizer does, so no
+// Segment of the module's name gives it. Core's modules are in the package core.
+interface ModuleSource { readonly name: string; readonly source: string; readonly scope?: Readonly<Record<string, string>>; readonly package: string }
 type Resolve = (importer: string, imported: string) => string;
+// The package of a linked module, by module name.
+type PackageOf = (module: string) => string;
 
 // Runs one module's step and blames its errors on that module, unless they already name one.
 const inModule = <Result>(module: string, step: () => Result): Result => {
@@ -76,13 +82,10 @@ const cycleError = (path: readonly string[], name: string): Error => {
   return new ModuleError(name, new Error(`import cycle: ${cycle.join(" -> ")}`));
 };
 
-// A module's package is the first segment of its name, as vesta names a package's modules.
-const packageOf = (module: string): string => module.split(".")[0] ?? "";
-
 // Every module of every package the root reaches, its own and core included, dependencies first. A package's modules are all
 // Linked, as Rust compiles every module of a crate, so an unnamed impl is seen without an import (lumo.typ, 구현 찾기). The
 // Program keeps only what it reaches of packages other than the root's, so the unimported modules do not grow it.
-const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: string, resolve: Resolve): readonly string[] => {
+const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: string, { resolve, packageOf }: { readonly resolve: Resolve; readonly packageOf: PackageOf }): readonly string[] => {
   const order: string[] = [];
   const visit = (name: string, path: readonly string[]): void => {
     if (path.includes(name)) { throw cycleError(path, name); }
@@ -121,18 +124,20 @@ const Linker = class {
   // The declarations of packages other than the root's, core among them, which the program keeps only when it reaches them.
   private readonly prunable = new Set<Declaration>();
   private readonly resolve: Resolve;
+  private readonly packageOf: PackageOf;
   // The name each module wrote, by LTIR name.
   private readonly sources = new Map<string, string>();
-  public constructor(root: string, options: IntegerOptions, resolve: Resolve) {
+  public constructor(root: string, options: IntegerOptions, { resolve, packageOf }: { readonly resolve: Resolve; readonly packageOf: PackageOf }) {
     this.root = root;
     this.options = options;
     this.resolve = resolve;
+    this.packageOf = packageOf;
   }
   // Declares a module's headers, its impls' among them. Every module is declared before any is checked, so each finds the
   // Unnamed impls of the whole program, and one instance meets the same impl in every module (lumo.typ, orphan 규칙).
   public headers(name: string, module: Readonly<Module>): void {
     this.declared.set(name, { module, ...declareModule(module, {
-      naming: { module: name, global: (declared) => this.global(name, declared) },
+      naming: { module: name, package: this.packageOf(name), global: (declared) => this.global(name, declared) },
       resolveImport: (imported) => this.scope(this.resolve(name, imported)),
       linked: () => [...this.declared.values()].map((declared) => declared.scope),
       ...name === coreName ? {} : { prelude: this.scope(coreName) },
@@ -143,7 +148,7 @@ const Linker = class {
     const declared = this.declared.get(name);
     if (declared === undefined) { throw new Error(`internal error: ${name} is not declared`); }
     const { declarations } = lowerModule(elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared }), name, { imported: declaredEffects(this.declarations) });
-    if (isCoreModule(name) || packageOf(name) !== packageOf(this.root)) { for (const declaration of declarations) { this.prunable.add(declaration); } }
+    if (isCoreModule(name) || this.packageOf(name) !== this.packageOf(this.root)) { for (const declaration of declarations) { this.prunable.add(declaration); } }
     this.declarations.push(...declarations);
   }
   public program(): Program {
@@ -202,14 +207,16 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
   const parsed = new Map(modules.map((module) => [module.name, inModule(module.name, () => parseLumo(module.source))] as const));
   if (!parsed.has(coreName)) { throw new Error(`internal error: linking ${root} without the core library`); }
   const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
+  const packages = new Map(modules.map((module) => [module.name, module.package] as const));
+  const packageOf: PackageOf = (module) => packages.get(module) ?? fail(`internal error: ${module} has no package`);
   const resolve: Resolve = (importer, imported) => {
     const [first = "", ...rest] = imported.split(".");
     return [scopes.get(importer)?.[first] ?? first, ...rest].join(".");
   };
   // Every module sees core's prelude, so core comes first.
-  const order = [coreName, ...dependencyOrder(parsed, root, resolve).filter((module) => module !== coreName)];
+  const order = [coreName, ...dependencyOrder(parsed, root, { resolve, packageOf }).filter((module) => module !== coreName)];
   return linkOverIntegers(options.defaultInteger?.name ?? "i32", order.map((name) => parsed.get(name)), (integers) => {
-    const linker = new Linker(root, options, resolve);
+    const linker = new Linker(root, options, { resolve, packageOf });
     for (const name of order) {
       const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
       inModule(name, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });

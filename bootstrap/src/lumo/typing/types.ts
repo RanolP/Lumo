@@ -38,6 +38,8 @@ export interface EnumDefinition {
   readonly name: string;
   // The module that declares the enum, which its variant tags name, and its LTIR type name; both default to the module being lowered and the enum's name.
   readonly module?: string;
+  // The package of that module, which holds the unnamed impls whose instance has the enum as a head type.
+  readonly package?: string;
   readonly global?: string;
   readonly loc: Loc;
   readonly typeParameters: readonly TypeParameter[];
@@ -48,8 +50,9 @@ export interface CapabilityDefinition {
   readonly name: string;
   // Its LTIR name; defaults to the name.
   readonly global?: string;
-  // The module that declares the cap, whose package holds its unnamed impls; defaults to the module being lowered.
+  // The module that declares the cap, and its package, which holds the cap's unnamed impls; default to the module being lowered.
   readonly module?: string;
+  readonly package?: string;
   readonly loc: Loc;
   // An implicit cap (core's Trap and Add) is required without being written in effects; only core declares one.
   readonly implicit: boolean;
@@ -68,8 +71,9 @@ export interface ImplDefinition {
   readonly name: string | undefined;
   // The LTIR name of the function that builds the handler.
   readonly global: string;
-  // The module that declares the impl; defaults to the module being lowered.
+  // The module that declares the impl, and its package; default to the module being lowered.
   readonly module?: string;
+  readonly package?: string;
   readonly loc: Loc;
   readonly typeParameters: readonly TypeParameter[];
   readonly requirements: readonly Type[];

@@ -27,7 +27,7 @@ const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap IntA
 const runtimeDeclarations = `${additionDeclarations}cap IntSub[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_sub\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntMul[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_mul\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntDiv[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_div\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntRem[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_rem\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntCast[_V0\`Self\`, _V1\`T\`] { \`cast\`: fn (_V0) -> return _V1, \`try_cast\`: fn (_V0) -> return _L4core6Option[_V1] }\n\ncap Compare[_V0\`Self\`] { \`compare\`: fn (_V0, _V0) -> return _L4core8Ordering }\n\n${allocDeclarations}type _L4core8Ordering\`Ordering\` = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
-  const program = linkLmir([{ name: moduleName, source }, { name: "core", source: core }], moduleName);
+  const program = linkLmir([{ name: moduleName, package: moduleName, source }, { name: "core", package: "core", source: core }], moduleName);
   assert.doesNotThrow(() => finishLmir(program));
   return program;
 };

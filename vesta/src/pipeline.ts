@@ -25,9 +25,9 @@ interface Context {
   readonly zig: () => Promise<Zig>;
   readonly sandboxed: boolean;
   readonly runtime: { readonly source: string; readonly header: string };
-  // The modules of core, core.io among them, and of std, each with its files as display name and blob hash. Every Lumo
-  // Program links core, and the std modules it imports.
-  readonly core: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[];
+  // The modules of core, core.io among them, and of std, each with its package and its files as display name and blob
+  // Hash. Every Lumo program links core, and the std modules it imports.
+  readonly core: readonly Linked[];
 }
 
 interface Built { readonly ltir: string; readonly artifact: string | undefined; readonly declarations?: string; readonly executable: boolean }
@@ -51,7 +51,10 @@ type Files = readonly (readonly [string, string])[];
 // the files of every module it imports.
 // Each module's scope maps its import paths' first segments to module names, so two copies of a package stay apart.
 type Scope = Readonly<Record<string, string>>;
-interface Sources { readonly moduleName: string; readonly dialect: Dialect; readonly files: Files; readonly scope: Scope | undefined; readonly imports: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[] }
+// A module linked into a program, with the package that owns it: its internal name, which tells two copies apart. The
+// Compiler takes the package as given, since a package name may hold dots.
+interface Linked { readonly name: string; readonly package: string; readonly files: Files; readonly scope?: Scope }
+interface Sources { readonly moduleName: string; readonly package: string; readonly dialect: Dialect; readonly files: Files; readonly scope: Scope | undefined; readonly imports: readonly Linked[] }
 
 // A module of several files is read as their concatenation (lumo.typ, 모듈); an error's line is mapped back to its file.
 const concatenate = (files: readonly (readonly [string, string])[]): { readonly text: string; readonly locate: (message: string) => string } => {
@@ -79,11 +82,11 @@ const concatenate = (files: readonly (readonly [string, string])[]): { readonly 
 const rootOf = ({ moduleName, dialect, imports }: Pick<Sources, "dialect" | "imports" | "moduleName">): string | undefined => imports.length > 0 || dialect === "lumo" ? moduleName : undefined;
 
 // A package module links with the modules it imports; a single file compiles alone in its own dialect.
-const elaborate = async (context: Context, { moduleName, dialect, files, scope, imports }: Sources): Promise<Hashes> => {
-  const modules = [{ name: moduleName, files, scope }, ...imports, ...dialect === "lumo" ? context.core : []];
+const elaborate = async (context: Context, { moduleName, package: owner, dialect, files, scope, imports }: Sources): Promise<Hashes> => {
+  const modules: readonly Linked[] = [{ name: moduleName, package: owner, files, ...scope === undefined ? {} : { scope } }, ...imports, ...dialect === "lumo" ? context.core : []];
   const outputs = await context.engine.run({
     kind: "lumo.ltir", label: `ltir ${moduleName}`, tool: context.compiler,
-    args: { dialect, moduleName, modules: modules.map((module) => ({ name: module.name, files: module.files.map(([name]) => name), scope: module.scope ?? {} })) },
+    args: { dialect, moduleName, modules: modules.map((module) => ({ name: module.name, package: module.package, files: module.files.map(([name]) => name), scope: module.scope ?? {} })) },
     inputs: Object.fromEntries(modules.flatMap((module) => module.files)),
     run: async (inputs) => {
       await Promise.resolve();
@@ -91,7 +94,7 @@ const elaborate = async (context: Context, { moduleName, dialect, files, scope, 
       const locate = (module: string, error: unknown): string => joined.get(module)?.locate(error instanceof Error ? error.message : String(error)) ?? String(error);
       try {
         const root = rootOf({ moduleName, dialect, imports });
-        const program = root === undefined ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo(modules.map((module) => ({ name: module.name, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), moduleName);
+        const program = root === undefined ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo(modules.map((module) => ({ name: module.name, package: module.package, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), moduleName);
         return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program, root))}\n` };
       } catch (error) {
         throw new Error(locate(error instanceof ModuleError ? error.module : moduleName, error), { cause: error });
@@ -204,11 +207,11 @@ const storeFile = async (store: Store, file: string): Promise<string> => {
  * emit an artifact, and whether main's result or a test report ends the run.
  * @returns {Promise<Built>} The LTIR hash, and the artifact hash when one was built.
  */
-const buildModule = async (context: Context, module: { readonly name: string; readonly files: Files; readonly scope?: Scope; readonly imports?: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[]; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }, { target, profile, program, ending }: { readonly target: Target; readonly profile: Profile; readonly program: boolean; readonly ending?: Ending }): Promise<Built> => {
+const buildModule = async (context: Context, module: { readonly name: string; readonly package: string; readonly files: Files; readonly scope?: Scope; readonly imports?: readonly Linked[]; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }, { target, profile, program, ending }: { readonly target: Target; readonly profile: Profile; readonly program: boolean; readonly ending?: Ending }): Promise<Built> => {
   const [first = ["", ""]] = module.files;
   const store = async (files: Files): Promise<Files> => Promise.all(files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
-  const imports = await Promise.all((module.imports ?? []).map(async (imported) => ({ name: imported.name, files: await store(imported.files), scope: imported.scope })));
-  const sources = { moduleName: module.name, dialect: dialectOf(first[1]), files: await store(module.files), scope: module.scope, imports };
+  const imports = await Promise.all((module.imports ?? []).map(async (imported): Promise<Linked> => ({ name: imported.name, package: imported.package, files: await store(imported.files), ...imported.scope === undefined ? {} : { scope: imported.scope } })));
+  const sources = { moduleName: module.name, package: module.package, dialect: dialectOf(first[1]), files: await store(module.files), scope: module.scope, imports };
   const { ltir = "", externs: required = "" } = await elaborate(context, sources);
   const root = rootOf(sources);
   if (!program) {return { ltir, artifact: undefined, executable: false };}

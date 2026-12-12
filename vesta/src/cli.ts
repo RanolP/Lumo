@@ -106,7 +106,7 @@ const inScope = (scope: Scope, name: string): string => {
   const [first = "", ...rest] = name.split(".");
   return [scope[first] ?? first, ...rest].join(".");
 };
-interface Job { readonly output: string; readonly module: string; readonly files: Files; readonly scope?: Scope; readonly imports: readonly { readonly name: string; readonly files: Files; readonly scope?: Scope }[]; readonly program: boolean; readonly ending?: Ending; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }
+interface Job { readonly output: string; readonly module: string; readonly package: string; readonly files: Files; readonly scope?: Scope; readonly imports: readonly { readonly name: string; readonly package: string; readonly files: Files; readonly scope?: Scope }[]; readonly program: boolean; readonly ending?: Ending; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }
 
 // Under vesta test, each module of the package that declares #[test] fns becomes a program: its files and the main lumo test
 // makes for it, which vesta writes under .vesta/test.
@@ -138,7 +138,8 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
   if (options.files.length > 0) {
     const jobs = options.files.map((file): Job => {
       const name = path.basename(file, path.extname(file));
-      return { output: name, module: name, files: [[path.basename(file), path.resolve(file)]], imports: [], program: true };
+      // Without a manifest, a file's module is its own package, named as the module is.
+      return { output: name, module: name, package: name, files: [[path.basename(file), path.resolve(file)]], imports: [], program: true };
     });
     return { jobs, targets: options.targets ?? [parseTarget("c")] };
   }
@@ -161,7 +162,7 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
   const display = (owner: Package, file: string): string => `${owner === found ? "" : `@${internal.get(owner) ?? owner.manifest.name}/`}${path.relative(owner.root, file).split(path.sep).join("/")}`;
   const modules = packages.flatMap((owner) => {
     const scope = scopeOf(owner);
-    return owner.modules.map((module) => ({ name: inScope(scope, module.name), files: module.files, imports: module.imports.map((imported) => inScope(scope, imported)), owner, scope }));
+    return owner.modules.map((module) => ({ name: inScope(scope, module.name), package: internal.get(owner) ?? owner.manifest.name, files: module.files, imports: module.imports.map((imported) => inScope(scope, imported)), owner, scope }));
   });
   const files = (module: (typeof modules)[number]): Files => module.files.map((file) => [display(module.owner, file), file]);
   // Each package implements its own caps, which main requires by their LTIR names.
@@ -187,8 +188,8 @@ const plan = async (options: Options): Promise<{ readonly jobs: readonly Job[]; 
     return linked;
   };
   const all = modules.map((module): Job => ({
-    output: program, module: module.name, files: files(module), scope: module.scope, program: module.name === program, externs, externKey: (name) => externKey(name, described),
-    imports: linkedWith(module).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, files: files(imported), scope: imported.scope })),
+    output: program, module: module.name, package: module.package, files: files(module), scope: module.scope, program: module.name === program, externs, externKey: (name) => externKey(name, described),
+    imports: linkedWith(module).filter((imported) => imported.name !== module.name).map((imported) => ({ name: imported.name, package: imported.package, files: files(imported), scope: imported.scope })),
   }));
   const jobs = options.command === "test" ? await testJobs(all, new Set(modules.filter((module) => module.owner === found).map((module) => module.name))) : all;
   return { jobs, targets: options.targets ?? found.manifest.targets.map((target) => parseTarget(target)) };
@@ -204,7 +205,7 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   let zig: Promise<Zig> | undefined = undefined;
   const runtime = { source: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.c"))), header: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.h"))) };
   // Core and std, each file named by its library and its path under that library's src.
-  const core = await Promise.all((await coreModules()).map(async (module) => ({ name: module.name, files: await Promise.all(module.files.map(async (file): Promise<readonly [string, string]> => [path.relative(libraryDirectory, file).replace(`${path.sep}src${path.sep}`, "/"), await store.put(await readFile(file))])) })));
+  const core = await Promise.all((await coreModules()).map(async (module) => ({ name: module.name, package: module.package, files: await Promise.all(module.files.map(async (file): Promise<readonly [string, string]> => [path.relative(libraryDirectory, file).replace(`${path.sep}src${path.sep}`, "/"), await store.put(await readFile(file))])) })));
   const context = { engine, store, compiler: await compilerDigest(store), sandboxed, runtime, core, zig: async (): Promise<Zig> => {
     zig ??= resolveZig(store);
     const resolved = await zig;
@@ -212,7 +213,7 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   } };
   try {
     const built = await Promise.all(jobs.flatMap((job) => targets.map(async (target): Promise<readonly [string, Target, Built]> => {
-      const result = await buildModule(context, { name: job.module, files: job.files, imports: job.imports, ...job.scope === undefined ? {} : { scope: job.scope }, ...job.externs === undefined ? {} : { externs: job.externs }, ...job.externKey === undefined ? {} : { externKey: job.externKey } }, { target, profile: options.profile, program: job.program, ...job.ending === undefined ? {} : { ending: job.ending } });
+      const result = await buildModule(context, { name: job.module, package: job.package, files: job.files, imports: job.imports, ...job.scope === undefined ? {} : { scope: job.scope }, ...job.externs === undefined ? {} : { externs: job.externs }, ...job.externKey === undefined ? {} : { externKey: job.externKey } }, { target, profile: options.profile, program: job.program, ...job.ending === undefined ? {} : { ending: job.ending } });
       if (result.artifact !== undefined) {await store.materialize(result.artifact, artifactPath(job.output, target), result.executable);}
       if (result.declarations !== undefined) {await store.materialize(result.declarations, declarationPath(job.output, target), false);}
       return [job.output, target, result];

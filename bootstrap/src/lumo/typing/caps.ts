@@ -71,8 +71,8 @@ const capHeader = (scope: Scope, source: CapSource, { child, sources }: { readon
   const environment = child(scope);
   const { parameters, associated } = bindParameters(environment, source, hasSelf({ scope, sources, visited: new Set() }, source));
   const global = implicit ? undefined : scope.options.naming?.global(source.name);
-  const module = scope.options.naming?.module;
-  const definition: CapabilityDefinition = { name: source.name, loc: source.loc, implicit, typeParameters: parameters, associated, operations, supers, ...global === undefined ? {} : { global }, ...module === undefined ? {} : { module } };
+  const { naming } = scope.options;
+  const definition: CapabilityDefinition = { name: source.name, loc: source.loc, implicit, typeParameters: parameters, associated, operations, supers, ...global === undefined ? {} : { global }, ...naming === undefined ? {} : { module: naming.module, package: naming.package } };
   scope.capabilities.set(source.name, definition);
   return { source, environment, definition, addOperation: (operation): void => { operations.push(operation); }, addSuper: (instance): void => { supers.push(instance); } };
 };

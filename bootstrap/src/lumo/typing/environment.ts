@@ -223,7 +223,7 @@ export const Environment = class EnvironmentScope {
     const typeParameters = source.typeParameters.map((parameter) => scope.bindType(parameter.name, parameter.loc));
     const variants: VariantDefinition[] = [];
     const { naming } = this.options;
-    const definition: EnumDefinition = { name: source.name, loc: source.loc, typeParameters, variants, ...naming === undefined ? {} : { module: naming.module, global: naming.global(source.name) } };
+    const definition: EnumDefinition = { name: source.name, loc: source.loc, typeParameters, variants, ...naming === undefined ? {} : { module: naming.module, package: naming.package, global: naming.global(source.name) } };
     this.enums.set(source.name, definition);
     return { source, environment: scope, definition, addVariant: (variant: VariantDefinition): void => { variants.push(variant); } };
   }
@@ -288,5 +288,6 @@ export const declareModule = (module: Module, options: Scope["options"]): { read
   return { scope, headers: scope.module(module) };
 };
 // How a module names its declarations in LTIR, so that several modules can be linked into one program.
-export interface Naming { readonly module: string; readonly global: (name: string) => string }
+// A named module's name, its package's, and the LTIR name of each of its declarations.
+export interface Naming { readonly module: string; readonly package: string; readonly global: (name: string) => string }
 export type ImportResolver = (moduleName: string, loc: Loc) => Scope;

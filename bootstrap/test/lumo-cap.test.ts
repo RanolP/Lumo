@@ -37,10 +37,10 @@ await test("performing an operation needs its cap in the enclosing function's ef
 });
 
 await test("an imported module's cap is required as util.Clock and keeps its module-qualified LTIR name", async () => {
-  const util = { name: "demo.util", source: `${clock}fn read{Clock}(): i32 = Clock.now() + 1\n` };
-  const program = linkLumo([{ name: "demo", source: "import demo.util\nfn main{util.Clock}(): i32 = util.read() + util.Clock.now()\n" }, util, { name: "core", source: core }], "demo");
+  const util = { name: "demo.util", package: "demo", source: `${clock}fn read{Clock}(): i32 = Clock.now() + 1\n` };
+  const program = linkLumo([{ name: "demo", package: "demo", source: "import demo.util\nfn main{util.Clock}(): i32 = util.read() + util.Clock.now()\n" }, util, { name: "core", package: "core", source: core }], "demo");
   assert.equal(await runWith(program, { _L4demo4util5Clock: { now: (): number => hostNow } }, "demo"), hostNow + 1 + hostNow);
-  assert.throws(() => linkLumo([{ name: "demo", source: "import demo.util\nfn main(): i32 = util.read()\n" }, util, { name: "core", source: core }], "demo"), /requires unnamed effect \{Clock\}/u);
+  assert.throws(() => linkLumo([{ name: "demo", package: "demo", source: "import demo.util\nfn main(): i32 = util.read()\n" }, util, { name: "core", package: "core", source: core }], "demo"), /requires unnamed effect \{Clock\}/u);
 });
 
 await test("on the C target each operation calls an extern function that code linked into the program defines", () => {
