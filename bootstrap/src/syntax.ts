@@ -12,7 +12,8 @@ export interface Node {
 }
 
 export type Type =
-  | (Node & { readonly kind: "tag"; readonly captures?: readonly string[]; readonly value: string })
+  // A struct's or enum's tag carries every type argument of its type, so the type's identity holds them; absent means none.
+  | (Node & { readonly kind: "tag"; readonly captures?: readonly string[]; readonly value: string; readonly args?: readonly Type[] })
   | (Node & { readonly kind: "tuple"; readonly captures?: readonly string[]; readonly items: readonly Type[] })
   | (Node & { readonly kind: "union"; readonly captures?: readonly string[]; readonly items: readonly Type[] })
   | (Node & { readonly kind: "name"; readonly captures?: readonly string[]; readonly name: string; readonly args: readonly Type[] })

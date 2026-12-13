@@ -152,6 +152,12 @@ const namedType = (context: Context, node: TreeNode): Type => {
   return { kind: "name", name: text(node, "name"), args: written === undefined ? [] : nodes(written, "arguments").map((item) => outer(context, item)), loc: node.loc };
 };
 
+const tagType = (context: Context, node: TreeNode): Type => {
+  const written = child(node, "arguments");
+  const args = written === undefined ? [] : nodes(written, "arguments").map((item) => outer(context, item));
+  return { kind: "tag", value: tag(need(child(node, "tag"))), ...(args.length === 0 ? {} : { args }), loc: node.loc };
+};
+
 const handlerType = (context: Context, node: TreeNode): Type => ({
   kind: "handler",
   result: outer(context, need(child(node, "result"))),
@@ -163,7 +169,7 @@ const handlerType = (context: Context, node: TreeNode): Type => ({
 
 const simpleType = (context: Context, node: TreeNode): Type => {
   switch (node.kind) {
-    case "tag_type": { return { kind: "tag", value: tag(need(child(node, "tag"))), loc: node.loc }; }
+    case "tag_type": { return tagType(context, node); }
     case "never_type": { return { kind: "name", name: "!", args: [], loc: node.loc }; }
     case "tuple_type": { return { kind: "tuple", items: nodes(node, "elements").map((item) => outer(context, item)), loc: node.loc }; }
     case "named_type": { return namedType(context, node); }

@@ -42,7 +42,7 @@
 
   문자열도 tag 하나로 본다. 예: #raw("`hello`")
 
-  문자열 tag는 core의 built-in `Region`으로 넓혀진다. 그 값은 tag의 UTF-8 바이트를 담은 정적 `Region`이다. LTIR에는 built-in `String`이 없다. 문자열은 core가 정한다.
+  문자열 tag는 core의 built-in `Region`으로 넓혀진다. 그 값은 tag의 UTF-8 바이트를 담은 정적 `Region`이다. LTIR에는 built-in `String`이 없다. 문자열은 core가 정한다. 타입 인자가 없는 tag는 같은 tag의 어떤 타입 인자 타입으로도 넓혀진다: #raw("`core#Option.none`")은 #raw("`core#Option.none`[u8]")에 대입할 수 있지만, 반대 방향은 안 된다. tag 값은 데이터를 담지 않기 때문이다. 타입 인자를 가진 두 tag는 tag와 타입 인자가 모두 같을 때만 서로 대입할 수 있다.
 
   `u64`, `i64` 같은 정수 타입은 built-in이다. 각 타입은 그 범위에 있는 수 tag의 합 타입이다. 수 tag는 10진 정수의 정규 철자로 된 tag다: 앞자리 0이 없고 `-0`이 아니다. 그래서 정수 하나에 수 tag는 하나다. #raw("`05`")는 수 tag가 아닌 보통 tag다. C 백엔드는 이 tag에 매칭해 `uint64_t`, `int64_t`처럼 C의 정수 타입으로 unlowering한다.
 
@@ -52,7 +52,7 @@
 
   판별값: `=`와 10진 정수(앞에 `-` 가능)로 끝나는 tag는 프로그램 밖에서 그 정수로 표현된다. 예: #raw("`core#Ordering.less=-1`")의 판별값은 -1이다. 판별값은 타입 검사와 실행 의미에 영향을 주지 않는 철자 규칙이다. 판별값을 가진 tag가 든 합 타입은 판별값을 가진 tag만 담으며, 그 값들은 서로 다르고 `i32`에 들어가야 한다. 그래서 타겟은 이 합 타입을 그 정수로 표현할 수 있다. C 백엔드는 이런 tag를 판별값 그대로 `int`로 내린다.
 
-  표기: #raw("`tag`") (표현 절의 값 표현)
+  표기: #raw("`tag`") (표현 절의 값 표현) 타입 자리의 tag는 타입 인자를 가질 수 있다: #raw("`tag`[T1, T2]"). 값과 패턴의 tag는 타입 인자를 적지 않는다. tag의 타입 인자는 locality를 뺀 채로 비교하고 key를 만든다(:180).
 / 튜플: 1급 값으로 튜플이 있다. 튜플은 이름 없는 튜플이다.
 
   표기: `(a, b, ...)` (표현 절의 값 표현)
@@ -147,7 +147,7 @@
   `roll`/`unroll`로 `mu X. T`와 `T[X := mu X. T]` 사이를 오간다.
 / 타입 별칭: 타입은 `type X[A, B, C, ...] = T`로 별칭을 줄 수 있다.
 
-  타입 매개변수는 fn과 같은 순서로 적는다: `type X[A] = T`. 별칭을 쓰는 자리에서도 같은 순서로 넘긴다: `X[Int]`
+  타입 매개변수는 fn과 같은 순서로 적는다: `type X[A] = T`. 별칭을 쓰는 자리에서도 같은 순서로 넘긴다: `X[Int]` 별칭은 투명하다: `type P[T] = i32`이면 `P[u8]`은 `i32`와 같은 타입이고, 같은 capability key를 가진다.
 / cap: capability는 최상위에서 `cap`으로 선언한다. 본문에는 번들 타입처럼 operation의 타입만 `tag: 타입`으로 적는다. cap은 operation을 하나 이상 가져야 한다. 그래서 handler가 제공하는 cap은 그 절에 나온 cap과 같고, handler 타입의 `for` 집합은 식에서 하나로 정해진다(:287).
 
   ```
@@ -271,7 +271,7 @@
 
   표기: `T1 | T2`
 
-  tag 하나는 그 tag만 가지는 타입이기도 하다. 예: #raw("(`nil`)")
+  tag 하나는 그 tag만 가지는 타입이기도 하다. 예: #raw("(`nil`)") Lumo struct와 enum의 variant tag는 그 타입의 타입 인자를 모두 가진다. struct는 variant가 하나인 enum이다. 예: #raw("type Holds[T] = `core#Holds.Holds`[T]"). 그래서 `Holds[u8]`과 `Holds[i32]`는 다른 타입이고 capability key도 다르다. 타입 인자가 본문에 나오지 않아도 그렇다.
 
   예:
 

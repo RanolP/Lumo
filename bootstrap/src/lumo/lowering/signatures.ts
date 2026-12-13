@@ -80,7 +80,9 @@ export const lowerEnum = (definition: EnumDefinition, moduleName: string, option
   const enumBody = (type: EnumType, lower: EnumLowering): Type => {
     const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
     const items = type.definition.variants.map((variant): Type => {
-      const tag: Type = { kind: "tag", loc: variant.loc, value: enumTag(type.definition, variant.name, moduleName) };
+      // Every variant's tag carries all the type's arguments, so the type's identity holds them even where no field does.
+      const args = type.arguments.map((argument) => lowerType(argument, variant.loc, { enums: lower }));
+      const tag: Type = { kind: "tag", loc: variant.loc, value: enumTag(type.definition, variant.name, moduleName), ...(args.length === 0 ? {} : { args }) };
       return variant.fields.length === 0 ? tag : { kind: "tuple", loc: variant.loc, items: [tag, ...variant.fields.map((field) => lowerType(substitute(field.type, replacements), field.loc, { enums: lower }))] };
     });
     return items.length === 1 ? items[0] : { kind: "union", loc: type.definition.loc, items };
@@ -92,7 +94,12 @@ export const lowerEnum = (definition: EnumDefinition, moduleName: string, option
     const fresh = (index: number): string => used.has(binderName(index)) ? fresh(index + 1) : binderName(index);
     const binder = fresh(0);
     const nested = new Map([...path, [type.definition, binder]]);
-    const body = enumBody(type, (field, loc) => field.definition.name >= definition.name && reaches(field.definition, definition) ? expand(field, nested) : lowerType(field, loc));
+    // A type named here keeps its arguments lowered the same way, so a type met again inside them is its binder: keying
+    // Child, whose Vec[Child] names Child again through Vec's tag, would otherwise expand without end.
+    const lower = (field: EnumType, loc: Loc): Type => field.definition.name >= definition.name && reaches(field.definition, definition)
+      ? expand(field, nested)
+      : { kind: "name", loc, name: enumName(field.definition), args: field.arguments.map((argument) => lowerType(argument, loc, { enums: lower })) };
+    const body = enumBody(type, lower);
     return reaches(type.definition, type.definition) ? { kind: "mu", loc: type.definition.loc, name: binder, body } : body;
   };
   return expand({ kind: "enum", definition, arguments: definition.typeParameters }, new Map());

@@ -1,4 +1,7 @@
+import { assignable, capabilityKey, typeKey } from "#src/types/equivalence.ts";
 import { checked, lines, run } from "./program.ts";
+import type { Aliases } from "#src/types/declarations.ts";
+import type { Type } from "#src/syntax.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -63,6 +66,36 @@ await test("an alias carries a function's type parameter into a cap type argumen
   const source = "cap Raise[E] { `raise`: fn (E) -> return i64 }\ntype K[A] = thunk fn {t: Raise[A]} () -> return i64\nfn f[T] {s: Raise[T]} (k: K[T]): return i64 := {force k} {t: s} ()";
   checked(source);
   checked("cap Raise[E] { `raise`: fn (E) -> return i64 }\ntype Box[A] = (A, A)\nfn f[T] {Raise[Box[T]]} (b: Box[T]): return i64 := perform Raise[Box[T]]`raise`(b)");
+});
+
+// An alias is transparent: P[T] does not use T, so P[u8] is i32 itself, and a cap at one is the cap at the other.
+await test("Raise[P[u8]] is Raise[i32] when P[T] is i32", () => {
+  const declarations = "cap Raise[E] { `raise`: fn (E) -> return i64 }\ntype P[T] = i32\nfn k {Raise[i32]} (n: i32): return i64 := perform Raise[i32]`raise`(n)\n";
+  checked(`${declarations}fn main {Raise[P[u8]]} (n: P[u16]): return i64 := k(n)`);
+  checked(`${declarations}fn main {Raise[P[u8]]} (n: i32): return i64 := perform Raise[P[u64]]\`raise\`(n)`);
+});
+
+const at = { line: 1, column: 1 };
+const named = (written: string, args: readonly Type[] = []): Type => ({ kind: "name", loc: at, name: written, args });
+const hTag = (args?: readonly Type[]): Type => ({ kind: "tag", loc: at, value: "m#H.H", ...(args === undefined ? {} : { args }) });
+const hAliases: Aliases = new Map([["H", { parameters: [{ loc: at, name: "T" }], body: hTag([named("T")]) }]]);
+
+// A struct's or enum's tag carries its type's arguments: H[u8] and H[i32] differ though no field holds T.
+await test("a tag's arguments tell its type's instances apart", () => {
+  const [small, wide] = [named("H", [named("u8")]), named("H", [named("i32")])];
+  assert.notEqual(typeKey(hAliases, small), typeKey(hAliases, wide));
+  assert.equal(assignable(hAliases, small, wide), false);
+  assert.notEqual(capabilityKey(hAliases, { loc: at, capability: "Layout", args: [small] }), capabilityKey(hAliases, { loc: at, capability: "Layout", args: [wide] }));
+});
+
+// A tag without arguments, a value's, widens to the tag at any arguments, and an argument's locality is not part of the key.
+await test("a bare tag widens to any of its type's instances, and a tag argument's locality is not keyed", () => {
+  const small = named("H", [named("u8")]);
+  assert.equal(assignable(hAliases, hTag(), small), true);
+  assert.equal(assignable(hAliases, small, hTag()), false);
+  const thunk = (captures: readonly string[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
+  const [placed, plain] = [named("H", [thunk(["Alloc"])]), named("H", [thunk([])])];
+  assert.equal(typeKey(hAliases, placed), typeKey(hAliases, plain));
 });
 
 await test("a type parameter written as an effect is still an unknown capability", () => {

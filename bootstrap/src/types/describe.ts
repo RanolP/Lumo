@@ -12,7 +12,7 @@ const describeEffects = (effects: readonly EffectReference[], visit: Describe): 
 const describeCaptures = (captures: readonly string[]): string => captures.length === 0 ? "" : ` at {${captures.join(", ")}}`;
 
 const describing: Cases<Type, (visit: Describe) => string> = {
-  tag: (type) => () => `\`${type.value}\`${describeCaptures(type.captures ?? [])}`,
+  tag: (type) => (visit) => `\`${type.value}\`${(type.args ?? []).length === 0 ? "" : `[${(type.args ?? []).map((item) => visit(item)).join(", ")}]`}${describeCaptures(type.captures ?? [])}`,
   name: (type) => (visit) => `${type.name}${type.args.length === 0 ? "" : `[${type.args.map(visit).join(", ")}]`}${describeCaptures(type.captures ?? [])}`,
   tuple: (type) => (visit) => `(${type.items.map(visit).join(", ")})${describeCaptures(type.captures ?? [])}`,
   union: (type) => (visit) => `${type.items.map(visit).join(" | ")}${describeCaptures(type.captures ?? [])}`,

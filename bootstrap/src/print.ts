@@ -40,7 +40,7 @@ class LtirPrinter {
   private readonly typeText: TypeText = (type) => this.type(type);
 
   private readonly typeCases: Cases<Type, string> = {
-    tag: (type) => `${tag(type.value)}${captures(type.captures ?? [])}`,
+    tag: (type) => `${tag(type.value)}${(type.args ?? []).length === 0 ? "" : `[${this.types(type.args ?? [])}]`}${captures(type.captures ?? [])}`,
     tuple: (type) => `(${this.types(type.items)})${captures(type.captures ?? [])}`,
     union: (type) => `${type.items.map((item) => this.type(item)).join(" | ")}${captures(type.captures ?? [])}`,
     name: (type) => `${type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`)}${captures(type.captures ?? [])}`,

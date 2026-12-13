@@ -23,7 +23,7 @@ const effectArguments = (effects: readonly EffectReference[]): readonly Type[] =
 
 // Rebuilds a type with `visit` applied to each type directly inside it, a cap's type arguments included; a binder's body is visited like any other child.
 const mappingChildren: Cases<Type, (visit: Visit) => Type> = {
-  tag: (type) => () => type,
+  tag: (type) => (visit) => type.args === undefined ? type : { ...type, args: type.args.map(visit) },
   name: (type) => (visit) => ({ ...type, args: type.args.map(visit) }),
   tuple: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
   union: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
@@ -40,7 +40,7 @@ const mapChildTypes = (type: Type, visit: Visit): Type => dispatch(type, mapping
 
 // The types directly inside a type, in the order mapChildTypes visits them.
 const childrenOf: Cases<Type, readonly Type[]> = {
-  tag: () => [],
+  tag: (type) => type.args ?? [],
   name: (type) => type.args,
   tuple: (type) => type.items,
   union: (type) => type.items,

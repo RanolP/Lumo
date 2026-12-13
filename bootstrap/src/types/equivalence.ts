@@ -63,7 +63,15 @@ const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
 
 // Each handler sees a source of its kind and a target of any kind, both normalized.
 const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> = {
-  tag: (source) => (target) => target.kind === "tag" ? source.value === target.value : literalWidens(source.value, target),
+  // A tag value carries no data, so a tag without arguments widens to the same tag at any arguments, never the other way.
+  // A tag's arguments name its type's identity apart from locality, so they compare without their capture sets.
+  tag: (source) => (target, relation) => {
+    if (target.kind !== "tag") {return (source.args ?? []).length === 0 && literalWidens(source.value, target);}
+    const args = source.args ?? [];
+    const targetArgs = target.args ?? [];
+    return source.value === target.value && (args.length === 0 || (args.length === targetArgs.length
+      && args.every((argument, index) => bothWays(relation, withoutCaptures(argument), withoutCaptures(element(targetArgs, index, source.loc))))));
+  },
   name: (source) => (target, relation) => target.kind === "name" && source.name === target.name && source.args.length === target.args.length
     && source.args.every((argument, index) => bothWays(relation, argument, element(target.args, index, source.loc))),
   tuple: (source) => (target, relation) => target.kind === "tuple" && source.items.length === target.items.length

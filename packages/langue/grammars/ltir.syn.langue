@@ -106,7 +106,10 @@ TagPart = text:tag.text | text:tag.ticks
 
 // === Types ===
 
-TagType = tag:Tag
+// A struct's or enum's tag carries its type's arguments, which make them different types.
+TagType =
+  || tag:Tag arguments:TypeArguments
+  || tag:Tag
 NeverType = '!'
 TupleType = '(' elements:sep(Type, ',', trailing)? ')'
 NamedType =

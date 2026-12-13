@@ -72,8 +72,8 @@ await test(`examples/tree-map.lumo orders keys, replaces and removes them, and k
   }));
 });
 
-// Regression: Vec[T] holds T only through the phantom Holds[T], so capability keys dropped it, and a function whose effects
-// Need Layout[Vec[usize]] and Layout[Vec[(u32, u32)]] failed with a duplicate capability although inference kept them apart.
+// Regression: Vec[T] holds T only through Holds[T], whose expansion once dropped T, so capability keys dropped it, and a function
+// Whose effects need Layout[Vec[usize]] and Layout[Vec[(u32, u32)]] failed with a duplicate capability. Their tags now carry T.
 await test(`a function needing Layout[Vec[A]] and Layout[Vec[B]] compiles on ${targets.join(" and ")}`, async () => {
   const directory = path.resolve(root, "out");
   await mkdir(directory, { recursive: true });
@@ -91,6 +91,31 @@ fn main(): usize = both(7, 1)
   await Promise.all(targets.map(async (target) => {
     const { stdout } = await reported(target, file);
     assert.equal(stdout, "4\n", target);
+  }));
+});
+
+// Arms that build `none` and `some` join to Option at its argument, so Vecs of Option[u32] and Option[usize] need two Layouts.
+await test(`match arms of none and some fill Vecs of Option[u32] and Option[usize] on ${targets.join(" and ")}`, async () => {
+  const directory = path.resolve(root, "out");
+  await mkdir(directory, { recursive: true });
+  const file = path.resolve(directory, "vec-option-join.lumo");
+  await writeFile(file, `import core
+fn small(on: Bool, v: u32): Option[u32] = match on { Bool.true => Option.none, Bool.false => Option.some(v) }
+fn wide(on: Bool, v: usize): Option[usize] = match on { Bool.true => Option.some(v), Bool.false => Option.none }
+fn count(o: Option[u32]): usize = match o { Option.some(_) => 1, Option.none => 0 }
+fn main(): usize = {
+  let smalls = Vec.new();
+  smalls.push(small(Bool.true, 1));
+  smalls.push(small(Bool.false, 2));
+  let wides = Vec.new();
+  wides.push(wide(Bool.true, 3));
+  let held = match wides[0] { Option.some(n) => n, Option.none => 0 };
+  smalls.len() + wides.len() + count(smalls[1]) + held
+}
+`);
+  await Promise.all(targets.map(async (target) => {
+    const { stdout } = await reported(target, file);
+    assert.equal(stdout, "7\n", target);
   }));
 });
 

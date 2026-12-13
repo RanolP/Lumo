@@ -19,8 +19,8 @@ type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($ev
 type $ltir_cap_Compare<$type__V0> = { "compare": (($evidence: () => [], $operand0: $type__V0, $operand1: $type__V0) => $ltir_named__L4core8Ordering | $ltir_Bounce<$ltir_named__L4core8Ordering>) };
 type $ltir_cap__L4core5Raise<$type__V0> = { "raise": (($evidence: () => [], $operand0: $type__V0) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) };
 type $ltir_named__L4core7Missing = "core#Missing.Missing";
-type $ltir_named__L11mutual_2d_tree5Child<$type__V0> = (["mutual-tree#Child.leaf", $type__V0] | ["mutual-tree#Child.node", $ltir_Cell_0<$type__V0>]);
-type $ltir_Cell_0<$type__V0> = ["mutual-tree#Tree.Tree", $ltir_named__L4core3Vec<$ltir_named__L11mutual_2d_tree5Child<$type__V0>>];
+type $ltir_named__L11mutual_2d_tree5Child<$type__V0> = (["mutual-tree#Child.leaf", $type__V0] | ["mutual-tree#Child.node", $ltir_Cell_0<$ltir_named__L11mutual_2d_tree5Child<$type__V0>>]);
+type $ltir_Cell_0<$type_l> = ["mutual-tree#Tree.Tree", $ltir_named__L4core3Vec<$type_l>];
 export declare function _L4core2eq<$type__V0>($ltir_evidence_0_thunk: () => [$ltir_cap__L4core9PartialEq<$type__V0>], $ltir_value_1: $type__V0, $ltir_value_2: $type__V0): $ltir_named__L4core4Bool;
 export declare function _L4core2lt<$type__V0>($ltir_evidence_4_thunk: () => [$ltir_cap__L4core10PartialOrd<$type__V0>], $ltir_value_5: $type__V0, $ltir_value_6: $type__V0): $ltir_named__L4core4Bool;
 export declare function _L4core8is_equal($ltir_evidence_10_thunk: () => [], $ltir_value_11: $ltir_named__L4core8Ordering): $ltir_named__L4core4Bool;
