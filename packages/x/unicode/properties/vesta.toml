@@ -1,0 +1,3 @@
+[package]
+name = "x.unicode.properties"
+targets = ["js", "c"]

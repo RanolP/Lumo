@@ -145,7 +145,7 @@
 
   import 경로는 식별자를 `.`로 이은 `import pkg.inner`나 문자열 `import "pkg.inner-module"`로 쓴다. 마지막 조각이 식별자가 아니면 `as 이름`으로 소스에서 쓸 이름을 붙여야 한다. LMIR tag는 backtick으로 감싸므로 `-`를 그대로 담는다: #raw("`pkg.inner-module#Option.some`").
 
-  모듈마다 속한 package가 하나 있고, package는 manifest가 정한다: 그 manifest의 `src` 아래 모듈이 모두 그 package의 것이다. package 이름에는 `.`이 들어갈 수 있으므로(`x.unicode.normalizer`) 모듈 이름만 보고 package를 알 수는 없다. 컴파일러는 모듈마다 package를 받는다. 프로그램은 닿은 package의 모듈을 `import`하지 않았어도 모두 링크한다(Rust가 crate의 모든 모듈을 컴파일하듯이). 루트 package 밖의 선언은 프로그램이 닿은 것만 LTIR에 남는다.
+  모듈마다 속한 package가 하나 있고, package는 manifest가 정한다: 그 manifest의 `src` 아래 모듈이 모두 그 package의 것이다. package는 Go의 module path처럼 식별자를 `.`로 이은 경로 하나로 정체성이 정해진다(`x.unicode.normalizer`). 앞 조각은 그룹이다: `x.unicode`는 `x.unicode.normalizer`와 `x.unicode.properties`가 함께 속한 그룹이고, 그룹은 경로의 앞부분일 뿐 따로 선언하지 않는다. import 경로가 가리키는 package는 그 경로의 앞부분과 일치하는 package 경로 중 가장 긴 것이다: `import x.unicode.normalizer.nfc`는 package `x.unicode.normalizer`의 모듈 `nfc`다. 그래서 모듈 이름만 보고 첫 조각을 package로 볼 수는 없다. 저장소에서 package 폴더는 경로 조각을 따라 놓는다(`x/unicode/normalizer/src/#nfc/`). 이 폴더 경로는 관례일 뿐이고, 정체성은 manifest의 이름이 정한다. 컴파일러는 모듈마다 package를 받는다. 프로그램은 닿은 package의 모듈을 `import`하지 않았어도 모두 링크한다(Rust가 crate의 모든 모듈을 컴파일하듯이). 루트 package 밖의 선언은 프로그램이 닿은 것만 LTIR에 남는다.
 
   manifest가 없으면 package 이름은 매개변수로 넘긴 이름이다. 파일을 여러 개 읽으면 이어 붙여(cat) 모듈 하나로 읽는다.
   미정: 다른 모듈이 내보낸 bundle의 이름을 범위에 풀어 놓는 문법.

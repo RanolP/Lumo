@@ -4,7 +4,7 @@
 
 // === Tokens ===
 
-trivia space         = /[ \t\r\n]+/                       // GAP 1: Pattern_White_Space beyond ASCII
+trivia space         = /\p{Pattern_White_Space}+/
 trivia comment.line  = /\/\/[^\n]*/
 // Block comments nest, so `/*` opens the comment mode and each `/*` inside opens it again; see that mode.
 trivia comment.open  = '/*' push comment
@@ -27,14 +27,14 @@ token keyword.with   = 'with'
 token keyword.abort  = 'abort'
 token wildcard       = '_'
 
-token ident = /[a-zA-Z_$][a-zA-Z0-9_$]*/                  // GAP 3: XID_Start and XID_Continue, NFC
+token ident = /[\p{XID_Start}_$][\p{XID_Continue}$]*/      // GAP 3: NFC
 
 // `1`, `10_00`, `3.1`, `1e-2`, `1u8`, `1e-4f32`. A `.` belongs to a number only before a digit, so `1.max(2)` is
 // `1`, `.`, `max`.
 token lit.number = /[0-9]([0-9]|_[0-9])*(\.[0-9]+)?(e[+\-]?[0-9]+)?[a-zA-Z0-9_]*/
 // `"…"` and prefixed `b"…"` read in the string mode, and `#"…"#` in the raw mode, which counts its `#`s.
-token string.open = /([a-zA-Z_$][a-zA-Z0-9_$]*)?"/ push string
-token raw.open    = /([a-zA-Z_$][a-zA-Z0-9_$]*)?#+"/ push raw(count '#')
+token string.open = /([\p{XID_Start}_$][\p{XID_Continue}$]*)?"/ push string
+token raw.open    = /([\p{XID_Start}_$][\p{XID_Continue}$]*)?#+"/ push raw(count '#')
 
 // An interpolation's `)` returns to its string, so every `(` pushes main and every `)` pops it.
 token paren.open    = '(' push main
@@ -297,6 +297,7 @@ Expr = praat {
 }
 
 // GAPS
-//  1. Whitespace beyond ASCII: a class holds ASCII bytes only.
+//  1. Whitespace beyond ASCII: closed by `\p{Pattern_White_Space}` from x.unicode.properties.
 //  2. Nested block comments: closed by the comment mode, whose stack counts the depth.
-//  3. UAX #31 identifiers and NFC: classes of Unicode properties.
+//  3. NFC: Langue matches bytes and does not normalize, so an identifier is read as written. UAX #31 identifiers are
+//     closed by `\p{XID_Start}` and `\p{XID_Continue}`.

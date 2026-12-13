@@ -1,0 +1,55 @@
+// Unicode character properties (UAX #44), from the tables scripts/generate.ts makes out of the Unicode Character Database
+// Version unicode_version() gives. Core is not bound to a Unicode version, so the tables live here (lumo.typ, String).
+import core
+import core.collections
+
+// The code point ranges of the binary property name, by its UCD name: XID_Start, XID_Continue (UAX #31) or
+// Pattern_White_Space. Each range is inclusive; the ranges ascend and no two touch.
+fn ranges(name: String): Option[Vec[(u32, u32)]] = {
+  let n = name.into_bytes();
+  match n == "XID_Start".into_bytes() {
+    Bool.true => Option.some(xid_start()),
+    Bool.false => match n == "XID_Continue".into_bytes() {
+      Bool.true => Option.some(xid_continue()),
+      Bool.false => match n == "Pattern_White_Space".into_bytes() {
+        Bool.true => Option.some(pattern_white_space()),
+        Bool.false => Option.none,
+      },
+    },
+  }
+}
+
+// The property names ranges accepts, for messages.
+fn names(): String = "XID_Start, XID_Continue, Pattern_White_Space"
+
+// The ranges of chunks, in order. Tables are written as chunks, as tables.lumo says why.
+fn joined(chunks: Vec[Vec[(u32, u32)]]): Vec[(u32, u32)] = {
+  let all = Vec.new();
+  join_from(chunks, 0, 0, mut all);
+  all
+}
+
+// Pushes chunks[i][j..], then the chunks after it, onto all.
+fn join_from(chunks: Vec[Vec[(u32, u32)]], i: usize, j: usize, mut all: Vec[(u32, u32)]) = match i < chunks.len() {
+  Bool.false => (),
+  Bool.true => match j < chunks[i].len() {
+    Bool.true => { all.push(chunks[i][j]); join_from(chunks, i, j + 1, mut all) },
+    Bool.false => join_from(chunks, i + 1, 0, mut all),
+  },
+}
+
+// Whether code point c is in one of ranges, by binary search.
+fn contains(ranges: Vec[(u32, u32)], c: u32): Bool = search(ranges, c, 0, ranges.len())
+
+// Searches ranges[low..high).
+fn search(ranges: Vec[(u32, u32)], c: u32, low: usize, high: usize): Bool = match low < high {
+  Bool.false => Bool.false,
+  Bool.true => {
+    let mid = low + (high - low) / 2;
+    let (first, last) = ranges[mid];
+    match c < first {
+      Bool.true => search(ranges, c, low, mid),
+      Bool.false => match last < c { Bool.true => search(ranges, c, mid + 1, high), Bool.false => Bool.true },
+    }
+  },
+}

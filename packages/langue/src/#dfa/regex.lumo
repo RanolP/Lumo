@@ -1,5 +1,6 @@
-// The regexes of token declarations (langue.typ, 렉서): bytes, `.`, classes, escapes, `*`, `+`, `?`, `|` and groups,
-// Read byte by byte. A literal is the sequence of its bytes.
+// The regexes of token declarations (langue.typ, 렉서): bytes, `.`, classes, escapes, `\p{…}`, `*`, `+`, `?`, `|` and
+// Groups, read byte by byte. A literal is the sequence of its bytes.
+import x.unicode.properties
 
 // A set holds bytes as ranges, each from low to high inclusive.
 enum Re { .set(Vec[(u8, u8)]), .cat(Vec[Re]), .alt(Vec[Re]), .star(Re), .plus(Re), .opt(Re) }
@@ -81,7 +82,10 @@ fn atom{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = {
       Bool.false => match b == 46 {
         Bool.true => { let ranges = Vec.new(); ranges.push((0, 9)); ranges.push((11, 255)); (Re.set(ranges), i + 1) },
         Bool.false => match b == 92 {
-          Bool.true => (single(escaped(src, i)), i + 2),
+          Bool.true => match is(src, i + 1, 112) {
+            Bool.true => property(src, i),
+            Bool.false => (single(escaped(src, i)), i + 2),
+          },
           Bool.false => match one_of(b, "*+?".into_bytes(), 0) {
             Bool.true => fail(src, i, "nothing to repeat before `" + syn.string_of(src.text.slice(i, i + 1)) + "`"),
             Bool.false => match one_of(b, "{}^$]".into_bytes(), 0) {
@@ -122,40 +126,74 @@ fn is_punctuation(b: u8): Bool = core.or(core.or(in(b, 33, 47), in(b, 58, 64)), 
 
 fn in(b: u8, low: u8, high: u8): Bool = core.and(core.not(b < low), core.not(high < b))
 
+// `\p{Name}` at i: the UTF-8 sequences of the code points with the Unicode property Name, from x.unicode.properties.
+fn property{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = match is(src, i + 2, 123) {
+  Bool.false => fail(src, i, "write a property as `\\p{Name}`"),
+  Bool.true => {
+    let end = name_end(src, i + 3);
+    match is(src, end, 125) {
+      Bool.false => fail(src, i, "unclosed `\\p{`"),
+      Bool.true => match properties.ranges(syn.string_of(src.text.slice(i + 3, end))) {
+        Option.some(ranges) => (code_points_re(ranges), end + 1),
+        Option.none => fail(src, i, "unknown property `" + syn.string_of(src.text.slice(i + 3, end)) + "`; Langue knows " + properties.names()),
+      },
+    }
+  },
+}
+
+fn name_end(src: Source, i: usize): usize = match core.or(at_end(src, i), is(src, i, 125)) {
+  Bool.true => i,
+  Bool.false => name_end(src, i + 1),
+}
+
 // Classes
 
-// `[…]` or `[^…]` at i. Its items are ASCII bytes, escapes and ranges `a-z`; `-` first or last is itself.
+// `[…]` or `[^…]` at i. Its items are ASCII bytes, escapes, ranges `a-z` and properties `\p{Name}`; `-` first or last
+// Is itself. A class with a property matches its bytes or the property's sequences, and cannot be negated: the
+// Complement of a property is not a set of bytes.
 fn class{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = {
   let negated = is(src, i + 1, 94);
   let start = match negated { Bool.true => i + 2, Bool.false => i + 1 };
   let marks: Vec[Bool] = Vec.repeat(Bool.false, 256);
-  let end = class_items(src, i, start, mut marks);
+  let props = Vec.new();
+  let end = class_items(src, i, start, mut marks, mut props);
   match end == start {
     Bool.true => fail(src, i, "an empty class matches nothing"),
-    Bool.false => {
-      let ranges = Vec.new();
-      (Re.set(marked(marks, negated, 0, mut ranges)), end + 1)
+    Bool.false => match props.len() == 0 {
+      Bool.true => { let ranges = Vec.new(); (Re.set(marked(marks, negated, 0, mut ranges)), end + 1) },
+      Bool.false => match negated {
+        Bool.true => fail(src, i, "a negated class cannot hold `\\p{…}`"),
+        Bool.false => {
+          let bytes = Vec.new();
+          let ranges = marked(marks, Bool.false, 0, mut bytes);
+          match ranges.len() == 0 { Bool.true => (), Bool.false => props.push(Re.set(ranges)) };
+          (Re.alt(props), end + 1)
+        },
+      },
     },
   }
 }
 
 // Marks the items from i up to the closing `]`, and gives its index.
-fn class_items{Raise[syn.SynError]}(src: Source, open: usize, i: usize, mut marks: Vec[Bool]): usize = match at_end(src, i) {
+fn class_items{Raise[syn.SynError]}(src: Source, open: usize, i: usize, mut marks: Vec[Bool], mut props: Vec[Re]): usize = match at_end(src, i) {
   Bool.true => fail(src, open, "unclosed `[`"),
   Bool.false => match is(src, i, 93) {
     Bool.true => i,
-    Bool.false => {
-      let (low, next) = class_byte(src, i);
-      match core.and(is(src, next, 45), core.and(core.not(at_end(src, next + 1)), core.not(is(src, next + 1, 93)))) {
-        Bool.true => {
-          let (high, after) = class_byte(src, next + 1);
-          match high < low {
-            Bool.true => fail(src, i, "a range must go from a lower byte to a higher one"),
-            Bool.false => { mark(mut marks, usize.from(low), usize.from(high)); class_items(src, open, after, mut marks) },
-          }
-        },
-        Bool.false => { mark(mut marks, usize.from(low), usize.from(low)); class_items(src, open, next, mut marks) },
-      }
+    Bool.false => match core.and(is(src, i, 92), is(src, i + 1, 112)) {
+      Bool.true => { let (re, next) = property(src, i); props.push(re); class_items(src, open, next, mut marks, mut props) },
+      Bool.false => {
+        let (low, next) = class_byte(src, i);
+        match core.and(is(src, next, 45), core.and(core.not(at_end(src, next + 1)), core.not(is(src, next + 1, 93)))) {
+          Bool.true => {
+            let (high, after) = class_byte(src, next + 1);
+            match high < low {
+              Bool.true => fail(src, i, "a range must go from a lower byte to a higher one"),
+              Bool.false => { mark(mut marks, usize.from(low), usize.from(high)); class_items(src, open, after, mut marks, mut props) },
+            }
+          },
+          Bool.false => { mark(mut marks, usize.from(low), usize.from(low)); class_items(src, open, next, mut marks, mut props) },
+        }
+      },
     },
   },
 }

@@ -1,0 +1,31 @@
+import std.test
+
+fn has(name: String, c: u32): Bool = match ranges(name) { Option.some(r) => contains(r, c), Option.none => Bool.false }
+
+#[test]
+fn xid_start_holds_latin_hangul_and_astral_letters_but_not_digits{test.Test}() = {
+  test.assert(has("XID_Start", 65), "has(\"XID_Start\", 65)");
+  test.assert(has("XID_Start", 44032), "has(\"XID_Start\", 44032)");   // U+AC00 가
+  test.assert(has("XID_Start", 131072), "has(\"XID_Start\", 131072)");  // U+20000 𠀀
+  test.assert(core.not(has("XID_Start", 48)), "core.not(has(\"XID_Start\", 48))");
+  test.assert(core.not(has("XID_Start", 95)), "core.not(has(\"XID_Start\", 95))")
+}
+
+#[test]
+fn xid_continue_adds_digits_and_underscore_but_not_symbols{test.Test}() = {
+  test.assert(has("XID_Continue", 48), "has(\"XID_Continue\", 48)");
+  test.assert(has("XID_Continue", 95), "has(\"XID_Continue\", 95)");
+  test.assert(has("XID_Continue", 917760), "has(\"XID_Continue\", 917760)");  // U+E0100, a variation selector
+  test.assert(core.not(has("XID_Continue", 8364)), "core.not(has(\"XID_Continue\", 8364))");  // U+20AC €
+  test.assert(core.not(has("XID_Continue", 1114111)), "core.not(has(\"XID_Continue\", 1114111))")
+}
+
+#[test]
+fn pattern_white_space_holds_the_line_separator_but_not_no_break_space{test.Test}() = {
+  test.assert(has("Pattern_White_Space", 8232), "has(\"Pattern_White_Space\", 8232)");  // U+2028
+  test.assert(has("Pattern_White_Space", 9), "has(\"Pattern_White_Space\", 9)");
+  test.assert(core.not(has("Pattern_White_Space", 160)), "core.not(has(\"Pattern_White_Space\", 160))")
+}
+
+#[test]
+fn an_unknown_property_has_no_ranges{test.Test}() = test.assert(match ranges("Alphabetic") { Option.some(_) => Bool.false, Option.none => Bool.true }, "Alphabetic is not offered")

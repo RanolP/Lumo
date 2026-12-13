@@ -27,7 +27,7 @@ fn build_mode{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], mode: String): Df
   let nfa = Vec.new();
   let start = state(mut nfa);
   add_patterns(tokens, ranked, 0, start, mut nfa);
-  subsets(nfa, ranked)
+  minimized(subsets(nfa, ranked))
 }
 
 // The declaration whose pattern token i matches: i itself, or for a bare name in a mode, the one that declares it.
@@ -296,6 +296,101 @@ fn best(nfa: Vec[NState], ranked: Vec[usize], set: Vec[usize], i: usize, found: 
     (Option.some(r), Option.none) => Option.some(r),
     (Option.none, _) => found,
   }),
+}
+
+// Minimization
+
+// The DFA with each class of equivalent states merged into one (Moore's algorithm). States start apart by the token they
+// Accept, so states that accept different tokens never merge, and split while two in a class move to different classes
+// On some byte. A class is numbered by its first state, so state 0 still starts.
+fn minimized(dfa: Dfa): Dfa = {
+  let index = collections.TreeMap.new();
+  let blocks = Vec.new();
+  let count = accept_blocks(dfa, 0, mut index, mut blocks, 0);
+  let stable = refined(dfa, blocks, count);
+  let firsts: Vec[usize] = Vec.repeat(dfa.states.len(), block_count(stable, 0, 0));
+  first_states(stable, 0, mut firsts);
+  let states = Vec.new();
+  merged_states(dfa, stable, firsts, 0, mut states);
+  Dfa { states: states }
+}
+
+// Numbers the states from s on by the token they accept, and gives the number of classes.
+fn accept_blocks(dfa: Dfa, s: usize, mut index: collections.TreeMap[Bytes, usize], mut blocks: Vec[usize], count: usize): usize = match s < dfa.states.len() {
+  Bool.false => count,
+  Bool.true => {
+    let key = Bytes.empty();
+    match dfa.states[s].accept { Option.some(t) => { key.push(1); three(mut key, t) }, Option.none => key.push(0) };
+    let count = numbered(mut index, mut blocks, key, count);
+    accept_blocks(dfa, s + 1, mut index, mut blocks, count)
+  },
+}
+
+// Pushes the class of key, a new one when key is new, and gives the number of classes.
+fn numbered(mut index: collections.TreeMap[Bytes, usize], mut blocks: Vec[usize], key: Bytes, count: usize): usize = match index.find(key) {
+  Option.some(b) => { blocks.push(b); count },
+  Option.none => { index.insert(key, count); blocks.push(count); count + 1 },
+}
+
+fn three(mut out: Bytes, n: usize) = { out.push(narrow(n / 65536)); out.push(narrow(n / 256 % 256)); out.push(narrow(n % 256)) }
+
+// Splits the classes until no class splits; each round keys a state by its class and its moves into classes.
+fn refined(dfa: Dfa, blocks: Vec[usize], count: usize): Vec[usize] = {
+  let index = collections.TreeMap.new();
+  let next = Vec.new();
+  let n = signature_blocks(dfa, blocks, 0, mut index, mut next, 0);
+  match n == count { Bool.true => blocks, Bool.false => refined(dfa, next, n) }
+}
+
+// The number of classes in blocks from i on, given the most seen before i.
+fn block_count(blocks: Vec[usize], i: usize, most: usize): usize = match i < blocks.len() {
+  Bool.false => most,
+  Bool.true => block_count(blocks, i + 1, match blocks[i] + 1 > most { Bool.true => blocks[i] + 1, Bool.false => most }),
+}
+
+fn signature_blocks(dfa: Dfa, blocks: Vec[usize], s: usize, mut index: collections.TreeMap[Bytes, usize], mut next: Vec[usize], count: usize): usize = match s < dfa.states.len() {
+  Bool.false => count,
+  Bool.true => {
+    let key = Bytes.empty();
+    three(mut key, blocks[s]);
+    let moves = Vec.new();
+    block_moves(dfa.states[s].moves, blocks, 0, mut moves);
+    move_key(moves, 0, mut key);
+    let count = numbered(mut index, mut next, key, count);
+    signature_blocks(dfa, blocks, s + 1, mut index, mut next, count)
+  },
+}
+
+// Moves from i on with each target replaced by its class, joined where they meet.
+fn block_moves(moves: Vec[(u8, u8, usize)], blocks: Vec[usize], i: usize, mut out: Vec[(u8, u8, usize)]) = match i < moves.len() {
+  Bool.false => (),
+  Bool.true => { let (low, high, to) = moves[i]; joined_move(mut out, low, high, blocks[to]); block_moves(moves, blocks, i + 1, mut out) },
+}
+
+fn move_key(moves: Vec[(u8, u8, usize)], i: usize, mut key: Bytes) = match i < moves.len() {
+  Bool.false => (),
+  Bool.true => { let (low, high, to) = moves[i]; key.push(low); key.push(high); three(mut key, to); move_key(moves, i + 1, mut key) },
+}
+
+// The first state of each class from state s on.
+fn first_states(blocks: Vec[usize], s: usize, mut firsts: Vec[usize]) = match s < blocks.len() {
+  Bool.false => (),
+  Bool.true => {
+    match firsts[blocks[s]] == blocks.len() { Bool.true => firsts.set(blocks[s], s), Bool.false => () };
+    first_states(blocks, s + 1, mut firsts)
+  },
+}
+
+// Class b and those after it as states, each from its first state's accept and moves.
+fn merged_states(dfa: Dfa, blocks: Vec[usize], firsts: Vec[usize], b: usize, mut states: Vec[DState]) = match b < firsts.len() {
+  Bool.false => (),
+  Bool.true => {
+    let first = dfa.states[firsts[b]];
+    let moves = Vec.new();
+    block_moves(first.moves, blocks, 0, mut moves);
+    states.push(DState { accept: first.accept, moves: moves });
+    merged_states(dfa, blocks, firsts, b + 1, mut states)
+  },
 }
 
 // Matching

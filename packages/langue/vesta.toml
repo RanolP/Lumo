@@ -1,3 +1,6 @@
 [package]
 name = "langue"
 targets = ["js", "c"]
+
+[dependencies]
+"x.unicode.properties" = { path = "../x/unicode/properties" }

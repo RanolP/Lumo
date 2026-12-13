@@ -6,3 +6,9 @@ version = "2"
 [[package]]
 name = "langue"
 resolution = "path:."
+dependencies = ["x.unicode.properties"]
+
+[[package]]
+name = "x.unicode.properties"
+resolution = "path:../x/unicode/properties"
+descriptors = ["path:../x/unicode/properties"]

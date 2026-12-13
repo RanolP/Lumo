@@ -92,3 +92,23 @@ fn modes_follow_a_stack_and_counted_patterns_match_the_count{test.Test}() = test
   ),
   "ident`a` dot`.` space` ` ident`b` dot`.` position`0` space` ` raw.open`##\"` raw.text`x` raw.quote`\"` raw.quote`#` raw.text`y` raw.interp`##\#(` ident`f` lp`(` ident`a` rp`)` rp`)` raw.close`\"##` rp`)` | depth 1",
 )
+
+// `\p{Name}` (langue.typ, 정규식) matches the UTF-8 bytes of the property's code points, so a Hangul syllable and an
+// Astral letter are one ident, and € ends one.
+#[test]
+fn a_property_matches_the_utf8_of_its_code_points{test.Test}() = test.assert_eq(
+  lexed("token ident = /[\\p{XID_Start}_$][\\p{XID_Continue}$]*/\ntrivia space = /\\p{Pattern_White_Space}+/\ntoken euro = '\u{20AC}'", "\u{AC00}\u{B098}1 \u{20000}_\u{2028}x\u{E0100}\u{20AC}"),
+  "ident`\u{AC00}\u{B098}1` space` ` ident`\u{20000}_` space`\u{2028}` ident`x\u{E0100}` euro`\u{20AC}`",
+)
+
+#[test]
+fn a_property_outside_a_class_and_a_digit_that_cannot_start{test.Test}() = test.assert_eq(
+  lexed("token ident = /\\p{XID_Start}\\p{XID_Continue}*/\ntoken digit = /[0-9]/", "9a9\u{FF10}"),
+  "digit`9` ident`a9\u{FF10}`",
+)
+
+#[test]
+fn an_unknown_property_and_a_negated_class_with_one_are_errors{test.Test}() = {
+  test.assert_eq(lexed("token a = /\\p{Alphabetic}/", "a"), "1:12: unknown property `Alphabetic`; Langue knows XID_Start, XID_Continue, Pattern_White_Space");
+  test.assert_eq(lexed("token a = /[^\\p{XID_Start}]/", "a"), "1:12: a negated class cannot hold `\\p{…}`")
+}
