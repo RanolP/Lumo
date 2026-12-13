@@ -10,6 +10,7 @@ import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } fro
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Store } from "#vesta/store.ts";
 import { homedir } from "node:os";
+import { underHeapCap } from "#vesta/heap.ts";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
 import { coreModules, libraryDirectory } from "../../bootstrap/src/core-files.ts";
 import { flushFiles, io } from "../../bootstrap/runtime/io.ts";
@@ -322,7 +323,7 @@ const main = async (): Promise<number> => {
 };
 
 try {
-  process.exitCode = await main();
+  process.exitCode = await (underHeapCap() ?? main());
 } catch (error) {
   process.stderr.write(`vesta: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
