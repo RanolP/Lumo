@@ -74,5 +74,36 @@ const instantiate = (type: Type, args: readonly Type[]): Type | undefined => {
   return type.parameters.length === args.length ? substitute(type.body, binding(type.parameters, args)) : undefined;
 };
 
-export { declared, expand, instantiate, operation, orderedKeyedEntries, substitute, unfold };
+// The caps evidence of this type names, or undefined for evidence of a type variable, which may name any cap.
+const evidenceCaps = (declarations: Readonly<Declared>, type: Type): readonly string[] | undefined => {
+  const expanded = expand(declarations, type);
+  if (expanded.kind === "keyed") {
+    const named = expanded.entries.map((entry) => evidenceCaps(declarations, entry.type));
+    return named.includes(undefined) ? undefined : named.flatMap((names) => names ?? []);
+  }
+  if (expanded.kind === "cap") {return [expanded.name];}
+  return expanded.kind === "var" ? undefined : [];
+};
+
+// Whether performing through a cap may abort (lipir.typ abort): one of its operations is fn!, or takes evidence of a cap
+// That may abort. A cap the program does not declare may, and so does evidence of a type variable.
+const capMayAbort = (declarations: Readonly<Declared>, name: string, seen: Readonly<ReadonlySet<string>> = new Set()): boolean => {
+  const declaration = declarations.caps.get(name);
+  if (declaration === undefined) {return true;}
+  if (seen.has(name)) {return false;}
+  const inner = new Set([...seen, name]);
+  return declaration.operations.some(({ type }) => {
+    const slot = type.kind === "forall" ? type.body : type;
+    const caps = slot.kind === "fn" ? evidenceCaps(declarations, slot.evidence) : [];
+    return slot.kind === "fn" && (slot.aborts || caps === undefined || caps.some((cap) => capMayAbort(declarations, cap, inner)));
+  });
+};
+
+const evidenceMayAbort = (declarations: Readonly<Declared>, type: Type): boolean => evidenceCaps(declarations, type)?.some((cap) => capMayAbort(declarations, cap)) ?? true;
+
+// Whether a function of this type may abort: it is fn!, its evidence or a cap parameter names a cap that may abort, or
+// It installs a handler, which takes its with's boundary.
+const fnMayAbort = (declarations: Readonly<Declared>, type: Of<"fn">): boolean => type.aborts || evidenceMayAbort(declarations, type.evidence) || type.parameters.some((parameter) => parameter.kind === "boundary" || parameter.kind === "cap" && capMayAbort(declarations, parameter.name));
+
+export { declared, expand, fnMayAbort, instantiate, operation, orderedKeyedEntries, substitute, unfold };
 export type { Declared, Of, Substitution };

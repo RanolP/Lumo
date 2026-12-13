@@ -17,8 +17,12 @@ const trapCapability = (program: Readonly<CProgram>): string | undefined => {
   define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { lumo_trap(); }`, `static struct lumo_cap_Trap ${cell} = {.env = {.header = {0}}, .${trap.slot} = ${staticClosure(program, code)}};`);
   return `&${cell}`;
 };
-// Trap.trap does not return: it either stops the program or aborts, and the operation returns that abort.
-const arithmeticTrap = (slot: OperationInfo, program: Readonly<CProgram>, reason: string): string => `lumo_trap_reason = "${reason}"; struct lumo_cap_Trap *trap = ${evidenceField(shapeOf(slot.type), "Trap")}; ${abortC(shapeOf(slot.type), cellCall(program, ["Trap", "trap"], { cell: "trap", args: "", read: "aborted" }).replace(", NULL, )", ", NULL)"))}`;
+// Trap.trap does not return: it stops the program, or aborts when Trap's operation may, and the operation returns that abort.
+const arithmeticTrap = (slot: OperationInfo, program: Readonly<CProgram>, reason: string): string => {
+  const head = `lumo_trap_reason = "${reason}"; struct lumo_cap_Trap *trap = ${evidenceField(shapeOf(slot.type), "Trap")};`;
+  if (!shapeOf(operation(program, "Trap", "trap").type).aborts) {return `${head} ${cellCall(program, ["Trap", "trap"], { cell: "trap", args: "", read: "value" })}; lumo_trap();`;}
+  return `${head} ${abortC(shapeOf(slot.type), cellCall(program, ["Trap", "trap"], { cell: "trap", args: "", read: "aborted" }))}`;
+};
 type Arithmetic = "IntAdd" | "IntSub" | "IntMul" | "IntDiv" | "IntRem";
 // IntAdd, IntSub and IntMul trap when the checked builtin reports overflow. IntDiv and IntRem round toward zero, as C does.
 // They trap first on a zero divisor and on a signed MIN / -1, whose quotient overflows; C leaves both undefined.

@@ -2,7 +2,7 @@ import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, ComputRule, Elaborated, ValueOf, ValueSite } from "#src/typing/elaboration.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
 import { abortsOf, capturesOf } from "#src/types/equivalence.ts";
-import { abortsOut, capabilityAborts, requireAbortPath } from "#src/typing/clause.ts";
+import { abortsOut, capabilityAborts, capabilityMayAbort, requireAbortPath } from "#src/typing/clause.ts";
 import type { Type } from "#src/syntax.ts";
 import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -62,6 +62,16 @@ const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: 
   return { term: allocator === undefined ? term : { ...term, allocator }, demand };
 };
 
+// A thunk body may abort through a clause it captured, or a capability variable whose cap may abort. The mark of a
+// Thunk whose body may abort sits on the function it yields (markedFunction), so forcing one whose function is fn! may abort too.
+const forcedBodyMayAbort = (type: Extract<Type, { readonly kind: "thunk" }>, context: CheckContext, environment: Environment): boolean => {
+  const capturedAborts = type.captures.some((capture) => {
+    const variable = context.capabilities.get(capture);
+    return context.clauses.includes(capture) || variable !== undefined && capabilityMayAbort(environment, variable.capability);
+  });
+  return capturedAborts || markedFunction(context.aliases, type.computation) !== undefined && abortsOf(context.aliases, type.computation);
+};
+
 const elaborateForce: ComputRule<"force"> = (expression) => ({ context }, checker) => {
   const value = checker.value(expression.value, { context, hint: undefined });
   const type = normalize(checker.environment.aliases, value.term.type);
@@ -69,8 +79,7 @@ const elaborateForce: ComputRule<"force"> = (expression) => ({ context }, checke
   const computation = normalize(context.aliases, type.computation);
   const derived = (computation.kind === "handler" || computation.kind === "bundle") && abortsOf(context.aliases, type, (capture) => context.clauses.includes(capture) || capabilityAborts(checker.environment, context.capabilities.get(capture)?.capability));
   if (type.aborts || derived) {requireAbortPath(context, type.captures, { loc: expression.loc, action: computation.kind === "return" ? "forces a thunk! that may abort" : "forces a thunk that may abort" });}
-  // A thunk body may abort through a capability it captured.
-  return { term: { ...expression, value: value.term, evidence: [], mayAbort: type.aborts || derived || type.captures.length > 0, type: type.computation }, demand: value.demand };
+  return { term: { ...expression, value: value.term, evidence: [], mayAbort: type.aborts || derived || forcedBodyMayAbort(type, context, checker.environment), type: type.computation }, demand: value.demand };
 };
 
 export { elaborateForce, elaborateThunk };

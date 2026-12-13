@@ -25,7 +25,8 @@ class TypeLowering {
     name: (type) => this.name(type),
     mu: (type) => ({ kind: "cell", name: type.name, body: this.lower(type.body) }),
     return: (type) => this.lower(type.value),
-    thunk: (type) => ({ kind: "fn", evidence: this.evidence(type.effects), parameters: [], result: this.lower(type.computation), aborts: type.aborts }),
+    // A thunk whose body may abort carries the mark on the fn! function it gives (typing/thunk.ts), so forcing one may abort.
+    thunk: (type) => ({ kind: "fn", evidence: this.evidence(type.effects), parameters: [], result: this.lower(type.computation), aborts: type.aborts || this.givesAborting(type.computation) }),
     function: (type) => ({ kind: "fn", evidence: this.evidence(type.effects), parameters: [...type.effects.flatMap((effect) => effect.name === undefined ? [] : [this.cap(effect)]), ...type.parameters.map((item) => this.parameter(item))], result: this.lower(type.result), aborts: type.aborts }),
     forall: (type) => {
       const parameters = written(type.parameters);
@@ -69,6 +70,12 @@ class TypeLowering {
     const normal = normalize(this.aliases, type);
     if (normal.kind !== "function") {throw new Error("internal error: an operation that is no function");}
     return { kind: "fn", evidence: this.evidence(normal.effects), parameters: normal.parameters.map((item) => this.parameter(item)), result: this.lower(normal.result), aborts: normal.aborts };
+  }
+
+  private givesAborting(computation: LtirType): boolean {
+    const normal = normalize(this.aliases, computation);
+    const body = normal.kind === "forall" ? normalize(this.aliases, normal.body) : normal;
+    return body.kind === "function" && body.aborts;
   }
 
   private list(types: readonly LtirType[]): readonly Type[] {

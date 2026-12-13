@@ -48,18 +48,13 @@ const $ltir_run = <Value,>(result: Value | $ltir_Bounce<Value>): Value => {
   return done.value;
 };
 
-const $ltir_abort = Symbol();
-type $ltir_Abort = readonly [typeof $ltir_abort, symbol, unknown];
-const $ltir_aborted = (result: unknown): result is $ltir_Abort => Array.isArray(result) && result[0] === $ltir_abort;
-const $ltir_escape = <Value,>(result: Value | $ltir_Abort): Value => { if ($ltir_aborted(result)) { throw { $ltir: result[1], value: result[2] }; } return result as Value; };
+const $ltir_function_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntRem<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number | $ltir_Bounce<number> => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3: $ltir_cap_IntRem<number, number, number> = ($ltir_evidence_0)[0]; let $ltir_evidence_4: $ltir_cap_Trap = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["trapping_rem"]), [() => ([$ltir_evidence_4]), $ltir_value_1, $ltir_value_2]); };
 
-const $ltir_function_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntRem<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number | $ltir_Bounce<number> => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3: $ltir_cap_IntRem<number, number, number> = ($ltir_evidence_0)[0]; let $ltir_evidence_4: $ltir_cap_Trap = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["trapping_rem"]), [() => ([$ltir_evidence_4]), $ltir_value_1, $ltir_value_2]) as never; };
+const $ltir_function_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntRem<number, number, number>, $ltir_cap_Trap]): number | $ltir_Bounce<number> => { const $ltir_evidence_5 = $ltir_evidence_5_thunk(); let $ltir_evidence_6: $ltir_cap_IntRem<number, number, number> = ($ltir_evidence_5)[0]; let $ltir_evidence_7: $ltir_cap_Trap = ($ltir_evidence_5)[1]; return $ltir_bounce((($ltir_evidence_6)["trapping_rem"]), [() => ([$ltir_evidence_7]), 1, 0]); };
 
-const $ltir_function_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntRem<number, number, number>, $ltir_cap_Trap]): number | $ltir_Bounce<number> => { const $ltir_evidence_5 = $ltir_evidence_5_thunk(); let $ltir_evidence_6: $ltir_cap_IntRem<number, number, number> = ($ltir_evidence_5)[0]; let $ltir_evidence_7: $ltir_cap_Trap = ($ltir_evidence_5)[1]; return $ltir_bounce((($ltir_evidence_6)["trapping_rem"]), [() => ([$ltir_evidence_7]), 1, 0]) as never; };
+const $ltir_export_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntRem<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
 
-const $ltir_export_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntRem<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number) => $ltir_escape($ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2)));
-
-const $ltir_export_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntRem<number, number, number>, $ltir_cap_Trap]) => $ltir_escape($ltir_run($ltir_function_1($ltir_evidence_5_thunk)));
+const $ltir_export_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntRem<number, number, number>, $ltir_cap_Trap]) => $ltir_run($ltir_function_1($ltir_evidence_5_thunk));
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = <Capability,>(value: unknown): Capability => value as Capability;

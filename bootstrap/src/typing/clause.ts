@@ -1,6 +1,6 @@
 import type { CapabilityArgument, Comput, EffectReference, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
-import { abortsOf, atLocality, capturesOf } from "#src/types/equivalence.ts";
+import { abortsOf, atLocality, capturesOf, normalize } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
@@ -43,6 +43,24 @@ const requireOutOfScope = (type: Type, scene: { readonly opened: CheckContext; r
 
 // Whether a cap has an operation whose clause may abort, read after aliases expand.
 const capabilityAborts = (environment: Environment, capability: string | undefined): boolean => capability !== undefined && environment.capabilities.get(capability)?.entries.some(({ type }) => abortsOf(environment.aliases, type)) === true;
+
+// Whether performing through a cap may abort: one of its operations is fn!, or requires a cap that may abort, as
+// Layout.region requires AllocError. A cap the program does not declare, such as a generic cap parameter, may.
+const capabilityMayAbort = (environment: Environment, capability: string, seen: Readonly<ReadonlySet<string>> = new Set()): boolean => {
+  const declared = environment.capabilities.get(capability);
+  if (declared === undefined) {return true;}
+  if (seen.has(capability)) {return false;}
+  const operationEffects = (type: Type): readonly EffectReference[] => {
+    const normal = normalize(environment.aliases, type);
+    if (normal.kind === "forall") {return operationEffects(normal.body);}
+    return normal.kind === "function" ? normal.effects : [];
+  };
+  return capabilityAborts(environment, capability) || declared.entries.some(({ type }) => operationEffects(type).some((effect) => capabilityMayAbort(environment, effect.capability, new Set([...seen, capability]))));
+};
+
+// Whether forcing a computation parameter of this thunk type may abort: only as its type says, since a caller's thunk
+// That may abort where the parameter's type does not is rejected.
+const forcedMayAbort = (aliases: CheckContext["aliases"], type: Type): boolean => abortsOf(aliases, type);
 
 const abortsIn = (type: Type, context: CheckContext, environment: Environment): boolean => abortsOf(environment.aliases, type, (capture) => context.clauses.includes(capture) || capabilityAborts(environment, context.capabilities.get(capture)?.capability));
 
@@ -102,7 +120,7 @@ const abortingReason = (types: readonly Type[], context: CheckContext, environme
 const resumedAt = (aliases: CheckContext["aliases"], result: Type, scene: { readonly held: readonly string[]; readonly arguments: readonly Type[] }): Type =>
   atLocality(aliases, result, [...new Set([...scene.held, ...scene.arguments.flatMap((type) => capturesOf(aliases, type))])]);
 
-export { abortSite, abortsOut, capabilityAborts, enterClause, handlerCaptures, handlerCell, handlerHeld, requireNonAborting, requireOutOfScope, resumedAt };
+export { abortSite, abortsOut, capabilityAborts, capabilityMayAbort, enterClause, forcedMayAbort, handlerCaptures, handlerCell, handlerHeld, requireNonAborting, requireOutOfScope, resumedAt };
 
 // Targets record how many boundaries surround their with; only later boundaries are crossed.
 export const requireAbortPath = (context: CheckContext, targets: readonly string[], scene: { readonly loc: Loc; readonly action: string }): void => {

@@ -14,9 +14,9 @@ const $ltir_length = <Length extends number>(value: { readonly length: number },
 
 const $ltir_function_0 = ($ltir_parameter_1: symbol, $ltir_evidence_4_thunk: () => [], $ltir_value_5: string): string => {  let $ltir_discard_6: [] = []; return [$ltir_abort, $ltir_parameter_1, ["none"]] as $ltir_Abort as never; };
 
-const $ltir_function_1 = ($ltir_clause_8: (($evidence: () => [], $operand0: string) => string), $ltir_evidence_9_thunk: () => [], $ltir_operand_10: string): string | $ltir_Abort => {  return ($ltir_clause_8)(() => ([]), $ltir_operand_10); };
+const $ltir_function_1 = ($ltir_clause_8: (($evidence: () => [], $operand0: string) => string | $ltir_Abort), $ltir_evidence_9_thunk: () => [], $ltir_operand_10: string): string | $ltir_Abort => {  return ($ltir_clause_8)(() => ([]), $ltir_operand_10); };
 
-const $ltir_function_2 = ($ltir_evidence_3_thunk: () => [], $ltir_parameter_1: symbol, $ltir_parameter_2: []): [$ltir_cap_Fail] => {  let $ltir_clause_8: (($evidence: () => [], $operand0: string) => string) = ($ltir_function_0).bind(undefined, $ltir_parameter_1); return [({["fail"]: ($ltir_function_1).bind(undefined, $ltir_clause_8)})]; };
+const $ltir_function_2 = ($ltir_evidence_3_thunk: () => [], $ltir_parameter_1: symbol, $ltir_parameter_2: []): [$ltir_cap_Fail] => {  let $ltir_clause_8: (($evidence: () => [], $operand0: string) => string | $ltir_Abort) = ($ltir_function_0).bind(undefined, $ltir_parameter_1); return [({["fail"]: ($ltir_function_1).bind(undefined, $ltir_clause_8)})]; };
 
 const $ltir_function_3 = ($ltir_evidence_0_thunk: () => []): (($evidence: () => [], $operand0: symbol, $operand1: []) => [$ltir_cap_Fail]) => {  return ($ltir_function_2); };
 

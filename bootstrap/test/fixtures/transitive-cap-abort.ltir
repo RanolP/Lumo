@@ -1,0 +1,8 @@
+cap Stop { `stop`: fn! () -> return String }
+cap Reg { `reg`: fn {Stop} () -> return String }
+fn! go {Reg, Stop} (): return String := let x = perform Reg`reg`() in let _ = drop x in return `notcaught`
+fn main {Alloc} (): return String := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in with { {g: Reg} = handler[String] { Reg { `reg`: fn {Stop} (): return String := perform Stop`stop`() } } } in go {Reg: g, Stop: s} () in return r
+cap Owner { `free`: fn (Block, usize) -> return () }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
+type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

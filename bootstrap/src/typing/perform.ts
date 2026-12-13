@@ -2,7 +2,7 @@ import type { CapabilityInstance, OperationEntry, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, FunctionType, Of } from "#src/typing/elaboration.ts";
 import { allocators, combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
-import { capabilityAborts, requireAbortPath, requireAbortingCall, requireNonAbortingArguments, resumedAt } from "#src/typing/clause.ts";
+import { capabilityAborts, capabilityMayAbort, requireAbortPath, requireAbortingCall, requireNonAbortingArguments, resumedAt } from "#src/typing/clause.ts";
 import { capabilityKey, instantiate, normalize, withoutCaptures } from "#src/types/normalize.ts";
 import { checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
 import { callCapabilities } from "#src/typing/call-capabilities.ts";
@@ -73,7 +73,7 @@ const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, ch
       arguments: typedArguments.term,
       operationEffects: operation.effects,
       operationEvidence: demandEvidence(capabilities.context, operationDemands(checker.environment.capabilities, { instance: performed.instance, tag: expression.tag })),
-      mayAbort: true,
+      mayAbort: operation.aborts || operation.effects.some((effect) => capabilityMayAbort(checker.environment, effect.capability)),
       type: resumedAt(checker.environment.aliases, operation.result, { held: [...performed.held, ...allocators(operation.effects)], arguments: typedArguments.term.map(({ type }) => type) }),
     },
     demand: combineDemands([used, typedArguments.demand, owed]),

@@ -208,8 +208,12 @@ class Conversion {
   // Original returns its boundary to the adapter's caller.
   private called({ from, to }: Readonly<Pick<AdapterShapes, "from" | "to">>, call: string, kept: string | undefined): readonly string[] {
     if (!from.aborts) {return [kept === undefined ? `${call};` : `${from.result.native} ${kept} = ${call};`];}
-    if (!to.aborts) {throw new Error("internal error: an adapter of a function that may abort to a form that cannot");}
     const returned = this.body.types.fresh("returned");
+    // A form that cannot abort has no way to return the boundary, as a function that is not fn! has none (lipir.typ abort).
+    if (!to.aborts) {
+      if (kept === undefined) {return [`if (${call} != NULL) { lumo_trap(); }`];}
+      return [`${resultC(from)} ${returned} = ${call};`, `if (${returned}.aborted != NULL) { lumo_trap(); }`, `${from.result.native} ${kept} = ${returned}.value;`];
+    }
     if (kept === undefined) {return [`const LumoBoundary *${returned} = ${call};`, `if (${returned} != NULL) { ${abortC(to, returned)} }`];}
     return [`${resultC(from)} ${returned} = ${call};`, `if (${returned}.aborted != NULL) { ${abortC(to, `${returned}.aborted`)} }`, `${from.result.native} ${kept} = ${returned}.value;`];
   }

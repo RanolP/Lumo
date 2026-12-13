@@ -36,3 +36,23 @@ await test("a function value of a top-level function reads its own evidence on b
   assert.equal(compiled.stdout, typescript.stdout);
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
+
+// Regression: a plain fn passed where a fn! value is expected is called in the aborting convention, and an abort after it,
+// From a handler clause written as a plain fn under a fn! operation, reaches the with's catch instead of trapping.
+await test("a plain function value converted to fn! keeps the abort path to its catch on both targets", { skip: unlessZig("C backend converted function value test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "plain-fn-value-converted-to-fn-bang.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "caught\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
+// Regression guard: may-abort is decided per cap, so a cap with no fn! operation still aborts when one of its
+// Operations requires a cap that does; were Reg judged non-aborting, the abort from Stop would be dropped.
+await test("an abort through a cap that requires an aborting cap reaches its catch on both targets", { skip: unlessZig("C backend transitive cap abort test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "transitive-cap-abort.ltir");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "stopped\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});

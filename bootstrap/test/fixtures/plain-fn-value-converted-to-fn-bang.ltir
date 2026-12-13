@@ -1,0 +1,4 @@
+cap A { `a`: fn! () -> return String }
+fn same (x: String): return String := return x
+fn! use (f: fn! (String) -> return String, g: thunk fn! (String) -> return String): return String := let y = f(`caught`) in let z = f(y) in {force g}(z)
+fn main (): return String := let r = with { {c: A} = handler[String] { A { `a`: fn(): return String := let g = return thunk fn! (n: String): return String := abort n in use(same, g) } } } in perform c`a`() in return r

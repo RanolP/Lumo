@@ -1,7 +1,7 @@
 import type { CapDeclaration, Type } from "#src/lipir/syntax.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
 import { cInteger, containerType } from "#src/target/c-width.ts";
-import { expand, orderedKeyedEntries, substitute } from "#src/lipir/types.ts";
+import { expand, fnMayAbort, orderedKeyedEntries, substitute } from "#src/lipir/types.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
@@ -268,9 +268,9 @@ class CTypes implements CTypeTable {
   }
 
   // Every function value is a LumoClosure; a call casts its code to the prototype the value's type gives. Its form may
-  // Abort whatever its type says: a function that is not `fn!` may still perform an operation whose clause aborts.
+  // Abort when its type may (fnMayAbort): a function that is not `fn!` may still perform an operation whose clause aborts.
   private closure(source: Type, type: Of<"fn">, types: readonly string[]): CType {
-    const signature = this.returning({ evidence: this.lower(type.evidence), types, parameters: type.parameters.map((item) => this.lower(item)), result: this.lower(type.result), aborts: true });
+    const signature = this.returning({ evidence: this.lower(type.evidence), types, parameters: type.parameters.map((item) => this.lower(item)), result: this.lower(type.result), aborts: fnMayAbort(this.declared, type) });
     return { key: "fn", source, kind: "closure", native: "LumoClosure *", witness: "&lumo_w_pointer", fields: [], signature };
   }
 }

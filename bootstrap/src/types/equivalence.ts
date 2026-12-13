@@ -153,5 +153,5 @@ const instanceFills = (aliases: Aliases, available: CapabilityInstance, required
   capabilityKey(aliases, available) === capabilityKey(aliases, required)
   && (available.args ?? []).every((argument, index) => capturesAssignable(capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index, required.loc))));
 
-export { atLocality, capabilityKey, effectKey, typeKey, withoutCaptures } from "#src/types/normalize.ts";
+export { atLocality, capabilityKey, effectKey, normalize, typeKey, withoutCaptures } from "#src/types/normalize.ts";
 export { abortsOf, assignable, capturesOf, instanceFills, operationAssignable, renameCaptures, requireAssignable };

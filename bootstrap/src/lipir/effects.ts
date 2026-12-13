@@ -2,7 +2,7 @@ import type { At, Of, Projection, Scope } from "#src/lipir/projection.ts";
 import type { Binder, Expr, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { TypedBundleEntry, TypedComput, TypedHandlerCapability, TypedWithHandler } from "#src/typing/typed.ts";
 import { empty, evidenceOf, finish, noEvidence, owedOf, strip, variable } from "#src/lipir/projection.ts";
-import { expand, operation } from "#src/lipir/types.ts";
+import { expand, fnMayAbort, operation } from "#src/lipir/types.ts";
 import { blockStmts } from "#src/lipir/control.ts";
 import { handlersOf } from "#src/with-entries.ts";
 import { typeText } from "#src/lipir/type-text.ts";
@@ -21,6 +21,22 @@ const functionType = (projection: Projection, type: Type): Extract<Type, { reado
   return expanded;
 };
 
+// A clause written as a plain fn may still abort to its with when its operation is fn! (typing/function.ts lets a clause
+// Abort), so in an aborting slot its value is bound with an aborting type, the C form its code has.
+const abortingType = (type: TypedComput["type"]): TypedComput["type"] => {
+  if (type.kind === "forall") {return { ...type, body: abortingType(type.body) };}
+  return type.kind === "function" ? { ...type, aborts: true } : type;
+};
+const clauseValue = (clause: TypedComput, slotAborts: boolean): TypedComput => slotAborts ? { ...clause, type: abortingType(clause.type) } : clause;
+
+// The slot an operation's clause fills.
+const slotOf = (entry: TypedBundleEntry, capability: TypedHandlerCapability, projection: Projection): Extract<Type, { readonly kind: "fn" }> => {
+  const cap = projection.lowering.cap(capability);
+  const found = cap.kind === "cap" ? operation(projection.declarations, cap, entry.tag) : undefined;
+  if (found === undefined) {throw new Error(`internal error: no operation ${capability.capability}.${entry.tag}`);}
+  return functionType(projection, found);
+};
+
 interface Clause { readonly capability: TypedHandlerCapability; readonly clause: Expr; readonly named: readonly string[]; readonly required: Expr; readonly typeParameters: readonly string[]; readonly alloc?: Expr }
 
 // Where a clause's evidence comes from: the performer's record, by the cap declaration's key, or the with's required
@@ -37,21 +53,22 @@ const passed = (sources: readonly { readonly key: string; readonly value: Expr }
   return source.value;
 };
 
-// A clause with effects may abort through them, as a call of a function with effects may (typing/apply.ts), so the call
-// Of a clause is checked; the slot keeps its declared type.
-const clauseAborts = (slot: Readonly<ReturnType<typeof functionType>>, named: readonly string[]): boolean => slot.aborts || named.length > 0 || (slot.evidence.kind === "keyed" && slot.evidence.entries.length > 0);
+// A clause may abort through an effect whose cap may abort, as a call of a function with effects may (typing/apply.ts), so
+// That call of a clause is checked; the slot keeps its declared type.
+const clauseAborts = (slot: Readonly<ReturnType<typeof functionType>>, clause: TypedComput, projection: Projection): boolean => {
+  const lowered = projection.lowering.lower(clause.type);
+  const type = lowered.kind === "forall" ? lowered.body : lowered;
+  return slot.aborts || type.kind !== "fn" || fnMayAbort(projection.declarations, type);
+};
 
 // An operation's slot takes the performer's evidence record and the operands; the clause runs on a record of its own
 // Effects, drawn from the performer's record by the cap declaration's key or from the with's required evidence.
 const adapter = (entry: TypedBundleEntry, { capability, clause, named, required, typeParameters, alloc }: Readonly<Clause>, projection: Projection): Expr => {
-  const cap = projection.lowering.cap(capability);
-  const found = cap.kind === "cap" ? operation(projection.declarations, cap, entry.tag) : undefined;
-  if (found === undefined) {throw new Error(`internal error: no operation ${capability.capability}.${entry.tag}`);}
-  const slot = functionType(projection, found);
+  const slot = slotOf(entry, capability, projection);
   const performer: Binder = { name: projection.local("evidence", slot.evidence), type: slot.evidence };
   const operands = slot.parameters.map((type): Binder => ({ name: projection.local("operand", type), type }));
   const sources = clauseSources(entry, { performer: variable(performer.name), required });
-  const call: Expr = { kind: "callRef", callee: clause, typeArguments: [], evidence: { kind: "keyed", entries: sources.filter(({ key }) => !named.includes(key)) }, arguments: [...named.map((key) => passed(sources, key)), ...operands.map(({ name }) => variable(name))], aborts: clauseAborts(slot, named) };
+  const call: Expr = { kind: "callRef", callee: clause, typeArguments: [], evidence: { kind: "keyed", entries: sources.filter(({ key }) => !named.includes(key)) }, arguments: [...named.map((key) => passed(sources, key)), ...operands.map(({ name }) => variable(name))], aborts: clauseAborts(slot, entry.value, projection) };
   return projection.lift("clause", { parameters: operands, evidence: performer, result: slot.result, aborts: slot.aborts, ...alloc && { alloc }, body: [{ kind: "return", value: call }] }, typeParameters);
 };
 
@@ -70,7 +87,7 @@ const handlerParts = (node: Of<"handler">, at: { readonly scope: Readonly<Scope>
   const bundles = node.capabilities.map((capability): Expr => framed({
     kind: "keyed",
     entries: capability.entries.map((entry) => {
-      const clause = projection.named(entry.value, inner, "clause");
+      const clause = projection.named(clauseValue(entry.value, slotOf(entry, capability, projection).aborts), inner, "clause");
       stmts.push(...clause.stmts);
       return { key: entry.tag, value: framed(adapter(entry, { capability, clause: clause.expr, named: namedEffects(entry.value), required: variable(at.required), typeParameters: scope.typeParameters, ...alloc && !at.local && { alloc } }, projection)) };
     }),

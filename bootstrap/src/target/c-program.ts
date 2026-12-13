@@ -54,7 +54,11 @@ const staticClosure = (program: Readonly<CProgram>, code: string): string => {
 const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args, read }: { readonly cell: string; readonly args: string; readonly read: "value" | "aborted" }): string => {
   const info = operation(program, capability, tag);
   const slot = `(${cell})->${info.slot}`;
-  return `((${prototypeOf(shapeOf(info.type))})${slot}->code)(${slot}, NULL, ${args}).${read}`;
+  const shape = shapeOf(info.type);
+  // A slot whose cap cannot abort returns its value alone.
+  if (!shape.aborts && read === "aborted") {throw new Error(`internal error: ${capability}.${tag} cannot abort`);}
+  const call = `((${prototypeOf(shape)})${slot}->code)(${[slot, "NULL", ...args === "" ? [] : [args]].join(", ")})`;
+  return shape.aborts ? `${call}.${read}` : call;
 };
 
 // The evidence record an operation is handed, read through a cap's slot in it.

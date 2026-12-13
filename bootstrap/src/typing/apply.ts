@@ -2,9 +2,9 @@ import type { Checker, ComputRule, Elaborated } from "#src/typing/elaboration.ts
 import type { Comput, EffectReference, Loc, NameValue, Type } from "#src/syntax.ts";
 import type { TypedComput, TypedNameValue } from "#src/typing/typed.ts";
 import { appliedArguments, calleeEvidence } from "#src/typing/call-types.ts";
+import { capabilityMayAbort, forcedMayAbort, requireAbortingCall, resumedAt } from "#src/typing/clause.ts";
 import { checkArguments, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, noDemand, requireEffects } from "#src/effects/demand.ts";
-import { requireAbortingCall, resumedAt } from "#src/typing/clause.ts";
 import { requireNoErased, validateValueType } from "#src/types/validate.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypeScope } from "#src/types/validate.ts";
@@ -24,8 +24,8 @@ const heldThunk = (callee: TypedNameValue | TypedComput): Type | undefined => {
   return undefined;
 };
 
-const calledParameter = (expression: NameValue, type: Extract<Type, { readonly kind: "thunk" }>): ElaboratedCallee => ({
-  term: { kind: "force", value: { ...expression, type }, evidence: [], mayAbort: true, type: type.computation, loc: expression.loc },
+const calledParameter = (expression: NameValue, type: Extract<Type, { readonly kind: "thunk" }>, aliases: CheckContext["aliases"]): ElaboratedCallee => ({
+  term: { kind: "force", value: { ...expression, type }, evidence: [], mayAbort: forcedMayAbort(aliases, type), type: type.computation, loc: expression.loc },
   type: type.computation,
   demand: noDemand,
 });
@@ -34,7 +34,7 @@ const elaborateNamedCallee = (expression: NameValue, context: CheckContext): Ela
   const type = context.values.get(expression.name);
   if (type === undefined) {fail(expression.loc, `unknown value '${expression.name}'`);}
   if (type.kind === "thunk" && type === context.globals.get(expression.name)) {return { term: { ...expression, type }, type: type.computation, demand: noDemand };}
-  if (type.kind === "thunk" && context.computations.has(expression.name)) {return calledParameter(expression, type);}
+  if (type.kind === "thunk" && context.computations.has(expression.name)) {return calledParameter(expression, type, context.aliases);}
   return fail(expression.loc, "only a global function name or a computation parameter is called directly; force a thunk with '{force f}(...)'");
 };
 
@@ -66,7 +66,7 @@ const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker)
   checkArguments(checker.environment, typedArguments.term, { parameters: declared.parameters, loc: expression.loc });
   requireAbortingCall(context, checker.environment, { aborts: declared.aborts, held: heldThunk(callee.term), arguments: typedArguments.term.map(({ type }) => type), effects: declared.effects, capabilityArguments: expression.capabilityArguments, loc: expression.loc });
   return {
-    term: { ...expression, callee: callee.term, capabilityArguments: capabilities.arguments, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context: capabilities.context, environment: checker.environment }), mayAbort: declared.aborts || declared.effects.length > 0, type: resumedAt(context.aliases, declared.result, { held: capabilities.held, arguments: [] }) },
+    term: { ...expression, callee: callee.term, capabilityArguments: capabilities.arguments, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context: capabilities.context, environment: checker.environment }), mayAbort: declared.aborts || declared.effects.some((effect) => capabilityMayAbort(checker.environment, effect.capability)), type: resumedAt(context.aliases, declared.result, { held: capabilities.held, arguments: [] }) },
     demand: combineDemands([callee.demand, typedArguments.demand, owed]),
   };
 };
