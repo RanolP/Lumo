@@ -26,6 +26,9 @@ class EGraph<Node> {
   protected readonly hashcons = new Map<string, ENode<Node>>();
   protected readonly pending = new Set<string>();
   readonly #language: Language<Node>;
+  // Counts the changes that can move a node between classes or rename a class's slots; add makes a new class and changes
+  // No other, so it leaves the count. Callers key what they read from a class on it.
+  #version = 0;
 
   public constructor(language: Language<Node>) {
     this.#language = language;
@@ -34,6 +37,8 @@ class EGraph<Node> {
   public get language(): Language<Node> { return this.#language; }
 
   public get nodeCount(): number { return this.hashcons.size; }
+
+  public get version(): number { return this.#version; }
 
   public *classApplications(): IterableIterator<AppliedId> {
     for (const { id, parent } of this.classes) {
@@ -189,6 +194,7 @@ class EGraph<Node> {
   // Assert an equality and queue affected parents for rebuild.
   // Permutations of the same slot set within one class leave the graph unchanged.
   public union(left: AppliedId, right: AppliedId): boolean {
+    this.#version += 1;
     let changed = false;
     for (;;) {
       const first = this.findApplied(left);
@@ -220,6 +226,7 @@ class EGraph<Node> {
   }
 
   public rebuild(): void {
+    if (this.pending.size > 0) { this.#version += 1; }
     for (const key of this.pending) {
       this.pending.delete(key);
       this.#repair(key);
