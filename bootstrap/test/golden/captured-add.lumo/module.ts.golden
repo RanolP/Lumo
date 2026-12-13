@@ -52,12 +52,17 @@ const $ltir_run = <Value,>(result: Value | $ltir_Bounce<Value>): Value => {
   return done.value;
 };
 
+const $ltir_abort = Symbol();
+type $ltir_Abort = readonly [typeof $ltir_abort, symbol, unknown];
+const $ltir_aborted = (result: unknown): result is $ltir_Abort => Array.isArray(result) && result[0] === $ltir_abort;
+const $ltir_escape = <Value,>(result: Value | $ltir_Abort): Value => { if ($ltir_aborted(result)) { throw { $ltir: result[1], value: result[2] }; } return result as Value; };
+
 const $ltir_tag = <Tag extends string>(value: unknown, tag: Tag): value is Tag => value === tag;
 const $ltir_length = <Length extends number>(value: { readonly length: number }, length: Length): value is { readonly length: Length } => value.length === length;
 
-const $ltir_function_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number | $ltir_Bounce<number> => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_0)[0]; let $ltir_evidence_4: $ltir_cap_Trap = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["trapping_add"]), [() => ([$ltir_evidence_4]), $ltir_value_1, $ltir_value_2]); };
+const $ltir_function_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number | $ltir_Bounce<number> => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_0)[0]; let $ltir_evidence_4: $ltir_cap_Trap = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["trapping_add"]), [() => ([$ltir_evidence_4]), $ltir_value_1, $ltir_value_2]) as never; };
 
-const $ltir_function_1 = ($ltir_capability_6: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_7: $ltir_cap_Trap, $ltir_evidence_10_thunk: () => [], $ltir_value_11: number): number | $ltir_Bounce<number> => {  return $ltir_function_0(() => ([$ltir_capability_6, $ltir_capability_7]), $ltir_value_11, 1); };
+const $ltir_function_1 = ($ltir_capability_6: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_7: $ltir_cap_Trap, $ltir_evidence_10_thunk: () => [], $ltir_value_11: number): number | $ltir_Bounce<number> => {  return $ltir_function_0(() => ([$ltir_capability_6, $ltir_capability_7]), $ltir_value_11, 1) as never; };
 
 const $ltir_function_2 = ($ltir_capability_6: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_7: $ltir_cap_Trap, $ltir_evidence_9_thunk: () => []): (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>) => {  return ($ltir_function_1).bind(undefined, $ltir_capability_6, $ltir_capability_7); };
 
@@ -69,17 +74,17 @@ const $ltir_function_5 = ($ltir_evidence_15_thunk: () => []): (($evidence: () =>
 
 const $ltir_function_6 = ($ltir_evidence_14_thunk: () => []): $ltir_named__L12captured_2d_add2Cb => {  return ["captured-add#Cb.mk", ($ltir_function_5)]; };
 
-const $ltir_function_7 = ($ltir_evidence_20_thunk: () => [], $ltir_value_21: $ltir_named__L12captured_2d_add2Cb, $ltir_value_22: number): number | $ltir_Bounce<number> => {  { switch ($ltir_value_21[0] as $ltir_named__L12captured_2d_add2Cb[0]) { case "captured-add#Cb.mk": { const $ltir_value_23 = $ltir_value_21[1 as number] as (typeof $ltir_value_21)[number] | (Extract<$ltir_named__L12captured_2d_add2Cb, { 0: "captured-add#Cb.mk" }>[1]) as Extract<$ltir_named__L12captured_2d_add2Cb, { 0: "captured-add#Cb.mk" }>[1]; return $ltir_bounce(($ltir_run(($ltir_value_23)(() => ([])))), [() => ([]), $ltir_value_22]); } default: { throw new Error("non-exhaustive LTIR match"); } } } };
+const $ltir_function_7 = ($ltir_evidence_20_thunk: () => [], $ltir_value_21: $ltir_named__L12captured_2d_add2Cb, $ltir_value_22: number): number | $ltir_Bounce<number> => {  { switch ($ltir_value_21[0] as $ltir_named__L12captured_2d_add2Cb[0]) { case "captured-add#Cb.mk": { const $ltir_value_23 = $ltir_value_21[1 as number] as (typeof $ltir_value_21)[number] | (Extract<$ltir_named__L12captured_2d_add2Cb, { 0: "captured-add#Cb.mk" }>[1]) as Extract<$ltir_named__L12captured_2d_add2Cb, { 0: "captured-add#Cb.mk" }>[1]; const $ltir_hoist_0 = $ltir_run(($ltir_value_23)(() => ([]))); if ($ltir_aborted($ltir_hoist_0)) { return $ltir_hoist_0 as never; } return $ltir_bounce(($ltir_hoist_0), [() => ([]), $ltir_value_22]); } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
-const $ltir_function_8 = ($ltir_evidence_24_thunk: () => [$ltir_cap_Alloc, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap]): number | $ltir_Bounce<number> => { const $ltir_evidence_24 = $ltir_evidence_24_thunk(); let $ltir_evidence_25: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_24)[1]; let $ltir_evidence_26: $ltir_cap_Trap = ($ltir_evidence_24)[2]; let $ltir_evidence_27: $ltir_cap_Alloc = ($ltir_evidence_24)[0]; let $ltir_value_28: $ltir_named__L12captured_2d_add2Cb = $ltir_function_3(() => ([$ltir_evidence_27]), $ltir_evidence_25, $ltir_evidence_26); return $ltir_function_7(() => ([]), $ltir_value_28, 41); };
+const $ltir_function_8 = ($ltir_evidence_24_thunk: () => [$ltir_cap_Alloc, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap]): number | $ltir_Bounce<number> => { const $ltir_evidence_24 = $ltir_evidence_24_thunk(); let $ltir_evidence_25: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_24)[1]; let $ltir_evidence_26: $ltir_cap_Trap = ($ltir_evidence_24)[2]; let $ltir_evidence_27: $ltir_cap_Alloc = ($ltir_evidence_24)[0]; const $ltir_hoist_1 = $ltir_function_3(() => ([$ltir_evidence_27]), $ltir_evidence_25, $ltir_evidence_26); if ($ltir_aborted($ltir_hoist_1)) { return $ltir_hoist_1 as never; } let $ltir_value_28: $ltir_named__L12captured_2d_add2Cb = $ltir_hoist_1; return $ltir_function_7(() => ([]), $ltir_value_28, 41); };
 
-const $ltir_export_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
+const $ltir_export_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number) => $ltir_escape($ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2)));
 
 
 
-const $ltir_export_3 = ($ltir_evidence_20_thunk: () => [], $ltir_value_21: $ltir_named__L12captured_2d_add2Cb, $ltir_value_22: number) => $ltir_run($ltir_function_7($ltir_evidence_20_thunk, $ltir_value_21, $ltir_value_22));
+const $ltir_export_3 = ($ltir_evidence_20_thunk: () => [], $ltir_value_21: $ltir_named__L12captured_2d_add2Cb, $ltir_value_22: number) => $ltir_escape($ltir_run($ltir_function_7($ltir_evidence_20_thunk, $ltir_value_21, $ltir_value_22)));
 
-const $ltir_export_4 = ($ltir_evidence_24_thunk: () => [$ltir_cap_Alloc, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap]) => $ltir_run($ltir_function_8($ltir_evidence_24_thunk));
+const $ltir_export_4 = ($ltir_evidence_24_thunk: () => [$ltir_cap_Alloc, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap]) => $ltir_escape($ltir_run($ltir_function_8($ltir_evidence_24_thunk)));
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = <Capability,>(value: unknown): Capability => value as Capability;

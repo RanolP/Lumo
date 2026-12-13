@@ -219,3 +219,8 @@ await Promise.all([["plain-fn-installs-handler-thunk-holding-plain-thunk-param",
     assert.deepEqual(await ran(await load(name)), [output]);
   });
 }));
+
+// Regression: converting a fn! value ran the converter on the abort tuple instead of passing it through.
+await test("an abort from a converted fn! value reaches its catch", async () => {
+  assert.deepEqual(await ran(await load("converted-fn-bang-value-aborts")), ["9"]);
+});

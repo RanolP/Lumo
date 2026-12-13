@@ -70,7 +70,7 @@ const elaborateForce: ComputRule<"force"> = (expression) => ({ context }, checke
   const derived = (computation.kind === "handler" || computation.kind === "bundle") && abortsOf(context.aliases, type, (capture) => context.clauses.includes(capture) || capabilityAborts(checker.environment, context.capabilities.get(capture)?.capability));
   if (type.aborts || derived) {requireAbortPath(context, type.captures, { loc: expression.loc, action: computation.kind === "return" ? "forces a thunk! that may abort" : "forces a thunk that may abort" });}
   // A thunk body may abort through a capability it captured.
-  return { term: { ...expression, value: value.term, evidence: [], mayAbort: type.captures.length > 0, type: type.computation }, demand: value.demand };
+  return { term: { ...expression, value: value.term, evidence: [], mayAbort: type.aborts || derived || type.captures.length > 0, type: type.computation }, demand: value.demand };
 };
 
 export { elaborateForce, elaborateThunk };

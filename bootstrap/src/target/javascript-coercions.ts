@@ -41,6 +41,7 @@ class JavaScriptCoercions {
   private readonly tailEncoding: JavaScriptTailEncoding;
   private readonly converters = new Map<string, { readonly name: string; readonly text: string }>();
   private readonly tests = new Map<string, { readonly name: string; readonly text: string }>();
+  public adaptsAbort = false;
 
   public constructor(declarations: Readonly<Declared>, rendering: Readonly<Rendering>) {
     this.declarations = declarations;
@@ -166,8 +167,16 @@ class JavaScriptCoercions {
     const parameters = [`$evidence${annotate(() => `: () => ${types.type(to.evidence)}`)}`, ...to.parameters.map((type, index) => `$operand${index}${annotate(() => `: ${types.type(type)}`)}`)];
     const operands = [evidence === undefined ? "$evidence" : `() => ${evidence}($evidence())`, ...to.parameters.map((type, index) => this.apply({ from: type, to: from.parameters[index] }, `$operand${index}`))].join(", ");
     const convert = this.converter(from.result, to.result);
+    if (convert !== undefined && from.aborts) { return `return (${parameters.join(", ")}) => ${this.abortingResult(operands, convert)};`; }
     const result = convert === undefined ? `${value}(${operands})` : this.adaptResult({ from: from.result, to: to.result }, operands, convert);
     return `return (${parameters.join(", ")}) => ${result};`;
+  }
+
+  // An abort result is a tuple the converter must not see; it passes through unchanged.
+  private abortingResult(operands: string, convert: string): string {
+    this.adaptsAbort = true;
+    const called = this.rendering.types.bouncing ? `$ltir_run(${value}(${operands}))` : `${value}(${operands})`;
+    return `{ const $ltir_result = ${called}; return $ltir_aborted($ltir_result) ? $ltir_result : ${convert}($ltir_result); }`;
   }
 
   private adaptResult({ from, to }: Pair, operands: string, convert: string): string {

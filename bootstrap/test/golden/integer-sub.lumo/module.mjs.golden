@@ -36,21 +36,25 @@ const $ltir_run = (result) => {
   return done.value;
 };
 
+const $ltir_abort = Symbol();
+const $ltir_aborted = (result) => Array.isArray(result) && result[0] === $ltir_abort;
+const $ltir_escape = (result) => { if ($ltir_aborted(result)) { throw { $ltir: result[1], value: result[2] }; } return result; };
+
 const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3 = ($ltir_evidence_0)[0]; let $ltir_evidence_4 = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["trapping_add"]), [() => ([$ltir_evidence_4]), $ltir_value_1, $ltir_value_2]); };
 
 const $ltir_function_1 = ($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7) => { const $ltir_evidence_5 = $ltir_evidence_5_thunk(); let $ltir_evidence_8 = ($ltir_evidence_5)[0]; let $ltir_evidence_9 = ($ltir_evidence_5)[1]; return $ltir_bounce((($ltir_evidence_8)["trapping_sub"]), [() => ([$ltir_evidence_9]), $ltir_value_6, $ltir_value_7]); };
 
 const $ltir_function_2 = ($ltir_evidence_10_thunk, $ltir_value_11) => { const $ltir_evidence_10 = $ltir_evidence_10_thunk(); let $ltir_evidence_12 = ($ltir_evidence_10)[0]; let $ltir_evidence_13 = ($ltir_evidence_10)[1]; return $ltir_bounce((($ltir_evidence_12)["trapping_sub"]), [() => ([$ltir_evidence_13]), $ltir_value_11, 10]); };
 
-const $ltir_function_3 = ($ltir_evidence_14_thunk) => { const $ltir_evidence_14 = $ltir_evidence_14_thunk(); let $ltir_evidence_15 = ($ltir_evidence_14)[0]; let $ltir_evidence_16 = ($ltir_evidence_14)[2]; let $ltir_evidence_17 = ($ltir_evidence_14)[1]; let $ltir_value_18 = $ltir_run((($ltir_evidence_17)["trapping_sub"])(() => ([$ltir_evidence_16]), 50, 10)); return $ltir_bounce((($ltir_evidence_15)["trapping_add"]), [() => ([$ltir_evidence_16]), $ltir_value_18, 2]); };
+const $ltir_function_3 = ($ltir_evidence_14_thunk) => { const $ltir_evidence_14 = $ltir_evidence_14_thunk(); let $ltir_evidence_15 = ($ltir_evidence_14)[0]; let $ltir_evidence_16 = ($ltir_evidence_14)[2]; let $ltir_evidence_17 = ($ltir_evidence_14)[1]; const $ltir_hoist_0 = $ltir_run((($ltir_evidence_17)["trapping_sub"])(() => ([$ltir_evidence_16]), 50, 10)); if ($ltir_aborted($ltir_hoist_0)) { return $ltir_hoist_0; } let $ltir_value_18 = $ltir_hoist_0; return $ltir_bounce((($ltir_evidence_15)["trapping_add"]), [() => ([$ltir_evidence_16]), $ltir_value_18, 2]); };
 
-const $ltir_export_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
+const $ltir_export_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => $ltir_escape($ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2)));
 
-const $ltir_export_1 = ($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7) => $ltir_run($ltir_function_1($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7));
+const $ltir_export_1 = ($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7) => $ltir_escape($ltir_run($ltir_function_1($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7)));
 
-const $ltir_export_2 = ($ltir_evidence_10_thunk, $ltir_value_11) => $ltir_run($ltir_function_2($ltir_evidence_10_thunk, $ltir_value_11));
+const $ltir_export_2 = ($ltir_evidence_10_thunk, $ltir_value_11) => $ltir_escape($ltir_run($ltir_function_2($ltir_evidence_10_thunk, $ltir_value_11)));
 
-const $ltir_export_3 = ($ltir_evidence_14_thunk) => $ltir_run($ltir_function_3($ltir_evidence_14_thunk));
+const $ltir_export_3 = ($ltir_evidence_14_thunk) => $ltir_escape($ltir_run($ltir_function_3($ltir_evidence_14_thunk)));
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;

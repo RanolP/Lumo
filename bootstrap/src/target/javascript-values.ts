@@ -138,6 +138,8 @@ class JavaScriptValues {
   public converters(): readonly string[] {
     return this.coercions.definitions();
   }
+
+  public get adaptsAbort(): boolean { return this.coercions.adaptsAbort; }
 }
 
 export { JavaScriptValues };

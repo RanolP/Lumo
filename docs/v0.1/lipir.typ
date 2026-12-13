@@ -65,7 +65,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
   - `block L { … }`, `loop L { … }`, `break L`, `continue L`: 라벨 있는 블록과 루프. LTIR의 join point는 매개변수를 대입한 뒤 `break`하는 블록이 된다.
   - `return v`, `tailcall f(…)`(WebAssembly의 `return_call`).
 
-/ abort: LTIR의 `with` 경계는 `catch L { … } on v => …` 블록이 된다. abort할 수 있는 호출은 `call!`로 적고, `abort L v`는 경계 `L`로 값 `v`를 들고 나간다. 나가는 길에 있는 프레임의 소비 의무는 LTIR `:20`대로 drop한다. 의무는 LIPIR에 적는다: `call! f(…) owing x, y`는 abort가 가장 안쪽 `catch`나 함수 밖으로 나갈 때 `x`, `y`를 drop하고, `catch L owing z { … }`는 다른 경계로 가는 abort가 지나갈 때 본문 밖의 `z`를 drop한다. reuse token은 나가는 길에 타겟이 놓는다. 백엔드가 구현을 정한다: JS는 `throw`와 `catch`, C는 지금처럼 스레드 로컬 플래그와 `call!` 뒤의 확인. C와 JS가 공통으로 가진 예외가 없으므로 abort만은 추상 연산으로 둔다.
+/ abort: LTIR의 `with` 경계는 `catch L { … } on v => …` 블록이 된다. abort할 수 있는 호출은 `call!`로 적고, `abort L v`는 경계 `L`로 값 `v`를 들고 나간다. 나가는 길에 있는 프레임의 소비 의무는 LTIR `:20`대로 drop한다. 의무는 LIPIR에 적는다: `call! f(…) owing x, y`는 abort가 가장 안쪽 `catch`나 함수 밖으로 나갈 때 `x`, `y`를 drop하고, `catch L owing z { … }`는 다른 경계로 가는 abort가 지나갈 때 본문 밖의 `z`를 drop한다. reuse token은 나가는 길에 타겟이 놓는다. 백엔드가 구현을 정한다: JS는 abort를 반환값으로 나르고 `call!` 뒤에서 확인하며, C는 지금처럼 스레드 로컬 플래그와 `call!` 뒤의 확인. C와 JS가 공통으로 가진 예외가 없으므로 abort만은 추상 연산으로 둔다.
 
 / 꼬리 호출: 모든 꼬리 호출은 스택을 쌓지 않는다. `tailcall`은 C에서 `musttail`이다(C 백엔드 항목의 조건과 미정). JS에는 일반 꼬리 호출이 없으므로 JS 백엔드가 이렇게 바꾼다:
 
@@ -115,15 +115,15 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
   - 함수 타입 매개변수는 빌린다(`Binder.borrowed`). 함수는 나가는 길마다 그것을 drop한다.
   - `tailcall`은 callee의 C 원형이 자기 원형과 같고, 바이트로 받는 인자가 없고, 넘기는 것이 이 프레임에 살지 않고, `owing`이 없을 때 `musttail`이다. 아니면 일반 호출 뒤 반환한다. 미정: 원형이 다른 함수끼리, 특히 함수 값끼리 서로 꼬리 호출할 때 스택을 쌓지 않는 방법. 지금은 JS 백엔드만 그 경우를 보장한다.
 
-/ JS: 레코드는 배열, variant는 tag를 앞에 둔 배열, 루프는 라벨 루프, abort는 `throw`다. `dup`, `drop`, 재사용 token은 버린다.
+/ JS: 레코드는 배열, variant는 tag를 앞에 둔 배열, 루프는 라벨 루프, abort는 반환값이다. `[$ltir_abort, 경계, 값]` 배열을 돌려주고, `call!` 뒤에서 이 배열인지 확인해 가장 안쪽 `catch`의 라벨로 가거나 그대로 돌려준다. `catch`는 `try` 없는 라벨 블록이다. 내보낸 함수와 `main`은 abort를 호스트에 던진다. `dup`, `drop`, 재사용 token은 버린다.
 
 / JS 출력: JS 백엔드는 세 가지를 낸다. 대상 `ts`는 타입을 단 TypeScript다. `js`는 같은 코드에서 타입만 뺀 JavaScript다. `js:dts`는 그 JavaScript와, 내보낸 함수의 선언을 담은 `.d.mts`다. 세 출력은 한 emitter에서 나온다: 타입 주석을 쓸지만 다르고, 코드는 바이트 하나 다르지 않다. TypeScript 출력은 타입만 지우면 실행되는 문법만 쓴다(`enum`, `namespace`, 매개변수 속성 없음). 그래서 Node는 `ts` 출력을 그대로 실행한다. `.d.mts`는 `tsc` 없이 같은 타입 번역으로 만든다. 내보낸 함수마다 `export declare function`과, 그 시그니처가 닿는 타입 별칭을 적는다.
 
-  LIPIR 타입은 이렇게 옮긴다. 범위가 ±(2#super[53] − 1) 안인 정수 타입은 `number`, 그 밖의 정수 타입은 `bigint`다. tag는 문자열 리터럴 타입, 레코드는 튜플, union은 `|`다. 셀은 담은 값의 타입이고, 자기 이름을 묶는 셀은 재귀 `type` 별칭이 된다. operation bundle과 cap은 키를 속성으로 가진 객체 타입이다. evidence 레코드는 요구를 키 이름 순으로 담은 튜플이다. 함수 타입은 환경, evidence thunk, 매개변수를 차례로 받는 함수 타입이다. `forall`은 제네릭, never는 `never`, 경계는 `symbol`이다. 구멍은 그 셀과 번호의 튜플이다. trampoline 값을 돌려줄 수 있는 함수의 결과는 그 값과의 union이다. `Region`, `Block` 같은 built-in은 JS 런타임이 정한 타입이다. 정수 타입은 수 tag의 합이므로(LTIR 문서), 수 tag와 같은 수의 정수는 같은 값이다. JS 백엔드는 C 백엔드와 같은 합 타입만 받는다: 대안이 모두 tag이거나, 대안마다 tag 판별값이 서로 다른 합이다. 정수 타입이나 타입 변수를 대안으로 가진 합(`i32 | i64`, `i32 | A`)은 런타임에 대안을 가를 수 없으므로 표현을 정하지 않은 오류다. 그래서 받는 타입 안에서 값마다 JS 표현은 하나다: 정수 타입 자리의 수 tag는 그 정수 타입의 값이고, 그 밖의 tag는 수 tag라도 문자열이다. 타입 사이의 변환은 값을 타입 없이 읽고(문자열 수 tag, `number`, `bigint`는 모두 그 수다) 대상 타입의 표현으로 다시 쓰는 것이다. 따라서 대상 타입에 타입 변수가 없는 변환은 그 앞에 적용된 변환을 모두 덮는다. 꼬리 호출은 이렇게 변환한다. 서로 부르는 함수 묶음 안에서는 결과 타입이 서로의 subtype이므로 변환이 필요 없다. 묶음의 진입점에서 한 번만 변환한다. trampoline은 아직 적용하지 않은 변환을 바깥 것부터 쌓고, 타입 변수 없는 변환을 쌓은 뒤로는 더 깊은 변환을 버린다. 그리고 사슬이 끝날 때 안쪽 것부터 적용한다. 루프와 trampoline은 변환 때문에 끊기지 않는다.
+  LIPIR 타입은 이렇게 옮긴다. 범위가 ±(2#super[53] − 1) 안인 정수 타입은 `number`, 그 밖의 정수 타입은 `bigint`다. tag는 문자열 리터럴 타입, 레코드는 튜플, union은 `|`다. 셀은 담은 값의 타입이고, 자기 이름을 묶는 셀은 재귀 `type` 별칭이 된다. operation bundle과 cap은 키를 속성으로 가진 객체 타입이다. evidence 레코드는 요구를 키 이름 순으로 담은 튜플이다. 함수 타입은 환경, evidence thunk, 매개변수를 차례로 받는 함수 타입이다. `forall`은 제네릭, never는 `never`, 경계는 `symbol`이다. 구멍은 그 셀과 번호의 튜플이다. trampoline 값을 돌려줄 수 있는 함수의 결과는 그 값과의 union이다. abort할 수 있는 함수의 결과는 abort 튜플(`readonly [typeof $ltir_abort, symbol, unknown]`)과의 union이다. `Region`, `Block` 같은 built-in은 JS 런타임이 정한 타입이다. 정수 타입은 수 tag의 합이므로(LTIR 문서), 수 tag와 같은 수의 정수는 같은 값이다. JS 백엔드는 C 백엔드와 같은 합 타입만 받는다: 대안이 모두 tag이거나, 대안마다 tag 판별값이 서로 다른 합이다. 정수 타입이나 타입 변수를 대안으로 가진 합(`i32 | i64`, `i32 | A`)은 런타임에 대안을 가를 수 없으므로 표현을 정하지 않은 오류다. 그래서 받는 타입 안에서 값마다 JS 표현은 하나다: 정수 타입 자리의 수 tag는 그 정수 타입의 값이고, 그 밖의 tag는 수 tag라도 문자열이다. 타입 사이의 변환은 값을 타입 없이 읽고(문자열 수 tag, `number`, `bigint`는 모두 그 수다) 대상 타입의 표현으로 다시 쓰는 것이다. 따라서 대상 타입에 타입 변수가 없는 변환은 그 앞에 적용된 변환을 모두 덮는다. 꼬리 호출은 이렇게 변환한다. 서로 부르는 함수 묶음 안에서는 결과 타입이 서로의 subtype이므로 변환이 필요 없다. 묶음의 진입점에서 한 번만 변환한다. trampoline은 아직 적용하지 않은 변환을 바깥 것부터 쌓고, 타입 변수 없는 변환을 쌓은 뒤로는 더 깊은 변환을 버린다. 그리고 사슬이 끝날 때 안쪽 것부터 적용한다. 루프와 trampoline은 변환 때문에 끊기지 않는다.
 
   evidence 레코드의 키(`Compare[usize]`, `Layout[...]` 같은 요구 이름)는 컴파일할 때만 쓰고 출력에 남기지 않는다. 기대보다 키가 많은 evidence 레코드를 넘기면 C 백엔드처럼 기대하는 튜플을 슬롯마다 다시 채운다. 이름은 host가 cap을 이름으로 넣는 진입점과 내보내는 `main`의 선언에만 남는다.
 
-  타입 검사를 건너뛰는 자리는 셋뿐이고, 각각 불변식이 받친다. 구멍이 있는 셀의 빈 칸(`$ltir_empty`): 채우기 전에는 읽지 않는다. 호스트가 준 cap(`$ltir_host`): 호스트 모듈이 cap의 시그니처를 따른다. catch가 받은 값(`$ltir_caught`): catch마다 새 경계를 만들므로 그 경계로 던진 값은 catch의 타입이다.
+  타입 검사를 건너뛰는 자리는 넷뿐이고, 각각 불변식이 받친다. 구멍이 있는 셀의 빈 칸(`$ltir_empty`): 채우기 전에는 읽지 않는다. 호스트가 준 cap(`$ltir_host`): 호스트 모듈이 cap의 시그니처를 따른다. catch가 받은 값(`$ltir_caught`): catch마다 새 경계를 만들므로 그 경계로 abort한 값은 catch의 타입이다. 호출자에게 넘기는 abort(`as never`): `$ltir_aborted`로 확인한 튜플이거나 `fn!` 호출의 결과이므로 함수의 결과 타입 `R | $ltir_Abort`에 든다.
 
 / WebAssembly: 기준으로 삼은 표현력 안에 있으므로, 타겟을 더할 때 LIPIR을 거의 그대로 WasmGC로 옮긴다.
 

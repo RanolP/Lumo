@@ -2,6 +2,7 @@ import type { Binder, LipirFunction, Program, Type } from "#src/lipir/syntax.ts"
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { dispatch } from "#src/syntax.ts";
+import { freeVariables } from "#src/lipir/names.ts";
 import { orderedKeyedEntries } from "#src/lipir/types.ts";
 import { representsAsNumber } from "#src/types/integers.ts";
 
@@ -94,8 +95,9 @@ class JavaScriptTypes {
     return [...(item.environment ?? []).map((part) => binder(part)), evidence, ...item.parameters.map((part) => binder(part))];
   }
 
-  public result(type: Type, bouncing: boolean): string {
-    const result = this.type(type);
+  // An abort is a result too: a function that may abort returns it in place of its value.
+  public result(type: Type, bouncing: boolean, aborts = false): string {
+    const result = aborts ? `${this.type(type)} | $ltir_Abort` : this.type(type);
     return bouncing ? `${result} | $ltir_Bounce<${result}>` : result;
   }
 
@@ -112,7 +114,7 @@ class JavaScriptTypes {
   private functionType(type: Fn, scope: Scope, parameters: readonly string[] = []): string {
     const evidence = `$evidence: () => ${this.type(type.evidence, scope)}`;
     const operands = type.parameters.map((item, index) => `$operand${index}: ${this.type(item, scope)}`);
-    const result = this.type(type.result, scope);
+    const result = type.aborts ? `${this.type(type.result, scope)} | $ltir_Abort` : this.type(type.result, scope);
     return `${generics(parameters)}(${[evidence, ...operands].join(", ")}) => ${this.bouncing ? `${result} | $ltir_Bounce<${result}>` : result}`;
   }
 
@@ -161,6 +163,15 @@ class JavaScriptTypes {
   }
 }
 
+// A function's JavaScript parameters, its environment first so a closure binds it, and the statement that forces its
+// Evidence thunk when the body reads the evidence.
+const signatureOf = (item: Readonly<LipirFunction>): { readonly parameters: readonly string[]; readonly forced: string } => {
+  const evidence = item.evidence.name;
+  const thunk = `${local(evidence)}_thunk`;
+  const forced = freeVariables(item.body, []).includes(evidence) ? `const ${local(evidence)} = ${thunk}();` : "";
+  return { parameters: [...(item.environment ?? []).map(({ name }) => local(name)), thunk, ...item.parameters.map(({ name }) => local(name))], forced };
+};
+
 export type { PointerWidth } from "#src/types/integers.ts";
 export type { Annotation, HostCap, Mode };
-export { JavaScriptTypes, annotations, argumentsOf, arrowGenerics, freeTypeVariables, generics, local };
+export { JavaScriptTypes, annotations, argumentsOf, arrowGenerics, freeTypeVariables, generics, local, signatureOf };

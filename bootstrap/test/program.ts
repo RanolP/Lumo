@@ -22,6 +22,8 @@ const allocDeclarations = "\ncap Owner { `free`: fn (Block, usize) -> return () 
 // Main's result a line each, as test/reported.ts gives a run's: an integer or a String is one line, a tuple its items in order.
 const lines = (value: unknown): readonly string[] => {
   if (Array.isArray(value)) {return value.flatMap((item: unknown) => lines(item));}
+  // A symbol here is an abort that escaped unchecked; dropping it would let the tuple's payload pass as the result.
+  if (typeof value === "symbol") {throw new TypeError("main returned an unchecked abort");}
   return typeof value === "string" || typeof value === "number" || typeof value === "bigint" ? [String(value)] : [];
 };
 

@@ -1,4 +1,5 @@
 import type { Expr, Pattern, Stmt, SwitchCase, Type } from "#src/lipir/syntax.ts";
+import { exprChildren, stmtParts } from "#src/lipir/names.ts";
 import { language, printCost, printSimpleTs, switchRules } from "#src/target/javascript-switch-rules.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
 import type { AppliedId } from "#src/egraph/egraph.ts";
@@ -31,6 +32,12 @@ interface Body {
   readonly typeOf: (expr: Expr) => string;
   readonly annotate: Annotation;
   readonly integerTag: (value: string, subject: Expr) => string | undefined;
+}
+
+// A catch also places its body's aborts: `within` runs the emission of its body, and `route` sends an abort outward.
+interface CatchBody extends Body {
+  readonly within: (frame: { readonly pending: string; readonly label: string }, emit: () => string) => string;
+  readonly route: (abort: string) => string;
 }
 
 const terminates = (stmts: readonly Stmt[]): boolean => {
@@ -149,15 +156,103 @@ const emitSwitch = (stmt: Extract<Stmt, { readonly kind: "switch" }>, body: Read
   return `{ ${head}${printSimpleTs(graph.extract(root, printCost), keyAnnotation(key, subjectType))} }`;
 };
 
-const emitCatch = (stmt: Extract<Stmt, { readonly kind: "catch" }>, body: Readonly<Body>): string => {
-  const [boundary, thrown] = [local(stmt.boundary), `${local(stmt.caught)}_thrown`];
+type Call = Extract<Expr, { readonly kind: "call" | "callRef" }>;
+interface Frame { readonly pending: string; readonly label: string }
+interface Hoisting { readonly code: string; readonly calls: readonly Call[] }
+interface Hooks { readonly conversion: (call: Call) => string | undefined; readonly code: (call: Call) => string; readonly cast: () => string }
+
+// Where aborts go. An abort is a value a call returns, so it leaves the expression that made the call: such a call is
+// Hoisted into a temporary before its statement and checked there, and the abort goes to the innermost catch around the
+// Statement or out of the function.
+class AbortFlow {
+  // A call already run before the statement that holds it, and the temporary that holds its result.
+  public readonly hoisted = new Map<Expr, string>();
+  // Whether any call was checked, so the runtime that checks it is emitted.
+  public checks = false;
+  private readonly hooks: Hooks;
+  private readonly catches: Frame[] = [];
+  private count = 0;
+
+  public constructor(hooks: Hooks) {
+    this.hooks = hooks;
+  }
+
+  // The catch's body is emitted with its frame innermost, so an abort in it stores itself in the frame and leaves its label.
+  public within(frame: Frame, emit: () => string): string {
+    this.catches.push(frame);
+    try { return emit(); } finally { this.catches.pop(); }
+  }
+
+  public route(abort: string): string {
+    const frame = this.catches.at(-1);
+    return frame === undefined ? `return ${abort}${this.hooks.cast()};` : `{ ${frame.pending} = ${abort}; break ${frame.label}; }`;
+  }
+
+  // An aborting call inside an expression runs, and its abort leaves, before the rest of the expression: the calls up to
+  // The last aborting one go to temporaries first, in the order they run, and each aborting one is checked there.
+  public hoist(stmt: Stmt): Hoisting {
+    if (stmt.kind === "dup" || stmt.kind === "drop" || stmt.kind === "dropReuse") { return { code: "", calls: [] }; }
+    const found = stmtParts(stmt).exprs.flatMap((expr) => this.calls(expr));
+    const root = stmt.kind === "return" || stmt.kind === "tailcall" ? stmt.value : undefined;
+    const calls = found.filter((call) => !(call === root && this.hands(call)));
+    const hoisted = calls.slice(0, calls.findLastIndex((call) => call.aborts) + 1);
+    const code = hoisted.map((call) => this.run(call));
+    return { code: code.join(" "), calls: hoisted };
+  }
+
+  public release(calls: readonly Call[]): void {
+    for (const call of calls) { this.hoisted.delete(call); }
+  }
+
+  // A return or tail call hands an abort to its caller, unless a catch of this function takes it or a conversion reads it.
+  private hands(call: Call): boolean {
+    return this.catches.length === 0 && this.hooks.conversion(call) === undefined;
+  }
+
+  private run(call: Call): string {
+    const name = `$ltir_hoist_${this.count}`;
+    this.count += 1;
+    this.hoisted.set(call, name);
+    this.checks ||= call.aborts;
+    const check = call.aborts ? ` if ($ltir_aborted(${name})) { ${this.route(name)} }` : "";
+    return `const ${name} = ${this.hooks.code(call)};${check}`;
+  }
+
+  // The calls an expression makes, in the order they run. A call's evidence is a thunk its callee forces, so a call in it
+  // Is not part of this expression's run.
+  private calls(expr: Expr): readonly Call[] {
+    if (expr.kind !== "call" && expr.kind !== "callRef") { return exprChildren(expr).flatMap((child) => this.calls(child)); }
+    return [...expr.kind === "callRef" ? this.calls(expr.callee) : [], ...expr.arguments.flatMap((argument) => this.calls(argument)), expr];
+  }
+}
+
+// The body is a labeled block: an abort in it stores itself and leaves by the label, and the tests of its boundary follow.
+// An abort to another boundary goes on outward as it would from the catch's own place.
+const emitCatch = (stmt: Readonly<Extract<Stmt, { readonly kind: "catch" }>>, body: Readonly<CatchBody>): string => {
+  const [boundary, caught] = [local(stmt.boundary), local(stmt.caught)];
+  const frame = { pending: `${caught}_abort`, label: `${caught}_body` };
   const argument = body.annotate(() => `<${body.type(stmt.type)}>`);
-  return `{ const ${boundary} = Symbol(); try { ${body.stmts(stmt.body)} } catch (${thrown}) { if (!$ltir_aborted(${thrown}, ${boundary})) { throw ${thrown}; } const ${local(stmt.caught)} = $ltir_caught${argument}(${thrown}.value); ${body.stmts(stmt.handler)} } }`;
+  const declared = `${body.annotate(() => ": $ltir_Abort | undefined")} = undefined${body.annotate(() => " as $ltir_Abort | undefined")}`;
+  const inner = body.within(frame, () => body.stmts(stmt.body));
+  return `{ const ${boundary} = Symbol(); let ${frame.pending}${declared}; ${frame.label}: { ${inner} } if (${frame.pending} !== undefined) { if (${frame.pending}[1] !== ${boundary}) { ${body.route(frame.pending)} } const ${caught} = $ltir_caught${argument}(${frame.pending}[2]); ${body.stmts(stmt.handler)} } }`;
 };
 
-const catchRuntime = (annotate: Annotation): string => `const $ltir_aborted = (thrown${annotate(() => ": unknown")}, boundary${annotate(() => ": symbol")})${annotate(() => ": thrown is { value: unknown }")} => typeof thrown === "object" && thrown !== null && "$ltir" in thrown && thrown.$ltir === boundary && "value" in thrown;
+const callsAborting = (expr: Expr): boolean => (expr.kind === "call" || expr.kind === "callRef") && expr.aborts || exprChildren(expr).some((child) => callsAborting(child));
+
+// Whether a body may return an abort: it makes a call that aborts outside any catch body. A function that is not typed to
+// Abort can still do so when it calls a cap that never does, and its export hands the host a throw all the same.
+const returnsAbort = (stmts: readonly Stmt[]): boolean => stmts.some((stmt) => {
+  const { exprs, blocks } = stmtParts(stmt);
+  return exprs.some((expr) => callsAborting(expr)) || (stmt.kind === "catch" ? [stmt.handler] : blocks).some((block) => returnsAbort(block));
+});
+
+// An abort is the array [$ltir_abort, boundary, value], and $ltir_abort is a constant no value of a program can be.
+const abortRuntime = (annotate: Annotation, escapes: boolean): string => `const $ltir_abort = Symbol();
+${annotate(() => "type $ltir_Abort = readonly [typeof $ltir_abort, symbol, unknown];\n")}const $ltir_aborted = (result${annotate(() => ": unknown")})${annotate(() => ": result is $ltir_Abort")} => Array.isArray(result) && result[0] === $ltir_abort;
+${escapes ? `const $ltir_escape = ${annotate(() => "<Value,>")}(result${annotate(() => ": Value | $ltir_Abort")})${annotate(() => ": Value")} => { if ($ltir_aborted(result)) { throw { $ltir: result[1], value: result[2] }; } return result${annotate(() => " as Value")}; };\n` : ""}`;
+
 // A fresh Symbol per catch pins the type of that boundary's abort value.
-const $ltir_caught = ${annotate(() => "<Value,>")}(value${annotate(() => ": unknown")})${annotate(() => ": Value")} => value${annotate(() => " as Value")};
+const catchRuntime = (annotate: Annotation): string => `const $ltir_caught = ${annotate(() => "<Value,>")}(value${annotate(() => ": unknown")})${annotate(() => ": Value")} => value${annotate(() => " as Value")};
 `;
 
 const matchRuntime = (annotate: Annotation): string => `const $ltir_tag = ${annotate(() => "<Tag extends string>")}(value${annotate(() => ": unknown")}, tag${annotate(() => ": Tag")})${annotate(() => ": value is Tag")} => value === tag;
@@ -168,4 +263,7 @@ const emptyRuntime = (annotate: Annotation): string => `// A cell containing a h
 const $ltir_empty = ${annotate(() => "<Value,>")}()${annotate(() => ": Value")} => undefined${annotate(() => " as Value")};
 `;
 
-export { catchRuntime, emitCatch, emitSwitch, emptyRuntime, matchRuntime };
+export type { Frame };
+export { AbortFlow, abortRuntime, returnsAbort, catchRuntime, emitCatch, emitSwitch, emptyRuntime, matchRuntime };
+
+export type { Call };
