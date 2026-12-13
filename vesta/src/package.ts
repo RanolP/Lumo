@@ -56,9 +56,11 @@ const parseToml = (text: string, file: string): ReadonlyMap<string, Value> => {
       table = `${header[1] ?? ""}.`;
       continue;
     }
-    const pair = /^([\w-]+)\s*=\s*(.+)$/u.exec(line);
+    // A quoted key holds dots as part of the key, as `"x.unicode.properties" = { path = "…" }` names one dependency.
+    const pair = /^(?:([\w-]+)|"([\w.-]+)")\s*=\s*(.+)$/u.exec(line);
     if (pair === null) {throw new Error(`${where}: expected [table] or key = value`);}
-    const [, key = "", value = ""] = pair;
+    const [, bare, quoted, value = ""] = pair;
+    const key = bare ?? quoted ?? "";
     const inline = /^\{(.*)\}$/u.exec(value);
     if (inline !== null) {
       for (const [field, item] of parseInline(inline[1] ?? "", where)) {values.set(`${table}${key}.${field}`, item);}
@@ -110,7 +112,7 @@ const readDependencies = (values: ReadonlyMap<string, Value>, file: string): rea
   const fields = new Map<string, Map<string, string>>();
   for (const [key, value] of values) {
     if (!key.startsWith("dependencies.")) {continue;}
-    const match = /^dependencies\.([a-z][\w-]*)\.([\w-]+)$/u.exec(key);
+    const match = /^dependencies\.([a-z][\w-]*(?:\.[a-z][\w-]*)*)\.([\w-]+)$/u.exec(key);
     if (match === null) {throw new Error(`${file}: ${key}: write a dependency as name = { path = "../name" } or { git = "https://…" }; registry versions are not supported yet`);}
     const [, name = "", field = ""] = match;
     if (!dependencyFields.has(field) || typeof value !== "string") {throw new Error(`${file}: dependency ${name}: ${field} is not one of path, git, github, rev, tag, branch or package with a string value`);}
@@ -138,7 +140,8 @@ const readManifest = async (root: string): Promise<Manifest> => {
   const values = parseToml(await readFile(file, "utf8"), file);
   const name = values.get("package.name");
   const targets = values.get("package.targets") ?? ["c"];
-  if (typeof name !== "string" || !/^[a-z][\w-]*$/u.test(name)) {throw new Error(`${file}: [package] name must be a lowercase identifier`);}
+  // A name may hold dots (lumo.typ, 모듈): x.unicode.properties.
+  if (typeof name !== "string" || !/^[a-z][\w-]*(?:\.[a-z][\w-]*)*$/u.test(name)) {throw new Error(`${file}: [package] name must be lowercase identifiers joined by dots`);}
   if (name === coreName) {throw new Error(`${file}: [package] name ${coreName} is the core library's`);}
   if (typeof targets === "string") {throw new Error(`${file}: [package] targets must be an array`);}
   return { name, targets, externs: readExterns(values, name, file), dependencies: readDependencies(values, file) };

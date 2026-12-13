@@ -101,10 +101,15 @@ const declarationPath = (name: string, target: Target): string => path.join(work
 // What to build: each named file as its own program, or else the package in the working directory, whose root module is the program.
 type Files = readonly (readonly [string, string])[];
 type Scope = Readonly<Record<string, string>>;
-// A module name or import path with its first segment read in a package's scope.
+// A module name or import path with its longest leading run of segments that the scope names read in that scope: a
+// package name may hold dots, as x.unicode.properties does.
 const inScope = (scope: Scope, name: string): string => {
-  const [first = "", ...rest] = name.split(".");
-  return [scope[first] ?? first, ...rest].join(".");
+  const segments = name.split(".");
+  for (let length = segments.length; length > 0; length -= 1) {
+    const mapped = scope[segments.slice(0, length).join(".")];
+    if (mapped !== undefined) {return [mapped, ...segments.slice(length)].join(".");}
+  }
+  return name;
 };
 interface Job { readonly output: string; readonly module: string; readonly package: string; readonly files: Files; readonly scope?: Scope; readonly imports: readonly { readonly name: string; readonly package: string; readonly files: Files; readonly scope?: Scope }[]; readonly program: boolean; readonly ending?: Ending; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }
 

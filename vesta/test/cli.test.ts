@@ -132,6 +132,24 @@ await test("an unnamed impl in a module of a dependency package that nothing imp
   }
 });
 
+await test("a dotted package name is one dependency, and an import resolves to the package with the longest matching path", async () => {
+  // Lumo.typ, 모듈: `x.text.case.upper` is the module upper of the package x.text.case, not of a package x.
+  const { vesta, directory, done } = await session();
+  try {
+    await executeFile("mkdir", ["-p", path.join(directory, "src"), path.join(directory, "deps", "x", "text", "case", "src", "#upper")]);
+    await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n\n[dependencies]\n"x.text.case" = { path = "deps/x/text/case" }\n');
+    await writeFile(path.join(directory, "deps", "x", "text", "case", "vesta.toml"), '[package]\nname = "x.text.case"\n');
+    await writeFile(path.join(directory, "deps", "x", "text", "case", "src", "case.lumo"), "fn base(): i32 = 40\n");
+    await writeFile(path.join(directory, "deps", "x", "text", "case", "src", "#upper", "upper.lumo"), "import x.text.case\nfn shift(): i32 = case.base() + 2\n");
+    await writeFile(path.join(directory, "src", "main.lumo"), "import x.text.case.upper\nfn main(): i32 = upper.shift()\n");
+    await vesta("build");
+    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); console.log(m.main(() => ({})))`]);
+    assert.equal(stdout.trim(), "42");
+  } finally {
+    await done();
+  }
+});
+
 await test("a cap main requires is implemented by the module vesta.toml names for the target, and a missing one stops the build", async () => {
   const { vesta, directory, done } = await session();
   try {

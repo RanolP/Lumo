@@ -22,10 +22,10 @@ const hexadecimal = 16;
 
 const fail = (message: string): never => { throw new Error(message); };
 
-// A module's scope maps the first segment of an import path to the module-name prefix it stands for, so two packages can
-// Each import their own clock. A segment the scope does not name is a module name as written. Its package is the one the
-// Caller names, as vesta knows each module's owner: a package name may hold dots, as x.unicode.normalizer does, so no
-// Segment of the module's name gives it. Core's modules are in the package core.
+// A module's scope maps the longest leading run of an import path's segments it names to the module-name prefix that run
+// Stands for, so two packages can each import their own clock. A path the scope does not name is a module name as
+// Written. Its package is the one the caller names, as vesta knows each module's owner: a package name may hold
+// Dots, as x.unicode.normalizer does, so no segment of the module's name gives it. Core's modules are in the package core.
 interface ModuleSource { readonly name: string; readonly source: string; readonly scope?: Readonly<Record<string, string>>; readonly package: string }
 type Resolve = (importer: string, imported: string) => string;
 // The package of a linked module, by module name.
@@ -209,9 +209,13 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
   const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
   const packages = new Map(modules.map((module) => [module.name, module.package] as const));
   const packageOf: PackageOf = (module) => packages.get(module) ?? fail(`internal error: ${module} has no package`);
+  // The longest leading run of segments the scope names stands for its prefix (lumo.typ, 모듈): a package name may hold dots.
   const resolve: Resolve = (importer, imported) => {
-    const [first = "", ...rest] = imported.split(".");
-    return [scopes.get(importer)?.[first] ?? first, ...rest].join(".");
+    const scope = scopes.get(importer) ?? {};
+    const segments = imported.split(".");
+    const prefix = (length: number): string => segments.slice(0, length).join(".");
+    const length = segments.map((_segment, index) => segments.length - index).find((count) => Object.hasOwn(scope, prefix(count)));
+    return length === undefined ? imported : [scope[prefix(length)], ...segments.slice(length)].join(".");
   };
   // Every module sees core's prelude, so core comes first.
   const order = [coreName, ...dependencyOrder(parsed, root, { resolve, packageOf }).filter((module) => module !== coreName)];
