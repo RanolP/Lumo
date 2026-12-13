@@ -239,13 +239,13 @@ const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((byte
   // A Region moved by claim holds at least twice the slots it needs.
   const growth = 2;
   // A new Region of count slots whose first claimed slots are claimed.
-  const fresh = (capabilities              , count        , claimed = 0)         => {
+  const fresh = (capabilities              , count        , claimed = 0)                   => {
     try { return { store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }; } catch { return capabilities()[1].out_of_memory(capabilities, count); }
   };
   const empty         = { store: { bytes: bytes ? new Uint8Array(0) : [], claimed: 0 }, diff: undefined };
   return {
     empty: ()         => empty,
-    region: (capabilities              , count      )         => fresh(capabilities, Number(count)),
+    region: (capabilities              , count      )                   => fresh(capabilities, Number(count)),
     load: (_capabilities         , region        , at      )          => {
       const [slot, store] = [Number(at), rerooted(region)];
       inRange(slot < store.claimed);
@@ -253,12 +253,12 @@ const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((byte
     },
     // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
     // The front of a new Region of twice the slots they need.
-    claim: (...[capabilities, region, start, len, extra]                                                            )                     => {
-      const [from, length, more] = [Number(start), Number(len), Number(extra)];
-      const store = rerooted(region);
+    claim: (...[capabilities, region, start, len, extra]                                                            )                               => {
+      const [from, length, more, store] = [Number(start), Number(len), Number(extra), rerooted(region)];
       inRange(from + length <= store.claimed);
       if (from + length === store.claimed && store.bytes.length - store.claimed >= more) { Object.assign(store, { claimed: store.claimed + more }); return [[], region, start]; }
       const made = fresh(capabilities, growth * (length + more), length + more);
+      if (!("store" in made)) { return made; }
       written(made, 0, slots(region, from, length));
       return [[], made, front(start)];
     },

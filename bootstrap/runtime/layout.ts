@@ -11,12 +11,14 @@ interface Diff { readonly at: number; readonly old: unknown; readonly next: Regi
 interface Region { readonly store: Store; readonly diff: Diff | undefined }
 // A usize arrives as a number, or as a bigint where usize is 64 bits; a result keeps the kind of its operand.
 type Size = number | bigint;
-type Capabilities = () => readonly [unknown, { readonly out_of_memory: (capabilities: unknown, size: Size) => never }];
+// The abort AllocError's clause returns in place of a Region; a Region is never an array.
+type Aborted = readonly unknown[];
+type Capabilities = () => readonly [unknown, { readonly out_of_memory: (capabilities: unknown, size: Size) => Aborted }];
 interface LayoutHandler {
   readonly empty: () => Region;
-  readonly region: (capabilities: Capabilities, count: Size, of: unknown) => Region;
+  readonly region: (capabilities: Capabilities, count: Size, of: unknown) => Region | Aborted;
   readonly load: (...args: readonly [unknown, Region, Size]) => unknown;
-  readonly claim: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size];
+  readonly claim: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size] | Aborted;
   readonly store: (...args: readonly [unknown, Region, Size, unknown]) => [[], Region];
   readonly copy: (...args: readonly [unknown, Region, Size, Region, Size, Size, unknown]) => [[], Region];
   readonly replace: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size];
@@ -61,13 +63,13 @@ const layoutRuntime = (bytes: boolean, { reroot: rerooted, within: inRange, read
   // A Region moved by claim holds at least twice the slots it needs.
   const growth = 2;
   // A new Region of count slots whose first claimed slots are claimed.
-  const fresh = (capabilities: Capabilities, count: number, claimed = 0): Region => {
+  const fresh = (capabilities: Capabilities, count: number, claimed = 0): Region | Aborted => {
     try { return { store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }; } catch { return capabilities()[1].out_of_memory(capabilities, count); }
   };
   const empty: Region = { store: { bytes: bytes ? new Uint8Array(0) : [], claimed: 0 }, diff: undefined };
   return {
     empty: (): Region => empty,
-    region: (capabilities: Capabilities, count: Size): Region => fresh(capabilities, Number(count)),
+    region: (capabilities: Capabilities, count: Size): Region | Aborted => fresh(capabilities, Number(count)),
     load: (_capabilities: unknown, region: Region, at: Size): unknown => {
       const [slot, store] = [Number(at), rerooted(region)];
       inRange(slot < store.claimed);
@@ -75,12 +77,12 @@ const layoutRuntime = (bytes: boolean, { reroot: rerooted, within: inRange, read
     },
     // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
     // The front of a new Region of twice the slots they need.
-    claim: (...[capabilities, region, start, len, extra]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
-      const [from, length, more] = [Number(start), Number(len), Number(extra)];
-      const store = rerooted(region);
+    claim: (...[capabilities, region, start, len, extra]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] | Aborted => {
+      const [from, length, more, store] = [Number(start), Number(len), Number(extra), rerooted(region)];
       inRange(from + length <= store.claimed);
       if (from + length === store.claimed && store.bytes.length - store.claimed >= more) { Object.assign(store, { claimed: store.claimed + more }); return [[], region, start]; }
       const made = fresh(capabilities, growth * (length + more), length + more);
+      if (!("store" in made)) { return made; }
       written(made, 0, slots(region, from, length));
       return [[], made, front(start)];
     },
