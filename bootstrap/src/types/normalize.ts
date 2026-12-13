@@ -1,6 +1,6 @@
 import type { CapabilityInstance, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import { mapChildTypes, substitute } from "#src/types/substitute.ts";
+import { freeTypeVariables, mapChildTypes, substitute } from "#src/types/substitute.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { dispatch } from "#src/syntax.ts";
 
@@ -53,18 +53,32 @@ const keying: Cases<Type, (step: Keying) => string> = {
   forall: (type) => ({ bound, visit, fresh }) => `forall${type.parameters.map((parameter) => parameter.kindAnnotation ?? "*").join(",")}.${visit(type.body, new Map([...bound, ...type.parameters.map(({ name }): [string, number] => [name, fresh()])]))}`,
 };
 
-// Keys a type after `expand` resolves each alias it meets.
-const typeKeyWith = (expand: Visit): KeyArgument => (type) => {
+// Keys a type after `expand` resolves each alias it meets; `phantoms` gives the arguments that expansion drops.
+const typeKeyWith = (expand: Visit, phantoms: (type: Type) => readonly Type[]): KeyArgument => (type) => {
   let next = 0;
   const fresh = (): number => {
     next += 1;
     return next - 1;
   };
+  // The phantom arguments being keyed, written out: a type can hold itself through a phantom (Tree holds Vec[Child], whose
+  // Holds[Child] gives back Child, which holds Tree), so meeting one again keys it by how far back it was met.
+  const open: string[] = [];
+  const visitPhantom = (item: Type, bound: Bound): string => {
+    const written = JSON.stringify([item, freeTypeVariables(item, new Set()).map((name) => bound.get(name) ?? name)], (field, value: unknown) => field === "loc" ? undefined : value);
+    const met = open.lastIndexOf(written);
+    if (met !== -1) {return `back(${open.length - met})`;}
+    open.push(written);
+    const key = visit(item, bound);
+    open.pop();
+    return key;
+  };
   const visit = (current: Type, bound: Bound): string => {
     const normal = expand(current);
     const key = dispatch(normal, keying)({ bound, visit, fresh });
+    const dropped = phantoms(current);
+    const phantom = dropped.length === 0 ? "" : `phantom(${dropped.map((item) => visitPhantom(item, bound)).join(",")})`;
     const captures = "captures" in normal ? normal.captures ?? [] : [];
-    return `${key}captures${JSON.stringify([...new Set(captures.map((name) => String(bound.get(name) ?? name)))].toSorted())}`;
+    return `${key}${phantom}captures${JSON.stringify([...new Set(captures.map((name) => String(bound.get(name) ?? name)))].toSorted())}`;
   };
   return visit(type, new Map());
 };
@@ -98,6 +112,19 @@ const expandAlias = (aliases: Aliases, type: Extract<Type, { readonly kind: "nam
   return fail(type.loc, "a capture set on a value type requires it to hold a thunk");
 };
 
+// The arguments a name gives at alias parameters that the alias's body does not use, through each alias it expands to.
+// Expansion drops them, yet they tell types apart: Vec[T] holds T only through the phantom Holds[T], and Vec[usize]
+// And Vec[(u32, u32)] are different types, so Layout[Vec[usize]] and Layout[Vec[(u32, u32)]] are different caps.
+const phantomArguments = (aliases: Aliases, type: Type, depth = 0): readonly Type[] => {
+  if (type.kind !== "name" || depth > maxAliasDepth) {return [];}
+  const alias = aliases.get(type.name);
+  if (alias === undefined) {return [];}
+  const used = new Set(freeTypeVariables(alias.body, new Set()));
+  const dropped = alias.parameters.flatMap((parameter, index) => used.has(parameter.name) ? [] : [element(type.args, index, type.loc)]);
+  const substitutions = new Map(alias.parameters.map((parameter, index) => [parameter.name, element(type.args, index, type.loc)]));
+  return [...dropped, ...phantomArguments(aliases, substitute(alias.body, substitutions), depth + 1)];
+};
+
 const normalize = (aliases: Aliases, type: Type, depth = 0): Type => {
   if (depth > maxAliasDepth) {fail(type.loc, "type alias expansion is too deep");}
   if (type.kind === "tuple" || type.kind === "union") {
@@ -111,7 +138,7 @@ const normalize = (aliases: Aliases, type: Type, depth = 0): Type => {
 // A handler value's bundles follow this order, so a destructuring finds a cap by its instance whatever order the handler's type lists them in; same-named instances keep their written order.
 const inCapabilityOrder = <Instance extends CapabilityInstance>(instances: readonly Instance[]): readonly Instance[] => instances.toSorted((left, right) => left.capability < right.capability ? -1 : Number(left.capability > right.capability));
 
-const typeKey = (aliases: Aliases, type: Type): string => typeKeyWith((item) => normalize(aliases, item))(type);
+const typeKey = (aliases: Aliases, type: Type): string => typeKeyWith((item) => normalize(aliases, item), (item) => phantomArguments(aliases, item))(type);
 
 // A value, or the value a computation returns, placed in the scopes `captures` join to; plain data holds no locality and stays as it is.
 const atLocality = (aliases: Aliases, type: Type, captures: readonly string[]): Type => {

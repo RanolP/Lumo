@@ -72,6 +72,28 @@ await test(`examples/tree-map.lumo orders keys, replaces and removes them, and k
   }));
 });
 
+// Regression: Vec[T] holds T only through the phantom Holds[T], so capability keys dropped it, and a function whose effects
+// Need Layout[Vec[usize]] and Layout[Vec[(u32, u32)]] failed with a duplicate capability although inference kept them apart.
+await test(`a function needing Layout[Vec[A]] and Layout[Vec[B]] compiles on ${targets.join(" and ")}`, async () => {
+  const directory = path.resolve(root, "out");
+  await mkdir(directory, { recursive: true });
+  const file = path.resolve(directory, "vec-phantom-layouts.lumo");
+  await writeFile(file, `import core
+fn both(n: usize, low: u32): usize = {
+  let counts = Vec.new();
+  counts.push(Vec[usize]#{n, n});
+  let pairs = Vec.new();
+  pairs.push(Vec[(u32, u32)]#{(low, low)});
+  counts.len() + counts[0].len() + pairs[0].len()
+}
+fn main(): usize = both(7, 1)
+`);
+  await Promise.all(targets.map(async (target) => {
+    const { stdout } = await reported(target, file);
+    assert.equal(stdout, "4\n", target);
+  }));
+});
+
 // Regression: a user's enum T and struct E took the names of core's type parameters, so instantiating compare_bytes bound
 // T twice and Result[T, E] lost its E.
 await test(`a user's T and E stay apart from core's type parameters on ${targets.join(" and ")}`, async () => {
