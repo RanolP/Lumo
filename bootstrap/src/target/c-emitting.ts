@@ -33,7 +33,7 @@ interface Statements extends Body {
   readonly take: (expr: Expr, type: Type, stored: boolean) => CValue;
   readonly dropOwed: (owed: readonly string[]) => void;
   readonly exit: () => void;
-  readonly propagate: () => void;
+  readonly propagate: (boundary: string) => void;
 }
 
 // What the parts that emit expressions share: the function they are in, and the emitter of nested expressions.

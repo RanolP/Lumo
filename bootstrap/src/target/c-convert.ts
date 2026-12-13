@@ -1,8 +1,8 @@
 import type { Body, CValue } from "#src/target/c-values.ts";
 import type { CSignature, CType } from "#src/target/c-types.ts";
+import { abortC, prototypeParameters, resultC, returnC } from "#src/target/c-types.ts";
 import { addressOf, assign, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness } from "#src/target/c-values.ts";
-import { prototypeOf, sameBytes, sameForm } from "#src/target/c-represent.ts";
-import { prototypeParameters, resultC } from "#src/target/c-types.ts";
+import { evidenceFits, prototypeOf, sameBytes, sameForm } from "#src/target/c-represent.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { expand } from "#src/lipir/types.ts";
 
@@ -13,6 +13,13 @@ import { expand } from "#src/lipir/types.ts";
 // Native value or back, and a function value whose code takes its operands in another form (an adapter around it).
 
 const undecided = (from: Readonly<CType>, to: Readonly<CType>): never => {throw new Error(`C representation conversion of ${from.key} to ${to.key} is undecided`);};
+
+// The slot a record of evidence keeps its entry `key` in.
+const slotOf = (record: Readonly<CType>, key: string | undefined): string => {
+  const slot = record.fields.find((field) => field.key === key);
+  if (slot === undefined) {throw new Error(`internal error: evidence ${record.key} has no entry ${key ?? ""}`);}
+  return slot.name;
+};
 
 const caseIndex = (target: Readonly<CType>, tag: string | undefined): number => target.fields.findIndex((field) => field.tag === tag);
 
@@ -60,7 +67,7 @@ class Conversion {
     if (sameForm(shapes.from, shapes.to)) {return code;}
     const known = directAdapters.get(this.body.types) ?? new Map<string, string>();
     directAdapters.set(this.body.types, known);
-    const key = `${code} ${prototypeOf(shapes.to)} ${shapes.to.result.key} ${shapes.to.parameters.map(({ key: part }) => part).join(",")} ${[...shapes.bound ?? []].join(",")}`;
+    const key = `${code} ${prototypeOf(shapes.to)} ${shapes.to.evidence.key} ${shapes.to.result.key} ${shapes.to.parameters.map(({ key: part }) => part).join(",")} ${[...shapes.bound ?? []].join(",")}`;
     const found = known.get(key) ?? this.adapterCode(undefined, { ...shapes, direct: code });
     known.set(key, found);
     return found;
@@ -180,10 +187,31 @@ class Conversion {
     const operands = from.parameters.map((type, index) => this.operand(type, to.parameters[index], index));
     const types = from.types.length === to.types.length ? to.types.map((_type, index) => `type_${index}`) : [];
     const out = generic(from.result) ? storage(this.body, from.result.source, "adapted") : undefined;
-    const call = `${direct ?? `((${prototypeOf(from)})inner->code)`}(${[direct === undefined ? "inner" : "self", "evidence", ...types, ...out === undefined ? [] : [addressOf(out)], ...operands].join(", ")})`;
+    const call = `${direct ?? `((${prototypeOf(from)})inner->code)`}(${[direct === undefined ? "inner" : "self", this.evidenceFor(from.evidence, to.evidence), ...types, ...out === undefined ? [] : [addressOf(out)], ...operands].join(", ")})`;
     const result = out ?? { expression: this.body.types.fresh("adapted"), type: from.result.source, ctype: from.result };
-    this.body.line(out === undefined ? `${from.result.native} ${result.expression} = ${call};` : `${call};`);
-    this.giveBack(result, to.result);
+    this.body.line(...this.called({ from, to }, call, out === undefined ? result.expression : undefined));
+    this.giveBack(result, to);
+  }
+
+  // The evidence the original reads, from the record `given` its caller hands the adapter: that record when the original
+  // Reads its entries where they sit, otherwise a record of the original's own layout holding the same entries.
+  private evidenceFor(taken: Readonly<CType>, given: Readonly<CType>): string {
+    if (evidenceFits(taken, given)) {return "evidence";}
+    const name = this.body.types.fresh("evidence");
+    const source = `((const ${given.native ?? ""})evidence)`;
+    this.body.line(`${taken.native?.replace(/\s*\*$/u, "") ?? ""} ${name} = {0};`);
+    this.body.line(...taken.fields.map((field) => `${name}.${field.name} = ${source}->${slotOf(given, field.key)};`));
+    return `(&${name})`;
+  }
+
+  // The adapter's call of the original, which keeps its result in `kept` when it returns one natively; an abort of the
+  // Original returns its boundary to the adapter's caller.
+  private called({ from, to }: Readonly<Pick<AdapterShapes, "from" | "to">>, call: string, kept: string | undefined): readonly string[] {
+    if (!from.aborts) {return [kept === undefined ? `${call};` : `${from.result.native} ${kept} = ${call};`];}
+    if (!to.aborts) {throw new Error("internal error: an adapter of a function that may abort to a form that cannot");}
+    const returned = this.body.types.fresh("returned");
+    if (kept === undefined) {return [`const LumoBoundary *${returned} = ${call};`, `if (${returned} != NULL) { ${abortC(to, returned)} }`];}
+    return [`${resultC(from)} ${returned} = ${call};`, `if (${returned}.aborted != NULL) { ${abortC(to, `${returned}.aborted`)} }`, `${from.result.native} ${kept} = ${returned}.value;`];
   }
 
   // The adapter's operand `arg_index`, given in the form `given`, in the form `type` the original takes it.
@@ -195,18 +223,19 @@ class Conversion {
 
   // Returns the original's result in the form `target` the adapter's caller takes it. A result the caller takes as bytes
   // May be of a type parameter only the caller knows, so the adapter copies as many bytes as the original returned.
-  private giveBack(result: Readonly<CValue>, target: Readonly<CType>): void {
+  private giveBack(result: Readonly<CValue>, to: Readonly<CSignature>): void {
+    const target = to.result;
     if (generic(target) && !generic(result.ctype)) {
-      this.body.line(`memcpy(output, &${result.expression}, sizeof ${result.expression});`, "return;");
+      this.body.line(`memcpy(output, &${result.expression}, sizeof ${result.expression});`, returnC(to, ""));
       return;
     }
     if (generic(target)) {
       const converted = this.convert(result, target.source);
-      this.body.line(`memcpy(output, ${converted.expression}, (${witness(this.body, converted.type)})->size);`, "return;");
+      this.body.line(`memcpy(output, ${converted.expression}, (${witness(this.body, converted.type)})->size);`, returnC(to, ""));
       return;
     }
     const converted = held(this.body, this.toForm(result, target));
-    this.body.line(`return ${generic(converted.ctype) ? `*(${target.native} *)${converted.expression}` : converted.expression};`);
+    this.body.line(returnC(to, generic(converted.ctype) ? `*(${target.native} *)${converted.expression}` : converted.expression));
   }
 }
 

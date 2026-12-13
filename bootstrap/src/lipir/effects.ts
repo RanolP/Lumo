@@ -37,6 +37,10 @@ const passed = (sources: readonly { readonly key: string; readonly value: Expr }
   return source.value;
 };
 
+// A clause with effects may abort through them, as a call of a function with effects may (typing/apply.ts), so the call
+// Of a clause is checked; the slot keeps its declared type.
+const clauseAborts = (slot: Readonly<ReturnType<typeof functionType>>, named: readonly string[]): boolean => slot.aborts || named.length > 0 || (slot.evidence.kind === "keyed" && slot.evidence.entries.length > 0);
+
 // An operation's slot takes the performer's evidence record and the operands; the clause runs on a record of its own
 // Effects, drawn from the performer's record by the cap declaration's key or from the with's required evidence.
 const adapter = (entry: TypedBundleEntry, { capability, clause, named, required, typeParameters, alloc }: Readonly<Clause>, projection: Projection): Expr => {
@@ -47,7 +51,7 @@ const adapter = (entry: TypedBundleEntry, { capability, clause, named, required,
   const performer: Binder = { name: projection.local("evidence", slot.evidence), type: slot.evidence };
   const operands = slot.parameters.map((type): Binder => ({ name: projection.local("operand", type), type }));
   const sources = clauseSources(entry, { performer: variable(performer.name), required });
-  const call: Expr = { kind: "callRef", callee: clause, typeArguments: [], evidence: { kind: "keyed", entries: sources.filter(({ key }) => !named.includes(key)) }, arguments: [...named.map((key) => passed(sources, key)), ...operands.map(({ name }) => variable(name))], aborts: slot.aborts };
+  const call: Expr = { kind: "callRef", callee: clause, typeArguments: [], evidence: { kind: "keyed", entries: sources.filter(({ key }) => !named.includes(key)) }, arguments: [...named.map((key) => passed(sources, key)), ...operands.map(({ name }) => variable(name))], aborts: clauseAborts(slot, named) };
   return projection.lift("clause", { parameters: operands, evidence: performer, result: slot.result, aborts: slot.aborts, ...alloc && { alloc }, body: [{ kind: "return", value: call }] }, typeParameters);
 };
 

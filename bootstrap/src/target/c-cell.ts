@@ -193,7 +193,7 @@ class CellBuilder {
     if (known !== undefined) {return known;}
     const name = program.types.fresh("alloc_through");
     const { result } = shapeOf(operation(program, "Alloc", "allocate").type);
-    const given = cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "size, LUMO_CELL_ALIGN" });
+    const given = cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "size, LUMO_CELL_ALIGN", read: "value" });
     define(program, "static struct lumo_cap_Alloc lumo_default_alloc;", `static bool ${name}(void *context, size_t size, LumoBlock *block) { struct lumo_cap_Alloc *alloc = context; ${result.native} given = ${given}; if (*(const int *)&given == ${caseTag(program, result, "Option.none")}) { return false; } *block = ${someBlock(result, "given")}; return true; }`);
     throughs.set(program, name);
     return name;

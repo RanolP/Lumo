@@ -1,9 +1,9 @@
 import type { CProgram, OperationInfo } from "#src/target/c-program.ts";
-import type { CSignature, CType } from "#src/target/c-types.ts";
 import type { CapDeclaration, LipirFunction, Type } from "#src/lipir/syntax.ts";
-import { cIdentifier, prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
+import { cIdentifier, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
 import { caseTag, define, hasCap, operation, staticClosure } from "#src/target/c-program.ts";
 import { fsCapability, reporterCapability, runtimeProvided } from "#src/interface.ts";
+import type { CSignature } from "#src/target/c-types.ts";
 import { capabilityKey } from "#src/types/normalize.ts";
 import { expand } from "#src/lipir/types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
@@ -12,21 +12,22 @@ import { rootLocal } from "#src/link.ts";
 import { textCapabilities } from "#src/target/c-text.ts";
 
 // Fs.read's Got: the byte, the end, or the error code the runtime gives.
-const readBody = (program: Readonly<CProgram>, type: CType): string => {
+const readBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): string => {
+  const type = shape.result;
   const [byte, failed] = ["Got.byte", "Got.failed"].map((suffix) => type.fields.find((member) => member.tag?.endsWith(suffix) === true));
   if (byte === undefined || failed === undefined) {throw new Error("unsupported runtime Fs.read result");}
   return `uint8_t value = 0; int32_t code = lumo_fs_read(arg_0, &value); ${type.native} result = {0};
   if (code == 0) { result.${byte.name}.field_0 = ${caseTag(program, type, "Got.byte")}; result.${byte.name}.field_1 = value; }
   else if (code < 0) { *(int *)&result = ${caseTag(program, type, "Got.end")}; }
   else { result.${failed.name}.field_0 = ${caseTag(program, type, "Got.failed")}; result.${failed.name}.field_1 = code; }
-  return result;`;
+  ${returnC(shape, "result")}`;
 };
-const fsBody = (program: Readonly<CProgram>, tag: string, result: CType): string => {
+const fsBody = (program: Readonly<CProgram>, tag: string, shape: Readonly<CSignature>): string => {
   switch (tag) {
-    case "open": case "create": {return `return lumo_fs_open(arg_0, ${tag === "create" ? "true" : "false"});`;}
-    case "read": {return readBody(program, result);}
-    case "write": {return "return lumo_fs_write(arg_0, arg_1);";}
-    case "flush": case "close": case "standard": {return `return lumo_fs_${tag}(arg_0);`;}
+    case "open": case "create": {return returnC(shape, `lumo_fs_open(arg_0, ${tag === "create" ? "true" : "false"})`);}
+    case "read": {return readBody(program, shape);}
+    case "write": {return returnC(shape, "lumo_fs_write(arg_0, arg_1)");}
+    case "flush": case "close": case "standard": {return returnC(shape, `lumo_fs_${tag}(arg_0)`);}
     default: {throw new Error(`unsupported runtime Fs.${tag}`);}
   }
 };
@@ -44,7 +45,7 @@ const externOperation = (program: Readonly<CProgram>, name: string, [tag, info]:
   const symbol = externSymbol(program, name, tag);
   const call = `${symbol}(${natives.map((_native, index) => `arg_${index}`).join(", ")})`;
   const code = program.types.fresh("extern_operation");
-  define(program, `${unit ? "void" : resultC(shape)} ${symbol}(${natives.join(", ") || "void"});`, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${unit ? `${call}; return (LumoUnit){0};` : `return ${call};`} }`);
+  define(program, `${unit ? "void" : shape.result.native ?? ""} ${symbol}(${natives.join(", ") || "void"});`, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${unit ? `${call}; ${returnC(shape, "(LumoUnit){0}")}` : returnC(shape, call)} }`);
   return `.${info.slot} = ${staticClosure(program, code)}`;
 };
 
@@ -61,7 +62,7 @@ const externCapability = (program: Readonly<CProgram>, capability: Readonly<CapD
 const externCapabilities = (program: Readonly<CProgram>, required: Readonly<ReadonlySet<string>>): readonly (readonly [string, string])[] => program.lipir.caps.filter(({ name, parameters }) => required.has(name) && !runtimeProvided.has(name) && parameters.length === 0).map((capability) => [capability.name, externCapability(program, capability)]);
 
 // Std.test's TestReporter: lumo_reporter_start(arg_0) for start, and so on; each returns ().
-const hostBody = (tag: string, arity: number): string => `lumo_reporter_${tag}(${Array.from({ length: arity }, (_argument, index) => `arg_${index}`).join(", ")}); return (LumoUnit){0};`;
+const hostBody = (tag: string, shape: Readonly<CSignature>): string => `lumo_reporter_${tag}(${Array.from({ length: shape.parameters.length }, (_argument, index) => `arg_${index}`).join(", ")}); ${returnC(shape, "(LumoUnit){0}")}`;
 
 // A cap the runtime implements for IO, std.fs's Fs or std.test's TestReporter, each operation through its lumo_ functions.
 const ioCapability = (program: Readonly<CProgram>, name: string): string => {
@@ -69,7 +70,7 @@ const ioCapability = (program: Readonly<CProgram>, name: string): string => {
     const info = operation(program, name, key);
     const shape = shapeOf(info.type);
     const code = program.types.fresh("io_operation");
-    const body = name === fsCapability ? fsBody(program, key, shape.result) : hostBody(key, shape.parameters.length);
+    const body = name === fsCapability ? fsBody(program, key, shape) : hostBody(key, shape);
     define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body} }`);
     return `.${info.slot} = ${staticClosure(program, code)}`;
   }) ?? [];

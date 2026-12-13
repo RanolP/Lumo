@@ -1,5 +1,6 @@
 import type { Binder, Expr, LipirFunction, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Expressions, Statements, Variable } from "#src/target/c-emitting.ts";
+import { abortC, returnC } from "#src/target/c-types.ts";
 import { addressOf, dropValue, dupValue, generic, held, witness } from "#src/target/c-values.ts";
 import { functionShape, localName, prototype } from "#src/target/c-program.ts";
 import type { CProgram } from "#src/target/c-program.ts";
@@ -17,6 +18,9 @@ const tokensOf = (body: readonly Stmt[]): readonly string[] => body.flatMap((stm
   if (stmt.kind === "loop") {return tokensOf(stmt.body);}
   return stmt.kind === "catch" ? [...tokensOf(stmt.body), ...tokensOf(stmt.handler)] : [];
 });
+
+const abortedName = "lumo_aborted";
+const abortedDeclaration = `const LumoBoundary *${abortedName} = NULL;`;
 
 class FunctionFrame implements Statements {
   public readonly types: CProgram["types"];
@@ -107,15 +111,33 @@ class FunctionFrame implements Statements {
     for (const token of new Set(tokensOf(this.item.body))) {this.line(`lumo_release(${localName(token)});`);}
   }
 
-  // An abort leaves for the innermost catch, or out of the function.
-  public propagate(): void {
+  // The local that carries an abort's boundary to the catch it goes to, declared up front so every catch reads it.
+  public abortedLocal(): string {
+    if (!this.frame.includes(abortedDeclaration)) {this.frame.push(abortedDeclaration);}
+    return abortedName;
+  }
+
+  // An abort to `boundary` leaves for the innermost catch, or out of the function, which returns the boundary.
+  public propagate(boundary: string): void {
     const target = this.catches.at(-1);
     if (target !== undefined) {
-      this.line(`goto ${target};`);
+      this.toCatch(target, boundary);
+      return;
+    }
+    // A function that may not abort runs this only where no abort reaches, as a catch's way on for another boundary;
+    // Should one reach it, the program traps.
+    if (!this.shape.aborts) {
+      this.line("lumo_trap();");
       return;
     }
     this.exit();
-    this.line(this.shape.result.native === undefined ? "return;" : `return (${this.shape.result.native}){0};`);
+    this.line(abortC(this.shape, boundary));
+  }
+
+  // The catch at `target` reads the boundary from the frame's aborted local.
+  private toCatch(target: string, boundary: string): void {
+    if (boundary !== abortedName) {this.line(`${this.abortedLocal()} = ${boundary};`);}
+    this.line(`goto ${target};`);
   }
 
   // The C function, once its statements are emitted.
@@ -127,10 +149,10 @@ class FunctionFrame implements Statements {
     const kept = held(this, value);
     this.exit();
     if (this.shape.result.native === undefined) {
-      this.line(`memcpy(output, ${addressOf(kept)}, (${witness(this, this.item.result)})->size);`, "return;");
+      this.line(`memcpy(output, ${addressOf(kept)}, (${witness(this, this.item.result)})->size);`, returnC(this.shape, ""));
       return;
     }
-    this.line(`return ${generic(kept.ctype) ? `*(${this.shape.result.native} *)${kept.expression}` : kept.expression};`);
+    this.line(returnC(this.shape, generic(kept.ctype) ? `*(${this.shape.result.native} *)${kept.expression}` : kept.expression));
   }
 
   protected prologue(): void {

@@ -1,0 +1,8 @@
+import core
+
+// Regression: u8.try_from raises through a cap clause whose slot is not fn!, so the call to the clause must still be
+// checked; Option.capture turns the raise into none.
+fn main(): i32 = {
+  let big: i32 = 300;
+  match { with Raise[TryFromIntError] = Option.capture(); u8.try_from(big) } { Option.some(value) => 1, Option.none => 7 }
+}

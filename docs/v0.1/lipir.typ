@@ -65,7 +65,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
   - `block L { … }`, `loop L { … }`, `break L`, `continue L`: 라벨 있는 블록과 루프. LTIR의 join point는 매개변수를 대입한 뒤 `break`하는 블록이 된다.
   - `return v`, `tailcall f(…)`(WebAssembly의 `return_call`).
 
-/ abort: LTIR의 `with` 경계는 `catch L { … } on v => …` 블록이 된다. abort할 수 있는 호출은 `call!`로 적고, `abort L v`는 경계 `L`로 값 `v`를 들고 나간다. 나가는 길에 있는 프레임의 소비 의무는 LTIR `:20`대로 drop한다. 의무는 LIPIR에 적는다: `call! f(…) owing x, y`는 abort가 가장 안쪽 `catch`나 함수 밖으로 나갈 때 `x`, `y`를 drop하고, `catch L owing z { … }`는 다른 경계로 가는 abort가 지나갈 때 본문 밖의 `z`를 drop한다. reuse token은 나가는 길에 타겟이 놓는다. 백엔드가 구현을 정한다: JS는 abort를 반환값으로 나르고 `call!` 뒤에서 확인하며, C는 지금처럼 스레드 로컬 플래그와 `call!` 뒤의 확인. C와 JS가 공통으로 가진 예외가 없으므로 abort만은 추상 연산으로 둔다.
+/ abort: LTIR의 `with` 경계는 `catch L { … } on v => …` 블록이 된다. abort할 수 있는 호출은 `call!`로 적고, `abort L v`는 경계 `L`로 값 `v`를 들고 나간다. 나가는 길에 있는 프레임의 소비 의무는 LTIR `:20`대로 drop한다. 의무는 LIPIR에 적는다: `call! f(…) owing x, y`는 abort가 가장 안쪽 `catch`나 함수 밖으로 나갈 때 `x`, `y`를 drop하고, `catch L owing z { … }`는 다른 경계로 가는 abort가 지나갈 때 본문 밖의 `z`를 drop한다. reuse token은 나가는 길에 타겟이 놓는다. 백엔드가 구현을 정한다: JS는 abort를 반환값으로 나르고 `call!` 뒤에서 확인하며, C도 abort를 반환값으로 나른다: abort할 수 있는 함수는 결과와 함께 abort한 경계의 포인터를 돌려주고, `call!` 뒤에서 그 포인터를 확인한다. 어느 백엔드도 abort를 전역, 모듈 수준, 스레드 로컬의 가변 상태에 두지 않는다. C와 JS가 공통으로 가진 예외가 없으므로 abort만은 추상 연산으로 둔다.
 
 / 꼬리 호출: 모든 꼬리 호출은 스택을 쌓지 않는다. `tailcall`은 C에서 `musttail`이다(C 백엔드 항목의 조건과 미정). JS에는 일반 꼬리 호출이 없으므로 JS 백엔드가 이렇게 바꾼다:
 
@@ -109,7 +109,8 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
   - C 함수의 인자는 차례로 자기 함수 값(`self`), evidence 레코드, 함수 값이 묶지 않은 타입 매개변수의 witness, 결과가 바이트이면 그것을 쓸 자리, 인자다. 함수 값은 환경 셀 뒤에 코드 포인터를 둔다. 함수 값이 고정한 타입 인자의 witness는 환경에 담는다. 같은 LIPIR 함수 타입이라도 C 꼴(바이트인지 C 값인지)이 다른 자리로 함수 값을 넘기면 꼴을 바꾸는 adapter로 감싼다. 정적 함수 값의 adapter도 정적이다.
   - cap은 operation을 키 이름 순의 슬롯에 담은 struct다. `Alloc`은 자기가 만든 셀에 기록할 `Owner`도 담는다. evidence 레코드는 요구마다 cap 포인터를 담은 struct다.
-  - `catch`는 라벨 붙은 블록이다. abort는 경계에 값을 적고 스레드 로컬 플래그를 세운 뒤 가장 안쪽 `catch`의 라벨로 가거나 함수에서 나간다. `call!` 뒤에서 플래그를 확인하고 `owing`의 값을 drop한다.
+  - abort할 수 있는 함수만 C 꼴이 바뀐다. 결과가 C 값이면 `{ value, aborted }` struct(`LumoReturn_T`)를, 결과가 바이트이면 경계 포인터만 돌려준다. `aborted`가 NULL이면 정상 반환이다. LIPIR 함수가 `aborts`이거나 `abort` 문이나 `call!`을 담을 때 abort할 수 있다. 함수 값의 C 꼴은 늘 abort할 수 있는 꼴이다. abort할 수 없는 함수는 본래 꼴을 지킨다.
+  - `catch`는 라벨 붙은 블록이다. abort는 경계에 값을 적고 경계 포인터를 프레임 지역 변수에 담아 가장 안쪽 `catch`의 라벨로 가거나, 그 포인터를 돌려주며 함수에서 나간다. `call!` 뒤에서 돌려받은 포인터가 NULL이 아니면 `owing`의 값을 drop하고 같은 길로 abort를 잇는다. `catch`는 받은 포인터를 자기 경계와 비교해 같으면 `on v`로 가고, 다르면 바깥으로 잇는다. abort할 수 없는 함수에서 바깥으로 잇는 길에는 abort가 닿지 않으므로, 닿으면 프로그램을 trap한다.
   - 프레임 셀의 메모리는 C 함수 첫머리에 잡는다. 그래서 그것을 만든 블록이 끝나도 살아 있다.
   - 재사용 token은 셀 `Block`의 길이가 C 상수로 같을 때만 새 셀이 가져간다. 아니면 그 자리에서 해제한다.
   - 함수 타입 매개변수는 빌린다(`Binder.borrowed`). 함수는 나가는 길마다 그것을 drop한다.

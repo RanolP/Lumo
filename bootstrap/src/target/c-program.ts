@@ -49,10 +49,12 @@ const staticClosure = (program: Readonly<CProgram>, code: string): string => {
 };
 
 // A call of an operation of `capability` through the cap cell `cell`, which takes no evidence and only native operands.
-const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args }: { readonly cell: string; readonly args: string }): string => {
+// An operation's form may abort, so the call gives the result with the boundary it aborted to: `value` reads the one and
+// `aborted` the other.
+const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args, read }: { readonly cell: string; readonly args: string; readonly read: "value" | "aborted" }): string => {
   const info = operation(program, capability, tag);
   const slot = `(${cell})->${info.slot}`;
-  return `((${prototypeOf(shapeOf(info.type))})${slot}->code)(${slot}, NULL, ${args})`;
+  return `((${prototypeOf(shapeOf(info.type))})${slot}->code)(${slot}, NULL, ${args}).${read}`;
 };
 
 // The evidence record an operation is handed, read through a cap's slot in it.
@@ -101,13 +103,27 @@ const prepare = (lipir: Program, checked: TypedProgram, { pointerWidth, root }: 
 const functionName = (name: string): string => `lumo_fn_${cIdentifier(name)}`;
 const localName = (name: string): string => `v_${cIdentifier(name)}`;
 
-// A function's C form: its evidence, the type parameters its closures do not bind, its parameters and its result.
-const functionShape = (program: Readonly<CProgram>, item: Readonly<LipirFunction>): CSignature => ({
+// Whether a function may abort: it is `fn!`, or its body aborts or makes a call that may. A function that is not `fn!`
+// May still perform an operation whose clause aborts, and its `call!` passes that abort on.
+const statementsOf = (body: readonly Stmt[]): readonly Stmt[] => body.flatMap((stmt) => [stmt, ...stmtParts(stmt).blocks.flatMap((inner) => statementsOf(inner))]);
+const abortingCall = (expr: Expr): boolean => (expr.kind === "call" || expr.kind === "callRef") && expr.aborts;
+const aborting = new WeakMap<Readonly<LipirFunction>, boolean>();
+const mayAbort = (item: Readonly<LipirFunction>): boolean => {
+  const known = aborting.get(item);
+  if (known !== undefined) {return known;}
+  const found = item.aborts || statementsOf(item.body).some((stmt) => stmt.kind === "abort") || exprsOf(item.body).some((expr) => nested(expr).some((each) => abortingCall(each)));
+  aborting.set(item, found);
+  return found;
+};
+
+// A function's C form: its evidence, the type parameters its closures do not bind, its parameters and its result, and
+// Whether it may abort.
+const functionShape = (program: Readonly<CProgram>, item: Readonly<LipirFunction>): CSignature => program.types.returning({
   evidence: program.types.lower(item.evidence.type),
   types: item.typeParameters.slice(program.bound.get(item.name) ?? 0),
   parameters: item.parameters.map(({ type }) => program.types.lower(type)),
   result: program.types.lower(item.result),
-  aborts: item.aborts,
+  aborts: mayAbort(item),
 });
 
 const prototype = (program: Readonly<CProgram>, item: Readonly<LipirFunction>): string => {

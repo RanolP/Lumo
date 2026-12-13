@@ -90,7 +90,21 @@ const prototypeParameters = (shape: Readonly<CSignature>, names = true): readonl
     ...shape.parameters.map((type, index) => type.native === undefined ? `const void *${name(`arg_${index}`)}` : `${type.native}${name(`arg_${index}`)}`),
   ];
 };
-const resultC = (shape: Readonly<CSignature>): string => shape.result.native ?? "void";
+// A form that may abort returns the boundary it aborted to beside its result (lipir.typ 백엔드 C): a native result in a
+// LumoReturn_ struct with the boundary in `aborted`, and a result written through `output` as the boundary alone. Either
+// Is NULL when the function returned.
+const returning = (native: string): string => `LumoReturn_${cIdentifier(native.replaceAll(" ", ""))}`;
+const resultC = (shape: Readonly<CSignature>): string => {
+  if (!shape.aborts) {return shape.result.native ?? "void";}
+  return shape.result.native === undefined ? "const LumoBoundary *" : returning(shape.result.native);
+};
+// The statement that returns from a function of form `shape`, with `value` when its result is native.
+const returnC = (shape: Readonly<CSignature>, value: string): string => {
+  if (shape.result.native === undefined) {return shape.aborts ? "return NULL;" : "return;";}
+  return shape.aborts ? `return (${resultC(shape)}){${value}, NULL};` : `return ${value};`;
+};
+// The statement that leaves a function of form `shape` with the abort to `boundary`.
+const abortC = (shape: Readonly<CSignature>, boundary: string): string => shape.result.native === undefined ? `return ${boundary};` : `return (${resultC(shape)}){.aborted = ${boundary}};`;
 
 // What the rest of the backend reads of the program's C types.
 interface CTypeTable {
@@ -100,6 +114,7 @@ interface CTypeTable {
   readonly fresh: (prefix: string) => string;
   readonly tag: (name: string) => number;
   readonly emitDeclaration: (...lines: readonly string[]) => void;
+  readonly returning: (shape: Readonly<CSignature>) => CSignature;
   readonly lower: (type: Type) => CType;
   readonly payload: (cell: Type) => { readonly type: CType; readonly layout?: string };
   readonly cap: (name: string) => CType;
@@ -111,6 +126,7 @@ class CTypes implements CTypeTable {
   public readonly declared: Readonly<Declared>;
   private readonly cache = new Map<string, CType>();
   private readonly tags = new Map<string, number>();
+  private readonly returns = new Set<string>();
   private next = 0;
 
   private readonly cases: Cases<Type, (source: Type) => CType> = {
@@ -159,6 +175,16 @@ class CTypes implements CTypeTable {
     const found = this.tags.get(name) ?? this.tags.size;
     this.tags.set(name, found);
     return found;
+  }
+
+  // Declares the struct a form that may abort returns its native result in, once per result type.
+  public returning(shape: Readonly<CSignature>): CSignature {
+    const { native } = shape.result;
+    if (shape.aborts && native !== undefined && !this.returns.has(native)) {
+      this.returns.add(native);
+      this.emitDeclaration(`typedef struct { ${native} value; const LumoBoundary *aborted; } ${returning(native)};`);
+    }
+    return shape;
   }
 
   public emitDeclaration(...lines: readonly string[]): void {
@@ -241,9 +267,10 @@ class CTypes implements CTypeTable {
     return { key: typeText(source), source, kind: "keyed", native: `${name} *`, witness: "&lumo_w_pointer", fields };
   }
 
-  // Every function value is a LumoClosure; a call casts its code to the prototype the value's type gives.
+  // Every function value is a LumoClosure; a call casts its code to the prototype the value's type gives. Its form may
+  // Abort whatever its type says: a function that is not `fn!` may still perform an operation whose clause aborts.
   private closure(source: Type, type: Of<"fn">, types: readonly string[]): CType {
-    const signature: CSignature = { evidence: this.lower(type.evidence), types, parameters: type.parameters.map((item) => this.lower(item)), result: this.lower(type.result), aborts: type.aborts };
+    const signature = this.returning({ evidence: this.lower(type.evidence), types, parameters: type.parameters.map((item) => this.lower(item)), result: this.lower(type.result), aborts: true });
     return { key: "fn", source, kind: "closure", native: "LumoClosure *", witness: "&lumo_w_pointer", fields: [], signature };
   }
 }
@@ -253,5 +280,5 @@ const shapeOf = (type: CType): CSignature => {
   return type.signature;
 };
 
-export { CTypes, canonical, cIdentifier, environmentLayout, prototypeParameters, resultC, shapeOf };
+export { CTypes, abortC, canonical, cIdentifier, environmentLayout, prototypeParameters, resultC, returnC, shapeOf };
 export type { CField, CSignature, CType, CTypeTable };

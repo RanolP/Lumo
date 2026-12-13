@@ -1,0 +1,5 @@
+fn inc(x: i32): i32 = x + 1
+
+fn twice_int(f: fn (i32) -> i32, x: i32): i32 = f(f(x))
+
+fn main(): i32 = twice_int(inc, 40)

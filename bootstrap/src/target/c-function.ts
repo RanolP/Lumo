@@ -11,7 +11,8 @@ import { localName } from "#src/target/c-program.ts";
 
 // A LIPIR function as a C function (lipir.typ 백엔드 C). Variables are C locals, a type parameter's values live in
 // Bytes their witness sizes, a loop is a C loop with labels for break and continue, and a catch is a block with a label
-// That every abort inside it goes to. An abort sets the thread's abort flag and returns; each `call!` checks the flag.
+// That every abort inside it goes to. A function that may abort returns the boundary it aborted to beside its result,
+// And each `call!` checks it: an abort goes to the innermost catch with its boundary, or the function returns it.
 
 interface Loop { readonly next: string; readonly done: string }
 
@@ -66,8 +67,9 @@ class FunctionEmitter extends FunctionFrame {
       const type = expand(this.types.declared, boundary.type);
       if (type.kind !== "boundary") {throw new Error("internal error: an abort to no boundary");}
       const value = held(this, this.take(stmt.value, type.value, true));
-      this.line(`lumo_abort_set(${boundary.expression}, ${addressOf(value)});`);
-      this.propagate();
+      const aborted = this.types.fresh("aborted");
+      this.line(`const LumoBoundary *${aborted} = lumo_abort_with(${boundary.expression}, ${addressOf(value)});`);
+      this.propagate(aborted);
     },
   };
 
@@ -207,12 +209,13 @@ class FunctionEmitter extends FunctionFrame {
   }
 
   private handled(stmt: Extract<Stmt, { readonly kind: "catch" }>, at: { readonly store: CValue; readonly boundary: string; readonly abort: string; readonly done: string }): void {
-    this.line(`goto ${at.done};`, `${at.abort}:;`, `if (lumo_abort.boundary == &${at.boundary}) {`, "lumo_abort.flag = false;");
+    const aborted = this.abortedLocal();
+    this.line(`goto ${at.done};`, `${at.abort}:;`, `if (${aborted} == &${at.boundary}) {`);
     this.local({ name: stmt.caught, type: stmt.type }, at.store.expression, false);
     this.stmts(stmt.handler);
     this.line("} else {");
     this.dropOwed(stmt.owed ?? []);
-    this.propagate();
+    this.propagate(aborted);
     this.line("}", `${at.done}:;`);
   }
 }

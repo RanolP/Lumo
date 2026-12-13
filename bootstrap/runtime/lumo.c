@@ -7,7 +7,6 @@
 
 static size_t live_objects;
 static size_t allocations;
-_Thread_local LumoAbortContext lumo_abort;
 
 size_t lumo_align(size_t size, size_t alignment) {
   return (size + alignment - 1) / alignment * alignment;
@@ -262,9 +261,9 @@ void lumo_unroll(const LumoWitness *w, void *value, LumoMu *cell) {
   if (((uintptr_t)cell & 1) != 0) { memset(value, 0, w->size); int tag = (int)((uintptr_t)cell >> 1); memcpy(value, &tag, sizeof tag); return; }
   w->dup(w, value, lumo_capture(&cell->env, 0)); lumo_release(cell);
 }
-void lumo_abort_set(const LumoBoundary *boundary, const void *value) {
+const LumoBoundary *lumo_abort_with(const LumoBoundary *boundary, const void *value) {
   assert(boundary != NULL); memcpy(boundary->value, value, boundary->witness->size);
-  lumo_abort = (LumoAbortContext){true, boundary, boundary->value};
+  return boundary;
 }
 LumoString *lumo_string_text(const char *text) {
   size_t length = strlen(text);

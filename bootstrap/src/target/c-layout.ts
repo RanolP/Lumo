@@ -1,5 +1,5 @@
+import { abortC, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
 import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock } from "#src/target/c-program.ts";
-import { prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import type { KeyedType } from "#src/lipir/syntax.ts";
@@ -12,36 +12,37 @@ import { ownerFree } from "#src/target/c-text.ts";
 
 // The helpers every instance shares: a slot's address, the dispose that drops a Region's values, the static empty Region,
 // Which no reference count reaches, and the maker of a Region of `count` slots, which performs AllocError.out_of_memory
-// And returns NULL when its clause aborts.
+// And gives no Region but the boundary when its clause aborts.
 const shared = (program: Readonly<CProgram>): string => {
   const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
-  const outOfMemory = `${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "count" })}; return NULL;`;
+  const outOfMemory = `return (LumoLayoutMade){NULL, ${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "count", read: "aborted" })}};`;
   define(program, `static size_t lumo_layout_stride(const LumoWitness *w) { return lumo_align(w->size, w->alignment); }
 static unsigned char *lumo_layout_slot(LumoRegion *region, const LumoWitness *w, size_t at) { return (unsigned char *)(region + 1) + at * lumo_layout_stride(w); }
 static LumoRegion lumo_layout_empty = {{0}, 0, 0, NULL};
+typedef struct { LumoRegion *region; const LumoBoundary *aborted; } LumoLayoutMade;
 static void lumo_layout_within(bool in_range) { if (!in_range) { lumo_trap_reason = "region index out of range"; lumo_trap(); } }
 static void lumo_layout_dispose(LumoHeader *header) {
   LumoRegion *region = (LumoRegion *)header;
   for (size_t at = 0; at < region->claimed; at += 1) { region->layout->drop(region->layout, lumo_layout_slot(region, region->layout, at)); }
 }`);
   const name = program.types.fresh("layout_region");
-  define(program, `static LumoRegion *${name}(struct lumo_cap_Alloc *alloc, struct lumo_cap_Owner *owner, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, size_t count) {
+  define(program, `static LumoLayoutMade ${name}(struct lumo_cap_Alloc *alloc, struct lumo_cap_Owner *owner, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, size_t count) {
   size_t stride = lumo_layout_stride(w);
   if (stride != 0 && count > (SIZE_MAX - sizeof(LumoRegion)) / stride) { ${outOfMemory} }
-  ${allocated.native} given = ${cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "sizeof(LumoRegion) + count * stride, LUMO_CELL_ALIGN" })};
+  ${allocated.native} given = ${cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "sizeof(LumoRegion) + count * stride, LUMO_CELL_ALIGN", read: "value" })};
   if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${outOfMemory} }
   LumoBlock block = ${someBlock(allocated, "given")};
   LumoRegion *region = block.address;
   *region = (LumoRegion){{LUMO_REFERENCE_ONE, lumo_layout_dispose, {${ownerFree(program)}, owner}, block.length}, count, 0, w};
   lumo_retain(owner);
-  return region;
+  return (LumoLayoutMade){region, NULL};
 }
 // The slots [start, start + length) of region, duplicated to the front of a new Region of count slots; region is released.
-static LumoRegion *lumo_layout_move(struct lumo_cap_Alloc *alloc, struct lumo_cap_Owner *owner, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, LumoRegion *region, size_t start, size_t length, size_t count) {
-  LumoRegion *moved = ${name}(alloc, owner, alloc_error, w, count);
-  if (moved != NULL) {
-    for (size_t at = 0; at < length; at += 1) { w->dup(w, lumo_layout_slot(moved, w, at), lumo_layout_slot(region, w, start + at)); }
-    moved->claimed = length;
+static LumoLayoutMade lumo_layout_move(struct lumo_cap_Alloc *alloc, struct lumo_cap_Owner *owner, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, LumoRegion *region, size_t start, size_t length, size_t count) {
+  LumoLayoutMade moved = ${name}(alloc, owner, alloc_error, w, count);
+  if (moved.region != NULL) {
+    for (size_t at = 0; at < length; at += 1) { w->dup(w, lumo_layout_slot(moved.region, w, at), lumo_layout_slot(region, w, start + at)); }
+    moved.region->claimed = length;
   }
   lumo_release(region);
   return moved;
@@ -56,48 +57,52 @@ const allocating = (shape: CSignature): string => ["Alloc", "Owner", "AllocError
 const unique = "(region->header.references & ~LUMO_FLAGS) == LUMO_REFERENCE_ONE";
 
 const bodies = (make: string): Readonly<Record<string, Body>> => ({
-  empty: () => "return &lumo_layout_empty;",
-  region: (shape) => `${witness} return ${make}(${allocating(shape)}, w, arg_0);`,
-  load: () => `${witness} LumoRegion *region = arg_0;
+  empty: (shape) => returnC(shape, "&lumo_layout_empty"),
+  region: (shape) => `${witness} LumoLayoutMade made = ${make}(${allocating(shape)}, w, arg_0);
+  if (made.aborted != NULL) { ${abortC(shape, "made.aborted")} }
+  ${returnC(shape, "made.region")}`,
+  load: (shape) => `${witness} LumoRegion *region = arg_0;
   lumo_layout_within(arg_1 < region->claimed);
   w->dup(w, output, lumo_layout_slot(region, w, arg_1));
-  lumo_release(region);`,
+  lumo_release(region);
+  ${returnC(shape, "")}`,
   // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to the
-  // Front of a new Region of twice the slots they need. When that allocation aborts, the caller uses no result.
+  // Front of a new Region of twice the slots they need, or the operation returns the abort of that allocation.
   claim: (shape) => `${witness} LumoRegion *region = arg_0; size_t start = arg_1, length = arg_2, extra = arg_3;
   lumo_layout_within(start <= region->claimed && length <= region->claimed - start);
   ${shape.result.native} result = {0};
-  if (start + length == region->claimed && region->capacity - region->claimed >= extra) { region->claimed += extra; result.field_1 = region; result.field_2 = start; return result; }
+  if (start + length == region->claimed && region->capacity - region->claimed >= extra) { region->claimed += extra; result.field_1 = region; result.field_2 = start; ${returnC(shape, "result")} }
   size_t need = extra > SIZE_MAX / 2 - length ? SIZE_MAX / 2 : length + extra;
-  LumoRegion *moved = lumo_layout_move(${allocating(shape)}, w, region, start, length, 2 * need);
-  if (moved == NULL) { return result; }
-  moved->claimed = length + extra;
-  result.field_1 = moved; result.field_2 = 0; return result;`,
+  LumoLayoutMade moved = lumo_layout_move(${allocating(shape)}, w, region, start, length, 2 * need);
+  if (moved.aborted != NULL) { ${abortC(shape, "moved.aborted")} }
+  moved.region->claimed = length + extra;
+  result.field_1 = moved.region; result.field_2 = 0; ${returnC(shape, "result")}`,
   // The value moves into a slot claim gave, which holds none yet.
   store: (shape) => `${witness} LumoRegion *region = arg_0;
   lumo_layout_within(arg_1 < region->claimed);
   memcpy(lumo_layout_slot(region, w, arg_1), arg_2, w->size);
-  ${shape.result.native} result = {0}; result.field_1 = region; return result;`,
+  ${shape.result.native} result = {0}; result.field_1 = region; ${returnC(shape, "result")}`,
   // Duplicates the n values of from at from_at into slots claim gave, which hold none yet.
   copy: (shape) => `${witness} LumoRegion *region = arg_0, *from = arg_2; size_t at = arg_1, from_at = arg_3, count = arg_4;
   lumo_layout_within(at <= region->claimed && count <= region->claimed - at);
   lumo_layout_within(from_at <= from->claimed && count <= from->claimed - from_at);
   for (size_t index = 0; index < count; index += 1) { w->dup(w, lumo_layout_slot(region, w, at + index), lumo_layout_slot(from, w, from_at + index)); }
   lumo_release(from);
-  ${shape.result.native} result = {0}; result.field_1 = region; return result;`,
+  ${shape.result.native} result = {0}; result.field_1 = region; ${returnC(shape, "result")}`,
   // In place when the caller holds the Region alone; otherwise the slice moves to a new Region of its own length first.
   replace: (shape) => `${witness} LumoRegion *region = arg_0; size_t start = arg_1, length = arg_2, at = arg_3;
   lumo_layout_within(start <= region->claimed && length <= region->claimed - start && at < length);
   ${shape.result.native} result = {0};
   if (!(${unique})) {
-    region = lumo_layout_move(${allocating(shape)}, w, region, start, length, length);
-    if (region == NULL) { w->drop(w, (void *)arg_4); return result; }
+    LumoLayoutMade moved = lumo_layout_move(${allocating(shape)}, w, region, start, length, length);
+    if (moved.aborted != NULL) { w->drop(w, (void *)arg_4); ${abortC(shape, "moved.aborted")} }
+    region = moved.region;
     start = 0;
   }
   unsigned char *slot = lumo_layout_slot(region, w, start + at);
   w->drop(w, slot);
   memcpy(slot, arg_4, w->size);
-  result.field_1 = region; result.field_2 = start; return result;`,
+  result.field_1 = region; result.field_2 = start; ${returnC(shape, "result")}`,
 });
 
 // The instance of each Layout[T] main's evidence names, by evidence key: a static closure per operation whose

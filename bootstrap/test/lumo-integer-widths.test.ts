@@ -101,6 +101,14 @@ await suite("integer widths on C", async () => {
     assert.equal(compiled.stdout, typescript.stdout);
   });
 
+  // Regression: the clause adapter left the call to a Raise clause unchecked, so JS returned the abort as a value.
+  await test("u8.try_from(300) under Option.capture is none on TS and C", { skip: unlessZig("C try_from capture test") }, async () => {
+    const typescript = await reported("ts", fixture("try-from-capture"), {});
+    const compiled = await reported("c", fixture("try-from-capture"), { LUMO_CHECK: "1" });
+    assert.equal(typescript.stdout, "7\n");
+    assert.equal(compiled.stdout, typescript.stdout);
+  });
+
   // Regression: a width above 64 has no C container and must be rejected by name.
   await test("u65 is rejected on C and runs on TS", { skip: unlessZig("C wide integer test") }, async () => {
     const typescript = await reported("ts", fixture("wide-integer"), {});

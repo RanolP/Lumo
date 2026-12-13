@@ -9,8 +9,12 @@ import { CellBuilder } from "#src/target/c-cell.ts";
 import { ValueBuilder } from "#src/target/c-build.ts";
 import { dispatch } from "#src/syntax.ts";
 import { prototypeOf } from "#src/target/c-represent.ts";
+import { resultC } from "#src/target/c-types.ts";
 
 // LIPIR expressions as C (lipir.typ 백엔드 C): each gives a value and whether the code owns it or only borrows it.
+
+// A call's value, and the boundary it aborted to when the call may abort.
+interface Called { readonly value: CValue; readonly aborted?: string }
 
 type CallExpr = Extract<Expr, { readonly kind: "call" | "callRef" }>;
 
@@ -120,29 +124,47 @@ class CallEmitter {
   }
 
   private finish(expr: CallExpr, prepared: Readonly<Prepared>): CValue {
-    const value = this.result(prepared);
+    const { value, aborted } = this.result(prepared);
     if (prepared.release !== undefined) {dropValue(this.owner, prepared.release);}
-    if (expr.aborts) {this.checkAbort(expr.owed ?? []);}
+    if (expr.aborts && aborted !== undefined) {this.checkAbort(expr.owed ?? [], aborted);}
     return represent(this.owner, value, this.owner.types.lower(prepared.result));
   }
 
-  // The call, and the value it returns or writes to the bytes it is handed.
-  private result(prepared: Readonly<Prepared>): CValue {
-    if (generic(prepared.shape.result)) {
-      const out = storage(this.owner, prepared.result, "result");
-      this.owner.line(`${callText(prepared, addressOf(out))};`);
-      return out;
-    }
-    const name = this.owner.types.fresh("result");
-    this.owner.line(`${prepared.shape.result.native} ${name} = ${callText(prepared)};`);
-    return { expression: name, type: prepared.result, ctype: prepared.shape.result };
+  // The call, and the value it returns or writes to the bytes it is handed, with the boundary it aborted to when it may abort.
+  private result(prepared: Readonly<Prepared>): Called {
+    return generic(prepared.shape.result) ? this.written(prepared) : this.returned(prepared);
   }
 
-  // After a call that may abort: when it did, the values the call owed are dropped and the abort goes on.
-  private checkAbort(owed: readonly string[]): void {
-    this.owner.line("if (lumo_abort.flag) {");
+  // A generic result is written to bytes the caller hands over; an aborting form returns the boundary, or NULL.
+  private written(prepared: Readonly<Prepared>): Called {
+    const out = storage(this.owner, prepared.result, "result");
+    if (!prepared.shape.aborts) {
+      this.owner.line(`${callText(prepared, addressOf(out))};`);
+      return { value: out };
+    }
+    const aborted = this.owner.types.fresh("aborted");
+    this.owner.line(`const LumoBoundary *${aborted} = ${callText(prepared, addressOf(out))};`);
+    return { value: out, aborted };
+  }
+
+  // A native result is returned; an aborting form returns it with the boundary, or NULL, in its LumoReturn_ struct.
+  private returned(prepared: Readonly<Prepared>): Called {
+    const name = this.owner.types.fresh("result");
+    const value = { expression: name, type: prepared.result, ctype: prepared.shape.result };
+    if (!prepared.shape.aborts) {
+      this.owner.line(`${prepared.shape.result.native} ${name} = ${callText(prepared)};`);
+      return { value };
+    }
+    const returned = this.owner.types.fresh("returned");
+    this.owner.line(`${resultC(prepared.shape)} ${returned} = ${callText(prepared)};`, `${prepared.shape.result.native} ${name} = ${returned}.value;`);
+    return { value, aborted: `${returned}.aborted` };
+  }
+
+  // After a call that may abort: when it did, the values the call owed are dropped and the abort goes on to its boundary.
+  private checkAbort(owed: readonly string[], aborted: string): void {
+    this.owner.line(`if (${aborted} != NULL) {`);
     this.owner.dropOwed(owed);
-    this.owner.propagate();
+    this.owner.propagate(aborted);
     this.owner.line("}");
   }
 }

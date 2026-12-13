@@ -98,12 +98,6 @@ typedef struct {
 /* A function value: its environment, and code that takes the value itself first. Calls cast the code to the prototype the
    value's type gives. */
 typedef struct { LumoEnv env; void (*code)(void); } LumoClosure;
-typedef struct {
-  bool flag;
-  const LumoBoundary *boundary;
-  void *value;
-} LumoAbortContext;
-extern _Thread_local LumoAbortContext lumo_abort;
 
 size_t lumo_align(size_t size, size_t alignment);
 /* A cell of `size` bytes, header included, in a Block from the runtime's default Alloc; running out of memory traps. */
@@ -137,7 +131,9 @@ LumoHeader *lumo_drop_reuse(const LumoWitness *witness, LumoMu *cell);
 /* Frees a reuse token that a cell of another size cannot take, and gives NULL. */
 LumoHeader **lumo_reuse_none(LumoHeader **token);
 void lumo_unroll(const LumoWitness *witness, void *value, LumoMu *cell);
-void lumo_abort_set(const LumoBoundary *boundary, const void *value);
+/* An abort to `boundary` with `value`: writes the value where the boundary's catch reads it and gives the boundary, which
+   the aborting function returns beside its result (lipir.typ 백엔드 C). */
+const LumoBoundary *lumo_abort_with(const LumoBoundary *boundary, const void *value);
 LumoString *lumo_string_text(const char *text);
 bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block);
 bool lumo_block_remap(LumoBlock *block, size_t align, size_t size);

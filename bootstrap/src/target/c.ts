@@ -1,11 +1,12 @@
+import { cIdentifier, resultC } from "#src/target/c-types.ts";
 import { functionName, functionShape, prepare, prototype } from "#src/target/c-program.ts";
 import type { CPointerWidth } from "#src/types/integers.ts";
 import type { CProgram } from "#src/target/c-program.ts";
+import type { CSignature } from "#src/target/c-types.ts";
 import { CallEmitter } from "#src/target/c-call.ts";
 import { FunctionEmitter } from "#src/target/c-function.ts";
 import type { Run } from "#src/target/main-result.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
-import { cIdentifier } from "#src/target/c-types.ts";
 import { defaultPointerWidth } from "#src/types/integers.ts";
 import { entryName } from "#src/link.ts";
 import { mainArguments } from "#src/target/c-runtime.ts";
@@ -30,6 +31,11 @@ const ending = (program: Readonly<CProgram>, run: Run): string => {
   return `int code = ${code ? "(int)result" : "0"};`;
 };
 
+// Main's call, binding its result; an abort out of main ends the program with 1.
+const mainCall = (shape: Readonly<CSignature>, call: string): string => shape.aborts ? `${resultC(shape)} returned = ${call};
+  if (returned.aborted != NULL) return 1;
+  ${shape.result.native} result = returned.value;` : `${shape.result.native} result = ${call};`;
+
 const mainBody = (program: Readonly<CProgram>, run: Run): string => {
   const code = program.lipir.exports.get(entryName(run.root));
   const main = code === undefined ? undefined : program.functions.get(code);
@@ -39,8 +45,8 @@ const mainBody = (program: Readonly<CProgram>, run: Run): string => {
   const args = mainArguments(program, main, shape);
   const { result } = shape;
   const drop = result.kind === "plain" ? "" : `\n  (${result.witness})->drop(${result.witness}, &result);`;
-  return `  ${result.native} result = ${functionName(main.name)}(${["NULL", ...args].join(", ")});
-  if (lumo_abort.flag) return 1;
+  const call = `${functionName(main.name)}(${["NULL", ...args].join(", ")})`;
+  return `  ${mainCall(shape, call)}
   ${ending(program, run)}${drop}
   int leaked = lumo_runtime_finish();
   return leaked != 0 ? leaked : code;`;
