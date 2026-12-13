@@ -33,6 +33,11 @@ fn name(k: TokenKind): String = match k {
   TokenKind.paren_open => "(",
   TokenKind.paren_close => ")",
   TokenKind.op_plus => "+",
+  TokenKind.op_star => "*",
+  TokenKind.op_slash => "/",
+  TokenKind.comment_open => "c_open",
+  TokenKind.comment_text => "c_text",
+  TokenKind.comment_close => "c_close",
   TokenKind.unknown => "unknown",
   _ => "other",
 }
@@ -157,8 +162,15 @@ fn print_gives_back_the_text_with_its_trivia{test.Test}() = {
 #[test]
 fn trivia_joins_the_innermost_node_open_when_the_next_token_is_read{test.Test}() = test.assert_eq(
   tree("fn f() = /* c */ x // d\n"),
-  "(file (item (fn_decl fn f (signature ( )) = (ident /* c */ x))) // d)",
+  "(file (item (fn_decl fn f (signature ( )) = (ident /*  c  */ x))) // d)",
 )
+
+#[test]
+fn block_comments_nest_and_a_lone_star_or_slash_is_their_text{test.Test}() = {
+  test.assert_eq(shown("a /* b /* c */ * / */ d"), "ident`a` c_open`/*` c_text` b ` c_open`/*` c_text` c ` c_close`*/` c_text` ` c_text`*` c_text` ` c_text`/` c_text` ` c_close`*/` ident`d` ");
+  test.assert_eq(shown("a./**/0 */"), "ident`a` dot`.` c_open`/*` c_close`*/` position`0` *`*` /`/` ");
+  test.assert_eq(tree("fn f() = x /* /* */"), "(file (item (fn_decl fn f (signature ( )) = (ident x))) /*   /*   */)")
+}
 
 #[test]
 fn rows_bind_by_power_and_group_by_side{test.Test}() = {

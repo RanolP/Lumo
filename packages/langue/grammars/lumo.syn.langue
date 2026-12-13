@@ -6,7 +6,8 @@
 
 trivia space         = /[ \t\r\n]+/                       // GAP 1: Pattern_White_Space beyond ASCII
 trivia comment.line  = /\/\/[^\n]*/
-trivia comment.block = /\/\*([^*]|\*+[^*\/])*\*+\//       // GAP 2: block comments nest
+// Block comments nest, so `/*` opens the comment mode and each `/*` inside opens it again; see that mode.
+trivia comment.open  = '/*' push comment
 
 token keyword.fn     = 'fn'
 token keyword.enum   = 'enum'
@@ -69,7 +70,7 @@ token op.percent    = '%'
 mode member {
   trivia space
   trivia comment.line
-  trivia comment.block
+  trivia comment.open push comment
   token ident pop
   token position = /[0-9]+/ pop
 }
@@ -88,6 +89,15 @@ mode raw(n) {
   token raw.quote = /["#]/
   token raw.interpolation = '#'{n + 1} '(' push main
   token raw.close = '"' '#'{n} pop
+}
+
+// A block comment's text up to its `*/`, where `/*` nests another. A lone `*` or `/` is text: the longest match lets
+// `*/` and `/*` win over them. An unterminated comment leaves the mode open to the end of the input; the parser skips
+// trivia and cannot see it, so the reader rejects it.
+mode comment {
+  trivia comment.open push comment
+  trivia comment.close = '*/' pop
+  trivia comment.text  = /[^*\/]+|\*|\//
 }
 
 // === Declarations ===
@@ -288,5 +298,5 @@ Expr = praat {
 
 // GAPS
 //  1. Whitespace beyond ASCII: a class holds ASCII bytes only.
-//  2. Nested block comments: not a regular language.
+//  2. Nested block comments: closed by the comment mode, whose stack counts the depth.
 //  3. UAX #31 identifiers and NFC: classes of Unicode properties.

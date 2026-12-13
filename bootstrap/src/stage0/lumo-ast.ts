@@ -2,7 +2,7 @@
 // Module the rest of the compiler reads: the same AST, locs included, that the hand-written parser built.
 import type { Attribute, Declaration, ImplDeclaration, Module, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Context, ImplBody } from "#src/stage0/lumo-expression-ast.ts";
-import type { TreeError, TreeNode } from "#src/stage0/tree.ts";
+import type { TreeChild, TreeError, TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { associatedType, implBody, method, stringLiteral } from "#src/stage0/lumo-expression-ast.ts";
 import { child, closing, fail, fieldless, need, nodes, numberLiteral, ownToken, signature, text, texts, token, type, typeList, typeParameters } from "#src/stage0/lumo-type-ast.ts";
 import { errorMessage, parseWith } from "#src/stage0/tree.ts";
@@ -183,10 +183,33 @@ const declaration = (site: Site, item: TreeNode): Declaration => {
 // A type impl's named impls are the module's impls.
 const withHeld = (item: Declaration): readonly Declaration[] => item.kind === "typeImplDeclaration" ? [item, ...item.impls] : [item];
 
+// The tokens under children in source order, trivia included.
+const allTokens = (children: readonly TreeChild[]): readonly TreeToken[] => children.flatMap((item) => item.type === "token" ? [item] : allTokens(item.children));
+
+// The `/*` of the outermost block comment left open at the end. The comment mode reads the rest of the input as trivia,
+// Which the parser skips, so only the reader can see the comment never closed.
+const unclosedComment = (root: TreeNode): TreeToken | undefined => {
+  const open: TreeToken[] = [];
+  for (const item of allTokens(root.children)) {
+    if (item.kind === "comment_open") { open.push(item); }
+    if (item.kind === "comment_close") { open.pop(); }
+  }
+  return open.at(0);
+};
+
+// The first error in the tree. An unclosed comment swallows the rest of the input, so a parse error after its `/*` is its
+// Doing.
+const firstError = (root: TreeNode, errors: readonly TreeError[]): Error | undefined => {
+  const error = errors.at(0);
+  const comment = unclosedComment(root);
+  if (comment !== undefined && (error === undefined || comment.at <= error.at)) { return new LumoSyntaxError(comment.loc, "unterminated block comment"); }
+  return error === undefined ? undefined : treeError(error);
+};
+
 export const readLumo = (source: string): Module => {
   const { root, errors } = parseWith(main, key, source);
-  const error = errors.at(0);
-  if (error !== undefined) { throw treeError(error); }
+  const error = firstError(root, errors);
+  if (error !== undefined) { throw error; }
   const positions = new Positions(source);
   const context: Context = { source, index: (at) => positions.index(at) };
   const eof = positions.loc(Number.POSITIVE_INFINITY);

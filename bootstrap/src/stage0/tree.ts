@@ -24,7 +24,7 @@ interface HostOperations {
 // A generated parser's main, whose Host parameter names that parser's own cap; parseWith hands it the tree builder.
 type Main = (host: never) => unknown;
 
-const trivia: ReadonlySet<string> = new Set(["space", "comment_line", "comment_block"]);
+const trivia: ReadonlySet<string> = new Set(["space", "comment_line", "comment_open", "comment_close", "comment_text"]);
 const name = (value: string): string => value.slice(value.lastIndexOf(".") + 1);
 
 // The byte offset of a node's first present token that is not trivia, or undefined when it has none.
