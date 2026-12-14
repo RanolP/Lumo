@@ -61,5 +61,11 @@ const rules = (program: Program, ambient: Readonly<ReadonlySet<string>>): readon
   ];
 };
 
+// R2 alone, over the #[inline(always)] functions alone: the pass that inlines every direct call of them before the others run.
+const alwaysRules = (program: Program): readonly Rewrite<OptNode>[] => {
+  const always: Program = { ...program, inlinable: (name) => program.always(name) ? program.inlinable(name) : undefined };
+  return [rewrite(new Readings(), (graph, node) => inlineCall(graph, node, always))];
+};
+
 export type { Program } from "#src/optimize/rules/graph.ts";
-export { rules };
+export { alwaysRules, rules };

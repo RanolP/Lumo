@@ -22,6 +22,7 @@ const marked = (scope: Scope, attributes: readonly Attribute[], allowed: string)
     const name = attribute.path.join(".");
     if (name !== allowed) { fail(attribute.loc, `unknown attribute ${name} here`); }
     if (!scope.inCore()) { fail(attribute.loc, `attribute ${name} is for the core library`); }
+    if (attribute.arguments.length > 0) { fail(attribute.loc, `attribute ${name} takes no arguments`); }
   }
   return attributes.length > 0;
 };

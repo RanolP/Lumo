@@ -54,6 +54,8 @@ token bracket.open  = '['
 token bracket.close = ']'
 token brace.open    = '{'
 token brace.close   = '}'
+// `#[inline(always)] fn …`: the attribute the Lumo fn wrote, which the optimizer reads.
+token attribute.open = '#['
 token comma         = ','
 token dot           = '.'
 token colon         = ':'
@@ -83,7 +85,8 @@ Declaration =
 TypeDecl = 'type' name:ident source:Tag? type_parameters:TypeParameters? '=' type:Type
 CapDecl = 'cap' name:ident source:Tag? type_parameters:TypeParameters? '{' operations:sep(Operation, ',', trailing)? '}'
 Operation = tag:Tag ':' type:Type
-FnDecl = ('fn' aborts:'!'? | aborts:'fn!') name:ident source:Tag? definition:FunctionDefinition
+FnDecl = attributes:Attribute* ('fn' aborts:'!'? | aborts:'fn!') name:ident source:Tag? definition:FunctionDefinition
+Attribute = '#[' path:sep(ident, '.') ('(' arguments:sep(ident, ',') ')')? ']'
 
 FunctionDefinition = type_parameters:TypeParameters? effects:Effects? '(' parameters:sep(Parameter, ',', trailing)? ')' ':' result:Type ':=' body:Expr
 Parameter = name:ValueName ':' type:Type

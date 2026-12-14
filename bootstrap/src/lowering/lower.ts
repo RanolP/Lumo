@@ -116,7 +116,9 @@ const lowerDeclaration = (declaration: TypedFunctionDeclaration, globals: Readon
   const names = renamed.declaration.parameters.map(({ name }) => name);
   const owned = valueNames(renamed.declaration.parameters, lowering);
   const managed = manage(lowering.comput(renamed.declaration.body, new Set(names)), owned, fresh);
-  return { ...renamed.declaration, body: dropBeforeAbort(orderCopies(managed), owned, globals) };
+  // LTIR has no inline attribute: the optimizer has read it.
+  const { inline: _read, ...kept } = renamed.declaration;
+  return { ...kept, body: dropBeforeAbort(orderCopies(managed), owned, globals) };
 };
 
 export const lower = (program: TypedProgram): Program => {

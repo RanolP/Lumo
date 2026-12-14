@@ -110,6 +110,29 @@ await test("builtins attributes belong to core, each on its own kind of declarat
   assert.throws(() => lower("#[test]\nfn t(x: i32) = ()\nfn main(): i32 = 1\n"), /a #\[test\] fn takes no type or value parameters and returns \(\)/u);
 });
 
+await test("a fn takes #[inline], #[inline(always)] or #[inline(never)], once", () => {
+  assert.doesNotThrow(() => lower("#[inline] fn one(): i32 = 1\n#[inline(always)] fn two(): i32 = 2\n#[inline(never)] fn three(): i32 = 3\nfn main(): i32 = one() + two() + three()\n"));
+  assert.throws(() => lower("#[inline(sometimes)] fn one(): i32 = 1\nfn main(): i32 = one()\n"), /1:1: inline takes always or never/u);
+  assert.throws(() => lower("#[inline(always, never)] fn one(): i32 = 1\nfn main(): i32 = one()\n"), /1:1: inline takes always or never/u);
+  assert.throws(() => lower("#[inline]\n#[inline(never)] fn one(): i32 = 1\nfn main(): i32 = one()\n"), /2:1: a fn takes one inline attribute/u);
+  assert.throws(() => lower("#[test(x)]\nfn t() = ()\nfn main(): i32 = 1\n"), /1:1: attribute test takes no arguments/u);
+  assert.throws(misplaced("#[builtins.implicit(x)]\ncap Stop { fn stop(); }\n"), /attribute builtins\.implicit takes no arguments/u);
+});
+
+await test("an #[inline(always)] fn that recurses is an error at the fn", () => {
+  assert.throws(() => lower("#[inline(always)] fn down(n: i32): i32 = match n == 0 { Bool.true => 0, Bool.false => down(n - 1) }\nfn main(): i32 = down(3)\n"), /fn down is #\[inline\(always\)\] but cannot be inlined: it calls itself/u);
+});
+
+// `a < b` calls core's lt, which is #[inline(always)]: its body takes the place of the call, so the with that hands it
+// The integer's PartialOrd meets the perform directly and goes away (ltir.typ, 최적화).
+await test("an integer comparison inlines core's lt and installs no handler", () => {
+  const printed = lower("fn less(a: u8, b: u8): Bool = a < b\nfn main(): i32 = match less(1, 2) { Bool.true => 1, Bool.false => 0 }\n");
+  const less = printed.split("\n\n").find((declaration) => declaration.startsWith("fn _L4demo4less"));
+  assert.ok(less !== undefined);
+  assert.doesNotMatch(less, /_L4core2lt[[(]/u);
+  assert.doesNotMatch(less, /with /u);
+});
+
 await test("core.io's Read takes the stream and the caller's Bytes as mut, and a generic reader calls fill by automut", async () => {
   const source = `import core.io
 struct Counter { reads: i32 }

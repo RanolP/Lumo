@@ -1,6 +1,8 @@
 import type { CapabilityDefinition, FunctionType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Declaration, Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
+import { inlineOf, isInline } from "#src/inline.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
+import type { Inline } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { fail } from "#src/lumo/typing/types.ts";
@@ -20,13 +22,16 @@ const mentionsSelf = (source: SyntaxType): boolean => {
 };
 export const signatureMentionsSelf = (source: Signature): boolean => [...source.parameters.map((parameter) => parameter.type), ...source.effects, source.result].some((part) => mentionsSelf(part));
 // Only a function's type parameters take bounds.
-// `#[test]`, the one attribute a fn takes, marks a test lumo test runs: it takes no type or value parameters and returns ().
-export const testAttributes = (source: Extract<Declaration, { readonly kind: "functionDeclaration" }>): void => {
-  for (const attribute of source.attributes ?? []) {
+// A fn takes two attributes. `#[test]` marks a test lumo test runs: it takes no type or value parameters and returns ().
+// `#[inline]`, `#[inline(always)]` and `#[inline(never)]` say whether the optimizer inlines its calls (#src/inline.ts).
+export const fnAttributes = (source: Extract<Declaration, { readonly kind: "functionDeclaration" }>): Inline | undefined => {
+  for (const attribute of (source.attributes ?? []).filter((written) => !isInline(written))) {
     const name = attribute.path.join(".");
     if (name !== "test") { fail(attribute.loc, `unknown attribute ${name} here`); }
+    if (attribute.arguments.length > 0) { fail(attribute.loc, `attribute ${name} takes no arguments`); }
     if (source.typeParameters.length > 0 || source.parameters.length > 0 || source.result.kind !== "unitType") { fail(source.loc, "a #[test] fn takes no type or value parameters and returns ()"); }
   }
+  return inlineOf(source.attributes ?? [], fail);
 };
 
 export const unbounded = (parameters: readonly TypeParameter[]): void => {
@@ -63,6 +68,8 @@ export interface FunctionHeader {
   readonly environment: Scope;
   readonly signature: FunctionType;
   readonly binding: Binding;
+  // What the fn's inline attribute asks, when it writes one.
+  readonly inline?: Inline;
   // A fn! method of an impl that may abort: the type of the value its abort ends the with with. Any other method of an
   // Impl tells why it may not abort.
   readonly abort?: Type;

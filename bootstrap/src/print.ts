@@ -1,4 +1,4 @@
-import type { BundleEntry, CapabilityArgument, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
+import type { BundleEntry, CapabilityArgument, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
 
@@ -14,6 +14,8 @@ const tag = (value: string): string => {
 // A type variable, its written name as a tag after it, then its kind.
 const typeParameter = ({ name, kindAnnotation, source }: TypeParameter): string => `${name}${source === undefined ? "" : tag(source)}${kindAnnotation === undefined ? "" : `: ${kindAnnotation}`}`;
 // A declaration's name, with the name its module wrote as a tag after it.
+// The attribute an LMIR fn writes for its inline field (#src/inline.ts).
+const inlineAttribute = (inline: Inline | undefined): string => inline === undefined ? "" : `#[inline${inline === "preferred" ? "" : `(${inline})`}] `;
 const declared = ({ name, source }: Declaration): string => `${name}${source === undefined ? "" : tag(source)}`;
 const typeParameters = (parameters: readonly TypeParameter[]): string => parameters.length === 0 ? "" : `[${parameters.map((parameter) => typeParameter(parameter)).join(", ")}]`;
 type TypeText = (type: Type) => string;
@@ -95,7 +97,7 @@ class LtirPrinter {
       }
       case "capabilityDeclaration": { return `cap ${declared(declaration)}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
       }
-      case "functionDeclaration": { return `fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
+      case "functionDeclaration": { return `${inlineAttribute(declaration.inline)}fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
       }
       default: { return unreachable(declaration);
       }

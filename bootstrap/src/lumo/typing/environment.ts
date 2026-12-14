@@ -2,7 +2,7 @@ import type { CapabilityDefinition, CapabilityType, EnumDefinition, FunctionType
 import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
 import { associatedProjection, hiddenParameters } from "#src/lumo/typing/associated.ts";
 import { builtinType, fail, substitute, valueTypeArgument, withSupers } from "#src/lumo/typing/types.ts";
-import { capabilityProjection, parameterNames, testAttributes, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
+import { capabilityProjection, fnAttributes, parameterNames, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
@@ -234,13 +234,13 @@ export const Environment = class EnvironmentScope {
     this.aliases.set(source.name, { source, environment, parameters });
   }
   private functionHeader(source: FunctionHeader["source"], environment: Scope): FunctionHeader {
-    testAttributes(source);
+    const inline = fnAttributes(source);
     const scope = new Environment(environment);
     const signature = this.resolveSignature(source, scope);
     // A function binding's name is its LTIR name; the scope still finds it by its source name.
     const binding: Binding = { kind: "function", name: this.options.naming?.global(source.name) ?? source.name, type: signature, loc: source.loc };
     environment.functions.set(source.name, binding);
-    return { source, environment: scope, signature, binding };
+    return { source, environment: scope, signature, binding, ...inline === undefined ? {} : { inline } };
   }
   private bindImport(declaration: Extract<Declaration, { readonly kind: "importDeclaration" }>, names: Readonly<Set<string>>): readonly [] {
     const name = declaration.alias ?? declaration.path.at(-1) ?? "";
