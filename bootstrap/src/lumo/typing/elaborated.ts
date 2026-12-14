@@ -1,4 +1,5 @@
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Mode, Resolution, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { Inline } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
@@ -56,6 +57,8 @@ export interface ElaboratedFunction {
   readonly parameters: readonly Binding[];
   readonly body: Expression;
   readonly bodySlotMode: "computation";
+  // What the fn's inline attribute asks, which lowering hands LMIR.
+  readonly inline?: Inline;
   readonly loc: Loc;
 }
 export interface ElaboratedModule {

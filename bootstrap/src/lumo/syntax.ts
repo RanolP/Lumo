@@ -6,7 +6,8 @@ export interface Node { readonly loc: Loc }
 // `T: PartialEq + Hash`: each bound names a cap whose Self is T.
 export interface TypeParameter extends Node { readonly name: string; readonly bounds: readonly Type[] }
 // `#[builtins.implicit]`: an attribute names what it marks by a dotted path.
-export interface Attribute extends Node { readonly path: readonly string[] }
+// `#[inline(always)]`: the names in parentheses, none where the attribute writes no parentheses.
+export interface Attribute extends Node { readonly path: readonly string[]; readonly arguments: readonly string[] }
 // `mut self: Self` passes a value in and back out; `let rest: String` passes one out only.
 export type ParameterMode = "value" | "mut" | "let";
 export interface Parameter extends Node { readonly name: string | undefined; readonly type: Type; readonly mode: ParameterMode }

@@ -32,7 +32,7 @@ const lowerThreaded = (module: ElaboratedModule, moduleName: string, options: { 
   const lowered = (fn: ElaboratedModule["functions"][number]): Program["declarations"][number] => {
     const declaration = new BodyLowering(module, moduleName, { analysis, effects, imported, aborting }).function(fn, { captures: new Map(), typeNames: [] });
     requireReturningClause(declaration, clauses.get(fn.binding), aborting);
-    return { ...declaration, kind: "functionDeclaration", name: fn.binding.name };
+    return { ...declaration, kind: "functionDeclaration", name: fn.binding.name, ...fn.inline === undefined ? {} : { inline: fn.inline } };
   };
   const declarations: Program["declarations"] = [ ...module.capabilities.map((definition) => capabilityDeclaration(definition)), ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: enumName(definition), parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames }) } satisfies Program["declarations"][number])), ...module.functions.map(lowered)];
   return { declarations };

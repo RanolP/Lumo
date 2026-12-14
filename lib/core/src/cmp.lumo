@@ -7,11 +7,17 @@ cap PartialEq { fn eq(left: Self, right: Self): Bool; }
 cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering]; }
 
 // The functions the comparison operators call, as Rust's PartialEq and PartialOrd methods: `a < b` is `lt(a, b)`.
+// lt, le, gt and ge are #[inline(always)]: inlined, the perform of partial_cmp meets the impl's handler at the caller, so a
+// Comparison of integers installs no handler.
 fn eq[T: PartialEq](left: T, right: T): Bool = PartialEq.eq(left, right)
 fn ne[T: PartialEq](left: T, right: T): Bool = not(PartialEq.eq(left, right))
+#[inline(always)]
 fn lt[T: PartialOrd](left: T, right: T): Bool = match PartialOrd.partial_cmp(left, right) { Option.some(Ordering.less) => Bool.true, _ => Bool.false }
+#[inline(always)]
 fn le[T: PartialOrd](left: T, right: T): Bool = match PartialOrd.partial_cmp(left, right) { Option.some(Ordering.greater) => Bool.false, Option.some(_) => Bool.true, Option.none => Bool.false }
+#[inline(always)]
 fn gt[T: PartialOrd](left: T, right: T): Bool = match PartialOrd.partial_cmp(left, right) { Option.some(Ordering.greater) => Bool.true, _ => Bool.false }
+#[inline(always)]
 fn ge[T: PartialOrd](left: T, right: T): Bool = match PartialOrd.partial_cmp(left, right) { Option.some(Ordering.less) => Bool.false, Option.some(_) => Bool.true, Option.none => Bool.false }
 
 fn is_equal(o: Ordering): Bool = match o { Ordering.equal => Bool.true, _ => Bool.false }

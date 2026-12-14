@@ -58,6 +58,41 @@ await test("a call of a small global function is replaced by its body", () => {
   assert.doesNotMatch(output, /id\(/u);
 });
 
+// A body of more than R2's 16 terms: seven lets of a value, each three terms.
+const bigBody = "let a = return x in let b = return a in let c = return b in let d = return c in let e = return d in let g = return e in let h = return g in return h";
+
+await test("a call of a large global function stays a call", () => {
+  assert.match(optimized(`fn big(x: i32): return i32 := ${bigBody}\nfn f(n: i32): return i32 := big(n)`), /big\(/u);
+});
+
+await test("#[inline] and #[inline(always)] lift R2's size limit", () => {
+  assert.doesNotMatch(optimized(`#[inline] fn big(x: i32): return i32 := ${bigBody}\nfn f(n: i32): return i32 := big(n)`), /big\(/u);
+  assert.doesNotMatch(optimized(`#[inline(always)] fn big(x: i32): return i32 := ${bigBody}\nfn f(n: i32): return i32 := big(n)`), /big\(/u);
+});
+
+await test("#[inline(never)] keeps a call of a small function", () => {
+  assert.match(optimized("#[inline(never)] fn id(x: i32): return i32 := return x\nfn f(n: i32): return i32 := id(n)"), /id\(/u);
+});
+
+// Each call of an #[inline(always)] fn inside another is inlined too, however deep, since none is recursive.
+await test("#[inline(always)] inlines through a chain of always fns", () => {
+  const output = optimized(`#[inline(always)] fn big(x: i32): return i32 := ${bigBody}\n#[inline(always)] fn outer(x: i32): return i32 := let y = big(x) in big(y)\nfn f(n: i32): return i32 := outer(n)`);
+  assert.doesNotMatch(output.slice(output.indexOf("fn f ")), /big\(|outer\(/u);
+});
+
+await test("an #[inline(always)] fn R2 can never inline is an error", () => {
+  assert.throws(() => optimized("type B = (`t`) | (`f`)\n#[inline(always)] fn loop(b: B): return B := b match { case (`t`) => let v = return (`f`) in loop(v), case (`f`) => return (`f`) }"), /fn loop is #\[inline\(always\)\] but cannot be inlined: it calls itself, directly or through other fns/u);
+});
+
+await test("LMIR reads and prints a fn's inline attribute", () => {
+  for (const attribute of ["#[inline] ", "#[inline(always)] ", "#[inline(never)] "]) {
+    assert.match(print(parseLmir(`${attribute}fn id(x: i32): return i32 := return x`)), new RegExp(`^${attribute.replaceAll(/[[\]()]/gu, String.raw`\$&`)}fn id`, "u"));
+  }
+  assert.throws(() => parseLmir("#[inline(sometimes)] fn id(x: i32): return i32 := return x"), /inline takes always or never/u);
+  assert.throws(() => parseLmir("#[inline] #[inline(never)] fn id(x: i32): return i32 := return x"), /a fn takes one inline attribute/u);
+  assert.throws(() => parseLmir("#[test] fn id(x: i32): return i32 := return x"), /unknown attribute test/u);
+});
+
 // R2 decides recursion by call-graph SCC, so a mutually recursive pair stays a pair of calls.
 await test("mutually recursive functions are not inlined into each other", () => {
   const output = optimized("type B = (`t`) | (`f`)\nfn even(b: B): return B := b match { case (`t`) => let v = return (`f`) in odd(v), case (`f`) => return (`t`) }\nfn odd(b: B): return B := b match { case (`t`) => let v = return (`f`) in even(v), case (`f`) => return (`f`) }");

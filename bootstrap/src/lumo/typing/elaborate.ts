@@ -49,10 +49,10 @@ const Elaborator = class {
   private function(header: FunctionHeader): ElaboratedFunction {
     const parameters = bindParameters(header.source, header.signature, header.environment);
     const body = this.expression(header.source.body, { environment: header.environment, effects: header.signature.effects, ...header.abort === undefined ? {} : { abort: header.abort }, ...header.abortRefused === undefined ? {} : { abortRefused: header.abortRefused } }, header.signature.result);
-    return { kind: "function", binding: header.binding, signature: header.signature, parameters, body, bodySlotMode: "computation", loc: header.source.loc };
+    return { kind: "function", binding: header.binding, signature: header.signature, parameters, body, bodySlotMode: "computation", ...header.inline === undefined ? {} : { inline: header.inline }, loc: header.source.loc };
   }
   private finishFunction(fn: ElaboratedFunction): ElaboratedFunction {
-    return { kind: "function", binding: this.tree.binding(fn.binding), signature: fn.signature, parameters: fn.parameters.map((parameter) => this.tree.binding(parameter)), body: this.tree.expression(fn.body), bodySlotMode: "computation", loc: fn.loc };
+    return { kind: "function", binding: this.tree.binding(fn.binding), signature: fn.signature, parameters: fn.parameters.map((parameter) => this.tree.binding(parameter)), body: this.tree.expression(fn.body), bodySlotMode: "computation", ...fn.inline === undefined ? {} : { inline: fn.inline }, loc: fn.loc };
   }
   private node(loc: Loc, type: Type): Pick<Expression, "loc" | "type" | "mode"> { return { loc, type, mode: modeOf(this.inference.resolve(type)) }; }
   private expression(source: SourceExpression, context: Context, expected?: Type): Expression {

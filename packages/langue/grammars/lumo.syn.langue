@@ -104,7 +104,8 @@ mode comment {
 
 File = items:Item*
 Item = attributes:Attribute* declaration:Declaration
-Attribute = '#[' path:sep(ident, '.') ']'
+// `#[inline(always)]`: an attribute may take names in parentheses.
+Attribute = '#[' path:sep(ident, '.') ('(' arguments:sep(ident, ',') ')')? ']'
 Declaration =
   | FnDecl
   | EnumDecl

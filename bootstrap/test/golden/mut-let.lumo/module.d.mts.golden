@@ -15,5 +15,5 @@ export declare function _L4core8_I23_sub($ltir_evidence_11_thunk: () => [$ltir_c
 export declare function _L4core16_I28_partial_cmp($ltir_evidence_16_thunk: () => [$ltir_cap_Compare<number>], $ltir_value_17: number, $ltir_value_18: number): $ltir_named__L4core6Option<$ltir_named__L4core8Ordering>;
 export declare function _L7mut_2d_let4tick($ltir_evidence_21_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_22: $ltir_named__L7mut_2d_let7Counter): [number, $ltir_named__L7mut_2d_let7Counter];
 export declare function _L7mut_2d_let5split($ltir_evidence_42_thunk: () => [$ltir_cap_Compare<number>, $ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_43: number): [number, number];
-export declare function main($ltir_evidence_69_thunk: () => {  }): number;
+export declare function main($ltir_evidence_55_thunk: () => {  }): number;
 export {};

@@ -151,9 +151,13 @@ export interface TypeDeclaration extends Node {
   readonly body: Type;
 }
 
+// What the fn's inline attribute asks (#src/inline.ts); the optimizer reads it and lowering to LTIR drops it.
+export type Inline = "preferred" | "always" | "never";
+
 export interface FunctionDeclaration extends Node {
   readonly kind: "functionDeclaration";
   readonly aborts: boolean;
+  readonly inline?: Inline;
   readonly name: string;
   readonly source?: string;
   readonly typeParameters: readonly TypeParameter[];

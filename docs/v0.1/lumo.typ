@@ -10,7 +10,7 @@
 
 / 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
-/ attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 원소 리터럴의 `#{`도 같은 까닭으로 둘과 겹치지 않는다. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation), 그리고 테스트 fn에 붙이는 `test`(std.test 항목)뿐이다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
+/ attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 원소 리터럴의 `#{`도 같은 까닭으로 둘과 겹치지 않는다. attribute는 괄호 안에 식별자 인자를 `,`로 나누어 받을 수 있다: `#[inline(always)]`. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation), 테스트 fn에 붙이는 `test`(std.test 항목), 그리고 fn에 붙이는 inline attribute뿐이다. 앞의 셋은 인자를 받지 않는다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. inline attribute는 Rust의 것을 따른다. `#[inline]`은 인라인을 바란다는 뜻으로, 최적화는 본문 크기 한도 없이 인라인을 고려한다. `#[inline(always)]`는 직접 호출을 모두 인라인한다. Rust와 달리 인라인할 수 없으면(재귀, abort 등) 오류다. `#[inline(never)]`는 인라인하지 않는다. 한 fn에 하나만 쓴다. 자세한 것은 #link("ltir.pdf")[LTIR]의 최적화 항목에 있다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
 / 줄바꿈: 순차 실행은 `;`로 구분한다. 줄바꿈은 공백이다.
 

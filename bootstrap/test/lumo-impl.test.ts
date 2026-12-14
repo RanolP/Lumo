@@ -134,8 +134,11 @@ const oneTrueOneFalse = 11n;
 
 await test("a with chooses a named impl for the rest of its block, ahead of the unnamed impl", async () => {
   assert.equal(await run(`${named}fn main(): i64 = code({ with PartialOrd[i32] = descending(); 1 < 2 }) + code(1 < 2)\n`), oneTrueOneFalse);
-  // The with installs the named impl's handler around the block, and the call passes it on rather than building core's.
-  assert.match(lower(`${named}fn f(): Bool = { with PartialOrd[i32] = descending(); 1 < 2 }\n`), /^fn _L4demo1f`f` \{Compare\[i32\]\} \(\): return _L4core4Bool :=\n {2}with \{ \{impl0: _L4core10PartialOrd\[i32\]\} = handler\[_L4core4Bool\] \{ _L4core10PartialOrd\[i32\] \{ `partial_cmp`: fn \{Compare\[i32\]\} \(%0: i32, %1: i32\): return _L4core6Option\[_L4core8Ordering\] := _L4demo15_I0_partial_cmp\(.* in _L4core2lt\[i32\]\{_L4core10PartialOrd\[i32\]: \{ impl0 \}\}/mu);
+  // The with installs the named impl's handler around the block, and core's lt, inlined, performs at it: the optimizer
+  // Turns that perform into a call of the named impl's clause, never core's.
+  const chosen = lower(`${named}fn f(): Bool = { with PartialOrd[i32] = descending(); 1 < 2 }\n`).split("\n\n").find((declaration) => declaration.startsWith("fn _L4demo1f`f`"));
+  assert.match(chosen ?? "", /_L4demo15_I0_partial_cmp\(/u);
+  assert.doesNotMatch(chosen ?? "", /_L4core16_I\d+_partial_cmp|_L4core2lt\[/u);
 });
 
 await test("a generic function called in a with's block meets its bound by the chosen impl", async () => {

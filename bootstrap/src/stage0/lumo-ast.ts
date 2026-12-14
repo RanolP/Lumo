@@ -24,7 +24,7 @@ interface Site { readonly context: Context; readonly next: Loc }
 
 type TypeImplHeader = Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc" | "extension">;
 
-const attributes = (node: TreeNode): readonly Attribute[] => nodes(node, "attributes").map((attribute) => ({ path: texts(attribute, "path"), loc: attribute.loc }));
+const attributes = (node: TreeNode): readonly Attribute[] => nodes(node, "attributes").map((attribute) => ({ path: texts(attribute, "path"), arguments: texts(attribute, "arguments"), loc: attribute.loc }));
 
 const functionDeclaration = (context: Context, node: TreeNode): Extract<Declaration, { readonly kind: "functionDeclaration" }> => {
   const { aborts, ...rest } = method(context, node);

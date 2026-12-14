@@ -12,6 +12,8 @@ type Of<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
 interface Program {
   // A global function R2 may inline, already judged small and outside any recursive cycle.
   readonly inlinable: (name: string) => FunctionDeclaration | undefined;
+  // Whether the function is #[inline(always)], so every direct call of it must be inlined.
+  readonly always: (name: string) => boolean;
   // Whether R2 may inline the function where its caller hands it capabilities: its body resolves no capability by
   // Written form other than what it performs, so renaming the performed ones covers every use.
   readonly handable: (name: string) => boolean;

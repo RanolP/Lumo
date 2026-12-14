@@ -1,13 +1,15 @@
 // Reads LTIR and LMIR source with the stage0 parsers Langue generates from ltir.syn.langue and lmir.syn.langue, and
 // Turns their lossless trees into the Program the rest of the compiler reads: the AST, locs included, that the
 // Hand-written DeclarationParser built.
-import type { BundleEntry, CapabilityArgument, Comput, Declaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Program, Value, WithCapability, WithEntry } from "#src/syntax.ts";
+import type { BundleEntry, CapabilityArgument, Comput, Declaration, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Program, Value, WithCapability, WithEntry } from "#src/syntax.ts";
 import type { Main, TreeNode } from "#src/stage0/tree.ts";
 import { asComput, asValue, callee } from "#src/parse/slots.ts";
-import { child, effects, fail, flat, instance, named, need, nodes, pattern, tag, tagText, text, token, type, typeEntries, typeParameters, valueName } from "#src/stage0/ltir-type-ast.ts";
+import { child, effects, fail, flat, instance, named, need, nodes, pattern, tag, tagText, text, token, tokens, type, typeEntries, typeParameters, valueName } from "#src/stage0/ltir-type-ast.ts";
 import { errorMessage, parseWithoutTrivia } from "#src/stage0/tree.ts";
+import { inlineOf, isInline } from "#src/inline.ts";
 import type { Context } from "#src/stage0/ltir-type-ast.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
+import type { WrittenAttribute } from "#src/inline.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { isValue } from "#src/syntax.ts";
 import { main as lmirMain } from "#src/stage0/lmir.js";
@@ -184,11 +186,20 @@ const capabilityDeclaration = (context: Context, node: TreeNode): Declaration =>
   return { kind: "capabilityDeclaration", ...named(node), parameters: typeParameters(child(node, "type_parameters")), entries: typeEntries(context, node, "operations"), loc: node.loc };
 };
 
+// An LMIR fn's attributes: inline alone, which the Lumo fn wrote (lmir.typ). LTIR's grammar has none.
+const inlineAttribute = (node: TreeNode): Pick<FunctionDeclaration, "inline"> => {
+  const attributes: readonly WrittenAttribute[] = nodes(node, "attributes").map((attribute) => ({ path: tokens(attribute, "path").map((item) => item.text), arguments: tokens(attribute, "arguments").map((item) => item.text), loc: attribute.loc }));
+  const unknown = attributes.find((attribute) => !isInline(attribute));
+  if (unknown !== undefined) { fail(unknown.loc, `unknown attribute ${unknown.path.join(".")}`); }
+  const inline = inlineOf(attributes, fail);
+  return inline === undefined ? {} : { inline };
+};
+
 const declaration = (context: Context, node: TreeNode): Declaration => {
   switch (node.kind) {
     case "type_decl": { return { kind: "typeDeclaration", ...named(node), parameters: typeParameters(child(node, "type_parameters")), body: type(context, need(child(node, "type_"))), loc: node.loc }; }
     case "cap_decl": { return capabilityDeclaration(context, node); }
-    default: { return { kind: "functionDeclaration", aborts: token(node, "aborts") !== undefined, ...named(node), ...functionDefinition(context, need(child(node, "definition"))), loc: node.loc }; }
+    default: { return { kind: "functionDeclaration", ...inlineAttribute(node), aborts: token(node, "aborts") !== undefined, ...named(node), ...functionDefinition(context, need(child(node, "definition"))), loc: node.loc }; }
   }
 };
 

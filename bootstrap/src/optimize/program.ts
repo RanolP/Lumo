@@ -101,12 +101,22 @@ interface Scene {
   readonly aliases: Aliases;
 }
 
-// R2 let-binds each argument with return, which takes only a value: a parameter of function type stays a call.
-const inlinable = (declaration: FunctionDeclaration, scene: Readonly<Scene>): boolean => !declaration.aborts && !scene.cyclic.has(declaration.name)
-  && declaration.parameters.every((parameter) => !isComputation(scene.aliases, parameter.type))
-  && declaration.effects.every((effect) => effect.name === undefined) && !capturesKinded(declaration)
-  && (declaration.typeParameters.length === 0 || !handsCapabilities(declaration.body))
-  && (termCount(declaration.body) <= smallBody || forwards(declaration.body));
+// Why R2 can inline no call of the function, whatever its size, or undefined when it can. R2 let-binds each argument
+// With return, which takes only a value: a parameter of function type stays a call.
+type Refuses = (declaration: FunctionDeclaration, scene: Readonly<Scene>) => boolean;
+const refusals: readonly (readonly [string, Refuses])[] = [
+  ["it may abort", (declaration): boolean => declaration.aborts],
+  ["it calls itself, directly or through other fns", (declaration, scene): boolean => scene.cyclic.has(declaration.name)],
+  ["a parameter is a computation", (declaration, scene): boolean => declaration.parameters.some((parameter) => isComputation(scene.aliases, parameter.type))],
+  ["it names an effect", (declaration): boolean => declaration.effects.some((effect) => effect.name !== undefined)],
+  ["a type parameter has a kind", (declaration): boolean => capturesKinded(declaration)],
+  ["it is generic and hands capabilities to a call", (declaration): boolean => declaration.typeParameters.length > 0 && handsCapabilities(declaration.body)],
+];
+const refusal = (declaration: FunctionDeclaration, scene: Readonly<Scene>): string | undefined => refusals.find(([, refuses]) => refuses(declaration, scene))?.[0];
+
+// #[inline(never)] refuses R2; #[inline] and #[inline(always)] lift the size limit.
+const inlinable = (declaration: FunctionDeclaration, scene: Readonly<Scene>): boolean => declaration.inline !== "never" && refusal(declaration, scene) === undefined
+  && (declaration.inline !== undefined || termCount(declaration.body) <= smallBody || forwards(declaration.body));
 
 // No term that resolves a capability by written form without naming it: a call, a force, a cell built from Alloc, a
 // Handler or a perform whose operation takes effects of its own.
@@ -122,26 +132,43 @@ const handable = (body: Comput, operations: Readonly<ReadonlyMap<string, readonl
 const operationHeads = (type: Type): readonly string[] => type.kind === "function" || type.kind === "thunk" ? type.effects.map((effect) => capabilityHead(effect.capability)) : [];
 
 // What the rules ask of the whole program: which globals they may inline or hand, and the effects callees and operations take.
+// The program's type aliases and the functions in a recursive cycle.
+const sceneOf = (program: LmirProgram): Scene => {
+  const functions = program.declarations.filter(isFunction);
+  const globals = new Set(functions.map((declaration) => declaration.name));
+  const aliases: Aliases = new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
+  return { cyclic: new Components(new Map(functions.map((declaration) => [declaration.name, callees(declaration.body, globals)]))).cyclic(), aliases };
+};
+
 const programOf = (program: LmirProgram, typed: TypedProgram): Program => {
   const functions = new Map(program.declarations.filter(isFunction).map((declaration) => [declaration.name, declaration]));
-  const globals = new Set(functions.keys());
-  const aliases: Aliases = new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
-  const cyclic = new Components(new Map(program.declarations.filter(isFunction).map((declaration) => [declaration.name, callees(declaration.body, globals)]))).cyclic();
+  const scene = sceneOf(program);
+  const { aliases } = scene;
   const evidence = new Map(typed.declarations.flatMap((declaration) => declaration.kind === "functionDeclaration" ? [[declaration.name, declaration.evidenceKeys.map(capabilityHead)] as const] : []));
   const operations = new Map(program.declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? declaration.entries.map((entry) => [`${declaration.name}\`${entry.tag}`, operationHeads(entry.type)] as const) : []));
   return {
     inlinable: (name): FunctionDeclaration | undefined => {
       const declaration = functions.get(name);
-      return declaration !== undefined && inlinable(declaration, { cyclic, aliases }) ? declaration : undefined;
+      return declaration !== undefined && inlinable(declaration, scene) ? declaration : undefined;
     },
     handable: (name): boolean => {
       const declaration = functions.get(name);
       return declaration !== undefined && handable(declaration.body, operations);
     },
+    always: (name) => functions.get(name)?.inline === "always",
     calleeEffects: (name) => evidence.get(name),
     holdsLocality: (type) => typeKey(aliases, atLocality(aliases, type, [localityProbe])) !== typeKey(aliases, type),
     operationEffects: (capability, tag) => operations.get(`${capability}\`${tag}`) ?? [],
   };
 };
 
-export { isFunction, programOf };
+// Each #[inline(always)] fn R2 cannot inline, with why.
+const alwaysRefusals = (program: LmirProgram): readonly (readonly [FunctionDeclaration, string])[] => {
+  const scene = sceneOf(program);
+  return program.declarations.filter(isFunction).flatMap((declaration) => {
+    const reason = declaration.inline === "always" ? refusal(declaration, scene) : undefined;
+    return reason === undefined ? [] : [[declaration, reason] as const];
+  });
+};
+
+export { alwaysRefusals, isFunction, programOf, walk };

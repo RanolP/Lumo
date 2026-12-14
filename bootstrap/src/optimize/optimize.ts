@@ -1,16 +1,12 @@
-import { Encoder, rootSlot } from "#src/optimize/encode.ts";
 import type { FunctionDeclaration, Program as LmirProgram } from "#src/syntax.ts";
+import { checkAlways, inlineAlways } from "#src/optimize/always.ts";
 import { isFunction, programOf } from "#src/optimize/program.ts";
-import { language, nodeChildren } from "#src/optimize/language.ts";
-import { Decoder } from "#src/optimize/decode.ts";
-import { EGraph } from "#src/egraph/egraph.ts";
 import type { OptNode } from "#src/optimize/language.ts";
 import type { Program } from "#src/optimize/rules.ts";
-import type { Slot } from "#src/egraph/egraph.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
-import { isValue } from "#src/syntax.ts";
+import { nodeChildren } from "#src/optimize/language.ts";
+import { rewriteFunction } from "#src/optimize/pass.ts";
 import { rules } from "#src/optimize/rules.ts";
-import { run } from "#src/egraph/runner.ts";
 
 const iterationLimit = 12;
 const nodeLimit = 10_000;
@@ -48,31 +44,14 @@ const costOf = (program: Program) => (node: Readonly<OptNode>, childCosts: reado
 // The heads of the function's unnamed effects, which its body names by written form.
 const ambientOf = (declaration: Readonly<FunctionDeclaration>): ReadonlySet<string> => new Set(declaration.effects.flatMap((effect) => effect.name === undefined ? [effect.capability] : []));
 
-const optimizeFunction = (declaration: FunctionDeclaration, program: Program, reserved: Readonly<ReadonlySet<string>>): FunctionDeclaration => {
-  const graph = new EGraph(language);
-  const free = new Map<Slot, string>();
-  const bind = (namespace: "value" | "capability", name: string): [string, Slot] => {
-    const slot = rootSlot(namespace, name);
-    free.set(slot, name);
-    return [name, slot];
-  };
-  const scope = {
-    value: new Map(declaration.parameters.map((parameter) => bind("value", parameter.name))),
-    capability: new Map(declaration.effects.flatMap((effect) => effect.name === undefined ? [] : [bind("capability", effect.name)])),
-    join: new Map<string, Slot>(),
-  };
-  const root = new Encoder(graph).term(declaration.body, scope);
-  run(graph, rules(program, ambientOf(declaration)), { iterationLimit, nodeLimit });
-  const body = new Decoder(free, reserved).term(graph.extract(root, costOf(program)));
-  if (isValue(body)) { throw new Error(`internal error: the optimized body of ${declaration.name} is a value`); }
-  return { ...declaration, body };
-};
+const optimizeFunction = (declaration: FunctionDeclaration, program: Program, reserved: Readonly<ReadonlySet<string>>): FunctionDeclaration => rewriteFunction(declaration, { rules: rules(program, ambientOf(declaration)), limits: { iterationLimit, nodeLimit }, cost: costOf(program) }, reserved);
 
 // The target-independent optimizations of ltir.typ (최적화), run on checked LMIR before dup and drop are inserted.
 const optimize = (program: LmirProgram, typed: TypedProgram): LmirProgram => {
+  checkAlways(program);
   const rulesProgram = programOf(program, typed);
   const reserved = new Set(program.declarations.map((declaration) => declaration.name));
-  return { declarations: program.declarations.map((declaration) => isFunction(declaration) ? optimizeFunction(declaration, rulesProgram, reserved) : declaration) };
+  return { declarations: program.declarations.map((declaration) => isFunction(declaration) ? optimizeFunction(inlineAlways(declaration, rulesProgram, reserved), rulesProgram, reserved) : declaration) };
 };
 
 export { optimize };
