@@ -1,6 +1,8 @@
 // The lossless tree a stage0 parser hands over through host.lumo's Host cap, with positions in the JavaScript string.
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { Node } from "#src/stage0/tree-node.ts";
 import { Positions } from "#src/stage0/positions.ts";
+import { Token } from "#src/stage0/tree-token.ts";
 
 interface TreeToken { readonly type: "token"; readonly kind: string; readonly text: string; readonly at: number; readonly loc: Loc; readonly missing: boolean; readonly field: string | undefined }
 interface TreeNode { readonly type: "node"; readonly kind: string; readonly children: readonly TreeChild[]; readonly field: string | undefined; readonly loc: Loc }
@@ -25,7 +27,13 @@ interface HostOperations {
 type Main = (host: never) => unknown;
 
 const trivia: ReadonlySet<string> = new Set(["space", "comment_line", "comment_open", "comment_close", "comment_text"]);
-const name = (value: string): string => value.slice(value.lastIndexOf(".") + 1);
+// One string for each kind and field name, which every token and node would otherwise slice anew.
+const names = new Map<string, string>();
+const name = (value: string): string => {
+  const known = names.get(value) ?? value.slice(value.lastIndexOf(".") + 1);
+  names.set(value, known);
+  return known;
+};
 
 // The byte offset of a node's first present token that is not trivia, or undefined when it has none.
 const firstAt = (children: readonly TreeChild[]): number | undefined => {
@@ -53,10 +61,21 @@ class TreeBuilder {
   private expected: string[] = [];
   private readonly positions: Positions;
   private readonly source: string;
+  private readonly trivia: boolean;
+  // One string for each token text, which a large input repeats many times.
+  private readonly texts = new Map<string, string>();
 
-  public constructor(source: string) {
+  public constructor(source: string, keepTrivia: boolean) {
     this.source = source;
     this.positions = new Positions(source);
+    this.trivia = keepTrivia;
+  }
+
+  // Runs a stage0 parser's main, with key naming the parser's Host cap, and gives the tree it built.
+  public run(main: Main, key: string): Parsed {
+    const host = (): Readonly<Record<string, HostOperations>> => ({ [key]: this.operations() });
+    Reflect.apply(main, undefined, [host]);
+    return { root: this.tree(), errors: this.errors };
   }
 
   public tree(): TreeNode {
@@ -72,7 +91,7 @@ class TreeBuilder {
       close: (): [] => { this.close(); return []; },
       label: (_evidence, field): [] => { this.field = name(field); return []; },
       token: (...[, kind, at, length]: readonly [Evidence, string, number, number]): [] => { this.token(kind, at, at + length); return []; },
-      missing: (_evidence, kind, at): [] => { this.push({ type: "token", kind: name(kind), text: "", at, loc: this.positions.loc(at), missing: true, field: this.taken() }); return []; },
+      missing: (_evidence, kind, at): [] => { this.push(new Token(this.positions, { kind: name(kind), text: "", at, missing: true, field: this.taken() })); return []; },
       expected: (_evidence, expectation): [] => { this.expected.push(expectation); return []; },
       error: (_evidence, at, found): [] => { this.errors.push({ at, loc: this.positions.loc(at), expected: this.expected, found }); this.expected = []; return []; },
     };
@@ -82,12 +101,17 @@ class TreeBuilder {
     const node = this.stack.pop();
     if (node === undefined) { return; }
     const at = firstAt(node.children) ?? lastAt(node.children);
-    this.push({ type: "node", kind: node.kind, field: node.field, children: node.children, loc: this.positions.loc(at) });
+    // A copy holds just the children, where the array they were pushed onto holds room for more.
+    this.push(new Node(this.positions, { kind: node.kind, field: node.field, children: [...node.children] }, at));
   }
 
   private token(kind: string, at: number, end: number): void {
-    const text = this.source.slice(this.positions.index(at), this.positions.index(end));
-    this.push({ type: "token", kind: name(kind), text, at, loc: this.positions.loc(at), missing: false, field: this.taken() });
+    const short = name(kind);
+    if (!this.trivia && trivia.has(short)) { return; }
+    const sliced = this.source.slice(this.positions.index(at), this.positions.index(end));
+    const text = this.texts.get(sliced) ?? sliced;
+    this.texts.set(text, text);
+    this.push(new Token(this.positions, { kind: short, text, at, missing: false, field: this.taken() }));
   }
 
   private push(child: TreeChild): void { (this.stack.at(-1)?.children ?? this.root).push(child); }
@@ -100,15 +124,13 @@ class TreeBuilder {
 }
 
 // Runs a stage0 parser's main on the source, with key naming the parser's Host cap.
-const parseWith = (main: Main, key: string, source: string): Parsed => {
-  const builder = new TreeBuilder(source);
-  const host = (): Readonly<Record<string, HostOperations>> => ({ [key]: builder.operations() });
-  Reflect.apply(main, undefined, [host]);
-  return { root: builder.tree(), errors: builder.errors };
-};
+const parseWith = (main: Main, key: string, source: string): Parsed => new TreeBuilder(source, true).run(main, key);
+
+// The same tree without its trivia tokens, for a reader that skips them.
+const parseWithoutTrivia = (main: Main, key: string, source: string): Parsed => new TreeBuilder(source, false).run(main, key);
 
 // Langue reports no expected names where a non-associative row repeats, as in `1 < 2 < 3`.
 const errorMessage = (error: TreeError): string => error.expected.length === 0 ? `unexpected ${error.found}` : `expected ${error.expected.join(", ")}, found ${error.found}`;
 
-export { errorMessage, parseWith, trivia };
+export { errorMessage, parseWith, parseWithoutTrivia, trivia };
 export type { Main, Parsed, TreeChild, TreeError, TreeNode, TreeToken };

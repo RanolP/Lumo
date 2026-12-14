@@ -5,7 +5,7 @@ import type { BundleEntry, CapabilityArgument, Comput, Declaration, HandlerCapab
 import type { Main, TreeNode } from "#src/stage0/tree.ts";
 import { asComput, asValue, callee } from "#src/parse/slots.ts";
 import { child, effects, fail, flat, instance, named, need, nodes, pattern, tag, tagText, text, token, type, typeEntries, typeParameters, valueName } from "#src/stage0/ltir-type-ast.ts";
-import { errorMessage, parseWith } from "#src/stage0/tree.ts";
+import { errorMessage, parseWithoutTrivia } from "#src/stage0/tree.ts";
 import type { Context } from "#src/stage0/ltir-type-ast.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import { describeCapability } from "#src/types/describe.ts";
@@ -200,7 +200,7 @@ const endLoc = (input: string): Loc => {
 
 // The first parse error, in Langue's form (langue.typ, 오류): the names of the tokens expected and the one found.
 const read = (main: Main, key: string, input: string): Program => {
-  const { root, errors } = parseWith(main, key, input);
+  const { root, errors } = parseWithoutTrivia(main, key, input);
   const error = errors.at(0);
   if (error !== undefined) { throw new LtirSyntaxError(error.loc, errorMessage(error)); }
   const context: Context = { tokens: flat(root), end: endLoc(input) };
