@@ -34,6 +34,8 @@ const $ltir_converting_bounce = ${annotate(() => "<Operands extends unknown[], F
   } }, raw);
 };
 const $ltir_run = ${annotate(() => "<Value,>")}(result${annotate(() => ": Value | $ltir_Bounce<Value>")})${annotate(() => ": Value")} => {
+  // A result that is no bounce is the value: most calls return directly, and a state for them would only be garbage.
+  if (!(result instanceof $ltir_Bounce)) { return result; }
   let done${annotate(() => ": { value: Value } | undefined")};
   const state${annotate(() => ": $ltir_State")} = { next: () => $ltir_step(state, (value) => { done = { value }; }, result), pending: [] };
   while (state.next !== undefined) { const next = state.next; state.next = undefined; next(); }

@@ -44,6 +44,8 @@ const $ltir_converting_bounce = <Operands extends unknown[], From, To>(callee: (
   } }, raw);
 };
 const $ltir_run = <Value,>(result: Value | $ltir_Bounce<Value>): Value => {
+  // A result that is no bounce is the value: most calls return directly, and a state for them would only be garbage.
+  if (!(result instanceof $ltir_Bounce)) { return result; }
   let done: { value: Value } | undefined;
   const state: $ltir_State = { next: () => $ltir_step(state, (value) => { done = { value }; }, result), pending: [] };
   while (state.next !== undefined) { const next = state.next; state.next = undefined; next(); }
