@@ -1,5 +1,6 @@
 import type { AppliedId } from "#src/egraph/language.ts";
 import type { EGraph } from "#src/egraph/egraph.ts";
+import type { PatternMatch } from "#src/egraph/ematch.ts";
 import type { Rewrite } from "#src/egraph/rewrite.ts";
 import { ematch } from "#src/egraph/ematch.ts";
 import { rewriteTarget } from "#src/egraph/rewrite.ts";
@@ -20,8 +21,20 @@ interface RunReport {
 const defaultIterationLimit = 30;
 const defaultNodeLimit = 10_000;
 
+// Rules that share one searcher share its matches, found once against the graph every search of an iteration sees.
+const searchAll = <Node>(graph: Readonly<EGraph<Node>>, rules: readonly Rewrite<Node>[]): readonly (readonly PatternMatch[])[] => {
+  const found = new Map<Rewrite<Node>["searcher"], readonly PatternMatch[]>();
+  return rules.map(({ searcher }) => {
+    const known = found.get(searcher);
+    if (known !== undefined) { return known; }
+    const matches = ematch(graph, searcher);
+    found.set(searcher, matches);
+    return matches;
+  });
+};
+
 const runIteration = <Node>(graph: Readonly<EGraph<Node>>, rules: readonly Rewrite<Node>[]): boolean => {
-  const searches = rules.map((rule) => ematch(graph, rule.searcher));
+  const searches = searchAll(graph, rules);
   const equalities = rules.flatMap((rule, index) => {
     const replacements: [AppliedId, AppliedId][] = [];
     for (const match of searches[index]) {

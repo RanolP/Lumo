@@ -1,49 +1,90 @@
 // Code point ranges as the UTF-8 byte sequences that encode them (langue.typ, 정규식 `\p{…}`), so a lexer built from them
 // Reads bytes and needs no Unicode table. A range splits until each piece is one byte range per position: first at the
 // Surrogates, which UTF-8 does not encode, then where the encoded length changes, then where a continuation byte wraps.
+// The sequences then share their common leading ranges, as a trie does: a property has a thousand sequences, and as
+// Alternatives side by side they put every one into the NFA states each DFA state is made of.
 
 // The byte sequences of the code points in ranges, each range inclusive.
 fn code_points_re(ranges: Vec[(u32, u32)]): Re = {
+  let seqs = Vec.new();
+  each_range(ranges, 0, mut seqs);
+  factored(seqs, 0, seqs.len(), 0)
+}
+
+fn each_range(ranges: Vec[(u32, u32)], i: usize, mut seqs: Vec[Vec[(u8, u8)]]) = match i < ranges.len() {
+  Bool.false => (),
+  Bool.true => { let (low, high) = ranges[i]; split_range(low, high, mut seqs); each_range(ranges, i + 1, mut seqs) },
+}
+
+// Sequences from..to agree before position depth and are as long as each other. The sequences come in code point order,
+// So those that agree at depth too are next to each other: each run of them becomes one range followed by what follows
+// It, and the runs that end at depth join one set.
+fn factored(seqs: Vec[Vec[(u8, u8)]], from: usize, to: usize, depth: usize): Re = {
+  let leaves = Vec.new();
   let arms = Vec.new();
-  each_range(ranges, 0, mut arms);
+  runs(seqs, from, to, depth, mut leaves, mut arms);
+  match leaves.len() == 0 { Bool.true => (), Bool.false => arms.push(Re.set(leaves)) };
   match arms.len() == 1 { Bool.true => arms[0], Bool.false => Re.alt(arms) }
 }
 
-fn each_range(ranges: Vec[(u32, u32)], i: usize, mut arms: Vec[Re]) = match i < ranges.len() {
+fn runs(seqs: Vec[Vec[(u8, u8)]], i: usize, to: usize, depth: usize, mut leaves: Vec[(u8, u8)], mut arms: Vec[Re]) = match i < to {
   Bool.false => (),
-  Bool.true => { let (low, high) = ranges[i]; split_range(low, high, mut arms); each_range(ranges, i + 1, mut arms) },
+  Bool.true => {
+    let r = seqs[i][depth];
+    let end = same_run_end(seqs, i + 1, to, depth, r);
+    match seqs[i].len() == depth + 1 {
+      Bool.true => leaves.push(r),
+      Bool.false => {
+        let first = Vec.new();
+        first.push(r);
+        let items = Vec.new();
+        items.push(Re.set(first));
+        items.push(factored(seqs, i, end, depth + 1));
+        arms.push(Re.cat(items))
+      },
+    };
+    runs(seqs, end, to, depth, mut leaves, mut arms)
+  },
 }
 
-// Adds the sequences of low..=high to arms.
-fn split_range(low: u32, high: u32, mut arms: Vec[Re]) = match high < low {
+// The end of the run from j on whose range at depth is r.
+fn same_run_end(seqs: Vec[Vec[(u8, u8)]], j: usize, to: usize, depth: usize, r: (u8, u8)): usize = match j < to {
+  Bool.false => j,
+  Bool.true => match same_range(seqs[j][depth], r) { Bool.true => same_run_end(seqs, j + 1, to, depth, r), Bool.false => j },
+}
+
+fn same_range(a: (u8, u8), b: (u8, u8)): Bool = { let (a0, a1) = a; let (b0, b1) = b; core.and(a0 == b0, a1 == b1) }
+
+// Adds the sequences of low..=high to seqs.
+fn split_range(low: u32, high: u32, mut seqs: Vec[Vec[(u8, u8)]]) = match high < low {
   Bool.true => (),
   Bool.false => match core.and(core.not(57343 < low), core.not(high < 55296)) {
     // The range touches U+D800..U+DFFF: the parts before and after it.
     Bool.true => {
-      match low < 55296 { Bool.true => split_range(low, 55295, mut arms), Bool.false => () };
-      match 57343 < high { Bool.true => split_range(max(low, 57344), high, mut arms), Bool.false => () }
+      match low < 55296 { Bool.true => split_range(low, 55295, mut seqs), Bool.false => () };
+      match 57343 < high { Bool.true => split_range(max(low, 57344), high, mut seqs), Bool.false => () }
     },
-    Bool.false => at_length(low, high, 127, mut arms),
+    Bool.false => at_length(low, high, 127, mut seqs),
   },
 }
 
 fn max(a: u32, b: u32): u32 = match a < b { Bool.true => b, Bool.false => a }
 
 // Splits low..=high where the encoded length changes, past 127, 2047 and 65535, then by continuation bytes.
-fn at_length(low: u32, high: u32, last: u32, mut arms: Vec[Re]) = match core.and(core.not(last < low), last < high) {
-  Bool.true => { same_length(low, last, mut arms); split_range(last + 1, high, mut arms) },
+fn at_length(low: u32, high: u32, last: u32, mut seqs: Vec[Vec[(u8, u8)]]) = match core.and(core.not(last < low), last < high) {
+  Bool.true => { same_length(low, last, mut seqs); split_range(last + 1, high, mut seqs) },
   Bool.false => match last == 127 {
-    Bool.true => at_length(low, high, 2047, mut arms),
+    Bool.true => at_length(low, high, 2047, mut seqs),
     Bool.false => match last == 2047 {
-      Bool.true => at_length(low, high, 65535, mut arms),
-      Bool.false => match last == 65535 { Bool.true => at_length(low, high, 1114111, mut arms), Bool.false => same_length(low, high, mut arms) },
+      Bool.true => at_length(low, high, 65535, mut seqs),
+      Bool.false => match last == 65535 { Bool.true => at_length(low, high, 1114111, mut seqs), Bool.false => same_length(low, high, mut seqs) },
     },
   },
 }
 
 // Low..=high, both encoded in the same number of bytes: split until the bytes after each position span every
 // Continuation byte, then one byte range per position.
-fn same_length(low: u32, high: u32, mut arms: Vec[Re]) = aligned(low, high, length(low), 1, mut arms)
+fn same_length(low: u32, high: u32, mut seqs: Vec[Vec[(u8, u8)]]) = aligned(low, high, length(low), 1, mut seqs)
 
 fn length(c: u32): u32 = match c < 128 {
   Bool.true => 1,
@@ -52,17 +93,17 @@ fn length(c: u32): u32 = match c < 128 {
 
 // Whether low and high share their bytes before the last k continuation bytes, and those bytes go from all-low to
 // All-high; split where they do not, for each k below the length.
-fn aligned(low: u32, high: u32, n: u32, k: u32, mut arms: Vec[Re]) = match k < n {
-  Bool.false => arms.push(sequence_re(low, high, n)),
+fn aligned(low: u32, high: u32, n: u32, k: u32, mut seqs: Vec[Vec[(u8, u8)]]) = match k < n {
+  Bool.false => seqs.push(byte_ranges(low, high, n)),
   Bool.true => {
     let block = power64(k);
     match low / block == high / block {
-      Bool.true => aligned(low, high, n, k + 1, mut arms),
+      Bool.true => aligned(low, high, n, k + 1, mut seqs),
       Bool.false => match low % block == 0 {
-        Bool.false => { let end = low - low % block + block - 1; split_range(low, end, mut arms); split_range(end + 1, high, mut arms) },
+        Bool.false => { let end = low - low % block + block - 1; split_range(low, end, mut seqs); split_range(end + 1, high, mut seqs) },
         Bool.true => match high % block == block - 1 {
-          Bool.false => { let start = high - high % block; split_range(low, start - 1, mut arms); split_range(start, high, mut arms) },
-          Bool.true => aligned(low, high, n, k + 1, mut arms),
+          Bool.false => { let start = high - high % block; split_range(low, start - 1, mut seqs); split_range(start, high, mut seqs) },
+          Bool.true => aligned(low, high, n, k + 1, mut seqs),
         },
       },
     }
@@ -71,20 +112,16 @@ fn aligned(low: u32, high: u32, n: u32, k: u32, mut arms: Vec[Re]) = match k < n
 
 fn power64(k: u32): u32 = match k == 0 { Bool.true => 1, Bool.false => 64 * power64(k - 1) }
 
-// The n-byte sequences from low to high, given that each position's bytes form one range.
-fn sequence_re(low: u32, high: u32, n: u32): Re = match n == 1 {
-  Bool.true => { let ranges = Vec.new(); ranges.push((small(low), small(high))); Re.set(ranges) },
-  Bool.false => { let items = Vec.new(); positions(low, high, n, 0, mut items); Re.cat(items) },
+// The ranges of the n-byte sequences from low to high, one per position, given that each position's bytes form one range.
+fn byte_ranges(low: u32, high: u32, n: u32): Vec[(u8, u8)] = {
+  let ranges = Vec.new();
+  match n == 1 { Bool.true => ranges.push((small(low), small(high))), Bool.false => positions(low, high, n, 0, mut ranges) };
+  ranges
 }
 
-fn positions(low: u32, high: u32, n: u32, i: u32, mut items: Vec[Re]) = match i < n {
+fn positions(low: u32, high: u32, n: u32, i: u32, mut ranges: Vec[(u8, u8)]) = match i < n {
   Bool.false => (),
-  Bool.true => {
-    let ranges = Vec.new();
-    ranges.push((encoded(low, n, i), encoded(high, n, i)));
-    items.push(Re.set(ranges));
-    positions(low, high, n, i + 1, mut items)
-  },
+  Bool.true => { ranges.push((encoded(low, n, i), encoded(high, n, i))); positions(low, high, n, i + 1, mut ranges) },
 }
 
 // Byte i of the n-byte UTF-8 encoding of c.

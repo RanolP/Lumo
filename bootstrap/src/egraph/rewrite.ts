@@ -4,7 +4,7 @@ import type { Pattern } from "#src/egraph/pattern.ts";
 import type { PatternMatch } from "#src/egraph/ematch.ts";
 import { instantiate } from "#src/egraph/pattern.ts";
 
-type RewriteGraph<Node> = Readonly<Pick<EGraph<Node>, "add" | "equivalent" | "findApplied" | "language" | "nodesApplied">>;
+type RewriteGraph<Node> = Readonly<Pick<EGraph<Node>, "add" | "equivalent" | "findApplied" | "language" | "nodesApplied" | "version">>;
 // Return a replacement in the match's slot context, or undefined to skip it.
 type RewriteApplier<Node> = (graph: RewriteGraph<Node>, match: PatternMatch) => AppliedId | undefined;
 

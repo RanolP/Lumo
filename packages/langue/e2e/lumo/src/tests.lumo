@@ -42,6 +42,16 @@ fn name(k: TokenKind): String = match k {
   _ => "other",
 }
 
+// U+2028 LINE SEPARATOR, which is Pattern_White_Space.
+fn line_separator(): String = { let b = Bytes.empty(); b.push(226); b.push(128); b.push(168); { with Raise[Utf8Error] = core.trap_on_raise(); String.from_utf8(b) } }
+
+// Characters of two, three and four bytes, the three-byte ones led by E0 and ED, whose next byte UTF-8 limits.
+#[test]
+fn identifiers_and_white_space_read_whole_utf8_characters{test.Test}() = {
+  test.assert_eq(shown("café x·y 한글 अ 𠀀" + line_separator() + "z"), "ident`café` ident`x·y` ident`한글` ident`अ` ident`𠀀` ident`z` ");
+  test.assert_eq(shown("a.é 1é"), "ident`a` dot`.` ident`é` number`1` ident`é` ")
+}
+
 #[test]
 fn tuple_positions_lex_one_by_one_after_a_dot{test.Test}() = test.assert_eq(shown("t.0.1 + 1.5"), "ident`t` dot`.` position`0` dot`.` position`1` +`+` number`1.5` ")
 

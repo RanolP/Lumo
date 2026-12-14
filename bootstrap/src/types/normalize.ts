@@ -39,11 +39,19 @@ const referenceKey = (effect: EffectReference, keyArgument: KeyArgument): string
 // An effect set is a set: the key ignores order and repeats.
 const effectSetKey = (effects: readonly EffectReference[], keyArgument: KeyArgument): string => `{${[...new Set(effects.map((effect) => referenceKey(effect, keyArgument)))].toSorted().join(",")}}`;
 
+// Types are immutable, so the functions below that build a type from a type remember what they built for each type
+// Object, and comparing the same types again finds the same objects, whose numbers typeId remembers in turn.
+const capturesRemoved = new WeakMap<Type, Type>();
+
 // The type with every capture set emptied, to compare two types apart from their localities.
 const withoutCaptures = (type: Type): Type => {
+  const known = capturesRemoved.get(type);
+  if (known !== undefined) {return known;}
   const inner = mapChildTypes(type, (child) => withoutCaptures(child));
-  if (inner.kind === "thunk" || inner.kind === "handler") {return { ...inner, captures: [] };}
-  return "captures" in inner && inner.captures !== undefined ? { ...inner, captures: undefined } : inner;
+  let removed: Type = inner;
+  if (inner.kind === "thunk" || inner.kind === "handler") {removed = { ...inner, captures: [] };} else if ("captures" in inner && inner.captures !== undefined) {removed = { ...inner, captures: undefined };}
+  capturesRemoved.set(type, removed);
+  return removed;
 };
 
 const keying: Cases<Type, (step: Keying) => string> = {
@@ -99,20 +107,95 @@ const expandAlias = (aliases: Aliases, type: Extract<Type, { readonly kind: "nam
   return fail(type.loc, "a capture set on a value type requires it to hold a thunk");
 };
 
-const normalize = (aliases: Aliases, type: Type, depth = 0): Type => {
+const normalizeAt = (aliases: Aliases, type: Type, depth: number): Type => {
   if (depth > maxAliasDepth) {fail(type.loc, "type alias expansion is too deep");}
   if (type.kind === "tuple" || type.kind === "union") {
-    return type.captures === undefined ? type : { ...type, items: type.items.map((item) => captureValue(item, type.captures ?? [], (child) => normalize(aliases, child))) };
+    return type.captures === undefined ? type : { ...type, items: type.items.map((item) => captureValue(item, type.captures ?? [], (child) => normalizeAt(aliases, child, 0))) };
   }
-  if (type.kind === "mu") {return type.captures === undefined ? type : { ...type, body: captureValue(type.body, type.captures, (child) => normalize(aliases, child)) };}
+  if (type.kind === "mu") {return type.captures === undefined ? type : { ...type, body: captureValue(type.body, type.captures, (child) => normalizeAt(aliases, child, 0)) };}
   if (type.kind !== "name") {return type;}
-  return expandAlias(aliases, type, (child) => normalize(aliases, child, depth + 1));
+  return expandAlias(aliases, type, (child) => normalizeAt(aliases, child, depth + 1));
+};
+
+const normalForms = new WeakMap<Aliases, WeakMap<Type, Type>>();
+
+// An alias map does not change once built, so each type object is normalized once per alias map.
+const normalize = (aliases: Aliases, type: Type, depth = 0): Type => {
+  if (depth > 0) {return normalizeAt(aliases, type, depth);}
+  const known = normalForms.get(aliases) ?? new WeakMap<Type, Type>();
+  normalForms.set(aliases, known);
+  const cached = known.get(type);
+  if (cached !== undefined) {return cached;}
+  const normal = normalizeAt(aliases, type, depth);
+  known.set(type, normal);
+  return normal;
 };
 
 // A handler value's bundles follow this order, so a destructuring finds a cap by its instance whatever order the handler's type lists them in; same-named instances keep their written order.
 const inCapabilityOrder = <Instance extends CapabilityInstance>(instances: readonly Instance[]): readonly Instance[] => instances.toSorted((left, right) => left.capability < right.capability ? -1 : Number(left.capability > right.capability));
 
 const typeKey = (aliases: Aliases, type: Type): string => typeKeyWith((item) => normalize(aliases, item))(type);
+
+// A type's identity as a number, for comparing types: typeId gives two types the same number exactly when typeKey gives
+// Them the same key. The number stands for the key with each part's key replaced by the part's number, so a type whose
+// Expansion repeats a large part, as a tag's arguments repeat its fields' types, costs that part once. A binder's number
+// Is its depth among the binders around it, not the count of binders before it, so a part's number depends only on the
+// Part and the binders around it, and is remembered for them.
+class Interning {
+  public readonly parts = new WeakMap<Type, Map<string, number>>();
+  readonly #ids = new Map<string, number>();
+
+  // The number of a part's key with its parts' numbers in it, a new number for a key not seen before.
+  public id(key: string): number {
+    const id = this.#ids.get(key) ?? this.#ids.size;
+    this.#ids.set(key, id);
+    return id;
+  }
+}
+
+const internings = new WeakMap<Aliases, Interning>();
+
+const interningOf = (aliases: Aliases): Interning => {
+  const known = internings.get(aliases) ?? new Interning();
+  internings.set(aliases, known);
+  return known;
+};
+
+const boundsKey = (bound: Bound): string => [...bound].map(([name, depth]: readonly [string, number]) => `${name}=${depth}`).join(",");
+
+// The numbers for the binders a part opens: one past the deepest binder around it, and on.
+const depthsFrom = (bound: Bound): (() => number) => {
+  let depth = bound.size === 0 ? 0 : Math.max(...bound.values()) + 1;
+  return () => {
+    depth += 1;
+    return depth - 1;
+  };
+};
+
+const capturesKey = (normal: Type, bound: Bound): string => {
+  const captures = "captures" in normal ? normal.captures ?? [] : [];
+  return `captures${JSON.stringify([...new Set(captures.map((name) => String(bound.get(name) ?? name)))].toSorted())}`;
+};
+
+const typeId = (aliases: Aliases, type: Type): number => {
+  const interning = interningOf(aliases);
+  const { parts } = interning;
+  const visit = (current: Type, bound: Bound): string => {
+    const around = boundsKey(bound);
+    const byBound = parts.get(current) ?? new Map<string, number>();
+    parts.set(current, byBound);
+    const seen = byBound.get(around);
+    if (seen !== undefined) {return String(seen);}
+    const normal = normalize(aliases, current);
+    const id = interning.id(`${dispatch(normal, keying)({ bound, visit, fresh: depthsFrom(bound) })}${capturesKey(normal, bound)}`);
+    byBound.set(around, id);
+    return String(id);
+  };
+  return Number(visit(type, new Map()));
+};
+
+// Whether two types are one type, as typeKey compares them.
+const sameType = (aliases: Aliases, left: Type, right: Type): boolean => left === right || typeId(aliases, left) === typeId(aliases, right);
 
 // A value, or the value a computation returns, placed in the scopes `captures` join to; plain data holds no locality and stays as it is.
 const atLocality = (aliases: Aliases, type: Type, captures: readonly string[]): Type => {
@@ -128,7 +211,17 @@ const atLocality = (aliases: Aliases, type: Type, captures: readonly string[]): 
 // A cap instance's identity: its cap name and its normalized type arguments, so Raise[String] and Raise[i64] are different effects.
 // Effect sets, handler lookup, equivalence and the runtime capability slots all compare caps through this key.
 // Locality is tracked apart from types, so a type argument's capture sets do not tell instances apart: PartialEq[List] and PartialEq[List at {c}] are one cap.
-const capabilityKey = (aliases: Aliases, instance: CapabilityInstance): string => instanceKey(instance, (argument) => typeKey(aliases, withoutCaptures(argument)));
+const capabilityKeys = new WeakMap<Aliases, WeakMap<CapabilityInstance, string>>();
+
+const capabilityKey = (aliases: Aliases, instance: CapabilityInstance): string => {
+  const known = capabilityKeys.get(aliases) ?? new WeakMap<CapabilityInstance, string>();
+  capabilityKeys.set(aliases, known);
+  const cached = known.get(instance);
+  if (cached !== undefined) {return cached;}
+  const key = instanceKey(instance, (argument) => typeKey(aliases, withoutCaptures(argument)));
+  known.set(instance, key);
+  return key;
+};
 
 const effectIdentity = (aliases: Aliases, effect: EffectReference): string => referenceKey(effect, (argument) => typeKey(aliases, argument));
 
@@ -156,4 +249,4 @@ const isComputation = (aliases: Aliases, type: Type): boolean => {
 
 export const capturesAssignable = (source: readonly string[], target: readonly string[]): boolean => source.every((capture) => target.includes(capture));
 
-export { atLocality, capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, normalize, sameEffect, typeKey, withoutCaptures };
+export { atLocality, capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, normalize, sameEffect, sameType, typeId, typeKey, withoutCaptures };
