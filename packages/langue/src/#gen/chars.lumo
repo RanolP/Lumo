@@ -1,0 +1,319 @@
+// A lexer state whose moves on the bytes 128 to 255 each read one whole UTF-8 character decodes the character and
+// compares its code point (langue.typ, 렉서), so the DFA states inside a character need no function: a property such as
+// XID_Continue puts a few hundred of them into the DFA, once for each state its characters lead back to. The tokens are
+// the ones the DFA reads byte by byte: a state inside a character accepts nothing and has moves only on the bytes UTF-8
+// allows there, so where the bytes are not a character, or the input ends inside one, or the DFA has no move for the
+// character, the token is the best one before it either way.
+// The characters state s reads, as runs of code points, each inclusive, with the state the character leads to; none
+// when s reads a byte from 128 to 255 otherwise. memo keeps tail's answer for each state and number of bytes left.
+fn char_runs(d: dfa.Dfa, s: usize, mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]]): Option[Vec[(usize, usize, usize)]] = {
+  let out = Vec.new();
+  match lead_moves(d, d.states[s].moves, 0, mut memo, mut out) { Bool.true => Option.some(out), Bool.false => Option.none }
+}
+
+// Whether state s has a move on a byte from 128 to 255.
+fn reads_high(d: dfa.Dfa, s: usize): Bool = {
+  let moves = d.states[s].moves;
+  let n = moves.len();
+  match n == 0 {
+    Bool.true => Bool.false,
+    Bool.false => { let (_, high, _) = moves[n - 1]; core.not(high < 128) },
+  }
+}
+
+fn lead_moves(d: dfa.Dfa, moves: Vec[(u8, u8, usize)], i: usize, mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]], mut out: Vec[(usize, usize, usize)]): Bool = match i < moves.len() {
+  Bool.false => Bool.true,
+  Bool.true => {
+    let (low, high, to) = moves[i];
+    match high < 128 {
+      Bool.true => lead_moves(d, moves, i + 1, mut memo, mut out),
+      Bool.false => match core.or(low < 194, 244 < high) {
+        Bool.true => Bool.false,
+        Bool.false => match leads(d, usize.from(low), usize.from(high), to, mut memo, mut out) {
+          Bool.true => lead_moves(d, moves, i + 1, mut memo, mut out),
+          Bool.false => Bool.false,
+        },
+      },
+    }
+  },
+}
+
+// The characters whose first byte is from b to last, each of which leads to state to.
+fn leads(d: dfa.Dfa, b: usize, last: usize, to: usize, mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]], mut out: Vec[(usize, usize, usize)]): Bool = match last < b {
+  Bool.true => Bool.true,
+  Bool.false => {
+    let (left, first, low, high) = lead(b);
+    match within(d.states[to].moves, 0, low, high) {
+      Bool.false => Bool.false,
+      Bool.true => match tail(d, to, left, mut memo) {
+        Option.none => Bool.false,
+        Option.some(runs) => { shifted(runs, 0, first * power(left), mut out); leads(d, b + 1, last, to, mut memo, mut out) },
+      },
+    }
+  },
+}
+
+// For a first byte from 194 to 244: how many bytes follow it, the bits of the code point it holds, and the bytes the
+// next one may be, which leave out overlong forms, surrogates and code points past U+10FFFF.
+fn lead(b: usize): (usize, usize, usize, usize) = match b < 224 {
+  Bool.true => (1, b - 192, 128, 191),
+  Bool.false => match b < 240 {
+    Bool.true => (2, b - 224, match b == 224 { Bool.true => 160, Bool.false => 128 }, match b == 237 { Bool.true => 159, Bool.false => 191 }),
+    Bool.false => (3, b - 240, match b == 240 { Bool.true => 144, Bool.false => 128 }, match b == 244 { Bool.true => 143, Bool.false => 191 }),
+  },
+}
+
+fn power(n: usize): usize = match n == 0 { Bool.true => 1, Bool.false => 64 * power(n - 1) }
+
+fn within(moves: Vec[(u8, u8, usize)], i: usize, low: usize, high: usize): Bool = match i < moves.len() {
+  Bool.false => Bool.true,
+  Bool.true => {
+    let (first, last, _) = moves[i];
+    match core.or(usize.from(first) < low, high < usize.from(last)) {
+      Bool.true => Bool.false,
+      Bool.false => within(moves, i + 1, low, high),
+    }
+  },
+}
+
+// The rest of a character from state m, which is inside it with left bytes to read: runs of the value of those bytes'
+// low six bits, each with the state the character leads to; none when m accepts or reads a byte that cannot come next.
+fn tail(d: dfa.Dfa, m: usize, left: usize, mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]]): Option[Vec[(usize, usize, usize)]] = {
+  let key = m * 4 + left;
+  match memo[key] {
+    Option.some(known) => known,
+    Option.none => {
+      let st = d.states[m];
+      let found = match (st.accept, within(st.moves, 0, 128, 191)) {
+        (Option.none, Bool.true) => {
+          let out = Vec.new();
+          match continuations(d, st.moves, 0, left, mut memo, mut out) { Bool.true => Option.some(out), Bool.false => Option.none }
+        },
+        _ => Option.none,
+      };
+      memo.set(key, Option.some(found));
+      found
+    },
+  }
+}
+
+fn continuations(d: dfa.Dfa, moves: Vec[(u8, u8, usize)], i: usize, left: usize, mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]], mut out: Vec[(usize, usize, usize)]): Bool = match i < moves.len() {
+  Bool.false => Bool.true,
+  Bool.true => {
+    let (low, high, to) = moves[i];
+    match left == 1 {
+      Bool.true => { joined_run(mut out, usize.from(low) - 128, usize.from(high) - 128, to); continuations(d, moves, i + 1, left, mut memo, mut out) },
+      Bool.false => match tail(d, to, left - 1, mut memo) {
+        Option.none => Bool.false,
+        Option.some(runs) => {
+          each_byte(runs, usize.from(low), usize.from(high), power(left - 1), mut out);
+          continuations(d, moves, i + 1, left, mut memo, mut out)
+        },
+      },
+    }
+  },
+}
+
+// runs after each continuation byte from b to last, which is worth unit times its low six bits.
+fn each_byte(runs: Vec[(usize, usize, usize)], b: usize, last: usize, unit: usize, mut out: Vec[(usize, usize, usize)]) = match last < b {
+  Bool.true => (),
+  Bool.false => { shifted(runs, 0, (b - 128) * unit, mut out); each_byte(runs, b + 1, last, unit, mut out) },
+}
+
+fn shifted(runs: Vec[(usize, usize, usize)], i: usize, base: usize, mut out: Vec[(usize, usize, usize)]) = match i < runs.len() {
+  Bool.false => (),
+  Bool.true => { let (low, high, to) = runs[i]; joined_run(mut out, low + base, high + base, to); shifted(runs, i + 1, base, mut out) },
+}
+
+// A run after the others, joined to the last when it follows it and leads to the same state.
+fn joined_run(mut out: Vec[(usize, usize, usize)], low: usize, high: usize, to: usize) = {
+  let n = out.len();
+  match n == 0 {
+    Bool.true => out.push((low, high, to)),
+    Bool.false => {
+      let (first, last, target) = out[n - 1];
+      match core.and(target == to, last + 1 == low) {
+        Bool.true => out.set(n - 1, (first, high, to)),
+        Bool.false => out.push((low, high, to)),
+      }
+    },
+  }
+}
+
+// The states the lexer of a mode has a function for: those its start reaches without going inside a character it
+// decodes. chars gets, for each of them that reads a byte from 128 to 255, the characters it decodes, if it does.
+fn kept_states(d: dfa.Dfa, s: usize, mut kept: Vec[Bool], mut chars: Vec[Option[Vec[(usize, usize, usize)]]], mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]]) = match kept[s] {
+  Bool.true => (),
+  Bool.false => {
+    kept.set(s, Bool.true);
+    let decoded = match reads_high(d, s) { Bool.true => char_runs(d, s, mut memo), Bool.false => Option.none };
+    chars.set(s, decoded);
+    let moves = d.states[s].moves;
+    match decoded {
+      Option.none => kept_moves(d, moves, 0, Bool.false, mut kept, mut chars, mut memo),
+      Option.some(runs) => { kept_moves(d, moves, 0, Bool.true, mut kept, mut chars, mut memo); kept_runs(d, runs, 0, mut kept, mut chars, mut memo) },
+    }
+  },
+}
+
+fn kept_moves(d: dfa.Dfa, moves: Vec[(u8, u8, usize)], i: usize, ascii: Bool, mut kept: Vec[Bool], mut chars: Vec[Option[Vec[(usize, usize, usize)]]], mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]]) = match i < moves.len() {
+  Bool.false => (),
+  Bool.true => {
+    let (_, high, to) = moves[i];
+    match core.and(ascii, core.not(high < 128)) {
+      Bool.true => (),
+      Bool.false => kept_states(d, to, mut kept, mut chars, mut memo),
+    };
+    kept_moves(d, moves, i + 1, ascii, mut kept, mut chars, mut memo)
+  },
+}
+
+fn kept_runs(d: dfa.Dfa, runs: Vec[(usize, usize, usize)], i: usize, mut kept: Vec[Bool], mut chars: Vec[Option[Vec[(usize, usize, usize)]]], mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]]) = match i < runs.len() {
+  Bool.false => (),
+  Bool.true => { let (_, _, to) = runs[i]; kept_states(d, to, mut kept, mut chars, mut memo); kept_runs(d, runs, i + 1, mut kept, mut chars, mut memo) },
+}
+
+// The runs as the code points that lead to each state, the states in the order their first run comes.
+fn by_target(runs: Vec[(usize, usize, usize)], i: usize, mut groups: Vec[(usize, Vec[(usize, usize)])]) = match i < runs.len() {
+  Bool.false => (),
+  Bool.true => {
+    let (low, high, to) = runs[i];
+    let k = group_of(groups, to, 0);
+    match k < groups.len() {
+      Bool.true => { let (t, ranges) = groups[k]; ranges.push((low, high)); groups.set(k, (t, ranges)) },
+      Bool.false => { let ranges = Vec.new(); ranges.push((low, high)); groups.push((to, ranges)) },
+    };
+    by_target(runs, i + 1, mut groups)
+  },
+}
+
+fn group_of(groups: Vec[(usize, Vec[(usize, usize)])], to: usize, k: usize): usize = match k < groups.len() {
+  Bool.false => k,
+  Bool.true => { let (t, _) = groups[k]; match t == to { Bool.true => k, Bool.false => group_of(groups, to, k + 1) } },
+}
+
+// The number of the predicate lex_in that holds for the code points in ranges, a new one when no other mode or state
+// has asked for the same.
+fn set_number(ranges: Vec[(usize, usize)], mut keys: Vec[Bytes], mut sets: Vec[Vec[(usize, usize)]]): usize = {
+  let key = Bytes.empty();
+  ranges_key(ranges, 0, mut key);
+  let k = key_index(keys, key, 0);
+  match k < keys.len() {
+    Bool.true => k,
+    Bool.false => { keys.push(key); sets.push(ranges); k },
+  }
+}
+
+fn ranges_key(ranges: Vec[(usize, usize)], i: usize, mut out: Bytes) = match i < ranges.len() {
+  Bool.false => (),
+  Bool.true => { let (low, high) = ranges[i]; point_key(low, mut out); point_key(high, mut out); ranges_key(ranges, i + 1, mut out) },
+}
+
+fn point_key(c: usize, mut out: Bytes) = { out.push(dfa.narrow(c / 65536)); out.push(dfa.narrow(c / 256 % 256)); out.push(dfa.narrow(c % 256)) }
+
+fn key_index(keys: Vec[Bytes], key: Bytes, k: usize): usize = match k < keys.len() {
+  Bool.false => k,
+  Bool.true => match keys[k] == key { Bool.true => k, Bool.false => key_index(keys, key, k + 1) },
+}
+
+// What a state does with the character c of n bytes it has decoded: the first group whose predicate holds leads on.
+fn char_chain(groups: Vec[(usize, Vec[(usize, usize)])], i: usize, mode: String, mut keys: Vec[Bytes], mut sets: Vec[Vec[(usize, usize)]]): String = match i < groups.len() {
+  Bool.false => "here",
+  Bool.true => {
+    let (to, ranges) = groups[i];
+    let k = set_number(ranges, mut keys, mut sets);
+    "match lex_in" + k.to_string() + "(c) { Bool.true => lex_" + mode + "_s" + to.to_string() + "(input, at, len + n, here), Bool.false => "
+      + char_chain(groups, i + 1, mode, mut keys, mut sets) + " }"
+  },
+}
+
+// The predicates lex_in. Each is data, not code: a binary search over the bounds of its set (lex_in_bounds), since a
+// comparison in Lumo costs a few hundred bytes of compiled code and a property has a thousand ranges.
+fn predicates(sets: Vec[Vec[(usize, usize)]], i: usize, acc: String): String = match i < sets.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let bounds = Bytes.empty();
+    set_bounds(sets[i], mut bounds);
+    let count = bounds.len() / 4;
+    predicates(sets, i + 1, acc + "fn lex_in" + i.to_string() + "(c: usize): Bool = lex_in_bounds(c, " + string_literal(bounds) + ".into_bytes(), 0, " + count.to_string() + ")\n\n")
+  },
+}
+
+// Each range's first code point and the one after its last, in four digits of base 64 from `0`, ranges that touch
+// joined first so that the bounds ascend strictly.
+fn set_bounds(ranges: Vec[(usize, usize)], mut out: Bytes) = {
+  let joined = Vec.new();
+  touching_joined(ranges, 0, mut joined);
+  each_bound(joined, 0, mut out)
+}
+
+fn touching_joined(ranges: Vec[(usize, usize)], i: usize, mut out: Vec[(usize, usize)]) = match i < ranges.len() {
+  Bool.false => (),
+  Bool.true => {
+    let (low, high) = ranges[i];
+    let n = out.len();
+    let touches = match n == 0 { Bool.true => Bool.false, Bool.false => { let (_, last) = out[n - 1]; last + 1 == low } };
+    match touches {
+      Bool.true => { let (first, _) = out[n - 1]; out.set(n - 1, (first, high)) },
+      Bool.false => out.push((low, high)),
+    };
+    touching_joined(ranges, i + 1, mut out)
+  },
+}
+
+fn each_bound(ranges: Vec[(usize, usize)], i: usize, mut out: Bytes) = match i < ranges.len() {
+  Bool.false => (),
+  Bool.true => { let (low, high) = ranges[i]; bound_digits(low, 4, mut out); bound_digits(high + 1, 4, mut out); each_bound(ranges, i + 1, mut out) },
+}
+
+fn bound_digits(value: usize, left: usize, mut out: Bytes) = match left == 0 {
+  Bool.true => (),
+  Bool.false => { bound_digits(value / 64, left - 1, mut out); out.push(dfa.narrow(48 + value % 64)) },
+}
+
+// The code point of the UTF-8 character at `at` and its length, or none where the bytes there are not one.
+fn char_decoder(): String = "fn lex_char(input: Bytes, at: usize): Option[(usize, usize)] = match input.get(at) {\n"
+  + "  Option.none => Option.none,\n"
+  + "  Option.some(b) => match b < 194 {\n"
+  + "    Bool.true => Option.none,\n"
+  + "    Bool.false => match b < 224 {\n"
+  + "      Bool.true => lex_char_tail(input, at + 1, usize.from(b) - 192, 1, 128, 191, 1),\n"
+  + "      Bool.false => match b < 240 {\n"
+  + "        Bool.true => lex_char_tail(input, at + 1, usize.from(b) - 224, 2, match b == 224 { Bool.true => 160, Bool.false => 128 }, match b == 237 { Bool.true => 159, Bool.false => 191 }, 1),\n"
+  + "        Bool.false => match b < 245 {\n"
+  + "          Bool.true => lex_char_tail(input, at + 1, usize.from(b) - 240, 3, match b == 240 { Bool.true => 144, Bool.false => 128 }, match b == 244 { Bool.true => 143, Bool.false => 191 }, 1),\n"
+  + "          Bool.false => Option.none,\n"
+  + "        },\n"
+  + "      },\n"
+  + "    },\n"
+  + "  },\n"
+  + "}\n\n"
+  + "fn lex_char_tail(input: Bytes, at: usize, point: usize, left: usize, low: usize, high: usize, len: usize): Option[(usize, usize)] = match left == 0 {\n"
+  + "  Bool.true => Option.some((point, len)),\n"
+  + "  Bool.false => match input.get(at) {\n"
+  + "    Option.none => Option.none,\n"
+  + "    Option.some(b) => match usize.from(b) < low {\n"
+  + "      Bool.true => Option.none,\n"
+  + "      Bool.false => match high < usize.from(b) {\n"
+  + "        Bool.true => Option.none,\n"
+  + "        Bool.false => lex_char_tail(input, at + 1, point * 64 + usize.from(b) - 128, left - 1, 128, 191, len + 1),\n"
+  + "      },\n"
+  + "    },\n"
+  + "  },\n"
+  + "}\n\n"
+  + "// Whether c is in the set whose bounds, four digits of base 64 from `0` each, ascend from low to high: a code point is\n"
+  + "// in it when an odd number of them are at or below it.\n"
+  + "fn lex_in_bounds(c: usize, bounds: Bytes, low: usize, high: usize): Bool = match low < high {\n"
+  + "  Bool.false => low % 2 == 1,\n"
+  + "  Bool.true => {\n"
+  + "    let mid = low + (high - low) / 2;\n"
+  + "    match c < lex_bound(bounds, mid * 4, 4, 0) {\n"
+  + "      Bool.true => lex_in_bounds(c, bounds, low, mid),\n"
+  + "      Bool.false => lex_in_bounds(c, bounds, mid + 1, high),\n"
+  + "    }\n"
+  + "  },\n"
+  + "}\n\n"
+  + "fn lex_bound(bounds: Bytes, at: usize, left: usize, acc: usize): usize = match left == 0 {\n"
+  + "  Bool.true => acc,\n"
+  + "  Bool.false => match bounds.get(at) { Option.some(d) => lex_bound(bounds, at + 1, left - 1, acc * 64 + usize.from(d) - 48), Option.none => acc },\n"
+  + "}\n\n"
