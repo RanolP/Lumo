@@ -197,28 +197,78 @@ fn set_key(set: Vec[usize], i: usize, mut out: Bytes): Bytes = match i < set.len
   },
 }
 
-// The working state of subset construction: each DFA state's NFA states, and the index of each set already seen.
+// The working state of subset construction. A DFA state is known by its kernel: the NFA states its moves reach before
+// Closing over ε edges, which is far smaller than its closure and names the same states. Two kernels with one closure
+// Make two DFA states, which minimization merges. sets holds each DFA state's kernel, and index the state of each
+// Kernel already seen.
 struct Subsets { sets: Vec[Vec[usize]], index: collections.TreeMap[Bytes, usize] }
 
+// What every DFA state's moves are built from: the class bounds, the class each byte is in, and the closure of each NFA
+// State a kernel can hold, found once rather than once per DFA state that holds it.
+struct Moves { classes: Vec[usize], class_of: Vec[usize], closures: Vec[Vec[usize]] }
+
 fn subsets(nfa: Vec[NState], ranked: Vec[usize]): Dfa = {
-  let start = collections.TreeSet.new();
-  closure(nfa, 0, mut start);
   let work = Subsets { sets: Vec.new(), index: collections.TreeMap.new() };
-  let _ = found(mut work, start.keys());
+  let start = Vec.new();
+  start.push(0);
+  let _ = found(mut work, start);
+  let classes = bounds(nfa);
+  let class_of = Vec.new();
+  byte_classes(classes, 0, 0, mut class_of);
+  let kernel_states: Vec[Bool] = Vec.repeat(Bool.false, nfa.len());
+  kernel_states.set(0, Bool.true);
+  mark_targets(nfa, 0, mut kernel_states);
+  let closures = Vec.new();
+  kernel_closures(nfa, kernel_states, 0, mut closures);
   let states = Vec.new();
-  explore(nfa, ranked, bounds(nfa), 0, mut work, mut states);
+  explore(nfa, ranked, Moves { classes: classes, class_of: class_of, closures: closures }, 0, mut work, mut states);
   Dfa { states: states }
 }
 
-// The DFA state of an NFA set, added when it is new.
-fn found(mut work: Subsets, set: Vec[usize]): usize = {
+// The class of each byte from b on, given that b is in class c.
+fn byte_classes(classes: Vec[usize], b: usize, c: usize, mut class_of: Vec[usize]) = match b < 256 {
+  Bool.false => (),
+  Bool.true => {
+    let here = match classes[c + 1] == b { Bool.true => c + 1, Bool.false => c };
+    class_of.push(here);
+    byte_classes(classes, b + 1, here, mut class_of)
+  },
+}
+
+// Marks the states a range edge from state s or a later one reaches: the states a kernel can hold, besides the start.
+fn mark_targets(nfa: Vec[NState], s: usize, mut marks: Vec[Bool]) = match s < nfa.len() {
+  Bool.false => (),
+  Bool.true => { mark_edges(nfa[s].edges, 0, mut marks); mark_targets(nfa, s + 1, mut marks) },
+}
+
+fn mark_edges(edges: Vec[Edge], i: usize, mut marks: Vec[Bool]) = match i < edges.len() {
+  Bool.false => (),
+  Bool.true => {
+    match edges[i] { Edge.range(_, _, to) => marks.set(to, Bool.true), Edge.eps(_) => () };
+    mark_edges(edges, i + 1, mut marks)
+  },
+}
+
+// The closure of each marked state from s on; an unmarked state, which no kernel holds, gets none.
+fn kernel_closures(nfa: Vec[NState], marks: Vec[Bool], s: usize, mut closures: Vec[Vec[usize]]) = match s < nfa.len() {
+  Bool.false => (),
+  Bool.true => {
+    let set = collections.TreeSet.new();
+    match marks[s] { Bool.true => closure(nfa, s, mut set), Bool.false => () };
+    closures.push(set.keys());
+    kernel_closures(nfa, marks, s + 1, mut closures)
+  },
+}
+
+// The DFA state of a kernel, added when it is new.
+fn found(mut work: Subsets, kernel: Vec[usize]): usize = {
   let out = Bytes.empty();
-  let k = set_key(set, 0, mut out);
+  let k = set_key(kernel, 0, mut out);
   match work.index.find(k) {
     Option.some(d) => d,
     Option.none => {
       let d = work.sets.len();
-      work.sets.push(set);
+      work.sets.push(kernel);
       work.index.insert(k, d);
       d
     },
@@ -226,34 +276,74 @@ fn found(mut work: Subsets, set: Vec[usize]): usize = {
 }
 
 // Builds DFA state d and every state after it, including the ones its moves add.
-fn explore(nfa: Vec[NState], ranked: Vec[usize], classes: Vec[usize], d: usize, mut work: Subsets, mut states: Vec[DState]) = match d < work.sets.len() {
+fn explore(nfa: Vec[NState], ranked: Vec[usize], m: Moves, d: usize, mut work: Subsets, mut states: Vec[DState]) = match d < work.sets.len() {
   Bool.false => (),
   Bool.true => {
-    let set = work.sets[d];
+    let closed = collections.TreeSet.new();
+    close_kernel(m, work.sets[d], 0, mut closed);
+    let set = closed.keys();
+    let targets: Vec[collections.TreeSet[usize]] = Vec.repeat(collections.TreeSet.new(), m.classes.len() - 1);
+    set_targets(nfa, m, set, 0, mut targets);
     let moves = Vec.new();
-    class_moves(nfa, set, classes, 0, mut work, mut moves);
+    class_moves(m.classes, targets, 0, mut work, mut moves);
     states.push(DState { accept: best(nfa, ranked, set, 0, Option.none), moves: moves });
-    explore(nfa, ranked, classes, d + 1, mut work, mut states)
+    explore(nfa, ranked, m, d + 1, mut work, mut states)
   },
 }
 
-// The moves of set on each class from c on, a class's moves joined to the one before when both go to the same state.
-fn class_moves(nfa: Vec[NState], set: Vec[usize], classes: Vec[usize], c: usize, mut work: Subsets, mut moves: Vec[(u8, u8, usize)]) = match c + 1 < classes.len() {
+// The closures of the kernel's states from i on, joined.
+fn close_kernel(m: Moves, kernel: Vec[usize], i: usize, mut closed: collections.TreeSet[usize]) = match i < kernel.len() {
+  Bool.false => (),
+  Bool.true => { insert_all(m.closures[kernel[i]], 0, mut closed); close_kernel(m, kernel, i + 1, mut closed) },
+}
+
+// Adds, for each class, the states the range edges of set reach on its bytes. Each edge is read once and spreads over
+// The classes it spans, which every class's bytes treat alike.
+fn set_targets(nfa: Vec[NState], m: Moves, set: Vec[usize], i: usize, mut targets: Vec[collections.TreeSet[usize]]) = match i < set.len() {
+  Bool.false => (),
+  Bool.true => { edge_targets(m, nfa[set[i]].edges, 0, mut targets); set_targets(nfa, m, set, i + 1, mut targets) },
+}
+
+fn edge_targets(m: Moves, edges: Vec[Edge], i: usize, mut targets: Vec[collections.TreeSet[usize]]) = match i < edges.len() {
   Bool.false => (),
   Bool.true => {
-    let low = classes[c];
-    let high = classes[c + 1] - 1;
-    let next = collections.TreeSet.new();
-    step(nfa, set, narrow(low), 0, mut next);
-    let targets = next.keys();
-    match targets.len() == 0 {
+    match edges[i] {
+      Edge.range(low, high, to) => spread(m.classes, m.class_of[usize.from(low)], usize.from(high), to, mut targets),
+      Edge.eps(_) => (),
+    };
+    edge_targets(m, edges, i + 1, mut targets)
+  },
+}
+
+// Adds state to class c and each class after it that starts at or below high.
+fn spread(classes: Vec[usize], c: usize, high: usize, state: usize, mut targets: Vec[collections.TreeSet[usize]]) = match classes[c] > high {
+  Bool.true => (),
+  Bool.false => {
+    let into = targets[c];
+    into.insert(state);
+    targets.set(c, into);
+    spread(classes, c + 1, high, state, mut targets)
+  },
+}
+
+fn insert_all(states: Vec[usize], i: usize, mut into: collections.TreeSet[usize]) = match i < states.len() {
+  Bool.false => (),
+  Bool.true => { into.insert(states[i]); insert_all(states, i + 1, mut into) },
+}
+
+// The moves to each class's targets from class c on, a class's move joined to the one before when both go to the same
+// State.
+fn class_moves(classes: Vec[usize], targets: Vec[collections.TreeSet[usize]], c: usize, mut work: Subsets, mut moves: Vec[(u8, u8, usize)]) = match c < targets.len() {
+  Bool.false => (),
+  Bool.true => {
+    match targets[c].len() == 0 {
       Bool.true => (),
       Bool.false => {
-        let to = found(mut work, targets);
-        joined_move(mut moves, narrow(low), narrow(high), to)
+        let to = found(mut work, targets[c].keys());
+        joined_move(mut moves, narrow(classes[c]), narrow(classes[c + 1] - 1), to)
       },
     };
-    class_moves(nfa, set, classes, c + 1, mut work, mut moves)
+    class_moves(classes, targets, c + 1, mut work, mut moves)
   },
 }
 
@@ -269,23 +359,6 @@ fn joined_move(mut moves: Vec[(u8, u8, usize)], low: u8, high: u8, to: usize) = 
       }
     },
   }
-}
-
-// Adds the closure of every state an edge from set reaches on byte b.
-fn step(nfa: Vec[NState], set: Vec[usize], b: u8, i: usize, mut next: collections.TreeSet[usize]) = match i < set.len() {
-  Bool.false => (),
-  Bool.true => { range_edges(nfa, nfa[set[i]].edges, b, 0, mut next); step(nfa, set, b, i + 1, mut next) },
-}
-
-fn range_edges(nfa: Vec[NState], edges: Vec[Edge], b: u8, i: usize, mut next: collections.TreeSet[usize]) = match i < edges.len() {
-  Bool.false => (),
-  Bool.true => {
-    match edges[i] {
-      Edge.range(low, high, to) => match in(b, low, high) { Bool.true => closure(nfa, to, mut next), Bool.false => () },
-      Edge.eps(_) => (),
-    };
-    range_edges(nfa, edges, b, i + 1, mut next)
-  },
 }
 
 // The declaration index of the best-ranked pattern that ends in set.
