@@ -3,7 +3,7 @@ import type { MatchCase, Pattern, Type } from "#src/syntax.ts";
 import { assignable, requireAssignable } from "#src/types/equivalence.ts";
 import { combineDemands, noDemand } from "#src/effects/demand.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import { normalize, typeKey } from "#src/types/normalize.ts";
+import { normalize, typeId } from "#src/types/normalize.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
@@ -97,7 +97,13 @@ const caseBindings = (aliases: Aliases, matches: Matches): Readonly<ReadonlyMap<
     if (type === undefined) {return [];}
     return type.kind === "union" ? type.items : [type];
   });
-  const items = types.filter((type, index) => types.findIndex((other) => typeKey(aliases, other) === typeKey(aliases, type)) === index);
+  const seen = new Set<number>();
+  const items = types.filter((type) => {
+    const key = typeId(aliases, type);
+    if (seen.has(key)) {return false;}
+    seen.add(key);
+    return true;
+  });
   return [name, items.length === 1 ? items[0] : { kind: "union", loc: matches[0].bindings.get(name)?.loc ?? items[0].loc, items }];
 }));
 

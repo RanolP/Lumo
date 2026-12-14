@@ -1,5 +1,5 @@
 import type { CapabilityInstance, Cases, Loc, Type } from "#src/syntax.ts";
-import { capabilityKey, capturesAssignable, normalize, typeKey, withoutCaptures } from "#src/types/normalize.ts";
+import { capabilityKey, capturesAssignable, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Aliases } from "#src/types/declarations.ts";
@@ -77,7 +77,7 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   tuple: (source) => (target, relation) => target.kind === "tuple" && source.items.length === target.items.length
     && source.items.every((item, index) => relation.assignable(item, element(target.items, index, source.loc))),
   // A recursive value may widen its locality: the types agree but for their capture sets, and the target's captures hold the source's.
-  mu: (source) => (target, relation) => target.kind === "mu" && typeKey(relation.aliases, withoutCaptures(source)) === typeKey(relation.aliases, withoutCaptures(target))
+  mu: (source) => (target, relation) => target.kind === "mu" && sameType(relation.aliases, withoutCaptures(source), withoutCaptures(target))
     && capturesAssignable(capturesOf(relation.aliases, source), capturesOf(relation.aliases, target)),
   // A computation that cannot abort may stand where one that may abort is expected, not the other way.
   thunk: (source) => (target, relation) => target.kind === "thunk" && (target.aborts || !source.aborts || ["handler", "bundle"].includes(normalize(relation.aliases, source.computation).kind)) && effectsAssignable(relation.aliases, source.effects, target.effects)
@@ -89,7 +89,7 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
     // Parameters are contravariant: the target's parameter must be assignable to the source's.
     && source.parameters.every((parameter, index) => parameterAssignable(relation, element(target.parameters, index, source.loc), parameter))
     && relation.assignable(source.result, target.result),
-  forall: (source) => (target, relation) => target.kind === "forall" && typeKey(relation.aliases, source) === typeKey(relation.aliases, target),
+  forall: (source) => (target, relation) => target.kind === "forall" && sameType(relation.aliases, source, target),
   bundle: (source) => (target, relation) => target.kind === "bundle" && target.entries.every((entry) => {
     const found = source.entries.find(({ tag }) => tag === entry.tag);
     return found !== undefined && relation.assignable(found.type, entry.type);
