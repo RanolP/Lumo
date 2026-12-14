@@ -77,7 +77,7 @@ await test("#[inline(never)] keeps a call of a small function", () => {
 // Each call of an #[inline(always)] fn inside another is inlined too, however deep, since none is recursive.
 await test("#[inline(always)] inlines through a chain of always fns", () => {
   const output = optimized(`#[inline(always)] fn big(x: i32): return i32 := ${bigBody}\n#[inline(always)] fn outer(x: i32): return i32 := let y = big(x) in big(y)\nfn f(n: i32): return i32 := outer(n)`);
-  assert.doesNotMatch(output, /fn f [^\n]*\n[^\n]*(big|outer)\(/u);
+  assert.doesNotMatch(output.slice(output.indexOf("fn f ")), /big\(|outer\(/u);
 });
 
 await test("an #[inline(always)] fn R2 can never inline is an error", () => {
