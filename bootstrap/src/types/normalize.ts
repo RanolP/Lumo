@@ -249,4 +249,4 @@ const isComputation = (aliases: Aliases, type: Type): boolean => {
 
 export const capturesAssignable = (source: readonly string[], target: readonly string[]): boolean => source.every((capture) => target.includes(capture));
 
-export { atLocality, capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, normalize, sameEffect, sameType, typeId, typeKey, withoutCaptures };
+export { atLocality, capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, noAliases, normalize, sameEffect, sameType, typeId, typeKey, withoutCaptures };

@@ -2,9 +2,9 @@ import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
 import type { CapabilityType, ImplDefinition, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
 import { abortEffect, capabilityName, methodEffects, operationEffect, operationEffects, performedInstance } from "#src/lumo/lowering/capabilities.ts";
+import { capabilityKey, noAliases } from "#src/types/normalize.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import { threaded, writes } from "#src/lumo/lowering/threading.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
@@ -40,7 +40,7 @@ const handlerName = (used: Readonly<Set<string>>, index = 0): string => {
   used.add(`impl${index}`);
   return `impl${index}`;
 };
-const key = (effect: EffectReference): string => capabilityKey(new Map(), effect);
+const key = (effect: EffectReference): string => capabilityKey(noAliases, effect);
 const lowerCapability = (type: CapabilityType, loc: Loc): EffectReference => {
   const args = type.arguments.map((argument) => lowerType(argument, loc));
   return { kind: "capability", loc, capability: capabilityName(type.definition), ...args.length === 0 ? {} : { args } };
@@ -160,24 +160,6 @@ const suppliedCall = (call: Readonly<Call>, context: Readonly<SupplyContext>, re
 // A with's block runs inside an LMIR with that builds the impls it chose, as a call's are built, and its calls pass them on.
 // The with's result is the slot the block fills: a closure the block returns is a box there.
 const suppliedBlock = (block: Readonly<Block>, context: Readonly<SupplyContext>, result: SyntaxType = lowerType(block.type, block.loc)): Supplied => { requireUnheld(block, context); return suppliedAt(block.chosen ?? [], { loc: block.loc, result }, context); };
-// What a with's block requires of its enclosing function: what the impls it chose take.
-const chosenEffects = (block: Readonly<Block>, effects: Requirements): readonly EffectReference[] => suppliedBlock(block, { effects, runtime: undefined, used: new Set() }).enclosing;
-
-// What a with's block requires less what its with meets, as `with AllocError = core.trap_on_oom();` meets AllocError.
-const unmetInBlock = (block: Readonly<Block>, required: readonly EffectReference[]): readonly EffectReference[] => {
-  const met = new Set((block.chosen ?? []).map((resolution) => key(lowerCapability(resolution.instance, block.loc))));
-  return met.size === 0 ? required : required.filter((effect) => !met.has(key(effect)));
-};
-
-// What the impls a call builds take from its enclosing function.
-const implEffects = (call: Call, effects: Requirements): readonly EffectReference[] => call.instances.length === 0 ? [] : suppliedCall(call, { effects, runtime: undefined, used: new Set() }).enclosing;
-// What a call requires of its enclosing function: the callee's requirements less those impls meet, and what the impls take.
-const callerEffects = (call: Call, required: readonly EffectReference[], effects: Requirements): readonly EffectReference[] => {
-  if (call.instances.length === 0) { return required; }
-  const met = new Set(call.instances.map((resolution) => key(lowerCapability(resolution.instance, call.loc))));
-  return [...required.filter((effect) => !met.has(key(effect))), ...implEffects(call, effects)];
-};
-
 // The handlers of a block's withs that chose an impl that may abort or wrote one in place, with those of the withs around:
 // A closure made in their scope holds them rather than rebuilding the impl.
 const heldHandlers = (block: Readonly<Block>, runtime: Runtime, outer: Runtime): Runtime => {
@@ -240,4 +222,4 @@ const directCapabilities = ({ binding, typeArguments }: NonNullable<ReturnType<t
   return clauseRequirements(required.map((effect) => [effect, runtime?.get(key(effect)) ?? describeCapability(effect)] as const), loc).capabilityArguments;
 };
 
-export { abortStep, callerEffects, chosenEffects, directCapabilities, directMethod, heldHandlers, implEffects, performCapabilities, performTarget, suppliedBlock, suppliedCall, unmetInBlock };
+export { abortStep, declaredEffects, directCapabilities, directMethod, heldHandlers, key, lowerCapability, performCapabilities, performTarget, suppliedBlock, suppliedCall };

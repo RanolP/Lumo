@@ -1,8 +1,8 @@
 import type { Binding, Expression, Pattern as LumoPattern } from "#src/lumo/typing/elaborated.ts";
 import type { Comput, NameValue, Pattern } from "#src/syntax.ts";
 import type { EnumDefinition, Type as LumoType } from "#src/lumo/typing/types.ts";
+import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { fail } from "#src/diagnostic.ts";
-import { isRecursive } from "#src/lumo/lowering/captures.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
 
 // What compiling a decision matrix takes from the lowering around it: fresh names, an enum variant's tag, and the body of a
@@ -11,6 +11,7 @@ interface MatrixLowering {
   readonly fresh: (name: string) => string;
   readonly tag: (definition: EnumDefinition, variant: string) => string;
   readonly leaf: (row: MatchRow, subjects: readonly MatchSubject[]) => Comput;
+  readonly cells: CellFacts;
 }
 
 export interface MatchSubject {
@@ -42,15 +43,15 @@ export const matchTuple = (rows: readonly MatchRow[], subjects: readonly MatchSu
 };
 
 // A subject of a recursive enum is unrolled to its variant before a match takes it apart.
-export const unroll = (value: NameValue, type: LumoType, context: { readonly fresh: () => string; readonly next: (raw: NameValue) => Comput }): Comput => {
-  if (type.kind !== "enum" || !isRecursive(type.definition)) { return context.next(value); }
+export const unroll = (value: NameValue, type: LumoType, context: { readonly fresh: () => string; readonly next: (raw: NameValue) => Comput; readonly cells: CellFacts }): Comput => {
+  if (type.kind !== "enum" || !context.cells.isRecursive(type.definition)) { return context.next(value); }
   const name = context.fresh();
   return { kind: "let", loc: value.loc, name, value: { kind: "return", loc: value.loc, value: { kind: "unroll", loc: value.loc, value } }, body: context.next({ kind: "name", loc: value.loc, name }) };
 };
 
 // A match needs a decision matrix when a pattern takes apart a tuple, or a variant whose field is a pattern that must be
 // Decided itself.
-export const needsDecision = (pattern: LumoPattern): boolean => pattern.kind === "tuple" || pattern.kind === "variant" && pattern.fields.some((field) => field.kind === "tuple" || field.kind === "variant" && (field.type.kind === "enum" && (field.type.definition.variants.length > 1 || isRecursive(field.type.definition)) || needsDecision(field)));
+export const needsDecision = (pattern: LumoPattern, cells: CellFacts): boolean => pattern.kind === "tuple" || pattern.kind === "variant" && pattern.fields.some((field) => field.kind === "tuple" || field.kind === "variant" && (field.type.kind === "enum" && (field.type.definition.variants.length > 1 || cells.isRecursive(field.type.definition)) || needsDecision(field, cells)));
 
 // Nested patterns lowered as a decision matrix: each step matches the first column some row still takes apart.
 export const MatchMatrix = class {
@@ -81,7 +82,7 @@ export const MatchMatrix = class {
   private enum(rows: readonly MatchRow[], subjects: readonly MatchSubject[], context: { readonly loc: Expression["loc"]; readonly column: number; readonly subject: MatchSubject & { readonly type: Extract<LumoType, { readonly kind: "enum" }> } }): Comput {
     const { subject, column } = context;
     const replacements = new Map(subject.type.definition.typeParameters.map((parameter, index) => [parameter, subject.type.arguments[index]]));
-    return unroll(subject.value, subject.type, { fresh: () => this.lowering.fresh("raw"), next: (value) => {
+    return unroll(subject.value, subject.type, { fresh: () => this.lowering.fresh("raw"), cells: this.lowering.cells, next: (value) => {
       const cases = subject.type.definition.variants.map((variant) => {
       const fields = variant.fields.map((field): MatchSubject => ({ value: { kind: "name", loc: rows[0].patterns[column].loc, name: this.lowering.fresh("p") }, type: substitute(field.type, replacements), captures: subject.captures }));
       const tag: Pattern = { kind: "tagPattern", loc: rows[0].patterns[column].loc, value: this.lowering.tag(subject.type.definition, variant.name) };

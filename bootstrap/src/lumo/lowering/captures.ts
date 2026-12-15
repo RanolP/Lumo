@@ -1,8 +1,9 @@
 import type { Argument, Binding, ElaboratedFunction, Expression, Pattern } from "#src/lumo/typing/elaborated.ts";
-import type { EnumDefinition, FunctionType, Type, TypeParameter } from "#src/lumo/typing/types.ts";
-import { modeOf, substitute } from "#src/lumo/typing/types.ts";
+import type { FunctionType, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import type { Cases } from "#src/syntax.ts";
+import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { dispatch } from "#src/syntax.ts";
+import { modeOf } from "#src/lumo/typing/types.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
 type Dependencies = Readonly<ReadonlyMap<Binding, readonly Binding[]>>;
@@ -18,6 +19,7 @@ interface Lowering {
   // The captures an expression holds once the given parameters hold theirs.
   readonly captures: (expression: Expression, bound: Bound) => readonly string[];
   readonly fresh: (name: string) => string;
+  readonly cells: CellFacts;
 }
 
 const reference = (binding: Binding, loc: Binding["loc"]): Expression => ({ kind: "reference", loc, binding, type: binding.type, mode: modeOf(binding.type) });
@@ -25,16 +27,6 @@ const reference = (binding: Binding, loc: Binding["loc"]): Expression => ({ kind
 // The closures a call passes to its fn parameters, which take the captures those parameters give.
 const passedClosures = new WeakSet<Expression>();
 const merge = (items: readonly (readonly Binding[])[]): readonly Binding[] => [...new Set(items.flat())];
-const references = (type: Type): readonly EnumDefinition[] => {
-  switch (type.kind) {
-    case "tuple": { return type.elements.flatMap(references); }
-    case "enum": { return [type.definition, ...type.arguments.flatMap(references)]; }
-    case "box": { return references(type.type); }
-    case "function": { return [...type.parameters.flatMap(references), ...references(type.result)]; }
-    case "integer": case "primitive": case "unit": case "never": case "parameter": case "capability": { return []; }
-    default: { return unreachable(type); }
-  }
-};
 export const patternBindings = (pattern: Pattern): readonly Binding[] => {
   switch (pattern.kind) {
     case "wildcard": { return []; }
@@ -44,42 +36,15 @@ export const patternBindings = (pattern: Pattern): readonly Binding[] => {
   }
 };
 
-export const reaches = (definition: EnumDefinition, target: EnumDefinition, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
-  if (visited.has(definition)) { return false; }
-  const nested = new Set([...visited, definition]);
-  return definition.variants.some((variant) => variant.fields.some((field) => references(field.type).some((next) => next === target || reaches(next, target, nested))));
-};
-
-// Whether an enum reaches itself through its fields: its values with fields are heap cells.
-export const isRecursive = (definition: EnumDefinition): boolean => reaches(definition, definition);
-
-// Whether a value of the type holds a heap cell: a box, or a value of a recursive enum. Such a value captures what it
-// Was built with, and the Alloc that built it (ltir.typ 셀 할당).
-export const containsCell = (type: Type, visited: Readonly<ReadonlySet<EnumDefinition>> = new Set()): boolean => {
-  switch (type.kind) {
-    case "tuple": { return type.elements.some((element) => containsCell(element, visited)); }
-    case "box": { return true; }
-    case "enum": {
-      const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
-      const nested = new Set([...visited, type.definition]);
-      return isRecursive(type.definition) || !visited.has(type.definition) && type.definition.variants.some((variant) => variant.fields.some((field) => containsCell(substitute(field.type, replacements), nested)));
-    }
-    case "function": case "integer": case "primitive": case "unit": case "never": case "parameter": case "capability": { return false; }
-    default: { return unreachable(type); }
-  }
-};
-
-// A parameter holds a cell when its type does or, for a fn parameter, when what it returns does; each takes a capture variable.
-export const holdsCell = (type: Type): boolean => containsCell(type) || (type.kind === "function" && containsCell(type.result));
-
 // Only a closure passed to a fn parameter may take or return a box: the parameter gives its box parameters their captures.
 export const passedToParameter = (closure: Expression): boolean => passedClosures.has(closure);
 
 export const CaptureAnalysis = class {
   private readonly functions: ReadonlyMap<Binding, ElaboratedFunction>;
+  private readonly cells: CellFacts;
   private readonly active = new Set<Binding>();
   private readonly results = new Map<Binding, readonly Binding[]>();
-  public constructor(functions: readonly ElaboratedFunction[]) { this.functions = new Map(functions.map((fn) => [fn.binding, fn])); }
+  public constructor(functions: readonly ElaboratedFunction[], cells: CellFacts) { this.functions = new Map(functions.map((fn) => [fn.binding, fn])); this.cells = cells; }
   // The parameters a function's result holds. A recursive call takes what is known so far, and the function is analysed
   // Again until that stops growing.
   public result(fn: ElaboratedFunction): readonly Binding[] {
@@ -104,7 +69,7 @@ export const CaptureAnalysis = class {
     return expression.result === undefined ? [] : this.expression(expression.result, local);
   }
   private call(expression: Extract<Expression, { readonly kind: "call" }>, scope: Dependencies): readonly Binding[] {
-    if (!containsCell(expression.type) && expression.type.kind !== "parameter") { return []; }
+    if (!this.cells.containsCell(expression.type) && expression.type.kind !== "parameter") { return []; }
     const fn = expression.callee.kind === "reference" ? this.functions.get(expression.callee.binding) : undefined;
     // A handler may return any argument of the operation it handles.
     if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { return merge(expression.arguments.map((argument) => this.expression(argument.expression, scope))); }
@@ -160,10 +125,10 @@ export const CaptureAnalysis = class {
 // A named function whose type holds a box has an LMIR type unlike the fn type a fn parameter gives it: it binds the caps
 // Its result captures, or takes a capture variable per box parameter. Passed to a fn parameter, it is wrapped in a closure
 // Of the parameter's type that calls it: `apply(40, adder)` passes `fn(arg) = adder(arg)`.
-export const wraps = ({ expression, slotType }: Argument): boolean => expression.kind === "reference" && expression.binding.kind === "function" && slotType.kind === "function" && expression.type.kind === "function" && expression.type.typeParameters.length === 0 && [...expression.type.parameters, expression.type.result].some((part) => containsCell(part));
-export const wrapped = (argument: Argument, fresh: Lowering["fresh"]): Expression => {
+export const wraps = ({ expression, slotType }: Argument, cells: CellFacts): boolean => expression.kind === "reference" && expression.binding.kind === "function" && slotType.kind === "function" && expression.type.kind === "function" && expression.type.typeParameters.length === 0 && [...expression.type.parameters, expression.type.result].some((part) => cells.containsCell(part));
+export const wrapped = (argument: Argument, { fresh, cells }: Pick<Lowering, "fresh" | "cells">): Expression => {
   const { expression, slotType } = argument;
-  if (!wraps(argument) || slotType.kind !== "function") { return expression; }
+  if (!wraps(argument, cells) || slotType.kind !== "function") { return expression; }
   const { loc } = expression;
   const parameters = slotType.parameters.map((type): Binding => ({ kind: "parameter", loc, name: fresh("arg"), type }));
   const args = parameters.map((parameter): Argument => ({ expression: reference(parameter, loc), slotType: parameter.type, slotMode: modeOf(parameter.type) }));
@@ -175,7 +140,7 @@ export const wrapped = (argument: Argument, fresh: Lowering["fresh"]): Expressio
 // Argument's captures; a type parameter only a fn parameter returns, as U in `f: fn(T) -> U`, takes the captures of what
 // The closure passed there returns. A closure passed to a fn parameter takes the captures its parameters' types give.
 export const callValues = (signature: FunctionType, sources: readonly Argument[], lowering: Lowering): CallValues => {
-  const args: readonly Argument[] = sources.map((argument) => ({ ...argument, expression: wrapped(argument, lowering.fresh) }));
+  const args: readonly Argument[] = sources.map((argument) => ({ ...argument, expression: wrapped(argument, lowering) }));
   for (const [index, argument] of args.entries()) { if (argument.expression.kind === "closure" && signature.parameters[index].kind === "function") { passedClosures.add(argument.expression); } }
   const direct = new Map(signature.typeParameters.map((parameter) => [parameter, [...new Set(args.flatMap((argument, index) => signature.parameters[index] === parameter ? lowering.captures(argument.expression, new Map()) : []))]]));
   const of = (type: Type): readonly string[] => type.kind === "parameter" ? direct.get(type) ?? [] : [];

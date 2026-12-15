@@ -1,11 +1,10 @@
 import type { EffectReference, Loc, Program } from "#src/syntax.ts";
-import { abortingCapabilities, capabilityDeclaration } from "#src/lumo/lowering/capabilities.ts";
 import { enumName, lowerEnum } from "#src/lumo/lowering/signatures.ts";
-import { functionEffects, importedEffects } from "#src/lumo/lowering/integers.ts";
 import { BodyLowering } from "#src/lumo/lowering/declarations.ts";
-import { CaptureAnalysis } from "#src/lumo/lowering/captures.ts";
 import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
 import type { FunctionType } from "#src/lumo/typing/types.ts";
+import { analyseModule } from "#src/lumo/lowering/analysis.ts";
+import { capabilityDeclaration } from "#src/lumo/lowering/capabilities.ts";
 import { fail } from "#src/diagnostic.ts";
 import { threadModule } from "#src/lumo/lowering/threading.ts";
 
@@ -21,17 +20,15 @@ const requireReturningClause = (fn: { readonly loc: Loc; readonly aborts: boolea
   fail(fn.loc, `fn ${operation.name} may abort through {${caps.join(", ")}}, but operation ${operation.name} is not fn!${hint}`);
 };
 
-// Lowers a module whose mut and let parameters are already threaded through values.
+// Lowers a module whose mut and let parameters are already threaded through values. The functions' summaries are known
+// Before any is lowered; each body's captures are worked out once, for its lowering.
 const lowerThreaded = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>>}): Program => {
-  const imported = importedEffects(module, options.imported);
-  const effects = functionEffects(module, imported);
-  const analysis = new CaptureAnalysis(module.functions);
-  const aborting = abortingCapabilities(module);
+  const analysis = analyseModule(module, options.imported);
   const typeNames = module.enums.flatMap((item) => [enumName(item), ...item.typeParameters.map((parameter) => parameter.name)]);
   const clauses = new Map(module.impls.flatMap((impl) => impl.methods.map((method) => [method.binding, impl.instance.definition.operations.find((operation) => operation.name === method.operation)] as const)));
   const lowered = (fn: ElaboratedModule["functions"][number]): Program["declarations"][number] => {
-    const declaration = new BodyLowering(module, moduleName, { analysis, effects, imported, aborting }).function(fn, { captures: new Map(), typeNames: [] });
-    requireReturningClause(declaration, clauses.get(fn.binding), aborting);
+    const declaration = new BodyLowering(module, moduleName, analysis.function(fn)).function(fn, { captures: new Map(), typeNames: [] });
+    requireReturningClause(declaration, clauses.get(fn.binding), analysis.aborting);
     return { ...declaration, kind: "functionDeclaration", name: fn.binding.name, ...fn.inline === undefined ? {} : { inline: fn.inline } };
   };
   const declarations: Program["declarations"] = [ ...module.capabilities.map((definition) => capabilityDeclaration(definition)), ...module.enums.map((definition) => ({ kind: "typeDeclaration", loc: definition.loc, name: enumName(definition), parameters: definition.typeParameters, body: lowerEnum(definition, moduleName, { reserved: typeNames }) } satisfies Program["declarations"][number])), ...module.functions.map(lowered)];
