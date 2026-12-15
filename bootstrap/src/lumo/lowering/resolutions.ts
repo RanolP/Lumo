@@ -20,7 +20,8 @@ type Runtime = Readonly<ReadonlyMap<string, string>> | undefined;
 // `heldInClosures` is what the closures it returns hold, which may be the handler of an impl that may abort or one written
 // In the with: closures take those from the with rather than rebuild them.
 // `carried` is what a with's block that changes places gives them when it is aborted: their values from before it.
-interface SupplyContext { readonly carried?: readonly Value[]; readonly effects: Requirements; readonly runtime: Runtime; readonly used: Readonly<Set<string>>; readonly held?: () => readonly EffectReference[]; readonly heldInClosures?: () => readonly EffectReference[]; readonly inline?: (method: InlineMethod, aborts: boolean) => Comput }
+// `aborting` names the caps that have an fn! operation: a clause that requires none of them does not abort.
+interface SupplyContext { readonly carried?: readonly Value[]; readonly effects: Requirements; readonly aborting: Readonly<ReadonlySet<string>>; readonly runtime: Runtime; readonly used: Readonly<Set<string>>; readonly held?: () => readonly EffectReference[]; readonly heldInClosures?: () => readonly EffectReference[]; readonly inline?: (method: InlineMethod, aborts: boolean) => Comput }
 // The with entries that build a call's impls, and the requirements those impls take from the enclosing function.
 interface Supply extends SupplyContext {
   readonly loc: Loc;
@@ -73,7 +74,9 @@ const inlineClause = (method: Readonly<ImplDefinition["methods"][number]>, insta
   const { effects, capabilityArguments } = clauseRequirements(substituteEffects(methodEffects(supply.effects, method.binding), substitutions).map((effect) => [effect, instantiation.declared.has(key(effect)) ? describeCapability(effect) : passed(effect, nested, supply)] as const), loc);
   const parameters: readonly { readonly loc: Loc; readonly name: string; readonly type: SyntaxType }[] = signature.parameters.map((type, index) => ({ loc, name: `x${index}`, type: substitute(lowerType(type, loc), substitutions) }));
   const body: Comput = { kind: "call", loc, callee: { kind: "name", loc, name: method.binding.name }, typeArguments, capabilityArguments, arguments: parameters.map((parameter) => ({ kind: "name", loc, name: parameter.name })) };
-  return { kind: "function", loc, aborts: instantiation.aborts, typeParameters: [], effects, parameters, result: { kind: "return", loc, value: substitute(lowerType(signature.result, loc), substitutions) }, body };
+  // The clause aborts as its method does, which only an fn! operation allows.
+  const aborts = instantiation.aborts && effects.some((effect) => supply.aborting.has(effect.capability));
+  return { kind: "function", loc, aborts, typeParameters: [], effects, parameters, result: { kind: "return", loc, value: substitute(lowerType(signature.result, loc), substitutions) }, body };
 };
 
 // The value an abort ends a with with: the impl's value, and after it the values its block's places had before it.

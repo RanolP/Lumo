@@ -46,7 +46,8 @@ const elaborateClause = (entry: BundleEntry, scene: ClauseScene, checker: Checke
   const { aliases } = checker.environment;
   const expected = clauseOperation(entry, scene);
   const name = `${scene.capability}\`${entry.tag}\``;
-  const aborts = abortsOf(aliases, expected.type);
+  // A clause written fn for an fn! operation does not abort: the operation's fn! allows it, and the clause's type says.
+  const aborts = { operation: abortsOf(aliases, expected.type), clause: entry.value.kind !== "function" || entry.value.aborts };
   const site = abortSite(scene.site, aborts, name);
   const value = checker.comput(entry.value, site);
   const { clause, operation } = clauseTypes(entry, { written: value.term.type, operation: expected, aliases });

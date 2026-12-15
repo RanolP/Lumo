@@ -64,8 +64,9 @@ const forcedMayAbort = (aliases: CheckContext["aliases"], type: Type): boolean =
 
 const abortsIn = (type: Type, context: CheckContext, environment: Environment): boolean => abortsOf(environment.aliases, type, (capture) => context.clauses.includes(capture) || capabilityAborts(environment, context.capabilities.get(capture)?.capability));
 
-// The site of a clause of an operation that is not fn!, where abort is an error reported against the operation's name.
-const abortSite = (site: Site, aborts: boolean, name: string): Site => ({ ...site, context: { ...site.context, boundaries: [...site.context.boundaries, { marked: aborts, name, clause: true }] } });
+// The site of a clause, which may abort only when both its operation and the clause are fn!; abort elsewhere is an
+// Error reported against the operation's name and what is not fn!.
+const abortSite = (site: Site, aborts: { readonly operation: boolean; readonly clause: boolean }, name: string): Site => ({ ...site, context: { ...site.context, boundaries: [...site.context.boundaries, { marked: aborts.operation && aborts.clause, name, clause: true, unmarked: aborts.operation ? "clause" : "operation" }] } });
 
 // The value types a handler holds from outside, which its clause may force.
 const handlerHeld = (expression: Comput, context: CheckContext): readonly Type[] => freeNames(expression).values.flatMap((name) => context.values.get(name) ?? []);
@@ -97,11 +98,11 @@ const abortsThroughDeclared = (type: Type, declared: readonly string[], environm
 
 // A clause of an operation that is not fn! cannot abort, so it reaches no aborting cap and holds no value that may abort,
 // Except through the caps the operation declares, which abort to the performer's with.
-const requireNonAborting = (effects: readonly EffectReference[], scene: Reach & { readonly aborts: boolean; readonly name: string; readonly loc: Loc; readonly declared: readonly string[] }): void => {
-  if (scene.aborts) {return;}
+const requireNonAborting = (effects: readonly EffectReference[], scene: Reach & { readonly aborts: { readonly operation: boolean; readonly clause: boolean }; readonly name: string; readonly loc: Loc; readonly declared: readonly string[] }): void => {
+  if (scene.aborts.operation && scene.aborts.clause) {return;}
   const held = scene.held.find((type) => abortsIn(type, scene.context, scene.environment) && !abortsThroughDeclared(type, scene.declared, scene.environment));
   const reason = reachedAbort(effects, scene) ?? (held === undefined ? undefined : `holds a value of type ${describe(held)} that may abort`);
-  if (reason !== undefined) {fail(scene.loc, `the clause of ${scene.name} ${reason}, but the operation is not fn!`);}
+  if (reason !== undefined) {fail(scene.loc, `the clause of ${scene.name} ${reason}, but the ${scene.aborts.operation ? "clause" : "operation"} is not fn!`);}
 };
 
 // Why an argument of an operation that is not fn! may abort: it aborts to an enclosing clause, captures a capability variable of a cap with an fn! operation, or holds a thunk! or fn!.
@@ -130,8 +131,8 @@ export const requireAbortPath = (context: CheckContext, targets: readonly string
   const boundary = context.boundaries.slice(depths.length === 0 ? 0 : Math.min(...depths)).findLast((candidate) => !candidate.marked);
   if (boundary === undefined) {return;}
   if (boundary.clause) {
-    if (action === "abort") {fail(loc, `abort is not allowed in the clause of ${boundary.name}: the operation is not fn!`);}
-    fail(loc, `the clause of ${boundary.name} ${action}, but the operation is not fn!`);
+    if (action === "abort") {fail(loc, `abort is not allowed in the clause of ${boundary.name}: the ${boundary.unmarked ?? "operation"} is not fn!`);}
+    fail(loc, `the clause of ${boundary.name} ${action}, but the ${boundary.unmarked ?? "operation"} is not fn!`);
   }
   fail(loc, `the body of ${boundary.name} ${action}, but the function is not fn!`);
 };

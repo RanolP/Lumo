@@ -42,11 +42,13 @@ const expectedSignature = (instance: Instance, name: string): FunctionType | und
 const checkModes = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, expected: Readonly<FunctionType>): void => {
   if ((signature.modes ?? []).join(",") !== (expected.modes ?? []).join(",")) { fail(method.loc, `fn ${method.name} marks its parameters mut and let unlike its operation`); }
 };
-// A method is fn! when its operation is.
+// A method is fn! only when its operation is; a method written fn for an fn! operation does not abort, and its clause is fn.
+const operationAborts = (method: Readonly<MethodDeclaration>, instance: Instance): boolean => instance.definition.operations.some((operation) => operation.name === method.name && operation.aborts);
 const checkAborts = (method: Readonly<MethodDeclaration>, instance: Instance): void => {
-  const aborts = instance.definition.operations.some((operation) => operation.name === method.name && operation.aborts);
-  if (method.aborts !== aborts) { fail(method.loc, aborts ? `fn ${method.name} is written fn! as its operation is` : `fn ${method.name} is written fn, as its operation is`); }
+  if (method.aborts && !operationAborts(method, instance)) { fail(method.loc, `fn ${method.name} is written fn, as its operation is`); }
 };
+// Why a method written fn cannot abort: its operation is not fn!, or it is written fn though its operation is.
+const fnRefusal = (method: Readonly<MethodDeclaration>, instance: Instance): string => operationAborts(method, instance) ? `fn ${method.name} is written fn, not fn!` : `operation ${method.name} is not fn!`;
 // A method takes its operation's parameters and returns its result.
 const checkSignature = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, instance: Instance): void => {
   const expected = expectedSignature(instance, method.name);
@@ -66,8 +68,8 @@ const checkOperations = (source: Readonly<ImplSource>, definition: Readonly<Capa
 
 // A fn! method aborts with the impl's abort type, which only an impl whose header ends in abort R has; any other method's
 // Abort is refused with the reason.
-const methodAbort = (method: Readonly<MethodDeclaration>, context: Readonly<Pick<MethodScope, "abort" | "implName">>): Pick<FunctionHeader, "abort" | "abortRefused"> => {
-  const refused = method.aborts ? `impl ${context.implName ?? "without a name"} does not end its header in abort R` : `operation ${method.name} is not fn!`;
+const methodAbort = (method: Readonly<MethodDeclaration>, context: Readonly<Pick<MethodScope, "abort" | "implName" | "instance">>): Pick<FunctionHeader, "abort" | "abortRefused"> => {
+  const refused = method.aborts ? `impl ${context.implName ?? "without a name"} does not end its header in abort R` : fnRefusal(method, context.instance);
   return method.aborts && context.abort !== undefined ? { abort: context.abort } : { abortRefused: refused };
 };
 // A method is a function of the impl's type parameters that requires the impl's bounds and nothing else.
@@ -164,5 +166,5 @@ const checkInlineMethods = (source: Readonly<Pick<ImplSource, "methods" | "loc">
   checkOperations({ ...source, kind: "implDeclaration", name: undefined, typeParameters: [], effects: [], self: undefined, capability: { kind: "unitType", loc: source.loc }, abort: undefined, associated: [] }, instance.definition);
 };
 
-export { checkInlineMethods, checkSignature, implBounds };
+export { checkInlineMethods, checkSignature, fnRefusal, implBounds };
 export const implHeaders = (sources: readonly ImplSource[], context: Readonly<ImplScope>): readonly ImplHeader[] => sources.map((source, index) => implHeader(source, index, context));

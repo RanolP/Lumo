@@ -22,7 +22,7 @@ cap Alloc: Owner {
 cap AllocError { fn! out_of_memory(size: usize): !; }
 
 // Traps when out of memory, for code that must not abort, such as the clause of an operation that is not fn!.
-impl trap_on_oom() = AllocError { fn! out_of_memory(size: usize): ! = Trap.trap(); }
+impl trap_on_oom() = AllocError { fn out_of_memory(size: usize): ! = Trap.trap(); }
 
 // The String operations the platform implements. concat reuses its left String's buffer when nothing else holds it.
 // utf8_len counts text's UTF-8 bytes, encode copies them into a new Region laid out by Layout[u8] with all of them

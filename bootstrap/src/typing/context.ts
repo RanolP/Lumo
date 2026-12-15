@@ -23,7 +23,8 @@ export interface CheckContext {
   readonly clauses: readonly string[];
   readonly allowFunctionAbort: boolean;
   readonly thunkBody?: Comput;
-  readonly boundaries: readonly { readonly marked: boolean; readonly name: string; readonly clause: boolean }[];
+  // A clause's boundary names what is not fn! when it is unmarked: its operation, or the clause written fn for an fn! one.
+  readonly boundaries: readonly { readonly marked: boolean; readonly name: string; readonly clause: boolean; readonly unmarked?: "operation" | "clause" }[];
   readonly abortTargets: Readonly<ReadonlyMap<string, number>>;
   // The unnamed caps in the effect set, by identity (capabilityKey).
   readonly effects: Readonly<ReadonlyMap<string, CapabilityReference>>;

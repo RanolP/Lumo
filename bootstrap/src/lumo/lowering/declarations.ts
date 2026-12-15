@@ -43,11 +43,13 @@ const BodyLowering = class {
   private readonly functions: InstanceType<typeof FunctionCaptures>;
   private readonly names = new Map<Binding, string>();
   private readonly used: Set<string>;
+  private readonly aborting: Readonly<ReadonlySet<string>>;
   public constructor(module: ElaboratedModule, moduleName: string, options: Omit<FunctionContext, "used">) {
     this.module = module;
     this.moduleName = moduleName;
     this.effects = options.summaries.required;
     this.cells = options.cells;
+    this.aborting = options.aborting;
     this.used = new Set(["_", ...module.functions.map((fn) => fn.binding.name), ...module.imported.map((binding) => binding.name)]);
     this.functions = new FunctionCaptures({ ...options, used: this.used });
   }
@@ -194,15 +196,16 @@ const BodyLowering = class {
     return { kind: "let", loc: first.loc, name, value, body: this.statements(statements.slice(1), block, { scope: local, slot }) };
   }
   // A fn of an impl written in a with is the with's clause, lowered where the with is; its abort goes to that with. Its
-  // Function is fn! exactly when its operation is.
+  // Function is fn! when its operation is and it may abort: it is written fn!, or it requires a cap with an fn! operation.
   private inlineClause(method: InlineMethod, aborts: boolean, scope: CaptureScope): Comput {
-    return { ...this.function({ signature: method.signature, parameters: method.parameters, body: method.body, loc: method.loc }, { ...scope, clause: true }), aborts };
+    const lowered = this.function({ signature: method.signature, parameters: method.parameters, body: method.body, loc: method.loc }, { ...scope, clause: true });
+    return { ...lowered, aborts: aborts && (method.aborts || lowered.kind === "function" && lowered.aborts) };
   }
   // A block whose withs chose impls runs inside the handlers they build; a with's block that changes places gives their
   // Values from before it to an abort of an impl written in the with.
   private block(expression: Extract<Expression, { readonly kind: "block" }>, scope: CaptureScope, slot: LumoType): Comput {
     const carried = expression.carried?.map((value): Value => value.kind === "reference" ? { kind: "name", loc: value.loc, name: this.name(value.binding) } : fail(value.loc, "internal error: a carried place is not a name"));
-    const supplied = suppliedBlock(expression, { ...carried === undefined ? {} : { carried }, effects: this.effects, runtime: scope.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression), heldInClosures: () => closureCalls(expression, { effects: this.effects, cells: this.cells }), inline: (method, aborts) => this.inlineClause(method, aborts, { ...scope, ...carried === undefined ? {} : { abortCarry: carried } }) }, expression.chosen === undefined ? undefined : lowerType(slot, expression.loc, { captures: this.functions.captures(expression, scope), cells: this.cells }));
+    const supplied = suppliedBlock(expression, { ...carried === undefined ? {} : { carried }, effects: this.effects, aborting: this.aborting, runtime: scope.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression), heldInClosures: () => closureCalls(expression, { effects: this.effects, cells: this.cells }), inline: (method, aborts) => this.inlineClause(method, aborts, { ...scope, ...carried === undefined ? {} : { abortCarry: carried } }) }, expression.chosen === undefined ? undefined : lowerType(slot, expression.loc, { captures: this.functions.captures(expression, scope), cells: this.cells }));
     return supplied.wrap(this.statements(expression.statements, expression, { scope: { ...scope, runtime: supplied.runtime, held: heldHandlers(expression, supplied.runtime, scope.held) }, slot }));
   }
   // A call whose requirements impls meet runs inside the with that builds them, and passes each by its variable.
@@ -212,7 +215,7 @@ const BodyLowering = class {
       const callee = { ...expression.callee, kind: "reference", binding: method.binding, type: method.binding.type } as const;
       return this.plainCall({ ...expression, callee, typeArguments: method.typeArguments, instances: [] }, outer, directCapabilities(method, { effects: this.effects, runtime: outer.runtime, loc: expression.loc }));
     }
-    const supplied = suppliedCall(expression, { effects: this.effects, runtime: outer.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression) }, lowerType(expression.type, expression.loc, { captures: this.functions.captures(expression, outer), cells: this.cells }));
+    const supplied = suppliedCall(expression, { effects: this.effects, aborting: this.aborting, runtime: outer.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression) }, lowerType(expression.type, expression.loc, { captures: this.functions.captures(expression, outer), cells: this.cells }));
     const scope = { ...outer, runtime: supplied.runtime };
     return supplied.wrap(this.plainCall(expression, scope));
   }
