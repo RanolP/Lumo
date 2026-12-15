@@ -2,13 +2,16 @@ import type { CapUse, OptNode, Part } from "#src/optimize/language.ts";
 import { nowhere, writtenForm } from "#src/optimize/language.ts";
 import type { CapabilityArgument } from "#src/syntax.ts";
 import type { Slot } from "#src/egraph/egraph.ts";
+import { namedInstance } from "#src/effects/arguments.ts";
 
 // The capability arguments a call or perform writes for the effects its slots fill: a named effect by its name, an
 // Unnamed one only when the variable is not the one the effect set holds for its written form, which fills it when
 // Nothing is written.
 const capabilityArgumentsOf = (caps: readonly CapUse[], { references, implicit }: { readonly references: readonly string[]; readonly implicit: readonly (string | undefined)[] }): readonly CapabilityArgument[] => caps.flatMap((cap, index): readonly CapabilityArgument[] => {
-  const capability = references.at(index) ?? cap.written;
-  return cap.name === undefined && implicit.at(index) === cap.written ? [] : [{ name: cap.name ?? cap.written, capability, loc: nowhere }];
+  const reference = references.at(index) ?? cap.written;
+  if (cap.name === undefined && implicit.at(index) === cap.written) { return []; }
+  const target = cap.name === undefined ? cap.instance : namedInstance(cap.name, nowhere);
+  return [{ target, variable: reference === cap.written ? cap.instance : namedInstance(reference, nowhere), loc: nowhere }];
 });
 
 // The written form the effect set holds the slot for, if it holds it.

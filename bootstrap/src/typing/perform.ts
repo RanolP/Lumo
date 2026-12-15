@@ -2,10 +2,10 @@ import type { CapabilityInstance, OperationEntry, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, FunctionType, Of } from "#src/typing/elaboration.ts";
 import { allocators, combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
+import { callCapabilities, handedVariable } from "#src/typing/call-capabilities.ts";
 import { capabilityAborts, capabilityMayAbort, requireAbortPath, requireAbortingCall, requireNonAbortingArguments, resumedAt } from "#src/typing/clause.ts";
 import { capabilityKey, instantiate, normalize, withoutCaptures } from "#src/types/normalize.ts";
 import { checkArguments, elaborateArguments, typeScope } from "#src/typing/elaboration.ts";
-import { callCapabilities } from "#src/typing/call-capabilities.ts";
 import { capabilityOperations } from "#src/types/validate.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -50,7 +50,7 @@ const operationType = (expression: Of<"perform">, performed: Performed, scene: {
 const requireAbortPaths = (expression: Of<"perform">, performed: { readonly name: string; readonly operation: FunctionType; readonly types: readonly Type[] }, { context, environment }: { readonly context: CheckContext; readonly environment: Environment }): void => {
   const { operation } = performed;
   requireNonAbortingArguments({ target: expression.capability, operation: performed.name, aborts: operation.aborts, types: performed.types, loc: expression.loc }, context, environment);
-  requireAbortingCall(context, environment, { aborts: operation.effects.some((effect) => capabilityAborts(environment, effect.capability)), held: undefined, arguments: [], effects: operation.effects, capabilityArguments: expression.capabilityArguments ?? [], loc: expression.loc, action: "performs an operation that requires an aborting cap" });
+  requireAbortingCall(context, environment, { aborts: operation.effects.some((effect) => capabilityAborts(environment, effect.capability)), held: undefined, arguments: [], effects: operation.effects, variable: (effect) => handedVariable(context, expression.capabilityArguments ?? [], effect), loc: expression.loc, action: "performs an operation that requires an aborting cap" });
 };
 
 // A capability variable stands for a capability passed in by name, so only a direct perform draws on the effect set.

@@ -2,21 +2,22 @@ import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import type { BundleEntry, CapabilityArgument, EffectReference } from "#src/syntax.ts";
 import type { CapUse, Instance, NodeScene, Part } from "#src/optimize/language.ts";
 import type { Of, Scope, Step } from "#src/optimize/encode-scope.ts";
-import { bindAround, childPart, slotPart, writtenForm } from "#src/optimize/language.ts";
+import { bindAround, capUseOf, childPart, slotPart, writtenForm } from "#src/optimize/language.ts";
 import { bindCapabilities, bindNames, children, effectKey, effectsScope, instanceOf, opaque } from "#src/optimize/encode-scope.ts";
 import { allocatorName } from "#src/effects/demand.ts";
 import { freshSlot } from "#src/egraph/egraph.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
+import { variableName } from "#src/effects/arguments.ts";
 
 // The slot that fills an effect the callee or operation takes: a named one from the argument of its name, an unnamed
 // One from the argument written under its form or else from the effect set, as the checker resolves it
 // (typing/call-capabilities.ts). Undefined when it has no slot in scope.
 const capUse = (scope: Scope, effect: Readonly<EffectReference>, written: readonly CapabilityArgument[]): { readonly slot: Slot; readonly cap: CapUse } | undefined => {
   const form = writtenForm(effect.capability, effect.args);
-  const argument = written.find(({ name }) => name === (effect.name ?? form));
+  const argument = written.find(({ target }) => effect.name === undefined ? writtenForm(target.capability, target.args) === form : target.args === undefined && target.capability === effect.name);
   if (effect.name !== undefined && argument === undefined) { return undefined; }
-  const slot = argument === undefined ? scope.implicit.get(form) : scope.capability.get(argument.capability);
-  return slot === undefined ? undefined : { slot, cap: { written: form, ...effect.name === undefined ? {} : { name: effect.name }, implicit: slot === scope.implicit.get(form) } };
+  const slot = argument === undefined ? scope.implicit.get(form) : scope.capability.get(variableName(argument));
+  return slot === undefined ? undefined : { slot, cap: capUseOf(effect, slot === scope.implicit.get(form)) };
 };
 
 // Each effect the callee or operation takes as the slot that fills it, or undefined when one has none.
@@ -28,7 +29,7 @@ const capUses = (step: Step, effects: readonly EffectReference[], written: reado
 
 // A capability argument names a variable in scope; one that names none stays data.
 const slottedArguments = (step: Step, written: readonly CapabilityArgument[]): { readonly parts: readonly Part[]; readonly slotted: readonly boolean[] } => {
-  const slots = written.map((argument) => step.scope.capability.get(argument.capability));
+  const slots = written.map((argument) => step.scope.capability.get(variableName(argument)));
   return { parts: slots.flatMap((slot) => slot === undefined ? [] : [slotPart(slot)]), slotted: slots.map((slot) => slot !== undefined) };
 };
 

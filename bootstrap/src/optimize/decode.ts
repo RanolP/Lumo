@@ -3,6 +3,7 @@ import type { OptNode, Part, Term } from "#src/optimize/language.ts";
 import type { RecExpr, Slot } from "#src/egraph/egraph.ts";
 import { capabilityArgumentsOf, implicitForm, implicitInside } from "#src/optimize/decode-capabilities.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
+import { namedInstance, variableName } from "#src/effects/arguments.ts";
 import { patternCaptures, renamePattern, writtenForm } from "#src/optimize/language.ts";
 import { allocatorName } from "#src/effects/demand.ts";
 
@@ -44,9 +45,9 @@ const capabilityArgumentsFrom = (written: readonly CapabilityArgument[], slotted
   let next = 0;
   return written.map((argument, index) => {
     if (slotted.at(index) !== true) { return argument; }
-    const capability = references.at(next) ?? argument.capability;
+    const reference = references.at(next);
     next += 1;
-    return { ...argument, capability };
+    return reference === undefined || reference === variableName(argument) ? argument : { ...argument, variable: namedInstance(reference, argument.loc) };
   });
 };
 

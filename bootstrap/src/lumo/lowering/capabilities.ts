@@ -1,6 +1,8 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
+import type { CapabilityArgument, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { CapabilityDefinition, Type } from "#src/lumo/typing/types.ts";
-import type { EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
+import { effectInstance, variableOf } from "#src/effects/arguments.ts";
+import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { threaded } from "#src/lumo/lowering/threading.ts";
@@ -59,5 +61,8 @@ export const capabilityDeclaration = (definition: CapabilityDefinition): Declara
     type: { kind: "function", loc: operation.loc, aborts: operation.aborts, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => lowerType(type, operation.loc)), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
   })),
 });
+
+// The argument handing the variable of the name to the effect: none when the name is the effect's own.
+export const handing = (effect: Readonly<EffectReference>, name: string, loc: Loc): readonly CapabilityArgument[] => name === describeCapability(effect) ? [] : [{ loc, target: effectInstance(effect, loc), variable: variableOf(name, effect, loc) }];
 
 export { methodEffects, operationEffects };

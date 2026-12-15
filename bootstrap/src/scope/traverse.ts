@@ -2,6 +2,7 @@ import type { BundleEntry, Cases, Comput, Loc, MatchCase, Pattern, Value, WithEn
 import { dispatch, isValue } from "#src/syntax.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { unreachable } from "#src/diagnostic.ts";
+import { variableName } from "#src/effects/arguments.ts";
 
 type Sort = "value" | "computation";
 type Slot =
@@ -119,13 +120,13 @@ const ownReferences = (node: Term, scope: Scope): Reference[] => {
   // An elaborated cell-building term uses the Alloc its cell is built from.
   if ("allocator" in node && typeof node.allocator === "string") {return unbound([{ namespace: "capability", name: "Alloc" }], scope.capabilities);}
   if (node.kind === "name") {return unbound([{ namespace: "value", name: node.name }], scope.values);}
-  if (node.kind === "perform") {return unbound([{ namespace: "capability", name: describeCapability(node) }, ...(node.capabilityArguments ?? []).map((argument): Reference => ({ namespace: "capability", name: argument.capability }))], scope.capabilities);}
+  if (node.kind === "perform") {return unbound([{ namespace: "capability", name: describeCapability(node) }, ...(node.capabilityArguments ?? []).map((argument): Reference => ({ namespace: "capability", name: variableName(argument) }))], scope.capabilities);}
   return node.kind === "jump" ? unbound([{ namespace: "join", name: node.name }], scope.joins) : [];
 };
 
 // Capability arguments are written between the callee and the value arguments; keep that reference order.
 const afterChild = (node: Term, index: number, scope: Scope): Reference[] =>
-  node.kind === "call" && index === 0 ? unbound(node.capabilityArguments.map((argument) => ({ namespace: "capability", name: argument.capability })), scope.capabilities) : [];
+  node.kind === "call" && index === 0 ? unbound(node.capabilityArguments.map((argument) => ({ namespace: "capability", name: variableName(argument) })), scope.capabilities) : [];
 
 const nestedScope = (scope: Scope, binds: Binds): Scope => ({ values: addBinders(scope.values, binds.values), capabilities: addBinders(scope.capabilities, binds.capabilities), joins: addBinders(scope.joins, binds.joins) });
 

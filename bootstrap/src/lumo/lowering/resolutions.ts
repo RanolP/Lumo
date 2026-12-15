@@ -1,7 +1,7 @@
 import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
 import type { CapabilityType, ImplDefinition, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
-import { abortEffect, capabilityName, methodEffects, operationEffect, operationEffects, performedInstance } from "#src/lumo/lowering/capabilities.ts";
+import { abortEffect, capabilityName, handing, methodEffects, operationEffect, operationEffects, performedInstance } from "#src/lumo/lowering/capabilities.ts";
 import { capabilityKey, noAliases } from "#src/types/normalize.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import { threaded, writes } from "#src/lumo/lowering/threading.ts";
@@ -58,7 +58,7 @@ const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<string, st
 // A clause's requirements, each named as the with has it, and the arguments that pass them on to the method by its own names.
 const clauseRequirements = (required: readonly (readonly [EffectReference, string])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => ({
   effects: required.map(([effect, name]) => ({ kind: "capability", loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, ...name === describeCapability(effect) ? {} : { name } })),
-  capabilityArguments: required.flatMap(([effect, name]) => name === describeCapability(effect) ? [] : [{ loc, name: describeCapability(effect), capability: name }]),
+  capabilityArguments: required.flatMap(([effect, name]) => handing(effect, name, loc)),
 });
 interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonly substitutions: Readonly<ReadonlyMap<string, SyntaxType>>; readonly nested: Readonly<ReadonlyMap<string, string>> }
 // The caps the operation of a clause declares, by key: the performer passes them, so the clause requires them itself.
@@ -201,7 +201,7 @@ const performCapabilities = (binding: Binding, typeArguments: readonly Type[], {
   const substitutions = new Map(definition.typeParameters.map((parameter, index): readonly [string, SyntaxType] => [parameter.name, lowerType(typeArguments[index] ?? parameter, loc)]));
   return substituteEffects(operationEffects(definition, operation.signature.effects, loc), substitutions).flatMap((effect) => {
     const name = runtime?.get(key(effect));
-    return name === undefined || name === describeCapability(effect) ? [] : [{ loc, name: describeCapability(effect), capability: name }];
+    return name === undefined ? [] : handing(effect, name, loc);
   });
 };
 

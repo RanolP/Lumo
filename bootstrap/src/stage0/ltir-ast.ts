@@ -1,7 +1,7 @@
 // Reads LTIR and LMIR source with the stage0 parsers Langue generates from ltir.syn.langue and lmir.syn.langue, and
 // Turns their lossless trees into the Program the rest of the compiler reads: the AST, locs included, that the
 // Hand-written DeclarationParser built.
-import type { BundleEntry, CapabilityArgument, Comput, Declaration, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Program, Value, WithCapability, WithEntry } from "#src/syntax.ts";
+import type { BundleEntry, CapabilityArgument, CapabilityInstance, Comput, Declaration, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Program, Value, WithCapability, WithEntry } from "#src/syntax.ts";
 import type { Main, TreeNode } from "#src/stage0/tree.ts";
 import { asComput, asValue, callee } from "#src/parse/slots.ts";
 import { child, effects, fail, flat, instance, named, need, nodes, pattern, tag, tagText, text, token, tokens, type, typeEntries, typeParameters, valueName } from "#src/stage0/ltir-type-ast.ts";
@@ -10,7 +10,6 @@ import { inlineOf, isInline } from "#src/inline.ts";
 import type { Context } from "#src/stage0/ltir-type-ast.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import type { WrittenAttribute } from "#src/inline.ts";
-import { describeCapability } from "#src/types/describe.ts";
 import { isValue } from "#src/syntax.ts";
 import { main as lmirMain } from "#src/stage0/lmir.js";
 import { main as ltirMain } from "#src/stage0/ltir.js";
@@ -44,11 +43,11 @@ const bundleEntries = (context: Context, node: TreeNode, slot: string): readonly
 });
 
 // Braces group a capability variable as they group any term, so printed LTIR parses back.
-const capabilityVariable = (context: Context, node: TreeNode): string => node.kind === "braced_capability_variable" ? capabilityVariable(context, need(child(node, "variable"))) : describeCapability(instance(context, node));
+const capabilityVariable = (context: Context, node: TreeNode): CapabilityInstance => node.kind === "braced_capability_variable" ? capabilityVariable(context, need(child(node, "variable"))) : instance(context, node);
 
 const capabilityArguments = (context: Context, node: TreeNode | undefined): readonly CapabilityArgument[] => node === undefined ? [] : nodes(node, "arguments").map((argument) => {
   const written = instance(context, need(child(argument, "capability")));
-  return { name: describeCapability(written), capability: capabilityVariable(context, need(child(argument, "variable"))), loc: written.loc };
+  return { target: written, variable: capabilityVariable(context, need(child(argument, "variable"))), loc: written.loc };
 });
 
 const binding = (context: Context, node: TreeNode): WithCapability => {

@@ -1,5 +1,6 @@
 import type { AppliedId, EGraph, Language, NodeVisitor, Slot } from "#src/egraph/egraph.ts";
-import type { CapabilityArgument, Cases, Comput, Loc, Pattern, Type, Value } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityInstance, Cases, Comput, EffectReference, Loc, Pattern, Type, Value } from "#src/syntax.ts";
+import { argumentName, variableName } from "#src/effects/arguments.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { withoutCaptures } from "#src/types/normalize.ts";
@@ -17,6 +18,8 @@ type Term = Value | Comput;
 // A capability a call or perform hands, as the callee or operation names it: by its name when the effect is named,
 // Otherwise by its written form, under which the caller's own unnamed effect of that form fills it implicitly.
 interface CapUse {
+  // The effect's instance, without captures, and its written form.
+  readonly instance: CapabilityInstance;
   readonly written: string;
   readonly name?: string;
   // Whether the slot is what the written form resolves to where the term was encoded, so nothing hands it by name.
@@ -80,7 +83,15 @@ const nowhere: Loc = { line: 0, column: 0 };
 
 // The written form an unnamed capability resolves by, which is also the name its evidence goes by (ltir.typ:75). Captures
 // Are not part of it, as a call hands them (typing/call-capabilities.ts), so a substituted `T at {Alloc}` finds its evidence.
-const writtenForm = (capability: string, args: readonly Type[] | undefined): string => describeCapability(args === undefined ? { capability, loc: nowhere } : { capability, args: args.map((argument) => withoutCaptures(argument)), loc: nowhere });
+const writtenInstance = (capability: string, args: readonly Type[] | undefined): CapabilityInstance => args === undefined ? { capability, loc: nowhere } : { capability, args: args.map((argument) => withoutCaptures(argument)), loc: nowhere };
+
+const writtenForm = (capability: string, args: readonly Type[] | undefined): string => describeCapability(writtenInstance(capability, args));
+
+// How a call or perform hands the effect, by its instance and name.
+const capUseOf = (effect: Readonly<EffectReference>, implicit: boolean): CapUse => {
+  const instance = writtenInstance(effect.capability, effect.args);
+  return { instance, written: describeCapability(instance), ...effect.name === undefined ? {} : { name: effect.name }, implicit };
+};
 
 // The capability a written form names, without its type arguments.
 const capabilityHead = (written: string): string => written.split("[")[0] ?? written;
@@ -104,7 +115,7 @@ const renamePattern = (pattern: Pattern, names: readonly string[]): Pattern => {
   return rename(pattern);
 };
 
-const argumentData = (argument: CapabilityArgument, slotted: boolean): unknown => slotted ? [argument.name] : [argument.name, argument.capability];
+const argumentData = (argument: CapabilityArgument, slotted: boolean): unknown => slotted ? [argumentName(argument)] : [argumentName(argument), variableName(argument)];
 
 const noData = (): unknown => [];
 const noDupDrop = (): never => { throw new Error("internal error: LMIR has no dup or drop"); };
@@ -184,4 +195,4 @@ const replaceChildren = (node: Readonly<OptNode>, children: readonly AppliedId[]
 };
 
 export type { CapUse, Instance, NodeScene, OptGraph, OptNode, Part, Term };
-export { bindAround, capabilityHead, childPart, language, nodeBinders, nodeChildren, nodeReferences, nowhere, optNode, patternCaptures, renamePattern, replaceChildren, slotPart, writtenForm };
+export { bindAround, capUseOf, capabilityHead, childPart, language, nodeBinders, nodeChildren, nodeReferences, nowhere, optNode, patternCaptures, renamePattern, replaceChildren, slotPart, writtenForm };

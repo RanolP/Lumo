@@ -9,6 +9,7 @@ import { dispatch } from "#src/syntax.ts";
 import { freeVariables } from "#src/lipir/names.ts";
 import { lowerDeclarations } from "#src/lipir/lower-type.ts";
 import { signature } from "#src/lipir/signature.ts";
+import { variableName } from "#src/effects/arguments.ts";
 
 // The projection LTIR → LIPIR (lipir.typ 투영). Every function and thunk becomes a top-level function that takes its
 // Environment, an evidence record and its parameters; a with becomes a catch around the handlers it installs and a loop
@@ -193,7 +194,7 @@ class Projector implements Projection {
 
   // A call passes the callee's evidence record, then its cap arguments that are parameters, then its values.
   private call(node: Extract<Simple, { readonly kind: "call" }>, scope: Readonly<Scope>): Computed {
-    const capabilities = node.capabilityArguments.filter(({ parameter }) => parameter).map(({ capability, evidence }) => scope.env.get(capability) ?? evidenceOf(evidence, scope));
+    const capabilities = node.capabilityArguments.filter(({ parameter }) => parameter).map((argument) => scope.env.get(variableName(argument)) ?? evidenceOf(argument.evidence, scope));
     const operands = [...capabilities, ...node.arguments.map((argument) => this.value(argument, scope))];
     const head = { typeArguments: node.typeArguments.map((type) => this.lowering.lower(type)), evidence: evidenceRecord(node.evidence, scope), arguments: operands, aborts: node.mayAbort, ...owing(node, scope) };
     if (node.callee.kind === "name" && this.globals.has(node.callee.name) && !scope.env.has(node.callee.name)) {return { stmts: [], expr: { kind: "call", callee: node.callee.name, ...head } };}

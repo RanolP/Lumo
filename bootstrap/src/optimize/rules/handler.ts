@@ -2,7 +2,7 @@ import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import type { CapUse, OptNode, Part } from "#src/optimize/language.ts";
 import type { Graph, Of, Program } from "#src/optimize/rules/graph.ts";
 import { add, boundChild, firstOf, freeSlots, nodesOf, sourceOf } from "#src/optimize/rules/graph.ts";
-import { bindAround, childPart, nodeChildren, nodeReferences, nowhere, replaceChildren, slotPart, writtenForm } from "#src/optimize/language.ts";
+import { bindAround, capUseOf, childPart, nodeChildren, nodeReferences, nowhere, replaceChildren, slotPart, writtenForm } from "#src/optimize/language.ts";
 import { mayAbort, plainFunction } from "#src/optimize/rules/call.ts";
 import { allocatorName } from "#src/effects/demand.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
@@ -124,7 +124,7 @@ const clauseCaps = (clause: Readonly<OptNode>, perform: Readonly<OptNode>): { re
   const effects = sourceOf(clause, "function")?.effects ?? [];
   const slots = effects.flatMap((_effect, index) => clauseSlot(clause, perform, index) ?? []);
   if (sourceOf(clause, "function") === undefined || slots.length !== effects.length) { return undefined; }
-  return { caps: effects.map((effect): CapUse => effect.name === undefined ? { written: writtenForm(effect.capability, effect.args), implicit: false } : { written: writtenForm(effect.capability, effect.args), name: effect.name, implicit: false }), slots };
+  return { caps: effects.map((effect) => capUseOf(effect, false)), slots };
 };
 
 // The clause call a perform of the installed handler becomes, or undefined when the perform reaches another handler.

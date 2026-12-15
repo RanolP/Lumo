@@ -8,10 +8,6 @@ import { unreachable } from "#src/diagnostic.ts";
 type Scope = Readonly<ReadonlyMap<string, string>>;
 type Of<Kind extends Comput["kind"]> = Extract<Comput, { readonly kind: Kind }>;
 
-// A call hands an unnamed requirement by its written text, `{_L4core10PartialOrd[T]: c}`, whose type variables follow
-// The requirement's.
-const handed = (args: readonly CapabilityArgument[], scope: Scope): readonly CapabilityArgument[] => args.map((arg) => ({ ...arg, name: arg.name.replaceAll(/[A-Za-z_]\w*/gu, (word) => scope.get(word) ?? word) }));
-
 // Renames the type variables of one declaration, counting from _V0 and _C0 (ltir.typ, 고유 이름).
 const Renamer = class {
   private variables = 0;
@@ -70,6 +66,11 @@ const Renamer = class {
     return instance.args === undefined ? instance : { ...instance, args: instance.args.map((arg) => this.type(arg, scope)) };
   }
 
+  // A capability argument's target and variable are instances, whose type arguments follow the scope's.
+  private handed(args: readonly CapabilityArgument[], scope: Scope): readonly CapabilityArgument[] {
+    return args.map((arg) => ({ ...arg, target: this.instance(arg.target, scope), variable: this.instance(arg.variable, scope) }));
+  }
+
   private parameters(parameters: readonly Parameter[], scope: Scope): readonly Parameter[] {
     return parameters.map((parameter) => ({ ...parameter, type: this.type(parameter.type, scope) }));
   }
@@ -99,8 +100,8 @@ const Renamer = class {
   private ownTypes(node: Comput, scope: Scope): Comput {
     switch (node.kind) {
       case "assertComput": { return { ...node, type: this.type(node.type, scope) }; }
-      case "call": { return { ...node, typeArguments: node.typeArguments.map((arg) => this.type(arg, scope)), capabilityArguments: handed(node.capabilityArguments, scope) }; }
-      case "perform": { return { ...node, ...node.args === undefined ? {} : { args: node.args.map((arg) => this.type(arg, scope)) }, ...node.capabilityArguments === undefined ? {} : { capabilityArguments: handed(node.capabilityArguments, scope) } }; }
+      case "call": { return { ...node, typeArguments: node.typeArguments.map((arg) => this.type(arg, scope)), capabilityArguments: this.handed(node.capabilityArguments, scope) }; }
+      case "perform": { return { ...node, ...node.args === undefined ? {} : { args: node.args.map((arg) => this.type(arg, scope)) }, ...node.capabilityArguments === undefined ? {} : { capabilityArguments: this.handed(node.capabilityArguments, scope) } }; }
       case "handler": { return { ...node, result: this.type(node.result, scope), capabilities: node.capabilities.map((capability) => this.instance(capability, scope)) }; }
       case "with": { return { ...node, entries: node.entries.map((entry) => this.entry(entry, scope)) }; }
       case "abort": case "bundle": case "bundleAccess": case "drop": case "dup": case "force": case "function": case "jump": case "let": case "match": case "return": { return node; }

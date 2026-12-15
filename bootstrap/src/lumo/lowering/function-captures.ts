@@ -1,5 +1,6 @@
 import type { Binding, ElaboratedFunction, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, Comput, EffectReference, Loc, Value } from "#src/syntax.ts";
+import { argumentFor, effectInstance, namedInstance, variableOf } from "#src/effects/arguments.ts";
 import { calledEffects, calleeEffects, instantiated, runtimeKey, runtimeName } from "#src/lumo/lowering/integers.ts";
 import { capturedNames, summarize } from "#src/lumo/lowering/summaries.ts";
 import type { BodyCaptureFacts } from "#src/lumo/lowering/body-captures.ts";
@@ -44,7 +45,7 @@ const distinct = (items: readonly string[]): readonly string[] => [...new Set(it
 const importedCapabilities = (required: readonly EffectReference[], runtime: Readonly<ReadonlyMap<string, string>> | undefined, loc: Loc): readonly CapabilityArgument[] => required.flatMap((effect) => {
   const unnamed = describeCapability({ capability: effect.capability, args: effect.args, loc: effect.loc });
   const passed = runtime?.get(runtimeKey(effect));
-  return effect.name !== undefined || passed !== unnamed ? [{ loc, name: effect.name ?? unnamed, capability: passed ?? unnamed }] : [];
+  return effect.name !== undefined || passed !== unnamed ? [argumentFor(effect, variableOf(passed ?? unnamed, effect, loc), loc)] : [];
 });
 
 // The requirements a lowered function declares, the captures its values hold, and the capabilities its calls pass, by name.
@@ -77,7 +78,13 @@ const FunctionCaptures = class {
     // The callee names a captured requirement by its own instance, `PartialOrd[T]`, before the call's type arguments fill it.
     const names = fn === undefined ? [] : capturedNames(fn, summaries, this.context.reserved);
     // A closure passes on what it captured, as Alloc, which keeps its variable's name.
-    return required.flatMap((effect, index) => names[index] !== undefined || scope.runtime?.get(runtimeKey(effect)) !== describeCapability(effect) || scope.boxed === true ? [{ loc: expression.loc, name: names[index] ?? describeCapability(effect), capability: scope.runtime?.get(runtimeKey(effect)) ?? describeCapability(effect) }] : []);
+    return required.flatMap((effect, index) => {
+      const name = names[index];
+      const passed = scope.runtime?.get(runtimeKey(effect));
+      if (name === undefined && passed === describeCapability(effect) && scope.boxed !== true) { return []; }
+      const variable = variableOf(passed ?? describeCapability(effect), effect, expression.loc);
+      return [{ loc: expression.loc, target: name === undefined ? effectInstance(effect, expression.loc) : namedInstance(name, expression.loc), variable }];
+    });
   }
   // A clause names a requirement the with hands over by the with's name for it, and a captured one by the name its callers
   // Pass it by.

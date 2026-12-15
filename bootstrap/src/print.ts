@@ -1,4 +1,5 @@
 import type { BundleEntry, CapabilityArgument, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
+import { argumentName, variableName } from "#src/effects/arguments.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
 
@@ -22,7 +23,7 @@ type TypeText = (type: Type) => string;
 const instance = (item: CapabilityInstance, typeText: TypeText): string => item.args === undefined ? item.capability : `${item.capability}[${item.args.map(typeText).join(", ")}]`;
 const effectReference = (item: EffectReference, typeText: TypeText): string => item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
 const effects = (items: readonly EffectReference[], typeText: TypeText): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item, typeText)).join(", ")}} `;
-const capabilityArguments = (items: readonly CapabilityArgument[]): string => items.length === 0 ? "" : `{${items.map(({ name, capability }) => `${name}: { ${capability} }`).join(", ")}}`;
+const capabilityArguments = (items: readonly CapabilityArgument[]): string => items.length === 0 ? "" : `{${items.map((argument) => `${argumentName(argument)}: { ${variableName(argument)} }`).join(", ")}}`;
 const captures = (items: readonly string[]): string => items.length === 0 ? "" : ` at {${items.join(", ")}}`;
 const pattern = (value: Pattern): string => {
   switch (value.kind) {

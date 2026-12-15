@@ -67,9 +67,12 @@ export interface BundleEntry extends Node {
   readonly value: Comput;
 }
 
+// A capability a call or perform hands, `{target: { variable }}`: the target is the effect it fills, a named effect by
+// Its name, an unnamed one by its instance (`{Log}` is `{Log: Log}`); the variable is the capability variable handed,
+// Named by its name or, for an unnamed effect's variable, by its written instance.
 export interface CapabilityArgument extends Node {
-  readonly name: string;
-  readonly capability: string;
+  readonly target: CapabilityInstance;
+  readonly variable: CapabilityInstance;
 }
 
 export interface HandlerCapability extends CapabilityInstance {

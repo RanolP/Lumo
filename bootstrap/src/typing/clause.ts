@@ -1,11 +1,11 @@
-import type { CapabilityArgument, Comput, EffectReference, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
+import type { Comput, EffectReference, Loc, Type, Value } from "#src/syntax.ts";
 import { abortsOf, atLocality, capturesOf, normalize } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
-import { describe, describeCapability } from "#src/types/describe.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { Site } from "#src/typing/elaboration.ts";
 import { cellAllocation } from "#src/typing/allocation.ts";
+import { describe } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { nextScope } from "#src/typing/parameters.ts";
 
@@ -148,10 +148,10 @@ export const requireNonAbortingArguments = (scene: { readonly operation: string;
   if (reason !== undefined) {fail(scene.loc, `operation '${scene.operation}' is not fn!, but its argument is ${reason}`);}
 };
 
-export const requireAbortingCall = (context: CheckContext, environment: Environment, scene: { readonly aborts: boolean; readonly held: Type | undefined; readonly arguments: readonly Type[]; readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[]; readonly loc: Loc; readonly action?: string }): void => {
+export const requireAbortingCall = (context: CheckContext, environment: Environment, scene: { readonly aborts: boolean; readonly held: Type | undefined; readonly arguments: readonly Type[]; readonly effects: readonly EffectReference[]; readonly variable: (effect: Readonly<EffectReference>) => string; readonly loc: Loc; readonly action?: string }): void => {
   if (!scene.aborts) {return;}
   const held = scene.held === undefined ? [] : capturesOf(context.aliases, scene.held);
   const argumentsHeld = scene.arguments.filter((type) => abortsIn(type, context, environment)).flatMap((type) => capturesOf(context.aliases, type));
-  const effects = scene.effects.filter(({ capability }) => capabilityAborts(environment, capability)).map((effect) => scene.capabilityArguments.find(({ name }) => name === (effect.name ?? describeCapability(effect)))?.capability ?? effect.name ?? describeCapability(effect));
+  const effects = scene.effects.filter(({ capability }) => capabilityAborts(environment, capability)).map((effect) => scene.variable(effect));
   requireAbortPath(context, [...held, ...argumentsHeld, ...effects], { loc: scene.loc, action: scene.action ?? "calls an fn! function" });
 };
