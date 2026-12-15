@@ -1,5 +1,6 @@
 import type { CostFunction, Slot } from "#src/egraph/egraph.ts";
-import { Encoder, rootSlot } from "#src/optimize/encode.ts";
+import { Encoder, effectKey, effectsScope, emptyScope, rootSlot } from "#src/optimize/encode.ts";
+import type { Encoding, Scope } from "#src/optimize/encode.ts";
 import { Decoder } from "#src/optimize/decode.ts";
 import { EGraph } from "#src/egraph/egraph.ts";
 import type { FunctionDeclaration } from "#src/syntax.ts";
@@ -15,24 +16,30 @@ interface Pass {
   readonly rules: readonly Rewrite<OptNode>[];
   readonly limits: RunnerLimits;
   readonly cost: CostFunction<OptNode>;
+  // The program's signatures, which make every capability a call or perform hands a slot.
+  readonly encoding: Encoding;
 }
+
+// The body's scope: each parameter and effect a free slot, with the name it decodes to. Every effect is a variable of
+// The body, a named one by its name, an unnamed one by its written form, and the unnamed ones are its effect set.
+const rootScope = (declaration: Readonly<FunctionDeclaration>): { readonly scope: Scope; readonly free: ReadonlyMap<Slot, string> } => {
+  const free = new Map<Slot, string>();
+  const bind = (namespace: "value" | "capability", name: string): Slot => {
+    const slot = rootSlot(namespace, name);
+    free.set(slot, name);
+    return slot;
+  };
+  const effects = declaration.effects.map((effect) => [effect, bind("capability", effectKey(effect))] as const);
+  const value = new Map(declaration.parameters.map((parameter) => [parameter.name, bind("value", parameter.name)] as const));
+  return { scope: effectsScope({ ...emptyScope, value }, effects), free };
+};
 
 const rewriteFunction = (declaration: FunctionDeclaration, pass: Readonly<Pass>, reserved: Readonly<ReadonlySet<string>>): FunctionDeclaration => {
   const graph = new EGraph(language);
-  const free = new Map<Slot, string>();
-  const bind = (namespace: "value" | "capability", name: string): [string, Slot] => {
-    const slot = rootSlot(namespace, name);
-    free.set(slot, name);
-    return [name, slot];
-  };
-  const scope = {
-    value: new Map(declaration.parameters.map((parameter) => bind("value", parameter.name))),
-    capability: new Map(declaration.effects.flatMap((effect) => effect.name === undefined ? [] : [bind("capability", effect.name)])),
-    join: new Map<string, Slot>(),
-  };
-  const root = new Encoder(graph).term(declaration.body, scope);
+  const { scope, free } = rootScope(declaration);
+  const root = new Encoder(graph, pass.encoding).term(declaration.body, scope);
   run(graph, pass.rules, pass.limits);
-  const body = new Decoder(free, reserved).term(graph.extract(root, pass.cost));
+  const body = new Decoder(free, { reserved, implicit: scope.implicit }).term(graph.extract(root, pass.cost));
   if (isValue(body)) { throw new Error(`internal error: the optimized body of ${declaration.name} is a value`); }
   return { ...declaration, body };
 };

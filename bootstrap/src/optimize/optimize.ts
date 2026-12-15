@@ -3,7 +3,6 @@ import { checkAlways, inlineAlways } from "#src/optimize/always.ts";
 import { isFunction, programOf } from "#src/optimize/program.ts";
 import type { OptNode } from "#src/optimize/language.ts";
 import type { Program } from "#src/optimize/rules.ts";
-import type { TypedProgram } from "#src/typing/typed.ts";
 import { nodeChildren } from "#src/optimize/language.ts";
 import { rewriteFunction } from "#src/optimize/pass.ts";
 import { rules } from "#src/optimize/rules.ts";
@@ -41,15 +40,12 @@ const costOf = (program: Program) => (node: Readonly<OptNode>, childCosts: reado
   return total;
 };
 
-// The heads of the function's unnamed effects, which its body names by written form.
-const ambientOf = (declaration: Readonly<FunctionDeclaration>): ReadonlySet<string> => new Set(declaration.effects.flatMap((effect) => effect.name === undefined ? [effect.capability] : []));
-
-const optimizeFunction = (declaration: FunctionDeclaration, program: Program, reserved: Readonly<ReadonlySet<string>>): FunctionDeclaration => rewriteFunction(declaration, { rules: rules(program, ambientOf(declaration)), limits: { iterationLimit, nodeLimit }, cost: costOf(program) }, reserved);
+const optimizeFunction = (declaration: FunctionDeclaration, program: Program, reserved: Readonly<ReadonlySet<string>>): FunctionDeclaration => rewriteFunction(declaration, { rules: rules(program), limits: { iterationLimit, nodeLimit }, encoding: program.encoding, cost: costOf(program) }, reserved);
 
 // The target-independent optimizations of ltir.typ (최적화), run on checked LMIR before dup and drop are inserted.
-const optimize = (program: LmirProgram, typed: TypedProgram): LmirProgram => {
+const optimize = (program: LmirProgram): LmirProgram => {
   checkAlways(program);
-  const rulesProgram = programOf(program, typed);
+  const rulesProgram = programOf(program);
   const reserved = new Set(program.declarations.map((declaration) => declaration.name));
   return { declarations: program.declarations.map((declaration) => isFunction(declaration) ? optimizeFunction(inlineAlways(declaration, rulesProgram, reserved), rulesProgram, reserved) : declaration) };
 };

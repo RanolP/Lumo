@@ -76,14 +76,14 @@ class Substitution {
 const returnedValues = (graph: Graph, applied: AppliedId): readonly AppliedId[] => nodesOf(graph, applied).flatMap((node) => node.source.kind === "return" ? nodeChildren(node) : []);
 
 // Let x = return v in b ⇒ b[x := v] when v may be copied; a body that ignores x drops a v that builds no cell.
-const betaLet = (graph: Graph, node: Readonly<OptNode>, ambient: Readonly<ReadonlySet<string>>): AppliedId | undefined => {
+const betaLet = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined => {
   const parts = letParts(node);
   if (parts === undefined) { return undefined; }
   const values = returnedValues(graph, parts.value);
   const copyable = values.find((value) => atomic(graph, value));
   if (copyable !== undefined) { return new Substitution(graph, parts.slot, copyable).walk(parts.body); }
   const unused = !freeSlots(graph, parts.body).has(parts.slot);
-  const builds = values.every((value) => nodesOf(graph, value).every((built) => built.source.kind !== "thunk" || buildsCell(graph, value, ambient)));
+  const builds = values.every((value) => nodesOf(graph, value).every((built) => built.source.kind !== "thunk" || buildsCell(graph, value)));
   return unused && values.length > 0 && !builds ? parts.body : undefined;
 };
 

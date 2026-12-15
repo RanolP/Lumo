@@ -14,6 +14,21 @@ type Part =
 
 type Term = Value | Comput;
 
+// A capability a call or perform hands, as the callee or operation names it: by its name when the effect is named,
+// Otherwise by its written form, under which the caller's own unnamed effect of that form fills it implicitly.
+interface CapUse {
+  readonly written: string;
+  readonly name?: string;
+  // Whether the slot is what the written form resolves to where the term was encoded, so nothing hands it by name.
+  readonly implicit: boolean;
+}
+
+// The cap instance a perform performs.
+interface Instance {
+  readonly capability: string;
+  readonly args?: readonly Type[];
+}
+
 interface OptNode {
   // Every field that is neither a slot nor a child, without source locations, so equal terms share a node.
   readonly key: string;
@@ -21,8 +36,19 @@ interface OptNode {
   readonly source: Term;
   // The source names of the binders in binding order, which the rebuilt program keeps where it can.
   readonly hints: readonly string[];
-  // For a call its capability arguments, for a perform the performed capability then its capability arguments: whether each is a slot.
+  // Which binders must keep their hint: an unnamed effect is the variable its written form names ({Log} is {Log: Log}).
+  readonly exact: readonly boolean[];
+  // For a call through a local or a forced callee its capability arguments: whether each is a slot.
   readonly slotted: readonly boolean[];
+  // For a call of a known callee and a perform: every effect the callee or operation takes, one slot each, after the
+  // Performed capability's slot. Every capability the term uses is then a slot, so moving it renames them all.
+  readonly caps?: readonly CapUse[];
+  // For a perform: the instance its slot stands for, which decoding writes when the slot is that unnamed effect.
+  readonly performed?: Instance;
+  // For a thunk, roll or handler that builds a heap cell: its first reference is the Alloc the cell comes from.
+  readonly allocates?: boolean;
+  // A term that resolves a capability by written form where the encoder could not see what fills it.
+  readonly opaque?: boolean;
   readonly parts: readonly Part[];
 }
 
@@ -83,27 +109,29 @@ const argumentData = (argument: CapabilityArgument, slotted: boolean): unknown =
 const noData = (): unknown => [];
 const noDupDrop = (): never => { throw new Error("internal error: LMIR has no dup or drop"); };
 
-const callData = (source: Extract<Comput, { readonly kind: "call" }>, slotted: readonly boolean[]): unknown => {
+// A call of a known callee keeps no capability argument as data: its caps say what each slot fills.
+const callData = (source: Extract<Comput, { readonly kind: "call" }>, slotted: readonly boolean[], scene: NodeScene): unknown => {
+  if (scene.caps !== undefined) { return [source.callee.kind === "name" ? source.callee.name : undefined, source.typeArguments]; }
   const callee = source.callee.kind === "name" && slotted.at(source.capabilityArguments.length) !== true ? source.callee.name : undefined;
   return [callee, source.typeArguments, source.capabilityArguments.map((argument, index) => argumentData(argument, slotted.at(index) === true))];
 };
 
-const performData = (source: Extract<Comput, { readonly kind: "perform" }>, slotted: readonly boolean[]): unknown => {
-  const performed = slotted.at(0) === true ? undefined : [source.capability, source.args];
-  return [performed, source.tag, (source.capabilityArguments ?? []).map((argument, index) => argumentData(argument, slotted.at(index + 1) === true)), source.capabilityArguments === undefined];
+const performData = (source: Extract<Comput, { readonly kind: "perform" }>, scene: NodeScene): unknown => {
+  if (scene.caps !== undefined) { return [source.tag]; }
+  return [source.capability, source.args, source.tag, source.capabilityArguments];
 };
 
 // The fields of a node that are neither slots nor children.
-const nodeData: Cases<Term, (slotted: readonly boolean[]) => unknown> = {
+const nodeData: Cases<Term, (slotted: readonly boolean[], scene: NodeScene) => unknown> = {
   name: (source) => (slotted) => slotted.length > 0 ? [] : [source.name],
   tag: (source) => () => [source.value],
   bundleAccess: (source) => () => [source.tag],
   assertValue: (source) => () => [source.type],
   assertComput: (source) => () => [source.type],
-  call: (source) => (slotted) => callData(source, slotted),
+  call: (source) => (slotted, scene) => callData(source, slotted, scene),
   bundle: (source) => () => source.entries.map((entry) => entry.tag),
   function: (source) => (slotted) => [source.aborts, source.typeParameters, source.effects.map((effect) => [effect.capability, effect.args, effect.name === undefined]), source.parameters.map((parameter) => parameter.type), source.result, slotted],
-  perform: (source) => (slotted) => performData(source, slotted),
+  perform: (source) => (_slotted, scene) => performData(source, scene),
   match: (source) => () => source.cases.map((matchCase) => renamePattern(matchCase.pattern, [])),
   handler: (source) => () => [source.result, source.capabilities.map((capability) => [capability.capability, capability.args, capability.entries.map((entry) => entry.tag)])],
   with: (source) => () => source.entries.map((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => [binding.capability, binding.args]) : entry.parameters.map((parameter) => parameter.type)),
@@ -120,11 +148,15 @@ const nodeData: Cases<Term, (slotted: readonly boolean[]) => unknown> = {
   drop: noDupDrop,
 };
 
-const dataOf = (source: Term, slotted: readonly boolean[]): unknown => isValue(source) ? dispatch<Value, Value["kind"], (slotted: readonly boolean[]) => unknown>(source, nodeData)(slotted) : dispatch<Comput, Comput["kind"], (slotted: readonly boolean[]) => unknown>(source, nodeData)(slotted);
+type Data = (slotted: readonly boolean[], scene: NodeScene) => unknown;
+const dataOf = (source: Term, slotted: readonly boolean[], scene: NodeScene): unknown => isValue(source) ? dispatch<Value, Value["kind"], Data>(source, nodeData)(slotted, scene) : dispatch<Comput, Comput["kind"], Data>(source, nodeData)(slotted, scene);
 
-const optNode = (source: Term, parts: readonly Part[], scene: { readonly hints?: readonly string[]; readonly slotted?: readonly boolean[] } = {}): OptNode => {
-  const { hints = [], slotted = [] } = scene;
-  return { key: JSON.stringify([source.kind, dataOf(source, slotted)], withoutLocations), source, hints, slotted, parts };
+type NodeScene = Partial<Pick<OptNode, "hints" | "exact" | "slotted" | "caps" | "performed" | "allocates" | "opaque">>;
+
+const optNode = (source: Term, parts: readonly Part[], scene: NodeScene = {}): OptNode => {
+  const { hints = [], exact = [], slotted = [], caps, performed, allocates, opaque } = scene;
+  const shape = [caps?.map((cap) => [cap.written, cap.name]), performed, allocates, opaque];
+  return { key: JSON.stringify([source.kind, dataOf(source, slotted, scene), shape], withoutLocations), source, hints, exact, slotted, parts, ...caps === undefined ? {} : { caps }, ...performed === undefined ? {} : { performed }, ...allocates === true ? { allocates } : {}, ...opaque === true ? { opaque } : {} };
 };
 
 const collect = <Item>(parts: readonly Part[], pick: (part: Part) => Item | undefined): readonly Item[] => parts.flatMap((part): readonly Item[] => {
@@ -151,5 +183,5 @@ const replaceChildren = (node: Readonly<OptNode>, children: readonly AppliedId[]
   return { ...node, parts: walk(node.parts) };
 };
 
-export type { OptGraph, OptNode, Part, Term };
+export type { CapUse, Instance, NodeScene, OptGraph, OptNode, Part, Term };
 export { bindAround, capabilityHead, childPart, language, nodeBinders, nodeChildren, nodeReferences, nowhere, optNode, patternCaptures, renamePattern, replaceChildren, slotPart, writtenForm };
