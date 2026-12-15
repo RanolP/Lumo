@@ -14,6 +14,8 @@ interface Program {
   readonly inlinable: (name: string) => FunctionDeclaration | undefined;
   // Whether the function is #[inline(always)], so every direct call of it must be inlined.
   readonly always: (name: string) => boolean;
+  // The written forms of the effects a global function may abort through; undefined when it may abort another way too.
+  readonly abortingEffects: (name: string) => readonly string[] | undefined;
   // Whether R2 may inline the function where its caller hands it capabilities: its body resolves no capability by
   // Written form other than what it performs, so renaming the performed ones covers every use.
   readonly handable: (name: string) => boolean;

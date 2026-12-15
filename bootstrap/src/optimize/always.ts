@@ -28,7 +28,7 @@ const alwaysCost = (program: Program): CostFunction<OptNode> => (node, childCost
   return total;
 };
 
-// Every #[inline(always)] fn can be inlined somewhere: none is recursive, aborts or takes what R2 cannot let-bind.
+// Every #[inline(always)] fn can be inlined somewhere: none is recursive or takes what R2 cannot let-bind.
 const checkAlways = (program: LmirProgram): void => {
   const refused = alwaysRefusals(program).at(0);
   if (refused === undefined) { return; }
@@ -44,7 +44,7 @@ const inlineAlways = (declaration: FunctionDeclaration, program: Program, reserv
   const left = alwaysCalls(inlined.body, program).at(0);
   if (left?.callee.kind === "name") {
     const name = program.inlinable(left.callee.name)?.source ?? left.callee.name;
-    fail(left.loc, `cannot inline this call of ${name}, which is #[inline(always)]: the call hands it a capability by another written form, or its result may hold a locality its signature does not write`);
+    fail(left.loc, `cannot inline this call of ${name}, which is #[inline(always)]: the call hands it a capability by another written form, it may abort through a cap the call does not hand as a handler, or its result may hold a locality its signature does not write`);
   }
   return inlined;
 };

@@ -91,6 +91,13 @@ const keepsResultType = (program: Program, { callee, call, handed }: { readonly 
   return !program.holdsLocality(substitute(callee.result, substitutions));
 };
 
+// A callee that may abort is inlined only where each cap it aborts through is a handler variable the caller hands it,
+// So its aborts still end the with that installed that handler, now in the same body (ltir.typ, 최적화).
+const abortsToHanded = (program: Program, callee: Readonly<FunctionDeclaration>, handed: Readonly<ReadonlyMap<string, Slot>>): boolean => {
+  if (!callee.aborts) { return true; }
+  return program.abortingEffects(callee.name)?.every((written) => handed.has(written)) === true;
+};
+
 // R2: a call of a small global function outside any recursive cycle ⇒ its body.
 const inlineCall = (graph: Graph, node: Readonly<OptNode>, program: Program): AppliedId | undefined => {
   const call = sourceOf(node, "call");
@@ -98,7 +105,7 @@ const inlineCall = (graph: Graph, node: Readonly<OptNode>, program: Program): Ap
   const callee = program.inlinable(call.callee.name);
   if (callee?.typeParameters.length !== call.typeArguments.length) { return undefined; }
   const handed = call.capabilityArguments.length === 0 || program.handable(call.callee.name) ? handedCapabilities(node, call) : undefined;
-  return handed === undefined || !keepsResultType(program, { callee, call, handed }) ? undefined : inlined(graph, node, { callee, call, handed });
+  return handed === undefined || !keepsResultType(program, { callee, call, handed }) || !abortsToHanded(program, callee, handed) ? undefined : inlined(graph, node, { callee, call, handed });
 };
 
 export { betaCall, betaForce, inlineCall, mayAbort, plainFunction };

@@ -4,8 +4,10 @@ import type { Aliases } from "#src/types/declarations.ts";
 import type { Program } from "#src/optimize/rules.ts";
 import type { Term } from "#src/optimize/language.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
+import { abortsOf } from "#src/types/equivalence.ts";
 import { capabilityHead } from "#src/optimize/language.ts";
 import { childrenOf } from "#src/scope/traverse.ts";
+import { describeCapability } from "#src/types/describe.ts";
 
 // R2 inlines a function whose body has at most this many terms, or whose body is one call of another global.
 const smallBody = 16;
@@ -118,7 +120,6 @@ interface Scene {
 // With return, which takes only a value: a parameter of function type stays a call.
 type Refuses = (declaration: FunctionDeclaration, scene: Readonly<Scene>) => boolean;
 const refusals: readonly (readonly [string, Refuses])[] = [
-  ["it may abort", (declaration): boolean => declaration.aborts],
   ["it calls itself, directly or through other fns", (declaration, scene): boolean => scene.cyclic.has(declaration.name)],
   ["a parameter is a computation", (declaration, scene): boolean => declaration.parameters.some((parameter) => isComputation(scene.aliases, parameter.type))],
   ["it names an effect", (declaration): boolean => declaration.effects.some((effect) => effect.name !== undefined)],
@@ -142,6 +143,16 @@ const handable = (body: Comput, operations: Readonly<ReadonlyMap<string, readonl
   return !found;
 };
 
+// The caps with an fn! operation, by name.
+const abortingCaps = (program: LmirProgram, aliases: Aliases): ReadonlySet<string> => new Set(program.declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" && declaration.entries.some((entry) => abortsOf(aliases, entry.type)) ? [declaration.name] : []));
+
+// The written forms of the effects a fn may abort through, which a caller hands by the same forms; undefined when the
+// Fn may abort another way too, through a parameter that holds what aborts.
+const abortingEffects = (declaration: Readonly<FunctionDeclaration>, scene: { readonly aliases: Aliases; readonly aborting: Readonly<ReadonlySet<string>> }): readonly string[] | undefined => {
+  if (declaration.parameters.some((parameter) => abortsOf(scene.aliases, parameter.type))) { return undefined; }
+  return declaration.effects.filter((effect) => scene.aborting.has(effect.capability)).map((effect) => effect.name ?? describeCapability(effect));
+};
+
 const operationHeads = (type: Type): readonly string[] => type.kind === "function" || type.kind === "thunk" ? type.effects.map((effect) => capabilityHead(effect.capability)) : [];
 
 // What the rules ask of the whole program: which globals they may inline or hand, and the effects callees and operations take.
@@ -159,6 +170,7 @@ const programOf = (program: LmirProgram, typed: TypedProgram): Program => {
   const { aliases } = scene;
   const evidence = new Map(typed.declarations.flatMap((declaration) => declaration.kind === "functionDeclaration" ? [[declaration.name, declaration.evidenceKeys.map(capabilityHead)] as const] : []));
   const operations = new Map(program.declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? declaration.entries.map((entry) => [`${declaration.name}\`${entry.tag}`, operationHeads(entry.type)] as const) : []));
+  const aborting = abortingCaps(program, aliases);
   return {
     inlinable: (name): FunctionDeclaration | undefined => {
       const declaration = functions.get(name);
@@ -169,6 +181,10 @@ const programOf = (program: LmirProgram, typed: TypedProgram): Program => {
       return declaration !== undefined && handable(declaration.body, operations);
     },
     always: (name) => functions.get(name)?.inline === "always",
+    abortingEffects: (name): readonly string[] | undefined => {
+      const declaration = functions.get(name);
+      return declaration === undefined ? undefined : abortingEffects(declaration, { aliases, aborting });
+    },
     calleeEffects: (name) => evidence.get(name),
     holdsLocality: (type) => typeKey(aliases, atLocality(aliases, type, [localityProbe])) !== typeKey(aliases, type),
     operationEffects: (capability, tag) => operations.get(`${capability}\`${tag}`) ?? [],
