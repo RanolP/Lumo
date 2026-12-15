@@ -3,15 +3,22 @@ import { CaptureAnalysis, wraps } from "#src/lumo/lowering/captures.ts";
 import type { EffectReference, Loc } from "#src/syntax.ts";
 import { abortEffect, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { allocEffect, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
-import { callerEffects, chosenEffects } from "#src/lumo/lowering/resolutions.ts";
 import { capabilityKey, noAliases } from "#src/types/normalize.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
+type Call = Extract<Expression, { readonly kind: "call" }>;
+type Block = Extract<Expression, { readonly kind: "block" }>;
 // What the effect rules read: each function's requirements, and which types hold a cell.
 interface EffectFacts { readonly effects: Requirements; readonly cells: CellFacts }
+// What the impls a call or a with builds take from the enclosing function, and which of a requirement they leave unmet.
+interface SupplyFacts {
+  readonly taken: (built: Readonly<Call | Block>, effects: Requirements) => readonly EffectReference[];
+  readonly unmet: (built: Readonly<Call | Block>, required: readonly EffectReference[]) => readonly EffectReference[];
+}
+interface SuppliedFacts extends EffectFacts { readonly supplies: SupplyFacts }
 // A requirement as its callers' callers see it: the name it is passed by belongs to the declaring function.
 const withoutName = (effect: EffectReference): EffectReference => ({ kind: "capability", loc: effect.loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args } });
 
@@ -82,11 +89,11 @@ const inlineEffects = (expression: Extract<Expression, { readonly kind: "block" 
 // A with's block that changes places hands their old values to the handler that aborts it, which holds them in a cell.
 const carriedCells = (expression: Extract<Expression, { readonly kind: "block" }>): readonly EffectReference[] => (expression.carried?.length ?? 0) > 0 ? [allocEffect(expression.loc)] : [];
 // What an expression requires itself, apart from its children; `required` is what the body of an impl written in a with requires.
-const ownEffects = (expression: Expression, facts: EffectFacts, required: Required): readonly EffectReference[] => {
-  const { effects } = facts;
+const ownEffects = (expression: Expression, facts: SuppliedFacts, required: Required): readonly EffectReference[] => {
+  const { effects, supplies } = facts;
   if (expression.kind === "abort") { return expression.direct ? [] : [abortEffect(expression)]; }
-  if (expression.kind === "call") { return [...callerEffects(expression, calleeEffects(expression, effects), effects), ...boxedReferences(expression, facts)]; }
-  if (expression.kind === "block") { return [...chosenEffects(expression, effects), ...inlineEffects(expression, required), ...carriedCells(expression), ...boxedReferences(expression, facts)]; }
+  if (expression.kind === "call") { return [...supplies.unmet(expression, calleeEffects(expression, effects)), ...supplies.taken(expression, effects), ...boxedReferences(expression, facts)]; }
+  if (expression.kind === "block") { return [...supplies.taken(expression, effects), ...inlineEffects(expression, required), ...carriedCells(expression), ...boxedReferences(expression, facts)]; }
   return boxedReferences(expression, facts);
 };
 
@@ -118,4 +125,4 @@ const closureCalls = (expression: Expression, facts: EffectFacts): readonly Effe
 };
 
 export { boxedReferences, builtCells, calledEffects, calleeEffects, children, closureCalls, effectSet, heldByThunk, instantiated, isAlloc, ownEffects, runtimeKey, runtimeName, withoutName };
-export type { EffectFacts };
+export type { EffectFacts, SuppliedFacts, SupplyFacts };

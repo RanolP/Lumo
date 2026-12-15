@@ -4,6 +4,7 @@ import { BodyCaptures } from "#src/lumo/lowering/body-captures.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import type { EffectReference } from "#src/syntax.ts";
 import type { NodeCaptures } from "#src/lumo/lowering/capture-walk.ts";
+import type { SupplyFacts } from "#src/lumo/lowering/integers.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
 // What a function requires, the requirements it captures and so names, and what its result holds.
@@ -32,11 +33,11 @@ const summarize = (signature: ElaboratedFunction["signature"], body: NodeCapture
 
 // Imported functions start with their declared requirements, unnamed; the module's own functions' summaries grow to a
 // Fixpoint, each from one walk of its body that reads its callees' summaries.
-const functionSummaries = (module: ElaboratedModule, imported: Requirements, cells: CellFacts): Summaries => {
+const functionSummaries = (module: ElaboratedModule, imported: Requirements, { cells, supplies }: { readonly cells: CellFacts; readonly supplies: SupplyFacts }): Summaries => {
   const required = new Map<Binding, readonly EffectReference[]>([...module.imported.map((binding) => [binding, (imported.get(binding) ?? []).map((effect) => withoutName(effect))] as const), ...module.functions.map((fn) => [fn.binding, []] as const)]);
   const captured = new Map<Binding, readonly EffectReference[]>(module.functions.map((fn) => [fn.binding, []]));
   const holds = new Map<Binding, readonly EffectReference[]>(module.functions.map((fn) => [fn.binding, []]));
-  const facts = { effects: required, holds, cells, imported: new Set(module.imported) };
+  const facts = { effects: required, holds, cells, supplies, imported: new Set(module.imported) };
   const update = (): boolean => module.functions.map((fn) => {
     const summary = summarize(fn.signature, new BodyCaptures(fn.body, facts).of(fn.body), cells);
     const changed = summary.required.length !== required.get(fn.binding)?.length || summary.holds.length !== holds.get(fn.binding)?.length;

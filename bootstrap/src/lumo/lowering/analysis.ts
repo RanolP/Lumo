@@ -4,6 +4,7 @@ import { CaptureAnalysis } from "#src/lumo/lowering/captures.ts";
 import { Cells } from "#src/lumo/lowering/cells.ts";
 import type { EffectReference } from "#src/syntax.ts";
 import type { FunctionContext } from "#src/lumo/lowering/function-captures.ts";
+import { Supplies } from "#src/lumo/lowering/supplies.ts";
 import { abortingCapabilities } from "#src/lumo/lowering/capabilities.ts";
 import { fail } from "#src/diagnostic.ts";
 import { functionSummaries } from "#src/lumo/lowering/summaries.ts";
@@ -22,9 +23,10 @@ const importedEffects = (module: ElaboratedModule, declared: Readonly<ReadonlyMa
 const analyseModule = (module: ElaboratedModule, declared: Readonly<ReadonlyMap<string, readonly EffectReference[]>> | undefined): ModuleAnalysis => {
   const imported = importedEffects(module, declared);
   const cells = new Cells();
-  const summaries = functionSummaries(module, imported, cells);
+  const supplies = new Supplies(module.functions.map((fn) => fn.body));
+  const summaries = functionSummaries(module, imported, { cells, supplies });
   const shared = { analysis: new CaptureAnalysis(module.functions, cells), summaries, cells, reserved: module.functions.map((fn) => fn.binding.name), imported, aborting: abortingCapabilities(module) };
-  const facts = { effects: summaries.required, holds: summaries.holds, imported: summaries.imported, cells };
+  const facts = { effects: summaries.required, holds: summaries.holds, imported: summaries.imported, cells, supplies };
   return { aborting: shared.aborting, function: (fn) => ({ ...shared, body: new BodyCaptures(fn.body, facts) }) };
 };
 

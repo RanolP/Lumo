@@ -1,7 +1,6 @@
 import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
+import type { EffectFacts, SuppliedFacts } from "#src/lumo/lowering/integers.ts";
 import { boxedReferences, builtCells, children, heldByThunk, instantiated, isAlloc, ownEffects, withoutName } from "#src/lumo/lowering/integers.ts";
-import { implEffects, unmetInBlock } from "#src/lumo/lowering/resolutions.ts";
-import type { EffectFacts } from "#src/lumo/lowering/integers.ts";
 import type { EffectReference } from "#src/syntax.ts";
 import { patternBindings } from "#src/lumo/lowering/captures.ts";
 import { unreachable } from "#src/diagnostic.ts";
@@ -12,7 +11,7 @@ type Match = Extract<Expression, { readonly kind: "match" }>;
 type Call = Extract<Expression, { readonly kind: "call" }>;
 // What the analysis of a body reads besides the body: the effect rules' facts, what each of the module's functions'
 // Results hold, and which functions are imported.
-interface BodyFacts extends EffectFacts { readonly holds: Requirements; readonly imported: Readonly<ReadonlySet<Binding>> }
+interface BodyFacts extends SuppliedFacts { readonly holds: Requirements; readonly imported: Readonly<ReadonlySet<Binding>> }
 // What an expression requires, what its value holds, what the closures its value is made of hold, and the requirements
 // The values it puts in box slots and the closures it makes capture.
 interface NodeCaptures {
@@ -45,7 +44,7 @@ const callRuntime = (call: Call, of: Of, facts: BodyFacts): readonly EffectRefer
   // Alloc it takes. An imported function's body is not here, so its result may hold a cell from any Alloc it requires.
   const held = callee.kind === "reference" ? facts.holds.get(callee.binding) : undefined;
   const handedBack = call.arguments.flatMap((argument) => facts.cells.containsCell(argument.slotType) ? of(argument.expression).runtime : []);
-  const builtByImpls = implEffects(call, facts.effects).filter((effect) => isAlloc(effect));
+  const builtByImpls = facts.supplies.taken(call, facts.effects).filter((effect) => isAlloc(effect));
   const builtByImported = callee.kind === "reference" && facts.imported.has(callee.binding) ? instantiated(call, facts.effects.get(callee.binding) ?? []).filter((effect) => isAlloc(effect)).map((effect) => withoutName(effect)) : [];
   return [...held === undefined ? [] : instantiated(call, held), ...handedBack, ...builtByImpls, ...builtByImported];
 };
@@ -75,9 +74,9 @@ const closures = (expression: Expression, of: Of, facts: EffectFacts): readonly 
     default: { return unreachable(expression); }
   }
 };
-const required = (expression: Expression, of: Of, facts: EffectFacts): readonly EffectReference[] => {
+const required = (expression: Expression, of: Of, facts: SuppliedFacts): readonly EffectReference[] => {
   const inner = children(expression).flatMap((child) => of(child).required);
-  const nested = expression.kind === "block" ? unmetInBlock(expression, inner) : inner;
+  const nested = expression.kind === "block" ? facts.supplies.unmet(expression, inner) : inner;
   return [...ownEffects(expression, facts, (body) => of(body).required), ...nested, ...builtCells(expression, nested, facts.cells)];
 };
 const captured = (expression: Expression, of: Of, facts: EffectFacts): readonly EffectReference[] => expression.kind === "closure" ? of(expression.body).required : [...boxedReferences(expression, facts), ...children(expression).flatMap((child) => of(child).captured)];
