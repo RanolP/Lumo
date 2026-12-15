@@ -1,5 +1,5 @@
 import type { CapabilityDefinition, FunctionType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
-import type { Declaration, Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
+import type { Declaration, MethodDeclaration, Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
 import { inlineOf, isInline } from "#src/inline.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Inline } from "#src/syntax.ts";
@@ -32,6 +32,12 @@ export const fnAttributes = (source: Extract<Declaration, { readonly kind: "func
     if (source.typeParameters.length > 0 || source.parameters.length > 0 || source.result.kind !== "unitType") { fail(source.loc, "a #[test] fn takes no type or value parameters and returns ()"); }
   }
   return inlineOf(source.attributes ?? [], fail);
+};
+// A method of an impl or a type takes only the inline attributes, which say what they say of a fn.
+export const methodAttributes = (method: Readonly<MethodDeclaration>): Inline | undefined => {
+  const other = (method.attributes ?? []).find((written) => !isInline(written));
+  if (other !== undefined) { fail(other.loc, `unknown attribute ${other.path.join(".")} here`); }
+  return inlineOf(method.attributes ?? [], fail);
 };
 
 export const unbounded = (parameters: readonly TypeParameter[]): void => {

@@ -3,7 +3,7 @@
 import type { Attribute, Declaration, ImplDeclaration, Module, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Context, ImplBody } from "#src/stage0/lumo-expression-ast.ts";
 import type { TreeChild, TreeError, TreeNode, TreeToken } from "#src/stage0/tree.ts";
-import { associatedType, implBody, method, stringLiteral } from "#src/stage0/lumo-expression-ast.ts";
+import { associatedType, attributes, implBody, method, stringLiteral } from "#src/stage0/lumo-expression-ast.ts";
 import { child, closing, fail, fieldless, need, nodes, numberLiteral, ownToken, signature, text, texts, token, type, typeList, typeParameters } from "#src/stage0/lumo-type-ast.ts";
 import { errorMessage, parseWith } from "#src/stage0/tree.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -23,8 +23,6 @@ const treeError = (error: TreeError): Error => new LumoSyntaxError(error.loc, er
 interface Site { readonly context: Context; readonly next: Loc }
 
 type TypeImplHeader = Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc" | "extension">;
-
-const attributes = (node: TreeNode): readonly Attribute[] => nodes(node, "attributes").map((attribute) => ({ path: texts(attribute, "path"), arguments: texts(attribute, "arguments"), loc: attribute.loc }));
 
 const functionDeclaration = (context: Context, node: TreeNode): Extract<Declaration, { readonly kind: "functionDeclaration" }> => {
   const { aborts, ...rest } = method(context, node);

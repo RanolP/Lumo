@@ -1,7 +1,7 @@
 import type { CapabilityDefinition, FunctionType, ImplDefinition, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import type { Declaration, MethodDeclaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
 import { TypeInference, fail, substitute, typeName, withSupers } from "#src/lumo/typing/types.ts";
-import { capabilityProjection, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
+import { capabilityProjection, methodAttributes, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
@@ -73,6 +73,7 @@ const methodAbort = (method: Readonly<MethodDeclaration>, context: Readonly<Pick
 // A method is a function of the impl's type parameters that requires the impl's bounds and nothing else.
 const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<MethodScope>): FunctionHeader => {
   if (method.typeParameters.length > 0 || method.effects.length > 0) { return fail(method.loc, "an impl's fn takes no type parameters or effects; write bounds on the impl"); }
+  const inline = methodAttributes(method);
   const name = hiddenName(context.index, method.name);
   uniqueName(context.names, { name, loc: method.loc }, "top-level name");
   const environment = context.child(context.environment);
@@ -80,7 +81,7 @@ const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<Met
   const signature: FunctionType = { ...context.scope.resolveSignature(method, environment), typeParameters: context.typeParameters, effects: [...context.requirements, ...expectedSignature(context.instance, method.name)?.effects.slice(1) ?? []] };
   checkSignature(method, signature, context.instance);
   const binding = { kind: "function", name: context.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc } as const;
-  return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...methodAbort(method, context) };
+  return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...methodAbort(method, context), ...inline === undefined ? {} : { inline } };
 };
 
 // The impl gives each of the cap's associated types once, `type Output = i64;`, and no other.
@@ -156,7 +157,10 @@ const implHeader = (source: Readonly<ImplSource>, index: number, context: Readon
 };
 
 // An impl written in a with checks its fns as an impl declaration does, against the instance the with writes.
+// An impl written in a with checks its fns as clauses, which take no attributes.
 const checkInlineMethods = (source: Readonly<Pick<ImplSource, "methods" | "loc">>, instance: Instance): void => {
+  const marked = source.methods.find((method) => (method.attributes ?? []).length > 0);
+  if (marked !== undefined) { fail(marked.loc, "an impl written in a with takes no attributes on its fns"); }
   checkOperations({ ...source, kind: "implDeclaration", name: undefined, typeParameters: [], effects: [], self: undefined, capability: { kind: "unitType", loc: source.loc }, abort: undefined, associated: [] }, instance.definition);
 };
 
