@@ -1,2 +1,2 @@
 cap A { `a`: fn! () -> return () }
-fn main (): return String := let r = with { {c: A} = handler[String] { A { `a`: fn(): return () := let f = return thunk fn!(): return () := abort `aborted` in {force f}() } } } in let _ = perform c`a`() in return `done` in return r
+fn main (): return String := let r = with { {c: A} = handler[String] { A { `a`: fn!(): return () := let f = return thunk fn!(): return () := abort `aborted` in {force f}() } } } in let _ = perform c`a`() in return `done` in return r

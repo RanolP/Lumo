@@ -1,3 +1,4 @@
+import { coreName, linkLmir } from "#src/link.ts";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
@@ -225,7 +226,23 @@ await test("abort is written only in a fn! clause of an impl that may abort", ()
   assert.throws(() => lower("import core\ncap Ask { fn ask(): i64; }\nfn f(): i64 = { with Ask { fn ask(): i64 = abort 1; }; Ask.ask() }\n"), /operation ask is not fn!/u);
   assert.throws(() => lower(`${cap}impl zero() = Fail { fn! fail(code: i64): ! = abort 0; }\n`), /impl zero does not end its header in abort R/u);
   assert.throws(() => lower("import core\ncap Pick[T] { fn! pick(self: T): T; }\nimpl i64: Pick abort i64 { fn! pick(self: i64): i64 = abort 0; }\n"), /3:16: expected '\.', found 'abort'/u);
-  assert.throws(() => lower(`${cap}impl zero() = Fail abort i64 { fn fail(code: i64): ! = abort 0; }\n`), /fn fail is written fn! as its operation is/u);
+  assert.throws(() => lower(`${cap}impl zero() = Fail abort i64 { fn fail(code: i64): ! = abort 0; }\n`), /abort is written only in a fn! fn of an impl that may abort; fn fail is written fn, not fn!/u);
+});
+
+// The clause of a fn method for an fn! operation is fn, so its type says it returns, and a fn! method for a fn operation is refused.
+const failing = "import core\ncap Fail { fn! fail(code: i64): i64; }\nfn use{Fail}(): i64 = Fail.fail(8)\n";
+const halving = `${failing}impl half() = Fail { fn fail(code: i64): i64 = code / 2; }\n`;
+const halved = 4n;
+const incremented = 9n;
+// How the clauses of Fail.fail are marked in the LMIR the module lowers to, before the optimizer.
+const failClauses = (source: string): readonly string[] => [...print(linkLmir([{ name: "demo", source: `${source}fn main(): i32 = 1\n`, package: "demo" }, { name: coreName, source: core, package: coreName }], "demo")).matchAll(/`fail`: (?<marked>fn!?) (?:\{[^}]*\} )?\(\w+:/gu)].map(({ groups }: { readonly groups?: Readonly<Record<string, string>> }) => groups?.marked ?? "");
+await test("a fn method implements an fn! operation, and its clause is fn", async () => {
+  assert.equal(await run(`${halving}fn main(): i64 = { with Fail = half(); use() }\n`), halved);
+  assert.equal(await run(`${failing}fn main(): i64 = { with Fail { fn fail(code: i64): i64 = code + 1; }; use() }\n`), incremented);
+  assert.deepEqual(failClauses(`${halving}fn f(): i64 = { with Fail = half(); use() }\n`), ["fn"]);
+  assert.deepEqual(failClauses(`${failing}fn f(): i64 = { with Fail { fn fail(code: i64): i64 = code; }; use() }\n`), ["fn"]);
+  assert.deepEqual(failClauses(`${failing}fn f(): i64 = match { with Fail { fn! fail(code: i64): i64 = abort code; }; use() } { v => v }\n`), ["fn!"]);
+  assert.throws(() => lower("import core\ncap Ask { fn ask(): i64; }\nimpl one() = Ask { fn! ask(): i64 = 1; }\n"), /fn ask is written fn, as its operation is/u);
 });
 
 await test("a closure that holds an aborting with's handler does not leave the with's block", () => {

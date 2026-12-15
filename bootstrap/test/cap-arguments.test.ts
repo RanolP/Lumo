@@ -157,16 +157,16 @@ await test("a call inside a local Raise[E] handler reaches it when the callee's 
 
 await test("cap tag arguments containing a comma stay distinct instances", () => {
   const declarations = "cap P[A, B] { `get`: fn! () -> return A }\n";
-  const handled = "with { {p: P[`x`, `y,tag:z`]} = handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } } in\n    let v = use {q: p} () in\n    return v\n  in return result\n";
+  const handled = "with { {p: P[`x`, `y,tag:z`]} = handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn!(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } } in\n    let v = use {q: p} () in\n    return v\n  in return result\n";
   const source = (instance: string, result: string): string => `${declarations}fn! use {q: P[${instance}]} (): return ${result} := perform q\`get\`()\nfn main (): return String :=\n  let result = ${handled}`;
   assert.throws(() => { checked(source("`x,tag:y`, `z`", "`x,tag:y`")); }, /capability 'p' has type P\[`x`, `y,tag:z`\], expected P\[`x,tag:y`, `z`\]/u);
   checked(source("`x`, `y,tag:z`", "`x`"));
 });
 
 await test("a handler with two blocks for the same cap instance is rejected", () => {
-  const typed = "cap Raise[E] { `raise`: fn! (E) -> return i64 }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[i64] := handler[String] {\n    Raise[String] { `raise`: fn(e: String): return i64 := abort e },\n    Raise[S] { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {r: Raise[i64]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
+  const typed = "cap Raise[E] { `raise`: fn! (E) -> return i64 }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[i64] := handler[String] {\n    Raise[String] { `raise`: fn!(e: String): return i64 := abort e },\n    Raise[S] { `raise`: fn!(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {r: Raise[i64]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
   assert.throws(() =>{  checked(typed); }, /duplicate capability 'Raise\[S\]'/u);
-  const plain = "cap Exc { `raise`: fn! (String) -> return i64 }\ncap Log { `log`: fn (String) -> return i64 }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn(e: String): return i64 := abort e },\n    Exc { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
+  const plain = "cap Exc { `raise`: fn! (String) -> return i64 }\ncap Log { `log`: fn (String) -> return i64 }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn!(e: String): return i64 := abort e },\n    Exc { `raise`: fn!(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
   assert.throws(() =>{  checked(plain); }, /duplicate capability 'Exc'/u);
 });
 
@@ -176,7 +176,7 @@ await test("a handler type listing equal cap instances is rejected from its fixt
 });
 
 await test("a handler type listing the same cap instance twice is rejected", () => {
-  const source = "cap Raise[E] { `raise`: fn! (E) -> return i64 } type S = String fn make (): handler[String] for Raise[String], Raise[S] := handler[String] { Raise[String] { `raise`: fn(e: String): return i64 := abort e }, Raise[i64] { `raise`: fn(e: i64): return i64 := let _ = drop e in abort `int` } }";
+  const source = "cap Raise[E] { `raise`: fn! (E) -> return i64 } type S = String fn make (): handler[String] for Raise[String], Raise[S] := handler[String] { Raise[String] { `raise`: fn!(e: String): return i64 := abort e }, Raise[i64] { `raise`: fn!(e: i64): return i64 := let _ = drop e in abort `int` } }";
   assert.throws(() =>{  checked(source); }, /duplicate capability 'Raise\[S\]'/u);
   checked(source.replace("Raise[S] :=", "Raise[i64] :="));
 });

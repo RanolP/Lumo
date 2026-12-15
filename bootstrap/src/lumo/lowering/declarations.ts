@@ -199,7 +199,7 @@ const BodyLowering = class {
   // Function is fn! when its operation is and it may abort: it is written fn!, or it requires a cap with an fn! operation.
   private inlineClause(method: InlineMethod, aborts: boolean, scope: CaptureScope): Comput {
     const lowered = this.function({ signature: method.signature, parameters: method.parameters, body: method.body, loc: method.loc }, { ...scope, clause: true });
-    return { ...lowered, aborts: aborts && (method.aborts || lowered.kind === "function" && lowered.aborts) };
+    return { ...lowered, aborts: aborts && (method.aborts || lowered.aborts) };
   }
   // A block whose withs chose impls runs inside the handlers they build; a with's block that changes places gives their
   // Values from before it to an abort of an impl written in the with.

@@ -4,11 +4,11 @@ fn! f [E] {r: Raise[E]} (e: E): return String := perform r`raise`(e)
 
 fn main (): return (String, String) :=
   with { {c2: Raise[i64]} = handler[(String, String)] {
-    Raise[i64] { `raise`: fn (e: i64): return String := let _ = drop e in return `int handler` }
+    Raise[i64] { `raise`: fn! (e: i64): return String := let _ = drop e in return `int handler` }
   } } in
     let a = f[i64] {r: c2} (`7`) in
     let result = with { {c1: Raise[String]} = handler[String] {
-      Raise[String] { `raise`: fn(e: String): return String := abort e }
+      Raise[String] { `raise`: fn!(e: String): return String := abort e }
     } } in
       let b = f[String] {r: c1} (`from string`) in
       let _ = drop b in

@@ -21,6 +21,13 @@ await test("a clause of an operation that is not fn! cannot abort", async () => 
   assert.throws(() => { checked(source); }, /abort is not allowed in the clause of Log`log`: the operation is not fn!/u);
 });
 
+// A clause written fn for an fn! operation does not abort: its type says it returns.
+await test("a clause written fn for an fn! operation cannot abort, though its operation may", async () => {
+  const source = "cap Stop { `stop`: fn! () -> return String }\nfn main (): return String := with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in perform s`stop`()";
+  assert.throws(() => { checked(source); }, /abort is not allowed in the clause of Stop`stop`: the clause is not fn!/u);
+  assert.deepEqual(await ran(source.replace("`stop`: fn()", "`stop`: fn!()")), ["stopped"]);
+});
+
 await test("a clause of an operation that is not fn! cannot reach a cap that has an aborting operation", async () => {
   const source = await load("rejected-clause-reaches-aborting-cap");
   assert.throws(() => { checked(source); }, /the clause of Free`free` cannot reach capability 'Stop'/u);
@@ -174,7 +181,7 @@ await Promise.all([
 }));
 
 await test("a plain handler thunk annotation preserves its derived abort at force", () => {
-  const source = `cap Stop { \`stop\`: fn! () -> return String } cap Stop2 { \`stop2\`: fn! () -> return String } fn inner {s: Stop, Alloc} (): return String := let h = return { thunk handler[String] { Stop2 { \`stop2\`: fn(): return String := perform s\`stop\`() } } : thunk handler[String] for Stop2 at {s, Alloc} at {s, Alloc} } in with { {t: Stop2} = force h } in perform t\`stop2\`()${allocDeclarations}`;
+  const source = `cap Stop { \`stop\`: fn! () -> return String } cap Stop2 { \`stop2\`: fn! () -> return String } fn inner {s: Stop, Alloc} (): return String := let h = return { thunk handler[String] { Stop2 { \`stop2\`: fn!(): return String := perform s\`stop\`() } } : thunk handler[String] for Stop2 at {s, Alloc} at {s, Alloc} } in with { {t: Stop2} = force h } in perform t\`stop2\`()${allocDeclarations}`;
   assert.throws(() => { checked(source); }, /the body of inner forces a thunk that may abort, but the function is not fn!/u);
   checked(source.replace("fn inner ", "fn! inner "));
 });

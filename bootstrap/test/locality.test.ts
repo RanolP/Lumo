@@ -18,7 +18,7 @@ await test("a thunk that holds a thunk inherits its captures", () => {
 
 // Regression: a clause wrapped an aborting thunk in a tuple, and a second thunk unpacked and forced it after the clause returned.
 await test("a thunk that holds a tuple of local thunks inherits their scopes", () => {
-  const source = `cap A { \`a\`: fn! () -> return thunk! return () } ${allocDeclarations}fn main {Alloc} (): return () := with { {c5: A} = handler[()] { A { \`a\`: fn(): return thunk! return () := let f = return thunk { abort () } in let p = return (f, ()) in return thunk p match { case (g, u) => let _ = return u in force g } } } } in let _ = perform c5\`a\`() in return ()`;
+  const source = `cap A { \`a\`: fn! () -> return thunk! return () } ${allocDeclarations}fn main {Alloc} (): return () := with { {c5: A} = handler[()] { A { \`a\`: fn!(): return thunk! return () := let f = return thunk { abort () } in let p = return (f, ()) in return thunk p match { case (g, u) => let _ = return u in force g } } } } in let _ = perform c5\`a\`() in return ()`;
   // The operation's result type cannot name the Alloc the second thunk captures, so the escape shows as the @1 scope it inherited.
   assert.throws(() => { checked(source); }, /found return thunk! return ! at \{@1, Alloc\}/u);
 });
@@ -135,7 +135,7 @@ await test("a clause hands back its argument only at the argument's locality", (
   const pick = (arrow: string): string => `${list}cap Pick { \`pick\`: ${arrow} (List) -> return List }\n${allocDeclarations}`;
   const arena = "{arena: Alloc, owner: Owner} = handler[List] { Alloc { `allocate`: fn (size: usize, align: usize): return _L4core6Option[Block] := perform Alloc`allocate`(size, align), `resize`: fn (block: Block, align: usize, size: usize): return _L4core4Bool := perform Alloc`resize`(block, align, size), `remap`: fn (block: Block, align: usize, size: usize): return _L4core6Option[Block] := perform Alloc`remap`(block, align, size) }, Owner { `free`: fn (block: Block, align: usize): return () := perform Owner`free`(block, align) } }";
   const inArena = (arrow: string, clause: string): string => `${pick(arrow)}fn build {Alloc} (head: String): return List at {Alloc} := return { roll (\`cons\`, head, { roll (\`nil\`) : List }) : List }
-fn main {Alloc, Owner} (): return List := with { {p: Pick} = handler[List] { Pick { \`pick\`: fn (l: List): return List := ${clause} } } } in with { ${arena} } in let inner = build {Alloc: arena} (\`arena\`) in perform p\`pick\`(inner)`;
+fn main {Alloc, Owner} (): return List := with { {p: Pick} = handler[List] { Pick { \`pick\`: ${arrow} (l: List): return List := ${clause} } } } in with { ${arena} } in let inner = build {Alloc: arena} (\`arena\`) in perform p\`pick\`(inner)`;
   checked(`${pick("fn")}fn choose[c: capture] {p: Pick} (l: List at {c}): return List at {p, c} := perform p\`pick\`(l)\n`);
   assert.throws(() => { checked(`${pick("fn")}fn choose[c: capture] {p: Pick} (l: List at {c}): return List at {c} := perform p\`pick\`(l)\n`); }, /type mismatch: expected return List at \{c\}/u);
   assert.throws(() => { checked(inArena("fn", "return l")); }, /at \{arena[^}]*\} is local to the scope @1 of capability 'arena'/u);

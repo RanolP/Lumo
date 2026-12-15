@@ -9,5 +9,5 @@ fn! g {f: Fail} (held: String): return String :=
 
 fn main(): return String :=
   with { {c1: Fail} = handler[String] {
-    Fail { `fail`: fn(): return String := abort `aborted` }
+    Fail { `fail`: fn!(): return String := abort `aborted` }
   } } in g {f: c1} (`held`)

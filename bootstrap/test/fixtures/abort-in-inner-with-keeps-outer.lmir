@@ -1,7 +1,7 @@
 cap Fail { `fail`: fn! () -> return String }
 cap Other { `op`: fn () -> return String }
 fn main (): return String :=
-  let r = with { {c1: Fail} = handler[String] { Fail { `fail`: fn(): return String :=
+  let r = with { {c1: Fail} = handler[String] { Fail { `fail`: fn!(): return String :=
       let k = return `k` in
       let s = with { {c2: Other} = handler[String] { Other { `op`: fn(): return String := return `x` } } } in abort `aborted` in
       let _ = return k in return s } } } in perform c1`fail`() in

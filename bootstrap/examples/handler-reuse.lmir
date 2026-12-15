@@ -3,7 +3,7 @@ cap Fail { `fail`: fn! (String) -> return String }
 
 fn noneOnFail(): handler[OptS] for Fail :=
   handler[OptS] {
-    Fail { `fail`: fn(msg: String): return String := abort (`none`) }
+    Fail { `fail`: fn!(msg: String): return String := abort (`none`) }
   }
 
 fn main (): return String :=

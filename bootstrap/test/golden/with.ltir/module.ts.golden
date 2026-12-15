@@ -8,7 +8,7 @@ const $ltir_aborted = (result: unknown): result is $ltir_Abort => Array.isArray(
 
 const $ltir_caught = <Value,>(value: unknown): Value => value as Value;
 
-const $ltir_function_0 = ($ltir_boundary_2: symbol, $ltir_evidence_8_thunk: () => [], $ltir_value_9: string): string => {  return [$ltir_abort, $ltir_boundary_2, $ltir_value_9] as $ltir_Abort as never; };
+const $ltir_function_0 = ($ltir_boundary_2: symbol, $ltir_evidence_8_thunk: () => [], $ltir_value_9: string): string | $ltir_Abort => {  return [$ltir_abort, $ltir_boundary_2, $ltir_value_9] as $ltir_Abort; };
 
 const $ltir_function_1 = ($ltir_clause_11: (($evidence: () => [], $operand0: string) => string | $ltir_Abort), $ltir_evidence_12_thunk: () => [], $ltir_operand_13: string): string | $ltir_Abort => {  return ($ltir_clause_11)(() => ([]), $ltir_operand_13); };
 

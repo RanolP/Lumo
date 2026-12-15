@@ -48,9 +48,15 @@ await test("a perform of a handler written in place becomes the clause, and the 
 
 // Q2: calling an aborting clause directly would leave its abort at a with that the unused-handler rule then removes.
 await test("a clause that aborts is not called directly, so its with keeps the abort boundary", () => {
-  const output = optimized("cap Fail { `fail`: fn! (String) -> return String }\nfn main (): return String := let result = with { {c1: Fail} = handler[String] { Fail { `fail`: fn(msg: String): return String := abort msg } } } in perform c1`fail`(`empty list`) in return result");
+  const output = optimized("cap Fail { `fail`: fn! (String) -> return String }\nfn main (): return String := let result = with { {c1: Fail} = handler[String] { Fail { `fail`: fn!(msg: String): return String := abort msg } } } in perform c1`fail`(`empty list`) in return result");
   assert.match(output, /with/u);
   assert.match(output, /perform c1`fail`/u);
+});
+
+// A clause written fn for an fn! operation does not abort, as its type says, so its perform becomes its body.
+await test("a clause written fn for an fn! operation is called directly, and its with goes away", () => {
+  const output = optimized("cap Fail { `fail`: fn! (String) -> return String }\nfn main (): return String := with { {c1: Fail} = handler[String] { Fail { `fail`: fn(msg: String): return String := return msg } } } in perform c1`fail`(`empty list`)");
+  assert.doesNotMatch(output, /with|perform|handler/u);
 });
 
 await test("a call of a small global function is replaced by its body", () => {

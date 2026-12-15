@@ -13,7 +13,7 @@ fn! leak[c: capture] {Fail, Alloc} (list: List at {c}): return List at {Alloc} :
 
 fn main {Alloc} (): return String :=
   let r = with { {fail: Fail} = handler[List at {Alloc}] {
-    Fail { `fail`: fn(): return String := abort { roll (`nil`) : List } }
+    Fail { `fail`: fn!(): return String := abort { roll (`nil`) : List } }
   } } in leak {Fail: fail} ({ roll (`cons`, `a`, { roll (`nil`) : List }) : List }) in
   let _ = drop r in
   return `done`
