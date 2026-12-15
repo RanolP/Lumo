@@ -84,6 +84,17 @@ await test("an #[inline(always)] fn R2 can never inline is an error", () => {
   assert.throws(() => optimized("type B = (`t`) | (`f`)\n#[inline(always)] fn loop(b: B): return B := b match { case (`t`) => let v = return (`f`) in loop(v), case (`f`) => return (`f`) }"), /fn loop is #\[inline\(always\)\] but cannot be inlined: it calls itself, directly or through other fns/u);
 });
 
+// Inlining substitutes type arguments into types, not into the written forms a capability argument keeps as text, so
+// R2 refuses only a generic fn whose capability argument names a type parameter (core's Vec index hands Raise[Missing]).
+await test("a generic fn that hands a capability bound in its body is inlined", () => {
+  const output = optimized("cap Get { `get`: fn () -> return i32 }\nfn use {Get} (n: i32): return i32 := perform Get`get`()\n#[inline(always)] fn wrap[T] (x: T): return i32 := with { {g: Get} = handler[i32] { Get { `get`: fn (): return i32 := return { `0` : i32 } } } } in use{Get: { g }}({ `1` : i32 })\nfn f(n: i32): return i32 := wrap[i32]({ n })");
+  assert.doesNotMatch(output, /fn f [^\n]*\n[^\n]*(?:wrap|use)\[?/u);
+});
+
+await test("a generic fn that hands a capability written with its type parameter is not inlined", () => {
+  assert.throws(() => optimized("cap Box[A] { `get`: fn () -> return i32 }\nfn use[A] {Box[A]} (n: i32): return i32 := perform Box[A]`get`()\n#[inline(always)] fn wrap[T] {Box[T]} (x: T): return i32 := use[T]{Box[T]: Box[T]}({ `1` : i32 })\nfn f {Box[i32]} (n: i32): return i32 := wrap[i32]({ n })"), /fn wrap is #\[inline\(always\)\] but cannot be inlined: it hands a capability whose written form names a type parameter/u);
+});
+
 await test("LMIR reads and prints a fn's inline attribute", () => {
   for (const attribute of ["#[inline] ", "#[inline(always)] ", "#[inline(never)] "]) {
     assert.match(print(parseLmir(`${attribute}fn id(x: i32): return i32 := return x`)), new RegExp(`^${attribute.replaceAll(/[[\]()]/gu, String.raw`\$&`)}fn id`, "u"));

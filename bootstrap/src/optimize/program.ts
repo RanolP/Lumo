@@ -1,4 +1,4 @@
-import type { Comput, Declaration, FunctionDeclaration, Program as LmirProgram, Type } from "#src/syntax.ts";
+import type { CapabilityArgument, Comput, Declaration, FunctionDeclaration, Program as LmirProgram, Type } from "#src/syntax.ts";
 import { atLocality, isComputation, typeKey } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { Program } from "#src/optimize/rules.ts";
@@ -85,10 +85,23 @@ class Components {
 
 const capturesKinded = (declaration: FunctionDeclaration): boolean => declaration.typeParameters.some((parameter) => parameter.kindAnnotation !== undefined);
 
-const handsCapabilities = (term: Term): boolean => {
+// Whether a written form names one of the type parameters, as a whole name: `Layout[_V0]` names _V0, not _V01.
+const namesParameter = (written: string, parameters: Readonly<ReadonlySet<string>>): boolean => (written.match(/[\p{L}_$][\p{L}\p{N}_$#]*/gu) ?? []).some((name) => parameters.has(name));
+
+// The capability arguments a term hands, none unless it is a call or a perform.
+const handedArguments = (term: Term): readonly CapabilityArgument[] => {
+  if (term.kind === "call") { return term.capabilityArguments; }
+  return term.kind === "perform" ? term.capabilityArguments ?? [] : [];
+};
+
+// Whether a capability argument in the body writes a type parameter of the declaration. Inlining substitutes type
+// Arguments into types, but a capability argument keeps its written forms as text, so one that names a type parameter
+// Would name it in the caller, where it means nothing. `get[T]{Raise[Missing]: impl0}` hands nothing generic.
+const handsGenericCapabilities = (declaration: FunctionDeclaration): boolean => {
+  const parameters = new Set(declaration.typeParameters.map((parameter) => parameter.name));
   let found = false;
-  walk(term, (inner) => {
-    if ((inner.kind === "call" && inner.capabilityArguments.length > 0) || (inner.kind === "perform" && (inner.capabilityArguments?.length ?? 0) > 0)) { found = true; }
+  walk(declaration.body, (inner) => {
+    if (handedArguments(inner).some((argument) => namesParameter(argument.name, parameters) || namesParameter(argument.capability, parameters))) { found = true; }
   });
   return found;
 };
@@ -110,7 +123,7 @@ const refusals: readonly (readonly [string, Refuses])[] = [
   ["a parameter is a computation", (declaration, scene): boolean => declaration.parameters.some((parameter) => isComputation(scene.aliases, parameter.type))],
   ["it names an effect", (declaration): boolean => declaration.effects.some((effect) => effect.name !== undefined)],
   ["a type parameter has a kind", (declaration): boolean => capturesKinded(declaration)],
-  ["it is generic and hands capabilities to a call", (declaration): boolean => declaration.typeParameters.length > 0 && handsCapabilities(declaration.body)],
+  ["it hands a capability whose written form names a type parameter", (declaration): boolean => handsGenericCapabilities(declaration)],
 ];
 const refusal = (declaration: FunctionDeclaration, scene: Readonly<Scene>): string | undefined => refusals.find(([, refuses]) => refuses(declaration, scene))?.[0];
 
