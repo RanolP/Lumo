@@ -2,9 +2,9 @@ import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
 import type { CapabilityType, ImplDefinition, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
 import { abortEffect, capabilityName, methodEffects, operationEffect, operationEffects, performedInstance } from "#src/lumo/lowering/capabilities.ts";
+import { capabilityKey, noAliases } from "#src/types/normalize.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import { threaded, writes } from "#src/lumo/lowering/threading.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
@@ -40,7 +40,7 @@ const handlerName = (used: Readonly<Set<string>>, index = 0): string => {
   used.add(`impl${index}`);
   return `impl${index}`;
 };
-const key = (effect: EffectReference): string => capabilityKey(new Map(), effect);
+const key = (effect: EffectReference): string => capabilityKey(noAliases, effect);
 const lowerCapability = (type: CapabilityType, loc: Loc): EffectReference => {
   const args = type.arguments.map((argument) => lowerType(argument, loc));
   return { kind: "capability", loc, capability: capabilityName(type.definition), ...args.length === 0 ? {} : { args } };

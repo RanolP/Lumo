@@ -1,9 +1,10 @@
 import type { Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import type { EnumDefinition, FunctionType, Type as LumoType } from "#src/lumo/typing/types.ts";
-import { containsCell, reaches } from "#src/lumo/lowering/captures.ts";
+import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { integerCasts } from "#src/types/integers.ts";
+import { reaches } from "#src/lumo/lowering/cells.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
 
 type EnumType = Extract<LumoType, { readonly kind: "enum" }>;
@@ -52,12 +53,13 @@ export const allocEffect = (loc: Loc): EffectReference => ({ kind: "capability",
 // Instances: LTIR leaves their width to the target.
 export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...arithmeticCapabilities.flatMap((capability) => integerInstances(capability, additionArguments, loc)), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc), ...castInstances(loc), allocEffect(loc)];
 
-export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly string[]; readonly enums?: EnumLowering } = {}): Type => {
-  const { captures = [], enums } = options;
+// A type lowered at captures places them on the enums that hold a cell, which `cells` tells.
+export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly string[]; readonly cells?: CellFacts; readonly enums?: EnumLowering } = {}): Type => {
+  const { captures = [], cells, enums } = options;
   const functionType = (signature: FunctionType, boxed = false): Type => {
     if (signature.effects.length > 0) { return fail(loc, "effect lowering is not yet supported"); }
     // An fn parameter's captures are those of the box it returns.
-    const body: Type = { kind: "function", loc, aborts: false, effects: boxed ? [] : runtimeEffects(loc), parameters: signature.parameters.map((type) => lowerType(type, loc, { enums })), result: { kind: "return", loc, value: lowerType(signature.result, loc, { enums, ...boxed ? {} : { captures } }) } };
+    const body: Type = { kind: "function", loc, aborts: false, effects: boxed ? [] : runtimeEffects(loc), parameters: signature.parameters.map((type) => lowerType(type, loc, { enums })), result: { kind: "return", loc, value: lowerType(signature.result, loc, { enums, ...boxed ? {} : { captures, cells } }) } };
     return signature.typeParameters.length === 0 ? body : { kind: "forall", loc, parameters: signature.typeParameters, body };
   };
   const cases: Cases<LumoType, Type> = {
@@ -67,7 +69,7 @@ export const lowerType = (source: LumoType, loc: Loc, options: { readonly captur
     integer: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     primitive: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     parameter: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: enumName(type.definition), args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !containsCell(type) ? {} : { captures }) }),
+    enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: enumName(type.definition), args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !(cells ?? fail(loc, "internal error: captures are lowered without cells")).containsCell(type) ? {} : { captures }) }),
     box: (type) => ({ kind: "thunk", loc, aborts: false, effects: [], captures, computation: functionType(type.type, true) }),
     function: (type) => functionType(type),
     capability: (type) => fail(loc, `cap ${type.definition.name} is an effect, not a value type`),
