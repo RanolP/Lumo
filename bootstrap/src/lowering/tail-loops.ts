@@ -1,12 +1,14 @@
 import type { Comput, FunctionDeclaration, Parameter, Program, TypeDeclaration, Value } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { hasCapture, isComputation, noAliases } from "#src/types/normalize.ts";
-import { joinCaptures, widen, widenBody } from "#src/lowering/tail-captures.ts";
+import { assignable, renamedValues } from "#src/types/equivalence.ts";
 import type { Aliases } from "#src/types/declarations.ts";
-import type { CaptureSets } from "#src/lowering/tail-captures.ts";
-import { assignable } from "#src/types/equivalence.ts";
+import type { JoinTypes } from "#src/lowering/tail-captures.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { freeNames } from "#src/scope/traverse.ts";
+import { isComputation } from "#src/types/normalize.ts";
+import { joinTypes } from "#src/lowering/tail-captures.ts";
+import { writtenDeclaration } from "#src/typing/written.ts";
+import { writtenId } from "#src/effects/variables.ts";
 
 // What an identity continuation hands back: a name, or a tuple of what it rebuilt from a matched tuple.
 type Shape = { readonly kind: "name"; readonly name: string } | { readonly kind: "tuple"; readonly items: readonly Shape[] };
@@ -72,12 +74,11 @@ const isIdentity = (node: Comput, shape: Shape): boolean => {
   return next !== undefined && isIdentity(next.node, next.shape);
 };
 
-// A capture variable is inferred at each call, so a self call passes the function's type parameters without them.
+// A self call passes the function's own type parameters.
 const isSelfCall = (node: Comput, self: Self): node is Of<"call"> => {
   if (node.kind !== "call" || node.callee.kind !== "name" || node.callee.name !== self.name || node.capabilityArguments.length > 0) {return false;}
-  const written = self.typeParameters.filter((parameter) => parameter.kindAnnotation !== "capture");
-  return node.typeArguments.length === written.length
-    && node.typeArguments.every((type, index) => type.kind === "name" && type.args.length === 0 && type.name === written.at(index)?.name);
+  return node.typeArguments.length === self.typeParameters.length
+    && node.typeArguments.every((type, index) => type.kind === "name" && type.args.length === 0 && type.name === self.typeParameters.at(index)?.name);
 };
 
 /**
@@ -156,13 +157,14 @@ const unwrapped = (node: Of<"with">, self: Self): Comput | undefined => {
   const clause = found?.clause;
   if (found === undefined || clause?.kind !== "function" || clause.aborts || !isSelfCall(clause.body, self) || !forwards(clause.body, clause.parameters)) {return undefined;}
   const body = replaceLast(node.body, { ...clause.body, loc: found.perform.loc, arguments: found.perform.arguments });
-  return hasCapture(noAliases, freeNames(body).capabilities, effectInstance(found.perform, found.perform.loc)) ? undefined : body;
+  const performed = writtenId(effectInstance(found.perform, found.perform.loc));
+  return freeNames(body).capabilities.some((variable) => writtenId(variable) === performed) ? undefined : body;
 };
 
 // A join fixes the function's capture variables at the sets its self calls pass, so a call that passes more cannot jump.
-const jumpable = (node: Of<"call">, { self, aliases, sets }: { readonly self: Self; readonly aliases: Aliases; readonly sets: CaptureSets }): boolean => node.arguments.every((argument, index) => {
-  const parameter: Parameter | undefined = self.parameters.at(index);
-  return parameter !== undefined && "type" in argument && assignable(aliases, widen(argument.type, sets), widen(parameter.type, sets));
+const jumpable = (node: Of<"call">, { aliases, join }: { readonly aliases: Aliases; readonly join: JoinTypes }): boolean => node.arguments.every((argument, index) => {
+  const parameter = join.parameters.at(index);
+  return parameter !== undefined && "type" in argument && assignable(aliases, join.widen(argument.type), parameter);
 });
 
 const loopLet = (node: Of<"let">, loop: Loop): Comput | undefined => {
@@ -208,15 +210,15 @@ const freshNames = (declaration: Readonly<TypedFunctionDeclaration>): (() => str
 const hasContext = (self: Self, body: Comput): boolean => tailPositions(body).some((node) => contextSite(node, self) !== undefined);
 
 // The function with its body as a join its self tail calls jump to. The join takes the function's parameter names, so
-// The body needs no renaming, and the function's parameters get fresh ones. Its parameters hold the capture sets sets.
-const joined = (declaration: Readonly<TypedFunctionDeclaration>, joinBody: Comput, scene: { readonly sets: CaptureSets; readonly aliases: Aliases }): FunctionDeclaration => {
-  const { sets, aliases } = scene;
+// The body needs no renaming, and the function's parameters get the entry names, which its types then name.
+const joined = (declaration: Readonly<TypedFunctionDeclaration>, joinBody: Comput, scene: { readonly join: JoinTypes; readonly entries: readonly string[] }): FunctionDeclaration => {
+  const { join, entries } = scene;
   const { loc } = declaration;
-  const parameters = declaration.parameters.map((parameter) => ({ ...parameter, type: widen(parameter.type, sets) }));
-  const fresh = freshNames(declaration);
-  const entry: readonly Parameter[] = declaration.parameters.map((parameter) => ({ ...parameter, name: fresh() }));
+  const renaming = (count: number): ReadonlyMap<string, string> => new Map(declaration.parameters.slice(0, count).map(({ name }, index): [string, string] => [name, entries[index]]));
+  const parameters = declaration.parameters.map((parameter, index) => ({ ...parameter, type: join.parameters[index] }));
+  const entry: readonly Parameter[] = declaration.parameters.map((parameter, index) => ({ ...parameter, name: entries[index], type: renamedValues(parameter.type, renaming(index)) }));
   const start: Comput = { kind: "jump", loc, name: loopName, arguments: entry.map((parameter) => ({ kind: "name", loc, name: parameter.name })) };
-  return { ...declaration, parameters: entry, body: { kind: "with", loc, entries: [{ kind: "joinEntry", loc, name: loopName, parameters, joinBody: widenBody(joinBody, sets, aliases) }], body: start } };
+  return { ...declaration, parameters: entry, result: renamedValues(declaration.result, renaming(entries.length)), body: { kind: "with", loc, entries: [{ kind: "joinEntry", loc, name: loopName, parameters, joinBody }], body: start } };
 };
 
 // The self calls in tail position of a function's body, whose arguments give the join's capture sets.
@@ -230,11 +232,13 @@ const selfTailCalls = (declaration: Readonly<TypedFunctionDeclaration>, aliases:
 // A join takes only values, so a function with a computation parameter keeps its self calls.
 const loopDeclaration = (declaration: Readonly<TypedFunctionDeclaration>, aliases: Aliases): FunctionDeclaration => {
   if (declaration.parameters.some(({ type }) => isComputation(aliases, type))) {return declaration;}
-  const sets = joinCaptures(declaration, selfTailCalls(declaration, aliases), aliases);
-  const loop: Loop = { self: declaration, aliases, tails: (node) => loopTails(node, loop), accepts: (node) => jumpable(node, { self: declaration, aliases, sets }) };
+  const fresh = freshNames(declaration);
+  const entries = declaration.parameters.map(() => fresh());
+  const join = joinTypes(declaration, selfTailCalls(declaration, aliases), { aliases, entries });
+  const loop: Loop = { self: declaration, aliases, tails: (node) => loopTails(node, loop), accepts: (node) => jumpable(node, { aliases, join }) };
   const looped = loop.tails(declaration.body);
-  if (looped !== undefined) {return joined(declaration, looped, { sets, aliases });}
-  return hasContext(declaration, declaration.body) ? joined(declaration, declaration.body, { sets: new Map(), aliases }) : declaration;
+  if (looped !== undefined) {return joined(declaration, looped, { join, entries });}
+  return hasContext(declaration, declaration.body) ? joined(declaration, declaration.body, { join: joinTypes(declaration, [], { aliases, entries }), entries }) : declaration;
 };
 
 /**
@@ -261,7 +265,7 @@ const contextSites = (body: Comput, self: Self): ReadonlyMap<Comput, ContextSite
  */
 const loopTailCalls = (program: TypedProgram): Program => {
   const aliases: Aliases = new Map(program.declarations.filter((declaration): declaration is TypeDeclaration => declaration.kind === "typeDeclaration").map(({ name, parameters, body }) => [name, { parameters, body }]));
-  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? loopDeclaration(declaration, aliases) : declaration) };
+  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? writtenDeclaration(loopDeclaration(declaration, aliases)) : declaration) };
 };
 
 export { contextSites, lastOf, loopName, loopTailCalls };

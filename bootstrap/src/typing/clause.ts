@@ -3,12 +3,13 @@ import type { Capture, Comput, EffectReference, Loc, Type, Value } from "#src/sy
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import { abortsOf, atLocality, captureId, capturesOf, distinctCaptures, hasCapture, normalize } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
-import { describe, describeCapability } from "#src/types/describe.ts";
+import { describe, describeCapture } from "#src/types/describe.ts";
 import type { Site } from "#src/typing/elaboration.ts";
 import { allocatorCapture } from "#src/effects/demand.ts";
 import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
 import { nextScope } from "#src/typing/parameters.ts";
+import { variableCapture } from "#src/syntax.ts";
 
 // A handler clause may abort to its handler's result; the clause is a scope of its own, which anything that aborts is local to.
 const enterClause = (context: CheckContext, result: Type): CheckContext => ({
@@ -26,7 +27,7 @@ const abortsOut = (term: Value | Comput): boolean => term.kind === "abort" || (t
 const handlerCaptures = (expression: Comput, context: CheckContext): readonly Capture[] => {
   const free = freeNames(expression);
   const held = free.values.flatMap((name) => capturesOf(context.aliases, context.values.get(name) ?? { kind: "tuple", items: [], loc: expression.loc }));
-  return distinctCaptures(context.aliases, [...free.capabilities.filter((capture) => context.capabilities.has(captureId(context.aliases, capture))), ...held]);
+  return distinctCaptures(context.aliases, [...free.capabilities.map((variable) => variableCapture(variable)).filter((capture) => context.capabilities.has(captureId(context.aliases, capture))), ...held]);
 };
 
 // A handler that captures anything is a cell built from the Alloc in scope, which it captures too; its clauses' demand
@@ -39,7 +40,7 @@ const handlerCell = (term: Comput, context: CheckContext, scene: { readonly loc:
 // A with is a scope: a thunk, handler or tuple that captured a capability variable it binds is local there, and the type of the with cannot mention it.
 const requireOutOfScope = (type: Type, scene: { readonly opened: CheckContext; readonly outer: CheckContext; readonly loc: Loc }): void => {
   const leaked = capturesOf(scene.outer.aliases, type).find((capture) => scene.opened.capabilities.has(captureId(scene.outer.aliases, capture)) && !scene.outer.capabilities.has(captureId(scene.outer.aliases, capture)));
-  if (leaked !== undefined) {fail(scene.loc, `${describe(type)} is local to the scope ${nextScope(scene.outer).capability} of capability '${describeCapability(leaked)}' and cannot be the result of the with that binds it`);}
+  if (leaked !== undefined) {fail(scene.loc, `${describe(type)} is local to the scope ${describeCapture(nextScope(scene.outer))} of capability '${describeCapture(leaked)}' and cannot be the result of the with that binds it`);}
 };
 
 // Whether a cap has an operation whose clause may abort, read after aliases expand.
@@ -86,7 +87,7 @@ interface Reach {
 // What a clause reaches through its effect set or a capability variable it captured that may abort.
 const reachedAbort = (effects: readonly EffectReference[], scene: Reach): string | undefined => {
   const enclosing = scene.captured.find((capture) => hasCapture(scene.context.aliases, scene.context.clauses, capture));
-  if (enclosing !== undefined) {return `holds a value that aborts to an enclosing clause (scope ${describeCapability(enclosing)})`;}
+  if (enclosing !== undefined) {return `holds a value that aborts to an enclosing clause (scope ${describeCapture(enclosing)})`;}
   const reached = [...effects.map((effect) => effect.capability), ...scene.captured.flatMap((capture) => scene.context.capabilities.get(captureId(scene.context.aliases, capture))?.capability ?? [])];
   const aborting = reached.find((capability) => capabilityAborts(scene.environment, capability));
   return aborting === undefined ? undefined : `cannot reach capability '${aborting}', which has an aborting operation`;
@@ -116,8 +117,8 @@ const abortingReason = (types: readonly Type[], context: CheckContext, environme
   const enclosing = captured.find((capture) => hasCapture(context.aliases, context.clauses, capture));
   const variable = captured.find((capture) => capabilityAborts(environment, context.capabilities.get(captureId(context.aliases, capture))?.capability));
   const aborting = types.find((type) => abortsIn(type, context, environment));
-  if (enclosing !== undefined) {return `a thunk that aborts to an enclosing clause (scope ${describeCapability(enclosing)})`;}
-  if (variable !== undefined) {return `a thunk that captures capability variable '${describeCapability(variable)}', whose cap has an fn! operation`;}
+  if (enclosing !== undefined) {return `a thunk that aborts to an enclosing clause (scope ${describeCapture(enclosing)})`;}
+  if (variable !== undefined) {return `a thunk that captures capability variable '${describeCapture(variable)}', whose cap has an fn! operation`;}
   return aborting === undefined ? undefined : `a value of type ${describe(aborting)} that may abort`;
 };
 

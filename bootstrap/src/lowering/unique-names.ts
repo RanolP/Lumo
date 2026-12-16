@@ -7,14 +7,11 @@ import { unreachable } from "#src/diagnostic.ts";
 // The new name of each type variable in scope, by the name it had.
 type Scope = Readonly<ReadonlyMap<string, string>>;
 
-// A capture names a capture variable by an identifier, which the scope renames; a capability variable keeps its name.
-const renamedCapture = (capture: CapabilityInstance, scope: Scope): CapabilityInstance => capture.args === undefined ? { ...capture, capability: scope.get(capture.capability) ?? capture.capability } : capture;
 type Of<Kind extends Comput["kind"]> = Extract<Comput, { readonly kind: Kind }>;
 
-// Renames the type variables of one declaration, counting from _V0 and _C0 (ltir.typ, 고유 이름).
+// Renames the type variables of one declaration, counting from _V0 (ltir.typ, 고유 이름).
 const Renamer = class {
   private variables = 0;
-  private captures = 0;
 
   public declaration(declaration: Declaration): Declaration {
     switch (declaration.kind) {
@@ -36,12 +33,11 @@ const Renamer = class {
 
   // Fresh names for binders, each keeping the name it was written with, and the scope inside them.
   private bind(binders: readonly TypeParameter[], scope: Scope): readonly [readonly TypeParameter[], Scope] {
-    const fresh = binders.map((binder): TypeParameter => ({ ...binder, name: this.fresh(binder.kindAnnotation === "capture"), source: binder.source ?? binder.name }));
+    const fresh = binders.map((binder): TypeParameter => ({ ...binder, name: this.fresh(), source: binder.source ?? binder.name }));
     return [fresh, new Map([...scope, ...binders.map((binder, index): [string, string] => [binder.name, fresh[index].name])])];
   }
 
-  private fresh(capture: boolean): string {
-    if (capture) { this.captures += 1; return `_C${this.captures - 1}`; }
+  private fresh(): string {
     this.variables += 1;
     return `_V${this.variables - 1}`;
   }
@@ -55,14 +51,14 @@ const Renamer = class {
     }
     const mapped = mapChildTypes(type, (child) => this.type(child, scope));
     const named = mapped.kind === "name" ? { ...mapped, name: rename(mapped.name) } : mapped;
-    return "captures" in named && named.captures !== undefined ? { ...named, captures: named.captures.map((capture) => renamedCapture(capture, scope)) } : named;
+    return named;
   }
 
   // Lowering names a mu's binder apart from every written name, and LIPIR compares mu types by that name, so it stays.
   private mu(type: Extract<Type, { readonly kind: "mu" }>, scope: Scope): Type {
     const inner = new Map(scope);
     inner.delete(type.name);
-    return { ...type, body: this.type(type.body, inner), ...type.captures === undefined ? {} : { captures: type.captures.map((capture) => renamedCapture(capture, scope)) } };
+    return { ...type, body: this.type(type.body, inner) };
   }
 
   private instance<Instance extends CapabilityInstance>(instance: Instance, scope: Scope): Instance {
@@ -118,8 +114,8 @@ const Renamer = class {
 };
 
 /**
- * Renames every type variable a lowered program binds (ltir.typ, 고유 이름): type parameters become _V0, _V1 and capture
- * variables _C0, _C1, counted in each declaration so that one declaration's edit leaves another's names alone. Each
+ * Renames every type variable a lowered program binds (ltir.typ, 고유 이름): type parameters become _V0, _V1, counted
+ * in each declaration so that one declaration's edit leaves another's names alone. Each
  * keeps the name the program wrote as its source.
  * @param {Program} program A program whose type variables carry the names the source wrote.
  * @returns {Program} The program with no type variable sharing a name with a declaration.

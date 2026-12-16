@@ -4,7 +4,7 @@ type After = Box | `5` | i32
 
 fn plain (): return Before := return `5`
 fn boxed {Alloc} (): return Before := return { roll `5` : Box }
-fn widen (value: Before): return After := return value
+fn widen (value: Before): return After at {value} := return value
 fn distinguish (value: After): return String :=
   value match {
     case `5` => return `plain`,

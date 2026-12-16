@@ -1,6 +1,6 @@
 cap A { `go`: fn () -> return String }
 type Pair = (thunk return String, ())
-fn id[c: capture](v: Pair at {c}): return Pair at {c} := return v
+fn id(v: Pair): return Pair at {v} := return v
 fn main {a: A, Alloc}(): return Pair at {a, Alloc} := let v = return { (thunk perform a`go`(), ()) : Pair at {a, Alloc} } in id(v)
 
 cap Owner { `free`: fn (Block, usize) -> return () }

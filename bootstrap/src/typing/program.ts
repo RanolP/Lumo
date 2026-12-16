@@ -37,7 +37,7 @@ const collectDeclarations = (program: Program): Declarations => {
 
 // A function's type as written.
 const signatureOf = (declaration: FunctionDeclaration): Type => {
-  const signature: Type = { kind: "function", aborts: declaration.aborts, effects: declaration.effects, parameters: declaration.parameters.map(({ type }) => type), result: declaration.result, loc: declaration.loc };
+  const signature: Type = { kind: "function", aborts: declaration.aborts, effects: declaration.effects, parameters: declaration.parameters.map(({ name, type }) => ({ name, type })), result: declaration.result, loc: declaration.loc };
   return declaration.typeParameters.length === 0 ? signature : { kind: "forall", parameters: declaration.typeParameters, body: signature, loc: declaration.loc };
 };
 
@@ -56,9 +56,9 @@ const validateDeclarationBodies = (declarations: Declarations, program: Program)
   const noVariables = new Set<never>();
   for (const declaration of program.declarations) {
     if (isTypeDeclaration(declaration)) {
-      validateType({ ...declarations, variables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name)), captureVariables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.body);
+      validateType({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.body);
     } else if (isCapabilityDeclaration(declaration)) {
-      validateCapabilityEntries({ ...declarations, variables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name)), captureVariables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.entries);
+      validateCapabilityEntries({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.entries);
     }
   }
 };

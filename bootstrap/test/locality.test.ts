@@ -50,7 +50,7 @@ await test("a local thunk cannot leave its with inside a union or mu type", asyn
   for (const source of sources) {assert.throws(() => { checked(source); }, escaped);}
   // The handler's own result type names the cap it binds, which is not in scope at the handler expression (ltir.typ :300).
   const mu = await load("mu");
-  assert.throws(() => { checked(mu); }, /capability variable 'a' in capture set is not in scope/u);
+  assert.throws(() => { checked(mu); }, /'a' in capture set is neither a value nor a capability variable in scope/u);
 });
 
 // A cell captures the Alloc it is built from: one from the entry's Alloc leaves the function that built it, one from an
@@ -62,23 +62,23 @@ await test("a cell built from an Alloc a with installs cannot be the result of t
   assert.throws(() => { checked(escaping); }, /return List at \{arena[^}]*\} is local to the scope @1 of capability 'arena' and cannot be the result of the with that binds it/u);
 });
 
-// Call fixtures infer capture sets from argument types in both dialects.
+// A call puts each parameter a capture set names at what its argument holds, in both dialects.
 await Promise.all(["ltir", "lmir"].map(async (dialect) => {
   const checkSource = (source: string): void => { if (dialect === "lmir") {checkLmir(parse(source));} else {checked(source);} };
   await Promise.all(([
-    ["inferred captures retain caller names that collide with callee capabilities", "capture-call-capability-collision"],
-    ["independent captures and set order infer consistently", "capture-call-sets"],
-    ["calls infer captures on aggregate value types", "capture-call-inference"],
-    ["explicit type arguments skip capture binders", "capture-call-type-argument"],
-    ["forall parameters values and bundle entries infer captures", "capture-call-paths"],
-    ["nested thunk positions determine captures", "capture-call-nested"],
-    ["empty argument captures determine an empty set", "capture-call-empty"],
-    ["arguments determine the union of their capture sets", "capture-call-union"],
+    ["argument captures keep caller names that collide with callee capabilities", "capture-call-capability-collision"],
+    ["parameters naming each other agree regardless of set order", "capture-call-sets"],
+    ["a parameter names what an aggregate argument holds", "capture-call-inference"],
+    ["explicit type arguments leave parameter captures to the arguments", "capture-call-type-argument"],
+    ["function type parameters values and bundle entries name their arguments", "capture-call-paths"],
+    ["a parameter names the thunks nested in its argument", "capture-call-nested"],
+    ["an argument that holds nothing makes its parameter name nothing", "capture-call-empty"],
+    ["a result naming two parameters holds the union of their arguments", "capture-call-union"],
     ["thunk captures widen to a containing set", "capture-thunk-inclusion"],
     ["aggregate value captures widen to a containing set", "capture-value-inclusion"],
-    ["capture kind parameters work in forall and fn declarations", "capture-parameters"],
+    ["parameter names work in function types and fn declarations", "capture-parameters"],
     ["capture sets survive tuples unions mu and alias expansion", "capture-value-types"],
-    ["function parameter capture sets accept capture variables", "capture-function-parameter"],
+    ["a result names what a parameter holds", "capture-function-parameter"],
     ["value capture equality ignores set order", "capture-set-equality"],
     ["value capture sets accept in-scope capability variables", "capture-capability-scope"],
   ] satisfies readonly (readonly [string, string])[]).map(async ([name, fixture]: readonly [string, string]) => {
@@ -90,17 +90,17 @@ await Promise.all(["ltir", "lmir"].map(async (dialect) => {
   }));
   await Promise.all(([
     ["colliding capability names cannot change inferred result captures", "rejected-capture-call-capability-collision", /type mismatch/u],
-    ["inferred empty capture sets remain exact", "rejected-capture-call-empty-mismatch", /type mismatch/u],
-    ["result-only captures cannot be inferred", "rejected-capture-call-result-only", /cannot infer capture variable 'c'/u],
+    ["an argument that holds nothing stays exact", "rejected-capture-call-empty-mismatch", /type mismatch/u],
     ["thunk captures cannot narrow to a smaller set", "rejected-capture-thunk-narrowing", /type mismatch/u],
-    ["inferred result captures must match their use", "rejected-capture-call-result-mismatch", /type mismatch/u],
-    ["multi-variable sets cannot determine capture variables", "rejected-capture-call-multiple", /cannot infer capture variable 'c'/u],
-    ["capture variables cannot be used as types", "rejected-capture-as-type", /capture variable 'c' cannot be used as a type/u],
+    ["a call's result captures must match their use", "rejected-capture-call-result-mismatch", /type mismatch/u],
+    ["parameter names cannot be used as types", "rejected-capture-as-type", /unknown type 'v'/u],
     ["type parameters cannot be used in capture sets", "rejected-type-as-capture", /type variable 't' cannot appear in a capture set/u],
     ["thunkless value types reject capture sets", "rejected-capture-thunkless-value", /value type requires it to hold a thunk/u],
-    ["function parameters reject capability captures", "rejected-capability-in-parameter-captures", /function parameter capture set may contain only capture variables/u],
-    ["different value capture sets are not assignable", "rejected-capture-set-mismatch", /type mismatch/u],
-    ["value capture capability variables must be in scope", "rejected-capture-value-out-of-scope", /capability variable 'a' in capture set is not in scope/u],
+    ["function parameters reject capability captures", "rejected-capability-in-parameter-captures", /function parameter capture set may name only earlier parameters; found 'a'/u],
+    ["different value capture sets are not assignable", "rejected-capture-set-mismatch", /return Pair at \{@1\} is local to the scope @1 and cannot be returned or stored out of it; expected return Pair at \{@2\}/u],
+    ["value capture names must be in scope", "rejected-capture-value-out-of-scope", /'a' in capture set is neither a value nor a capability variable in scope/u],
+    ["a value cannot take the name of a capability variable in scope", "rejected-name-value-shadows-capability", /value 's' has the name of a capability variable in scope/u],
+    ["a capability variable cannot take the name of a value in scope", "rejected-name-capability-shadows-value", /capability variable 'c1' has the name of a value in scope/u],
   ] satisfies readonly (readonly [string, string, Readonly<RegExp>])[]).map(async ([name, fixture, message]: readonly [string, string, Readonly<RegExp>]) => {
     await test(`${dialect}: ${name}`, async () => {
       const source = await readFile(new URL(`fixtures/${fixture}.${dialect}`, import.meta.url), "utf8");
@@ -136,8 +136,8 @@ await test("a clause hands back its argument only at the argument's locality", (
   const arena = "{arena: Alloc, owner: Owner} = handler[List] { Alloc { `allocate`: fn (size: usize, align: usize): return _L4core6Option[Block] := perform Alloc`allocate`(size, align), `resize`: fn (block: Block, align: usize, size: usize): return _L4core4Bool := perform Alloc`resize`(block, align, size), `remap`: fn (block: Block, align: usize, size: usize): return _L4core6Option[Block] := perform Alloc`remap`(block, align, size) }, Owner { `free`: fn (block: Block, align: usize): return () := perform Owner`free`(block, align) } }";
   const inArena = (arrow: string, clause: string): string => `${pick(arrow)}fn build {Alloc} (head: String): return List at {Alloc} := return { roll (\`cons\`, head, { roll (\`nil\`) : List }) : List }
 fn main {Alloc, Owner} (): return List := with { {p: Pick} = handler[List] { Pick { \`pick\`: ${arrow} (l: List): return List := ${clause} } } } in with { ${arena} } in let inner = build {Alloc: arena} (\`arena\`) in perform p\`pick\`(inner)`;
-  checked(`${pick("fn")}fn choose[c: capture] {p: Pick} (l: List at {c}): return List at {p, c} := perform p\`pick\`(l)\n`);
-  assert.throws(() => { checked(`${pick("fn")}fn choose[c: capture] {p: Pick} (l: List at {c}): return List at {c} := perform p\`pick\`(l)\n`); }, /type mismatch: expected return List at \{c\}/u);
+  checked(`${pick("fn")}fn choose {p: Pick} (l: List): return List at {p, l} := perform p\`pick\`(l)\n`);
+  assert.throws(() => { checked(`${pick("fn")}fn choose {p: Pick} (l: List): return List at {l} := perform p\`pick\`(l)\n`); }, /type mismatch: expected return List at \{@1\}/u);
   assert.throws(() => { checked(inArena("fn", "return l")); }, /at \{arena[^}]*\} is local to the scope @1 of capability 'arena'/u);
   assert.throws(() => { checked(inArena("fn!", "abort l")); }, /at \{@2\} is local to the scope @2 and cannot be returned or stored out of it; expected List/u);
 });
@@ -153,8 +153,8 @@ fn main {Alloc} (): return thunk return String := with { {a: A} = ${handlerOk} }
 // A clause may return a cell it builds from the Alloc its handler requires. A perform through the with's variable, and a
 // Call handed that variable, resume at that Alloc, so a function returning the result must declare it.
 await test("a cell a clause builds is local to the Alloc its handler requires", () => {
-  const list = `type List = mu X. (\`nil\`) | (\`cons\`, String, X)\ncap Grow { \`grow\`: fn (List) -> return List }\n${allocDeclarations}fn cons[c: capture] {Alloc} (l: List at {c}): return List at {c, Alloc} := return { roll (\`cons\`, \`x\`, l) : List at {c, Alloc} }
-fn callee[c: capture] {Grow} (l: List at {c}): return List at {c} := perform Grow\`grow\`(l)\n`;
+  const list = `type List = mu X. (\`nil\`) | (\`cons\`, String, X)\ncap Grow { \`grow\`: fn (List) -> return List }\n${allocDeclarations}fn cons {Alloc} (l: List): return List at {l, Alloc} := return { roll (\`cons\`, \`x\`, l) : List at {l, Alloc} }
+fn callee {Grow} (l: List): return List at {l} := perform Grow\`grow\`(l)\n`;
   const grow = "handler[List at {Alloc}] { Grow { `grow`: fn {Alloc} (l: List): return List := cons(l) } }";
   const inner = (result: string, call: string): string => `${list}fn inner {Alloc} (): return ${result} := with { {g: Grow} = ${grow} } in ${call}\n`;
   for (const call of ["perform g`grow`({ roll (`nil`) : List })", "callee {Grow: g} ({ roll (`nil`) : List })"]) {

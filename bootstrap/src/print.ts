@@ -1,7 +1,8 @@
-import type { BundleEntry, CapabilityArgument, CapabilityInstance, Capture, Cases, Comput, Declaration, EffectReference, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
+import type { BundleEntry, CapabilityArgument, CapabilityInstance, Capture, Cases, Comput, Declaration, EffectReference, FunctionDeclaration, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
 import { argumentName, variableName } from "#src/effects/arguments.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
+import { writtenDeclaration } from "#src/typing/written.ts";
 
 // A tag's delimiter is one backtick longer than the longest backtick run inside it, so the tag reads back unchanged.
 // Inside a delimiter of two or more, a space pads each end when the text starts or ends with a backtick, which would join the delimiter, or has a space on both ends, which the reader would take for padding.
@@ -24,7 +25,11 @@ const instance = (item: CapabilityInstance, typeText: TypeText): string => item.
 const effectReference = (item: EffectReference, typeText: TypeText): string => item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
 const effects = (items: readonly EffectReference[], typeText: TypeText): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item, typeText)).join(", ")}} `;
 const capabilityArguments = (items: readonly CapabilityArgument[]): string => items.length === 0 ? "" : `{${items.map((argument) => `${argumentName(argument)}: { ${variableName(argument)} }`).join(", ")}}`;
-const captures = (items: readonly Capture[], typeText: TypeText): string => items.length === 0 ? "" : ` at {${items.map((item) => instance(item, typeText)).join(", ")}}`;
+const capture = (item: Capture, typeText: TypeText): string => {
+  if (item.kind === "scope") {return `@${item.scope}`;}
+  return item.args === undefined ? item.name : `${item.name}[${item.args.map(typeText).join(", ")}]`;
+};
+const captures = (items: readonly Capture[], typeText: TypeText): string => items.length === 0 ? "" : ` at {${items.map((item) => capture(item, typeText)).join(", ")}}`;
 const pattern = (value: Pattern): string => {
   switch (value.kind) {
     case "capturePattern": { return value.name;
@@ -50,7 +55,7 @@ class LtirPrinter {
     mu: (type) => `mu ${type.name}. ${this.type(type.body)}${captures(type.captures ?? [], this.typeText)}`,
     thunk: (type) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures, this.typeText)}`,
     return: (type) => `return ${this.type(type.value)}`,
-    function: (type) => `fn${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}(${this.types(type.parameters)}) -> ${this.type(type.result)}`,
+    function: (type) => `fn${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}(${type.parameters.map((parameter) => `${parameter.name === undefined ? "" : `${parameter.name}: `}${this.type(parameter.type)}`).join(", ")}) -> ${this.type(type.result)}`,
     forall: (type) => `forall ${type.parameters.map((parameter) => typeParameter(parameter)).join(", ")}. ${this.type(type.body)}`,
     bundle: (type) => `bundle { ${type.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`,
     handler: (type) => `handler[${this.type(type.result)}] ${effects(type.effects, this.typeText)}for ${type.capabilities.map((item) => instance(item, this.typeText)).join(", ")}${captures(type.captures, this.typeText)}`,
@@ -92,13 +97,18 @@ class LtirPrinter {
     return `fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)}`;
   }
 
+  // A checked function prints as written: its assertions' written types name values where the checked ones hold the scopes the checker opened, which LTIR cannot write.
+  private functionDeclaration(declaration: FunctionDeclaration): string {
+    return `${inlineAttribute(declaration.inline)}fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
+  }
+
   private declaration(declaration: Declaration): string {
     switch (declaration.kind) {
       case "typeDeclaration": { return `type ${declared(declaration)}${typeParameters(declaration.parameters)} = ${this.type(declaration.body)}`;
       }
       case "capabilityDeclaration": { return `cap ${declared(declaration)}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
       }
-      case "functionDeclaration": { return `${inlineAttribute(declaration.inline)}fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
+      case "functionDeclaration": { return this.functionDeclaration(writtenDeclaration(declaration));
       }
       default: { return unreachable(declaration);
       }

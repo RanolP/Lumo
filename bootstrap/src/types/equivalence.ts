@@ -1,9 +1,9 @@
 import type { CapabilityInstance, Capture, Cases, Loc, Type } from "#src/syntax.ts";
-import { capabilityId, captureId, capturesAssignable, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
+import { capabilityId, captureId, capturesAssignable, distinctCaptures, noAliases, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
+import { describe, describeCapture } from "#src/types/describe.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Aliases } from "#src/types/declarations.ts";
-import { describe } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { effectsAssignable } from "#src/effects/reference.ts";
 import { mapChildTypes } from "#src/types/substitute.ts";
@@ -24,13 +24,21 @@ interface Found {
 
 const bothWays = (relation: Relation, left: Type, right: Type): boolean => relation.assignable(left, right) && relation.assignable(right, left);
 
-// A thunk parameter with no written capture set takes a thunk of any locality and holds it in the call scope (elaboration.ts checkArguments), so only another such parameter accepts everything it does.
-const callScoped = (aliases: Aliases, type: Type): boolean => {
-  const normal = normalize(aliases, type);
-  return normal.kind === "thunk" && normal.captures.length === 0;
-};
+// A parameter that writes no captures takes an argument of any locality (writesNoCaptures), so only another such
+// Parameter accepts everything it does.
 const parameterAssignable = (relation: Relation, target: Type, source: Type): boolean =>
-  (!callScoped(relation.aliases, target) || callScoped(relation.aliases, source)) && relation.assignable(target, source);
+  // eslint-disable-next-line no-use-before-define -- a parameter's openness reads what its type captures
+  (!writesNoCaptures(relation.aliases, target) || writesNoCaptures(relation.aliases, source)) && relation.assignable(target, source);
+
+// A function type with its parameters named as another's, so the captures that name them compare by position.
+const namedAs = (source: Extract<Type, { readonly kind: "function" }>, target: Extract<Type, { readonly kind: "function" }>): Extract<Type, { readonly kind: "function" }> => {
+  const names = new Map(source.parameters.flatMap(({ name }, index): [string, string][] => {
+    const other = target.parameters.at(index)?.name;
+    return name === undefined || other === undefined || other === name ? [] : [[name, other]];
+  }));
+  // eslint-disable-next-line no-use-before-define -- renaming goes through capture substitution
+  return names.size === 0 ? source : { ...source, parameters: source.parameters.map((parameter, index) => ({ name: target.parameters.at(index)?.name ?? parameter.name, type: renamedValues(parameter.type, names) })), result: renamedValues(source.result, names) };
+};
 
 // A tag literal also inhabits the primitive its spelling fits.
 const literalWidens = (value: string, target: Type): boolean => {
@@ -51,11 +59,11 @@ const sameInstances = (aliases: Aliases, source: readonly CapabilityInstance[], 
   return sourceIds.size === targetIds.size && [...sourceIds].every((id) => targetIds.has(id));
 };
 
-// A call or clause scope the checker opens: its name is @ and its number (typing/parameters.ts), which no variable's is.
-const isScope = (capture: Capture): boolean => capture.args === undefined && capture.capability.startsWith("@");
+// A call or clause scope the checker opens (typing/parameters.ts).
+const isScope = (capture: Capture): boolean => capture.kind === "scope";
 
 // The scope the checker opens with the number.
-const scopeCapture = (number: number, loc: Loc): Capture => ({ capability: `@${number}`, loc });
+const scopeCapture = (number: number, loc: Loc): Capture => ({ kind: "scope", scope: number, loc });
 
 // Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
 const capturesOf = (aliases: Aliases, type: Type): readonly Capture[] => {
@@ -66,6 +74,12 @@ const capturesOf = (aliases: Aliases, type: Type): readonly Capture[] => {
   if (normal.kind === "mu") {return [...(normal.captures ?? []), ...capturesOf(aliases, normal.body)];}
   return normal.kind === "return" ? capturesOf(aliases, normal.value) : [];
 };
+
+// Whether a parameter type writes no captures: it then takes an argument of any locality, and the function names what
+// The parameter holds by its name (ltir.typ, 매개변수). A value type written `at {}` holds nothing; a thunk or handler
+// Type always has a set, so an empty one writes none.
+const writesNoCaptures = (aliases: Aliases, type: Type): boolean => capturesOf(aliases, type).length === 0
+  && !(type.kind !== "thunk" && type.kind !== "handler" && "captures" in type && type.captures !== undefined);
 
 // Each handler sees a source of its kind and a target of any kind, both normalized.
 const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> = {
@@ -90,11 +104,14 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
     && relation.assignable(source.computation, target.computation)
     && capturesAssignable(relation.aliases, source.captures, target.captures),
   return: (source) => (target, relation) => target.kind === "return" && relation.assignable(source.value, target.value),
-  function: (source) => (target, relation) => target.kind === "function" && (target.aborts || !source.aborts) && source.parameters.length === target.parameters.length
-    && effectsAssignable(relation.aliases, source.effects, target.effects)
-    // Parameters are contravariant: the target's parameter must be assignable to the source's.
-    && source.parameters.every((parameter, index) => parameterAssignable(relation, element(target.parameters, index, source.loc), parameter))
-    && relation.assignable(source.result, target.result),
+  function: (written) => (target, relation) => {
+    if (target.kind !== "function" || (!target.aborts && written.aborts) || written.parameters.length !== target.parameters.length) {return false;}
+    const source = namedAs(written, target);
+    return effectsAssignable(relation.aliases, source.effects, target.effects)
+      // Parameters are contravariant: the target's parameter must be assignable to the source's.
+      && source.parameters.every((parameter, index) => parameterAssignable(relation, element(target.parameters, index, source.loc).type, parameter.type))
+      && relation.assignable(source.result, target.result);
+  },
   forall: (source) => (target, relation) => target.kind === "forall" && sameType(relation.aliases, source, target),
   bundle: (source) => (target, relation) => target.kind === "bundle" && target.entries.every((entry) => {
     const found = source.entries.find(({ tag }) => tag === entry.tag);
@@ -121,7 +138,7 @@ const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boole
 };
 
 const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean => source.parameters.length === target.parameters.length
-  && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter, element(target.parameters, index, source.loc)))
+  && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter.type, element(target.parameters, index, source.loc).type))
   && assignable(aliases, source.result, target.result);
 
 // Whether running or forcing a value of this type may abort: a `thunk!` or `fn!` anywhere in what it holds.
@@ -147,18 +164,33 @@ const freed = (aliases: Aliases, type: Type): Type => {
   return normal.kind === "return" ? { ...normal, value: freed(aliases, normal.value) } : normal;
 };
 
-// The type with the capability variables its captures name replaced, as a call's result is at the caller's variables for
-// The callee's formal ones; `renames` is by the replaced variable's number (captureId).
-const renameCaptures = (aliases: Aliases, type: Type, renames: Readonly<ReadonlyMap<number, Capture>>): Type => {
-  const rename = (captures: readonly Capture[]): readonly Capture[] => captures.map((capture) => renames.get(captureId(aliases, capture)) ?? capture);
-  const inner = mapChildTypes(type, (child) => renameCaptures(aliases, child, renames));
-  return "captures" in inner && inner.captures !== undefined ? { ...inner, captures: rename(inner.captures) } : inner;
+// The type with each capture `replacements` names, by number (captureId), replaced by the captures it stands for: a
+// Call's result at the caller's variables for the callee's formal ones, and at what its arguments hold for its
+// Parameters. A function type's parameters bind their names inside it, so a replacement for one stops there.
+// The type with each capture `replace` gives captures for replaced by them, and the others kept. A function type's
+// Parameters bind their names inside it, so a capture of one is never replaced there.
+const replaceCaptures = (aliases: Aliases, type: Type, replace: (capture: Capture) => readonly Capture[] | undefined): Type => {
+  const visit = (current: Type, bound: Readonly<ReadonlySet<number>>): Type => {
+    const inside = current.kind === "function" ? new Set([...bound, ...current.parameters.flatMap(({ name, type: parameter }) => name === undefined ? [] : [captureId(aliases, { kind: "variable", name, loc: parameter.loc })])]) : bound;
+    const inner = mapChildTypes(current, (child) => visit(child, inside));
+    if (!("captures" in inner) || inner.captures === undefined) {return inner;}
+    const replaced = inner.captures.map((capture) => bound.has(captureId(aliases, capture)) ? undefined : replace(capture));
+    if (replaced.every((captures) => captures === undefined)) {return inner;}
+    return { ...inner, captures: distinctCaptures(aliases, inner.captures.flatMap((capture, index) => replaced[index] ?? [capture])) };
+  };
+  return visit(type, new Set());
 };
+
+const substituteCaptures = (aliases: Aliases, type: Type, replacements: Readonly<ReadonlyMap<number, readonly Capture[]>>): Type =>
+  replacements.size === 0 ? type : replaceCaptures(aliases, type, (capture) => replacements.get(captureId(aliases, capture)));
+
+// The type with the values its captures name renamed, as a renaming of a term's values renames them in its written types.
+const renamedValues = (type: Type, names: Readonly<ReadonlyMap<string, string>>): Type => substituteCaptures(noAliases, type, new Map([...names].map(([from, to]: readonly [string, string]): [number, readonly Capture[]] => [captureId(noAliases, { kind: "variable", name: from, loc: type.loc }), [{ kind: "variable", name: to, loc: type.loc }]])));
 
 const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {
   if (assignable(aliases, found.type, target)) {return;}
-  const scope = scopesOf(aliases, found.type).at(0)?.capability;
-  if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is local to the scope ${scope} and cannot be returned or stored out of it; expected ${describe(target)}`);}
+  const scope = scopesOf(aliases, found.type).at(0);
+  if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is local to the scope ${describeCapture(scope)} and cannot be returned or stored out of it; expected ${describe(target)}`);}
   fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);
 };
 
@@ -169,4 +201,4 @@ const instanceFills = (aliases: Aliases, available: CapabilityInstance, required
   && (available.args ?? []).every((argument, index) => capturesAssignable(aliases, capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index, required.loc))));
 
 export { atLocality, capabilityId, captureId, distinctCaptures, hasCapture, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
-export { abortsOf, assignable, capturesOf, isScope, scopeCapture, instanceFills, operationAssignable, renameCaptures, requireAssignable };
+export { abortsOf, assignable, capturesOf, isScope, scopeCapture, instanceFills, operationAssignable, renamedValues, replaceCaptures, requireAssignable, substituteCaptures, writesNoCaptures };

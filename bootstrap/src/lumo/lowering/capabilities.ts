@@ -1,5 +1,5 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityArgument, Capture, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityInstance, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { CapabilityDefinition, Type } from "#src/lumo/typing/types.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -58,18 +58,18 @@ export const capabilityDeclaration = (definition: CapabilityDefinition): Declara
   kind: "capabilityDeclaration", loc: definition.loc, name: capabilityName(definition), parameters: definition.typeParameters.map((parameter) => ({ loc: parameter.loc, name: parameter.name })),
   entries: definition.operations.map((operation) => ({
     loc: operation.loc, tag: operation.name,
-    type: { kind: "function", loc: operation.loc, aborts: operation.aborts, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => lowerType(type, operation.loc)), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
+    type: { kind: "function", loc: operation.loc, aborts: operation.aborts, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => ({ type: lowerType(type, operation.loc) })), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
   })),
 });
 
 // Whether the variable is the one the effect's unnamed requirement binds, its instance (ltir.typ: `{Log}` is `{Log: Log}`).
-export const isOwnVariable = (variable: Capture, effect: Readonly<EffectReference>): boolean => writtenId(variable) === writtenId(effect);
+export const isOwnVariable = (variable: CapabilityInstance, effect: Readonly<EffectReference>): boolean => writtenId(variable) === writtenId(effect);
 
 
 // A requirement's name is an identifier.
-export const requirementName = (variable: Capture): string => variable.args === undefined ? variable.capability : fail(variable.loc, "internal error: a capability variable with type arguments cannot name a requirement");
+export const requirementName = (variable: CapabilityInstance): string => variable.args === undefined ? variable.capability : fail(variable.loc, "internal error: a capability variable with type arguments cannot name a requirement");
 
 // The argument handing the variable to the effect: none when it is the effect's own.
-export const handing = (effect: Readonly<EffectReference>, variable: Capture, loc: Loc): readonly CapabilityArgument[] => isOwnVariable(variable, effect) ? [] : [{ loc, target: effectInstance(effect, loc), variable }];
+export const handing = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): readonly CapabilityArgument[] => isOwnVariable(variable, effect) ? [] : [{ loc, target: effectInstance(effect, loc), variable }];
 
 export { methodEffects, operationEffects };

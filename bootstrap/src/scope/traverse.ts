@@ -1,4 +1,4 @@
-import type { BundleEntry, Capture, Cases, Comput, Loc, MatchCase, Pattern, Value, WithEntry } from "#src/syntax.ts";
+import type { BundleEntry, CapabilityInstance, Cases, Comput, Loc, MatchCase, Pattern, Type, Value, WithEntry } from "#src/syntax.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { unreachable } from "#src/diagnostic.ts";
@@ -19,11 +19,11 @@ type Namespace = "value" | "capability" | "join";
 // A value or join reference names its binder; a capability reference carries the variable it names and its number.
 type Reference =
   | { readonly namespace: Exclude<Namespace, "capability">; readonly name: string }
-  | { readonly namespace: "capability"; readonly id: number; readonly capture: Capture };
+  | { readonly namespace: "capability"; readonly id: number; readonly capture: CapabilityInstance };
 // A name collection a caller already holds, as a list or a set.
 type Names = readonly string[] | Readonly<ReadonlySet<string>>;
 interface Bound { readonly values?: Names; readonly capabilities?: readonly number[] | Readonly<ReadonlySet<number>>; readonly joins?: Names }
-interface FreeNames { readonly values: string[]; readonly capabilities: Capture[]; readonly joins: string[] }
+interface FreeNames { readonly values: string[]; readonly capabilities: CapabilityInstance[]; readonly joins: string[] }
 
 type Term = Value | Comput;
 type Of<Kind extends Comput["kind"]> = Extract<Comput, { kind: Kind }>;
@@ -33,7 +33,11 @@ interface Mapper {
   readonly comput: (child: ComputChild) => Comput;
   // The new names of the value binders a child introduces; the binders keep their names when absent.
   readonly rename?: (child: ComputChild) => readonly string[];
+  // A type the node writes, whose captures may name values: those in scope at the node, and, `inside` a child, the
+  // First `visible` binders of that child, as a parameter's type names the parameters before it. Kept when absent.
+  readonly type?: (type: Type, inside?: TypeSite) => Type;
 }
+interface TypeSite { readonly child: ComputChild; readonly visible: number }
 interface Scope { readonly values: Readonly<ReadonlySet<string>>; readonly capabilities: Readonly<ReadonlySet<number>>; readonly joins: Readonly<ReadonlySet<string>> }
 
 const noBinds = (): Binds => ({ values: [], capabilities: [], joins: [] });
@@ -72,8 +76,8 @@ const addBinders = (scope: Readonly<ReadonlySet<string>>, binders: readonly Bind
 const addCapabilityBinders = (scope: Readonly<ReadonlySet<number>>, binders: readonly CapabilityBinder[]): Set<number> => new Set([...scope, ...binders.map((binder) => binder.id)]);
 
 // A capability variable a binder or reference names, as captures name it.
-const capabilityBinder = (variable: Capture): CapabilityBinder => ({ id: writtenId(variable), loc: variable.loc });
-const capabilityReference = (variable: Capture): Reference => ({ namespace: "capability", id: writtenId(variable), capture: variable });
+const capabilityBinder = (variable: CapabilityInstance): CapabilityBinder => ({ id: writtenId(variable), loc: variable.loc });
+const capabilityReference = (variable: CapabilityInstance): Reference => ({ namespace: "capability", id: writtenId(variable), capture: variable });
 
 // A requirement binds its name, an unnamed one its instance (ltir.typ: `{Log}` is `{Log: Log}`).
 const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.map((effect) => capabilityBinder(effect.name === undefined ? effect : { capability: effect.name, loc: effect.loc })), joins: [] });
@@ -159,6 +163,11 @@ const mapComput = (mapper: Mapper, slot: Slot, child: Comput): Comput => mapper.
 const binderNames = (mapper: Mapper, child: ComputChild): readonly string[] => mapper.rename?.(child) ?? child.binds.values.map((binder) => binder.name);
 const mapValueSlot = (node: Of<"force" | "return" | "dup" | "drop" | "abort">): MapComput => (mapper) => ({ ...node, value: mapValue(mapper, "value", node.value) });
 const mapArguments = (node: Of<"perform" | "jump">): MapComput => (mapper) => ({ ...node, arguments: node.arguments.map((argument) => mapValue(mapper, "argument", argument)) });
+const mapType = (mapper: Mapper, type: Type, inside?: TypeSite): Type => mapper.type === undefined ? type : mapper.type(type, inside);
+const mapTypes = (mapper: Mapper, types: readonly Type[]): readonly Type[] => mapper.type === undefined ? types : types.map((type) => mapType(mapper, type));
+// Parameters are binders of the child, each type naming the ones before it.
+const mapParameters = <Parameter extends { readonly name: string; readonly type: Type }>(parameters: readonly Parameter[], child: ComputChild, scene: { readonly mapper: Mapper; readonly renamed: readonly string[] }): Parameter[] =>
+  parameters.map((parameter, index) => ({ ...parameter, name: scene.renamed[index], type: mapType(scene.mapper, parameter.type, { child, visible: index }) }));
 
 const mapComputCases: Cases<Comput, MapComput> = {
   force: mapValueSlot,
@@ -166,20 +175,20 @@ const mapComputCases: Cases<Comput, MapComput> = {
   dup: mapValueSlot,
   drop: mapValueSlot,
   abort: mapValueSlot,
-  assertComput: (node) => (mapper) => ({ ...node, value: mapComput(mapper, "value", node.value) }),
+  assertComput: (node) => (mapper) => ({ ...node, type: mapType(mapper, node.type), value: mapComput(mapper, "value", node.value) }),
   call: (node) => (mapper) => {
     // A global function name has no local binding for the mapper to rewrite.
     const callee = node.callee.kind === "name" ? node.callee : mapComput(mapper, "callee", node.callee);
-    return { ...node, callee, arguments: node.arguments.map((argument) => mapValue(mapper, "argument", argument)) };
+    return { ...node, callee, typeArguments: mapTypes(mapper, node.typeArguments), arguments: node.arguments.map((argument) => mapValue(mapper, "argument", argument)) };
   },
   bundleAccess: (node) => (mapper) => ({ ...node, bundle: mapComput(mapper, "bundle", node.bundle) }),
   bundle: (node) => (mapper) => ({ ...node, entries: node.entries.map((entry) => ({ ...entry, value: mapComput(mapper, "entry", entry.value) })) }),
-  perform: mapArguments,
+  perform: (node) => (mapper) => ({ ...mapArguments(node)(mapper), ...node.args === undefined ? {} : { args: mapTypes(mapper, node.args) } }),
   jump: mapArguments,
   function: (node) => (mapper) => {
     const body = functionBody(node);
-    const renamed = binderNames(mapper, body);
-    return { ...node, parameters: node.parameters.map((parameter, index) => ({ ...parameter, name: renamed[index] })), body: mapper.comput(body) };
+    const parameters = mapParameters(node.parameters, body, { mapper, renamed: binderNames(mapper, body) });
+    return { ...node, parameters, result: mapType(mapper, node.result, { child: body, visible: node.parameters.length }), body: mapper.comput(body) };
   },
   let: (node) => (mapper) => {
     const body = letBody(node);
@@ -192,14 +201,13 @@ const mapComputCases: Cases<Comput, MapComput> = {
       return { ...matchCase, pattern: renamePattern(matchCase.pattern, binderNames(mapper, body)), body: mapper.comput(body) };
     }) };
   },
-  handler: (node) => (mapper) => ({ ...node, capabilities: node.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: mapComput(mapper, "entry", entry.value) })) })) }),
+  handler: (node) => (mapper) => ({ ...node, result: mapType(mapper, node.result), capabilities: node.capabilities.map((capability) => ({ ...capability, entries: capability.entries.map((entry) => ({ ...entry, value: mapComput(mapper, "entry", entry.value) })) })) }),
   with: (node) => (mapper) => {
     const children = withChildren(node);
     const entries = node.entries.map((entry, index): WithEntry => {
       const child = children[index];
       if (entry.kind === "handlerEntry") {return { ...entry, handler: mapper.comput(child) };}
-      const renamed = binderNames(mapper, child);
-      return { ...entry, parameters: entry.parameters.map((parameter, position) => ({ ...parameter, name: renamed[position] })), joinBody: mapper.comput(child) };
+      return { ...entry, parameters: mapParameters(entry.parameters, child, { mapper, renamed: binderNames(mapper, child) }), joinBody: mapper.comput(child) };
     });
     return { ...node, entries, body: mapper.comput(children[node.entries.length]) };
   },
@@ -226,7 +234,8 @@ const firstReferences = (references: readonly Reference[]): Reference[] => {
 export const mapValueChildren = (node: Value, mapper: Mapper): Value => {
   switch (node.kind) {
     case "name": case "tag": { return node; }
-    case "roll": case "unroll": case "assertValue": { return { ...node, value: mapper.value(valueChild("value", node.value)) }; }
+    case "roll": case "unroll": { return { ...node, value: mapper.value(valueChild("value", node.value)) }; }
+    case "assertValue": { return { ...node, type: mapType(mapper, node.type), value: mapper.value(valueChild("value", node.value)) }; }
     case "tuple": { return { ...node, items: node.items.map((item) => mapper.value(valueChild("item", item))) }; }
     case "thunk": { return { ...node, body: mapper.comput(computChild("body", node.body)) }; }
     default: { return unreachable(node); }
@@ -270,7 +279,7 @@ export const renameFreeValue = (expression: Comput, from: string, to: string): C
 };
 
 export { childrenOf, computChild };
-export type { Binder, Binds, Bound, CapabilityBinder, Child, ComputChild, FreeNames, Mapper, Namespace, Reference, Slot, Sort, ValueChild };
+export type { Binder, Binds, Bound, CapabilityBinder, Child, ComputChild, FreeNames, Mapper, Namespace, Reference, Slot, Sort, TypeSite, ValueChild };
 // An abort a with catches resumes after it, where the names its body does not consume are still needed.
 // So the body owns only the live names it consumes, which is any reference but a dup's; the rest stay with the with,
 // Dropped only when an abort passes through it.

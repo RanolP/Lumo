@@ -1,7 +1,10 @@
 import type { Capture, Loc, Parameter, Type } from "#src/syntax.ts";
 import { atLocality, isComputation, normalize } from "#src/types/normalize.ts";
-import { capturesOf, distinctCaptures, isScope, scopeCapture } from "#src/types/equivalence.ts";
+import { capturesOf, distinctCaptures, isScope, scopeCapture, writesNoCaptures } from "#src/types/equivalence.ts";
 import type { Aliases } from "#src/types/declarations.ts";
+import type { CheckContext } from "#src/typing/context.ts";
+import { requireValueNames } from "#src/typing/context.ts";
+import { resolvedType } from "#src/typing/elaboration.ts";
 
 // The scopes open around a point: those the values in scope are local to, and the handler clauses being checked.
 interface Open {
@@ -16,19 +19,28 @@ const nowhere: Loc = { line: 0, column: 0 };
 
 const nextScope = (open: Open & { readonly aliases: Aliases }, loc: Loc = nowhere): Capture => scopeCapture(openScopes(open) + 1, loc);
 
-// What a callee holds of a parameter: a computation, or a thunk with no written capture set, was made in its caller's scope, so the callee holds it local to its own call scope, which it cannot name.
-// A handler clause takes its arguments at any locality (perform.ts), so it holds every argument that has no written capture set in its own call scope.
-const received = (aliases: Aliases, type: Type, scene: { readonly id: Capture; readonly clause: boolean }): Type => {
-  const { id } = scene;
-  if (isComputation(aliases, type)) {return { kind: "thunk", aborts: false, effects: [], computation: type, captures: [id], loc: type.loc };}
-  const normal = normalize(aliases, type);
-  if (normal.kind === "thunk") {return normal.captures.length === 0 ? { ...normal, captures: [id] } : type;}
-  return scene.clause && capturesOf(aliases, type).length === 0 ? atLocality(aliases, type, [id]) : type;
+// What a callee holds of a parameter. A computation was made in its caller's scope, and a parameter whose type writes no
+// Captures takes an argument of any locality, so the callee holds either in its own call scope, which only the
+// Parameter's name names (ltir.typ, 매개변수). A type that writes captures holds what they name, an earlier parameter's
+// Name standing for that parameter's scope. Whether the parameter is open is what its type writes, not what the names
+// It writes hold: `at {v}` for a v that holds nothing still holds what v holds.
+const received = (aliases: Aliases, type: { readonly written: Type; readonly resolved: Type }, id: Capture): Type => {
+  const { written, resolved } = type;
+  if (isComputation(aliases, written)) {return { kind: "thunk", aborts: false, effects: [], computation: written, captures: [id], loc: written.loc };}
+  if (!writesNoCaptures(aliases, written)) {return resolved;}
+  const normal = normalize(aliases, resolved);
+  return normal.kind === "thunk" ? { ...normal, captures: [id] } : atLocality(aliases, resolved, [id]);
 };
 
-const receivedValues = (parameters: readonly Parameter[], scene: Open & { readonly aliases: Aliases; readonly clause: boolean }): readonly [string, Type][] => {
+const receivedValues = (parameters: readonly Parameter[], scene: Open & Pick<CheckContext, "aliases" | "capabilities" | "globals">): readonly [string, Type][] => {
+  requireValueNames(scene.capabilities, parameters);
   const opened = openScopes(scene);
-  return parameters.map(({ name, type }, index): [string, Type] => [name, received(scene.aliases, type, { id: scopeCapture(opened + index + 1, type.loc), clause: scene.clause })]);
+  const values = new Map(scene.values);
+  return parameters.map(({ name, type }, index): [string, Type] => {
+    const held = received(scene.aliases, { written: type, resolved: resolvedType({ ...scene, values }, type) }, scopeCapture(opened + index + 1, type.loc));
+    values.set(name, held);
+    return [name, held];
+  });
 };
 
 // The names of the parameters that are computations: they are called, never consumed.

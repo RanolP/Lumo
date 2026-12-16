@@ -1,4 +1,4 @@
-import type { Capture, Comput, Declaration, FunctionDeclaration, Program as LmirProgram } from "#src/syntax.ts";
+import type { Capture, Comput, Declaration, FunctionDeclaration, Program as LmirProgram, Type } from "#src/syntax.ts";
 import { EGraph, freshSlot } from "#src/egraph/egraph.ts";
 import { Encoder, effectsScope, emptyScope } from "#src/optimize/encode.ts";
 import type { Encoding, OperationSignature } from "#src/optimize/encode.ts";
@@ -8,12 +8,14 @@ import type { Program } from "#src/optimize/rules.ts";
 import type { Term } from "#src/optimize/language.ts";
 import { childrenOf } from "#src/scope/traverse.ts";
 import { language } from "#src/optimize/language.ts";
+import { writesNoCaptures } from "#src/types/equivalence.ts";
 
 // R2 inlines a function whose body has at most this many terms, or whose body is one call of another global.
 const smallBody = 16;
 
-// A capture no program writes, placed on a type to see whether the type has anywhere to hold it.
-const localityProbe: Capture = { capability: "$locality", loc: { line: 0, column: 0 } };
+// A capture no program writes and no checker opens, as scopes count from 1, placed on a type to see whether the type has
+// Anywhere to hold it.
+const localityProbe: Capture = { kind: "scope", scope: 0, loc: { line: 0, column: 0 } };
 
 const isFunction = (declaration: Declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration";
 
@@ -85,8 +87,6 @@ class Components {
   }
 }
 
-const capturesKinded = (declaration: FunctionDeclaration): boolean => declaration.typeParameters.some((parameter) => parameter.kindAnnotation !== undefined);
-
 // Whether the body is a single global call, the shape of a forwarder.
 const forwards = (body: Comput): boolean => body.kind === "call" && body.callee.kind === "name";
 
@@ -101,9 +101,6 @@ type Refuses = (declaration: FunctionDeclaration, scene: Readonly<Scene>) => boo
 const refusals: readonly (readonly [string, Refuses])[] = [
   ["it calls itself, directly or through other fns", (declaration, scene): boolean => scene.cyclic.has(declaration.name)],
   ["a parameter is a computation", (declaration, scene): boolean => declaration.parameters.some((parameter) => isComputation(scene.aliases, parameter.type))],
-  // A type's capture set names a capability variable by text, which inlining would have to rename in every type.
-  ["it names an effect", (declaration): boolean => declaration.effects.some((effect) => effect.name !== undefined)],
-  ["a type parameter has a kind", (declaration): boolean => capturesKinded(declaration)],
 ];
 const refusal = (declaration: FunctionDeclaration, scene: Readonly<Scene>): string | undefined => refusals.find(([, refuses]) => refuses(declaration, scene))?.[0];
 
@@ -144,6 +141,7 @@ const programOf = (program: LmirProgram): Program => {
   const operations = operationsOf(program);
   const encoding: Encoding = { signature: (name) => functions.get(name), operation: (capability, tag) => operations.get(`${capability}\`${tag}`) };
   const explicit = new Map<string, boolean>();
+  const holdsLocality = (type: Readonly<Type>): boolean => !sameType(aliases, atLocality(aliases, type, [localityProbe]), type);
   return {
     inlinable: (name): FunctionDeclaration | undefined => {
       const declaration = functions.get(name);
@@ -159,7 +157,8 @@ const programOf = (program: LmirProgram): Program => {
     buildsCells: (name): boolean => { const declaration = functions.get(name); return declaration === undefined || buildsCells(declaration.body); },
     always: (name) => functions.get(name)?.inline === "always",
     encoding,
-    holdsLocality: (type) => !sameType(aliases, atLocality(aliases, type, [localityProbe]), type),
+    holdsLocality,
+    argumentType: (type) => writesNoCaptures(aliases, type) && holdsLocality(type) ? undefined : type,
   };
 };
 

@@ -1,5 +1,5 @@
 cap A { `go`: fn () -> return String }
-fn f[c: capture] {l: A, Alloc}(t: thunk return String at {c}): return (thunk return String at {c}, thunk return String at {l, Alloc}) := return (t, thunk perform l`go`())
+fn f {l: A, Alloc}(t: thunk return String): return (thunk return String at {t}, thunk return String at {l, Alloc}) := return (t, thunk perform l`go`())
 fn main {l: A, m: A, Alloc}(): return (thunk return String at {l, Alloc}, thunk return String at {m, Alloc}) := f {l: m}(thunk perform l`go`())
 
 cap Owner { `free`: fn (Block, usize) -> return () }

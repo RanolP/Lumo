@@ -1,1 +1,1 @@
-fn id[c: capture](v: c): return c := return v
+fn id(v: thunk return String): return v := return v

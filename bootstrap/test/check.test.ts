@@ -100,7 +100,7 @@ await test("function effect sets compare as sets", () => {
 // Regression: describe printed alias expansions, so `thunk F` (F = fn {Log} () -> return ()) and the different type `thunk fn {Log} () -> return ()` read the same in errors.
 await test("an alias-typed thunk and an inline thunk with the same text are told apart in errors", () => {
   const source = "cap Log { `log`: fn () -> return () } type F = fn {l: Log} () -> return () fn use(f: thunk F): return () := let _ = drop f in return () fn pass(g: thunk fn {m: Log} () -> return ()): return () := use(g)";
-  assert.throws(() => { check(parse(source)); }, /type mismatch: expected thunk F, found thunk fn \{m: Log\} \(\) -> return \(\)/u);
+  assert.throws(() => { check(parse(source)); }, /type mismatch: expected thunk F at \{@1\}, found thunk fn \{m: Log\} \(\) -> return \(\) at \{@1\}/u);
 });
 
 // Regression: only top-level results were checked, so a local fn could give a never-returning body the value type String.

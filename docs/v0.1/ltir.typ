@@ -17,11 +17,11 @@
 
   표기: `let y = dup { x }`, `drop x`
 / SSA 이름: 값 이름은 범위 안에서 다시 바인딩할 수 없다. 서로 다른 형제 범위(예: `match`의 두 branch)에서는 같은 이름을 다시 쓸 수 있다.
-/ 고유 이름: LTIR 프로그램이 묶는 선언 이름, 타입 매개변수, capture 변수는 프로그램 전체에서 하나뿐이다. 프런트엔드는 lowering할 때 이 이름을 모두 새로 짓고(alpha-renaming), 소스에 적힌 이름은 메타데이터로만 남긴다. 그래서 사용자가 지은 `enum T`가 core의 `Option[T]`의 타입 매개변수를 가리지 않는다.
+/ 고유 이름: LTIR 프로그램이 묶는 선언 이름과 타입 매개변수는 프로그램 전체에서 하나뿐이다. 프런트엔드는 lowering할 때 이 이름을 모두 새로 짓고(alpha-renaming), 소스에 적힌 이름은 메타데이터로만 남긴다. 그래서 사용자가 지은 `enum T`가 core의 `Option[T]`의 타입 매개변수를 가리지 않는다.
 
   - 선언은 모듈 경로와 이름을 길이와 함께 이어 `_L`로 시작한다. 루트 모듈도 같다: 모듈 `m`의 `T`는 `_L1m1T`다.
-  - 타입 매개변수는 `_V0`, `_V1`…, capture 변수는 `_C0`, `_C1`…로 짓는다. 번호는 선언마다 0부터 센다. 선언 이름이 `_L`로 시작하므로 타입 변수와 겹치지 않고, 한 선언을 고쳐도 다른 선언의 이름은 바뀌지 않는다.
-  - 값 이름은 지금처럼 `%N`이다.
+  - 타입 매개변수는 `_V0`, `_V1`…로 짓는다. 번호는 선언마다 0부터 센다. 선언 이름이 `_L`로 시작하므로 타입 변수와 겹치지 않고, 한 선언을 고쳐도 다른 선언의 이름은 바뀌지 않는다.
+  - 값 이름은 지금처럼 `%N`이다. capture 집합이 값을 가리킬 때도 그 이름을 적는다: #raw("at {%0}").
 
   메타데이터는 진단과 사람용 표현만 본다. 타입 검사, 대입, 코드 생성은 고유 이름만 본다. 사람용 표현은 묶는 자리에서 고유 이름 뒤에 원래 이름을 태그로 붙인다: #raw("fn _L1m1f`f`[_V0`T`] …"). 쓰는 자리에는 고유 이름만 적는다. 태그가 없으면 원래 이름은 고유 이름과 같다. 진입점은 루트 모듈의 `main`이다: 호스트가 루트 모듈 경로를 넘기고, 모듈 `m`이면 진입점은 `_L1m4main`이다. 모듈이 lowering하지 않고 손으로 쓴 LTIR은 `main`이 진입점이다. C 백엔드의 extern 함수는 루트 모듈의 cap이면 원래 이름으로(`lumo_extern_Clock_now`), 다른 모듈의 cap이면 LTIR 이름으로 짓는다.
 / abort: effectful call, `perform`, `force`가 abort하면 그 지점에 남아 있는 모든 소비 의무의 값을 drop한 뒤 abort를 바깥으로 전파한다.
@@ -228,24 +228,26 @@
 
   런타임이 진입점에 넣는 `Alloc`은 가장 바깥 scope에 있으므로, 그것으로 만든 값은 어디로든 반환할 수 있다. 안쪽 `with`가 다른 `Alloc`(arena)을 설치하면 그 안에서 만든 셀은 그 `with` 밖으로 나가지 못한다.
 
-  미정: `Region` 값의 capture. 그것을 만드는 operation(`Memory.region`, `Memory.claim`)의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로, operation의 타입 매개변수와 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
+  미정: `Region` 값의 capture. 그것을 만드는 operation(`Memory.region`, `Memory.claim`)의 결과가 그 `Alloc`을 캡처하려면 operation 타입이 그것을 이름으로 가리켜야 하므로, operation의 타입 매개변수와 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
 
-/ capture 집합: `at {c, …}`는 thunk나 함수가 반환하는 계산 타입의 locality를 적는다. 그 locality는 캡처한 capability 변수의 scope이고, 변수가 여럿이면 가장 안쪽 scope다. cap 이름이 아니라 capability 변수를 적는다.
+/ capture 집합: `at {c, …}`는 thunk나 함수가 반환하는 계산 타입의 locality를 적는다. 집합에는 범위 안의 변수를 적는다. capability 변수는 그 scope를, 값 변수는 그 값이 쥔 것, 곧 그 값 타입의 capture 집합을 가리킨다. 변수가 여럿이면 가장 안쪽 scope다. cap 이름이 아니라 capability 변수를 적는다. 한 범위에서 값 이름과 capability 변수 이름은 겹칠 수 없으므로, 이름 하나는 변수 하나를 가리킨다.
 
   thunk 타입, thunk나 힙 셀을 담은 값 타입(튜플, 합 타입, 재귀 타입과 그 별칭), 함수가 반환하는 계산 타입에만 적는다: `thunk R at {c}`, `Vec at {a}`, `fn mkFail {log: Log} (): handler[String] for Exc at {log} := …`
 
-  생략하면 추론한다. 지역 fn, handler 절에는 적지 않는다. 함수 인자 타입의 capture 집합에는 capture 변수만 적는다.
+  생략하면 추론한다. 지역 fn, handler 절에는 적지 않는다. 함수 매개변수 타입의 capture 집합에는 앞선 매개변수의 이름만 적는다.
 
-  capability 변수 `c`를 언급하는 타입은 `c`의 범위 밖에서 잘못된 타입이다.
-/ capture 변수: `forall`은 타입 인자와 함께 capture 변수를 받는다. capture 변수는 capture 집합에 capability 변수 대신 적는다: #raw("forall c: capture. fn (v: Vec at {c}) -> return Vec at {c}")
+  변수 `c`를 언급하는 타입은 `c`의 범위 밖에서 잘못된 타입이다.
+/ 매개변수: capture를 적지 않은 값 매개변수나 thunk 매개변수 `p`는 아무 locality의 인자를 받고, 함수는 그것을 자기 호출 scope에 둔다. 함수 안에서 `p`가 쥔 것은 이름으로 `{p}`라 적는다. 뒤의 매개변수 타입과 결과 타입이 그것을 적을 수 있다: #raw("fn id (v: Vec): return Vec at {v}"). Rust의 lifetime 생략 규칙 1과 같다. 값 타입에 `at {}`를 적으면 아무것도 쥐지 않는다는 뜻이다. 계산 매개변수는 이름으로 가리킬 수 없다(계산 매개변수 항목).
 
-  호출하는 자리에서 capture 변수에는 capture 집합이 들어간다. 그 집합은 호출하는 자리에 적지 않고 인자 타입의 capture 집합에서 추론한다. 여러 인자가 한 capture 변수를 정하면 그 집합들의 합집합이 들어간다.
+  함수 타입도 매개변수에 이름을 붙이면 뒤의 타입이 그 이름을 적을 수 있다: #raw("fn (v: Vec) -> return Vec at {v}"). 이름은 그 함수 타입 안에서만 묶이므로, 이름만 다른 두 함수 타입은 같은 타입이다.
 
-  capture 변수의 kind는 `capture`다. kind 표기와 같이 `c: capture`로 쓴다: `forall c: capture.`, `fn id[c: capture]`
+  호출하는 자리에서 매개변수 이름은 그 자리 인자가 쥔 것을 가리킨다. 호출하는 자리에는 따로 적지 않는다. capture를 적지 않은 매개변수는 인자가 쥔 것을 그대로 받는다. 이름을 적은 매개변수 타입과 결과 타입은 그 이름을 인자가 쥔 것으로 바꾼다. 예: #raw("fn agree (x: Vec, y: Vec at {x}): return Vec at {x}")의 `y`는 `x` 자리 인자가 쥔 것보다 더 쥘 수 없고, 결과는 그것을 쥔다.
+
+  thunk 매개변수 `f`는 적어도 자기 자신만큼 산다: 함수 안에서 `f`가 쥔 것을 가장 좁게 적은 것이 `{f}`다. 아무것도 쥐지 않은 thunk도 `{f}`로 다루면 넉넉할 뿐 틀리지 않고, 호출하는 자리에서 `{f}`는 인자가 쥔 것으로 바뀌므로 잃는 것도 없다. 그래서 thunk 타입에는 아무것도 쥐지 않음을 따로 적는 표기가 없다. 어느 scope보다 오래 사는 자리(전역, 다른 스레드)가 생기면 그때 이 표기를 정한다.
 
   thunk의 locality는 캡처한 capability 변수의 scope다. 캡처한 계산의 locality도 같은 규칙으로 정해진다.
 
-  scope의 이름은 capability 변수만 지을 수 있다. 호출된 fn은 자기 capability 매개변수로 가리킬 수 없는 scope를 locality로 가진 thunk를 반환할 수 없다. `mkFail`은 자기 매개변수 `log`의 scope에서 새 handler를 만들므로 반환할 수 있다.
+  scope의 이름은 capability 변수와 매개변수 이름만 지을 수 있다. 호출된 fn은 자기 capability 매개변수나 매개변수 이름으로 가리킬 수 없는 scope를 locality로 가진 thunk를 반환할 수 없다. `mkFail`은 자기 매개변수 `log`의 scope에서 새 handler를 만들므로 반환할 수 있다.
 
   locality는 scope 사슬의 위치로 비교한다. capture 집합으로 적은 locality는 그 집합의 가장 안쪽 scope다(:204). locality가 L1인 것은 L1이 L2와 같거나 L2보다 바깥 scope이면 locality가 L2인 자리에 대입할 수 있다. 같은 scope에 묶인 `a`와 `b`에 대해 `at {a}`와 `at {b}`는 같은 locality다. locality는 타입의 부분 타입 관계와 따로 비교한다(:180).
 
@@ -253,7 +255,7 @@
 
   cap 선언의 operation 시그니처에서는 매개변수 타입에 이 규칙을 쓰지 않는다. 매개변수 타입이 서로 같을 때만 대입한다.
 
-  capture 집합을 적지 않은 thunk 매개변수는 아무 locality의 thunk를 받아 호출 scope에 둔다. 그래서 그 자리에는 같은 자리 매개변수에도 capture 집합을 적지 않은 함수 타입만 대입할 수 있다.
+  capture를 적지 않은 매개변수는 아무 locality의 인자를 받아 호출 scope에 둔다(매개변수 항목). 그래서 그 자리에는 같은 자리 매개변수에도 capture를 적지 않은 함수 타입만 대입할 수 있다.
 / 계산 매개변수: 타입이 계산 타입인 매개변수(thunk가 아닌 것)는 계산 매개변수다.
 
   계산 매개변수의 locality는 그 fn 호출 한 번의 scope다. 받은 fn은 그것을 부를 수 있고, 탈출시킬 수 없다.

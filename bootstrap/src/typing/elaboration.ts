@@ -1,13 +1,14 @@
-import type { Cases, Comput, Loc, Type, Value } from "#src/syntax.ts";
+import type { Capture, Cases, Comput, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
-import { isComputation, normalize } from "#src/types/normalize.ts";
+import { captureId, capturesOf, distinctCaptures, requireAssignable } from "#src/types/equivalence.ts";
+import { childTypes, mapChildTypes } from "#src/types/substitute.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypeScope } from "#src/types/validate.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { element } from "#src/diagnostic.ts";
-import { requireAssignable } from "#src/types/equivalence.ts";
+import { isComputation } from "#src/types/normalize.ts";
 
 // An elaborated term, with what it needs from the effect set of the function or thunk around it.
 interface Elaborated<Term> {
@@ -65,12 +66,12 @@ const collect = <Term>(items: readonly Elaborated<Term>[]): Elaborated<readonly 
   demand: combineDemands(items.map(({ demand }) => demand)),
 });
 
-// A type written in a term may name the term's type variables and capability variables.
+// A type written in a term may name the term's type variables, capability variables and local values.
 const typeScope = (environment: Environment, context: CheckContext): TypeScope => ({
   aliases: environment.aliases,
   capabilities: environment.capabilities,
   variables: context.types,
-  captureVariables: context.captureVariables,
+  values: new Set([...context.values].flatMap(([name, type]: readonly [string, Type]) => type === context.globals.get(name) ? [] : [name])),
   capabilityVariables: new Set(context.capabilities.keys()),
   erased: context.erased,
 });
@@ -80,15 +81,48 @@ const argumentType = (aliases: Aliases, parameter: Type): Type => isComputation(
 
 const elaborateArguments = (values: readonly Value[], application: Application, checker: Checker): Elaborated<readonly TypedValue[]> => collect(values.map((value, index) => checker.value(value, { context: application.context, hint: argumentType(checker.environment.aliases, element(application.parameters, index, application.loc)) })));
 
-// A thunk parameter with no written capture set takes a thunk with any captures; the callee holds it local to its call scope.
+// Each argument against its parameter, which a call has put at what the argument holds when it writes no captures.
 const checkArguments = (environment: Environment, values: readonly TypedValue[], application: Pick<Application, "loc" | "parameters">): void => {
-  for (const [index, value] of values.entries()) {
-    const expected = argumentType(environment.aliases, element(application.parameters, index, application.loc));
-    const target = normalize(environment.aliases, expected);
-    const found = normalize(environment.aliases, value.type);
-    requireAssignable(environment.aliases, target.kind === "thunk" && target.captures.length === 0 && found.kind === "thunk" ? { ...value, type: { ...found, captures: [] } } : value, expected);
-  }
+  for (const [index, value] of values.entries()) {requireAssignable(environment.aliases, value, argumentType(environment.aliases, element(application.parameters, index, application.loc)));}
 };
 
+type ValueScene = Pick<CheckContext, "aliases" | "capabilities" | "globals" | "values">;
+
+// The local value a capture names, if it names one: a capability variable keeps its name, as names never collide
+// (ltir.typ, capture 집합), and a function type's own parameters stay bound inside it.
+const namedValue = (capture: Capture, scene: ValueScene, bound: Readonly<ReadonlySet<string>>): Type | undefined => {
+  if (capture.kind !== "variable" || capture.args !== undefined || bound.has(capture.name) || scene.capabilities.has(captureId(scene.aliases, capture))) {return undefined;}
+  const type = scene.values.get(capture.name);
+  return type === undefined || type === scene.globals.get(capture.name) ? undefined : type;
+};
+
+const boundInside = (type: Type, bound: Readonly<ReadonlySet<string>>): Readonly<ReadonlySet<string>> => type.kind === "function" ? new Set([...bound, ...type.parameters.flatMap(({ name }) => name === undefined ? [] : [name])]) : bound;
+
+// Whether a capture in the type names a local value, so most written types, which name none, are kept as they are.
+const namesValue = (type: Type, scene: ValueScene, bound: Readonly<ReadonlySet<string>>): boolean => {
+  const inside = boundInside(type, bound);
+  return ("captures" in type && (type.captures ?? []).some((capture) => namedValue(capture, scene, bound) !== undefined)) || childTypes(type).some((child) => namesValue(child, scene, inside));
+};
+
+const resolvedIn = (type: Type, scene: ValueScene, bound: Readonly<ReadonlySet<string>>): Type => {
+  if (!namesValue(type, scene, bound)) {return type;}
+  const inside = boundInside(type, bound);
+  const inner = mapChildTypes(type, (child) => resolvedIn(child, scene, inside));
+  if (!("captures" in inner) || inner.captures === undefined || !inner.captures.some((capture) => namedValue(capture, scene, bound) !== undefined)) {return inner;}
+  return { ...inner, captures: distinctCaptures(scene.aliases, inner.captures.flatMap((capture) => {
+    const value = namedValue(capture, scene, bound);
+    return value === undefined ? [capture] : capturesOf(scene.aliases, value);
+  })) };
+};
+
+/**
+ * A type written in a term, where each local value a capture names stands for what that value holds: a parameter its
+ * Call scope, a let or a pattern binding the captures of its type.
+ * @param {ValueScene} scene The values and capability variables in scope.
+ * @param {Type} type The written type.
+ * @returns {Type} The type the checker compares.
+ */
+const resolvedType = (scene: ValueScene, type: Type): Type => resolvedIn(type, scene, new Set());
+
 export type { Checker, ComputRule, ComputRules, Elaborated, ElaboratedComput, FunctionType, Of, Site, ValueOf, ValueRules, ValueSite };
-export { checkArguments, checked, collect, elaborateArguments, typeScope };
+export { checkArguments, checked, collect, elaborateArguments, resolvedType, typeScope };

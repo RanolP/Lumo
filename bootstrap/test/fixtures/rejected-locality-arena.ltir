@@ -8,7 +8,7 @@ type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)
 fn build {Alloc} (head: String): return List at {Alloc} :=
   return { roll (`cons`, head, { roll (`nil`) : List }) : List }
 
-fn first[c: capture] (list: List at {c}): return String :=
+fn first (list: List): return String :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return `empty`,

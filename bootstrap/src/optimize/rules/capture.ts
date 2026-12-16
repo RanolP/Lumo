@@ -47,6 +47,8 @@ class Captures {
 
   #part(part: Readonly<Part>): ReadonlySet<Slot> {
     if (part.kind === "slot") { return new Set([part.slot]); }
+    // What a written type names is not held: types are erased.
+    if (part.kind === "type") { return new Set(); }
     if (part.kind === "child") { return this.of(part.child); }
     return new Set([...this.#parts(part.body)].filter((slot) => slot !== part.slot));
   }

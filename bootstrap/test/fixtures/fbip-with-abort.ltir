@@ -2,9 +2,9 @@ type List = mu X. (`nil`) | (`cons`, String, X)
 type Raw = (`nil`) | (`cons`, String, List)
 cap Fail { `fail`: fn! () -> return String }
 
-fn consume[d: capture](raw: Raw at {d}): return () := let _ = drop raw in return ()
+fn consume(raw: Raw): return () := let _ = drop raw in return ()
 
-fn! leak[c: capture] {Fail, Alloc} (list: List at {c}): return List at {Alloc} :=
+fn! leak {Fail, Alloc} (list: List): return List at {Alloc} :=
   let u = with { finish = join (x: ()) := return x } in consume(unroll list) in
   let _ = drop u in
   let s = perform Fail`fail`() in

@@ -66,7 +66,7 @@ const firstLetOwed = (ltir: Ltir, name: string, kind: "call" | "perform"): unkno
 };
 
 await test("abort drops owed bindings through an intermediate function", async () => {
-  const source = "cap Fail { `fail`: fn! () -> return String } fn! h {f: Fail} (held: String): return String := let result = perform f`fail`() in return held fn! g {f: Fail} (held: String): return String := let result = h {f: f} (`inner`) in return held fn main(): return String := with { {c1: Fail} = handler[String] { Fail { `fail`: fn!(): return String := abort `aborted` } } } in g {f: c1} (`held`)";
+  const source = "cap Fail { `fail`: fn! () -> return String } #[inline(never)] fn! h {f: Fail} (held: String): return String := let result = perform f`fail`() in return held #[inline(never)] fn! g {f: Fail} (held: String): return String := let result = h {f: f} (`inner`) in return held fn main(): return String := with { {c1: Fail} = handler[String] { Fail { `fail`: fn!(): return String := abort `aborted` } } } in g {f: c1} (`held`)";
   const ltir = toLtir(source, "lmir");
   assert.deepEqual(firstLetOwed(ltir, "g", "call"), ["%0"]);
   assert.deepEqual(firstLetOwed(ltir, "h", "perform"), ["%0"]);
@@ -92,9 +92,4 @@ const owedOf = (source: string): { force: unknown; call: unknown } => {
 await test("abort cleanup sits on the force for a thunk body and on the call for function effects", () => {
   assert.deepEqual(owedOf(`cap Fail { \`fail\`: fn! () -> return String } ${allocDeclarations} fn! use {u: Fail, Alloc} (held: String, pick: \`a\` | \`b\`): return String := let f = pick match { case \`a\` => return thunk { let _ = perform u\`fail\`() in fn(): return String := return \`ok\` }, case \`b\` => return thunk { let _ = perform u\`fail\`() in fn(): return String := return \`no\` } } in let r = {force f}() in return held fn main {Alloc} (): return String := with { {c2: Fail} = handler[String] { Fail { \`fail\`: fn!(): return String := abort \`aborted\` } } } in use {u: c2} (\`h\`, \`a\`)`), { force: ["%0"], call: ["%0"] });
   assert.deepEqual(owedOf("cap Fail { `fail`: fn! () -> return String } type F = fn! {l: Fail} () -> return String fn! use {u: Fail} (held: String, f: thunk F): return String := let r = {force f} {l: u} () in return held fn! boom {l: Fail} (): return String := perform l`fail`() fn main (): return String := with { {c3: Fail} = handler[String] { Fail { `fail`: fn!(): return String := abort `aborted` } } } in use {u: c3} (`h`, boom)"), { force: ["%0"], call: ["%0"] });
-});
-
-await test("lowering keeps capability arguments in the capability namespace", () => {
-  const source = "cap Log { `get`: fn () -> return String } fn read {log: Log} (): return String := perform log`get`() fn main (): return String := let log = return `x` in with { {log: Log} = handler[String] { Log { `get`: fn(): return String := return `named` } } } in read {log: log} ()";
-  assert.doesNotThrow(() => { toLtir(source, "lmir"); });
 });

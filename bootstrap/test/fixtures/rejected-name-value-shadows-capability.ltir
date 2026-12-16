@@ -1,0 +1,2 @@
+cap Log { `log`: fn (String) -> return () }
+fn f {s: Log} (s: String): return String := return s

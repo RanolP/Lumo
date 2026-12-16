@@ -4,6 +4,7 @@ import { freeNames, patternNames } from "#src/scope/traverse.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypedComput } from "#src/typing/typed.ts";
+import { describeCapture } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 
 // What each name in scope holds: the capability variables and scopes its type is local to.
@@ -46,7 +47,7 @@ const requireNoLocalTail = (body: TypedComput, scene: { readonly parameters: rea
   const { context } = scene;
   const held = new Map([...context.values].map(([name, type]: readonly [string, Type]): [string, readonly Capture[]] => [name, capturesOf(context.aliases, type)]));
   const scope = localTail(body, { held, own: ownScopes(scene.parameters, context), aliases: context.aliases });
-  if (scope !== undefined) {fail(body.loc, `a local function is local to the scope ${scope.capability} and cannot be returned or stored out of it`);}
+  if (scope !== undefined) {fail(body.loc, `a local function is local to the scope ${describeCapture(scope)} and cannot be returned or stored out of it`);}
 };
 
 export { requireNoLocalTail };

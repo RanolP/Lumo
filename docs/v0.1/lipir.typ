@@ -38,7 +38,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
   - 함수 `fn! E (P…) -> R`(`E`는 evidence 레코드의 타입, `!`는 abort할 수 있음)와 `forall T. …`
   - 경계 `boundary V`와 구멍 `hole V`: `catch`가 abort로 받는 값, `fill`이 쓰는 값의 타입이다.
 
-  capture 집합과 capture 변수는 투영할 때 지운다. 계산 타입은 그것이 돌려주는 값의 타입, thunk는 매개변수 없는 함수, handler는 경계와 required evidence 셀을 받아 cap 레코드를 돌려주는 함수가 된다. 이름 붙은 타입과 셀은 펼쳐서 비교하고, 비교 중인 쌍은 성립한다고 가정해 재귀 타입도 유한한 단계에 비교한다. tag 리터럴은 LTIR처럼 범위가 맞는 정수 타입과 `String`에도 속한다.
+  capture 집합은 투영할 때 지운다. 계산 타입은 그것이 돌려주는 값의 타입, thunk는 매개변수 없는 함수, handler는 경계와 required evidence 셀을 받아 cap 레코드를 돌려주는 함수가 된다. 이름 붙은 타입과 셀은 펼쳐서 비교하고, 비교 중인 쌍은 성립한다고 가정해 재귀 타입도 유한한 단계에 비교한다. tag 리터럴은 LTIR처럼 범위가 맞는 정수 타입과 `String`에도 속한다.
 
 / 레코드: 튜플은 필드를 차례로 담은 레코드다. 필드는 위치로 읽는다: `r.0`.
 
@@ -89,7 +89,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 == 최적화 (LIPIR → LIPIR)
 
-/ TCO: LTIR join/jump로 표현할 수 있으므로 LTIR → LTIR 변환으로 한다. 투영이 join을 라벨 블록과 루프로 내리므로 LIPIR에서는 루프가 된다. 자기 꼬리 호출이 매개변수의 capture 변수보다 많이 캡처한 값을 넘기면(셀을 더한 `mut` 매개변수처럼), join은 함수 안에 있으므로 그 매개변수의 capture 변수를 자기 꼬리 호출들이 넘기는 집합까지 넓힌다: 각 capture 변수 `c`는 `{c}`와, 그 자리에 넘긴 인자의 capture 집합을 같은 치환으로 넓힌 것의 합집합이 될 때까지 넓힌다. join 본문은 그 치환을 넣은 함수 본문이다. 함수가 보지 못하는 capture(호출 scope)가 섞이면 넓히지 않고 호출로 둔다.
+/ TCO: LTIR join/jump로 표현할 수 있으므로 LTIR → LTIR 변환으로 한다. 투영이 join을 라벨 블록과 루프로 내리므로 LIPIR에서는 루프가 된다. 함수의 매개변수는 join의 매개변수가 되고, 함수는 새 이름의 매개변수로 join에 들어간다. capture를 적지 않은 매개변수가 쥔 것은 join 밖의 그 매개변수 이름 `p`다. 자기 꼬리 호출이 그보다 많이 쥔 값을 넘기면(셀을 더한 `mut` 매개변수처럼), join은 함수 안에 있으므로 그 join 매개변수를 자기 꼬리 호출들이 넘기는 집합까지 넓힌다: 각 매개변수는 `{p}`와, 그 자리에 넘긴 인자의 capture 집합을 같은 치환으로 넓힌 것의 합집합이 될 때까지 넓힌다. join 본문은 함수 본문 그대로다: 본문의 타입이 적은 매개변수 이름은 join 매개변수를 가리키므로 함께 넓어진다. 함수가 보지 못하는 capture(호출 scope)가 섞이면 넓히지 않고 호출로 둔다.
 
 / TRMC: 생성자 인자 자리의 재귀 호출 `new Cons(f(x), map(rest, f))`을 루프로 바꾼다(Koka의 constructor context). 셀을 필드 하나가 비어 있는 채로 만들고(구멍), 앞 반복의 구멍에 이번 셀을 채운 뒤 다음 반복으로 간다: #raw("let c = new Cons(f(x), _) at hole; fill prev with c; prev = hole")의 꼴이다. 구멍은 한 번만 채우고, 채우기 전에는 셀을 읽지 않는다.
 

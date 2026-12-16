@@ -3,6 +3,7 @@ import type { BundleTypeEntry, CapabilityInstance, Capture, EffectReference, Loc
 import type { TreeChild, TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import { trivia } from "#src/stage0/tree.ts";
+import { variableCapture } from "#src/syntax.ts";
 
 // What a conversion needs besides the node: every present token of the file in order, and where the input ends.
 interface Context { readonly tokens: readonly TreeToken[]; readonly end: Loc }
@@ -89,7 +90,11 @@ const outer = (context: Context, node: TreeNode): Type => type(context, node);
 // `fn {E} (A) -> R`; the result's trailing captures belong to an enclosing thunk or mu when there is one.
 const functionType = (context: Context, node: TreeNode, hoisting: boolean): Hoisted => {
   const result = inner(context, need(child(node, "result")), hoisting);
-  const parameters = nodes(node, "parameters").map((parameter) => outer(context, need(child(parameter, "type_"))));
+  const parameters = nodes(node, "parameters").map((parameter) => {
+    const name = token(parameter, "name")?.text;
+    const type = outer(context, need(child(parameter, "type_")));
+    return name === undefined ? { type } : { name, type };
+  });
   return { type: { kind: "function", aborts: token(node, "aborts") !== undefined, effects: effects(context, child(node, "effects")), parameters, result: result.type, loc: node.loc }, captures: result.captures };
 };
 
@@ -129,10 +134,17 @@ const capture = (type: Type, captures: readonly Capture[], at: Loc): Type => {
   return { ...type, captures };
 };
 
+// A capture names a capability variable as a capability does, or a value by its LTIR number.
+const writtenCapture = (context: Context, node: TreeNode): Capture => {
+  if (node.kind !== "value_capture") { return variableCapture(instance(context, node)); }
+  const name = need(token(node, "name"));
+  return { kind: "variable", name: name.text, loc: name.loc };
+};
+
 // `T at {x}`: a thunk or handler type takes the captures itself; inside a thunk's or mu's body they go to it.
 const capturesType = (context: Context, node: TreeNode, hoisting: boolean): Hoisted => {
   const operand = need(child(node, "operand"));
-  const captures = nodes(need(child(node, "tail")), "captures").map((item) => instance(context, item));
+  const captures = nodes(need(child(node, "tail")), "captures").map((item) => writtenCapture(context, item));
   const at = need(token(node, "op")).loc;
   const converted = inner(context, operand, hoisting).type;
   // The grammar repeats the `at` row. A second list is only a thunk body's, after a thunk or handler type's own.

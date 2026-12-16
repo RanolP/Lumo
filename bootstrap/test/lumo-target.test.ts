@@ -26,8 +26,8 @@ await Promise.all(([
 
 await test("Lumo target: identity cannot discard its result capture", async () => {
   const source = await load("id");
-  const withoutResultCapture = source.replace("return T at {c} :=", "return T :=");
+  const withoutResultCapture = source.replace("return T at {v} :=", "return T :=");
   assert.throws(() => checkLmir(parse(withoutResultCapture)), {
-    message: "3:45: type mismatch: expected return T, found return T at {c}",
+    message: "3:26: return T at {@1} is local to the scope @1 and cannot be returned or stored out of it; expected return T",
   });
 });

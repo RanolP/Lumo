@@ -1,7 +1,28 @@
 import type { Aliases, Capabilities } from "#src/types/declarations.ts";
-import type { Capture, Comput, Loc, Parameter, Type } from "#src/syntax.ts";
+import type { Capture, Comput, EffectReference, Loc, Parameter, Type } from "#src/syntax.ts";
 import type { CapabilityVariables } from "#src/effects/variables.ts";
 import type { EvidenceSource } from "#src/effects/evidence.ts";
+import { fail } from "#src/diagnostic.ts";
+import { nameId } from "#src/effects/variables.ts";
+
+// Values and capability variables never share a name where both are seen, so a capture set names one or the other
+// (ltir.typ, capture 집합).
+interface Named { readonly name: string; readonly loc: Loc }
+const requireValueNames = (capabilities: CheckContext["capabilities"], names: readonly Named[]): void => {
+  for (const { name, loc } of names) {if (capabilities.has(nameId(name))) {fail(loc, `value '${name}' has the name of a capability variable in scope; a capture set could not tell them apart`);}}
+};
+const requireCapabilityNames = (scene: Pick<CheckContext, "globals" | "values">, names: readonly Named[]): void => {
+  for (const { name, loc } of names) {
+    const type = scene.values.get(name);
+    if (type !== undefined && type !== scene.globals.get(name)) {fail(loc, `capability variable '${name}' has the name of a value in scope; a capture set could not tell them apart`);}
+  }
+};
+
+// The names the effects bind as written: a named effect its name, an unnamed one without type arguments its cap's.
+const effectNames = (effects: readonly EffectReference[]): readonly Named[] => effects.flatMap((effect) => {
+  if (effect.name !== undefined) {return [{ name: effect.name, loc: effect.loc }];}
+  return effect.args === undefined ? [{ name: effect.capability, loc: effect.loc }] : [];
+});
 
 export interface JoinInfo {
   readonly parameters: readonly Parameter[];
@@ -15,7 +36,6 @@ export interface CheckContext {
   readonly globals: Readonly<ReadonlyMap<string, Type>>;
   // The parameters declared with a computation type: only these are called as f(x); a thunk is used through force.
   readonly computations: Readonly<ReadonlySet<string>>;
-  readonly captureVariables?: Readonly<ReadonlySet<string>>;
   readonly types: Readonly<ReadonlySet<string>>;
   // The type variables that have no runtime form: a function expression's own, which monomorphisation does not copy per instantiation. A cap type argument cannot mention them; a declared function's can.
   readonly erased: Readonly<ReadonlySet<string>>;
@@ -45,3 +65,5 @@ export interface Environment {
 
 // The type of a computation that never returns, `return !`.
 export const neverReturn = (loc: Loc): Type => ({ kind: "return", value: { kind: "name", name: "!", args: [], loc }, loc });
+
+export { effectNames, requireCapabilityNames, requireValueNames };

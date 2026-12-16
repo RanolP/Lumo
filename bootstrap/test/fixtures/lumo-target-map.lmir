@@ -1,5 +1,5 @@
 type List[A] = mu X. (`nil`) | (`cons`, A, X)
-fn map[A, B, c: capture] {Alloc}(xs: List[A] at {c}, f: fn (A) -> return B): return List[B] at {Alloc} := let raw = return unroll xs in raw match {
+fn map[A, B] {Alloc}(xs: List[A], f: fn (A) -> return B): return List[B] at {Alloc} := let raw = return unroll xs in raw match {
   case (`nil`) => return { roll (`nil`) : List[B] },
   case (`cons`, x, tail) => let y = f(x) in let rest = map[A, B](tail, f) in return { roll (`cons`, y, rest) : List[B] }
 }

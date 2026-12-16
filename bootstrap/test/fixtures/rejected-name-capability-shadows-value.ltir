@@ -1,0 +1,6 @@
+cap Fail { `fail`: fn! () -> return String }
+fn main (): return String :=
+  let c1 = return `held` in
+  with { {c1: Fail} = handler[String] {
+    Fail { `fail`: fn!(): return String := abort `aborted` }
+  } } in perform c1`fail`()

@@ -34,7 +34,7 @@ const lower = (source: string, moduleName = "m"): Program => {
 };
 
 await test("Lumo lowering: id preserves precisely its boxed enum capture", () => {
-  assert.equal(print(lower(`${boxedEnum} fn id(v: T): T = { v }`)), "type _L1m1T`T` = (`m#T.mk`, thunk fn () -> return ())\n\nfn _L1m2id`id`[_C0`c`: capture] (v: _L1m1T at {_C0}): return _L1m1T at {_C0} :=\n  return { v }\n");
+  assert.equal(print(lower(`${boxedEnum} fn id(v: T): T = { v }`)), "type _L1m1T`T` = (`m#T.mk`, thunk fn () -> return ())\n\nfn _L1m2id`id` (v: _L1m1T): return _L1m1T at {v} :=\n  return { v }\n");
 });
 
 await test("Lumo lowering: Option variant tags include the module and enum", () => {
@@ -46,7 +46,7 @@ await test("Lumo lowering: shadowed lets keep separate names and the outer initi
 });
 
 await test("Lumo lowering: unused boxed parameters do not widen the return capture", () => {
-  assert.equal(print(lower(`${boxedEnum} fn first(a: T, b: T): T = { let x = a; x }`)), "type _L1m1T`T` = (`m#T.mk`, thunk fn () -> return ())\n\nfn _L1m5first`first`[_C0`c`: capture, _C1`c1`: capture] (a: _L1m1T at {_C0}, b: _L1m1T at {_C1}): return _L1m1T at {_C0} :=\n  let x = return { a } in return { x }\n");
+  assert.equal(print(lower(`${boxedEnum} fn first(a: T, b: T): T = { let x = a; x }`)), "type _L1m1T`T` = (`m#T.mk`, thunk fn () -> return ())\n\nfn _L1m5first`first` (a: _L1m1T, b: _L1m1T): return _L1m1T at {a} :=\n  let x = return { a } in return { x }\n");
 });
 
 await test("Lumo lowering: enum construction thunks a closure and calls id with a value", () => {
@@ -56,7 +56,7 @@ await test("Lumo lowering: enum construction thunks a closure and calls id with 
 
 await test("Lumo lowering: a wrapper call propagates only the callee result dependencies", () => {
   const program = lower(`${boxedEnum} fn first(a: T, b: T): T = a fn wrapper(a: T, b: T): T = first(a, b)`);
-  assert.match(print(program), /fn _L1m7wrapper`wrapper`\[_C0`c`: capture, _C1`c1`: capture\] \(a: _L1m1T at \{_C0\}, b: _L1m1T at \{_C1\}\): return _L1m1T at \{_C0\}/u);
+  assert.match(print(program), /fn _L1m7wrapper`wrapper` \(a: _L1m1T, b: _L1m1T\): return _L1m1T at \{a\}/u);
 });
 
 await test("Lumo lowering: declarations, parameters and expressions retain source locations", () => {
@@ -81,11 +81,11 @@ await test("Lumo lowering: closures with box-containing parameters fail at the c
 });
 
 await test("Lumo lowering: generic calls retain captures in the matching type argument", () => {
-  assert.equal(print(lower(`${boxedEnum} fn id[A](v: A): A = v fn w(a: T, b: T): T = id(a)`)), "type _L1m1T`T` = (`m#T.mk`, thunk fn () -> return ())\n\nfn _L1m2id`id`[_V0`A`] (v: _V0): return _V0 :=\n  return { v }\n\nfn _L1m1w`w`[_C0`c`: capture, _C1`c1`: capture] (a: _L1m1T at {_C0}, b: _L1m1T at {_C1}): return _L1m1T at {_C0} :=\n  _L1m2id[_L1m1T at {_C0}]({ a })\n");
+  assert.equal(print(lower(`${boxedEnum} fn id[A](v: A): A = v fn w(a: T, b: T): T = id(a)`)), "type _L1m1T`T` = (`m#T.mk`, thunk fn () -> return ())\n\nfn _L1m2id`id`[_V0`A`] (v: _V0): return _V0 :=\n  return { v }\n\nfn _L1m1w`w` (a: _L1m1T, b: _L1m1T): return _L1m1T at {a} :=\n  _L1m2id[_L1m1T at {a}]({ a })\n");
 });
 
-await test("Lumo lowering: fresh capture names avoid enum names", () => {
-  assert.equal(print(lower("enum c { .mk(box fn () -> ()) } fn id(v: c): c = v")), "type _L1m1c`c` = (`m#c.mk`, thunk fn () -> return ())\n\nfn _L1m2id`id`[_C0`c`: capture] (v: _L1m1c at {_C0}): return _L1m1c at {_C0} :=\n  return { v }\n");
+await test("Lumo lowering: a result capture names the parameter, never an enum of the same spelling", () => {
+  assert.equal(print(lower("enum c { .mk(box fn () -> ()) } fn id(v: c): c = v")), "type _L1m1c`c` = (`m#c.mk`, thunk fn () -> return ())\n\nfn _L1m2id`id` (v: _L1m1c): return _L1m1c at {v} :=\n  return { v }\n");
 });
 
 await test("Lumo lowering: a closure retains its enclosing type parameter and free value", () => {
@@ -105,7 +105,7 @@ await test("Lumo lowering: a closure that holds nothing builds no cell and requi
 });
 
 await test("Lumo lowering: register thunks a callback and forces the boxed callee", () => {
-  assert.equal(print(lower("fn register(cb: box fn () -> ()) = cb() fn callback() = () fn main() = register(callback)")), "fn _L1m8register`register`[_C0`c`: capture] (cb: thunk fn () -> return () at {_C0}): return () :=\n  { force { cb } }()\n\nfn _L1m8callback`callback` (): return () :=\n  return { () }\n\nfn _L1m4main`main` (): return () :=\n  _L1m8register({ thunk { force { _L1m8callback } } })\n");
+  assert.equal(print(lower("fn register(cb: box fn () -> ()) = cb() fn callback() = () fn main() = register(callback)")), "fn _L1m8register`register` (cb: thunk fn () -> return ()): return () :=\n  { force { cb } }()\n\nfn _L1m8callback`callback` (): return () :=\n  return { () }\n\nfn _L1m4main`main` (): return () :=\n  _L1m8register({ thunk { force { _L1m8callback } } })\n");
 });
 
 await test("Lumo lowering: apply passes an unboxed global callback and calls it directly", () => {
@@ -121,7 +121,7 @@ await test("Lumo lowering: match nests variant patterns and drops wildcard and r
 });
 
 await test("Lumo lowering: recursive List uses mu types roll construction and unroll matching", () => {
-  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn cons[T](x: T, xs: List[T]): List[T] = List.cons(x, xs) fn visit[T](xs: List[T]) = match xs { List.nil => (), List.cons(_, ..) => () }")), `${allocDeclarations}type _L1m4List\`List\`[_V0\`T\`] = mu l. \`m#List.nil\`[_V0] | (\`m#List.cons\`[_V0], _V0, l)\n\nfn _L1m4cons\`cons\`[_V0\`T\`, _C0\`c\`: capture] {Alloc} (x: _V0, xs: _L1m4List[_V0] at {_C0}): return _L1m4List[_V0] at {_C0, Alloc} :=\n  return { { roll { (\`m#List.cons\`, x, xs) } } : _L1m4List[_V0] at {_C0, Alloc} }\n\nfn _L1m5visit\`visit\`[_V0\`T\`, _C0\`c\`: capture] (xs: _L1m4List[_V0] at {_C0}): return () :=\n  let raw = return { unroll { xs } } in { raw } match { case \`m#List.nil\` => return { () }, case (\`m#List.cons\`, _$, _$$) => return { () } }\n`);
+  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn cons[T](x: T, xs: List[T]): List[T] = List.cons(x, xs) fn visit[T](xs: List[T]) = match xs { List.nil => (), List.cons(_, ..) => () }")), `${allocDeclarations}type _L1m4List\`List\`[_V0\`T\`] = mu l. \`m#List.nil\`[_V0] | (\`m#List.cons\`[_V0], _V0, l)\n\nfn _L1m4cons\`cons\`[_V0\`T\`] {Alloc} (x: _V0, xs: _L1m4List[_V0]): return _L1m4List[_V0] at {xs, Alloc} :=\n  return { { roll { (\`m#List.cons\`, x, xs) } } : _L1m4List[_V0] at {xs, Alloc} }\n\nfn _L1m5visit\`visit\`[_V0\`T\`] (xs: _L1m4List[_V0]): return () :=\n  let raw = return { unroll { xs } } in { raw } match { case \`m#List.nil\` => return { () }, case (\`m#List.cons\`, _$, _$$) => return { () } }\n`);
 });
 
 await test("Lumo lowering: a value let initializer receives return", () => {
@@ -137,11 +137,11 @@ await test("Lumo lowering: a constructed match subject is named before matching"
 });
 
 await test("Lumo lowering: boxed callbacks pass unchanged to computation parameters", () => {
-  assert.equal(print(lower("fn apply(cb: fn () -> ()) = cb() fn forward(cb: box fn () -> ()) = apply(cb)")), `${runtimeDeclarations}fn _L1m5apply\`apply\` {${runtimeSet}} (cb: fn {${runtimeSet}} () -> return ()): return () :=\n  cb()\n\nfn _L1m7forward\`forward\`[_C0\`c\`: capture] {${runtimeSet}} (cb: thunk fn () -> return () at {_C0}): return () :=\n  _L1m5apply({ cb })\n`);
+  assert.equal(print(lower("fn apply(cb: fn () -> ()) = cb() fn forward(cb: box fn () -> ()) = apply(cb)")), `${runtimeDeclarations}fn _L1m5apply\`apply\` {${runtimeSet}} (cb: fn {${runtimeSet}} () -> return ()): return () :=\n  cb()\n\nfn _L1m7forward\`forward\` {${runtimeSet}} (cb: thunk fn () -> return ()): return () :=\n  _L1m5apply({ cb })\n`);
 });
 
 await test("Lumo lowering: mutual enums nest mu and accept separately constructed fields", () => {
-  assert.equal(print(lower("enum A { .end, .a(B) } enum B { .b(A) } fn wrap(b: B): A = A.a(b) fn back(a: A): B = B.b(a)")), `${allocDeclarations}type _L1m1A\`A\` = mu l. \`m#A.end\` | (\`m#A.a\`, mu l1. (\`m#B.b\`, l))\n\ntype _L1m1B\`B\` = mu l. (\`m#B.b\`, _L1m1A)\n\nfn _L1m4wrap\`wrap\`[_C0\`c\`: capture] {Alloc} (b: _L1m1B at {_C0}): return _L1m1A at {_C0, Alloc} :=\n  return { { roll { (\`m#A.a\`, b) } } : _L1m1A at {_C0, Alloc} }\n\nfn _L1m4back\`back\`[_C0\`c\`: capture] {Alloc} (a: _L1m1A at {_C0}): return _L1m1B at {_C0, Alloc} :=\n  return { { roll { (\`m#B.b\`, a) } } : _L1m1B at {_C0, Alloc} }\n`);
+  assert.equal(print(lower("enum A { .end, .a(B) } enum B { .b(A) } fn wrap(b: B): A = A.a(b) fn back(a: A): B = B.b(a)")), `${allocDeclarations}type _L1m1A\`A\` = mu l. \`m#A.end\` | (\`m#A.a\`, mu l1. (\`m#B.b\`, l))\n\ntype _L1m1B\`B\` = mu l. (\`m#B.b\`, _L1m1A)\n\nfn _L1m4wrap\`wrap\` {Alloc} (b: _L1m1B): return _L1m1A at {b, Alloc} :=\n  return { { roll { (\`m#A.a\`, b) } } : _L1m1A at {b, Alloc} }\n\nfn _L1m4back\`back\` {Alloc} (a: _L1m1A): return _L1m1B at {a, Alloc} :=\n  return { { roll { (\`m#B.b\`, a) } } : _L1m1B at {a, Alloc} }\n`);
 });
 
 await test("Lumo lowering: blocks and matches sequence in value argument slots", () => {
@@ -161,7 +161,7 @@ await test("Lumo lowering: named construction preserves source evaluation order 
 });
 
 await test("Lumo lowering: a recursive variable pattern returns the original rolled value", () => {
-  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn id[T](xs: List[T]): List[T] = match xs { whole => whole }")), "type _L1m4List`List`[_V0`T`] = mu l. `m#List.nil`[_V0] | (`m#List.cons`[_V0], _V0, l)\n\nfn _L1m2id`id`[_V0`T`, _C0`c`: capture] (xs: _L1m4List[_V0] at {_C0}): return _L1m4List[_V0] at {_C0} :=\n  let raw = return { unroll { xs } } in { raw } match { case whole => return { xs } }\n");
+  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn id[T](xs: List[T]): List[T] = match xs { whole => whole }")), "type _L1m4List`List`[_V0`T`] = mu l. `m#List.nil`[_V0] | (`m#List.cons`[_V0], _V0, l)\n\nfn _L1m2id`id`[_V0`T`] (xs: _L1m4List[_V0]): return _L1m4List[_V0] at {xs} :=\n  let raw = return { unroll { xs } } in { raw } match { case whole => return { xs } }\n");
 });
 
 await test("Lumo lowering: recursive binders avoid parameter and enum names", () => {
@@ -169,7 +169,7 @@ await test("Lumo lowering: recursive binders avoid parameter and enum names", ()
 });
 
 await test("Lumo lowering: nested recursive patterns unroll each inspected list", () => {
-  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn nested(xs: List[()]) = match xs { List.nil => (), List.cons(x, List.nil) => x, List.cons(_, List.cons(_, ..)) => () }")), "type _L1m4List`List`[_V0`T`] = mu l. `m#List.nil`[_V0] | (`m#List.cons`[_V0], _V0, l)\n\nfn _L1m6nested`nested`[_C0`c`: capture] (xs: _L1m4List[()] at {_C0}): return () :=\n  let raw = return { unroll { xs } } in { raw } match { case `m#List.nil` => return { () }, case (`m#List.cons`, p, p$) => let raw$ = return { unroll { p$ } } in { raw$ } match { case `m#List.nil` => return { p }, case (`m#List.cons`, p$$, p$$$) => return { () } } }\n");
+  assert.equal(print(lower("enum List[T] { .nil, .cons(T, List[T]) } fn nested(xs: List[()]) = match xs { List.nil => (), List.cons(x, List.nil) => x, List.cons(_, List.cons(_, ..)) => () }")), "type _L1m4List`List`[_V0`T`] = mu l. `m#List.nil`[_V0] | (`m#List.cons`[_V0], _V0, l)\n\nfn _L1m6nested`nested` (xs: _L1m4List[()]): return () :=\n  let raw = return { unroll { xs } } in { raw } match { case `m#List.nil` => return { () }, case (`m#List.cons`, p, p$) => let raw$ = return { unroll { p$ } } in { raw$ } match { case `m#List.nil` => return { p }, case (`m#List.cons`, p$$, p$$$) => return { () } } }\n");
 });
 
 await test("Lumo lowering: boxed let and function result slots thunk global computations", () => {
@@ -181,7 +181,7 @@ await test("Lumo lowering: fieldless recursive construction is rolled with a typ
 });
 
 await test("Lumo lowering: recursive match reconstruction retains boxed field captures", () => {
-  assert.equal(print(lower("enum List { .nil, .cons(box fn () -> (), List) } fn rebuild(xs: List): List = match xs { List.nil => List.nil, List.cons(cb, tail) => List.cons(cb, tail) }")), `${allocDeclarations}type _L1m4List\`List\` = mu l. \`m#List.nil\` | (\`m#List.cons\`, thunk fn () -> return (), l)\n\nfn _L1m7rebuild\`rebuild\`[_C0\`c\`: capture] {Alloc} (xs: _L1m4List at {_C0}): return _L1m4List at {_C0, Alloc} :=\n  let raw = return { unroll { xs } } in { raw } match { case \`m#List.nil\` => return { { roll { \`m#List.nil\` } } : _L1m4List at {_C0, Alloc} }, case (\`m#List.cons\`, cb, tail) => return { { roll { (\`m#List.cons\`, cb, tail) } } : _L1m4List at {_C0, Alloc} } }\n`);
+  assert.equal(print(lower("enum List { .nil, .cons(box fn () -> (), List) } fn rebuild(xs: List): List = match xs { List.nil => List.nil, List.cons(cb, tail) => List.cons(cb, tail) }")), `${allocDeclarations}type _L1m4List\`List\` = mu l. \`m#List.nil\` | (\`m#List.cons\`, thunk fn () -> return (), l)\n\nfn _L1m7rebuild\`rebuild\` {Alloc} (xs: _L1m4List): return _L1m4List at {xs, Alloc} :=\n  let raw = return { unroll { xs } } in { raw } match { case \`m#List.nil\` => return { { roll { \`m#List.nil\` } } : _L1m4List at {xs, Alloc} }, case (\`m#List.cons\`, cb, tail) => return { { roll { (\`m#List.cons\`, cb, tail) } } : _L1m4List at {xs, Alloc} } }\n`);
 });
 
 
@@ -191,16 +191,16 @@ await test("Lumo lowering: a wildcard match binds a consumable fresh name", () =
 
 // A recursive field is a cell its parent holds, so it is local wherever the parent is.
 await test("Lumo lowering: extracting a recursive field keeps its parent's captures", () => {
-  assert.equal(print(lower(`${boxedEnum} enum Nat { .z, .s(Nat) } enum Pair { .pair(T, Nat) } fn f(p: Pair): Nat = match p { Pair.pair(_, n) => n }`)), "type _L1m1T`T` = (`m#T.mk`, thunk fn () -> return ())\n\ntype _L1m3Nat`Nat` = mu l. `m#Nat.z` | (`m#Nat.s`, l)\n\ntype _L1m4Pair`Pair` = (`m#Pair.pair`, _L1m1T, _L1m3Nat)\n\nfn _L1m1f`f`[_C0`c`: capture] (p: _L1m4Pair at {_C0}): return _L1m3Nat at {_C0} :=\n  { p } match { case (`m#Pair.pair`, _$, n) => return { n } }\n");
+  assert.equal(print(lower(`${boxedEnum} enum Nat { .z, .s(Nat) } enum Pair { .pair(T, Nat) } fn f(p: Pair): Nat = match p { Pair.pair(_, n) => n }`)), "type _L1m1T`T` = (`m#T.mk`, thunk fn () -> return ())\n\ntype _L1m3Nat`Nat` = mu l. `m#Nat.z` | (`m#Nat.s`, l)\n\ntype _L1m4Pair`Pair` = (`m#Pair.pair`, _L1m1T, _L1m3Nat)\n\nfn _L1m1f`f` (p: _L1m4Pair): return _L1m3Nat at {p} :=\n  { p } match { case (`m#Pair.pair`, _$, n) => return { n } }\n");
 });
 
 await test("Lumo lowering: nested recursive construction inherits its slot captures", () => {
-  assert.equal(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T): L = L.cons(t, L.nil)`)), `${allocDeclarations}type _L1m1T\`T\` = (\`m#T.mk\`, thunk fn () -> return ())\n\ntype _L1m1L\`L\` = mu l. \`m#L.nil\` | (\`m#L.cons\`, _L1m1T, l)\n\nfn _L1m1f\`f\`[_C0\`c\`: capture] {Alloc} (t: _L1m1T at {_C0}): return _L1m1L at {_C0, Alloc} :=\n  return { { roll { (\`m#L.cons\`, t, { roll { \`m#L.nil\` } } : _L1m1L at {_C0, Alloc}) } } : _L1m1L at {_C0, Alloc} }\n`);
+  assert.equal(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T): L = L.cons(t, L.nil)`)), `${allocDeclarations}type _L1m1T\`T\` = (\`m#T.mk\`, thunk fn () -> return ())\n\ntype _L1m1L\`L\` = mu l. \`m#L.nil\` | (\`m#L.cons\`, _L1m1T, l)\n\nfn _L1m1f\`f\` {Alloc} (t: _L1m1T): return _L1m1L at {t, Alloc} :=\n  return { { roll { (\`m#L.cons\`, t, { roll { \`m#L.nil\` } } : _L1m1L at {t, Alloc}) } } : _L1m1L at {t, Alloc} }\n`);
 });
 
 // A recursive variant captures what each field holds and its Alloc; each field widens to that set.
 await test("Lumo lowering: recursive construction captures the union of its fields' capture sets", () => {
-  assert.match(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`)), /fn _L1m1f`f`\[_C0`c`: capture, _C1`c1`: capture\] \{Alloc\} \(t: _L1m1T at \{_C0\}, xs: _L1m1L at \{_C1\}\): return _L1m1L at \{_C0, _C1, Alloc\} :=\n {2}return \{ \{ roll \{ \(`m#L\.cons`, t, xs\) \} \} : _L1m1L at \{_C0, _C1, Alloc\} \}/u);
+  assert.match(print(lower(`${boxedEnum} enum L { .nil, .cons(T, L) } fn f(t: T, xs: L): L = L.cons(t, xs)`)), /fn _L1m1f`f` \{Alloc\} \(t: _L1m1T, xs: _L1m1L\): return _L1m1L at \{t, xs, Alloc\} :=\n {2}return \{ \{ roll \{ \(`m#L\.cons`, t, xs\) \} \} : _L1m1L at \{t, xs, Alloc\} \}/u);
 });
 
 await test("Lumo lowering: computation parameters require each arithmetic cap, Trap, Compare and IntCast over the integer set, and Alloc", () => {

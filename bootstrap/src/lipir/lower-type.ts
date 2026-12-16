@@ -13,7 +13,7 @@ import { isIntegerName } from "#src/types/integers.ts";
 
 const builtins: ReadonlySet<string> = new Set(["String", "Region", "Block"]);
 
-const written = (parameters: readonly TypeParameter[]): readonly string[] => parameters.flatMap((parameter) => parameter.kindAnnotation === "capture" ? [] : [parameter.name]);
+const written = (parameters: readonly TypeParameter[]): readonly string[] => parameters.map(({ name }) => name);
 
 class TypeLowering {
   public readonly aliases: Aliases;
@@ -27,7 +27,7 @@ class TypeLowering {
     return: (type) => this.lower(type.value),
     // A thunk whose body may abort carries the mark on the fn! function it gives (typing/thunk.ts), so forcing one may abort.
     thunk: (type) => ({ kind: "fn", evidence: this.evidence(type.effects), parameters: [], result: this.lower(type.computation), aborts: type.aborts || this.givesAborting(type.computation) }),
-    function: (type) => ({ kind: "fn", evidence: this.evidence(type.effects), parameters: [...type.effects.flatMap((effect) => effect.name === undefined ? [] : [this.cap(effect)]), ...type.parameters.map((item) => this.parameter(item))], result: this.lower(type.result), aborts: type.aborts }),
+    function: (type) => ({ kind: "fn", evidence: this.evidence(type.effects), parameters: [...type.effects.flatMap((effect) => effect.name === undefined ? [] : [this.cap(effect)]), ...type.parameters.map(({ type: item }) => this.parameter(item))], result: this.lower(type.result), aborts: type.aborts }),
     forall: (type) => {
       const parameters = written(type.parameters);
       return parameters.length === 0 ? this.lower(type.body) : { kind: "forall", parameters, body: this.lower(type.body) };
@@ -69,7 +69,7 @@ class TypeLowering {
   public operation(type: LtirType): Type {
     const normal = normalize(this.aliases, type);
     if (normal.kind !== "function") {throw new Error("internal error: an operation that is no function");}
-    return { kind: "fn", evidence: this.evidence(normal.effects), parameters: normal.parameters.map((item) => this.parameter(item)), result: this.lower(normal.result), aborts: normal.aborts };
+    return { kind: "fn", evidence: this.evidence(normal.effects), parameters: normal.parameters.map(({ type: item }) => this.parameter(item)), result: this.lower(normal.result), aborts: normal.aborts };
   }
 
   private givesAborting(computation: LtirType): boolean {

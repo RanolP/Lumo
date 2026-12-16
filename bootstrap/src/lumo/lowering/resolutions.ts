@@ -1,5 +1,5 @@
 import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityArgument, Capture, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityInstance, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
 import type { CapabilityType, ImplDefinition, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
 import { abortEffect, capabilityName, handing, isOwnVariable, methodEffects, operationEffect, operationEffects, performedInstance, requirementName } from "#src/lumo/lowering/capabilities.ts";
 import { namedInstance, writtenId } from "#src/effects/variables.ts";
@@ -15,7 +15,7 @@ type Block = Extract<Expression, { readonly kind: "block" }>;
 type Abort = Extract<Expression, { readonly kind: "abort" }>;
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
 // The capability variable each requirement in scope is passed by, by its number (writtenId).
-type Runtime = Readonly<ReadonlyMap<number, Capture>> | undefined;
+type Runtime = Readonly<ReadonlyMap<number, CapabilityInstance>> | undefined;
 // `held` is what the result holds outside its closures, at the call's type arguments, which may not be a handler built in place.
 // `inline` lowers a fn of an impl written in a with as its clause, where the with is; without it only effects are wanted.
 // `heldInClosures` is what the closures it returns hold, which may be the handler of an impl that may abort or one written
@@ -43,7 +43,7 @@ const handlerName = (used: Readonly<Set<string>>, index = 0): string => {
   return `impl${index}`;
 };
 // The variable the effect is passed by in scope: the one a with bound or a requirement named, else its own.
-const variableIn = (runtime: Runtime, effect: EffectReference): Capture => runtime?.get(writtenId(effect)) ?? effectInstance(effect, effect.loc);
+const variableIn = (runtime: Runtime, effect: EffectReference): CapabilityInstance => runtime?.get(writtenId(effect)) ?? effectInstance(effect, effect.loc);
 
 const lowerCapability = (type: CapabilityType, loc: Loc): EffectReference => {
   const args = type.arguments.map((argument) => lowerType(argument, loc));
@@ -51,7 +51,7 @@ const lowerCapability = (type: CapabilityType, loc: Loc): EffectReference => {
 };
 
 // A builder requirement comes from an impl built earlier in the same with, or else from the enclosing function.
-const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<number, Capture>>, supply: Readonly<Supply>): Capture => {
+const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<number, CapabilityInstance>>, supply: Readonly<Supply>): CapabilityInstance => {
   const built = nested.get(writtenId(effect));
   if (built !== undefined) { return built; }
   supply.requireEnclosing(effect);
@@ -59,11 +59,11 @@ const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<number, Ca
 };
 
 // A clause's requirements, each named as the with has it, and the arguments that pass them on to the method by its own names.
-const clauseRequirements = (required: readonly (readonly [EffectReference, Capture])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => ({
+const clauseRequirements = (required: readonly (readonly [EffectReference, CapabilityInstance])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => ({
   effects: required.map(([effect, variable]) => ({ kind: "capability", loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, ...isOwnVariable(variable, effect) ? {} : { name: requirementName(variable) } })),
   capabilityArguments: required.flatMap(([effect, variable]) => handing(effect, variable, loc)),
 });
-interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonly substitutions: Readonly<ReadonlyMap<string, SyntaxType>>; readonly nested: Readonly<ReadonlyMap<number, Capture>> }
+interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonly substitutions: Readonly<ReadonlyMap<string, SyntaxType>>; readonly nested: Readonly<ReadonlyMap<number, CapabilityInstance>> }
 // The caps the operation of a clause declares, by number: the performer passes them, so the clause requires them itself.
 type Declared = Readonly<ReadonlySet<number>>;
 
@@ -86,7 +86,7 @@ const inlineClause = (method: Readonly<ImplDefinition["methods"][number]>, insta
 const aborted = (value: Value, { carried, loc }: Pick<Supply, "carried" | "loc">): Value => carried === undefined ? value : { kind: "tuple", loc, items: [value, ...carried] };
 // An impl that may abort raises core's Abort at its abort type; the with binds raise's clause, which aborts to it, before
 // The impl, so the impl's clauses receive it as they receive the impls they require.
-const supplyAbort = (abort: SyntaxType, supply: Readonly<Supply>): readonly [number, Capture] => {
+const supplyAbort = (abort: SyntaxType, supply: Readonly<Supply>): readonly [number, CapabilityInstance] => {
   const { loc } = supply;
   const name = handlerName(supply.used);
   const raise: Comput = { kind: "function", loc, aborts: true, typeParameters: [], effects: [], parameters: [{ loc, name: "value", type: abort }], result: { kind: "return", loc, value: { kind: "name", loc, name: "!", args: [] } }, body: { kind: "abort", loc, value: aborted({ kind: "name", loc, name: "value" }, supply) } };
@@ -96,7 +96,7 @@ const supplyAbort = (abort: SyntaxType, supply: Readonly<Supply>): readonly [num
 };
 
 // The variable the with that chose an impl bound its handler to, around the computation.
-const chosenVariable = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): Capture => variableIn(supply.runtime, lowerCapability(resolution.instance, supply.loc));
+const chosenVariable = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): CapabilityInstance => variableIn(supply.runtime, lowerCapability(resolution.instance, supply.loc));
 
 // An impl written in a with has its clauses written here; they abort to this with directly.
 const writtenClause = (method: InlineMethod, aborts: boolean, supply: Readonly<Supply>): Comput => {
@@ -126,7 +126,7 @@ const resolutionClauses = (resolution: Readonly<Resolution>, instantiation: Inst
 
 // Binds a fresh capability variable to a handler for the resolution's impl, after the impls it requires.
 // The handler is written at the with rather than made by the impl's builder, so it captures nothing and the targets can keep it static.
-const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): Capture => {
+const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): CapabilityInstance => {
   const { impl } = resolution;
   const { loc } = supply;
   const typeArguments = resolution.typeArguments.map((type: Type) => lowerType(type, loc));

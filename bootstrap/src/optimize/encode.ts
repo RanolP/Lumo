@@ -1,28 +1,15 @@
 import type { AppliedId, EGraph } from "#src/egraph/egraph.ts";
 import type { Cases, Comput, Value } from "#src/syntax.ts";
-import type { Encoding, MapType, Of, Scope, Step } from "#src/optimize/encode-scope.ts";
+import type { Encoding, Of, Scope, Step } from "#src/optimize/encode-scope.ts";
+import { Labeler, retyped, scopeResolve } from "#src/optimize/type-labels.ts";
 import type { OptNode, Term } from "#src/optimize/language.ts";
 import { allocation, encodeCall, encodeFunction, encodeHandler, encodePerform, encodeWith } from "#src/optimize/encode-capabilities.ts";
-import { bindAround, childPart, optNode, patternCaptures, slotPart } from "#src/optimize/language.ts";
-import { bindNames, children, retypeFunction, retypeHandler, retypeWith } from "#src/optimize/encode-scope.ts";
+import { bindAround, childPart, optNode, patternCaptures, slotPart, typePart } from "#src/optimize/language.ts";
+import { bindNames, children, retypeFunction, retypeHandler } from "#src/optimize/encode-scope.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
 
 type EncodeGraph = Readonly<Pick<EGraph<OptNode>, "add" | "equivalent" | "findApplied" | "language" | "nodesApplied" | "version">>;
-
-const same = <Source extends Term>(source: Source) => (): Source => source;
-
-const retyping: Cases<Term, (mapType: MapType) => Term> = {
-  name: same, tag: same, tuple: same, thunk: same, roll: same, unroll: same,
-  force: same, return: same, bundleAccess: same, bundle: same, let: same, match: same, jump: same, abort: same, dup: same, drop: same,
-  assertValue: (source) => (mapType) => ({ ...source, type: mapType(source.type) }),
-  assertComput: (source) => (mapType) => ({ ...source, type: mapType(source.type) }),
-  call: (source) => (mapType) => ({ ...source, typeArguments: source.typeArguments.map(mapType) }),
-  function: (source) => (mapType) => retypeFunction(source, mapType),
-  perform: (source) => (mapType) => source.args === undefined ? source : { ...source, args: source.args.map(mapType) },
-  handler: (source) => (mapType) => retypeHandler(source, mapType),
-  with: (source) => (mapType) => retypeWith(source, mapType),
-};
 
 const encodeMatch = (term: Of<"match">, step: Step): AppliedId => {
   const captures = term.cases.map((matchCase) => patternCaptures(matchCase.pattern));
@@ -94,17 +81,29 @@ class Encoder {
 
   public term(written: Term, scope: Scope): AppliedId {
     const { mapType } = this.#encoding;
-    const term = mapType === undefined ? written : dispatch(written, retyping)(mapType);
-    const step: Step = {
+    const term = mapType === undefined ? written : retyped(written, mapType);
+    const step = this.#step(scope);
+    return isValue(term) ? dispatch<Value, Value["kind"], (step: Step) => AppliedId>(term, encoding)(step) : dispatch<Comput, Comput["kind"], (step: Step) => AppliedId>(term, encoding)(step);
+  }
+
+  #step(scope: Scope): Step {
+    const { mapType } = this.#encoding;
+    return {
       scope,
       encoding: this.#encoding,
-      add: (source, parts, scene) => this.#graph.add(optNode(source, parts, scene)),
+      // A node's types name what the scope binds around it.
+      add: (source, parts, scene): AppliedId => {
+        const labeler = new Labeler();
+        const labeled = retyped(source, (type) => labeler.type(type, scopeResolve(scope)));
+        return this.#graph.add(optNode(labeled, [...parts, ...labeler.references.map((slot) => typePart(slot))], scene));
+      },
+      addLabeled: (source, parts, scene) => this.#graph.add(optNode(source, parts, scene)),
+      within: (inner) => this.#step(inner),
       term: (inner, innerScope) => this.term(inner, innerScope),
       captures: (applied) => buildsCell(this.#graph, applied),
       retypeFunction: (source) => mapType === undefined ? source : retypeFunction(source, mapType),
       retypeHandler: (source) => mapType === undefined ? source : retypeHandler(source, mapType),
     };
-    return isValue(term) ? dispatch<Value, Value["kind"], (step: Step) => AppliedId>(term, encoding)(step) : dispatch<Comput, Comput["kind"], (step: Step) => AppliedId>(term, encoding)(step);
   }
 }
 

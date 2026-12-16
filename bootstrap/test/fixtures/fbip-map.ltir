@@ -24,7 +24,7 @@ fn build {Compare[i64], IntSub[i64, i64, i64], Trap, Alloc} (n: i64): return Lis
       return { roll (`cons`, `original`, tail) : List },
   }
 
-fn map[c: capture] {Alloc} (list: List at {c}): return List at {Alloc} :=
+fn map {Alloc} (list: List): return List at {Alloc} :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return { roll (`nil`) : List },
@@ -34,7 +34,7 @@ fn map[c: capture] {Alloc} (list: List at {c}): return List at {Alloc} :=
       return { roll (`cons`, `mapped`, mapped) : List },
   }
 
-fn! show[c: capture] {Text[String], Alloc, Owner, AllocError} (list: List at {c}, shown: String): return String :=
+fn! show {Text[String], Alloc, Owner, AllocError} (list: List, shown: String): return String :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return shown,

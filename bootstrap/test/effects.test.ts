@@ -190,7 +190,7 @@ cap Exc { \`raise\`: fn! (String) -> return String }
   assert.throws(() =>{  checked(`${declarations}${allocDeclarations}fn make {log: Log, Alloc} (): handler[String] for Exc := ${body}`); }, /type mismatch/u);
   checked(`${declarations}${allocDeclarations}fn make {log: Log, Alloc} (): handler[String] for Exc at {log, Alloc} := ${body}`);
   const escaped = `${declarations}fn escape (): handler[String] for Exc at {log} := handler[String] { Exc { \`raise\`: fn!(error: String): return String := abort error } }`;
-  assert.throws(() =>{  checked(escaped); }, /capability variable 'log' in capture set is not in scope/u);
+  assert.throws(() =>{  checked(escaped); }, /'log' in capture set is neither a value nor a capability variable in scope/u);
 });
 
 await test("a thunk capturing a named capability infers its capture set", () => {

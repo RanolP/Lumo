@@ -8,6 +8,7 @@ import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypedMatchCase } from "#src/typing/typed.ts";
+import { requireValueNames } from "#src/typing/context.ts";
 
 // One alternative of the scrutinee's type, by its position among the alternatives.
 interface Variant {
@@ -112,6 +113,7 @@ const elaborateCase = (state: MatchState, matchCase: MatchCase, scene: MatchScen
   const { site, checker } = scene;
   const { aliases } = checker.environment;
   const matches = matchedVariants(matchCase, scene);
+  requireValueNames(site.context.capabilities, [...matches[0].bindings.keys()].map((name) => ({ name, loc: matchCase.pattern.loc })));
   const values = new Map([...site.context.values, ...caseBindings(aliases, matches)]);
   const body = checker.comput(matchCase.body, { context: { ...site.context, values }, hint: site.hint ?? state.result, tail: site.tail });
   const result = mergedResult(aliases, state.result, { type: body.term.type, loc: matchCase.body.loc, hint: site.hint });

@@ -1,9 +1,9 @@
 import type { Alias, Aliases, Capabilities } from "#src/types/declarations.ts";
 import type { BundleTypeEntry, CapabilityInstance, Capture, Cases, EffectReference, Loc, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
 import { capabilityId, captureId, isComputation, normalize } from "#src/types/normalize.ts";
+import { describeCapability, describeCapture } from "#src/types/describe.ts";
 import { discriminantFits, isBuiltinTypeName, tagDiscriminant } from "#src/types/integers.ts";
 import { nameId, requirementId } from "#src/effects/variables.ts";
-import { describeCapability } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeTypeVariables } from "#src/types/substitute.ts";
@@ -14,8 +14,10 @@ interface TypeScope {
   readonly aliases: Aliases;
   readonly capabilities: Capabilities;
   readonly variables: Readonly<ReadonlySet<string>>;
-  readonly captureVariables?: Readonly<ReadonlySet<string>>;
-  readonly captureParametersOnly?: boolean;
+  // The values a capture set may name: those in scope, and a function type's parameters before (ltir.typ, capture 집합).
+  readonly values?: Readonly<ReadonlySet<string>>;
+  // A parameter's capture set names only earlier parameters: a callee's capability variables are not the caller's.
+  readonly valuesOnly?: boolean;
   // The capability variables in scope, by number (captureId).
   readonly capabilityVariables: Readonly<ReadonlySet<number>>;
   // Type variables a function or forall binds; they have no runtime form, so a cap type argument cannot mention them.
@@ -42,12 +44,12 @@ const validateValues = (items: readonly Type[], message: string, step: Step): vo
 
 const requireCapturesInScope = (captures: readonly Capture[], scope: TypeScope, loc: Loc): void => {
   for (const capture of captures) {
-    const name = capture.args === undefined ? capture.capability : undefined;
-    if (name === undefined || scope.captureVariables?.has(name) !== true) {
-      const written = describeCapability(capture);
+    const name = capture.kind === "variable" && capture.args === undefined ? capture.name : undefined;
+    if (name === undefined || scope.values?.has(name) !== true) {
+      const written = describeCapture(capture);
       if (name !== undefined && scope.variables.has(name)) {fail(loc, `type variable '${written}' cannot appear in a capture set`);}
-      if (scope.captureParametersOnly === true) {fail(loc, `a function parameter capture set may contain only capture variables; found '${written}'`);}
-      if (!scope.capabilityVariables.has(captureId(scope.aliases, capture))) {fail(loc, `capability variable '${written}' in capture set is not in scope`);}
+      if (scope.valuesOnly === true) {fail(loc, `a function parameter capture set may name only earlier parameters; found '${written}'`);}
+      if (!scope.capabilityVariables.has(captureId(scope.aliases, capture))) {fail(loc, `'${written}' in capture set is neither a value nor a capability variable in scope`);}
     }
   }
 };
@@ -78,8 +80,8 @@ const validateTypeParameters = (parameters: readonly TypeParameter[]): void => {
     if (isBuiltinTypeName(parameter.name)) {fail(parameter.loc, `type parameter '${parameter.name}' shadows a built-in type`);}
     if (names.has(parameter.name)) {fail(parameter.loc, `duplicate type parameter '${parameter.name}'`);}
     names.add(parameter.name);
-    if (parameter.kindAnnotation !== undefined && parameter.kindAnnotation !== "*" && parameter.kindAnnotation !== "capture") {
-      fail(parameter.loc, `unsupported kind annotation '${parameter.kindAnnotation}'; v0.1-pre-bootstrap supports only '*' and 'capture'`);
+    if (parameter.kindAnnotation !== undefined && parameter.kindAnnotation !== "*") {
+      fail(parameter.loc, `unsupported kind annotation '${parameter.kindAnnotation}'; v0.1-pre-bootstrap supports only '*'`);
     }
   }
 };
@@ -136,7 +138,6 @@ const validateAliasArguments = (type: Extract<Type, { readonly kind: "name" }>, 
 };
 
 const validateName = (type: Extract<Type, { readonly kind: "name" }>, step: Step): void => {
-  if (step.scope.captureVariables?.has(type.name) === true) {fail(type.loc, `capture variable '${type.name}' cannot be used as a type`);}
   if (isBuiltinOrVariable(type.name, step.scope)) {
     requireNoArguments(type);
     return;
@@ -146,12 +147,15 @@ const validateName = (type: Extract<Type, { readonly kind: "name" }>, step: Step
   validateAliasArguments(type, alias, step);
 };
 
+// Each parameter's type sees the parameters before it, and the result all of them.
 const validateFunction = (type: Extract<Type, { readonly kind: "function" }>, { scope, visit }: Step): void => {
   validateEffectsIn(type.effects, { scope, visit });
   const named = type.effects.flatMap((effect) => effect.name === undefined ? [] : [nameId(effect.name)]);
   const nested = { ...scope, capabilityVariables: new Set([...scope.capabilityVariables, ...named]) };
-  for (const parameter of type.parameters) {visit({ ...nested, captureParametersOnly: true }, parameter);}
-  visit(nested, type.result);
+  const names = type.parameters.map(({ name }) => name);
+  const before = (index: number): ReadonlySet<string> => new Set([...scope.values ?? [], ...names.slice(0, index).filter((name) => name !== undefined)]);
+  for (const [index, parameter] of type.parameters.entries()) {visit({ ...nested, values: before(index), valuesOnly: true }, parameter.type);}
+  visit({ ...nested, values: before(names.length) }, type.result);
   if (!isComputation(scope.aliases, type.result)) {fail(type.result.loc, "function result must be a computation type");}
 };
 
@@ -229,9 +233,8 @@ const validating: Cases<Type, (step: Step) => void> = {
   },
   forall: (type) => ({ scope, visit }) => {
     validateTypeParameters(type.parameters);
-    const names = type.parameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name);
-    const captures = type.parameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name);
-    visit({ ...scope, variables: new Set([...scope.variables, ...names]), captureVariables: new Set([...(scope.captureVariables ?? []), ...captures]), erased: new Set([...scope.erased, ...names]) }, type.body);
+    const names = type.parameters.map(({ name }) => name);
+    visit({ ...scope, variables: new Set([...scope.variables, ...names]), erased: new Set([...scope.erased, ...names]) }, type.body);
     if (!isComputation(scope.aliases, type.body)) {fail(type.body.loc, "forall must quantify a computation type");}
   },
   bundle: (type) => ({ scope, visit }) => {

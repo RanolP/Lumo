@@ -1,8 +1,9 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
-import type { BundleEntry, CapabilityArgument, EffectReference } from "#src/syntax.ts";
+import type { BundleEntry, CapabilityArgument, EffectReference, WithEntry } from "#src/syntax.ts";
 import type { CapUse, Instance, NodeScene, Part } from "#src/optimize/language.ts";
+import { Labeler, scopeResolve } from "#src/optimize/type-labels.ts";
 import type { Of, Scope, Step } from "#src/optimize/encode-scope.ts";
-import { bindAround, capUseOf, childPart, slotPart } from "#src/optimize/language.ts";
+import { bindAround, capUseOf, childPart, slotPart, typePart } from "#src/optimize/language.ts";
 import { bindCapabilities, bindNames, children, effectsScope, instanceOf, opaque } from "#src/optimize/encode-scope.ts";
 import { nameId, requirementId, writtenId } from "#src/effects/variables.ts";
 import { allocatorName } from "#src/effects/demand.ts";
@@ -68,15 +69,28 @@ const filledBy = (step: Step, effect: Readonly<EffectReference>, requirements: R
   return effect.name !== undefined || requirements.has(id) ? step.scope.capability.get(id) : undefined;
 };
 
+// A function's types labeled where each is written: its effects' arguments around it, a parameter's type after the
+// Effects and the parameters before it, the result after them all.
+const labeledFunction = (term: Of<"function">, scopes: { readonly outer: Scope; readonly inner: Scope; readonly binders: readonly Slot[]; readonly parameters: readonly Slot[] }): { readonly term: Of<"function">; readonly references: readonly Slot[] } => {
+  const labeler = new Labeler(scopes.binders);
+  const before = (index: number): Scope => ({ ...scopes.inner, value: new Map([...scopes.inner.value, ...term.parameters.slice(0, index).map((parameter, position) => [parameter.name, scopes.parameters.at(position) ?? freshSlot()] as const)]) });
+  const effects = term.effects.map((effect) => effect.args === undefined ? effect : { ...effect, args: effect.args.map((type) => labeler.type(type, scopeResolve(scopes.outer))) });
+  const parameters = term.parameters.map((parameter, index) => ({ ...parameter, type: labeler.type(parameter.type, scopeResolve(before(index))) }));
+  const result = labeler.type(term.result, scopeResolve(before(term.parameters.length)));
+  return { term: { ...term, effects, parameters, result }, references: labeler.references };
+};
+
 const encodeFunction = (term: Of<"function">, step: Step, requirements?: Readonly<ReadonlySet<number>>): AppliedId => {
   const filled = term.effects.map((effect) => filledBy(step, effect, requirements));
   const fresh = term.effects.filter((_effect, index) => filled.at(index) === undefined);
   const effects = bindCapabilities(step.scope, fresh.map((effect) => [requirementId(noAliases, effect), instanceOf(effect)] as const));
   const own = term.effects.map((effect, index) => [effect, filled.at(index) ?? effects.slots.at(fresh.indexOf(effect)) ?? freshSlot()] as const);
-  const parameters = bindNames(effectsScope(effects.scope, own), "value", term.parameters.map((parameter) => parameter.name));
-  const references = filled.flatMap((slot) => slot === undefined ? [] : [slotPart(slot)]);
-  const parts = [...references, ...bindAround([...effects.slots, ...parameters.slots], [childPart(step.term(term.body, parameters.scope))])];
-  return step.add(term, parts, { hints: [...fresh.map((effect) => effect.name ?? effect.capability), ...term.parameters.map((parameter) => parameter.name)], exact: fresh.map((effect) => effect.name === undefined ? effectInstance(effect, effect.loc) : undefined), slotted: filled.map((slot) => slot !== undefined) });
+  const inner = effectsScope(effects.scope, own);
+  const parameters = bindNames(inner, "value", term.parameters.map((parameter) => parameter.name));
+  const binders = [...effects.slots, ...parameters.slots];
+  const labeled = labeledFunction(term, { outer: step.scope, inner, binders, parameters: parameters.slots });
+  const parts = [...filled.flatMap((slot) => slot === undefined ? [] : [slotPart(slot)]), ...bindAround(binders, [childPart(step.term(term.body, parameters.scope))]), ...labeled.references.map((slot) => typePart(slot))];
+  return step.addLabeled(labeled.term, parts, { hints: [...fresh.map((effect) => effect.name ?? effect.capability), ...term.parameters.map((parameter) => parameter.name)], exact: fresh.map((effect) => effect.name === undefined ? effectInstance(effect, effect.loc) : undefined), slotted: filled.map((slot) => slot !== undefined) });
 };
 
 // The Alloc a thunk, roll or handler builds its cell from, when it builds one: the variable the name Alloc is.
@@ -118,20 +132,36 @@ const withScope = (term: Of<"with">, scope: Scope): { readonly inner: Scope; rea
   return { inner: joins.scope, slots };
 };
 
+// A with's types labeled where each is written: a binding's arguments around the with, a join parameter's type inside
+// It after the join's parameters before it. Its binders are its bindings and joins, then each join's parameters.
+const labeledWith = (term: Of<"with">, scopes: { readonly outer: Scope; readonly inner: Scope; readonly binders: readonly Slot[]; readonly parameters: readonly (readonly Slot[])[] }): { readonly term: Of<"with">; readonly references: readonly Slot[] } => {
+  const labeler = new Labeler(scopes.binders);
+  const entries = term.entries.map((entry, index): WithEntry => {
+    if (entry.kind === "handlerEntry") { return { ...entry, bindings: entry.bindings.map((binding) => binding.args === undefined ? binding : { ...binding, args: binding.args.map((type) => labeler.type(type, scopeResolve(scopes.outer))) }) }; }
+    const slots = scopes.parameters.at(index) ?? [];
+    const before = (position: number): Scope => ({ ...scopes.inner, value: new Map([...scopes.inner.value, ...entry.parameters.slice(0, position).map((parameter, earlier) => [parameter.name, slots.at(earlier) ?? freshSlot()] as const)]) });
+    return { ...entry, parameters: entry.parameters.map((parameter, position) => ({ ...parameter, type: labeler.type(parameter.type, scopeResolve(before(position))) })) };
+  });
+  return { term: { ...term, entries }, references: labeler.references };
+};
+
 const encodeWith = (term: Of<"with">, step: Step): AppliedId => {
   const { inner, slots } = withScope(term, step.scope);
-  const entries = term.entries.map((entry): Part => {
-    if (entry.kind === "handlerEntry") { return childPart(entry.handler.kind === "handler" ? encodeHandler(step.retypeHandler(entry.handler), { ...step, scope: inner }, true) : step.term(entry.handler, inner)); }
-    const parameters = bindNames(inner, "value", entry.parameters.map((parameter) => parameter.name));
+  const joins = term.entries.map((entry) => entry.kind === "joinEntry" ? bindNames(inner, "value", entry.parameters.map((parameter) => parameter.name)) : undefined);
+  const entries = term.entries.map((entry, index): Part => {
+    if (entry.kind === "handlerEntry") { return childPart(entry.handler.kind === "handler" ? encodeHandler(step.retypeHandler(entry.handler), step.within(inner), true) : step.term(entry.handler, inner)); }
+    const parameters = joins.at(index) ?? { scope: inner, slots: [] };
     const body = childPart(step.term(entry.joinBody, parameters.scope));
     return bindAround(parameters.slots, [body]).at(0) ?? body;
   });
+  const parameterSlots = joins.map((join) => join?.slots ?? []);
+  const labeled = labeledWith(term, { outer: step.scope, inner, binders: [...slots, ...parameterSlots.flat()], parameters: parameterSlots });
   const parameterHints = term.entries.flatMap((entry) => entry.kind === "joinEntry" ? entry.parameters.map((parameter) => parameter.name) : []);
   const outer = term.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => binding.name) : [entry.name]);
   const body = childPart(step.term(term.body, inner));
   // A handler entry not written in place is built where the encoder cannot see what it requires.
   const hidden = term.entries.some((entry) => entry.kind === "handlerEntry" && entry.handler.kind !== "handler");
-  return step.add(term, bindAround(slots, [...entries, body]), { hints: [...outer, ...parameterHints], ...opaque(step, hidden) });
+  return step.addLabeled(labeled.term, [...bindAround(slots, [...entries, body]), ...labeled.references.map((slot) => typePart(slot))], { hints: [...outer, ...parameterHints], ...opaque(step, hidden) });
 };
 
 // The effects a call hands its callee: a known global's or a function written in place, at the call's type arguments.

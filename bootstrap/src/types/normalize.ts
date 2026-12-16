@@ -1,8 +1,8 @@
 import type { CapabilityInstance, Capture, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
+import { capturedInstance, dispatch } from "#src/syntax.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { mapChildTypes, substitute } from "#src/types/substitute.ts";
 import type { Aliases } from "#src/types/declarations.ts";
-import { dispatch } from "#src/syntax.ts";
 import { structureId } from "#src/types/interning.ts";
 
 // The type arguments a use site supplies to a polymorphic function, and where it supplies them.
@@ -13,7 +13,8 @@ interface Application {
 
 type Visit = (type: Type) => Type;
 
-type Bound = Readonly<ReadonlyMap<string, number>>;
+// The binders around a point of a type by the numbers keying gave them: type variables, and function type parameters.
+interface Bound { readonly types: Readonly<ReadonlyMap<string, number>>; readonly values: Readonly<ReadonlyMap<string, number>> }
 
 // One step of keying a type: binders get the next number, so alpha-equivalent types share a key.
 interface Keying {
@@ -57,24 +58,38 @@ const withoutCaptures = (type: Type): Type => {
 
 // A capture's key under the binders around it: a binder's number for a bound name, else the binder it names by its name
 // And type arguments, apart from their localities, as a cap instance is keyed (instanceKey).
-const captureKeyIn = (capture: Capture, bound: Bound, visit: (type: Type, bound: Bound) => string): string => capture.args === undefined ? String(bound.get(capture.capability) ?? capture.capability) : instanceKey(capture, (argument) => visit(withoutCaptures(argument), bound));
+const captureKeyIn = (capture: Capture, bound: Bound, visit: (type: Type, bound: Bound) => string): string => {
+  if (capture.kind === "scope") {return `@${capture.scope}`;}
+  return capture.args === undefined ? String(bound.values.get(capture.name) ?? capture.name) : instanceKey(capturedInstance(capture), (argument) => visit(withoutCaptures(argument), bound));
+};
 
 // A capture set is a set: the key ignores order and repeats.
 const capturesKeyIn = (captures: readonly Capture[], bound: Bound, visit: (type: Type, bound: Bound) => string): string => JSON.stringify([...new Set(captures.map((capture) => captureKeyIn(capture, bound, visit)))].toSorted());
 
+// A function type's parameters bind their names after them: `fn (v: T) -> return T at {v}` is the type for any `v`.
+const functionKey = (type: Extract<Type, { readonly kind: "function" }>, { bound, visit, fresh }: Keying): string => {
+  let { values } = bound;
+  const parameters = type.parameters.map(({ name, type: item }) => {
+    const key = visit(item, { ...bound, values });
+    if (name !== undefined) {values = new Map([...values, [name, fresh()]]);}
+    return key;
+  });
+  return `fn${type.aborts ? "!" : ""}${effectSetKey(type.effects, (item) => visit(withoutCaptures(item), bound))}(${parameters.join(",")})->${visit(type.result, { ...bound, values })}`;
+};
+
 const keying: Cases<Type, (step: Keying) => string> = {
   // A tag argument is keyed apart from its locality, as a cap argument's is: locality is tracked apart from types.
   tag: (type) => ({ bound, visit }) => `tag:${JSON.stringify(type.value)}${(type.args ?? []).length === 0 ? "" : `[${(type.args ?? []).map((item) => visit(withoutCaptures(item), bound)).join(",")}]`}`,
-  name: (type) => ({ bound, visit }) => `name:${bound.get(type.name) ?? type.name}[${type.args.map((item) => visit(item, bound)).join(",")}]`,
+  name: (type) => ({ bound, visit }) => `name:${bound.types.get(type.name) ?? type.name}[${type.args.map((item) => visit(item, bound)).join(",")}]`,
   tuple: (type) => ({ bound, visit }) => `tuple(${type.items.map((item) => visit(item, bound)).join(",")})`,
   union: (type) => ({ bound, visit }) => `union(${type.items.map((item) => visit(item, bound)).join(",")})`,
   thunk: (type) => ({ bound, visit }) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""}${effectSetKey(type.effects, (item) => visit(withoutCaptures(item), bound))}(${visit(type.computation, bound)})at${capturesKeyIn(type.captures, bound, visit)}`,
   return: (type) => ({ bound, visit }) => `return(${visit(type.value, bound)})`,
-  function: (type) => ({ bound, visit }) => `fn${type.aborts ? "!" : ""}${effectSetKey(type.effects, (item) => visit(withoutCaptures(item), bound))}(${type.parameters.map((item) => visit(item, bound)).join(",")})->${visit(type.result, bound)}`,
+  function: (type) => (step) => functionKey(type, step),
   bundle: (type) => ({ bound, visit }) => `bundle(${type.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`,
   handler: (type) => ({ bound, visit }) => `handler[${visit(type.result, bound)}]${effectSetKey(type.effects, (item) => visit(withoutCaptures(item), bound))}for${type.capabilities.map((instance) => instanceKey(instance, (item) => visit(withoutCaptures(item), bound))).join(",")}at${capturesKeyIn(type.captures, bound, visit)}`,
-  mu: (type) => ({ bound, visit, fresh }) => `mu.${visit(type.body, new Map([...bound, [type.name, fresh()]]))}`,
-  forall: (type) => ({ bound, visit, fresh }) => `forall${type.parameters.map((parameter) => parameter.kindAnnotation ?? "*").join(",")}.${visit(type.body, new Map([...bound, ...type.parameters.map(({ name }): [string, number] => [name, fresh()])]))}`,
+  mu: (type) => ({ bound, visit, fresh }) => `mu.${visit(type.body, { ...bound, types: new Map([...bound.types, [type.name, fresh()]]) })}`,
+  forall: (type) => ({ bound, visit, fresh }) => `forall${type.parameters.map((parameter) => parameter.kindAnnotation ?? "*").join(",")}.${visit(type.body, { ...bound, types: new Map([...bound.types, ...type.parameters.map(({ name }): [string, number] => [name, fresh()])]) })}`,
 };
 
 // Keys a type after `expand` resolves each alias it meets.
@@ -89,7 +104,7 @@ const typeKeyWith = (expand: Visit): KeyArgument => (type) => {
     const key = dispatch(normal, keying)({ bound, visit, fresh });
     return `${key}captures${capturesKeyIn("captures" in normal ? normal.captures ?? [] : [], bound, visit)}`;
   };
-  return visit(type, new Map());
+  return visit(type, { types: new Map(), values: new Map() });
 };
 
 // Aggregate locality follows its held thunks when the aggregate is unpacked or unrolled.
@@ -163,11 +178,11 @@ const partsOf = (aliases: Aliases): WeakMap<Type, Map<string, number>> => {
   return known;
 };
 
-const boundsKey = (bound: Bound): string => [...bound].map(([name, depth]: readonly [string, number]) => `${name}=${depth}`).join(",");
+const boundsKey = (bound: Bound): string => [...[...bound.types].map(([name, depth]: readonly [string, number]) => `${name}=${depth}`), ...[...bound.values].map(([name, depth]: readonly [string, number]) => `${name}:${depth}`)].join(",");
 
 // The numbers for the binders a part opens: one past the deepest binder around it, and on.
 const depthsFrom = (bound: Bound): (() => number) => {
-  let depth = bound.size === 0 ? 0 : Math.max(...bound.values()) + 1;
+  let depth = Math.max(-1, ...bound.types.values(), ...bound.values.values()) + 1;
   return () => {
     depth += 1;
     return depth - 1;
@@ -189,7 +204,7 @@ const typeId = (aliases: Aliases, type: Type): number => {
     byBound.set(around, id);
     return String(id);
   };
-  return Number(visit(type, new Map()));
+  return Number(visit(type, { types: new Map(), values: new Map() }));
 };
 
 // Whether two types are one type, as typeKey compares them.
@@ -249,20 +264,26 @@ const instantiate = (aliases: Aliases, type: Type, application: Application): Ty
     if (typeArguments.length > 0) {fail(loc, "type arguments were supplied to a non-polymorphic function");}
     return normalized;
   }
-  if (normalized.parameters.length !== typeArguments.length) {
-    fail(loc, `function expects ${normalized.parameters.length} type argument(s), found ${typeArguments.length}`);
-  }
+  if (normalized.parameters.length !== typeArguments.length) {fail(loc, `function expects ${normalized.parameters.length} type argument(s), found ${typeArguments.length}`);}
   return substitute(normalized.body, new Map(normalized.parameters.map((parameter, index) => [parameter.name, element(typeArguments, index, loc)])));
 };
 
-const isComputation = (aliases: Aliases, type: Type): boolean => {
-  const normalized = normalize(aliases, type);
-  return normalized.kind === "return" || normalized.kind === "function" || normalized.kind === "forall" || normalized.kind === "handler" || normalized.kind === "bundle";
-};
+const computationKinds: Readonly<ReadonlySet<Type["kind"]>> = new Set(["return", "function", "forall", "handler", "bundle"]);
+const isComputation = (aliases: Aliases, type: Type): boolean => computationKinds.has(normalize(aliases, type).kind);
 
 // The binder a capture names, by its number: its name, with its type arguments apart from their localities for a
 // Cap-name variable, as a cap instance is numbered, so an alias names the variable of the type it stands for.
-const captureId = (aliases: Aliases, capture: Capture): number => capabilityId(aliases, capture);
+const captureIds = new WeakMap<Aliases, WeakMap<Capture, number>>();
+const captureId = (aliases: Aliases, capture: Capture): number => {
+  if (capture.kind === "scope") {return structureId("scope", [capture.scope]);}
+  const known = captureIds.get(aliases) ?? new WeakMap<Capture, number>();
+  captureIds.set(aliases, known);
+  const cached = known.get(capture);
+  if (cached !== undefined) {return cached;}
+  const id = structureId("capability", [capture.name, ...(capture.args ?? []).map((argument) => typeId(aliases, withoutCaptures(argument)))]);
+  known.set(capture, id);
+  return id;
+};
 
 const hasCapture = (aliases: Aliases, captures: readonly Capture[], capture: Capture): boolean => captures.some((candidate) => captureId(aliases, candidate) === captureId(aliases, capture));
 

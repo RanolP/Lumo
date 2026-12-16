@@ -1,11 +1,11 @@
 import type { CapabilityReference, Capture, FunctionDeclaration, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated } from "#src/typing/elaboration.ts";
+import { checked, resolvedType } from "#src/typing/elaboration.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { TypedComput } from "#src/typing/typed.ts";
 import { atLocality } from "#src/types/normalize.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
-import { checked } from "#src/typing/elaboration.ts";
 import { computationParameters } from "#src/typing/parameters.ts";
 import { receivedInstances } from "#src/effects/demand.ts";
 import { requireNoLocalTail } from "#src/typing/function-escape.ts";
@@ -32,15 +32,17 @@ const checkParameterLinearity = (shape: FunctionShape, environment: Environment)
 // Arguments in, `argumentScopes`: the perform joins their localities (perform.ts).
 const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?: readonly Capture[] }, context: CheckContext, checker: Checker): Elaborated<ElaboratedFunction> => {
   const { environment } = checker;
-  const body = checker.comput(shape.body, { context, hint: shape.result, tail: true });
-  checked(environment, body.term, atLocality(environment.aliases, shape.result, shape.argumentScopes ?? []));
+  // The result may name the parameters, which hold their call scopes here.
+  const result = resolvedType(context, shape.result);
+  const body = checker.comput(shape.body, { context, hint: result, tail: true });
+  checked(environment, body.term, atLocality(environment.aliases, result, shape.argumentScopes ?? []));
   requireNoLocalTail(body.term, { parameters: shape.parameters, context });
   if (!environment.lmir) {checkParameterLinearity(shape, environment);}
   const type: Type = {
     kind: "function",
     aborts: shape.aborts,
     effects: shape.effects,
-    parameters: shape.parameters.map(({ type: parameter }) => parameter),
+    parameters: shape.parameters.map(({ name, type: parameter }) => ({ name, type: parameter })),
     result: shape.result,
     loc: shape.loc,
   };

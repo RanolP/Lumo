@@ -92,7 +92,7 @@ FunctionDefinition = type_parameters:TypeParameters? effects:Effects? '(' parame
 Parameter = name:ValueName ':' type:Type
 TypeParameters = '[' parameters:sep(TypeParameter, ',', trailing)? ']'
 TypeParameter = name:ident source:Tag? (':' kind:Kind)?
-// `*`, `* -> *`, `capture`.
+// `*`, `* -> *`.
 Kind = parts:sep(KindPart, '->')
 KindPart = star:'*' | name:ident
 // `{Log, exc: Exc, Raise[String]}`: a cap, or a named capability before its cap.

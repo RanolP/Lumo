@@ -8,6 +8,7 @@ import { isComputation } from "#src/types/normalize.ts";
 import { patternNames } from "#src/scope/traverse.ts";
 import { renumberValues } from "#src/scope/renumber.ts";
 import { unreachable } from "#src/diagnostic.ts";
+import { writtenDeclaration } from "#src/typing/written.ts";
 
 // The locals bound around a node, the only names a closure inside it can capture.
 type Bound = Readonly<ReadonlySet<string>>;
@@ -105,7 +106,7 @@ const lowerCases: Cases<Comput, Lower> = {
 
 // Fresh names continue above the levels renumbering used, so copies never collide with a binder.
 const lowerDeclaration = (declaration: TypedFunctionDeclaration, globals: Readonly<ReadonlySet<string>>, aliases: Aliases): FunctionDeclaration => {
-  const renamed = renumberValues(declaration);
+  const renamed = renumberValues(writtenDeclaration(declaration));
   let { nextLevel } = renamed;
   const fresh = (): string => {
     const name = `%${nextLevel}`;
