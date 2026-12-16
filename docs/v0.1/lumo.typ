@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`, `if`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 원소 리터럴의 `#{`도 같은 까닭으로 둘과 겹치지 않는다. attribute는 괄호 안에 식별자 인자를 `,`로 나누어 받을 수 있다: `#[inline(always)]`. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation), 테스트 fn에 붙이는 `test`(std.test 항목), 그리고 fn에 붙이는 inline attribute뿐이다. 앞의 셋은 인자를 받지 않는다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. inline attribute는 Rust의 것을 따른다. `#[inline]`은 인라인을 바란다는 뜻으로, 최적화는 본문 크기 한도 없이 인라인을 고려한다. `#[inline(always)]`는 직접 호출을 모두 인라인한다. Rust와 달리 인라인할 수 없으면(재귀, abort 등) 오류다. `#[inline(never)]`는 인라인하지 않는다. 한 fn에 하나만 쓴다. 자세한 것은 #link("ltir.pdf")[LTIR]의 최적화 항목에 있다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
@@ -251,7 +251,7 @@
 
   튜플은 패턴으로도 푼다: #raw("match t { (x, Option.some(y)) => …, (_, Option.none) => … }"). `..`는 남은 원소를 drop한다: `(x, ..)`.
 
-  `let`은 실패할 수 없는 패턴을 받는다: `let (x, y) = pair;`. 실패할 수 없는 패턴은 변수 패턴, `_`, 원소가 모두 실패할 수 없는 튜플 패턴, 그리고 variant가 하나뿐인 enum의 variant 패턴 가운데 필드 패턴이 모두 실패할 수 없는 것이다: #raw("let Point { x, .. } = p;"). variant가 여럿인 enum의 variant 패턴은 `let`에 쓸 수 없다.
+  `let`은 실패할 수 없는 패턴을 받는다: `let (x, y) = pair;`. 실패할 수 없는 패턴은 변수 패턴, `_`, 원소가 모두 실패할 수 없는 튜플 패턴, 그리고 variant가 하나뿐인 enum의 variant 패턴 가운데 필드 패턴이 모두 실패할 수 없는 것이다: #raw("let Point { x, .. } = p;"). variant가 여럿인 enum의 variant 패턴은 `let`에 쓸 수 없다. 다만 or-pattern은 대안이 모두 합쳐 모든 경우를 덮으면 실패할 수 없는 패턴이다: #raw("let (Shape.a(x) | Shape.b(x)) = s;")(match 항목의 or-pattern).
 
   lowering은 Lumo 튜플을 같은 원소의 LMIR 튜플로 보낸다: `(a, b)`는 `(a, b)`, `(a,)`는 `(a)`, `()`는 `()`가 된다. 위치로 꺼내기와 `let` 패턴은 LMIR `match`의 튜플 패턴이 된다.
 
@@ -297,11 +297,19 @@
 
   갈래는 `패턴 => 식`이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다: #raw("match opt { Option.some(x) => x + 1, Option.none => 0 }").
 
-  패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 튜플 패턴(`(x, y)`), 변수 패턴(`x`), 와일드카드 `_`다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
+  패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 튜플 패턴(`(x, y)`), 변수 패턴(`x`), 와일드카드 `_`, or-pattern(`A | B`)이다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
 
   이름 붙은 field 패턴은 `field: 패턴`과 축약 `field`를 받는다: `Shape.rect { w: Option.some(x), h }`. 축약 `h`는 `h: h`다.
 
-  갈래가 모든 경우를 덮지 않으면 오류다.
+  or-pattern `패턴 | 패턴`은 대안 중 하나가 맞으면 맞는다(Rust의 `|`): #raw("match c { Color.red | Color.blue => 1, Color.green => 2 }"). 패턴 안 어디에나 쓸 수 있다: `Option.some(Shape.a(n) | Shape.b(n))`. 괄호로 묶을 수 있다: `(A | B)`. 대안은 모두 같은 이름을 같은 타입으로 묶어야 한다. 대안은 왼쪽부터 차례로 맞춰 본다.
+
+  guard: 갈래는 `패턴 if 식 => 식`으로 guard를 가질 수 있다: #raw("match o { Option.some(n) if n > 0 => n, _ => 0 }"). guard는 `Bool` 식이고, 패턴이 묶은 이름을 쓸 수 있다. 패턴이 맞으면 guard를 평가하고, `Bool.true`이면 그 갈래를 고르고 `Bool.false`이면 아래 갈래로 넘어간다. or-pattern에 guard가 붙으면 맞는 대안마다 guard를 다시 평가한다(Rust와 같다). 그래서 guard는 여러 번 평가될 수 있다: #raw("match t { (x, _) | (_, x) if x == 2 => x, _ => 0 }")에서 `(1, 2)`는 첫 대안의 guard가 거짓이고 둘째 대안에서 맞는다.
+
+  guard는 다른 식처럼 effect를 수행하고 `mut`, `let` 매개변수에 대입할 수 있다. 그 대입과 effect는 guard를 평가할 때 일어나고, guard가 거짓이어도 되돌리지 않는다. 그래서 아래 갈래는 guard가 대입한 값을 본다. `let` 매개변수가 모든 경로에서 값을 갖는지 볼 때도 guard를 평가한 경로는 guard의 대입을 거친 경로다.
+
+  갈래가 모든 경우를 덮지 않으면 오류다. guard가 있는 갈래는 고르지 않을 수 있으므로 덮는 경우로 세지 않는다.
+
+  lowering은 대안마다 갈래를 하나씩 둔다. guard가 있는 갈래 `p if g => b`는 #raw("p => match g { Bool.true => b, Bool.false => …}")가 되고, `…`는 대상을 다시 그 아래 갈래들과 앞의 guard 없는 갈래들에 맞춘다. 그래서 guard가 있는 갈래가 많으면 lowering한 코드가 커진다.
 
   이름 있는 field의 순서는 선언 순서와 상관없이 재배치할 수 있다. field 이름은 값의 시작 주소에 대한 상대 위치를 가리킨다. 이로써 struct packing이 가능하다.
 

@@ -230,7 +230,7 @@ const parenExpression = (context: Context, node: TreeNode): Expression => {
 const matchExpression = (context: Context, node: TreeNode): Expression => ({
   kind: "match",
   subject: expressionAt(context, node, "subject"),
-  arms: nodes(node, "arms").map((arm) => ({ pattern: pattern(need(child(arm, "pattern"))), body: expressionAt(context, arm, "body"), loc: arm.loc })),
+  arms: nodes(node, "arms").map((arm) => ({ pattern: pattern(need(child(arm, "pattern"))), guard: child(arm, "guard") === undefined ? undefined : expressionAt(context, arm, "guard"), body: expressionAt(context, arm, "body"), loc: arm.loc })),
   loc: node.loc,
 });
 

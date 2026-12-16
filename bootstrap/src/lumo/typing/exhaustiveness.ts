@@ -202,54 +202,5 @@ const visiblePatterns = (source: Extract<SourcePattern, { readonly kind: "varian
   requireVisible({ definition, variant, indices }, environment, (field, module) => ({ loc: source.loc, message: `${field} of ${definition.name} is priv to module ${module}; a pattern outside it cannot name it${positional ? ", even as _" : ""}` }));
   return patterns;
 };
-export const missingPattern = (patterns: readonly Pattern[], type: Type): string | undefined => coverage.missing(patterns.map((pattern) => [pattern]), [type])?.[0];
-export const PatternElaborator = class {
-  private readonly inference: Readonly<InstanceType<typeof TypeInference>>;
-  public constructor(inference: Readonly<InstanceType<typeof TypeInference>>) { this.inference = inference; }
-  public pattern(source: SourcePattern, type: Type, environment: Scope): Pattern {
-    const resolved = this.inference.resolve(type);
-    if (source.kind === "wildcardPattern") { return { kind: "wildcard", loc: source.loc, type: resolved }; }
-    if (source.kind === "variablePattern") { return unitStruct(source, resolved, environment) ?? PatternElaborator.variable(source, resolved, environment); }
-    if (source.kind === "tuplePattern") { return this.tuple(source, resolved, environment); }
-    return this.variant(source, resolved, environment);
-  }
-  private static variable(source: Extract<SourcePattern, { readonly kind: "variablePattern" }>, type: Type, environment: Scope): Pattern {
-    const binding: Binding = { kind: "pattern", loc: source.loc, name: source.name, type };
-    environment.bindUnique(binding);
-    return { kind: "binding", loc: source.loc, type, binding };
-  }
-  private tuple(source: Extract<SourcePattern, { readonly kind: "tuplePattern" }>, type: Type, environment: Scope): Pattern {
-    if (type.kind !== "tuple" && type.kind !== "unit") { return fail(source.loc, "tuple pattern requires a tuple"); }
-    const types = type.kind === "tuple" ? type.elements : [];
-    if (source.fields.length > types.length || (source.rest === undefined && source.fields.length !== types.length)) { return fail(source.loc, "wrong tuple pattern arity"); }
-    return { kind: "tuple", type, loc: source.loc, fields: types.map((fieldType, index) => {
-      const field = source.fields.at(index);
-      return field === undefined ? { kind: "wildcard", type: fieldType, loc: source.loc } : this.pattern(field, fieldType, environment);
-    }) };
-  }
-  // A let takes a pattern that cannot fail: a variant pattern only for an enum with one variant, `let Point { x, .. } = p;`.
-  public irrefutable(source: SourcePattern, type: Type, environment: Scope): Pattern {
-    const pattern = this.pattern(source, type, environment);
-    const refutable = (part: Pattern): Pattern | undefined => {
-      if (part.kind === "variant" && part.type.kind === "enum" && part.type.definition.variants.length > 1) { return part; }
-      return part.kind === "tuple" || part.kind === "variant" ? part.fields.map(refutable).find((found) => found !== undefined) : undefined;
-    };
-    const failing = refutable(pattern);
-    if (failing !== undefined) { fail(failing.loc, "variant pattern of an enum with more than one variant is not allowed in let; expected an irrefutable pattern"); }
-    return pattern;
-  }
-  private variant(source: Extract<SourcePattern, { readonly kind: "variantPattern" }>, type: Type, environment: Scope): Pattern {
-    const variant = variantFor(source, type, environment);
-    if (type.kind !== "enum") { return fail(source.loc, "variant pattern requires an enum"); }
-    const replacements = new Map(type.definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
-    const types = variant.fields.map((field) => substitute(field.type, replacements));
-    const patterns = visiblePatterns(source, { definition: type.definition, variant }, environment);
-    const rest = source.fields.kind !== "unitFields" && source.fields.rest !== undefined;
-    if (patterns.length > types.length || (!rest && patterns.length !== types.length)) { fail(source.loc, `wrong pattern arity for ${source.path.join(".")}`); }
-    return { kind: "variant", loc: source.loc, type, variant, fields: types.map((fieldType, index) => {
-      const pattern = patterns[index];
-      return pattern === undefined ? { kind: "wildcard", loc: source.loc, type: fieldType } : this.pattern(pattern, fieldType, environment);
-    }) };
-  }
-};
-export { bindPlaces, fieldAccess, isStruct, modeArgument, namedFields, patternSources, place, requireVisible };
+const missingPattern = (patterns: readonly Pattern[], type: Type): string | undefined => coverage.missing(patterns.map((pattern) => [pattern]), [type])?.[0];
+export { bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, namedFields, patternSources, place, requireVisible, unitStruct, variantFor, visiblePatterns };
