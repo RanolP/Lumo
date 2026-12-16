@@ -69,8 +69,7 @@ await test("a comparison in a loop allocates nothing per step on the C target", 
   const compiled = await run("c", file, true);
   assert.equal(typescript.stdout, "counted\n");
   assert.equal(compiled.stdout, typescript.stdout);
-  // One of them is the handler of the with that test/reported.ts runs the program in.
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 1 allocations\n");
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 0 allocations\n");
 });
 
 // Concat reuses the Block of a left String nothing else holds, so a chain of appends allocates one Block.
@@ -81,8 +80,7 @@ await test("appending to a unique String grows its buffer in place on the C targ
   const compiled = await run("c", file, true);
   assert.equal(typescript.stdout, "xyz\u{1F600}\0한글\n");
   assert.equal(compiled.stdout, typescript.stdout);
-  // One of them is the handler of the with that test/reported.ts runs the program in.
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 2 allocations\n");
+  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 1 allocations\n");
 });
 
 // Regression: an inner match freed the outer cons arm's token, doubling allocations while mapping a unique list.
