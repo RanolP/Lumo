@@ -1,4 +1,4 @@
-import type { Comput, Declaration, FunctionDeclaration, Program as LmirProgram } from "#src/syntax.ts";
+import type { Capture, Comput, Declaration, FunctionDeclaration, Program as LmirProgram } from "#src/syntax.ts";
 import { EGraph, freshSlot } from "#src/egraph/egraph.ts";
 import { Encoder, effectsScope, emptyScope } from "#src/optimize/encode.ts";
 import type { Encoding, OperationSignature } from "#src/optimize/encode.ts";
@@ -13,7 +13,7 @@ import { language } from "#src/optimize/language.ts";
 const smallBody = 16;
 
 // A capture no program writes, placed on a type to see whether the type has anywhere to hold it.
-const localityProbe = "$locality";
+const localityProbe: Capture = { capability: "$locality", loc: { line: 0, column: 0 } };
 
 const isFunction = (declaration: Declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration";
 

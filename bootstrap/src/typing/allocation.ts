@@ -1,36 +1,20 @@
-import type { Comput, Loc, Type, Value } from "#src/syntax.ts";
-import { allocatorName, combineDemands, demandCapability, noDemand, resolve } from "#src/effects/demand.ts";
-import { capabilityKey, normalize } from "#src/types/normalize.ts";
+import type { Allocation, EffectDemand } from "#src/effects/demand.ts";
+import type { Capture, Comput, Loc, Type, Value } from "#src/syntax.ts";
+import { allocatorCapture, combineDemands, demandAllocator, noDemand } from "#src/effects/demand.ts";
+import { distinctCaptures, normalize } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { CheckContext } from "#src/typing/context.ts";
-import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypedValue } from "#src/typing/typed.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
-import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
+import { variableKey } from "#src/effects/variables.ts";
 
-
-// What building a cell needs from the effect set, and the evidence of the Alloc it builds the cell from.
-interface Allocation {
-  readonly demand: EffectDemand;
-  readonly allocator: string;
-}
-
-// Building a heap cell requires the unnamed Alloc as a perform of it does: from the effect set, or through the variable `Alloc` a thunk captures.
-const requireAllocator = (context: CheckContext, loc: Loc): Allocation => {
-  const effect = { kind: "capability", capability: allocatorName, loc } as const;
-  const variable = context.capabilities.get(allocatorName);
-  if (variable !== undefined && describeCapability(variable) !== allocatorName) {fail(loc, `building a heap cell requires capability '${allocatorName}', but the variable '${allocatorName}' is ${describeCapability(variable)}`);}
-  const direct = context.effects.has(capabilityKey(context.aliases, effect));
-  const demand = variable !== undefined && !direct ? noDemand : demandCapability(context, effect, { loc, message: `building a heap cell requires capability '${allocatorName}', which is not available` });
-  return { demand, allocator: resolve(context, allocatorName) };
-};
 
 // The type of a value that holds a cell built from the Alloc in scope: it captures the variable `Alloc`.
 const capturingAllocator = (aliases: Aliases, type: Type): Type => {
-  if (type.kind === "thunk" || type.kind === "handler") {return { ...type, captures: [...new Set([...type.captures, allocatorName])] };}
-  if (type.kind === "name" || type.kind === "tuple" || type.kind === "union" || type.kind === "mu") {return { ...type, captures: [...new Set([...type.captures ?? capturesOf(aliases, type), allocatorName])] };}
+  if (type.kind === "thunk" || type.kind === "handler") {return { ...type, captures: distinctCaptures(aliases, [...type.captures, allocatorCapture(type.loc)]) };}
+  if (type.kind === "name" || type.kind === "tuple" || type.kind === "union" || type.kind === "mu") {return { ...type, captures: distinctCaptures(aliases, [...type.captures ?? capturesOf(aliases, type), allocatorCapture(type.loc)]) };}
   return fail(type.loc, "internal error: a heap cell's type cannot carry a capture set");
 };
 
@@ -42,13 +26,13 @@ const rollTarget = (aliases: Aliases, type: Type): Type => omitsCaptures(type) ?
 const capturesAnything = (term: Value | Comput, context: CheckContext): boolean => {
   const free = freeNames(term);
   const local = free.values.some((name) => context.values.has(name) && context.values.get(name) !== context.globals.get(name));
-  return local || free.capabilities.some((name) => context.capabilities.has(name));
+  return local || free.capabilities.some((capture) => context.capabilities.has(variableKey(context.aliases, capture)));
 };
 
 // What a thunk or handler needs to be built: when it captures anything, the variable `Alloc` it then captures too and that
 // Alloc's evidence; and its body's demand, with the Alloc's added.
 interface CellAllocation {
-  readonly captured: readonly string[];
+  readonly captured: readonly Capture[];
   readonly allocator?: string;
   readonly demand: EffectDemand;
 }
@@ -56,8 +40,8 @@ interface CellAllocation {
 const cellAllocation = (term: Value | Comput, context: CheckContext, scene: { readonly loc: Loc; readonly demand?: EffectDemand }): CellAllocation => {
   const { demand: held = noDemand } = scene;
   if (!capturesAnything(term, context)) {return { captured: [], demand: held };}
-  const { demand, allocator } = requireAllocator(context, scene.loc);
-  return { captured: [allocatorName], allocator, demand: combineDemands([held, demand]) };
+  const { demand, allocator } = demandAllocator(context, scene.loc);
+  return { captured: [allocatorCapture(scene.loc)], allocator, demand: combineDemands([held, demand]) };
 };
 
 // A rolled value without a payload is a bare tag, which the targets keep unboxed.
@@ -70,7 +54,7 @@ const hasPayload = (aliases: Aliases, value: TypedValue): boolean => {
 // Builds none and keeps its written type.
 const rolledCell = (context: CheckContext, roll: { readonly loc: Loc; readonly value: TypedValue; readonly written: Type; readonly rolled: Type }): Allocation & { readonly type: Type } | { readonly type: Type; readonly allocator?: undefined; readonly demand: EffectDemand } => {
   if (!hasPayload(context.aliases, roll.value)) {return { type: roll.written, demand: noDemand };}
-  return { ...requireAllocator(context, roll.loc), type: capturingAllocator(context.aliases, roll.rolled) };
+  return { ...demandAllocator(context, roll.loc), type: capturingAllocator(context.aliases, roll.rolled) };
 };
 
 export { cellAllocation, omitsCaptures, rollTarget, rolledCell };

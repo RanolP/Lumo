@@ -5,9 +5,9 @@ import type { Graph, Of, Program } from "#src/optimize/rules/graph.ts";
 import { add, boundChild, firstOf, letChain, nodesOf, sourceOf } from "#src/optimize/rules/graph.ts";
 import { childPart, nodeChildren, nodeReferences, nowhere } from "#src/optimize/language.ts";
 import type { OptNode } from "#src/optimize/language.ts";
-import { allocatorName } from "#src/effects/demand.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
 import { hole } from "#src/optimize/decode.ts";
+import { isAllocator } from "#src/effects/demand.ts";
 import { substitute } from "#src/types/substitute.ts";
 
 // Force (thunk m) ⇒ m, for a thunk that captures nothing, so building it allocated nothing.
@@ -99,7 +99,7 @@ const keepsResultType = (program: Program, node: Readonly<OptNode>, { callee, ca
 
 // A cell the body builds takes the variable the name Alloc is where it is built, so the call must hand the callee's
 // Alloc implicitly for the inlined cells to take the same one.
-const keepsAllocator = (program: Program, node: Readonly<OptNode>, callee: Readonly<FunctionDeclaration>): boolean => (node.caps ?? []).every((cap) => cap.implicit || cap.name !== undefined || cap.written !== allocatorName) || !program.buildsCells(callee.name);
+const keepsAllocator = (program: Program, node: Readonly<OptNode>, callee: Readonly<FunctionDeclaration>): boolean => (node.caps ?? []).every((cap) => cap.implicit || cap.name !== undefined || !isAllocator(cap.instance)) || !program.buildsCells(callee.name);
 
 // R2: a call of a small global function outside any recursive cycle ⇒ its body.
 const inlineCall = (graph: Graph, node: Readonly<OptNode>, program: Program): AppliedId | undefined => {

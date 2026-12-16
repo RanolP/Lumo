@@ -1,12 +1,11 @@
+import type { Capture, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
-import { argumentName, variableName } from "#src/effects/arguments.ts";
-import { capturesOf, renameCaptures, requireAssignable } from "#src/types/equivalence.ts";
+import { captureKey, capturesOf, distinctCaptures, renameCaptures, requireAssignable } from "#src/types/equivalence.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { instantiate, normalize } from "#src/types/normalize.ts";
 import { mapChildTypes, substitute, substituteEffects } from "#src/types/substitute.ts";
 import type { Evidence } from "#src/effects/demand.ts";
-import type { Type } from "#src/syntax.ts";
 import type { TypedValue } from "#src/typing/typed.ts";
 import { effectEvidence } from "#src/effects/demand.ts";
 import { elaborateArguments } from "#src/typing/elaboration.ts";
@@ -14,14 +13,14 @@ import { elaborateArguments } from "#src/typing/elaboration.ts";
 interface Inference {
   readonly environment: Environment;
   readonly loc: Of<"call">["loc"];
-  readonly inferred: Readonly<ReadonlyMap<string, { readonly kind: "captureSet"; readonly captures: readonly string[] }>>;
-  readonly remember: (name: string, captures: readonly string[]) => void;
+  readonly inferred: Readonly<ReadonlyMap<string, { readonly kind: "captureSet"; readonly captures: readonly Capture[] }>>;
+  readonly remember: (name: string, captures: readonly Capture[]) => void;
 }
 
 const determine = (name: string, found: Type, scene: Inference): void => {
-  const actual = [...new Set("captures" in found && found.captures !== undefined ? found.captures : capturesOf(scene.environment.aliases, found))];
+  const actual = "captures" in found && found.captures !== undefined ? found.captures : capturesOf(scene.environment.aliases, found);
   const previous = scene.inferred.get(name);
-  scene.remember(name, [...new Set([...(previous?.captures ?? []), ...actual])]);
+  scene.remember(name, distinctCaptures(scene.environment.aliases, [...(previous?.captures ?? []), ...actual]));
 };
 
 // Two functions may list different effects, so their parameters and results are paired by position.
@@ -67,9 +66,10 @@ const argumentShape = (expected: Type, argument: Type, environment: Environment)
 const inferPosition = (parameter: Type, argument: Type, scene: Inference & { readonly variables: readonly string[] }): void => {
   const expected = normalize(scene.environment.aliases, parameter);
   const found = argumentShape(expected, argument, scene.environment);
-  const captures = [...new Set("captures" in expected ? expected.captures : undefined)];
-  const name = captures.at(0);
-  if (captures.length === 1 && name !== undefined && scene.variables.includes(name)) {determine(name, found, scene);}
+  // A parameter whose capture set is one capture variable determines it.
+  const captures = distinctCaptures(scene.environment.aliases, "captures" in expected ? expected.captures ?? [] : []);
+  const name = captures.length === 1 && captures[0]?.args === undefined ? captures[0].capability : undefined;
+  if (name !== undefined && scene.variables.includes(name)) {determine(name, found, scene);}
   if (expected.kind !== found.kind) {return;}
   const variables = expected.kind === "forall" ? scene.variables.filter((variable) => !expected.parameters.some((binder) => binder.name === variable)) : scene.variables;
   inferChildren(expected, found, (child, actual) => {inferPosition(child, actual, { ...scene, variables });});
@@ -95,8 +95,8 @@ const substitutedParameter = (parameter: Type, argument: TypedValue, scene: Infe
 };
 
 const inferCaptures = (declared: FunctionType, arguments_: readonly TypedValue[], scene: { readonly expression: Of<"call">; readonly callee: Type; readonly environment: Environment }): FunctionType => {
-  const inferred = new Map<string, { readonly kind: "captureSet"; readonly captures: readonly string[] }>();
-  const inference = { environment: scene.environment, loc: scene.expression.loc, inferred, variables: captureVariables(scene.callee, scene.environment), remember: (name: string, captures: readonly string[]): void => { inferred.set(name, { kind: "captureSet", captures }); } };
+  const inferred = new Map<string, { readonly kind: "captureSet"; readonly captures: readonly Capture[] }>();
+  const inference = { environment: scene.environment, loc: scene.expression.loc, inferred, variables: captureVariables(scene.callee, scene.environment), remember: (name: string, captures: readonly Capture[]): void => { inferred.set(name, { kind: "captureSet", captures }); } };
   for (const [index, parameter] of declared.parameters.entries()) {inferPosition(parameter, element(arguments_, index, scene.expression.loc).type, inference);}
   for (const name of inference.variables) {
     if (!inference.inferred.has(name)) {fail(scene.expression.loc, `cannot infer capture variable '${name}' from argument types`);}
@@ -107,7 +107,7 @@ const inferCaptures = (declared: FunctionType, arguments_: readonly TypedValue[]
 // The callee's function type at the call's type arguments.
 const appliedFunction = (expression: Of<"call">, calleeType: Type, environment: Environment): FunctionType => {
   // Rename formal capabilities before substitutions introduce captures already named in the caller's scope.
-  const signature = renameCaptures(explicitParameters(calleeType, environment), new Map(expression.capabilityArguments.map((argument) => [argumentName(argument), variableName(argument)])));
+  const signature = renameCaptures(environment.aliases, explicitParameters(calleeType, environment), new Map(expression.capabilityArguments.map((argument) => [captureKey(environment.aliases, argument.target), argument.variable])));
   const applied = normalize(environment.aliases, instantiate(environment.aliases, signature, expression));
   if (applied.kind !== "function") {fail(expression.loc, "only a function can be applied");}
   if (applied.parameters.length !== expression.arguments.length) {

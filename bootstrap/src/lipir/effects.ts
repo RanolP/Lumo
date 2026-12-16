@@ -1,10 +1,11 @@
 import type { At, Of, Projection, Scope } from "#src/lipir/projection.ts";
 import type { Binder, Expr, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { TypedBundleEntry, TypedComput, TypedHandlerCapability, TypedWithHandler } from "#src/typing/typed.ts";
-import { empty, evidenceOf, finish, noEvidence, owedOf, strip, variable } from "#src/lipir/projection.ts";
+import { bindingsOf, empty, evidenceOf, finish, noEvidence, owedOf, strip, variable } from "#src/lipir/projection.ts";
 import { expand, fnMayAbort, operation } from "#src/lipir/types.ts";
 import { blockStmts } from "#src/lipir/control.ts";
 import { handlersOf } from "#src/with-entries.ts";
+import { nameKey } from "#src/effects/variables.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 
 // Handlers and with blocks as LIPIR (lipir.typ evidence, abort): a handler is a function of its with's boundary that
@@ -81,7 +82,7 @@ const requiredReaders = (required: string, bundles: readonly Expr[]): number => 
 const handlerParts = (node: Of<"handler">, at: { readonly scope: Readonly<Scope>; readonly boundary: Expr; readonly required: string; readonly local: boolean }, projection: Projection): { readonly stmts: readonly Stmt[]; readonly bundles: readonly Expr[] } => {
   const { scope } = at;
   const alloc = node.allocator === undefined ? undefined : evidenceOf(node.allocator, scope);
-  const inner: Scope = { env: scope.env, loops: new Map(), boundary: at.boundary, typeParameters: scope.typeParameters, ...alloc && { alloc } };
+  const inner: Scope = { ...bindingsOf(scope), loops: new Map(), boundary: at.boundary, typeParameters: scope.typeParameters, ...alloc && { alloc } };
   const stmts: Stmt[] = [];
   const framed = <Item extends Expr>(expr: Item): Item => at.local && (expr.kind !== "closure" || expr.environment !== undefined) ? { ...expr, local: true } : expr;
   const bundles = node.capabilities.map((capability): Expr => framed({
@@ -131,11 +132,11 @@ interface Installed { readonly stmts: readonly Stmt[]; readonly scope: Scope; re
 // A variable for each instance a handler installs, by the evidence the checker resolved to it, and each capability
 // Variable the with binds, as the instance it stands for.
 const instanceLocals = (entry: TypedWithHandler, caps: readonly Type[], projection: Projection): { readonly locals: readonly (readonly [string, Binder])[]; readonly named: readonly (readonly [string, Expr])[] } => {
-  const locals = entry.instances.map((id, index) => [`evidence:${id}`, { name: projection.local("instance", caps[index]), type: caps[index] }] as const);
+  const locals = entry.instances.map((id, index) => [id, { name: projection.local("instance", caps[index]), type: caps[index] }] as const);
   const named = entry.bindings.map((binding) => {
-    const local = new Map(locals).get(`evidence:${binding.evidence}`);
+    const local = new Map(locals).get(binding.evidence);
     if (local === undefined) {throw new Error(`internal error: ${binding.name} names no installed instance`);}
-    return [binding.name, variable(local.name)] as const;
+    return [nameKey(binding.name), variable(local.name)] as const;
   });
   return { locals, named };
 };
@@ -155,7 +156,7 @@ const install = (entry: TypedWithHandler, { boundary, installed: before }: { rea
     { kind: "assign", name: installed, value: made.value },
     ...locals.map(([, local], index): Stmt => ({ kind: "let", name: local.name, type: local.type, value: { kind: "field", record: variable(installed), index } })),
   ];
-  const scope: Scope = { ...before.scope, env: new Map([...before.scope.env, ...locals.map(([key, local]) => [key, variable(local.name)] as const), ...named]) };
+  const scope: Scope = { ...before.scope, evidence: new Map([...before.scope.evidence, ...locals.map(([id, local]) => [id, variable(local.name)] as const)]), capabilities: new Map([...before.scope.capabilities, ...named]) };
   const held = cellType.kind === "cell" && cellType.body.kind === "record" ? cellType.body.items : [];
   return { stmts: [...before.stmts, ...stmts], scope, required: [...before.required, { entry, cell, holds: held }], held: [...before.held, { name: cell, type: cellType }, { name: installed, type: shape.result }] };
 };

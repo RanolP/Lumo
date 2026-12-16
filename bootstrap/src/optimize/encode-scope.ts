@@ -1,28 +1,30 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import type { Comput, EffectReference, FunctionDeclaration, Type, WithEntry } from "#src/syntax.ts";
 import type { Instance, NodeScene, Part, Term } from "#src/optimize/language.ts";
-import { childPart, writtenForm } from "#src/optimize/language.ts";
+import { childPart } from "#src/optimize/language.ts";
 import { freshSlot } from "#src/egraph/egraph.ts";
+import { noAliases } from "#src/types/normalize.ts";
+import { requirementKey } from "#src/effects/variables.ts";
 
 type Namespace = "value" | "capability" | "join";
 
 // A declaration's parameters and effects are free in its body graph under these slots.
 const rootSlot = (namespace: Namespace, name: string): string => `${namespace}:${name}`;
 
-// Capability variables are slots by name; an unnamed effect `{Log}` is the variable its written form names, so it is
-// In the same namespace under that form (ltir.typ, `{Log}` is `{Log: Log}`). Each capability slot knows its instance.
+// Capability variables are slots by their key (effects/variables.ts): an identifier's by its name, and an unnamed effect
+// `{Log}` binds the variable its instance names (ltir.typ, `{Log}` is `{Log: Log}`). Each capability slot knows its
+// Instance.
 interface Scope {
   readonly value: Readonly<ReadonlyMap<string, Slot>>;
   readonly capability: Readonly<ReadonlyMap<string, Slot>>;
   readonly join: Readonly<ReadonlyMap<string, Slot>>;
   readonly instance: Readonly<ReadonlyMap<Slot, Instance>>;
-  // The effect set: the variable a call or operation's unnamed effect resolves to when nothing is written for it, by
-  // Written form (effects/demand.ts, demandCapability and resolve). A function's are its own unnamed effects; a thunk's
-  // Body has none; a with's unnamed binding stands for its form where the set holds it.
-  readonly implicit: Readonly<ReadonlyMap<string, Slot>>;
+  // The variables a slot of a call or operation left out takes (effects/variables.ts, implicitVariable): the innermost
+  // Function's own unnamed effects; a thunk's body has none.
+  readonly implicit: Readonly<ReadonlySet<Slot>>;
 }
 
-const emptyScope: Scope = { value: new Map(), capability: new Map(), join: new Map(), instance: new Map(), implicit: new Map() };
+const emptyScope: Scope = { value: new Map(), capability: new Map(), join: new Map(), instance: new Map(), implicit: new Set() };
 
 // The effects an operation takes, as its cap declares them over the cap's type parameters.
 interface OperationSignature {
@@ -43,18 +45,15 @@ interface Encoding {
   readonly opaque?: () => void;
 }
 
-// The key a capability goes by in scope: its name, or the written form of an unnamed one.
-const effectKey = (effect: Readonly<EffectReference>): string => effect.name ?? writtenForm(effect.capability, effect.args);
-
 const instanceOf = (effect: Readonly<EffectReference>): Instance => effect.args === undefined ? { capability: effect.capability } : { capability: effect.capability, args: effect.args };
 
-// The variables the effects bind, each a slot: every one by its key with its instance, the unnamed ones also in the
-// Effect set, which they replace.
+// The variables the effects bind, each a slot: every one by its key with its instance, the unnamed ones also the
+// Variables left-out slots take, which they replace.
 const effectsScope = (scope: Scope, effects: readonly (readonly [Readonly<EffectReference>, Slot])[]): Scope => ({
   ...scope,
-  capability: new Map([...scope.capability, ...effects.map(([effect, slot]) => [effectKey(effect), slot] as const)]),
+  capability: new Map([...scope.capability, ...effects.map(([effect, slot]) => [requirementKey(noAliases, effect), slot] as const)]),
   instance: new Map([...scope.instance, ...effects.map(([effect, slot]) => [slot, instanceOf(effect)] as const)]),
-  implicit: new Map(effects.flatMap(([effect, slot]) => effect.name === undefined ? [[writtenForm(effect.capability, effect.args), slot] as const] : [])),
+  implicit: new Set(effects.flatMap(([effect, slot]) => effect.name === undefined ? [slot] : [])),
 });
 
 const bindNames = (scope: Scope, namespace: Namespace, names: readonly string[]): { readonly scope: Scope; readonly slots: readonly Slot[] } => {
@@ -64,7 +63,7 @@ const bindNames = (scope: Scope, namespace: Namespace, names: readonly string[])
   return { scope: { ...scope, [namespace]: map }, slots };
 };
 
-// Binds capability variables, each with the instance it stands for.
+// Binds capability variables by their keys, each with the instance it stands for.
 const bindCapabilities = (scope: Scope, bound: readonly (readonly [string, Instance])[]): { readonly scope: Scope; readonly slots: readonly Slot[] } => {
   const named = bindNames(scope, "capability", bound.map(([name]) => name));
   const instance = new Map(scope.instance);
@@ -103,4 +102,4 @@ const opaque = (step: Step, hidden: boolean): NodeScene => {
 };
 
 export type { Encoding, MapType, Namespace, Of, OperationSignature, Scope, Step };
-export { bindCapabilities, bindNames, children, effectKey, effectsScope, emptyScope, instanceOf, opaque, retypeFunction, retypeHandler, retypeWith, rootSlot };
+export { bindCapabilities, bindNames, children, effectsScope, emptyScope, instanceOf, opaque, retypeFunction, retypeHandler, retypeWith, rootSlot };

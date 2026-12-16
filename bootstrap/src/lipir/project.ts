@@ -2,14 +2,13 @@ import type { At, Computed, Controlled, Lifted, Projection, Scope, Simple } from
 import type { Binder, Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Cases, Type as LtirType } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
-import { evidenceOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
+import { bindingsOf, capabilityOf, evidenceOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, noBindings, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
 import { functionBody, jumpStmts, letStmts, matchStmts } from "#src/lipir/control.ts";
 import { handlerExpr, withStmts } from "#src/lipir/effects.ts";
 import { dispatch } from "#src/syntax.ts";
 import { freeVariables } from "#src/lipir/names.ts";
 import { lowerDeclarations } from "#src/lipir/lower-type.ts";
 import { signature } from "#src/lipir/signature.ts";
-import { variableName } from "#src/effects/arguments.ts";
 
 // The projection LTIR → LIPIR (lipir.typ 투영). Every function and thunk becomes a top-level function that takes its
 // Environment, an evidence record and its parameters; a with becomes a catch around the handlers it installs and a loop
@@ -18,7 +17,7 @@ import { variableName } from "#src/effects/arguments.ts";
 
 // A function or thunk body starts a new frame: no join of its maker is reachable from it, but an abort in it still leaves
 // The boundary its maker's handler was installed under.
-const frame = (scope: Readonly<Scope>): Scope => ({ env: scope.env, loops: new Map(), typeParameters: scope.typeParameters, ...scope.boundary && { boundary: scope.boundary } });
+const frame = (scope: Readonly<Scope>): Scope => ({ ...bindingsOf(scope), loops: new Map(), typeParameters: scope.typeParameters, ...scope.boundary && { boundary: scope.boundary } });
 
 // A global function's type as a value: polymorphic over its type parameters.
 const valueType = (declaration: TypedFunctionDeclaration): LtirType => {
@@ -69,7 +68,7 @@ class Projector implements Projection {
     drop: (node) => (scope) => ({ stmts: [{ kind: "drop", value: this.value(node.value, scope) }], expr: unit }),
     call: (node) => (scope) => this.call(node, scope),
     perform: (node) => (scope) => {
-      const capability = scope.env.get(node.capability) ?? (node.evidence === undefined ? undefined : evidenceOf(node.evidence, scope));
+      const capability = capabilityOf(scope, { capability: node.capability, ...node.args === undefined ? {} : { args: node.args }, loc: node.loc }) ?? (node.evidence === undefined ? undefined : evidenceOf(node.evidence, scope));
       if (capability === undefined) {throw new Error("internal error: a perform without a capability variable has no evidence");}
       return { stmts: [], expr: { kind: "callRef", callee: { kind: "slot", record: capability, key: node.tag }, typeArguments: [], evidence: evidenceRecord(node.operationEvidence, scope), arguments: node.arguments.map((argument) => this.value(argument, scope)), aborts: node.mayAbort, ...owing(node, scope) } };
     },
@@ -173,7 +172,7 @@ class Projector implements Projection {
   }
 
   private declaration(declaration: TypedFunctionDeclaration): void {
-    const shape = signature(declaration, { env: new Map(), loops: new Map(), typeParameters: [] }, this);
+    const shape = signature(declaration, { ...noBindings, loops: new Map(), typeParameters: [] }, this);
     const body = functionBody(declaration, { scope: shape.scope, result: shape.result }, this);
     this.functions.push({ name: declaration.name, typeParameters: shape.scope.typeParameters, evidence: shape.evidence, parameters: shape.parameters, result: shape.result, aborts: declaration.aborts, body: [...shape.setup, ...body] });
   }
@@ -194,7 +193,7 @@ class Projector implements Projection {
 
   // A call passes the callee's evidence record, then its cap arguments that are parameters, then its values.
   private call(node: Extract<Simple, { readonly kind: "call" }>, scope: Readonly<Scope>): Computed {
-    const capabilities = node.capabilityArguments.filter(({ parameter }) => parameter).map((argument) => scope.env.get(variableName(argument)) ?? evidenceOf(argument.evidence, scope));
+    const capabilities = node.capabilityArguments.filter(({ parameter }) => parameter).map((argument) => capabilityOf(scope, argument.variable) ?? evidenceOf(argument.evidence, scope));
     const operands = [...capabilities, ...node.arguments.map((argument) => this.value(argument, scope))];
     const head = { typeArguments: node.typeArguments.map((type) => this.lowering.lower(type)), evidence: evidenceRecord(node.evidence, scope), arguments: operands, aborts: node.mayAbort, ...owing(node, scope) };
     if (node.callee.kind === "name" && this.globals.has(node.callee.name) && !scope.env.has(node.callee.name)) {return { stmts: [], expr: { kind: "call", callee: node.callee.name, ...head } };}

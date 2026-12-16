@@ -1,5 +1,5 @@
-import type { CapabilityInstance, Cases, Loc, Type } from "#src/syntax.ts";
-import { capabilityKey, capturesAssignable, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
+import type { CapabilityInstance, Capture, Cases, Loc, Type } from "#src/syntax.ts";
+import { capabilityKey, captureKey, capturesAssignable, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Aliases } from "#src/types/declarations.ts";
@@ -51,8 +51,14 @@ const sameInstances = (aliases: Aliases, source: readonly CapabilityInstance[], 
   return sourceKeys.size === targetKeys.size && [...sourceKeys].every((key) => targetKeys.has(key));
 };
 
+// A call or clause scope the checker opens: its name is @ and its number (typing/parameters.ts), which no variable's is.
+const isScope = (capture: Capture): boolean => capture.args === undefined && capture.capability.startsWith("@");
+
+// The scope the checker opens with the number.
+const scopeCapture = (number: number, loc: Loc): Capture => ({ capability: `@${number}`, loc });
+
 // Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
-const capturesOf = (aliases: Aliases, type: Type): readonly string[] => {
+const capturesOf = (aliases: Aliases, type: Type): readonly Capture[] => {
   const normal = normalize(aliases, type);
   if (normal.kind === "thunk") {return [...normal.captures, ...capturesOf(aliases, normal.computation)];}
   if (normal.kind === "handler") {return normal.captures;}
@@ -78,11 +84,11 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
     && source.items.every((item, index) => relation.assignable(item, element(target.items, index, source.loc))),
   // A recursive value may widen its locality: the types agree but for their capture sets, and the target's captures hold the source's.
   mu: (source) => (target, relation) => target.kind === "mu" && sameType(relation.aliases, withoutCaptures(source), withoutCaptures(target))
-    && capturesAssignable(capturesOf(relation.aliases, source), capturesOf(relation.aliases, target)),
+    && capturesAssignable(relation.aliases, capturesOf(relation.aliases, source), capturesOf(relation.aliases, target)),
   // A computation that cannot abort may stand where one that may abort is expected, not the other way.
   thunk: (source) => (target, relation) => target.kind === "thunk" && (target.aborts || !source.aborts || ["handler", "bundle"].includes(normalize(relation.aliases, source.computation).kind)) && effectsAssignable(relation.aliases, source.effects, target.effects)
     && relation.assignable(source.computation, target.computation)
-    && capturesAssignable(source.captures, target.captures),
+    && capturesAssignable(relation.aliases, source.captures, target.captures),
   return: (source) => (target, relation) => target.kind === "return" && relation.assignable(source.value, target.value),
   function: (source) => (target, relation) => target.kind === "function" && (target.aborts || !source.aborts) && source.parameters.length === target.parameters.length
     && effectsAssignable(relation.aliases, source.effects, target.effects)
@@ -97,12 +103,12 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   handler: (source) => (target, relation) => target.kind === "handler" && bothWays(relation, source.result, target.result)
     && effectsAssignable(relation.aliases, source.effects, target.effects)
     && sameInstances(relation.aliases, source.capabilities, target.capabilities)
-    && capturesAssignable(source.captures, target.captures),
+    && capturesAssignable(relation.aliases, source.captures, target.captures),
 };
 
 const aggregateCapturesAgree = (aliases: Aliases, source: Type, target: Type): boolean => !(
     (source.kind === "tuple" || source.kind === "union" || source.kind === "mu") && source.kind === target.kind && (source.captures !== undefined || target.captures !== undefined)
-    && !capturesAssignable([...new Set(source.captures ?? capturesOf(aliases, source))], [...new Set(target.captures ?? capturesOf(aliases, target))]));
+    && !capturesAssignable(aliases, source.captures ?? capturesOf(aliases, source), target.captures ?? capturesOf(aliases, target)));
 
 const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boolean => {
   const [source, target] = [normalize(aliases, sourceType), normalize(aliases, targetType)];
@@ -119,7 +125,7 @@ const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "fu
   && assignable(aliases, source.result, target.result);
 
 // Whether running or forcing a value of this type may abort: a `thunk!` or `fn!` anywhere in what it holds.
-const abortsOf = (aliases: Aliases, type: Type, captureAborts: (capture: string) => boolean = (capture) => capture.startsWith("@")): boolean => {
+const abortsOf = (aliases: Aliases, type: Type, captureAborts: (capture: Capture) => boolean = isScope): boolean => {
   const normal = normalize(aliases, type);
   if (normal.kind === "thunk") {return normal.aborts || abortsOf(aliases, normal.computation, captureAborts);}
   if (normal.kind === "function" || normal.kind === "handler") {return normal.kind === "function" ? normal.aborts : normal.captures.some(captureAborts);}
@@ -129,28 +135,28 @@ const abortsOf = (aliases: Aliases, type: Type, captureAborts: (capture: string)
 };
 
 // The scopes a type is local to: a callee's parameter belongs to its call and an aborting thunk to its handler clause, and a type that mentions one cannot be formed outside it.
-const scopesOf = (aliases: Aliases, type: Type): readonly string[] => capturesOf(aliases, type).filter((capture) => capture.startsWith("@"));
+const scopesOf = (aliases: Aliases, type: Type): readonly Capture[] => capturesOf(aliases, type).filter((capture) => isScope(capture));
 
 // The type with its call-scope captures lifted, to tell an escape from an ordinary mismatch.
 const freed = (aliases: Aliases, type: Type): Type => {
   const normal = normalize(aliases, type);
-  if (normal.kind === "thunk") {return { ...normal, captures: normal.captures.filter((capture) => !capture.startsWith("@")), computation: freed(aliases, normal.computation) };}
-  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, captures: normal.captures?.filter((capture) => !capture.startsWith("@")), items: normal.items.map((item) => freed(aliases, item)) };}
-  if (normal.kind === "mu") {return { ...normal, captures: normal.captures?.filter((capture) => !capture.startsWith("@")), body: freed(aliases, normal.body) };}
-  if (normal.kind === "handler") {return { ...normal, captures: normal.captures.filter((capture) => !capture.startsWith("@")) };}
+  if (normal.kind === "thunk") {return { ...normal, captures: normal.captures.filter((capture) => !isScope(capture)), computation: freed(aliases, normal.computation) };}
+  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, captures: normal.captures?.filter((capture) => !isScope(capture)), items: normal.items.map((item) => freed(aliases, item)) };}
+  if (normal.kind === "mu") {return { ...normal, captures: normal.captures?.filter((capture) => !isScope(capture)), body: freed(aliases, normal.body) };}
+  if (normal.kind === "handler") {return { ...normal, captures: normal.captures.filter((capture) => !isScope(capture)) };}
   return normal.kind === "return" ? { ...normal, value: freed(aliases, normal.value) } : normal;
 };
 
 // The type with the capability names its captures use replaced, as a call's result is at the caller's names for the callee's formal ones.
-const renameCaptures = (type: Type, renames: Readonly<ReadonlyMap<string, string>>): Type => {
-  const rename = (captures: readonly string[]): readonly string[] => captures.map((capture) => renames.get(capture) ?? capture);
-  const inner = mapChildTypes(type, (child) => renameCaptures(child, renames));
+const renameCaptures = (aliases: Aliases, type: Type, renames: Readonly<ReadonlyMap<string, Capture>>): Type => {
+  const rename = (captures: readonly Capture[]): readonly Capture[] => captures.map((capture) => renames.get(captureKey(aliases, capture)) ?? capture);
+  const inner = mapChildTypes(type, (child) => renameCaptures(aliases, child, renames));
   return "captures" in inner && inner.captures !== undefined ? { ...inner, captures: rename(inner.captures) } : inner;
 };
 
 const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {
   if (assignable(aliases, found.type, target)) {return;}
-  const scope = scopesOf(aliases, found.type).at(0);
+  const scope = scopesOf(aliases, found.type).at(0)?.capability;
   if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is local to the scope ${scope} and cannot be returned or stored out of it; expected ${describe(target)}`);}
   fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);
 };
@@ -159,7 +165,7 @@ const requireAssignable = (aliases: Aliases, found: Found, target: Type): void =
 // A clause takes arguments of any locality, and its results, typed at the filling instance, then fit the requirement's.
 const instanceFills = (aliases: Aliases, available: CapabilityInstance, required: CapabilityInstance): boolean =>
   capabilityKey(aliases, available) === capabilityKey(aliases, required)
-  && (available.args ?? []).every((argument, index) => capturesAssignable(capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index, required.loc))));
+  && (available.args ?? []).every((argument, index) => capturesAssignable(aliases, capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index, required.loc))));
 
-export { atLocality, capabilityKey, effectKey, normalize, typeKey, withoutCaptures } from "#src/types/normalize.ts";
-export { abortsOf, assignable, capturesOf, instanceFills, operationAssignable, renameCaptures, requireAssignable };
+export { atLocality, capabilityKey, captureKey, distinctCaptures, effectKey, hasCapture, normalize, typeKey, withoutCaptures } from "#src/types/normalize.ts";
+export { abortsOf, assignable, capturesOf, isScope, scopeCapture, instanceFills, operationAssignable, renameCaptures, requireAssignable };

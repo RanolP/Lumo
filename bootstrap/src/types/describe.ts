@@ -1,4 +1,4 @@
-import type { CapabilityInstance, Cases, EffectReference, Type } from "#src/syntax.ts";
+import type { CapabilityInstance, Capture, Cases, EffectReference, Type } from "#src/syntax.ts";
 import { dispatch } from "#src/syntax.ts";
 
 type Describe = (type: Type) => string;
@@ -9,20 +9,20 @@ const describeEffect = (effect: EffectReference, visit: Describe): string => eff
 
 const describeEffects = (effects: readonly EffectReference[], visit: Describe): string => effects.length === 0 ? "" : `{${effects.map((effect) => describeEffect(effect, visit)).join(", ")}} `;
 
-const describeCaptures = (captures: readonly string[]): string => captures.length === 0 ? "" : ` at {${captures.join(", ")}}`;
+const describeCaptures = (captures: readonly Capture[], visit: Describe): string => captures.length === 0 ? "" : ` at {${captures.map((capture) => describeInstance(capture, visit)).join(", ")}}`;
 
 const describing: Cases<Type, (visit: Describe) => string> = {
-  tag: (type) => (visit) => `\`${type.value}\`${(type.args ?? []).length === 0 ? "" : `[${(type.args ?? []).map((item) => visit(item)).join(", ")}]`}${describeCaptures(type.captures ?? [])}`,
-  name: (type) => (visit) => `${type.name}${type.args.length === 0 ? "" : `[${type.args.map(visit).join(", ")}]`}${describeCaptures(type.captures ?? [])}`,
-  tuple: (type) => (visit) => `(${type.items.map(visit).join(", ")})${describeCaptures(type.captures ?? [])}`,
-  union: (type) => (visit) => `${type.items.map(visit).join(" | ")}${describeCaptures(type.captures ?? [])}`,
-  mu: (type) => (visit) => `mu ${type.name}. ${visit(type.body)}${describeCaptures(type.captures ?? [])}`,
-  thunk: (type) => (visit) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${describeEffects(type.effects, visit)}${visit(type.computation)}${describeCaptures(type.captures)}`,
+  tag: (type) => (visit) => `\`${type.value}\`${(type.args ?? []).length === 0 ? "" : `[${(type.args ?? []).map((item) => visit(item)).join(", ")}]`}${describeCaptures(type.captures ?? [], visit)}`,
+  name: (type) => (visit) => `${type.name}${type.args.length === 0 ? "" : `[${type.args.map(visit).join(", ")}]`}${describeCaptures(type.captures ?? [], visit)}`,
+  tuple: (type) => (visit) => `(${type.items.map(visit).join(", ")})${describeCaptures(type.captures ?? [], visit)}`,
+  union: (type) => (visit) => `${type.items.map(visit).join(" | ")}${describeCaptures(type.captures ?? [], visit)}`,
+  mu: (type) => (visit) => `mu ${type.name}. ${visit(type.body)}${describeCaptures(type.captures ?? [], visit)}`,
+  thunk: (type) => (visit) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${describeEffects(type.effects, visit)}${visit(type.computation)}${describeCaptures(type.captures, visit)}`,
   return: (type) => (visit) => `return ${visit(type.value)}`,
   function: (type) => (visit) => `fn${type.aborts ? "!" : ""} ${describeEffects(type.effects, visit)}(${type.parameters.map(visit).join(", ")}) -> ${visit(type.result)}`,
   forall: (type) => (visit) => `forall ${type.parameters.map(({ name, kindAnnotation }) => kindAnnotation === undefined ? name : `${name}: ${kindAnnotation}`).join(", ")}. ${visit(type.body)}`,
   bundle: (type) => (visit) => `bundle { ${type.entries.map(({ tag, type: entryType }) => `\`${tag}\`: ${visit(entryType)}`).join(", ")} }`,
-  handler: (type) => (visit) => `handler[${visit(type.result)}] ${describeEffects(type.effects, visit)}for ${type.capabilities.map((instance) => describeInstance(instance, visit)).join(", ")}${describeCaptures(type.captures)}`,
+  handler: (type) => (visit) => `handler[${visit(type.result)}] ${describeEffects(type.effects, visit)}for ${type.capabilities.map((instance) => describeInstance(instance, visit)).join(", ")}${describeCaptures(type.captures, visit)}`,
 };
 
 // Prints a type as written, keeping alias names such as `Cb{Log}`, so `thunk F` and its expansion read differently in errors.

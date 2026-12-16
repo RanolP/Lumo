@@ -47,7 +47,7 @@ const encoding: Cases<Term, (step: Step) => AppliedId> = {
   tuple: (term) => (step) => step.add(term, children(step, term.items)),
   // A thunk's body has no effect set: it names what it uses.
   thunk: (term) => (step) => {
-    const body = step.term(term.body, { ...step.scope, implicit: new Map() });
+    const body = step.term(term.body, { ...step.scope, implicit: new Set() });
     const built = allocation(step, [childPart(body)], step.captures(body));
     return step.add(term, built.parts, built.scene);
   },
@@ -109,5 +109,5 @@ class Encoder {
 }
 
 export type { Encoding, Namespace, OperationSignature, Scope } from "#src/optimize/encode-scope.ts";
-export { bindCapabilities, effectKey, effectsScope, emptyScope, instanceOf, rootSlot } from "#src/optimize/encode-scope.ts";
+export { bindCapabilities, effectsScope, emptyScope, instanceOf, rootSlot } from "#src/optimize/encode-scope.ts";
 export { Encoder };

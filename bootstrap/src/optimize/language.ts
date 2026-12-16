@@ -1,9 +1,7 @@
 import type { AppliedId, EGraph, Language, NodeVisitor, Slot } from "#src/egraph/egraph.ts";
 import type { CapabilityArgument, CapabilityInstance, Cases, Comput, EffectReference, Loc, Pattern, Type, Value } from "#src/syntax.ts";
-import { argumentName, variableName } from "#src/effects/arguments.ts";
+import { captureKey, noAliases, withoutCaptures } from "#src/types/normalize.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
-import { describeCapability } from "#src/types/describe.ts";
-import { withoutCaptures } from "#src/types/normalize.ts";
 
 // LMIR as a slotted e-graph language (ltir.typ, 최적화). Local values, joins and named capability variables are slots, so
 // Binders scope them and rewrites never capture them. An unnamed capability resolves by its written form in the scope
@@ -16,13 +14,13 @@ type Part =
 type Term = Value | Comput;
 
 // A capability a call or perform hands, as the callee or operation names it: by its name when the effect is named,
-// Otherwise by its written form, under which the caller's own unnamed effect of that form fills it implicitly.
+// Otherwise by its instance, whose variable the caller's own unnamed effect of that instance fills implicitly.
 interface CapUse {
-  // The effect's instance, without captures, and its written form.
+  // The effect's instance, without captures.
   readonly instance: CapabilityInstance;
-  readonly written: string;
   readonly name?: string;
-  // Whether the slot is what the written form resolves to where the term was encoded, so nothing hands it by name.
+  // Whether the slot is the variable a left-out slot of the instance takes where the term was encoded, so nothing
+  // Hands it by name.
   readonly implicit: boolean;
 }
 
@@ -39,8 +37,8 @@ interface OptNode {
   readonly source: Term;
   // The source names of the binders in binding order, which the rebuilt program keeps where it can.
   readonly hints: readonly string[];
-  // Which binders must keep their hint: an unnamed effect is the variable its written form names ({Log} is {Log: Log}).
-  readonly exact: readonly boolean[];
+  // The variable a binder must stay: an unnamed effect binds the variable its instance names ({Log} is {Log: Log}).
+  readonly exact: readonly (CapabilityInstance | undefined)[];
   // For a call through a local or a forced callee its capability arguments: whether each is a slot.
   readonly slotted: readonly boolean[];
   // For a call of a known callee and a perform: every effect the callee or operation takes, one slot each, after the
@@ -85,16 +83,11 @@ const nowhere: Loc = { line: 0, column: 0 };
 // Are not part of it, as a call hands them (typing/call-capabilities.ts), so a substituted `T at {Alloc}` finds its evidence.
 const writtenInstance = (capability: string, args: readonly Type[] | undefined): CapabilityInstance => args === undefined ? { capability, loc: nowhere } : { capability, args: args.map((argument) => withoutCaptures(argument)), loc: nowhere };
 
-const writtenForm = (capability: string, args: readonly Type[] | undefined): string => describeCapability(writtenInstance(capability, args));
-
 // How a call or perform hands the effect, by its instance and name.
 const capUseOf = (effect: Readonly<EffectReference>, implicit: boolean): CapUse => {
   const instance = writtenInstance(effect.capability, effect.args);
-  return { instance, written: describeCapability(instance), ...effect.name === undefined ? {} : { name: effect.name }, implicit };
+  return { instance, ...effect.name === undefined ? {} : { name: effect.name }, implicit };
 };
-
-// The capability a written form names, without its type arguments.
-const capabilityHead = (written: string): string => written.split("[")[0] ?? written;
 
 const patternCaptures = (pattern: Pattern): readonly string[] => {
   if (pattern.kind === "capturePattern") { return [pattern.name]; }
@@ -115,7 +108,7 @@ const renamePattern = (pattern: Pattern, names: readonly string[]): Pattern => {
   return rename(pattern);
 };
 
-const argumentData = (argument: CapabilityArgument, slotted: boolean): unknown => slotted ? [argumentName(argument)] : [argumentName(argument), variableName(argument)];
+const argumentData = (argument: CapabilityArgument, slotted: boolean): unknown => slotted ? [captureKey(noAliases, argument.target)] : [captureKey(noAliases, argument.target), captureKey(noAliases, argument.variable)];
 
 const noData = (): unknown => [];
 const noDupDrop = (): never => { throw new Error("internal error: LMIR has no dup or drop"); };
@@ -166,7 +159,7 @@ type NodeScene = Partial<Pick<OptNode, "hints" | "exact" | "slotted" | "caps" | 
 
 const optNode = (source: Term, parts: readonly Part[], scene: NodeScene = {}): OptNode => {
   const { hints = [], exact = [], slotted = [], caps, performed, allocates, opaque } = scene;
-  const shape = [caps?.map((cap) => [cap.written, cap.name]), performed, allocates, opaque];
+  const shape = [caps?.map((cap) => [captureKey(noAliases, cap.instance), cap.name]), performed, allocates, opaque];
   return { key: JSON.stringify([source.kind, dataOf(source, slotted, scene), shape], withoutLocations), source, hints, exact, slotted, parts, ...caps === undefined ? {} : { caps }, ...performed === undefined ? {} : { performed }, ...allocates === true ? { allocates } : {}, ...opaque === true ? { opaque } : {} };
 };
 
@@ -195,4 +188,4 @@ const replaceChildren = (node: Readonly<OptNode>, children: readonly AppliedId[]
 };
 
 export type { CapUse, Instance, NodeScene, OptGraph, OptNode, Part, Term };
-export { bindAround, capUseOf, capabilityHead, childPart, language, nodeBinders, nodeChildren, nodeReferences, nowhere, optNode, patternCaptures, renamePattern, replaceChildren, slotPart, writtenForm };
+export { bindAround, capUseOf, childPart, language, nodeBinders, nodeChildren, nodeReferences, nowhere, optNode, patternCaptures, renamePattern, replaceChildren, slotPart, writtenInstance };

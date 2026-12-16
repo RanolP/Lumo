@@ -1,6 +1,6 @@
+import type { Capture, FunctionDeclaration, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated } from "#src/typing/elaboration.ts";
-import type { FunctionDeclaration, Type } from "#src/syntax.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { TypedComput } from "#src/typing/typed.ts";
 import { atLocality } from "#src/types/normalize.ts";
@@ -30,7 +30,7 @@ const checkParameterLinearity = (shape: FunctionShape, environment: Environment)
 
 // The body checked against the written result. A handler clause's result may also be local to the scopes it holds its
 // Arguments in, `argumentScopes`: the perform joins their localities (perform.ts).
-const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?: readonly string[] }, context: CheckContext, checker: Checker): Elaborated<ElaboratedFunction> => {
+const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?: readonly Capture[] }, context: CheckContext, checker: Checker): Elaborated<ElaboratedFunction> => {
   const { environment } = checker;
   const body = checker.comput(shape.body, { context, hint: shape.result, tail: true });
   checked(environment, body.term, atLocality(environment.aliases, shape.result, shape.argumentScopes ?? []));

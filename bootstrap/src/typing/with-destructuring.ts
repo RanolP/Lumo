@@ -1,10 +1,20 @@
+import { capabilityKey, instanceFills } from "#src/types/equivalence.ts";
+import { element, fail } from "#src/diagnostic.ts";
 import type { Capabilities } from "#src/types/declarations.ts";
+import type { CapabilityVariables } from "#src/effects/variables.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { HandlerType } from "#src/typing/with-scope.ts";
+import type { TypedWithCapability } from "#src/typing/typed.ts";
 import type { WithCapability } from "#src/syntax.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
+import { allocators } from "#src/effects/demand.ts";
 import { describeCapability } from "#src/types/describe.ts";
-import { fail } from "#src/diagnostic.ts";
+import { nameKey } from "#src/effects/variables.ts";
+
+// The capability variables a with binds, each to a cap instance its handler implements.
+interface Bound {
+  readonly capabilities: CapabilityVariables;
+  readonly bindings: readonly TypedWithCapability[];
+}
 
 const requireVariableNames = (bindings: readonly WithCapability[], declared: Capabilities): void => {
   for (const binding of bindings) {
@@ -24,4 +34,31 @@ const requireWholeDestructuring = (bindings: readonly WithCapability[], handler:
   }
 };
 
-export { requireWholeDestructuring };
+// The variables the bindings bind, each to the instance of the handler it names, holding what the handler captures.
+const bindCapabilities = (bindings: readonly WithCapability[], handler: HandlerType, scene: { readonly context: CheckContext; readonly installed: readonly string[]; readonly declared: Capabilities }): Bound => {
+  const { context } = scene;
+  requireWholeDestructuring(bindings, handler, scene);
+  const capabilities = new Map(context.capabilities);
+  const implemented = handler.capabilities.map((instance) => capabilityKey(context.aliases, instance));
+  const typed = bindings.map((binding): TypedWithCapability => {
+    const position = implemented.indexOf(capabilityKey(context.aliases, binding));
+    if (position === -1 || !instanceFills(context.aliases, element(handler.capabilities, position, binding.loc), binding)) {fail(binding.loc, `handler does not implement capability '${describeCapability(binding)}'`);}
+    if (capabilities.has(nameKey(binding.name))) {fail(binding.loc, `duplicate capability variable '${binding.name}'`);}
+    capabilities.set(nameKey(binding.name), { ...binding, handlerCaptures: [...handler.captures, ...allocators(handler.effects)] });
+    return { ...binding, evidence: scene.installed[position] };
+  });
+  return { capabilities, bindings: typed };
+};
+
+
+// The body reaches each handled instance only by the variable name that binds it, and resolves that name to the evidence this with installs.
+const handledContext = (context: CheckContext, scene: { readonly bound: Bound; readonly installed: readonly string[] }): CheckContext => ({
+  ...context,
+  capabilities: scene.bound.capabilities,
+  abortTargets: new Map([...context.abortTargets, ...scene.bound.bindings.map(({ name }): [string, number] => [nameKey(name), context.boundaries.length])]),
+  evidence: new Map([...context.evidence, ...scene.bound.bindings.map(({ name, evidence }): [string, string] => [nameKey(name), evidence])]),
+});
+
+
+export type { Bound };
+export { bindCapabilities, handledContext };

@@ -1,8 +1,8 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityArgument, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
+import type { CapabilityArgument, Capture, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { CapabilityDefinition, Type } from "#src/lumo/typing/types.ts";
-import { effectInstance, variableOf } from "#src/effects/arguments.ts";
-import { describeCapability } from "#src/types/describe.ts";
+import { captureKey, noAliases } from "#src/types/normalize.ts";
+import { effectInstance } from "#src/effects/arguments.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { threaded } from "#src/lumo/lowering/threading.ts";
@@ -62,7 +62,14 @@ export const capabilityDeclaration = (definition: CapabilityDefinition): Declara
   })),
 });
 
-// The argument handing the variable of the name to the effect: none when the name is the effect's own.
-export const handing = (effect: Readonly<EffectReference>, name: string, loc: Loc): readonly CapabilityArgument[] => name === describeCapability(effect) ? [] : [{ loc, target: effectInstance(effect, loc), variable: variableOf(name, effect, loc) }];
+// Whether the variable is the one the effect's unnamed requirement binds, its instance (ltir.typ: `{Log}` is `{Log: Log}`).
+export const isOwnVariable = (variable: Capture, effect: Readonly<EffectReference>): boolean => captureKey(noAliases, variable) === captureKey(noAliases, effect);
+
+
+// A requirement's name is an identifier.
+export const requirementName = (variable: Capture): string => variable.args === undefined ? variable.capability : fail(variable.loc, "internal error: a capability variable with type arguments cannot name a requirement");
+
+// The argument handing the variable to the effect: none when it is the effect's own.
+export const handing = (effect: Readonly<EffectReference>, variable: Capture, loc: Loc): readonly CapabilityArgument[] => isOwnVariable(variable, effect) ? [] : [{ loc, target: effectInstance(effect, loc), variable }];
 
 export { methodEffects, operationEffects };

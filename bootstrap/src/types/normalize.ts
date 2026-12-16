@@ -1,4 +1,4 @@
-import type { CapabilityInstance, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
+import type { CapabilityInstance, Capture, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { mapChildTypes, substitute } from "#src/types/substitute.ts";
 import type { Aliases } from "#src/types/declarations.ts";
@@ -54,17 +54,24 @@ const withoutCaptures = (type: Type): Type => {
   return removed;
 };
 
+// A capture's key under the binders around it: a binder's number for a bound name, else the binder it names by its name
+// And type arguments, apart from their localities, as a cap instance is keyed (instanceKey).
+const captureKeyIn = (capture: Capture, bound: Bound, visit: (type: Type, bound: Bound) => string): string => capture.args === undefined ? String(bound.get(capture.capability) ?? capture.capability) : instanceKey(capture, (argument) => visit(withoutCaptures(argument), bound));
+
+// A capture set is a set: the key ignores order and repeats.
+const capturesKeyIn = (captures: readonly Capture[], bound: Bound, visit: (type: Type, bound: Bound) => string): string => JSON.stringify([...new Set(captures.map((capture) => captureKeyIn(capture, bound, visit)))].toSorted());
+
 const keying: Cases<Type, (step: Keying) => string> = {
   // A tag argument is keyed apart from its locality, as a cap argument's is: locality is tracked apart from types.
   tag: (type) => ({ bound, visit }) => `tag:${JSON.stringify(type.value)}${(type.args ?? []).length === 0 ? "" : `[${(type.args ?? []).map((item) => visit(withoutCaptures(item), bound)).join(",")}]`}`,
   name: (type) => ({ bound, visit }) => `name:${bound.get(type.name) ?? type.name}[${type.args.map((item) => visit(item, bound)).join(",")}]`,
   tuple: (type) => ({ bound, visit }) => `tuple(${type.items.map((item) => visit(item, bound)).join(",")})`,
   union: (type) => ({ bound, visit }) => `union(${type.items.map((item) => visit(item, bound)).join(",")})`,
-  thunk: (type) => ({ bound, visit }) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${visit(type.computation, bound)})at{${[...new Set(type.captures.map((name) => String(bound.get(name) ?? name)))].toSorted().join(",")}}`,
+  thunk: (type) => ({ bound, visit }) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${visit(type.computation, bound)})at${capturesKeyIn(type.captures, bound, visit)}`,
   return: (type) => ({ bound, visit }) => `return(${visit(type.value, bound)})`,
   function: (type) => ({ bound, visit }) => `fn${type.aborts ? "!" : ""}${effectSetKey(type.effects, (item) => visit(item, bound))}(${type.parameters.map((item) => visit(item, bound)).join(",")})->${visit(type.result, bound)}`,
   bundle: (type) => ({ bound, visit }) => `bundle(${type.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`,
-  handler: (type) => ({ bound, visit }) => `handler[${visit(type.result, bound)}]${effectSetKey(type.effects, (item) => visit(item, bound))}for${type.capabilities.map((instance) => instanceKey(instance, (item) => visit(item, bound))).join(",")}at{${[...new Set(type.captures.map((name) => String(bound.get(name) ?? name)))].toSorted().join(",")}}`,
+  handler: (type) => ({ bound, visit }) => `handler[${visit(type.result, bound)}]${effectSetKey(type.effects, (item) => visit(item, bound))}for${type.capabilities.map((instance) => instanceKey(instance, (item) => visit(item, bound))).join(",")}at${capturesKeyIn(type.captures, bound, visit)}`,
   mu: (type) => ({ bound, visit, fresh }) => `mu.${visit(type.body, new Map([...bound, [type.name, fresh()]]))}`,
   forall: (type) => ({ bound, visit, fresh }) => `forall${type.parameters.map((parameter) => parameter.kindAnnotation ?? "*").join(",")}.${visit(type.body, new Map([...bound, ...type.parameters.map(({ name }): [string, number] => [name, fresh()])]))}`,
 };
@@ -79,19 +86,21 @@ const typeKeyWith = (expand: Visit): KeyArgument => (type) => {
   const visit = (current: Type, bound: Bound): string => {
     const normal = expand(current);
     const key = dispatch(normal, keying)({ bound, visit, fresh });
-    const captures = "captures" in normal ? normal.captures ?? [] : [];
-    return `${key}captures${JSON.stringify([...new Set(captures.map((name) => String(bound.get(name) ?? name)))].toSorted())}`;
+    return `${key}captures${capturesKeyIn("captures" in normal ? normal.captures ?? [] : [], bound, visit)}`;
   };
   return visit(type, new Map());
 };
 
 // Aggregate locality follows its held thunks when the aggregate is unpacked or unrolled.
-const captureValue = (type: Type, captures: readonly string[], expand: Visit): Type => {
+const captureValue = (type: Type, captures: readonly Capture[], scene: { readonly aliases: Aliases; readonly expand: Visit }): Type => {
+  const { aliases, expand } = scene;
   const normal = expand(type);
-  if (normal.kind === "thunk") {return { ...normal, captures: [...new Set([...normal.captures, ...captures])] };}
-  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, items: normal.items.map((item) => captureValue(item, captures, expand)) };}
+  // eslint-disable-next-line no-use-before-define -- a capture is keyed by its type arguments, which normalize
+  if (normal.kind === "thunk") {return { ...normal, captures: distinctCaptures(aliases, [...normal.captures, ...captures]) };}
+  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, items: normal.items.map((item) => captureValue(item, captures, scene)) };}
   // A recursive value is a heap cell, local wherever the aggregate holding it is.
-  if (normal.kind === "mu") {return { ...normal, captures: [...new Set([...normal.captures ?? [], ...captures])], body: captureValue(normal.body, captures, expand) };}
+  // eslint-disable-next-line no-use-before-define -- a capture is keyed by its type arguments, which normalize
+  if (normal.kind === "mu") {return { ...normal, captures: distinctCaptures(aliases, [...normal.captures ?? [], ...captures]), body: captureValue(normal.body, captures, scene) };}
   return normal;
 };
 
@@ -110,9 +119,9 @@ const expandAlias = (aliases: Aliases, type: Extract<Type, { readonly kind: "nam
 const normalizeAt = (aliases: Aliases, type: Type, depth: number): Type => {
   if (depth > maxAliasDepth) {fail(type.loc, "type alias expansion is too deep");}
   if (type.kind === "tuple" || type.kind === "union") {
-    return type.captures === undefined ? type : { ...type, items: type.items.map((item) => captureValue(item, type.captures ?? [], (child) => normalizeAt(aliases, child, 0))) };
+    return type.captures === undefined ? type : { ...type, items: type.items.map((item) => captureValue(item, type.captures ?? [], { aliases, expand: (child) => normalizeAt(aliases, child, 0) })) };
   }
-  if (type.kind === "mu") {return type.captures === undefined ? type : { ...type, body: captureValue(type.body, type.captures, (child) => normalizeAt(aliases, child, 0)) };}
+  if (type.kind === "mu") {return type.captures === undefined ? type : { ...type, body: captureValue(type.body, type.captures, { aliases, expand: (child) => normalizeAt(aliases, child, 0) }) };}
   if (type.kind !== "name") {return type;}
   return expandAlias(aliases, type, (child) => normalizeAt(aliases, child, depth + 1));
 };
@@ -172,10 +181,7 @@ const depthsFrom = (bound: Bound): (() => number) => {
   };
 };
 
-const capturesKey = (normal: Type, bound: Bound): string => {
-  const captures = "captures" in normal ? normal.captures ?? [] : [];
-  return `captures${JSON.stringify([...new Set(captures.map((name) => String(bound.get(name) ?? name)))].toSorted())}`;
-};
+const capturesKey = (normal: Type, bound: Bound, visit: (type: Type, bound: Bound) => string): string => `captures${capturesKeyIn("captures" in normal ? normal.captures ?? [] : [], bound, visit)}`;
 
 const typeId = (aliases: Aliases, type: Type): number => {
   const interning = interningOf(aliases);
@@ -187,7 +193,7 @@ const typeId = (aliases: Aliases, type: Type): number => {
     const seen = byBound.get(around);
     if (seen !== undefined) {return String(seen);}
     const normal = normalize(aliases, current);
-    const id = interning.id(`${dispatch(normal, keying)({ bound, visit, fresh: depthsFrom(bound) })}${capturesKey(normal, bound)}`);
+    const id = interning.id(`${dispatch(normal, keying)({ bound, visit, fresh: depthsFrom(bound) })}${capturesKey(normal, bound, visit)}`);
     byBound.set(around, id);
     return String(id);
   };
@@ -198,14 +204,15 @@ const typeId = (aliases: Aliases, type: Type): number => {
 const sameType = (aliases: Aliases, left: Type, right: Type): boolean => left === right || typeId(aliases, left) === typeId(aliases, right);
 
 // A value, or the value a computation returns, placed in the scopes `captures` join to; plain data holds no locality and stays as it is.
-const atLocality = (aliases: Aliases, type: Type, captures: readonly string[]): Type => {
+const atLocality = (aliases: Aliases, type: Type, captures: readonly Capture[]): Type => {
   if (captures.length === 0) {return type;}
   const normal = normalize(aliases, type);
   if (normal.kind === "return") {return { ...normal, value: atLocality(aliases, normal.value, captures) };}
-  const placed = captureValue(normal, captures, (child) => normalize(aliases, child));
+  const placed = captureValue(normal, captures, { aliases, expand: (child) => normalize(aliases, child) });
   // An alias that holds a locality keeps its name, so diagnostics still say List at {c}.
   if (type.kind !== "name" || typeKey(aliases, placed) === typeKey(aliases, normal)) {return placed;}
-  return { ...type, captures: [...new Set([...type.captures ?? [], ...captures])] };
+  // eslint-disable-next-line no-use-before-define -- a capture is keyed by its type arguments, which normalize
+  return { ...type, captures: distinctCaptures(aliases, [...type.captures ?? [], ...captures]) };
 };
 
 // A cap instance's identity: its cap name and its normalized type arguments, so Raise[String] and Raise[i64] are different effects.
@@ -247,6 +254,19 @@ const isComputation = (aliases: Aliases, type: Type): boolean => {
   return normalized.kind === "return" || normalized.kind === "function" || normalized.kind === "forall" || normalized.kind === "handler" || normalized.kind === "bundle";
 };
 
-export const capturesAssignable = (source: readonly string[], target: readonly string[]): boolean => source.every((capture) => target.includes(capture));
+// The binder a capture names, by its key: its name, with its type arguments apart from their localities for a cap-name
+// Variable, as a cap instance is keyed, so an alias names the variable of the type it stands for.
+const captureKey = (aliases: Aliases, capture: Capture): string => capabilityKey(aliases, capture);
 
-export { atLocality, capabilityKey, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, noAliases, normalize, sameEffect, sameType, typeId, typeKey, withoutCaptures };
+const hasCapture = (aliases: Aliases, captures: readonly Capture[], capture: Capture): boolean => captures.some((candidate) => captureKey(aliases, candidate) === captureKey(aliases, capture));
+
+// The captures without repeats, each at its first place.
+const distinctCaptures = (aliases: Aliases, captures: readonly Capture[]): readonly Capture[] => {
+  const keys = captures.map((capture) => captureKey(aliases, capture));
+  return captures.filter((_capture, index) => keys.indexOf(keys[index] ?? "") === index);
+};
+
+// Whether every capture of the source is one of the target.
+const capturesAssignable = (aliases: Aliases, source: readonly Capture[], target: readonly Capture[]): boolean => source.every((capture) => hasCapture(aliases, target, capture));
+
+export { atLocality, capabilityKey, captureKey, capturesAssignable, distinctCaptures, hasCapture, effectIdentity, effectKey, inCapabilityOrder, instantiate, isComputation, noAliases, normalize, sameEffect, sameType, typeId, typeKey, withoutCaptures };

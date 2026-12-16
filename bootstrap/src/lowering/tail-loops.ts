@@ -1,11 +1,12 @@
 import type { Comput, FunctionDeclaration, Parameter, Program, TypeDeclaration, Value } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
+import { hasCapture, isComputation, noAliases } from "#src/types/normalize.ts";
 import { joinCaptures, widen, widenBody } from "#src/lowering/tail-captures.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { CaptureSets } from "#src/lowering/tail-captures.ts";
 import { assignable } from "#src/types/equivalence.ts";
+import { effectInstance } from "#src/effects/arguments.ts";
 import { freeNames } from "#src/scope/traverse.ts";
-import { isComputation } from "#src/types/normalize.ts";
 
 // What an identity continuation hands back: a name, or a tuple of what it rebuilt from a matched tuple.
 type Shape = { readonly kind: "name"; readonly name: string } | { readonly kind: "tuple"; readonly items: readonly Shape[] };
@@ -155,7 +156,7 @@ const unwrapped = (node: Of<"with">, self: Self): Comput | undefined => {
   const clause = found?.clause;
   if (found === undefined || clause?.kind !== "function" || clause.aborts || !isSelfCall(clause.body, self) || !forwards(clause.body, clause.parameters)) {return undefined;}
   const body = replaceLast(node.body, { ...clause.body, loc: found.perform.loc, arguments: found.perform.arguments });
-  return freeNames(body).capabilities.includes(found.perform.capability) ? undefined : body;
+  return hasCapture(noAliases, freeNames(body).capabilities, effectInstance(found.perform, found.perform.loc)) ? undefined : body;
 };
 
 // A join fixes the function's capture variables at the sets its self calls pass, so a call that passes more cannot jump.
@@ -208,13 +209,14 @@ const hasContext = (self: Self, body: Comput): boolean => tailPositions(body).so
 
 // The function with its body as a join its self tail calls jump to. The join takes the function's parameter names, so
 // The body needs no renaming, and the function's parameters get fresh ones. Its parameters hold the capture sets sets.
-const joined = (declaration: Readonly<TypedFunctionDeclaration>, joinBody: Comput, sets: CaptureSets = new Map()): FunctionDeclaration => {
+const joined = (declaration: Readonly<TypedFunctionDeclaration>, joinBody: Comput, scene: { readonly sets: CaptureSets; readonly aliases: Aliases }): FunctionDeclaration => {
+  const { sets, aliases } = scene;
   const { loc } = declaration;
   const parameters = declaration.parameters.map((parameter) => ({ ...parameter, type: widen(parameter.type, sets) }));
   const fresh = freshNames(declaration);
   const entry: readonly Parameter[] = declaration.parameters.map((parameter) => ({ ...parameter, name: fresh() }));
   const start: Comput = { kind: "jump", loc, name: loopName, arguments: entry.map((parameter) => ({ kind: "name", loc, name: parameter.name })) };
-  return { ...declaration, parameters: entry, body: { kind: "with", loc, entries: [{ kind: "joinEntry", loc, name: loopName, parameters, joinBody: widenBody(joinBody, sets) }], body: start } };
+  return { ...declaration, parameters: entry, body: { kind: "with", loc, entries: [{ kind: "joinEntry", loc, name: loopName, parameters, joinBody: widenBody(joinBody, sets, aliases) }], body: start } };
 };
 
 // The self calls in tail position of a function's body, whose arguments give the join's capture sets.
@@ -231,8 +233,8 @@ const loopDeclaration = (declaration: Readonly<TypedFunctionDeclaration>, aliase
   const sets = joinCaptures(declaration, selfTailCalls(declaration, aliases), aliases);
   const loop: Loop = { self: declaration, aliases, tails: (node) => loopTails(node, loop), accepts: (node) => jumpable(node, { self: declaration, aliases, sets }) };
   const looped = loop.tails(declaration.body);
-  if (looped !== undefined) {return joined(declaration, looped, sets);}
-  return hasContext(declaration, declaration.body) ? joined(declaration, declaration.body) : declaration;
+  if (looped !== undefined) {return joined(declaration, looped, { sets, aliases });}
+  return hasContext(declaration, declaration.body) ? joined(declaration, declaration.body, { sets: new Map(), aliases }) : declaration;
 };
 
 /**

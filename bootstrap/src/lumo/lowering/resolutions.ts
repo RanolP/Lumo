@@ -1,11 +1,11 @@
 import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
-import type { CapabilityArgument, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
+import type { CapabilityArgument, Capture, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
 import type { CapabilityType, ImplDefinition, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
-import { abortEffect, capabilityName, handing, methodEffects, operationEffect, operationEffects, performedInstance } from "#src/lumo/lowering/capabilities.ts";
-import { capabilityKey, noAliases } from "#src/types/normalize.ts";
+import { abortEffect, capabilityName, handing, isOwnVariable, methodEffects, operationEffect, operationEffects, performedInstance, requirementName } from "#src/lumo/lowering/capabilities.ts";
+import { captureKey, noAliases } from "#src/types/normalize.ts";
+import { effectInstance, namedInstance } from "#src/effects/arguments.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import { threaded, writes } from "#src/lumo/lowering/threading.ts";
-import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { typeName } from "#src/lumo/typing/types.ts";
@@ -14,7 +14,8 @@ type Call = Extract<Expression, { readonly kind: "call" }>;
 type Block = Extract<Expression, { readonly kind: "block" }>;
 type Abort = Extract<Expression, { readonly kind: "abort" }>;
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
-type Runtime = Readonly<ReadonlyMap<string, string>> | undefined;
+// The capability variable each requirement in scope is passed by, by its key.
+type Runtime = Readonly<ReadonlyMap<string, Capture>> | undefined;
 // `held` is what the result holds outside its closures, at the call's type arguments, which may not be a handler built in place.
 // `inline` lowers a fn of an impl written in a with as its clause, where the with is; without it only effects are wanted.
 // `heldInClosures` is what the closures it returns hold, which may be the handler of an impl that may abort or one written
@@ -41,26 +42,29 @@ const handlerName = (used: Readonly<Set<string>>, index = 0): string => {
   used.add(`impl${index}`);
   return `impl${index}`;
 };
-const key = (effect: EffectReference): string => capabilityKey(noAliases, effect);
+const key = (effect: EffectReference): string => captureKey(noAliases, effect);
+// The variable the effect is passed by in scope: the one a with bound or a requirement named, else its own.
+const variableIn = (runtime: Runtime, effect: EffectReference): Capture => runtime?.get(key(effect)) ?? effectInstance(effect, effect.loc);
+
 const lowerCapability = (type: CapabilityType, loc: Loc): EffectReference => {
   const args = type.arguments.map((argument) => lowerType(argument, loc));
   return { kind: "capability", loc, capability: capabilityName(type.definition), ...args.length === 0 ? {} : { args } };
 };
 
 // A builder requirement comes from an impl built earlier in the same with, or else from the enclosing function.
-const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<string, string>>, supply: Readonly<Supply>): string => {
+const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<string, Capture>>, supply: Readonly<Supply>): Capture => {
   const built = nested.get(key(effect));
   if (built !== undefined) { return built; }
   supply.requireEnclosing(effect);
-  return supply.runtime?.get(key(effect)) ?? describeCapability(effect);
+  return variableIn(supply.runtime, effect);
 };
 
 // A clause's requirements, each named as the with has it, and the arguments that pass them on to the method by its own names.
-const clauseRequirements = (required: readonly (readonly [EffectReference, string])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => ({
-  effects: required.map(([effect, name]) => ({ kind: "capability", loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, ...name === describeCapability(effect) ? {} : { name } })),
-  capabilityArguments: required.flatMap(([effect, name]) => handing(effect, name, loc)),
+const clauseRequirements = (required: readonly (readonly [EffectReference, Capture])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => ({
+  effects: required.map(([effect, variable]) => ({ kind: "capability", loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, ...isOwnVariable(variable, effect) ? {} : { name: requirementName(variable) } })),
+  capabilityArguments: required.flatMap(([effect, variable]) => handing(effect, variable, loc)),
 });
-interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonly substitutions: Readonly<ReadonlyMap<string, SyntaxType>>; readonly nested: Readonly<ReadonlyMap<string, string>> }
+interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonly substitutions: Readonly<ReadonlyMap<string, SyntaxType>>; readonly nested: Readonly<ReadonlyMap<string, Capture>> }
 // The caps the operation of a clause declares, by key: the performer passes them, so the clause requires them itself.
 type Declared = Readonly<ReadonlySet<string>>;
 
@@ -71,7 +75,7 @@ const inlineClause = (method: Readonly<ImplDefinition["methods"][number]>, insta
   const { typeArguments, substitutions, nested } = instantiation;
   if (method.binding.type.kind !== "function") { return fail(loc, "internal error: an impl method is not a function"); }
   const signature = threaded(method.binding.type);
-  const { effects, capabilityArguments } = clauseRequirements(substituteEffects(methodEffects(supply.effects, method.binding), substitutions).map((effect) => [effect, instantiation.declared.has(key(effect)) ? describeCapability(effect) : passed(effect, nested, supply)] as const), loc);
+  const { effects, capabilityArguments } = clauseRequirements(substituteEffects(methodEffects(supply.effects, method.binding), substitutions).map((effect) => [effect, instantiation.declared.has(key(effect)) ? effectInstance(effect, loc) : passed(effect, nested, supply)] as const), loc);
   const parameters: readonly { readonly loc: Loc; readonly name: string; readonly type: SyntaxType }[] = signature.parameters.map((type, index) => ({ loc, name: `x${index}`, type: substitute(lowerType(type, loc), substitutions) }));
   const body: Comput = { kind: "call", loc, callee: { kind: "name", loc, name: method.binding.name }, typeArguments, capabilityArguments, arguments: parameters.map((parameter) => ({ kind: "name", loc, name: parameter.name })) };
   // The clause aborts as its method does, which only an fn! operation allows.
@@ -83,20 +87,17 @@ const inlineClause = (method: Readonly<ImplDefinition["methods"][number]>, insta
 const aborted = (value: Value, { carried, loc }: Pick<Supply, "carried" | "loc">): Value => carried === undefined ? value : { kind: "tuple", loc, items: [value, ...carried] };
 // An impl that may abort raises core's Abort at its abort type; the with binds raise's clause, which aborts to it, before
 // The impl, so the impl's clauses receive it as they receive the impls they require.
-const supplyAbort = (abort: SyntaxType, supply: Readonly<Supply>): readonly [string, string] => {
+const supplyAbort = (abort: SyntaxType, supply: Readonly<Supply>): readonly [string, Capture] => {
   const { loc } = supply;
   const name = handlerName(supply.used);
   const raise: Comput = { kind: "function", loc, aborts: true, typeParameters: [], effects: [], parameters: [{ loc, name: "value", type: abort }], result: { kind: "return", loc, value: { kind: "name", loc, name: "!", args: [] } }, body: { kind: "abort", loc, value: aborted({ kind: "name", loc, name: "value" }, supply) } };
   const instance = { capability: "AbortWith", args: [abort] };
   supply.addEntry({ kind: "handlerEntry", loc, bindings: [{ loc, name, ...instance }], handler: { kind: "handler", loc, result: supply.result, capabilities: [{ loc, ...instance, entries: [{ loc, tag: "raise", value: raise }] }] } });
-  return [key({ kind: "capability", loc, ...instance }), name];
+  return [key({ kind: "capability", loc, ...instance }), namedInstance(name, loc)];
 };
 
 // The variable the with that chose an impl bound its handler to, around the computation.
-const chosenName = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): string => {
-  const effect = lowerCapability(resolution.instance, supply.loc);
-  return supply.runtime?.get(key(effect)) ?? describeCapability(effect);
-};
+const chosenVariable = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): Capture => variableIn(supply.runtime, lowerCapability(resolution.instance, supply.loc));
 
 // An impl written in a with has its clauses written here; they abort to this with directly.
 const writtenClause = (method: InlineMethod, aborts: boolean, supply: Readonly<Supply>): Comput => {
@@ -126,17 +127,17 @@ const resolutionClauses = (resolution: Readonly<Resolution>, instantiation: Inst
 
 // Binds a fresh capability variable to a handler for the resolution's impl, after the impls it requires.
 // The handler is written at the with rather than made by the impl's builder, so it captures nothing and the targets can keep it static.
-const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): string => {
+const supplyResolution = (resolution: Readonly<Resolution>, supply: Readonly<Supply>): Capture => {
   const { impl } = resolution;
   const { loc } = supply;
   const typeArguments = resolution.typeArguments.map((type: Type) => lowerType(type, loc));
   const substitutions = new Map(impl.typeParameters.map((parameter, index) => [parameter.name, typeArguments[index]]));
-  const nested = new Map(resolution.requirements.flatMap((requirement) => requirement === undefined ? [] : [[key(lowerCapability(requirement.instance, loc)), requirement.chosen === true ? chosenName(requirement, supply) : supplyResolution(requirement, supply)] as const]));
+  const nested = new Map(resolution.requirements.flatMap((requirement) => requirement === undefined ? [] : [[key(lowerCapability(requirement.instance, loc)), requirement.chosen === true ? chosenVariable(requirement, supply) : supplyResolution(requirement, supply)] as const]));
   const entries = resolutionClauses(resolution, { typeArguments, substitutions, nested }, supply);
   const name = handlerName(supply.used);
   const { capability, args } = lowerCapability(resolution.instance, loc);
   supply.addEntry({ kind: "handlerEntry", loc, bindings: [{ loc, name, capability, ...args === undefined ? {} : { args } }], handler: { kind: "handler", loc, result: supply.result, capabilities: [{ loc, capability, ...args === undefined ? {} : { args }, entries }] } });
-  return name;
+  return namedInstance(name, loc);
 };
 
 // The handler a call or a with builds for an impl lives only through it, so what it returns may not hold the handler.
@@ -154,7 +155,7 @@ const suppliedAt = (resolutions: readonly Resolution[], at: Readonly<Pick<Supply
   const entries: WithEntry[] = [];
   const enclosing: EffectReference[] = [];
   const supply: Supply = { ...context, loc: at.loc, result: at.result, addEntry: (entry) => { entries.push(entry); }, requireEnclosing: (effect) => { enclosing.push(effect); } };
-  const names = resolutions.map((resolution) => [key(lowerCapability(resolution.instance, at.loc)), resolution.chosen === true ? chosenName(resolution, supply) : supplyResolution(resolution, supply)] as const);
+  const names = resolutions.map((resolution) => [key(lowerCapability(resolution.instance, at.loc)), resolution.chosen === true ? chosenVariable(resolution, supply) : supplyResolution(resolution, supply)] as const);
   const runtime = names.length === 0 ? context.runtime : new Map([...context.runtime ?? [], ...names]);
   return { runtime, enclosing, wrap: (body) => entries.length === 0 ? body : { kind: "with", loc: at.loc, entries, body } };
 };
@@ -168,8 +169,8 @@ const suppliedBlock = (block: Readonly<Block>, context: Readonly<SupplyContext>,
 const heldHandlers = (block: Readonly<Block>, runtime: Runtime, outer: Runtime): Runtime => {
   const kept = (block.chosen ?? []).filter(({ impl }) => impl.abort !== undefined || impl.inline !== undefined).flatMap(({ instance }) => {
     const handler = key({ kind: "capability", loc: block.loc, capability: capabilityName(instance.definition), ...instance.arguments.length === 0 ? {} : { args: instance.arguments.map((argument) => lowerType(argument, block.loc)) } });
-    const name = runtime?.get(handler);
-    return name === undefined ? [] : [[handler, name] as const];
+    const variable = runtime?.get(handler);
+    return variable === undefined ? [] : [[handler, variable] as const];
   });
   return kept.length === 0 ? outer : new Map([...outer ?? [], ...kept]);
 };
@@ -180,16 +181,16 @@ const abortStep = (expression: Readonly<Abort>, { runtime, carried }: { readonly
   const { loc } = expression;
   if (expression.direct) { return (value) => ({ kind: "abort", loc, value: aborted(value, { carried, loc }) }); }
   const effect = abortEffect(expression);
-  const name = runtime?.get(key(effect));
-  const target = name === undefined || name === describeCapability(effect) ? { capability: effect.capability, args: effect.args } : { capability: name };
+  const variable = variableIn(runtime, effect);
+  const target = isOwnVariable(variable, effect) ? { capability: effect.capability, args: effect.args } : { capability: variable.capability, ...variable.args === undefined ? {} : { args: variable.args } };
   return (value) => ({ kind: "perform", loc, ...target, tag: "raise", arguments: [value] });
 };
 
 // A perform names its cap instance, or the variable a with bound the instance's impl to.
 const performTarget = (binding: Binding, typeArguments: readonly Type[], { loc, runtime }: { readonly loc: Loc; readonly runtime: Runtime }): { readonly capability: string; readonly args?: readonly SyntaxType[] } => {
   const effect = operationEffect(binding, typeArguments, loc);
-  const name = runtime?.get(key(effect));
-  return name === undefined || name === describeCapability(effect) ? performedInstance(binding, typeArguments, loc) : { capability: name };
+  const variable = variableIn(runtime, effect);
+  return isOwnVariable(variable, effect) ? performedInstance(binding, typeArguments, loc) : { capability: variable.capability, ...variable.args === undefined ? {} : { args: variable.args } };
 };
 
 // The caps an operation declares, at the perform's type arguments, each passed by the variable a with bound it to:
@@ -200,8 +201,8 @@ const performCapabilities = (binding: Binding, typeArguments: readonly Type[], {
   if (definition === undefined || operation === undefined) { return []; }
   const substitutions = new Map(definition.typeParameters.map((parameter, index): readonly [string, SyntaxType] => [parameter.name, lowerType(typeArguments[index] ?? parameter, loc)]));
   return substituteEffects(operationEffects(definition, operation.signature.effects, loc), substitutions).flatMap((effect) => {
-    const name = runtime?.get(key(effect));
-    return name === undefined ? [] : handing(effect, name, loc);
+    const variable = runtime?.get(key(effect));
+    return variable === undefined ? [] : handing(effect, variable, loc);
   });
 };
 
@@ -222,7 +223,7 @@ const directMethod = (call: Readonly<Call>): { readonly binding: Binding; readon
 const directCapabilities = ({ binding, typeArguments }: NonNullable<ReturnType<typeof directMethod>>, { effects, runtime, loc }: Pick<SupplyContext, "effects" | "runtime"> & { readonly loc: Loc }): readonly CapabilityArgument[] => {
   const parameters = binding.type.kind === "function" ? binding.type.typeParameters : [];
   const required = substituteEffects(methodEffects(effects, binding), new Map(parameters.map((parameter, index) => [parameter.name, lowerType(typeArguments[index] ?? parameter, loc)])));
-  return clauseRequirements(required.map((effect) => [effect, runtime?.get(key(effect)) ?? describeCapability(effect)] as const), loc).capabilityArguments;
+  return clauseRequirements(required.map((effect) => [effect, variableIn(runtime, effect)] as const), loc).capabilityArguments;
 };
 
 export { abortStep, declaredEffects, directCapabilities, directMethod, heldHandlers, key, lowerCapability, performCapabilities, performTarget, suppliedBlock, suppliedCall };

@@ -13,23 +13,29 @@ export interface Node {
 
 export type Type =
   // A struct's or enum's tag carries every type argument of its type, so the type's identity holds them; absent means none.
-  | (Node & { readonly kind: "tag"; readonly captures?: readonly string[]; readonly value: string; readonly args?: readonly Type[] })
-  | (Node & { readonly kind: "tuple"; readonly captures?: readonly string[]; readonly items: readonly Type[] })
-  | (Node & { readonly kind: "union"; readonly captures?: readonly string[]; readonly items: readonly Type[] })
-  | (Node & { readonly kind: "name"; readonly captures?: readonly string[]; readonly name: string; readonly args: readonly Type[] })
-  | (Node & { readonly kind: "mu"; readonly captures?: readonly string[]; readonly name: string; readonly body: Type })
-  | (Node & { readonly kind: "thunk"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly string[] })
+  | (Node & { readonly kind: "tag"; readonly captures?: readonly Capture[]; readonly value: string; readonly args?: readonly Type[] })
+  | (Node & { readonly kind: "tuple"; readonly captures?: readonly Capture[]; readonly items: readonly Type[] })
+  | (Node & { readonly kind: "union"; readonly captures?: readonly Capture[]; readonly items: readonly Type[] })
+  | (Node & { readonly kind: "name"; readonly captures?: readonly Capture[]; readonly name: string; readonly args: readonly Type[] })
+  | (Node & { readonly kind: "mu"; readonly captures?: readonly Capture[]; readonly name: string; readonly body: Type })
+  | (Node & { readonly kind: "thunk"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly Capture[] })
   | (Node & { readonly kind: "return"; readonly value: Type })
   | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly parameters: readonly Type[]; readonly result: Type })
   | (Node & { readonly kind: "forall"; readonly parameters: readonly TypeParameter[]; readonly body: Type })
   | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleTypeEntry[] })
-  | (Node & { readonly kind: "handler"; readonly result: Type; readonly effects: readonly EffectReference[]; readonly capabilities: readonly CapabilityInstance[]; readonly captures: readonly string[] });
+  | (Node & { readonly kind: "handler"; readonly result: Type; readonly effects: readonly EffectReference[]; readonly capabilities: readonly CapabilityInstance[]; readonly captures: readonly Capture[] });
 
 // A cap with its type arguments; a cap declared without type parameters is written without them, so `args` is absent.
 export interface CapabilityInstance extends Node {
   readonly capability: string;
   readonly args?: readonly Type[];
 }
+
+// What a capture set names: a binder the value is local to, by its name and, for a cap-name variable such as
+// `IntAdd[i32, i32, i32]`, its type arguments, as a capability argument names the variable it hands. The binder is a
+// Capability variable, a capture type variable or a call or clause scope; two captures name one binder exactly when
+// Their keys agree (captureKey).
+export type Capture = CapabilityInstance;
 
 export type CapabilityReference = CapabilityInstance & { readonly kind: "capability"; readonly name?: string };
 export type EffectReference = CapabilityReference;

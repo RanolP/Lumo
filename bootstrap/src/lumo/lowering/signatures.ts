@@ -1,4 +1,4 @@
-import type { Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
+import type { Capture, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import type { EnumDefinition, FunctionType, Type as LumoType } from "#src/lumo/typing/types.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -54,7 +54,7 @@ export const allocEffect = (loc: Loc): EffectReference => ({ kind: "capability",
 export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...arithmeticCapabilities.flatMap((capability) => integerInstances(capability, additionArguments, loc)), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc), ...castInstances(loc), allocEffect(loc)];
 
 // A type lowered at captures places them on the enums that hold a cell, which `cells` tells.
-export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly string[]; readonly cells?: CellFacts; readonly enums?: EnumLowering } = {}): Type => {
+export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly Capture[]; readonly cells?: CellFacts; readonly enums?: EnumLowering } = {}): Type => {
   const { captures = [], cells, enums } = options;
   const functionType = (signature: FunctionType, boxed = false): Type => {
     if (signature.effects.length > 0) { return fail(loc, "effect lowering is not yet supported"); }

@@ -1,7 +1,7 @@
+import type { Capture, Type } from "#src/syntax.ts";
 import { assignable, capabilityKey, typeKey } from "#src/types/equivalence.ts";
 import { checked, lines, run } from "./program.ts";
 import type { Aliases } from "#src/types/declarations.ts";
-import type { Type } from "#src/syntax.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -93,8 +93,8 @@ await test("a bare tag widens to any of its type's instances, and a tag argument
   const small = named("H", [named("u8")]);
   assert.equal(assignable(hAliases, hTag(), small), true);
   assert.equal(assignable(hAliases, small, hTag()), false);
-  const thunk = (captures: readonly string[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
-  const [placed, plain] = [named("H", [thunk(["Alloc"])]), named("H", [thunk([])])];
+  const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
+  const [placed, plain] = [named("H", [thunk([{ capability: "Alloc", loc: at }])]), named("H", [thunk([])])];
   assert.equal(typeKey(hAliases, placed), typeKey(hAliases, plain));
 });
 

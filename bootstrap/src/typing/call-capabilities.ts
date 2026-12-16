@@ -1,11 +1,13 @@
-import type { CapabilityArgument, CapabilityReference, EffectReference, Loc } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityReference, Capture, EffectReference, Loc } from "#src/syntax.ts";
 import { argumentName, fillsEffect, variableName } from "#src/effects/arguments.ts";
 import { capabilityKey, instanceFills } from "#src/types/equivalence.ts";
 import { isUnnamedCapability, resolve } from "#src/effects/demand.ts";
+import type { CapabilityVariable } from "#src/effects/variables.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypedCapabilityArgument } from "#src/typing/typed.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
+import { variableKey } from "#src/effects/variables.ts";
 
 interface CapabilitySite {
   readonly loc: Loc;
@@ -16,17 +18,20 @@ type NamedCapability = CapabilityReference & { readonly name: string };
 
 const isNamedCapability = (effect: EffectReference): effect is NamedCapability => effect.name !== undefined;
 
-const argumentEvidence = (argument: CapabilityArgument, context: CheckContext): string => {
-  const variable = context.capabilities.get(variableName(argument));
-  const key = variable !== undefined && !("name" in variable && variable.name !== undefined) ? capabilityKey(context.aliases, variable) : variableName(argument);
-  return resolve(context, key);
+// The variable an argument hands, and its key.
+const handedBy = (argument: CapabilityArgument, context: CheckContext): { readonly key: string; readonly variable: CapabilityVariable } => {
+  const key = variableKey(context.aliases, argument.variable);
+  const variable = context.capabilities.get(key);
+  if (variable === undefined) {fail(argument.loc, `unknown capability variable '${variableName(argument)}'`);}
+  return { key, variable };
 };
+
+const argumentEvidence = (argument: CapabilityArgument, context: CheckContext): string => resolve(context, handedBy(argument, context).key);
 
 const checkCapabilityArgument = (parameter: NamedCapability, expression: CapabilitySite, context: CheckContext): TypedCapabilityArgument => {
   const argument = expression.capabilityArguments.find((candidate) => fillsEffect(context.aliases, candidate, parameter));
   if (argument === undefined) {fail(expression.loc, `missing named capability argument '${parameter.name}'`);}
-  const capability = context.capabilities.get(variableName(argument));
-  if (capability === undefined) {fail(argument.loc, `unknown capability variable '${variableName(argument)}'`);}
+  const capability = handedBy(argument, context).variable;
   if (!instanceFills(context.aliases, capability, parameter)) {
     fail(argument.loc, `capability '${variableName(argument)}' has type ${describeCapability(capability)}, expected ${describeCapability(parameter)}`);
   }
@@ -52,8 +57,7 @@ interface Handed {
 const handedRequirements = (expression: CapabilitySite, effects: readonly EffectReference[], context: CheckContext): readonly Handed[] => expression.capabilityArguments.flatMap((argument): Handed[] => {
   const required = effects.filter((effect) => isUnnamedCapability(effect)).find((effect) => fillsEffect(context.aliases, argument, effect));
   if (required === undefined) {return [];}
-  const variable = context.capabilities.get(variableName(argument));
-  if (variable === undefined) {fail(argument.loc, `unknown capability variable '${variableName(argument)}'`);}
+  const { variable } = handedBy(argument, context);
   const key = capabilityKey(context.aliases, required);
   if (!instanceFills(context.aliases, variable, required)) {fail(argument.loc, `capability '${variableName(argument)}' has type ${describeCapability(variable)}, expected ${describeCapability(required)}`);}
   return [{ key, argument }];
@@ -68,7 +72,7 @@ interface CallCapabilities {
   readonly context: CheckContext;
   // What the handlers of the capabilities handed in place of requirements hold: the callee may perform through one and
   // Return the result, so the call's result is local to them too (perform.ts).
-  readonly held: readonly string[];
+  readonly held: readonly Capture[];
 }
 
 const rejectDuplicateArguments = (expression: CapabilitySite, context: CheckContext): void => {
@@ -87,13 +91,14 @@ const callCapabilities = (expression: CapabilitySite, effects: readonly EffectRe
   const handedKeys = new Set(handed.map(({ key }) => key));
   const own = { ...expression, capabilityArguments: expression.capabilityArguments.filter((argument) => !handedArguments.has(argument)) };
   const named = checkCapabilityArguments(own, effects.filter((effect) => isNamedCapability(effect)), context);
-  return { arguments: [...named, ...handed.map(({ argument }) => ({ ...argument, evidence: argumentEvidence(argument, context), parameter: false }))], required: effects.filter((effect) => !(isUnnamedCapability(effect) && handedKeys.has(capabilityKey(context.aliases, effect)))), held: handed.flatMap(({ argument }) => context.capabilities.get(variableName(argument))?.handlerCaptures ?? []), context: { ...context, evidence: new Map([...context.evidence, ...handed.map(({ key, argument }): [string, string] => [key, argumentEvidence(argument, context)])]) } };
+  return { arguments: [...named, ...handed.map(({ argument }) => ({ ...argument, evidence: argumentEvidence(argument, context), parameter: false }))], required: effects.filter((effect) => !(isUnnamedCapability(effect) && handedKeys.has(capabilityKey(context.aliases, effect)))), held: handed.flatMap(({ argument }) => handedBy(argument, context).variable.handlerCaptures ?? []), context: { ...context, evidence: new Map([...context.evidence, ...handed.map(({ key, argument }): [string, string] => [key, argumentEvidence(argument, context)])]) } };
 };
 
-// The variable that fills the effect at a call: the one an argument hands it, else the one of its name.
-const handedVariable = (context: CheckContext, handed: readonly CapabilityArgument[], effect: Readonly<EffectReference>): string => {
+// The variable that fills the effect at a call: the one an argument hands it, else the one the requirement names.
+const handedVariable = (context: CheckContext, handed: readonly CapabilityArgument[], effect: Readonly<EffectReference>): Capture => {
   const argument = handed.find((candidate) => fillsEffect(context.aliases, candidate, effect));
-  return argument === undefined ? effect.name ?? describeCapability(effect) : variableName(argument);
+  if (argument !== undefined) { return argument.variable; }
+  return effect.name === undefined ? effect : { capability: effect.name, loc: effect.loc };
 };
 
 export { callCapabilities, handedVariable };

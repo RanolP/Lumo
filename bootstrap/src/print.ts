@@ -1,4 +1,4 @@
-import type { BundleEntry, CapabilityArgument, CapabilityInstance, Cases, Comput, Declaration, EffectReference, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
+import type { BundleEntry, CapabilityArgument, CapabilityInstance, Capture, Cases, Comput, Declaration, EffectReference, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
 import { argumentName, variableName } from "#src/effects/arguments.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
@@ -24,7 +24,7 @@ const instance = (item: CapabilityInstance, typeText: TypeText): string => item.
 const effectReference = (item: EffectReference, typeText: TypeText): string => item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
 const effects = (items: readonly EffectReference[], typeText: TypeText): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item, typeText)).join(", ")}} `;
 const capabilityArguments = (items: readonly CapabilityArgument[]): string => items.length === 0 ? "" : `{${items.map((argument) => `${argumentName(argument)}: { ${variableName(argument)} }`).join(", ")}}`;
-const captures = (items: readonly string[]): string => items.length === 0 ? "" : ` at {${items.join(", ")}}`;
+const captures = (items: readonly Capture[], typeText: TypeText): string => items.length === 0 ? "" : ` at {${items.map((item) => instance(item, typeText)).join(", ")}}`;
 const pattern = (value: Pattern): string => {
   switch (value.kind) {
     case "capturePattern": { return value.name;
@@ -43,17 +43,17 @@ class LtirPrinter {
   private readonly typeText: TypeText = (type) => this.type(type);
 
   private readonly typeCases: Cases<Type, string> = {
-    tag: (type) => `${tag(type.value)}${(type.args ?? []).length === 0 ? "" : `[${this.types(type.args ?? [])}]`}${captures(type.captures ?? [])}`,
-    tuple: (type) => `(${this.types(type.items)})${captures(type.captures ?? [])}`,
-    union: (type) => `${type.items.map((item) => this.type(item)).join(" | ")}${captures(type.captures ?? [])}`,
-    name: (type) => `${type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`)}${captures(type.captures ?? [])}`,
-    mu: (type) => `mu ${type.name}. ${this.type(type.body)}${captures(type.captures ?? [])}`,
-    thunk: (type) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures)}`,
+    tag: (type) => `${tag(type.value)}${(type.args ?? []).length === 0 ? "" : `[${this.types(type.args ?? [])}]`}${captures(type.captures ?? [], this.typeText)}`,
+    tuple: (type) => `(${this.types(type.items)})${captures(type.captures ?? [], this.typeText)}`,
+    union: (type) => `${type.items.map((item) => this.type(item)).join(" | ")}${captures(type.captures ?? [], this.typeText)}`,
+    name: (type) => `${type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`)}${captures(type.captures ?? [], this.typeText)}`,
+    mu: (type) => `mu ${type.name}. ${this.type(type.body)}${captures(type.captures ?? [], this.typeText)}`,
+    thunk: (type) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures, this.typeText)}`,
     return: (type) => `return ${this.type(type.value)}`,
     function: (type) => `fn${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}(${this.types(type.parameters)}) -> ${this.type(type.result)}`,
     forall: (type) => `forall ${type.parameters.map((parameter) => typeParameter(parameter)).join(", ")}. ${this.type(type.body)}`,
     bundle: (type) => `bundle { ${type.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`,
-    handler: (type) => `handler[${this.type(type.result)}] ${effects(type.effects, this.typeText)}for ${type.capabilities.map((item) => instance(item, this.typeText)).join(", ")}${captures(type.captures)}`,
+    handler: (type) => `handler[${this.type(type.result)}] ${effects(type.effects, this.typeText)}for ${type.capabilities.map((item) => instance(item, this.typeText)).join(", ")}${captures(type.captures, this.typeText)}`,
   };
 
   private readonly expressionCases: Cases<Value | Comput, string> = {

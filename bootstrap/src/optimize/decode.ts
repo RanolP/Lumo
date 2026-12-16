@@ -1,17 +1,20 @@
-import type { CapabilityArgument, Cases, Comput, Loc, Value, WithEntry } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityInstance, Cases, Comput, Loc, Value, WithEntry } from "#src/syntax.ts";
 import type { OptNode, Part, Term } from "#src/optimize/language.ts";
 import type { RecExpr, Slot } from "#src/egraph/egraph.ts";
-import { capabilityArgumentsOf, implicitForm, implicitInside } from "#src/optimize/decode-capabilities.ts";
+import { allocatorName, isAllocator } from "#src/effects/demand.ts";
+import { capabilityArgumentsOf, implicitInside } from "#src/optimize/decode-capabilities.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
-import { namedInstance, variableName } from "#src/effects/arguments.ts";
-import { patternCaptures, renamePattern, writtenForm } from "#src/optimize/language.ts";
-import { allocatorName } from "#src/effects/demand.ts";
+import { nameKey, variableKey } from "#src/effects/variables.ts";
+import { nowhere, patternCaptures, renamePattern } from "#src/optimize/language.ts";
+import { noAliases } from "#src/types/normalize.ts";
 
-// Decoding reads a chosen node's parts in order: the names its slots stand for, its binders' names and its children.
+// Decoding reads a chosen node's parts in order: the variables its slots stand for, its binders' names and its
+// Children. A value, a join and a capability variable an identifier names are names without type arguments; an unnamed
+// Effect's variable is its instance.
 interface Decoded {
-  readonly references: readonly string[];
-  // Which references are the variable the effect set holds for their written form, as the encoder's implicit map.
-  readonly implicit: readonly (string | undefined)[];
+  readonly references: readonly CapabilityInstance[];
+  // Which references are variables a left-out slot takes, as the encoder's scope.implicit.
+  readonly implicit: readonly boolean[];
   readonly binders: readonly string[];
   readonly children: readonly Term[];
   // Which of the node's optional references are present, as the encoder recorded them.
@@ -22,8 +25,15 @@ interface Decoded {
 // A cell's Alloc is the variable the name Alloc is where the cell is built; LMIR writes no other.
 const withoutAllocator = (decoded: Decoded): Decoded => {
   if (decoded.node.allocates !== true) { return decoded; }
-  if (decoded.references.at(0) !== allocatorName) { throw new Error(`internal error: an optimized cell is built from ${decoded.references.at(0) ?? "nothing"}, not ${allocatorName}`); }
+  const allocator = decoded.references.at(0);
+  if (allocator === undefined || !isAllocator(allocator)) { throw new Error(`internal error: an optimized cell is built from ${allocator?.capability ?? "nothing"}, not ${allocatorName}`); }
   return { ...decoded, references: decoded.references.slice(1), implicit: decoded.implicit.slice(1) };
+};
+
+// The name a value, a join or an identifier capability variable decodes to.
+const identifier = (variable: CapabilityInstance | undefined): string | undefined => {
+  if (variable?.args !== undefined) { throw new Error(`internal error: the optimized LMIR names the cap-name variable ${variable.capability}[…] where it writes an identifier`); }
+  return variable?.capability;
 };
 
 const valueAt = (children: readonly Term[], index: number): Value => {
@@ -41,13 +51,13 @@ const computAt = (children: readonly Term[], index: number): Comput => {
 const valuesFrom = (children: readonly Term[], start: number): readonly Value[] => children.slice(start).map((_child, index) => valueAt(children, start + index));
 
 // Slotted capability arguments take the next references in order; the others keep their written capability.
-const capabilityArgumentsFrom = (written: readonly CapabilityArgument[], slotted: readonly boolean[], references: readonly string[]): readonly CapabilityArgument[] => {
+const capabilityArgumentsFrom = (written: readonly CapabilityArgument[], slotted: readonly boolean[], references: readonly CapabilityInstance[]): readonly CapabilityArgument[] => {
   let next = 0;
   return written.map((argument, index) => {
     if (slotted.at(index) !== true) { return argument; }
     const reference = references.at(next);
     next += 1;
-    return reference === undefined || reference === variableName(argument) ? argument : { ...argument, variable: namedInstance(reference, argument.loc) };
+    return reference === undefined || variableKey(noAliases, reference) === variableKey(noAliases, argument.variable) ? argument : { ...argument, variable: { ...reference, loc: argument.loc } };
   });
 };
 
@@ -69,10 +79,10 @@ const assembleWith = (source: Extract<Comput, { readonly kind: "with" }>, { bind
 
 const assemblePerform = (source: Extract<Comput, { readonly kind: "perform" }>, decoded: Decoded): Comput => {
   const { references, children, node } = decoded;
-  const { caps, performed: instance } = node;
-  if (caps !== undefined && instance !== undefined) {
-    const name = references.at(0) ?? "";
-    const written = name === writtenForm(instance.capability, instance.args) ? { capability: instance.capability, args: instance.args } : { capability: name, args: undefined };
+  const { caps, performed } = node;
+  const variable = references.at(0);
+  if (caps !== undefined && performed !== undefined && variable !== undefined) {
+    const written = { capability: variable.capability, args: variable.args };
     const handed = capabilityArgumentsOf(caps, { references: references.slice(1), implicit: decoded.implicit.slice(1) });
     return { ...source, ...written, capabilityArguments: handed.length === 0 && source.capabilityArguments === undefined ? undefined : handed, arguments: valuesFrom(children, 0) };
   }
@@ -88,20 +98,20 @@ const assembleCall = (source: Extract<Comput, { readonly kind: "call" }>, { refe
   }
   const capabilityArguments = capabilityArgumentsFrom(source.capabilityArguments, slotted, references);
   if (source.callee.kind !== "name") { return { ...source, capabilityArguments, callee: computAt(children, 0), arguments: valuesFrom(children, 1) }; }
-  const local = slotted.at(source.capabilityArguments.length) === true ? references.at(-1) : undefined;
+  const local = slotted.at(source.capabilityArguments.length) === true ? identifier(references.at(-1)) : undefined;
   return { ...source, callee: local === undefined ? source.callee : { ...source.callee, name: local }, capabilityArguments, arguments: valuesFrom(children, 0) };
 };
 
 // Filled effects take the references in order, the others the binders before the parameters'. An unnamed effect
-// Filled from a variable its written form does not name is written with that variable's name, which fills it.
+// Filled from a variable its instance does not name is written with that variable's name, which fills it.
 const assembleFunction = (source: Extract<Comput, { readonly kind: "function" }>, { references, binders, children, slotted }: Decoded): Comput => {
   const fresh = binders.slice(0, slotted.filter((filled) => !filled).length);
   const effects = source.effects.map((effect, index) => {
     const filled = slotted.at(index) === true;
     const position = slotted.slice(0, index).filter((other) => other === filled).length;
     if (!filled) { return effect.name === undefined ? effect : { ...effect, name: fresh.at(position) ?? effect.name }; }
-    const name = references.at(position) ?? effect.name;
-    return name === undefined || (effect.name === undefined && name === writtenForm(effect.capability, effect.args)) ? effect : { ...effect, name };
+    const variable = references.at(position);
+    return variable === undefined || (effect.name === undefined && variableKey(noAliases, variable) === variableKey(noAliases, effect)) ? effect : { ...effect, name: identifier(variable) };
   });
   const parameters = source.parameters.map((parameter, index) => ({ ...parameter, name: binders.at(fresh.length + index) ?? parameter.name }));
   return { ...source, effects, parameters, body: computAt(children, 0) };
@@ -132,7 +142,7 @@ const noDupDrop = (): never => { throw new Error("internal error: LMIR has no du
 type Assemble = (decoded: Decoded) => Term;
 
 const assembling: Cases<Term, Assemble> = {
-  name: (source) => ({ references }) => ({ ...source, name: references.at(0) ?? source.name }),
+  name: (source) => ({ references }) => ({ ...source, name: identifier(references.at(0)) ?? source.name }),
   tag: (source) => () => source,
   tuple: (source) => ({ children }) => ({ ...source, items: valuesFrom(children, 0) }),
   thunk: (source) => ({ children }) => ({ ...source, body: computAt(children, 0) }),
@@ -150,7 +160,7 @@ const assembling: Cases<Term, Assemble> = {
   perform: (source) => (decoded) => assemblePerform(source, decoded),
   let: (source) => ({ binders, children }) => ({ ...source, name: binders.at(0) ?? source.name, value: computAt(children, 0), body: computAt(children, 1) }),
   match: (source) => (decoded) => assembleMatch(source, decoded),
-  jump: (source) => ({ references, children }) => ({ ...source, name: references.at(0) ?? source.name, arguments: valuesFrom(children, 0) }),
+  jump: (source) => ({ references, children }) => ({ ...source, name: identifier(references.at(0)) ?? source.name, arguments: valuesFrom(children, 0) }),
   handler: (source) => (decoded) => assembleHandler(source, decoded),
   with: (source) => (decoded) => assembleWith(source, decoded),
   dup: noDupDrop,
@@ -169,38 +179,41 @@ const unparsed: Parsed = { references: [], implicit: [], binders: [], children: 
 const joined = (left: Parsed, right: Parsed): Parsed => ({ references: [...left.references, ...right.references], implicit: [...left.implicit, ...right.implicit], binders: [...left.binders, ...right.binders], children: [...left.children, ...right.children] });
 
 class Decoder {
-  readonly #names = new Map<Slot, string>();
+  readonly #variables = new Map<Slot, CapabilityInstance>();
+  // How many bound slots each variable key has, and those slots, innermost last, so a reference to a shadowed one is
+  // Caught.
   readonly #used = new Map<string, number>();
-  // The slots each name stands for, innermost last, so a reference to a shadowed one is caught.
   readonly #bound = new Map<string, Slot[]>();
   readonly #reserved: Readonly<ReadonlySet<string>>;
-  // The effect set where the node being decoded is, by written form.
-  #implicit: ReadonlyMap<string, Slot>;
+  // The variables a left-out slot takes where the node being decoded is.
+  #implicit: ReadonlySet<Slot>;
 
-  // Free slots decode to the given names; a binder never takes a reserved name, so it cannot shadow a global. The
-  // Effect set is the declaration's unnamed effects.
-  public constructor(free: Readonly<ReadonlyMap<Slot, string>>, scene: { readonly reserved: Readonly<ReadonlySet<string>>; readonly implicit: Readonly<ReadonlyMap<string, Slot>> }) {
-    for (const [slot, name] of free) { this.#bindName(slot, name); }
+  // Free slots decode to the given variables; a binder never takes a reserved name, so it cannot shadow a global. The
+  // Variables a left-out slot takes are the declaration's unnamed effects.
+  public constructor(free: Readonly<ReadonlyMap<Slot, CapabilityInstance>>, scene: { readonly reserved: Readonly<ReadonlySet<string>>; readonly implicit: Readonly<ReadonlySet<Slot>> }) {
+    for (const [slot, variable] of free) { this.#bindVariable(slot, variable); }
     this.#reserved = scene.reserved;
     this.#implicit = scene.implicit;
   }
 
-  #bindName(slot: Slot, name: string): void {
-    this.#names.set(slot, name);
-    this.#used.set(name, (this.#used.get(name) ?? 0) + 1);
-    this.#bound.set(name, [...this.#bound.get(name) ?? [], slot]);
+  #bindVariable(slot: Slot, variable: CapabilityInstance): void {
+    const key = variableKey(noAliases, variable);
+    this.#variables.set(slot, variable);
+    this.#used.set(key, (this.#used.get(key) ?? 0) + 1);
+    this.#bound.set(key, [...this.#bound.get(key) ?? [], slot]);
   }
 
-  #unbind(slot: Slot, name: string): void {
-    this.#names.delete(slot);
-    this.#bound.set(name, (this.#bound.get(name) ?? []).slice(0, -1));
-    const count = (this.#used.get(name) ?? 1) - 1;
-    if (count === 0) { this.#used.delete(name); }
-    else { this.#used.set(name, count); }
+  #unbind(slot: Slot, variable: CapabilityInstance): void {
+    const key = variableKey(noAliases, variable);
+    this.#variables.delete(slot);
+    this.#bound.set(key, (this.#bound.get(key) ?? []).slice(0, -1));
+    const count = (this.#used.get(key) ?? 1) - 1;
+    if (count === 0) { this.#used.delete(key); }
+    else { this.#used.set(key, count); }
   }
 
   #taken(name: string): boolean {
-    return this.#used.has(name) || this.#reserved.has(name);
+    return this.#used.has(nameKey(name)) || this.#reserved.has(name);
   }
 
   // A binder keeps its source name unless that would shadow a name in scope. A new name stays in the LTIR ident token
@@ -212,11 +225,11 @@ class Decoder {
     return `${hint}_o${index}`;
   }
 
-  #name(slot: Slot): string {
-    const name = this.#names.get(slot);
-    if (name === undefined) { throw new Error(`internal error: the optimized LMIR has an unbound slot ${String(slot)}`); }
-    if (this.#bound.get(name)?.at(-1) !== slot) { throw new Error(`internal error: the optimized LMIR names ${name} where another binder of that name shadows it`); }
-    return name;
+  #variable(slot: Slot): CapabilityInstance {
+    const variable = this.#variables.get(slot);
+    if (variable === undefined) { throw new Error(`internal error: the optimized LMIR has an unbound slot ${String(slot)}`); }
+    if (this.#bound.get(variableKey(noAliases, variable))?.at(-1) !== slot) { throw new Error(`internal error: the optimized LMIR names ${variable.capability} where another binder of that variable shadows it`); }
+    return variable;
   }
 
   #child(expression: Readonly<RecExpr<OptNode>>, index: number): Parsed {
@@ -226,14 +239,13 @@ class Decoder {
   }
 
   #part(part: Readonly<Part>, expression: Readonly<RecExpr<OptNode>>, at: Readonly<Position>): Parsed {
-    if (part.kind === "slot") { return { ...unparsed, references: [this.#name(part.slot)], implicit: [implicitForm(this.#implicit, part.slot)] }; }
+    if (part.kind === "slot") { return { ...unparsed, references: [this.#variable(part.slot)], implicit: [this.#implicit.has(part.slot)] }; }
     if (part.kind === "child") { return this.#child(expression, at.children); }
-    const hint = expression.node.hints.at(at.binders) ?? "x";
-    const name = expression.node.exact.at(at.binders) === true ? hint : this.#fresh(hint);
-    this.#bindName(part.slot, name);
+    const variable = expression.node.exact.at(at.binders) ?? { capability: this.#fresh(expression.node.hints.at(at.binders) ?? "x"), loc: nowhere };
+    this.#bindVariable(part.slot, variable);
     const inner = this.#walk(part.body, expression, { binders: at.binders + 1, children: at.children });
-    this.#unbind(part.slot, name);
-    return joined({ ...unparsed, binders: [name] }, inner);
+    this.#unbind(part.slot, variable);
+    return joined({ ...unparsed, binders: [variable.capability] }, inner);
   }
 
   // The parts in order, since a binder's name must be in scope while its body decodes.

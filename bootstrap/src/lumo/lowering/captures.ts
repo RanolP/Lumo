@@ -1,23 +1,24 @@
 import type { Argument, Binding, ElaboratedFunction, Expression, Pattern } from "#src/lumo/typing/elaborated.ts";
+import type { Capture, Cases } from "#src/syntax.ts";
 import type { FunctionType, Type, TypeParameter } from "#src/lumo/typing/types.ts";
-import type { Cases } from "#src/syntax.ts";
+import { distinctCaptures, noAliases } from "#src/types/normalize.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { dispatch } from "#src/syntax.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
 type Dependencies = Readonly<ReadonlyMap<Binding, readonly Binding[]>>;
-type Bound = Readonly<ReadonlyMap<Binding, readonly string[]>>;
+type Bound = Readonly<ReadonlyMap<Binding, readonly Capture[]>>;
 interface CallValues {
   // The call's arguments, with named functions wrapped where a fn parameter takes them.
   readonly args: readonly Argument[];
   // The captures each of the callee's type parameters takes, and those of each wrapping closure's parameters.
-  readonly typeCaptures: ReadonlyMap<TypeParameter, readonly string[]>;
+  readonly typeCaptures: ReadonlyMap<TypeParameter, readonly Capture[]>;
   readonly bound: Bound;
 }
 interface Lowering {
   // The captures an expression holds once the given parameters hold theirs.
-  readonly captures: (expression: Expression, bound: Bound) => readonly string[];
+  readonly captures: (expression: Expression, bound: Bound) => readonly Capture[];
   readonly fresh: (name: string) => string;
   readonly cells: CellFacts;
 }
@@ -142,15 +143,15 @@ export const wrapped = (argument: Argument, { fresh, cells }: Pick<Lowering, "fr
 export const callValues = (signature: FunctionType, sources: readonly Argument[], lowering: Lowering): CallValues => {
   const args: readonly Argument[] = sources.map((argument) => ({ ...argument, expression: wrapped(argument, lowering) }));
   for (const [index, argument] of args.entries()) { if (argument.expression.kind === "closure" && signature.parameters[index].kind === "function") { passedClosures.add(argument.expression); } }
-  const direct = new Map(signature.typeParameters.map((parameter) => [parameter, [...new Set(args.flatMap((argument, index) => signature.parameters[index] === parameter ? lowering.captures(argument.expression, new Map()) : []))]]));
-  const of = (type: Type): readonly string[] => type.kind === "parameter" ? direct.get(type) ?? [] : [];
+  const direct = new Map(signature.typeParameters.map((parameter) => [parameter, distinctCaptures(noAliases, args.flatMap((argument, index) => signature.parameters[index] === parameter ? lowering.captures(argument.expression, new Map()) : []))]));
+  const of = (type: Type): readonly Capture[] => type.kind === "parameter" ? direct.get(type) ?? [] : [];
   const bound = new Map(args.flatMap((argument, index) => {
     const slot = signature.parameters[index];
-    return argument.expression.kind === "closure" && slot.kind === "function" ? argument.expression.parameters.map((parameter, position): readonly [Binding, readonly string[]] => [parameter, of(slot.parameters[position])]) : [];
+    return argument.expression.kind === "closure" && slot.kind === "function" ? argument.expression.parameters.map((parameter, position): readonly [Binding, readonly Capture[]] => [parameter, of(slot.parameters[position])]) : [];
   }));
-  const returned = (parameter: TypeParameter): readonly string[] => args.flatMap((argument, index) => {
+  const returned = (parameter: TypeParameter): readonly Capture[] => args.flatMap((argument, index) => {
     const slot = signature.parameters[index];
     return slot.kind === "function" && slot.result === parameter && argument.expression.kind === "closure" ? lowering.captures(argument.expression.body, bound) : [];
   });
-  return { args, bound, typeCaptures: new Map(signature.typeParameters.map((parameter) => [parameter, [...new Set([...of(parameter), ...returned(parameter)])]])) };
+  return { args, bound, typeCaptures: new Map(signature.typeParameters.map((parameter) => [parameter, distinctCaptures(noAliases, [...of(parameter), ...returned(parameter)])])) };
 };

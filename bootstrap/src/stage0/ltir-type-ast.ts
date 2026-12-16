@@ -1,5 +1,5 @@
 // The parts of the LTIR and LMIR trees every conversion reads: tree accessors, names and tags, effects, and types.
-import type { BundleTypeEntry, CapabilityInstance, EffectReference, Loc, Pattern, Type, TypeParameter } from "#src/syntax.ts";
+import type { BundleTypeEntry, CapabilityInstance, Capture, EffectReference, Loc, Pattern, Type, TypeParameter } from "#src/syntax.ts";
 import type { TreeChild, TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import { trivia } from "#src/stage0/tree.ts";
@@ -8,7 +8,7 @@ import { trivia } from "#src/stage0/tree.ts";
 interface Context { readonly tokens: readonly TreeToken[]; readonly end: Loc }
 
 // A type, and the captures of a trailing `at {…}` it leaves to the thunk or mu whose body it is.
-interface Hoisted { readonly type: Type; readonly captures: readonly string[] | undefined }
+interface Hoisted { readonly type: Type; readonly captures: readonly Capture[] | undefined }
 
 const fail = (loc: Loc, message: string): never => { throw new LtirSyntaxError(loc, message); };
 const fields = (node: TreeNode, name: string): readonly TreeChild[] => node.children.filter((item) => item.field === name);
@@ -124,7 +124,7 @@ const forallType = (context: Context, node: TreeNode): Type => {
 };
 
 // Only a name, tag, tuple, union, mu, thunk or handler type carries captures.
-const capture = (type: Type, captures: readonly string[], at: Loc): Type => {
+const capture = (type: Type, captures: readonly Capture[], at: Loc): Type => {
   if (type.kind === "bundle" || type.kind === "forall" || type.kind === "function" || type.kind === "return") { return fail(at, "expected the end of the type, found 'at'"); }
   return { ...type, captures };
 };
@@ -132,7 +132,7 @@ const capture = (type: Type, captures: readonly string[], at: Loc): Type => {
 // `T at {x}`: a thunk or handler type takes the captures itself; inside a thunk's or mu's body they go to it.
 const capturesType = (context: Context, node: TreeNode, hoisting: boolean): Hoisted => {
   const operand = need(child(node, "operand"));
-  const captures = tokens(need(child(node, "tail")), "names").map((item) => item.text);
+  const captures = nodes(need(child(node, "tail")), "captures").map((item) => instance(context, item));
   const at = need(token(node, "op")).loc;
   const converted = inner(context, operand, hoisting).type;
   // The grammar repeats the `at` row. A second list is only a thunk body's, after a thunk or handler type's own.
