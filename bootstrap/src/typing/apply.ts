@@ -2,13 +2,13 @@ import type { Checker, ComputRule, Elaborated } from "#src/typing/elaboration.ts
 import type { Comput, EffectReference, Loc, NameValue, Type } from "#src/syntax.ts";
 import type { TypedComput, TypedNameValue } from "#src/typing/typed.ts";
 import { appliedArguments, calleeEvidence } from "#src/typing/call-types.ts";
+import { callCapabilities, handedVariable } from "#src/typing/call-capabilities.ts";
 import { capabilityMayAbort, forcedMayAbort, requireAbortingCall, resumedAt } from "#src/typing/clause.ts";
 import { checkArguments, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, noDemand, requireEffects } from "#src/effects/demand.ts";
 import { requireNoErased, validateValueType } from "#src/types/validate.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypeScope } from "#src/types/validate.ts";
-import { callCapabilities } from "#src/typing/call-capabilities.ts";
 import { fail } from "#src/diagnostic.ts";
 
 interface ElaboratedCallee extends Elaborated<TypedNameValue | TypedComput> {
@@ -64,7 +64,7 @@ const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker)
   const capabilities = callCapabilities(expression, declared.effects, context);
   const owed = requireEffects(capabilities.required, context, expression.loc);
   checkArguments(checker.environment, typedArguments.term, { parameters: declared.parameters, loc: expression.loc });
-  requireAbortingCall(context, checker.environment, { aborts: declared.aborts, held: heldThunk(callee.term), arguments: typedArguments.term.map(({ type }) => type), effects: declared.effects, capabilityArguments: expression.capabilityArguments, loc: expression.loc });
+  requireAbortingCall(context, checker.environment, { aborts: declared.aborts, held: heldThunk(callee.term), arguments: typedArguments.term.map(({ type }) => type), effects: declared.effects, variable: (effect) => handedVariable(context, expression.capabilityArguments, effect), loc: expression.loc });
   return {
     term: { ...expression, callee: callee.term, capabilityArguments: capabilities.arguments, arguments: typedArguments.term, evidence: calleeEvidence(expression, callee.type, { context: capabilities.context, environment: checker.environment }), mayAbort: declared.aborts || declared.effects.some((effect) => capabilityMayAbort(checker.environment, effect.capability)), type: resumedAt(context.aliases, declared.result, { held: capabilities.held, arguments: [] }) },
     demand: combineDemands([callee.demand, typedArguments.demand, owed]),

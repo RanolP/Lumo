@@ -9,9 +9,9 @@ fn! pick {rs: RS, ri: RI} (which: `string` | `int`): return String :=
 
 fn handled (earlier: String, which: `string` | `int`): return (String, String) :=
   let result = with { {c1: RS} = handler[String] {
-    RS { `raise`: fn(e: String): return i64 := abort e }
+    RS { `raise`: fn!(e: String): return i64 := abort e }
   } } in with { {c2: RI} = handler[String] {
-    RI { `raise`: fn(e: i64): return i64 := let _ = drop e in abort `int handler` }
+    RI { `raise`: fn!(e: i64): return i64 := let _ = drop e in abort `int handler` }
   } } in pick {rs: c1, ri: c2} (which)
   in return (earlier, result)
 

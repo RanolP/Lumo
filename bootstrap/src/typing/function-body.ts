@@ -1,13 +1,13 @@
+import type { CapabilityReference, Capture, FunctionDeclaration, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated } from "#src/typing/elaboration.ts";
-import type { FunctionDeclaration, Type } from "#src/syntax.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { TypedComput } from "#src/typing/typed.ts";
 import { atLocality } from "#src/types/normalize.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { checked } from "#src/typing/elaboration.ts";
 import { computationParameters } from "#src/typing/parameters.ts";
-import { evidenceKeys } from "#src/effects/demand.ts";
+import { receivedInstances } from "#src/effects/demand.ts";
 import { requireNoLocalTail } from "#src/typing/function-escape.ts";
 
 // What a function expression and a function declaration have in common.
@@ -16,7 +16,7 @@ type FunctionShape = Pick<FunctionDeclaration, "aborts" | "body" | "effects" | "
 interface ElaboratedFunction {
   readonly body: TypedComput;
   readonly type: Type;
-  readonly evidenceKeys: readonly string[];
+  readonly receives: readonly CapabilityReference[];
 }
 
 const checkParameterLinearity = (shape: FunctionShape, environment: Environment): void => {
@@ -30,7 +30,7 @@ const checkParameterLinearity = (shape: FunctionShape, environment: Environment)
 
 // The body checked against the written result. A handler clause's result may also be local to the scopes it holds its
 // Arguments in, `argumentScopes`: the perform joins their localities (perform.ts).
-const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?: readonly string[] }, context: CheckContext, checker: Checker): Elaborated<ElaboratedFunction> => {
+const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?: readonly Capture[] }, context: CheckContext, checker: Checker): Elaborated<ElaboratedFunction> => {
   const { environment } = checker;
   const body = checker.comput(shape.body, { context, hint: shape.result, tail: true });
   checked(environment, body.term, atLocality(environment.aliases, shape.result, shape.argumentScopes ?? []));
@@ -45,7 +45,7 @@ const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?
     loc: shape.loc,
   };
   const generalized: Type = shape.typeParameters.length === 0 ? type : { kind: "forall", parameters: shape.typeParameters, body: type, loc: shape.loc };
-  return { term: { body: body.term, type: generalized, evidenceKeys: evidenceKeys(context.aliases, shape.effects) }, demand: body.demand };
+  return { term: { body: body.term, type: generalized, receives: receivedInstances(context.aliases, shape.effects) }, demand: body.demand };
 };
 
 export type { FunctionShape };

@@ -137,7 +137,7 @@ HandlerCapabilities =
 ForallType = 'forall' parameters:sep(TypeParameter, ',') '.' body:Type
 // A recursive type's own captures come after it: `mu X. T at {c}` puts `at {c}` on the `mu`.
 MuType = 'mu' name:ident '.' body:Type without 'at'
-Captures = '{' names:sep(ident, ',', trailing)? '}'
+Captures = '{' captures:sep(CapabilityRef, ',', trailing)? '}'
 
 // `forall X.` and `mu X.` reach to the right end.
 Type = praat {

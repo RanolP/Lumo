@@ -1,11 +1,11 @@
 import type { EnumDefinition, FunctionType, Type } from "#src/lumo/typing/types.ts";
 import type { MethodDeclaration, TypeImplDeclaration } from "#src/lumo/syntax.ts";
 import { TypeInference, fail } from "#src/lumo/typing/types.ts";
+import { methodAttributes, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { implBounds } from "#src/lumo/typing/impls.ts";
-import { uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 
 // A type's head: an enum, or a built-in type by its name.
 type Head = EnumDefinition | string;
@@ -106,6 +106,7 @@ const register = (name: string, binding: Binding, block: Readonly<Block>): void 
 };
 const methodHeader = (method: Readonly<MethodDeclaration>, block: Readonly<Block>): FunctionHeader => {
   checkName(method, block);
+  const inline = methodAttributes(method);
   const name = `${block.source.extension ? "_E" : "_T"}${block.index}_${method.name}`;
   uniqueName(block.names, { name, loc: method.loc }, "top-level name");
   const environment = block.child(block.environment);
@@ -113,7 +114,7 @@ const methodHeader = (method: Readonly<MethodDeclaration>, block: Readonly<Block
   const signature: FunctionType = { ...resolved, typeParameters: [...block.typeParameters, ...resolved.typeParameters], effects: [...block.requirements, ...resolved.effects] };
   const binding: Binding = { kind: "function", name: block.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc };
   register(method.name, binding, block);
-  return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding };
+  return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...inline === undefined ? {} : { inline } };
 };
 
 const typeImplHeader = (source: TypeImplDeclaration, index: number, context: Readonly<TypeImplScope>): readonly FunctionHeader[] => {

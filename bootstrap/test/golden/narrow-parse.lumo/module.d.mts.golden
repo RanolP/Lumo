@@ -21,6 +21,6 @@ export declare function _L4core9_T7_parse($ltir_evidence_24_thunk: () => [$ltir_
 export declare function _L12narrow_2d_parse3id3($ltir_evidence_31_thunk: () => [], $ltir_value_32: number): number;
 export declare function _L12narrow_2d_parse3id4($ltir_evidence_33_thunk: () => [], $ltir_value_34: number): number;
 export declare function _L12narrow_2d_parse1p($ltir_evidence_35_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Decimal<number>, $ltir_cap_Owner], $ltir_value_36: string): string;
-export declare function _L12narrow_2d_parse1q($ltir_evidence_70_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Decimal<number>, $ltir_cap_Owner], $ltir_value_71: string): string;
-export declare function main($ltir_evidence_105_thunk: () => {  }): [string, string, string, string];
+export declare function _L12narrow_2d_parse1q($ltir_evidence_73_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Decimal<number>, $ltir_cap_Owner], $ltir_value_74: string): string;
+export declare function main($ltir_evidence_111_thunk: () => {  }): [string, string, string, string];
 export {};

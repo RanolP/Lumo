@@ -6,11 +6,10 @@ import { unreachable } from "#src/diagnostic.ts";
 
 // The new name of each type variable in scope, by the name it had.
 type Scope = Readonly<ReadonlyMap<string, string>>;
-type Of<Kind extends Comput["kind"]> = Extract<Comput, { readonly kind: Kind }>;
 
-// A call hands an unnamed requirement by its written text, `{_L4core10PartialOrd[T]: c}`, whose type variables follow
-// The requirement's.
-const handed = (args: readonly CapabilityArgument[], scope: Scope): readonly CapabilityArgument[] => args.map((arg) => ({ ...arg, name: arg.name.replaceAll(/[A-Za-z_]\w*/gu, (word) => scope.get(word) ?? word) }));
+// A capture names a capture variable by an identifier, which the scope renames; a capability variable keeps its name.
+const renamedCapture = (capture: CapabilityInstance, scope: Scope): CapabilityInstance => capture.args === undefined ? { ...capture, capability: scope.get(capture.capability) ?? capture.capability } : capture;
+type Of<Kind extends Comput["kind"]> = Extract<Comput, { readonly kind: Kind }>;
 
 // Renames the type variables of one declaration, counting from _V0 and _C0 (ltir.typ, 고유 이름).
 const Renamer = class {
@@ -56,18 +55,23 @@ const Renamer = class {
     }
     const mapped = mapChildTypes(type, (child) => this.type(child, scope));
     const named = mapped.kind === "name" ? { ...mapped, name: rename(mapped.name) } : mapped;
-    return "captures" in named && named.captures !== undefined ? { ...named, captures: named.captures.map(rename) } : named;
+    return "captures" in named && named.captures !== undefined ? { ...named, captures: named.captures.map((capture) => renamedCapture(capture, scope)) } : named;
   }
 
   // Lowering names a mu's binder apart from every written name, and LIPIR compares mu types by that name, so it stays.
   private mu(type: Extract<Type, { readonly kind: "mu" }>, scope: Scope): Type {
     const inner = new Map(scope);
     inner.delete(type.name);
-    return { ...type, body: this.type(type.body, inner), ...type.captures === undefined ? {} : { captures: type.captures.map((name) => scope.get(name) ?? name) } };
+    return { ...type, body: this.type(type.body, inner), ...type.captures === undefined ? {} : { captures: type.captures.map((capture) => renamedCapture(capture, scope)) } };
   }
 
   private instance<Instance extends CapabilityInstance>(instance: Instance, scope: Scope): Instance {
     return instance.args === undefined ? instance : { ...instance, args: instance.args.map((arg) => this.type(arg, scope)) };
+  }
+
+  // A capability argument's target and variable are instances, whose type arguments follow the scope's.
+  private handed(args: readonly CapabilityArgument[], scope: Scope): readonly CapabilityArgument[] {
+    return args.map((arg) => ({ ...arg, target: this.instance(arg.target, scope), variable: this.instance(arg.variable, scope) }));
   }
 
   private parameters(parameters: readonly Parameter[], scope: Scope): readonly Parameter[] {
@@ -99,8 +103,8 @@ const Renamer = class {
   private ownTypes(node: Comput, scope: Scope): Comput {
     switch (node.kind) {
       case "assertComput": { return { ...node, type: this.type(node.type, scope) }; }
-      case "call": { return { ...node, typeArguments: node.typeArguments.map((arg) => this.type(arg, scope)), capabilityArguments: handed(node.capabilityArguments, scope) }; }
-      case "perform": { return { ...node, ...node.args === undefined ? {} : { args: node.args.map((arg) => this.type(arg, scope)) }, ...node.capabilityArguments === undefined ? {} : { capabilityArguments: handed(node.capabilityArguments, scope) } }; }
+      case "call": { return { ...node, typeArguments: node.typeArguments.map((arg) => this.type(arg, scope)), capabilityArguments: this.handed(node.capabilityArguments, scope) }; }
+      case "perform": { return { ...node, ...node.args === undefined ? {} : { args: node.args.map((arg) => this.type(arg, scope)) }, ...node.capabilityArguments === undefined ? {} : { capabilityArguments: this.handed(node.capabilityArguments, scope) } }; }
       case "handler": { return { ...node, result: this.type(node.result, scope), capabilities: node.capabilities.map((capability) => this.instance(capability, scope)) }; }
       case "with": { return { ...node, entries: node.entries.map((entry) => this.entry(entry, scope)) }; }
       case "abort": case "bundle": case "bundleAccess": case "drop": case "dup": case "force": case "function": case "jump": case "let": case "match": case "return": { return node; }

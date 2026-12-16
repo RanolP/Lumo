@@ -43,20 +43,19 @@ const rewrite = (readings: Readonly<Readings>, rule: Rule): Rewrite<OptNode> => 
   }),
 });
 
-// The ambient capabilities are the heads of the optimized function's unnamed effects, which its body names by written form.
-const rules = (program: Program, ambient: Readonly<ReadonlySet<string>>): readonly Rewrite<OptNode>[] => {
+const rules = (program: Program): readonly Rewrite<OptNode>[] => {
   const readings = new Readings();
   return [
-    rewrite(readings, (graph, node) => betaLet(graph, node, ambient)),
+    rewrite(readings, betaLet),
     rewrite(readings, letMerge),
     rewrite(readings, letEta),
-    rewrite(readings, (graph, node) => betaForce(graph, node, ambient)),
+    rewrite(readings, betaForce),
     rewrite(readings, repeatedAscription),
     rewrite(readings, ascribedLet),
     rewrite(readings, betaCall),
     rewrite(readings, knownCase),
     rewrite(readings, (graph, node) => directPerform(graph, node, program)),
-    rewrite(readings, (graph, node) => unusedHandler(graph, node, { program, ambient })),
+    rewrite(readings, unusedHandler),
     rewrite(readings, (graph, node) => inlineCall(graph, node, program)),
   ];
 };

@@ -1,12 +1,12 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { FunctionDeclaration, Type } from "#src/syntax.ts";
-import { capabilityMap, effectSet } from "#src/effects/reference.ts";
 import { computationParameters, receivedValues } from "#src/typing/parameters.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { TypedFunctionDeclaration } from "#src/typing/typed.ts";
 import { checkerFor } from "#src/typing/infer.ts";
 import { elaborateFunctionBody } from "#src/typing/function-body.ts";
 import { fail } from "#src/diagnostic.ts";
+import { requirementVariables } from "#src/effects/variables.ts";
 import { validateSignature } from "#src/typing/function.ts";
 
 interface CheckedFunction {
@@ -50,12 +50,11 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
     allowFunctionAbort: false,
     boundaries: [{ marked: declaration.aborts, name: declaration.name, clause: false }],
     abortTargets: new Map(),
-    effects: effectSet(environment.aliases, declaration.effects),
-    capabilities: capabilityMap(declaration.effects),
+    capabilities: requirementVariables(environment.aliases, declaration.effects),
     evidence: new Map(),
   };
   const elaborated = elaborateFunctionBody(declaration, context, checkerFor(environment));
-  return { declaration: { ...declaration, body: elaborated.term.body, evidenceKeys: elaborated.term.evidenceKeys }, signature: elaborated.term.type };
+  return { declaration: { ...declaration, body: elaborated.term.body, receives: elaborated.term.receives }, signature: elaborated.term.type };
 };
 
 // Each function is checked against the signatures the environment holds, as written.

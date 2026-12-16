@@ -1,7 +1,7 @@
 import type { CapabilityDefinition, CapabilityType, ImplDefinition, InlineMethod, Type, TypeInference } from "#src/lumo/typing/types.ts";
 import type { ChosenImpl, Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import { builtinType, fail, integerType, modeOf, substitute } from "#src/lumo/typing/types.ts";
-import { checkInlineMethods, checkSignature } from "#src/lumo/typing/impls.ts";
+import { checkInlineMethods, checkSignature, fnRefusal } from "#src/lumo/typing/impls.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
 import type { Expression } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -143,7 +143,7 @@ const WithElaborator = class {
       const signature = scope.resolveSignature(method, scope);
       checkSignature(method, signature, instance);
       const parameters = bindParameters(method, signature, scope);
-      const body = this.elaborating.expression(method.body, { environment: scope, effects: context.effects, ...context.chosen === undefined ? {} : { chosen: context.chosen }, ...method.aborts ? { abort, directAbort: true as const } : { abortRefused: `operation ${method.name} is not fn!` } }, signature.result);
+      const body = this.elaborating.expression(method.body, { environment: scope, effects: context.effects, ...context.chosen === undefined ? {} : { chosen: context.chosen }, ...method.aborts ? { abort, directAbort: true as const } : { abortRefused: fnRefusal(method, instance) } }, signature.result);
       return { operation: method.name, signature, parameters, body, aborts: method.aborts, loc: method.loc };
     });
     const impl: ImplDefinition = { name: undefined, global: "with", loc: source.loc, typeParameters: [], requirements: [], instance, methods: [], abort, inline };

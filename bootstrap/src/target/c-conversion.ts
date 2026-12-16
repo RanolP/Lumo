@@ -3,7 +3,7 @@ import { abortC, prototypeParameters, resultC, returnC, shapeOf } from "#src/tar
 import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import { maximumC, wrapC } from "#src/target/c-width.ts";
 import type { CProgram } from "#src/target/c-program.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
+import { evidenceName } from "#src/types/normalize.ts";
 import { instantiate } from "#src/lipir/types.ts";
 import { integerCasts } from "#src/types/integers.ts";
 import { ownerFree } from "#src/target/c-text.ts";
@@ -58,7 +58,7 @@ const castCapability = (program: Readonly<CProgram>, [source, target]: readonly 
     slot(program, ["IntCast", "cast"], (shape) => `${read} memcpy(output, &cast, sizeof cast); ${returnC(shape, "")}`),
     slot(program, ["IntCast", "try_cast"], (shape) => `${read} ${optionOutput(program, ["IntCast", "try_cast", [source, target]], { valid: fits, value: "cast" })} ${returnC(shape, "")}`),
   ];
-  return [capabilityKey(program.aliases, { capability: "IntCast", args: [named(source), named(target)], loc }), cell(program, "IntCast", slots)];
+  return [evidenceName(program.aliases, { capability: "IntCast", args: [named(source), named(target)], loc }), cell(program, "IntCast", slots)];
 };
 
 // Itoa writes the digits backwards into a buffer as wide as any 64-bit value's, then copies them into a new String in a
@@ -114,7 +114,7 @@ const atoi = (program: Readonly<CProgram>, name: string) => (shape: Readonly<CSi
 };
 
 const decimalCapability = (program: Readonly<CProgram>, name: string): readonly [string, string] => [
-  capabilityKey(program.aliases, { capability: "Decimal", args: [named(name)], loc }),
+  evidenceName(program.aliases, { capability: "Decimal", args: [named(name)], loc }),
   cell(program, "Decimal", [slot(program, ["Decimal", "itoa"], itoa(program, name)), slot(program, ["Decimal", "atoi"], atoi(program, name))]),
 ];
 

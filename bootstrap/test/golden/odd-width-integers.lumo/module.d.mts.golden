@@ -22,5 +22,5 @@ export declare function _L4core9_I78_from($ltir_evidence_29_thunk: () => [$ltir_
 export declare function _L18odd_2d_width_2d_integers3sub($ltir_evidence_32_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_33: number, $ltir_value_34: number): number;
 export declare function _L18odd_2d_width_2d_integers3mul($ltir_evidence_37_thunk: () => [$ltir_cap_IntMul<number, number, number>, $ltir_cap_Trap], $ltir_value_38: number, $ltir_value_39: number): number;
 export declare function _L18odd_2d_width_2d_integers4fits($ltir_evidence_42_thunk: () => [$ltir_cap_IntCast<number, number>, $ltir_cap_IntCast<number, number>], $ltir_value_43: number): number;
-export declare function main($ltir_evidence_90_thunk: () => {  }): [number, number, number, number];
+export declare function main($ltir_evidence_77_thunk: () => {  }): [number, number, number, number];
 export {};

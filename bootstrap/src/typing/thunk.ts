@@ -1,34 +1,34 @@
+import type { Capture, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, ComputRule, Elaborated, ValueOf, ValueSite } from "#src/typing/elaboration.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
-import { abortsOf, capturesOf } from "#src/types/equivalence.ts";
-import { abortsOut, capabilityAborts, capabilityMayAbort, requireAbortPath } from "#src/typing/clause.ts";
-import type { Type } from "#src/syntax.ts";
+import { abortsOf, captureId, capturesOf, distinctCaptures, hasCapture, normalize } from "#src/types/equivalence.ts";
+import { abortsOut, capabilityMayAbort, captureAborts, requireAbortPath } from "#src/typing/clause.ts";
 import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
-import { normalize } from "#src/types/normalize.ts";
+import { outerVariables } from "#src/effects/variables.ts";
 
 // A thunk body sees no enclosing join or handler; inside a handler clause it may still abort to the clause, which makes the thunk local there.
 const isolated = (context: CheckContext): CheckContext => ({ ...context, joins: new Map(), allowFunctionAbort: false, boundaries: [], abortTargets: new Map([...context.abortTargets.keys()].map((target) => [target, 0])) });
 // A thunk is local to every scope it touches: the capability variables it uses, and the call scopes of the parameters it holds.
 // The body is the elaborated one, whose cells name the Alloc they are built from.
-const capturedScopes = (body: TypedComput, context: CheckContext): readonly string[] => {
+const capturedScopes = (body: TypedComput, context: CheckContext): readonly Capture[] => {
   const free = freeNames(body);
   const held = free.values.flatMap((name) => {
     const type = context.values.get(name);
     return type === undefined ? [] : capturesOf(context.aliases, type);
   });
   const clause = abortsOut(body) ? context.clauses.slice(-1) : [];
-  return [...new Set([...free.capabilities.filter((name) => context.capabilities.has(name)), ...held, ...clause])];
+  return distinctCaptures(context.aliases, [...free.capabilities.filter((capture) => context.capabilities.has(captureId(context.aliases, capture))), ...held, ...clause]);
 };
 
 // A thunk aborts when it uses a capability variable of a cap with an aborting operation, aborts to its clause, or holds a value that may abort.
-const thunkAborts = (expression: ValueOf<"thunk">, scene: { readonly captures: readonly string[]; readonly context: CheckContext; readonly environment: Environment }): boolean => {
+const thunkAborts = (expression: ValueOf<"thunk">, scene: { readonly captures: readonly Capture[]; readonly context: CheckContext; readonly environment: Environment }): boolean => {
   const { captures, context, environment } = scene;
-  const capabilityVariable = (name: string): boolean => capabilityAborts(environment, context.capabilities.get(name)?.capability);
-  const held = freeNames(expression.body).values.some((name) => abortsOf(environment.aliases, context.values.get(name) ?? { kind: "tuple", items: [], loc: expression.loc }, (capture) => context.clauses.includes(capture) || capabilityVariable(capture)));
-  return held || captures.some((name) => context.clauses.includes(name) || capabilityVariable(name));
+  const aborts = captureAborts(context, environment);
+  const held = freeNames(expression.body).values.some((name) => abortsOf(environment.aliases, context.values.get(name) ?? { kind: "tuple", items: [], loc: expression.loc }, aborts));
+  return held || captures.some((capture) => aborts(capture));
 };
 
 // The abort mark goes on the function a thunk holds, inside its forall when it is polymorphic, since `thunk!` is only for `return T`.
@@ -40,7 +40,7 @@ const markedFunction = (aliases: Environment["aliases"], computation: Type): Typ
 };
 
 // Handler and bundle thunks retain their unmarked computation types.
-const thunkType = (expression: ValueOf<"thunk">, scene: { readonly computation: Type; readonly captures: readonly string[]; readonly aborts: boolean; readonly environment: Environment }): Type => {
+const thunkType = (expression: ValueOf<"thunk">, scene: { readonly computation: Type; readonly captures: readonly Capture[]; readonly aborts: boolean; readonly environment: Environment }): Type => {
   const { aliases } = scene.environment;
   const thunk = (aborts: boolean, computation: Type): Type => ({ kind: "thunk", aborts, effects: [], computation, captures: scene.captures, loc: expression.loc });
   if (!scene.aborts) {return thunk(false, scene.computation);}
@@ -51,14 +51,14 @@ const thunkType = (expression: ValueOf<"thunk">, scene: { readonly computation: 
 
 // A thunk takes its capabilities when it is made, and keeps the creation site's evidence for them: its body may use the capability variables in scope, which it captures, and the named parameters of the function it produces. It has no effect set of its own, so the body gets none from the surrounding requirement.
 const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: Checker): Elaborated<TypedValue> => {
-  const context = { ...isolated(site.context), effects: new Map(), thunkBody: expression.body };
+  const context = { ...isolated(site.context), capabilities: outerVariables(site.context.capabilities), thunkBody: expression.body };
   const body = checker.comput(expression.body, { context, hint: undefined, tail: true });
   // A thunk that captures anything is a cell built from the Alloc in scope, which it captures too.
   const { captured, allocator, demand } = cellAllocation(body.term, site.context, { loc: expression.loc });
-  const captures = [...new Set([...capturedScopes(body.term, site.context), ...captured])];
+  const captures = distinctCaptures(site.context.aliases, [...capturedScopes(body.term, site.context), ...captured]);
   const computation = normalize(checker.environment.aliases, body.term.type);
-  const aborts = thunkAborts(expression, { captures, context: site.context, environment: checker.environment }) || (computation.kind === "handler" || computation.kind === "bundle") && abortsOf(checker.environment.aliases, computation, (capture) => site.context.clauses.includes(capture) || capabilityAborts(checker.environment, site.context.capabilities.get(capture)?.capability));
-  const term = { ...expression, body: body.term, evidenceKeys: [], type: thunkType(expression, { computation: body.term.type, captures, aborts, environment: checker.environment }) };
+  const aborts = thunkAborts(expression, { captures, context: site.context, environment: checker.environment }) || (computation.kind === "handler" || computation.kind === "bundle") && abortsOf(checker.environment.aliases, computation, captureAborts(site.context, checker.environment));
+  const term = { ...expression, body: body.term, receives: [], type: thunkType(expression, { computation: body.term.type, captures, aborts, environment: checker.environment }) };
   return { term: allocator === undefined ? term : { ...term, allocator }, demand };
 };
 
@@ -66,8 +66,8 @@ const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: 
 // Thunk whose body may abort sits on the function it yields (markedFunction), so forcing one whose function is fn! may abort too.
 const forcedBodyMayAbort = (type: Extract<Type, { readonly kind: "thunk" }>, context: CheckContext, environment: Environment): boolean => {
   const capturedAborts = type.captures.some((capture) => {
-    const variable = context.capabilities.get(capture);
-    return context.clauses.includes(capture) || variable !== undefined && capabilityMayAbort(environment, variable.capability);
+    const variable = context.capabilities.get(captureId(context.aliases, capture));
+    return hasCapture(context.aliases, context.clauses, capture) || variable !== undefined && capabilityMayAbort(environment, variable.capability);
   });
   return capturedAborts || markedFunction(context.aliases, type.computation) !== undefined && abortsOf(context.aliases, type.computation);
 };
@@ -77,7 +77,7 @@ const elaborateForce: ComputRule<"force"> = (expression) => ({ context }, checke
   const type = normalize(checker.environment.aliases, value.term.type);
   if (type.kind !== "thunk") {fail(expression.loc, "force requires a thunk");}
   const computation = normalize(context.aliases, type.computation);
-  const derived = (computation.kind === "handler" || computation.kind === "bundle") && abortsOf(context.aliases, type, (capture) => context.clauses.includes(capture) || capabilityAborts(checker.environment, context.capabilities.get(capture)?.capability));
+  const derived = (computation.kind === "handler" || computation.kind === "bundle") && abortsOf(context.aliases, type, captureAborts(context, checker.environment));
   if (type.aborts || derived) {requireAbortPath(context, type.captures, { loc: expression.loc, action: computation.kind === "return" ? "forces a thunk! that may abort" : "forces a thunk that may abort" });}
   return { term: { ...expression, value: value.term, evidence: [], mayAbort: type.aborts || derived || forcedBodyMayAbort(type, context, checker.environment), type: type.computation }, demand: value.demand };
 };

@@ -1,6 +1,6 @@
 cap Stop { `stop`: fn! () -> return String }
 fn! g (m: thunk! return String): return String := force m
-fn main {Alloc} (): return String := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in g(thunk perform s`stop`()) in return r
+fn main {Alloc} (): return String := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn!(): return String := abort `stopped` } } } in g(thunk perform s`stop`()) in return r
 
 cap Owner { `free`: fn (Block, usize) -> return () }
 cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }

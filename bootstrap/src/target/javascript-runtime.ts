@@ -5,7 +5,7 @@ import { arrowGenerics, generics, local } from "#src/target/javascript-types.ts"
 import { checkTargetLiteral, representsAsNumber, targetIntegerRange } from "#src/types/integers.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
+import { evidenceName } from "#src/types/normalize.ts";
 import { orderedKeyedEntries } from "#src/lipir/types.ts";
 import { runtimeSource } from "#src/target/javascript-runtime-source.ts";
 
@@ -39,12 +39,12 @@ const conversionTags = (program: TypedProgram): Readonly<Record<string, string>>
 const integerKey = (effect: EffectReference, capability: string, pointerWidth: PointerWidth): readonly (readonly [string, string, string])[] => {
   const type = effect.args?.[0];
   const range = type?.kind === "name" ? targetIntegerRange(type.name, pointerWidth) : undefined;
-  return effect.capability === capability && range !== undefined ? [[capabilityKey(new Map(), effect), String(range[0]), String(range[1])]] : [];
+  return effect.capability === capability && range !== undefined ? [[evidenceName(new Map(), effect), String(range[0]), String(range[1])]] : [];
 };
 
 const stringKey = (effect: EffectReference, capability: string): readonly string[] => {
   const type = effect.args?.[0];
-  return effect.capability === capability && type?.kind === "name" && type.name === "String" ? [capabilityKey(new Map(), effect)] : [];
+  return effect.capability === capability && type?.kind === "name" && type.name === "String" ? [evidenceName(new Map(), effect)] : [];
 };
 
 // The IntCast keys main requires, each with its target type's range, and the Decimal keys with their type's range.
@@ -52,7 +52,7 @@ const conversions = (effects: readonly EffectReference[], pointerWidth: PointerW
   effects.flatMap((effect) => {
     const target = effect.args?.[1];
     const range = target?.kind === "name" ? targetIntegerRange(target.name, pointerWidth) : undefined;
-    return effect.capability === "IntCast" && range !== undefined ? [[capabilityKey(new Map(), effect), String(range[0]), String(range[1])] as const] : [];
+    return effect.capability === "IntCast" && range !== undefined ? [[evidenceName(new Map(), effect), String(range[0]), String(range[1])] as const] : [];
   }),
   effects.flatMap((effect) => integerKey(effect, "Decimal", pointerWidth)),
 ];
@@ -61,7 +61,7 @@ const conversions = (effects: readonly EffectReference[], pointerWidth: PointerW
 // Program's type aliases expanded, as LIPIR keys evidence.
 const layoutKeys = (program: TypedProgram, effects: readonly EffectReference[]): readonly (readonly [string, boolean])[] => {
   const aliases = new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
-  return effects.flatMap((effect) => effect.capability === "Layout" ? [[capabilityKey(aliases, effect), effect.args?.[0]?.kind === "name" && effect.args[0].name === "u8"] as const] : []);
+  return effects.flatMap((effect) => effect.capability === "Layout" ? [[evidenceName(aliases, effect), effect.args?.[0]?.kind === "name" && effect.args[0].name === "u8"] as const] : []);
 };
 
 const integerLiteral = (text: string, type: string, pointerWidth: PointerWidth): string => {
@@ -103,8 +103,8 @@ const runtimeSetup = (program: TypedProgram, { main: mainName, pointerWidth }: {
   const main = program.declarations.find((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration" && declaration.name === mainName);
   if (main === undefined) { return undefined; }
   const runtime = entriesFor(program, main.effects, pointerWidth);
-  if (!main.effects.some((effect) => runtime.keys.has(capabilityKey(new Map(), effect)))) { return undefined; }
-  const named = main.effects.flatMap((effect) => effect.name === undefined ? [] : [capabilityKey(new Map(), effect)]).map((key) => runtime.keys.has(key) ? key : undefined);
+  if (!main.effects.some((effect) => runtime.keys.has(evidenceName(new Map(), effect)))) { return undefined; }
+  const named = main.effects.flatMap((effect) => effect.name === undefined ? [] : [evidenceName(new Map(), effect)]).map((key) => runtime.keys.has(key) ? key : undefined);
   return { ...runtime, named };
 };
 

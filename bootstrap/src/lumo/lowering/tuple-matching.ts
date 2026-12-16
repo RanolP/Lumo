@@ -1,5 +1,5 @@
 import type { Binding, Expression, Pattern as LumoPattern } from "#src/lumo/typing/elaborated.ts";
-import type { Comput, NameValue, Pattern } from "#src/syntax.ts";
+import type { Capture, Comput, NameValue, Pattern } from "#src/syntax.ts";
 import type { EnumDefinition, Type as LumoType } from "#src/lumo/typing/types.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -17,7 +17,7 @@ interface MatrixLowering {
 export interface MatchSubject {
   readonly value: NameValue;
   readonly type: LumoType;
-  readonly captures: readonly string[];
+  readonly captures: readonly Capture[];
 }
 export interface MatchRow {
   readonly loc: Expression["loc"];

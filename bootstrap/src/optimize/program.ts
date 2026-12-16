@@ -1,17 +1,19 @@
-import type { Comput, Declaration, FunctionDeclaration, Program as LmirProgram, Type } from "#src/syntax.ts";
-import { atLocality, isComputation, typeKey } from "#src/types/normalize.ts";
+import type { Capture, Comput, Declaration, FunctionDeclaration, Program as LmirProgram } from "#src/syntax.ts";
+import { EGraph, freshSlot } from "#src/egraph/egraph.ts";
+import { Encoder, effectsScope, emptyScope } from "#src/optimize/encode.ts";
+import type { Encoding, OperationSignature } from "#src/optimize/encode.ts";
+import { atLocality, isComputation, sameType } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { Program } from "#src/optimize/rules.ts";
 import type { Term } from "#src/optimize/language.ts";
-import type { TypedProgram } from "#src/typing/typed.ts";
-import { capabilityHead } from "#src/optimize/language.ts";
 import { childrenOf } from "#src/scope/traverse.ts";
+import { language } from "#src/optimize/language.ts";
 
 // R2 inlines a function whose body has at most this many terms, or whose body is one call of another global.
 const smallBody = 16;
 
 // A capture no program writes, placed on a type to see whether the type has anywhere to hold it.
-const localityProbe = "$locality";
+const localityProbe: Capture = { capability: "$locality", loc: { line: 0, column: 0 } };
 
 const isFunction = (declaration: Declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration";
 
@@ -85,14 +87,6 @@ class Components {
 
 const capturesKinded = (declaration: FunctionDeclaration): boolean => declaration.typeParameters.some((parameter) => parameter.kindAnnotation !== undefined);
 
-const handsCapabilities = (term: Term): boolean => {
-  let found = false;
-  walk(term, (inner) => {
-    if ((inner.kind === "call" && inner.capabilityArguments.length > 0) || (inner.kind === "perform" && (inner.capabilityArguments?.length ?? 0) > 0)) { found = true; }
-  });
-  return found;
-};
-
 // Whether the body is a single global call, the shape of a forwarder.
 const forwards = (body: Comput): boolean => body.kind === "call" && body.callee.kind === "name";
 
@@ -105,12 +99,11 @@ interface Scene {
 // With return, which takes only a value: a parameter of function type stays a call.
 type Refuses = (declaration: FunctionDeclaration, scene: Readonly<Scene>) => boolean;
 const refusals: readonly (readonly [string, Refuses])[] = [
-  ["it may abort", (declaration): boolean => declaration.aborts],
   ["it calls itself, directly or through other fns", (declaration, scene): boolean => scene.cyclic.has(declaration.name)],
   ["a parameter is a computation", (declaration, scene): boolean => declaration.parameters.some((parameter) => isComputation(scene.aliases, parameter.type))],
+  // A type's capture set names a capability variable by text, which inlining would have to rename in every type.
   ["it names an effect", (declaration): boolean => declaration.effects.some((effect) => effect.name !== undefined)],
   ["a type parameter has a kind", (declaration): boolean => capturesKinded(declaration)],
-  ["it is generic and hands capabilities to a call", (declaration): boolean => declaration.typeParameters.length > 0 && handsCapabilities(declaration.body)],
 ];
 const refusal = (declaration: FunctionDeclaration, scene: Readonly<Scene>): string | undefined => refusals.find(([, refuses]) => refuses(declaration, scene))?.[0];
 
@@ -118,18 +111,22 @@ const refusal = (declaration: FunctionDeclaration, scene: Readonly<Scene>): stri
 const inlinable = (declaration: FunctionDeclaration, scene: Readonly<Scene>): boolean => declaration.inline !== "never" && refusal(declaration, scene) === undefined
   && (declaration.inline !== undefined || termCount(declaration.body) <= smallBody || forwards(declaration.body));
 
-// No term that resolves a capability by written form without naming it: a call, a force, a cell built from Alloc, a
-// Handler or a perform whose operation takes effects of its own.
-const handable = (body: Comput, operations: Readonly<ReadonlyMap<string, readonly string[]>>): boolean => {
-  let found = false;
-  walk(body, (inner) => {
-    const implicit = inner.kind === "call" || inner.kind === "force" || inner.kind === "thunk" || inner.kind === "roll" || inner.kind === "with" || inner.kind === "handler" || inner.kind === "function" || inner.kind === "bundle";
-    if (implicit || (inner.kind === "perform" && (operations.get(`${inner.capability}\`${inner.tag}`)?.length ?? 1) > 0)) { found = true; }
-  });
-  return !found;
-};
+// The effects each operation takes, by cap and tag, over the cap's type parameters.
+const operationsOf = (program: LmirProgram): ReadonlyMap<string, OperationSignature> => new Map(program.declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? declaration.entries.map((entry) => [`${declaration.name}\`${entry.tag}`, { parameters: declaration.parameters.map((parameter) => parameter.name), effects: entry.type.kind === "function" || entry.type.kind === "thunk" ? entry.type.effects : [] }] as const) : []));
 
-const operationHeads = (type: Type): readonly string[] => type.kind === "function" || type.kind === "thunk" ? type.effects.map((effect) => capabilityHead(effect.capability)) : [];
+// Whether every capability the body uses is one the encoder makes a slot, so inlining it renames them all; and
+// Whether it builds a heap cell, which takes the variable the name Alloc is where it is built.
+const explicitBody = (declaration: Readonly<FunctionDeclaration>, encoding: Encoding): boolean => {
+  let hidden = false;
+  const scope = effectsScope({ ...emptyScope, value: new Map(declaration.parameters.map((parameter) => [parameter.name, freshSlot()] as const)) }, declaration.effects.map((effect) => [effect, freshSlot()] as const));
+  new Encoder(new EGraph(language), { ...encoding, opaque: (): void => { hidden = true; } }).term(declaration.body, scope);
+  return !hidden;
+};
+const buildsCells = (body: Comput): boolean => {
+  let found = false;
+  walk(body, (inner) => { if (inner.kind === "thunk" || inner.kind === "handler" || (inner.kind === "roll" && inner.value.kind !== "tag")) { found = true; } });
+  return found;
+};
 
 // What the rules ask of the whole program: which globals they may inline or hand, and the effects callees and operations take.
 // The program's type aliases and the functions in a recursive cycle.
@@ -140,25 +137,29 @@ const sceneOf = (program: LmirProgram): Scene => {
   return { cyclic: new Components(new Map(functions.map((declaration) => [declaration.name, callees(declaration.body, globals)]))).cyclic(), aliases };
 };
 
-const programOf = (program: LmirProgram, typed: TypedProgram): Program => {
+const programOf = (program: LmirProgram): Program => {
   const functions = new Map(program.declarations.filter(isFunction).map((declaration) => [declaration.name, declaration]));
   const scene = sceneOf(program);
   const { aliases } = scene;
-  const evidence = new Map(typed.declarations.flatMap((declaration) => declaration.kind === "functionDeclaration" ? [[declaration.name, declaration.evidenceKeys.map(capabilityHead)] as const] : []));
-  const operations = new Map(program.declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? declaration.entries.map((entry) => [`${declaration.name}\`${entry.tag}`, operationHeads(entry.type)] as const) : []));
+  const operations = operationsOf(program);
+  const encoding: Encoding = { signature: (name) => functions.get(name), operation: (capability, tag) => operations.get(`${capability}\`${tag}`) };
+  const explicit = new Map<string, boolean>();
   return {
     inlinable: (name): FunctionDeclaration | undefined => {
       const declaration = functions.get(name);
       return declaration !== undefined && inlinable(declaration, scene) ? declaration : undefined;
     },
-    handable: (name): boolean => {
+    explicit: (name): boolean => {
       const declaration = functions.get(name);
-      return declaration !== undefined && handable(declaration.body, operations);
+      if (declaration === undefined) { return false; }
+      const known = explicit.get(name) ?? explicitBody(declaration, encoding);
+      explicit.set(name, known);
+      return known;
     },
+    buildsCells: (name): boolean => { const declaration = functions.get(name); return declaration === undefined || buildsCells(declaration.body); },
     always: (name) => functions.get(name)?.inline === "always",
-    calleeEffects: (name) => evidence.get(name),
-    holdsLocality: (type) => typeKey(aliases, atLocality(aliases, type, [localityProbe])) !== typeKey(aliases, type),
-    operationEffects: (capability, tag) => operations.get(`${capability}\`${tag}`) ?? [],
+    encoding,
+    holdsLocality: (type) => !sameType(aliases, atLocality(aliases, type, [localityProbe]), type),
   };
 };
 

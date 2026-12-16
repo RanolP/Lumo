@@ -1,5 +1,5 @@
 // Reads the expressions of the Lumo stage0 tree, with the fns and associated types of the impl bodies a with holds.
-import type { AssociatedType, ChosenImpl, ElementsPrefix, Expression, MethodDeclaration, Statement, StringPart } from "#src/lumo/syntax.ts";
+import type { AssociatedType, Attribute, ChosenImpl, ElementsPrefix, Expression, MethodDeclaration, Statement, StringPart } from "#src/lumo/syntax.ts";
 import type { TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { child, fail, fieldless, has, need, nodes, numberLiteral, ownToken, parenthesized, pattern, readerAt, signature, text, texts, token, tokens, type, typeList } from "#src/stage0/lumo-type-ast.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -53,12 +53,19 @@ const plainStatement = (context: Context, node: TreeNode): Statement => {
   return { kind: "let", pattern: pattern(need(child(node, "pattern"))), type: written === undefined ? undefined : type(written), value: expressionAt(context, node, "value"), loc: node.loc };
 };
 
-const method = (context: Context, node: TreeNode): MethodDeclaration => ({
-  name: text(node, "name"),
-  aborts: token(node, "aborts") !== undefined,
-  ...signature(need(child(node, "signature")), ownToken(node, "keyword_fn").loc),
-  body: expressionAt(context, node, "body"),
-});
+// `#[inline(always)]`: the attributes written before an item or a method.
+const attributes = (node: TreeNode): readonly Attribute[] => nodes(node, "attributes").map((attribute) => ({ path: texts(attribute, "path"), arguments: texts(attribute, "arguments"), loc: attribute.loc }));
+
+const method = (context: Context, node: TreeNode): MethodDeclaration => {
+  const marks = attributes(node);
+  return {
+    name: text(node, "name"),
+    aborts: token(node, "aborts") !== undefined,
+    ...signature(need(child(node, "signature")), ownToken(node, "keyword_fn").loc),
+    body: expressionAt(context, node, "body"),
+    ...marks.length === 0 ? {} : { attributes: marks },
+  };
+};
 
 const associatedType = (node: TreeNode): AssociatedType => {
   const written = child(node, "type_");
@@ -253,4 +260,4 @@ const expression = (context: Context, node: TreeNode): Expression => {
 };
 
 export type { Context, ImplBody };
-export { associatedType, expression, implBody, method, stringLiteral };
+export { associatedType, attributes, expression, implBody, method, stringLiteral };

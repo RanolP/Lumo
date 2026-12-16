@@ -2,7 +2,7 @@ cap Raise[E] { `raise`: fn! (E) -> return i64 }
 fn! f [E] {Raise[E]} (e: E): return i64 := perform Raise[E]`raise`(e)
 fn main (): return String :=
   let result = with { {c1: Raise[String]} = handler[String] {
-    Raise[String] { `raise`: fn(e: String): return i64 := abort e }
+    Raise[String] { `raise`: fn!(e: String): return i64 := abort e }
   } } in
     let h = return thunk fn [A] (x: A): return i64 := f[A](x) in
     let n = {force h}[String](`erased`) in

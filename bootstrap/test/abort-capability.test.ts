@@ -1,5 +1,5 @@
 import { allocDeclarations, checked, lines, run } from "./program.ts";
-import { assignable, typeKey } from "#src/types/equivalence.ts";
+import { assignable, sameType } from "#src/types/equivalence.ts";
 import type { Type } from "#src/syntax.ts";
 import assert from "node:assert/strict";
 import { check } from "#src/typing/program.ts";
@@ -19,6 +19,13 @@ const ran = async (source: string): Promise<readonly string[]> => lines(await ru
 await test("a clause of an operation that is not fn! cannot abort", async () => {
   const source = await load("rejected-abort-in-clause-without-abort");
   assert.throws(() => { checked(source); }, /abort is not allowed in the clause of Log`log`: the operation is not fn!/u);
+});
+
+// A clause written fn for an fn! operation does not abort: its type says it returns.
+await test("a clause written fn for an fn! operation cannot abort, though its operation may", async () => {
+  const source = "cap Stop { `stop`: fn! () -> return String }\nfn main (): return String := with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in perform s`stop`()";
+  assert.throws(() => { checked(source); }, /abort is not allowed in the clause of Stop`stop`: the clause is not fn!/u);
+  assert.deepEqual(await ran(source.replace("`stop`: fn()", "`stop`: fn!()")), ["stopped"]);
 });
 
 await test("a clause of an operation that is not fn! cannot reach a cap that has an aborting operation", async () => {
@@ -174,7 +181,7 @@ await Promise.all([
 }));
 
 await test("a plain handler thunk annotation preserves its derived abort at force", () => {
-  const source = `cap Stop { \`stop\`: fn! () -> return String } cap Stop2 { \`stop2\`: fn! () -> return String } fn inner {s: Stop, Alloc} (): return String := let h = return { thunk handler[String] { Stop2 { \`stop2\`: fn(): return String := perform s\`stop\`() } } : thunk handler[String] for Stop2 at {s, Alloc} at {s, Alloc} } in with { {t: Stop2} = force h } in perform t\`stop2\`()${allocDeclarations}`;
+  const source = `cap Stop { \`stop\`: fn! () -> return String } cap Stop2 { \`stop2\`: fn! () -> return String } fn inner {s: Stop, Alloc} (): return String := let h = return { thunk handler[String] { Stop2 { \`stop2\`: fn!(): return String := perform s\`stop\`() } } : thunk handler[String] for Stop2 at {s, Alloc} at {s, Alloc} } in with { {t: Stop2} = force h } in perform t\`stop2\`()${allocDeclarations}`;
   assert.throws(() => { checked(source); }, /the body of inner forces a thunk that may abort, but the function is not fn!/u);
   checked(source.replace("fn inner ", "fn! inner "));
 });
@@ -198,7 +205,7 @@ await test("derived handler and bundle thunk abort bits stay internal to checkin
     const written = { ...type, aborts: false };
     assert.equal(assignable(new Map(), type, written), true);
     assert.equal(assignable(new Map(), written, type), true);
-    assert.equal(typeKey(new Map(), type), typeKey(new Map(), written));
+    assert.ok(sameType(new Map(), type, written));
     assert.doesNotMatch(describe(type), /thunk!/u);
   }
 });

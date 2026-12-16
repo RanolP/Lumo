@@ -2,4 +2,4 @@ cap Stop { `stop`: fn! () -> return String }
 cap Run[T] { `run`: fn (T) -> return String }
 fn go [T] {r: Run[T]} (m: T): return String := perform r`run`(m)
 fn inner (t: thunk! return String): return String := force t
-fn main (): return String := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn(): return String := abort `stopped` } } } in inner(thunk perform s`stop`()) in return r
+fn main (): return String := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn!(): return String := abort `stopped` } } } in inner(thunk perform s`stop`()) in return r

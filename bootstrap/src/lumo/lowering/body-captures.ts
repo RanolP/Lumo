@@ -2,7 +2,7 @@ import type { BodyFacts, NodeCaptures } from "#src/lumo/lowering/capture-walk.ts
 import type { EffectReference } from "#src/syntax.ts";
 import type { Expression } from "#src/lumo/typing/elaborated.ts";
 import { Walk } from "#src/lumo/lowering/capture-walk.ts";
-import { runtimeKey } from "#src/lumo/lowering/integers.ts";
+import { runtimeId } from "#src/lumo/lowering/integers.ts";
 
 // The captures of every expression of one function's body, worked out children first in one walk once the module's
 // Functions' summaries are known; an expression the lowering builds itself is worked out when it asks.
@@ -18,8 +18,8 @@ const BodyCaptures = class {
   // Is made in does, while the rest are the handlers a call or a with builds in place, which do not outlive it.
   public held(expression: Expression): readonly { readonly effect: EffectReference; readonly inClosure: boolean }[] {
     const node = this.of(expression);
-    const inClosures = new Set(node.closures.map((effect) => runtimeKey(effect)));
-    return node.runtime.map((effect) => ({ effect, inClosure: inClosures.has(runtimeKey(effect)) }));
+    const inClosures = new Set(node.closures.map((effect) => runtimeId(effect)));
+    return node.runtime.map((effect) => ({ effect, inClosure: inClosures.has(runtimeId(effect)) }));
   }
   public heldOutsideClosures(expression: Expression): readonly EffectReference[] { return this.held(expression).flatMap(({ effect, inClosure }) => inClosure ? [] : [effect]); }
 };

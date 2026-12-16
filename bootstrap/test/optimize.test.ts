@@ -8,7 +8,8 @@ import { test } from "node:test";
 // The LMIR e-graph layer (ltir.typ, 최적화): each optimized program must still check, so a rule that breaks typing fails here too.
 const optimized = (source: string): string => {
   const program = parseLmir(source);
-  const result = optimize(program, checkLmir(program));
+  checkLmir(program);
+  const result = optimize(program);
   checkLmir(result);
   return print(result);
 };
@@ -48,9 +49,15 @@ await test("a perform of a handler written in place becomes the clause, and the 
 
 // Q2: calling an aborting clause directly would leave its abort at a with that the unused-handler rule then removes.
 await test("a clause that aborts is not called directly, so its with keeps the abort boundary", () => {
-  const output = optimized("cap Fail { `fail`: fn! (String) -> return String }\nfn main (): return String := let result = with { {c1: Fail} = handler[String] { Fail { `fail`: fn(msg: String): return String := abort msg } } } in perform c1`fail`(`empty list`) in return result");
+  const output = optimized("cap Fail { `fail`: fn! (String) -> return String }\nfn main (): return String := let result = with { {c1: Fail} = handler[String] { Fail { `fail`: fn!(msg: String): return String := abort msg } } } in perform c1`fail`(`empty list`) in return result");
   assert.match(output, /with/u);
   assert.match(output, /perform c1`fail`/u);
+});
+
+// A clause written fn for an fn! operation does not abort, as its type says, so its perform becomes its body.
+await test("a clause written fn for an fn! operation is called directly, and its with goes away", () => {
+  const output = optimized("cap Fail { `fail`: fn! (String) -> return String }\nfn main (): return String := with { {c1: Fail} = handler[String] { Fail { `fail`: fn(msg: String): return String := return msg } } } in perform c1`fail`(`empty list`)");
+  assert.doesNotMatch(output, /with|perform|handler/u);
 });
 
 await test("a call of a small global function is replaced by its body", () => {
@@ -82,6 +89,28 @@ await test("#[inline(always)] inlines through a chain of always fns", () => {
 
 await test("an #[inline(always)] fn R2 can never inline is an error", () => {
   assert.throws(() => optimized("type B = (`t`) | (`f`)\n#[inline(always)] fn loop(b: B): return B := b match { case (`t`) => let v = return (`f`) in loop(v), case (`f`) => return (`f`) }"), /fn loop is #\[inline\(always\)\] but cannot be inlined: it calls itself, directly or through other fns/u);
+});
+
+// Inlining substitutes type arguments into types, not into the written forms a capability argument keeps as text, so
+// R2 refuses only a generic fn whose capability argument names a type parameter (core's Vec index hands Raise[Missing]).
+await test("a generic fn that hands a capability bound in its body is inlined", () => {
+  const output = optimized("cap Get { `get`: fn () -> return i32 }\nfn use {Get} (n: i32): return i32 := perform Get`get`()\n#[inline(always)] fn wrap[T] (x: T): return i32 := with { {g: Get} = handler[i32] { Get { `get`: fn (): return i32 := return { `0` : i32 } } } } in use{Get: { g }}({ `1` : i32 })\nfn f(n: i32): return i32 := wrap[i32]({ n })");
+  assert.doesNotMatch(output, /fn f [^\n]*\n[^\n]*(?:wrap|use)\[?/u);
+});
+
+// Every capability is a slot, so a type argument substituted into an inlined body renames nothing by text.
+await test("a generic fn that hands a capability written with its type parameter is inlined", () => {
+  const output = optimized("cap Box[A] { `get`: fn () -> return i32 }\nfn use[A] {Box[A]} (n: i32): return i32 := perform Box[A]`get`()\n#[inline(always)] fn wrap[T] {Box[T]} (x: T): return i32 := use[T]{Box[T]: Box[T]}({ `1` : i32 })\nfn f {Box[i32]} (n: i32): return i32 := wrap[i32]({ n })");
+  assert.match(output, /fn f \{Box\[i32\]\} \(n: i32\): return i32 :=\n {2}\{ perform Box\[i32\]`get`\(\) \}/u);
+});
+
+// A fn that may abort is inlined: each cap it aborts through is the slot the call hands it, so its aborts end the
+// Same with, now in the same body, whether that is a handler the caller installs or the caller's own cap.
+await test("a call of an fn! fn is inlined, its aborts going where the call's would", () => {
+  const output = optimized("cap Fail { `fail`: fn! () -> return i32 }\ncap Stop { `stop`: fn () -> return i32 }\nfn! g {Fail} (n: i32): return i32 := perform Fail`fail`()\nfn f {Stop} (n: i32): return i32 := with { {h: Fail} = handler[i32] { Fail { `fail`: fn! {Stop} (): return i32 := perform Stop`stop`() } } } in g{Fail: { h }}({ n })");
+  assert.match(output, /fn f [^\n]*\n[^\n]*perform h`fail`/u);
+  assert.doesNotMatch(output, /fn f [^\n]*\n[^\n]*g\{/u);
+  assert.match(optimized("cap Fail { `fail`: fn! () -> return i32 }\n#[inline(always)] fn! g {Fail} (n: i32): return i32 := perform Fail`fail`()\nfn! f {Fail} (n: i32): return i32 := g({ n })"), /fn! f [^\n]*\n {2}\{ perform Fail`fail`\(\) \}/u);
 });
 
 await test("LMIR reads and prints a fn's inline attribute", () => {

@@ -12,7 +12,7 @@ const $ltir_caught = <Value,>(value: unknown): Value => value as Value;
 const $ltir_tag = <Tag extends string>(value: unknown, tag: Tag): value is Tag => value === tag;
 const $ltir_length = <Length extends number>(value: { readonly length: number }, length: Length): value is { readonly length: Length } => value.length === length;
 
-const $ltir_function_0 = ($ltir_parameter_1: symbol, $ltir_evidence_4_thunk: () => [], $ltir_value_5: string): string => {  let $ltir_discard_6: [] = []; return [$ltir_abort, $ltir_parameter_1, ["none"]] as $ltir_Abort as never; };
+const $ltir_function_0 = ($ltir_parameter_1: symbol, $ltir_evidence_4_thunk: () => [], $ltir_value_5: string): string | $ltir_Abort => {  let $ltir_discard_6: [] = []; return [$ltir_abort, $ltir_parameter_1, ["none"]] as $ltir_Abort; };
 
 const $ltir_function_1 = ($ltir_clause_8: (($evidence: () => [], $operand0: string) => string | $ltir_Abort), $ltir_evidence_9_thunk: () => [], $ltir_operand_10: string): string | $ltir_Abort => {  return ($ltir_clause_8)(() => ([]), $ltir_operand_10); };
 
@@ -20,7 +20,7 @@ const $ltir_function_2 = ($ltir_evidence_3_thunk: () => [], $ltir_parameter_1: s
 
 const $ltir_function_3 = ($ltir_evidence_0_thunk: () => []): (($evidence: () => [], $operand0: symbol, $operand1: []) => [$ltir_cap_Fail]) => {  return ($ltir_function_2); };
 
-const $ltir_function_4 = ($ltir_boundary_15: symbol, $ltir_evidence_21_thunk: () => [], $ltir_value_22: string): string => {  let $ltir_discard_23: [] = []; return [$ltir_abort, $ltir_boundary_15, ["none"]] as $ltir_Abort as never; };
+const $ltir_function_4 = ($ltir_boundary_15: symbol, $ltir_evidence_21_thunk: () => [], $ltir_value_22: string): string | $ltir_Abort => {  let $ltir_discard_23: [] = []; return [$ltir_abort, $ltir_boundary_15, ["none"]] as $ltir_Abort; };
 
 const $ltir_function_5 = ($ltir_clause_25: (($evidence: () => [], $operand0: string) => string | $ltir_Abort), $ltir_evidence_26_thunk: () => [], $ltir_operand_27: string): string | $ltir_Abort => {  return ($ltir_clause_25)(() => ([]), $ltir_operand_27); };
 

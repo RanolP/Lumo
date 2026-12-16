@@ -25,8 +25,8 @@ const { emit } = await import(`${checkout}/bootstrap/src/target/javascript.ts`);
 const source = ["import core\n", ...files.map((file) => readFileSync(file, "utf8")), ...take("--append").map((text) => `\n${text}\n`)].join("");
 const modules = take("--module").map((pair) => {
   const [name, file] = pair.split("=");
-  return { name, source: readFileSync(file ?? "", "utf8") };
+  return { name, package: name, source: readFileSync(file ?? "", "utf8") };
 });
-const program = linkLumo([{ name: root, source }, ...modules, ...(await readCoreModules())], root);
-writeFileSync(out, emit(program, { mode: "js", root, pointerWidth: 64 }));
+const program = linkLumo([{ name: root, package: root, source }, ...modules, ...(await readCoreModules())], root);
+writeFileSync(out, emit(program, { mode: "js", root}));
 console.log(`${out}: ${readFileSync(out).length} bytes`);

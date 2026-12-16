@@ -45,6 +45,6 @@ export declare function _L4core13_T9_to_string($ltir_evidence_101_thunk: () => [
 export declare function _L4core9_T9_parse($ltir_evidence_107_thunk: () => [$ltir_cap__L4core5Raise<$ltir_named__L4core13ParseIntError>, $ltir_cap_Decimal<number>], $ltir_value_108: string): number;
 export declare function _L11conversions5total<$type__V0, $type__V1>($ltir_evidence_114_thunk: () => [$ltir_cap__L4core4Into<$type__V0, bigint>, $ltir_cap__L4core4Into<$type__V1, bigint>, $ltir_cap_IntAdd<bigint, bigint, bigint>, $ltir_cap_Trap], $ltir_value_115: $type__V0, $ltir_value_116: $type__V1): bigint;
 export declare function _L11conversions4show($ltir_evidence_123_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Decimal<number>, $ltir_cap_Owner], $ltir_value_124: string): string;
-export declare function main($ltir_evidence_157_thunk: () => {  }): [string, string, string, string, string, string, string, string, string, string];
-export declare function _L11conversions8_I0_from($ltir_evidence_480_thunk: () => [$ltir_cap_IntCast<number, bigint>], $ltir_value_481: number): $ltir_named__L11conversions6Meters;
+export declare function main($ltir_evidence_160_thunk: () => {  }): [string, string, string, string, string, string, string, string, string, string];
+export declare function _L11conversions8_I0_from($ltir_evidence_406_thunk: () => [$ltir_cap_IntCast<number, bigint>], $ltir_value_407: number): $ltir_named__L11conversions6Meters;
 export {};

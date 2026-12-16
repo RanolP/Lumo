@@ -119,6 +119,15 @@ await test("a fn takes #[inline], #[inline(always)] or #[inline(never)], once", 
   assert.throws(misplaced("#[builtins.implicit(x)]\ncap Stop { fn stop(); }\n"), /attribute builtins\.implicit takes no arguments/u);
 });
 
+// A method takes the inline attributes a fn does: `#[inline(always)] fn index(…)` in core's Vec.
+await test("a method of an impl or a type takes the inline attributes, and an inline impl's fn takes none", () => {
+  const point = "struct P { x: i32 }\ncap Get { fn get(self: Self): i32; }\n";
+  assert.doesNotThrow(() => lower(`${point}impl P { #[inline] fn twice(self: Self): i32 = self.x + self.x; }\nimpl P: Get { #[inline(always)] fn get(self: P): i32 = self.x; }\nfn main(): i32 = { let p = P { x: 1 }; p.twice() + Get.get(p) }\n`));
+  assert.throws(() => lower(`${point}impl P { #[test] fn twice(self: Self): i32 = self.x + self.x; }\nfn main(): i32 = 1\n`), /unknown attribute test here/u);
+  assert.throws(() => lower(`${point}impl P { #[inline(sometimes)] fn twice(self: Self): i32 = self.x + self.x; }\nfn main(): i32 = 1\n`), /inline takes always or never/u);
+  assert.throws(() => lower("cap Ask { fn ask(): i64; }\nfn main(): i64 = { with Ask { #[inline] fn ask(): i64 = 1; }; Ask.ask() }\n"), /an impl written in a with takes no attributes on its fns/u);
+});
+
 await test("an #[inline(always)] fn that recurses is an error at the fn", () => {
   assert.throws(() => lower("#[inline(always)] fn down(n: i32): i32 = match n == 0 { Bool.true => 0, Bool.false => down(n - 1) }\nfn main(): i32 = down(3)\n"), /fn down is #\[inline\(always\)\] but cannot be inlined: it calls itself/u);
 });

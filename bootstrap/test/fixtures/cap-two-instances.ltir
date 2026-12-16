@@ -8,9 +8,9 @@ fn! pick {s: Raise[String], i: Raise[i64]} (): return String :=
 
 fn handled (after: String): return (String, String, String) :=
   let result = with { {c1: Raise[String]} = handler[(String, String)] {
-    Raise[String] { `raise`: fn(e: String): return String := abort (e, `from string`) }
+    Raise[String] { `raise`: fn!(e: String): return String := abort (e, `from string`) }
   } } in with { {c2: Raise[i64]} = handler[(String, String)] {
-    Raise[i64] { `raise`: fn (e: i64): return String := let _ = drop e in return `int handler` }
+    Raise[i64] { `raise`: fn! (e: i64): return String := let _ = drop e in return `int handler` }
   } } in let u = pick {s: c1, i: c2} () in return (u, `unreached`)
   in result match { case (printed, raised) => return (printed, raised, after) }
 

@@ -1,5 +1,5 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
-import { Encoder, emptyScope } from "#src/optimize/encode.ts";
+import { Encoder, effectsScope, emptyScope } from "#src/optimize/encode.ts";
 import type { FunctionDeclaration, Type } from "#src/syntax.ts";
 import type { Graph, Of, Program } from "#src/optimize/rules/graph.ts";
 import { add, boundChild, firstOf, letChain, nodesOf, sourceOf } from "#src/optimize/rules/graph.ts";
@@ -7,26 +7,26 @@ import { childPart, nodeChildren, nodeReferences, nowhere } from "#src/optimize/
 import type { OptNode } from "#src/optimize/language.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
 import { hole } from "#src/optimize/decode.ts";
+import { isAllocator } from "#src/effects/demand.ts";
 import { substitute } from "#src/types/substitute.ts";
 
 // Force (thunk m) ⇒ m, for a thunk that captures nothing, so building it allocated nothing.
-const betaForce = (graph: Graph, node: Readonly<OptNode>, ambient: Readonly<ReadonlySet<string>>): AppliedId | undefined => {
+const betaForce = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined => {
   if (node.source.kind !== "force") { return undefined; }
   const value = nodeChildren(node).at(0);
-  if (value === undefined || buildsCell(graph, value, ambient)) { return undefined; }
+  if (value === undefined || buildsCell(graph, value)) { return undefined; }
   const thunk = nodesOf(graph, value).find((candidate) => candidate.source.kind === "thunk");
   return thunk === undefined ? undefined : nodeChildren(thunk).at(0);
 };
 
-// A function computation that can stand in for its body once its parameters are let-bound: no type parameters, no
-// Named effects and no abort, so a call hands it nothing but its arguments.
+// A function computation that can stand in for its body once its parameters are let-bound and its effects renamed to
+// What the call hands: no type parameters and no abort.
 const plainFunction = (node: Readonly<OptNode>): Of<"function"> | undefined => {
   const source = sourceOf(node, "function");
-  return source !== undefined && !source.aborts && source.typeParameters.length === 0 && source.effects.every((effect) => effect.name === undefined) ? source : undefined;
+  return source !== undefined && !source.aborts && source.typeParameters.length === 0 ? source : undefined;
 };
 
-// Whether a computation can abort to the with around it: an abort outside any handler written inside it. A clause need
-// Not say fn! to abort (with.lmir), so its body is searched.
+// Whether a computation can abort to the with around it: an abort outside any handler written inside it.
 const mayAbort = (graph: Graph, applied: AppliedId): boolean => {
   const seen = new Set<number>();
   const visit = (current: AppliedId): boolean => {
@@ -38,67 +38,76 @@ const mayAbort = (graph: Graph, applied: AppliedId): boolean => {
   return visit(applied);
 };
 
-// Call (fn (p: T) := m)(v) ⇒ let p = return (v : T) in (m : result).
-const applyFunction = (graph: Graph, callee: Readonly<OptNode>, values: readonly AppliedId[]): AppliedId | undefined => {
-  const source = plainFunction(callee);
-  const body = boundChild(callee.parts.at(0));
-  if (source === undefined || body === undefined || body.slots.length !== source.parameters.length || values.length !== source.parameters.length || mayAbort(graph, body.child)) { return undefined; }
-  const result = add(graph, { kind: "assertComput", value: hole(nowhere), type: source.result, loc: nowhere }, { parts: [childPart(body.child)] });
-  return letChain(graph, source.parameters.map((parameter, index) => ({ slot: body.slots.at(index) ?? parameter.name, hint: parameter.name, value: values.at(index) ?? body.child, type: parameter.type })), result);
+// The two as a pair, when both are there.
+const pairOf = <Left, Right>(left: Left | undefined, right: Right | undefined): readonly (readonly [Left, Right])[] => left === undefined || right === undefined ? [] : [[left, right]];
+
+// The function's body with each effect it binds renamed to the slot the call hands that effect; undefined when two
+// Would become one, which a slot map cannot say.
+const renamedBody = (callee: Readonly<OptNode>, handed: readonly Slot[]): { readonly body: AppliedId; readonly parameters: readonly Slot[] } | undefined => {
+  const bound = boundChild(callee.parts.at(callee.slotted.filter(Boolean).length));
+  if (callee.source.kind !== "function" || bound === undefined) { return undefined; }
+  // The effects the function binds, by their index among its effects, each renamed from the slot that binds it.
+  const fresh = callee.source.effects.flatMap((_effect, index) => callee.slotted.at(index) === true ? [] : [index]);
+  const rename = new Map(fresh.flatMap((effect, position) => pairOf(bound.slots.at(position), handed.at(effect))));
+  const slots = bound.child.slots.mapValues((slot) => rename.get(slot) ?? slot);
+  const bijective = rename.size === fresh.length && slots.values().size === bound.child.slots.values().size;
+  return bijective ? { body: { id: bound.child.id, slots }, parameters: bound.slots.slice(fresh.length) } : undefined;
 };
 
+// Call (fn (p: T) := m)(v) ⇒ let p = return (v : T) in (m : result), its effects renamed to the call's.
+const applyFunction = (graph: Graph, callee: Readonly<OptNode>, call: { readonly handed: readonly Slot[]; readonly values: readonly AppliedId[] }): AppliedId | undefined => {
+  const source = plainFunction(callee);
+  const renamed = source === undefined ? undefined : renamedBody(callee, call.handed);
+  if (source === undefined || renamed === undefined || renamed.parameters.length !== source.parameters.length || call.values.length !== source.parameters.length || mayAbort(graph, renamed.body)) { return undefined; }
+  const result = add(graph, { kind: "assertComput", value: hole(nowhere), type: source.result, loc: nowhere }, { parts: [childPart(renamed.body)] });
+  return letChain(graph, source.parameters.map((parameter, index) => ({ slot: renamed.parameters.at(index) ?? parameter.name, hint: parameter.name, value: call.values.at(index) ?? renamed.body, type: parameter.type })), result);
+};
+
+// A call of a function written in place hands each of its effects a slot; one through a forced callee hands none.
 const betaCall = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined => {
   const call = sourceOf(node, "call");
-  if (call === undefined || call.callee.kind === "name" || call.typeArguments.length > 0 || call.capabilityArguments.length > 0) { return undefined; }
-  const callee = nodeChildren(node).at(0);
-  return callee === undefined ? undefined : firstOf(nodesOf(graph, callee), (candidate) => applyFunction(graph, candidate, nodeChildren(node).slice(1)));
-};
-
-// The caller's capability variables each handed effect of the call renames, or undefined when one is handed by a
-// Written form other than its own.
-const handedCapabilities = (node: Readonly<OptNode>, call: Of<"call">): ReadonlyMap<string, Slot> | undefined => {
-  const references = nodeReferences(node);
-  const handed = new Map<string, Slot>();
-  for (const [index, argument] of call.capabilityArguments.entries()) {
-    if (node.slotted.at(index) === true) { handed.set(argument.name, references.at(handed.size) ?? argument.name); }
-    else if (argument.capability !== argument.name) { return undefined; }
-  }
-  return handed;
+  if (call === undefined || call.callee.kind === "name" || call.typeArguments.length > 0 || (node.caps === undefined && call.capabilityArguments.length > 0)) { return undefined; }
+  const children = nodeChildren(node);
+  const callee = children.at(0);
+  const handed = node.caps === undefined ? [] : nodeReferences(node);
+  return callee === undefined ? undefined : firstOf(nodesOf(graph, callee), (candidate) => (node.caps === undefined && sourceOf(candidate, "function")?.effects.length !== 0) ? undefined : applyFunction(graph, candidate, { handed, values: children.slice(1) }));
 };
 
 // The callee's type parameters as the call instantiates them.
 const substitutionsOf = (callee: Readonly<FunctionDeclaration>, call: Readonly<Of<"call">>): ReadonlyMap<string, Type> => new Map(callee.typeParameters.flatMap((parameter, index) => call.typeArguments.slice(index, index + 1).map((type) => [parameter.name, type] as const)));
 
-// The callee's body for the call: parameters let-bound to the arguments, type arguments substituted and handed
-// Capabilities renamed to the caller's variables.
-const inlined = (graph: Graph, node: Readonly<OptNode>, scene: { readonly callee: Readonly<FunctionDeclaration>; readonly call: Readonly<Of<"call">>; readonly handed: Readonly<ReadonlyMap<string, Slot>> }): AppliedId => {
-  const { callee, call, handed } = scene;
+// The callee's body for the call: parameters let-bound to the arguments, type arguments substituted and each effect
+// The variable the call hands it, by the variable the callee's body names it by.
+const inlined = (graph: Graph, node: Readonly<OptNode>, scene: { readonly callee: Readonly<FunctionDeclaration>; readonly call: Readonly<Of<"call">>; readonly program: Program }): AppliedId => {
+  const { callee, call, program } = scene;
   const substitutions = substitutionsOf(callee, call);
   const mapType = (type: Readonly<Type>): Type => substitute(type, substitutions);
   const parameters = callee.parameters.map((parameter) => Symbol(parameter.name));
-  const value = new Map(callee.parameters.flatMap((parameter, index) => parameters.slice(index, index + 1).map((slot) => [parameter.name, slot] as const)));
-  const body = new Encoder(graph, { mapType, handed }).term(callee.body, { ...emptyScope, value });
+  const value = new Map(callee.parameters.flatMap((parameter, index) => pairOf(parameter.name, parameters.at(index))));
+  const scope = effectsScope({ ...emptyScope, value }, callee.effects.flatMap((effect, index) => pairOf(effect.args === undefined ? effect : { ...effect, args: effect.args.map(mapType) }, nodeReferences(node).at(index))));
+  const body = new Encoder(graph, { ...program.encoding, mapType }).term(callee.body, scope);
   const result = add(graph, { kind: "assertComput", value: hole(nowhere), type: mapType(callee.result), loc: nowhere }, { parts: [childPart(body)] });
-  const values = nodeChildren(node);
-  return letChain(graph, callee.parameters.map((parameter, index) => ({ slot: parameters.at(index) ?? parameter.name, hint: parameter.name, value: values.at(index) ?? body, type: mapType(parameter.type) })), result);
+  return letChain(graph, callee.parameters.map((parameter, index) => ({ slot: parameters.at(index) ?? parameter.name, hint: parameter.name, value: nodeChildren(node).at(index) ?? body, type: mapType(parameter.type) })), result);
 };
 
-// A perform by a handed variable returns at the locality of what the handler holds, where the call returned what the
-// Callee's signature writes; the two agree only when the result has nowhere to hold a locality.
-const keepsResultType = (program: Program, { callee, call, handed }: { readonly callee: Readonly<FunctionDeclaration>; readonly call: Readonly<Of<"call">>; readonly handed: Readonly<ReadonlyMap<string, Slot>> }): boolean => {
-  if (handed.size === 0) { return true; }
-  const substitutions = substitutionsOf(callee, call);
-  return !program.holdsLocality(substitute(callee.result, substitutions));
+// A perform through a variable the call hands by name returns at the locality of what that handler holds, where the
+// Call returned what the callee's signature writes; the two agree only when the result has nowhere to hold a locality.
+const keepsResultType = (program: Program, node: Readonly<OptNode>, { callee, call }: { readonly callee: Readonly<FunctionDeclaration>; readonly call: Readonly<Of<"call">> }): boolean => {
+  if ((node.caps ?? []).every((cap) => cap.implicit)) { return true; }
+  return !program.holdsLocality(substitute(callee.result, substitutionsOf(callee, call)));
 };
+
+// A cell the body builds takes the variable the name Alloc is where it is built, so the call must hand the callee's
+// Alloc implicitly for the inlined cells to take the same one.
+const keepsAllocator = (program: Program, node: Readonly<OptNode>, callee: Readonly<FunctionDeclaration>): boolean => (node.caps ?? []).every((cap) => cap.implicit || cap.name !== undefined || !isAllocator(cap.instance)) || !program.buildsCells(callee.name);
 
 // R2: a call of a small global function outside any recursive cycle ⇒ its body.
 const inlineCall = (graph: Graph, node: Readonly<OptNode>, program: Program): AppliedId | undefined => {
   const call = sourceOf(node, "call");
-  if (call?.callee.kind !== "name" || node.slotted.at(call.capabilityArguments.length) === true) { return undefined; }
+  if (call?.callee.kind !== "name" || node.caps === undefined) { return undefined; }
   const callee = program.inlinable(call.callee.name);
-  if (callee?.typeParameters.length !== call.typeArguments.length) { return undefined; }
-  const handed = call.capabilityArguments.length === 0 || program.handable(call.callee.name) ? handedCapabilities(node, call) : undefined;
-  return handed === undefined || !keepsResultType(program, { callee, call, handed }) ? undefined : inlined(graph, node, { callee, call, handed });
+  if (callee?.typeParameters.length !== call.typeArguments.length || !program.explicit(callee.name)) { return undefined; }
+  return keepsResultType(program, node, { callee, call }) && keepsAllocator(program, node, callee) ? inlined(graph, node, { callee, call, program }) : undefined;
 };
 
 export { betaCall, betaForce, inlineCall, mayAbort, plainFunction };

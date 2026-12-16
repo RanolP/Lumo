@@ -1,9 +1,10 @@
-import { assignable, capabilityKey, typeKey } from "#src/types/equivalence.ts";
+import type { Capture, EffectReference, Type } from "#src/syntax.ts";
+import { assignable, capabilityId, sameType } from "#src/types/equivalence.ts";
 import { checked, lines, run } from "./program.ts";
 import type { Aliases } from "#src/types/declarations.ts";
-import type { Type } from "#src/syntax.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { sameEffects } from "#src/effects/reference.ts";
 import { test } from "node:test";
 
 // Runs a fixture on the JavaScript target and gives main's result a line each.
@@ -83,9 +84,9 @@ const hAliases: Aliases = new Map([["H", { parameters: [{ loc: at, name: "T" }],
 // A struct's or enum's tag carries its type's arguments: H[u8] and H[i32] differ though no field holds T.
 await test("a tag's arguments tell its type's instances apart", () => {
   const [small, wide] = [named("H", [named("u8")]), named("H", [named("i32")])];
-  assert.notEqual(typeKey(hAliases, small), typeKey(hAliases, wide));
+  assert.ok(!sameType(hAliases, small, wide));
   assert.equal(assignable(hAliases, small, wide), false);
-  assert.notEqual(capabilityKey(hAliases, { loc: at, capability: "Layout", args: [small] }), capabilityKey(hAliases, { loc: at, capability: "Layout", args: [wide] }));
+  assert.notEqual(capabilityId(hAliases, { loc: at, capability: "Layout", args: [small] }), capabilityId(hAliases, { loc: at, capability: "Layout", args: [wide] }));
 });
 
 // A tag without arguments, a value's, widens to the tag at any arguments, and an argument's locality is not part of the key.
@@ -93,9 +94,20 @@ await test("a bare tag widens to any of its type's instances, and a tag argument
   const small = named("H", [named("u8")]);
   assert.equal(assignable(hAliases, hTag(), small), true);
   assert.equal(assignable(hAliases, small, hTag()), false);
-  const thunk = (captures: readonly string[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
-  const [placed, plain] = [named("H", [thunk(["Alloc"])]), named("H", [thunk([])])];
-  assert.equal(typeKey(hAliases, placed), typeKey(hAliases, plain));
+  const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
+  const [placed, plain] = [named("H", [thunk([{ capability: "Alloc", loc: at }])]), named("H", [thunk([])])];
+  assert.ok(sameType(hAliases, placed, plain));
+});
+
+// Locality is tracked apart from types, so an effect's type argument's locality tells neither effects nor the function
+// Types that require them apart, as it tells no cap instances apart.
+await test("an effect argument's locality tells neither effects nor function types apart", () => {
+  const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
+  const raise = (captures: readonly Capture[]): EffectReference => ({ kind: "capability", loc: at, capability: "Raise", args: [named("H", [thunk(captures)])] });
+  const [placed, plain] = [raise([{ capability: "Alloc", loc: at }]), raise([])];
+  assert.ok(sameEffects(hAliases, [placed], [plain]));
+  const fn = (effect: EffectReference): Type => ({ kind: "function", loc: at, aborts: false, effects: [effect], parameters: [], result: { kind: "return", loc: at, value: named("i32") } });
+  assert.ok(sameType(hAliases, fn(placed), fn(plain)));
 });
 
 await test("a type parameter written as an effect is still an unknown capability", () => {
@@ -157,16 +169,16 @@ await test("a call inside a local Raise[E] handler reaches it when the callee's 
 
 await test("cap tag arguments containing a comma stay distinct instances", () => {
   const declarations = "cap P[A, B] { `get`: fn! () -> return A }\n";
-  const handled = "with { {p: P[`x`, `y,tag:z`]} = handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } } in\n    let v = use {q: p} () in\n    return v\n  in return result\n";
+  const handled = "with { {p: P[`x`, `y,tag:z`]} = handler[String] {\n    P[`x`, `y,tag:z`] { `get`: fn!(): return `x` := abort `handled by P[x, y,tag:z]` }\n  } } in\n    let v = use {q: p} () in\n    return v\n  in return result\n";
   const source = (instance: string, result: string): string => `${declarations}fn! use {q: P[${instance}]} (): return ${result} := perform q\`get\`()\nfn main (): return String :=\n  let result = ${handled}`;
   assert.throws(() => { checked(source("`x,tag:y`, `z`", "`x,tag:y`")); }, /capability 'p' has type P\[`x`, `y,tag:z`\], expected P\[`x,tag:y`, `z`\]/u);
   checked(source("`x`, `y,tag:z`", "`x`"));
 });
 
 await test("a handler with two blocks for the same cap instance is rejected", () => {
-  const typed = "cap Raise[E] { `raise`: fn! (E) -> return i64 }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[i64] := handler[String] {\n    Raise[String] { `raise`: fn(e: String): return i64 := abort e },\n    Raise[S] { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {r: Raise[i64]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
+  const typed = "cap Raise[E] { `raise`: fn! (E) -> return i64 }\ntype S = String\nfn make (): handler[String] for Raise[String], Raise[i64] := handler[String] {\n    Raise[String] { `raise`: fn!(e: String): return i64 := abort e },\n    Raise[S] { `raise`: fn!(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {r: Raise[i64]} = make() } in\n    let n = perform r`raise`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
   assert.throws(() =>{  checked(typed); }, /duplicate capability 'Raise\[S\]'/u);
-  const plain = "cap Exc { `raise`: fn! (String) -> return i64 }\ncap Log { `log`: fn (String) -> return i64 }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn(e: String): return i64 := abort e },\n    Exc { `raise`: fn(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
+  const plain = "cap Exc { `raise`: fn! (String) -> return i64 }\ncap Log { `log`: fn (String) -> return i64 }\nfn make (): handler[String] for Exc, Log := handler[String] {\n    Exc { `raise`: fn!(e: String): return i64 := abort e },\n    Exc { `raise`: fn!(e: String): return i64 := abort e }\n  }\nfn main (): return String :=\n  let result = with { {l: Log} = make() } in\n    let n = perform l`log`(`5`) in\n    let _ = drop n in return `unreached`\n  in return result\n";
   assert.throws(() =>{  checked(plain); }, /duplicate capability 'Exc'/u);
 });
 
@@ -176,7 +188,7 @@ await test("a handler type listing equal cap instances is rejected from its fixt
 });
 
 await test("a handler type listing the same cap instance twice is rejected", () => {
-  const source = "cap Raise[E] { `raise`: fn! (E) -> return i64 } type S = String fn make (): handler[String] for Raise[String], Raise[S] := handler[String] { Raise[String] { `raise`: fn(e: String): return i64 := abort e }, Raise[i64] { `raise`: fn(e: i64): return i64 := let _ = drop e in abort `int` } }";
+  const source = "cap Raise[E] { `raise`: fn! (E) -> return i64 } type S = String fn make (): handler[String] for Raise[String], Raise[S] := handler[String] { Raise[String] { `raise`: fn!(e: String): return i64 := abort e }, Raise[i64] { `raise`: fn!(e: i64): return i64 := let _ = drop e in abort `int` } }";
   assert.throws(() =>{  checked(source); }, /duplicate capability 'Raise\[S\]'/u);
   checked(source.replace("Raise[S] :=", "Raise[i64] :="));
 });

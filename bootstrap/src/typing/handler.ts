@@ -4,10 +4,10 @@ import type { TypedBundleEntry, TypedHandlerCapability } from "#src/typing/typed
 import { abortSite, enterClause, handlerCaptures, handlerCell, handlerHeld, requireNonAborting } from "#src/typing/clause.ts";
 import { abortsOf, operationAssignable } from "#src/types/equivalence.ts";
 import { capabilityOperations, validateType } from "#src/types/validate.ts";
-import { clauseEvidence, distinctBlocks, positioned, requiredBeyondOperation, requiredKeys } from "#src/typing/handler-evidence.ts";
+import { clauseEvidence, distinctBlocks, positioned, requiredBeyondOperation } from "#src/typing/handler-evidence.ts";
 import { collect, typeScope } from "#src/typing/elaboration.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
-import { effectIdentity, inCapabilityOrder, isComputation, normalize } from "#src/types/normalize.ts";
+import { effectId, inCapabilityOrder, isComputation, normalize } from "#src/types/normalize.ts";
 import { fail } from "#src/diagnostic.ts";
 
 // A handler part together with the effects its clauses need beyond their operations' own; the handler's type lists them.
@@ -46,7 +46,8 @@ const elaborateClause = (entry: BundleEntry, scene: ClauseScene, checker: Checke
   const { aliases } = checker.environment;
   const expected = clauseOperation(entry, scene);
   const name = `${scene.capability}\`${entry.tag}\``;
-  const aborts = abortsOf(aliases, expected.type);
+  // A clause written fn for an fn! operation does not abort: the operation's fn! allows it, and the clause's type says.
+  const aborts = { operation: abortsOf(aliases, expected.type), clause: entry.value.kind !== "function" || entry.value.aborts };
   const site = abortSite(scene.site, aborts, name);
   const value = checker.comput(entry.value, site);
   const { clause, operation } = clauseTypes(entry, { written: value.term.type, operation: expected, aliases });
@@ -83,8 +84,8 @@ const elaborateHandler: ComputRule<"handler"> = (written) => ({ context }, check
   const { environment } = checker;
   const site: Site = { context: enterClause(context, expression.result), hint: undefined, tail: false };
   const implementations = collect(expression.capabilities.map((implementation) => elaborateImplementation(implementation, site, checker)));
-  const required = [...new Map(implementations.term.flatMap((implementation) => implementation.required.map((effect): [string, EffectReference] => [effectIdentity(environment.aliases, effect), effect]))).values()];
-  const term = { ...expression, capabilities: distinctBlocks(implementations.term.map(({ part }) => positioned(part, requiredKeys(required, environment.aliases))), environment.aliases) };
+  const required = [...new Map(implementations.term.flatMap((implementation) => implementation.required.map((effect): [number, EffectReference] => [effectId(environment.aliases, effect), effect]))).values()];
+  const term = { ...expression, capabilities: distinctBlocks(implementations.term.map(({ part }) => positioned(part, required, environment.aliases)), environment.aliases) };
   const { captures, allocator, demand } = handlerCell(term, context, { loc: expression.loc, demand: implementations.demand });
   const type: Type = { kind: "handler", result: expression.result, effects: required, capabilities: expression.capabilities.map((implementation) => implementedInstance(implementation)), captures, loc: expression.loc };
   return { term: { ...term, type, ...allocator === undefined ? {} : { allocator } }, demand };

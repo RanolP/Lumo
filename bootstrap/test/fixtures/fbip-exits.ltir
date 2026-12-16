@@ -68,11 +68,11 @@ fn main {Alloc} (): return String :=
   let jumped = jumpExit({ roll (`cons`, `jump`, { roll (`nil`) : List }) : List }) in
   let _ = drop jumped in
   let aborted = with { {fail: Fail} = handler[List at {Alloc}] {
-    Fail { `fail`: fn(): return String := abort { roll (`nil`) : List } }
+    Fail { `fail`: fn!(): return String := abort { roll (`nil`) : List } }
   } } in abortExit {Fail: fail} ({ roll (`cons`, `abort`, { roll (`nil`) : List }) : List }) in
   let _ = drop aborted in
   let direct = with { {fail: Fail} = handler[List at {Alloc}] {
-    Fail { `fail`: fn(): return String :=
+    Fail { `fail`: fn!(): return String :=
       let cell = return { roll (`cons`, `direct`, { roll (`nil`) : List }) : List } in
       let directRaw = return unroll cell in
       let _ = drop directRaw in

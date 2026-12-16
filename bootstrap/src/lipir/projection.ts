@@ -4,9 +4,7 @@ import { integerTag, isIntegerName } from "#src/types/integers.ts";
 import type { Comput } from "#src/syntax.ts";
 import type { ContextSite } from "#src/lowering/tail-loops.ts";
 import type { Declared } from "#src/lipir/types.ts";
-import type { Evidence } from "#src/effects/demand.ts";
 import type { TypeLowering } from "#src/lipir/lower-type.ts";
-import { handedKey } from "#src/effects/demand.ts";
 
 // What the parts of the projection LTIR → LIPIR (lipir.typ 투영) share: where a computation's result goes, the joins
 // And holes in scope, and the projector the parts call back into.
@@ -33,7 +31,17 @@ interface TailContext { readonly sites: Readonly<ReadonlyMap<Comput, ContextSite
 // And the type parameters of the function it sits in, which every function lifted out of it takes too. `owed` lists the
 // Variables the projection made that an abort out of this frame drops, beside those LTIR owes, and `alloc` is the Alloc
 // That functions made here build their environments from when LTIR names none, as a handler's clauses do.
-interface Scope { readonly env: Env; readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>; readonly boundary?: Expr; readonly context?: TailContext; readonly typeParameters: readonly string[]; readonly owed?: readonly string[]; readonly alloc?: Expr }
+// The names in scope, each in its own namespace: `env` the values by name, `capabilities` the capability variables by
+// Number (effects/variables.ts), `installed` the instances withs installed by number (effects/evidence.ts), and
+// `received` the record of evidence the enclosing function was called with.
+type Numbered = Readonly<ReadonlyMap<number, Expr>>;
+interface Bindings { readonly env: Env; readonly capabilities: Numbered; readonly installed: Numbered; readonly received?: Expr }
+
+const noBindings: Bindings = { env: new Map(), capabilities: new Map(), installed: new Map() };
+
+const bindingsOf = (scope: Readonly<Bindings>): Bindings => ({ env: scope.env, capabilities: scope.capabilities, installed: scope.installed, ...scope.received && { received: scope.received } });
+
+interface Scope extends Bindings { readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>; readonly boundary?: Expr; readonly context?: TailContext; readonly typeParameters: readonly string[]; readonly owed?: readonly string[]; readonly alloc?: Expr }
 
 // A function lifted to the top level, before the environment it closes over is known; `own` lists the type parameters it
 // Takes after its maker's, over which its closure stays polymorphic, and `alloc` the Alloc its environment is built from.
@@ -91,13 +99,6 @@ const lookup = (scope: Readonly<Scope>, name: string): Expr => {
   return found;
 };
 
-// Evidence is a with's installed instance, or a slot of the record the enclosing function was called with.
-const evidenceOf = (id: string, scope: Readonly<Scope>): Expr => {
-  const key = handedKey(id);
-  if (key === undefined) {return lookup(scope, `evidence:${id}`);}
-  return scope.env.get(key) ?? { kind: "slot", record: lookup(scope, "$capabilities"), key };
-};
-
 // The variables an abort out of a computation drops: the owed LTIR names that are variables here, and the ones the
 // Projection made.
 const owedOf = (names: readonly string[] | undefined, scope: Readonly<Scope>): readonly string[] => [...(names ?? []).flatMap((name) => {
@@ -105,8 +106,5 @@ const owedOf = (names: readonly string[] | undefined, scope: Readonly<Scope>): r
   return found?.kind === "var" ? [found.name] : [];
 }), ...scope.owed ?? []];
 
-// The record a callee, a forced thunk or an operation is handed: its effects' evidence, by the names the callee uses.
-const evidenceRecord = (evidence: readonly Evidence[], scope: Readonly<Scope>): Expr => ({ kind: "keyed", entries: evidence.map(({ key, evidence: id }) => ({ key, value: evidenceOf(id, scope) })) });
-
-export { empty, evidenceOf, owedOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, noEvidence, returned, selectorType, selectorValue, strip, unit, variable };
-export type { At, Computed, Controlled, Dest, Env, Lifted, LoopTarget, Of, Projection, Scope, Simple, TailContext };
+export { bindingsOf, empty, noBindings, owedOf, finish, integerLiteral, isSimple, lookup, noEvidence, returned, selectorType, selectorValue, strip, unit, variable };
+export type { At, Bindings, Computed, Controlled, Dest, Env, Lifted, LoopTarget, Of, Projection, Scope, Simple, TailContext };

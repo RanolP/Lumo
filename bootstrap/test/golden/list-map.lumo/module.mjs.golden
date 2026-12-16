@@ -69,7 +69,7 @@ const $ltir_function_9 = ($ltir_evidence_100_thunk, $ltir_value_101) => { const 
 
 const $ltir_function_10 = ($ltir_evidence_108_thunk, $ltir_value_109) => { const $ltir_evidence_108 = $ltir_evidence_108_thunk(); let $ltir_evidence_110 = ($ltir_evidence_108)[0]; let $ltir_value_111; let $ltir_value_112 = $ltir_run((($ltir_evidence_110)["compare"])(() => ([]), $ltir_value_109, 12n)); { switch ($ltir_value_112) { case "core#Ordering.equal=0": { $ltir_value_111 = "core#Bool.true"; } break; default: { const $ltir_value_113 = $ltir_value_112; let $ltir_discard_114 = []; $ltir_value_111 = "core#Bool.false"; } } } { switch ($ltir_value_111) { case "core#Bool.true": { return "doubled sum is 12"; } case "core#Bool.false": { return "wrong sum"; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
-const $ltir_function_11 = ($ltir_capability_116, $ltir_capability_117, $ltir_evidence_157_thunk, $ltir_value_158) => {  return $ltir_function_3(() => ([$ltir_capability_116, $ltir_capability_117]), $ltir_value_158, $ltir_value_158); };
+const $ltir_function_11 = ($ltir_capability_116, $ltir_capability_117, $ltir_evidence_157_thunk, $ltir_value_158) => {  return $ltir_bounce((($ltir_capability_116)["trapping_add"]), [() => ([$ltir_capability_117]), $ltir_value_158, $ltir_value_158]); };
 
 const $ltir_function_12 = ($ltir_capability_116, $ltir_capability_117, $ltir_evidence_156_thunk) => {  return ($ltir_function_11).bind(undefined, $ltir_capability_116, $ltir_capability_117); };
 

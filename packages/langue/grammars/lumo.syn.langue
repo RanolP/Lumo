@@ -175,7 +175,8 @@ ImplMember =
   | Method
   | HeldImpl
   | AssociatedType
-Method = 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr ';'
+// `#[inline(always)] fn index(…) = …`: a method takes the attributes a fn does.
+Method = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr ';'
 HeldImpl = 'impl' impl:NamedImpl ';'
 
 // === Types ===

@@ -1,13 +1,13 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
+import type { CapUse, OptNode, Part } from "#src/optimize/language.ts";
 import type { Graph, Of, Program } from "#src/optimize/rules/graph.ts";
-import type { OptNode, Part } from "#src/optimize/language.ts";
 import { add, boundChild, firstOf, freeSlots, nodesOf, sourceOf } from "#src/optimize/rules/graph.ts";
-import { bindAround, childPart, nodeChildren, nodeReferences, nowhere, replaceChildren, writtenForm } from "#src/optimize/language.ts";
+import { bindAround, capUseOf, childPart, nodeChildren, nodeReferences, nowhere, replaceChildren, slotPart } from "#src/optimize/language.ts";
 import { mayAbort, plainFunction } from "#src/optimize/rules/call.ts";
-import { AmbientUse } from "#src/optimize/rules/ambient.ts";
 import { allocatorName } from "#src/effects/demand.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
 import { hole } from "#src/optimize/decode.ts";
+import { writtenId } from "#src/effects/variables.ts";
 
 // The with node split into its binders, its entries' parts and its body.
 interface WithShape {
@@ -85,25 +85,19 @@ class PerformSearch {
   }
 }
 
-const installedForms = (source: Of<"with">): ReadonlySet<string> => new Set(source.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => writtenForm(binding.capability, binding.args)) : []));
-
-// A clause a perform may call directly: it takes no type arguments, names no effect, cannot abort to the with, takes
-// No effect the with itself installs, so the perform's scope hands it what the with's scope would, and has no parameter
+// A clause a perform may call directly: it takes no type arguments, cannot abort to the with, and has no parameter
 // That can be local: a perform accepts an argument of any locality, a call only what the parameter writes.
-const directClause = (graph: Graph, clause: AppliedId, scene: { readonly installed: Readonly<ReadonlySet<string>>; readonly program: Program }): boolean => nodesOf(graph, clause).some((node) => {
+const directClause = (graph: Graph, node: Readonly<OptNode>, program: Program): boolean => {
   const source = plainFunction(node);
-  const body = boundChild(node.parts.at(0));
-  return source !== undefined && body !== undefined && !mayAbort(graph, body.child)
-    && source.effects.every((effect) => !scene.installed.has(writtenForm(effect.capability, effect.args)))
-    && source.parameters.every((parameter) => !scene.program.holdsLocality(parameter.type));
-});
+  const body = boundChild(node.parts.at(node.slotted.filter(Boolean).length));
+  return source !== undefined && body !== undefined && !mayAbort(graph, body.child) && source.parameters.every((parameter) => !program.holdsLocality(parameter.type));
+};
 
 // One handler written in place in a with entry, with the slots the entry binds.
 interface Installed {
   readonly entry: Readonly<Extract<Of<"with">["entries"][number], { readonly kind: "handlerEntry" }>>;
   readonly slots: readonly Slot[];
   readonly handler: Readonly<OptNode>;
-  readonly installed: Readonly<ReadonlySet<string>>;
   readonly program: Program;
 }
 
@@ -114,14 +108,36 @@ const clauseOf = (handler: Readonly<OptNode>, capability: string | undefined, ta
   return index === -1 ? undefined : nodeChildren(handler).at(index);
 };
 
+// The slot a clause's effect at the index takes at the perform: one it fills from the with's scope keeps that variable,
+// One its operation declares is what the perform hands under that written form. Undefined for a named effect the
+// Clause does not fill, which the perform cannot hand.
+const clauseSlot = (clause: Readonly<OptNode>, perform: Readonly<OptNode>, index: number): Slot | undefined => {
+  const effect = sourceOf(clause, "function")?.effects.at(index);
+  if (effect === undefined) { return undefined; }
+  if (clause.slotted.at(index) === true) { return nodeReferences(clause).at(clause.slotted.slice(0, index).filter(Boolean).length); }
+  const key = writtenId(effect);
+  const own = (perform.caps ?? []).findIndex((cap) => cap.name === undefined && writtenId(cap.instance) === key);
+  return effect.name === undefined && own !== -1 ? nodeReferences(perform).slice(1).at(own) : undefined;
+};
+
+// What the clause's effects are at the perform, or undefined when one has no slot there.
+const clauseCaps = (clause: Readonly<OptNode>, perform: Readonly<OptNode>): { readonly caps: readonly CapUse[]; readonly slots: readonly Slot[] } | undefined => {
+  const effects = sourceOf(clause, "function")?.effects ?? [];
+  const slots = effects.flatMap((_effect, index) => clauseSlot(clause, perform, index) ?? []);
+  if (sourceOf(clause, "function") === undefined || slots.length !== effects.length) { return undefined; }
+  return { caps: effects.map((effect) => capUseOf(effect, false)), slots };
+};
+
 // The clause call a perform of the installed handler becomes, or undefined when the perform reaches another handler.
-const clauseCall = (graph: Graph, { entry, slots, handler, installed, program }: Installed, perform: Readonly<OptNode>): AppliedId | undefined => {
+const clauseCall = (graph: Graph, { entry, slots, handler, program }: Installed, perform: Readonly<OptNode>): AppliedId | undefined => {
   const performed = sourceOf(perform, "perform");
-  if (performed === undefined || (performed.capabilityArguments?.length ?? 0) > 0) { return undefined; }
-  const binding = entry.bindings.find((candidate, index) => perform.slotted.at(0) === true ? nodeReferences(perform).at(0) === slots.at(index) : writtenForm(candidate.capability, candidate.args) === writtenForm(performed.capability, performed.args));
+  if (performed === undefined || perform.caps === undefined) { return undefined; }
+  const binding = entry.bindings.find((_candidate, index) => nodeReferences(perform).at(0) === slots.at(index));
   const clause = clauseOf(handler, binding?.capability, performed.tag);
-  if (clause === undefined || !directClause(graph, clause, { installed, program })) { return undefined; }
-  return add(graph, { kind: "call", callee: hole(nowhere), typeArguments: [], capabilityArguments: [], arguments: [], loc: nowhere }, { parts: [childPart(clause), ...nodeChildren(perform).map((child) => childPart(child))] });
+  return clause === undefined ? undefined : firstOf(nodesOf(graph, clause), (node) => {
+    const handed = directClause(graph, node, program) ? clauseCaps(node, perform) : undefined;
+    return handed === undefined ? undefined : add(graph, { kind: "call", callee: hole(nowhere), typeArguments: [], capabilityArguments: [], arguments: [], loc: nowhere }, { parts: [...handed.slots.map((slot) => slotPart(slot)), childPart(clause), ...nodeChildren(perform).map((child) => childPart(child))], caps: handed.caps });
+  });
 };
 
 // The with's body with its first perform of the handler the entry at the index installs turned into a clause call.
@@ -129,9 +145,8 @@ const directBody = (graph: Graph, shape: WithShape, { index, program }: { readon
   const entry = shape.source.entries.at(index);
   const part = shape.entries.at(index);
   if (entry?.kind !== "handlerEntry" || part?.kind !== "child") { return undefined; }
-  const installed = installedForms(shape.source);
   return firstOf(nodesOf(graph, part.child), (handler) => {
-    const found = { entry, slots: shape.slots.at(index) ?? [], handler, installed, program };
+    const found = { entry, slots: shape.slots.at(index) ?? [], handler, program };
     return new PerformSearch(graph, (perform) => clauseCall(graph, found, perform)).first(shape.body);
   });
 };
@@ -144,20 +159,31 @@ const directPerform = (graph: Graph, node: Readonly<OptNode>, program: Program):
 };
 
 // Whether the class is a handler written in place that builds no cell, so building it runs and allocates nothing.
-const staticHandler = (graph: Graph, applied: AppliedId, ambient: Readonly<ReadonlySet<string>>): boolean => nodesOf(graph, applied).some((built) => built.source.kind === "handler") && !buildsCell(graph, applied, ambient);
+const staticHandler = (graph: Graph, applied: AppliedId): boolean => nodesOf(graph, applied).some((built) => built.source.kind === "handler") && !buildsCell(graph, applied);
+
+// Whether some term under the class resolves a capability by written form the encoder could not follow.
+const hidesCapabilities = (graph: Graph, applied: AppliedId): boolean => {
+  const seen = new Set<number>();
+  const visit = (current: AppliedId): boolean => {
+    const { id } = graph.findApplied(current);
+    if (seen.has(id)) { return false; }
+    seen.add(id);
+    return nodesOf(graph, current).some((node) => node.opaque === true || nodeChildren(node).some((child) => visit(child)));
+  };
+  return visit(applied);
+};
 
 // Whether the with's entry at the index can go: a handler written in place, so building it runs nothing, that builds no
-// Cell an Alloc would observe and installs no Alloc, and that nothing in the with names or reaches, so nothing performs it
-// Or aborts to it.
-const removableEntry = (graph: Graph, node: Readonly<OptNode>, scene: { readonly shape: WithShape; readonly index: number; readonly program: Program; readonly ambient: Readonly<ReadonlySet<string>> }): boolean => {
-  const { shape, index, program } = scene;
+// Cell an Alloc would observe and installs no Alloc, and whose variables nothing in the with uses, so nothing performs
+// It or aborts to it.
+const removableEntry = (graph: Graph, node: Readonly<OptNode>, scene: { readonly shape: WithShape; readonly index: number }): boolean => {
+  const { shape, index } = scene;
   const entry = shape.source.entries.at(index);
   const part = shape.entries.at(index);
-  if (entry?.kind !== "handlerEntry" || part?.kind !== "child" || !staticHandler(graph, part.child, scene.ambient)) { return false; }
-  const heads = new Set(entry.bindings.map((binding) => binding.capability));
+  if (entry?.kind !== "handlerEntry" || part?.kind !== "child" || !staticHandler(graph, part.child)) { return false; }
   const own = new Set(shape.slots.at(index));
   const named = nodeChildren(node).some((child) => [...freeSlots(graph, child)].some((slot) => own.has(slot)));
-  return !heads.has(allocatorName) && !named && new AmbientUse(graph, program, heads).free(shape.body);
+  return !entry.bindings.some((binding) => binding.capability === allocatorName) && !named && !hidesCapabilities(graph, shape.body);
 };
 
 // The with without its entry at the index, or its body when no entry is left.
@@ -172,10 +198,10 @@ const withoutEntry = (graph: Graph, node: Readonly<OptNode>, scene: { readonly s
 };
 
 // Rule 10: a handler entry nothing in the with can reach is removed, and a with left empty is its body.
-const unusedHandler = (graph: Graph, node: Readonly<OptNode>, { program, ambient }: { readonly program: Program; readonly ambient: Readonly<ReadonlySet<string>> }): AppliedId | undefined => {
+const unusedHandler = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined => {
   const shape = withShape(node);
   if (shape === undefined) { return undefined; }
-  const index = shape.source.entries.findIndex((_entry, position) => removableEntry(graph, node, { shape, index: position, program, ambient }));
+  const index = shape.source.entries.findIndex((_entry, position) => removableEntry(graph, node, { shape, index: position }));
   return index === -1 ? undefined : withoutEntry(graph, node, { shape, index });
 };
 

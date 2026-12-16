@@ -1,0 +1,26 @@
+import type { CapabilityArgument, CapabilityInstance, EffectReference, Loc } from "#src/syntax.ts";
+import type { Aliases } from "#src/types/declarations.ts";
+import { capabilityId } from "#src/types/normalize.ts";
+import { describeCapability } from "#src/types/describe.ts";
+import { namedInstance } from "#src/effects/variables.ts";
+
+// The name the argument's target goes by: a named effect's name, or an unnamed effect's written instance.
+const argumentName = (argument: Readonly<CapabilityArgument>): string => describeCapability(argument.target);
+
+// The name of the capability variable the argument hands.
+const variableName = (argument: Readonly<CapabilityArgument>): string => describeCapability(argument.variable);
+
+// Whether the argument fills the effect: a named effect by its name, an unnamed one by its instance, which carries no
+// Locality (capabilityId).
+const fillsEffect = (aliases: Aliases, argument: Readonly<CapabilityArgument>, effect: Readonly<EffectReference>): boolean => {
+  if (effect.name !== undefined) { return argument.target.args === undefined && argument.target.capability === effect.name; }
+  return capabilityId(aliases, argument.target) === capabilityId(aliases, effect);
+};
+
+// The effect's instance, without its name; a perform's written instance the same way.
+const effectInstance = (effect: Readonly<Pick<EffectReference, "capability" | "args">>, loc: Loc): CapabilityInstance => ({ capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, loc });
+
+// The argument handing the variable to the effect: a named effect's target is its name, an unnamed one's its instance.
+const argumentFor = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): CapabilityArgument => ({ target: effect.name === undefined ? { capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, loc } : namedInstance(effect.name, loc), variable, loc });
+
+export { argumentFor, argumentName, effectInstance, fillsEffect, variableName };

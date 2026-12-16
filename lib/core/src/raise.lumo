@@ -10,4 +10,4 @@ struct Missing
 cap Capturable[T] { fn pure(value: T): Self; }
 
 // Traps on a raise, as Rust's unwrap panics: `{ with Raise[ParseIntError] = core.trap_on_raise(); i32.parse(s) }`.
-impl trap_on_raise[E]() = Raise[E] { fn! raise(error: E): ! = Trap.trap(); }
+impl trap_on_raise[E]() = Raise[E] { fn raise(error: E): ! = Trap.trap(); }

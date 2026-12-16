@@ -1,51 +1,60 @@
-import { capabilityHead, nodeChildren } from "#src/optimize/language.ts";
-import type { AppliedId } from "#src/egraph/egraph.ts";
+import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
+import type { OptNode, Part } from "#src/optimize/language.ts";
 import type { Graph } from "#src/optimize/rules/graph.ts";
-import type { OptNode } from "#src/optimize/language.ts";
-import { nodesOf } from "#src/optimize/rules/graph.ts";
+import { SlotMap } from "#src/egraph/egraph.ts";
 
-// The capabilities a perform or call names by written form rather than through a slot.
-const writtenCapabilities = (node: Readonly<OptNode>): readonly string[] => {
-  const { source } = node;
-  if (source.kind === "call") { return source.capabilityArguments.filter((_argument, index) => node.slotted.at(index) !== true).map((argument) => argument.capability); }
-  if (source.kind !== "perform") { return []; }
-  const handed = (source.capabilityArguments ?? []).filter((_argument, index) => node.slotted.at(index + 1) !== true).map((argument) => argument.capability);
-  return node.slotted.at(0) === true ? handed : [source.capability, ...handed];
-};
-
-// The capabilities still free in the node's children: a function's body leaves out the unnamed effects it binds.
-const inside = (node: Readonly<OptNode>, ambient: Readonly<ReadonlySet<string>>): ReadonlySet<string> => {
-  if (node.source.kind !== "function") { return ambient; }
-  const bound = new Set(node.source.effects.flatMap((effect) => effect.name === undefined ? [effect.capability] : []));
-  return bound.size === 0 ? ambient : new Set([...ambient].filter((head) => !bound.has(head)));
-};
-
-// Whether some representative of the class names one of the function's unnamed capabilities by written form, which the
-// Checker counts as a capture though the e-graph holds no slot for it. A function written inside binds its own unnamed
-// Effects, so its body naming them captures nothing.
-class WrittenCapture {
+// The slots a class holds from where it is built, in the class's own slots, by the checker's judgement
+// (capturesAnything over freeNames): a function binds all its effects, so the variables the encoder fills a function's
+// Effects from (a handler's requirements, a named effect where the handler is built) are not held.
+class Captures {
   readonly #graph: Graph;
-  // Keyed by class and the capabilities still free there, so a function's body is searched apart from its surroundings.
-  readonly #memo = new Map<string, boolean>();
+  readonly #memo = new Map<number, ReadonlySet<Slot>>();
 
   public constructor(graph: Graph) {
     this.#graph = graph;
   }
 
-  public names(applied: AppliedId, ambient: Readonly<ReadonlySet<string>>): boolean {
-    const key = `${this.#graph.findApplied(applied).id} ${[...ambient].join(" ")}`;
-    const known = this.#memo.get(key);
+  // The held slots of the class, as the applied id names them.
+  public of(applied: AppliedId): ReadonlySet<Slot> {
+    const found = this.#graph.findApplied(applied);
+    const own = this.#canonical(found.id, found.slots);
+    return new Set([...own].flatMap((slot) => { const named = found.slots.get(slot); return named === undefined ? [] : [named]; }));
+  }
+
+  #canonical(id: number, slots: Readonly<SlotMap>): ReadonlySet<Slot> {
+    const known = this.#memo.get(id);
     if (known !== undefined) { return known; }
-    this.#memo.set(key, false);
-    const names = nodesOf(this.#graph, applied).some((node) => writtenCapabilities(node).some((name) => ambient.has(capabilityHead(name))) || nodeChildren(node).some((child) => this.names(child, inside(node, ambient))));
-    this.#memo.set(key, names);
-    return names;
+    // A class reached again through a cycle holds at most its free slots.
+    this.#memo.set(id, slots.keys());
+    const held = new Set<Slot>();
+    for (const node of this.#graph.nodesApplied({ id, slots: SlotMap.identity(slots.keys()) })) {
+      for (const slot of this.#node(node)) { held.add(slot); }
+    }
+    this.#memo.set(id, held);
+    return held;
+  }
+
+  #node(node: Readonly<OptNode>): ReadonlySet<Slot> {
+    // The variables a function's effects are filled from are its own effects' inside it.
+    const filled = node.source.kind === "function" ? node.slotted.filter(Boolean).length : 0;
+    const own = new Set(node.parts.slice(0, filled).flatMap((part) => part.kind === "slot" ? [part.slot] : []));
+    return new Set([...this.#parts(node.parts.slice(filled))].filter((slot) => !own.has(slot)));
+  }
+
+  #parts(parts: readonly Part[]): ReadonlySet<Slot> {
+    return new Set(parts.flatMap((part) => [...this.#part(part)]));
+  }
+
+  #part(part: Readonly<Part>): ReadonlySet<Slot> {
+    if (part.kind === "slot") { return new Set([part.slot]); }
+    if (part.kind === "child") { return this.of(part.child); }
+    return new Set([...this.#parts(part.body)].filter((slot) => slot !== part.slot));
   }
 }
 
-// Whether building a thunk or handler from the class makes a heap cell, by the checker's judgement (capturesAnything): it
-// Holds a local value or capability variable, through a slot or by written form. With an Alloc in scope that cell is an
-// Allocation the user's allocator observes, so a rule may drop the building only when this is false.
-const buildsCell = (graph: Graph, applied: AppliedId, ambient: Readonly<ReadonlySet<string>>): boolean => graph.findApplied(applied).slots.values().size > 0 || new WrittenCapture(graph).names(applied, ambient);
+// Whether building a thunk or handler from the class makes a heap cell, by the checker's judgement: it holds a local
+// Value or capability variable. With an Alloc in scope that cell is an allocation the user's allocator observes, so a
+// Rule may drop the building only when this is false.
+const buildsCell = (graph: Graph, applied: AppliedId): boolean => new Captures(graph).of(applied).size > 0;
 
 export { buildsCell };

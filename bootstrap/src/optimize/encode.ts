@@ -1,35 +1,14 @@
-import type { AppliedId, EGraph, Slot } from "#src/egraph/egraph.ts";
-import type { CapabilityArgument, Cases, Comput, Type, Value, WithEntry } from "#src/syntax.ts";
-import type { OptNode, Part, Term } from "#src/optimize/language.ts";
-import { bindAround, childPart, optNode, patternCaptures, slotPart, writtenForm } from "#src/optimize/language.ts";
+import type { AppliedId, EGraph } from "#src/egraph/egraph.ts";
+import type { Cases, Comput, Value } from "#src/syntax.ts";
+import type { Encoding, MapType, Of, Scope, Step } from "#src/optimize/encode-scope.ts";
+import type { OptNode, Term } from "#src/optimize/language.ts";
+import { allocation, encodeCall, encodeFunction, encodeHandler, encodePerform, encodeWith } from "#src/optimize/encode-capabilities.ts";
+import { bindAround, childPart, optNode, patternCaptures, slotPart } from "#src/optimize/language.ts";
+import { bindNames, children, retypeFunction, retypeHandler, retypeWith } from "#src/optimize/encode-scope.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
-import { freshSlot } from "#src/egraph/egraph.ts";
+import { buildsCell } from "#src/optimize/rules/capture.ts";
 
-type Namespace = "value" | "capability" | "join";
-
-// A declaration's parameters and named effects are free in its body graph under these slots.
-const rootSlot = (namespace: Namespace, name: string): string => `${namespace}:${name}`;
-
-type EncodeGraph = Readonly<Pick<EGraph<OptNode>, "add">>;
-type Scope = Readonly<Record<Namespace, Readonly<ReadonlyMap<string, Slot>>>>;
-
-const emptyScope: Scope = { value: new Map(), capability: new Map(), join: new Map() };
-
-interface Encoding {
-  // Applied to every type the term writes: an inlined function's type arguments.
-  readonly mapType?: (type: Readonly<Type>) => Type;
-  // The caller's capability variables an inlined function's unnamed effects are handed, by written form.
-  readonly handed?: Readonly<ReadonlyMap<string, Slot>>;
-}
-
-const bindNames = (scope: Scope, namespace: Namespace, names: readonly string[]): { readonly scope: Scope; readonly slots: readonly Slot[] } => {
-  const slots = names.map(() => freshSlot());
-  const map = new Map(scope[namespace]);
-  for (const [index, name] of names.entries()) { map.set(name, slots.at(index) ?? freshSlot()); }
-  return { scope: { ...scope, [namespace]: map }, slots };
-};
-
-type MapType = (type: Readonly<Type>) => Type;
+type EncodeGraph = Readonly<Pick<EGraph<OptNode>, "add" | "equivalent" | "findApplied" | "language" | "nodesApplied" | "version">>;
 
 const same = <Source extends Term>(source: Source) => (): Source => source;
 
@@ -39,77 +18,10 @@ const retyping: Cases<Term, (mapType: MapType) => Term> = {
   assertValue: (source) => (mapType) => ({ ...source, type: mapType(source.type) }),
   assertComput: (source) => (mapType) => ({ ...source, type: mapType(source.type) }),
   call: (source) => (mapType) => ({ ...source, typeArguments: source.typeArguments.map(mapType) }),
-  function: (source) => (mapType) => ({ ...source, effects: source.effects.map((effect) => effect.args === undefined ? effect : { ...effect, args: effect.args.map(mapType) }), parameters: source.parameters.map((parameter) => ({ ...parameter, type: mapType(parameter.type) })), result: mapType(source.result) }),
+  function: (source) => (mapType) => retypeFunction(source, mapType),
   perform: (source) => (mapType) => source.args === undefined ? source : { ...source, args: source.args.map(mapType) },
-  handler: (source) => (mapType) => ({ ...source, result: mapType(source.result), capabilities: source.capabilities.map((capability) => capability.args === undefined ? capability : { ...capability, args: capability.args.map(mapType) }) }),
-  with: (source) => (mapType) => ({ ...source, entries: source.entries.map((entry): WithEntry => entry.kind === "handlerEntry" ? { ...entry, bindings: entry.bindings.map((binding) => binding.args === undefined ? binding : { ...binding, args: binding.args.map(mapType) }) } : { ...entry, parameters: entry.parameters.map((parameter) => ({ ...parameter, type: mapType(parameter.type) })) }) }),
-};
-
-// What a case of the encoding tables can do in the scope it encodes.
-interface Step {
-  readonly scope: Scope;
-  readonly add: (source: Term, parts: readonly Part[], scene?: { readonly hints?: readonly string[]; readonly slotted?: readonly boolean[] }) => AppliedId;
-  readonly term: (term: Term, scope: Scope) => AppliedId;
-  // The caller's variable for an unnamed effect of an inlined function, by written form.
-  readonly handed: (written: string) => Slot | undefined;
-}
-
-const children = (step: Step, terms: readonly Term[], scope: Scope = step.scope): readonly Part[] => terms.map((term) => childPart(step.term(term, scope)));
-
-// A capability argument names the caller's variable, or the caller's written form when the caller's effect is unnamed.
-const capabilityArguments = (step: Step, written: readonly CapabilityArgument[]): { readonly parts: readonly Part[]; readonly slotted: readonly boolean[] } => {
-  const slots = written.map((argument) => step.scope.capability.get(argument.capability) ?? step.handed(argument.capability));
-  return { parts: slots.flatMap((slot) => slot === undefined ? [] : [slotPart(slot)]), slotted: slots.map((slot) => slot !== undefined) };
-};
-
-type Of<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
-
-const encodePerform = (term: Of<"perform">, step: Step): AppliedId => {
-  const variable = term.args === undefined ? step.scope.capability.get(term.capability) : undefined;
-  const performed = variable ?? step.handed(writtenForm(term.capability, term.args));
-  const handed = capabilityArguments(step, term.capabilityArguments ?? []);
-  const source = performed === undefined || variable !== undefined ? term : { ...term, capability: "", args: undefined };
-  const parts = [...performed === undefined ? [] : [slotPart(performed)], ...handed.parts, ...children(step, term.arguments)];
-  return step.add(source, parts, { slotted: [performed !== undefined, ...handed.slotted] });
-};
-
-// A named effect whose name the enclosing scope binds is filled from that variable where a handler is built
-// (with-handlers.ts, requiredEvidence), so it stays a reference to it; any other named effect binds a fresh one.
-const encodeFunction = (term: Of<"function">, step: Step): AppliedId => {
-  const named = term.effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]);
-  const filled = named.map((name) => step.scope.capability.get(name));
-  const fresh = named.filter((_name, index) => filled.at(index) === undefined);
-  const effects = bindNames(step.scope, "capability", fresh);
-  const parameters = bindNames(effects.scope, "value", term.parameters.map((parameter) => parameter.name));
-  const references = filled.flatMap((slot) => slot === undefined ? [] : [slotPart(slot)]);
-  const parts = [...references, ...bindAround([...effects.slots, ...parameters.slots], [childPart(step.term(term.body, parameters.scope))])];
-  return step.add(term, parts, { hints: [...fresh, ...term.parameters.map((parameter) => parameter.name)], slotted: filled.map((slot) => slot !== undefined) });
-};
-
-const encodeWith = (term: Of<"with">, step: Step): AppliedId => {
-  const capabilities = bindNames(step.scope, "capability", term.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => binding.name) : []));
-  const joins = bindNames(capabilities.scope, "join", term.entries.flatMap((entry) => entry.kind === "joinEntry" ? [entry.name] : []));
-  const inner = joins.scope;
-  const entries = term.entries.map((entry): Part => {
-    if (entry.kind === "handlerEntry") { return childPart(step.term(entry.handler, inner)); }
-    const parameters = bindNames(inner, "value", entry.parameters.map((parameter) => parameter.name));
-    const body = childPart(step.term(entry.joinBody, parameters.scope));
-    return bindAround(parameters.slots, [body]).at(0) ?? body;
-  });
-  const parameterHints = term.entries.flatMap((entry) => entry.kind === "joinEntry" ? entry.parameters.map((parameter) => parameter.name) : []);
-  const outer = term.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => binding.name) : [entry.name]);
-  const slots = term.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => capabilities.scope.capability.get(binding.name) ?? freshSlot()) : [joins.scope.join.get(entry.name) ?? freshSlot()]);
-  const body = childPart(step.term(term.body, inner));
-  return step.add(term, bindAround(slots, [...entries, body]), { hints: [...outer, ...parameterHints] });
-};
-
-const encodeCall = (term: Of<"call">, step: Step): AppliedId => {
-  const handed = capabilityArguments(step, term.capabilityArguments);
-  // A named callee is a global unless a local function-typed variable carries that name.
-  const local = term.callee.kind === "name" ? step.scope.value.get(term.callee.name) : undefined;
-  const named = local === undefined ? [] : [slotPart(local)];
-  const callee = term.callee.kind === "name" ? named : children(step, [term.callee]);
-  return step.add(term, [...handed.parts, ...callee, ...children(step, term.arguments)], { slotted: [...handed.slotted, local !== undefined] });
+  handler: (source) => (mapType) => retypeHandler(source, mapType),
+  with: (source) => (mapType) => retypeWith(source, mapType),
 };
 
 const encodeMatch = (term: Of<"match">, step: Step): AppliedId => {
@@ -121,6 +33,9 @@ const encodeMatch = (term: Of<"match">, step: Step): AppliedId => {
   return step.add(term, [...children(step, [term.value]), ...cases], { hints: captures.flat() });
 };
 
+// A roll whose value is a bare tag builds no cell.
+const rollBuilds = (term: Of<"roll">): boolean => term.value.kind !== "tag";
+
 const noDupDrop = (): never => { throw new Error("internal error: LMIR has no dup or drop"); };
 
 const encoding: Cases<Term, (step: Step) => AppliedId> = {
@@ -130,8 +45,16 @@ const encoding: Cases<Term, (step: Step) => AppliedId> = {
   },
   tag: (term) => (step) => step.add(term, []),
   tuple: (term) => (step) => step.add(term, children(step, term.items)),
-  thunk: (term) => (step) => step.add(term, children(step, [term.body])),
-  roll: (term) => (step) => step.add(term, children(step, [term.value])),
+  // A thunk's body has no effect set: it names what it uses.
+  thunk: (term) => (step) => {
+    const body = step.term(term.body, { ...step.scope, implicit: new Set() });
+    const built = allocation(step, [childPart(body)], step.captures(body));
+    return step.add(term, built.parts, built.scene);
+  },
+  roll: (term) => (step) => {
+    const built = allocation(step, children(step, [term.value]), rollBuilds(term));
+    return step.add(term, built.parts, built.scene);
+  },
   unroll: (term) => (step) => step.add(term, children(step, [term.value])),
   assertValue: (term) => (step) => step.add(term, children(step, [term.value])),
   force: (term) => (step) => step.add(term, children(step, [term.value])),
@@ -154,7 +77,7 @@ const encoding: Cases<Term, (step: Step) => AppliedId> = {
     if (slot === undefined) { throw new Error(`internal error: the LMIR jump to '${term.name}' has no join in scope`); }
     return step.add(term, [slotPart(slot), ...children(step, term.arguments)]);
   },
-  handler: (term) => (step) => step.add(term, children(step, term.capabilities.flatMap((capability) => capability.entries.map((entry) => entry.value)))),
+  handler: (term) => (step) => encodeHandler(term, step, false),
   with: (term) => (step) => encodeWith(term, step),
   dup: noDupDrop,
   drop: noDupDrop,
@@ -170,17 +93,21 @@ class Encoder {
   }
 
   public term(written: Term, scope: Scope): AppliedId {
-    const { mapType, handed } = this.#encoding;
+    const { mapType } = this.#encoding;
     const term = mapType === undefined ? written : dispatch(written, retyping)(mapType);
     const step: Step = {
       scope,
+      encoding: this.#encoding,
       add: (source, parts, scene) => this.#graph.add(optNode(source, parts, scene)),
       term: (inner, innerScope) => this.term(inner, innerScope),
-      handed: (form) => handed?.get(form),
+      captures: (applied) => buildsCell(this.#graph, applied),
+      retypeFunction: (source) => mapType === undefined ? source : retypeFunction(source, mapType),
+      retypeHandler: (source) => mapType === undefined ? source : retypeHandler(source, mapType),
     };
     return isValue(term) ? dispatch<Value, Value["kind"], (step: Step) => AppliedId>(term, encoding)(step) : dispatch<Comput, Comput["kind"], (step: Step) => AppliedId>(term, encoding)(step);
   }
 }
 
-export type { Encoding, Namespace, Scope };
-export { Encoder, emptyScope, rootSlot };
+export type { Encoding, Namespace, OperationSignature, Scope } from "#src/optimize/encode-scope.ts";
+export { bindCapabilities, effectsScope, emptyScope, instanceOf } from "#src/optimize/encode-scope.ts";
+export { Encoder };

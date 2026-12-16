@@ -49,7 +49,8 @@ export type Declaration =
   | TypeImplDeclaration;
 export interface AssociatedType extends Node { readonly name: string; readonly type: Type | undefined }
 // `fn! out_of_memory(…)`: an impl's fn repeats the mark of the operation it implements.
-export type MethodDeclaration = Signature & { readonly name: string; readonly aborts: boolean; readonly body: Expression };
+// `#[inline] fn get(…)`: a method's attributes, which only an impl's or a type's methods may write.
+export type MethodDeclaration = Signature & { readonly name: string; readonly aborts: boolean; readonly body: Expression; readonly attributes?: readonly Attribute[] };
 // `impl[T: PartialEq] Option[T]: PartialEq { … }` is the default implementation for its type; a named impl
 // `impl descending[T: Ord]() = T: Ord { … }` is chosen only by its name, and `impl quiet() = Clock { … }` implements a cap
 // Without Self. Only a named impl may end its header with `abort R`, the type of the value its clauses abort with.

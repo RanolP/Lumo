@@ -1,7 +1,7 @@
 import type { CapabilityDefinition, FunctionType, ImplDefinition, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import type { Declaration, MethodDeclaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
 import { TypeInference, fail, substitute, typeName, withSupers } from "#src/lumo/typing/types.ts";
-import { capabilityProjection, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
+import { capabilityProjection, methodAttributes, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
@@ -42,11 +42,13 @@ const expectedSignature = (instance: Instance, name: string): FunctionType | und
 const checkModes = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, expected: Readonly<FunctionType>): void => {
   if ((signature.modes ?? []).join(",") !== (expected.modes ?? []).join(",")) { fail(method.loc, `fn ${method.name} marks its parameters mut and let unlike its operation`); }
 };
-// A method is fn! when its operation is.
+// A method is fn! only when its operation is; a method written fn for an fn! operation does not abort, and its clause is fn.
+const operationAborts = (method: Readonly<MethodDeclaration>, instance: Instance): boolean => instance.definition.operations.some((operation) => operation.name === method.name && operation.aborts);
 const checkAborts = (method: Readonly<MethodDeclaration>, instance: Instance): void => {
-  const aborts = instance.definition.operations.some((operation) => operation.name === method.name && operation.aborts);
-  if (method.aborts !== aborts) { fail(method.loc, aborts ? `fn ${method.name} is written fn! as its operation is` : `fn ${method.name} is written fn, as its operation is`); }
+  if (method.aborts && !operationAborts(method, instance)) { fail(method.loc, `fn ${method.name} is written fn, as its operation is`); }
 };
+// Why a method written fn cannot abort: its operation is not fn!, or it is written fn though its operation is.
+const fnRefusal = (method: Readonly<MethodDeclaration>, instance: Instance): string => operationAborts(method, instance) ? `fn ${method.name} is written fn, not fn!` : `operation ${method.name} is not fn!`;
 // A method takes its operation's parameters and returns its result.
 const checkSignature = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, instance: Instance): void => {
   const expected = expectedSignature(instance, method.name);
@@ -66,13 +68,14 @@ const checkOperations = (source: Readonly<ImplSource>, definition: Readonly<Capa
 
 // A fn! method aborts with the impl's abort type, which only an impl whose header ends in abort R has; any other method's
 // Abort is refused with the reason.
-const methodAbort = (method: Readonly<MethodDeclaration>, context: Readonly<Pick<MethodScope, "abort" | "implName">>): Pick<FunctionHeader, "abort" | "abortRefused"> => {
-  const refused = method.aborts ? `impl ${context.implName ?? "without a name"} does not end its header in abort R` : `operation ${method.name} is not fn!`;
+const methodAbort = (method: Readonly<MethodDeclaration>, context: Readonly<Pick<MethodScope, "abort" | "implName" | "instance">>): Pick<FunctionHeader, "abort" | "abortRefused"> => {
+  const refused = method.aborts ? `impl ${context.implName ?? "without a name"} does not end its header in abort R` : fnRefusal(method, context.instance);
   return method.aborts && context.abort !== undefined ? { abort: context.abort } : { abortRefused: refused };
 };
 // A method is a function of the impl's type parameters that requires the impl's bounds and nothing else.
 const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<MethodScope>): FunctionHeader => {
   if (method.typeParameters.length > 0 || method.effects.length > 0) { return fail(method.loc, "an impl's fn takes no type parameters or effects; write bounds on the impl"); }
+  const inline = methodAttributes(method);
   const name = hiddenName(context.index, method.name);
   uniqueName(context.names, { name, loc: method.loc }, "top-level name");
   const environment = context.child(context.environment);
@@ -80,7 +83,7 @@ const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<Met
   const signature: FunctionType = { ...context.scope.resolveSignature(method, environment), typeParameters: context.typeParameters, effects: [...context.requirements, ...expectedSignature(context.instance, method.name)?.effects.slice(1) ?? []] };
   checkSignature(method, signature, context.instance);
   const binding = { kind: "function", name: context.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc } as const;
-  return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...methodAbort(method, context) };
+  return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...methodAbort(method, context), ...inline === undefined ? {} : { inline } };
 };
 
 // The impl gives each of the cap's associated types once, `type Output = i64;`, and no other.
@@ -156,9 +159,12 @@ const implHeader = (source: Readonly<ImplSource>, index: number, context: Readon
 };
 
 // An impl written in a with checks its fns as an impl declaration does, against the instance the with writes.
+// An impl written in a with checks its fns as clauses, which take no attributes.
 const checkInlineMethods = (source: Readonly<Pick<ImplSource, "methods" | "loc">>, instance: Instance): void => {
+  const marked = source.methods.find((method) => (method.attributes ?? []).length > 0);
+  if (marked !== undefined) { fail(marked.loc, "an impl written in a with takes no attributes on its fns"); }
   checkOperations({ ...source, kind: "implDeclaration", name: undefined, typeParameters: [], effects: [], self: undefined, capability: { kind: "unitType", loc: source.loc }, abort: undefined, associated: [] }, instance.definition);
 };
 
-export { checkInlineMethods, checkSignature, implBounds };
+export { checkInlineMethods, checkSignature, fnRefusal, implBounds };
 export const implHeaders = (sources: readonly ImplSource[], context: Readonly<ImplScope>): readonly ImplHeader[] => sources.map((source, index) => implHeader(source, index, context));

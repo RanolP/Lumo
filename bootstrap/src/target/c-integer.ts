@@ -3,8 +3,8 @@ import { abortC, prototypeParameters, resultC, returnC, shapeOf } from "#src/tar
 import { cellCall, define, evidenceField, hasCap, operation, staticClosure } from "#src/target/c-program.ts";
 import { isNarrow, outsideRange } from "#src/target/c-width.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
 import { conversionCapabilities } from "#src/target/c-conversion.ts";
+import { evidenceName } from "#src/types/normalize.ts";
 import { integerRange } from "#src/types/integers.ts";
 import { integersUsed } from "#src/target/c-integers-used.ts";
 
@@ -49,7 +49,7 @@ const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: Op
   const cell = program.types.fresh(`${prefix}_${name}_cell`);
   const result = arithmeticResult(capability, (reason) => arithmeticTrap(slot, program, reason), name);
   define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${result} memcpy(output, &result, sizeof result); ${returnC(shape, "")} }`, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, .${slot.slot} = ${staticClosure(program, code)}};`);
-  return [capabilityKey(program.aliases, { capability, args: [type, type, type], loc: type.loc }), `&${cell}`];
+  return [evidenceName(program.aliases, { capability, args: [type, type, type], loc: type.loc }), `&${cell}`];
 };
 // The sign of left - right for two operands of a native type, and for Strings, whose UTF-8 bytes order them by scalar value.
 // Operations own their operands, so the String comparison releases both.
@@ -65,7 +65,7 @@ const compareCapability = (name: string, compare: OperationInfo, program: Readon
   const code = program.types.fresh(`compare_${name}`);
   const cell = program.types.fresh(`compare_${name}_cell`);
   define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} ${returnC(shape, `((int[]){${tags.join(", ")}})[sign + 1]`)} }`, `static struct lumo_cap_Compare ${cell} = {.env = {.header = {0}}, .${compare.slot} = ${staticClosure(program, code)}};`);
-  return [capabilityKey(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
+  return [evidenceName(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
 };
 const arithmetic = (["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"] as const).map((capability) => [capability, `trapping_${capability.slice("Int".length).toLowerCase()}`, arithmeticCapability(capability), false] as const);
 const integerOperations = [...arithmetic, ["Compare", "compare", compareCapability, true]] as const;

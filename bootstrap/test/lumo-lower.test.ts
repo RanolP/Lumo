@@ -1,10 +1,11 @@
 import type { Program } from "#src/syntax.ts";
 import assert from "node:assert/strict";
-import { effectKey } from "#src/types/equivalence.ts";
 import { finishLmir } from "#src/finish.ts";
 import { linkLmir } from "#src/link.ts";
+import { noAliases } from "#src/types/normalize.ts";
 import { print } from "#src/print.ts";
 import { readCore } from "#src/core-files.ts";
+import { sameEffects } from "#src/effects/reference.ts";
 import { test } from "node:test";
 
 const core = await readCore();
@@ -212,7 +213,7 @@ await test("Lumo lowering: computation parameters require each arithmetic cap, T
   assert.equal(apply.effects.length, expectedEffects);
   const parameter = apply.parameters[0].type;
   assert.equal(parameter.kind, "function");
-  assert.equal(effectKey(parameter.effects), effectKey(apply.effects));
+  assert.ok(sameEffects(noAliases, parameter.effects, apply.effects));
 });
 
 await test("Lumo lowering: recursive callers reach the integer effect fixpoint without widening unrelated functions", () => {
@@ -220,7 +221,7 @@ await test("Lumo lowering: recursive callers reach the integer effect fixpoint w
   const functions = program.declarations.filter((declaration) => declaration.kind === "functionDeclaration");
   const first = functions.find((fn) => fn.name === "_L1m5first");
   const second = functions.find((fn) => fn.name === "_L1m6second");
-  assert.equal(effectKey(first?.effects ?? []), effectKey(second?.effects ?? []));
+  assert.ok(sameEffects(noAliases, first?.effects ?? [], second?.effects ?? []));
   assert.match(print(program), /fn _L1m5first`first` \{IntAdd\[i32, i32, i32\], Trap\}/u);
   assert.deepEqual(functions.find((fn) => fn.name === "_L1m4pure")?.effects, []);
 });

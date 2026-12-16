@@ -1,5 +1,7 @@
 import type { Aliases, Capabilities } from "#src/types/declarations.ts";
-import type { CapabilityInstance, CapabilityReference, Comput, Loc, Parameter, Type } from "#src/syntax.ts";
+import type { Capture, Comput, Loc, Parameter, Type } from "#src/syntax.ts";
+import type { CapabilityVariables } from "#src/effects/variables.ts";
+import type { EvidenceSource } from "#src/effects/evidence.ts";
 
 export interface JoinInfo {
   readonly parameters: readonly Parameter[];
@@ -20,17 +22,18 @@ export interface CheckContext {
   readonly joins: Readonly<ReadonlyMap<string, JoinInfo>>;
   readonly aborts: readonly Type[];
   // The scope id of each handler clause in aborts: a thunk that aborts is local to the clause it aborts to.
-  readonly clauses: readonly string[];
+  readonly clauses: readonly Capture[];
   readonly allowFunctionAbort: boolean;
   readonly thunkBody?: Comput;
-  readonly boundaries: readonly { readonly marked: boolean; readonly name: string; readonly clause: boolean }[];
-  readonly abortTargets: Readonly<ReadonlyMap<string, number>>;
-  // The unnamed caps in the effect set, by identity (capabilityKey).
-  readonly effects: Readonly<ReadonlyMap<string, CapabilityReference>>;
-  // A variable a with binds also carries the captures of the handler it names: a perform through it resumes no more local than they are.
-  readonly capabilities: Readonly<ReadonlyMap<string, CapabilityInstance & { readonly handlerCaptures?: readonly string[] }>>;
-  // The handler instances a with installed in this function or thunk, by the variable name that binds each; the innermost wins. Any other name is the evidence the function or thunk was called with.
-  readonly evidence: Readonly<ReadonlyMap<string, string>>;
+  // A clause's boundary names what is not fn! when it is unmarked: its operation, or the clause written fn for an fn! one.
+  readonly boundaries: readonly { readonly marked: boolean; readonly name: string; readonly clause: boolean; readonly unmarked?: "operation" | "clause" }[];
+  readonly abortTargets: Readonly<ReadonlyMap<number, number>>;
+  // The capability variables in scope, by number (effects/variables.ts). A variable a with binds also carries the captures of the handler it names: a perform through it resumes no more local than they are.
+  readonly capabilities: CapabilityVariables;
+  // The evidence of the capability variables a with binds to the instances it installs in this function or thunk, and of
+  // The variables a call hands in place of requirements, by variable number (variableId); the innermost wins. Any other
+  // Variable's evidence is what the function or thunk received for it.
+  readonly evidence: Readonly<ReadonlyMap<number, EvidenceSource>>;
 }
 
 export interface Environment {

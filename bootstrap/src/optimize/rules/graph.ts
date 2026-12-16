@@ -1,7 +1,8 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import type { FunctionDeclaration, Type } from "#src/syntax.ts";
-import type { OptNode, Part, Term } from "#src/optimize/language.ts";
+import type { NodeScene, OptNode, Part, Term } from "#src/optimize/language.ts";
 import { bindAround, childPart, nowhere, optNode } from "#src/optimize/language.ts";
+import type { Encoding } from "#src/optimize/encode.ts";
 import type { RewriteGraph } from "#src/egraph/rewrite.ts";
 import { hole } from "#src/optimize/decode.ts";
 
@@ -14,13 +15,12 @@ interface Program {
   readonly inlinable: (name: string) => FunctionDeclaration | undefined;
   // Whether the function is #[inline(always)], so every direct call of it must be inlined.
   readonly always: (name: string) => boolean;
-  // Whether R2 may inline the function where its caller hands it capabilities: its body resolves no capability by
-  // Written form other than what it performs, so renaming the performed ones covers every use.
-  readonly handable: (name: string) => boolean;
-  // The capabilities a global function takes from its caller's scope by written form, without type arguments; undefined when unknown.
-  readonly calleeEffects: (name: string) => readonly string[] | undefined;
-  // The capabilities an operation's own effects name, without type arguments.
-  readonly operationEffects: (capability: string, tag: string) => readonly string[];
+  // Whether the encoder makes every capability the global function's body uses a slot, so inlining renames them all.
+  readonly explicit: (name: string) => boolean;
+  // Whether the global function's body builds a heap cell, from the variable the name Alloc is where it runs.
+  readonly buildsCells: (name: string) => boolean;
+  // The program's signatures, for encoding a body.
+  readonly encoding: Encoding;
   // Whether a value of the type can be local to a scope, so a perform's argument may carry a locality the type does not write.
   readonly holdsLocality: (type: Readonly<Type>) => boolean;
 }
@@ -51,7 +51,7 @@ const boundChild = (part: Part | undefined): { readonly slots: readonly Slot[]; 
   return inner === undefined ? undefined : { slots: [part.slot, ...inner.slots], child: inner.child };
 };
 
-const add = (graph: Graph, source: Term, scene: { readonly parts: readonly Part[]; readonly hints?: readonly string[] }): AppliedId => graph.add(optNode(source, scene.parts, { hints: scene.hints ?? [] }));
+const add = (graph: Graph, source: Term, { parts, ...scene }: NodeScene & { readonly parts: readonly Part[] }): AppliedId => graph.add(optNode(source, parts, scene));
 
 interface Binding { readonly slot: Slot; readonly hint: string; readonly value: AppliedId; readonly type?: Type }
 
