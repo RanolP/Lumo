@@ -7,8 +7,11 @@ import { writtenId } from "#src/effects/variables.ts";
 // LMIR as a slotted e-graph language (ltir.typ, 최적화). Local values, joins and named capability variables are slots, so
 // Binders scope them and rewrites never capture them. An unnamed capability resolves by its written form in the scope
 // The term runs in, so it stays data, and a rule that moves a term checks the scopes it moves the term across.
+// A type part is a variable the node's written types name (optimize/type-labels.ts): a slot like any other, but no
+// Term of the node uses it, so nothing runs or holds it.
 type Part =
   | { readonly kind: "slot"; readonly slot: Slot }
+  | { readonly kind: "type"; readonly slot: Slot }
   | { readonly kind: "child"; readonly child: AppliedId }
   | { readonly kind: "bind"; readonly slot: Slot; readonly body: readonly Part[] };
 
@@ -55,7 +58,7 @@ interface OptNode {
 }
 
 const visitParts = (parts: readonly Part[], visitor: Readonly<NodeVisitor>): readonly Part[] => parts.map((part): Part => {
-  if (part.kind === "slot") { return { kind: "slot", slot: visitor.slot(part.slot) }; }
+  if (part.kind === "slot" || part.kind === "type") { return { kind: part.kind, slot: visitor.slot(part.slot) }; }
   if (part.kind === "child") { return { kind: "child", child: visitor.child(part.child) }; }
   return visitor.bind(part.slot, (renamed) => ({ kind: "bind", slot: renamed, body: visitParts(part.body, visitor) }));
 });
@@ -71,6 +74,7 @@ type OptGraph = EGraph<OptNode>;
 const withoutLocations = (key: string, value: unknown): unknown => key === "loc" ? undefined : value;
 
 const slotPart = (slot: Slot): Part => ({ kind: "slot", slot });
+const typePart = (slot: Slot): Part => ({ kind: "type", slot });
 const childPart = (child: AppliedId): Part => ({ kind: "child", child });
 const bindAround = (slots: readonly Slot[], body: readonly Part[]): readonly Part[] => {
   let inner = body;
@@ -173,6 +177,7 @@ const collect = <Item>(parts: readonly Part[], pick: (part: Part) => Item | unde
 const nodeChildren = (node: Readonly<OptNode>): readonly AppliedId[] => collect(node.parts, (part) => part.kind === "child" ? part.child : undefined);
 const nodeBinders = (node: Readonly<OptNode>): readonly Slot[] => collect(node.parts, (part) => part.kind === "bind" ? part.slot : undefined);
 const nodeReferences = (node: Readonly<OptNode>): readonly Slot[] => collect(node.parts, (part) => part.kind === "slot" ? part.slot : undefined);
+const nodeTypeReferences = (node: Readonly<OptNode>): readonly Slot[] => collect(node.parts, (part) => part.kind === "type" ? part.slot : undefined);
 
 // The node with its children replaced in part order.
 const replaceChildren = (node: Readonly<OptNode>, children: readonly AppliedId[]): OptNode => {
@@ -189,4 +194,4 @@ const replaceChildren = (node: Readonly<OptNode>, children: readonly AppliedId[]
 };
 
 export type { CapUse, Instance, NodeScene, OptGraph, OptNode, Part, Term };
-export { bindAround, capUseOf, childPart, language, nodeBinders, nodeChildren, nodeReferences, nowhere, optNode, patternCaptures, renamePattern, replaceChildren, slotPart, writtenInstance };
+export { bindAround, capUseOf, childPart, language, nodeBinders, nodeChildren, nodeReferences, nodeTypeReferences, nowhere, optNode, patternCaptures, renamePattern, replaceChildren, slotPart, typePart, writtenInstance };

@@ -6,6 +6,7 @@ import { capabilityArgumentsOf, implicitInside } from "#src/optimize/decode-capa
 import { dispatch, isValue } from "#src/syntax.ts";
 import { nameId, writtenId } from "#src/effects/variables.ts";
 import { nowhere, patternCaptures, renamePattern } from "#src/optimize/language.ts";
+import { unlabeled } from "#src/optimize/type-labels.ts";
 
 // Decoding reads a chosen node's parts in order: the variables its slots stand for, its binders' names and its
 // Children. A value, a join and a capability variable an identifier names are names without type arguments; an unnamed
@@ -15,6 +16,9 @@ interface Decoded {
   // Which references are variables a left-out slot takes, as the encoder's scope.implicit.
   readonly implicit: readonly boolean[];
   readonly binders: readonly string[];
+  // The variables the binders bind and those the type parts name, which the node's type labels stand for.
+  readonly bound: readonly CapabilityInstance[];
+  readonly types: readonly CapabilityInstance[];
   readonly children: readonly Term[];
   // Which of the node's optional references are present, as the encoder recorded them.
   readonly slotted: readonly boolean[];
@@ -173,9 +177,9 @@ interface Position {
   readonly children: number;
 }
 
-const unparsed: Parsed = { references: [], implicit: [], binders: [], children: [] };
+const unparsed: Parsed = { references: [], implicit: [], binders: [], bound: [], types: [], children: [] };
 
-const joined = (left: Parsed, right: Parsed): Parsed => ({ references: [...left.references, ...right.references], implicit: [...left.implicit, ...right.implicit], binders: [...left.binders, ...right.binders], children: [...left.children, ...right.children] });
+const joined = (left: Parsed, right: Parsed): Parsed => ({ references: [...left.references, ...right.references], implicit: [...left.implicit, ...right.implicit], binders: [...left.binders, ...right.binders], bound: [...left.bound, ...right.bound], types: [...left.types, ...right.types], children: [...left.children, ...right.children] });
 
 class Decoder {
   readonly #variables = new Map<Slot, CapabilityInstance>();
@@ -239,12 +243,18 @@ class Decoder {
 
   #part(part: Readonly<Part>, expression: Readonly<RecExpr<OptNode>>, at: Readonly<Position>): Parsed {
     if (part.kind === "slot") { return { ...unparsed, references: [this.#variable(part.slot)], implicit: [this.#implicit.has(part.slot)] }; }
+    if (part.kind === "type") { return { ...unparsed, types: [this.#variable(part.slot)] }; }
     if (part.kind === "child") { return this.#child(expression, at.children); }
+    return this.#binder(part, expression, at);
+  }
+
+  // A binder's name, in scope while its body decodes.
+  #binder(part: Readonly<Extract<Part, { readonly kind: "bind" }>>, expression: Readonly<RecExpr<OptNode>>, at: Readonly<Position>): Parsed {
     const variable = expression.node.exact.at(at.binders) ?? { capability: this.#fresh(expression.node.hints.at(at.binders) ?? "x"), loc: nowhere };
     this.#bindVariable(part.slot, variable);
     const inner = this.#walk(part.body, expression, { binders: at.binders + 1, children: at.children });
     this.#unbind(part.slot, variable);
-    return joined({ ...unparsed, binders: [variable.capability] }, inner);
+    return joined({ ...unparsed, binders: [variable.capability], bound: [variable] }, inner);
   }
 
   // The parts in order, since a binder's name must be in scope while its body decodes.
@@ -266,7 +276,8 @@ class Decoder {
     const inside = this.#walk(parts.slice(references.length), expression, { binders: 0, children: 0 });
     this.#implicit = around;
     const decoded = withoutAllocator({ ...joined(outside, inside), slotted, node: expression.node });
-    return isValue(source) ? dispatch<Value, Value["kind"], Assemble>(source, assembling)(decoded) : dispatch<Comput, Comput["kind"], Assemble>(source, assembling)(decoded);
+    const assembled = isValue(source) ? dispatch<Value, Value["kind"], Assemble>(source, assembling)(decoded) : dispatch<Comput, Comput["kind"], Assemble>(source, assembling)(decoded);
+    return unlabeled(assembled, { references: decoded.types, binders: decoded.bound });
   }
 }
 

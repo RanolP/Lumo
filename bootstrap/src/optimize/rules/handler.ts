@@ -2,11 +2,12 @@ import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import type { CapUse, OptNode, Part } from "#src/optimize/language.ts";
 import type { Graph, Of, Program } from "#src/optimize/rules/graph.ts";
 import { add, boundChild, firstOf, freeSlots, nodesOf, sourceOf } from "#src/optimize/rules/graph.ts";
-import { bindAround, capUseOf, childPart, nodeChildren, nodeReferences, nowhere, replaceChildren, slotPart } from "#src/optimize/language.ts";
+import { bindAround, capUseOf, childPart, nodeBinders, nodeChildren, nodeReferences, nodeTypeReferences, nowhere, replaceChildren, slotPart, typePart } from "#src/optimize/language.ts";
 import { mayAbort, plainFunction } from "#src/optimize/rules/call.ts";
 import { allocatorName } from "#src/effects/demand.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
 import { hole } from "#src/optimize/decode.ts";
+import { rebound } from "#src/optimize/type-labels.ts";
 import { writtenId } from "#src/effects/variables.ts";
 
 // The with node split into its binders, its entries' parts and its body.
@@ -173,6 +174,15 @@ const hidesCapabilities = (graph: Graph, applied: AppliedId): boolean => {
   return visit(applied);
 };
 
+// The with's source without its entry at the index, its types naming the binders it keeps where they now are; undefined
+// When one of its types names a variable the entry binds.
+const withoutEntrySource = (node: Readonly<OptNode>, shape: WithShape, index: number): Of<"with"> | undefined => {
+  const own = new Set(shape.slots.at(index));
+  const binders = nodeBinders(node);
+  const source = rebound({ ...shape.source, entries: shape.source.entries.filter((_entry, position) => position !== index) }, binders, binders.filter((slot) => !own.has(slot)));
+  return source?.kind === "with" ? source : undefined;
+};
+
 // Whether the with's entry at the index can go: a handler written in place, so building it runs nothing, that builds no
 // Cell an Alloc would observe and installs no Alloc, and whose variables nothing in the with uses, so nothing performs
 // It or aborts to it.
@@ -183,18 +193,19 @@ const removableEntry = (graph: Graph, node: Readonly<OptNode>, scene: { readonly
   if (entry?.kind !== "handlerEntry" || part?.kind !== "child" || !staticHandler(graph, part.child)) { return false; }
   const own = new Set(shape.slots.at(index));
   const named = nodeChildren(node).some((child) => [...freeSlots(graph, child)].some((slot) => own.has(slot)));
-  return !entry.bindings.some((binding) => binding.capability === allocatorName) && !named && !hidesCapabilities(graph, shape.body);
+  return !entry.bindings.some((binding) => binding.capability === allocatorName) && !named && withoutEntrySource(node, shape, index) !== undefined && !hidesCapabilities(graph, shape.body);
 };
 
 // The with without its entry at the index, or its body when no entry is left.
 const withoutEntry = (graph: Graph, node: Readonly<OptNode>, scene: { readonly shape: WithShape; readonly index: number }): AppliedId => {
   const { shape, index } = scene;
   const own = new Set(shape.slots.at(index));
-  const entries = shape.source.entries.filter((_entry, position) => position !== index);
-  if (entries.length === 0) { return shape.body; }
+  const source = withoutEntrySource(node, shape, index);
+  if (source === undefined) { throw new Error("internal error: a with entry a type names was removed"); }
+  if (source.entries.length === 0) { return shape.body; }
   const inner = [...shape.entries.filter((_part, position) => position !== index), childPart(shape.body)];
   const hints = node.hints.filter((_hint, position) => !own.has(shape.outer.at(position) ?? ""));
-  return add(graph, { ...shape.source, entries }, { parts: bindAround(shape.outer.filter((slot) => !own.has(slot)), inner), hints });
+  return add(graph, source, { parts: [...bindAround(shape.outer.filter((slot) => !own.has(slot)), inner), ...nodeTypeReferences(node).map((slot) => typePart(slot))], hints });
 };
 
 // Rule 10: a handler entry nothing in the with can reach is removed, and a with left empty is its body.

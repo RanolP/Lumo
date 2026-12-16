@@ -6,7 +6,7 @@ import { MatchMatrix, needsDecision, tuplePattern, unroll } from "#src/lumo/lowe
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
 import { abortStep, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
 import { callValues, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
-import { enumName, enumTag, lowerType } from "#src/lumo/lowering/signatures.ts";
+import { enumTag, lowerType } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { FunctionCaptures } from "#src/lumo/lowering/function-captures.ts";
 import { closureCalls } from "#src/lumo/lowering/integers.ts";
@@ -24,14 +24,6 @@ interface BodySlot {
 }
 const freshName = (name: string, used: Readonly<Set<string>>): string => {
   const candidate = used.has(name) ? freshName(`${name}$`, used) : name;
-  used.add(candidate);
-  return candidate;
-};
-// A capture variable, c or c with the first number that makes it unused. Printed LTIR keeps it, and LTIR identifiers are
-// Letters, digits and `_`, so it takes no `$` as freshName's names do.
-const freshCapture = (used: Readonly<Set<string>>, index = 0): string => {
-  const candidate = index === 0 ? "c" : `c${index}`;
-  if (used.has(candidate)) { return freshCapture(used, index + 1); }
   used.add(candidate);
   return candidate;
 };
@@ -65,16 +57,13 @@ const BodyLowering = class {
     if (source.signature.effects.some((effect) => effect.kind !== "capability")) { return fail(source.loc, "effect lowering is not yet supported"); }
     const runtime = this.functions.runtime(source, outer);
     const scope = { ...runtime.scope, captures: new Map(runtime.scope.captures) };
-    const usedCaptures = new Set([...this.module.enums.map((definition) => enumName(definition)), ...scope.typeNames, ...[...outer.captures.values()].flat().flatMap((capture) => capture.kind === "variable" ? [capture.name] : [])]);
-    // A closure's box parameters take the captures the fn parameter it is passed to gives them; others take a capture variable.
-    const captured = source.parameters.filter((parameter) => this.cells.holdsCell(parameter.type) && !outer.captures.has(parameter)).map((parameter) => {
-      const name = freshCapture(usedCaptures);
-      scope.captures.set(parameter, [{ kind: "variable", name, loc: parameter.loc }]);
-      return { name, kindAnnotation: "capture", loc: parameter.loc };
-    });
-    const parameters = source.parameters.map((parameter) => ({ loc: parameter.loc, name: this.name(parameter), type: lowerType(parameter.type, parameter.loc, { captures: scope.captures.get(parameter), cells: this.cells }) }));
+    // A closure's box parameters take the captures the fn parameter it is passed to gives them. Another box parameter
+    // Writes none, so it takes a box of any locality, and what it holds is named by the parameter's name (ltir.typ, 매개변수).
+    const own = source.parameters.filter((parameter) => this.cells.holdsCell(parameter.type) && !outer.captures.has(parameter));
+    for (const parameter of own) {scope.captures.set(parameter, [{ kind: "variable", name: this.name(parameter), loc: parameter.loc }]);}
+    const parameters = source.parameters.map((parameter) => ({ loc: parameter.loc, name: this.name(parameter), type: lowerType(parameter.type, parameter.loc, { captures: own.includes(parameter) ? undefined : scope.captures.get(parameter), cells: this.cells }) }));
     const result: Type = { kind: "return", loc: source.body.loc, value: lowerType(source.signature.result, source.body.loc, { captures: this.functions.captures(source.body, scope), cells: this.cells }) };
-    return { kind: "function", loc: source.loc, aborts: runtime.aborts, effects: runtime.effects, typeParameters: [...source.signature.typeParameters, ...captured], parameters, result, body: this.computation(source.body, scope, source.signature.result) };
+    return { kind: "function", loc: source.loc, aborts: runtime.aborts, effects: runtime.effects, typeParameters: source.signature.typeParameters, parameters, result, body: this.computation(source.body, scope, source.signature.result) };
   }
   private tuple(expression: Extract<Expression, { readonly kind: "tuple" }>, scope: CaptureScope, insertion: ValueInsertion): Comput {
     return this.arguments(expression.fields, expression.fields.map((_field, index) => index), { scope, captures: insertion.captures, next: (items) => insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tuple", loc: expression.loc, items }, type: lowerType(expression.type, expression.loc, { captures: insertion.captures ?? this.functions.captures(expression, scope), cells: this.cells }) }) });

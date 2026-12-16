@@ -7,14 +7,14 @@ type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)
 fn build {Alloc} (head: String): return List at {Alloc} :=
   return { roll (`cons`, head, { roll (`nil`) : List }) : List }
 
-fn first[c: capture] (list: List at {c}): return String :=
+fn first (list: List): return String :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return `empty`,
     case (`cons`, head, tail) => let _ = drop tail in return head,
   }
 
-fn copy[c: capture] {Alloc} (list: List at {c}): return List at {Alloc} :=
+fn copy {Alloc} (list: List): return List at {Alloc} :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return { roll (`nil`) : List },

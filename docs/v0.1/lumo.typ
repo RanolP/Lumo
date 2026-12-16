@@ -79,7 +79,7 @@
 
   연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 `Region`을 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환은 `String`의 `into_bytes`와 `from_utf8`이다.
 
-  미정: `Region`의 capture. `Layout.region`의 결과가 그 `Alloc`을 캡처하려면 operation이 capture 변수를 받아야 하므로 `String`과 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
+  미정: `Region`의 capture. `Layout.region`의 결과가 그 `Alloc`을 캡처하려면 operation 타입이 그것을 이름으로 가리켜야 하므로 `String`과 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
 
   같음(`PartialEq`)은 scalar 값이 모두 같은 것이다. Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다. `String`에는 순서의 기본 구현(이름 없는 `PartialOrd`)이 없다: 문자열의 순서는 쓰는 곳마다 다르므로(scalar 순서, 로캘 collation, 대소문자 무시) `with`로 고른다(impl 고르기). core는 scalar 값의 사전순인 이름 있는 impl `scalar_order`를 둔다(UTF-8 바이트 순서와 같다): #raw("{ with PartialOrd[String] = scalar_order(); a < b }").
 
@@ -219,7 +219,7 @@
 
 / 할당: 동적 할당이 가능한 할당기는 cap이다.
 
-  셀을 만드는 Lumo 식은 payload가 있는 재귀 enum의 variant, 무엇이든 캡처하는 클로저와 `box`다. 이런 식이 있는 함수는 implicit cap `Alloc`을 요구하고, 그 값은 `Alloc`을 캡처한다(LTIR 셀 할당 항목). 소스에는 적지 않는다: lowering이 box의 capture처럼 추론해 LTIR의 capture 집합과 capture 변수로 적는다.
+  셀을 만드는 Lumo 식은 payload가 있는 재귀 enum의 variant, 무엇이든 캡처하는 클로저와 `box`다. 이런 식이 있는 함수는 implicit cap `Alloc`을 요구하고, 그 값은 `Alloc`을 캡처한다(LTIR 셀 할당 항목). 소스에는 적지 않는다: lowering이 box의 capture처럼 추론해 LTIR의 capture 집합으로 적는다.
 
   할당한 값은 자기 할당기 cap을 쥔다. drop은 그 cap으로 free를 부른다. 그래서 drop하는 자리에는 할당기 요구가 생기지 않는다. 할당한 값은 할당기 cap을 캡처하므로 locality가 그 scope다. 예: `Vec at {a}`
 
@@ -521,7 +521,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 == 값과 계산
 
-/ box: Lumo 타입 `box T`는 계산 타입 `T`를 값으로 담는다. LMIR에서는 #raw("thunk T at {c}")가 된다. `T`는 fn, handler, 번들 같은 계산 타입이어야 한다. `box Int`는 오류다.
+/ box: Lumo 타입 `box T`는 계산 타입 `T`를 값으로 담는다. LMIR에서는 #raw("thunk T")가 되고, 그것을 쥔 값은 #raw("thunk T at {c}")처럼 capture 집합을 가진다. `T`는 fn, handler, 번들 같은 계산 타입이어야 한다. `box Int`는 오류다.
 
   Lumo에는 계산 매개변수가 없고 모두 매개변수로 받는다. Lumo → LMIR lowering은 `box`가 없는 fn 타입 매개변수를 계산 매개변수로 내린다. 받은 계산을 저장하거나 반환하려면 매개변수를 `box`로 받는다: `fn register(cb: box fn())`. 데이터 필드와 원소처럼 값만 들어가는 자리의 계산 타입도 `box`로 적는다.
 
@@ -545,7 +545,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   Lumo 소스에는 capture 집합을 적을 수 없다. Lumo 타입은 `Vec`이고, `Vec at {a}`처럼 capture 집합이 붙은 타입은 LMIR부터 보인다.
 
-  Lumo → LMIR lowering은 `box`를 담은 타입의 매개변수마다 capture 변수를 하나씩 둔다. 반환 타입의 capture 집합은 본문에서 추론한다. 예: Lumo `fn id(v: Vec): Vec`은 LMIR에서 #raw("forall c: capture. fn (v: Vec at {c}) -> return Vec at {c}")가 된다.
+  Lumo → LMIR lowering은 `box`를 담은 타입의 매개변수에 capture를 적지 않는다. 그 매개변수가 쥔 것은 매개변수 이름으로 가리킨다(LTIR 매개변수 항목). 반환 타입의 capture 집합은 본문에서 추론한다. 예: Lumo `fn id(v: Vec): Vec`은 LMIR에서 #raw("fn (v: Vec) -> return Vec at {v}")가 된다.
 
   locality 축의 sub-moding은 capture 집합의 포함 관계다. 규칙은 LTIR 설계의 capture 집합 항목에 적는다.
 

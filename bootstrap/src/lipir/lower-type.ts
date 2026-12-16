@@ -13,7 +13,7 @@ import { isIntegerName } from "#src/types/integers.ts";
 
 const builtins: ReadonlySet<string> = new Set(["String", "Region", "Block"]);
 
-const written = (parameters: readonly TypeParameter[]): readonly string[] => parameters.flatMap((parameter) => parameter.kindAnnotation === "capture" ? [] : [parameter.name]);
+const written = (parameters: readonly TypeParameter[]): readonly string[] => parameters.map(({ name }) => name);
 
 class TypeLowering {
   public readonly aliases: Aliases;

@@ -1,1 +1,1 @@
-fn main[c: capture, d: capture](f: thunk fn (thunk return String at {c}) -> return () at {c, d}): return () := let g = return { f : thunk fn (thunk return String at {c, d}) -> return () at {c, d} } in let _ = return g in return ()
+fn main(x: thunk return String, y: thunk return String, f: thunk fn (thunk return String at {x}) -> return ()): return () := let _ = return x in let _ = return y in let g = return { f : thunk fn (thunk return String at {x, y}) -> return () at {f} } in let _ = return g in return ()

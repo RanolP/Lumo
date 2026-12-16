@@ -1,3 +1,0 @@
-cap A { `go`: fn () -> return String }
-type Pair = (thunk return String, ())
-fn f[c: capture](): return Pair at {c} := f()

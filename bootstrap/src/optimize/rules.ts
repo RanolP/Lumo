@@ -52,7 +52,7 @@ const rules = (program: Program): readonly Rewrite<OptNode>[] => {
     rewrite(readings, betaForce),
     rewrite(readings, repeatedAscription),
     rewrite(readings, ascribedLet),
-    rewrite(readings, betaCall),
+    rewrite(readings, (graph, node) => betaCall(graph, node, program)),
     rewrite(readings, knownCase),
     rewrite(readings, (graph, node) => directPerform(graph, node, program)),
     rewrite(readings, unusedHandler),

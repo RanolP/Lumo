@@ -5,7 +5,7 @@ import { abortSite, enterClause, handlerCaptures, handlerCell, handlerHeld, requ
 import { abortsOf, operationAssignable } from "#src/types/equivalence.ts";
 import { capabilityOperations, validateType } from "#src/types/validate.ts";
 import { clauseEvidence, distinctBlocks, positioned, requiredBeyondOperation } from "#src/typing/handler-evidence.ts";
-import { collect, typeScope } from "#src/typing/elaboration.ts";
+import { collect, resolvedType, typeScope } from "#src/typing/elaboration.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
 import { effectId, inCapabilityOrder, isComputation, normalize } from "#src/types/normalize.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -87,7 +87,7 @@ const elaborateHandler: ComputRule<"handler"> = (written) => ({ context }, check
   const required = [...new Map(implementations.term.flatMap((implementation) => implementation.required.map((effect): [number, EffectReference] => [effectId(environment.aliases, effect), effect]))).values()];
   const term = { ...expression, capabilities: distinctBlocks(implementations.term.map(({ part }) => positioned(part, required, environment.aliases)), environment.aliases) };
   const { captures, allocator, demand } = handlerCell(term, context, { loc: expression.loc, demand: implementations.demand });
-  const type: Type = { kind: "handler", result: expression.result, effects: required, capabilities: expression.capabilities.map((implementation) => implementedInstance(implementation)), captures, loc: expression.loc };
+  const type: Type = { kind: "handler", result: resolvedType(context, expression.result), effects: required, capabilities: expression.capabilities.map((implementation) => implementedInstance(implementation)), captures, loc: expression.loc };
   return { term: { ...term, type, ...allocator === undefined ? {} : { allocator } }, demand };
 };
 

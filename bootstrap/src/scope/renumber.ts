@@ -1,6 +1,7 @@
-import type { Child, Mapper } from "#src/scope/traverse.ts";
-import type { Comput, FunctionDeclaration } from "#src/syntax.ts";
+import type { Child, Mapper, TypeSite } from "#src/scope/traverse.ts";
+import type { Comput, FunctionDeclaration, Type } from "#src/syntax.ts";
 import { mapComputChildren, mapValueChildren } from "#src/scope/traverse.ts";
+import { renamedValues } from "#src/types/equivalence.ts";
 
 // The names in scope, each mapped to the level name it was renumbered to.
 type Scope = Readonly<ReadonlyMap<string, string>>;
@@ -40,9 +41,12 @@ export const renumberValues = (declaration: FunctionDeclaration): { declaration:
       return mapComputChildren(child.node, mapperAt(nested, nestedLevel));
     },
     rename: (child) => renamingsOf(child, level).map(({ to }) => to),
+    // A type the node writes names the values in scope, and inside a child the binders before it.
+    type: (type: Type, inside?: TypeSite) => renamedValues(type, inside === undefined ? scope : extended(scope, renamingsOf(inside.child, level).slice(0, inside.visible))),
   });
-  const parameters = declaration.parameters.map((parameter, index) => ({ ...parameter, name: levelName(parameterNames, index, 0) }));
-  const scope = extended(new Map(), renamingsAt(parameterNames, 0));
+  const renamings = renamingsAt(parameterNames, 0);
+  const parameters = declaration.parameters.map((parameter, index) => ({ ...parameter, name: levelName(parameterNames, index, 0), type: renamedValues(parameter.type, extended(new Map(), renamings.slice(0, index))) }));
+  const scope = extended(new Map(), renamings);
   const body = mapComputChildren(declaration.body, mapperAt(scope, parameterLevel));
-  return { declaration: { ...declaration, parameters, body }, nextLevel: highest + 1 };
+  return { declaration: { ...declaration, parameters, result: renamedValues(declaration.result, scope), body }, nextLevel: highest + 1 };
 };

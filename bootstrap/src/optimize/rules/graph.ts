@@ -1,8 +1,9 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import type { FunctionDeclaration, Type } from "#src/syntax.ts";
 import type { NodeScene, OptNode, Part, Term } from "#src/optimize/language.ts";
-import { bindAround, childPart, nowhere, optNode } from "#src/optimize/language.ts";
+import { bindAround, childPart, nowhere, optNode, typePart } from "#src/optimize/language.ts";
 import type { Encoding } from "#src/optimize/encode.ts";
+import type { Labeled } from "#src/optimize/type-labels.ts";
 import type { RewriteGraph } from "#src/egraph/rewrite.ts";
 import { hole } from "#src/optimize/decode.ts";
 
@@ -23,6 +24,9 @@ interface Program {
   readonly encoding: Encoding;
   // Whether a value of the type can be local to a scope, so a perform's argument may carry a locality the type does not write.
   readonly holdsLocality: (type: Readonly<Type>) => boolean;
+  // The type a parameter's argument is let-bound at when the call is inlined: none for a parameter that writes no
+  // Captures and can hold some, which takes its argument at whatever locality it has (ltir.typ, 매개변수).
+  readonly argumentType: (type: Readonly<Type>) => Type | undefined;
 }
 
 // The first result the function gives for the items, in order.
@@ -46,20 +50,21 @@ const sourceOf = <Kind extends Term["kind"]>(node: Readonly<OptNode>, kind: Kind
 const boundChild = (part: Part | undefined): { readonly slots: readonly Slot[]; readonly child: AppliedId } | undefined => {
   if (part === undefined) { return undefined; }
   if (part.kind === "child") { return { slots: [], child: part.child }; }
-  if (part.kind === "slot" || part.body.length !== 1) { return undefined; }
+  if (part.kind !== "bind" || part.body.length !== 1) { return undefined; }
   const inner = boundChild(part.body.at(0));
   return inner === undefined ? undefined : { slots: [part.slot, ...inner.slots], child: inner.child };
 };
 
 const add = (graph: Graph, source: Term, { parts, ...scene }: NodeScene & { readonly parts: readonly Part[] }): AppliedId => graph.add(optNode(source, parts, scene));
 
-interface Binding { readonly slot: Slot; readonly hint: string; readonly value: AppliedId; readonly type?: Type }
+// A binding's type is labeled for the ascription that types its value.
+interface Binding { readonly slot: Slot; readonly hint: string; readonly value: AppliedId; readonly type?: Labeled }
 
 // Let-binds each slot to a value class around a body.
 const letChain = (graph: Graph, bindings: readonly Binding[], body: AppliedId): AppliedId => {
   let inner = body;
   for (const { slot, hint, value, type } of bindings.toReversed()) {
-    const typed = type === undefined ? value : add(graph, { kind: "assertValue", value: { kind: "tag", value: "", loc: nowhere }, type, loc: nowhere }, { parts: [childPart(value)] });
+    const typed = type === undefined ? value : add(graph, { kind: "assertValue", value: { kind: "tag", value: "", loc: nowhere }, type: type.type, loc: nowhere }, { parts: [childPart(value), ...type.references.map((reference) => typePart(reference))] });
     const returned = add(graph, hole(nowhere), { parts: [childPart(typed)] });
     inner = add(graph, { kind: "let", name: hint, value: hole(nowhere), body: hole(nowhere), loc: nowhere }, { parts: [childPart(returned), ...bindAround([slot], [childPart(inner)])], hints: [hint] });
   }

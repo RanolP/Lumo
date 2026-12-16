@@ -9,6 +9,7 @@ import type { WithCapability } from "#src/syntax.ts";
 import { allocators } from "#src/effects/demand.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { nameId } from "#src/effects/variables.ts";
+import { requireCapabilityNames } from "#src/typing/context.ts";
 
 // The capability variables a with binds, each to a cap instance its handler implements.
 interface Bound {
@@ -38,6 +39,7 @@ const requireWholeDestructuring = (bindings: readonly WithCapability[], handler:
 const bindCapabilities = (bindings: readonly WithCapability[], handler: HandlerType, scene: { readonly context: CheckContext; readonly installed: readonly TypedWithCapability["installation"][]; readonly declared: Capabilities }): Bound => {
   const { context } = scene;
   requireWholeDestructuring(bindings, handler, scene);
+  requireCapabilityNames(context, bindings);
   const capabilities = new Map(context.capabilities);
   const implemented = handler.capabilities.map((instance) => capabilityId(context.aliases, instance));
   const typed = bindings.map((binding): TypedWithCapability => {

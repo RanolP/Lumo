@@ -54,7 +54,7 @@ fn main(): (String, String, String) = {
 `);
 });
 
-// The parameter takes a capture variable, but each round passes on a Stack that also holds cells from grow's Alloc.
+// The parameter is open, so it holds what it is named for, but each round passes on a Stack that also holds cells from grow's Alloc.
 await test("a self call that passes a mut parameter holding more cells than it took loops", { skip: skipC }, async () => {
   await both("widened", `enum Stack { .empty, .push(usize, Stack) }
 fn grow(mut s: Stack, n: usize) = match n == 0 { Bool.true => (), Bool.false => { s = Stack.push(n, s); grow(mut s, n - 1) } }

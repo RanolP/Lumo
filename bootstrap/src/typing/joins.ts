@@ -1,13 +1,14 @@
 import type { CheckContext, Environment, JoinInfo } from "#src/typing/context.ts";
 import type { Checker, Elaborated, Site } from "#src/typing/elaboration.ts";
 import type { Type, WithJoin } from "#src/syntax.ts";
-import { checked, typeScope } from "#src/typing/elaboration.ts";
+import { checked, resolvedType, typeScope } from "#src/typing/elaboration.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypedWithJoin } from "#src/typing/typed.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { fail } from "#src/diagnostic.ts";
+import { requireValueNames } from "#src/typing/context.ts";
 import { validateValueType } from "#src/types/validate.ts";
 
 // A recursive join may not capture a linear value: each one it uses must arrive as a join parameter.
@@ -21,8 +22,9 @@ const checkJoinLinearity = (join: WithJoin, names: readonly string[], environmen
 };
 
 // Inside a join body the block's joins are all visible, and a jump's result is the block's result.
+// A join's parameter types may name the values around the block, which stand for what they hold.
 const joinsIn = (joins: readonly WithJoin[], context: CheckContext, result: Type | undefined): Readonly<ReadonlyMap<string, JoinInfo>> =>
-  new Map([...context.joins, ...joins.map((join): [string, JoinInfo] => [join.name, { parameters: join.parameters, result }])]);
+  new Map([...context.joins, ...joins.map((join): [string, JoinInfo] => [join.name, { parameters: join.parameters.map((parameter) => ({ ...parameter, type: resolvedType(context, parameter.type) })), result }])]);
 
 interface JoinSite { readonly join: WithJoin; readonly site: Site; readonly joins: Readonly<ReadonlyMap<string, JoinInfo>> }
 
@@ -30,7 +32,8 @@ const joinBodyContext = ({ join, site, joins }: JoinSite, environment: Environme
   const { context } = site;
   const scope = typeScope(environment, context);
   for (const parameter of join.parameters) {validateValueType(scope, parameter.type, "join parameters must be value types");}
-  const values = new Map([...context.values, ...join.parameters.map(({ name, type }): [string, Type] => [name, type])]);
+  requireValueNames(context.capabilities, join.parameters);
+  const values = new Map([...context.values, ...join.parameters.map(({ name, type }): [string, Type] => [name, resolvedType(context, type)])]);
   return { ...context, values, joins };
 };
 

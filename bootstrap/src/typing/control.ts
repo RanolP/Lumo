@@ -1,11 +1,11 @@
 import type { ComputRule, Of } from "#src/typing/elaboration.ts";
 import { checked, collect } from "#src/typing/elaboration.ts";
 import { element, fail } from "#src/diagnostic.ts";
+import { neverReturn, requireValueNames } from "#src/typing/context.ts";
 import type { Environment } from "#src/typing/context.ts";
 import type { Type } from "#src/syntax.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { describe } from "#src/types/describe.ts";
-import { neverReturn } from "#src/typing/context.ts";
 import { normalize } from "#src/types/normalize.ts";
 
 const elaborateReturn: ComputRule<"return"> = (expression) => ({ context, hint }, checker) => {
@@ -39,6 +39,7 @@ const elaborateLet: ComputRule<"let"> = (expression) => ({ context, hint, tail }
   if (returned.kind !== "return") {
     fail(expression.value.loc, `let binds only a computation of type return T, found ${describe(value.term.type)}`);
   }
+  if (expression.name !== "_") {requireValueNames(context.capabilities, [expression]);}
   const values = expression.name === "_" ? context.values : new Map<string, Type>([...context.values, [expression.name, returned.value]]);
   const body = checker.comput(expression.body, { context: { ...context, values }, hint, tail });
   return { term: { ...expression, value: value.term, body: body.term, type: body.term.type }, demand: combineDemands([value.demand, body.demand]) };

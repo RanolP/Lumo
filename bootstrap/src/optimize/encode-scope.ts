@@ -86,7 +86,12 @@ const retypeWith = (source: Of<"with">, mapType: MapType): Comput => ({ ...sourc
 interface Step {
   readonly scope: Scope;
   readonly encoding: Encoding;
+  // Adds the node with its types labeled in the scope (optimize/type-labels.ts), their type references after the parts.
   readonly add: (source: Term, parts: readonly Part[], scene?: NodeScene) => AppliedId;
+  // Adds the node as it is, its types already labeled and its parts holding their type references.
+  readonly addLabeled: (source: Term, parts: readonly Part[], scene?: NodeScene) => AppliedId;
+  // The step in another scope, for a term encoded there without going through term.
+  readonly within: (scope: Scope) => Step;
   readonly term: (term: Term, scope: Scope) => AppliedId;
   // Whether building the class as a thunk or handler captures something, so builds a cell.
   readonly captures: (applied: AppliedId) => boolean;

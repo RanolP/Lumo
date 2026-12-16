@@ -1,9 +1,10 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import { add, firstOf, freeSlots, letParts, nodesOf, sourceOf } from "#src/optimize/rules/graph.ts";
-import { bindAround, childPart, nodeChildren, nodeReferences, replaceChildren, slotPart } from "#src/optimize/language.ts";
+import { bindAround, childPart, nodeChildren, nodeReferences, nodeTypeReferences, replaceChildren, slotPart } from "#src/optimize/language.ts";
 import type { Graph } from "#src/optimize/rules/graph.ts";
 import type { OptNode } from "#src/optimize/language.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
+import { retargeted } from "#src/optimize/type-labels.ts";
 
 // A value substitution may copy: a name, a tag, a bare tag rolled, and tuples, ascriptions and unrolls of those. None allocates.
 const atomic = (graph: Graph, applied: AppliedId, seen: Readonly<ReadonlySet<number>> = new Set()): boolean => {
@@ -18,13 +19,31 @@ const atomic = (graph: Graph, applied: AppliedId, seen: Readonly<ReadonlySet<num
   });
 };
 
+// What a copyable value holds, as the slots a type that named it names instead: a name its slot, a tuple what its items
+// Hold, a tag or bare roll nothing. Undefined for an ascription, which holds what its type writes.
+const heldSlots = (graph: Graph, applied: AppliedId, seen: Readonly<ReadonlySet<number>> = new Set()): readonly Slot[] | undefined => {
+  const { id } = graph.findApplied(applied);
+  if (seen.has(id)) { return undefined; }
+  const inner = new Set([...seen, id]);
+  return firstOf(nodesOf(graph, applied), (node): readonly Slot[] | undefined => {
+    const { kind } = node.source;
+    if (kind === "name") { return nodeReferences(node); }
+    if (kind === "tag" || kind === "roll") { return []; }
+    if (kind !== "tuple" && kind !== "unroll") { return undefined; }
+    const items = nodeChildren(node).map((child) => heldSlots(graph, child, inner));
+    return items.every((item) => item !== undefined) ? items.flat() : undefined;
+  });
+};
+
 // The class with every reference to a value slot replaced by another class, rebuilt from one representative per class.
+// A written type that named the slot names what the value holds instead.
 class Substitution {
   readonly #graph: Graph;
   readonly #slot: Slot;
   readonly #replacement: AppliedId;
   // A node that names the slot itself (a local callee) can take only another variable in its place.
   readonly #variable: Slot | undefined;
+  readonly #held: readonly Slot[] | undefined;
   readonly #memo = new Map<string, AppliedId | undefined>();
   readonly #active = new Set<number>();
   readonly #slotNames = new Map<Slot, number>();
@@ -35,6 +54,7 @@ class Substitution {
     this.#replacement = replacement;
     const renamed = nodesOf(graph, replacement).find((node) => node.source.kind === "name" && node.slotted.at(0) === true);
     this.#variable = renamed === undefined ? undefined : nodeReferences(renamed).at(0);
+    this.#held = heldSlots(graph, replacement);
   }
 
   #key(applied: AppliedId): string {
@@ -48,12 +68,22 @@ class Substitution {
 
   #rebuild(node: Readonly<OptNode>): AppliedId | undefined {
     if (node.source.kind === "name" && nodeReferences(node).at(0) === this.#slot) { return this.#replacement; }
-    const direct = nodeReferences(node).includes(this.#slot);
     const children = nodeChildren(node).map((child) => this.walk(child));
-    if ((direct && this.#variable === undefined) || children.some((child) => child === undefined)) { return undefined; }
-    const rebuilt = replaceChildren(node, children.filter((child) => child !== undefined));
+    if (children.some((child) => child === undefined)) { return undefined; }
+    const replaced = this.#own(replaceChildren(node, children.filter((child) => child !== undefined)));
+    return replaced === undefined ? undefined : this.#graph.add(replaced);
+  }
+
+  // The node's own references to the slot replaced: one its term uses by the replacing variable, one its types name by
+  // What the value holds. Undefined when the term uses it and the value is no variable, or the types cannot say.
+  #own(node: Readonly<OptNode>): OptNode | undefined {
     const variable = this.#variable;
-    return this.#graph.add(direct && variable !== undefined ? { ...rebuilt, parts: rebuilt.parts.map((part) => part.kind === "slot" && part.slot === this.#slot ? slotPart(variable) : part) } : rebuilt);
+    const held = this.#held;
+    const direct = nodeReferences(node).includes(this.#slot);
+    const typed = nodeTypeReferences(node).includes(this.#slot);
+    if ((direct && variable === undefined) || (typed && held === undefined)) { return undefined; }
+    const retyped = typed && held !== undefined ? retargeted(node, this.#slot, held) : node;
+    return direct && variable !== undefined ? { ...retyped, parts: retyped.parts.map((part) => part.kind === "slot" && part.slot === this.#slot ? slotPart(variable) : part) } : retyped;
   }
 
   public walk(applied: AppliedId): AppliedId | undefined {
@@ -109,11 +139,14 @@ const letEta = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined =>
   return returnsBound ? parts.value : undefined;
 };
 
+const sameSlots = (left: readonly Slot[], right: readonly Slot[]): boolean => left.length === right.length && left.every((slot, index) => slot === right.at(index));
+
 // (v : T) : T ⇒ v : T, and the same for a computation: an ascription repeated adds nothing.
 const repeatedAscription = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined => {
   if (node.source.kind !== "assertValue" && node.source.kind !== "assertComput") { return undefined; }
   const inner = nodeChildren(node).at(0);
-  return inner !== undefined && nodesOf(graph, inner).some((candidate) => candidate.key === node.key) ? inner : undefined;
+  const same = (candidate: Readonly<OptNode>): boolean => candidate.key === node.key && sameSlots(nodeTypeReferences(candidate), nodeTypeReferences(node));
+  return inner !== undefined && nodesOf(graph, inner).some((candidate) => same(candidate)) ? inner : undefined;
 };
 
 // (let x = a in b) : T ⇒ let x = a in (b : T): the ascription moves into the body, so the lets can merge.

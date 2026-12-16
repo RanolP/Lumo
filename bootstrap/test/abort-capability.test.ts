@@ -93,7 +93,7 @@ await test("a thunk may be handed where a thunk! is expected", () => {
 // Regression: a thunk received as a fn parameter had no captures, so passing it on to an operation that is not fn! let its abort escape the clause; the thunk! mark makes both ends visible in the types.
 await test("an aborting thunk cannot go where a thunk is expected, and a thunk! cannot be handed to an operation that is not fn!", async () => {
   const call = await load("rejected-aborting-thunk-passed-to-thunk-param");
-  assert.throws(() => { checked(call); }, /type mismatch: expected thunk return String, found thunk! return String/u);
+  assert.throws(() => { checked(call); }, /type mismatch: expected thunk return String at \{s, Alloc\}, found thunk! return String at \{s, Alloc\}/u);
   const perform = await load("rejected-thunk-bang-param-passed-to-non-fn-bang-op");
   assert.throws(() => { checked(perform); }, /operation 'Free`free' is not fn!, but its argument is a value of type thunk! return String at \{@\d+\} that may abort/u);
 });

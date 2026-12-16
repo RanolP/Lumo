@@ -23,7 +23,7 @@ fn build {Compare[i64], IntSub[i64, i64, i64], Trap, Alloc} (n: i64): return Lis
       return { roll (`cons`, `yes`, tail) : List },
   }
 
-fn flip[c: capture] {Alloc} (list: List at {c}): return List at {Alloc} :=
+fn flip {Alloc} (list: List): return List at {Alloc} :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return { roll (`nil`) : List },

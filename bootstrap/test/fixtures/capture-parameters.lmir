@@ -1,6 +1,6 @@
-type Identity = forall c: capture. fn (v: thunk return String at {c}) -> return thunk return String at {c}
-fn id[c: capture](v: thunk return String at {c}): return thunk return String at {c} := return v
-fn outer[c: capture](v: thunk return String at {c}): return thunk return String at {c} := return { v : thunk return String at {c} }
-fn local(): forall c: capture. fn (v: thunk return String at {c}) -> return thunk return String at {c} := fn[c: capture](v: thunk return String at {c}): return thunk return String at {c} := return { v : thunk return String at {c} }
-type RenamedIdentity = forall d: capture. fn (v: thunk return String at {d}) -> return thunk return String at {d}
-fn alpha[a: capture](v: thunk Identity at {a}): return thunk RenamedIdentity at {a} := return v
+type Identity = fn (v: thunk return String) -> return thunk return String at {v}
+fn id(v: thunk return String): return thunk return String at {v} := return v
+fn outer(v: thunk return String): return thunk return String at {v} := return { v : thunk return String at {v} }
+fn local(): fn (v: thunk return String) -> return thunk return String at {v} := fn(v: thunk return String): return thunk return String at {v} := return { v : thunk return String at {v} }
+type RenamedIdentity = fn (w: thunk return String) -> return thunk return String at {w}
+fn alpha(v: thunk Identity): return thunk RenamedIdentity at {v} := return v

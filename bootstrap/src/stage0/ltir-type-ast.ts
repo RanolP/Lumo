@@ -134,10 +134,17 @@ const capture = (type: Type, captures: readonly Capture[], at: Loc): Type => {
   return { ...type, captures };
 };
 
+// A capture names a capability variable as a capability does, or a value by its LTIR number.
+const writtenCapture = (context: Context, node: TreeNode): Capture => {
+  if (node.kind !== "value_capture") { return variableCapture(instance(context, node)); }
+  const name = need(token(node, "name"));
+  return { kind: "variable", name: name.text, loc: name.loc };
+};
+
 // `T at {x}`: a thunk or handler type takes the captures itself; inside a thunk's or mu's body they go to it.
 const capturesType = (context: Context, node: TreeNode, hoisting: boolean): Hoisted => {
   const operand = need(child(node, "operand"));
-  const captures = nodes(need(child(node, "tail")), "captures").map((item) => variableCapture(instance(context, item)));
+  const captures = nodes(need(child(node, "tail")), "captures").map((item) => writtenCapture(context, item));
   const at = need(token(node, "op")).loc;
   const converted = inner(context, operand, hoisting).type;
   // The grammar repeats the `at` row. A second list is only a thunk body's, after a thunk or handler type's own.

@@ -17,7 +17,8 @@ export type TypedValue =
   | (Typed & { readonly kind: "thunk"; readonly body: TypedComput; readonly receives: readonly CapabilityReference[]; readonly allocator?: EvidenceSource })
   | (Typed & { readonly kind: "roll"; readonly value: TypedValue; readonly allocator?: EvidenceSource })
   | (Typed & { readonly kind: "unroll"; readonly value: TypedValue })
-  | (Typed & { readonly kind: "assertValue"; readonly value: TypedValue });
+  // An assertion's type as written, which may name values, beside the type it stands for where it is written.
+  | (Typed & { readonly kind: "assertValue"; readonly value: TypedValue; readonly written: Type });
 
 export interface TypedMatchCase extends Node {
   readonly pattern: Pattern;
@@ -72,7 +73,7 @@ export type TypedComput =
   | (Typed & { readonly kind: "return"; readonly value: TypedValue })
   | (Typed & { readonly kind: "dup"; readonly value: TypedValue })
   | (Typed & { readonly kind: "drop"; readonly value: TypedValue })
-  | (Typed & { readonly kind: "assertComput"; readonly value: TypedComput })
+  | (Typed & { readonly kind: "assertComput"; readonly value: TypedComput; readonly written: Type })
   | (Typed & {
     readonly kind: "call";
     // A name callee is a global function, forced implicitly.

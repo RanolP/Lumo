@@ -88,7 +88,7 @@ FunctionDefinition = type_parameters:TypeParameters? effects:Effects? '(' parame
 Parameter = name:ValueName ':' type:Type
 TypeParameters = '[' parameters:sep(TypeParameter, ',', trailing)? ']'
 TypeParameter = name:ident source:Tag? (':' kind:Kind)?
-// `*`, `* -> *`, `capture`.
+// `*`, `* -> *`.
 Kind = parts:sep(KindPart, '->')
 KindPart = star:'*' | name:ident
 // `{Log, exc: Exc, Raise[String]}`: a cap, or a named capability before its cap.
@@ -137,7 +137,10 @@ HandlerCapabilities =
 ForallType = 'forall' parameters:sep(TypeParameter, ',') '.' body:Type
 // A recursive type's own captures come after it: `mu X. T at {c}` puts `at {c}` on the `mu`.
 MuType = 'mu' name:ident '.' body:Type without 'at'
-Captures = '{' captures:sep(CapabilityRef, ',', trailing)? '}'
+// A capture names a capability variable as a capability does, or a value, which LTIR numbers: `{Alloc, %3}`.
+Captures = '{' captures:sep(Capture, ',', trailing)? '}'
+Capture = CapabilityRef | ValueCapture
+ValueCapture = name:ident.value
 
 // `forall X.` and `mu X.` reach to the right end.
 Type = praat {

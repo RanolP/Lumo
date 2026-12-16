@@ -1,7 +1,8 @@
-import type { BundleEntry, CapabilityArgument, CapabilityInstance, Capture, Cases, Comput, Declaration, EffectReference, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
+import type { BundleEntry, CapabilityArgument, CapabilityInstance, Capture, Cases, Comput, Declaration, EffectReference, FunctionDeclaration, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
 import { argumentName, variableName } from "#src/effects/arguments.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
+import { writtenDeclaration } from "#src/typing/written.ts";
 
 // A tag's delimiter is one backtick longer than the longest backtick run inside it, so the tag reads back unchanged.
 // Inside a delimiter of two or more, a space pads each end when the text starts or ends with a backtick, which would join the delimiter, or has a space on both ends, which the reader would take for padding.
@@ -96,13 +97,18 @@ class LtirPrinter {
     return `fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)}`;
   }
 
+  // A checked function prints as written: its assertions' written types name values where the checked ones hold the scopes the checker opened, which LTIR cannot write.
+  private functionDeclaration(declaration: FunctionDeclaration): string {
+    return `${inlineAttribute(declaration.inline)}fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
+  }
+
   private declaration(declaration: Declaration): string {
     switch (declaration.kind) {
       case "typeDeclaration": { return `type ${declared(declaration)}${typeParameters(declaration.parameters)} = ${this.type(declaration.body)}`;
       }
       case "capabilityDeclaration": { return `cap ${declared(declaration)}${typeParameters(declaration.parameters)} { ${declaration.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`;
       }
-      case "functionDeclaration": { return `${inlineAttribute(declaration.inline)}fn${declaration.aborts ? "!" : ""} ${declared(declaration)}${typeParameters(declaration.typeParameters)} ${effects(declaration.effects, this.typeText)}${this.parameters(declaration.parameters)}: ${this.type(declaration.result)} :=\n  ${this.expression(declaration.body)}`;
+      case "functionDeclaration": { return this.functionDeclaration(writtenDeclaration(declaration));
       }
       default: { return unreachable(declaration);
       }
