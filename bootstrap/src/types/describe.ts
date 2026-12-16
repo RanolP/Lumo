@@ -25,7 +25,7 @@ const describing: Cases<Type, (visit: Describe) => string> = {
   mu: (type) => (visit) => `mu ${type.name}. ${visit(type.body)}${describeCaptures(type.captures ?? [], visit)}`,
   thunk: (type) => (visit) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${describeEffects(type.effects, visit)}${visit(type.computation)}${describeCaptures(type.captures, visit)}`,
   return: (type) => (visit) => `return ${visit(type.value)}`,
-  function: (type) => (visit) => `fn${type.aborts ? "!" : ""} ${describeEffects(type.effects, visit)}(${type.parameters.map(visit).join(", ")}) -> ${visit(type.result)}`,
+  function: (type) => (visit) => `fn${type.aborts ? "!" : ""} ${describeEffects(type.effects, visit)}(${type.parameters.map((parameter) => `${parameter.name === undefined ? "" : `${parameter.name}: `}${visit(parameter.type)}`).join(", ")}) -> ${visit(type.result)}`,
   forall: (type) => (visit) => `forall ${type.parameters.map(({ name, kindAnnotation }) => kindAnnotation === undefined ? name : `${name}: ${kindAnnotation}`).join(", ")}. ${visit(type.body)}`,
   bundle: (type) => (visit) => `bundle { ${type.entries.map(({ tag, type: entryType }) => `\`${tag}\`: ${visit(entryType)}`).join(", ")} }`,
   handler: (type) => (visit) => `handler[${visit(type.result)}] ${describeEffects(type.effects, visit)}for ${type.capabilities.map((instance) => describeInstance(instance, visit)).join(", ")}${describeCaptures(type.captures, visit)}`,

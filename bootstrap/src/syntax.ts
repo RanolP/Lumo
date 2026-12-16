@@ -20,7 +20,7 @@ export type Type =
   | (Node & { readonly kind: "mu"; readonly captures?: readonly Capture[]; readonly name: string; readonly body: Type })
   | (Node & { readonly kind: "thunk"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly Capture[] })
   | (Node & { readonly kind: "return"; readonly value: Type })
-  | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly parameters: readonly Type[]; readonly result: Type })
+  | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly parameters: readonly FunctionTypeParameter[]; readonly result: Type })
   | (Node & { readonly kind: "forall"; readonly parameters: readonly TypeParameter[]; readonly body: Type })
   | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleTypeEntry[] })
   | (Node & { readonly kind: "handler"; readonly result: Type; readonly effects: readonly EffectReference[]; readonly capabilities: readonly CapabilityInstance[]; readonly captures: readonly Capture[] });
@@ -61,6 +61,9 @@ export interface BundleTypeEntry extends Node {
   readonly tag: string;
   readonly type: Type;
 }
+
+// A function type's parameter; a named one can be named in the captures of the types after it.
+export interface FunctionTypeParameter { readonly name?: string; readonly type: Type }
 
 export interface Parameter extends Node {
   readonly name: string;

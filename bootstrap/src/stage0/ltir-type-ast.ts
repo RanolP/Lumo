@@ -90,7 +90,11 @@ const outer = (context: Context, node: TreeNode): Type => type(context, node);
 // `fn {E} (A) -> R`; the result's trailing captures belong to an enclosing thunk or mu when there is one.
 const functionType = (context: Context, node: TreeNode, hoisting: boolean): Hoisted => {
   const result = inner(context, need(child(node, "result")), hoisting);
-  const parameters = nodes(node, "parameters").map((parameter) => outer(context, need(child(parameter, "type_"))));
+  const parameters = nodes(node, "parameters").map((parameter) => {
+    const name = token(parameter, "name")?.text;
+    const type = outer(context, need(child(parameter, "type_")));
+    return name === undefined ? { type } : { name, type };
+  });
   return { type: { kind: "function", aborts: token(node, "aborts") !== undefined, effects: effects(context, child(node, "effects")), parameters, result: result.type, loc: node.loc }, captures: result.captures };
 };
 

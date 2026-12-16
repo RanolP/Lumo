@@ -36,12 +36,12 @@ const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, ch
   const { capability } = performed;
   const used = performed.viaVariable ? noDemand : demandCapability(context, { kind: "capability", ...performed.instance, loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
   const operation = operationType(expression, performed, { environment: checker.environment, context });
-  const typedArguments = elaborateArguments(expression.arguments, { context, parameters: operation.parameters, loc: expression.loc }, checker);
+  const typedArguments = elaborateArguments(expression.arguments, { context, parameters: operation.parameters.map(({ type }) => type), loc: expression.loc }, checker);
   requireAbortPaths(expression, { name: `${capability}\`${expression.tag}`, variable: performed.variable, operation, types: typedArguments.term.map(({ type }) => type) }, { context, environment: checker.environment });
   const capabilities = callCapabilities({ ...expression, capabilityArguments: expression.capabilityArguments ?? [] }, operation.effects, context);
   const owed = requireEffects(capabilities.required, context, expression.loc);
   // A clause holds its arguments in its own call scope, so an argument of any locality fits.
-  checkArguments(checker.environment, typedArguments.term.map((argument) => ({ ...argument, type: withoutCaptures(argument.type) })), { parameters: operation.parameters.map((parameter) => withoutCaptures(parameter)), loc: expression.loc });
+  checkArguments(checker.environment, typedArguments.term.map((argument) => ({ ...argument, type: withoutCaptures(argument.type) })), { parameters: operation.parameters.map((parameter) => withoutCaptures(parameter.type)), loc: expression.loc });
   return {
     term: {
       ...expression,

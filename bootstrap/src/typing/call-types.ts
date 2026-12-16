@@ -28,7 +28,7 @@ const determine = (name: string, found: Type, scene: Inference): void => {
 const inferFunction = (expected: Extract<Type, { readonly kind: "function" }>, found: Extract<Type, { readonly kind: "function" }>, visit: (parameter: Type, argument: Type) => void): void => {
   for (const [index, parameter] of expected.parameters.entries()) {
     const actual = found.parameters.at(index);
-    if (actual !== undefined) {visit(parameter, actual);}
+    if (actual !== undefined) {visit(parameter.type, actual.type);}
   }
   visit(expected.result, found.result);
 };
@@ -101,11 +101,11 @@ const substitutedParameter = (parameter: Type, argument: TypedValue, scene: Infe
 const inferCaptures = (declared: FunctionType, arguments_: readonly TypedValue[], scene: { readonly expression: Of<"call">; readonly callee: Type; readonly environment: Environment }): FunctionType => {
   const inferred = new Map<string, { readonly kind: "captureSet"; readonly captures: readonly Capture[] }>();
   const inference = { environment: scene.environment, loc: scene.expression.loc, inferred, variables: captureVariables(scene.callee, scene.environment), remember: (name: string, captures: readonly Capture[]): void => { inferred.set(name, { kind: "captureSet", captures }); } };
-  for (const [index, parameter] of declared.parameters.entries()) {inferPosition(parameter, element(arguments_, index, scene.expression.loc).type, inference);}
+  for (const [index, parameter] of declared.parameters.entries()) {inferPosition(parameter.type, element(arguments_, index, scene.expression.loc).type, inference);}
   for (const name of inference.variables) {
     if (!inference.inferred.has(name)) {fail(scene.expression.loc, `cannot infer capture variable '${name}' from argument types`);}
   }
-  return { ...declared, effects: substituteEffects(declared.effects, inference.inferred), parameters: declared.parameters.map((parameter, index) => substitutedParameter(parameter, element(arguments_, index, scene.expression.loc), inference)), result: substitute(declared.result, inference.inferred) };
+  return { ...declared, effects: substituteEffects(declared.effects, inference.inferred), parameters: declared.parameters.map((parameter, index) => ({ ...parameter, type: substitutedParameter(parameter.type, element(arguments_, index, scene.expression.loc), inference) })), result: substitute(declared.result, inference.inferred) };
 };
 
 // The callee's function type at the call's type arguments.
@@ -122,7 +122,7 @@ const appliedFunction = (expression: Of<"call">, calleeType: Type, environment: 
 
 export const appliedArguments = (expression: Of<"call">, callee: Type, scene: { readonly context: CheckContext; readonly checker: Checker }): { readonly declared: FunctionType; readonly typedArguments: Elaborated<readonly TypedValue[]> } => {
   const applied = appliedFunction(expression, callee, scene.checker.environment);
-  const typedArguments = elaborateArguments(expression.arguments, { context: scene.context, parameters: applied.parameters, loc: expression.loc }, scene.checker);
+  const typedArguments = elaborateArguments(expression.arguments, { context: scene.context, parameters: applied.parameters.map(({ type }) => type), loc: expression.loc }, scene.checker);
   return { declared: inferCaptures(applied, typedArguments.term, { expression, callee, environment: scene.checker.environment }), typedArguments };
 };
 

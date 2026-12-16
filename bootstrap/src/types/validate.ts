@@ -150,7 +150,7 @@ const validateFunction = (type: Extract<Type, { readonly kind: "function" }>, { 
   validateEffectsIn(type.effects, { scope, visit });
   const named = type.effects.flatMap((effect) => effect.name === undefined ? [] : [nameId(effect.name)]);
   const nested = { ...scope, capabilityVariables: new Set([...scope.capabilityVariables, ...named]) };
-  for (const parameter of type.parameters) {visit({ ...nested, captureParametersOnly: true }, parameter);}
+  for (const parameter of type.parameters) {visit({ ...nested, captureParametersOnly: true }, parameter.type);}
   visit(nested, type.result);
   if (!isComputation(scope.aliases, type.result)) {fail(type.result.loc, "function result must be a computation type");}
 };

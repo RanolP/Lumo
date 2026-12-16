@@ -93,7 +93,7 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
   function: (source) => (target, relation) => target.kind === "function" && (target.aborts || !source.aborts) && source.parameters.length === target.parameters.length
     && effectsAssignable(relation.aliases, source.effects, target.effects)
     // Parameters are contravariant: the target's parameter must be assignable to the source's.
-    && source.parameters.every((parameter, index) => parameterAssignable(relation, element(target.parameters, index, source.loc), parameter))
+    && source.parameters.every((parameter, index) => parameterAssignable(relation, element(target.parameters, index, source.loc).type, parameter.type))
     && relation.assignable(source.result, target.result),
   forall: (source) => (target, relation) => target.kind === "forall" && sameType(relation.aliases, source, target),
   bundle: (source) => (target, relation) => target.kind === "bundle" && target.entries.every((entry) => {
@@ -121,7 +121,7 @@ const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boole
 };
 
 const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean => source.parameters.length === target.parameters.length
-  && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter, element(target.parameters, index, source.loc)))
+  && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter.type, element(target.parameters, index, source.loc).type))
   && assignable(aliases, source.result, target.result);
 
 // Whether running or forcing a value of this type may abort: a `thunk!` or `fn!` anywhere in what it holds.

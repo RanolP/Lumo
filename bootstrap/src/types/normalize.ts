@@ -73,7 +73,7 @@ const keying: Cases<Type, (step: Keying) => string> = {
   union: (type) => ({ bound, visit }) => `union(${type.items.map((item) => visit(item, bound)).join(",")})`,
   thunk: (type) => ({ bound, visit }) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""}${effectSetKey(type.effects, (item) => visit(withoutCaptures(item), bound))}(${visit(type.computation, bound)})at${capturesKeyIn(type.captures, bound, visit)}`,
   return: (type) => ({ bound, visit }) => `return(${visit(type.value, bound)})`,
-  function: (type) => ({ bound, visit }) => `fn${type.aborts ? "!" : ""}${effectSetKey(type.effects, (item) => visit(withoutCaptures(item), bound))}(${type.parameters.map((item) => visit(item, bound)).join(",")})->${visit(type.result, bound)}`,
+  function: (type) => ({ bound, visit }) => `fn${type.aborts ? "!" : ""}${effectSetKey(type.effects, (item) => visit(withoutCaptures(item), bound))}(${type.parameters.map(({ type: item }) => visit(item, bound)).join(",")})->${visit(type.result, bound)}`,
   bundle: (type) => ({ bound, visit }) => `bundle(${type.entries.map(({ tag, type: entryType }) => `${tag}:${visit(entryType, bound)}`).join(",")})`,
   handler: (type) => ({ bound, visit }) => `handler[${visit(type.result, bound)}]${effectSetKey(type.effects, (item) => visit(withoutCaptures(item), bound))}for${type.capabilities.map((instance) => instanceKey(instance, (item) => visit(withoutCaptures(item), bound))).join(",")}at${capturesKeyIn(type.captures, bound, visit)}`,
   mu: (type) => ({ bound, visit, fresh }) => `mu.${visit(type.body, new Map([...bound, [type.name, fresh()]]))}`,

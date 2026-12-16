@@ -23,7 +23,7 @@ const frame = (scope: Readonly<Scope>): Scope => ({ ...bindingsOf(scope), loops:
 // A global function's type as a value: polymorphic over its type parameters.
 const valueType = (declaration: TypedFunctionDeclaration): LtirType => {
   const { loc } = declaration;
-  const body: LtirType = { kind: "function", aborts: declaration.aborts, parameters: declaration.parameters.map(({ type }) => type), effects: declaration.effects, result: declaration.result, loc };
+  const body: LtirType = { kind: "function", aborts: declaration.aborts, parameters: declaration.parameters.map(({ name, type }) => ({ name, type })), effects: declaration.effects, result: declaration.result, loc };
   return declaration.typeParameters.length === 0 ? body : { kind: "forall", parameters: declaration.typeParameters, body, loc };
 };
 

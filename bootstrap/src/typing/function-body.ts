@@ -40,7 +40,7 @@ const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?
     kind: "function",
     aborts: shape.aborts,
     effects: shape.effects,
-    parameters: shape.parameters.map(({ type: parameter }) => parameter),
+    parameters: shape.parameters.map(({ name, type: parameter }) => ({ name, type: parameter })),
     result: shape.result,
     loc: shape.loc,
   };
