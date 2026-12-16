@@ -1,9 +1,9 @@
+import type { Allocation, EffectDemand } from "#src/effects/demand.ts";
 import type { Capture, Comput, EffectReference, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
-import { abortsOf, atLocality, captureKey, capturesOf, distinctCaptures, hasCapture, normalize } from "#src/types/equivalence.ts";
+import { abortsOf, atLocality, captureId, capturesOf, distinctCaptures, hasCapture, normalize } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
-import type { EffectDemand } from "#src/effects/demand.ts";
 import type { Site } from "#src/typing/elaboration.ts";
 import { allocatorCapture } from "#src/effects/demand.ts";
 import { cellAllocation } from "#src/typing/allocation.ts";
@@ -16,7 +16,7 @@ const enterClause = (context: CheckContext, result: Type): CheckContext => ({
   aborts: [...context.aborts, result],
   clauses: [...context.clauses, nextScope(context)],
   allowFunctionAbort: true,
-  abortTargets: new Map([...context.abortTargets, [captureKey(context.aliases, nextScope(context)), context.boundaries.length]]),
+  abortTargets: new Map([...context.abortTargets, [captureId(context.aliases, nextScope(context)), context.boundaries.length]]),
 });
 
 // Whether a term aborts to the clause around it; an abort inside a nested handler clause goes to that handler.
@@ -26,19 +26,19 @@ const abortsOut = (term: Value | Comput): boolean => term.kind === "abort" || (t
 const handlerCaptures = (expression: Comput, context: CheckContext): readonly Capture[] => {
   const free = freeNames(expression);
   const held = free.values.flatMap((name) => capturesOf(context.aliases, context.values.get(name) ?? { kind: "tuple", items: [], loc: expression.loc }));
-  return distinctCaptures(context.aliases, [...free.capabilities.filter((capture) => context.capabilities.has(captureKey(context.aliases, capture))), ...held]);
+  return distinctCaptures(context.aliases, [...free.capabilities.filter((capture) => context.capabilities.has(captureId(context.aliases, capture))), ...held]);
 };
 
 // A handler that captures anything is a cell built from the Alloc in scope, which it captures too; its clauses' demand
 // Gains that Alloc's.
-const handlerCell = (term: Comput, context: CheckContext, scene: { readonly loc: Loc; readonly demand: EffectDemand }): { readonly captures: readonly Capture[]; readonly allocator?: string; readonly demand: EffectDemand } => {
+const handlerCell = (term: Comput, context: CheckContext, scene: { readonly loc: Loc; readonly demand: EffectDemand }): { readonly captures: readonly Capture[]; readonly allocator?: Allocation["allocator"]; readonly demand: EffectDemand } => {
   const { captured, allocator, demand } = cellAllocation(term, context, scene);
   return { captures: distinctCaptures(context.aliases, [...handlerCaptures(term, context), ...captured]), allocator, demand };
 };
 
 // A with is a scope: a thunk, handler or tuple that captured a capability variable it binds is local there, and the type of the with cannot mention it.
 const requireOutOfScope = (type: Type, scene: { readonly opened: CheckContext; readonly outer: CheckContext; readonly loc: Loc }): void => {
-  const leaked = capturesOf(scene.outer.aliases, type).find((capture) => scene.opened.capabilities.has(captureKey(scene.outer.aliases, capture)) && !scene.outer.capabilities.has(captureKey(scene.outer.aliases, capture)));
+  const leaked = capturesOf(scene.outer.aliases, type).find((capture) => scene.opened.capabilities.has(captureId(scene.outer.aliases, capture)) && !scene.outer.capabilities.has(captureId(scene.outer.aliases, capture)));
   if (leaked !== undefined) {fail(scene.loc, `${describe(type)} is local to the scope ${nextScope(scene.outer).capability} of capability '${describeCapability(leaked)}' and cannot be the result of the with that binds it`);}
 };
 
@@ -65,7 +65,7 @@ const forcedMayAbort = (aliases: CheckContext["aliases"], type: Type): boolean =
 
 // Whether something local to the capture may abort: an enclosing clause it aborts to, or a capability variable of a cap
 // With an aborting operation.
-const captureAborts = (context: CheckContext, environment: Environment) => (capture: Capture): boolean => hasCapture(context.aliases, context.clauses, capture) || capabilityAborts(environment, context.capabilities.get(captureKey(context.aliases, capture))?.capability);
+const captureAborts = (context: CheckContext, environment: Environment) => (capture: Capture): boolean => hasCapture(context.aliases, context.clauses, capture) || capabilityAborts(environment, context.capabilities.get(captureId(context.aliases, capture))?.capability);
 
 const abortsIn = (type: Type, context: CheckContext, environment: Environment): boolean => abortsOf(environment.aliases, type, captureAborts(context, environment));
 
@@ -87,7 +87,7 @@ interface Reach {
 const reachedAbort = (effects: readonly EffectReference[], scene: Reach): string | undefined => {
   const enclosing = scene.captured.find((capture) => hasCapture(scene.context.aliases, scene.context.clauses, capture));
   if (enclosing !== undefined) {return `holds a value that aborts to an enclosing clause (scope ${describeCapability(enclosing)})`;}
-  const reached = [...effects.map((effect) => effect.capability), ...scene.captured.flatMap((capture) => scene.context.capabilities.get(captureKey(scene.context.aliases, capture))?.capability ?? [])];
+  const reached = [...effects.map((effect) => effect.capability), ...scene.captured.flatMap((capture) => scene.context.capabilities.get(captureId(scene.context.aliases, capture))?.capability ?? [])];
   const aborting = reached.find((capability) => capabilityAborts(scene.environment, capability));
   return aborting === undefined ? undefined : `cannot reach capability '${aborting}', which has an aborting operation`;
 };
@@ -114,7 +114,7 @@ const requireNonAborting = (effects: readonly EffectReference[], scene: Reach & 
 const abortingReason = (types: readonly Type[], context: CheckContext, environment: Environment): string | undefined => {
   const captured = types.flatMap((type) => capturesOf(environment.aliases, type));
   const enclosing = captured.find((capture) => hasCapture(context.aliases, context.clauses, capture));
-  const variable = captured.find((capture) => capabilityAborts(environment, context.capabilities.get(captureKey(context.aliases, capture))?.capability));
+  const variable = captured.find((capture) => capabilityAborts(environment, context.capabilities.get(captureId(context.aliases, capture))?.capability));
   const aborting = types.find((type) => abortsIn(type, context, environment));
   if (enclosing !== undefined) {return `a thunk that aborts to an enclosing clause (scope ${describeCapability(enclosing)})`;}
   if (variable !== undefined) {return `a thunk that captures capability variable '${describeCapability(variable)}', whose cap has an fn! operation`;}
@@ -132,7 +132,7 @@ export { abortSite, abortsOut, capabilityAborts, captureAborts, capabilityMayAbo
 export const requireAbortPath = (context: CheckContext, targets: readonly Capture[], scene: { readonly loc: Loc; readonly action: string }): void => {
   const { loc, action } = scene;
   // The Alloc a cell captures to be built has no operation that aborts, so nothing aborts to it.
-  const depths = targets.filter((target) => !hasCapture(context.aliases, [allocatorCapture(loc)], target)).map((target) => context.abortTargets.get(captureKey(context.aliases, target)) ?? 0);
+  const depths = targets.filter((target) => !hasCapture(context.aliases, [allocatorCapture(loc)], target)).map((target) => context.abortTargets.get(captureId(context.aliases, target)) ?? 0);
   const boundary = context.boundaries.slice(depths.length === 0 ? 0 : Math.min(...depths)).findLast((candidate) => !candidate.marked);
   if (boundary === undefined) {return;}
   if (boundary.clause) {

@@ -8,7 +8,7 @@ import type { TypedValue } from "#src/typing/typed.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
-import { variableKey } from "#src/effects/variables.ts";
+import { variableId } from "#src/effects/variables.ts";
 
 
 // The type of a value that holds a cell built from the Alloc in scope: it captures the variable `Alloc`.
@@ -26,14 +26,14 @@ const rollTarget = (aliases: Aliases, type: Type): Type => omitsCaptures(type) ?
 const capturesAnything = (term: Value | Comput, context: CheckContext): boolean => {
   const free = freeNames(term);
   const local = free.values.some((name) => context.values.has(name) && context.values.get(name) !== context.globals.get(name));
-  return local || free.capabilities.some((capture) => context.capabilities.has(variableKey(context.aliases, capture)));
+  return local || free.capabilities.some((capture) => context.capabilities.has(variableId(context.aliases, capture)));
 };
 
 // What a thunk or handler needs to be built: when it captures anything, the variable `Alloc` it then captures too and that
 // Alloc's evidence; and its body's demand, with the Alloc's added.
 interface CellAllocation {
   readonly captured: readonly Capture[];
-  readonly allocator?: string;
+  readonly allocator?: Allocation["allocator"];
   readonly demand: EffectDemand;
 }
 

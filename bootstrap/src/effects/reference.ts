@@ -14,4 +14,7 @@ const effectsAssignable = (aliases: Aliases, source: readonly EffectReference[],
   return open || target.every((effect) => covers(aliases, source, effect));
 };
 
-export { capabilityEffect, effectsAssignable };
+// Whether two effect sets are one set: each covers every effect of the other, whatever their order and repeats.
+const sameEffects = (aliases: Aliases, left: readonly EffectReference[], right: readonly EffectReference[]): boolean => left.every((effect) => covers(aliases, right, effect)) && right.every((effect) => covers(aliases, left, effect));
+
+export { capabilityEffect, effectsAssignable, sameEffects };

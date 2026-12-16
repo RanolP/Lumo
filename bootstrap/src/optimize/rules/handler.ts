@@ -7,8 +7,7 @@ import { mayAbort, plainFunction } from "#src/optimize/rules/call.ts";
 import { allocatorName } from "#src/effects/demand.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
 import { hole } from "#src/optimize/decode.ts";
-import { noAliases } from "#src/types/normalize.ts";
-import { variableKey } from "#src/effects/variables.ts";
+import { writtenId } from "#src/effects/variables.ts";
 
 // The with node split into its binders, its entries' parts and its body.
 interface WithShape {
@@ -116,8 +115,8 @@ const clauseSlot = (clause: Readonly<OptNode>, perform: Readonly<OptNode>, index
   const effect = sourceOf(clause, "function")?.effects.at(index);
   if (effect === undefined) { return undefined; }
   if (clause.slotted.at(index) === true) { return nodeReferences(clause).at(clause.slotted.slice(0, index).filter(Boolean).length); }
-  const key = variableKey(noAliases, effect);
-  const own = (perform.caps ?? []).findIndex((cap) => cap.name === undefined && variableKey(noAliases, cap.instance) === key);
+  const key = writtenId(effect);
+  const own = (perform.caps ?? []).findIndex((cap) => cap.name === undefined && writtenId(cap.instance) === key);
   return effect.name === undefined && own !== -1 ? nodeReferences(perform).slice(1).at(own) : undefined;
 };
 

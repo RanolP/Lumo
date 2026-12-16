@@ -1,11 +1,11 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, Capture, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { CapabilityDefinition, Type } from "#src/lumo/typing/types.ts";
-import { captureKey, noAliases } from "#src/types/normalize.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { threaded } from "#src/lumo/lowering/threading.ts";
+import { writtenId } from "#src/effects/variables.ts";
 
 type Declaration = Program["declarations"][number];
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
@@ -63,7 +63,7 @@ export const capabilityDeclaration = (definition: CapabilityDefinition): Declara
 });
 
 // Whether the variable is the one the effect's unnamed requirement binds, its instance (ltir.typ: `{Log}` is `{Log: Log}`).
-export const isOwnVariable = (variable: Capture, effect: Readonly<EffectReference>): boolean => captureKey(noAliases, variable) === captureKey(noAliases, effect);
+export const isOwnVariable = (variable: Capture, effect: Readonly<EffectReference>): boolean => writtenId(variable) === writtenId(effect);
 
 
 // A requirement's name is an identifier.

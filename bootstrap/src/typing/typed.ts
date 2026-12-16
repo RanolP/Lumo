@@ -1,4 +1,5 @@
-import type { CapabilityArgument, CapabilityDeclaration, CapabilityInstance, EffectReference, FunctionDeclaration, Node, Parameter, Pattern, Type, TypeDeclaration, TypeParameter, WithCapability } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityDeclaration, CapabilityInstance, CapabilityReference, EffectReference, FunctionDeclaration, Node, Parameter, Pattern, Type, TypeDeclaration, TypeParameter, WithCapability } from "#src/syntax.ts";
+import type { EvidenceSource, Installation } from "#src/effects/evidence.ts";
 import type { Evidence } from "#src/effects/demand.ts";
 
 // Every typed node mirrors its syntax node and adds the type the checker elaborated for it.
@@ -12,9 +13,9 @@ export type TypedValue =
   | TypedNameValue
   | (Typed & { readonly kind: "tag"; readonly value: string })
   | (Typed & { readonly kind: "tuple"; readonly items: readonly TypedValue[] })
-  // A thunk that captures anything and a roll of a value with a payload build a heap cell from the Alloc evidence `allocator` names.
-  | (Typed & { readonly kind: "thunk"; readonly body: TypedComput; readonly evidenceKeys: readonly string[]; readonly allocator?: string })
-  | (Typed & { readonly kind: "roll"; readonly value: TypedValue; readonly allocator?: string })
+  // A thunk that captures anything and a roll of a value with a payload build a heap cell from the Alloc evidence `allocator` is.
+  | (Typed & { readonly kind: "thunk"; readonly body: TypedComput; readonly receives: readonly CapabilityReference[]; readonly allocator?: EvidenceSource })
+  | (Typed & { readonly kind: "roll"; readonly value: TypedValue; readonly allocator?: EvidenceSource })
   | (Typed & { readonly kind: "unroll"; readonly value: TypedValue })
   | (Typed & { readonly kind: "assertValue"; readonly value: TypedValue });
 
@@ -23,10 +24,12 @@ export interface TypedMatchCase extends Node {
   readonly body: TypedComput;
 }
 
-// Where a handler clause's own effect gets its evidence: from the performer's operation effects, named by the cap declaration's form, or from the with that installs the handler, by position in the handler's required effects.
+// Where a handler clause's own effect `requirement` gets its evidence: from the performer's operation effects, the one the
+// Cap declaration writes as `operation`, or from the with that installs the handler, by position in the handler's
+// Required effects.
 export interface ClauseEvidence {
-  readonly key: string;
-  readonly operation?: string;
+  readonly requirement: EffectReference;
+  readonly operation?: CapabilityInstance;
   readonly required?: number;
 }
 
@@ -41,17 +44,17 @@ export interface TypedHandlerCapability extends CapabilityInstance {
   readonly entries: readonly TypedBundleEntry[];
 }
 
-// `evidence` names the installed instance the variable stands for.
-export type TypedWithCapability = WithCapability & { readonly evidence: string };
+// `installation` is the installed instance the variable stands for.
+export type TypedWithCapability = WithCapability & { readonly installation: Installation };
 
-export type TypedCapabilityArgument = CapabilityArgument & { readonly evidence: string; readonly parameter: boolean };
+export type TypedCapabilityArgument = CapabilityArgument & { readonly evidence: EvidenceSource; readonly parameter: boolean };
 
-// The handler's instances each get an evidence id, and the evidence ids of the effects its clauses require are listed in order.
+// The instances the handler installs, and the evidence of the effects its clauses require, in order.
 export interface TypedWithHandler extends Node {
   readonly kind: "handlerEntry";
   readonly bindings: readonly TypedWithCapability[];
-  readonly instances: readonly string[];
-  readonly required: readonly string[];
+  readonly instances: readonly Installation[];
+  readonly required: readonly EvidenceSource[];
   readonly handler: TypedComput;
 }
 
@@ -85,13 +88,13 @@ export type TypedComput =
   })
   | (Typed & { readonly kind: "bundleAccess"; readonly bundle: TypedComput; readonly tag: string })
   | (Typed & { readonly kind: "bundle"; readonly entries: readonly TypedBundleEntry[] })
-  | (Typed & { readonly kind: "function"; readonly aborts: boolean; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly evidenceKeys: readonly string[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: TypedComput })
+  | (Typed & { readonly kind: "function"; readonly aborts: boolean; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly receives: readonly CapabilityReference[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: TypedComput })
   | (Typed & {
     readonly kind: "perform";
     readonly capability: string;
     readonly args?: readonly Type[];
     // The evidence of the performed instance; absent when the perform goes through a capability variable.
-    readonly evidence?: string;
+    readonly evidence?: EvidenceSource;
     readonly tag: string;
     readonly arguments: readonly TypedValue[];
     readonly operationEffects: readonly EffectReference[];
@@ -103,15 +106,15 @@ export type TypedComput =
   | (Typed & { readonly kind: "let"; readonly name: string; readonly value: TypedComput; readonly body: TypedComput })
   | (Typed & { readonly kind: "match"; readonly value: TypedValue; readonly cases: readonly TypedMatchCase[] })
   | (Typed & { readonly kind: "jump"; readonly name: string; readonly arguments: readonly TypedValue[] })
-  | (Typed & { readonly kind: "handler"; readonly result: Type; readonly capabilities: readonly TypedHandlerCapability[]; readonly allocator?: string })
+  | (Typed & { readonly kind: "handler"; readonly result: Type; readonly capabilities: readonly TypedHandlerCapability[]; readonly allocator?: EvidenceSource })
   // The abortOwed names live outside the body and are dropped when an abort passes through this with.
   | (Typed & { readonly kind: "with"; readonly entries: readonly TypedWithEntry[]; readonly body: TypedComput; readonly abortOwed?: readonly string[] })
   | (Typed & { readonly kind: "abort"; readonly value: TypedValue });
 
 export interface TypedFunctionDeclaration extends FunctionDeclaration {
   readonly body: TypedComput;
-  // The identities the function takes its effect evidence under.
-  readonly evidenceKeys: readonly string[];
+  // The instances the function takes evidence for in its evidence record: its unnamed requirements, once each.
+  readonly receives: readonly CapabilityReference[];
 }
 
 export interface TypedProgram {

@@ -2,7 +2,8 @@ import type { At, Computed, Controlled, Lifted, Projection, Scope, Simple } from
 import type { Binder, Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Cases, Type as LtirType } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
-import { bindingsOf, capabilityOf, evidenceOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, noBindings, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
+import { bindingsOf, finish, integerLiteral, isSimple, lookup, noBindings, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
+import { capabilityOf, evidenceOf, evidenceRecord } from "#src/lipir/evidence.ts";
 import { functionBody, jumpStmts, letStmts, matchStmts } from "#src/lipir/control.ts";
 import { handlerExpr, withStmts } from "#src/lipir/effects.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -59,7 +60,7 @@ class Projector implements Projection {
   };
 
   private readonly simples: Cases<Simple, (scope: Readonly<Scope>) => Computed> = {
-    force: (node) => (scope) => ({ stmts: [], expr: { kind: "callRef", callee: this.value(node.value, scope), typeArguments: [], evidence: evidenceRecord(node.evidence, scope), arguments: [], aborts: node.mayAbort, ...owing(node, scope) } }),
+    force: (node) => (scope) => ({ stmts: [], expr: { kind: "callRef", callee: this.value(node.value, scope), typeArguments: [], evidence: evidenceRecord(node.evidence, scope, this.lowering.aliases), arguments: [], aborts: node.mayAbort, ...owing(node, scope) } }),
     return: (node) => (scope) => ({ stmts: [], expr: this.value(node.value, scope) }),
     dup: (node) => (scope) => {
       const value = this.value(node.value, scope);
@@ -68,9 +69,9 @@ class Projector implements Projection {
     drop: (node) => (scope) => ({ stmts: [{ kind: "drop", value: this.value(node.value, scope) }], expr: unit }),
     call: (node) => (scope) => this.call(node, scope),
     perform: (node) => (scope) => {
-      const capability = capabilityOf(scope, { capability: node.capability, ...node.args === undefined ? {} : { args: node.args }, loc: node.loc }) ?? (node.evidence === undefined ? undefined : evidenceOf(node.evidence, scope));
+      const capability = capabilityOf(scope, { capability: node.capability, ...node.args === undefined ? {} : { args: node.args }, loc: node.loc }, this.lowering.aliases) ?? (node.evidence === undefined ? undefined : evidenceOf(node.evidence, scope, this.lowering.aliases));
       if (capability === undefined) {throw new Error("internal error: a perform without a capability variable has no evidence");}
-      return { stmts: [], expr: { kind: "callRef", callee: { kind: "slot", record: capability, key: node.tag }, typeArguments: [], evidence: evidenceRecord(node.operationEvidence, scope), arguments: node.arguments.map((argument) => this.value(argument, scope)), aborts: node.mayAbort, ...owing(node, scope) } };
+      return { stmts: [], expr: { kind: "callRef", callee: { kind: "slot", record: capability, key: node.tag }, typeArguments: [], evidence: evidenceRecord(node.operationEvidence, scope, this.lowering.aliases), arguments: node.arguments.map((argument) => this.value(argument, scope)), aborts: node.mayAbort, ...owing(node, scope) } };
     },
     bundleAccess: (node) => (scope) => {
       const bundle = this.bound(node.bundle, scope, "bundle");
@@ -129,9 +130,9 @@ class Projector implements Projection {
       // A thunk reads the evidence of the function that made it, so it ignores the record it is forced with.
       case "thunk": {
         const type = fnOf(this.lowering.lower(node.type), "a thunk");
-        return this.lift("thunk", { ...node.allocator !== undefined && { alloc: evidenceOf(node.allocator, scope) }, parameters: [], evidence: { name: this.local("evidence", type.evidence), type: type.evidence }, result: type.result, aborts: type.aborts, body: this.comput(node.body, { scope: frame(scope), dest: returned }) }, scope.typeParameters);
+        return this.lift("thunk", { ...node.allocator !== undefined && { alloc: evidenceOf(node.allocator, scope, this.lowering.aliases) }, parameters: [], evidence: { name: this.local("evidence", type.evidence), type: type.evidence }, result: type.result, aborts: type.aborts, body: this.comput(node.body, { scope: frame(scope), dest: returned }) }, scope.typeParameters);
       }
-      case "roll": { return { kind: "new", type: this.lowering.lower(node.type), value: this.value(node.value, scope), ...node.allocator !== undefined && { alloc: evidenceOf(node.allocator, scope) } };
+      case "roll": { return { kind: "new", type: this.lowering.lower(node.type), value: this.value(node.value, scope), ...node.allocator !== undefined && { alloc: evidenceOf(node.allocator, scope, this.lowering.aliases) } };
       }
       case "unroll": { return { kind: "unroll", cell: this.value(node.value, scope) };
       }
@@ -193,9 +194,9 @@ class Projector implements Projection {
 
   // A call passes the callee's evidence record, then its cap arguments that are parameters, then its values.
   private call(node: Extract<Simple, { readonly kind: "call" }>, scope: Readonly<Scope>): Computed {
-    const capabilities = node.capabilityArguments.filter(({ parameter }) => parameter).map((argument) => capabilityOf(scope, argument.variable) ?? evidenceOf(argument.evidence, scope));
+    const capabilities = node.capabilityArguments.filter(({ parameter }) => parameter).map((argument) => capabilityOf(scope, argument.variable, this.lowering.aliases) ?? evidenceOf(argument.evidence, scope, this.lowering.aliases));
     const operands = [...capabilities, ...node.arguments.map((argument) => this.value(argument, scope))];
-    const head = { typeArguments: node.typeArguments.map((type) => this.lowering.lower(type)), evidence: evidenceRecord(node.evidence, scope), arguments: operands, aborts: node.mayAbort, ...owing(node, scope) };
+    const head = { typeArguments: node.typeArguments.map((type) => this.lowering.lower(type)), evidence: evidenceRecord(node.evidence, scope, this.lowering.aliases), arguments: operands, aborts: node.mayAbort, ...owing(node, scope) };
     if (node.callee.kind === "name" && this.globals.has(node.callee.name) && !scope.env.has(node.callee.name)) {return { stmts: [], expr: { kind: "call", callee: node.callee.name, ...head } };}
     const callee = node.callee.kind === "name" ? { stmts: [], expr: lookup(scope, node.callee.name) } : this.bound(node.callee, scope, "callee");
     return { stmts: callee.stmts, expr: { kind: "callRef", callee: callee.expr, ...head } };

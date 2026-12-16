@@ -1,8 +1,7 @@
 import type { CapUse, OptNode, Part } from "#src/optimize/language.ts";
 import type { CapabilityArgument, CapabilityInstance } from "#src/syntax.ts";
-import { captureKey, noAliases } from "#src/types/normalize.ts";
+import { namedInstance, writtenId } from "#src/effects/variables.ts";
 import type { Slot } from "#src/egraph/egraph.ts";
-import { namedInstance } from "#src/effects/arguments.ts";
 import { nowhere } from "#src/optimize/language.ts";
 
 // The capability arguments a call or perform writes for the effects its slots fill: a named effect by its name, an
@@ -10,7 +9,7 @@ import { nowhere } from "#src/optimize/language.ts";
 // Is written.
 const capabilityArgumentsOf = (caps: readonly CapUse[], { references, implicit }: { readonly references: readonly CapabilityInstance[]; readonly implicit: readonly boolean[] }): readonly CapabilityArgument[] => caps.flatMap((cap, index): readonly CapabilityArgument[] => {
   const variable = references.at(index) ?? cap.instance;
-  if (cap.name === undefined && implicit.at(index) === true && captureKey(noAliases, variable) === captureKey(noAliases, cap.instance)) { return []; }
+  if (cap.name === undefined && implicit.at(index) === true && writtenId(variable) === writtenId(cap.instance)) { return []; }
   const target = cap.name === undefined ? cap.instance : namedInstance(cap.name, nowhere);
   return [{ target, variable, loc: nowhere }];
 });

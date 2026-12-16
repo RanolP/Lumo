@@ -1,7 +1,8 @@
 import type { AppliedId, EGraph, Language, NodeVisitor, Slot } from "#src/egraph/egraph.ts";
 import type { CapabilityArgument, CapabilityInstance, Cases, Comput, EffectReference, Loc, Pattern, Type, Value } from "#src/syntax.ts";
-import { captureKey, noAliases, withoutCaptures } from "#src/types/normalize.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
+import { withoutCaptures } from "#src/types/normalize.ts";
+import { writtenId } from "#src/effects/variables.ts";
 
 // LMIR as a slotted e-graph language (ltir.typ, 최적화). Local values, joins and named capability variables are slots, so
 // Binders scope them and rewrites never capture them. An unnamed capability resolves by its written form in the scope
@@ -108,7 +109,7 @@ const renamePattern = (pattern: Pattern, names: readonly string[]): Pattern => {
   return rename(pattern);
 };
 
-const argumentData = (argument: CapabilityArgument, slotted: boolean): unknown => slotted ? [captureKey(noAliases, argument.target)] : [captureKey(noAliases, argument.target), captureKey(noAliases, argument.variable)];
+const argumentData = (argument: CapabilityArgument, slotted: boolean): unknown => slotted ? [writtenId(argument.target)] : [writtenId(argument.target), writtenId(argument.variable)];
 
 const noData = (): unknown => [];
 const noDupDrop = (): never => { throw new Error("internal error: LMIR has no dup or drop"); };
@@ -159,7 +160,7 @@ type NodeScene = Partial<Pick<OptNode, "hints" | "exact" | "slotted" | "caps" | 
 
 const optNode = (source: Term, parts: readonly Part[], scene: NodeScene = {}): OptNode => {
   const { hints = [], exact = [], slotted = [], caps, performed, allocates, opaque } = scene;
-  const shape = [caps?.map((cap) => [captureKey(noAliases, cap.instance), cap.name]), performed, allocates, opaque];
+  const shape = [caps?.map((cap) => [writtenId(cap.instance), cap.name]), performed, allocates, opaque];
   return { key: JSON.stringify([source.kind, dataOf(source, slotted, scene), shape], withoutLocations), source, hints, exact, slotted, parts, ...caps === undefined ? {} : { caps }, ...performed === undefined ? {} : { performed }, ...allocates === true ? { allocates } : {}, ...opaque === true ? { opaque } : {} };
 };
 

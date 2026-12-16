@@ -1,7 +1,7 @@
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { ComputRule, Of } from "#src/typing/elaboration.ts";
 import { allocators, noDemand } from "#src/effects/demand.ts";
-import { captureKey, capturesOf, isScope } from "#src/types/equivalence.ts";
+import { captureId, capturesOf, isScope } from "#src/types/equivalence.ts";
 import { computationParameters, receivedValues } from "#src/typing/parameters.ts";
 import { outerVariables, requirementVariables } from "#src/effects/variables.ts";
 import { validateEffectSet, validateType, validateTypeParameters } from "#src/types/validate.ts";
@@ -16,7 +16,7 @@ interface TypeVariables {
   readonly variables: Readonly<ReadonlySet<string>>;
   readonly erased: Readonly<ReadonlySet<string>>;
   // The enclosing capability variables a thunk-local function captures, which its result's capture sets may name.
-  readonly enclosing?: readonly string[];
+  readonly enclosing?: readonly number[];
 }
 
 // The written effects, parameter types and result type, in the given type variables and the function's own capability variables.
@@ -42,12 +42,12 @@ const functionContext = (expression: Of<"function">, context: CheckContext, type
     joins: new Map(),
     // A clause's own caps are the ones its operation declares, which the performer passes: aborting through them leaves
     // The clause for the performer's with, past the clause's boundary.
-    abortTargets: context.allowFunctionAbort ? new Map([...context.abortTargets, ...received.flatMap(([, type]: Readonly<(typeof received)[number]>) => capturesOf(context.aliases, type).map((scope): [string, number] => [captureKey(context.aliases, scope), context.boundaries.length - 1])), ...[...own.keys()].map((name): [string, number] => [name, context.boundaries.length])]) : context.abortTargets,
+    abortTargets: context.allowFunctionAbort ? new Map([...context.abortTargets, ...received.flatMap(([, type]: Readonly<(typeof received)[number]>) => capturesOf(context.aliases, type).map((scope): [number, number] => [captureId(context.aliases, scope), context.boundaries.length - 1])), ...[...own.keys()].map((id): [number, number] => [id, context.boundaries.length])]) : context.abortTargets,
     aborts: context.aborts,
     allowFunctionAbort: false,
     boundaries: context.allowFunctionAbort ? context.boundaries : [...context.boundaries, { marked: expression.aborts, name: "lambda", clause: false }],
     capabilities: context.allowFunctionAbort || context.thunkBody === expression ? new Map([...outerVariables(context.capabilities), ...own]) : own,
-    evidence: context.allowFunctionAbort || context.thunkBody === expression ? new Map([...context.evidence].filter(([key]: readonly [string, string]) => !own.has(key))) : new Map(),
+    evidence: context.allowFunctionAbort || context.thunkBody === expression ? new Map([...context.evidence].filter(([id]: readonly [number, unknown]) => !own.has(id))) : new Map(),
   };
 };
 
@@ -62,7 +62,7 @@ const elaborateFunction: ComputRule<"function"> = (expression) => ({ context }, 
   // A handler clause may hand back an argument, or a cell it builds from its Alloc; the perform joins their localities.
   const argumentScopes = context.allowFunctionAbort ? [...expression.parameters.flatMap(({ name, type }) => capturesOf(context.aliases, inner.values.get(name) ?? type).filter((capture) => isScope(capture))), ...allocators(expression.effects)] : [];
   const elaborated = elaborateFunctionBody({ ...expression, argumentScopes }, inner, checker);
-  return { term: { ...expression, body: elaborated.term.body, type: elaborated.term.type, evidenceKeys: elaborated.term.evidenceKeys }, demand: noDemand };
+  return { term: { ...expression, body: elaborated.term.body, type: elaborated.term.type, receives: elaborated.term.receives }, demand: noDemand };
 };
 
 export { elaborateFunction, validateSignature };

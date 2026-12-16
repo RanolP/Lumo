@@ -1,7 +1,8 @@
 import type { Alias, Aliases, Capabilities } from "#src/types/declarations.ts";
 import type { BundleTypeEntry, CapabilityInstance, Capture, Cases, EffectReference, Loc, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
-import { capabilityKey, captureKey, isComputation, normalize } from "#src/types/normalize.ts";
+import { capabilityId, captureId, isComputation, normalize } from "#src/types/normalize.ts";
 import { discriminantFits, isBuiltinTypeName, tagDiscriminant } from "#src/types/integers.ts";
+import { nameId, requirementId } from "#src/effects/variables.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -15,8 +16,8 @@ interface TypeScope {
   readonly variables: Readonly<ReadonlySet<string>>;
   readonly captureVariables?: Readonly<ReadonlySet<string>>;
   readonly captureParametersOnly?: boolean;
-  // The capability variables in scope, by key (captureKey).
-  readonly capabilityVariables: Readonly<ReadonlySet<string>>;
+  // The capability variables in scope, by number (captureId).
+  readonly capabilityVariables: Readonly<ReadonlySet<number>>;
   // Type variables a function or forall binds; they have no runtime form, so a cap type argument cannot mention them.
   readonly erased: Readonly<ReadonlySet<string>>;
 }
@@ -46,7 +47,7 @@ const requireCapturesInScope = (captures: readonly Capture[], scope: TypeScope, 
       const written = describeCapability(capture);
       if (name !== undefined && scope.variables.has(name)) {fail(loc, `type variable '${written}' cannot appear in a capture set`);}
       if (scope.captureParametersOnly === true) {fail(loc, `a function parameter capture set may contain only capture variables; found '${written}'`);}
-      if (!scope.capabilityVariables.has(captureKey(scope.aliases, capture))) {fail(loc, `capability variable '${written}' in capture set is not in scope`);}
+      if (!scope.capabilityVariables.has(captureId(scope.aliases, capture))) {fail(loc, `capability variable '${written}' in capture set is not in scope`);}
     }
   }
 };
@@ -102,12 +103,12 @@ const validateCapabilityInstance = (instance: CapabilityInstance, step: Step): v
 
 // Two caps in one set are the same effect when their names and type arguments agree; a named one is told apart by its name.
 const validateEffectsIn = (effects: readonly EffectReference[], step: Step): void => {
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   for (const effect of effects) {
     validateCapabilityInstance(effect, step);
-    const key = effect.name ?? capabilityKey(step.scope.aliases, effect);
-    if (seen.has(key)) {fail(effect.loc, `duplicate capability '${effect.name ?? describeCapability(effect)}'`);}
-    seen.add(key);
+    const id = requirementId(step.scope.aliases, effect);
+    if (seen.has(id)) {fail(effect.loc, `duplicate capability '${effect.name ?? describeCapability(effect)}'`);}
+    seen.add(id);
   }
 };
 
@@ -147,7 +148,7 @@ const validateName = (type: Extract<Type, { readonly kind: "name" }>, step: Step
 
 const validateFunction = (type: Extract<Type, { readonly kind: "function" }>, { scope, visit }: Step): void => {
   validateEffectsIn(type.effects, { scope, visit });
-  const named = type.effects.flatMap((effect) => effect.name === undefined ? [] : [effect.name]);
+  const named = type.effects.flatMap((effect) => effect.name === undefined ? [] : [nameId(effect.name)]);
   const nested = { ...scope, capabilityVariables: new Set([...scope.capabilityVariables, ...named]) };
   for (const parameter of type.parameters) {visit({ ...nested, captureParametersOnly: true }, parameter);}
   visit(nested, type.result);
@@ -156,12 +157,12 @@ const validateFunction = (type: Extract<Type, { readonly kind: "function" }>, { 
 
 // A handler type lists each cap instance it handles once.
 const validateHandledInstances = (instances: readonly CapabilityInstance[], step: Step): void => {
-  const listed = new Set<string>();
+  const listed = new Set<number>();
   for (const instance of instances) {
     validateCapabilityInstance(instance, step);
-    const key = capabilityKey(step.scope.aliases, instance);
-    if (listed.has(key)) {fail(instance.loc, `duplicate capability '${describeCapability(instance)}'`);}
-    listed.add(key);
+    const id = capabilityId(step.scope.aliases, instance);
+    if (listed.has(id)) {fail(instance.loc, `duplicate capability '${describeCapability(instance)}'`);}
+    listed.add(id);
   }
 };
 

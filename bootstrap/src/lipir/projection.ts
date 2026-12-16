@@ -1,14 +1,10 @@
 import type { Binder, Expr, LipirFunction, Stmt, Type } from "#src/lipir/syntax.ts";
-import type { CapabilityInstance, Comput } from "#src/syntax.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
 import { integerTag, isIntegerName } from "#src/types/integers.ts";
+import type { Comput } from "#src/syntax.ts";
 import type { ContextSite } from "#src/lowering/tail-loops.ts";
 import type { Declared } from "#src/lipir/types.ts";
-import type { Evidence } from "#src/effects/demand.ts";
 import type { TypeLowering } from "#src/lipir/lower-type.ts";
-import { handedKey } from "#src/effects/demand.ts";
-import { noAliases } from "#src/types/normalize.ts";
-import { variableKey } from "#src/effects/variables.ts";
 
 // What the parts of the projection LTIR → LIPIR (lipir.typ 투영) share: where a computation's result goes, the joins
 // And holes in scope, and the projector the parts call back into.
@@ -36,13 +32,14 @@ interface TailContext { readonly sites: Readonly<ReadonlyMap<Comput, ContextSite
 // Variables the projection made that an abort out of this frame drops, beside those LTIR owes, and `alloc` is the Alloc
 // That functions made here build their environments from when LTIR names none, as a handler's clauses do.
 // The names in scope, each in its own namespace: `env` the values by name, `capabilities` the capability variables by
-// Key (effects/variables.ts), `evidence` the evidence by id (effects/demand.ts), an installed instance's or a received
-// One's, and `received` the record of evidence the enclosing function was called with.
-interface Bindings { readonly env: Env; readonly capabilities: Env; readonly evidence: Env; readonly received?: Expr }
+// Number (effects/variables.ts), `installed` the instances withs installed by number (effects/evidence.ts), and
+// `received` the record of evidence the enclosing function was called with.
+type Numbered = Readonly<ReadonlyMap<number, Expr>>;
+interface Bindings { readonly env: Env; readonly capabilities: Numbered; readonly installed: Numbered; readonly received?: Expr }
 
-const noBindings: Bindings = { env: new Map(), capabilities: new Map(), evidence: new Map() };
+const noBindings: Bindings = { env: new Map(), capabilities: new Map(), installed: new Map() };
 
-const bindingsOf = (scope: Readonly<Bindings>): Bindings => ({ env: scope.env, capabilities: scope.capabilities, evidence: scope.evidence, ...scope.received && { received: scope.received } });
+const bindingsOf = (scope: Readonly<Bindings>): Bindings => ({ env: scope.env, capabilities: scope.capabilities, installed: scope.installed, ...scope.received && { received: scope.received } });
 
 interface Scope extends Bindings { readonly loops: Readonly<ReadonlyMap<string, LoopTarget>>; readonly boundary?: Expr; readonly context?: TailContext; readonly typeParameters: readonly string[]; readonly owed?: readonly string[]; readonly alloc?: Expr }
 
@@ -102,21 +99,6 @@ const lookup = (scope: Readonly<Scope>, name: string): Expr => {
   return found;
 };
 
-// What the enclosing function received under a variable's key (effects/demand.ts, resolve): a named requirement's
-// Parameter, or an unnamed one's slot of the record it was called with, read into a variable where it reads its own.
-const receivedEvidence = (key: string, scope: Readonly<Scope>): Expr | undefined => scope.capabilities.get(key) ?? (scope.received === undefined ? undefined : { kind: "slot", record: scope.received, key });
-
-// Evidence is a with's installed instance, or what the enclosing function received.
-const evidenceOf = (id: string, scope: Readonly<Scope>): Expr => {
-  const key = handedKey(id);
-  const found = scope.evidence.get(id) ?? (key === undefined ? undefined : receivedEvidence(key, scope));
-  if (found === undefined) {throw new Error(`internal error: unbound evidence ${id}`);}
-  return found;
-};
-
-// The capability variable the instance or identifier names, if one is in scope.
-const capabilityOf = (scope: Readonly<Scope>, named: CapabilityInstance): Expr | undefined => scope.capabilities.get(variableKey(noAliases, named));
-
 // The variables an abort out of a computation drops: the owed LTIR names that are variables here, and the ones the
 // Projection made.
 const owedOf = (names: readonly string[] | undefined, scope: Readonly<Scope>): readonly string[] => [...(names ?? []).flatMap((name) => {
@@ -124,8 +106,5 @@ const owedOf = (names: readonly string[] | undefined, scope: Readonly<Scope>): r
   return found?.kind === "var" ? [found.name] : [];
 }), ...scope.owed ?? []];
 
-// The record a callee, a forced thunk or an operation is handed: its effects' evidence, by the names the callee uses.
-const evidenceRecord = (evidence: readonly Evidence[], scope: Readonly<Scope>): Expr => ({ kind: "keyed", entries: evidence.map(({ key, evidence: id }) => ({ key, value: evidenceOf(id, scope) })) });
-
-export { bindingsOf, capabilityOf, empty, evidenceOf, noBindings, owedOf, evidenceRecord, finish, integerLiteral, isSimple, lookup, noEvidence, returned, selectorType, selectorValue, strip, unit, variable };
+export { bindingsOf, empty, noBindings, owedOf, finish, integerLiteral, isSimple, lookup, noEvidence, returned, selectorType, selectorValue, strip, unit, variable };
 export type { At, Bindings, Computed, Controlled, Dest, Env, Lifted, LoopTarget, Of, Projection, Scope, Simple, TailContext };

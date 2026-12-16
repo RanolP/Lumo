@@ -1,5 +1,5 @@
 import { allocDeclarations, checked, lines, run } from "./program.ts";
-import { assignable, typeKey } from "#src/types/equivalence.ts";
+import { assignable, sameType } from "#src/types/equivalence.ts";
 import type { Type } from "#src/syntax.ts";
 import assert from "node:assert/strict";
 import { check } from "#src/typing/program.ts";
@@ -205,7 +205,7 @@ await test("derived handler and bundle thunk abort bits stay internal to checkin
     const written = { ...type, aborts: false };
     assert.equal(assignable(new Map(), type, written), true);
     assert.equal(assignable(new Map(), written, type), true);
-    assert.equal(typeKey(new Map(), type), typeKey(new Map(), written));
+    assert.ok(sameType(new Map(), type, written));
     assert.doesNotMatch(describe(type), /thunk!/u);
   }
 });

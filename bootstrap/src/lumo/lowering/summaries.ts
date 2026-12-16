@@ -1,5 +1,5 @@
 import type { Binding, ElaboratedFunction, ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
-import { effectSet, isAlloc, runtimeKey, runtimeName, withoutName } from "#src/lumo/lowering/integers.ts";
+import { effectSet, isAlloc, runtimeId, runtimeName, withoutName } from "#src/lumo/lowering/integers.ts";
 import { BodyCaptures } from "#src/lumo/lowering/body-captures.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import type { EffectReference } from "#src/syntax.ts";
@@ -57,8 +57,8 @@ const functionSummaries = (module: ElaboratedModule, imported: Requirements, { c
 const capturedNames = (callee: Binding, summaries: Summaries, reserved: readonly string[]): readonly (string | undefined)[] => {
   const captured = summaries.captured.get(callee);
   if (captured === undefined) { return []; }
-  const named = new Set(captured.map((effect) => runtimeKey(effect)));
-  return (summaries.required.get(callee) ?? []).map((own) => named.has(runtimeKey(own)) ? runtimeName(own, reserved) : undefined);
+  const named = new Set(captured.map((effect) => runtimeId(effect)));
+  return (summaries.required.get(callee) ?? []).map((own) => named.has(runtimeId(own)) ? runtimeName(own, reserved) : undefined);
 };
 
 export { capturedNames, functionSummaries, summarize };

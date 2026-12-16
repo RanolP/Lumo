@@ -10,16 +10,16 @@ import type { Summaries } from "#src/lumo/lowering/summaries.ts";
 interface CaptureScope {
   readonly captures: Readonly<ReadonlyMap<Binding, readonly Capture[]>>;
   readonly typeNames: readonly string[];
-  // The capability variable each requirement in scope is passed by, by its key.
-  readonly runtime?: Readonly<ReadonlyMap<string, Capture>>;
+  // The capability variable each requirement in scope is passed by, by its number (writtenId).
+  readonly runtime?: Readonly<ReadonlyMap<number, Capture>>;
   // The variables of the enclosing function's own requirements, which a with or a call's impl may shadow in runtime.
-  readonly functionRuntime?: Readonly<ReadonlyMap<string, Capture>>;
+  readonly functionRuntime?: Readonly<ReadonlyMap<number, Capture>>;
   readonly boxed?: boolean;
   // A clause of an impl written in a with names what it requires as the with does, so the with hands it over.
   readonly clause?: boolean;
   // The handlers of the withs around that chose an impl that may abort or wrote one in place: a closure made in their
   // Scope holds them rather than rebuilding the impl.
-  readonly held?: Readonly<ReadonlyMap<string, Capture>>;
+  readonly held?: Readonly<ReadonlyMap<number, Capture>>;
   // In a clause of an impl written in a with whose block changes places: their values from before it, which an abort
   // Gives back with its own.
   readonly abortCarry?: readonly Value[];

@@ -1,6 +1,6 @@
 import type { CapDeclaration, KeyedType, Type, TypeDeclaration } from "#src/lipir/syntax.ts";
 import type { CapabilityDeclaration, CapabilityInstance, Cases, EffectReference, Type as LtirType, TypeParameter } from "#src/syntax.ts";
-import { capabilityKey, inCapabilityOrder, isComputation, normalize } from "#src/types/normalize.ts";
+import { evidenceName, inCapabilityOrder, isComputation, normalize } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { Declared } from "#src/lipir/types.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
@@ -61,7 +61,7 @@ class TypeLowering {
 
   // The evidence record a function takes: its unnamed effects, by the key its callers hand them under.
   public evidence(effects: readonly EffectReference[]): Type {
-    const entries = new Map(effects.flatMap((effect): readonly (readonly [string, KeyedType])[] => effect.name === undefined ? [[capabilityKey(this.aliases, effect), { key: capabilityKey(this.aliases, effect), type: this.cap(effect) }]] : []));
+    const entries = new Map(effects.flatMap((effect): readonly (readonly [string, KeyedType])[] => effect.name === undefined ? [[evidenceName(this.aliases, effect), { key: evidenceName(this.aliases, effect), type: this.cap(effect) }]] : []));
     return { kind: "keyed", entries: [...entries.values()], evidence: true };
   }
 

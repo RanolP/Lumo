@@ -4,7 +4,7 @@ import { cIdentifier, prototypeParameters, resultC, returnC, shapeOf } from "#sr
 import { caseTag, define, hasCap, operation, staticClosure } from "#src/target/c-program.ts";
 import { fsCapability, reporterCapability, runtimeProvided } from "#src/interface.ts";
 import type { CSignature } from "#src/target/c-types.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
+import { evidenceName } from "#src/types/normalize.ts";
 import { expand } from "#src/lipir/types.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
 import { layoutCapabilities } from "#src/target/c-layout.ts";
@@ -91,7 +91,7 @@ const mainParameter = (program: Readonly<CProgram>, values: Readonly<ReadonlyMap
   const cap = expand(program.types.declared, type);
   if (cap.kind !== "cap") {throw new Error("internal error: main takes a value parameter");}
   const args = cap.args.map((item) => ({ kind: "name", name: item.kind === "int" || item.kind === "builtin" ? item.name : "?", args: [], loc: { line: 1, column: 1 } }) as const);
-  return values.get(capabilityKey(program.aliases, { capability: cap.name, args, loc: { line: 1, column: 1 } })) ?? values.get(cap.name) ?? "NULL";
+  return values.get(evidenceName(program.aliases, { capability: cap.name, args, loc: { line: 1, column: 1 } })) ?? values.get(cap.name) ?? "NULL";
 };
 
 /**

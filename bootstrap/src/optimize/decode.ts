@@ -4,9 +4,8 @@ import type { RecExpr, Slot } from "#src/egraph/egraph.ts";
 import { allocatorName, isAllocator } from "#src/effects/demand.ts";
 import { capabilityArgumentsOf, implicitInside } from "#src/optimize/decode-capabilities.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
-import { nameKey, variableKey } from "#src/effects/variables.ts";
+import { nameId, writtenId } from "#src/effects/variables.ts";
 import { nowhere, patternCaptures, renamePattern } from "#src/optimize/language.ts";
-import { noAliases } from "#src/types/normalize.ts";
 
 // Decoding reads a chosen node's parts in order: the variables its slots stand for, its binders' names and its
 // Children. A value, a join and a capability variable an identifier names are names without type arguments; an unnamed
@@ -57,7 +56,7 @@ const capabilityArgumentsFrom = (written: readonly CapabilityArgument[], slotted
     if (slotted.at(index) !== true) { return argument; }
     const reference = references.at(next);
     next += 1;
-    return reference === undefined || variableKey(noAliases, reference) === variableKey(noAliases, argument.variable) ? argument : { ...argument, variable: { ...reference, loc: argument.loc } };
+    return reference === undefined || writtenId(reference) === writtenId(argument.variable) ? argument : { ...argument, variable: { ...reference, loc: argument.loc } };
   });
 };
 
@@ -111,7 +110,7 @@ const assembleFunction = (source: Extract<Comput, { readonly kind: "function" }>
     const position = slotted.slice(0, index).filter((other) => other === filled).length;
     if (!filled) { return effect.name === undefined ? effect : { ...effect, name: fresh.at(position) ?? effect.name }; }
     const variable = references.at(position);
-    return variable === undefined || (effect.name === undefined && variableKey(noAliases, variable) === variableKey(noAliases, effect)) ? effect : { ...effect, name: identifier(variable) };
+    return variable === undefined || (effect.name === undefined && writtenId(variable) === writtenId(effect)) ? effect : { ...effect, name: identifier(variable) };
   });
   const parameters = source.parameters.map((parameter, index) => ({ ...parameter, name: binders.at(fresh.length + index) ?? parameter.name }));
   return { ...source, effects, parameters, body: computAt(children, 0) };
@@ -180,10 +179,10 @@ const joined = (left: Parsed, right: Parsed): Parsed => ({ references: [...left.
 
 class Decoder {
   readonly #variables = new Map<Slot, CapabilityInstance>();
-  // How many bound slots each variable key has, and those slots, innermost last, so a reference to a shadowed one is
-  // Caught.
-  readonly #used = new Map<string, number>();
-  readonly #bound = new Map<string, Slot[]>();
+  // How many bound slots each variable has, by its number, and those slots, innermost last, so a reference to a shadowed
+  // One is caught.
+  readonly #used = new Map<number, number>();
+  readonly #bound = new Map<number, Slot[]>();
   readonly #reserved: Readonly<ReadonlySet<string>>;
   // The variables a left-out slot takes where the node being decoded is.
   #implicit: ReadonlySet<Slot>;
@@ -197,23 +196,23 @@ class Decoder {
   }
 
   #bindVariable(slot: Slot, variable: CapabilityInstance): void {
-    const key = variableKey(noAliases, variable);
+    const id = writtenId(variable);
     this.#variables.set(slot, variable);
-    this.#used.set(key, (this.#used.get(key) ?? 0) + 1);
-    this.#bound.set(key, [...this.#bound.get(key) ?? [], slot]);
+    this.#used.set(id, (this.#used.get(id) ?? 0) + 1);
+    this.#bound.set(id, [...this.#bound.get(id) ?? [], slot]);
   }
 
   #unbind(slot: Slot, variable: CapabilityInstance): void {
-    const key = variableKey(noAliases, variable);
+    const id = writtenId(variable);
     this.#variables.delete(slot);
-    this.#bound.set(key, (this.#bound.get(key) ?? []).slice(0, -1));
-    const count = (this.#used.get(key) ?? 1) - 1;
-    if (count === 0) { this.#used.delete(key); }
-    else { this.#used.set(key, count); }
+    this.#bound.set(id, (this.#bound.get(id) ?? []).slice(0, -1));
+    const count = (this.#used.get(id) ?? 1) - 1;
+    if (count === 0) { this.#used.delete(id); }
+    else { this.#used.set(id, count); }
   }
 
   #taken(name: string): boolean {
-    return this.#used.has(nameKey(name)) || this.#reserved.has(name);
+    return this.#used.has(nameId(name)) || this.#reserved.has(name);
   }
 
   // A binder keeps its source name unless that would shadow a name in scope. A new name stays in the LTIR ident token
@@ -228,7 +227,7 @@ class Decoder {
   #variable(slot: Slot): CapabilityInstance {
     const variable = this.#variables.get(slot);
     if (variable === undefined) { throw new Error(`internal error: the optimized LMIR has an unbound slot ${String(slot)}`); }
-    if (this.#bound.get(variableKey(noAliases, variable))?.at(-1) !== slot) { throw new Error(`internal error: the optimized LMIR names ${variable.capability} where another binder of that variable shadows it`); }
+    if (this.#bound.get(writtenId(variable))?.at(-1) !== slot) { throw new Error(`internal error: the optimized LMIR names ${variable.capability} where another binder of that variable shadows it`); }
     return variable;
   }
 

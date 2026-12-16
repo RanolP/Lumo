@@ -1,5 +1,5 @@
 import type { Capture, Comput, FunctionDeclaration, Type, Value } from "#src/syntax.ts";
-import { captureKey, distinctCaptures, normalize } from "#src/types/normalize.ts";
+import { captureId, distinctCaptures, normalize } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
 import { substitute } from "#src/types/substitute.ts";
@@ -60,9 +60,10 @@ const grow = (aliases: Aliases, sets: CaptureSets, found: readonly Given[]): Cap
  */
 const joinCaptures = (declaration: Declaration, calls: readonly Call[], aliases: Aliases): CaptureSets => {
   const found = given(declaration, calls, aliases);
-  // The function's capture variables, and the variables its requirements bind: a named one its name, an unnamed one its instance.
-  const visible = new Set([...declaration.typeParameters.map(({ name }) => name), ...declaration.effects.map((effect) => captureKey(aliases, effect.name === undefined ? effect : { capability: effect.name, loc: effect.loc }))]);
-  if (found.some((item) => item.captures.some((capture) => !visible.has(captureKey(aliases, capture))))) {return new Map();}
+  // The function's capture variables, and the variables its requirements bind: a named one its name, an unnamed one its
+  // Instance; a capture names each by its number.
+  const visible = new Set([...declaration.typeParameters.map(({ name, loc }) => captureId(aliases, { capability: name, loc })), ...declaration.effects.map((effect) => captureId(aliases, effect.name === undefined ? effect : { capability: effect.name, loc: effect.loc }))]);
+  if (found.some((item) => item.captures.some((capture) => !visible.has(captureId(aliases, capture))))) {return new Map();}
   const start: CaptureSets = new Map(found.map(({ variable }) => [variable, { kind: "captureSet", captures: [{ capability: variable, loc: declaration.parameters.at(0)?.loc ?? { line: 0, column: 0 } }] }]));
   const settle = (sets: CaptureSets): CaptureSets => {
     const next = grow(aliases, sets, found);

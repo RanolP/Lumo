@@ -1,7 +1,7 @@
 import type { Capture, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
-import { captureKey, capturesOf, distinctCaptures, renameCaptures, requireAssignable } from "#src/types/equivalence.ts";
+import { captureId, capturesOf, distinctCaptures, renameCaptures, requireAssignable } from "#src/types/equivalence.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { instantiate, normalize } from "#src/types/normalize.ts";
 import { mapChildTypes, substitute, substituteEffects } from "#src/types/substitute.ts";
@@ -107,7 +107,7 @@ const inferCaptures = (declared: FunctionType, arguments_: readonly TypedValue[]
 // The callee's function type at the call's type arguments.
 const appliedFunction = (expression: Of<"call">, calleeType: Type, environment: Environment): FunctionType => {
   // Rename formal capabilities before substitutions introduce captures already named in the caller's scope.
-  const signature = renameCaptures(environment.aliases, explicitParameters(calleeType, environment), new Map(expression.capabilityArguments.map((argument) => [captureKey(environment.aliases, argument.target), argument.variable])));
+  const signature = renameCaptures(environment.aliases, explicitParameters(calleeType, environment), new Map(expression.capabilityArguments.map((argument) => [captureId(environment.aliases, argument.target), argument.variable])));
   const applied = normalize(environment.aliases, instantiate(environment.aliases, signature, expression));
   if (applied.kind !== "function") {fail(expression.loc, "only a function can be applied");}
   if (applied.parameters.length !== expression.arguments.length) {

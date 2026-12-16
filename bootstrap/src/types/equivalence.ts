@@ -1,5 +1,5 @@
 import type { CapabilityInstance, Capture, Cases, Loc, Type } from "#src/syntax.ts";
-import { capabilityKey, captureKey, capturesAssignable, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
+import { capabilityId, captureId, capturesAssignable, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Aliases } from "#src/types/declarations.ts";
@@ -46,9 +46,9 @@ const literalWidens = (value: string, target: Type): boolean => {
 
 // Two handler types implement the same cap instances, in any order.
 const sameInstances = (aliases: Aliases, source: readonly CapabilityInstance[], target: readonly CapabilityInstance[]): boolean => {
-  const sourceKeys = new Set(source.map((instance) => capabilityKey(aliases, instance)));
-  const targetKeys = new Set(target.map((instance) => capabilityKey(aliases, instance)));
-  return sourceKeys.size === targetKeys.size && [...sourceKeys].every((key) => targetKeys.has(key));
+  const sourceIds = new Set(source.map((instance) => capabilityId(aliases, instance)));
+  const targetIds = new Set(target.map((instance) => capabilityId(aliases, instance)));
+  return sourceIds.size === targetIds.size && [...sourceIds].every((id) => targetIds.has(id));
 };
 
 // A call or clause scope the checker opens: its name is @ and its number (typing/parameters.ts), which no variable's is.
@@ -147,9 +147,10 @@ const freed = (aliases: Aliases, type: Type): Type => {
   return normal.kind === "return" ? { ...normal, value: freed(aliases, normal.value) } : normal;
 };
 
-// The type with the capability names its captures use replaced, as a call's result is at the caller's names for the callee's formal ones.
-const renameCaptures = (aliases: Aliases, type: Type, renames: Readonly<ReadonlyMap<string, Capture>>): Type => {
-  const rename = (captures: readonly Capture[]): readonly Capture[] => captures.map((capture) => renames.get(captureKey(aliases, capture)) ?? capture);
+// The type with the capability variables its captures name replaced, as a call's result is at the caller's variables for
+// The callee's formal ones; `renames` is by the replaced variable's number (captureId).
+const renameCaptures = (aliases: Aliases, type: Type, renames: Readonly<ReadonlyMap<number, Capture>>): Type => {
+  const rename = (captures: readonly Capture[]): readonly Capture[] => captures.map((capture) => renames.get(captureId(aliases, capture)) ?? capture);
   const inner = mapChildTypes(type, (child) => renameCaptures(aliases, child, renames));
   return "captures" in inner && inner.captures !== undefined ? { ...inner, captures: rename(inner.captures) } : inner;
 };
@@ -164,8 +165,8 @@ const requireAssignable = (aliases: Aliases, found: Found, target: Type): void =
 // A cap instance fills a requirement for the same cap when its type arguments are no more local than the requirement's:
 // A clause takes arguments of any locality, and its results, typed at the filling instance, then fit the requirement's.
 const instanceFills = (aliases: Aliases, available: CapabilityInstance, required: CapabilityInstance): boolean =>
-  capabilityKey(aliases, available) === capabilityKey(aliases, required)
+  capabilityId(aliases, available) === capabilityId(aliases, required)
   && (available.args ?? []).every((argument, index) => capturesAssignable(aliases, capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index, required.loc))));
 
-export { atLocality, capabilityKey, captureKey, distinctCaptures, effectKey, hasCapture, normalize, typeKey, withoutCaptures } from "#src/types/normalize.ts";
+export { atLocality, capabilityId, captureId, distinctCaptures, hasCapture, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
 export { abortsOf, assignable, capturesOf, isScope, scopeCapture, instanceFills, operationAssignable, renameCaptures, requireAssignable };

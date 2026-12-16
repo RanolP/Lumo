@@ -34,7 +34,7 @@ export interface CapabilityInstance extends Node {
 // What a capture set names: a binder the value is local to, by its name and, for a cap-name variable such as
 // `IntAdd[i32, i32, i32]`, its type arguments, as a capability argument names the variable it hands. The binder is a
 // Capability variable, a capture type variable or a call or clause scope; two captures name one binder exactly when
-// Their keys agree (captureKey).
+// Their keys agree (captureId).
 export type Capture = CapabilityInstance;
 
 export type CapabilityReference = CapabilityInstance & { readonly kind: "capability"; readonly name?: string };

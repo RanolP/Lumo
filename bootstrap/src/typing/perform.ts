@@ -4,8 +4,8 @@ import type { ComputRule, FunctionType, Of } from "#src/typing/elaboration.ts";
 import { allocators, combineDemands, demandCapability, demandEvidence, noDemand, operationDemands, requireEffects, resolve } from "#src/effects/demand.ts";
 import { callCapabilities, handedVariable } from "#src/typing/call-capabilities.ts";
 import { capabilityAborts, capabilityMayAbort, requireAbortPath, requireAbortingCall, requireNonAbortingArguments, resumedAt } from "#src/typing/clause.ts";
-import { capabilityKey, instantiate, normalize, withoutCaptures } from "#src/types/normalize.ts";
 import { checkArguments, elaborateArguments } from "#src/typing/elaboration.ts";
+import { instantiate, normalize, withoutCaptures } from "#src/types/normalize.ts";
 import type { Performed } from "#src/typing/performed.ts";
 import { fail } from "#src/diagnostic.ts";
 import { performedCapability } from "#src/typing/performed.ts";
@@ -44,8 +44,8 @@ const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, ch
   return {
     term: {
       ...expression,
-      // A perform by a variable finds its bundle in the with body's own locals; inside a handler clause it has none, so it carries the evidence by cap key like any other perform.
-      evidence: resolve(context, performed.viaVariable ? performed.key : capabilityKey(checker.environment.aliases, performed.instance)),
+      // A perform by a variable finds its bundle in the with body's own locals; inside a handler clause it has none, so it carries the evidence of its variable or instance like any other perform.
+      evidence: resolve(context, performed.viaVariable ? performed.variable : performed.instance),
       arguments: typedArguments.term,
       operationEffects: operation.effects,
       operationEvidence: demandEvidence(capabilities.context, operationDemands(checker.environment.capabilities, { instance: performed.instance, tag: expression.tag })),

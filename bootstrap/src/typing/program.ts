@@ -53,7 +53,7 @@ const declaredSignatures = (functions: readonly FunctionDeclaration[]): Readonly
 
 // Alias bodies and capability operations may name only their declaration's own type parameters.
 const validateDeclarationBodies = (declarations: Declarations, program: Program): void => {
-  const noVariables = new Set<string>();
+  const noVariables = new Set<never>();
   for (const declaration of program.declarations) {
     if (isTypeDeclaration(declaration)) {
       validateType({ ...declarations, variables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation !== "capture").map(({ name }) => name)), captureVariables: new Set(declaration.parameters.filter((parameter) => parameter.kindAnnotation === "capture").map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.body);

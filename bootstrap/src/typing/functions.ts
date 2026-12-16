@@ -54,7 +54,7 @@ const checkFunction = (environment: Environment, declaration: FunctionDeclaratio
     evidence: new Map(),
   };
   const elaborated = elaborateFunctionBody(declaration, context, checkerFor(environment));
-  return { declaration: { ...declaration, body: elaborated.term.body, evidenceKeys: elaborated.term.evidenceKeys }, signature: elaborated.term.type };
+  return { declaration: { ...declaration, body: elaborated.term.body, receives: elaborated.term.receives }, signature: elaborated.term.type };
 };
 
 // Each function is checked against the signatures the environment holds, as written.

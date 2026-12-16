@@ -3,7 +3,7 @@ import { CaptureAnalysis, wraps } from "#src/lumo/lowering/captures.ts";
 import type { EffectReference, Loc } from "#src/syntax.ts";
 import { abortEffect, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { allocEffect, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
-import { capabilityKey, noAliases } from "#src/types/normalize.ts";
+import { capabilityId, noAliases } from "#src/types/normalize.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
 import { unreachable } from "#src/diagnostic.ts";
@@ -97,12 +97,13 @@ const ownEffects = (expression: Expression, facts: SuppliedFacts, required: Requ
   return boxedReferences(expression, facts);
 };
 
-const runtimeKey = (effect: EffectReference): string => capabilityKey(noAliases, effect);
+// The identity of a runtime effect the lowering passes or holds (capabilityId).
+const runtimeId = (effect: EffectReference): number => capabilityId(noAliases, effect);
 const runtimeName = (effect: EffectReference, reserved: readonly string[]): string => {
   const fresh = (name: string): string => reserved.includes(name) ? fresh(`${name}$`) : name;
   return fresh(`runtime${effect.capability}${effect.args?.map((type) => type.kind === "name" ? type.name : "").join("") ?? ""}`);
 };
-const effectSet = (effects: readonly EffectReference[]): readonly EffectReference[] => [...new Map(effects.map((effect) => [runtimeKey(effect), effect])).values()];
+const effectSet = (effects: readonly EffectReference[]): readonly EffectReference[] => [...new Map(effects.map((effect) => [runtimeId(effect), effect])).values()];
 
 // What the calls of an expression perform or require before any with meets it, outside the closures it makes.
 const calledEffects = (expression: Expression, effects: Requirements): readonly EffectReference[] => {
@@ -124,5 +125,5 @@ const closureCalls = (expression: Expression, facts: EffectFacts): readonly Effe
   }
 };
 
-export { boxedReferences, builtCells, calledEffects, calleeEffects, children, closureCalls, effectSet, heldByThunk, instantiated, isAlloc, ownEffects, runtimeKey, runtimeName, withoutName };
+export { boxedReferences, builtCells, calledEffects, calleeEffects, children, closureCalls, effectSet, heldByThunk, instantiated, isAlloc, ownEffects, runtimeId, runtimeName, withoutName };
 export type { EffectFacts, SuppliedFacts, SupplyFacts };

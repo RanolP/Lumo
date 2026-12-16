@@ -2,7 +2,7 @@ import type { Capture, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, ComputRule, Elaborated, ValueOf, ValueSite } from "#src/typing/elaboration.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
-import { abortsOf, captureKey, capturesOf, distinctCaptures, hasCapture, normalize } from "#src/types/equivalence.ts";
+import { abortsOf, captureId, capturesOf, distinctCaptures, hasCapture, normalize } from "#src/types/equivalence.ts";
 import { abortsOut, capabilityMayAbort, captureAborts, requireAbortPath } from "#src/typing/clause.ts";
 import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -20,7 +20,7 @@ const capturedScopes = (body: TypedComput, context: CheckContext): readonly Capt
     return type === undefined ? [] : capturesOf(context.aliases, type);
   });
   const clause = abortsOut(body) ? context.clauses.slice(-1) : [];
-  return distinctCaptures(context.aliases, [...free.capabilities.filter((capture) => context.capabilities.has(captureKey(context.aliases, capture))), ...held, ...clause]);
+  return distinctCaptures(context.aliases, [...free.capabilities.filter((capture) => context.capabilities.has(captureId(context.aliases, capture))), ...held, ...clause]);
 };
 
 // A thunk aborts when it uses a capability variable of a cap with an aborting operation, aborts to its clause, or holds a value that may abort.
@@ -58,7 +58,7 @@ const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: 
   const captures = distinctCaptures(site.context.aliases, [...capturedScopes(body.term, site.context), ...captured]);
   const computation = normalize(checker.environment.aliases, body.term.type);
   const aborts = thunkAborts(expression, { captures, context: site.context, environment: checker.environment }) || (computation.kind === "handler" || computation.kind === "bundle") && abortsOf(checker.environment.aliases, computation, captureAborts(site.context, checker.environment));
-  const term = { ...expression, body: body.term, evidenceKeys: [], type: thunkType(expression, { computation: body.term.type, captures, aborts, environment: checker.environment }) };
+  const term = { ...expression, body: body.term, receives: [], type: thunkType(expression, { computation: body.term.type, captures, aborts, environment: checker.environment }) };
   return { term: allocator === undefined ? term : { ...term, allocator }, demand };
 };
 
@@ -66,7 +66,7 @@ const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: 
 // Thunk whose body may abort sits on the function it yields (markedFunction), so forcing one whose function is fn! may abort too.
 const forcedBodyMayAbort = (type: Extract<Type, { readonly kind: "thunk" }>, context: CheckContext, environment: Environment): boolean => {
   const capturedAborts = type.captures.some((capture) => {
-    const variable = context.capabilities.get(captureKey(context.aliases, capture));
+    const variable = context.capabilities.get(captureId(context.aliases, capture));
     return hasCapture(context.aliases, context.clauses, capture) || variable !== undefined && capabilityMayAbort(environment, variable.capability);
   });
   return capturedAborts || markedFunction(context.aliases, type.computation) !== undefined && abortsOf(context.aliases, type.computation);

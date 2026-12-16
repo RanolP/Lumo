@@ -2,7 +2,7 @@ import { abortC, prototypeParameters, resultC, returnC, shapeOf } from "#src/tar
 import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
-import { capabilityKey } from "#src/types/normalize.ts";
+import { evidenceName } from "#src/types/normalize.ts";
 
 // The runtime's own Alloc cell, which main hands the program; a cell built from it takes the runtime's fast path.
 const defaultAlloc = "lumo_default_alloc";
@@ -182,7 +182,7 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
   const cell = program.types.fresh("text_cell");
   define(program, `static struct lumo_cap_Text ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
   const type = { kind: "name", name: "String", args: [], loc: { line: 1, column: 1 } } as const;
-  return [capabilityKey(program.aliases, { capability: "Text", args: [type], loc: type.loc }), `&${cell}`];
+  return [evidenceName(program.aliases, { capability: "Text", args: [type], loc: type.loc }), `&${cell}`];
 };
 
 const textCapabilities = (program: Readonly<CProgram>): readonly (readonly [string, string])[] => [

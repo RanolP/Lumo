@@ -1,9 +1,10 @@
 import { allocDeclarations, run } from "./program.ts";
 import assert from "node:assert/strict";
 import { check } from "#src/typing/program.ts";
-import { effectKey } from "#src/types/equivalence.ts";
+import { noAliases } from "#src/types/normalize.ts";
 import { parse } from "#src/parse.ts";
 import { readFile } from "node:fs/promises";
+import { sameEffects } from "#src/effects/reference.ts";
 import { test } from "node:test";
 
 await test("check accepts aliases, mu roll/unroll, bundles, and mutual top-level recursion", async () => {
@@ -93,7 +94,7 @@ await test("function effect sets compare as sets", () => {
   const source = "cap A { `a`: fn () -> return () } cap B { `b`: fn () -> return () } type P = forall T. fn {a: A, b: B} (T) -> return T fn use(f: thunk P): return () := let _ = drop f in return () fn id[T] {b: B, a: A} (x: T): return T := return x fn main (): return () := use(id)";
   assert.doesNotThrow(() => { check(parse(source)); });
   const log = { kind: "capability", capability: "Log", loc: { line: 1, column: 1 } } as const;
-  assert.equal(effectKey([log, log]), effectKey([log]));
+  assert.ok(sameEffects(noAliases, [log, log], [log]));
 });
 
 // Regression: describe printed alias expansions, so `thunk F` (F = fn {Log} () -> return ()) and the different type `thunk fn {Log} () -> return ()` read the same in errors.

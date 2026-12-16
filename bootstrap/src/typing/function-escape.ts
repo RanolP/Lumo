@@ -1,5 +1,5 @@
 import type { Capture, Parameter, Type } from "#src/syntax.ts";
-import { captureKey, capturesOf, hasCapture, isScope } from "#src/types/equivalence.ts";
+import { captureId, capturesOf, hasCapture, isScope } from "#src/types/equivalence.ts";
 import { freeNames, patternNames } from "#src/scope/traverse.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { CheckContext } from "#src/typing/context.ts";
@@ -9,16 +9,16 @@ import { fail } from "#src/diagnostic.ts";
 // What each name in scope holds: the capability variables and scopes its type is local to.
 type Held = Readonly<ReadonlyMap<string, readonly Capture[]>>;
 
-// The call scopes this function opens for its own parameters, by key: the captures a parameter's received type has beyond what was written.
-const ownScopes = (parameters: readonly Parameter[], context: CheckContext): ReadonlySet<string> => new Set(parameters.flatMap(({ name, type }) => {
+// The call scopes this function opens for its own parameters, by number (captureId): the captures a parameter's received type has beyond what was written.
+const ownScopes = (parameters: readonly Parameter[], context: CheckContext): ReadonlySet<number> => new Set(parameters.flatMap(({ name, type }) => {
   const written = capturesOf(context.aliases, type);
   const received = context.values.get(name);
-  return received === undefined ? [] : capturesOf(context.aliases, received).filter((capture) => isScope(capture) && !hasCapture(context.aliases, written, capture)).map((capture) => captureKey(context.aliases, capture));
+  return received === undefined ? [] : capturesOf(context.aliases, received).filter((capture) => isScope(capture) && !hasCapture(context.aliases, written, capture)).map((capture) => captureId(context.aliases, capture));
 }));
 
 interface LocalityScene {
   readonly held: Held;
-  readonly own: Readonly<ReadonlySet<string>>;
+  readonly own: Readonly<ReadonlySet<number>>;
   readonly aliases: Aliases;
 }
 
@@ -38,7 +38,7 @@ const continuations = (term: TypedComput, scene: LocalityScene): readonly (reado
 
 // A local fn is a computation, whose type has no capture set to carry its locality: where it is the result of a call, the call scopes it holds must not be its own.
 const localTail = (term: TypedComput, scene: LocalityScene): Capture | undefined => {
-  if (term.kind === "function") {return heldBy(freeNames(term).values, scene.held).find((capture) => scene.own.has(captureKey(scene.aliases, capture)));}
+  if (term.kind === "function") {return heldBy(freeNames(term).values, scene.held).find((capture) => scene.own.has(captureId(scene.aliases, capture)));}
   return continuations(term, scene).map(([next, nested]) => localTail(next, nested)).find((found) => found !== undefined);
 };
 

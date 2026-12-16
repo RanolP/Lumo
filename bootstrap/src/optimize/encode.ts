@@ -109,5 +109,5 @@ class Encoder {
 }
 
 export type { Encoding, Namespace, OperationSignature, Scope } from "#src/optimize/encode-scope.ts";
-export { bindCapabilities, effectsScope, emptyScope, instanceOf, rootSlot } from "#src/optimize/encode-scope.ts";
+export { bindCapabilities, effectsScope, emptyScope, instanceOf } from "#src/optimize/encode-scope.ts";
 export { Encoder };

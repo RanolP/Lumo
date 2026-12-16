@@ -2,7 +2,7 @@ import type { Capture, Comput, Declaration, FunctionDeclaration, Program as Lmir
 import { EGraph, freshSlot } from "#src/egraph/egraph.ts";
 import { Encoder, effectsScope, emptyScope } from "#src/optimize/encode.ts";
 import type { Encoding, OperationSignature } from "#src/optimize/encode.ts";
-import { atLocality, isComputation, typeKey } from "#src/types/normalize.ts";
+import { atLocality, isComputation, sameType } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { Program } from "#src/optimize/rules.ts";
 import type { Term } from "#src/optimize/language.ts";
@@ -159,7 +159,7 @@ const programOf = (program: LmirProgram): Program => {
     buildsCells: (name): boolean => { const declaration = functions.get(name); return declaration === undefined || buildsCells(declaration.body); },
     always: (name) => functions.get(name)?.inline === "always",
     encoding,
-    holdsLocality: (type) => typeKey(aliases, atLocality(aliases, type, [localityProbe])) !== typeKey(aliases, type),
+    holdsLocality: (type) => !sameType(aliases, atLocality(aliases, type, [localityProbe]), type),
   };
 };
 

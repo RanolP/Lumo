@@ -4,19 +4,17 @@ import type { Instance, NodeScene, Part, Term } from "#src/optimize/language.ts"
 import { childPart } from "#src/optimize/language.ts";
 import { freshSlot } from "#src/egraph/egraph.ts";
 import { noAliases } from "#src/types/normalize.ts";
-import { requirementKey } from "#src/effects/variables.ts";
+import { requirementId } from "#src/effects/variables.ts";
 
-type Namespace = "value" | "capability" | "join";
+// The namespaces whose binders are names; capability variables are by number.
+type Namespace = "value" | "join";
 
-// A declaration's parameters and effects are free in its body graph under these slots.
-const rootSlot = (namespace: Namespace, name: string): string => `${namespace}:${name}`;
-
-// Capability variables are slots by their key (effects/variables.ts): an identifier's by its name, and an unnamed effect
+// Capability variables are slots by their number (effects/variables.ts): an identifier's by its name, and an unnamed effect
 // `{Log}` binds the variable its instance names (ltir.typ, `{Log}` is `{Log: Log}`). Each capability slot knows its
 // Instance.
 interface Scope {
   readonly value: Readonly<ReadonlyMap<string, Slot>>;
-  readonly capability: Readonly<ReadonlyMap<string, Slot>>;
+  readonly capability: Readonly<ReadonlyMap<number, Slot>>;
   readonly join: Readonly<ReadonlyMap<string, Slot>>;
   readonly instance: Readonly<ReadonlyMap<Slot, Instance>>;
   // The variables a slot of a call or operation left out takes (effects/variables.ts, implicitVariable): the innermost
@@ -47,11 +45,11 @@ interface Encoding {
 
 const instanceOf = (effect: Readonly<EffectReference>): Instance => effect.args === undefined ? { capability: effect.capability } : { capability: effect.capability, args: effect.args };
 
-// The variables the effects bind, each a slot: every one by its key with its instance, the unnamed ones also the
+// The variables the effects bind, each a slot: every one by its number with its instance, the unnamed ones also the
 // Variables left-out slots take, which they replace.
 const effectsScope = (scope: Scope, effects: readonly (readonly [Readonly<EffectReference>, Slot])[]): Scope => ({
   ...scope,
-  capability: new Map([...scope.capability, ...effects.map(([effect, slot]) => [requirementKey(noAliases, effect), slot] as const)]),
+  capability: new Map([...scope.capability, ...effects.map(([effect, slot]) => [requirementId(noAliases, effect), slot] as const)]),
   instance: new Map([...scope.instance, ...effects.map(([effect, slot]) => [slot, instanceOf(effect)] as const)]),
   implicit: new Set(effects.flatMap(([effect, slot]) => effect.name === undefined ? [slot] : [])),
 });
@@ -63,12 +61,17 @@ const bindNames = (scope: Scope, namespace: Namespace, names: readonly string[])
   return { scope: { ...scope, [namespace]: map }, slots };
 };
 
-// Binds capability variables by their keys, each with the instance it stands for.
-const bindCapabilities = (scope: Scope, bound: readonly (readonly [string, Instance])[]): { readonly scope: Scope; readonly slots: readonly Slot[] } => {
-  const named = bindNames(scope, "capability", bound.map(([name]) => name));
+// Binds capability variables by their numbers, each with the instance it stands for.
+const bindCapabilities = (scope: Scope, bound: readonly (readonly [number, Instance])[]): { readonly scope: Scope; readonly slots: readonly Slot[] } => {
+  const slots = bound.map(() => freshSlot());
+  const capability = new Map(scope.capability);
   const instance = new Map(scope.instance);
-  for (const [index, [, written]] of bound.entries()) { instance.set(named.slots.at(index) ?? freshSlot(), written); }
-  return { scope: { ...named.scope, instance }, slots: named.slots };
+  for (const [index, [id, written]] of bound.entries()) {
+    const slot = slots.at(index) ?? freshSlot();
+    capability.set(id, slot);
+    instance.set(slot, written);
+  }
+  return { scope: { ...scope, capability, instance }, slots };
 };
 
 type Of<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
@@ -102,4 +105,4 @@ const opaque = (step: Step, hidden: boolean): NodeScene => {
 };
 
 export type { Encoding, MapType, Namespace, Of, OperationSignature, Scope, Step };
-export { bindCapabilities, bindNames, children, effectsScope, emptyScope, instanceOf, opaque, retypeFunction, retypeHandler, retypeWith, rootSlot };
+export { bindCapabilities, bindNames, children, effectsScope, emptyScope, instanceOf, opaque, retypeFunction, retypeHandler, retypeWith };

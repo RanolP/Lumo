@@ -4,7 +4,7 @@ import type { CapUse, Instance, NodeScene, Part } from "#src/optimize/language.t
 import type { Of, Scope, Step } from "#src/optimize/encode-scope.ts";
 import { bindAround, capUseOf, childPart, slotPart } from "#src/optimize/language.ts";
 import { bindCapabilities, bindNames, children, effectsScope, instanceOf, opaque } from "#src/optimize/encode-scope.ts";
-import { nameKey, requirementKey, variableKey } from "#src/effects/variables.ts";
+import { nameId, requirementId, writtenId } from "#src/effects/variables.ts";
 import { allocatorName } from "#src/effects/demand.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { freshSlot } from "#src/egraph/egraph.ts";
@@ -13,7 +13,7 @@ import { substituteEffects } from "#src/types/substitute.ts";
 
 // The variable a left-out slot of the effect's instance takes, if the scope's own unnamed effects bind one.
 const implicitSlot = (scope: Scope, effect: Readonly<EffectReference>): Slot | undefined => {
-  const slot = scope.capability.get(variableKey(noAliases, effect));
+  const slot = scope.capability.get(writtenId(effect));
   return slot !== undefined && scope.implicit.has(slot) ? slot : undefined;
 };
 
@@ -21,10 +21,10 @@ const implicitSlot = (scope: Scope, effect: Readonly<EffectReference>): Slot | u
 // One from the argument written for its instance or else from the variable a left-out slot takes, as the checker
 // Resolves it (typing/call-capabilities.ts). Undefined when it has no slot in scope.
 const capUse = (scope: Scope, effect: Readonly<EffectReference>, written: readonly CapabilityArgument[]): { readonly slot: Slot; readonly cap: CapUse } | undefined => {
-  const key = requirementKey(noAliases, effect);
-  const argument = written.find(({ target }) => variableKey(noAliases, target) === key);
+  const id = requirementId(noAliases, effect);
+  const argument = written.find(({ target }) => writtenId(target) === id);
   if (effect.name !== undefined && argument === undefined) { return undefined; }
-  const slot = argument === undefined ? implicitSlot(scope, effect) : scope.capability.get(variableKey(noAliases, argument.variable));
+  const slot = argument === undefined ? implicitSlot(scope, effect) : scope.capability.get(writtenId(argument.variable));
   return slot === undefined ? undefined : { slot, cap: capUseOf(effect, effect.name === undefined && slot === implicitSlot(scope, effect)) };
 };
 
@@ -37,7 +37,7 @@ const capUses = (step: Step, effects: readonly EffectReference[], written: reado
 
 // A capability argument names a variable in scope; one that names none stays data.
 const slottedArguments = (step: Step, written: readonly CapabilityArgument[]): { readonly parts: readonly Part[]; readonly slotted: readonly boolean[] } => {
-  const slots = written.map((argument) => step.scope.capability.get(variableKey(noAliases, argument.variable)));
+  const slots = written.map((argument) => step.scope.capability.get(writtenId(argument.variable)));
   return { parts: slots.flatMap((slot) => slot === undefined ? [] : [slotPart(slot)]), slotted: slots.map((slot) => slot !== undefined) };
 };
 
@@ -50,7 +50,7 @@ const operationEffects = (step: Step, instance: Instance, tag: string): readonly
 };
 
 const encodePerform = (term: Of<"perform">, step: Step): AppliedId => {
-  const performed = step.scope.capability.get(variableKey(noAliases, effectInstance(term, term.loc)));
+  const performed = step.scope.capability.get(writtenId(effectInstance(term, term.loc)));
   const instance = performed === undefined ? undefined : step.scope.instance.get(performed) ?? instanceOf({ ...term, kind: "capability" });
   const effects = instance === undefined ? undefined : operationEffects(step, instance, term.tag);
   const uses = effects === undefined ? undefined : capUses(step, effects, term.capabilityArguments ?? []);
@@ -61,17 +61,17 @@ const encodePerform = (term: Of<"perform">, step: Step): AppliedId => {
 // What fills an effect of a clause of a handler installed here (with-handlers.ts, requiredEvidence): a named effect
 // From the variable of its name where the handler is installed, an unnamed one the clause requires beyond what its
 // Operation declares from the variable its instance names there. A function's other effects are what its call hands,
-// So each binds a fresh variable. Requirements are by variable key.
-const filledBy = (step: Step, effect: Readonly<EffectReference>, requirements: Readonly<ReadonlySet<string>> | undefined): Slot | undefined => {
+// So each binds a fresh variable. Requirements are by variable number.
+const filledBy = (step: Step, effect: Readonly<EffectReference>, requirements: Readonly<ReadonlySet<number>> | undefined): Slot | undefined => {
   if (requirements === undefined) { return undefined; }
-  const key = requirementKey(noAliases, effect);
-  return effect.name !== undefined || requirements.has(key) ? step.scope.capability.get(key) : undefined;
+  const id = requirementId(noAliases, effect);
+  return effect.name !== undefined || requirements.has(id) ? step.scope.capability.get(id) : undefined;
 };
 
-const encodeFunction = (term: Of<"function">, step: Step, requirements?: Readonly<ReadonlySet<string>>): AppliedId => {
+const encodeFunction = (term: Of<"function">, step: Step, requirements?: Readonly<ReadonlySet<number>>): AppliedId => {
   const filled = term.effects.map((effect) => filledBy(step, effect, requirements));
   const fresh = term.effects.filter((_effect, index) => filled.at(index) === undefined);
-  const effects = bindCapabilities(step.scope, fresh.map((effect) => [requirementKey(noAliases, effect), instanceOf(effect)] as const));
+  const effects = bindCapabilities(step.scope, fresh.map((effect) => [requirementId(noAliases, effect), instanceOf(effect)] as const));
   const own = term.effects.map((effect, index) => [effect, filled.at(index) ?? effects.slots.at(fresh.indexOf(effect)) ?? freshSlot()] as const);
   const parameters = bindNames(effectsScope(effects.scope, own), "value", term.parameters.map((parameter) => parameter.name));
   const references = filled.flatMap((slot) => slot === undefined ? [] : [slotPart(slot)]);
@@ -81,22 +81,22 @@ const encodeFunction = (term: Of<"function">, step: Step, requirements?: Readonl
 
 // The Alloc a thunk, roll or handler builds its cell from, when it builds one: the variable the name Alloc is.
 const allocation = (step: Step, built: readonly Part[], builds: boolean): { readonly parts: readonly Part[]; readonly scene: NodeScene } => {
-  const allocator = builds ? step.scope.capability.get(nameKey(allocatorName)) : undefined;
+  const allocator = builds ? step.scope.capability.get(nameId(allocatorName)) : undefined;
   return allocator === undefined ? { parts: built, scene: {} } : { parts: [slotPart(allocator), ...built], scene: { allocates: true } };
 };
 
-// A clause's requirements, the unnamed effects beyond what its operation declares, by variable key, and whether the
+// A clause's requirements, the unnamed effects beyond what its operation declares, by variable number, and whether the
 // Encoder can follow its effects: a handler installed in place fills them from the with's scope, a handler built as a
 // Value where it is installed, which the encoder cannot see.
-const clauseRequirements = (step: Step, entry: Readonly<BundleEntry>, scene: { readonly instance: Instance; readonly installed: boolean }): { readonly requirements: ReadonlySet<string> | undefined; readonly hidden: boolean } => {
+const clauseRequirements = (step: Step, entry: Readonly<BundleEntry>, scene: { readonly instance: Instance; readonly installed: boolean }): { readonly requirements: ReadonlySet<number> | undefined; readonly hidden: boolean } => {
   if (entry.value.kind !== "function") { return { requirements: undefined, hidden: false }; }
   const declared = operationEffects(step, scene.instance, entry.tag);
   if (declared === undefined || !scene.installed) { return { requirements: undefined, hidden: entry.value.effects.length > 0 }; }
-  const operation = new Set(declared.map((effect) => variableKey(noAliases, effect)));
-  const unnamed = entry.value.effects.flatMap((effect) => effect.name === undefined ? [variableKey(noAliases, effect)] : []);
-  const requirements = new Set(unnamed.filter((key) => !operation.has(key)));
-  const named = entry.value.effects.flatMap((effect) => effect.name === undefined ? [] : [nameKey(effect.name)]);
-  return { requirements, hidden: [...requirements, ...named].some((key) => !step.scope.capability.has(key)) };
+  const operation = new Set(declared.map((effect) => writtenId(effect)));
+  const unnamed = entry.value.effects.flatMap((effect) => effect.name === undefined ? [writtenId(effect)] : []);
+  const requirements = new Set(unnamed.filter((id) => !operation.has(id)));
+  const named = entry.value.effects.flatMap((effect) => effect.name === undefined ? [] : [nameId(effect.name)]);
+  return { requirements, hidden: [...requirements, ...named].some((id) => !step.scope.capability.has(id)) };
 };
 
 const encodeHandler = (term: Of<"handler">, step: Step, installed: boolean): AppliedId => {
@@ -111,10 +111,10 @@ const encodeHandler = (term: Of<"handler">, step: Step, installed: boolean): App
 // The scope inside a with: its bindings, each a variable by its name (the checker lets none shadow a variable in
 // Scope, so none is a variable a left-out slot takes), and its joins.
 const withScope = (term: Of<"with">, scope: Scope): { readonly inner: Scope; readonly slots: readonly Slot[] } => {
-  const bound = term.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => [nameKey(binding.name), instanceOf({ ...binding, kind: "capability" })] as const) : []);
+  const bound = term.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => [nameId(binding.name), instanceOf({ ...binding, kind: "capability" })] as const) : []);
   const bindings = bindCapabilities(scope, bound);
   const joins = bindNames(bindings.scope, "join", term.entries.flatMap((entry) => entry.kind === "joinEntry" ? [entry.name] : []));
-  const slots = term.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => bindings.scope.capability.get(nameKey(binding.name)) ?? freshSlot()) : [joins.scope.join.get(entry.name) ?? freshSlot()]);
+  const slots = term.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => bindings.scope.capability.get(nameId(binding.name)) ?? freshSlot()) : [joins.scope.join.get(entry.name) ?? freshSlot()]);
   return { inner: joins.scope, slots };
 };
 

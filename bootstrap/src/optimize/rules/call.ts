@@ -77,7 +77,7 @@ const betaCall = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined 
 const substitutionsOf = (callee: Readonly<FunctionDeclaration>, call: Readonly<Of<"call">>): ReadonlyMap<string, Type> => new Map(callee.typeParameters.flatMap((parameter, index) => call.typeArguments.slice(index, index + 1).map((type) => [parameter.name, type] as const)));
 
 // The callee's body for the call: parameters let-bound to the arguments, type arguments substituted and each effect
-// The variable the call hands it, by the key the callee's body names it by.
+// The variable the call hands it, by the variable the callee's body names it by.
 const inlined = (graph: Graph, node: Readonly<OptNode>, scene: { readonly callee: Readonly<FunctionDeclaration>; readonly call: Readonly<Of<"call">>; readonly program: Program }): AppliedId => {
   const { callee, call, program } = scene;
   const substitutions = substitutionsOf(callee, call);

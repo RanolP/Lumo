@@ -1,9 +1,10 @@
-import type { Capture, Type } from "#src/syntax.ts";
-import { assignable, capabilityKey, typeKey } from "#src/types/equivalence.ts";
+import type { Capture, EffectReference, Type } from "#src/syntax.ts";
+import { assignable, capabilityId, sameType } from "#src/types/equivalence.ts";
 import { checked, lines, run } from "./program.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { sameEffects } from "#src/effects/reference.ts";
 import { test } from "node:test";
 
 // Runs a fixture on the JavaScript target and gives main's result a line each.
@@ -83,9 +84,9 @@ const hAliases: Aliases = new Map([["H", { parameters: [{ loc: at, name: "T" }],
 // A struct's or enum's tag carries its type's arguments: H[u8] and H[i32] differ though no field holds T.
 await test("a tag's arguments tell its type's instances apart", () => {
   const [small, wide] = [named("H", [named("u8")]), named("H", [named("i32")])];
-  assert.notEqual(typeKey(hAliases, small), typeKey(hAliases, wide));
+  assert.ok(!sameType(hAliases, small, wide));
   assert.equal(assignable(hAliases, small, wide), false);
-  assert.notEqual(capabilityKey(hAliases, { loc: at, capability: "Layout", args: [small] }), capabilityKey(hAliases, { loc: at, capability: "Layout", args: [wide] }));
+  assert.notEqual(capabilityId(hAliases, { loc: at, capability: "Layout", args: [small] }), capabilityId(hAliases, { loc: at, capability: "Layout", args: [wide] }));
 });
 
 // A tag without arguments, a value's, widens to the tag at any arguments, and an argument's locality is not part of the key.
@@ -95,7 +96,18 @@ await test("a bare tag widens to any of its type's instances, and a tag argument
   assert.equal(assignable(hAliases, small, hTag()), false);
   const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
   const [placed, plain] = [named("H", [thunk([{ capability: "Alloc", loc: at }])]), named("H", [thunk([])])];
-  assert.equal(typeKey(hAliases, placed), typeKey(hAliases, plain));
+  assert.ok(sameType(hAliases, placed, plain));
+});
+
+// Locality is tracked apart from types, so an effect's type argument's locality tells neither effects nor the function
+// Types that require them apart, as it tells no cap instances apart.
+await test("an effect argument's locality tells neither effects nor function types apart", () => {
+  const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
+  const raise = (captures: readonly Capture[]): EffectReference => ({ kind: "capability", loc: at, capability: "Raise", args: [named("H", [thunk(captures)])] });
+  const [placed, plain] = [raise([{ capability: "Alloc", loc: at }]), raise([])];
+  assert.ok(sameEffects(hAliases, [placed], [plain]));
+  const fn = (effect: EffectReference): Type => ({ kind: "function", loc: at, aborts: false, effects: [effect], parameters: [], result: { kind: "return", loc: at, value: named("i32") } });
+  assert.ok(sameType(hAliases, fn(placed), fn(plain)));
 });
 
 await test("a type parameter written as an effect is still an unknown capability", () => {
