@@ -65,11 +65,11 @@ const BodyLowering = class {
     if (source.signature.effects.some((effect) => effect.kind !== "capability")) { return fail(source.loc, "effect lowering is not yet supported"); }
     const runtime = this.functions.runtime(source, outer);
     const scope = { ...runtime.scope, captures: new Map(runtime.scope.captures) };
-    const usedCaptures = new Set([...this.module.enums.map((definition) => enumName(definition)), ...scope.typeNames, ...[...outer.captures.values()].flat().map((capture) => capture.capability)]);
+    const usedCaptures = new Set([...this.module.enums.map((definition) => enumName(definition)), ...scope.typeNames, ...[...outer.captures.values()].flat().flatMap((capture) => capture.kind === "variable" ? [capture.name] : [])]);
     // A closure's box parameters take the captures the fn parameter it is passed to gives them; others take a capture variable.
     const captured = source.parameters.filter((parameter) => this.cells.holdsCell(parameter.type) && !outer.captures.has(parameter)).map((parameter) => {
       const name = freshCapture(usedCaptures);
-      scope.captures.set(parameter, [{ capability: name, loc: parameter.loc }]);
+      scope.captures.set(parameter, [{ kind: "variable", name, loc: parameter.loc }]);
       return { name, kindAnnotation: "capture", loc: parameter.loc };
     });
     const parameters = source.parameters.map((parameter) => ({ loc: parameter.loc, name: this.name(parameter), type: lowerType(parameter.type, parameter.loc, { captures: scope.captures.get(parameter), cells: this.cells }) }));

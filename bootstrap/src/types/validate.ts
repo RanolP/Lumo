@@ -1,9 +1,9 @@
 import type { Alias, Aliases, Capabilities } from "#src/types/declarations.ts";
 import type { BundleTypeEntry, CapabilityInstance, Capture, Cases, EffectReference, Loc, OperationEntry, Type, TypeParameter } from "#src/syntax.ts";
 import { capabilityId, captureId, isComputation, normalize } from "#src/types/normalize.ts";
+import { describeCapability, describeCapture } from "#src/types/describe.ts";
 import { discriminantFits, isBuiltinTypeName, tagDiscriminant } from "#src/types/integers.ts";
 import { nameId, requirementId } from "#src/effects/variables.ts";
-import { describeCapability } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeTypeVariables } from "#src/types/substitute.ts";
@@ -42,9 +42,9 @@ const validateValues = (items: readonly Type[], message: string, step: Step): vo
 
 const requireCapturesInScope = (captures: readonly Capture[], scope: TypeScope, loc: Loc): void => {
   for (const capture of captures) {
-    const name = capture.args === undefined ? capture.capability : undefined;
+    const name = capture.kind === "variable" && capture.args === undefined ? capture.name : undefined;
     if (name === undefined || scope.captureVariables?.has(name) !== true) {
-      const written = describeCapability(capture);
+      const written = describeCapture(capture);
       if (name !== undefined && scope.variables.has(name)) {fail(loc, `type variable '${written}' cannot appear in a capture set`);}
       if (scope.captureParametersOnly === true) {fail(loc, `a function parameter capture set may contain only capture variables; found '${written}'`);}
       if (!scope.capabilityVariables.has(captureId(scope.aliases, capture))) {fail(loc, `capability variable '${written}' in capture set is not in scope`);}

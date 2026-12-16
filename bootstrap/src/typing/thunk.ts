@@ -8,6 +8,7 @@ import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
 import { outerVariables } from "#src/effects/variables.ts";
+import { variableCapture } from "#src/syntax.ts";
 
 // A thunk body sees no enclosing join or handler; inside a handler clause it may still abort to the clause, which makes the thunk local there.
 const isolated = (context: CheckContext): CheckContext => ({ ...context, joins: new Map(), allowFunctionAbort: false, boundaries: [], abortTargets: new Map([...context.abortTargets.keys()].map((target) => [target, 0])) });
@@ -20,7 +21,7 @@ const capturedScopes = (body: TypedComput, context: CheckContext): readonly Capt
     return type === undefined ? [] : capturesOf(context.aliases, type);
   });
   const clause = abortsOut(body) ? context.clauses.slice(-1) : [];
-  return distinctCaptures(context.aliases, [...free.capabilities.filter((capture) => context.capabilities.has(captureId(context.aliases, capture))), ...held, ...clause]);
+  return distinctCaptures(context.aliases, [...free.capabilities.map((variable) => variableCapture(variable)).filter((capture) => context.capabilities.has(captureId(context.aliases, capture))), ...held, ...clause]);
 };
 
 // A thunk aborts when it uses a capability variable of a cap with an aborting operation, aborts to its clause, or holds a value that may abort.

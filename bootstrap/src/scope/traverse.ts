@@ -1,4 +1,4 @@
-import type { BundleEntry, Capture, Cases, Comput, Loc, MatchCase, Pattern, Value, WithEntry } from "#src/syntax.ts";
+import type { BundleEntry, CapabilityInstance, Cases, Comput, Loc, MatchCase, Pattern, Value, WithEntry } from "#src/syntax.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { unreachable } from "#src/diagnostic.ts";
@@ -19,11 +19,11 @@ type Namespace = "value" | "capability" | "join";
 // A value or join reference names its binder; a capability reference carries the variable it names and its number.
 type Reference =
   | { readonly namespace: Exclude<Namespace, "capability">; readonly name: string }
-  | { readonly namespace: "capability"; readonly id: number; readonly capture: Capture };
+  | { readonly namespace: "capability"; readonly id: number; readonly capture: CapabilityInstance };
 // A name collection a caller already holds, as a list or a set.
 type Names = readonly string[] | Readonly<ReadonlySet<string>>;
 interface Bound { readonly values?: Names; readonly capabilities?: readonly number[] | Readonly<ReadonlySet<number>>; readonly joins?: Names }
-interface FreeNames { readonly values: string[]; readonly capabilities: Capture[]; readonly joins: string[] }
+interface FreeNames { readonly values: string[]; readonly capabilities: CapabilityInstance[]; readonly joins: string[] }
 
 type Term = Value | Comput;
 type Of<Kind extends Comput["kind"]> = Extract<Comput, { kind: Kind }>;
@@ -72,8 +72,8 @@ const addBinders = (scope: Readonly<ReadonlySet<string>>, binders: readonly Bind
 const addCapabilityBinders = (scope: Readonly<ReadonlySet<number>>, binders: readonly CapabilityBinder[]): Set<number> => new Set([...scope, ...binders.map((binder) => binder.id)]);
 
 // A capability variable a binder or reference names, as captures name it.
-const capabilityBinder = (variable: Capture): CapabilityBinder => ({ id: writtenId(variable), loc: variable.loc });
-const capabilityReference = (variable: Capture): Reference => ({ namespace: "capability", id: writtenId(variable), capture: variable });
+const capabilityBinder = (variable: CapabilityInstance): CapabilityBinder => ({ id: writtenId(variable), loc: variable.loc });
+const capabilityReference = (variable: CapabilityInstance): Reference => ({ namespace: "capability", id: writtenId(variable), capture: variable });
 
 // A requirement binds its name, an unnamed one its instance (ltir.typ: `{Log}` is `{Log: Log}`).
 const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.map((effect) => capabilityBinder(effect.name === undefined ? effect : { capability: effect.name, loc: effect.loc })), joins: [] });

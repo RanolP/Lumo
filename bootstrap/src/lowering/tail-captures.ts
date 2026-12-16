@@ -3,6 +3,7 @@ import { captureId, distinctCaptures, normalize } from "#src/types/normalize.ts"
 import type { Aliases } from "#src/types/declarations.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
 import { substitute } from "#src/types/substitute.ts";
+import { variableCapture } from "#src/syntax.ts";
 
 // The capture set each of a function's capture variables takes in the join its self tail calls jump to. A self call
 // May pass a value that captures more than the parameter's variable, as a mut parameter's map comes back holding cells
@@ -20,10 +21,10 @@ const heldCaptures = (aliases: Aliases, type: Type): readonly Capture[] => {
 };
 
 // The capture variable a capture names, if it names one of these.
-const variableNamed = (capture: Capture, variables: readonly string[]): string | undefined => capture.args === undefined && variables.includes(capture.capability) ? capture.capability : undefined;
+const variableNamed = (capture: Capture, variables: readonly string[]): string | undefined => capture.kind === "variable" && capture.args === undefined && variables.includes(capture.name) ? capture.name : undefined;
 
 // The captures a capture stands for under the sets: a capture variable's set, or itself.
-const widened = (capture: Capture, sets: CaptureSets): readonly Capture[] => (capture.args === undefined ? sets.get(capture.capability)?.captures : undefined) ?? [capture];
+const widened = (capture: Capture, sets: CaptureSets): readonly Capture[] => (capture.kind === "variable" && capture.args === undefined ? sets.get(capture.name)?.captures : undefined) ?? [capture];
 
 // The capture variable a parameter's type names alone at its top, as Lumo gives each parameter that holds a cell one.
 const variableOf = (aliases: Aliases, type: Type, variables: readonly string[]): string | undefined => {
@@ -62,9 +63,9 @@ const joinCaptures = (declaration: Declaration, calls: readonly Call[], aliases:
   const found = given(declaration, calls, aliases);
   // The function's capture variables, and the variables its requirements bind: a named one its name, an unnamed one its
   // Instance; a capture names each by its number.
-  const visible = new Set([...declaration.typeParameters.map(({ name, loc }) => captureId(aliases, { capability: name, loc })), ...declaration.effects.map((effect) => captureId(aliases, effect.name === undefined ? effect : { capability: effect.name, loc: effect.loc }))]);
+  const visible = new Set([...declaration.typeParameters.map(({ name, loc }) => captureId(aliases, { kind: "variable", name, loc })), ...declaration.effects.map((effect) => captureId(aliases, effect.name === undefined ? variableCapture(effect) : { kind: "variable", name: effect.name, loc: effect.loc }))]);
   if (found.some((item) => item.captures.some((capture) => !visible.has(captureId(aliases, capture))))) {return new Map();}
-  const start: CaptureSets = new Map(found.map(({ variable }) => [variable, { kind: "captureSet", captures: [{ capability: variable, loc: declaration.parameters.at(0)?.loc ?? { line: 0, column: 0 } }] }]));
+  const start: CaptureSets = new Map(found.map(({ variable }) => [variable, { kind: "captureSet", captures: [{ kind: "variable", name: variable, loc: declaration.parameters.at(0)?.loc ?? { line: 0, column: 0 } }] }]));
   const settle = (sets: CaptureSets): CaptureSets => {
     const next = grow(aliases, sets, found);
     return [...next].every(([variable, set]: readonly [string, CaptureSet]) => set.captures.length === sets.get(variable)?.captures.length) ? sets : settle(next);

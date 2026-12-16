@@ -95,7 +95,7 @@ await test("a bare tag widens to any of its type's instances, and a tag argument
   assert.equal(assignable(hAliases, hTag(), small), true);
   assert.equal(assignable(hAliases, small, hTag()), false);
   const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
-  const [placed, plain] = [named("H", [thunk([{ capability: "Alloc", loc: at }])]), named("H", [thunk([])])];
+  const [placed, plain] = [named("H", [thunk([{ kind: "variable", name: "Alloc", loc: at }])]), named("H", [thunk([])])];
   assert.ok(sameType(hAliases, placed, plain));
 });
 
@@ -104,7 +104,7 @@ await test("a bare tag widens to any of its type's instances, and a tag argument
 await test("an effect argument's locality tells neither effects nor function types apart", () => {
   const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
   const raise = (captures: readonly Capture[]): EffectReference => ({ kind: "capability", loc: at, capability: "Raise", args: [named("H", [thunk(captures)])] });
-  const [placed, plain] = [raise([{ capability: "Alloc", loc: at }]), raise([])];
+  const [placed, plain] = [raise([{ kind: "variable", name: "Alloc", loc: at }]), raise([])];
   assert.ok(sameEffects(hAliases, [placed], [plain]));
   const fn = (effect: EffectReference): Type => ({ kind: "function", loc: at, aborts: false, effects: [effect], parameters: [], result: { kind: "return", loc: at, value: named("i32") } });
   assert.ok(sameType(hAliases, fn(placed), fn(plain)));

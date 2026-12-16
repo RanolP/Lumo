@@ -8,6 +8,7 @@ import type { EvidenceSource } from "#src/effects/evidence.ts";
 import type { TypedCapabilityArgument } from "#src/typing/typed.ts";
 import { describeCapability } from "#src/types/describe.ts";
 import { fail } from "#src/diagnostic.ts";
+import { variableCapture } from "#src/syntax.ts";
 import { variableId } from "#src/effects/variables.ts";
 
 interface CapabilitySite {
@@ -100,8 +101,8 @@ const callCapabilities = (expression: CapabilitySite, effects: readonly EffectRe
 // The variable that fills the effect at a call: the one an argument hands it, else the one the requirement names.
 const handedVariable = (context: CheckContext, handed: readonly CapabilityArgument[], effect: Readonly<EffectReference>): Capture => {
   const argument = handed.find((candidate) => fillsEffect(context.aliases, candidate, effect));
-  if (argument !== undefined) { return argument.variable; }
-  return effect.name === undefined ? effect : { capability: effect.name, loc: effect.loc };
+  if (argument !== undefined) { return variableCapture(argument.variable); }
+  return effect.name === undefined ? variableCapture(effect) : { kind: "variable", name: effect.name, loc: effect.loc };
 };
 
 export { callCapabilities, handedVariable };

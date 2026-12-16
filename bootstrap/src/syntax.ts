@@ -31,11 +31,20 @@ export interface CapabilityInstance extends Node {
   readonly args?: readonly Type[];
 }
 
-// What a capture set names: a binder the value is local to, by its name and, for a cap-name variable such as
-// `IntAdd[i32, i32, i32]`, its type arguments, as a capability argument names the variable it hands. The binder is a
-// Capability variable, a capture type variable or a call or clause scope; two captures name one binder exactly when
-// Their keys agree (captureId).
-export type Capture = CapabilityInstance;
+// What a capture set names. A program writes a variable in scope: a capability variable, by its name or, for a cap-name
+// Variable such as `IntAdd[i32, i32, i32]`, its type arguments too, as a capability argument names the variable it
+// Hands; or a value variable, whose captures it stands for. Names never collide, so the binder in scope tells which.
+// The checker also opens call and clause scopes, which no program can name. Two captures name one binder exactly when
+// Their numbers agree (captureId).
+export type Capture =
+  | (Node & { readonly kind: "variable"; readonly name: string; readonly args?: readonly Type[] })
+  | (Node & { readonly kind: "scope"; readonly scope: number });
+export type VariableCapture = Extract<Capture, { readonly kind: "variable" }>;
+
+// The capture that names the capability variable a cap instance names, and back.
+export const variableCapture = (instance: CapabilityInstance): VariableCapture => instance.args === undefined ? { kind: "variable", name: instance.capability, loc: instance.loc } : { kind: "variable", name: instance.capability, args: instance.args, loc: instance.loc };
+export const capturedInstance = (capture: VariableCapture): CapabilityInstance => capture.args === undefined ? { capability: capture.name, loc: capture.loc } : { capability: capture.name, args: capture.args, loc: capture.loc };
+
 
 export type CapabilityReference = CapabilityInstance & { readonly kind: "capability"; readonly name?: string };
 export type EffectReference = CapabilityReference;

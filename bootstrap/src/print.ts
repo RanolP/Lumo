@@ -24,7 +24,11 @@ const instance = (item: CapabilityInstance, typeText: TypeText): string => item.
 const effectReference = (item: EffectReference, typeText: TypeText): string => item.name === undefined ? instance(item, typeText) : `${item.name}: ${instance(item, typeText)}`;
 const effects = (items: readonly EffectReference[], typeText: TypeText): string => items.length === 0 ? "" : `{${items.map((item) => effectReference(item, typeText)).join(", ")}} `;
 const capabilityArguments = (items: readonly CapabilityArgument[]): string => items.length === 0 ? "" : `{${items.map((argument) => `${argumentName(argument)}: { ${variableName(argument)} }`).join(", ")}}`;
-const captures = (items: readonly Capture[], typeText: TypeText): string => items.length === 0 ? "" : ` at {${items.map((item) => instance(item, typeText)).join(", ")}}`;
+const capture = (item: Capture, typeText: TypeText): string => {
+  if (item.kind === "scope") {return `@${item.scope}`;}
+  return item.args === undefined ? item.name : `${item.name}[${item.args.map(typeText).join(", ")}]`;
+};
+const captures = (items: readonly Capture[], typeText: TypeText): string => items.length === 0 ? "" : ` at {${items.map((item) => capture(item, typeText)).join(", ")}}`;
 const pattern = (value: Pattern): string => {
   switch (value.kind) {
     case "capturePattern": { return value.name;

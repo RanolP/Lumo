@@ -31,7 +31,7 @@ interface Unavailable {
 const allocatorName = "Alloc";
 
 // The variable `Alloc` a cell built from it captures.
-const allocatorCapture = (loc: Loc): Capture => ({ capability: allocatorName, loc });
+const allocatorCapture = (loc: Loc): Capture => ({ kind: "variable", name: allocatorName, loc });
 
 // The capture a cell built under these effects holds: the unnamed Alloc, when they require it.
 const allocators = (effects: readonly EffectReference[]): readonly Capture[] => effects.flatMap((effect) => effect.name === undefined && effect.capability === allocatorName ? [allocatorCapture(effect.loc)] : []).slice(0, 1);

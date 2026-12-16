@@ -1,14 +1,15 @@
 import type { Capture, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
-import { captureId, capturesOf, distinctCaptures, renameCaptures, requireAssignable } from "#src/types/equivalence.ts";
+import { capabilityId, instantiate, normalize } from "#src/types/normalize.ts";
+import { capturesOf, distinctCaptures, renameCaptures, requireAssignable } from "#src/types/equivalence.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import { instantiate, normalize } from "#src/types/normalize.ts";
 import { mapChildTypes, substitute, substituteEffects } from "#src/types/substitute.ts";
 import type { Evidence } from "#src/effects/demand.ts";
 import type { TypedValue } from "#src/typing/typed.ts";
 import { effectEvidence } from "#src/effects/demand.ts";
 import { elaborateArguments } from "#src/typing/elaboration.ts";
+import { variableCapture } from "#src/syntax.ts";
 
 interface Inference {
   readonly environment: Environment;
@@ -39,6 +40,9 @@ const inferBundle = (expected: Extract<Type, { readonly kind: "bundle" }>, found
   }
 };
 
+// The name a capture writes alone, without type arguments.
+const soleName = (capture: Capture | undefined): string | undefined => capture?.kind === "variable" && capture.args === undefined ? capture.name : undefined;
+
 const inferPositional = (expected: Type, found: Type, visit: (parameter: Type, argument: Type) => void): void => {
   const children: Type[] = [];
   mapChildTypes(found, (child) => {children.push(child); return child;});
@@ -68,7 +72,7 @@ const inferPosition = (parameter: Type, argument: Type, scene: Inference & { rea
   const found = argumentShape(expected, argument, scene.environment);
   // A parameter whose capture set is one capture variable determines it.
   const captures = distinctCaptures(scene.environment.aliases, "captures" in expected ? expected.captures ?? [] : []);
-  const name = captures.length === 1 && captures[0]?.args === undefined ? captures[0].capability : undefined;
+  const name = captures.length === 1 ? soleName(captures[0]) : undefined;
   if (name !== undefined && scene.variables.includes(name)) {determine(name, found, scene);}
   if (expected.kind !== found.kind) {return;}
   const variables = expected.kind === "forall" ? scene.variables.filter((variable) => !expected.parameters.some((binder) => binder.name === variable)) : scene.variables;
@@ -107,7 +111,7 @@ const inferCaptures = (declared: FunctionType, arguments_: readonly TypedValue[]
 // The callee's function type at the call's type arguments.
 const appliedFunction = (expression: Of<"call">, calleeType: Type, environment: Environment): FunctionType => {
   // Rename formal capabilities before substitutions introduce captures already named in the caller's scope.
-  const signature = renameCaptures(environment.aliases, explicitParameters(calleeType, environment), new Map(expression.capabilityArguments.map((argument) => [captureId(environment.aliases, argument.target), argument.variable])));
+  const signature = renameCaptures(environment.aliases, explicitParameters(calleeType, environment), new Map(expression.capabilityArguments.map((argument) => [capabilityId(environment.aliases, argument.target), variableCapture(argument.variable)])));
   const applied = normalize(environment.aliases, instantiate(environment.aliases, signature, expression));
   if (applied.kind !== "function") {fail(expression.loc, "only a function can be applied");}
   if (applied.parameters.length !== expression.arguments.length) {

@@ -1,12 +1,13 @@
 import type { Comput, FunctionDeclaration, Parameter, Program, TypeDeclaration, Value } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { hasCapture, isComputation, noAliases } from "#src/types/normalize.ts";
 import { joinCaptures, widen, widenBody } from "#src/lowering/tail-captures.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { CaptureSets } from "#src/lowering/tail-captures.ts";
 import { assignable } from "#src/types/equivalence.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { freeNames } from "#src/scope/traverse.ts";
+import { isComputation } from "#src/types/normalize.ts";
+import { writtenId } from "#src/effects/variables.ts";
 
 // What an identity continuation hands back: a name, or a tuple of what it rebuilt from a matched tuple.
 type Shape = { readonly kind: "name"; readonly name: string } | { readonly kind: "tuple"; readonly items: readonly Shape[] };
@@ -156,7 +157,8 @@ const unwrapped = (node: Of<"with">, self: Self): Comput | undefined => {
   const clause = found?.clause;
   if (found === undefined || clause?.kind !== "function" || clause.aborts || !isSelfCall(clause.body, self) || !forwards(clause.body, clause.parameters)) {return undefined;}
   const body = replaceLast(node.body, { ...clause.body, loc: found.perform.loc, arguments: found.perform.arguments });
-  return hasCapture(noAliases, freeNames(body).capabilities, effectInstance(found.perform, found.perform.loc)) ? undefined : body;
+  const performed = writtenId(effectInstance(found.perform, found.perform.loc));
+  return freeNames(body).capabilities.some((variable) => writtenId(variable) === performed) ? undefined : body;
 };
 
 // A join fixes the function's capture variables at the sets its self calls pass, so a call that passes more cannot jump.

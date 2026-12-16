@@ -1,9 +1,9 @@
 import type { CapabilityInstance, Capture, Cases, Loc, Type } from "#src/syntax.ts";
 import { capabilityId, captureId, capturesAssignable, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
+import { describe, describeCapture } from "#src/types/describe.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Aliases } from "#src/types/declarations.ts";
-import { describe } from "#src/types/describe.ts";
 import { dispatch } from "#src/syntax.ts";
 import { effectsAssignable } from "#src/effects/reference.ts";
 import { mapChildTypes } from "#src/types/substitute.ts";
@@ -51,11 +51,11 @@ const sameInstances = (aliases: Aliases, source: readonly CapabilityInstance[], 
   return sourceIds.size === targetIds.size && [...sourceIds].every((id) => targetIds.has(id));
 };
 
-// A call or clause scope the checker opens: its name is @ and its number (typing/parameters.ts), which no variable's is.
-const isScope = (capture: Capture): boolean => capture.args === undefined && capture.capability.startsWith("@");
+// A call or clause scope the checker opens (typing/parameters.ts).
+const isScope = (capture: Capture): boolean => capture.kind === "scope";
 
 // The scope the checker opens with the number.
-const scopeCapture = (number: number, loc: Loc): Capture => ({ capability: `@${number}`, loc });
+const scopeCapture = (number: number, loc: Loc): Capture => ({ kind: "scope", scope: number, loc });
 
 // Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
 const capturesOf = (aliases: Aliases, type: Type): readonly Capture[] => {
@@ -157,8 +157,8 @@ const renameCaptures = (aliases: Aliases, type: Type, renames: Readonly<Readonly
 
 const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {
   if (assignable(aliases, found.type, target)) {return;}
-  const scope = scopesOf(aliases, found.type).at(0)?.capability;
-  if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is local to the scope ${scope} and cannot be returned or stored out of it; expected ${describe(target)}`);}
+  const scope = scopesOf(aliases, found.type).at(0);
+  if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is local to the scope ${describeCapture(scope)} and cannot be returned or stored out of it; expected ${describe(target)}`);}
   fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);
 };
 

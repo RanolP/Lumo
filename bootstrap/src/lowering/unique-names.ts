@@ -1,4 +1,4 @@
-import type { CapabilityArgument, CapabilityInstance, Comput, Declaration, Parameter, Program, Type, TypeParameter, Value, WithEntry } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityInstance, Capture, Comput, Declaration, Parameter, Program, Type, TypeParameter, Value, WithEntry } from "#src/syntax.ts";
 import { mapComputChildren, mapValueChildren } from "#src/scope/traverse.ts";
 import type { Mapper } from "#src/scope/traverse.ts";
 import { mapChildTypes } from "#src/types/substitute.ts";
@@ -8,7 +8,7 @@ import { unreachable } from "#src/diagnostic.ts";
 type Scope = Readonly<ReadonlyMap<string, string>>;
 
 // A capture names a capture variable by an identifier, which the scope renames; a capability variable keeps its name.
-const renamedCapture = (capture: CapabilityInstance, scope: Scope): CapabilityInstance => capture.args === undefined ? { ...capture, capability: scope.get(capture.capability) ?? capture.capability } : capture;
+const renamedCapture = (capture: Capture, scope: Scope): Capture => capture.kind === "variable" && capture.args === undefined ? { ...capture, name: scope.get(capture.name) ?? capture.name } : capture;
 type Of<Kind extends Comput["kind"]> = Extract<Comput, { readonly kind: Kind }>;
 
 // Renames the type variables of one declaration, counting from _V0 and _C0 (ltir.typ, 고유 이름).

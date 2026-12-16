@@ -3,6 +3,7 @@ import type { BundleTypeEntry, CapabilityInstance, Capture, EffectReference, Loc
 import type { TreeChild, TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import { trivia } from "#src/stage0/tree.ts";
+import { variableCapture } from "#src/syntax.ts";
 
 // What a conversion needs besides the node: every present token of the file in order, and where the input ends.
 interface Context { readonly tokens: readonly TreeToken[]; readonly end: Loc }
@@ -132,7 +133,7 @@ const capture = (type: Type, captures: readonly Capture[], at: Loc): Type => {
 // `T at {x}`: a thunk or handler type takes the captures itself; inside a thunk's or mu's body they go to it.
 const capturesType = (context: Context, node: TreeNode, hoisting: boolean): Hoisted => {
   const operand = need(child(node, "operand"));
-  const captures = nodes(need(child(node, "tail")), "captures").map((item) => instance(context, item));
+  const captures = nodes(need(child(node, "tail")), "captures").map((item) => variableCapture(instance(context, item)));
   const at = need(token(node, "op")).loc;
   const converted = inner(context, operand, hoisting).type;
   // The grammar repeats the `at` row. A second list is only a thunk body's, after a thunk or handler type's own.

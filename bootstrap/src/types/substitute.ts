@@ -37,9 +37,10 @@ const mappingChildren: Cases<Type, (visit: Visit) => Type> = {
 };
 
 // A capture names a cap-name variable by its type arguments, which are types inside the type too.
-const capturedArguments = (type: Type): readonly Type[] => "captures" in type ? instanceArguments(type.captures ?? []) : [];
+const captureArguments = (captures: readonly Capture[]): readonly Type[] => captures.flatMap((capture) => capture.kind === "variable" ? capture.args ?? [] : []);
+const capturedArguments = (type: Type): readonly Type[] => "captures" in type ? captureArguments(type.captures ?? []) : [];
 
-const mapCaptures = (type: Type, visit: Visit): Type => "captures" in type && type.captures !== undefined && capturedArguments(type).length > 0 ? { ...type, captures: type.captures.map((capture) => mapInstance(capture, visit)) } : type;
+const mapCaptures = (type: Type, visit: Visit): Type => "captures" in type && type.captures !== undefined && capturedArguments(type).length > 0 ? { ...type, captures: type.captures.map((capture) => capture.kind === "variable" && capture.args !== undefined ? { ...capture, args: capture.args.map(visit) } : capture) } : type;
 
 const mapChildTypes = (type: Type, visit: Visit): Type => mapCaptures(dispatch(type, mappingChildren)(visit), visit);
 
@@ -68,11 +69,11 @@ const freeTypeVariables = (type: Type, bound: Readonly<ReadonlySet<string>>): re
   const own = type.kind === "name" && !bound.has(type.name) && !isBuiltinTypeName(type.name) ? [type.name] : [];
   const binders = boundBy(type);
   const nested = binders.length === 0 ? bound : new Set([...bound, ...binders]);
-  const captures = "captures" in type ? (type.captures ?? []).flatMap((capture) => capture.args === undefined && !nested.has(capture.capability) ? [capture.capability] : []) : [];
+  const captures = "captures" in type ? (type.captures ?? []).flatMap((capture) => capture.kind === "variable" && capture.args === undefined && !nested.has(capture.name) ? [capture.name] : []) : [];
   return [...own, ...captures, ...[...dispatch(type, childrenOf), ...capturedArguments(type)].flatMap((child) => freeTypeVariables(child, nested))];
 };
 
-const substitutionFreeVariables = (substitutions: Substitutions): Readonly<ReadonlySet<string>> => new Set([...substitutions.values()].flatMap((replacement) => replacement.kind === "captureSet" ? replacement.captures.flatMap((capture) => [capture.capability, ...instanceArguments([capture]).flatMap((argument) => freeTypeVariables(argument, noNames))]) : freeTypeVariables(replacement, noNames)));
+const substitutionFreeVariables = (substitutions: Substitutions): Readonly<ReadonlySet<string>> => new Set([...substitutions.values()].flatMap((replacement) => replacement.kind === "captureSet" ? replacement.captures.flatMap((capture) => capture.kind === "variable" ? [capture.name, ...captureArguments([capture]).flatMap((argument) => freeTypeVariables(argument, noNames))] : []) : freeTypeVariables(replacement, noNames)));
 
 const freshTypeName = (base: string, body: Type, substitutions: Substitutions): string => {
   const used = new Set([...substitutions.keys(), ...freeTypeVariables(body, noNames), ...substitutionFreeVariables(substitutions)]);
@@ -85,7 +86,7 @@ const freshTypeName = (base: string, body: Type, substitutions: Substitutions): 
 const renameTypeVariable = (type: Type, renaming: Renaming): Type => {
   if (boundBy(type).includes(renaming.from)) {return type;}
   const inner = mapChildTypes(type, (child) => renameTypeVariable(child, renaming));
-  const renamed = "captures" in inner && inner.captures !== undefined ? { ...inner, captures: inner.captures.map((capture) => capture.args === undefined && capture.capability === renaming.from ? { ...capture, capability: renaming.to } : capture) } : inner;
+  const renamed = "captures" in inner && inner.captures !== undefined ? { ...inner, captures: inner.captures.map((capture) => capture.kind === "variable" && capture.args === undefined && capture.name === renaming.from ? { ...capture, name: renaming.to } : capture) } : inner;
   return renamed.kind === "name" && renamed.name === renaming.from ? { ...renamed, name: renaming.to } : renamed;
 };
 
@@ -130,7 +131,7 @@ const writtenOnce = (captures: readonly Capture[]): readonly Capture[] => {
 const substitute = (type: Type, substitutions: Substitutions): Type => {
   // A capture type variable stands for the capture set it is given.
   const captures = "captures" in type && type.captures !== undefined ? writtenOnce(type.captures.flatMap((capture) => {
-    const replacement = capture.args === undefined ? substitutions.get(capture.capability) : undefined;
+    const replacement = capture.kind === "variable" && capture.args === undefined ? substitutions.get(capture.name) : undefined;
     return replacement?.kind === "captureSet" ? replacement.captures : [capture];
   })) : undefined;
   const captured = captures === undefined ? type : { ...type, captures };

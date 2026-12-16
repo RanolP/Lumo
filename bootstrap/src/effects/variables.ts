@@ -1,5 +1,5 @@
 import type { CapabilityInstance, Capture, EffectReference, Loc } from "#src/syntax.ts";
-import { captureId, noAliases } from "#src/types/normalize.ts";
+import { capabilityId, noAliases } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 
 // A capability variable in scope and the cap instance it stands for. Every requirement binds one (ltir.typ: `{Log}` is
@@ -17,11 +17,11 @@ const namedInstance = (name: string, loc: Loc): CapabilityInstance => ({ capabil
 // A variable's number: the instance that names it, its name and, for a cap-name variable, its type arguments apart from
 // Locality, as a capture set names it (captureId). An alias is transparent, so `Raise[P[u8]]` names the variable
 // `Raise[i32]` names when `P[T]` is i32.
-const variableId = (aliases: Aliases, variable: CapabilityInstance): number => captureId(aliases, variable);
+const variableId = (aliases: Aliases, variable: CapabilityInstance): number => capabilityId(aliases, variable);
 
 // A variable's number as written, no alias expanded: the stages that see no alias declarations, scope traversal, the
 // Optimizer and the Lumo lowering, compare variables by it.
-const writtenId = (variable: CapabilityInstance): number => captureId(noAliases, variable);
+const writtenId = (variable: CapabilityInstance): number => capabilityId(noAliases, variable);
 
 // The number of the variable an identifier names, as a with binding or a named requirement binds it.
 const nameId = (name: string): number => writtenId(namedInstance(name, { line: 0, column: 0 }));

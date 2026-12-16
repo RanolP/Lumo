@@ -1,8 +1,8 @@
 import type { CapabilityInstance, Capture, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
+import { capturedInstance, dispatch } from "#src/syntax.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { mapChildTypes, substitute } from "#src/types/substitute.ts";
 import type { Aliases } from "#src/types/declarations.ts";
-import { dispatch } from "#src/syntax.ts";
 import { structureId } from "#src/types/interning.ts";
 
 // The type arguments a use site supplies to a polymorphic function, and where it supplies them.
@@ -57,7 +57,10 @@ const withoutCaptures = (type: Type): Type => {
 
 // A capture's key under the binders around it: a binder's number for a bound name, else the binder it names by its name
 // And type arguments, apart from their localities, as a cap instance is keyed (instanceKey).
-const captureKeyIn = (capture: Capture, bound: Bound, visit: (type: Type, bound: Bound) => string): string => capture.args === undefined ? String(bound.get(capture.capability) ?? capture.capability) : instanceKey(capture, (argument) => visit(withoutCaptures(argument), bound));
+const captureKeyIn = (capture: Capture, bound: Bound, visit: (type: Type, bound: Bound) => string): string => {
+  if (capture.kind === "scope") {return `@${capture.scope}`;}
+  return capture.args === undefined ? String(bound.get(capture.name) ?? capture.name) : instanceKey(capturedInstance(capture), (argument) => visit(withoutCaptures(argument), bound));
+};
 
 // A capture set is a set: the key ignores order and repeats.
 const capturesKeyIn = (captures: readonly Capture[], bound: Bound, visit: (type: Type, bound: Bound) => string): string => JSON.stringify([...new Set(captures.map((capture) => captureKeyIn(capture, bound, visit)))].toSorted());
@@ -262,7 +265,17 @@ const isComputation = (aliases: Aliases, type: Type): boolean => {
 
 // The binder a capture names, by its number: its name, with its type arguments apart from their localities for a
 // Cap-name variable, as a cap instance is numbered, so an alias names the variable of the type it stands for.
-const captureId = (aliases: Aliases, capture: Capture): number => capabilityId(aliases, capture);
+const captureIds = new WeakMap<Aliases, WeakMap<Capture, number>>();
+const captureId = (aliases: Aliases, capture: Capture): number => {
+  if (capture.kind === "scope") {return structureId("scope", [capture.scope]);}
+  const known = captureIds.get(aliases) ?? new WeakMap<Capture, number>();
+  captureIds.set(aliases, known);
+  const cached = known.get(capture);
+  if (cached !== undefined) {return cached;}
+  const id = structureId("capability", [capture.name, ...(capture.args ?? []).map((argument) => typeId(aliases, withoutCaptures(argument)))]);
+  known.set(capture, id);
+  return id;
+};
 
 const hasCapture = (aliases: Aliases, captures: readonly Capture[], capture: Capture): boolean => captures.some((candidate) => captureId(aliases, candidate) === captureId(aliases, capture));
 

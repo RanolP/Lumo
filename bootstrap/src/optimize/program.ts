@@ -12,8 +12,9 @@ import { language } from "#src/optimize/language.ts";
 // R2 inlines a function whose body has at most this many terms, or whose body is one call of another global.
 const smallBody = 16;
 
-// A capture no program writes, placed on a type to see whether the type has anywhere to hold it.
-const localityProbe: Capture = { capability: "$locality", loc: { line: 0, column: 0 } };
+// A capture no program writes and no checker opens, as scopes count from 1, placed on a type to see whether the type has
+// Anywhere to hold it.
+const localityProbe: Capture = { kind: "scope", scope: 0, loc: { line: 0, column: 0 } };
 
 const isFunction = (declaration: Declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration";
 

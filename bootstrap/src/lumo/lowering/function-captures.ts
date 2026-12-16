@@ -1,4 +1,4 @@
-import type { CapabilityArgument, Capture, Comput, EffectReference, Loc } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityInstance, Capture, Comput, EffectReference, Loc } from "#src/syntax.ts";
 import type { CaptureScope, FunctionContext } from "#src/lumo/lowering/function-context.ts";
 import type { ElaboratedFunction, Expression } from "#src/lumo/typing/elaborated.ts";
 import { argumentFor, effectInstance } from "#src/effects/arguments.ts";
@@ -8,13 +8,14 @@ import { distinctCaptures, hasCapture, noAliases } from "#src/types/normalize.ts
 import { isOwnVariable, requirementName } from "#src/lumo/lowering/capabilities.ts";
 import { namedInstance } from "#src/effects/variables.ts";
 import { runtimeEffects } from "#src/lumo/lowering/signatures.ts";
+import { variableCapture } from "#src/syntax.ts";
 
 type FunctionSource = Pick<ElaboratedFunction, "signature" | "parameters" | "body" | "loc">;
 type Call = Extract<Expression, { readonly kind: "call" }>;
 // The variable a requirement binds: a named one its name, an unnamed one its instance.
-const requirementVariable = (effect: EffectReference): Capture => effect.name === undefined ? effectInstance(effect, effect.loc) : namedInstance(effect.name, effect.loc);
+const requirementVariable = (effect: EffectReference): CapabilityInstance => effect.name === undefined ? effectInstance(effect, effect.loc) : namedInstance(effect.name, effect.loc);
 // An imported function declares its requirements in LTIR already, named ones with the name its callers pass them by.
-const importedCapabilities = (required: readonly EffectReference[], runtime: Readonly<ReadonlyMap<number, Capture>> | undefined, loc: Loc): readonly CapabilityArgument[] => required.flatMap((effect) => {
+const importedCapabilities = (required: readonly EffectReference[], runtime: Readonly<ReadonlyMap<number, CapabilityInstance>> | undefined, loc: Loc): readonly CapabilityArgument[] => required.flatMap((effect) => {
   const passed = runtime?.get(runtimeId(effect)) ?? effectInstance(effect, loc);
   return effect.name !== undefined || !isOwnVariable(passed, effect) ? [argumentFor(effect, passed, loc)] : [];
 });
@@ -26,7 +27,7 @@ const FunctionCaptures = class {
   // A closure names what it holds as the function it is made in does; the rest, by the names in place.
   public captures(expression: Expression, scope: CaptureScope): readonly Capture[] {
     const held = this.context.body.held(expression).map(({ effect, inClosure }) => (inClosure ? scope.held?.get(runtimeId(effect)) ?? (scope.functionRuntime ?? scope.runtime)?.get(runtimeId(effect)) : scope.runtime?.get(runtimeId(effect))) ?? effectInstance(effect, effect.loc));
-    return distinctCaptures(noAliases, [...this.context.analysis.expression(expression, new Map()).flatMap((binding) => scope.captures.get(binding) ?? []), ...held]);
+    return distinctCaptures(noAliases, [...this.context.analysis.expression(expression, new Map()).flatMap((binding) => scope.captures.get(binding) ?? []), ...held.map((variable) => variableCapture(variable))]);
   }
   // Whether the captures hold any the expression does not, which a result of it then has room for.
   public holdsBeyond(expression: Expression, scope: CaptureScope, captures: readonly Capture[]): boolean {
