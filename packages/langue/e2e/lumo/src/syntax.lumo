@@ -35,8 +35,7 @@ fn act_main(kind: TokenKind, text: Bytes, stack: Vec[(usize, usize)], depth: usi
 
 fn act_member(kind: TokenKind, text: Bytes, stack: Vec[(usize, usize)], depth: usize): (Vec[(usize, usize)], usize) = match kind {
   TokenKind.comment_open => langue_rt.push(stack, depth, (4, 0)),
-  TokenKind.ident => langue_rt.pop(stack, depth),
-  TokenKind.position => langue_rt.pop(stack, depth),
+  TokenKind.ident | TokenKind.position => langue_rt.pop(stack, depth),
   _ => (stack, depth),
 }
 
@@ -1006,11 +1005,7 @@ fn parse(text: String): langue_rt.Parsed[NodeKind, TokenKind, Field] = {
 fn print(node: Tree): Bytes = langue_rt.print(node)
 
 fn is_trivia(kind: TokenKind): Bool = match kind {
-  TokenKind.space => Bool.true,
-  TokenKind.comment_line => Bool.true,
-  TokenKind.comment_open => Bool.true,
-  TokenKind.comment_close => Bool.true,
-  TokenKind.comment_text => Bool.true,
+  TokenKind.space | TokenKind.comment_line | TokenKind.comment_open | TokenKind.comment_close | TokenKind.comment_text => Bool.true,
   _ => Bool.false,
 }
 
@@ -2310,32 +2305,22 @@ fn starts_39(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_37(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_let) => Bool.true,
-  Option.some(TokenKind.keyword_mut) => Bool.true,
+  Option.some(TokenKind.keyword_let | TokenKind.keyword_mut) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_33(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_let) => Bool.true,
-  Option.some(TokenKind.keyword_mut) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.keyword_let | TokenKind.keyword_mut | TokenKind.ident) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_32(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_let) => Bool.true,
-  Option.some(TokenKind.keyword_mut) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
+  Option.some(TokenKind.keyword_let | TokenKind.keyword_mut | TokenKind.ident | TokenKind.paren_close) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_34(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_let) => Bool.true,
-  Option.some(TokenKind.keyword_mut) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.keyword_let | TokenKind.keyword_mut | TokenKind.ident | TokenKind.paren_close | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2365,15 +2350,12 @@ fn starts_68(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_67(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_as) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.keyword_as | TokenKind.ident | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_66(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_as) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.keyword_as | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2383,23 +2365,17 @@ fn starts_59(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_61(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_priv) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
+  Option.some(TokenKind.keyword_priv | TokenKind.ident) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_60(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_priv) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
+  Option.some(TokenKind.keyword_priv | TokenKind.ident | TokenKind.brace_close) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_62(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_priv) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.keyword_priv | TokenKind.ident | TokenKind.brace_close | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2414,22 +2390,17 @@ fn starts_81(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_80(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
+  Option.some(TokenKind.keyword_abort | TokenKind.brace_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_79(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.colon) => Bool.true,
+  Option.some(TokenKind.keyword_abort | TokenKind.brace_open | TokenKind.colon) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_135(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.op_eq) => Bool.true,
+  Option.some(TokenKind.keyword_abort | TokenKind.brace_open | TokenKind.op_eq) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2439,8 +2410,7 @@ fn starts_129(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_128(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_if) => Bool.true,
-  Option.some(TokenKind.arrow_fat) => Bool.true,
+  Option.some(TokenKind.keyword_if | TokenKind.arrow_fat) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2450,61 +2420,37 @@ fn starts_96(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_95(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.wildcard) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
+  Option.some(TokenKind.wildcard | TokenKind.ident | TokenKind.paren_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_99(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.wildcard) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
-  Option.some(TokenKind.dotdot) => Bool.true,
+  Option.some(TokenKind.wildcard | TokenKind.ident | TokenKind.paren_open | TokenKind.paren_close | TokenKind.comma | TokenKind.dotdot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_97(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.wildcard) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.dotdot) => Bool.true,
+  Option.some(TokenKind.wildcard | TokenKind.ident | TokenKind.paren_open | TokenKind.paren_close | TokenKind.dotdot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_126(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.wildcard) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
+  Option.some(TokenKind.wildcard | TokenKind.ident | TokenKind.paren_open | TokenKind.brace_close) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_127(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.wildcard) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.wildcard | TokenKind.ident | TokenKind.paren_open | TokenKind.brace_close | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_98(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.wildcard) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.dotdot) => Bool.true,
+  Option.some(TokenKind.wildcard | TokenKind.ident | TokenKind.paren_open | TokenKind.dotdot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_94(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.wildcard) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.op_bar) => Bool.true,
+  Option.some(TokenKind.wildcard | TokenKind.ident | TokenKind.paren_open | TokenKind.op_bar) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2514,90 +2460,67 @@ fn starts_5(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_64(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.string_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_7(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_close) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_close | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_102(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.paren_open | TokenKind.brace_open | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_137(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.paren_open | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_12(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.paren_close | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_40(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.bracket_close) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.bracket_close) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_42(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.bracket_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.bracket_close | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_105(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
-  Option.some(TokenKind.dotdot) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.brace_close | TokenKind.comma | TokenKind.dotdot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_103(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.dotdot) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.brace_close | TokenKind.dotdot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_142(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_104(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.dotdot) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.dotdot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_24(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_140(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.position) => Bool.true,
+  Option.some(TokenKind.ident | TokenKind.position) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2607,8 +2530,7 @@ fn starts_55(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_53(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.op_minus) => Bool.true,
+  Option.some(TokenKind.lit_number | TokenKind.op_minus) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2628,69 +2550,42 @@ fn starts_10(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_26(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
+  Option.some(TokenKind.paren_open | TokenKind.bracket_open | TokenKind.brace_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_143(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
-  Option.some(TokenKind.op_eq) => Bool.true,
-  Option.some(TokenKind.op_eqeq) => Bool.true,
-  Option.some(TokenKind.op_ne) => Bool.true,
-  Option.some(TokenKind.op_lt) => Bool.true,
-  Option.some(TokenKind.op_le) => Bool.true,
-  Option.some(TokenKind.op_gt) => Bool.true,
-  Option.some(TokenKind.op_ge) => Bool.true,
-  Option.some(TokenKind.op_plus) => Bool.true,
-  Option.some(TokenKind.op_minus) => Bool.true,
-  Option.some(TokenKind.op_star) => Bool.true,
-  Option.some(TokenKind.op_slash) => Bool.true,
-  Option.some(TokenKind.op_percent) => Bool.true,
+  Option.some(TokenKind.paren_open | TokenKind.bracket_open | TokenKind.brace_open | TokenKind.elements_open | TokenKind.dot | TokenKind.op_eq | TokenKind.op_eqeq | TokenKind.op_ne | TokenKind.op_lt | TokenKind.op_le | TokenKind.op_gt | TokenKind.op_ge | TokenKind.op_plus | TokenKind.op_minus | TokenKind.op_star | TokenKind.op_slash | TokenKind.op_percent) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_8(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_close) => Bool.true,
+  Option.some(TokenKind.paren_open | TokenKind.bracket_close) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_6(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_close) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.paren_open | TokenKind.bracket_close | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_30(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
+  Option.some(TokenKind.paren_open | TokenKind.brace_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_101(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.paren_open | TokenKind.brace_open | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_52(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.op_eq) => Bool.true,
+  Option.some(TokenKind.paren_open | TokenKind.brace_open | TokenKind.op_eq) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_136(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.paren_open | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2700,8 +2595,7 @@ fn starts_13(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_11(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.paren_close | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2711,27 +2605,22 @@ fn starts_29(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_49(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
+  Option.some(TokenKind.bracket_open | TokenKind.brace_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_69(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.colon) => Bool.true,
+  Option.some(TokenKind.bracket_open | TokenKind.brace_open | TokenKind.colon) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_90(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.bracket_open | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_63(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.op_eq) => Bool.true,
+  Option.some(TokenKind.bracket_open | TokenKind.op_eq) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2741,14 +2630,12 @@ fn starts_15(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_41(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.bracket_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.bracket_close | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_88(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.bracket_close) => Bool.true,
-  Option.some(TokenKind.semi) => Bool.true,
+  Option.some(TokenKind.bracket_close | TokenKind.semi) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2758,14 +2645,12 @@ fn starts_31(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_70(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.colon) => Bool.true,
+  Option.some(TokenKind.brace_open | TokenKind.colon) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_71(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.op_plus) => Bool.true,
+  Option.some(TokenKind.brace_open | TokenKind.op_plus) => Bool.true,
   _ => Bool.false,
 }
 
@@ -2775,366 +2660,152 @@ fn starts_16(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_138(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_let) => Bool.true,
-  Option.some(TokenKind.keyword_mut) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_let | TokenKind.keyword_mut | TokenKind.keyword_match | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.brace_open | TokenKind.elements_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_139(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_let) => Bool.true,
-  Option.some(TokenKind.keyword_mut) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_let | TokenKind.keyword_mut | TokenKind.keyword_match | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.brace_open | TokenKind.elements_open | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_131(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_let) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_with) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_let | TokenKind.keyword_match | TokenKind.keyword_with | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.brace_open | TokenKind.brace_close | TokenKind.elements_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_132(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_let) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_with) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_let | TokenKind.keyword_match | TokenKind.keyword_with | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.brace_open | TokenKind.elements_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_119(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_match | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.paren_close | TokenKind.brace_open | TokenKind.elements_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_120(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_match | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.paren_close | TokenKind.brace_open | TokenKind.elements_open | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_122(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_match | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.brace_open | TokenKind.brace_close | TokenKind.elements_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_28(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_match | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.brace_open | TokenKind.elements_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_124(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_match) => Bool.true,
-  Option.some(TokenKind.keyword_abort) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.string_open) => Bool.true,
-  Option.some(TokenKind.raw_open) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.elements_open) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_match | TokenKind.keyword_abort | TokenKind.ident | TokenKind.lit_number | TokenKind.string_open | TokenKind.raw_open | TokenKind.paren_open | TokenKind.brace_open | TokenKind.elements_open | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_58(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.keyword_priv) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.keyword_priv | TokenKind.ident | TokenKind.paren_open | TokenKind.paren_close | TokenKind.bracket_open | TokenKind.comma | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_56(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.keyword_priv) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.keyword_priv | TokenKind.ident | TokenKind.paren_open | TokenKind.paren_close | TokenKind.bracket_open | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_57(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.keyword_priv) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.keyword_priv | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_89(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.lit_number) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.lit_number | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_86(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.paren_close | TokenKind.bracket_open | TokenKind.comma | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_85(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.paren_close) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.paren_close | TokenKind.bracket_open | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_92(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.bracket_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.bracket_close | TokenKind.comma | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_91(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.bracket_close) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.bracket_close | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_78(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.brace_open | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_72(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.brace_open) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
-  Option.some(TokenKind.op_plus) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.brace_open | TokenKind.bang | TokenKind.op_plus) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_47(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.brace_close | TokenKind.comma | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_45(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.brace_close | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_36(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.bang) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_44(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_box) => Bool.true,
-  Option.some(TokenKind.ident) => Bool.true,
-  Option.some(TokenKind.paren_open) => Bool.true,
-  Option.some(TokenKind.bracket_open) => Bool.true,
-  Option.some(TokenKind.bang) => Bool.true,
-  Option.some(TokenKind.op_plus) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_box | TokenKind.ident | TokenKind.paren_open | TokenKind.bracket_open | TokenKind.bang | TokenKind.op_plus) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_75(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.attribute_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.attribute_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_4(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_enum) => Bool.true,
-  Option.some(TokenKind.keyword_struct) => Bool.true,
-  Option.some(TokenKind.keyword_cap) => Bool.true,
-  Option.some(TokenKind.keyword_impl) => Bool.true,
-  Option.some(TokenKind.keyword_ext) => Bool.true,
-  Option.some(TokenKind.keyword_type) => Bool.true,
-  Option.some(TokenKind.keyword_import) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_enum | TokenKind.keyword_struct | TokenKind.keyword_cap | TokenKind.keyword_impl | TokenKind.keyword_ext | TokenKind.keyword_type | TokenKind.keyword_import) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_1(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_enum) => Bool.true,
-  Option.some(TokenKind.keyword_struct) => Bool.true,
-  Option.some(TokenKind.keyword_cap) => Bool.true,
-  Option.some(TokenKind.keyword_impl) => Bool.true,
-  Option.some(TokenKind.keyword_ext) => Bool.true,
-  Option.some(TokenKind.keyword_type) => Bool.true,
-  Option.some(TokenKind.keyword_import) => Bool.true,
-  Option.some(TokenKind.attribute_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_enum | TokenKind.keyword_struct | TokenKind.keyword_cap | TokenKind.keyword_impl | TokenKind.keyword_ext | TokenKind.keyword_type | TokenKind.keyword_import | TokenKind.attribute_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_82(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_impl) => Bool.true,
-  Option.some(TokenKind.keyword_type) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.attribute_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_impl | TokenKind.keyword_type | TokenKind.brace_close | TokenKind.attribute_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_83(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_impl) => Bool.true,
-  Option.some(TokenKind.keyword_type) => Bool.true,
-  Option.some(TokenKind.attribute_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_impl | TokenKind.keyword_type | TokenKind.attribute_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_73(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_type) => Bool.true,
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.attribute_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_type | TokenKind.brace_close | TokenKind.attribute_open) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_74(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.keyword_fn) => Bool.true,
-  Option.some(TokenKind.keyword_type) => Bool.true,
-  Option.some(TokenKind.attribute_open) => Bool.true,
+  Option.some(TokenKind.keyword_fn | TokenKind.keyword_type | TokenKind.attribute_open) => Bool.true,
   _ => Bool.false,
 }
 
@@ -3144,21 +2815,17 @@ fn starts_48(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_46(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
+  Option.some(TokenKind.brace_close | TokenKind.comma) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_51(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.comma) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.brace_close | TokenKind.comma | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_50(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.brace_close) => Bool.true,
-  Option.some(TokenKind.dot) => Bool.true,
+  Option.some(TokenKind.brace_close | TokenKind.dot) => Bool.true,
   _ => Bool.false,
 }
 
@@ -3178,8 +2845,7 @@ fn starts_14(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_123(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.comma) => Bool.true,
-  Option.some(TokenKind.semi) => Bool.true,
+  Option.some(TokenKind.comma | TokenKind.semi) => Bool.true,
   _ => Bool.false,
 }
 
@@ -3189,8 +2855,7 @@ fn starts_76(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_77(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.semi) => Bool.true,
-  Option.some(TokenKind.op_eq) => Bool.true,
+  Option.some(TokenKind.semi | TokenKind.op_eq) => Bool.true,
   _ => Bool.false,
 }
 
@@ -3200,8 +2865,7 @@ fn starts_35(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_134(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.colon) => Bool.true,
-  Option.some(TokenKind.op_eq) => Bool.true,
+  Option.some(TokenKind.colon | TokenKind.op_eq) => Bool.true,
   _ => Bool.false,
 }
 
@@ -3271,17 +2935,12 @@ fn starts_109(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_107(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.string_text) => Bool.true,
-  Option.some(TokenKind.string_hash) => Bool.true,
-  Option.some(TokenKind.string_interpolation) => Bool.true,
+  Option.some(TokenKind.string_text | TokenKind.string_hash | TokenKind.string_interpolation) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_106(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.string_text) => Bool.true,
-  Option.some(TokenKind.string_hash) => Bool.true,
-  Option.some(TokenKind.string_interpolation) => Bool.true,
-  Option.some(TokenKind.string_close) => Bool.true,
+  Option.some(TokenKind.string_text | TokenKind.string_hash | TokenKind.string_interpolation | TokenKind.string_close) => Bool.true,
   _ => Bool.false,
 }
 
@@ -3311,17 +2970,12 @@ fn starts_116(next: Option[TokenKind]): Bool = match next {
 }
 
 fn starts_114(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.raw_text) => Bool.true,
-  Option.some(TokenKind.raw_quote) => Bool.true,
-  Option.some(TokenKind.raw_interpolation) => Bool.true,
+  Option.some(TokenKind.raw_text | TokenKind.raw_quote | TokenKind.raw_interpolation) => Bool.true,
   _ => Bool.false,
 }
 
 fn starts_113(next: Option[TokenKind]): Bool = match next {
-  Option.some(TokenKind.raw_text) => Bool.true,
-  Option.some(TokenKind.raw_quote) => Bool.true,
-  Option.some(TokenKind.raw_interpolation) => Bool.true,
-  Option.some(TokenKind.raw_close) => Bool.true,
+  Option.some(TokenKind.raw_text | TokenKind.raw_quote | TokenKind.raw_interpolation | TokenKind.raw_close) => Bool.true,
   _ => Bool.false,
 }
 

@@ -13,6 +13,8 @@ interface Leaf { readonly row: MatchRow; readonly subjects: readonly MatchSubjec
 // What sharing arms takes from the lowering around it.
 interface ArmLowering {
   readonly fresh: (name: string) => string;
+  // A fresh join name, which LTIR prints as written.
+  readonly label: (name: string) => string;
   // The subject each name a decided row binds is bound to.
   readonly bound: (row: MatchRow, subjects: readonly MatchSubject[]) => readonly (readonly [Binding, MatchSubject])[];
   // A decided row's body, lowered at its leaf.
@@ -52,7 +54,7 @@ const SharedArms = class {
   private join(arm: MatchArm, leaf: Leaf): WithJoin {
     const subjects = new Map(this.lowering.bound(leaf.row, leaf.subjects));
     const parameters = patternBindings(arm.patterns[0]).map((binding): readonly [Binding, string, MatchSubject] => [binding, this.lowering.fresh(binding.name), subjects.get(binding) ?? fail(leaf.row.loc, `internal error: ${binding.name} is not bound at a leaf of its arm`)]);
-    return { kind: "joinEntry", loc: arm.loc, name: this.lowering.fresh("arm"), parameters: parameters.map(([binding, name, subject]) => ({ loc: binding.loc, name, type: this.lowering.parameterType(binding, subject) })), joinBody: this.lowering.joined(arm, parameters) };
+    return { kind: "joinEntry", loc: arm.loc, name: this.lowering.label("arm"), parameters: parameters.map(([binding, name, subject]) => ({ loc: binding.loc, name, type: this.lowering.parameterType(binding, subject) })), joinBody: this.lowering.joined(arm, parameters) };
   }
   private static replace(node: Comput, replacements: Readonly<ReadonlyMap<string, Comput>>): Comput {
     if (node.kind === "jump") { return replacements.get(node.name) ?? node; }

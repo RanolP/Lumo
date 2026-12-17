@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
-import { print } from "#src/print.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
+import { parse } from "#src/parse.ts";
+import { print } from "#src/print.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 import { toLtir } from "#src/compile.ts";
@@ -80,6 +81,8 @@ fn g(o: Option[i32]): i32 = match o { Option.some(x) if x > 10 => x, Option.some
   assert.equal(lowered.match(/`7`/gu)?.length, 1);
   assert.equal(lowered.match(/`9`/gu)?.length, 1);
   assert.match(lowered, /jump arm/u);
+  // The printed program reads back, as vesta reads it: a join's name is an LTIR name.
+  assert.doesNotThrow(() => parse(lowered));
 });
 
 await test("Lumo: a guarded match in a let's value falls through to the arms after it", async () => {

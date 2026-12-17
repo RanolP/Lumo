@@ -29,6 +29,13 @@ const freshName = (name: string, used: Readonly<Set<string>>): string => {
   used.add(candidate);
   return candidate;
 };
+// A join's name is printed as written, so it takes a number where a value's name, which LTIR renumbers, takes `$`.
+const freshLabel = (name: string, used: Readonly<Set<string>>, index = 0): string => {
+  const candidate = `${name}${index}`;
+  if (used.has(candidate)) { return freshLabel(name, used, index + 1); }
+  used.add(candidate);
+  return candidate;
+};
 const BodyLowering = class {
   private readonly module: ElaboratedModule;
   private readonly moduleName: string;
@@ -158,7 +165,7 @@ const BodyLowering = class {
   private decide(expression: Extract<Expression, { readonly kind: "match" }>, subject: MatchSubject, context: BodySlot): Comput {
     const shared = expression.arms.some((arm) => arm.patterns.length > 1 || arm.guard !== undefined);
     const fresh = (name: string): string => freshName(name, this.used);
-    const sharing = shared ? new SharedArms({ fresh, bound: rowBindings, inline: (row, subjects): Comput => this.matrixLeaf(row, subjects, context), joined: (arm, parameters): Comput => this.armBody(arm.body, { ...context, scope: this.leafScope(parameters, context.scope) }), parameterType: (binding, bound): Type => lowerType(binding.type, binding.loc, { captures: bound.captures, cells: this.cells }) }) : undefined;
+    const sharing = shared ? new SharedArms({ fresh, label: (name): string => freshLabel(name, this.used), bound: rowBindings, inline: (row, subjects): Comput => this.matrixLeaf(row, subjects, context), joined: (arm, parameters): Comput => this.armBody(arm.body, { ...context, scope: this.leafScope(parameters, context.scope) }), parameterType: (binding, bound): Type => lowerType(binding.type, binding.loc, { captures: bound.captures, cells: this.cells }) }) : undefined;
     const matrix = new MatchMatrix({ cells: this.cells, fresh, tag: (definition, variant): string => enumTag(definition, variant, this.moduleName), leaf: (row, subjects): Comput => sharing === undefined ? this.matrixLeaf(row, subjects, context) : sharing.placeholder(row, subjects), guard: (row, subjects, branches): Comput => this.guardTest(row, subjects, { ...context, branches }) });
     const rows = expression.arms.flatMap((arm, index) => arm.patterns.map((pattern): MatchRow => ({ loc: arm.loc, patterns: [pattern], arm: index, guard: arm.guard, body: arm.body, bindings: [] })));
     const tree = matrix.matrix(rows, [subject], expression.loc);

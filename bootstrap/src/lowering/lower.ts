@@ -1,6 +1,6 @@
 import type { Cases, Comput, FunctionDeclaration, Parameter, Program, TypeDeclaration, Value, WithEntry } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { freeNames, manage, orderCopies } from "#src/lowering/dup-drop.ts";
+import { freeNames, liftJoinCaptures, manage, orderCopies } from "#src/lowering/join-captures.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { dispatch } from "#src/syntax.ts";
 import { dropBeforeAbort } from "#src/lowering/abort-cleanup.ts";
@@ -76,11 +76,10 @@ const lowerEntry = (entry: WithEntry, bound: Bound, lowering: Lowering): WithEnt
   return { ...entry, joinBody: manage(lowering.comput(entry.joinBody, new Set([...bound, ...parameters])), valueNames(entry.parameters, lowering), lowering.fresh) };
 };
 
-const lowerWith = (expression: Of<"with">): Lower => (bound, lowering) => ({
-  ...expression,
-  entries: expression.entries.map((entry) => lowerEntry(entry, bound, lowering)),
-  body: lowering.comput(expression.body, bound),
-});
+const lowerWith = (expression: Of<"with">): Lower => (bound, lowering) => {
+  const lifted = liftJoinCaptures(expression, { globals: lowering.globals, bound, fresh: lowering.fresh, computation: (type) => isComputation(lowering.aliases, type) });
+  return { ...lifted, entries: lifted.entries.map((entry) => lowerEntry(entry, bound, lowering)), body: lowering.comput(lifted.body, bound) };
+};
 
 const lowerCases: Cases<Comput, Lower> = {
   force: lowerValueSlot,
