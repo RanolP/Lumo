@@ -39,24 +39,25 @@ await test("a cached link gives the same program as an uncached one, and a secon
   assert.deepEqual(misses(), []);
 });
 
-await test("a body edit that keeps a module's lines leaves the modules importing it cached", () => {
+await test("a body edit leaves the modules importing it cached, even one that moves the lines after it", () => {
   const { cache, misses, reset } = memoryCache();
   linkLmir([root, util, coreModule], "demo", { cache });
   reset();
-  const edited = { ...util, source: util.source.replace("x + x", "x * 2") };
-  assert.deepEqual(linkLmir([root, edited, coreModule], "demo", { cache }), linkLmir([root, edited, coreModule], "demo"));
-  assert.equal(misses().length, 1);
-});
-
-await test("an edit to a module's interface, or one that moves its declarations, computes the modules importing it again", () => {
-  const { cache, misses, reset } = memoryCache();
-  linkLmir([root, util, coreModule], "demo", { cache });
-  for (const source of [util.source.replace("fn three(): i32 = 3", "fn three(): i32 = 3\nfn four(): i32 = 4"), util.source.replace("x + x\n", "x + x\n\n")]) {
+  for (const source of [util.source.replace("x + x", "x * 2"), util.source.replace("x + x\n", "x + x\n\n")]) {
     reset();
     const edited = { ...util, source };
     assert.deepEqual(linkLmir([root, edited, coreModule], "demo", { cache }), linkLmir([root, edited, coreModule], "demo"));
-    assert.deepEqual(misses().length, [util, root].length);
+    assert.equal(misses().length, 1);
   }
+});
+
+await test("an edit to a module's interface computes the modules importing it again", () => {
+  const { cache, misses, reset } = memoryCache();
+  linkLmir([root, util, coreModule], "demo", { cache });
+  reset();
+  const edited = { ...util, source: util.source.replace("fn three(): i32 = 3", "fn three(): i32 = 3\nfn four(): i32 = 4") };
+  assert.deepEqual(linkLmir([root, edited, coreModule], "demo", { cache }), linkLmir([root, edited, coreModule], "demo"));
+  assert.deepEqual(misses().length, [util, root].length);
 });
 
 await test("another package that links the same core reads core from the cache", () => {
@@ -85,4 +86,17 @@ await test("observed modules are elaborated even when their lowering is cached",
   const seen: string[] = [];
   linkLmir([root, util, coreModule], "demo", { cache, observe: (name) => { seen.push(name); }, observes: (name) => name.startsWith("demo") });
   assert.deepEqual(seen.toSorted(), ["demo", "demo.util"]);
+});
+
+interface Source { readonly name: string; readonly package: string; readonly source: string }
+// The LMIR declarations of the module demo, in a link of modules.
+const ownDeclarations = (modules: readonly Readonly<Source>[]): unknown => linkLmir(modules, "demo").declarations.filter((declaration) => declaration.name.startsWith("_L4demo4"));
+const moved = (module: Readonly<Source>): Source => ({ ...module, source: `\n\n\n${module.source}` });
+
+await test("a module's LMIR does not change when the modules it imports move their lines", () => {
+  const maker = { name: "demo.maker", package: "demo", source: "fn make(v: i32): box fn () -> i32 = fn (): i32 = v\n" };
+  const user = { name: "demo", package: "demo", source: "import demo.maker\nfn main(): i32 = {\n  let f = maker.make(1);\n  f()\n}\n" };
+  const expected = ownDeclarations([user, maker, coreModule]);
+  assert.deepEqual(ownDeclarations([user, moved(maker), coreModule]), expected);
+  assert.deepEqual(ownDeclarations([user, maker, moved(coreModule)]), expected);
 });

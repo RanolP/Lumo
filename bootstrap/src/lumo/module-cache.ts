@@ -2,9 +2,9 @@
 // Key is its source, its name and scope, the integer types linked, and the interfaces of the modules it depends on: what
 // It imports, core, and every module that declares an impl in the packages those are in, since unnamed impls are found
 // Without an import but only in the package of their cap or type (lumo.typ, orphan 규칙). An interface is a module with
-// Its fn bodies left out and its locs kept, as other modules' LMIR holds the locs of the declarations it names. Lowering
-// Also reads the effects of the functions a module imports, which their bodies decide: a cached module keeps the effects
-// It read, and is used only while they are the same.
+// Its fn bodies and locs left out: no module's LMIR holds another's locs (imported-effects.ts). Lowering also reads the
+// Effects of the functions a module imports, which their bodies decide: a cached module keeps the effects it read, locs
+// Left out too, and is used only while they are the same.
 import type { CompileCache, LinkOptions } from "#src/lumo/config.ts";
 import type { EffectReference, Program } from "#src/syntax.ts";
 import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
@@ -44,8 +44,11 @@ const bigintTag = "$bigint";
 const toJson = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => (typeof item === "bigint" ? { [bigintTag]: item.toString() } : item));
 const fromJson = (text: string): unknown => JSON.parse(text, (_key, item: unknown) => (typeof item === "object" && item !== null && bigintTag in item && typeof item[bigintTag] === "string" ? BigInt(item[bigintTag]) : item));
 
-// A module without its fn bodies: fns and methods are the nodes with parameters and a result.
-const interfaceOf = (module: Readonly<Module>): string => toJson({ ...module, declarations: module.declarations.map((declaration) => JSON.parse(toJson(declaration), (key, item: unknown) => (key === "body" ? undefined : item)) as unknown) });
+// A value as JSON without its locs.
+const withoutLocs = (value: unknown): string => toJson(JSON.parse(toJson(value), (key, item: unknown) => (key === "loc" ? undefined : item)));
+
+// A module without its fn bodies and locs.
+const interfaceOf = (module: Readonly<Module>): string => withoutLocs({ ...module, declarations: module.declarations.map((declaration) => JSON.parse(toJson(declaration), (key, item: unknown) => (key === "body" ? undefined : item)) as unknown) });
 
 const importsOf = (graph: Readonly<Graph>, name: string): readonly string[] => (graph.parsed.get(name)?.declarations ?? []).flatMap((declaration) => (declaration.kind === "importDeclaration" ? [graph.resolve(name, declaration.path.join("."))] : []));
 
@@ -94,7 +97,7 @@ const moduleKeys = (cache: Readonly<CompileCache> | undefined, graph: Readonly<G
   return new Map([...graph.parsed.keys()].map((name) => [name, keyOf(name)] as const));
 };
 
-const effectsText = (effects: Effects, name: string): string => (effects.has(name) ? toJson(effects.get(name)) : "");
+const effectsText = (effects: Effects, name: string): string => (effects.has(name) ? withoutLocs(effects.get(name)) : "");
 
 const rethrow = (error: Readonly<Extract<Entry, { readonly error: unknown }>["error"]>): never => {
   throw error.syntax ? new LumoSyntaxError(error.loc, error.message) : new LtirTypeError(error.loc, error.message);
