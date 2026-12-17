@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { constants } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { sha256 } from "#vesta/hash.ts";
+import { sha256 } from "#cache/hash.ts";
 
 // What an action produced: each named output as the hash of a blob in the store.
 interface ActionResult { readonly outputs: Readonly<Record<string, string>> }

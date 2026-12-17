@@ -2,15 +2,19 @@
   "name": "lumo-lsp",
   "private": true,
   "type": "module",
-  "imports": { "#lsp/*": "./src/*" },
-  "bin": { "lumo-lsp": "./bin/lumo-lsp" },
+  "imports": {
+    "#lsp/*": "./src/*"
+  },
+  "bin": {
+    "lumo-lsp": "./bin/lumo-lsp"
+  },
   "scripts": {
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware src test"
   },
   "dependencies": {
-    "lumo-lint": "file:../lumo-lint"
+    "lumo-ide": "file:../../packages/lumo-ide"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

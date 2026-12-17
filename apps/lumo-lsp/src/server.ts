@@ -1,14 +1,14 @@
 // The Lumo language server (tooling.typ, lumo-lsp): document sync, semantic tokens, diagnostics and formatting. The syntax
 // Pass answers at once from the document's tree; the typed pass runs in the checker's worker and joins it when it ends.
 import type { Json, Message, Outbox } from "#lsp/rpc.ts";
-import { legend, semanticTokens } from "#lsp/highlight.ts";
+import { legend, semanticTokens } from "#lsp/semantic-tokens.ts";
 import type { Change } from "#lsp/document.ts";
 import { Checker } from "#lsp/checker.ts";
 import { Document } from "#lsp/document.ts";
 import { Documents } from "#lsp/documents.ts";
 import type { LspDiagnostic } from "#lsp/lsp-diagnostic.ts";
 import type { TypeResult } from "#lsp/checker.ts";
-import { format } from "lumo-lint/src/fmt.ts";
+import { format } from "lumo-ide/src/fmt.ts";
 
 // How long typing must pause before a type check starts.
 const settle = 300;

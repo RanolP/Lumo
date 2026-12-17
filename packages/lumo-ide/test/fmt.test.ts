@@ -1,6 +1,6 @@
-import { Syntax } from "#lint/syntax.ts";
+import { Syntax } from "#ide/syntax.ts";
 import assert from "node:assert/strict";
-import { format } from "#lint/fmt.ts";
+import { format } from "#ide/fmt.ts";
 import { test } from "node:test";
 
 const formatted = (text: string): string | undefined => format(new Syntax(text));

@@ -1,13 +1,13 @@
 // The type check of one package, in a worker thread so the server keeps answering while it runs (tooling.typ, 메모리와
 // 실행). The server stops a worker whose check went stale and starts another.
-import { LineIndex } from "lumo-lint/src/text.ts";
-import { Syntax } from "lumo-lint/src/syntax.ts";
+import { LineIndex } from "lumo-ide/src/text.ts";
+import { Syntax } from "lumo-ide/src/syntax.ts";
 import type { TypeRequest } from "#lsp/checker.ts";
-import { Workspace } from "lumo-lint/src/project.ts";
-import { checkFile } from "lumo-lint/src/check.ts";
+import { Workspace } from "lumo-ide/src/project.ts";
+import { checkFile } from "lumo-ide/src/check.ts";
 import { parentPort } from "node:worker_threads";
 import { toLsp } from "#lsp/lsp-diagnostic.ts";
-import { typedPass } from "lumo-lint/src/analyze.ts";
+import { typedPass } from "lumo-ide/src/analyze.ts";
 
 const respond = async (request: Readonly<TypeRequest>): Promise<void> => {
   const workspace = new Workspace();

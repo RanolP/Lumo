@@ -1,9 +1,9 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
-import { Syntax } from "#lint/syntax.ts";
-import { Workspace } from "#lint/project.ts";
-import { analyzeSyntax } from "#lint/analyze.ts";
+import { Syntax } from "#ide/syntax.ts";
+import { Workspace } from "#ide/project.ts";
+import { analyzeSyntax } from "#ide/analyze.ts";
 import assert from "node:assert/strict";
-import { checkFile } from "#lint/check.ts";
+import { checkFile } from "#ide/check.ts";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";

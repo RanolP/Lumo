@@ -1,11 +1,11 @@
-import type { Engine, Hashes } from "#vesta/engine.ts";
+import type { Engine, Hashes } from "lumo-cache/src/engine.ts";
 import type { Zig } from "#vesta/toolchain.ts";
-import type { Store } from "#vesta/store.ts";
+import type { Store } from "lumo-cache/src/store.ts";
 import type { Target } from "#vesta/target.ts";
 import { emitArtifacts } from "../../bootstrap/src/target/javascript.ts";
 import { emitC } from "../../bootstrap/src/target/c.ts";
 import { externCapabilities, ltirInterface } from "../../bootstrap/src/interface.ts";
-import { exists } from "#vesta/store.ts";
+import { exists } from "lumo-cache/src/store.ts";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { print } from "../../bootstrap/src/print.ts";

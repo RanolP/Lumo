@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import type { Store } from "#vesta/store.ts";
+import type { Store } from "lumo-cache/src/store.ts";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
-import { sha256 } from "#vesta/hash.ts";
+import { sha256 } from "lumo-cache/src/hash.ts";
 
 const executeFile = promisify(execFile);
 

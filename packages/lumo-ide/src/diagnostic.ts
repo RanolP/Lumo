@@ -1,5 +1,5 @@
 // What the compiler, the parser and the lint rules report, in one shape: a range of one file (tooling.typ, 진단).
-import type { Range } from "#lint/text.ts";
+import type { Range } from "#ide/text.ts";
 
 type Severity = "error" | "warning" | "info";
 

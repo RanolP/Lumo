@@ -20,7 +20,6 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "lumo-bootstrap": "file:../../bootstrap",
-    "vesta": "file:../../vesta"
+    "lumo-ide": "file:../../packages/lumo-ide"
   }
 }

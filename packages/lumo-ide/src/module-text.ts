@@ -1,7 +1,7 @@
 // A module's text: its files joined in path order, each ending in a line break, as vesta joins them (lumo.typ, 모듈), and
 // The way back from a line of the joined text to the file and line it came from.
-import { LineIndex } from "#lint/text.ts";
-import type { Range } from "#lint/text.ts";
+import { LineIndex } from "#ide/text.ts";
+import type { Range } from "#ide/text.ts";
 
 interface SourceFile { readonly path: string; readonly text: string }
 interface FilePart { readonly path: string; readonly text: string; readonly firstLine: number; readonly lines: Readonly<LineIndex> }

@@ -2,9 +2,9 @@
 // That know each token's ancestors (tooling.typ, 기반).
 import type { TreeError, TreeNode, TreeToken } from "lumo-bootstrap/src/stage0/tree.ts";
 import { errorMessage, parseWith } from "lumo-bootstrap/src/stage0/tree.ts";
-import { LineIndex } from "#lint/text.ts";
+import { LineIndex } from "#ide/text.ts";
 import { Positions } from "lumo-bootstrap/src/stage0/positions.ts";
-import type { Range } from "#lint/text.ts";
+import type { Range } from "#ide/text.ts";
 import { main } from "lumo-bootstrap/src/stage0/lumo.js";
 
 // The name of the Lumo parser's Host cap, which bootstrap/src/stage0/lumo-ast.ts hands the tree builder under.

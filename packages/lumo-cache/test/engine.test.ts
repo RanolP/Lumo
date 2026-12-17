@@ -1,8 +1,8 @@
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { Engine } from "#vesta/engine.ts";
-import { Store } from "#vesta/store.ts";
+import { Engine } from "#cache/engine.ts";
+import { Store } from "#cache/store.ts";
 import assert from "node:assert/strict";
-import { digest } from "#vesta/hash.ts";
+import { digest } from "#cache/hash.ts";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";

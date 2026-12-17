@@ -1,9 +1,9 @@
 // Runs the lint rules on one file (tooling.typ, lumo-lint). Typed rules run only when the file's module checked.
-import type { Finding, Rule, RuleContext } from "#lint/rules/rule.ts";
-import type { Diagnostic } from "#lint/diagnostic.ts";
-import { letAndReturn } from "#lint/rules/let-and-return.ts";
-import { naming } from "#lint/rules/naming.ts";
-import { unusedBinding } from "#lint/rules/unused-binding.ts";
+import type { Finding, Rule, RuleContext } from "#ide/rules/rule.ts";
+import type { Diagnostic } from "#ide/diagnostic.ts";
+import { letAndReturn } from "#ide/rules/let-and-return.ts";
+import { naming } from "#ide/rules/naming.ts";
+import { unusedBinding } from "#ide/rules/unused-binding.ts";
 
 const rules: readonly Rule[] = [naming, letAndReturn, unusedBinding];
 

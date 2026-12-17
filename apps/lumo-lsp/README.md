@@ -1,7 +1,7 @@
 # lumo-lsp
 
 The Lumo language server: semantic highlighting, diagnostics (syntax errors, the type checker's first error and
-lumo-lint's findings) and formatting. The design is in `docs/v0.1/tooling.typ`; `apps/zed-lumo` runs it in Zed.
+lumo-lint's findings) and formatting, as the protocol layer over `packages/lumo-ide`. The design is in `docs/v0.1/tooling.typ`; `apps/zed-lumo` runs it in Zed.
 
 ```sh
 apps/lumo-lsp/bin/lumo-lsp   # speaks LSP on stdin and stdout

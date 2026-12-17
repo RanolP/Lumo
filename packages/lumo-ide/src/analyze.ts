@@ -1,11 +1,11 @@
 // Everything lumo-lint reports for one file, in two passes (tooling.typ, 메모리와 실행): the syntax pass needs only the
 // File's tree, and the typed pass the type check of its package, which covers every file of it, so callers that analyze
 // Many files of one package check it once.
-import type { Checked } from "#lint/check.ts";
-import type { Diagnostic } from "#lint/diagnostic.ts";
-import type { Syntax } from "#lint/syntax.ts";
-import type { Typed } from "#lint/rules/rule.ts";
-import { lintFile } from "#lint/lint.ts";
+import type { Checked } from "#ide/check.ts";
+import type { Diagnostic } from "#ide/diagnostic.ts";
+import type { Syntax } from "#ide/syntax.ts";
+import type { Typed } from "#ide/rules/rule.ts";
+import { lintFile } from "#ide/lint.ts";
 
 // The elaborated module a file is part of, with the module's joined text.
 const typedFor = (checked: Readonly<Checked>, file: string): Typed | undefined => {

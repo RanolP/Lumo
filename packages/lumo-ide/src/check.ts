@@ -1,11 +1,11 @@
 // Type checks a file's package the way vesta elaborates it, and keeps what the type-aware lint rules read: each module's
 // Elaborated form and joined text. The compiler stops at its first error, which becomes one diagnostic (tooling.typ, 진단).
-import type { ModuleEntry, Project, Sources } from "#lint/project.ts";
+import type { ModuleEntry, Project, Sources } from "#ide/project.ts";
 import { ModuleError, linkLmir } from "lumo-bootstrap/src/link.ts";
-import type { Diagnostic } from "#lint/diagnostic.ts";
+import type { Diagnostic } from "#ide/diagnostic.ts";
 import type { ElaboratedModule } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
 import type { ModuleSource } from "lumo-bootstrap/src/link.ts";
-import { ModuleText } from "#lint/module-text.ts";
+import { ModuleText } from "#ide/module-text.ts";
 import { checkLmir } from "lumo-bootstrap/src/typing/program.ts";
 
 interface Checked {

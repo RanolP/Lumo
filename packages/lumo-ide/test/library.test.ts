@@ -1,10 +1,10 @@
-import { Syntax } from "#lint/syntax.ts";
-import { Workspace } from "#lint/project.ts";
-import { analyzeSyntax } from "#lint/analyze.ts";
+import { Syntax } from "#ide/syntax.ts";
+import { Workspace } from "#ide/project.ts";
+import { analyzeSyntax } from "#ide/analyze.ts";
 import assert from "node:assert/strict";
-import { checkFile } from "#lint/check.ts";
+import { checkFile } from "#ide/check.ts";
 import { coreModules } from "lumo-bootstrap/src/core-files.ts";
-import { format } from "#lint/fmt.ts";
+import { format } from "#ide/fmt.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 

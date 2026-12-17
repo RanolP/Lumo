@@ -1,5 +1,5 @@
 // Let-and-return: a block that ends in `let x = e; x` gives e itself (tooling.typ, lumo-lint).
-import type { Finding, Rule, RuleContext } from "#lint/rules/rule.ts";
+import type { Finding, Rule, RuleContext } from "#ide/rules/rule.ts";
 import type { TreeNode } from "lumo-bootstrap/src/stage0/tree.ts";
 
 // A let and the name after it.

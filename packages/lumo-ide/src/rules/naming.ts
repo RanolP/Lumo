@@ -1,8 +1,8 @@
 // Naming: functions, parameters, locals, fields and variants are snake_case; types, structs, enums, caps, aliases and type
 // Parameters are PascalCase (tooling.typ, lumo-lint).
-import type { Finding, Rule, RuleContext } from "#lint/rules/rule.ts";
-import type { Located } from "#lint/syntax.ts";
-import { parentOf } from "#lint/syntax.ts";
+import type { Finding, Rule, RuleContext } from "#ide/rules/rule.ts";
+import type { Located } from "#ide/syntax.ts";
+import { parentOf } from "#ide/syntax.ts";
 
 type Case = "snake" | "pascal";
 

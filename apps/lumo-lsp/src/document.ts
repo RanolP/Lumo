@@ -1,9 +1,9 @@
 // An open document: its URI, path, version, text, and the tree of that text, parsed once (tooling.typ, 메모리와 실행).
-import { LineIndex } from "lumo-lint/src/text.ts";
+import { LineIndex } from "lumo-ide/src/text.ts";
 import type { LspDiagnostic } from "#lsp/lsp-diagnostic.ts";
-import type { Position } from "lumo-lint/src/text.ts";
-import { Syntax } from "lumo-lint/src/syntax.ts";
-import { syntaxPass } from "lumo-lint/src/analyze.ts";
+import type { Position } from "lumo-ide/src/text.ts";
+import { Syntax } from "lumo-ide/src/syntax.ts";
+import { syntaxPass } from "lumo-ide/src/analyze.ts";
 import { toLsp } from "#lsp/lsp-diagnostic.ts";
 
 interface Change { readonly range?: { readonly start: Position; readonly end: Position }; readonly text: string }

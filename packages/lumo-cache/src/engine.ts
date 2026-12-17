@@ -1,7 +1,7 @@
-import type { Canonical } from "#vesta/hash.ts";
-import type { Store } from "#vesta/store.ts";
+import type { Canonical } from "#cache/hash.ts";
+import type { Store } from "#cache/store.ts";
 import { availableParallelism } from "node:os";
-import { digest } from "#vesta/hash.ts";
+import { digest } from "#cache/hash.ts";
 
 type Hashes = Readonly<Record<string, string>>;
 

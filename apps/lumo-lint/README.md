@@ -1,6 +1,7 @@
 # lumo-lint
 
-Lint and format Lumo code. The design is in `docs/v0.1/tooling.typ`.
+Lint and format Lumo code: the command line over `packages/lumo-ide`, which holds the rules and the formatter. The design
+is in `docs/v0.1/tooling.typ`.
 
 ```sh
 node apps/lumo-lint/src/cli.ts check [paths…]        # the lint rules; exits 1 on any warning or error

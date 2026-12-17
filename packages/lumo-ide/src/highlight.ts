@@ -1,6 +1,7 @@
-// Semantic tokens from the lossless tree: a token's kind and its place in the tree, its parent node and field, say what
-// It is (tooling.typ, lumo-lsp). Errors leave the tree whole, so a file that does not parse is highlighted too.
-import type { Located, Syntax } from "lumo-lint/src/syntax.ts";
+// Highlighted spans from the lossless tree: a token's kind and its place in the tree, its parent node and field, say what
+// It is (tooling.typ, lumo-lsp). Errors leave the tree whole, so a file that does not parse is highlighted too. The kinds
+// Are LSP's semantic token types, which editors already know how to color.
+import type { Located, Syntax } from "#ide/syntax.ts";
 
 const tokenTypes = ["keyword", "function", "parameter", "variable", "type", "enumMember", "property", "decorator", "string", "number", "comment", "operator", "typeParameter", "namespace"] as const;
 const tokenModifiers = ["declaration"] as const;
@@ -96,20 +97,5 @@ const spans = (syntax: Readonly<Syntax>): readonly Span[] => syntax.tokens.flatM
   return kind === undefined ? [] : spansOf(syntax, located, kind);
 });
 
-// The LSP encoding: five numbers a span, its line and start relative to the span before it (LSP, semantic tokens).
-const encode = (found: readonly Span[]): readonly number[] => {
-  let [line, character] = [0, 0];
-  return found.flatMap((span) => {
-    const deltaLine = span.line - line;
-    const deltaCharacter = deltaLine === 0 ? span.character - character : span.character;
-    [line, character] = [span.line, span.character];
-    return [deltaLine, deltaCharacter, span.length, tokenTypes.indexOf(span.kind.type), span.kind.declaration === true ? 1 : 0];
-  });
-};
-
-const semanticTokens = (syntax: Readonly<Syntax>): readonly number[] => encode(spans(syntax));
-
-const legend = { tokenTypes: [...tokenTypes], tokenModifiers: [...tokenModifiers] };
-
-export { legend, semanticTokens, spans };
-export type { Span };
+export { spans, tokenModifiers, tokenTypes };
+export type { Kind, Span, TokenType };

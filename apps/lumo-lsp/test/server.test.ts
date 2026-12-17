@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import type { Message } from "#lsp/rpc.ts";
 import type { Session } from "./client.ts";
 import assert from "node:assert/strict";
-import { legend } from "#lsp/highlight.ts";
+import { legend } from "#lsp/semantic-tokens.ts";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";

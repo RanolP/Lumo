@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Lumo-lint check [paths…] runs the lint rules; lumo-lint fmt [--check] [paths…] formats (tooling.typ, lumo-lint).
 import { readFile, writeFile } from "node:fs/promises";
-import type { Checked } from "#lint/check.ts";
-import type { Diagnostic } from "#lint/diagnostic.ts";
-import type { LineIndex } from "#lint/text.ts";
-import { Syntax } from "#lint/syntax.ts";
-import { Workspace } from "#lint/project.ts";
-import { analyzeSyntax } from "#lint/analyze.ts";
-import { checkFile } from "#lint/check.ts";
-import { format } from "#lint/fmt.ts";
+import type { Checked } from "lumo-ide/src/check.ts";
+import type { Diagnostic } from "lumo-ide/src/diagnostic.ts";
+import type { LineIndex } from "lumo-ide/src/text.ts";
+import { Syntax } from "lumo-ide/src/syntax.ts";
+import { Workspace } from "lumo-ide/src/project.ts";
+import { analyzeSyntax } from "lumo-ide/src/analyze.ts";
+import { checkFile } from "lumo-ide/src/check.ts";
+import { format } from "lumo-ide/src/fmt.ts";
 import { lumoFiles } from "#lint/files.ts";
 
 const usage = "usage: lumo-lint check [paths…] | lumo-lint fmt [--check] [paths…]";

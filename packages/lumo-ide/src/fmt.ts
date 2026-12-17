@@ -1,6 +1,6 @@
 // Lumo-lint fmt: the example rules of tooling.typ (lumo-lint). Only space trivia changes; comments, strings and every other
 // Token are written as they were, so formatting twice gives what formatting once gave.
-import type { Located, Syntax } from "#lint/syntax.ts";
+import type { Located, Syntax } from "#ide/syntax.ts";
 
 const indentUnit = "  ";
 const openers: ReadonlySet<string> = new Set(["paren_open", "bracket_open", "brace_open", "attribute_open", "elements_open", "string_interpolation", "raw_interpolation"]);

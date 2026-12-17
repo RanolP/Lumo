@@ -3,12 +3,12 @@ import { type Built, type ExternSource, type Profile, buildModule } from "#vesta
 import { type Package, closureOf, externKey, readPackage } from "#vesta/package.ts";
 import { globalName } from "../../bootstrap/src/link.ts";
 import { type Edge, resolveDependencies } from "#vesta/dependencies.ts";
-import { sha256 } from "#vesta/hash.ts";
-import { Engine, type TraceEntry } from "#vesta/engine.ts";
+import { sha256 } from "lumo-cache/src/hash.ts";
+import { Engine, type TraceEntry } from "lumo-cache/src/engine.ts";
 import { type Target, parseTarget, targetDirectory } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { Store } from "#vesta/store.ts";
+import { Store } from "lumo-cache/src/store.ts";
 import { homedir } from "node:os";
 import { underHeapCap } from "#vesta/heap.ts";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";

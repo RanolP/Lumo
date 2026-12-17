@@ -1,8 +1,8 @@
 // Unused-binding: a let binding, pattern binding or parameter that nothing reads (tooling.typ, lumo-lint). It reads the
 // Elaborated module, where every name a body reads is a reference to the binding it resolved to.
 import type { Argument, Binding, ElaboratedModule, Expression, Pattern } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
-import type { Finding, Rule, RuleContext, Typed } from "#lint/rules/rule.ts";
-import type { Syntax } from "#lint/syntax.ts";
+import type { Finding, Rule, RuleContext, Typed } from "#ide/rules/rule.ts";
+import type { Syntax } from "#ide/syntax.ts";
 
 // What one expression holds: the expressions directly inside it, the bindings it declares and those it reads.
 interface Parts { readonly inside: readonly Expression[]; readonly declares: readonly Binding[]; readonly reads: readonly Binding[] }

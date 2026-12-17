@@ -1,0 +1,23 @@
+{
+  "name": "lumo-ide",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#ide/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware src test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "oxlint": "^1.95.0",
+    "oxlint-tsgolint": "^7.0.2008",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "lumo-bootstrap": "file:../../bootstrap",
+    "vesta": "file:../../vesta"
+  }
+}

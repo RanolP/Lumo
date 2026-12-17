@@ -69,7 +69,6 @@
       "files": [
         "src/cli.ts",
         "src/files.ts",
-        "src/project.ts",
         "test/*.ts"
       ],
       "rules": {
