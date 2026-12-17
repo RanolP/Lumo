@@ -94,7 +94,7 @@ gopls의 `filecache`처럼, 이 기계의 모든 프로세스(vesta, lumo-lint, 
 
 / 타입 lint(모듈마다): 키는 elaborate의 키, 모듈이 파일로 나뉜 자리, 그리고 컴파일러와 lumo-ide 소스의 해시다. 결과는 파일마다의 finding 목록이고, 파일은 경로가 아니라 모듈 안의 순서로 적는다. 그래서 바뀌지 않은 모듈은 elaborate하지 않고 finding만 읽는다.
 
-/ vesta에서: vesta의 `lumo.ltir` action은 그대로 하나다. 다만 그 안에서 컴파일러가 같은 캐시(키에 `compilerDigest`)를 써서, action이 다시 돌아도 손대지 않은 모듈의 파싱과 lowering, 함수의 검사는 캐시에서 나온다. 단계를 엔진의 action으로 쪼개지 않은 것은 링크가 동기로 돌고 단계 사이가 링크 안에서 얽혀 있기 때문이다. 빌드가 끝나면 단계마다 몇 번 돌고 몇 번 캐시에서 나왔는지 알린다. 같은 저장소와 같은 `compilerDigest`를 쓰므로 vesta, lumo-lint, lumo-lsp가 결과를 함께 쓴다.
+/ vesta에서: vesta의 `lumo.ltir` action은 그대로 하나다. 다만 그 안에서 컴파일러가 같은 캐시(키에 `compilerDigest`)를 써서, action이 다시 돌아도 손대지 않은 모듈의 파싱과 lowering, 함수의 검사는 캐시에서 나온다. 단계를 엔진의 action으로 쪼개지 않은 것은 링크가 동기로 돌고 단계 사이가 링크 안에서 얽혀 있기 때문이다. 산출물을 만들지 않는 모듈(루트가 아닌 패키지 모듈)의 action은 `lumo.check`로, LMIR 검사까지만 하고 최적화와 LTIR 단계는 건너뛴다. 그 결과는 산출물에만 쓰이기 때문이다. 빌드가 끝나면 단계마다 몇 번 돌고 몇 번 캐시에서 나왔는지 알린다. 같은 저장소와 같은 `compilerDigest`를 쓰므로 vesta, lumo-lint, lumo-lsp가 결과를 함께 쓴다.
 
 === 서버에서
 

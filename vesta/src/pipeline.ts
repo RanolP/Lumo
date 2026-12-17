@@ -10,7 +10,8 @@ import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { print } from "../../bootstrap/src/print.ts";
 import { runZig } from "#vesta/toolchain.ts";
-import { ModuleError, linkLumo } from "../../bootstrap/src/link.ts";
+import { type ModuleSource, ModuleError, linkLmir, linkLumo } from "../../bootstrap/src/link.ts";
+import { validateLmir } from "../../bootstrap/src/typing/program.ts";
 import { toLtir } from "../../bootstrap/src/compile.ts";
 import type { Ending } from "../../bootstrap/src/target/main-result.ts";
 import type { CompileCache } from "../../bootstrap/src/lumo/config.ts";
@@ -85,11 +86,26 @@ const concatenate = (files: readonly (readonly [string, string])[]): { readonly 
 // Another file compiles alone in its own dialect and names its main main.
 const rootOf = ({ moduleName, dialect, imports }: Pick<Sources, "dialect" | "imports" | "moduleName">): string | undefined => imports.length > 0 || dialect === "lumo" ? moduleName : undefined;
 
-// A package module links with the modules it imports; a single file compiles alone in its own dialect.
-const elaborate = async (context: Context, { moduleName, package: owner, dialect, files, scope, imports }: Sources): Promise<Hashes> => {
+// What a module's action gives. A module that builds no artifact is only checked, as far as the front end checks it: its
+// LMIR is not optimized or lowered to LTIR, which only an artifact needs (tooling.typ, 증분 검사).
+const compiled = (context: Context, { moduleName, dialect, imports }: Pick<Sources, "dialect" | "imports" | "moduleName">, sources: readonly ModuleSource[], finish: boolean): Readonly<Record<string, string>> => {
+  const root = rootOf({ moduleName, dialect, imports });
+  if (!finish && root !== undefined) {
+    validateLmir(linkLmir(sources, moduleName, { cache: context.cache }), context.cache);
+    return { checked: "ok\n" };
+  }
+  const program = root === undefined ? toLtir(sources.find((source) => source.name === moduleName)?.source ?? "", dialect, { moduleName }) : linkLumo(sources, moduleName, { cache: context.cache });
+  return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program, root))}\n` };
+};
+
+// A package module links with the modules it imports; a single file compiles alone in its own dialect. Finish says
+// Whether the module builds an artifact, which needs its LTIR.
+const elaborate = async (context: Context, sources: Sources, finish: boolean): Promise<Hashes> => {
+  const { moduleName, package: owner, dialect, files, scope, imports } = sources;
   const modules: readonly Linked[] = [{ name: moduleName, package: owner, files, ...scope === undefined ? {} : { scope } }, ...imports, ...dialect === "lumo" ? context.core : []];
+  const checking = !finish && rootOf(sources) !== undefined;
   const outputs = await context.engine.run({
-    kind: "lumo.ltir", label: `ltir ${moduleName}`, tool: context.compiler,
+    kind: checking ? "lumo.check" : "lumo.ltir", label: `${checking ? "check" : "ltir"} ${moduleName}`, tool: context.compiler,
     args: { dialect, moduleName, modules: modules.map((module) => ({ name: module.name, package: module.package, files: module.files.map(([name]) => name), scope: module.scope ?? {} })) },
     inputs: Object.fromEntries(modules.flatMap((module) => module.files)),
     run: async (inputs) => {
@@ -97,9 +113,7 @@ const elaborate = async (context: Context, { moduleName, package: owner, dialect
       const joined = new Map(modules.map((module) => [module.name, concatenate(module.files.map(([name]) => [name, text(inputs, name)]))]));
       const locate = (module: string, error: unknown): string => joined.get(module)?.locate(error instanceof Error ? error.message : String(error)) ?? String(error);
       try {
-        const root = rootOf({ moduleName, dialect, imports });
-        const program = root === undefined ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo(modules.map((module) => ({ name: module.name, package: module.package, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), moduleName, { cache: context.cache });
-        return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program, root))}\n` };
+        return compiled(context, sources, modules.map((module) => ({ name: module.name, package: module.package, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), finish);
       } catch (error) {
         throw new Error(locate(error instanceof ModuleError ? error.module : moduleName, error), { cause: error });
       }
@@ -216,7 +230,7 @@ const buildModule = async (context: Context, module: { readonly name: string; re
   const store = async (files: Files): Promise<Files> => Promise.all(files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
   const imports = await Promise.all((module.imports ?? []).map(async (imported): Promise<Linked> => ({ name: imported.name, package: imported.package, files: await store(imported.files), ...imported.scope === undefined ? {} : { scope: imported.scope } })));
   const sources = { moduleName: module.name, package: module.package, dialect: dialectOf(first[1]), files: await store(module.files), scope: module.scope, imports };
-  const { ltir = "", externs: required = "" } = await elaborate(context, sources);
+  const { ltir = "", externs: required = "" } = await elaborate(context, sources, program);
   const root = rootOf(sources);
   if (!program) {return { ltir, artifact: undefined, executable: false };}
   const names: unknown = JSON.parse(await context.store.text(required));

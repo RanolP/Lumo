@@ -63,7 +63,7 @@ await test("a package's #-folders are modules, the files of a module are read to
     await writeFile(path.join(directory, "src", "parts", "color.lumo"), "enum Color { .red, .blue }\n");
     await writeFile(path.join(directory, "src", "main.lumo"), "fn main(): Color = Color.blue\n");
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\n");
-    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    assert.deepEqual(ran(await vesta("build")), ["check demo.util", "js demo", "ltir demo"]);
     const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); console.log(m.main(() => ({})))`]);
     assert.equal(stdout.trim(), "demo#Color.blue");
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\nfn broken(): i32 = ()\n");
@@ -84,10 +84,10 @@ await test("a module imports another by its path, and editing the imported body 
     await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n');
     await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\nfn pick(c: util.Color): i32 = match c { util.Color.red => util.twice(20), util.Color.blue => 0 }\nfn main(): i32 = pick(util.Color.red)\n");
     await writeFile(path.join(directory, "src", "#util", "util.lumo"), "enum Color { .red, .blue }\nfn twice(x: i32): i32 = x + x + 2\n");
-    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    assert.deepEqual(ran(await vesta("build")), ["check demo.util", "js demo", "ltir demo"]);
     assert.equal(await output(), "42");
     await writeFile(path.join(directory, "src", "#util", "util.lumo"), "enum Color { .red, .blue }\nfn twice(x: i32): i32 = x + x + 3\n");
-    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    assert.deepEqual(ran(await vesta("build")), ["check demo.util", "js demo", "ltir demo"]);
     assert.equal(await output(), "43");
   } finally {
     await done();
