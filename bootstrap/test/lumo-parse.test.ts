@@ -1,6 +1,6 @@
 import type { Declaration, Expression } from "#src/lumo/syntax.ts";
 import assert from "node:assert/strict";
-import { parse } from "#src/lumo/parse.ts";
+import { parse } from "./parsed.ts";
 import { test } from "node:test";
 
 const declaration = (source: string): Declaration => {

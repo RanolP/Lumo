@@ -17,8 +17,8 @@ type EvidenceSource =
   | { readonly kind: "installed"; readonly installation: Installation }
   | { readonly kind: "received"; readonly variable: CapabilityInstance };
 
-// An installed instance's number, by its with entry's location and position and its position in the handler type.
-const installationId = ({ site, entry, index }: Readonly<Installation>): number => structureId("installation", [site.line, site.column, entry, index]);
+// An installed instance's number, by its with entry's location, anchor among it, and position and its position in the handler type.
+const installationId = ({ site, entry, index }: Readonly<Installation>): number => structureId("installation", [site.anchor ?? "", site.line, site.column, entry, index]);
 
 export type { EvidenceSource, Installation };
 export { installationId };

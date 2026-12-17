@@ -1,11 +1,11 @@
 import type { EffectReference, Program } from "#src/syntax.ts";
+import { ModuleError, placing, rendering } from "#src/lumo/anchors.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
+import { finishLmir, validateLmir } from "#src/finish.ts";
 import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
 import { lowerCached, moduleKeys } from "#src/lumo/module-cache.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
-import { ModuleError } from "#src/module-error.ts";
-import { finishLmir } from "#src/finish.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
 import { uniqueTypeNames } from "#src/lowering/unique-names.ts";
 
@@ -31,13 +31,14 @@ type Resolve = (importer: string, imported: string) => string;
 // The package of a linked module, by module name.
 type PackageOf = (module: string) => string;
 
-// Runs one module's step and blames its errors on that module, unless they already name one.
-const inModule = <Result>(module: string, step: () => Result): Result => {
-  try {
-    return step();
-  } catch (error) {
-    throw error instanceof ModuleError ? error : new ModuleError(module, error);
-  }
+// The text of each module, by name.
+const sourcesOf = (modules: readonly ModuleSource[]): ReadonlyMap<string, string> => new Map(modules.map((module) => [module.name, module.source] as const));
+
+// The syntax tree of each module, by name; core must be among them.
+const parsedModules = (modules: readonly ModuleSource[], sources: Readonly<ReadonlyMap<string, string>>, queries: LinkOptions["queries"]): ReadonlyMap<string, Module> => {
+  const parsed = new Map(modules.map((module) => [module.name, placing(module.name, sources, () => parseLumo(module.source, queries))] as const));
+  if (!parsed.has(coreName)) { throw new Error("internal error: linking without the core library"); }
+  return parsed;
 };
 
 const escapeSegment = (part: string): string => part.replaceAll(/[^A-Za-z0-9_]/gu, (character) => `_${character.codePointAt(0)?.toString(hexadecimal) ?? ""}_`);
@@ -208,8 +209,8 @@ const Linker = class {
  * @returns {Program} The linked LMIR program, not yet checked.
  */
 const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): Program => {
-  const parsed = new Map(modules.map((module) => [module.name, inModule(module.name, () => parseLumo(module.source, options.queries))] as const));
-  if (!parsed.has(coreName)) { throw new Error(`internal error: linking ${root} without the core library`); }
+  const sources = sourcesOf(modules);
+  const parsed = parsedModules(modules, sources, options.queries);
   const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
   const packages = new Map(modules.map((module) => [module.name, module.package] as const));
   const packageOf: PackageOf = (module) => packages.get(module) ?? fail(`internal error: ${module} has no package`);
@@ -223,14 +224,14 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
   };
   // Every module sees core's prelude, so core comes first.
   const order = [coreName, ...dependencyOrder(parsed, root, { resolve, packageOf }).filter((module) => module !== coreName)];
-  const graph = { parsed, sources: new Map(modules.map((module) => [module.name, module.source] as const)), scopes, resolve, packageOf };
+  const graph = { parsed, sources, scopes, resolve, packageOf };
   return linkOverIntegers(options.defaultInteger?.name ?? "i32", order.map((name) => parsed.get(name)), (integers) => {
     const linker = new Linker(root, options, { resolve, packageOf, keys: moduleKeys(options.queries, graph, [options.defaultInteger?.name ?? "i32", ...integers]) });
     for (const name of order) {
       const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
-      inModule(name, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });
+      placing(name, sources, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });
     }
-    for (const name of order) { inModule(name, () => { linker.add(name); }); }
+    for (const name of order) { placing(name, sources, () => { linker.add(name); }); }
     return linker.program();
   });
 };
@@ -242,8 +243,23 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
  * @param {LinkOptions} options Lumo integer options, and what sees each elaborated module.
  * @returns {TypedProgram} The linked, checked LTIR program.
  */
-const linkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): ReturnType<typeof finishLmir> => finishLmir(linkLmir(modules, root, options), options.queries);
+const linkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): ReturnType<typeof finishLmir> => {
+  const program = linkLmir(modules, root, options);
+  return rendering(sourcesOf(modules), () => finishLmir(program, options.queries));
+};
 
-export { coreName, entryName, globalName, rootLocal, isCoreModule, linkLmir, linkLumo };
+/**
+ * Links Lumo modules as linkLmir does, then checks the LMIR program for its errors alone, as an editor or a build of a
+ * module that makes no artifact does.
+ * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
+ * @param {string} root The module to check.
+ * @param {LinkOptions} options Lumo integer options, the queries' handler, and what meets each module.
+ */
+const checkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): void => {
+  const program = linkLmir(modules, root, options);
+  rendering(sourcesOf(modules), () => { validateLmir(program, options.queries); });
+};
+
+export { checkLumo, coreName, entryName, globalName, rootLocal, isCoreModule, linkLmir, linkLumo };
 export { ModuleError } from "#src/module-error.ts";
 export type { ModuleSource };

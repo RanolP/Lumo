@@ -15,6 +15,7 @@ import { LtirTypeError } from "#src/diagnostic.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { ambient } from "#src/query.ts";
+import { inModuleLocs } from "#src/lumo/anchors.ts";
 import { lowerModule } from "#src/lumo/lowering/module.ts";
 
 type Declarations = Program["declarations"];
@@ -116,7 +117,7 @@ const lowering = (request: Readonly<Lowering>, elaborated: () => ElaboratedModul
   try {
     const module = elaborated();
     for (const binding of module.imported) { ask({ kind: effectsKind, key: binding.name }); }
-    return { declarations: lowerModule(module, request.name, { imported: request.imported }).declarations };
+    return { declarations: inModuleLocs(lowerModule(module, request.name, { imported: request.imported }).declarations, request.name) };
   } catch (error) {
     const entry = kept(error);
     if (entry === undefined) { throw error; }

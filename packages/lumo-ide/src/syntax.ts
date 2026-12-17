@@ -51,7 +51,7 @@ class Syntax {
   public constructor(text: string) {
     this.lines = new LineIndex(text);
     const positions = new Positions(text);
-    const parsed = parseWith(main, hostKey, text);
+    const parsed = parseWith(main, hostKey, positions);
     this.root = parsed.root;
     this.errors = parsed.errors.map((error) => syntaxError(error, text, positions));
     this.tokens = collect(parsed.root, positions);

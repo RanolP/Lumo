@@ -10,8 +10,7 @@ import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { print } from "../../bootstrap/src/print.ts";
 import { runZig } from "#vesta/toolchain.ts";
-import { type ModuleSource, ModuleError, linkLmir, linkLumo } from "../../bootstrap/src/link.ts";
-import { validateLmir } from "../../bootstrap/src/typing/program.ts";
+import { type ModuleSource, ModuleError, checkLumo, linkLumo } from "../../bootstrap/src/link.ts";
 import { toLtir } from "../../bootstrap/src/compile.ts";
 import type { Ending } from "../../bootstrap/src/target/main-result.ts";
 import type { Runtime } from "lumo-cache/src/runtime.ts";
@@ -90,7 +89,7 @@ const rootOf = ({ moduleName, dialect, imports }: Pick<Sources, "dialect" | "imp
 const compiled = (context: Context, { moduleName, dialect, imports }: Pick<Sources, "dialect" | "imports" | "moduleName">, sources: readonly ModuleSource[], finish: boolean): Readonly<Record<string, string>> => {
   const root = rootOf({ moduleName, dialect, imports });
   if (!finish && root !== undefined) {
-    validateLmir(linkLmir(sources, moduleName, { queries: context.queries }), context.queries);
+    checkLumo(sources, moduleName, { queries: context.queries });
     return { checked: "ok\n" };
   }
   const program = root === undefined ? toLtir(sources.find((source) => source.name === moduleName)?.source ?? "", dialect, { moduleName }) : linkLumo(sources, moduleName, { queries: context.queries });

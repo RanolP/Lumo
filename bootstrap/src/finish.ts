@@ -17,3 +17,5 @@ export const finishLmir = (program: Program, queries: Queries = ambient): TypedP
   const lowered = check(lower(checkLmir(optimized)));
   return annotateAbortOwed(check(loopTailCalls(lowered)));
 };
+
+export { validateLmir } from "#src/typing/program.ts";

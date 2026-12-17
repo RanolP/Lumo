@@ -30,7 +30,7 @@ const texts = (node: TreeNode, name: string): readonly string[] => tokens(node, 
 const readerAt = (source: string, loc: Loc): SourceReader & { readonly taken: () => number } => {
   const reader = createSourceReader(source);
   let taken = 0;
-  const shift = (inner: Loc): Loc => inner.line === 1 ? { line: loc.line, column: loc.column + inner.column - 1 } : { line: loc.line + inner.line - 1, column: inner.column };
+  const shift = (inner: Loc): Loc => inner.line === 1 ? { ...loc, column: loc.column + inner.column - 1 } : { ...loc, line: loc.line + inner.line - 1, column: inner.column };
   return { ...reader, take: (): string => { taken += 1; return reader.take(); }, loc: (): Loc => shift(reader.loc()), taken: (): number => taken };
 };
 

@@ -24,9 +24,14 @@ export class Positions {
   // The UTF-16 index each line starts at.
   private readonly lines: number[] = [0];
   private readonly length: number;
+  private readonly anchor: string | undefined;
+  public readonly source: string;
 
-  public constructor(source: string) {
+  // With an anchor, the source is one top-level declaration, and each loc is anchored to it.
+  public constructor(source: string, anchor?: string) {
+    this.source = source;
     this.length = source.length;
+    this.anchor = anchor;
     for (let index = source.indexOf("\n"); index !== -1; index = source.indexOf("\n", index + 1)) { this.lines.push(index + 1); }
     const bytes = encoder.encode(source);
     this.indices = bytes.length === source.length ? undefined : Positions.unitIndices(source, bytes.length);
@@ -54,6 +59,7 @@ export class Positions {
     const index = this.index(at);
     const line = floor(this.lines, index);
     // An offset past the end stands past the last character, which a final line feed puts on a line of its own.
-    return { line: line + 1, column: index - this.lines[line] + 1 };
+    const loc = { line: line + 1, column: index - this.lines[line] + 1 };
+    return this.anchor === undefined ? loc : { ...loc, anchor: this.anchor };
   }
 }

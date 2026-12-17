@@ -1,7 +1,9 @@
 // A module's text: its files joined in path order, each ending in a line break, as vesta joins them (lumo.typ, 모듈), and
 // The way back from a line of the joined text to the file and line it came from.
 import { LineIndex } from "#ide/text.ts";
+import type { Loc } from "lumo-bootstrap/src/syntax.ts";
 import type { Range } from "#ide/text.ts";
+import { absolute } from "lumo-bootstrap/src/lumo/anchors.ts";
 
 interface SourceFile { readonly path: string; readonly text: string }
 interface FilePart { readonly path: string; readonly text: string; readonly firstLine: number; readonly lines: Readonly<LineIndex> }
@@ -38,8 +40,10 @@ class ModuleText {
     return this.parts.findLast((part) => part.firstLine <= line) ?? this.parts[0];
   }
 
-  // The file and range a compiler loc of the joined text points into: the token that starts there.
-  public place(loc: { readonly line: number; readonly column: number }): Place | undefined {
+  // The file and range a compiler loc of the joined text points into, anchored to a declaration or not: the token that
+  // Starts there.
+  public place(anchored: Readonly<Loc>): Place | undefined {
+    const loc = absolute(anchored, this.text);
     const part = this.partAt(loc.line);
     if (part === undefined) { return undefined; }
     const start = part.lines.locOffset(loc.line - part.firstLine + 1, loc.column);

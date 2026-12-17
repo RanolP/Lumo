@@ -3,7 +3,7 @@
 // (tooling.typ, 진단). With caches, the compiler's queries and the typed rules' are kept in the machine's store (tooling.typ,
 // 질의와 효과).
 import type { ModuleEntry, Project, Sources } from "#ide/project.ts";
-import { ModuleError, linkLmir } from "lumo-bootstrap/src/link.ts";
+import { ModuleError, checkLumo } from "lumo-bootstrap/src/link.ts";
 import type { Caches } from "#ide/cache.ts";
 import type { Diagnostic } from "#ide/diagnostic.ts";
 import type { ElaboratedModule } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
@@ -12,7 +12,6 @@ import type { ModuleSource } from "lumo-bootstrap/src/link.ts";
 import { ModuleText } from "#ide/module-text.ts";
 import { computing } from "lumo-bootstrap/src/query.ts";
 import { findingsOf } from "#ide/typed-lint.ts";
-import { validateLmir } from "lumo-bootstrap/src/typing/program.ts";
 
 interface Checked {
   readonly diagnostics: readonly Diagnostic[];
@@ -79,7 +78,7 @@ const link = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): C
   const { typed, observe } = typedFindingsOf(linked, caches);
   const queries = caches?.compile;
   try {
-    validateLmir(linkLmir(moduleSources(linked), linked.root, { observe, ...queries === undefined ? {} : { queries } }), queries);
+    checkLumo(moduleSources(linked), linked.root, { observe, ...queries === undefined ? {} : { queries } });
     return { diagnostics: [], typed, texts: linked.texts };
   } catch (error) {
     return { diagnostics: diagnosticOf(error, linked), typed, texts: linked.texts };
