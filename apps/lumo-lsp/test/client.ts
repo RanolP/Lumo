@@ -1,8 +1,11 @@
 // A language client for tests: it runs bin/lumo-lsp, sends messages and waits for the ones it expects.
 import { Framer, frame } from "#lsp/framer.ts";
+import { mkdtemp, rm } from "node:fs/promises";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Message } from "#lsp/rpc.ts";
 import { once } from "node:events";
+import os from "node:os";
+import path from "node:path";
 import { spawn } from "node:child_process";
 
 const server = new URL("../bin/lumo-lsp", import.meta.url).pathname;
@@ -26,8 +29,9 @@ class Client implements Session {
   private nextId = 1;
   private readonly exit: Promise<unknown>;
 
-  public constructor() {
-    this.child = spawn(server, [], { stdio: "pipe" });
+  // The server keeps its cache in cache, not in the machine's.
+  public constructor(cache: string) {
+    this.child = spawn(server, [], { stdio: "pipe", env: { ...process.env, LUMO_CACHE: cache } });
     const framer = new Framer();
     this.child.stdout.setEncoding("latin1");
     this.child.stdout.on("data", (chunk: string) => { for (const message of framer.push(chunk)) { this.received(message); } });
@@ -86,7 +90,8 @@ class Client implements Session {
 
 // Runs body with a client whose server has opened text as uri, and stops the server after, whether body passed or not.
 const withServer = async (opened: Readonly<{ uri: string; text: string }>, body: (session: Readonly<Session>) => Promise<void>): Promise<void> => {
-  const client = new Client();
+  const cache = await mkdtemp(path.join(os.tmpdir(), "lumo-lsp-cache-"));
+  const client = new Client(cache);
   try {
     await client.request("initialize", { capabilities: {} });
     client.notify("initialized", {});
@@ -94,6 +99,8 @@ const withServer = async (opened: Readonly<{ uri: string; text: string }>, body:
     await body(client);
   } finally {
     client.kill();
+    await client.exited();
+    await rm(cache, { recursive: true, force: true });
   }
 };
 

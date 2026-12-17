@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "lumo-bootstrap": "file:../../bootstrap",
+    "lumo-cache": "file:../lumo-cache",
     "vesta": "file:../../vesta"
   }
 }

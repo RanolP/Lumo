@@ -4,15 +4,7 @@
 import type { Checked } from "#ide/check.ts";
 import type { Diagnostic } from "#ide/diagnostic.ts";
 import type { Syntax } from "#ide/syntax.ts";
-import type { Typed } from "#ide/rules/rule.ts";
 import { lintFile } from "#ide/lint.ts";
-
-// The elaborated module a file is part of, with the module's joined text.
-const typedFor = (checked: Readonly<Checked>, file: string): Typed | undefined => {
-  const text = [...checked.texts.values()].find((module) => module.parts.some((part) => part.path === file));
-  const module = text === undefined ? undefined : checked.elaborated.get(text.name);
-  return text === undefined || module === undefined ? undefined : { module, text };
-};
 
 const byStart = (diagnostics: readonly Diagnostic[]): readonly Diagnostic[] => diagnostics.toSorted((left, right) => left.range.start - right.range.start);
 
@@ -27,7 +19,7 @@ const syntaxPass = (path: string, syntax: Readonly<Syntax>): readonly Diagnostic
 const typedPass = (path: string, syntax: Readonly<Syntax>, checked: Readonly<Checked>): readonly Diagnostic[] => {
   if (syntax.errors.length > 0) { return []; }
   const compiler = checked.diagnostics.filter((diagnostic) => diagnostic.path === path);
-  return byStart([...compiler, ...lintFile({ path, syntax, typed: typedFor(checked, path) }, "typed")]);
+  return byStart([...compiler, ...checked.typed.get(path) ?? []]);
 };
 
 // Both passes, in text order.

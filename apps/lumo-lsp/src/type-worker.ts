@@ -5,14 +5,18 @@ import { Syntax } from "lumo-ide/src/syntax.ts";
 import type { TypeRequest } from "#lsp/checker.ts";
 import { Workspace } from "lumo-ide/src/project.ts";
 import { checkFile } from "lumo-ide/src/check.ts";
+import { openCaches } from "lumo-ide/src/cache.ts";
 import { parentPort } from "node:worker_threads";
 import { toLsp } from "#lsp/lsp-diagnostic.ts";
 import { typedPass } from "lumo-ide/src/analyze.ts";
 
+// The machine's caches, opened once for the worker: a check the server stopped leaves what it finished there.
+const caches = openCaches();
+
 const respond = async (request: Readonly<TypeRequest>): Promise<void> => {
   const workspace = new Workspace();
   for (const [path, text] of request.open) { workspace.open(path, text); }
-  const checked = await checkFile(workspace, request.file);
+  const checked = await checkFile(workspace, request.file, await caches);
   const { root } = await workspace.projectOf(request.file);
   const open = await Promise.all(request.open.map(async ([path, text]) => {
     const project = await workspace.projectOf(path);

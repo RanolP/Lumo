@@ -67,6 +67,7 @@
     {
       "files": [
         "src/project.ts",
+        "src/cache.ts",
         "test/*.ts"
       ],
       "rules": {

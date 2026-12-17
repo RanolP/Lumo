@@ -10,6 +10,7 @@ import { analyzeSyntax } from "lumo-ide/src/analyze.ts";
 import { checkFile } from "lumo-ide/src/check.ts";
 import { format } from "lumo-ide/src/fmt.ts";
 import { lumoFiles } from "#lint/files.ts";
+import { openCaches } from "lumo-ide/src/cache.ts";
 
 const usage = "usage: lumo-lint check [paths…] | lumo-lint fmt [--check] [paths…]";
 const usageError = 2;
@@ -24,12 +25,13 @@ const show = (diagnostic: Readonly<Diagnostic>, lines: Readonly<LineIndex>): str
   return `${relative(diagnostic.path)}:${line + 1}:${character + 1}: ${diagnostic.severity} ${rule}${diagnostic.message}`;
 };
 
-// Checks each package once, by its root, however many of its files are linted.
+// Checks each package once, by its root, however many of its files are linted, with the machine's caches.
 const checker = (workspace: Readonly<Workspace>): ((file: string) => Promise<Checked>) => {
   const packages = new Map<string, Promise<Checked>>();
+  const caches = openCaches();
   return async (file) => {
     const { root } = await workspace.projectOf(file);
-    const known = packages.get(root) ?? checkFile(workspace, file);
+    const known = packages.get(root) ?? checkFile(workspace, file, await caches);
     packages.set(root, known);
     return known;
   };

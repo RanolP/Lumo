@@ -13,7 +13,7 @@ interface Ran { readonly code: number; readonly stdout: string }
 
 // Runs the CLI in directory and gives its exit code and output.
 const lumoLint = async (directory: string, args: readonly string[]): Promise<Ran> => {
-  const child = spawn(process.execPath, [cli, ...args], { cwd: directory, stdio: ["ignore", "pipe", "ignore"] });
+  const child = spawn(process.execPath, [cli, ...args], { cwd: directory, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LUMO_CACHE: path.join(directory, ".cache") } });
   const [stdout, exited]: readonly [string, unknown] = await Promise.all([text(child.stdout), once(child, "exit")]);
   const code: unknown = Array.isArray(exited) ? exited.at(0) : undefined;
   return { code: typeof code === "number" ? code : -1, stdout };

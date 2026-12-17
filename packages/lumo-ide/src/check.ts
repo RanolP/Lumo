@@ -1,17 +1,21 @@
-// Type checks a file's package the way vesta elaborates it, and keeps what the type-aware lint rules read: each module's
-// Elaborated form and joined text. The compiler stops at its first error, which becomes one diagnostic (tooling.typ, 진단).
+// Type checks a file's package the way vesta elaborates it, and runs the typed lint rules on each module of the package as
+// It is elaborated, then lets the elaboration go. The compiler stops at its first error, which becomes one diagnostic
+// (tooling.typ, 진단). With caches, unchanged modules and functions come from the machine's cache (tooling.typ, 증분 검사).
 import type { ModuleEntry, Project, Sources } from "#ide/project.ts";
 import { ModuleError, linkLmir } from "lumo-bootstrap/src/link.ts";
+import { keepFindings, keptFindings, typedFindings } from "#ide/typed-lint.ts";
+import type { Caches } from "#ide/cache.ts";
 import type { Diagnostic } from "#ide/diagnostic.ts";
 import type { ElaboratedModule } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
 import type { ModuleSource } from "lumo-bootstrap/src/link.ts";
 import { ModuleText } from "#ide/module-text.ts";
-import { checkLmir } from "lumo-bootstrap/src/typing/program.ts";
+import { validateLmir } from "lumo-bootstrap/src/typing/program.ts";
 
 interface Checked {
   readonly diagnostics: readonly Diagnostic[];
-  // The elaborated modules of the file's own package, by module name, and every linked module's joined text.
-  readonly elaborated: Readonly<ReadonlyMap<string, Readonly<ElaboratedModule>>>;
+  // The typed rules' findings in each file of the package's modules that elaborated, by path, and every linked module's
+  // Joined text.
+  readonly typed: Readonly<ReadonlyMap<string, readonly Diagnostic[]>>;
   readonly texts: Readonly<ReadonlyMap<string, Readonly<ModuleText>>>;
 }
 interface Loc { readonly line: number; readonly column: number }
@@ -57,14 +61,39 @@ const linkedOf = async (sources: Readonly<Sources>, project: Readonly<Project>, 
 
 const moduleSources = (linked: Readonly<Linked>): readonly ModuleSource[] => linked.entries.map((entry) => ({ name: entry.name, source: linked.texts.get(entry.name)?.text ?? "", package: entry.package, scope: entry.scope ?? {} }));
 
-const link = (linked: Readonly<Linked>): Checked => {
-  const elaborated = new Map<string, Readonly<ElaboratedModule>>();
-  const observe = (name: string, module: Readonly<ElaboratedModule>): void => { if (linked.own.has(name)) { elaborated.set(name, module); } };
+// What the link tells the typed rules: the findings of each own module, from the cache when they are kept under the
+// Module's key there, else from the rules on its elaboration.
+const findingsOf = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): { readonly typed: ReadonlyMap<string, readonly Diagnostic[]>; readonly observe: (name: string, module: Readonly<ElaboratedModule>) => void; readonly observes: (name: string, key: string | undefined) => boolean } => {
+  const typed = new Map<string, readonly Diagnostic[]>();
+  const keys = new Map<string, string | undefined>();
+  const record = (findings: Readonly<ReadonlyMap<string, readonly Diagnostic[]>>): void => { for (const [path, found] of findings) { typed.set(path, found); } };
+  const observes = (name: string, key: string | undefined): boolean => {
+    const text = linked.own.has(name) ? linked.texts.get(name) : undefined;
+    if (text === undefined) { return false; }
+    const kept = caches === undefined || key === undefined ? undefined : keptFindings(caches, { key, text });
+    keys.set(name, key);
+    if (kept !== undefined) { record(kept); }
+    return kept === undefined;
+  };
+  const observe = (name: string, module: Readonly<ElaboratedModule>): void => {
+    const text = linked.texts.get(name);
+    const key = keys.get(name);
+    if (text === undefined) { return; }
+    const findings = typedFindings(module, text);
+    if (caches !== undefined && key !== undefined) { keepFindings(caches, { key, text }, findings); }
+    record(findings);
+  };
+  return { typed, observe, observes };
+};
+
+const link = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): Checked => {
+  const { typed, observe, observes } = findingsOf(linked, caches);
+  const cache = caches?.compile;
   try {
-    checkLmir(linkLmir(moduleSources(linked), linked.root, { observe }));
-    return { diagnostics: [], elaborated, texts: linked.texts };
+    validateLmir(linkLmir(moduleSources(linked), linked.root, { observe, observes, ...cache === undefined ? {} : { cache } }), cache);
+    return { diagnostics: [], typed, texts: linked.texts };
   } catch (error) {
-    return { diagnostics: diagnosticOf(error, linked), elaborated, texts: linked.texts };
+    return { diagnostics: diagnosticOf(error, linked), typed, texts: linked.texts };
   }
 };
 
@@ -72,13 +101,14 @@ const link = (linked: Readonly<Linked>): Checked => {
  * Elaborates and checks the package of a file, core and std linked as vesta links them.
  * @param {Sources} sources - Where files are read from, open documents first.
  * @param {string} file - An absolute path of a .lumo file.
- * @returns {Promise<Checked>} The diagnostics, and the elaborated modules of the file's package.
+ * @param {Caches} caches - The machine's caches, if the caller opened them.
+ * @returns {Promise<Checked>} The diagnostics, and the typed rules' findings in the files of the package.
  */
-const checkFile = async (sources: Readonly<Sources>, file: string): Promise<Checked> => {
+const checkFile = async (sources: Readonly<Sources>, file: string, caches?: Readonly<Caches>): Promise<Checked> => {
   const project = await sources.projectOf(file);
   const module = project.modules.find((entry) => entry.files.includes(file));
-  if (module === undefined || project.notes.length > 0) { return { diagnostics: notesOf(project, file), elaborated: new Map(), texts: new Map() }; }
-  return link(await linkedOf(sources, project, module.name));
+  if (module === undefined || project.notes.length > 0) { return { diagnostics: notesOf(project, file), typed: new Map(), texts: new Map() }; }
+  return link(await linkedOf(sources, project, module.name), caches);
 };
 
 export { checkFile };
