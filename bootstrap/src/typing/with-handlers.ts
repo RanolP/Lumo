@@ -8,6 +8,7 @@ import type { EffectDemand } from "#src/effects/demand.ts";
 import type { HandlerType } from "#src/typing/with-scope.ts";
 import type { Installation } from "#src/effects/evidence.ts";
 import type { TypedWithHandler } from "#src/typing/typed.ts";
+import { notTail } from "#src/typing/elaboration.ts";
 
 // A handler entry and its position among the with's entries.
 interface Placed { readonly entry: WithHandler; readonly position: number }
@@ -29,7 +30,7 @@ interface InstalledHandler { readonly entry: TypedWithHandler; readonly handler:
 // A handler expression is checked where only the handlers written before it are installed (spec :300).
 const installHandler = (placed: Readonly<Placed>, context: CheckContext, checker: Checker): Elaborated<InstalledHandler> => {
   const { entry } = placed;
-  const handlerTerm = checker.comput(entry.handler, { context, hint: undefined, tail: false });
+  const handlerTerm = checker.comput(entry.handler, { context, hint: undefined, tail: notTail });
   const handler = handlerType(handlerTerm.term.type, { context, environment: checker.environment }, entry.handler.loc);
   const owed = requireEffects(handler.effects, context, entry.handler.loc);
   const installed = installations(placed, handler);

@@ -145,6 +145,7 @@ fn kind_name(k: NodeKind): String = match k {
   NodeKind.paren_expr => "paren",
   NodeKind.match_expr => "match",
   NodeKind.match_arm => "arm",
+  NodeKind.pattern => "pattern",
   NodeKind.wildcard_pattern => "wildcard",
   NodeKind.call_args => "args",
   NodeKind.record_fields => "record",
@@ -198,10 +199,10 @@ fn a_row_whose_sides_bind_equally_does_not_chain{test.Test}() = {
 
 #[test]
 fn without_leaves_a_row_out_of_the_subject_but_not_inside_parentheses{test.Test}() = {
-  test.assert_eq(body("match x { _ => y }"), "(match match (ident x) { (arm (wildcard _) => (ident y)) })");
+  test.assert_eq(body("match x { _ => y }"), "(match match (ident x) { (arm (pattern (wildcard _)) => (ident y)) })");
   test.assert_eq(
     body("match (s { a: 1 }) { _ => y }"),
-    "(match match (paren ( (postfix (ident s) { (record (field a : (number 1))) }) )) { (arm (wildcard _) => (ident y)) })",
+    "(match match (paren ( (postfix (ident s) { (record (field a : (number 1))) }) )) { (arm (pattern (wildcard _)) => (ident y)) })",
   )
 }
 
@@ -293,7 +294,7 @@ fn a_postfix_node_gives_its_tail_rule_as_the_enum_of_the_tails{test.Test}() = ma
 
 #[test]
 fn a_missing_token_goes_in_where_the_next_token_could_follow_it{test.Test}() = {
-  test.assert_eq(body("{ let y = 1 y }"), "(block { (let let (path y) = (number 1) (MISSING ';')) (stmt (ident y)) }); error at 21: expected ';', found `ident`");
+  test.assert_eq(body("{ let y = 1 y }"), "(block { (let let (pattern (path y)) = (number 1) (MISSING ';')) (stmt (ident y)) }); error at 21: expected ';', found `ident`");
   test.assert_eq(tree("fn f(a: i32 b: i32) = a"), "(file (item (fn_decl fn f (signature ( (parameter a : (named_type i32)) (MISSING ',') (parameter b : (named_type i32)) )) = (ident a)))); error at 12: expected ',', found `ident`");
   test.assert_eq(body("g(a b)"), "(postfix (ident g) ( (args (ident a) (MISSING ',') (ident b)) )); error at 13: expected ',', found `ident`")
 }
@@ -307,7 +308,7 @@ fn recovery_skips_into_an_error_node_up_to_a_token_an_open_place_takes{test.Test
 #[test]
 fn the_end_of_the_input_closes_every_open_place_with_missing_tokens{test.Test}() = {
   test.assert_eq(tree("fn f("), "(file (item (fn_decl fn f (signature ( (MISSING ')')) (MISSING '=') (ident (MISSING `ident`))))); error at 5: expected ')', found the end of the input; error at 5: expected '=', found the end of the input; error at 5: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found the end of the input");
-  test.assert_eq(body("match x { _ => }"), "(match match (ident x) { (arm (wildcard _) => (ident (MISSING `ident`))) }); error at 24: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found '}'")
+  test.assert_eq(body("match x { _ => }"), "(match match (ident x) { (arm (pattern (wildcard _)) => (ident (MISSING `ident`))) }); error at 24: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found '}'")
 }
 
 #[test]

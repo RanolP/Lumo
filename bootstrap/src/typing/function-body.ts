@@ -1,7 +1,7 @@
 import type { CapabilityReference, Capture, FunctionDeclaration, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated } from "#src/typing/elaboration.ts";
-import { checked, resolvedType } from "#src/typing/elaboration.ts";
+import { checked, notTail, resolvedType } from "#src/typing/elaboration.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { TypedComput } from "#src/typing/typed.ts";
 import { atLocality } from "#src/types/normalize.ts";
@@ -34,7 +34,7 @@ const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?
   const { environment } = checker;
   // The result may name the parameters, which hold their call scopes here.
   const result = resolvedType(context, shape.result);
-  const body = checker.comput(shape.body, { context, hint: result, tail: true });
+  const body = checker.comput(shape.body, { context, hint: result, tail: notTail });
   checked(environment, body.term, atLocality(environment.aliases, result, shape.argumentScopes ?? []));
   requireNoLocalTail(body.term, { parameters: shape.parameters, context });
   if (!environment.lmir) {checkParameterLinearity(shape, environment);}

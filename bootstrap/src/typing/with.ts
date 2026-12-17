@@ -1,8 +1,8 @@
+import type { ComputRule, Tail } from "#src/typing/elaboration.ts";
 import type { Type, WithEntry } from "#src/syntax.ts";
 import type { TypedWithEntry, TypedWithHandler, TypedWithJoin } from "#src/typing/typed.ts";
 import { handlersOf, joinsOf } from "#src/with-entries.ts";
 import { requireAbortPath, requireOutOfScope } from "#src/typing/clause.ts";
-import type { ComputRule } from "#src/typing/elaboration.ts";
 import { checked } from "#src/typing/elaboration.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { elaborateJoins } from "#src/typing/joins.ts";
@@ -25,9 +25,10 @@ const inWrittenOrder = (entries: readonly WithEntry[], typed: { readonly handler
 const elaborateWith: ComputRule<"with"> = (expression) => ({ context, hint, tail }, checker) => {
   const installed = installHandlers(handlersOf(expression.entries), context, checker);
   const handled: Type | undefined = installed.result === undefined ? hint : { kind: "return", value: installed.result, loc: expression.loc };
-  const joined = elaborateJoins(joinsOf(expression.entries), { context: installed.context, hint: handled, tail: true }, checker);
+  const inner: Tail = new Set([...tail, ...joinsOf(expression.entries).map(({ name }) => name)]);
+  const joined = elaborateJoins(joinsOf(expression.entries), { context: installed.context, hint: handled, tail: inner }, checker);
   const result = joined.result ?? handled ?? neverReturn(expression.loc);
-  const body = checker.comput(expression.body, { context: { ...installed.context, joins: joined.joins }, hint: result, tail });
+  const body = checker.comput(expression.body, { context: { ...installed.context, joins: joined.joins }, hint: result, tail: inner });
   requireOutOfScope(body.term.type, { opened: installed.context, outer: context, loc: expression.loc });
   const entries = inWrittenOrder(expression.entries, { handlers: installed.entries, joins: joined.entries });
   return { term: { ...expression, entries, body: checked(checker.environment, body.term, result), type: result }, demand: combineDemands([installed.demand, joined.demand, body.demand]) };

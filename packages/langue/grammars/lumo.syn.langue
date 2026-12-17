@@ -25,6 +25,7 @@ token keyword.as     = 'as'
 token keyword.priv   = 'priv'
 token keyword.with   = 'with'
 token keyword.abort  = 'abort'
+token keyword.if     = 'if'
 token wildcard       = '_'
 
 token ident = /[\p{XID_Start}_$][\p{XID_Continue}$]*/      // GAP 3: NFC
@@ -65,6 +66,7 @@ token op.minus      = '-'
 token op.star       = '*'
 token op.slash      = '/'
 token op.percent    = '%'
+token op.bar        = '|'
 
 // After `.`, digits are a tuple position: `t.0.1` is `t`, `.`, `0`, `.`, `1`.
 mode member {
@@ -205,7 +207,9 @@ TypeArguments = '[' arguments:sep(Type, ',', trailing)? ']'
 
 // === Patterns ===
 
-Pattern =
+// `A | B`: an or-pattern, which binds the same names in every alternative.
+Pattern = alternatives:sep(PrimaryPattern, '|')
+PrimaryPattern =
   | ParenPattern
   | WildcardPattern
   | PathPattern
@@ -247,7 +251,8 @@ CountRest = ';' count:Expr
 ListRest = ',' items:sep(Expr, ',', trailing)?
 
 MatchExpr = 'match' subject:Expr without '{' '{' arms:sep(MatchArm, ',', trailing)? '}'
-MatchArm = pattern:Pattern '=>' body:Expr
+// `p if g => b`: a guard g, a Bool, decides the arm once p matches.
+MatchArm = pattern:Pattern ('if' guard:Expr)? '=>' body:Expr
 
 BlockExpr = '{' statements:Statement* '}'
 Statement =

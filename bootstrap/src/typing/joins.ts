@@ -49,7 +49,7 @@ interface JoinStep extends JoinSite { readonly result: Type | undefined; readonl
 
 const elaborateJoin = ({ join, site, joins, result, names }: JoinStep, checker: Checker): Elaborated<TypedWithJoin> => {
   const { environment } = checker;
-  const body = checker.comput(join.joinBody, { context: joinBodyContext({ join, site, joins }, environment), hint: result, tail: true });
+  const body = checker.comput(join.joinBody, { context: joinBodyContext({ join, site, joins }, environment), hint: result, tail: site.tail });
   if (result !== undefined) {checked(environment, body.term, result);}
   if (!environment.lmir) {checkJoinLinearity(join, names, environment);}
   return { term: { ...join, joinBody: body.term }, demand: body.demand };

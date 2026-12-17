@@ -146,13 +146,20 @@ const pathPattern = (node: TreeNode): Pattern => {
   return { kind: "variantPattern", path: path.length === 1 ? [...path, ...path] : path, fields: patternFields(written, node.loc), loc: node.loc };
 };
 
-const pattern = (node: TreeNode): Pattern => {
+const primaryPattern = (node: TreeNode): Pattern => {
   switch (node.kind) {
     case "wildcard_pattern": { return { kind: "wildcardPattern", loc: node.loc }; }
     case "paren_pattern": { return parenPattern(node); }
     case "path_pattern": { return pathPattern(node); }
     default: { return fail(node.loc, "expected a pattern"); }
   }
+};
+
+// `A | B` reads as an or-pattern; one alternative alone is that pattern.
+const pattern = (node: TreeNode): Pattern => {
+  if (node.kind !== "pattern") { return primaryPattern(node); }
+  const alternatives = nodes(node, "alternatives").map((alternative) => primaryPattern(alternative));
+  return alternatives.length === 1 ? need(alternatives[0]) : { kind: "orPattern", alternatives, loc: node.loc };
 };
 
 export { child, closing, fail, fieldless, has, need, nodes, numberLiteral, ownToken, parenthesized, pattern, readerAt, signature, text, texts, token, tokens, type, typeList, typeParameters };

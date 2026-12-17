@@ -89,7 +89,8 @@ export type StringPart = Extract<LexStringPart, { readonly kind: "literal" }>
   | (Node & { readonly kind: "interpolation"; readonly text: string; readonly expression: Expression });
 export interface NamedValueField extends Node { readonly name: string; readonly value: Expression }
 export interface ElementsPrefix { readonly path: Expression; readonly arguments: readonly Type[] | undefined }
-export interface MatchArm extends Node { readonly pattern: Pattern; readonly body: Expression }
+// `p if g => b` takes the arm only when g, a Bool, holds once p matches.
+export interface MatchArm extends Node { readonly pattern: Pattern; readonly guard: Expression | undefined; readonly body: Expression }
 export type Statement =
   | (Node & { readonly kind: "let"; readonly pattern: Pattern; readonly type: Type | undefined; readonly value: Expression })
   | (Node & { readonly kind: "expressionStatement"; readonly expression: Expression });
@@ -134,6 +135,8 @@ export interface NamedPatternField extends Node { readonly name: string; readonl
 export type Pattern =
   | (Node & { readonly kind: "tuplePattern"; readonly fields: readonly Pattern[]; readonly rest: Loc | undefined })
   | (Node & { readonly kind: "variablePattern"; readonly name: string })
+  // `A | B` matches what either alternative matches; every alternative binds the same names at the same types.
+  | (Node & { readonly kind: "orPattern"; readonly alternatives: readonly Pattern[] })
   | (Node & { readonly kind: "wildcardPattern" })
   | (Node & { readonly kind: "variantPattern"; readonly path: readonly string[]; readonly fields: PatternFields });
 export type PatternFields = Node & (

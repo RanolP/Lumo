@@ -4,7 +4,7 @@ import type { TypedComput, TypedNameValue } from "#src/typing/typed.ts";
 import { appliedArguments, calleeEvidence } from "#src/typing/call-types.ts";
 import { callCapabilities, handedVariable } from "#src/typing/call-capabilities.ts";
 import { capabilityMayAbort, forcedMayAbort, requireAbortingCall, resumedAt } from "#src/typing/clause.ts";
-import { checkArguments, typeScope } from "#src/typing/elaboration.ts";
+import { checkArguments, notTail, typeScope } from "#src/typing/elaboration.ts";
 import { combineDemands, noDemand, requireEffects } from "#src/effects/demand.ts";
 import { requireNoErased, validateValueType } from "#src/types/validate.ts";
 import type { CheckContext } from "#src/typing/context.ts";
@@ -41,7 +41,7 @@ const elaborateNamedCallee = (expression: NameValue, context: CheckContext): Ela
 // A value callee is implicitly forced only when it names a global function that no local shadows.
 const elaborateCallee = (expression: NameValue | Comput, context: CheckContext, checker: Checker): ElaboratedCallee => {
   if (expression.kind !== "name") {
-    const callee = checker.comput(expression, { context, hint: undefined, tail: false });
+    const callee = checker.comput(expression, { context, hint: undefined, tail: notTail });
     return { ...callee, type: callee.term.type };
   }
   return elaborateNamedCallee(expression, context);

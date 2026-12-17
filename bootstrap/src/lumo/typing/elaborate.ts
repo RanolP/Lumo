@@ -1,8 +1,8 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
+import { MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/match-elaboration.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
-import { PatternElaborator, bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
 import { resolveRequirements, settle } from "#src/lumo/typing/resolve.ts";
@@ -23,12 +23,12 @@ interface ArgumentSlots { readonly types: readonly Type[]; readonly loc: Loc; re
 const Elaborator = class {
   private readonly defaultInteger: IntegerType;
   private readonly inference = new TypeInference();
-  private readonly patterns = new PatternElaborator(this.inference);
   private readonly tree = new TreeResolver(this.inference);
   // Each call's requirements, checked once inference is complete; an impl meets one the enclosing function lacks.
   private readonly effectRequirements: Requirement[] = [];
   private readonly selves = new WeakMap<SourceExpression, Type>();
   private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements, perform: (sources, target, scene): Expression => this.performOperation(sources, target, scene) });
+  private readonly matches = new MatchElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), block: (source, context, expected): Expression => this.block(source, context, expected) });
   private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
   public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }) {
     this.defaultInteger = defaultInteger;
@@ -65,7 +65,7 @@ const Elaborator = class {
       tuple: (node) => this.tuple(node, context, expected),
       position: (node) => this.position(node, context),
       block: (node) => this.block(node, context, expected),
-      match: (node) => this.match(node, context, expected),
+      match: (node) => this.matches.match(node, { context, expected }),
       closure: (node) => this.closure(node, context),
       add: (node) => this.add(node, context, expected),
       comparison: (node) => this.comparison(node, context, expected),
@@ -126,22 +126,13 @@ const Elaborator = class {
     const statements: Statement[] = [];
     for (const [index, statement] of source.statements.entries()) {
       if (statement.kind === "let" && statement.pattern.kind !== "variablePattern") {
-        const result = this.patternLet(statement, { ...source, statements: source.statements.slice(index + 1) }, { context: scope, expected });
+        const result = this.matches.patternLet(statement, { ...source, statements: source.statements.slice(index + 1) }, { context: scope, expected });
         return { ...this.node(source.loc, result.type), kind: "block", statements, result };
       }
       statements.push(this.statement(statement, scope));
     }
     const result = source.result === undefined ? undefined : this.expression(source.result, scope, expected);
     return { ...this.node(source.loc, result?.type ?? { kind: "unit" }), kind: "block", statements, result };
-  }
-  private patternLet(source: Extract<SourceStatement, { readonly kind: "let" }>, rest: Extract<SourceExpression, { readonly kind: "block" }>, options: { readonly context: Context; readonly expected: Type | undefined }): Expression {
-    const { context, expected } = options;
-    const annotation = source.type === undefined ? undefined : context.environment.resolveType(source.type, context.environment);
-    const subject = this.expression(source.value, context, annotation);
-    const environment = new Environment(context.environment);
-    const pattern = this.patterns.irrefutable(source.pattern, annotation ?? subject.type, environment);
-    const body = this.block(rest, { ...context, environment }, expected);
-    return { ...this.node(source.loc, body.type), kind: "match", subject, arms: [{ loc: source.loc, pattern, body, slotMode: "computation" }] };
   }
   private statement(source: SourceStatement, context: Context): Statement {
     if (source.kind === "expressionStatement") { return { kind: "expressionStatement", loc: source.loc, expression: this.expression(source.expression, context) }; }
@@ -263,27 +254,6 @@ const Elaborator = class {
     const values = constructionValues(source, { definition, variant }, context.environment);
     const args = this.arguments(values, { types: fields, loc: source.loc }, context);
     return { ...this.node(source.loc, this.inference.resolve(type)), kind: "variant", variant, fields: args, fieldEvaluationOrder: source.kind === "recordConstruction" ? source.fields.map((field) => variant.fields.findIndex((declared) => declared.name === field.name)) : args.map((_arg, index) => index) };
-  }
-  private match(source: Extract<SourceExpression, { readonly kind: "match" }>, context: Context, expected: Type | undefined): Expression {
-    const subject = this.expression(source.subject, context);
-    const arms: Extract<Expression, { readonly kind: "match" }>["arms"][number][] = [];
-    for (const arm of source.arms) { arms.push(this.arm(arm, subject.type, { context, expected: expected ?? this.armsType(arms) })); }
-    this.exhaustive(arms, subject);
-    const type = expected ?? this.armsType(arms);
-    if (type === undefined) { return fail(source.loc, "result type of an empty match without a slot is not yet specified"); }
-    return { ...this.node(source.loc, type), kind: "match", subject, arms };
-  }
-  // Without a slot, the first arm whose type is not ! gives the match its type, which a ! arm fits.
-  private armsType(arms: Extract<Expression, { readonly kind: "match" }>["arms"]): Type | undefined { return (arms.find((arm) => this.inference.resolve(arm.body.type).kind !== "never") ?? arms.at(0))?.body.type; }
-  private exhaustive(arms: Extract<Expression, { readonly kind: "match" }>["arms"], subject: Expression): void {
-    const witness = missingPattern(arms.map((arm) => arm.pattern), this.inference.resolve(subject.type));
-    if (witness !== undefined) { fail(subject.loc, `non-exhaustive match; missing case: ${witness}`); }
-  }
-  private arm(source: Extract<SourceExpression, { readonly kind: "match" }>["arms"][number], type: Type, options: { readonly context: Context; readonly expected: Type | undefined }): Extract<Expression, { readonly kind: "match" }>["arms"][number] {
-    const scope = new Environment(options.context.environment);
-    const pattern = this.patterns.pattern(source.pattern, type, scope);
-    const body = this.expression(source.body, { ...options.context, environment: scope }, options.expected);
-    return { loc: source.loc, pattern, body, slotMode: "computation" };
   }
   private arguments(sources: readonly SourceExpression[], slots: ArgumentSlots, context: Context): readonly Argument[] {
     if (sources.length !== slots.types.length) { return fail(slots.loc, `wrong arity: expected ${slots.types.length} arguments, got ${sources.length}`); }
