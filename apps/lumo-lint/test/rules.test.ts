@@ -1,0 +1,42 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { Syntax } from "#lint/syntax.ts";
+import { Workspace } from "#lint/project.ts";
+import { analyzeSyntax } from "#lint/analyze.ts";
+import assert from "node:assert/strict";
+import { checkFile } from "#lint/check.ts";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+// The rule and line of each diagnostic of a file outside any package, which is a package of its own.
+const lint = async (text: string): Promise<readonly string[]> => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lumo-lint-"));
+  const file = path.join(directory, "main.lumo");
+  await writeFile(file, text);
+  const syntax = new Syntax(text);
+  const diagnostics = analyzeSyntax(file, syntax, await checkFile(new Workspace(), file));
+  return diagnostics.map((diagnostic) => {
+    const { line } = syntax.lines.position(diagnostic.range.start);
+    return `${diagnostic.code ?? diagnostic.source}@${line + 1}: ${diagnostic.message}`;
+  });
+};
+
+await test("naming wants snake_case functions and PascalCase types", async () => {
+  assert.deepEqual(await lint("enum color { .red }\nfn Main(): i32 = 0\n"), ["naming@1: color should be PascalCase", "naming@2: Main should be snake_case"]);
+});
+
+await test("let-and-return marks a let whose name the block returns", async () => {
+  assert.deepEqual(await lint("fn main(): i32 = {\n  let x = 1;\n  x\n}\n"), ["let-and-return@2: x is returned right after it is bound; return its value instead"]);
+});
+
+await test("unused-binding marks locals and parameters nothing reads", async () => {
+  assert.deepEqual(await lint("fn f(a: i32, b: i32): i32 = {\n  let c = 2;\n  let _d = 3;\n  a\n}\nfn main(): i32 = f(1, 2)\n"), ["unused-binding@1: b is never read; remove it or name it _b", "unused-binding@2: c is never read; remove it or name it _c"]);
+});
+
+await test("a type error is one diagnostic at the token it names, and typed rules wait for a clean check", async () => {
+  assert.deepEqual(await lint("fn main(): i32 = {\n  let y = 1;\n  z\n}\n"), ["lumo@3: unknown name z"]);
+});
+
+await test("a syntax error is reported, and only syntax rules run", async () => {
+  assert.deepEqual(await lint("fn Main( = 1\n"), ["naming@1: Main should be snake_case", "lumo@1: expected ')', found '='"]);
+});

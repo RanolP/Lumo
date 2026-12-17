@@ -1,7 +1,7 @@
 import type { EffectReference, Program } from "#src/syntax.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
 import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
-import type { IntegerOptions } from "#src/lumo/config.ts";
+import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { ModuleError } from "#src/module-error.ts";
 import { finishLmir } from "#src/finish.ts";
@@ -118,7 +118,7 @@ const declaredEffects = (declarations: readonly Declaration[]): ReadonlyMap<stri
 
 const Linker = class {
   private readonly root: string;
-  private readonly options: IntegerOptions;
+  private readonly options: LinkOptions;
   private readonly declared = new Map<string, Declared>();
   private readonly declarations: Declaration[] = [];
   // The declarations of packages other than the root's, core among them, which the program keeps only when it reaches them.
@@ -127,7 +127,7 @@ const Linker = class {
   private readonly packageOf: PackageOf;
   // The name each module wrote, by LTIR name.
   private readonly sources = new Map<string, string>();
-  public constructor(root: string, options: IntegerOptions, { resolve, packageOf }: { readonly resolve: Resolve; readonly packageOf: PackageOf }) {
+  public constructor(root: string, options: LinkOptions, { resolve, packageOf }: { readonly resolve: Resolve; readonly packageOf: PackageOf }) {
     this.root = root;
     this.options = options;
     this.resolve = resolve;
@@ -147,7 +147,9 @@ const Linker = class {
   public add(name: string): void {
     const declared = this.declared.get(name);
     if (declared === undefined) { throw new Error(`internal error: ${name} is not declared`); }
-    const { declarations } = lowerModule(elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared }), name, { imported: declaredEffects(this.declarations) });
+    const elaborated = elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared });
+    this.options.observe?.(name, elaborated);
+    const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
     if (isCoreModule(name) || this.packageOf(name) !== this.packageOf(this.root)) { for (const declaration of declarations) { this.prunable.add(declaration); } }
     this.declarations.push(...declarations);
   }
@@ -200,10 +202,10 @@ const Linker = class {
  * Every module's declarations get module-qualified LTIR names, the root's too, so the host finds main by entryName.
  * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
  * @param {string} root The module to compile.
- * @param {IntegerOptions} options Lumo integer options.
+ * @param {LinkOptions} options Lumo integer options, and what sees each elaborated module.
  * @returns {Program} The linked LMIR program, not yet checked.
  */
-const linkLmir = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): Program => {
+const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): Program => {
   const parsed = new Map(modules.map((module) => [module.name, inModule(module.name, () => parseLumo(module.source))] as const));
   if (!parsed.has(coreName)) { throw new Error(`internal error: linking ${root} without the core library`); }
   const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
@@ -234,10 +236,10 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: Integ
  * Links Lumo modules as linkLmir does, then checks the program, lowers it to LTIR and checks it again.
  * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
  * @param {string} root The module to compile.
- * @param {IntegerOptions} options Lumo integer options.
+ * @param {LinkOptions} options Lumo integer options, and what sees each elaborated module.
  * @returns {TypedProgram} The linked, checked LTIR program.
  */
-const linkLumo = (modules: readonly ModuleSource[], root: string, options: IntegerOptions = {}): ReturnType<typeof finishLmir> => finishLmir(linkLmir(modules, root, options));
+const linkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): ReturnType<typeof finishLmir> => finishLmir(linkLmir(modules, root, options));
 
 export { coreName, entryName, globalName, rootLocal, isCoreModule, linkLmir, linkLumo };
 export { ModuleError } from "#src/module-error.ts";

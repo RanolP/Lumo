@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+// Lumo-lint check [paths…] runs the lint rules; lumo-lint fmt [--check] [paths…] formats (tooling.typ, lumo-lint).
+import { readFile, writeFile } from "node:fs/promises";
+import type { Checked } from "#lint/check.ts";
+import type { Diagnostic } from "#lint/diagnostic.ts";
+import type { LineIndex } from "#lint/text.ts";
+import { Syntax } from "#lint/syntax.ts";
+import { Workspace } from "#lint/project.ts";
+import { analyzeSyntax } from "#lint/analyze.ts";
+import { checkFile } from "#lint/check.ts";
+import { format } from "#lint/fmt.ts";
+import { lumoFiles } from "#lint/files.ts";
+
+const usage = "usage: lumo-lint check [paths…] | lumo-lint fmt [--check] [paths…]";
+const usageError = 2;
+// The arguments after node and the script.
+const firstArgument = 2;
+
+const relative = (file: string): string => file.replace(`${process.cwd()}/`, "");
+
+const show = (diagnostic: Readonly<Diagnostic>, lines: Readonly<LineIndex>): string => {
+  const { line, character } = lines.position(diagnostic.range.start);
+  const rule = diagnostic.code === undefined ? "" : `(${diagnostic.code}) `;
+  return `${relative(diagnostic.path)}:${line + 1}:${character + 1}: ${diagnostic.severity} ${rule}${diagnostic.message}`;
+};
+
+// Checks each package once, by its root, however many of its files are linted.
+const checker = (workspace: Readonly<Workspace>): ((file: string) => Promise<Checked>) => {
+  const packages = new Map<string, Promise<Checked>>();
+  return async (file) => {
+    const { root } = await workspace.projectOf(file);
+    const known = packages.get(root) ?? checkFile(workspace, file);
+    packages.set(root, known);
+    return known;
+  };
+};
+
+const lintOne = async (file: string, checked: (file: string) => Promise<Checked>): Promise<readonly Diagnostic[]> => {
+  const syntax = new Syntax(await readFile(file, "utf8"));
+  const diagnostics = analyzeSyntax(file, syntax, await checked(file));
+  for (const diagnostic of diagnostics) { process.stdout.write(`${show(diagnostic, syntax.lines)}\n`); }
+  return diagnostics;
+};
+
+// Files run one after another, so a package is checked once and the output keeps file order.
+const check = async (files: readonly string[]): Promise<number> => {
+  const checked = checker(new Workspace());
+  const lintFrom = async (index: number): Promise<boolean> => {
+    const file = files.at(index);
+    if (file === undefined) { return false; }
+    const diagnostics = await lintOne(file, checked);
+    const failed = diagnostics.some((diagnostic) => diagnostic.severity !== "info");
+    return await lintFrom(index + 1) || failed;
+  };
+  return Number(await lintFrom(0));
+};
+
+// A file with syntax errors is not formatted: it is reported, and stays as it is.
+const unformatted = (file: string, text: string): string => {
+  process.stderr.write(`${relative(file)}: not formatted: it has syntax errors\n`);
+  return text;
+};
+
+// Whether a file is formatted, after writing it formatted unless checkOnly.
+const fmtOne = async (file: string, checkOnly: boolean): Promise<boolean> => {
+  const text = await readFile(file, "utf8");
+  const syntax = new Syntax(text);
+  const formatted = format(syntax) ?? unformatted(file, text);
+  if (formatted === text) { return syntax.errors.length === 0; }
+  if (checkOnly) {
+    process.stdout.write(`${relative(file)}\n`);
+    return false;
+  }
+  await writeFile(file, formatted);
+  return true;
+};
+
+const fmt = async (files: readonly string[], checkOnly: boolean): Promise<number> => {
+  // Files are formatted in parallel; each is read and written once.
+  const formatted = await Promise.all(files.map(async (file) => {
+    const done = await fmtOne(file, checkOnly);
+    return done;
+  }));
+  return Number(formatted.includes(false));
+};
+
+const run = async (argv: readonly string[]): Promise<number> => {
+  const [command, ...rest] = argv;
+  const files = await lumoFiles(rest.filter((argument) => argument !== "--check"), process.cwd());
+  if (command === "check") { return check(files); }
+  if (command === "fmt") { return fmt(files, rest.includes("--check")); }
+  process.stderr.write(`${usage}\n`);
+  return usageError;
+};
+
+process.exitCode = await run(process.argv.slice(firstArgument));
