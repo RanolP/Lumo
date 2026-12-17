@@ -57,7 +57,7 @@ const Copier = class {
     switch (expression.kind) {
       case "block": { const statements = expression.statements.map((statement) => this.statement(statement)); return { ...expression, statements, result: expression.result === undefined ? undefined : this.expression(expression.result) }; }
       case "closure": { const parameters = expression.parameters.map((parameter) => this.fresh(parameter)); return { ...expression, parameters, body: this.expression(expression.body) }; }
-      case "match": { const subject = this.expression(expression.subject); return { ...expression, subject, arms: expression.arms.map((arm) => ({ ...arm, pattern: this.pattern(arm.pattern), body: this.expression(arm.body) })) }; }
+      case "match": { const subject = this.expression(expression.subject); return { ...expression, subject, arms: expression.arms.map((arm) => { const patterns = arm.patterns.map((pattern) => this.pattern(pattern)); return { ...arm, patterns, guard: arm.guard === undefined ? undefined : this.expression(arm.guard), body: this.expression(arm.body) }; }) }; }
       default: { const exhaustive: never = expression; return exhaustive; }
     }
   }

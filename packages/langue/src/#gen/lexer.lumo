@@ -132,29 +132,57 @@ fn act(g: syn.Grammar, modes: Vec[String]): String = "fn act(mode: usize, kind: 
 fn acts(g: syn.Grammar, modes: Vec[String], i: usize, acc: String): String = match i < modes.len() {
   Bool.false => acc,
   Bool.true => {
-    let arms = action_arms(g.tokens, modes, modes[i], 0, "");
+    let arms = grouped(action_arms(g.tokens, modes, modes[i], 0, Vec.new()), 0, "");
     let body = match arms.into_bytes().len() == 0 { Bool.true => "(stack, depth)", Bool.false => "match kind {\n" + arms + "  _ => (stack, depth),\n}" };
     acts(g, modes, i + 1, acc + "fn act_" + modes[i] + "(kind: TokenKind, text: Bytes, stack: Vec[(usize, usize)], depth: usize): (Vec[(usize, usize)], usize) = " + body + "\n\n")
   },
 }
 
-// The arms of the tokens of mode that push or pop.
-fn action_arms(tokens: Vec[syn.TokenDecl], modes: Vec[String], mode: String, i: usize, acc: String): String = match i < tokens.len() {
+// The tokens of mode that push or pop, each with what it does.
+fn action_arms(tokens: Vec[syn.TokenDecl], modes: Vec[String], mode: String, i: usize, acc: Vec[(String, String)]): Vec[(String, String)] = match i < tokens.len() {
   Bool.false => acc,
   Bool.true => {
     let t = tokens[i];
-    let arm = match core.not(t.mode.into_bytes() == mode.into_bytes()) {
+    let action = match core.not(t.mode.into_bytes() == mode.into_bytes()) {
       Bool.true => "",
       Bool.false => match t.action {
         syn.Action.stay => "",
-        syn.Action.pop => "  TokenKind." + kind(t.name) + " => langue_rt.pop(stack, depth),\n",
+        syn.Action.pop => "langue_rt.pop(stack, depth)",
         syn.Action.push(target, count, _) => {
           let n = match count { Option.none => "0", Option.some(b) => "langue_rt.count(text, " + b.to_string() + ")" };
-          "  TokenKind." + kind(t.name) + " => langue_rt.push(stack, depth, (" + index_of(modes, target, 0).to_string() + ", " + n + ")),\n"
+          "langue_rt.push(stack, depth, (" + index_of(modes, target, 0).to_string() + ", " + n + "))"
         },
       },
     };
-    action_arms(tokens, modes, mode, i + 1, acc + arm)
+    let more = acc;
+    match action.into_bytes().len() == 0 { Bool.true => (), Bool.false => more.push(("TokenKind." + kind(t.name), action)) };
+    action_arms(tokens, modes, mode, i + 1, more)
+  },
+}
+
+// One arm for each action, at its first token: an or-pattern of the tokens that do it.
+fn grouped(actions: Vec[(String, String)], i: usize, acc: String): String = match i < actions.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let (_, action) = actions[i];
+    match first_doing(actions, action, 0) == i {
+      Bool.true => grouped(actions, i + 1, acc + "  " + doing(actions, action, i, "") + " => " + action + ",\n"),
+      Bool.false => grouped(actions, i + 1, acc),
+    }
+  },
+}
+
+fn first_doing(actions: Vec[(String, String)], action: String, i: usize): usize = {
+  let (_, other) = actions[i];
+  match other.into_bytes() == action.into_bytes() { Bool.true => i, Bool.false => first_doing(actions, action, i + 1) }
+}
+
+// The or-pattern of the tokens from i on that do action.
+fn doing(actions: Vec[(String, String)], action: String, i: usize, acc: String): String = match i < actions.len() {
+  Bool.false => acc,
+  Bool.true => {
+    let (token, other) = actions[i];
+    doing(actions, action, i + 1, match other.into_bytes() == action.into_bytes() { Bool.true => match acc.into_bytes().len() == 0 { Bool.true => token, Bool.false => acc + " | " + token }, Bool.false => acc })
   },
 }
 

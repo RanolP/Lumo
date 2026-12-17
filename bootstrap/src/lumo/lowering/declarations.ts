@@ -1,9 +1,9 @@
 import type { Argument, Binding, ElaboratedModule, Expression, Pattern as LumoPattern, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, Capture, Comput, EffectReference, MatchCase, NameValue, Pattern, Type, Value } from "#src/syntax.ts";
 import type { CaptureScope, FunctionContext, FunctionSource } from "#src/lumo/lowering/function-captures.ts";
+import type { GuardBranches, MatchRow, MatchSubject } from "#src/lumo/lowering/shared-arms.ts";
 import type { InlineMethod, Type as LumoType } from "#src/lumo/typing/types.ts";
-import { MatchMatrix, needsDecision, tuplePattern, unroll } from "#src/lumo/lowering/tuple-matching.ts";
-import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
+import { MatchMatrix, SharedArms, needsDecision, pinTails, tuplePattern, unroll } from "#src/lumo/lowering/shared-arms.ts";
 import { abortStep, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
 import { callValues, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
 import { enumTag, lowerType } from "#src/lumo/lowering/signatures.ts";
@@ -22,6 +22,8 @@ interface BodySlot {
   readonly slot: LumoType;
   readonly resultCaptures?: readonly Capture[];
 }
+// The subject each name a decided row binds is bound to.
+const rowBindings = (row: MatchRow, subjects: readonly MatchSubject[]): readonly (readonly [Binding, MatchSubject])[] => [...row.bindings, ...row.patterns.flatMap((pattern, index): readonly (readonly [Binding, MatchSubject])[] => pattern.kind === "binding" ? [[pattern.binding, subjects[index]]] : [])];
 const freshName = (name: string, used: Readonly<Set<string>>): string => {
   const candidate = used.has(name) ? freshName(`${name}$`, used) : name;
   used.add(candidate);
@@ -129,11 +131,38 @@ const BodyLowering = class {
       default: { return unreachable(source); }
     }
   }
+  // The names a decided row binds hold the subjects they are bound to.
+  private leafScope(bindings: readonly (readonly [Binding, string, MatchSubject])[], scope: CaptureScope): CaptureScope {
+    for (const [binding, name] of bindings) { this.names.set(binding, name); }
+    return { ...scope, captures: new Map([...scope.captures, ...bindings.map(([binding, , subject]): [Binding, readonly Capture[]] => [binding, subject.captures])]) };
+  }
   private matrixLeaf(row: MatchRow, subjects: readonly MatchSubject[], context: BodySlot): Comput {
-    const bindings = [...row.bindings, ...row.patterns.flatMap((pattern, index): readonly (readonly [Binding, MatchSubject])[] => pattern.kind === "binding" ? [[pattern.binding, subjects[index]]] : [])];
-    for (const [binding, subject] of bindings) { this.names.set(binding, subject.value.name); }
-    const scope = { ...context.scope, captures: new Map([...context.scope.captures, ...bindings.map(([binding, subject]): [Binding, readonly Capture[]] => [binding, subject.captures])]) };
-    return this.armBody(row.body, { ...context, scope });
+    return this.armBody(row.body, { ...context, scope: this.leafScope(rowBindings(row, subjects).map(([binding, subject]) => [binding, subject.value.name, subject]), context.scope) });
+  }
+  // A guard is a Bool: its true case takes the row, its false case tries the rows after it.
+  private guardTest(row: MatchRow, subjects: readonly MatchSubject[], context: BodySlot & { readonly branches: GuardBranches }): Comput {
+    const { guard } = row;
+    if (guard?.type.kind !== "enum") { return fail(row.loc, "internal error: a guard is not a Bool"); }
+    const { definition } = guard.type;
+    const scope = this.leafScope(rowBindings(row, subjects).map(([binding, subject]) => [binding, subject.value.name, subject]), context.scope);
+    return this.value(guard, scope, { slot: guard.type, next: (value) => {
+      const name = value.kind === "name" ? value.name : freshName("guard", this.used);
+      const test: Comput = { kind: "match", loc: guard.loc, value: { kind: "name", loc: guard.loc, name }, cases: [
+        { loc: guard.loc, pattern: { kind: "tagPattern", loc: guard.loc, value: enumTag(definition, "true", this.moduleName) }, body: context.branches.taken() },
+        { loc: guard.loc, pattern: { kind: "tagPattern", loc: guard.loc, value: enumTag(definition, "false", this.moduleName) }, body: context.branches.failed() },
+      ] };
+      return value.kind === "name" ? test : { kind: "let", loc: guard.loc, name, value: { kind: "return", loc: guard.loc, value }, body: test };
+    } });
+  }
+  // A match with or-patterns or guards shares each arm's body through a join point when more than one leaf takes it.
+  private decide(expression: Extract<Expression, { readonly kind: "match" }>, subject: MatchSubject, context: BodySlot): Comput {
+    const shared = expression.arms.some((arm) => arm.patterns.length > 1 || arm.guard !== undefined);
+    const fresh = (name: string): string => freshName(name, this.used);
+    const sharing = shared ? new SharedArms({ fresh, bound: rowBindings, inline: (row, subjects): Comput => this.matrixLeaf(row, subjects, context), joined: (arm, parameters): Comput => this.armBody(arm.body, { ...context, scope: this.leafScope(parameters, context.scope) }), parameterType: (binding, bound): Type => lowerType(binding.type, binding.loc, { captures: bound.captures, cells: this.cells }) }) : undefined;
+    const matrix = new MatchMatrix({ cells: this.cells, fresh, tag: (definition, variant): string => enumTag(definition, variant, this.moduleName), leaf: (row, subjects): Comput => sharing === undefined ? this.matrixLeaf(row, subjects, context) : sharing.placeholder(row, subjects), guard: (row, subjects, branches): Comput => this.guardTest(row, subjects, { ...context, branches }) });
+    const rows = expression.arms.flatMap((arm, index) => arm.patterns.map((pattern): MatchRow => ({ loc: arm.loc, patterns: [pattern], arm: index, guard: arm.guard, body: arm.body, bindings: [] })));
+    const tree = matrix.matrix(rows, [subject], expression.loc);
+    return sharing === undefined ? tree : sharing.finish(tree, expression.arms);
   }
   private matchValue(expression: Extract<Expression, { readonly kind: "match" }>, context: BodySlot & { readonly value: Value }): Comput {
     const { scope, value } = context;
@@ -141,16 +170,16 @@ const BodyLowering = class {
       const temporary = freshName("t", this.used);
       return { kind: "let", loc: expression.subject.loc, name: temporary, value: { kind: "return", loc: expression.subject.loc, value }, body: this.matchValue(expression, { ...context, value: { kind: "name", loc: expression.subject.loc, name: temporary } }) };
     }
-    if (expression.arms.some((arm) => needsDecision(arm.pattern, this.cells))) {
-      const matrix = new MatchMatrix({ cells: this.cells, fresh: (name): string => freshName(name, this.used), tag: (definition, variant): string => enumTag(definition, variant, this.moduleName), leaf: (row, subjects): Comput => this.matrixLeaf(row, subjects, context) });
-      return matrix.matrix(expression.arms.map((arm) => ({ loc: arm.loc, patterns: [arm.pattern], body: arm.body, bindings: [] })), [{ value, type: expression.subject.type, captures: this.functions.captures(expression.subject, scope) }], expression.loc);
+    if (expression.arms.some((arm) => arm.patterns.length > 1 || arm.guard !== undefined || needsDecision(arm.patterns[0], this.cells))) {
+      return this.decide(expression, { value, type: expression.subject.type, captures: this.functions.captures(expression.subject, scope) }, context);
     }
     return unroll(value, expression.subject.type, { fresh: () => freshName("raw", this.used), cells: this.cells, next: (raw) => ({ kind: "match", loc: expression.loc, value: raw, cases: expression.arms.map((arm) => this.matchCase(arm, { ...context, subject: value, captures: this.functions.captures(expression.subject, scope) })) }) });
   }
   private matchCase(arm: Extract<Expression, { readonly kind: "match" }>["arms"][number], context: BodySlot & { readonly subject: NameValue; readonly captures: readonly Capture[] }): MatchCase {
-    const pattern = this.pattern(arm.pattern);
-    if (arm.pattern.kind === "binding" && arm.pattern.type.kind === "enum" && this.cells.isRecursive(arm.pattern.type.definition)) { this.names.set(arm.pattern.binding, context.subject.name); }
-    const scope = { ...context.scope, captures: new Map([...context.scope.captures, ...patternBindings(arm.pattern).map((binding): [Binding, readonly Capture[]] => [binding, context.captures])]) };
+    const [source] = arm.patterns;
+    const pattern = this.pattern(source);
+    if (source.kind === "binding" && source.type.kind === "enum" && this.cells.isRecursive(source.type.definition)) { this.names.set(source.binding, context.subject.name); }
+    const scope = { ...context.scope, captures: new Map([...context.scope.captures, ...patternBindings(source).map((binding): [Binding, readonly Capture[]] => [binding, context.captures])]) };
     return { loc: arm.loc, pattern, body: this.armBody(arm.body, { ...context, scope }) };
   }
   private armBody(expression: Expression, context: BodySlot): Comput {
@@ -163,15 +192,15 @@ const BodyLowering = class {
       const value = expression.value.kind === "assertValue" && expression.value.value.kind === "roll" ? expression.value.value : expression.value;
       return { ...expression, value: { kind: "assertValue", loc: expression.value.loc, value, type } };
     }
-    if (expression.kind === "let") { return { ...expression, body: this.pinResult(expression.body, type) }; }
-    if (expression.kind === "match") { return { ...expression, cases: expression.cases.map((arm) => ({ ...arm, body: this.pinResult(arm.body, type) })) }; }
+    const inside = pinTails(expression, (tail) => this.pinResult(tail, type));
+    if (inside !== undefined) { return inside; }
     const name = freshName("t", this.used);
     return { kind: "let", loc: expression.loc, name, value: expression, body: { kind: "return", loc: expression.loc, value: { kind: "assertValue", loc: expression.loc, value: { kind: "name", loc: expression.loc, name }, type } } };
   }
   // A let gives its name the enum type it has in Lumo, not the type of the one variant each path builds.
   private settled(expression: Expression, scope: CaptureScope, type: LumoType): Comput { const value = this.computation(expression, scope, type); return type.kind === "enum" && !this.cells.containsCell(type) ? this.pinResult(value, lowerType(type, expression.loc)) : value; }
   private match(expression: Extract<Expression, { readonly kind: "match" }>, scope: CaptureScope, slot: LumoType): Comput {
-    return this.value(expression.subject, scope, { next: (value) => this.matchValue(expression, { scope, slot, value: tuplePattern(expression.arms.map((arm) => arm.pattern)) ? { kind: "assertValue", loc: value.loc, value, type: lowerType(expression.subject.type, value.loc, { captures: this.functions.captures(expression.subject, scope), cells: this.cells }) } : value, resultCaptures: this.functions.captures(expression, scope) }) });
+    return this.value(expression.subject, scope, { next: (value) => this.matchValue(expression, { scope, slot, value: tuplePattern(expression.arms.flatMap((arm) => arm.patterns)) ? { kind: "assertValue", loc: value.loc, value, type: lowerType(expression.subject.type, value.loc, { captures: this.functions.captures(expression.subject, scope), cells: this.cells }) } : value, resultCaptures: this.functions.captures(expression, scope) }) });
   }
   private statements(statements: readonly Statement[], block: Pick<Extract<Expression, { readonly kind: "block" }>, "result" | "loc">, context: BodySlot): Comput {
     const { scope, slot } = context;

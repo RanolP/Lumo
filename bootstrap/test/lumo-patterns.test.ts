@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
+import { print } from "#src/print.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
@@ -68,6 +69,32 @@ await test("Lumo: a guard on an or-pattern is tried again for each alternative t
 fn main(): i32 = f((1, 2)) * 10 + f((1, 3))`;
   const expected = 20;
   assert.equal(await runMain(source, "or-guard"), expected);
+});
+
+// An arm that more than one leaf of the decision takes is a join point its leaves jump to, so its body is lowered once.
+await test("Lumo: an arm that or-pattern alternatives or a failed guard reach is lowered once, as a join point", () => {
+  const source = `${shape}
+fn size(o: Option[Shape]): i32 = match o { Option.some(Shape.a(n) | Shape.b(n)) => n + 7, Option.some(Shape.c) | Option.none => 0 }
+fn g(o: Option[i32]): i32 = match o { Option.some(x) if x > 10 => x, Option.some(x) if x > 5 => x + 100, _ => 9 }`;
+  const lowered = print(toLtir(source, "lumo", { core, moduleName: "shared" }));
+  assert.equal(lowered.match(/`7`/gu)?.length, 1);
+  assert.equal(lowered.match(/`9`/gu)?.length, 1);
+  assert.match(lowered, /jump arm/u);
+});
+
+await test("Lumo: a guarded match in a let's value falls through to the arms after it", async () => {
+  const source = `fn f(o: Option[i32]): i32 = { let y = match o { Option.some(x) if x > 1 => x, _ => 0 }; y + 1 }
+fn main(): i32 = f(Option.some(5)) * 100 + f(Option.some(1)) * 10 + f(Option.none)`;
+  const expected = 611;
+  assert.equal(await runMain(source, "guard-in-let"), expected);
+});
+
+await test("Lumo: or-pattern alternatives of a recursive enum share the body they reach", async () => {
+  const source = `enum L { .nil, .cons(i32, L) }
+fn head2(l: L): i32 = match l { L.cons(x, L.nil) | L.cons(_, L.cons(x, _)) => x, L.nil => 0 }
+fn main(): i32 = head2(L.cons(4, L.nil)) * 100 + head2(L.cons(1, L.cons(6, L.nil))) * 10 + head2(L.nil)`;
+  const expected = 460;
+  assert.equal(await runMain(source, "or-recursive"), expected);
 });
 
 await test("Lumo: or-pattern alternatives must bind the same names at the same types", () => {

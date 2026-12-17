@@ -5,14 +5,17 @@ import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { fail } from "#src/diagnostic.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
 
-// What compiling a decision matrix takes from the lowering around it: fresh names, an enum variant's tag, and the body of a
-// Row whose patterns are all decided.
+// What compiling a decision matrix takes from the lowering around it: fresh names, an enum variant's tag, the body of a
+// Row whose patterns are all decided, and the test of a decided row's guard, which tries the rows after it when it fails.
 interface MatrixLowering {
   readonly fresh: (name: string) => string;
   readonly tag: (definition: EnumDefinition, variant: string) => string;
   readonly leaf: (row: MatchRow, subjects: readonly MatchSubject[]) => Comput;
+  readonly guard?: (row: MatchRow, subjects: readonly MatchSubject[], branches: GuardBranches) => Comput;
   readonly cells: CellFacts;
 }
+// What a guard's test runs when the guard holds and when it does not.
+export interface GuardBranches { readonly taken: () => Comput; readonly failed: () => Comput }
 
 export interface MatchSubject {
   readonly value: NameValue;
@@ -22,6 +25,9 @@ export interface MatchSubject {
 export interface MatchRow {
   readonly loc: Expression["loc"];
   readonly patterns: readonly LumoPattern[];
+  // The arm the row is one alternative of, and that arm's guard.
+  readonly arm: number;
+  readonly guard: Expression | undefined;
   readonly body: Expression;
   readonly bindings: readonly (readonly [Binding, MatchSubject])[];
 }
@@ -69,8 +75,17 @@ export const MatchMatrix = class {
     const row = rows.at(0);
     if (row === undefined) { return fail(subjects[0].value.loc, "non-exhaustive lowered match"); }
     const column = row.patterns.findIndex((pattern) => pattern.kind === "variant" || pattern.kind === "tuple");
-    if (column === -1) { return this.lowering.leaf(row, subjects); }
+    if (column === -1) { return this.decided(rows, subjects, loc); }
     return this.column(rows, subjects, { loc, column });
+  }
+  // A decided row is taken when its guard holds; when it does not, the rows after it, which are where this path left them,
+  // Decide the rest (lumo.typ, match).
+  private decided(rows: readonly MatchRow[], subjects: readonly MatchSubject[], loc: Expression["loc"]): Comput {
+    const [row] = rows;
+    const { guard } = this.lowering;
+    if (row.guard === undefined) { return this.lowering.leaf(row, subjects); }
+    if (guard === undefined) { return fail(row.loc, "internal error: a guard reached a matrix that cannot test it"); }
+    return guard(row, subjects, { taken: () => this.lowering.leaf(row, subjects), failed: () => this.matrix(rows.slice(1), subjects, loc) });
   }
   private column(rows: readonly MatchRow[], subjects: readonly MatchSubject[], context: { readonly loc: Expression["loc"]; readonly column: number }): Comput {
     const { column } = context;

@@ -112,9 +112,11 @@ const Walk = class {
   }
   private match(expression: Match): NodeCaptures {
     this.visit(expression.subject);
+    // A guard's value is not the arm's, so naming a pattern's binding there does not make the arm return it.
     const bound = expression.arms.map((arm) => {
+      if (arm.guard !== undefined) { this.visit(arm.guard); }
       const named = { named: false };
-      for (const binding of patternBindings(arm.pattern)) { this.arms.set(binding, named); }
+      for (const binding of patternBindings(arm.patterns[0])) { this.arms.set(binding, named); }
       this.visit(arm.body);
       return named.named;
     });

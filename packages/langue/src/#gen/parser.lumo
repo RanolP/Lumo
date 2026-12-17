@@ -230,7 +230,7 @@ fn prelude(g: Gen, end: usize): String = "// The tree a parse builds, the childr
   + "}\n\n"
   + "// The text of node: its tokens' bytes in order, trivia included.\n"
   + "fn print(node: Tree): Bytes = langue_rt.print(node)\n\n"
-  + "fn is_trivia(kind: TokenKind): Bool = match kind {\n" + trivia_arms(g.f.decls, 0, collections.TreeSet.new(), "") + "  _ => Bool.false,\n}\n\n"
+  + "fn is_trivia(kind: TokenKind): Bool = match kind {\n" + trivia_arm(trivia_kinds(g.f.decls, 0, collections.TreeSet.new(), "")) + "  _ => Bool.false,\n}\n\n"
   + "// The index of the next token the parser reads, past trivia.\n"
   + "fn skip(toks: Toks, i: usize): usize = match i < toks.len() {\n"
   + "  Bool.false => i,\n"
@@ -246,13 +246,16 @@ fn prelude(g: Gen, end: usize): String = "// The tree a parse builds, the childr
   + "fn take(toks: Toks, i: usize, kids: Kids, field: Option[Field]): (Kids, usize) = { let (kids, j) = trivia(toks, i, kids); (langue_rt.with_token(kids, toks[j], field), j + 1) }\n\n"
   + "fn token_name(kind: TokenKind): String = match kind {\n" + name_arms(g.f, 0, "") + "  TokenKind.unknown => \"a byte no token matches\",\n}\n\n"
 
-fn trivia_arms(decls: Vec[syn.TokenDecl], i: usize, seen: collections.TreeSet[Bytes], acc: String): String = match i < decls.len() {
+// The arm of the trivia kinds, an or-pattern of them; none without trivia.
+fn trivia_arm(kinds: String): String = match kinds.into_bytes().len() == 0 { Bool.true => "", Bool.false => "  " + kinds + " => Bool.true,\n" }
+
+fn trivia_kinds(decls: Vec[syn.TokenDecl], i: usize, seen: collections.TreeSet[Bytes], acc: String): String = match i < decls.len() {
   Bool.false => acc,
   Bool.true => {
     let k = kind(decls[i].name);
     match core.and(decls[i].trivia, core.not(seen.contains(k.into_bytes()))) {
-      Bool.false => trivia_arms(decls, i + 1, seen, acc),
-      Bool.true => { let more = seen; more.insert(k.into_bytes()); trivia_arms(decls, i + 1, more, acc + "  TokenKind." + k + " => Bool.true,\n") },
+      Bool.false => trivia_kinds(decls, i + 1, seen, acc),
+      Bool.true => { let more = seen; more.insert(k.into_bytes()); trivia_kinds(decls, i + 1, more, alternative(acc, "TokenKind." + k)) },
     }
   },
 }
@@ -386,7 +389,7 @@ fn set_id(g: Gen, toks: Vec[usize], mut sets: Sets): usize = {
     Option.some((n, _)) => n,
     Option.none => {
       let n = sets.len();
-      sets.insert(key, (n, "fn starts_" + n.to_string() + "(next: Option[TokenKind]): Bool = match next {\n" + set_arms(g, toks, 0, "") + "  _ => Bool.false,\n}\n\n"));
+      sets.insert(key, (n, "fn starts_" + n.to_string() + "(next: Option[TokenKind]): Bool = match next {\n" + set_arms(g, toks) + "  _ => Bool.false,\n}\n\n"));
       n
     },
   }
@@ -400,13 +403,26 @@ fn set_key(toks: Vec[usize], i: usize, mut out: Bytes) = match i < toks.len() {
   Bool.true => { out.append((toks[i].to_string() + ",").into_bytes()); set_key(toks, i + 1, mut out) },
 }
 
-fn set_arms(g: Gen, toks: Vec[usize], i: usize, acc: String): String = match i < toks.len() {
-  Bool.false => acc,
-  Bool.true => set_arms(g, toks, i + 1, acc + match toks[i] < g.f.decls.len() {
-    Bool.true => "  Option.some(TokenKind." + kind(g.f.decls[toks[i]].name) + ") => Bool.true,\n",
-    Bool.false => "  Option.none => Bool.true,\n",
-  }),
+// The one arm that takes the set toks, or none for the empty set: an or-pattern of its token kinds under Option.some, and Option.none for the end.
+fn set_arms(g: Gen, toks: Vec[usize]): String = {
+  let kinds = set_kinds(g, toks, 0, "");
+  let some = match kinds.into_bytes().len() == 0 { Bool.true => "", Bool.false => "Option.some(" + kinds + ")" };
+  let pattern = match has_end(g, toks, 0) { Bool.true => alternative(some, "Option.none"), Bool.false => some };
+  match pattern.into_bytes().len() == 0 { Bool.true => "", Bool.false => "  " + pattern + " => Bool.true,\n" }
 }
+
+fn set_kinds(g: Gen, toks: Vec[usize], i: usize, acc: String): String = match i < toks.len() {
+  Bool.false => acc,
+  Bool.true => set_kinds(g, toks, i + 1, match toks[i] < g.f.decls.len() { Bool.true => alternative(acc, "TokenKind." + kind(g.f.decls[toks[i]].name)), Bool.false => acc }),
+}
+
+fn has_end(g: Gen, toks: Vec[usize], i: usize): Bool = match i < toks.len() {
+  Bool.false => Bool.false,
+  Bool.true => match toks[i] < g.f.decls.len() { Bool.true => has_end(g, toks, i + 1), Bool.false => Bool.true },
+}
+
+// The or-pattern acc with one more alternative.
+fn alternative(acc: String, pattern: String): String = match acc.into_bytes().len() == 0 { Bool.true => pattern, Bool.false => acc + " | " + pattern }
 
 // in_set, which tests the set of a number, by a binary search over the numbers.
 fn in_set(count: usize): String = "// Whether next is in the set numbered set.\nfn in_set(set: usize, next: Option[TokenKind]): Bool = " + set_split(0, count) + "\n\n"
