@@ -1,6 +1,6 @@
 import type { Binder, Expr, Pattern, Stmt, Type } from "#src/lipir/syntax.ts";
 import { addressOf, assign, dropValue, dupValue, generic, held, storage, witness } from "#src/target/c-values.ts";
-import { binds, condition } from "#src/target/c-pattern.ts";
+import { binds, condition, mergedCases } from "#src/target/c-pattern.ts";
 import type { CValue } from "#src/target/c-values.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Emitted } from "#src/target/c-emitting.ts";
@@ -182,9 +182,9 @@ class FunctionEmitter extends FunctionFrame {
   private switch(stmt: Extract<Stmt, { readonly kind: "switch" }>): void {
     const { value, owned } = this.calls.expr(stmt.value);
     const subject = held(this, owned ? value : dupValue(this, value, true));
-    for (const [index, { pattern, body }] of stmt.cases.entries()) {
-      this.line(`${index === 0 ? "" : "else "}if (${condition(this, pattern, subject)}) {`);
-      this.bindPattern(pattern, subject);
+    for (const [index, { patterns, body }] of mergedCases(stmt.cases).entries()) {
+      this.line(`${index === 0 ? "" : "else "}if (${patterns.length === 1 ? condition(this, patterns[0], subject) : patterns.map((pattern) => `(${condition(this, pattern, subject)})`).join(" || ")}) {`);
+      this.bindPattern(patterns[0], subject);
       this.stmts(body);
       this.line("}");
     }

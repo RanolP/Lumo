@@ -52,12 +52,12 @@ const fieldAccess = (subject: Expression, member: string | number, { loc, infere
   const binding: Binding = { kind: "pattern", name: "element", type: element, loc };
   const fields = types.map((field, position): Pattern => position === index ? { kind: "binding", type: field, binding, loc } : { kind: "wildcard", type: field, loc });
   const node = { loc, type: element, mode: modeOf(element) };
-  return { ...node, kind: "match", subject, arms: [{ loc, pattern: pattern(fields), body: { ...node, kind: "reference", binding }, slotMode: "computation" }] };
+  return { ...node, kind: "match", subject, arms: [{ loc, patterns: [pattern(fields)], guard: undefined, body: { ...node, kind: "reference", binding }, slotMode: "computation" }] };
 };
 
 // The field a read by fieldAccess takes: the one its pattern binds.
 const fieldIndex = (read: Expression): number => {
-  const pattern = read.kind === "match" ? read.arms[0]?.pattern : undefined;
+  const pattern = read.kind === "match" ? read.arms[0]?.patterns[0] : undefined;
   return pattern?.kind === "tuple" || pattern?.kind === "variant" ? pattern.fields.findIndex((field) => field.kind === "binding") : -1;
 };
 

@@ -32,7 +32,7 @@ const tuple = (items: readonly Expression[], loc: Loc): Expression => {
   return { loc, type, mode: modeOf(type), kind: "tuple", fields: items.map((item) => argument(item)) };
 };
 // `match subject { pattern => body }`, which binds the pattern's names in body.
-const destructure = (subject: Expression, arm: { readonly pattern: Pattern; readonly body: Expression }): Expression => ({ loc: subject.loc, type: arm.body.type, mode: arm.body.mode, kind: "match", subject, arms: [{ loc: subject.loc, pattern: arm.pattern, body: arm.body, slotMode: "computation" }] });
+const destructure = (subject: Expression, arm: { readonly pattern: Pattern; readonly body: Expression }): Expression => ({ loc: subject.loc, type: arm.body.type, mode: arm.body.mode, kind: "match", subject, arms: [{ loc: subject.loc, patterns: [arm.pattern], guard: undefined, body: arm.body, slotMode: "computation" }] });
 // `{ let binding = value; body }`
 const letIn = (binding: Binding, value: Expression, body: Expression): Expression => ({ loc: value.loc, type: body.type, mode: body.mode, kind: "block", statements: [{ kind: "let", loc: value.loc, binding, value, slotMode: "computation" }], result: body });
 const atomic = (expression: Expression): boolean => ["reference", "unit", "integer", "string", "closure"].includes(expression.kind);
@@ -56,7 +56,7 @@ const children = (expression: Expression): readonly Expression[] => {
     case "call": { return [expression.callee, ...expression.arguments.map((arg) => arg.expression)]; }
     case "assign": case "abort": { return [expression.value]; }
     case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...expression.result === undefined ? [] : [expression.result]]; }
-    case "match": { return [expression.subject, ...expression.arms.map((arm) => arm.body)]; }
+    case "match": { return [expression.subject, ...expression.arms.flatMap((arm) => arm.guard === undefined ? [arm.body] : [arm.guard, arm.body])]; }
     case "closure": case "reference": case "integer": case "string": case "unit": { return []; }
     default: { const exhaustive: never = expression; return exhaustive; }
   }
@@ -96,7 +96,7 @@ const patternBindings = (pattern: Pattern): readonly Binding[] => {
 // The names a block's lets or a match's patterns bind.
 const ownDeclared = (expression: Expression): readonly Binding[] => {
   if (expression.kind === "block") { return expression.statements.flatMap((statement) => statement.kind === "let" ? [statement.binding] : []); }
-  return expression.kind === "match" ? expression.arms.flatMap((arm) => patternBindings(arm.pattern)) : [];
+  return expression.kind === "match" ? expression.arms.flatMap((arm) => patternBindings(arm.patterns[0])) : [];
 };
 // The names an expression binds itself, outside any closure in it: they hold no value before it.
 const declared = (expression: Expression): Readonly<ReadonlySet<Binding>> => {
@@ -111,7 +111,7 @@ const mapChildren = (expression: Expression, map: (child: Expression) => Express
     case "call": { return { ...expression, callee: map(expression.callee), arguments: expression.arguments.map((arg) => ({ ...arg, expression: map(arg.expression) })) }; }
     case "assign": case "abort": { return { ...expression, value: map(expression.value) }; }
     case "block": { return { ...expression, statements: expression.statements.map((statement): Statement => statement.kind === "let" ? { ...statement, value: map(statement.value) } : { ...statement, expression: map(statement.expression) }), result: expression.result === undefined ? undefined : map(expression.result) }; }
-    case "match": { return { ...expression, subject: map(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, body: map(arm.body) })) }; }
+    case "match": { return { ...expression, subject: map(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, guard: arm.guard === undefined ? undefined : map(arm.guard), body: map(arm.body) })) }; }
     case "closure": case "reference": case "integer": case "string": case "unit": { return expression; }
     default: { const exhaustive: never = expression; return exhaustive; }
   }
@@ -270,13 +270,15 @@ const Threading = class {
       return call.arguments.some((arg) => arg.place !== undefined) ? unpack(call, after, next) : next(call, after);
     });
   }
+  // A guard writes no place (typing/arms.ts): it reads the places as they are before the match on every path.
   private match(expression: Match, versions: Versions, next: Next): Expression {
     return this.process(expression.subject, versions, (subject, before) => {
       const carried = carriedNames(expression, before);
-      const arms = expression.arms.map((arm) => ({ ...arm, body: this.process(arm.body, before, (value, after) => carried.length === 0 ? value : tuple([value, ...carried.map((root) => reference(current(after, root, arm.loc), arm.loc))], arm.loc)) }));
+      const arms = expression.arms.map((arm) => ({ ...arm, guard: arm.guard === undefined ? undefined : this.guard(arm.guard, before), body: this.process(arm.body, before, (value, after) => carried.length === 0 ? value : tuple([value, ...carried.map((root) => reference(current(after, root, arm.loc), arm.loc))], arm.loc)) }));
       return carried.length === 0 ? next({ ...expression, subject, arms }, before) : carry({ ...expression, subject, arms }, carried, { versions: before, next });
     });
   }
+  private guard(guard: Expression, versions: Versions): Expression { return writes(guard) ? fail(guard.loc, "internal error: a guard that writes a place reached threading") : this.read(guard, versions); }
   private read(expression: Expression, versions: Versions): Expression {
     if (expression.kind === "closure") { return { ...expression, body: this.process(expression.body, captured(versions), (value) => value) }; }
     if (expression.kind !== "reference") { return mapChildren(expression, (child) => this.read(child, versions)); }

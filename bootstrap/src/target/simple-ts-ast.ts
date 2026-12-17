@@ -25,13 +25,24 @@ const mapSimpleTs = <From, To>(node: Readonly<SimpleTsNode<From>>, child: (value
   }
 };
 
-const printSimpleTsNode = (node: Readonly<SimpleTsNode<string>>, keyAnnotation = ""): string => {
+// Each case's text, with the cases that run the same code under one run of labels, and none whose code is the default's:
+// The literals are distinct, so a case's place among them does not matter.
+const mergedCases = (cases: readonly SwitchArm<string>[], otherwise: string): string => {
+  const bodies = new Map<string, string[]>();
+  for (const { literal, body, terminates } of cases) {
+    const code = `${body}${terminates ? "" : " break;"}`;
+    if (!(terminates && body === otherwise)) { bodies.set(code, [...bodies.get(code) ?? [], literal]); }
+  }
+  return [...bodies].map(([code, literals]: readonly [string, readonly string[]]) => `${literals.map((literal) => `case ${literal}: `).join("")}${code} `).join("");
+};
+
+const printSimpleTsNode = (node: Readonly<SimpleTsNode<string>>, keyAnnotation = "", merge = false): string => {
   switch (node.kind) {
     case "raw":
     case "tagTest": { return node.code; }
     case "if": { return `if (${node.test}) ${node.consequent} else ${node.otherwise}`; }
     case "switch": {
-      const cases = node.cases.map(({ literal, body, terminates }) => `case ${literal}: ${body}${terminates ? "" : " break;"} `).join("");
+      const cases = merge ? mergedCases(node.cases, node.otherwise) : node.cases.map(({ literal, body, terminates }) => `case ${literal}: ${body}${terminates ? "" : " break;"} `).join("");
       return `switch (${node.subject}${keyAnnotation}) { ${cases}default: ${node.otherwise} }`;
     }
     default: { return node satisfies never; }

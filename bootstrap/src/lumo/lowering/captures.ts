@@ -96,8 +96,8 @@ export const CaptureAnalysis = class {
         return CaptureAnalysis.references(statement.expression, bound);
       }), ...(node.result === undefined ? [] : [CaptureAnalysis.references(node.result, bound)])]),
       match: (node) => merge([CaptureAnalysis.references(node.subject, bound), ...node.arms.map((arm) => {
-        const local = new Set([...bound, ...patternBindings(arm.pattern)]);
-        return CaptureAnalysis.references(arm.body, local).filter((binding) => !local.has(binding));
+        const local = new Set([...bound, ...patternBindings(arm.patterns[0])]);
+        return [...arm.guard === undefined ? [] : CaptureAnalysis.references(arm.guard, local), ...CaptureAnalysis.references(arm.body, local)].filter((binding) => !local.has(binding));
       })]),
       assign: (node) => CaptureAnalysis.references(node.value, bound),
       abort: (node) => CaptureAnalysis.references(node.value, bound),
@@ -115,7 +115,7 @@ export const CaptureAnalysis = class {
       closure: (node) => merge(CaptureAnalysis.held(node).map((binding) => scope.get(binding) ?? [binding])),
       match: (node) => {
         const subject = this.expression(node.subject, scope);
-        return merge(node.arms.map((arm) => this.expression(arm.body, new Map([...scope, ...patternBindings(arm.pattern).map((binding): [Binding, readonly Binding[]] => [binding, subject])]))));
+        return merge(node.arms.map((arm) => this.expression(arm.body, new Map([...scope, ...patternBindings(arm.patterns[0]).map((binding): [Binding, readonly Binding[]] => [binding, subject])]))));
       },
       assign: () => [], abort: () => [],
     };

@@ -29,7 +29,7 @@ const children = (expression: Expression): readonly Expression[] => {
     case "call": { return [expression.callee, ...expression.arguments.map((argument) => argument.expression)]; }
     case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
     case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...(expression.result === undefined ? [] : [expression.result])]; }
-    case "match": { return [expression.subject, ...expression.arms.map((arm) => arm.body)]; }
+    case "match": { return [expression.subject, ...expression.arms.flatMap((arm) => arm.guard === undefined ? [arm.body] : [arm.guard, arm.body])]; }
     case "integer": case "string": case "unit": case "reference": { return []; }
     default: { return unreachable(expression); }
   }

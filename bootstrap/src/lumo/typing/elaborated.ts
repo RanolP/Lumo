@@ -28,6 +28,9 @@ export type Pattern = { readonly loc: Loc; readonly type: Type } & (
   | { readonly kind: "binding"; readonly binding: Binding }
   | { readonly kind: "tuple"; readonly fields: readonly Pattern[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Pattern[] });
+// A match arm. An or-pattern makes it stand for more than one pattern, which bind the same bindings; a guard, when there
+// Is one, must hold for the arm to be taken (lumo.typ, match).
+export interface MatchArm { readonly loc: Loc; readonly patterns: readonly Pattern[]; readonly guard: Expression | undefined; readonly body: Expression; readonly slotMode: "computation" }
 export type Statement = { readonly loc: Loc } & (
   | { readonly kind: "let"; readonly binding: Binding; readonly value: Expression; readonly slotMode: "computation" }
   | { readonly kind: "expressionStatement"; readonly expression: Expression });
@@ -49,7 +52,7 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   // `abort v` in a fn! fn of an impl that may abort, whose type is !. It performs raise of core's Abort cap at v's type,
   // Or in an impl written in a with, whose clause it is in, aborts directly.
   | { readonly kind: "abort"; readonly value: Expression; readonly capability: CapabilityDefinition; readonly direct: boolean }
-  | { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly { readonly loc: Loc; readonly pattern: Pattern; readonly body: Expression; readonly slotMode: "computation" }[] });
+  | { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] });
 export interface ElaboratedFunction {
   readonly kind: "function";
   readonly binding: Binding;
@@ -104,7 +107,7 @@ export const TreeResolver = class {
       case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }
       case "block": { return { ...expression, statements: expression.statements.map((statement) => statement.kind === "let" ? { ...statement, binding: this.binding(statement.binding), value: this.expression(statement.value) } : { ...statement, expression: this.expression(statement.expression) }), result: expression.result === undefined ? undefined : this.expression(expression.result), ...expression.chosen === undefined ? {} : { chosen: expression.chosen.map((resolution) => this.inlineResolution(resolution)) } }; }
       case "closure": case "abort": { return expression.kind === "abort" ? { ...expression, value: this.expression(expression.value) } : { ...expression, parameters: expression.parameters.map((parameter) => this.binding(parameter)), body: this.expression(expression.body) }; }
-      case "match": { return { ...expression, subject: this.expression(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, pattern: this.finishPattern(arm.pattern), body: this.expression(arm.body) })) }; }
+      case "match": { return { ...expression, subject: this.expression(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, patterns: arm.patterns.map((pattern) => this.finishPattern(pattern)), guard: arm.guard === undefined ? undefined : this.expression(arm.guard), body: this.expression(arm.body) })) }; }
       default: { const exhaustive: never = expression; return exhaustive; }
     }
   }

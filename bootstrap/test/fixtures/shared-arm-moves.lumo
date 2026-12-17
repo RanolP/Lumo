@@ -1,0 +1,4 @@
+// The arm both alternatives reach is one join; its body moves v and s, which are bound around the match.
+enum K { .a, .b, .c }
+fn f(k: K, s: String): String = { let v = Vec[String]#{ s + "?" }; match k { K.a | K.b => { let w = v; w.push("!"); w[0] + s }, K.c => s } }
+fn main(): String = f(K.a, "x") + f(K.b, "y") + f(K.c, "z")

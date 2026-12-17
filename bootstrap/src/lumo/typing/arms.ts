@@ -1,8 +1,9 @@
-// Or-patterns and guards leave elaboration as plain matches (lumo.typ, match). An arm whose pattern has alternatives
-// Becomes one arm per alternative, each with its own copy of the guard and the body. A guarded arm `p if g => b` becomes
-// `p => match g { Bool.true => b, Bool.false => rest }`, where rest matches the subject again against the arms after it.
-// The arms before it with no guard are kept too, so rest stays exhaustive. The later passes see only matches, so a guard
-// That assigns a mut or let parameter changes it for the arms tried after it, as any evaluated expression does.
+// A match with a guard that writes a mut or let place leaves elaboration as plain matches (lumo.typ, match): which guards
+// Ran before an arm depends on the path to it, so the places' values there would need a join of their own. An arm whose
+// Pattern has alternatives becomes one arm per alternative, each with its own copy of the guard and the body. A guarded arm
+// `p if g => b` becomes `p => match g { Bool.true => b, Bool.false => rest }`, where rest matches the subject again against
+// The arms after it. The arms before it with no guard are kept too, so rest stays exhaustive. Every other match keeps its
+// Or-patterns and guards, which lowering shares through join points (lumo/lowering/declarations.ts).
 import type { Binding, Expression, Pattern } from "#src/lumo/typing/elaborated.ts";
 import type { EnumDefinition, Mode, Type } from "#src/lumo/typing/types.ts";
 import { Copier } from "#src/lumo/typing/copy.ts";
@@ -44,7 +45,7 @@ const MatchBuilder = class {
     this.bool = options.bool;
   }
   public match(rows: readonly Row[]): Expression {
-    const arms = rows.map((row, index): Arm => ({ loc: row.loc, pattern: row.pattern, body: this.armBody(rows, index), slotMode: "computation" }));
+    const arms = rows.map((row, index): Arm => ({ loc: row.loc, patterns: [row.pattern], guard: undefined, body: this.armBody(rows, index), slotMode: "computation" }));
     return { ...this.shape, kind: "match", subject: this.subject, arms };
   }
   // A guarded row's body is `match g { Bool.true => body, Bool.false => rest }`, where rest tries the rows after it.
@@ -53,8 +54,8 @@ const MatchBuilder = class {
     if (guard === undefined) { return body; }
     const rest = [...rows.slice(0, index).filter((row) => row.guard === undefined), ...rows.slice(index + 1)].map((row) => copyRow(row));
     const arms: readonly Arm[] = [
-      { loc: guard.loc, pattern: boolPattern(this.bool, "true", guard.loc), body, slotMode: "computation" },
-      { loc: guard.loc, pattern: boolPattern(this.bool, "false", guard.loc), body: this.match(rest), slotMode: "computation" },
+      { loc: guard.loc, patterns: [boolPattern(this.bool, "true", guard.loc)], guard: undefined, body, slotMode: "computation" },
+      { loc: guard.loc, patterns: [boolPattern(this.bool, "false", guard.loc)], guard: undefined, body: this.match(rest), slotMode: "computation" },
     ];
     return { ...this.shape, loc: guard.loc, kind: "match", subject: guard, arms };
   }
@@ -65,7 +66,7 @@ const MatchBuilder = class {
 const rowsMatch = (subject: Expression, rows: readonly Row[], options: Shape & { readonly bool: () => EnumDefinition }): Expression => {
   const { type, mode, loc } = options;
   if (rows.every((row) => row.guard === undefined)) {
-    return { loc, type, mode, kind: "match", subject, arms: rows.map((row): Arm => ({ loc: row.loc, pattern: row.pattern, body: row.body, slotMode: "computation" })) };
+    return { loc, type, mode, kind: "match", subject, arms: rows.map((row): Arm => ({ loc: row.loc, patterns: [row.pattern], guard: undefined, body: row.body, slotMode: "computation" })) };
   }
   const held: Binding = { kind: "local", name: "subject", type: subject.type, loc: subject.loc };
   const reference: Expression = { loc: subject.loc, type: subject.type, mode: subject.mode, kind: "reference", binding: held };
@@ -73,5 +74,19 @@ const rowsMatch = (subject: Expression, rows: readonly Row[], options: Shape & {
   return { loc, type, mode, kind: "block", statements: [{ kind: "let", loc: subject.loc, binding: held, value: subject, slotMode: "computation" }], result: match };
 };
 
+// Whether an expression assigns a place or passes one as a mut or let argument. A closure in it may not hold such a place.
+const writesPlace = (expression: Expression): boolean => {
+  switch (expression.kind) {
+    case "assign": { return true; }
+    case "call": { return expression.arguments.some((arg) => arg.place !== undefined || writesPlace(arg.expression)) || writesPlace(expression.callee); }
+    case "tuple": case "variant": { return expression.fields.some((field) => writesPlace(field.expression)); }
+    case "block": { return expression.statements.some((statement) => writesPlace(statement.kind === "let" ? statement.value : statement.expression)) || (expression.result !== undefined && writesPlace(expression.result)); }
+    case "match": { return writesPlace(expression.subject) || expression.arms.some((arm) => (arm.guard !== undefined && writesPlace(arm.guard)) || writesPlace(arm.body)); }
+    case "abort": { return writesPlace(expression.value); }
+    case "closure": case "reference": case "integer": case "string": case "unit": { return false; }
+    default: { const exhaustive: never = expression; return exhaustive; }
+  }
+};
+
 export type { Row };
-export { alternativeRows, rowsMatch };
+export { alternativeRows, rowsMatch, writesPlace };

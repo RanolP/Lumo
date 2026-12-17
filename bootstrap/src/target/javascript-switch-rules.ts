@@ -29,7 +29,7 @@ const printSimpleTs = ({ node, children }: Readonly<RecExpr<Node>>, keyAnnotatio
     if (next.done === true) { throw new Error(`missing child of JS ${node.kind}`); }
     return printSimpleTs(next.value, keyAnnotation);
   });
-  return printSimpleTsNode(rendered, keyAnnotation);
+  return printSimpleTsNode(rendered, keyAnnotation, true);
 };
 
 const printCost: CostFunction<Node> = (node, childCosts) => {
