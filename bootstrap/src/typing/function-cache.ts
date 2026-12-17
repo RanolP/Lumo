@@ -8,16 +8,14 @@ import type { FunctionDeclaration } from "#src/syntax.ts";
 import type { Queries } from "#src/query.ts";
 import { checkFunctions } from "#src/typing/functions.ts";
 import { stringsIn } from "#src/strings-in.ts";
+import { toJsonWithout } from "#src/lumo/cache-json.ts";
 
 const kind = "lumo.check";
 const passed = "ok";
-const bigintTag = "$bigint";
+const locs: ReadonlySet<string> = new Set(["loc"]);
 
 // A value as JSON without its locs.
-const withoutLocs = (value: unknown): string => JSON.stringify(value, (key, item: unknown): unknown => {
-  if (typeof item === "bigint") { return { [bigintTag]: item.toString() }; }
-  return key === "loc" ? undefined : item;
-});
+const withoutLocs = (value: unknown): string => toJsonWithout(value, locs);
 
 // What a name stands for in an environment, and the names in that, once per environment however many functions see it.
 type Seen = readonly [readonly unknown[], ReadonlySet<string>] | undefined;

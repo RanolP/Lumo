@@ -30,10 +30,19 @@ const restore = (text: string): unknown => {
 const toJson = (value: unknown): string => JSON.stringify(value, tagged);
 
 /**
+ * A value as JSON as toJson writes it, without the fields of the given names wherever they are: a key that leaves out
+ * what does not decide a value, as locs.
+ * @param {unknown} value - The value.
+ * @param {ReadonlySet<string>} left - The names of the fields to leave out.
+ * @returns {string} The JSON.
+ */
+const toJsonWithout = (value: unknown, left: Readonly<ReadonlySet<string>>): string => JSON.stringify(value, (key, item: unknown) => (left.has(key) ? undefined : tagged(key, item)));
+
+/**
  * The value toJson wrote. Most kept values have no tags, and read at the speed of plain JSON.
  * @param {string} text - The JSON.
  * @returns {unknown} The value.
  */
 const fromJson = (text: string): unknown => (text.includes(bigintTag) || text.includes(undefinedTag) ? restore(text) : JSON.parse(text));
 
-export { fromJson, toJson };
+export { fromJson, toJson, toJsonWithout };

@@ -11,12 +11,15 @@ const ownName = (field: (key: string) => unknown): string | undefined => {
   const name = typed ? field("name") ?? field("type") : field("suffix");
   return typeof name === "string" && isIntegerName(name) ? name : undefined;
 };
-const namesIn = (node: unknown): readonly string[] => {
-  if (Array.isArray(node)) { return node.flatMap((item: unknown) => namesIn(item)); }
-  if (typeof node !== "object" || node === null) { return []; }
-  const fields: ReadonlyMap<string, unknown> = new Map(Object.entries(node));
-  const own = ownName((key) => fields.get(key));
-  return [...own === undefined ? [] : [own], ...[...fields.values()].flatMap((child) => namesIn(child))];
+// Adds the integer types a tree names to found.
+// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- the walk fills the set
+const namesIn = (node: unknown, found: Set<string>): void => {
+  if (typeof node !== "object" || node === null) { return; }
+  if (!Array.isArray(node)) {
+    const own = ownName((key) => Reflect.get(node, key));
+    if (own !== undefined) { found.add(own); }
+  }
+  for (const child of Object.values(node)) { namesIn(child, found); }
 };
 
 /**
@@ -24,4 +27,8 @@ const namesIn = (node: unknown): readonly string[] => {
  * @param {unknown} node The tree.
  * @returns {readonly string[]} Their names, each once.
  */
-export const integerNamesIn = (node: unknown): readonly string[] => [...new Set(namesIn(node))].toSorted();
+export const integerNamesIn = (node: unknown): readonly string[] => {
+  const found = new Set<string>();
+  namesIn(node, found);
+  return [...found].toSorted();
+};

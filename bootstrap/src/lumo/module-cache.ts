@@ -7,7 +7,7 @@
 // Kept lowering is used only while they are the same.
 import type { Answer, Queries } from "#src/query.ts";
 import type { EffectReference, Program } from "#src/syntax.ts";
-import { fromJson, toJson } from "#src/lumo/cache-json.ts";
+import { fromJson, toJson, toJsonWithout } from "#src/lumo/cache-json.ts";
 import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -44,11 +44,14 @@ interface Lowering {
 const kind = "lumo.lower";
 const coreName = "core";
 
+const locs: ReadonlySet<string> = new Set(["loc"]);
+const bodiesAndLocs: ReadonlySet<string> = new Set(["body", "loc"]);
+
 // A value as JSON without its locs.
-const withoutLocs = (value: unknown): string => toJson(JSON.parse(toJson(value), (key, item: unknown) => (key === "loc" ? undefined : item)));
+const withoutLocs = (value: unknown): string => toJsonWithout(value, locs);
 
 // A module without its fn bodies and locs.
-const interfaceOf = (module: Readonly<Module>): string => withoutLocs({ ...module, declarations: module.declarations.map((declaration) => JSON.parse(toJson(declaration), (key, item: unknown) => (key === "body" ? undefined : item)) as unknown) });
+const interfaceOf = (module: Readonly<Module>): string => toJsonWithout(module, bodiesAndLocs);
 
 const importsOf = (graph: Readonly<Graph>, name: string): readonly string[] => (graph.parsed.get(name)?.declarations ?? []).flatMap((declaration) => (declaration.kind === "importDeclaration" ? [graph.resolve(name, declaration.path.join("."))] : []));
 
