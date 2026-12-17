@@ -1,6 +1,6 @@
 import { chmod, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { constants } from "node:fs";
+import { constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { sha256 } from "#cache/hash.ts";
@@ -27,6 +27,8 @@ const isRow = (value: unknown): value is Row => typeof value === "object" && val
 class Store {
   public readonly root: string;
   private readonly index: DatabaseSync;
+  // Entries whose last use this process already recorded: as gopls does, a read records its use once, not every time.
+  private readonly touched = new Set<string>();
 
   private constructor(root: string, index: DatabaseSync) {
     this.root = root;
@@ -62,6 +64,42 @@ class Store {
     }
     this.touch("blob", hash, bytes.byteLength);
     return bytes;
+  }
+
+  // As put, for callers that cannot wait, such as the compiler in the middle of linking.
+  public putSync(bytes: string | Uint8Array): string {
+    const hash = sha256(bytes);
+    const file = this.blobPath(hash);
+    if (!existsSync(file)) {this.atomicWriteSync(file, bytes);}
+    this.touch("blob", hash, typeof bytes === "string" ? Buffer.byteLength(bytes) : bytes.byteLength);
+    return hash;
+  }
+
+  // As get, but a blob that is missing or corrupt is undefined: a cache miss.
+  public getSync(hash: string): Buffer | undefined {
+    const file = this.blobPath(hash);
+    if (!existsSync(file)) {return undefined;}
+    const bytes = readFileSync(file);
+    if (sha256(bytes) !== hash) {
+      rmSync(file, { force: true });
+      return undefined;
+    }
+    this.touch("blob", hash, bytes.byteLength);
+    return bytes;
+  }
+
+  public resultSync(key: string): ActionResult | undefined {
+    const file = this.resultPath(key);
+    if (!existsSync(file)) {return undefined;}
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (!isActionResult(parsed) || Object.values(parsed.outputs).some((hash) => !existsSync(this.blobPath(hash)))) {return undefined;}
+    this.touch("result", key, 0);
+    return parsed;
+  }
+
+  public recordSync(key: string, result: ActionResult): void {
+    this.atomicWriteSync(this.resultPath(key), `${JSON.stringify(result)}\n`);
+    this.touch("result", key, 0);
   }
 
   public async text(hash: string): Promise<string> {
@@ -138,11 +176,21 @@ class Store {
   }
 
   private touch(kind: string, id: string, size: number | undefined): void {
+    const entry = `${kind}:${id}`;
+    if (this.touched.has(entry)) {return;}
     if (size === undefined) {
       this.index.prepare("UPDATE entries SET last_used = ? WHERE kind = ? AND id = ?").run(Date.now(), kind, id);
       return;
     }
     this.index.prepare("INSERT INTO entries (kind, id, size, last_used) VALUES (?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET last_used = excluded.last_used").run(kind, id, size, Date.now());
+    this.touched.add(entry);
+  }
+
+  private atomicWriteSync(file: string, bytes: string | Uint8Array): void {
+    mkdirSync(path.dirname(file), { recursive: true });
+    const temporary = path.join(this.root, "tmp", randomUUID());
+    writeFileSync(temporary, bytes);
+    renameSync(temporary, file);
   }
 
   private async atomicWrite(file: string, bytes: string | Uint8Array): Promise<void> {
