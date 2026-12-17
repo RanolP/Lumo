@@ -35,8 +35,13 @@ class Readings {
 }
 
 // Each rule looks at every node of a class and adds the first result the class does not hold yet.
-const rewrite = (readings: Readonly<Readings>, rule: Rule): Rewrite<OptNode> => ({
+// LetEta reads the values the body's returns return, two classes below the let.
+const returnedValueDepth = 2;
+
+// Reads says how many classes below the node the rule looks, when it is bounded (Rewrite.reads).
+const rewrite = (readings: Readonly<Readings>, rule: Rule, reads?: number): Rewrite<OptNode> => ({
   searcher: everyClass,
+  ...reads === undefined ? {} : { reads },
   applier: (graph, { root }) => firstOf(readings.nodes(graph, root), (node) => {
     const target = rule(graph, node);
     return target === undefined || graph.equivalent(target, root) ? undefined : target;
@@ -47,23 +52,26 @@ const rules = (program: Program): readonly Rewrite<OptNode>[] => {
   const readings = new Readings();
   return [
     rewrite(readings, betaLet),
-    rewrite(readings, letMerge),
-    rewrite(readings, letEta),
+    // The let's value class.
+    rewrite(readings, letMerge, 1),
+    rewrite(readings, letEta, returnedValueDepth),
     rewrite(readings, betaForce),
-    rewrite(readings, repeatedAscription),
-    rewrite(readings, ascribedLet),
+    // The ascribed class.
+    rewrite(readings, repeatedAscription, 1),
+    rewrite(readings, ascribedLet, 1),
     rewrite(readings, (graph, node) => betaCall(graph, node, program)),
     rewrite(readings, knownCase),
     rewrite(readings, (graph, node) => directPerform(graph, node, program)),
     rewrite(readings, unusedHandler),
-    rewrite(readings, (graph, node) => inlineCall(graph, node, program)),
+    // The call alone, and the program.
+    rewrite(readings, (graph, node) => inlineCall(graph, node, program), 0),
   ];
 };
 
 // R2 alone, over the #[inline(always)] functions alone: the pass that inlines every direct call of them before the others run.
 const alwaysRules = (program: Program): readonly Rewrite<OptNode>[] => {
   const always: Program = { ...program, inlinable: (name) => program.always(name) ? program.inlinable(name) : undefined };
-  return [rewrite(new Readings(), (graph, node) => inlineCall(graph, node, always))];
+  return [rewrite(new Readings(), (graph, node) => inlineCall(graph, node, always), 0)];
 };
 
 export type { Program } from "#src/optimize/rules/graph.ts";
