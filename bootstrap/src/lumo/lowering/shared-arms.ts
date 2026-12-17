@@ -2,7 +2,7 @@
 // The row it takes. Once the matrix is built, an arm that more than one leaf takes becomes a join point of its block, whose
 // Parameters are the names its patterns bind, and each of those leaves jumps to it; an arm that one leaf takes is lowered
 // At that leaf. A body is so lowered once, however many alternatives and guard failures reach it (lumo.typ, match).
-import type { Binding, MatchArm } from "#src/lumo/typing/elaborated.ts";
+import type { Binding, Expression, MatchArm } from "#src/lumo/typing/elaborated.ts";
 import type { Comput, Type, WithJoin } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -24,6 +24,11 @@ interface ArmLowering {
   readonly parameterType: (binding: Binding, subject: MatchSubject) => Type;
 }
 
+// A body no larger than the jump that would reach it: an integer, (), a local's name or a variant without fields. Each leaf
+// That takes its arm returns it in place.
+const small = (body: Expression): boolean =>
+  body.kind === "integer" || body.kind === "unit" || (body.kind === "reference" && body.binding.kind !== "function") || (body.kind === "variant" && body.fields.length === 0);
+
 const SharedArms = class {
   private readonly leaves = new Map<string, Leaf>();
   private readonly lowering: ArmLowering;
@@ -35,7 +40,7 @@ const SharedArms = class {
   }
   public finish(tree: Comput, arms: readonly MatchArm[]): Comput {
     const taken = [...this.leaves.values()];
-    const shared = new Set(taken.filter((leaf, index) => taken.findIndex((other) => other.row.arm === leaf.row.arm) !== index).map((leaf) => leaf.row.arm));
+    const shared = new Set(taken.filter((leaf, index) => taken.findIndex((other) => other.row.arm === leaf.row.arm) !== index && !small(arms[leaf.row.arm].body)).map((leaf) => leaf.row.arm));
     // Each shared arm's join is built from the first leaf that takes it: every leaf binds the same names at the same types.
     const joins = new Map([...shared].map((arm): [number, WithJoin] => [arm, this.join(arms[arm], taken.find((leaf) => leaf.row.arm === arm) ?? fail(arms[arm].loc, "internal error: a shared arm has no leaf"))]));
     const replacements = new Map([...this.leaves].map(([name, leaf]: readonly [string, Leaf]): [string, Comput] => {

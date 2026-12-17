@@ -1,6 +1,6 @@
 import type { Body, CValue } from "#src/target/c-values.ts";
+import type { Pattern, Stmt } from "#src/lipir/syntax.ts";
 import { addressOf, fieldOf, generic } from "#src/target/c-values.ts";
-import type { Pattern } from "#src/lipir/syntax.ts";
 
 // LIPIR patterns as C (lipir.typ 백엔드 C): a condition on a value, and the parts of the value its binds name. A record
 // Pattern that starts with a tag selects that case of a sum.
@@ -41,4 +41,25 @@ const binds = (body: Readonly<Body>, pattern: Pattern, value: Readonly<CValue>):
   return pattern.items.flatMap((item, index) => binds(body, item, partOf(body, value, { index, selected: chosen })));
 };
 
-export { binds, condition };
+// A switch's cases with each run of cases that test a tag or an integer and do the same thing taken as one case, its
+// Alternatives tried together: those patterns bind nothing and distinct values never overlap, so trying one beside an
+// Earlier one of its run tries it no sooner than any case that could also take the value.
+interface Alternatives { readonly patterns: readonly Pattern[]; readonly body: readonly Stmt[]; readonly key: string | undefined }
+const literal = (pattern: Pattern): boolean => pattern.kind === "tag" || pattern.kind === "int";
+// The earlier case of the current run that does what a case keyed so does, or -1.
+const sameAs = (merged: readonly Alternatives[], run: number, key: string | undefined): number =>
+  key === undefined ? -1 : merged.findIndex((alternatives, index) => index >= run && alternatives.key === key);
+
+const mergedCases = (cases: readonly { readonly pattern: Pattern; readonly body: readonly Stmt[] }[]): readonly Alternatives[] => {
+  const merged: Alternatives[] = [];
+  let run = 0;
+  for (const { pattern, body } of cases) {
+    const key = literal(pattern) ? JSON.stringify(body) : undefined;
+    const index = sameAs(merged, run, key);
+    if (index === -1) { merged.push({ patterns: [pattern], body, key }); } else { merged[index] = { ...merged[index], patterns: [...merged[index].patterns, pattern] }; }
+    run = key === undefined ? merged.length : run;
+  }
+  return merged;
+};
+
+export { binds, condition, mergedCases };

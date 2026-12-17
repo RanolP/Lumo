@@ -16,6 +16,6 @@ export declare function _L4core8_I24_mul($ltir_evidence_11_thunk: () => [$ltir_c
 export declare function _L4core16_I28_partial_cmp($ltir_evidence_16_thunk: () => [$ltir_cap_Compare<number>], $ltir_value_17: number, $ltir_value_18: number): $ltir_named__L4core6Option<$ltir_named__L4core8Ordering>;
 export declare function _L14or_2d_guard_2d_joins4size($ltir_evidence_21_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_22: $ltir_named__L4core6Option<$ltir_named__L14or_2d_guard_2d_joins5Shape>): number;
 export declare function _L14or_2d_guard_2d_joins1g($ltir_evidence_31_thunk: () => [$ltir_cap_Compare<number>, $ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_32: $ltir_named__L4core6Option<number>): number;
-export declare function _L14or_2d_guard_2d_joins5head2($ltir_evidence_48_thunk: () => [], $ltir_value_49: $ltir_named__L14or_2d_guard_2d_joins1L): number;
-export declare function main($ltir_evidence_61_thunk: () => {  }): number;
+export declare function _L14or_2d_guard_2d_joins5head2($ltir_evidence_46_thunk: () => [], $ltir_value_47: $ltir_named__L14or_2d_guard_2d_joins1L): number;
+export declare function main($ltir_evidence_56_thunk: () => {  }): number;
 export {};

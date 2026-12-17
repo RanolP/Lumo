@@ -309,7 +309,9 @@
 
   갈래가 모든 경우를 덮지 않으면 오류다. guard가 있는 갈래는 고르지 않을 수 있으므로 덮는 경우로 세지 않는다.
 
-  lowering은 대안마다 갈래를 하나씩 둔다. guard가 있는 갈래 `p if g => b`는 #raw("p => match g { Bool.true => b, Bool.false => …}")가 되고, `…`는 대상을 다시 그 아래 갈래들과 앞의 guard 없는 갈래들에 맞춘다. 그래서 guard가 있는 갈래가 많으면 lowering한 코드가 커진다.
+  lowering은 match를 결정 트리로 내린다. guard가 거짓이면 그 자리에서 아래 갈래들을 이어 맞춘다. 여러 경로(or-pattern의 대안, 거짓인 guard 뒤의 경로)가 한 갈래에 닿으면 그 갈래의 본문은 LTIR join point로 한 번만 내리고, 경로마다 그 join으로 jump한다. 본문이 jump보다 작으면(정수, `()`, 지역 변수 이름, field 없는 variant) join을 두지 않고 경로마다 그 값을 돌려준다.
+
+  guard가 `mut`, `let` 매개변수에 대입하는 match는 대입 뒤의 값이 경로마다 다르므로 대안마다 갈래를 하나씩 둔다. guard가 있는 갈래 `p if g => b`는 #raw("p => match g { Bool.true => b, Bool.false => …}")가 되고, `…`는 대상을 다시 그 아래 갈래들과 앞의 guard 없는 갈래들에 맞춘다. 그래서 이런 match는 guard가 있는 갈래가 많으면 lowering한 코드가 커진다.
 
   이름 있는 field의 순서는 선언 순서와 상관없이 재배치할 수 있다. field 이름은 값의 시작 주소에 대한 상대 위치를 가리킨다. 이로써 struct packing이 가능하다.
 

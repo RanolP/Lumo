@@ -76,13 +76,21 @@ fn main(): i32 = f((1, 2)) * 10 + f((1, 3))`;
 await test("Lumo: an arm that or-pattern alternatives or a failed guard reach is lowered once, as a join point", () => {
   const source = `${shape}
 fn size(o: Option[Shape]): i32 = match o { Option.some(Shape.a(n) | Shape.b(n)) => n + 7, Option.some(Shape.c) | Option.none => 0 }
-fn g(o: Option[i32]): i32 = match o { Option.some(x) if x > 10 => x, Option.some(x) if x > 5 => x + 100, _ => 9 }`;
+fn g(o: Option[i32]): i32 = match o { Option.some(x) if x > 10 => x, Option.some(x) if x > 5 => x + 100, _ => size(Option.none) + 9 }`;
   const lowered = print(toLtir(source, "lumo", { core, moduleName: "shared" }));
   assert.equal(lowered.match(/`7`/gu)?.length, 1);
   assert.equal(lowered.match(/`9`/gu)?.length, 1);
   assert.match(lowered, /jump arm/u);
   // The printed program reads back, as vesta reads it: a join's name is an LTIR name.
   assert.doesNotThrow(() => parse(lowered));
+});
+
+// A body no larger than a jump, here a variant without fields, is returned at each leaf that takes its arm: no join.
+await test("Lumo: an arm whose body is a constant is not a join point", () => {
+  const source = `${shape}
+fn k(o: Option[Shape]): Bool = match o { Option.some(Shape.a(_)) | Option.none => Bool.true, _ => Bool.false }`;
+  const lowered = print(toLtir(source, "lumo", { core, moduleName: "small" }));
+  assert.doesNotMatch(lowered, /join/u);
 });
 
 await test("Lumo: a guarded match in a let's value falls through to the arms after it", async () => {
