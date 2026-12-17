@@ -5,6 +5,7 @@ import { Encoder, effectsScope, emptyScope } from "#src/optimize/encode.ts";
 import type { Encoding, Scope } from "#src/optimize/encode.ts";
 import { Decoder } from "#src/optimize/decode.ts";
 import type { OptNode } from "#src/optimize/language.ts";
+import type { Reserved } from "#src/optimize/decode.ts";
 import type { Rewrite } from "#src/egraph/rewrite.ts";
 import type { RunnerLimits } from "#src/egraph/runner.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
@@ -36,7 +37,7 @@ const rootScope = (declaration: Readonly<FunctionDeclaration>): { readonly scope
   return { scope: effectsScope({ ...emptyScope, value }, effects), free };
 };
 
-const rewriteFunction = (declaration: FunctionDeclaration, pass: Readonly<Pass>, reserved: Readonly<ReadonlySet<string>>): FunctionDeclaration => {
+const rewriteFunction = (declaration: FunctionDeclaration, pass: Readonly<Pass>, reserved: Reserved): FunctionDeclaration => {
   const graph = new EGraph(language);
   const { scope, free } = rootScope(declaration);
   const root = new Encoder(graph, pass.encoding).term(declaration.body, scope);

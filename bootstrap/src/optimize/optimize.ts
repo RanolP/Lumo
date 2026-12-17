@@ -1,4 +1,6 @@
+import type { CompileCache, Reserved } from "#src/optimize/optimize-cache.ts";
 import type { FunctionDeclaration, Program as LmirProgram } from "#src/syntax.ts";
+import { Reach, optimizeCached } from "#src/optimize/optimize-cache.ts";
 import { checkAlways, inlineAlways } from "#src/optimize/always.ts";
 import { isFunction, programOf } from "#src/optimize/program.ts";
 import type { OptNode } from "#src/optimize/language.ts";
@@ -40,14 +42,20 @@ const costOf = (program: Program) => (node: Readonly<OptNode>, childCosts: reado
   return total;
 };
 
-const optimizeFunction = (declaration: FunctionDeclaration, program: Program, reserved: Readonly<ReadonlySet<string>>): FunctionDeclaration => rewriteFunction(declaration, { rules: rules(program), limits: { iterationLimit, nodeLimit }, encoding: program.encoding, cost: costOf(program) }, reserved);
+const optimizeFunction = (declaration: FunctionDeclaration, program: Program, reserved: Reserved): FunctionDeclaration => rewriteFunction(declaration, { rules: rules(program), limits: { iterationLimit, nodeLimit }, encoding: program.encoding, cost: costOf(program) }, reserved);
 
-// The target-independent optimizations of ltir.typ (최적화), run on checked LMIR before dup and drop are inserted.
-const optimize = (program: LmirProgram): LmirProgram => {
+// The target-independent optimizations of ltir.typ (최적화), run on checked LMIR before dup and drop are inserted. With a
+// Cache, each function's optimization may come from it (optimize-cache.ts).
+const optimize = (program: LmirProgram, cache?: Readonly<CompileCache>): LmirProgram => {
   checkAlways(program);
   const rulesProgram = programOf(program);
   const reserved = new Set(program.declarations.map((declaration) => declaration.name));
-  return { declarations: program.declarations.map((declaration) => isFunction(declaration) ? optimizeFunction(inlineAlways(declaration, rulesProgram, reserved), rulesProgram, reserved) : declaration) };
+  const optimized = (declaration: FunctionDeclaration) => (names: Reserved): FunctionDeclaration => optimizeFunction(inlineAlways(declaration, rulesProgram, names), rulesProgram, names);
+  const reach = cache === undefined ? undefined : new Reach(program, cache);
+  return { declarations: program.declarations.map((declaration) => {
+    if (!isFunction(declaration)) { return declaration; }
+    return cache === undefined || reach === undefined ? optimized(declaration)(reserved) : optimizeCached(declaration, { cache, reach, reserved, optimize: optimized(declaration) });
+  }) };
 };
 
 export { optimize };
