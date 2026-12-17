@@ -317,7 +317,9 @@
     `with` 블록의 바인딩으로 join point를 선언한다. `j`는 `jump`로만 쓴다. `b` 안에서 `jump j(…)`로 자기 자신을 부를 수 있다(재귀 join point = 루프). \
     join은 locality 규칙에 더해 thunk로 만들 수 없고 fn 경계를 넘을 수 없다.
   - jump: `jump j(v)` \
-    꼬리 위치에서만 쓸 수 있고, 돌아오지 않으므로 어떤 타입도 가질 수 있다.
+    `j`의 꼬리 위치에서만 쓸 수 있고, 돌아오지 않으므로 어떤 타입도 가질 수 있다. \
+    `j`의 꼬리 위치는 `j`를 묶은 `with`를 기준으로 정한다. 그 `with`의 본문과 같은 블록의 join 본문은 `j`의 꼬리 위치이고, 꼬리 위치인 `let x = c in b`의 `b`, `match`의 case 본문, 안쪽 `with`의 본문과 join 본문도 `j`의 꼬리 위치다. `let`의 값 `c`, 호출의 대상과 인자, thunk와 fn의 본문, handler 절, BundleApp의 대상, handler 바인딩의 식은 꼬리 위치가 아니다. 그래서 `j`를 묶은 `with` 자신은 꼬리 위치가 아니어도 된다(예: `let y = with { j = join … } in … in b`). \
+    jump는 `j`를 묶은 `with`와 jump 사이의 안쪽 `with`를 빠져나갈 수 있다. 이때 그 `with`들이 설치한 handler와 소비 의무는 abort처럼 drop한다(축약 규칙의 jump).
   - handler: `handler[R] { Cap { {tag}: {함수표현}, ... }, ... }` \
     handler 식 하나가 cap 여럿을 구현한다. 식에는 `{…}`도 `for …`도 적는 자리가 없다. 예: #raw("handler[String] { Exc { `raise`: fn! (e: String): return String := abort e }, Log { `log`: fn {Out} (m: String): return () := … } }")의 타입은 `handler[String] {Out} for Exc, Log`이다. \
     handler의 타입은 `handler[R] {E} for Cap, …`이고 식에서 유도한다. `for` 뒤는 제공하는 cap으로 블록에 적은 cap 이름이다. `for` 뒤는 집합이다. 순서는 뜻이 없고 같은 cap을 두 번 적을 수 없다. `for Exc, Log`와 `for Log, Exc`는 같은 타입이다. `{E}`는 handler가 요구하는 effect로, 절 fn들의 effect 집합에서 그 operation의 effect 집합이 덮는 cap을 뺀 나머지의 합집합이다. 비면 다른 빈 effect 집합처럼 생략한다. capture 집합은 절이 쓰는 이름 있는 capability 변수로 정해지고, 타입에는 ` at {log}`로 덧붙일 수 있다. \
@@ -405,7 +407,7 @@
   - 구조 분해: `with` 블록을 실행하면 새 경계 이름 `ℓ` 하나를 만들고, 블록의 handler 바인딩을 적은 순서대로 처리한다. 바인딩 식이 아직 handler 식 `handler[R] { … }`이 아니면(예: `traceableError { log: log } ()`) 먼저 그 식을 축약한다. 이 축약은 앞의 handler가 설치된 `with_ℓ` 프레임 안에서 일어나므로, 그 식은 앞의 바인딩이 묶은 capability를 perform할 수 있다. 바인딩 식이 handler 식이 되면 그 handler를 `ℓ`에 설치하고, 그 바인딩이 묶은 이름을 뒤의 바인딩 식과 `e`에서 `cap ℓ.a`로 대입한다(`a := cap ℓ.a, …`). handler를 모두 설치하면 `with_ℓ e`가 된다. 블록의 handler는 모두 이 경계를 쓴다(`:306`). 이때 절 본문의 `abort`는 `abort_ℓ`이 되고, handler의 요구는 `:303`대로 채운다.
   - perform: #raw("with_ℓ E[perform (cap ℓ.a)`op` {e: c, …} (v, …)] ⟶ with_ℓ E[b[e := c, …, x := v, …]]"). `b`와 `x`는 `with_ℓ` 블록에서 `a`를 묶은 handler가 `op`를 구현한 절의 본문과 매개변수다. 절은 continuation을 잡지 않는다: 절 본문이 perform 자리에서 실행되고, 절의 `return v`가 perform의 결과다.
   - abort: `with_ℓ E[abort_ℓ v] ⟶ return v`. `E`에 든 소비 의무는 `:20`대로 drop한다.
-  - jump: `with_ℓ E[jump j(v, …)] ⟶ with_ℓ b[x := v, …]`. `j = join (x: A, …) := b`는 그 `with_ℓ`의 블록 바인딩이다. jump는 꼬리 위치에만 있으므로 `E`에는 `with` 프레임만 있다.
+  - jump: `with_ℓ E[jump j(v, …)] ⟶ with_ℓ b[x := v, …]`. `j = join (x: A, …) := b`는 그 `with_ℓ`의 블록 바인딩이다. jump는 `j`의 꼬리 위치에만 있으므로 `E`에는 `with` 프레임만 있다. `E`의 `with` 프레임은 abort처럼 버리고, 그 프레임에 든 소비 의무는 `:20`대로 drop한다.
   - runtime cap: `fn main`의 요구는 runtime의 capability 값이다. 그 operation의 perform은 operation 결과 타입의 값 `w`에 대해 `return w`로 축약한다. `w`는 runtime이 정한다.
 / 끝난 계산: `return v`, fn 식, bundle 식, handler 식은 더 축약하지 않는 끝난 계산이다. fn 식과 bundle 식은 호출이나 BundleApp이 소비하고, handler 식은 `with`가 소비한다.
 / 안전성: 타입이 맞는 닫힌 계산은 끝난 계산이거나 한 단계 축약된다(progress). 축약은 타입을 보존한다(preservation). 따라서 맞는 case가 없는 match, 경계 밖의 abort, 처리되지 않은 perform은 일어나지 않는다. 증명은 `proofs/`에 Lean 4로 둔다.

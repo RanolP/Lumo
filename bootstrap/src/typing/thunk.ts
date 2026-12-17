@@ -7,6 +7,7 @@ import { abortsOut, capabilityMayAbort, captureAborts, requireAbortPath } from "
 import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
+import { notTail } from "#src/typing/elaboration.ts";
 import { outerVariables } from "#src/effects/variables.ts";
 import { variableCapture } from "#src/syntax.ts";
 
@@ -53,7 +54,7 @@ const thunkType = (expression: ValueOf<"thunk">, scene: { readonly computation: 
 // A thunk takes its capabilities when it is made, and keeps the creation site's evidence for them: its body may use the capability variables in scope, which it captures, and the named parameters of the function it produces. It has no effect set of its own, so the body gets none from the surrounding requirement.
 const elaborateThunk = (expression: ValueOf<"thunk">, site: ValueSite, checker: Checker): Elaborated<TypedValue> => {
   const context = { ...isolated(site.context), capabilities: outerVariables(site.context.capabilities), thunkBody: expression.body };
-  const body = checker.comput(expression.body, { context, hint: undefined, tail: true });
+  const body = checker.comput(expression.body, { context, hint: undefined, tail: notTail });
   // A thunk that captures anything is a cell built from the Alloc in scope, which it captures too.
   const { captured, allocator, demand } = cellAllocation(body.term, site.context, { loc: expression.loc });
   const captures = distinctCaptures(site.context.aliases, [...capturedScopes(body.term, site.context), ...captured]);

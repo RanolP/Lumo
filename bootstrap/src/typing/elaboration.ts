@@ -24,9 +24,14 @@ interface ValueSite {
   readonly hint: Type | undefined;
 }
 
-// Where a computation is elaborated; a jump is allowed only in tail position.
+// The join points whose tail position a computation is in, so a jump may name them. Tail position is measured from the with
+// That binds the join: a let's value, a call, a thunk or fn body and a handler clause leave it, so they start from none.
+type Tail = Readonly<ReadonlySet<string>>;
+const notTail: Tail = new Set();
+
+// Where a computation is elaborated; a jump is allowed only in the tail position of its join.
 interface Site extends ValueSite {
-  readonly tail: boolean;
+  readonly tail: Tail;
 }
 
 // The two sorts recurse into each other; every rule receives both through this, instead of naming functions defined later.
@@ -124,5 +129,5 @@ const resolvedIn = (type: Type, scene: ValueScene, bound: Readonly<ReadonlySet<s
  */
 const resolvedType = (scene: ValueScene, type: Type): Type => resolvedIn(type, scene, new Set());
 
-export type { Checker, ComputRule, ComputRules, Elaborated, ElaboratedComput, FunctionType, Of, Site, ValueOf, ValueRules, ValueSite };
-export { checkArguments, checked, collect, elaborateArguments, resolvedType, typeScope };
+export type { Checker, ComputRule, ComputRules, Elaborated, ElaboratedComput, FunctionType, Of, Site, Tail, ValueOf, ValueRules, ValueSite };
+export { checkArguments, checked, collect, elaborateArguments, notTail, resolvedType, typeScope };

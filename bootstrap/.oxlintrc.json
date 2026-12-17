@@ -91,6 +91,7 @@
         "test/c.test.ts",
         "test/c-alloc.test.ts",
         "test/c-fn-value.test.ts",
+        "test/c-joins.test.ts",
         "test/convert.test.ts",
         "test/exit-code.test.ts",
         "test/vec.test.ts",

@@ -1,0 +1,3 @@
+fn main (): return String :=
+  let y = with { done = join (v: String) := return v } in jump done(`joined`) in
+  return y

@@ -1,5 +1,5 @@
 import type { ComputRule, Of } from "#src/typing/elaboration.ts";
-import { checked, collect } from "#src/typing/elaboration.ts";
+import { checked, collect, notTail } from "#src/typing/elaboration.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { neverReturn, requireValueNames } from "#src/typing/context.ts";
 import type { Environment } from "#src/typing/context.ts";
@@ -34,7 +34,7 @@ const elaborateDrop: ComputRule<"drop"> = (expression) => ({ context }, checker)
 
 // Let binds only what a computation returns: its value must have type return T.
 const elaborateLet: ComputRule<"let"> = (expression) => ({ context, hint, tail }, checker) => {
-  const value = checker.comput(expression.value, { context, hint: undefined, tail: false });
+  const value = checker.comput(expression.value, { context, hint: undefined, tail: notTail });
   const returned = normalize(checker.environment.aliases, value.term.type);
   if (returned.kind !== "return") {
     fail(expression.value.loc, `let binds only a computation of type return T, found ${describe(value.term.type)}`);
@@ -46,9 +46,9 @@ const elaborateLet: ComputRule<"let"> = (expression) => ({ context, hint, tail }
 };
 
 const elaborateJump: ComputRule<"jump"> = (expression) => ({ context, tail }, checker) => {
-  if (!tail) {fail(expression.loc, "jump is only allowed in tail position");}
   const join = context.joins.get(expression.name);
   if (join === undefined) {fail(expression.loc, `unknown join point '${expression.name}'`);}
+  if (!tail.has(expression.name)) {fail(expression.loc, `jump to '${expression.name}' is only allowed in tail position of its join point`);}
   if (join.parameters.length !== expression.arguments.length) {fail(expression.loc, `join point expects ${join.parameters.length} argument(s)`);}
   const typedArguments = collect(expression.arguments.map((argument, index) => {
     const parameter = element(join.parameters, index, expression.loc);

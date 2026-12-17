@@ -1,0 +1,7 @@
+cap B { `go`: fn () -> return String }
+fn main (): return String :=
+  let y =
+    with { done = join (v: String) := return v } in
+      with { {b: B} = handler[String] { B { `go`: fn(): return String := return `from B` } } } in jump done(`joined`)
+  in
+  return y

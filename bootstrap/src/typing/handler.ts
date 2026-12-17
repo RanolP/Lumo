@@ -5,7 +5,7 @@ import { abortSite, enterClause, handlerCaptures, handlerCell, handlerHeld, requ
 import { abortsOf, operationAssignable } from "#src/types/equivalence.ts";
 import { capabilityOperations, validateType } from "#src/types/validate.ts";
 import { clauseEvidence, distinctBlocks, positioned, requiredBeyondOperation } from "#src/typing/handler-evidence.ts";
-import { collect, resolvedType, typeScope } from "#src/typing/elaboration.ts";
+import { collect, notTail, resolvedType, typeScope } from "#src/typing/elaboration.ts";
 import { describe, describeCapability } from "#src/types/describe.ts";
 import { effectId, inCapabilityOrder, isComputation, normalize } from "#src/types/normalize.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -82,7 +82,7 @@ const elaborateHandler: ComputRule<"handler"> = (written) => ({ context }, check
   const expression = { ...written, capabilities: inCapabilityOrder(written.capabilities) };
   validateResult(expression.result, context, checker);
   const { environment } = checker;
-  const site: Site = { context: enterClause(context, expression.result), hint: undefined, tail: false };
+  const site: Site = { context: enterClause(context, expression.result), hint: undefined, tail: notTail };
   const implementations = collect(expression.capabilities.map((implementation) => elaborateImplementation(implementation, site, checker)));
   const required = [...new Map(implementations.term.flatMap((implementation) => implementation.required.map((effect): [number, EffectReference] => [effectId(environment.aliases, effect), effect]))).values()];
   const term = { ...expression, capabilities: distinctBlocks(implementations.term.map(({ part }) => positioned(part, required, environment.aliases)), environment.aliases) };

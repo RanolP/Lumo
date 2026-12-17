@@ -22,6 +22,14 @@ await test("jumps are tail-only and cannot be captured by closures", () => {
   assert.throws(() =>{  checked("fn main (): return `x` := with { j = join (v: `x`) := return v } in let f = return thunk fn(): return `x` := jump j(`x`) in {force f}()"); }, /unknown join point/u);
 });
 
+// A jump's tail position is measured from the with that binds its join (ltir.typ, jump), so that with may itself sit in a
+// Let's value; a jump in a let's value inside it is still rejected.
+await test("a join bound in a let's value is jumped to from that with's tail position", async () => {
+  assert.equal(await run("fn main (): return `x` := let y = with { j = join (v: `x`) := return v } in jump j(`x`) in return y"), "x");
+  assert.throws(() =>{  checked("fn main (): return `x` := let y = with { j = join (v: `x`) := return v } in let r = jump j(`x`) in return r in return y"); }, /tail position/u);
+  assert.throws(() =>{  checked("fn main (): return `x` := with { j = join (v: `x`) := return v } in let r = with { k = join () := jump j(`x`) } in jump k() in return r"); }, /tail position/u);
+});
+
 await test("a let initializer reads the outer binding", async () => {
   assert.equal(await run("fn id(x: `a`): return `a` := return x\nfn main (): return `a` := let x = return `a` in let y = id(x) in return y"), "a");
 });
