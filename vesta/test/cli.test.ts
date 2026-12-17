@@ -15,7 +15,7 @@ interface Trace { readonly label: string; readonly cached: boolean }
 const session = async (): Promise<{ readonly vesta: (...args: string[]) => Promise<readonly Trace[]>; readonly directory: string; readonly done: () => Promise<void> }> => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "vesta-cli-"));
   const vesta = async (...args: string[]): Promise<readonly Trace[]> => {
-    await executeFile(process.execPath, [cli, ...args], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    await executeFile(process.execPath, [cli, ...args], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     const trace: unknown = JSON.parse(await readFile(path.join(directory, ".vesta", "trace.json"), "utf8"));
     return Array.isArray(trace) ? trace.filter((entry): entry is Trace => typeof entry === "object" && entry !== null && "label" in entry) : [];
   };
@@ -291,7 +291,7 @@ await test("vesta test runs the #[test] fns of each module that declares them, a
       "#[test] fn wrong{test.Test}() = test.assert_eq(twice(2), 5)",
       "",
     ].join("\n"));
-    const run = executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    const run = executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     await assert.rejects(run, (error: unknown) => {
       assert.ok(error instanceof Error && "stdout" in error && "code" in error);
       assert.equal(error.code, 1);
@@ -299,7 +299,7 @@ await test("vesta test runs the #[test] fns of each module that declares them, a
       return true;
     });
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "import std.test\nfn twice(x: i32): i32 = x + x\n#[test] fn doubles{test.Test}() = test.assert_eq(twice(21), 42)\n");
-    const { stdout } = await executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    const { stdout } = await executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     assert.equal(stdout, "demo.util\ntest doubles\n  ok\n1 passed, 0 failed, 0 skipped\n");
   } finally {
     await done();
@@ -310,7 +310,7 @@ await test("vesta run on JS writes what main printed and exits with main's resul
   const { directory, done } = await session();
   try {
     await writeFile(path.join(directory, "say.lumo"), "import std.fs\nimport std.io\nfn main{fs.Fs}(): i32 = { io.println(\"hi\"); 3 }\n");
-    const run = executeFile(process.execPath, [cli, "run", "say.lumo", "--target", "js"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    const run = executeFile(process.execPath, [cli, "run", "say.lumo", "--target", "js"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     await assert.rejects(run, { code: 3, stdout: "hi\n" });
   } finally {
     await done();

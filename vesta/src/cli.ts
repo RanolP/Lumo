@@ -9,7 +9,7 @@ import { type Target, parseTarget, targetDirectory } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Store } from "lumo-cache/src/store.ts";
-import { homedir } from "node:os";
+import { collectLimits, currentPlace, defaultCacheRoot, formerStoreNotice } from "lumo-cache/src/location.ts";
 import { underHeapCap } from "#vesta/heap.ts";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
 import { coreModules, libraryDirectory } from "../../bootstrap/src/core-files.ts";
@@ -45,11 +45,11 @@ interface Options {
 
 const workspace = path.resolve(".vesta");
 const tracePath = path.join(workspace, "trace.json");
-const storeRoot = process.env.VESTA_HOME ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(homedir(), ".cache"), "vesta");
-const defaultMaxMegabytes = 4096;
-const defaultMaxDays = 30;
+const storeRoot = defaultCacheRoot();
 const millisecondsPerDay = 86_400_000;
 const bytesPerMegabyte = 1_048_576;
+const defaultMaxMegabytes = collectLimits.maxBytes / bytesPerMegabyte;
+const defaultMaxDays = collectLimits.maxAgeMilliseconds / millisecondsPerDay;
 // A trap ends a program with 101 (ltir.typ, runtime).
 const trapCode = 101;
 // POSIX keeps the low 8 bits of an exit code.
@@ -323,6 +323,8 @@ const main = async (): Promise<number> => {
 };
 
 try {
+  const notice = await formerStoreNotice(currentPlace(), storeRoot);
+  if (notice !== undefined) {process.stderr.write(`vesta: ${notice}\n`);}
   process.exitCode = await (underHeapCap() ?? main());
 } catch (error) {
   process.stderr.write(`vesta: ${error instanceof Error ? error.message : String(error)}\n`);
