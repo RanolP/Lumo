@@ -242,7 +242,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
  * @param {LinkOptions} options Lumo integer options, and what sees each elaborated module.
  * @returns {TypedProgram} The linked, checked LTIR program.
  */
-const linkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): ReturnType<typeof finishLmir> => finishLmir(linkLmir(modules, root, options));
+const linkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): ReturnType<typeof finishLmir> => finishLmir(linkLmir(modules, root, options), options.cache);
 
 export { coreName, entryName, globalName, rootLocal, isCoreModule, linkLmir, linkLumo };
 export { ModuleError } from "#src/module-error.ts";
