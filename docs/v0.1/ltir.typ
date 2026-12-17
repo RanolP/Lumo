@@ -315,7 +315,8 @@
     보통 함수와 plain 번들(#raw("{ `op`: … }"), #raw("mod`add`(x, y)"))은 `perform` 없이 부르고, abort할 수 없다.
   - join: `j = join (x: A) := b` \
     `with` 블록의 바인딩으로 join point를 선언한다. `j`는 `jump`로만 쓴다. `b` 안에서 `jump j(…)`로 자기 자신을 부를 수 있다(재귀 join point = 루프). \
-    join은 locality 규칙에 더해 thunk로 만들 수 없고 fn 경계를 넘을 수 없다.
+    join은 locality 규칙에 더해 thunk로 만들 수 없고 fn 경계를 넘을 수 없다. \
+    join 본문은 `with` 바깥에 묶인 선형 값을 `dup`으로 복사해 쓸 수는 있지만 소비할 수는 없다. 소비하는 값은 매개변수로 받는다.
   - jump: `jump j(v)` \
     `j`의 꼬리 위치에서만 쓸 수 있고, 돌아오지 않으므로 어떤 타입도 가질 수 있다. \
     `j`의 꼬리 위치는 `j`를 묶은 `with`를 기준으로 정한다. 그 `with`의 본문과 같은 블록의 join 본문은 `j`의 꼬리 위치이고, 꼬리 위치인 `let x = c in b`의 `b`, `match`의 case 본문, 안쪽 `with`의 본문과 join 본문도 `j`의 꼬리 위치다. `let`의 값 `c`, 호출의 대상과 인자, thunk와 fn의 본문, handler 절, BundleApp의 대상, handler 바인딩의 식은 꼬리 위치가 아니다. 그래서 `j`를 묶은 `with` 자신은 꼬리 위치가 아니어도 된다(예: `let y = with { j = join … } in … in b`). \
