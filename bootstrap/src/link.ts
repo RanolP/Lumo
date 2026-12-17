@@ -1,11 +1,11 @@
 import type { EffectReference, Program } from "#src/syntax.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
 import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
+import { lowerCached, moduleKeys } from "#src/lumo/module-cache.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { ModuleError } from "#src/module-error.ts";
 import { finishLmir } from "#src/finish.ts";
-import { lowerModule } from "#src/lumo/lowering/module.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
 import { uniqueTypeNames } from "#src/lowering/unique-names.ts";
 
@@ -125,13 +125,16 @@ const Linker = class {
   private readonly prunable = new Set<Declaration>();
   private readonly resolve: Resolve;
   private readonly packageOf: PackageOf;
+  // Each module's cache key, when linking has a cache.
+  private readonly keys: Readonly<ReadonlyMap<string, string>>;
   // The name each module wrote, by LTIR name.
   private readonly sources = new Map<string, string>();
-  public constructor(root: string, options: LinkOptions, { resolve, packageOf }: { readonly resolve: Resolve; readonly packageOf: PackageOf }) {
+  public constructor(root: string, options: LinkOptions, { resolve, packageOf, keys }: { readonly resolve: Resolve; readonly packageOf: PackageOf; readonly keys: Readonly<ReadonlyMap<string, string>> }) {
     this.root = root;
     this.options = options;
     this.resolve = resolve;
     this.packageOf = packageOf;
+    this.keys = keys;
   }
   // Declares a module's headers, its impls' among them. Every module is declared before any is checked, so each finds the
   // Unnamed impls of the whole program, and one instance meets the same impl in every module (lumo.typ, orphan 규칙).
@@ -143,13 +146,12 @@ const Linker = class {
       ...name === coreName ? {} : { prelude: this.scope(coreName) },
     }) });
   }
-  // Checks a declared module's bodies and lowers it, after the modules it imports.
+  // Checks a declared module's bodies and lowers it, after the modules it imports, or takes both from the cache.
   public add(name: string): void {
     const declared = this.declared.get(name);
     if (declared === undefined) { throw new Error(`internal error: ${name} is not declared`); }
-    const elaborated = elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared });
-    this.options.observe?.(name, elaborated);
-    const { declarations } = lowerModule(elaborated, name, { imported: declaredEffects(this.declarations) });
+    const elaborateModule = (): ReturnType<typeof elaborate> => elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared });
+    const declarations = lowerCached({ name, key: this.keys.get(name), imported: declaredEffects(this.declarations), elaborate: elaborateModule, options: this.options });
     if (isCoreModule(name) || this.packageOf(name) !== this.packageOf(this.root)) { for (const declaration of declarations) { this.prunable.add(declaration); } }
     this.declarations.push(...declarations);
   }
@@ -221,8 +223,9 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
   };
   // Every module sees core's prelude, so core comes first.
   const order = [coreName, ...dependencyOrder(parsed, root, { resolve, packageOf }).filter((module) => module !== coreName)];
+  const graph = { parsed, sources: new Map(modules.map((module) => [module.name, module.source] as const)), scopes, resolve, packageOf };
   return linkOverIntegers(options.defaultInteger?.name ?? "i32", order.map((name) => parsed.get(name)), (integers) => {
-    const linker = new Linker(root, options, { resolve, packageOf });
+    const linker = new Linker(root, options, { resolve, packageOf, keys: moduleKeys(options.cache, graph, [options.defaultInteger?.name ?? "i32", ...integers]) });
     for (const name of order) {
       const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
       inModule(name, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });
