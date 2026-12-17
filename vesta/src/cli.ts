@@ -269,12 +269,23 @@ const execute = async (name: string, target: Target, ending?: Ending): Promise<n
   return code;
 };
 
+// Once a day a build collects the store when it is done, so nothing it uses goes while it runs; then it closes the store.
+const collectAfter = async (store: Store): Promise<void> => {
+  try {
+    await store.collectIfDue(collectLimits);
+  } catch (error) {
+    process.stderr.write(`vesta: collecting the cache failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  } finally {
+    store.close();
+  }
+};
+
 const main = async (): Promise<number> => {
   const options = parse(process.argv.slice(2));
   switch (options.command) {
     case "build": {
       const { store, built } = await build(options);
-      store.close();
+      await collectAfter(store);
       for (const [name, target, result] of built) {
         if (result.artifact !== undefined) {process.stdout.write(`${artifactPath(name, target)} (ltir ${result.ltir.slice(0, 12)}, artifact ${result.artifact.slice(0, 12)})\n`);}
         if (result.declarations !== undefined) {process.stdout.write(`${declarationPath(name, target)} (declarations ${result.declarations.slice(0, 12)})\n`);}
@@ -284,7 +295,7 @@ const main = async (): Promise<number> => {
     case "run": {
       if (options.files.length > 1) {throw new Error(usage);}
       const { store, built } = await build(options);
-      store.close();
+      await collectAfter(store);
       const program = built.find(([, , result]) => result.artifact !== undefined);
       if (program === undefined) {throw new Error("nothing to run: the package has no root module");}
       const [name, target] = program;
@@ -293,7 +304,7 @@ const main = async (): Promise<number> => {
     case "test": {
       if (options.files.length > 0) {throw new Error(usage);}
       const { store, built } = await build(options);
-      store.close();
+      await collectAfter(store);
       if (built.length === 0) {throw new Error("no module of the package declares a #[test] fn");}
       // One module's tests at a time, so each report stays whole; the worst exit code is vesta's.
       return built.reduce(async (previous, [name, target]) => {

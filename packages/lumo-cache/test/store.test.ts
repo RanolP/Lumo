@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { Store } from "#cache/store.ts";
 import assert from "node:assert/strict";
 import { digest } from "#cache/hash.ts";
@@ -45,4 +45,17 @@ await test("collection evicts the least recently used entries until the store fi
 await test("a key does not depend on the order an object's fields were written in", () => {
   assert.equal(digest("action", { b: 1, a: [{ y: "1", x: true }] }), digest("action", { a: [{ x: true, y: "1" }], b: 1 }));
   assert.notEqual(digest("action", { a: 1 }), digest("blob", { a: 1 }));
+});
+
+await test("a store is collected on its own at most once a day", async () => {
+  await withStore(async (store) => {
+    const limits = { maxBytes: 1, maxAgeMilliseconds: 0 };
+    await store.put("kept a while");
+    assert.notEqual(await store.collectIfDue(limits), undefined);
+    assert.equal(await store.collectIfDue(limits), undefined);
+    const dayAndMore = 25 * 60 * 60;
+    const then = Date.now() / 1000 - dayAndMore;
+    await utimes(path.join(store.root, "collected"), then, then);
+    assert.notEqual(await store.collectIfDue(limits), undefined);
+  });
 });

@@ -12,6 +12,8 @@ interface Collected { readonly removed: number; readonly freedBytes: number }
 interface Row { readonly kind: string; readonly id: string; readonly size: number; readonly last_used: number }
 
 const statTrustMilliseconds = 2000;
+// How often a tool collects the store on its own.
+const collectEveryMilliseconds = 24 * 60 * 60 * 1000;
 
 const isActionResult = (value: unknown): value is ActionResult => {
   if (typeof value !== "object" || value === null || !("outputs" in value)) {return false;}
@@ -174,6 +176,17 @@ class Store {
     const remove = this.index.prepare("DELETE FROM entries WHERE kind = ? AND id = ?");
     for (const row of stale) {remove.run(row.kind, row.id);}
     return { removed: stale.length, freedBytes: stale.reduce((sum, row) => sum + row.size, 0) };
+  }
+
+  // Collects the store as collect does, unless it was collected within the last day: a marker in the store says when, and
+  // Is written before collecting, so processes that start together collect once.
+  public async collectIfDue(limits: CollectOptions): Promise<Collected | undefined> {
+    const marker = path.join(this.root, "collected");
+    const last = await stat(marker).then((info) => info.mtimeMs, () => 0);
+    if (Date.now() - last < collectEveryMilliseconds) {return undefined;}
+    await writeFile(marker, `${new Date().toISOString()}\n`);
+    const collected = await this.collect(limits);
+    return collected;
   }
 
   private resultPath(key: string): string {
