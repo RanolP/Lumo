@@ -88,6 +88,20 @@ await test("observed modules are elaborated even when their lowering is cached",
   assert.deepEqual(seen.toSorted(), ["demo", "demo.util"]);
 });
 
+await test("observes gets each module's key, the same while the module and what it reads are, and a module it declines is not seen", () => {
+  const { cache } = memoryCache();
+  const keys = (): ReadonlyMap<string, string | undefined> => {
+    const found = new Map<string, string | undefined>();
+    const seen: string[] = [];
+    linkLmir([root, util, coreModule], "demo", { cache, observe: (name) => { seen.push(name); }, observes: (name, key) => { found.set(name, key); return false; } });
+    assert.deepEqual(seen, []);
+    return found;
+  };
+  const first = keys();
+  assert.equal(typeof first.get("demo"), "string");
+  assert.deepEqual(keys(), first);
+});
+
 interface Source { readonly name: string; readonly package: string; readonly source: string }
 // The LMIR declarations of the module demo, in a link of modules.
 const ownDeclarations = (modules: readonly Readonly<Source>[]): unknown => linkLmir(modules, "demo").declarations.filter((declaration) => declaration.name.startsWith("_L4demo4"));

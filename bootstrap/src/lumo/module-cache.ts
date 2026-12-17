@@ -7,6 +7,7 @@
 // Left out too, and is used only while they are the same.
 import type { CompileCache, LinkOptions } from "#src/lumo/config.ts";
 import type { EffectReference, Program } from "#src/syntax.ts";
+import { fromJson, toJson } from "#src/lumo/cache-json.ts";
 import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LtirTypeError } from "#src/diagnostic.ts";
@@ -39,10 +40,6 @@ interface Lowering {
 
 const kind = "lumo.lower";
 const coreName = "core";
-const bigintTag = "$bigint";
-
-const toJson = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => (typeof item === "bigint" ? { [bigintTag]: item.toString() } : item));
-const fromJson = (text: string): unknown => JSON.parse(text, (_key, item: unknown) => (typeof item === "object" && item !== null && bigintTag in item && typeof item[bigintTag] === "string" ? BigInt(item[bigintTag]) : item));
 
 // A value as JSON without its locs.
 const withoutLocs = (value: unknown): string => toJson(JSON.parse(toJson(value), (key, item: unknown) => (key === "loc" ? undefined : item)));
@@ -110,11 +107,14 @@ const kept = (error: unknown): Entry | undefined => {
   return { error: { syntax: error instanceof LumoSyntaxError, loc: error.loc, message } };
 };
 
+// Whether options.observe wants to see the module.
+const watched = (request: Readonly<Lowering>): boolean => request.options.observe !== undefined && (request.options.observes?.(request.name, request.key) ?? true);
+
 // Elaborates a module, keeping its error under its key: elaboration reads no effects, so its errors depend on the key alone.
 const elaborated = (request: Readonly<Lowering>, keep: (entry: Entry) => void): ElaboratedModule => {
   try {
     const module = request.elaborate();
-    request.options.observe?.(request.name, module);
+    if (watched(request)) { request.options.observe?.(request.name, module); }
     return module;
   } catch (error) {
     const entry = kept(error);
@@ -151,11 +151,11 @@ const found = (request: Readonly<Lowering>, cache: Readonly<CompileCache>, key: 
  * @returns {Declarations} The module's LMIR declarations.
  */
 const lowerCached = (request: Readonly<Lowering>): Declarations => {
-  const { cache, observe, observes } = request.options;
-  const observed = observe !== undefined && (observes?.(request.name) ?? true) ? request.elaborate() : undefined;
-  if (observed !== undefined) { observe?.(request.name, observed); }
+  const { cache, observe } = request.options;
+  const module = watched(request) ? request.elaborate() : undefined;
+  if (module !== undefined) { observe?.(request.name, module); }
   const cachedDeclarations = cache === undefined || request.key === undefined ? undefined : found(request, cache, request.key);
-  return cachedDeclarations ?? computed(request, cache, observed);
+  return cachedDeclarations ?? computed(request, cache, module);
 };
 
 export { lowerCached, moduleKeys };

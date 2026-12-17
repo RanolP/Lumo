@@ -15,9 +15,11 @@ export interface CompileCache {
 
 // Integer options; a cache; and a callback that sees each module once it is elaborated, before it is lowered, as editor
 // Tools that read types do, for the modules observes picks (all by default). Those are elaborated even when their
-// Lowering is cached. Linking may run more than once (linkOverIntegers), so a module can be seen again; the last one counts.
+// Lowering is cached. Observes also gets the module's key in the cache, which names everything its elaboration reads, so a
+// Tool can keep what it derives from the elaboration under that key and pass on the module next time. Linking may run
+// More than once (linkOverIntegers), so a module can be seen again; the last one counts.
 export interface LinkOptions extends IntegerOptions {
   readonly cache?: CompileCache;
   readonly observe?: (module: string, elaborated: ElaboratedModule) => void;
-  readonly observes?: (module: string) => boolean;
+  readonly observes?: (module: string, key: string | undefined) => boolean;
 }

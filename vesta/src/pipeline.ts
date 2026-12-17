@@ -13,6 +13,7 @@ import { runZig } from "#vesta/toolchain.ts";
 import { ModuleError, linkLumo } from "../../bootstrap/src/link.ts";
 import { toLtir } from "../../bootstrap/src/compile.ts";
 import type { Ending } from "../../bootstrap/src/target/main-result.ts";
+import type { CompileCache } from "../../bootstrap/src/lumo/config.ts";
 
 type Dialect = "ltir" | "lmir" | "lumo";
 type Profile = "dev" | "release";
@@ -21,6 +22,9 @@ interface Context {
   readonly engine: Engine;
   readonly store: Store;
   readonly compiler: string;
+  // The compiler's own cache of each module's lowering and each function's check, keyed under the compiler's digest. A
+  // Lumo action that reruns takes from it whatever its edit left alone (tooling.typ, 증분 검사).
+  readonly cache: CompileCache;
   // Zig is looked up only when a C target is built.
   readonly zig: () => Promise<Zig>;
   readonly sandboxed: boolean;
@@ -94,7 +98,7 @@ const elaborate = async (context: Context, { moduleName, package: owner, dialect
       const locate = (module: string, error: unknown): string => joined.get(module)?.locate(error instanceof Error ? error.message : String(error)) ?? String(error);
       try {
         const root = rootOf({ moduleName, dialect, imports });
-        const program = root === undefined ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo(modules.map((module) => ({ name: module.name, package: module.package, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), moduleName);
+        const program = root === undefined ? toLtir(joined.get(moduleName)?.text ?? "", dialect, { moduleName }) : linkLumo(modules.map((module) => ({ name: module.name, package: module.package, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), moduleName, { cache: context.cache });
         return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program, root))}\n` };
       } catch (error) {
         throw new Error(locate(error instanceof ModuleError ? error.module : moduleName, error), { cause: error });

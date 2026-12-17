@@ -23,6 +23,7 @@ const session = async (): Promise<{ readonly vesta: (...args: string[]) => Promi
     await rm(directory, { recursive: true, force: true });
   } };
 };
+const ranOf = (report: string, kind: string): number => Number(new RegExp(`${kind}: (\\d+) ran`, "u").exec(report)?.[1]);
 const ran = (trace: readonly Trace[]): readonly string[] => trace.filter((entry) => !entry.cached).map((entry) => entry.label).toSorted();
 
 await test("a comment edit reruns only elaboration, because the LTIR it produces is unchanged", async () => {
@@ -90,6 +91,28 @@ await test("a module imports another by its path, and editing the imported body 
     assert.equal(await output(), "43");
   } finally {
     await done();
+  }
+});
+
+await test("a rebuilt package takes the lowering of untouched modules and the check of untouched functions from the cache", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "vesta-cli-"));
+  const build = async (): Promise<string> => {
+    const { stderr } = await executeFile(process.execPath, [cli, "build"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
+    return stderr;
+  };
+  try {
+    await executeFile("mkdir", ["-p", path.join(directory, "src", "#util")]);
+    await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n');
+    await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\nfn main(): i32 = util.twice(20)\n");
+    await writeFile(path.join(directory, "src", "#util", "util.lumo"), "fn twice(x: i32): i32 = x + x\n");
+    assert.ok(ranOf(await build(), "lumo.lower") > 1);
+    await writeFile(path.join(directory, "src", "#util", "util.lumo"), "// moved\nfn twice(x: i32): i32 = x * 2\n");
+    const report = await build();
+    assert.equal(ranOf(report, "lumo.lower"), 1);
+    // Twice, in demo.util's program and in demo's, and core's multiplication that its new body calls.
+    assert.equal(ranOf(report, "lumo.check"), 3, report);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

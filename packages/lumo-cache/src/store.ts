@@ -29,6 +29,9 @@ class Store {
   private readonly index: DatabaseSync;
   // Entries whose last use this process already recorded: as gopls does, a read records its use once, not every time.
   private readonly touched = new Set<string>();
+  // Uses not yet written to the index: they are written together, in one transaction, once the work that read them yields,
+  // So that a compiler reading a thousand entries in one synchronous run does not commit a thousand times.
+  private pending: (readonly [string, string, number | undefined])[] = [];
 
   private constructor(root: string, index: DatabaseSync) {
     this.root = root;
@@ -43,6 +46,7 @@ class Store {
   }
 
   public close(): void {
+    this.flush();
     this.index.close();
   }
 
@@ -155,6 +159,7 @@ class Store {
 
   // Evicts entries unused for longer than the age limit, then the least recently used until the store fits the size limit.
   public async collect({ maxBytes, maxAgeMilliseconds }: CollectOptions): Promise<Collected> {
+    this.flush();
     const cutoff = Date.now() - maxAgeMilliseconds;
     const rows = this.index.prepare("SELECT kind, id, size, last_used FROM entries ORDER BY last_used ASC").all().filter((row) => isRow(row));
     let total = rows.reduce((sum, row) => sum + row.size, 0);
@@ -178,12 +183,28 @@ class Store {
   private touch(kind: string, id: string, size: number | undefined): void {
     const entry = `${kind}:${id}`;
     if (this.touched.has(entry)) {return;}
-    if (size === undefined) {
-      this.index.prepare("UPDATE entries SET last_used = ? WHERE kind = ? AND id = ?").run(Date.now(), kind, id);
-      return;
+    if (size !== undefined) {this.touched.add(entry);}
+    if (this.pending.length === 0) {setImmediate(() => { this.flush(); });}
+    this.pending.push([kind, id, size]);
+  }
+
+  private flush(): void {
+    const rows = this.pending;
+    this.pending = [];
+    if (rows.length === 0 || !this.index.isOpen) {return;}
+    const now = Date.now();
+    const used = this.index.prepare("UPDATE entries SET last_used = ? WHERE kind = ? AND id = ?");
+    const added = this.index.prepare("INSERT INTO entries (kind, id, size, last_used) VALUES (?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET last_used = excluded.last_used");
+    this.index.exec("BEGIN");
+    try {
+      for (const [kind, id, size] of rows) {
+        if (size === undefined) {used.run(now, kind, id);} else {added.run(kind, id, size, now);}
+      }
+      this.index.exec("COMMIT");
+    } catch (error) {
+      this.index.exec("ROLLBACK");
+      throw error;
     }
-    this.index.prepare("INSERT INTO entries (kind, id, size, last_used) VALUES (?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET last_used = excluded.last_used").run(kind, id, size, Date.now());
-    this.touched.add(entry);
   }
 
   private atomicWriteSync(file: string, bytes: string | Uint8Array): void {

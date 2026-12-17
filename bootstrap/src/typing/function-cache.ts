@@ -7,6 +7,7 @@ import type { CompileCache } from "#src/lumo/config.ts";
 import type { Environment } from "#src/typing/context.ts";
 import type { FunctionDeclaration } from "#src/syntax.ts";
 import { checkFunctions } from "#src/typing/functions.ts";
+import { stringsIn } from "#src/strings-in.ts";
 
 const kind = "lumo.check";
 const passed = "ok";
@@ -18,22 +19,28 @@ const withoutLocs = (value: unknown): string => JSON.stringify(value, (key, item
   return key === "loc" ? undefined : item;
 });
 
-// Every string in a value, as names appear in LMIR.
-const strings = (value: unknown): readonly string[] => {
-  if (typeof value === "string") { return [value]; }
-  return typeof value === "object" && value !== null ? Object.values(value).flatMap((item) => strings(item)) : [];
+// What a name stands for in an environment, and the names in that, once per environment however many functions see it.
+type Seen = readonly [readonly unknown[], ReadonlySet<string>] | undefined;
+const entries = new WeakMap<Readonly<Environment>, Map<string, Seen>>();
+const entryOf = (environment: Readonly<Environment>, name: string): Seen => {
+  const known = entries.get(environment) ?? new Map<string, Seen>();
+  entries.set(environment, known);
+  if (known.has(name)) { return known.get(name); }
+  const found = [environment.functions.get(name), environment.aliases.get(name), environment.capabilities.get(name)];
+  const entry: Seen = found.every((each) => each === undefined) ? undefined : [found, stringsIn(found)];
+  known.set(name, entry);
+  return entry;
 };
 
 // The part of the environment a function can see: what it names, and what that names, by name.
 const visible = (environment: Readonly<Environment>, declaration: Readonly<FunctionDeclaration>): Readonly<Record<string, unknown>> => {
   const seen = new Map<string, unknown>();
-  const pending = [...strings(declaration)];
+  const pending = [...stringsIn(declaration)];
   for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
-    const entries = [environment.functions.get(name), environment.aliases.get(name), environment.capabilities.get(name)];
-    const entry = seen.has(name) || entries.every((each) => each === undefined) ? undefined : entries;
+    const entry = seen.has(name) ? undefined : entryOf(environment, name);
     if (entry !== undefined) {
-      seen.set(name, entry);
-      pending.push(...strings(entry));
+      seen.set(name, entry[0]);
+      pending.push(...entry[1]);
     }
   }
   return Object.fromEntries([...seen.keys()].toSorted().map((name) => [name, seen.get(name)]));
