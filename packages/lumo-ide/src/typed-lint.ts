@@ -1,10 +1,10 @@
-// The typed rules' findings for each file of a module, kept in the cache under the module's key in the compiler's cache,
-// Which names everything its elaboration reads, and the way its text is split into files. A module whose findings are
-// Kept is not elaborated (tooling.typ, 증분 검사).
-import type { Caches } from "#ide/cache.ts";
+// The typed rules' findings for each file of a module, a query keyed by the module's key in the compiler's queries, which
+// Names everything its elaboration reads, and the way its text is split into files. A module whose findings are kept is
+// Not elaborated (tooling.typ, 질의 목록).
 import type { Diagnostic } from "#ide/diagnostic.ts";
 import type { ElaboratedModule } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
 import type { ModuleText } from "#ide/module-text.ts";
+import type { Queries } from "lumo-bootstrap/src/query.ts";
 import { Syntax } from "#ide/syntax.ts";
 import { lintFile } from "#ide/lint.ts";
 
@@ -17,10 +17,8 @@ const isKept = (value: unknown): value is Kept => Array.isArray(value) && value.
 
 const placed = (diagnostic: Readonly<Omit<Diagnostic, "path">>, path: string): Diagnostic => ({ ...diagnostic, path });
 
-// A module: its key in the compiler's cache and its files.
-interface Keyed { readonly key: string; readonly text: Readonly<ModuleText> }
-
-const keyOf = (caches: Readonly<Caches>, { key, text }: Readonly<Keyed>): string => caches.lint.hash(JSON.stringify([key, text.parts.map((part) => part.text.length)]));
+// A module: its key in the compiler's queries, its files, and its elaboration to force.
+interface Observed { readonly key: string; readonly text: Readonly<ModuleText>; readonly elaborated: () => ElaboratedModule }
 
 /**
  * The typed rules' findings in each file of a module, by path.
@@ -31,28 +29,18 @@ const keyOf = (caches: Readonly<Caches>, { key, text }: Readonly<Keyed>): string
 const typedFindings = (module: Readonly<ElaboratedModule>, text: Readonly<ModuleText>): ReadonlyMap<string, readonly Diagnostic[]> => new Map(text.parts.map((part) => [part.path, lintFile({ path: part.path, syntax: new Syntax(part.text), typed: { module, text } }, "typed")]));
 
 /**
- * The findings kept for a module under its key, if any.
- * @param {Caches} caches - Where they are kept.
- * @param {Keyed} module - The module's key in the compiler's cache and its files.
- * @returns {ReadonlyMap<string, readonly Diagnostic[]> | undefined} The findings by path.
+ * The typed rules' findings in each file of a module, by path: a query.
+ * @param {Queries} queries - The handler.
+ * @param {Observed} module - The module's key, its files and its elaboration.
+ * @returns {ReadonlyMap<string, readonly Diagnostic[]>} The findings.
  */
-const keptFindings = (caches: Readonly<Caches>, module: Readonly<Keyed>): ReadonlyMap<string, readonly Diagnostic[]> | undefined => {
-  const { text } = module;
-  const found = caches.lint.get(kind, keyOf(caches, module));
-  const kept: unknown = found === undefined ? undefined : JSON.parse(found);
-  if (!isKept(kept)) { return undefined; }
+const findingsOf = (queries: Queries, { key, text, elaborated }: Readonly<Observed>): ReadonlyMap<string, readonly Diagnostic[]> => {
+  const kept = queries.run({
+    kind, key: JSON.stringify([key, text.parts.map((part) => part.text.length)]), encode: (value) => JSON.stringify(value),
+    decode: (found) => { const value: unknown = JSON.parse(found); return isKept(value) ? value : undefined; },
+    compute: (): Kept => { const findings = typedFindings(elaborated(), text); return text.parts.flatMap((part, index) => (findings.get(part.path) ?? []).map(({ path: _path, ...diagnostic }) => [index, diagnostic] as const)); },
+  });
   return new Map(text.parts.map((part, index) => [part.path, kept.filter(([at]) => at === index).map(([, diagnostic]) => placed(diagnostic, part.path))]));
 };
 
-/**
- * Keeps a module's findings under its key.
- * @param {Caches} caches - Where they are kept.
- * @param {Keyed} module - The module's key in the compiler's cache and its files.
- * @param {ReadonlyMap<string, readonly Diagnostic[]>} findings - The findings by path.
- */
-const keepFindings = (caches: Readonly<Caches>, module: Readonly<Keyed>, findings: Readonly<ReadonlyMap<string, readonly Diagnostic[]>>): void => {
-  const kept: Kept = module.text.parts.flatMap((part, index) => (findings.get(part.path) ?? []).map(({ path: _path, ...diagnostic }) => [index, diagnostic] as const));
-  caches.lint.set(kind, keyOf(caches, module), JSON.stringify(kept));
-};
-
-export { keepFindings, keptFindings, typedFindings };
+export { findingsOf, typedFindings };

@@ -1,11 +1,11 @@
-// Each LMIR function's check, kept in a cache across links and processes (tooling.typ, 증분 검사). A function's key is
+// Each LMIR function's check, a query (tooling.typ, 질의 목록). A function's key is
 // The function as linked and the part of the program it can see: the signatures, type aliases and caps it names, and
 // Those they name in turn. A signature added elsewhere leaves it alone. Locs are left out of the key, since checking reads
 // Them only to report an error: a function keeps its verdict while lines above it move. Only passing is kept; a function
 // That fails is checked again, so its error says where it is now.
-import type { CompileCache } from "#src/lumo/config.ts";
 import type { Environment } from "#src/typing/context.ts";
 import type { FunctionDeclaration } from "#src/syntax.ts";
+import type { Queries } from "#src/query.ts";
 import { checkFunctions } from "#src/typing/functions.ts";
 import { stringsIn } from "#src/strings-in.ts";
 
@@ -51,15 +51,15 @@ const visible = (environment: Readonly<Environment>, declaration: Readonly<Funct
  * the same code and the same view of the program.
  * @param {Environment} environment - The program's signatures, type aliases and caps.
  * @param {readonly FunctionDeclaration[]} functions - The functions to check, in program order.
- * @param {CompileCache} cache - Where verdicts are kept.
+ * @param {Queries} queries - The handler of each function's check.
  */
-const checkFunctionsCached = (environment: Readonly<Environment>, functions: readonly Readonly<FunctionDeclaration>[], cache: Readonly<CompileCache>): void => {
+const checkFunctionsCached = (environment: Readonly<Environment>, functions: readonly Readonly<FunctionDeclaration>[], queries: Queries): void => {
   for (const declaration of functions) {
-    const key = cache.hash(withoutLocs({ declaration, visible: visible(environment, declaration) }));
-    if (cache.get(kind, key) !== passed) {
-      checkFunctions(environment, [declaration]);
-      cache.set(kind, key, passed);
-    }
+    const key = queries.hash(withoutLocs({ declaration, visible: visible(environment, declaration) }));
+    queries.run({
+      kind, key, encode: (verdict) => verdict, decode: (text) => (text === passed ? passed : undefined),
+      compute: () => { checkFunctions(environment, [declaration]); return passed; },
+    });
   }
 };
 

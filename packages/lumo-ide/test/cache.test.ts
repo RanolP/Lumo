@@ -1,6 +1,6 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import type { Caches } from "#ide/cache.ts";
-import { Memo } from "lumo-cache/src/memo.ts";
+import { Runtime } from "lumo-cache/src/runtime.ts";
 import { Store } from "lumo-cache/src/store.ts";
 import { Workspace } from "#ide/project.ts";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ const source = "fn f(a: i32, b: i32): i32 = a\nfn main(): i32 = f(1, 2)\n";
 
 interface Fresh { readonly caches: Caches; readonly misses: () => readonly number[] }
 
-// A package of one file with the source, and a store beside it, on which fresh gives new memos, as a new process would
+// A package of one file with the source, and a store beside it, on which fresh gives new runtimes, as a new process would
 // Make, with their misses.
 const scratch = async (): Promise<{ readonly file: string; readonly fresh: () => Fresh; readonly done: () => Promise<void> }> => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lumo-ide-cache-"));
@@ -21,8 +21,8 @@ const scratch = async (): Promise<{ readonly file: string; readonly fresh: () =>
   await writeFile(file, source);
   const store = await Store.open(path.join(directory, "store"));
   const fresh = (): Fresh => {
-    const compile = new Memo(store, "compiler");
-    const lint = new Memo(store, "rules");
+    const compile = new Runtime(store, "compiler");
+    const lint = new Runtime(store, "rules");
     const counts = (): Readonly<Record<string, { readonly misses: number } | undefined>> => ({ ...compile.statistics(), ...lint.statistics() });
     return { caches: { compile, lint }, misses: () => ["lumo.lower", "lumo.check", "lint.typed"].map((kind) => counts()[kind]?.misses ?? -1) };
   };

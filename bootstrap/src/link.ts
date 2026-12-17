@@ -125,7 +125,7 @@ const Linker = class {
   private readonly prunable = new Set<Declaration>();
   private readonly resolve: Resolve;
   private readonly packageOf: PackageOf;
-  // Each module's cache key, when linking has a cache.
+  // Each module's key, which names everything its lowering reads but the effects it asks for.
   private readonly keys: Readonly<ReadonlyMap<string, string>>;
   // The name each module wrote, by LTIR name.
   private readonly sources = new Map<string, string>();
@@ -146,12 +146,12 @@ const Linker = class {
       ...name === coreName ? {} : { prelude: this.scope(coreName) },
     }) });
   }
-  // Checks a declared module's bodies and lowers it, after the modules it imports, or takes both from the cache.
+  // Checks a declared module's bodies and lowers it, after the modules it imports: a query.
   public add(name: string): void {
     const declared = this.declared.get(name);
     if (declared === undefined) { throw new Error(`internal error: ${name} is not declared`); }
     const elaborateModule = (): ReturnType<typeof elaborate> => elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared });
-    const declarations = lowerCached({ name, key: this.keys.get(name), imported: declaredEffects(this.declarations), elaborate: elaborateModule, options: this.options });
+    const declarations = lowerCached({ name, key: this.keys.get(name) ?? fail(`internal error: ${name} has no key`), imported: declaredEffects(this.declarations), elaborate: elaborateModule, options: this.options });
     if (isCoreModule(name) || this.packageOf(name) !== this.packageOf(this.root)) { for (const declaration of declarations) { this.prunable.add(declaration); } }
     this.declarations.push(...declarations);
   }
@@ -208,7 +208,7 @@ const Linker = class {
  * @returns {Program} The linked LMIR program, not yet checked.
  */
 const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): Program => {
-  const parsed = new Map(modules.map((module) => [module.name, inModule(module.name, () => parseLumo(module.source))] as const));
+  const parsed = new Map(modules.map((module) => [module.name, inModule(module.name, () => parseLumo(module.source, options.queries))] as const));
   if (!parsed.has(coreName)) { throw new Error(`internal error: linking ${root} without the core library`); }
   const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
   const packages = new Map(modules.map((module) => [module.name, module.package] as const));
@@ -225,7 +225,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
   const order = [coreName, ...dependencyOrder(parsed, root, { resolve, packageOf }).filter((module) => module !== coreName)];
   const graph = { parsed, sources: new Map(modules.map((module) => [module.name, module.source] as const)), scopes, resolve, packageOf };
   return linkOverIntegers(options.defaultInteger?.name ?? "i32", order.map((name) => parsed.get(name)), (integers) => {
-    const linker = new Linker(root, options, { resolve, packageOf, keys: moduleKeys(options.cache, graph, [options.defaultInteger?.name ?? "i32", ...integers]) });
+    const linker = new Linker(root, options, { resolve, packageOf, keys: moduleKeys(options.queries, graph, [options.defaultInteger?.name ?? "i32", ...integers]) });
     for (const name of order) {
       const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
       inModule(name, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });
@@ -242,7 +242,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
  * @param {LinkOptions} options Lumo integer options, and what sees each elaborated module.
  * @returns {TypedProgram} The linked, checked LTIR program.
  */
-const linkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): ReturnType<typeof finishLmir> => finishLmir(linkLmir(modules, root, options), options.cache);
+const linkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): ReturnType<typeof finishLmir> => finishLmir(linkLmir(modules, root, options), options.queries);
 
 export { coreName, entryName, globalName, rootLocal, isCoreModule, linkLmir, linkLumo };
 export { ModuleError } from "#src/module-error.ts";

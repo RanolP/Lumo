@@ -2,7 +2,9 @@
   "name": "lumo-cache",
   "private": true,
   "type": "module",
-  "imports": { "#cache/*": "./src/*" },
+  "imports": {
+    "#cache/*": "./src/*"
+  },
   "scripts": {
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
@@ -13,5 +15,8 @@
     "oxlint": "^1.95.0",
     "oxlint-tsgolint": "^7.0.2008",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "lumo-bootstrap": "file:../../bootstrap"
   }
 }

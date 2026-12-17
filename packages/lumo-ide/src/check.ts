@@ -1,14 +1,17 @@
 // Type checks a file's package the way vesta elaborates it, and runs the typed lint rules on each module of the package as
 // It is elaborated, then lets the elaboration go. The compiler stops at its first error, which becomes one diagnostic
-// (tooling.typ, 진단). With caches, unchanged modules and functions come from the machine's cache (tooling.typ, 증분 검사).
+// (tooling.typ, 진단). With caches, the compiler's queries and the typed rules' are kept in the machine's store (tooling.typ,
+// 질의와 효과).
 import type { ModuleEntry, Project, Sources } from "#ide/project.ts";
 import { ModuleError, linkLmir } from "lumo-bootstrap/src/link.ts";
-import { keepFindings, keptFindings, typedFindings } from "#ide/typed-lint.ts";
 import type { Caches } from "#ide/cache.ts";
 import type { Diagnostic } from "#ide/diagnostic.ts";
 import type { ElaboratedModule } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
+import type { LinkOptions } from "lumo-bootstrap/src/lumo/config.ts";
 import type { ModuleSource } from "lumo-bootstrap/src/link.ts";
 import { ModuleText } from "#ide/module-text.ts";
+import { computing } from "lumo-bootstrap/src/query.ts";
+import { findingsOf } from "#ide/typed-lint.ts";
 import { validateLmir } from "lumo-bootstrap/src/typing/program.ts";
 
 interface Checked {
@@ -61,36 +64,22 @@ const linkedOf = async (sources: Readonly<Sources>, project: Readonly<Project>, 
 
 const moduleSources = (linked: Readonly<Linked>): readonly ModuleSource[] => linked.entries.map((entry) => ({ name: entry.name, source: linked.texts.get(entry.name)?.text ?? "", package: entry.package, scope: entry.scope ?? {} }));
 
-// What the link tells the typed rules: the findings of each own module, from the cache when they are kept under the
-// Module's key there, else from the rules on its elaboration.
-const findingsOf = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): { readonly typed: ReadonlyMap<string, readonly Diagnostic[]>; readonly observe: (name: string, module: Readonly<ElaboratedModule>) => void; readonly observes: (name: string, key: string | undefined) => boolean } => {
+// What the link tells the typed rules: the findings of each own module, a query under the module's key.
+const typedFindingsOf = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): { readonly typed: ReadonlyMap<string, readonly Diagnostic[]>; readonly observe: NonNullable<LinkOptions["observe"]> } => {
   const typed = new Map<string, readonly Diagnostic[]>();
-  const keys = new Map<string, string | undefined>();
-  const record = (findings: Readonly<ReadonlyMap<string, readonly Diagnostic[]>>): void => { for (const [path, found] of findings) { typed.set(path, found); } };
-  const observes = (name: string, key: string | undefined): boolean => {
+  const observe = (name: string, key: string, elaborated: () => ElaboratedModule): void => {
     const text = linked.own.has(name) ? linked.texts.get(name) : undefined;
-    if (text === undefined) { return false; }
-    const kept = caches === undefined || key === undefined ? undefined : keptFindings(caches, { key, text });
-    keys.set(name, key);
-    if (kept !== undefined) { record(kept); }
-    return kept === undefined;
-  };
-  const observe = (name: string, module: Readonly<ElaboratedModule>): void => {
-    const text = linked.texts.get(name);
-    const key = keys.get(name);
     if (text === undefined) { return; }
-    const findings = typedFindings(module, text);
-    if (caches !== undefined && key !== undefined) { keepFindings(caches, { key, text }, findings); }
-    record(findings);
+    for (const [path, found] of findingsOf(caches?.lint ?? computing, { key, text, elaborated })) { typed.set(path, found); }
   };
-  return { typed, observe, observes };
+  return { typed, observe };
 };
 
 const link = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): Checked => {
-  const { typed, observe, observes } = findingsOf(linked, caches);
-  const cache = caches?.compile;
+  const { typed, observe } = typedFindingsOf(linked, caches);
+  const queries = caches?.compile;
   try {
-    validateLmir(linkLmir(moduleSources(linked), linked.root, { observe, observes, ...cache === undefined ? {} : { cache } }), cache);
+    validateLmir(linkLmir(moduleSources(linked), linked.root, { observe, ...queries === undefined ? {} : { queries } }), queries);
     return { diagnostics: [], typed, texts: linked.texts };
   } catch (error) {
     return { diagnostics: diagnosticOf(error, linked), typed, texts: linked.texts };

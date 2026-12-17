@@ -1,8 +1,9 @@
 import type { CapabilityDeclaration, Declaration, FunctionDeclaration, Program, Type, TypeDeclaration } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { validateCapabilityEntries, validateType, validateTypeParameters } from "#src/types/validate.ts";
-import type { CompileCache } from "#src/lumo/config.ts";
 import type { Environment } from "#src/typing/context.ts";
+import type { Queries } from "#src/query.ts";
+import { ambient } from "#src/query.ts";
 import { checkFunctions } from "#src/typing/functions.ts";
 import { checkFunctionsCached } from "#src/typing/function-cache.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -91,15 +92,11 @@ const checkProgram = (lmir: boolean, program: Program): TypedProgram => {
 export const check = (program: Program): TypedProgram => checkProgram(false, program);
 export const checkLmir = (program: Program): TypedProgram => checkProgram(true, program);
 
-// Checks an LMIR program as checkLmir does, for its errors alone, taking each function's verdict from the cache when it has one.
-export const validateLmir = (program: Program, cache?: Readonly<CompileCache>): void => {
-  if (cache === undefined) {
-    checkLmir(program);
-    return;
-  }
+// Checks an LMIR program as checkLmir does, for its errors alone, each function's check a query.
+export const validateLmir = (program: Program, queries: Queries = ambient): void => {
   const declarations = collectDeclarations(program);
   const functions = program.declarations.filter((declaration) => isFunctionDeclaration(declaration));
   const signatures = declaredSignatures(functions);
   validateDeclarationBodies(declarations, program);
-  checkFunctionsCached({ ...declarations, functions: signatures, lmir: true }, functions, cache);
+  checkFunctionsCached({ ...declarations, functions: signatures, lmir: true }, functions, queries);
 };

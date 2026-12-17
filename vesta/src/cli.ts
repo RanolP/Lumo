@@ -4,12 +4,11 @@ import { type Package, closureOf, externKey, readPackage } from "#vesta/package.
 import { globalName } from "../../bootstrap/src/link.ts";
 import { type Edge, resolveDependencies } from "#vesta/dependencies.ts";
 import { sha256 } from "lumo-cache/src/hash.ts";
-import { Engine, type TraceEntry } from "lumo-cache/src/engine.ts";
+import { Runtime, type TraceEntry } from "lumo-cache/src/runtime.ts";
 import { type Target, parseTarget, targetDirectory } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Store } from "lumo-cache/src/store.ts";
-import { Memo } from "lumo-cache/src/memo.ts";
 import { collectLimits, currentPlace, defaultCacheRoot, formerStoreNotice } from "lumo-cache/src/location.ts";
 import { underHeapCap } from "#vesta/heap.ts";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
@@ -91,7 +90,7 @@ const readTrace = async (): Promise<readonly TraceEntry[]> => {
   }
 };
 
-// The actions that ran and why, then how much of the compiler's work inside them came from its cache.
+// The steps that ran and why, then how many queries of each kind ran and how many were kept.
 const report = (trace: readonly TraceEntry[], compiled: Readonly<Record<string, { readonly hits: number; readonly misses: number }>> = {}): string => {
   const ran = trace.filter((entry) => !entry.cached);
   const lines = ran.map((entry) => `  ran ${entry.label}: ${entry.reason}`);
@@ -210,14 +209,13 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   const store = await Store.open(storeRoot);
   const sandboxed = options.sandbox && targets.some((target) => target.backend === "c");
   if (sandboxed && !await sandboxAvailable()) {throw new Error("vesta cannot isolate C actions here (it needs Linux user namespaces through unshare); pass --no-sandbox to build without isolation");}
-  const engine = new Engine(store, { check: options.check, previous: await readTrace() });
   let zig: Promise<Zig> | undefined = undefined;
   const runtime = { source: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.c"))), header: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.h"))) };
   // Core and std, each file named by its library and its path under that library's src.
   const core = await Promise.all((await coreModules()).map(async (module) => ({ name: module.name, package: module.package, files: await Promise.all(module.files.map(async (file): Promise<readonly [string, string]> => [path.relative(libraryDirectory, file).replace(`${path.sep}src${path.sep}`, "/"), await store.put(await readFile(file))])) })));
   const compiler = await compilerDigest(store);
-  const cache = new Memo(store, compiler);
-  const context = { engine, store, compiler, cache, sandboxed, runtime, core, zig: async (): Promise<Zig> => {
+  const queries = new Runtime(store, compiler, { check: options.check, previous: await readTrace() });
+  const context = { queries, store, compiler, sandboxed, runtime, core, zig: async (): Promise<Zig> => {
     zig ??= resolveZig(store);
     const resolved = await zig;
     return resolved;
@@ -232,8 +230,8 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
     return { store, built };
   } finally {
     await mkdir(workspace, { recursive: true });
-    await writeFile(tracePath, `${JSON.stringify(engine.trace, undefined, 1)}\n`);
-    process.stderr.write(report(engine.trace, cache.statistics()));
+    await writeFile(tracePath, `${JSON.stringify(queries.trace, undefined, 1)}\n`);
+    process.stderr.write(report(queries.trace, queries.statistics()));
   }
 };
 

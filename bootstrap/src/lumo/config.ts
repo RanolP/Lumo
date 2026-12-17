@@ -1,25 +1,17 @@
 import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
 import type { IntegerType } from "#src/lumo/typing/types.ts";
+import type { Queries } from "#src/query.ts";
 
 export interface IntegerOptions {
   readonly defaultInteger?: IntegerType;
 }
 
-// Where linking keeps what it computed, by kind and key, so a later link, in this process or another, need not compute it
-// Again (tooling.typ, 증분 검사). Keys are built from hashes this hashes; values are JSON.
-export interface CompileCache {
-  readonly hash: (text: string) => string;
-  readonly get: (kind: string, key: string) => string | undefined;
-  readonly set: (kind: string, key: string, value: string) => void;
-}
-
-// Integer options; a cache; and a callback that sees each module once it is elaborated, before it is lowered, as editor
-// Tools that read types do, for the modules observes picks (all by default). Those are elaborated even when their
-// Lowering is cached. Observes also gets the module's key in the cache, which names everything its elaboration reads, so a
-// Tool can keep what it derives from the elaboration under that key and pass on the module next time. Linking may run
-// More than once (linkOverIntegers), so a module can be seen again; the last one counts.
+// Integer options; the handler of linking's queries (tooling.typ, 질의와 효과), the process's memory by default; and a
+// Callback that meets each module before it is lowered, as editor tools that read types do: with the module's key, which
+// Names everything its elaboration reads, and its elaboration, done when first forced and shared with its lowering. A tool
+// Keeps what it derives from the elaboration in a query under that key, so an unchanged module is never elaborated for it.
+// Linking may run more than once (linkOverIntegers), so a module can be met again; the last one counts.
 export interface LinkOptions extends IntegerOptions {
-  readonly cache?: CompileCache;
-  readonly observe?: (module: string, elaborated: ElaboratedModule) => void;
-  readonly observes?: (module: string, key: string | undefined) => boolean;
+  readonly queries?: Queries;
+  readonly observe?: (module: string, key: string, elaborated: () => ElaboratedModule) => void;
 }

@@ -106,11 +106,12 @@ await test("a rebuilt package takes the lowering of untouched modules and the ch
     await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\nfn main(): i32 = util.twice(20)\n");
     await writeFile(path.join(directory, "src", "#util", "util.lumo"), "fn twice(x: i32): i32 = x + x\n");
     assert.ok(ranOf(await build(), "lumo.lower") > 1);
-    await writeFile(path.join(directory, "src", "#util", "util.lumo"), "// moved\nfn twice(x: i32): i32 = x * 2\n");
+    await writeFile(path.join(directory, "src", "#util", "util.lumo"), "// moved\nfn twice(x: i32): i32 = x + x + x\n");
     const report = await build();
-    assert.equal(ranOf(report, "lumo.lower"), 1);
-    // Twice, in demo.util's program and in demo's, and core's multiplication that its new body calls.
-    assert.equal(ranOf(report, "lumo.check"), 3, report);
+    // The edit keeps twice's effects, so demo, which imports it, keeps its lowering.
+    assert.equal(ranOf(report, "lumo.lower"), 1, report);
+    // Twice, in demo.util's program and in demo's.
+    assert.equal(ranOf(report, "lumo.check"), 2, report);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

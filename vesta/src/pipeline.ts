@@ -1,4 +1,4 @@
-import type { Engine, Hashes } from "lumo-cache/src/engine.ts";
+import { type Hashes, act } from "#vesta/action.ts";
 import type { Zig } from "#vesta/toolchain.ts";
 import type { Store } from "lumo-cache/src/store.ts";
 import type { Target } from "#vesta/target.ts";
@@ -14,18 +14,17 @@ import { type ModuleSource, ModuleError, linkLmir, linkLumo } from "../../bootst
 import { validateLmir } from "../../bootstrap/src/typing/program.ts";
 import { toLtir } from "../../bootstrap/src/compile.ts";
 import type { Ending } from "../../bootstrap/src/target/main-result.ts";
-import type { CompileCache } from "../../bootstrap/src/lumo/config.ts";
+import type { Runtime } from "lumo-cache/src/runtime.ts";
 
 type Dialect = "ltir" | "lmir" | "lumo";
 type Profile = "dev" | "release";
 
 interface Context {
-  readonly engine: Engine;
+  // The runtime of the build's steps and of the compiler's queries inside them, keyed under the compiler's digest: a Lumo
+  // Step that runs again takes from it whatever its edit left alone (tooling.typ, 질의와 효과).
+  readonly queries: Runtime;
   readonly store: Store;
   readonly compiler: string;
-  // The compiler's own cache of each module's lowering and each function's check, keyed under the compiler's digest. A
-  // Lumo action that reruns takes from it whatever its edit left alone (tooling.typ, 증분 검사).
-  readonly cache: CompileCache;
   // Zig is looked up only when a C target is built.
   readonly zig: () => Promise<Zig>;
   readonly sandboxed: boolean;
@@ -91,10 +90,10 @@ const rootOf = ({ moduleName, dialect, imports }: Pick<Sources, "dialect" | "imp
 const compiled = (context: Context, { moduleName, dialect, imports }: Pick<Sources, "dialect" | "imports" | "moduleName">, sources: readonly ModuleSource[], finish: boolean): Readonly<Record<string, string>> => {
   const root = rootOf({ moduleName, dialect, imports });
   if (!finish && root !== undefined) {
-    validateLmir(linkLmir(sources, moduleName, { cache: context.cache }), context.cache);
+    validateLmir(linkLmir(sources, moduleName, { queries: context.queries }), context.queries);
     return { checked: "ok\n" };
   }
-  const program = root === undefined ? toLtir(sources.find((source) => source.name === moduleName)?.source ?? "", dialect, { moduleName }) : linkLumo(sources, moduleName, { cache: context.cache });
+  const program = root === undefined ? toLtir(sources.find((source) => source.name === moduleName)?.source ?? "", dialect, { moduleName }) : linkLumo(sources, moduleName, { queries: context.queries });
   return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program, root))}\n` };
 };
 
@@ -104,7 +103,7 @@ const elaborate = async (context: Context, sources: Sources, finish: boolean): P
   const { moduleName, package: owner, dialect, files, scope, imports } = sources;
   const modules: readonly Linked[] = [{ name: moduleName, package: owner, files, ...scope === undefined ? {} : { scope } }, ...imports, ...dialect === "lumo" ? context.core : []];
   const checking = !finish && rootOf(sources) !== undefined;
-  const outputs = await context.engine.run({
+  const outputs = await act(context, {
     kind: checking ? "lumo.check" : "lumo.ltir", label: `${checking ? "check" : "ltir"} ${moduleName}`, tool: context.compiler,
     args: { dialect, moduleName, modules: modules.map((module) => ({ name: module.name, package: module.package, files: module.files.map(([name]) => name), scope: module.scope ?? {} })) },
     inputs: Object.fromEntries(modules.flatMap((module) => module.files)),
@@ -124,7 +123,7 @@ const elaborate = async (context: Context, sources: Sources, finish: boolean): P
 
 const zigAction = async (context: Context, inputs: Hashes, command: { readonly label: string; readonly kind: string; readonly arguments: readonly string[]; readonly output: string }): Promise<string> => {
   const zig = await context.zig();
-  const outputs = await context.engine.run({
+  const outputs = await act(context, {
     // Unsandboxed outputs carry host paths, so they are keyed apart from sandboxed ones.
     kind: command.kind, label: command.label, tool: `${zig.digest}:${context.sandboxed ? "fixed-paths-v1" : "host-paths"}`, args: command.arguments, inputs,
     run: async (files) => {
@@ -159,7 +158,7 @@ const externFiles = async (context: Context, required: readonly string[], declar
 
 const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile, externs, ending, root }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<string> => {
   const { pointerWidth, triple } = target;
-  const emitted = await context.engine.run({
+  const emitted = await act(context, {
     kind: "c.emit", label: `c ${moduleName} ${triple}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending }, ...root === undefined ? {} : { root } }, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
@@ -190,7 +189,7 @@ const emitJs = (inputs: ReadonlyMap<string, Buffer>, names: readonly string[], o
 const buildJs = async (context: Context, ltir: string, { moduleName, target, externs, ending, root }: { readonly moduleName: string; readonly target: Extract<Target, { readonly backend: "js" }>; readonly externs: ReadonlyMap<string, Files>; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<Hashes> => {
   const { mode, pointerWidth } = target;
   const options = { pointerWidth, mode, ...ending === undefined ? {} : { ending }, ...root === undefined ? {} : { root } };
-  if (externs.size === 0) { return context.engine.run({
+  if (externs.size === 0) { return act(context, {
     kind: "js.emit", label: `${mode} ${moduleName}`, tool: context.compiler, args: options, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
@@ -198,7 +197,7 @@ const buildJs = async (context: Context, ltir: string, { moduleName, target, ext
     },
   }); }
   const names = [...externs.keys()];
-  const bundled = await context.engine.run({
+  const bundled = await act(context, {
     kind: "js.bundle", label: `bundle ${moduleName}`, tool: `${context.compiler}:bundle-v2`, args: { ...options, capabilities: names },
     inputs: { ltir, ...Object.fromEntries(names.map((name) => [`${name}.mjs`, externs.get(name)?.[0]?.[1] ?? ""])) },
     run: async (inputs) => {
@@ -228,7 +227,11 @@ const storeFile = async (store: Store, file: string): Promise<string> => {
 const buildModule = async (context: Context, module: { readonly name: string; readonly package: string; readonly files: Files; readonly scope?: Scope; readonly imports?: readonly Linked[]; readonly externs?: ReadonlyMap<string, ExternSource>; readonly externKey?: (name: string) => { readonly key: string; readonly manifest: string } }, { target, profile, program, ending }: { readonly target: Target; readonly profile: Profile; readonly program: boolean; readonly ending?: Ending }): Promise<Built> => {
   const [first = ["", ""]] = module.files;
   const store = async (files: Files): Promise<Files> => Promise.all(files.map(async ([name, file]): Promise<readonly [string, string]> => [name, await storeFile(context.store, file)]));
-  const imports = await Promise.all((module.imports ?? []).map(async (imported): Promise<Linked> => ({ name: imported.name, package: imported.package, files: await store(imported.files), ...imported.scope === undefined ? {} : { scope: imported.scope } })));
+  const linked = async (imported: Readonly<Linked>): Promise<Linked> => {
+    const files = await store(imported.files);
+    return imported.scope === undefined ? { name: imported.name, package: imported.package, files } : { name: imported.name, package: imported.package, files, scope: imported.scope };
+  };
+  const imports = await Promise.all((module.imports ?? []).map(linked));
   const sources = { moduleName: module.name, package: module.package, dialect: dialectOf(first[1]), files: await store(module.files), scope: module.scope, imports };
   const { ltir = "", externs: required = "" } = await elaborate(context, sources, program);
   const root = rootOf(sources);
