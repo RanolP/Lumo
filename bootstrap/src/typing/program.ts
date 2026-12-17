@@ -79,14 +79,24 @@ const validateSsa = (functions: readonly FunctionDeclaration[], globals: Readonl
   for (const declaration of functions) {validateSsaNames(declaration, globals);}
 };
 
-const checkProgram = (lmir: boolean, program: Program): TypedProgram => {
+/**
+ * What checking a program's functions sees, once its declarations are checked: their signatures, type aliases and caps.
+ * @param {Program} program - The program.
+ * @param {boolean} lmir - Whether it is LMIR.
+ * @returns {object} The environment, and the program's functions in order.
+ */
+const environmentOf = (program: Program, lmir: boolean): { readonly environment: Environment; readonly functions: readonly FunctionDeclaration[] } => {
   const declarations = collectDeclarations(program);
   const functions = program.declarations.filter((declaration) => isFunctionDeclaration(declaration));
   const signatures = declaredSignatures(functions);
   validateDeclarationBodies(declarations, program);
-  if (!lmir) {validateSsa(functions, new Set(signatures.keys()));}
-  const typed = checkFunctions({ ...declarations, functions: signatures, lmir }, functions);
-  return assembled(program, typed);
+  return { environment: { ...declarations, functions: signatures, lmir }, functions };
+};
+
+const checkProgram = (lmir: boolean, program: Program): TypedProgram => {
+  const { environment, functions } = environmentOf(program, lmir);
+  if (!lmir) {validateSsa(functions, new Set(environment.functions.keys()));}
+  return assembled(program, checkFunctions(environment, functions));
 };
 
 export const check = (program: Program): TypedProgram => checkProgram(false, program);
@@ -94,9 +104,8 @@ export const checkLmir = (program: Program): TypedProgram => checkProgram(true, 
 
 // Checks an LMIR program as checkLmir does, for its errors alone, each function's check a query.
 export const validateLmir = (program: Program, queries: Queries = ambient): void => {
-  const declarations = collectDeclarations(program);
-  const functions = program.declarations.filter((declaration) => isFunctionDeclaration(declaration));
-  const signatures = declaredSignatures(functions);
-  validateDeclarationBodies(declarations, program);
-  checkFunctionsCached({ ...declarations, functions: signatures, lmir: true }, functions, queries);
+  const { environment, functions } = environmentOf(program, true);
+  checkFunctionsCached(environment, functions, queries);
 };
+
+export { environmentOf };

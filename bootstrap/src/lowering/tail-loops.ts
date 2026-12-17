@@ -256,6 +256,9 @@ const contextSites = (body: Comput, self: Self): ReadonlyMap<Comput, ContextSite
   }));
 };
 
+// One function with its self tail calls turned into a loop, as written.
+const loopFunction = (declaration: Readonly<TypedFunctionDeclaration>, aliases: Aliases): FunctionDeclaration => writtenDeclaration(loopDeclaration(declaration, aliases));
+
 /**
  * Turns each function's self tail calls into jumps to a join that holds its body, so both targets run the recursion as a
  * loop in constant stack. A function whose tail builds a cell around a self call gets the join too: the targets fill the
@@ -265,8 +268,8 @@ const contextSites = (body: Comput, self: Self): ReadonlyMap<Comput, ContextSite
  */
 const loopTailCalls = (program: TypedProgram): Program => {
   const aliases: Aliases = new Map(program.declarations.filter((declaration): declaration is TypeDeclaration => declaration.kind === "typeDeclaration").map(({ name, parameters, body }) => [name, { parameters, body }]));
-  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? writtenDeclaration(loopDeclaration(declaration, aliases)) : declaration) };
+  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? loopFunction(declaration, aliases) : declaration) };
 };
 
-export { contextSites, lastOf, loopName, loopTailCalls };
+export { contextSites, lastOf, loopFunction, loopName, loopTailCalls };
 export type { ContextSite };

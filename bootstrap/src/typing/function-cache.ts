@@ -63,4 +63,4 @@ const checkFunctionsCached = (environment: Readonly<Environment>, functions: rea
   }
 };
 
-export { checkFunctionsCached };
+export { checkFunctionsCached, visible };
