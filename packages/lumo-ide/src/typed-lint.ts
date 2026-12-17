@@ -5,8 +5,9 @@ import type { Diagnostic } from "#ide/diagnostic.ts";
 import type { ElaboratedModule } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
 import type { ModuleText } from "#ide/module-text.ts";
 import type { Queries } from "lumo-bootstrap/src/query.ts";
-import { Syntax } from "#ide/syntax.ts";
+import { computing } from "lumo-bootstrap/src/query.ts";
 import { lintFile } from "#ide/lint.ts";
+import { syntaxOf } from "#ide/syntax.ts";
 
 const kind = "lint.typed";
 
@@ -24,9 +25,10 @@ interface Observed { readonly key: string; readonly text: Readonly<ModuleText>; 
  * The typed rules' findings in each file of a module, by path.
  * @param {ElaboratedModule} module - The module, elaborated.
  * @param {ModuleText} text - Its files.
+ * @param {Queries} queries - The handler of the files' trees.
  * @returns {ReadonlyMap<string, readonly Diagnostic[]>} The findings.
  */
-const typedFindings = (module: Readonly<ElaboratedModule>, text: Readonly<ModuleText>): ReadonlyMap<string, readonly Diagnostic[]> => new Map(text.parts.map((part) => [part.path, lintFile({ path: part.path, syntax: new Syntax(part.text), typed: { module, text } }, "typed")]));
+const typedFindings = (module: Readonly<ElaboratedModule>, text: Readonly<ModuleText>, queries: Queries = computing): ReadonlyMap<string, readonly Diagnostic[]> => new Map(text.parts.map((part) => [part.path, lintFile({ path: part.path, syntax: syntaxOf(part.text, queries), typed: { module, text } }, "typed")]));
 
 /**
  * The typed rules' findings in each file of a module, by path: a query.
@@ -38,7 +40,7 @@ const findingsOf = (queries: Queries, { key, text, elaborated }: Readonly<Observ
   const kept = queries.run({
     kind, key: JSON.stringify([key, text.parts.map((part) => part.text.length)]), encode: (value) => JSON.stringify(value),
     decode: (found) => { const value: unknown = JSON.parse(found); return isKept(value) ? value : undefined; },
-    compute: (): Kept => { const findings = typedFindings(elaborated(), text); return text.parts.flatMap((part, index) => (findings.get(part.path) ?? []).map(({ path: _path, ...diagnostic }) => [index, diagnostic] as const)); },
+    compute: (): Kept => { const findings = typedFindings(elaborated(), text, queries); return text.parts.flatMap((part, index) => (findings.get(part.path) ?? []).map(({ path: _path, ...diagnostic }) => [index, diagnostic] as const)); },
   });
   return new Map(text.parts.map((part, index) => [part.path, kept.filter(([at]) => at === index).map(([, diagnostic]) => placed(diagnostic, part.path))]));
 };

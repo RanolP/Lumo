@@ -25,6 +25,9 @@ interface Described<Value> {
 
 type SyncQuery<Value> = Readonly<Query<Value>> & Described<Value>;
 
+// A query whose value is kept in the store as text.
+type StoredQuery<Value> = SyncQuery<Value> & Pick<AsyncQuery<Value>, "decode" | "encode">;
+
 interface AsyncQuery<Value> extends Described<Value> {
   readonly kind: string;
   readonly key: string;
@@ -46,8 +49,9 @@ interface Counts { hits: number; misses: number }
 
 interface Kept { readonly text: string; readonly asked: Asked }
 
-// A value in memory: as kept, and decoded once.
-interface Remembered extends Kept { readonly value: unknown }
+// A value in memory, decoded once, with the questions it asked and how much memory it is counted as: its encoding's
+// Length, or for a value kept only in memory, its key's.
+interface Remembered { readonly value: unknown; readonly asked: Asked; readonly size: number }
 
 interface Options { readonly check?: boolean; readonly previous?: readonly TraceEntry[]; readonly memory?: number }
 
@@ -101,7 +105,8 @@ class Runtime implements Queries {
 
   public readonly run = <Value>(query: SyncQuery<Value>, answer: Answer = unanswered): Value => {
     const id = this.#id(query);
-    const remembered = this.#remembered(query, id, answer);
+    if (!isStored(query)) { return this.#transient(query, id, answer); }
+    const remembered = this.#remembered<Value>(id, answer);
     if (remembered !== undefined && !this.#check) { return this.#hit(query, id, remembered); }
     const stored = remembered === undefined ? this.#stored(query, id, answer, this.#store.resultSync(id)) : undefined;
     if (stored !== undefined && !this.#check) { return this.#hit(query, id, stored); }
@@ -125,7 +130,7 @@ class Runtime implements Queries {
   }
 
   async #execute<Value>(query: AsyncQuery<Value>, id: string, answer: Answer): Promise<string> {
-    const remembered = this.#remembered(query, id, answer);
+    const remembered = this.#remembered<Value>(id, answer);
     if (remembered !== undefined && !this.#check) { return query.encode(this.#hit(query, id, remembered)); }
     const stored = remembered === undefined ? this.#stored(query, id, answer, await this.#store.result(id)) : undefined;
     if (stored !== undefined && !this.#check) { return query.encode(this.#hit(query, id, stored)); }
@@ -136,12 +141,23 @@ class Runtime implements Queries {
     return encoded;
   }
 
+  // A query kept only in memory: neither the store nor a check sees it.
+  #transient<Value>(query: SyncQuery<Value>, id: string, answer: Answer): Value {
+    const remembered = this.#remembered<Value>(id, answer);
+    if (remembered !== undefined) { return this.#hit(query, id, remembered); }
+    const { value, asked } = recording(answer, query.compute);
+    this.#remember(id, { value, asked, size: query.size?.(value) ?? query.key.length });
+    this.#count(query.kind, false);
+    return value;
+  }
+
   #id(query: Readonly<Pick<AsyncQuery<unknown>, "key" | "kind" | "tool">>): string {
     return digest("query", { kind: query.kind, tool: query.tool ?? this.#tool, key: sha256(query.key) });
   }
 
   // A value in memory whose questions have the same answers now.
-  #remembered<Value>(query: Readonly<Pick<AsyncQuery<Value>, "decode">>, id: string, answer: Answer): Value | undefined {
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- an id names one kind of query, whose values are Value
+  #remembered<Value>(id: string, answer: Answer): Value | undefined {
     const found = this.#memory.get(id);
     if (found === undefined || !answered(found.asked, answer)) { return undefined; }
     this.#remember(id, found);
@@ -156,7 +172,7 @@ class Runtime implements Queries {
     const kept: unknown = bytes === undefined ? undefined : JSON.parse(inflateSync(bytes).toString("utf8"));
     if (!isKept(kept) || !answered(kept.asked, answer)) { return undefined; }
     const value = query.decode(kept.text);
-    if (value !== undefined) { this.#remember(id, { ...kept, value }); }
+    if (value !== undefined) { this.#remember(id, { value, asked: kept.asked, size: kept.text.length }); }
     return value;
   }
 
@@ -171,21 +187,21 @@ class Runtime implements Queries {
     const references = query.references?.(computed.value) ?? [];
     const entry = this.#store.putSync(deflateSync(JSON.stringify({ text: computed.encoded, asked: computed.asked })));
     this.#store.recordSync(id, { outputs: { entry, ...Object.fromEntries(references.map((hash, index) => [`reference${index}`, hash])) } });
-    this.#remember(id, { text: computed.encoded, asked: computed.asked, value: computed.value });
+    this.#remember(id, { value: computed.value, asked: computed.asked, size: computed.encoded.length });
     this.#count(query.kind, false);
     if (query.label !== undefined) { this.trace.push({ label: query.label, kind: query.kind, id, key: query.key, cached: false, reason: before === undefined ? explain(query.key, this.#previous.get(query.label), computed.asked.length > 0) : "run again by --check; its value matched" }); }
   }
 
   #remember(id: string, kept: Remembered): void {
     const known = this.#memory.get(id);
-    if (known !== undefined) { this.#held -= known.text.length; }
+    if (known !== undefined) { this.#held -= known.size; }
     this.#memory.delete(id);
     this.#memory.set(id, kept);
-    this.#held += kept.text.length;
-    for (const [oldest, { text }] of this.#memory) {
+    this.#held += kept.size;
+    for (const [oldest, { size }] of this.#memory) {
       if (this.#held <= this.#limit) { break; }
       this.#memory.delete(oldest);
-      this.#held -= text.length;
+      this.#held -= size;
     }
   }
 
@@ -212,6 +228,9 @@ class Runtime implements Queries {
     }
   }
 }
+
+// Whether a query's value is kept in the store, which needs its encoding.
+const isStored = <Value>(query: SyncQuery<Value>): query is StoredQuery<Value> => query.encode !== undefined && query.decode !== undefined;
 
 // Whether every question has, now, the answer it had.
 const answered = (asked: Asked, answer: Answer): boolean => asked.every(([kind, key, hash]) => sha256(answer({ kind, key })) === hash);

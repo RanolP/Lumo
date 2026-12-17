@@ -16,9 +16,14 @@ interface Query<Value> {
   // Every input the computation reads, other than what it asks; the runtime hashes it.
   readonly key: string;
   readonly compute: (ask: Answer) => Value;
-  readonly encode: (value: Value) => string;
+  // The value as text, for a store. A query without encode and decode, whose value is a structure of this process such as
+  // A syntax tree with its walks, is kept only in memory.
+  readonly encode?: (value: Value) => string;
   // The value from its encoding, or undefined when the text is not one, as an entry of an older format.
-  readonly decode: (text: string) => Value | undefined;
+  readonly decode?: (text: string) => Value | undefined;
+  // For a value kept only in memory, about how much memory it takes, in UTF-16 units as an encoding is counted; its key's
+  // Length when not given.
+  readonly size?: (value: Value) => number;
 }
 
 interface Queries {

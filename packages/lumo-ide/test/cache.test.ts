@@ -1,5 +1,4 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import type { Caches } from "#ide/cache.ts";
 import { Runtime } from "lumo-cache/src/runtime.ts";
 import { Store } from "lumo-cache/src/store.ts";
 import { Workspace } from "#ide/project.ts";
@@ -7,11 +6,12 @@ import assert from "node:assert/strict";
 import { checkFile } from "#ide/check.ts";
 import os from "node:os";
 import path from "node:path";
+import { syntaxOf } from "#ide/syntax.ts";
 import { test } from "node:test";
 
 const source = "fn f(a: i32, b: i32): i32 = a\nfn main(): i32 = f(1, 2)\n";
 
-interface Fresh { readonly caches: Caches; readonly misses: () => readonly number[] }
+interface Fresh { readonly caches: { readonly compile: Runtime; readonly lint: Runtime }; readonly misses: () => readonly number[] }
 
 // A package of one file with the source, and a store beside it, on which fresh gives new runtimes, as a new process would
 // Make, with their misses.
@@ -41,6 +41,19 @@ await test("a second check takes every module, function and typed finding from t
     assert.deepEqual(warm.typed, cold.typed);
     assert.equal(warm.typed.get(file)?.[0]?.code, "unused-binding");
     assert.deepEqual(second.misses(), [0, 0, 0]);
+  } finally {
+    await done();
+  }
+});
+
+await test("the typed rules' trees of a file are the ones the syntax pass is given after the check", async () => {
+  const { file, fresh, done } = await scratch();
+  try {
+    const { caches } = fresh();
+    await checkFile(new Workspace(), file, caches);
+    const built = syntaxOf(source, caches.lint);
+    assert.equal(syntaxOf(source, caches.lint), built);
+    assert.deepEqual(caches.lint.statistics()["lumo.syntax"], { hits: 2, misses: 1 });
   } finally {
     await done();
   }

@@ -119,3 +119,15 @@ await test("a query asked twice at once computes once", async () => {
     assert.deepEqual(runs, ["once"]);
   });
 });
+
+await test("a query without an encoding is kept in memory only, the same object while it is kept", async () => {
+  await withStore(async (store) => {
+    const runs: string[] = [];
+    const boxed = (key: string): Query<{ readonly key: string }> => ({ kind: "boxed", key, compute: () => { runs.push(key); return { key }; } });
+    const runtime = new Runtime(store, "tool-1");
+    const first = runtime.run(boxed("a"));
+    assert.equal(runtime.run(boxed("a")), first);
+    assert.notEqual(new Runtime(store, "tool-1").run(boxed("a")), first);
+    assert.deepEqual(runs, ["a", "a"]);
+  });
+});

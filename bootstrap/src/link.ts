@@ -6,8 +6,8 @@ import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
 import { lowerCached, moduleKeys } from "#src/lumo/module-cache.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
+import { linkedProgram } from "#src/lumo/reached.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
-import { uniqueTypeNames } from "#src/lowering/unique-names.ts";
 
 type Declaration = Program["declarations"][number];
 
@@ -157,41 +157,12 @@ const Linker = class {
     this.declarations.push(...declarations);
   }
   public program(): Program {
-    const seen = new Set<string>();
-    const declarations = this.used();
-    for (const declaration of declarations) {
-      if (seen.has(declaration.name)) { throw new ModuleError(this.root, new Error(`internal error: linking defines ${declaration.name} twice`)); }
-      seen.add(declaration.name);
-    }
-    const capabilities = declarations.filter((declaration) => declaration.kind === "capabilityDeclaration");
-    const ordered = [...capabilities, ...declarations.filter((declaration) => declaration.kind !== "capabilityDeclaration")];
-    return uniqueTypeNames({ declarations: ordered.map((declaration) => this.withSource(declaration)) });
-  }
-  private withSource(declaration: Declaration): Declaration {
-    const source = this.sources.get(declaration.name);
-    return source === undefined ? declaration : { ...declaration, source };
+    return linkedProgram({ declarations: this.declarations, prunable: this.prunable, sources: this.sources, root: this.root });
   }
   private global(module: string, declared: string): string {
     const name = globalName(module, declared);
     this.sources.set(name, declared);
     return name;
-  }
-  // A program keeps all of the root's package and only the declarations of other packages, core's among them, that it
-  // Reaches. LTIR refers to a declaration by its name, which appears as a string somewhere in the referring declaration.
-  private used(): readonly Declaration[] {
-    const kept = new Set(this.declarations.filter((declaration) => !this.prunable.has(declaration)));
-    const strings = (node: unknown): readonly string[] => {
-      if (typeof node === "string") { return [node]; }
-      return typeof node === "object" && node !== null ? Object.values(node).flatMap((child) => strings(child)) : [];
-    };
-    const reached = new Set([...kept].flatMap((declaration) => strings(declaration)));
-    let found = [...this.prunable].find((declaration) => !kept.has(declaration) && reached.has(declaration.name));
-    while (found !== undefined) {
-      kept.add(found);
-      for (const name of strings(found)) { reached.add(name); }
-      found = [...this.prunable].find((declaration) => !kept.has(declaration) && reached.has(declaration.name));
-    }
-    return this.declarations.filter((declaration) => kept.has(declaration));
   }
   private scope(name: string): Declared["scope"] {
     const module = this.declared.get(name);

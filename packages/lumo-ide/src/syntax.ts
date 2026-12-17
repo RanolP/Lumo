@@ -4,7 +4,9 @@ import type { TreeError, TreeNode, TreeToken } from "lumo-bootstrap/src/stage0/t
 import { errorMessage, parseWith } from "lumo-bootstrap/src/stage0/tree.ts";
 import { LineIndex } from "#ide/text.ts";
 import { Positions } from "lumo-bootstrap/src/stage0/positions.ts";
+import type { Queries } from "lumo-bootstrap/src/query.ts";
 import type { Range } from "#ide/text.ts";
+import { computing } from "lumo-bootstrap/src/query.ts";
 import { main } from "lumo-bootstrap/src/stage0/lumo.js";
 
 // The name of the Lumo parser's Host cap, which bootstrap/src/stage0/lumo-ast.ts hands the tree builder under.
@@ -59,8 +61,19 @@ class Syntax {
   }
 }
 
+// About how many UTF-16 units of memory a tree takes for each unit of its text, as measured on core's largest file.
+const unitsPerUnit = 85;
+
+/**
+ * A text's tree, a query kept in memory only, so the passes over one file in one process build it once.
+ * @param {string} text - The text.
+ * @param {Queries} queries - The handler; without one, the tree is built anew.
+ * @returns {Syntax} The tree.
+ */
+const syntaxOf = (text: string, queries: Queries = computing): Syntax => queries.run({ kind: "lumo.syntax", key: text, compute: () => new Syntax(text), size: () => text.length * unitsPerUnit });
+
 // The innermost ancestor of a token, or undefined at the top.
 const parentOf = (located: Readonly<Located>): TreeNode | undefined => located.ancestors.at(-1);
 
-export { Syntax, isTrivia, parentOf };
+export { Syntax, isTrivia, parentOf, syntaxOf };
 export type { Located, SyntaxError };
