@@ -1,0 +1,96 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "import",
+    "node",
+    "promise",
+    "jsdoc"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "pedantic": "error",
+    "perf": "error",
+    "style": "error",
+    "restriction": "error",
+    "nursery": "error"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "env": {
+    "node": true,
+    "es2024": true
+  },
+  "rules": {
+    "no-ternary": "off",
+    "import/no-named-export": "off",
+    "import/group-exports": "off",
+    "import/prefer-default-export": "off",
+    "no-undefined": "off",
+    "oxc/no-async-await": "off",
+    "oxc/no-optional-chaining": "off",
+    "oxc/no-rest-spread-properties": "off",
+    "one-var": "off",
+    "sort-keys": "off",
+    "no-duplicate-imports": [
+      "error",
+      {
+        "allowSeparateTypeImports": true
+      }
+    ],
+    "no-magic-numbers": [
+      "error",
+      {
+        "ignore": [
+          0,
+          1,
+          -1
+        ]
+      }
+    ],
+    "import/no-cycle": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/main.ts",
+        "src/type-worker.ts",
+        "test/*.ts"
+      ],
+      "rules": {
+        "node/no-top-level-await": "off",
+        "node/no-process-env": "off"
+      }
+    },
+    {
+      "files": [
+        "src/main.ts",
+        "src/rpc.ts",
+        "src/type-worker.ts",
+        "src/checker.ts",
+        "src/server.ts",
+        "test/*.ts",
+        "src/framer.ts"
+      ],
+      "rules": {
+        "import/no-nodejs-modules": "off"
+      }
+    },
+    {
+      "files": [
+        "src/server.ts",
+        "src/checker.ts",
+        "src/type-worker.ts"
+      ],
+      "rules": {
+        "unicorn/no-null": "off",
+        "eslint/no-void": "off",
+        "unicorn/require-post-message-target-origin": "off"
+      }
+    }
+  ]
+}

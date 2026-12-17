@@ -1,5 +1,6 @@
-// Everything lumo-lint reports for one file: its syntax errors, the compiler's errors in it and its lint findings. The type
-// Check covers the file's whole package, so callers that analyze many files of one package check it once.
+// Everything lumo-lint reports for one file, in two passes (tooling.typ, 메모리와 실행): the syntax pass needs only the
+// File's tree, and the typed pass the type check of its package, which covers every file of it, so callers that analyze
+// Many files of one package check it once.
 import type { Checked } from "#lint/check.ts";
 import type { Diagnostic } from "#lint/diagnostic.ts";
 import type { Syntax } from "#lint/syntax.ts";
@@ -13,20 +14,23 @@ const typedFor = (checked: Readonly<Checked>, file: string): Typed | undefined =
   return text === undefined || module === undefined ? undefined : { module, text };
 };
 
-const syntaxDiagnostics = (path: string, syntax: Readonly<Syntax>): readonly Diagnostic[] => syntax.errors.map((error) => ({ path, range: error.range, severity: "error", message: error.message, source: "lumo" }));
+const byStart = (diagnostics: readonly Diagnostic[]): readonly Diagnostic[] => diagnostics.toSorted((left, right) => left.range.start - right.range.start);
 
-/**
- * The diagnostics of one file. A file with syntax errors reports them and the syntax rules' findings only.
- * @param {string} path - The file's absolute path.
- * @param {Syntax} syntax - The file's tree.
- * @param {Checked | undefined} checked - The type check of the file's package, when there is one.
- * @returns {readonly Diagnostic[]} The file's diagnostics in text order.
- */
-const analyzeSyntax = (path: string, syntax: Readonly<Syntax>, checked: Readonly<Checked> | undefined): readonly Diagnostic[] => {
-  const parses = syntax.errors.length === 0;
-  const typed = checked === undefined || !parses ? undefined : typedFor(checked, path);
-  const compiler = parses ? checked?.diagnostics.filter((diagnostic) => diagnostic.path === path) ?? [] : [];
-  return [...syntaxDiagnostics(path, syntax), ...compiler, ...lintFile(path, syntax, typed)].toSorted((left, right) => left.range.start - right.range.start);
+// The syntax errors and the syntax rules' findings.
+const syntaxPass = (path: string, syntax: Readonly<Syntax>): readonly Diagnostic[] => byStart([
+  ...syntax.errors.map((error): Diagnostic => ({ path, range: error.range, severity: "error", message: error.message, source: "lumo" })),
+  ...lintFile({ path, syntax, typed: undefined }, "syntax"),
+]);
+
+// The compiler's errors in the file and the typed rules' findings. A file with syntax errors has none: its syntax errors
+// Say what is wrong.
+const typedPass = (path: string, syntax: Readonly<Syntax>, checked: Readonly<Checked>): readonly Diagnostic[] => {
+  if (syntax.errors.length > 0) { return []; }
+  const compiler = checked.diagnostics.filter((diagnostic) => diagnostic.path === path);
+  return byStart([...compiler, ...lintFile({ path, syntax, typed: typedFor(checked, path) }, "typed")]);
 };
 
-export { analyzeSyntax };
+// Both passes, in text order.
+const analyzeSyntax = (path: string, syntax: Readonly<Syntax>, checked: Readonly<Checked>): readonly Diagnostic[] => byStart([...syntaxPass(path, syntax), ...typedPass(path, syntax, checked)]);
+
+export { analyzeSyntax, syntaxPass, typedPass };

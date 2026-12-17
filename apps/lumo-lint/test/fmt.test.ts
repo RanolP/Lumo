@@ -27,6 +27,7 @@ await test("one space after , and : and none before", () => {
 
 await test("trailing spaces go and the file ends in one line break", () => {
   assert.equal(formatted("fn f() = ()   \n\n\n"), "fn f() = ()\n");
+  assert.equal(formatted("// a  \nfn f() = () // b \t\n"), "// a\nfn f() = () // b\n");
 });
 
 await test("comments and strings stay as written", () => {

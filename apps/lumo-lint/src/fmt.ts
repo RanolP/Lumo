@@ -62,7 +62,8 @@ class Formatter {
     if (previous !== undefined && punctuation.has(previous) && !closers.has(kind) && this.out.at(-1) === this.previous?.token.text) { this.out.push(" "); }
     if (openers.has(kind)) { this.open.push(this.level); }
     if (closers.has(kind)) { this.open.pop(); }
-    this.out.push(text);
+    // A line comment runs to the end of its line, so the spaces it ends in are the line's.
+    this.out.push(kind === "comment_line" ? text.trimEnd() : text);
     this.previous = located;
   }
 

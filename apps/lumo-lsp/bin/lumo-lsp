@@ -1,0 +1,3 @@
+#!/bin/sh
+# Starts the Lumo language server on stdin and stdout (docs/v0.1/tooling.typ, lumo-lsp).
+exec node "$(dirname "$(readlink -f "$0")")/../src/main.ts" "$@"
