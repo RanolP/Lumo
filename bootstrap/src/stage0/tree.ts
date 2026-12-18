@@ -59,15 +59,15 @@ class TreeBuilder {
   private readonly stack: Open[] = [];
   private field: string | undefined = undefined;
   private expected: string[] = [];
-  private readonly positions: Positions;
+  private readonly positions: Readonly<Positions>;
   private readonly source: string;
   private readonly trivia: boolean;
   // One string for each token text, which a large input repeats many times.
   private readonly texts = new Map<string, string>();
 
-  public constructor(source: string, keepTrivia: boolean) {
-    this.source = source;
-    this.positions = new Positions(source);
+  public constructor(positions: Readonly<Positions>, keepTrivia: boolean) {
+    this.source = positions.source;
+    this.positions = positions;
     this.trivia = keepTrivia;
   }
 
@@ -123,11 +123,11 @@ class TreeBuilder {
   }
 }
 
-// Runs a stage0 parser's main on the source, with key naming the parser's Host cap.
-const parseWith = (main: Main, key: string, source: string): Parsed => new TreeBuilder(source, true).run(main, key);
+// Runs a stage0 parser's main on the source the positions are of, with key naming the parser's Host cap.
+const parseWith = (main: Main, key: string, positions: Readonly<Positions>): Parsed => new TreeBuilder(positions, true).run(main, key);
 
 // The same tree without its trivia tokens, for a reader that skips them.
-const parseWithoutTrivia = (main: Main, key: string, source: string): Parsed => new TreeBuilder(source, false).run(main, key);
+const parseWithoutTrivia = (main: Main, key: string, source: string): Parsed => new TreeBuilder(new Positions(source), false).run(main, key);
 
 // Langue reports no expected names where a non-associative row repeats, as in `1 < 2 < 3`.
 const errorMessage = (error: TreeError): string => error.expected.length === 0 ? `unexpected ${error.found}` : `expected ${error.expected.join(", ")}, found ${error.found}`;

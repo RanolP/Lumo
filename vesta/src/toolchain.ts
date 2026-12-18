@@ -1,26 +1,19 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import type { Store } from "#vesta/store.ts";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import type { Store } from "lumo-cache/src/store.ts";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
-import { sha256 } from "#vesta/hash.ts";
+import { sha256 } from "lumo-cache/src/hash.ts";
+import { treeDigest } from "lumo-cache/src/tree.ts";
 
 const executeFile = promisify(execFile);
 
 const repository = path.resolve(import.meta.dirname, "..", "..");
 const bootstrap = path.join(repository, "bootstrap");
 
-const filesUnder = async (directory: string): Promise<readonly string[]> => {
-  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
-  return entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).toSorted();
-};
-
-// The compiler's identity: every source file of the bootstrap compiler and the Node that runs it.
-const compilerDigest = async (store: Store): Promise<string> => {
-  const files = await filesUnder(path.join(bootstrap, "src"));
-  const hashes = await Promise.all(files.map(async (file) => `${path.relative(bootstrap, file)}\0${await store.fileHash(file)}`));
-  return sha256(`node ${process.version}\n${hashes.join("\n")}`);
-};
+// The compiler's identity: every source file of the bootstrap compiler and the Node that runs it. lumo-ide keys its use of
+// The compiler's cache the same way, so a build and an editor share it.
+const compilerDigest = async (store: Store): Promise<string> => treeDigest(store, bootstrap, [path.join(bootstrap, "src")]);
 
 interface Zig { readonly binary: string; readonly digest: string; readonly version: string }
 

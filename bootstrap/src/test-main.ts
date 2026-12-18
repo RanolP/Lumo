@@ -1,4 +1,5 @@
 import type { Declaration, Type } from "#src/lumo/syntax.ts";
+import { absoluteLocs } from "#src/lumo/anchors.ts";
 import { parse } from "#src/lumo/parse.ts";
 
 // A name and its type arguments, `Raise[i32]`.
@@ -22,7 +23,7 @@ const isTest = (declaration: Declaration): declaration is Extract<Declaration, {
  * @returns {string | undefined} The main's source, or undefined when the module declares no #[test] fn.
  */
 const testMain = (source: string): string | undefined => {
-  const { declarations } = parse(source);
+  const { declarations } = absoluteLocs(parse(source), source);
   const tests = declarations.filter((declaration) => isTest(declaration));
   if (tests.length === 0) { return undefined; }
   if (declarations.some((declaration) => declaration.kind === "functionDeclaration" && declaration.name === "main")) { throw new Error("lumo test makes the module's main; a module with #[test] fns cannot declare one"); }

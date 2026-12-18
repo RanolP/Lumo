@@ -29,6 +29,8 @@ class EGraph<Node> {
   // Counts the changes that can move a node between classes or rename a class's slots; add makes a new class and changes
   // No other, so it leaves the count. Callers key what they read from a class on it.
   #version = 0;
+  // Classes whose nodes or slots changed since changedSince last ran: added, merged, shrunk, or with a node re-indexed.
+  readonly #changed = new Set<number>();
 
   public constructor(language: Language<Node>) {
     this.#language = language;
@@ -54,6 +56,39 @@ class EGraph<Node> {
       const renaming = shape.slots.composePartial(root.slots);
       yield applySlots(this.#language, shape.node, renaming);
     }
+  }
+
+  /**
+   * The classes that changed since the last call, and every class above them, by leader id, each with how far above a
+   * Change it is (0 for a class that changed). A rule that reads a class and what is at most d below it gives what it gave
+   * Before in any class not within d of a change, so a runner need visit only these (as egglog's semi-naive evaluation
+   * Matches only new facts).
+   * @returns {ReadonlyMap<number, number>} The leaders and their distances.
+   */
+  public changedSince(): ReadonlyMap<number, number> {
+    this.rebuild();
+    const changed = [...this.#changed].map((id) => this.#leader(id).id);
+    this.#changed.clear();
+    return this.#withAbove(changed);
+  }
+
+  // The classes, at distance 0, and every class with a node that has one of them as a child, one further, by breadth.
+  #withAbove(changed: readonly number[]): ReadonlyMap<number, number> {
+    const distances = new Map<number, number>();
+    let layer = [...new Set(changed)];
+    for (let distance = 0; layer.length > 0; distance += 1) {
+      for (const id of layer) { distances.set(id, distance); }
+      layer = [...new Set(layer.flatMap((id) => this.#above(id)))].filter((id) => !distances.has(id));
+    }
+    return distances;
+  }
+
+  // The leaders of the classes with a node that has the class as a child.
+  #above(id: number): readonly number[] {
+    return [...this.#class(id).usages].flatMap((key) => {
+      const row = this.hashcons.get(key);
+      return row === undefined ? [] : [this.#leader(row.owner).id];
+    });
   }
 
   #class(id: number): EClass {
@@ -107,6 +142,7 @@ class EGraph<Node> {
   }
 
   #index(owner: number, shape: Shape<Node>): void {
+    this.#changed.add(owner);
     this.#class(owner).nodes.add(shape.key);
     this.hashcons.set(shape.key, { owner, shape });
     for (const { id } of childrenOf(this.#language, shape.node)) {
@@ -115,6 +151,7 @@ class EGraph<Node> {
   }
 
   #remove({ owner, shape }: ENode<Node>): void {
+    this.#changed.add(owner);
     this.#class(owner).nodes.delete(shape.key);
     this.hashcons.delete(shape.key);
     for (const { id } of childrenOf(this.#language, shape.node)) {
@@ -152,6 +189,7 @@ class EGraph<Node> {
 
   #shrink(id: number, keep: SlotSet): void {
     const entry = this.#class(id);
+    this.#changed.add(id);
     entry.parent = { id, slots: entry.parent.slots.restrictKeys(keep) };
     this.#touch(entry.usages);
   }
@@ -166,6 +204,7 @@ class EGraph<Node> {
     const source = this.#class(from.id);
     const target = this.#class(to.id);
     const intoSource = to.slots.compose(from.slots.inverse());
+    this.#changed.add(source.id).add(target.id);
     source.parent = { id: target.id, slots: intoSource };
     this.#moveNodes(source.id, target.id, intoSource.inverse());
     source.nodes.clear();

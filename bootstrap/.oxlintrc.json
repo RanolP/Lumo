@@ -67,7 +67,8 @@
         "src/run.ts",
         "test/*.test.ts",
         "test/golden-emit.ts",
-        "test/reported.ts"
+        "test/reported.ts",
+        "test/counted-queries.ts"
       ],
       "rules": {
         "import/no-nodejs-modules": "off"

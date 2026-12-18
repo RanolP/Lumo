@@ -133,11 +133,12 @@ const finishMatch = (root: AppliedId, state: MatchState): PatternMatch => {
   return { root: renameApplied(root), substitution };
 };
 
-const ematch = <Node>(graph: Readonly<EGraph<Node>>, pattern: Pattern<Node>): readonly PatternMatch[] => {
+// Matches rooted at every class, or at the classes only names.
+const ematch = <Node>(graph: Readonly<EGraph<Node>>, pattern: Pattern<Node>, only?: Readonly<Pick<ReadonlySet<number>, "has">>): readonly PatternMatch[] => {
   const compiled = compile(graph.language, pattern);
   const matcher = new Matcher(graph);
   const initial = { substitution: new Map<string, AppliedId>(), slots: new SlotMap() };
-  return [...graph.classApplications()].flatMap((root) => {
+  return [...graph.classApplications()].filter((root) => only?.has(root.id) ?? true).flatMap((root) => {
     const states = matcher.at(compiled, initial, root);
     return states.map((state) => finishMatch(root, state));
   });

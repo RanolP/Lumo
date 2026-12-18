@@ -104,7 +104,9 @@ const lowerCases: Cases<Comput, Lower> = {
 };
 
 // Fresh names continue above the levels renumbering used, so copies never collide with a binder.
-const lowerDeclaration = (declaration: TypedFunctionDeclaration, globals: Readonly<ReadonlySet<string>>, aliases: Aliases): FunctionDeclaration => {
+// One function lowered to LTIR, given the program's globals, of which only those the function names matter, and its type
+// Aliases.
+export const lowerDeclaration = (declaration: TypedFunctionDeclaration, globals: Readonly<ReadonlySet<string>>, aliases: Aliases): FunctionDeclaration => {
   const renamed = renumberValues(writtenDeclaration(declaration));
   let { nextLevel } = renamed;
   const fresh = (): string => {

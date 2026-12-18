@@ -8,6 +8,9 @@ import { nameId, writtenId } from "#src/effects/variables.ts";
 import { nowhere, patternCaptures, renamePattern } from "#src/optimize/language.ts";
 import { unlabeled } from "#src/optimize/type-labels.ts";
 
+// The global names a binder must not take. The decoder only asks about names, so a caller can see which it asked about.
+type Reserved = Readonly<Pick<ReadonlySet<string>, "has">>;
+
 // Decoding reads a chosen node's parts in order: the variables its slots stand for, its binders' names and its
 // Children. A value, a join and a capability variable an identifier names are names without type arguments; an unnamed
 // Effect's variable is its instance.
@@ -187,13 +190,13 @@ class Decoder {
   // One is caught.
   readonly #used = new Map<number, number>();
   readonly #bound = new Map<number, Slot[]>();
-  readonly #reserved: Readonly<ReadonlySet<string>>;
+  readonly #reserved: Reserved;
   // The variables a left-out slot takes where the node being decoded is.
   #implicit: ReadonlySet<Slot>;
 
   // Free slots decode to the given variables; a binder never takes a reserved name, so it cannot shadow a global. The
   // Variables a left-out slot takes are the declaration's unnamed effects.
-  public constructor(free: Readonly<ReadonlyMap<Slot, CapabilityInstance>>, scene: { readonly reserved: Readonly<ReadonlySet<string>>; readonly implicit: Readonly<ReadonlySet<Slot>> }) {
+  public constructor(free: Readonly<ReadonlyMap<Slot, CapabilityInstance>>, scene: { readonly reserved: Reserved; readonly implicit: Readonly<ReadonlySet<Slot>> }) {
     for (const [slot, variable] of free) { this.#bindVariable(slot, variable); }
     this.#reserved = scene.reserved;
     this.#implicit = scene.implicit;
@@ -285,3 +288,4 @@ class Decoder {
 const hole = (loc: Loc): Comput => ({ kind: "return", value: { kind: "tag", value: "", loc }, loc });
 
 export { Decoder, hole };
+export type { Reserved };

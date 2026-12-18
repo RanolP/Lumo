@@ -218,15 +218,15 @@ const annotateComput = (current: TypedComput, owed: Owed): TypedComput => {
 };
 
 // Runs after the lowered program is re-checked, since only the check knows which calls may abort.
+// One function with what each abort in it owes, given the program's globals, of which only those it names matter.
+export const annotateFunction = (declaration: TypedFunctionDeclaration, globals: Globals): TypedFunctionDeclaration => {
+  const owed = owedAt(declaration.body, declaration.parameters.map(({ name }) => name), globals);
+  return { ...declaration, body: annotateComput(declaration.body, owed) };
+};
+
 export const annotateAbortOwed = (program: TypedProgram): TypedProgram => {
   const globals = new Set(program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration").map(({ name }) => name));
-  return {
-    declarations: program.declarations.map((declaration) => {
-      if (declaration.kind !== "functionDeclaration") {return declaration;}
-      const owed = owedAt(declaration.body, declaration.parameters.map(({ name }) => name), globals);
-      return { ...declaration, body: annotateComput(declaration.body, owed) };
-    }),
-  };
+  return { declarations: program.declarations.map((declaration) => (declaration.kind === "functionDeclaration" ? annotateFunction(declaration, globals) : declaration)) };
 };
 
 // Lowering drops every name still owned before an abort leaves the function.

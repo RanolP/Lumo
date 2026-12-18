@@ -15,7 +15,7 @@ interface Trace { readonly label: string; readonly cached: boolean }
 const session = async (): Promise<{ readonly vesta: (...args: string[]) => Promise<readonly Trace[]>; readonly directory: string; readonly done: () => Promise<void> }> => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "vesta-cli-"));
   const vesta = async (...args: string[]): Promise<readonly Trace[]> => {
-    await executeFile(process.execPath, [cli, ...args], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    await executeFile(process.execPath, [cli, ...args], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     const trace: unknown = JSON.parse(await readFile(path.join(directory, ".vesta", "trace.json"), "utf8"));
     return Array.isArray(trace) ? trace.filter((entry): entry is Trace => typeof entry === "object" && entry !== null && "label" in entry) : [];
   };
@@ -23,6 +23,7 @@ const session = async (): Promise<{ readonly vesta: (...args: string[]) => Promi
     await rm(directory, { recursive: true, force: true });
   } };
 };
+const ranOf = (report: string, kind: string): number => Number(new RegExp(`${kind}: (\\d+) ran`, "u").exec(report)?.[1]);
 const ran = (trace: readonly Trace[]): readonly string[] => trace.filter((entry) => !entry.cached).map((entry) => entry.label).toSorted();
 
 await test("a comment edit reruns only elaboration, because the LTIR it produces is unchanged", async () => {
@@ -62,7 +63,7 @@ await test("a package's #-folders are modules, the files of a module are read to
     await writeFile(path.join(directory, "src", "parts", "color.lumo"), "enum Color { .red, .blue }\n");
     await writeFile(path.join(directory, "src", "main.lumo"), "fn main(): Color = Color.blue\n");
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\n");
-    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    assert.deepEqual(ran(await vesta("build")), ["check demo.util", "js demo", "ltir demo"]);
     const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); console.log(m.main(() => ({})))`]);
     assert.equal(stdout.trim(), "demo#Color.blue");
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\nfn broken(): i32 = ()\n");
@@ -83,13 +84,36 @@ await test("a module imports another by its path, and editing the imported body 
     await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n');
     await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\nfn pick(c: util.Color): i32 = match c { util.Color.red => util.twice(20), util.Color.blue => 0 }\nfn main(): i32 = pick(util.Color.red)\n");
     await writeFile(path.join(directory, "src", "#util", "util.lumo"), "enum Color { .red, .blue }\nfn twice(x: i32): i32 = x + x + 2\n");
-    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    assert.deepEqual(ran(await vesta("build")), ["check demo.util", "js demo", "ltir demo"]);
     assert.equal(await output(), "42");
     await writeFile(path.join(directory, "src", "#util", "util.lumo"), "enum Color { .red, .blue }\nfn twice(x: i32): i32 = x + x + 3\n");
-    assert.deepEqual(ran(await vesta("build")), ["js demo", "ltir demo", "ltir demo.util"]);
+    assert.deepEqual(ran(await vesta("build")), ["check demo.util", "js demo", "ltir demo"]);
     assert.equal(await output(), "43");
   } finally {
     await done();
+  }
+});
+
+await test("a rebuilt package takes the lowering of untouched modules and the check of untouched functions from the cache", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "vesta-cli-"));
+  const build = async (): Promise<string> => {
+    const { stderr } = await executeFile(process.execPath, [cli, "build"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
+    return stderr;
+  };
+  try {
+    await executeFile("mkdir", ["-p", path.join(directory, "src", "#util")]);
+    await writeFile(path.join(directory, "vesta.toml"), '[package]\nname = "demo"\ntargets = ["js"]\n');
+    await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\nfn main(): i32 = util.twice(20)\n");
+    await writeFile(path.join(directory, "src", "#util", "util.lumo"), "fn twice(x: i32): i32 = x + x\n");
+    assert.ok(ranOf(await build(), "lumo.lower") > 1);
+    await writeFile(path.join(directory, "src", "#util", "util.lumo"), "// moved\nfn twice(x: i32): i32 = x + x + x\n");
+    const report = await build();
+    // The edit keeps twice's effects, so demo, which imports it, keeps its lowering.
+    assert.equal(ranOf(report, "lumo.lower"), 1, report);
+    // Twice, in demo.util's program and in demo's.
+    assert.equal(ranOf(report, "lumo.check"), 2, report);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
@@ -291,7 +315,7 @@ await test("vesta test runs the #[test] fns of each module that declares them, a
       "#[test] fn wrong{test.Test}() = test.assert_eq(twice(2), 5)",
       "",
     ].join("\n"));
-    const run = executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    const run = executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     await assert.rejects(run, (error: unknown) => {
       assert.ok(error instanceof Error && "stdout" in error && "code" in error);
       assert.equal(error.code, 1);
@@ -299,7 +323,7 @@ await test("vesta test runs the #[test] fns of each module that declares them, a
       return true;
     });
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "import std.test\nfn twice(x: i32): i32 = x + x\n#[test] fn doubles{test.Test}() = test.assert_eq(twice(21), 42)\n");
-    const { stdout } = await executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    const { stdout } = await executeFile(process.execPath, [cli, "test"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     assert.equal(stdout, "demo.util\ntest doubles\n  ok\n1 passed, 0 failed, 0 skipped\n");
   } finally {
     await done();
@@ -310,7 +334,7 @@ await test("vesta run on JS writes what main printed and exits with main's resul
   const { directory, done } = await session();
   try {
     await writeFile(path.join(directory, "say.lumo"), "import std.fs\nimport std.io\nfn main{fs.Fs}(): i32 = { io.println(\"hi\"); 3 }\n");
-    const run = executeFile(process.execPath, [cli, "run", "say.lumo", "--target", "js"], { cwd: directory, env: { ...process.env, VESTA_HOME: path.join(directory, "store") } });
+    const run = executeFile(process.execPath, [cli, "run", "say.lumo", "--target", "js"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     await assert.rejects(run, { code: 3, stdout: "hi\n" });
   } finally {
     await done();

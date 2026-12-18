@@ -1,8 +1,9 @@
-import type { Program } from "#src/syntax.ts";
+import type { Loc, Program } from "#src/syntax.ts";
 import assert from "node:assert/strict";
 import { finishLmir } from "#src/finish.ts";
 import { linkLmir } from "#src/link.ts";
 import { noAliases } from "#src/types/normalize.ts";
+import { placed } from "#src/lumo/anchors.ts";
 import { print } from "#src/print.ts";
 import { readCore } from "#src/core-files.ts";
 import { sameEffects } from "#src/effects/reference.ts";
@@ -60,12 +61,16 @@ await test("Lumo lowering: a wrapper call propagates only the callee result depe
 });
 
 await test("Lumo lowering: declarations, parameters and expressions retain source locations", () => {
-  const [type, fn] = lower(`${boxedEnum}\nfn id(v: T): T = v`).declarations;
-  assert.deepEqual(type.loc, { line: 1, column: 1 });
-  assert.deepEqual(fn.loc, { line: 2, column: 1 });
+  const source = `${boxedEnum}\nfn id(v: T): T = v`;
+  const [type, fn] = lower(source).declarations;
+  // LMIR locs name their module and declaration; placed, they count lines from the module's first line.
+  const at = (loc: Readonly<Loc>): Loc => placed(loc, "m", new Map([["m", source]])).loc;
+  assert.match(type.loc.anchor ?? "", /^m \S+$/u);
+  assert.deepEqual(at(type.loc), { line: 1, column: 1 });
+  assert.deepEqual(at(fn.loc), { line: 2, column: 1 });
   assert.equal(fn.kind, "functionDeclaration");
-  assert.deepEqual(fn.parameters[0].loc, { line: 2, column: 7 });
-  assert.deepEqual(fn.body.loc, { line: 2, column: 18 });
+  assert.deepEqual(at(fn.parameters[0].loc), { line: 2, column: 7 });
+  assert.deepEqual(at(fn.body.loc), { line: 2, column: 18 });
 });
 
 await test("Lumo lowering: closures with box-containing results fail at the closure", () => {

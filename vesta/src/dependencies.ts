@@ -1,8 +1,8 @@
 import { type Dependency, type Package, parseToml, readPackage } from "#vesta/package.ts";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { digest, sha256 } from "#vesta/hash.ts";
+import { digest, sha256 } from "lumo-cache/src/hash.ts";
 import { execFile } from "node:child_process";
-import { exists } from "#vesta/store.ts";
+import { exists } from "lumo-cache/src/store.ts";
 import path from "node:path";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";

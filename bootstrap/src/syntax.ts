@@ -2,9 +2,13 @@ const valueKinds: Readonly<ReadonlySet<string>> = new Set(["name", "tag", "tuple
 
 interface Kinded { readonly kind: string }
 
+// A place in source: a line and a column, where the line counts from the first line of the anchor, the top-level
+// Declaration the place is in, when there is one (tooling.typ, 위치), and from the module's first line otherwise. In
+// LMIR an anchor also names its module, as `module declaration`, and a module alone stands for its first line.
 export interface Loc {
   readonly line: number;
   readonly column: number;
+  readonly anchor?: string;
 }
 
 export interface Node {

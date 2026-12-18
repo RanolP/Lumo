@@ -1,9 +1,9 @@
 import { chmod, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { constants } from "node:fs";
+import { constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { sha256 } from "#vesta/hash.ts";
+import { sha256 } from "#cache/hash.ts";
 
 // What an action produced: each named output as the hash of a blob in the store.
 interface ActionResult { readonly outputs: Readonly<Record<string, string>> }
@@ -12,6 +12,8 @@ interface Collected { readonly removed: number; readonly freedBytes: number }
 interface Row { readonly kind: string; readonly id: string; readonly size: number; readonly last_used: number }
 
 const statTrustMilliseconds = 2000;
+// How often a tool collects the store on its own.
+const collectEveryMilliseconds = 24 * 60 * 60 * 1000;
 
 const isActionResult = (value: unknown): value is ActionResult => {
   if (typeof value !== "object" || value === null || !("outputs" in value)) {return false;}
@@ -27,6 +29,11 @@ const isRow = (value: unknown): value is Row => typeof value === "object" && val
 class Store {
   public readonly root: string;
   private readonly index: DatabaseSync;
+  // Entries whose last use this process already recorded: as gopls does, a read records its use once, not every time.
+  private readonly touched = new Set<string>();
+  // Uses not yet written to the index: they are written together, in one transaction, once the work that read them yields,
+  // So that a compiler reading a thousand entries in one synchronous run does not commit a thousand times.
+  private pending: (readonly [string, string, number | undefined])[] = [];
 
   private constructor(root: string, index: DatabaseSync) {
     this.root = root;
@@ -41,6 +48,7 @@ class Store {
   }
 
   public close(): void {
+    this.flush();
     this.index.close();
   }
 
@@ -62,6 +70,42 @@ class Store {
     }
     this.touch("blob", hash, bytes.byteLength);
     return bytes;
+  }
+
+  // As put, for callers that cannot wait, such as the compiler in the middle of linking.
+  public putSync(bytes: string | Uint8Array): string {
+    const hash = sha256(bytes);
+    const file = this.blobPath(hash);
+    if (!existsSync(file)) {this.atomicWriteSync(file, bytes);}
+    this.touch("blob", hash, typeof bytes === "string" ? Buffer.byteLength(bytes) : bytes.byteLength);
+    return hash;
+  }
+
+  // As get, but a blob that is missing or corrupt is undefined: a cache miss.
+  public getSync(hash: string): Buffer | undefined {
+    const file = this.blobPath(hash);
+    if (!existsSync(file)) {return undefined;}
+    const bytes = readFileSync(file);
+    if (sha256(bytes) !== hash) {
+      rmSync(file, { force: true });
+      return undefined;
+    }
+    this.touch("blob", hash, bytes.byteLength);
+    return bytes;
+  }
+
+  public resultSync(key: string): ActionResult | undefined {
+    const file = this.resultPath(key);
+    if (!existsSync(file)) {return undefined;}
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (!isActionResult(parsed) || Object.values(parsed.outputs).some((hash) => !existsSync(this.blobPath(hash)))) {return undefined;}
+    this.touch("result", key, 0);
+    return parsed;
+  }
+
+  public recordSync(key: string, result: ActionResult): void {
+    this.atomicWriteSync(this.resultPath(key), `${JSON.stringify(result)}\n`);
+    this.touch("result", key, 0);
   }
 
   public async text(hash: string): Promise<string> {
@@ -117,6 +161,7 @@ class Store {
 
   // Evicts entries unused for longer than the age limit, then the least recently used until the store fits the size limit.
   public async collect({ maxBytes, maxAgeMilliseconds }: CollectOptions): Promise<Collected> {
+    this.flush();
     const cutoff = Date.now() - maxAgeMilliseconds;
     const rows = this.index.prepare("SELECT kind, id, size, last_used FROM entries ORDER BY last_used ASC").all().filter((row) => isRow(row));
     let total = rows.reduce((sum, row) => sum + row.size, 0);
@@ -133,16 +178,53 @@ class Store {
     return { removed: stale.length, freedBytes: stale.reduce((sum, row) => sum + row.size, 0) };
   }
 
+  // Collects the store as collect does, unless it was collected within the last day: a marker in the store says when, and
+  // Is written before collecting, so processes that start together collect once.
+  public async collectIfDue(limits: CollectOptions): Promise<Collected | undefined> {
+    const marker = path.join(this.root, "collected");
+    const last = await stat(marker).then((info) => info.mtimeMs, () => 0);
+    if (Date.now() - last < collectEveryMilliseconds) {return undefined;}
+    await writeFile(marker, `${new Date().toISOString()}\n`);
+    const collected = await this.collect(limits);
+    return collected;
+  }
+
   private resultPath(key: string): string {
     return path.join(this.root, "results", key.slice(0, 2), `${key}.json`);
   }
 
   private touch(kind: string, id: string, size: number | undefined): void {
-    if (size === undefined) {
-      this.index.prepare("UPDATE entries SET last_used = ? WHERE kind = ? AND id = ?").run(Date.now(), kind, id);
-      return;
+    const entry = `${kind}:${id}`;
+    if (this.touched.has(entry)) {return;}
+    if (size !== undefined) {this.touched.add(entry);}
+    if (this.pending.length === 0) {setImmediate(() => { this.flush(); });}
+    this.pending.push([kind, id, size]);
+  }
+
+  private flush(): void {
+    const rows = this.pending;
+    this.pending = [];
+    if (rows.length === 0 || !this.index.isOpen) {return;}
+    const now = Date.now();
+    const used = this.index.prepare("UPDATE entries SET last_used = ? WHERE kind = ? AND id = ?");
+    const added = this.index.prepare("INSERT INTO entries (kind, id, size, last_used) VALUES (?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET last_used = excluded.last_used");
+    this.index.exec("BEGIN");
+    try {
+      for (const [kind, id, size] of rows) {
+        if (size === undefined) {used.run(now, kind, id);} else {added.run(kind, id, size, now);}
+      }
+      this.index.exec("COMMIT");
+    } catch (error) {
+      this.index.exec("ROLLBACK");
+      throw error;
     }
-    this.index.prepare("INSERT INTO entries (kind, id, size, last_used) VALUES (?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET last_used = excluded.last_used").run(kind, id, size, Date.now());
+  }
+
+  private atomicWriteSync(file: string, bytes: string | Uint8Array): void {
+    mkdirSync(path.dirname(file), { recursive: true });
+    const temporary = path.join(this.root, "tmp", randomUUID());
+    writeFileSync(temporary, bytes);
+    renameSync(temporary, file);
   }
 
   private async atomicWrite(file: string, bytes: string | Uint8Array): Promise<void> {

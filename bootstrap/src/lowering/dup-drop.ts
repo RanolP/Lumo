@@ -236,7 +236,10 @@ const manage = (expression: Comput, names: readonly string[], fresh: () => strin
 type CopyLet = Extract<Comput, { kind: "let" }> & { readonly value: Extract<Comput, { kind: "dup" }> };
 interface CopyRun { readonly run: readonly CopyLet[]; readonly rest: Comput }
 const isCopyLet = (node: Comput): node is CopyLet => node.kind === "let" && node.value.kind === "dup";
-const compareLoc = (left: Loc, right: Loc): number => left.line - right.line || left.column - right.column;
+// Locs in one declaration compare by place; those of two, as inlining brings together, by their anchors, for an order
+// That does not hang on the lines between the declarations.
+const compareAnchor = (left: string, right: string): number => Number(left > right) - Number(left < right);
+const compareLoc = (left: Readonly<Loc>, right: Readonly<Loc>): number => compareAnchor(left.anchor ?? "", right.anchor ?? "") || left.line - right.line || left.column - right.column;
 
 const splitRun = (node: CopyLet): CopyRun => {
   if (!isCopyLet(node.body)) {return { run: [node], rest: node.body };}

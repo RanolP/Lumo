@@ -1,0 +1,11 @@
+id = "lumo"
+name = "Lumo"
+version = "0.1.0"
+schema_version = 1
+authors = ["Lumo contributors"]
+description = "Lumo: highlighting, diagnostics and formatting from lumo-lsp"
+repository = "https://github.com/ranolp/lumo"
+
+[language_servers.lumo-lsp]
+name = "lumo-lsp"
+languages = ["Lumo"]

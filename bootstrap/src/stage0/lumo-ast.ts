@@ -5,7 +5,7 @@ import type { Context, ImplBody } from "#src/stage0/lumo-expression-ast.ts";
 import type { TreeChild, TreeError, TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { associatedType, attributes, implBody, method, stringLiteral } from "#src/stage0/lumo-expression-ast.ts";
 import { child, closing, fail, fieldless, need, nodes, numberLiteral, ownToken, signature, text, texts, token, type, typeList, typeParameters } from "#src/stage0/lumo-type-ast.ts";
-import { errorMessage, parseWith } from "#src/stage0/tree.ts";
+import { errorMessage, parseWith, trivia } from "#src/stage0/tree.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import { Positions } from "#src/stage0/positions.ts";
@@ -19,7 +19,8 @@ const abortMark = "only a cap's operations and the impl fns that implement them 
 const comparisons = new Set(["'<'", "'<='", "'>'", "'>='", "'=='", "'!='"]);
 const treeError = (error: TreeError): Error => new LumoSyntaxError(error.loc, error.expected.length === 0 && comparisons.has(error.found) ? "comparisons do not chain; use parentheses" : errorMessage(error));
 
-// What a declaration reads besides its node: the loc of the token after it, where the old parser reported some errors.
+// What a declaration reads besides its node: the loc just after its last token, where some errors are reported, so a
+// Declaration's tree does not depend on the one after it (tooling.typ, 위치).
 interface Site { readonly context: Context; readonly next: Loc }
 
 type TypeImplHeader = Pick<TypeImplDeclaration, "typeParameters" | "self" | "loc" | "extension">;
@@ -184,6 +185,14 @@ const withHeld = (item: Declaration): readonly Declaration[] => item.kind === "t
 // The tokens under children in source order, trivia included.
 const allTokens = (children: readonly TreeChild[]): readonly TreeToken[] => children.flatMap((item) => item.type === "token" ? [item] : allTokens(item.children));
 
+const encoder = new TextEncoder();
+
+// The loc just after a node's last written token that is not trivia.
+const after = (node: TreeNode, positions: Readonly<Positions>): Loc | undefined => {
+  const last = allTokens(node.children).findLast((item) => !item.missing && !trivia.has(item.kind));
+  return last === undefined ? undefined : positions.loc(last.at + encoder.encode(last.text).length);
+};
+
 // The `/*` of the outermost block comment left open at the end. The comment mode reads the rest of the input as trivia,
 // Which the parser skips, so only the reader can see the comment never closed.
 const unclosedComment = (root: TreeNode): TreeToken | undefined => {
@@ -204,14 +213,15 @@ const firstError = (root: TreeNode, errors: readonly TreeError[]): Error | undef
   return error === undefined ? undefined : treeError(error);
 };
 
-export const readLumo = (source: string): Module => {
-  const { root, errors } = parseWith(main, key, source);
+// A module's syntax tree; with an anchor, the source is one of its top-level declarations, and every loc is anchored to it.
+export const readLumo = (source: string, anchor?: string): Module => {
+  const positions = new Positions(source, anchor);
+  const { root, errors } = parseWith(main, key, positions);
   const error = firstError(root, errors);
   if (error !== undefined) { throw error; }
-  const positions = new Positions(source);
   const context: Context = { source, index: (at) => positions.index(at) };
   const eof = positions.loc(Number.POSITIVE_INFINITY);
   const items = nodes(root, "items");
-  const declarations = items.flatMap((item, index) => withHeld(declaration({ context, next: items.at(index + 1)?.loc ?? eof }, item)));
+  const declarations = items.flatMap((item) => withHeld(declaration({ context, next: after(item, positions) ?? eof }, item)));
   return { kind: "module", declarations, loc: { line: 1, column: 1 } };
 };

@@ -11,6 +11,9 @@ type RewriteApplier<Node> = (graph: RewriteGraph<Node>, match: PatternMatch) => 
 interface Rewrite<Node> {
   readonly searcher: Pattern<Node>;
   readonly applier: Pattern<Node> | RewriteApplier<Node>;
+  // How many classes below the match's root the rule reads at most, its root's nodes being 0; none when it may read any
+  // Depth. A runner applies the rule again only where a change is that close below.
+  readonly reads?: number;
 }
 
 const rewriteTarget = <Node>(

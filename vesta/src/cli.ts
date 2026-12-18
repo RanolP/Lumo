@@ -3,13 +3,13 @@ import { type Built, type ExternSource, type Profile, buildModule } from "#vesta
 import { type Package, closureOf, externKey, readPackage } from "#vesta/package.ts";
 import { globalName } from "../../bootstrap/src/link.ts";
 import { type Edge, resolveDependencies } from "#vesta/dependencies.ts";
-import { sha256 } from "#vesta/hash.ts";
-import { Engine, type TraceEntry } from "#vesta/engine.ts";
+import { sha256 } from "lumo-cache/src/hash.ts";
+import { Runtime, type TraceEntry } from "lumo-cache/src/runtime.ts";
 import { type Target, parseTarget, targetDirectory } from "#vesta/target.ts";
 import { type Zig, bootstrap, compilerDigest, resolveZig, sandboxAvailable } from "#vesta/toolchain.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { Store } from "#vesta/store.ts";
-import { homedir } from "node:os";
+import { Store } from "lumo-cache/src/store.ts";
+import { collectLimits, currentPlace, defaultCacheRoot, formerStoreNotice } from "lumo-cache/src/location.ts";
 import { underHeapCap } from "#vesta/heap.ts";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
 import { coreModules, libraryDirectory } from "../../bootstrap/src/core-files.ts";
@@ -45,11 +45,11 @@ interface Options {
 
 const workspace = path.resolve(".vesta");
 const tracePath = path.join(workspace, "trace.json");
-const storeRoot = process.env.VESTA_HOME ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(homedir(), ".cache"), "vesta");
-const defaultMaxMegabytes = 4096;
-const defaultMaxDays = 30;
+const storeRoot = defaultCacheRoot();
 const millisecondsPerDay = 86_400_000;
 const bytesPerMegabyte = 1_048_576;
+const defaultMaxMegabytes = collectLimits.maxBytes / bytesPerMegabyte;
+const defaultMaxDays = collectLimits.maxAgeMilliseconds / millisecondsPerDay;
 // A trap ends a program with 101 (ltir.typ, runtime).
 const trapCode = 101;
 // POSIX keeps the low 8 bits of an exit code.
@@ -90,10 +90,12 @@ const readTrace = async (): Promise<readonly TraceEntry[]> => {
   }
 };
 
-const report = (trace: readonly TraceEntry[]): string => {
+// The steps that ran and why, then how many queries of each kind ran and how many were kept.
+const report = (trace: readonly TraceEntry[], compiled: Readonly<Record<string, { readonly hits: number; readonly misses: number }>> = {}): string => {
   const ran = trace.filter((entry) => !entry.cached);
   const lines = ran.map((entry) => `  ran ${entry.label}: ${entry.reason}`);
-  return `${trace.length} actions, ${ran.length} ran, ${trace.length - ran.length} cached\n${lines.join("\n")}${lines.length > 0 ? "\n" : ""}`;
+  const steps = Object.entries(compiled).toSorted(([one], [other]) => one.localeCompare(other)).map(([kind, { hits, misses }]) => `  ${kind}: ${misses} ran, ${hits} cached`);
+  return [`${trace.length} actions, ${ran.length} ran, ${trace.length - ran.length} cached`, ...lines, ...steps].map((line) => `${line}\n`).join("");
 };
 
 const artifactPath = (name: string, target: Target): string => path.join(workspace, "out", targetDirectory(target), target.backend === "js" ? `${name}${target.mode === "ts" ? ".ts" : ".mjs"}` : name);
@@ -207,12 +209,13 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   const store = await Store.open(storeRoot);
   const sandboxed = options.sandbox && targets.some((target) => target.backend === "c");
   if (sandboxed && !await sandboxAvailable()) {throw new Error("vesta cannot isolate C actions here (it needs Linux user namespaces through unshare); pass --no-sandbox to build without isolation");}
-  const engine = new Engine(store, { check: options.check, previous: await readTrace() });
   let zig: Promise<Zig> | undefined = undefined;
   const runtime = { source: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.c"))), header: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.h"))) };
   // Core and std, each file named by its library and its path under that library's src.
   const core = await Promise.all((await coreModules()).map(async (module) => ({ name: module.name, package: module.package, files: await Promise.all(module.files.map(async (file): Promise<readonly [string, string]> => [path.relative(libraryDirectory, file).replace(`${path.sep}src${path.sep}`, "/"), await store.put(await readFile(file))])) })));
-  const context = { engine, store, compiler: await compilerDigest(store), sandboxed, runtime, core, zig: async (): Promise<Zig> => {
+  const compiler = await compilerDigest(store);
+  const queries = new Runtime(store, compiler, { check: options.check, previous: await readTrace() });
+  const context = { queries, store, compiler, sandboxed, runtime, core, zig: async (): Promise<Zig> => {
     zig ??= resolveZig(store);
     const resolved = await zig;
     return resolved;
@@ -227,8 +230,8 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
     return { store, built };
   } finally {
     await mkdir(workspace, { recursive: true });
-    await writeFile(tracePath, `${JSON.stringify(engine.trace, undefined, 1)}\n`);
-    process.stderr.write(report(engine.trace));
+    await writeFile(tracePath, `${JSON.stringify(queries.trace, undefined, 1)}\n`);
+    process.stderr.write(report(queries.trace, queries.statistics()));
   }
 };
 
@@ -266,12 +269,23 @@ const execute = async (name: string, target: Target, ending?: Ending): Promise<n
   return code;
 };
 
+// Once a day a build collects the store when it is done, so nothing it uses goes while it runs; then it closes the store.
+const collectAfter = async (store: Store): Promise<void> => {
+  try {
+    await store.collectIfDue(collectLimits);
+  } catch (error) {
+    process.stderr.write(`vesta: collecting the cache failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  } finally {
+    store.close();
+  }
+};
+
 const main = async (): Promise<number> => {
   const options = parse(process.argv.slice(2));
   switch (options.command) {
     case "build": {
       const { store, built } = await build(options);
-      store.close();
+      await collectAfter(store);
       for (const [name, target, result] of built) {
         if (result.artifact !== undefined) {process.stdout.write(`${artifactPath(name, target)} (ltir ${result.ltir.slice(0, 12)}, artifact ${result.artifact.slice(0, 12)})\n`);}
         if (result.declarations !== undefined) {process.stdout.write(`${declarationPath(name, target)} (declarations ${result.declarations.slice(0, 12)})\n`);}
@@ -281,7 +295,7 @@ const main = async (): Promise<number> => {
     case "run": {
       if (options.files.length > 1) {throw new Error(usage);}
       const { store, built } = await build(options);
-      store.close();
+      await collectAfter(store);
       const program = built.find(([, , result]) => result.artifact !== undefined);
       if (program === undefined) {throw new Error("nothing to run: the package has no root module");}
       const [name, target] = program;
@@ -290,7 +304,7 @@ const main = async (): Promise<number> => {
     case "test": {
       if (options.files.length > 0) {throw new Error(usage);}
       const { store, built } = await build(options);
-      store.close();
+      await collectAfter(store);
       if (built.length === 0) {throw new Error("no module of the package declares a #[test] fn");}
       // One module's tests at a time, so each report stays whole; the worst exit code is vesta's.
       return built.reduce(async (previous, [name, target]) => {
@@ -323,6 +337,8 @@ const main = async (): Promise<number> => {
 };
 
 try {
+  const notice = await formerStoreNotice(currentPlace(), storeRoot);
+  if (notice !== undefined) {process.stderr.write(`vesta: ${notice}\n`);}
   process.exitCode = await (underHeapCap() ?? main());
 } catch (error) {
   process.stderr.write(`vesta: ${error instanceof Error ? error.message : String(error)}\n`);

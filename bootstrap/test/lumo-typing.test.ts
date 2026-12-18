@@ -4,7 +4,7 @@ import { TypeInference, substitute, typeName } from "#src/lumo/typing/types.ts";
 import assert from "node:assert/strict";
 import { corePrelude } from "./program.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
-import { parse } from "#src/lumo/parse.ts";
+import { parse } from "./parsed.ts";
 import { test } from "node:test";
 
 const prelude = await corePrelude(["u16"]);
@@ -248,12 +248,12 @@ await test("generic call effects use literal types after defaulting and later co
 await test("an unsuffixed literal cannot resolve to an enum type", () => {
   rejects("enum Token { .token } fn run() = { let x: Token = 1; }", /integer literal requires an integer type/u);
 });
-
 await test("fieldless variant calls parse unresolved and fail at elaboration", () => {
-  const source = parse("enum E { .b }\nfn f(): E = E.b()");
+  const text = "enum E { .b }\nfn f(): E = E.b()";
+  const source = parse(text);
   assert.equal(source.declarations[1].kind, "functionDeclaration");
   assert.equal(source.declarations[1].body.kind, "dottedCall");
-  assert.throws(() => elaborate(source, { defaultInteger: { kind: "integer", name: "i32" } }), {
+  assert.throws(() => check(text), {
     name: "LumoSyntaxError", loc: { line: 2, column: 13 },
     message: "2:13: a variant without fields is written without () or {}",
   });
