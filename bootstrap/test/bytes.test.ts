@@ -1,3 +1,4 @@
+import { allocations, varied } from "./allocations.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -30,8 +31,7 @@ const outcome = (error: unknown): Ran => {
   return { stdout: "stdout" in error && typeof error.stdout === "string" ? error.stdout : "", stderr: error.stderr, failed: true };
 };
 // Runs a program as `run --target` does, C with LUMO_CHECK and LUMO_STATS, and reads what its main returns. Its main
-// Returns what say gives, which core programs share: ok for true, bad for false. The C allocation counts include the
-// Handler of the with test/reported.ts runs the program in.
+// Returns what say gives, which core programs share: ok for true, bad for false.
 const run = async (target: "ts" | "c", name: string, body: string): Promise<Ran> => {
   await mkdir(output, { recursive: true });
   const file = path.resolve(output, `bytes-${name}.lumo`);
@@ -42,6 +42,13 @@ const run = async (target: "ts" | "c", name: string, body: string): Promise<Ran>
   } catch (error) {
     return outcome(error);
   }
+};
+// The allocations of a C run that must print printed. Every program it compares returns the same shape, so the share of
+// The with test/reported.ts runs it in is the same in each and cancels out of their difference.
+const allocated = async (name: string, body: string, printed: string): Promise<number> => {
+  const compiled = await run("c", name, body);
+  assert.equal(compiled.stdout, printed);
+  return allocations(compiled.stderr);
 };
 // Runs on both targets, which must print the same; the C run's stderr is returned.
 const both = async (name: string, body: string, printed: string): Promise<string> => {
@@ -69,8 +76,14 @@ fn main(): (String, String, String, String) = {
 }
 `;
 await test("Bytes pushes, appends, slices and splits on both targets, and slices share the Region", { skip: skipC }, async () => {
-  // Two Regions: with_capacity's, and the one c's first append copies b into, which has room for the push.
-  assert.equal(await both("sharing", sharing, "ok\nok\nok\nok\n"), "lumo: 0 live objects\nlumo: 3 allocations\n");
+  const printed = "ok\nok\nok\nok\n";
+  const shared = allocations(await both("sharing", sharing, printed));
+  // Slicing b again and splitting that slice add no Region: t and u share b's.
+  const more = varied(sharing, [
+    ["  let c = Bytes.empty();", "  let t = b.slice(0, 2);\n  let u = t.split_to(1);\n  let c = Bytes.empty();"],
+    ["let r4 = say(core.and(c.len() == 5, c.get(4) == Option.some(9)));", "let r4 = say(core.and(core.and(c.len() == 5, c.get(4) == Option.some(9)), core.and(t.len() == 1, u.get(0) == Option.some(4))));"],
+  ]);
+  assert.equal(await allocated("sharing-more", more, printed) - shared, 0);
 });
 
 // Front ends before the Region's claimed end, so its push copies its bytes; b, which ends there, appends in place.
@@ -86,7 +99,17 @@ const copying = `fn main(): (String, String) = {
 }
 `;
 await test("appending to a Bytes that does not end at its Region's claimed end copies it and leaves the other's bytes intact", { skip: skipC }, async () => {
-  assert.equal(await both("copying", copying, "ok\nok\n"), "lumo: 0 live objects\nlumo: 3 allocations\n");
+  const printed = "ok\nok\n";
+  const copied = allocations(await both("copying", copying, printed));
+  // Without front's push, one Region fewer: that push is what copies.
+  const unpushed = varied(copying, [
+    ["  front.push(9);\n", ""],
+    ["core.and(front.len() == 3, core.and(front.get(1) == Option.some(2), front.get(2) == Option.some(9)))", "core.and(front.len() == 2, front.get(1) == Option.some(2))"],
+  ]);
+  assert.equal(copied - await allocated("copying-unpushed", unpushed, printed), 1);
+  // Another push to b adds none: b still ends at the claimed end and grows in place.
+  const longer = varied(copying, [["  b.push(4);\n", "  b.push(4);\n  b.push(5);\n"]]);
+  assert.equal(await allocated("copying-longer", longer, printed) - copied, 0);
 });
 
 const ordered = `fn of(x: u8, y: u8): Bytes = { let b = Bytes.empty(); b.push(x); b.push(y); b }
@@ -105,15 +128,15 @@ await test("Bytes compare byte by byte, and a proper prefix is less", { skip: sk
 });
 
 // Pushing to the Bytes that ends at the claimed end moves it, when the Region is full, to one of twice the bytes it
-// Needs: 2, 6, 14, ... 1022 bytes.
+// Needs: 2, 6, 14, ... 1022, 2046 bytes. So twice the bytes take one Region more.
 const pushed = (count: number): string => `fn fill(mut b: Bytes, n: usize) = match n == 0 { Bool.true => (), Bool.false => { b.push(7); fill(mut b, n - 1) } }
 fn main(): String = { let b = Bytes.empty(); fill(mut b, ${count}); say(core.and(b.len() == ${count}, b.get(${count - 1}) == Option.some(7))) }
 `;
-await test("pushing 1000 bytes one by one allocates 9 Regions on the C target", { skip: skipC }, async () => {
-  const full = 1000;
-  const { stdout } = await run("ts", "pushed-ts", pushed(full));
+await test("pushing twice the bytes one by one allocates one Region more on the C target", { skip: skipC }, async () => {
+  const count = 1000;
+  const { stdout } = await run("ts", "pushed-ts", pushed(count));
   assert.equal(stdout, "ok\n");
-  assert.deepEqual(await run("c", "pushed", pushed(full)), { stdout: "ok\n", stderr: "lumo: 0 live objects\nlumo: 10 allocations\n", failed: false });
+  assert.equal(await allocated("pushed-twice", pushed(count + count), "ok\n") - await allocated("pushed", pushed(count), "ok\n"), 1);
 });
 
 await test("slice and split_to past the end trap on both targets", { skip: skipC }, async () => {

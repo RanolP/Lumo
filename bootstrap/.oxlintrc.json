@@ -68,7 +68,8 @@
         "test/*.test.ts",
         "test/golden-emit.ts",
         "test/reported.ts",
-        "test/counted-queries.ts"
+        "test/counted-queries.ts",
+        "test/allocations.ts"
       ],
       "rules": {
         "import/no-nodejs-modules": "off"
