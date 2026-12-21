@@ -1,4 +1,6 @@
 import { suite, test } from "node:test";
+import type { Variant } from "./allocations.ts";
+import { allocated } from "./allocations.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -28,28 +30,27 @@ const run = async (target: "ts" | "c", file: string, statistics = false): Promis
 const zig = await zigAvailable();
 const unlessZig = (reason: string): string | false => zig ? false : `zig is unavailable through mise; skipping ${reason}`;
 
-// Regression: consuming each unique list node must move its tail, so mapping reuses all 100 cells instead of allocating another 100.
-await test("mapping a unique 100-element list reuses every cell", { skip: unlessZig("C FBIP map test") }, async () => {
+// Regression: consuming each unique list node must move its tail, so mapping reuses every cell instead of allocating
+// Another list. Doubling the list adds only the input's cells: strings, capabilities and nil are static, and the String
+// Joining main's heads grows in place.
+const mapped = (cells: number): Variant => ({ printed: "mapped\n".repeat(cells), replacements: [["build(`101`)", `build(\`${String(cells + 1)}\`)`]] });
+await test("mapping a unique list reuses every cell", { skip: unlessZig("C FBIP map test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "fbip-map.ltir");
   const length = 100;
-  const typescript = await run("ts", file);
-  const compiled = await run("c", file, true);
-  assert.equal(typescript.stdout, "mapped\n".repeat(length));
-  assert.equal(compiled.stdout, typescript.stdout);
-  // Strings, capabilities and nil are static: only the 100 cons cells and the String joining main's heads allocate.
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 101 allocations\n");
+  const { stdout } = await run("ts", file);
+  assert.equal(stdout, "mapped\n".repeat(length));
+  assert.equal(await allocated(file, "twice", mapped(length + length)) - await allocated(file, "once", mapped(length)), length);
 });
 
-// Regression: shared extraction must retain its tail, and unused tokens must be freed on every control-flow exit; only equal concrete sizes may reuse.
+// Regression: shared extraction must retain its tail, and unused tokens must be freed on every control-flow exit; only
+// Equal concrete sizes may reuse. A token left unfreed stays live, and a tail not retained is freed early.
 await test("mu reuse preserves sharing and frees unused tokens on normal, abort, tail and jump exits", { skip: unlessZig("C FBIP exits test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "fbip-exits.ltir");
   const typescript = await run("ts", file);
-  const compiled = await run("c", file, true);
+  const compiled = await run("c", file);
   assert.equal(typescript.stdout, "reuse exits\n");
   assert.equal(compiled.stdout, typescript.stdout);
-  // The direct handler's clause builds a cell, so the handler captures Alloc and is built on the heap: its clause's
-  // Environment, its cap and its slots.
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 15 allocations\n");
+  assert.equal(compiled.stderr, "lumo: 0 live objects\n");
 });
 
 // Regression: a token left behind by a normally completed with leaked when a later abort skipped its obsolete boundary.
@@ -62,35 +63,36 @@ await test("a completed with releases its reuse tokens before a later abort", { 
   assert.equal(compiled.stderr, "lumo: 0 live objects\n");
 });
 
-// Regression: a comparison built its impl's handler on the heap at every call, five allocations a step.
+// Regression: a comparison built its impl's handler on the heap at every call, five allocations a step. Half the steps
+// Allocate no fewer.
 await test("a comparison in a loop allocates nothing per step on the C target", { skip: unlessZig("C compare loop test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "compare-loop.lumo");
-  const typescript = await run("ts", file);
-  const compiled = await run("c", file, true);
-  assert.equal(typescript.stdout, "counted\n");
-  assert.equal(compiled.stdout, typescript.stdout);
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 0 allocations\n");
+  const { stdout } = await run("ts", file);
+  assert.equal(stdout, "counted\n");
+  const half = await allocated(file, "half", { printed: stdout, replacements: [["n == 200", "n == 100"], ["count(0) == 200", "count(0) == 100"]] });
+  assert.equal(await allocated(file, "full", { printed: stdout }) - half, 0);
 });
 
-// Concat reuses the Block of a left String nothing else holds, so a chain of appends allocates one Block.
-// That Block holds the String's header, length and bytes together.
+// Concat reuses the Block of a left String nothing else holds, so appending more to it allocates nothing more.
 await test("appending to a unique String grows its buffer in place on the C target", { skip: unlessZig("C String concat test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "string-concat.lumo");
-  const typescript = await run("ts", file);
-  const compiled = await run("c", file, true);
-  assert.equal(typescript.stdout, "xyz\u{1F600}\0한글\n");
-  assert.equal(compiled.stdout, typescript.stdout);
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 1 allocations\n");
+  const more = 4;
+  const { stdout } = await run("ts", file);
+  assert.equal(stdout, "xyz\u{1F600}\0한글\n");
+  const appends = '  let s = core.concat(s, "z");\n'.repeat(more);
+  const appended = await allocated(file, "appended", { printed: stdout.replace("\n", `${"z".repeat(more)}\n`), replacements: [["  s\n}", `${appends}  s\n}`]] });
+  assert.equal(appended - await allocated(file, "as-is", { printed: stdout }), 0);
 });
 
 // Regression: an inner match freed the outer cons arm's token, doubling allocations while mapping a unique list.
+// Doubling the list adds only the input's cells.
 await test("a nested match preserves the outer arm's reuse token", { skip: unlessZig("C FBIP nested match test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "fbip-nested-match.ltir");
-  const typescript = await run("ts", file);
-  const compiled = await run("c", file, true);
-  assert.equal(typescript.stdout, "ok\n");
-  assert.equal(compiled.stdout, typescript.stdout);
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 10 allocations\n");
+  const length = 10;
+  const { stdout } = await run("ts", file);
+  assert.equal(stdout, "ok\n");
+  const sized = (cells: number): Variant => ({ printed: stdout, replacements: [["build(`11`)", `build(\`${String(cells + 1)}\`)`]] });
+  assert.equal(await allocated(file, "twice", sized(length + length)) - await allocated(file, "once", sized(length)), length);
 });
 
 // Regression: widening a numeral-tag sum copied its interned tag ID instead of the numeral's integer value.

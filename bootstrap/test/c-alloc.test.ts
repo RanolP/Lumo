@@ -1,3 +1,4 @@
+import { allocated } from "./allocations.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -29,15 +30,16 @@ const unlessZig = (reason: string): string | false => zig ? false : `zig is unav
 
 // A cell is built from the Alloc its term required: the entry's goes through the runtime, an arena's through its
 // Allocate, and each records its Alloc's Owner. A copy reuses a cell only when that Owner is the new value's Alloc's:
-// Copying the entry's list reuses its cell, copying the arena's takes a fresh one. Four more are the arena handler's
-// Clauses, which capture its Alloc and Owner; the with builds the handler's caps in its frame (lipir.typ 프레임 셀).
+// Copying the entry's list reuses its cell, so it allocates nothing more than passing the list on, and copying the
+// Arena's takes one fresh cell more than dropping it for the static nil (lipir.typ 프레임 셀).
 await test("cells come from the Alloc their term required and are reused only under the same Owner", { skip: unlessZig("C allocator test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "alloc-arena.ltir");
-  const typescript = await run("ts", file);
-  const compiled = await run("c", file, true);
-  assert.equal(typescript.stdout, "arena\nentry\n");
-  assert.equal(compiled.stdout, typescript.stdout);
-  assert.equal(compiled.stderr, "lumo: 0 live objects\nlumo: 7 allocations\n");
+  const { stdout } = await run("ts", file);
+  assert.equal(stdout, "arena\nentry\n");
+  const copied = await allocated(file, "copied", { printed: stdout });
+  assert.equal(copied - await allocated(file, "entry-passed", { printed: stdout, replacements: [["let reused = copy(outer) in", "let reused = return outer in"]] }), 0);
+  const dropped = { printed: "empty\nentry\n", replacements: [["in copy(inner) in", "in let _ = drop inner in return { roll (`nil`) : List } in"]] } as const;
+  assert.equal(copied - await allocated(file, "arena-dropped", dropped), 1);
 });
 
 // A Lumo program that builds and maps a recursive list requires Alloc without writing it.
