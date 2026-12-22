@@ -9,7 +9,7 @@ const $ltir_aborted = (result: unknown): result is $ltir_Abort => Array.isArray(
 
 const $ltir_caught = <Value,>(value: unknown): Value => value as Value;
 
-const $ltir_tag = <Tag extends string>(value: unknown, tag: Tag): value is Tag => value === tag;
+const $ltir_tag = <Tag extends string | number | boolean>(value: unknown, tag: Tag): value is Tag => value === tag;
 const $ltir_length = <Length extends number>(value: { readonly length: number }, length: Length): value is { readonly length: Length } => value.length === length;
 
 const $ltir_function_0 = ($ltir_parameter_1: symbol, $ltir_evidence_4_thunk: () => [], $ltir_value_5: string): string | $ltir_Abort => {  let $ltir_discard_6: [] = []; return [$ltir_abort, $ltir_parameter_1, ["none"]] as $ltir_Abort; };

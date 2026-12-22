@@ -101,21 +101,21 @@ const arithmetic = ((instances                                                  
     return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
   }));
 })([["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","+"],["IntAdd[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]","0","255","+"],["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991","+"],["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","-"],["IntSub[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]","0","255","-"],["IntSub[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991","-"],["IntMul[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","*"],["IntMul[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]","0","255","*"],["IntMul[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991","*"],["IntDiv[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","/"],["IntDiv[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]","0","255","/"],["IntDiv[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991","/"],["IntRem[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","%"],["IntRem[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]","0","255","%"],["IntRem[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991","%"]]);
-const runtime = (({ compared, tags }                                                                                                               )                                                                                                           => {
+const runtime = (({ compared, orderings }                                                                                                                      )                                                                                                           => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
   const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
-    compare: (_capabilities         , left            , right            )                     => {
-      if (kind === "integer") { return tags[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
+    compare: (_capabilities         , left            , right            )                       => {
+      if (kind === "integer") { return orderings[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
-        if (one !== other) { return tags[Math.sign(one - other) + 1]; }
+        if (one !== other) { return orderings[Math.sign(one - other) + 1]; }
         index += String.fromCodePoint(one).length;
       }
-      return tags[Math.sign(first.length - second.length) + 1];
+      return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
   const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";
@@ -126,16 +126,16 @@ const runtime = (({ compared, tags }                                            
   };
   const AllocError                    = { out_of_memory: ()        => { throw new Error("lumo: out of memory"); } };
   return { ...comparisons, Owner, Alloc, AllocError, Trap };
-})({"compared":[["Compare[\"name:i32[]captures[]\"]","integer"],["Compare[\"name:u8[]captures[]\"]","integer"],["Compare[\"name:usize[]captures[]\"]","integer"]],"tags":["core#Ordering.less=-1","core#Ordering.equal=0","core#Ordering.greater=1"]});
-const conversions = ((casts        , decimals        , tags                                  )                                                         => {
+})({"compared":[["Compare[\"name:i32[]captures[]\"]","integer"],["Compare[\"name:u8[]captures[]\"]","integer"],["Compare[\"name:usize[]captures[]\"]","integer"]],"orderings":[-1,0,1]});
+const conversions = ((casts        , decimals        , values                                )                                                         => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
-  const tag = (name        )         => tags[name] ?? "";
+  const unit = (name        )       => values[name] ?? name;
   const represent = (value        , minimum        , maximum        )          => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value        , minimum        , maximum        )         => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum])                                 => [key, {
     cast: (_capabilities         , value         )          => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
-    try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), minimum, maximum)] : tag("Option.none"),
+    try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? { some: { 0: represent(BigInt(value), minimum, maximum) } } : unit("Option.none"),
   }]);
   const decimal = ()                                                               => {
     const ten = 10n;
@@ -157,14 +157,14 @@ const conversions = ((casts        , decimals        , tags                     
     };
     const parse = (text        , minimum        , maximum        )         => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, minimum, maximum)];
+      return typeof parsed === "string" ? { err: { 0: unit(parsed) } } : { ok: { 0: represent(parsed, minimum, maximum) } };
     };
     return parse;
   };
   const parse = decimal();
   const texts = decimals.map(([key, minimum, maximum])                                    => [key, { itoa: (_capabilities         , value         )         => String(value), atoi: (_capabilities         , text        )         => parse(text, minimum, maximum) }]);
   return Object.fromEntries                              ([...castings, ...texts]);
-})([["IntCast[\"name:i32[]captures[]\",\"name:u8[]captures[]\"]","0","255"],["IntCast[\"name:i32[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991"],["IntCast[\"name:u8[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647"],["IntCast[\"name:u8[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991"],["IntCast[\"name:usize[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647"],["IntCast[\"name:usize[]captures[]\",\"name:u8[]captures[]\"]","0","255"]], [], {"Option.none":"core#Option.none","Option.some":"core#Option.some","Result.ok":"","Result.err":"","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
+})([["IntCast[\"name:i32[]captures[]\",\"name:u8[]captures[]\"]","0","255"],["IntCast[\"name:i32[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991"],["IntCast[\"name:u8[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647"],["IntCast[\"name:u8[]captures[]\",\"name:usize[]captures[]\"]","0","9007199254740991"],["IntCast[\"name:usize[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647"],["IntCast[\"name:usize[]captures[]\",\"name:u8[]captures[]\"]","0","255"]], [], {"Option.none":"none","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
 const layoutKeys = [];
 const textKeys = [];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {

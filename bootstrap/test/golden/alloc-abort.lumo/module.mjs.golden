@@ -47,21 +47,21 @@ const $ltir_caught = (value) => value;
 const $ltir_tag = (value, tag) => value === tag;
 const $ltir_length = (value, length) => value.length === length;
 
-const $ltir_function_0 = ($ltir_evidence_0_thunk) => {  return "core#Holds.Holds"; };
+const $ltir_function_0 = ($ltir_evidence_0_thunk) => {  return ({}); };
 
 const $ltir_function_1 = ($ltir_evidence_1_thunk, $ltir_value_2, $ltir_value_3) => { const $ltir_evidence_1 = $ltir_evidence_1_thunk(); let $ltir_evidence_4 = ($ltir_evidence_1)[3]; let $ltir_evidence_5 = ($ltir_evidence_1)[0]; let $ltir_evidence_6 = ($ltir_evidence_1)[2]; let $ltir_evidence_7 = ($ltir_evidence_1)[1]; return $ltir_bounce((($ltir_evidence_4)["concat"]), [() => ([$ltir_evidence_5, $ltir_evidence_7, $ltir_evidence_6]), $ltir_value_2, $ltir_value_3]); };
 
-const $ltir_function_2 = ($ltir_evidence_8_thunk, $ltir_value_9) => { const $ltir_evidence_8 = $ltir_evidence_8_thunk(); let $ltir_evidence_10 = ($ltir_evidence_8)[2]; let $ltir_evidence_11 = ($ltir_evidence_8)[0]; let $ltir_evidence_12 = ($ltir_evidence_8)[3]; let $ltir_evidence_13 = ($ltir_evidence_8)[1]; let $ltir_value_14 = "core#Holds.Holds"; const $ltir_hoist_0 = $ltir_run((($ltir_evidence_10)["region"])(() => ([$ltir_evidence_11, $ltir_evidence_13, $ltir_evidence_12]), $ltir_value_9, $ltir_value_14)); if ($ltir_aborted($ltir_hoist_0)) { return $ltir_hoist_0; } let $ltir_value_15 = $ltir_hoist_0; return ["core#Bytes.Bytes", $ltir_value_15, 0, 0]; };
+const $ltir_function_2 = ($ltir_evidence_8_thunk, $ltir_value_9) => { const $ltir_evidence_8 = $ltir_evidence_8_thunk(); let $ltir_evidence_10 = ($ltir_evidence_8)[2]; let $ltir_evidence_11 = ($ltir_evidence_8)[0]; let $ltir_evidence_12 = ($ltir_evidence_8)[3]; let $ltir_evidence_13 = ($ltir_evidence_8)[1]; let $ltir_value_14 = ({}); const $ltir_hoist_0 = $ltir_run((($ltir_evidence_10)["region"])(() => ([$ltir_evidence_11, $ltir_evidence_13, $ltir_evidence_12]), $ltir_value_9, $ltir_value_14)); if ($ltir_aborted($ltir_hoist_0)) { return $ltir_hoist_0; } let $ltir_value_15 = $ltir_hoist_0; return ({ region: $ltir_value_15, start: 0, len: 0 }); };
 
-const $ltir_function_3 = ($ltir_boundary_21, $ltir_evidence_27_thunk, $ltir_value_28) => {  let $ltir_discard_29 = []; return [$ltir_abort, $ltir_boundary_21, "core#Option.none"]; };
+const $ltir_function_3 = ($ltir_boundary_21, $ltir_evidence_27_thunk, $ltir_value_28) => {  let $ltir_discard_29 = []; return [$ltir_abort, $ltir_boundary_21, "none"]; };
 
 const $ltir_function_4 = ($ltir_clause_31, $ltir_evidence_32_thunk, $ltir_operand_33) => {  return $ltir_run(($ltir_clause_31)(() => ([]), $ltir_operand_33)); };
 
-const $ltir_function_5 = ($ltir_evidence_16_thunk, $ltir_value_17) => { const $ltir_evidence_16 = $ltir_evidence_16_thunk(); let $ltir_evidence_18 = ($ltir_evidence_16)[1]; let $ltir_evidence_19 = ($ltir_evidence_16)[0]; let $ltir_evidence_20 = ($ltir_evidence_16)[2]; let $ltir_result_23; let $ltir_required_24; let $ltir_installed_25; { const $ltir_boundary_21 = Symbol(); let $ltir_caught_22_abort = undefined; $ltir_caught_22_body: { $ltir_required_24 = []; let $ltir_clause_31 = ($ltir_function_3).bind(undefined, $ltir_boundary_21); $ltir_installed_25 = [({["out_of_memory"]: ($ltir_function_4).bind(undefined, $ltir_clause_31)})]; let $ltir_instance_26 = ($ltir_installed_25)[0]; const $ltir_hoist_1 = $ltir_function_2(() => ([$ltir_evidence_19, $ltir_instance_26, $ltir_evidence_18, $ltir_evidence_20]), $ltir_value_17); if ($ltir_aborted($ltir_hoist_1)) { { $ltir_caught_22_abort = $ltir_hoist_1; break $ltir_caught_22_body; } } let $ltir_value_35 = $ltir_hoist_1; $ltir_result_23 = ["core#Option.some", $ltir_value_35]; } if ($ltir_caught_22_abort !== undefined) { if ($ltir_caught_22_abort[1] !== $ltir_boundary_21) { return $ltir_caught_22_abort; } const $ltir_caught_22 = $ltir_caught($ltir_caught_22_abort[2]); $ltir_result_23 = $ltir_caught_22; } } return $ltir_result_23; };
+const $ltir_function_5 = ($ltir_evidence_16_thunk, $ltir_value_17) => { const $ltir_evidence_16 = $ltir_evidence_16_thunk(); let $ltir_evidence_18 = ($ltir_evidence_16)[1]; let $ltir_evidence_19 = ($ltir_evidence_16)[0]; let $ltir_evidence_20 = ($ltir_evidence_16)[2]; let $ltir_result_23; let $ltir_required_24; let $ltir_installed_25; { const $ltir_boundary_21 = Symbol(); let $ltir_caught_22_abort = undefined; $ltir_caught_22_body: { $ltir_required_24 = []; let $ltir_clause_31 = ($ltir_function_3).bind(undefined, $ltir_boundary_21); $ltir_installed_25 = [({["out_of_memory"]: ($ltir_function_4).bind(undefined, $ltir_clause_31)})]; let $ltir_instance_26 = ($ltir_installed_25)[0]; const $ltir_hoist_1 = $ltir_function_2(() => ([$ltir_evidence_19, $ltir_instance_26, $ltir_evidence_18, $ltir_evidence_20]), $ltir_value_17); if ($ltir_aborted($ltir_hoist_1)) { { $ltir_caught_22_abort = $ltir_hoist_1; break $ltir_caught_22_body; } } let $ltir_value_35 = $ltir_hoist_1; $ltir_result_23 = ({ some: { 0: $ltir_value_35 } }); } if ($ltir_caught_22_abort !== undefined) { if ($ltir_caught_22_abort[1] !== $ltir_boundary_21) { return $ltir_caught_22_abort; } const $ltir_caught_22 = $ltir_caught($ltir_caught_22_abort[2]); $ltir_result_23 = $ltir_caught_22; } } return $ltir_result_23; };
 
-const $ltir_function_6 = ($ltir_evidence_36_thunk, $ltir_value_37) => {  { switch (typeof $ltir_value_37 === "string" ? $ltir_value_37 : $ltir_value_37[0]) { case "core#Option.some": { const $ltir_value_38 = $ltir_value_37[1]; let $ltir_discard_39 = []; return "reserved"; } case "core#Option.none": { return "out of memory"; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
+const $ltir_function_6 = ($ltir_evidence_36_thunk, $ltir_value_37) => {  { if (typeof $ltir_value_37 === "object" && "some" in $ltir_value_37 && (true)) { const $ltir_value_38 = ($ltir_value_37)["some"][0]; let $ltir_discard_39 = []; return "reserved"; } else if ($ltir_tag($ltir_value_37, "none")) { return "out of memory"; } else { throw new Error("non-exhaustive LTIR match"); } } };
 
-const $ltir_function_7 = ($ltir_evidence_40_thunk) => { const $ltir_evidence_40 = $ltir_evidence_40_thunk(); let $ltir_evidence_41 = ($ltir_evidence_40)[2]; let $ltir_evidence_42 = ($ltir_evidence_40)[0]; let $ltir_evidence_43 = ($ltir_evidence_40)[3]; let $ltir_evidence_44 = ($ltir_evidence_40)[4]; let $ltir_evidence_45 = ($ltir_evidence_40)[1]; let $ltir_value_46; const $ltir_hoist_2 = $ltir_function_5(() => ([$ltir_evidence_42, $ltir_evidence_41, $ltir_evidence_43]), 9007199254740991); if ($ltir_aborted($ltir_hoist_2)) { return $ltir_hoist_2; } let $ltir_value_47 = $ltir_hoist_2; { switch (typeof $ltir_value_47 === "string" ? $ltir_value_47 : $ltir_value_47[0]) { case "core#Option.some": { const $ltir_value_48 = $ltir_value_47[1]; let $ltir_discard_49 = []; $ltir_value_46 = "reserved"; } break; case "core#Option.none": { $ltir_value_46 = "out of memory"; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_value_50; const $ltir_hoist_3 = $ltir_function_5(() => ([$ltir_evidence_42, $ltir_evidence_41, $ltir_evidence_43]), 16); if ($ltir_aborted($ltir_hoist_3)) { return $ltir_hoist_3; } let $ltir_value_51 = $ltir_hoist_3; { switch (typeof $ltir_value_51 === "string" ? $ltir_value_51 : $ltir_value_51[0]) { case "core#Option.some": { const $ltir_value_52 = $ltir_value_51[1]; let $ltir_discard_53 = []; $ltir_value_50 = "reserved"; } break; case "core#Option.none": { $ltir_value_50 = "out of memory"; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } const $ltir_hoist_4 = $ltir_run((($ltir_evidence_44)["concat"])(() => ([$ltir_evidence_42, $ltir_evidence_45, $ltir_evidence_43]), "a", "b")); if ($ltir_aborted($ltir_hoist_4)) { return $ltir_hoist_4; } let $ltir_value_54 = $ltir_hoist_4; return [$ltir_value_46, $ltir_value_50, $ltir_value_54]; };
+const $ltir_function_7 = ($ltir_evidence_40_thunk) => { const $ltir_evidence_40 = $ltir_evidence_40_thunk(); let $ltir_evidence_41 = ($ltir_evidence_40)[2]; let $ltir_evidence_42 = ($ltir_evidence_40)[0]; let $ltir_evidence_43 = ($ltir_evidence_40)[3]; let $ltir_evidence_44 = ($ltir_evidence_40)[4]; let $ltir_evidence_45 = ($ltir_evidence_40)[1]; let $ltir_value_46; const $ltir_hoist_2 = $ltir_function_5(() => ([$ltir_evidence_42, $ltir_evidence_41, $ltir_evidence_43]), 9007199254740991); if ($ltir_aborted($ltir_hoist_2)) { return $ltir_hoist_2; } let $ltir_value_47 = $ltir_hoist_2; { if (typeof $ltir_value_47 === "object" && "some" in $ltir_value_47 && (true)) { const $ltir_value_48 = ($ltir_value_47)["some"][0]; let $ltir_discard_49 = []; $ltir_value_46 = "reserved"; } else if ($ltir_tag($ltir_value_47, "none")) { $ltir_value_46 = "out of memory"; } else { throw new Error("non-exhaustive LTIR match"); } } let $ltir_value_50; const $ltir_hoist_3 = $ltir_function_5(() => ([$ltir_evidence_42, $ltir_evidence_41, $ltir_evidence_43]), 16); if ($ltir_aborted($ltir_hoist_3)) { return $ltir_hoist_3; } let $ltir_value_51 = $ltir_hoist_3; { if (typeof $ltir_value_51 === "object" && "some" in $ltir_value_51 && (true)) { const $ltir_value_52 = ($ltir_value_51)["some"][0]; let $ltir_discard_53 = []; $ltir_value_50 = "reserved"; } else if ($ltir_tag($ltir_value_51, "none")) { $ltir_value_50 = "out of memory"; } else { throw new Error("non-exhaustive LTIR match"); } } const $ltir_hoist_4 = $ltir_run((($ltir_evidence_44)["concat"])(() => ([$ltir_evidence_42, $ltir_evidence_45, $ltir_evidence_43]), "a", "b")); if ($ltir_aborted($ltir_hoist_4)) { return $ltir_hoist_4; } let $ltir_value_54 = $ltir_hoist_4; return [$ltir_value_46, $ltir_value_50, $ltir_value_54]; };
 
 
 const $ltir_export_1 = ($ltir_evidence_1_thunk, $ltir_value_2, $ltir_value_3) => $ltir_escape($ltir_run($ltir_function_1($ltir_evidence_1_thunk, $ltir_value_2, $ltir_value_3)));
@@ -114,21 +114,21 @@ const arithmetic = ((instances                                                  
     return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
   }));
 })([]);
-const runtime = (({ compared, tags }                                                                                                               )                                                                                                           => {
+const runtime = (({ compared, orderings }                                                                                                                      )                                                                                                           => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
   const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
-    compare: (_capabilities         , left            , right            )                     => {
-      if (kind === "integer") { return tags[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
+    compare: (_capabilities         , left            , right            )                       => {
+      if (kind === "integer") { return orderings[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
-        if (one !== other) { return tags[Math.sign(one - other) + 1]; }
+        if (one !== other) { return orderings[Math.sign(one - other) + 1]; }
         index += String.fromCodePoint(one).length;
       }
-      return tags[Math.sign(first.length - second.length) + 1];
+      return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
   const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";
@@ -139,16 +139,16 @@ const runtime = (({ compared, tags }                                            
   };
   const AllocError                    = { out_of_memory: ()        => { throw new Error("lumo: out of memory"); } };
   return { ...comparisons, Owner, Alloc, AllocError, Trap };
-})({"compared":[],"tags":[]});
-const conversions = ((casts        , decimals        , tags                                  )                                                         => {
+})({"compared":[],"orderings":[]});
+const conversions = ((casts        , decimals        , values                                )                                                         => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
-  const tag = (name        )         => tags[name] ?? "";
+  const unit = (name        )       => values[name] ?? name;
   const represent = (value        , minimum        , maximum        )          => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value        , minimum        , maximum        )         => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum])                                 => [key, {
     cast: (_capabilities         , value         )          => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
-    try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), minimum, maximum)] : tag("Option.none"),
+    try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? { some: { 0: represent(BigInt(value), minimum, maximum) } } : unit("Option.none"),
   }]);
   const decimal = ()                                                               => {
     const ten = 10n;
@@ -170,14 +170,14 @@ const conversions = ((casts        , decimals        , tags                     
     };
     const parse = (text        , minimum        , maximum        )         => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, minimum, maximum)];
+      return typeof parsed === "string" ? { err: { 0: unit(parsed) } } : { ok: { 0: represent(parsed, minimum, maximum) } };
     };
     return parse;
   };
   const parse = decimal();
   const texts = decimals.map(([key, minimum, maximum])                                    => [key, { itoa: (_capabilities         , value         )         => String(value), atoi: (_capabilities         , text        )         => parse(text, minimum, maximum) }]);
   return Object.fromEntries                              ([...castings, ...texts]);
-})([], [], {"Option.none":"core#Option.none","Option.some":"core#Option.some","Result.ok":"","Result.err":"","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
+})([], [], {"Option.none":"none","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
 const layoutKeys = [["Layout[\"name:u8[]captures[]\"]",true]];
 const textKeys = ["Text[\"name:String[]captures[]\"]"];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {

@@ -2,12 +2,12 @@
 
 type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
-type $ltir_named__L9type_2d_impl7Counter = ["type-impl#Counter.Counter", number, number];
-type $ltir_named__L4core6Option<$type__V0> = ("core#Option.none" | ["core#Option.some", $type__V0]);
+type $ltir_named__L9type_2d_impl7Counter = { count: number; step: number };
+type $ltir_named__L4core6Option<$type__V0> = ("none" | { some: { 0: $type__V0 } });
 
 
 type $ltir_Numeral = number | bigint | `${bigint}`;
-type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends unknown[] ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);
+type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends (...operands: never[]) => unknown ? Value : Value extends object ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);
 type $ltir_RawStep<Value> = Value | $ltir_RawBounce<Value>;
 type $ltir_Sink<Value> = (value: Value) => void;
 type $ltir_Drive<Value> = (state: $ltir_State, sink: $ltir_Sink<Value>) => void;
@@ -52,18 +52,18 @@ const $ltir_run = <Value,>(result: Value | $ltir_Bounce<Value>): Value => {
   return done.value;
 };
 
-const $ltir_tag = <Tag extends string>(value: unknown, tag: Tag): value is Tag => value === tag;
+const $ltir_tag = <Tag extends string | number | boolean>(value: unknown, tag: Tag): value is Tag => value === tag;
 const $ltir_length = <Length extends number>(value: { readonly length: number }, length: Length): value is { readonly length: Length } => value.length === length;
 
 const $ltir_function_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number): number | $ltir_Bounce<number> => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_0)[0]; let $ltir_evidence_4: $ltir_cap_Trap = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["trapping_add"]), [() => ([$ltir_evidence_4]), $ltir_value_1, $ltir_value_2]); };
 
-const $ltir_function_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap]): number | $ltir_Bounce<number> => { const $ltir_evidence_5 = $ltir_evidence_5_thunk(); let $ltir_evidence_6: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_5)[0]; let $ltir_evidence_7: $ltir_cap_Trap = ($ltir_evidence_5)[1]; let $ltir_value_8: $ltir_named__L9type_2d_impl7Counter = ["type-impl#Counter.Counter", 0, 5]; let $ltir_value_9: [number, $ltir_named__L9type_2d_impl7Counter] = $ltir_function_3(() => ([$ltir_evidence_6, $ltir_evidence_7]), $ltir_value_8); { if (Array.isArray($ltir_value_9) && $ltir_length($ltir_value_9, 2) && (true) && (true)) { const $ltir_value_10 = $ltir_value_9[0]; const $ltir_value_11 = $ltir_value_9[1]; let $ltir_discard_12: [] = []; let $ltir_value_13: [number, $ltir_named__L9type_2d_impl7Counter] = $ltir_function_3(() => ([$ltir_evidence_6, $ltir_evidence_7]), $ltir_value_11); { if (Array.isArray($ltir_value_13) && $ltir_length($ltir_value_13, 2) && (true) && (true)) { const $ltir_value_14 = $ltir_value_13[0]; const $ltir_value_15 = $ltir_value_13[1]; let $ltir_discard_16: [] = []; let $ltir_value_17!: number; $ltir_value_17 = $ltir_run((($ltir_evidence_6)["trapping_add"])(() => ([$ltir_evidence_7]), $ltir_value_14, $ltir_value_14)); let $ltir_value_18!: number; let $ltir_match_20: $ltir_named__L4core6Option<number> = "core#Option.none"; { switch (typeof $ltir_match_20 === "string" ? $ltir_match_20 : $ltir_match_20[0] as Extract<$ltir_named__L4core6Option<number>, string> | Exclude<$ltir_named__L4core6Option<number>, string>[0]) { case "core#Option.some": { const $ltir_value_19 = $ltir_match_20[1 as number] as (typeof $ltir_match_20)[number] | (Extract<$ltir_named__L4core6Option<number>, { 0: "core#Option.some" }>[1]) as Extract<$ltir_named__L4core6Option<number>, { 0: "core#Option.some" }>[1]; $ltir_value_18 = $ltir_value_19; } break; case "core#Option.none": { $ltir_value_18 = 2; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_value_21: number = $ltir_run((($ltir_evidence_6)["trapping_add"])(() => ([$ltir_evidence_7]), $ltir_value_17, $ltir_value_18)); let $ltir_value_22: number = 20; return $ltir_bounce((($ltir_evidence_6)["trapping_add"]), [() => ([$ltir_evidence_7]), $ltir_value_21, $ltir_value_22]); } else { throw new Error("non-exhaustive LTIR match"); } } } else { throw new Error("non-exhaustive LTIR match"); } } };
+const $ltir_function_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap]): number | $ltir_Bounce<number> => { const $ltir_evidence_5 = $ltir_evidence_5_thunk(); let $ltir_evidence_6: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_5)[0]; let $ltir_evidence_7: $ltir_cap_Trap = ($ltir_evidence_5)[1]; let $ltir_value_8: $ltir_named__L9type_2d_impl7Counter = ({ count: 0, step: 5 }); let $ltir_value_9: [number, $ltir_named__L9type_2d_impl7Counter] = $ltir_function_3(() => ([$ltir_evidence_6, $ltir_evidence_7]), $ltir_value_8); { if (Array.isArray($ltir_value_9) && $ltir_length($ltir_value_9, 2) && (true) && (true)) { const $ltir_value_10 = $ltir_value_9[0]; const $ltir_value_11 = $ltir_value_9[1]; let $ltir_discard_12: [] = []; let $ltir_value_13: [number, $ltir_named__L9type_2d_impl7Counter] = $ltir_function_3(() => ([$ltir_evidence_6, $ltir_evidence_7]), $ltir_value_11); { if (Array.isArray($ltir_value_13) && $ltir_length($ltir_value_13, 2) && (true) && (true)) { const $ltir_value_14 = $ltir_value_13[0]; const $ltir_value_15 = $ltir_value_13[1]; let $ltir_discard_16: [] = []; let $ltir_value_17!: number; $ltir_value_17 = $ltir_run((($ltir_evidence_6)["trapping_add"])(() => ([$ltir_evidence_7]), $ltir_value_14, $ltir_value_14)); let $ltir_value_18!: number; let $ltir_match_20: $ltir_named__L4core6Option<number> = "none"; { if (typeof $ltir_match_20 === "object" && "some" in $ltir_match_20 && (true)) { const $ltir_value_19 = ($ltir_match_20)["some"][0]; $ltir_value_18 = $ltir_value_19; } else if ($ltir_tag($ltir_match_20, "none")) { $ltir_value_18 = 2; } else { throw new Error("non-exhaustive LTIR match"); } } let $ltir_value_21: number = $ltir_run((($ltir_evidence_6)["trapping_add"])(() => ([$ltir_evidence_7]), $ltir_value_17, $ltir_value_18)); let $ltir_value_22: number = 20; return $ltir_bounce((($ltir_evidence_6)["trapping_add"]), [() => ([$ltir_evidence_7]), $ltir_value_21, $ltir_value_22]); } else { throw new Error("non-exhaustive LTIR match"); } } } else { throw new Error("non-exhaustive LTIR match"); } } };
 
-const $ltir_function_2 = ($ltir_evidence_23_thunk: () => [], $ltir_value_24: number): $ltir_named__L9type_2d_impl7Counter => {  return ["type-impl#Counter.Counter", 0, $ltir_value_24]; };
+const $ltir_function_2 = ($ltir_evidence_23_thunk: () => [], $ltir_value_24: number): $ltir_named__L9type_2d_impl7Counter => {  return ({ count: 0, step: $ltir_value_24 }); };
 
-const $ltir_function_3 = ($ltir_evidence_25_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_26: $ltir_named__L9type_2d_impl7Counter): [number, $ltir_named__L9type_2d_impl7Counter] => { const $ltir_evidence_25 = $ltir_evidence_25_thunk(); let $ltir_evidence_27: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_25)[0]; let $ltir_evidence_28: $ltir_cap_Trap = ($ltir_evidence_25)[1]; let $ltir_value_29!: $ltir_named__L9type_2d_impl7Counter; { switch ($ltir_value_26[0] as $ltir_named__L9type_2d_impl7Counter[0]) { case "type-impl#Counter.Counter": { const $ltir_value_30 = $ltir_value_26[1 as number] as (typeof $ltir_value_26)[number] | (Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[1]) as Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[1]; const $ltir_value_31 = $ltir_value_26[2 as number] as (typeof $ltir_value_26)[number] | (Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[2]) as Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[2]; let $ltir_discard_32: [] = []; let $ltir_value_33!: number; { switch ($ltir_value_26[0] as $ltir_named__L9type_2d_impl7Counter[0]) { case "type-impl#Counter.Counter": { const $ltir_value_34 = $ltir_value_26[1 as number] as (typeof $ltir_value_26)[number] | (Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[1]) as Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[1]; const $ltir_value_35 = $ltir_value_26[2 as number] as (typeof $ltir_value_26)[number] | (Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[2]) as Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[2]; let $ltir_discard_36: [] = []; $ltir_value_33 = $ltir_value_34; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_value_37!: number; { switch ($ltir_value_26[0] as $ltir_named__L9type_2d_impl7Counter[0]) { case "type-impl#Counter.Counter": { const $ltir_value_38 = $ltir_value_26[1 as number] as (typeof $ltir_value_26)[number] | (Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[1]) as Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[1]; const $ltir_value_39 = $ltir_value_26[2 as number] as (typeof $ltir_value_26)[number] | (Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[2]) as Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[2]; let $ltir_discard_40: [] = []; $ltir_value_37 = $ltir_value_39; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_value_41: number = $ltir_run((($ltir_evidence_27)["trapping_add"])(() => ([$ltir_evidence_28]), $ltir_value_33, $ltir_value_37)); $ltir_value_29 = ["type-impl#Counter.Counter", $ltir_value_41, $ltir_value_31]; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_value_42!: number; { switch ($ltir_value_29[0] as $ltir_named__L9type_2d_impl7Counter[0]) { case "type-impl#Counter.Counter": { const $ltir_value_43 = $ltir_value_29[1 as number] as (typeof $ltir_value_29)[number] | (Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[1]) as Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[1]; const $ltir_value_44 = $ltir_value_29[2 as number] as (typeof $ltir_value_29)[number] | (Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[2]) as Extract<$ltir_named__L9type_2d_impl7Counter, { 0: "type-impl#Counter.Counter" }>[2]; let $ltir_discard_45: [] = []; $ltir_value_42 = $ltir_value_43; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } return [$ltir_value_42, $ltir_value_29]; };
+const $ltir_function_3 = ($ltir_evidence_25_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_26: $ltir_named__L9type_2d_impl7Counter): [number, $ltir_named__L9type_2d_impl7Counter] => { const $ltir_evidence_25 = $ltir_evidence_25_thunk(); let $ltir_evidence_27: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_25)[0]; let $ltir_evidence_28: $ltir_cap_Trap = ($ltir_evidence_25)[1]; let $ltir_value_29!: $ltir_named__L9type_2d_impl7Counter; { if (typeof $ltir_value_26 === "object" && (true) && (true)) { const $ltir_value_30 = $ltir_value_26["count"]; const $ltir_value_31 = $ltir_value_26["step"]; let $ltir_discard_32: [] = []; let $ltir_value_33!: number; { if (typeof $ltir_value_26 === "object" && (true) && (true)) { const $ltir_value_34 = $ltir_value_26["count"]; const $ltir_value_35 = $ltir_value_26["step"]; let $ltir_discard_36: [] = []; $ltir_value_33 = $ltir_value_34; } else { throw new Error("non-exhaustive LTIR match"); } } let $ltir_value_37!: number; { if (typeof $ltir_value_26 === "object" && (true) && (true)) { const $ltir_value_38 = $ltir_value_26["count"]; const $ltir_value_39 = $ltir_value_26["step"]; let $ltir_discard_40: [] = []; $ltir_value_37 = $ltir_value_39; } else { throw new Error("non-exhaustive LTIR match"); } } let $ltir_value_41: number = $ltir_run((($ltir_evidence_27)["trapping_add"])(() => ([$ltir_evidence_28]), $ltir_value_33, $ltir_value_37)); $ltir_value_29 = ({ count: $ltir_value_41, step: $ltir_value_31 }); } else { throw new Error("non-exhaustive LTIR match"); } } let $ltir_value_42!: number; { if (typeof $ltir_value_29 === "object" && (true) && (true)) { const $ltir_value_43 = $ltir_value_29["count"]; const $ltir_value_44 = $ltir_value_29["step"]; let $ltir_discard_45: [] = []; $ltir_value_42 = $ltir_value_43; } else { throw new Error("non-exhaustive LTIR match"); } } return [$ltir_value_42, $ltir_value_29]; };
 
-const $ltir_function_4 = <$type__V0,>($ltir_evidence_46_thunk: () => [], $ltir_value_47: $ltir_named__L4core6Option<$type__V0>, $ltir_value_48: $type__V0): $type__V0 => {  { switch (typeof $ltir_value_47 === "string" ? $ltir_value_47 : $ltir_value_47[0] as Extract<$ltir_named__L4core6Option<$type__V0>, string> | Exclude<$ltir_named__L4core6Option<$type__V0>, string>[0]) { case "core#Option.some": { const $ltir_value_49 = $ltir_value_47[1 as number] as (typeof $ltir_value_47)[number] | (Extract<$ltir_named__L4core6Option<$type__V0>, { 0: "core#Option.some" }>[1]) as Extract<$ltir_named__L4core6Option<$type__V0>, { 0: "core#Option.some" }>[1]; let $ltir_discard_50: [] = []; return $ltir_value_49; } case "core#Option.none": { return $ltir_value_48; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
+const $ltir_function_4 = <$type__V0,>($ltir_evidence_46_thunk: () => [], $ltir_value_47: $ltir_named__L4core6Option<$type__V0>, $ltir_value_48: $type__V0): $type__V0 => {  { if (typeof $ltir_value_47 === "object" && "some" in $ltir_value_47 && (true)) { const $ltir_value_49 = ($ltir_value_47)["some"][0]; let $ltir_discard_50: [] = []; return $ltir_value_49; } else if ($ltir_tag($ltir_value_47, "none")) { return $ltir_value_48; } else { throw new Error("non-exhaustive LTIR match"); } } };
 
 const $ltir_function_5 = ($ltir_evidence_51_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_52: number): number | $ltir_Bounce<number> => { const $ltir_evidence_51 = $ltir_evidence_51_thunk(); let $ltir_evidence_53: $ltir_cap_IntAdd<number, number, number> = ($ltir_evidence_51)[0]; let $ltir_evidence_54: $ltir_cap_Trap = ($ltir_evidence_51)[1]; return $ltir_bounce((($ltir_evidence_53)["trapping_add"]), [() => ([$ltir_evidence_54]), $ltir_value_52, $ltir_value_52]); };
 
@@ -85,11 +85,13 @@ interface TrapHandler { readonly trap: (reason?: unknown) => never }
 interface OwnerHandler { readonly free: () => never }
 interface AllocHandler { readonly allocate: () => never; readonly resize: () => never; readonly remap: () => never }
 interface AllocErrorHandler { readonly out_of_memory: () => never }
-interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => string | undefined }
+type Ordering = string | number | boolean;
+interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => Ordering | undefined }
 type Comparable = string | number | bigint;
 
 type Integer = number | bigint;
-type Tagged = string | readonly [string, Integer | string];
+type Unit = string | number | boolean;
+type Tagged = Unit | { readonly some: { readonly "0": Integer } } | { readonly ok: { readonly "0": Integer } } | { readonly err: { readonly "0": Unit } };
 interface CastHandler {
   readonly cast: (capabilities: unknown, value: Integer) => Integer;
   readonly try_cast: (capabilities: unknown, value: Integer) => Tagged;
@@ -139,21 +141,21 @@ const arithmetic = ((instances: readonly (readonly [string, string, string, "+" 
     return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
   }));
 })([["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","+"]]);
-const runtime = (({ compared, tags }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly tags: readonly string[] }): Readonly<Record<string, TrapHandler | CompareHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
+const runtime = (({ compared, orderings }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly orderings: readonly Ordering[] }): Readonly<Record<string, TrapHandler | CompareHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason?: unknown): never => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
   const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
-    compare: (_capabilities: unknown, left: Comparable, right: Comparable): string | undefined => {
-      if (kind === "integer") { return tags[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
+    compare: (_capabilities: unknown, left: Comparable, right: Comparable): Ordering | undefined => {
+      if (kind === "integer") { return orderings[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
-        if (one !== other) { return tags[Math.sign(one - other) + 1]; }
+        if (one !== other) { return orderings[Math.sign(one - other) + 1]; }
         index += String.fromCodePoint(one).length;
       }
-      return tags[Math.sign(first.length - second.length) + 1];
+      return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
   const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";
@@ -164,16 +166,16 @@ const runtime = (({ compared, tags }: { readonly compared: readonly (readonly [s
   };
   const AllocError: AllocErrorHandler = { out_of_memory: (): never => { throw new Error("lumo: out of memory"); } };
   return { ...comparisons, Owner, Alloc, AllocError, Trap };
-})({"compared":[],"tags":[]});
-const conversions = ((casts: Ranged, decimals: Ranged, tags: Readonly<Record<string, string>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
+})({"compared":[],"orderings":[]});
+const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<string, Unit>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
-  const tag = (name: string): string => tags[name] ?? "";
+  const unit = (name: string): Unit => values[name] ?? name;
   const represent = (value: bigint, minimum: string, maximum: string): Integer => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value: bigint, minimum: bigint, maximum: bigint): bigint => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum]): readonly [string, CastHandler] => [key, {
     cast: (_capabilities: unknown, value: Integer): Integer => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
-    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), minimum, maximum)] : tag("Option.none"),
+    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? { some: { 0: represent(BigInt(value), minimum, maximum) } } : unit("Option.none"),
   }]);
   const decimal = (): ((text: string, minimum: string, maximum: string) => Tagged) => {
     const ten = 10n;
@@ -195,14 +197,14 @@ const conversions = ((casts: Ranged, decimals: Ranged, tags: Readonly<Record<str
     };
     const parse = (text: string, minimum: string, maximum: string): Tagged => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, minimum, maximum)];
+      return typeof parsed === "string" ? { err: { 0: unit(parsed) } } : { ok: { 0: represent(parsed, minimum, maximum) } };
     };
     return parse;
   };
   const parse = decimal();
   const texts = decimals.map(([key, minimum, maximum]): readonly [string, DecimalHandler] => [key, { itoa: (_capabilities: unknown, value: Integer): string => String(value), atoi: (_capabilities: unknown, text: string): Tagged => parse(text, minimum, maximum) }]);
   return Object.fromEntries<CastHandler | DecimalHandler>([...castings, ...texts]);
-})([], [], {"Option.none":"core#Option.none","Option.some":"core#Option.some","Result.ok":"","Result.err":"","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
+})([], [], {"Option.none":"none","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
 const layoutKeys: readonly (readonly [string, boolean])[] = [];
 const textKeys: readonly string[] = [];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes: boolean) => { interface Slots {

@@ -2,12 +2,12 @@
 declare class $ltir_Bounce<Result> { callee: () => Result | $ltir_Bounce<Result>; }
 type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
-type $ltir_named__L10enum_2d_match5Color = ("enum-match#Color.red" | "enum-match#Color.green" | "enum-match#Color.blue");
+type $ltir_named__L10enum_2d_match5Color = (0 | 1 | 2);
 type $ltir_cap_Alloc = { "allocate": (($evidence: () => [], $operand0: number, $operand1: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>); "resize": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core4Bool | $ltir_Bounce<$ltir_named__L4core4Bool>); "remap": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>) };
-type $ltir_named__L4core6Option<$type__V0> = ("core#Option.none" | ["core#Option.some", $type__V0]);
-type $ltir_named__L4core4Bool = ("core#Bool.false" | "core#Bool.true");
+type $ltir_named__L4core6Option<$type__V0> = ("none" | { some: { 0: $type__V0 } });
+type $ltir_named__L4core4Bool = (false | true);
 type $ltir_cap_Compare<$type__V0> = { "compare": (($evidence: () => [], $operand0: $type__V0, $operand1: $type__V0) => $ltir_named__L4core8Ordering | $ltir_Bounce<$ltir_named__L4core8Ordering>) };
-type $ltir_named__L4core8Ordering = ("core#Ordering.less=-1" | "core#Ordering.equal=0" | "core#Ordering.greater=1");
+type $ltir_named__L4core8Ordering = (-1 | 0 | 1);
 type $ltir_cap_IntCast<$type__V0, $type__V1> = { "cast": (($evidence: () => [], $operand0: $type__V0) => $type__V1 | $ltir_Bounce<$type__V1>); "try_cast": (($evidence: () => [], $operand0: $type__V0) => $ltir_named__L4core6Option<$type__V1> | $ltir_Bounce<$ltir_named__L4core6Option<$type__V1>>) };
 type $ltir_cap_IntDiv<$type__V0, $type__V1, $type__V2> = { "trapping_div": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap_IntMul<$type__V0, $type__V1, $type__V2> = { "trapping_mul": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };

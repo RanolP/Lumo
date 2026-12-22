@@ -3,7 +3,7 @@
 
 
 type $ltir_Numeral = number | bigint | `${bigint}`;
-type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends unknown[] ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);
+type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends (...operands: never[]) => unknown ? Value : Value extends object ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);
 type $ltir_RawStep<Value> = Value | $ltir_RawBounce<Value>;
 type $ltir_Sink<Value> = (value: Value) => void;
 type $ltir_Drive<Value> = (state: $ltir_State, sink: $ltir_Sink<Value>) => void;
@@ -48,7 +48,7 @@ const $ltir_run = <Value,>(result: Value | $ltir_Bounce<Value>): Value => {
   return done.value;
 };
 
-const $ltir_tag = <Tag extends string>(value: unknown, tag: Tag): value is Tag => value === tag;
+const $ltir_tag = <Tag extends string | number | boolean>(value: unknown, tag: Tag): value is Tag => value === tag;
 const $ltir_length = <Length extends number>(value: { readonly length: number }, length: Length): value is { readonly length: Length } => value.length === length;
 
 const $ltir_function_0 = <$type_A,>($ltir_evidence_0_thunk: () => [], $ltir_value_1: $type_A, $ltir_value_2: ("go" | "stop")): bigint | $ltir_Bounce<bigint> => {  let $ltir_discard_3: [] = []; { switch ($ltir_value_2) { case "go": { return $ltir_bounce($ltir_function_1<bigint>, [() => ([]), 5n, "stop"]); } case "stop": { return 1n; } default: { throw new Error("non-exhaustive LTIR match"); } } } };

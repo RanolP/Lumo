@@ -3,17 +3,17 @@
 type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
 type $ltir_cap_Alloc = { "allocate": (($evidence: () => [], $operand0: number, $operand1: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>); "resize": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core4Bool | $ltir_Bounce<$ltir_named__L4core4Bool>); "remap": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>) };
-type $ltir_named__L4core6Option<$type__V0> = ("core#Option.none" | ["core#Option.some", $type__V0]);
-type $ltir_named__L4core4Bool = ("core#Bool.false" | "core#Bool.true");
+type $ltir_named__L4core6Option<$type__V0> = ("none" | { some: { 0: $type__V0 } });
+type $ltir_named__L4core4Bool = (false | true);
 type $ltir_cap_AllocError = { "out_of_memory": (($evidence: () => [], $operand0: number) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) };
 type $ltir_cap_Decimal<$type__V0> = { "itoa": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner], $operand0: $type__V0) => string | $ltir_Bounce<string>); "atoi": (($evidence: () => [], $operand0: string) => $ltir_named__L4core6Result<$type__V0, $ltir_named__L4core13ParseIntError> | $ltir_Bounce<$ltir_named__L4core6Result<$type__V0, $ltir_named__L4core13ParseIntError>>) };
 type $ltir_cap_Owner = { "free": (($evidence: () => [], $operand0: never, $operand1: number) => [] | $ltir_Bounce<[]>) };
-type $ltir_named__L4core6Result<$type__V0, $type__V1> = (["core#Result.ok", $type__V0] | ["core#Result.err", $type__V1]);
-type $ltir_named__L4core13ParseIntError = ("core#ParseIntError.empty" | "core#ParseIntError.invalid_digit" | "core#ParseIntError.pos_overflow" | "core#ParseIntError.neg_overflow");
+type $ltir_named__L4core6Result<$type__V0, $type__V1> = ({ ok: { 0: $type__V0 } } | { err: { 0: $type__V1 } });
+type $ltir_named__L4core13ParseIntError = (0 | 1 | 2 | 3);
 
 
 type $ltir_Numeral = number | bigint | `${bigint}`;
-type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends unknown[] ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);
+type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends (...operands: never[]) => unknown ? Value : Value extends object ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);
 type $ltir_RawStep<Value> = Value | $ltir_RawBounce<Value>;
 type $ltir_Sink<Value> = (value: Value) => void;
 type $ltir_Drive<Value> = (state: $ltir_State, sink: $ltir_Sink<Value>) => void;
@@ -88,11 +88,13 @@ interface TrapHandler { readonly trap: (reason?: unknown) => never }
 interface OwnerHandler { readonly free: () => never }
 interface AllocHandler { readonly allocate: () => never; readonly resize: () => never; readonly remap: () => never }
 interface AllocErrorHandler { readonly out_of_memory: () => never }
-interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => string | undefined }
+type Ordering = string | number | boolean;
+interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => Ordering | undefined }
 type Comparable = string | number | bigint;
 
 type Integer = number | bigint;
-type Tagged = string | readonly [string, Integer | string];
+type Unit = string | number | boolean;
+type Tagged = Unit | { readonly some: { readonly "0": Integer } } | { readonly ok: { readonly "0": Integer } } | { readonly err: { readonly "0": Unit } };
 interface CastHandler {
   readonly cast: (capabilities: unknown, value: Integer) => Integer;
   readonly try_cast: (capabilities: unknown, value: Integer) => Tagged;
@@ -142,21 +144,21 @@ const arithmetic = ((instances: readonly (readonly [string, string, string, "+" 
     return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
   }));
 })([["IntAdd[\"name:u65[]captures[]\",\"name:u65[]captures[]\",\"name:u65[]captures[]\"]","0","36893488147419103231","+"]]);
-const runtime = (({ compared, tags }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly tags: readonly string[] }): Readonly<Record<string, TrapHandler | CompareHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
+const runtime = (({ compared, orderings }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly orderings: readonly Ordering[] }): Readonly<Record<string, TrapHandler | CompareHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason?: unknown): never => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
   const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
-    compare: (_capabilities: unknown, left: Comparable, right: Comparable): string | undefined => {
-      if (kind === "integer") { return tags[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
+    compare: (_capabilities: unknown, left: Comparable, right: Comparable): Ordering | undefined => {
+      if (kind === "integer") { return orderings[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
-        if (one !== other) { return tags[Math.sign(one - other) + 1]; }
+        if (one !== other) { return orderings[Math.sign(one - other) + 1]; }
         index += String.fromCodePoint(one).length;
       }
-      return tags[Math.sign(first.length - second.length) + 1];
+      return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
   const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";
@@ -167,16 +169,16 @@ const runtime = (({ compared, tags }: { readonly compared: readonly (readonly [s
   };
   const AllocError: AllocErrorHandler = { out_of_memory: (): never => { throw new Error("lumo: out of memory"); } };
   return { ...comparisons, Owner, Alloc, AllocError, Trap };
-})({"compared":[],"tags":[]});
-const conversions = ((casts: Ranged, decimals: Ranged, tags: Readonly<Record<string, string>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
+})({"compared":[],"orderings":[]});
+const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<string, Unit>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
-  const tag = (name: string): string => tags[name] ?? "";
+  const unit = (name: string): Unit => values[name] ?? name;
   const represent = (value: bigint, minimum: string, maximum: string): Integer => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value: bigint, minimum: bigint, maximum: bigint): bigint => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum]): readonly [string, CastHandler] => [key, {
     cast: (_capabilities: unknown, value: Integer): Integer => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
-    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), minimum, maximum)] : tag("Option.none"),
+    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? { some: { 0: represent(BigInt(value), minimum, maximum) } } : unit("Option.none"),
   }]);
   const decimal = (): ((text: string, minimum: string, maximum: string) => Tagged) => {
     const ten = 10n;
@@ -198,14 +200,14 @@ const conversions = ((casts: Ranged, decimals: Ranged, tags: Readonly<Record<str
     };
     const parse = (text: string, minimum: string, maximum: string): Tagged => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, minimum, maximum)];
+      return typeof parsed === "string" ? { err: { 0: unit(parsed) } } : { ok: { 0: represent(parsed, minimum, maximum) } };
     };
     return parse;
   };
   const parse = decimal();
   const texts = decimals.map(([key, minimum, maximum]): readonly [string, DecimalHandler] => [key, { itoa: (_capabilities: unknown, value: Integer): string => String(value), atoi: (_capabilities: unknown, text: string): Tagged => parse(text, minimum, maximum) }]);
   return Object.fromEntries<CastHandler | DecimalHandler>([...castings, ...texts]);
-})([], [["Decimal[\"name:u65[]captures[]\"]","0","36893488147419103231"]], {"Option.none":"core#Option.none","Option.some":"core#Option.some","Result.ok":"core#Result.ok","Result.err":"core#Result.err","ParseIntError.empty":"core#ParseIntError.empty","ParseIntError.invalid_digit":"core#ParseIntError.invalid_digit","ParseIntError.pos_overflow":"core#ParseIntError.pos_overflow","ParseIntError.neg_overflow":"core#ParseIntError.neg_overflow"});
+})([], [["Decimal[\"name:u65[]captures[]\"]","0","36893488147419103231"]], {"Option.none":"none","ParseIntError.empty":0,"ParseIntError.invalid_digit":1,"ParseIntError.pos_overflow":2,"ParseIntError.neg_overflow":3});
 const layoutKeys: readonly (readonly [string, boolean])[] = [];
 const textKeys: readonly string[] = [];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes: boolean) => { interface Slots {

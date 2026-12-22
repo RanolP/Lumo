@@ -2,15 +2,15 @@
 declare class $ltir_Bounce<Result> { callee: () => Result | $ltir_Bounce<Result>; }
 declare const $ltir_abort: unique symbol;
 type $ltir_Abort = readonly [typeof $ltir_abort, symbol, unknown];
-type $ltir_named__L4core6Result<$type__V0, $type__V1> = (["core#Result.ok", $type__V0] | ["core#Result.err", $type__V1]);
+type $ltir_named__L4core6Result<$type__V0, $type__V1> = ({ ok: { 0: $type__V0 } } | { err: { 0: $type__V1 } });
 type $ltir_cap_AbortWith<$type__V0> = { "raise": (($evidence: () => [], $operand0: $type__V0) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) };
 type $ltir_cap_IntSub<$type__V0, $type__V1, $type__V2> = { "trapping_sub": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
 type $ltir_cap_IntMul<$type__V0, $type__V1, $type__V2> = { "trapping_mul": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap__L4core5Raise<$type__V0> = { "raise": (($evidence: () => [], $operand0: $type__V0) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) };
-type $ltir_named__L4core15TryFromIntError = "core#TryFromIntError.TryFromIntError";
+type $ltir_named__L4core15TryFromIntError = Record<string, never>;
 type $ltir_cap_IntCast<$type__V0, $type__V1> = { "cast": (($evidence: () => [], $operand0: $type__V0) => $type__V1 | $ltir_Bounce<$type__V1>); "try_cast": (($evidence: () => [], $operand0: $type__V0) => $ltir_named__L4core6Option<$type__V1> | $ltir_Bounce<$ltir_named__L4core6Option<$type__V1>>) };
-type $ltir_named__L4core6Option<$type__V0> = ("core#Option.none" | ["core#Option.some", $type__V0]);
+type $ltir_named__L4core6Option<$type__V0> = ("none" | { some: { 0: $type__V0 } });
 export declare function _L4core9_I17_pure<$type__V0, $type__V1>($ltir_evidence_0_thunk: () => [], $ltir_value_1: $type__V0): $ltir_named__L4core6Result<$type__V0, $type__V1>;
 export declare function _L4core10_I18_raise<$type__V0, $type__V1>($ltir_evidence_2_thunk: () => [$ltir_cap_AbortWith<$ltir_named__L4core6Result<$type__V0, $type__V1>>], $ltir_value_3: $type__V1): never;
 export declare function _L4core8_I23_sub($ltir_evidence_5_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_6: number, $ltir_value_7: number): number;

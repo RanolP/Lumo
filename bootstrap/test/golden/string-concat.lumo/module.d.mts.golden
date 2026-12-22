@@ -3,8 +3,8 @@ declare class $ltir_Bounce<Result> { callee: () => Result | $ltir_Bounce<Result>
 declare const $ltir_abort: unique symbol;
 type $ltir_Abort = readonly [typeof $ltir_abort, symbol, unknown];
 type $ltir_cap_Alloc = { "allocate": (($evidence: () => [], $operand0: number, $operand1: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>); "resize": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core4Bool | $ltir_Bounce<$ltir_named__L4core4Bool>); "remap": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>) };
-type $ltir_named__L4core6Option<$type__V0> = ("core#Option.none" | ["core#Option.some", $type__V0]);
-type $ltir_named__L4core4Bool = ("core#Bool.false" | "core#Bool.true");
+type $ltir_named__L4core6Option<$type__V0> = ("none" | { some: { 0: $type__V0 } });
+type $ltir_named__L4core4Bool = (false | true);
 type $ltir_cap_AllocError = { "out_of_memory": (($evidence: () => [], $operand0: number) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) };
 type $ltir_cap_Owner = { "free": (($evidence: () => [], $operand0: never, $operand1: number) => [] | $ltir_Bounce<[]>) };
 type $ltir_cap_Text<$type__V0> = { "concat": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner], $operand0: $type__V0, $operand1: $type__V0) => $type__V0 | $ltir_Bounce<$type__V0>); "utf8_len": (($evidence: () => [], $operand0: $type__V0) => number | $ltir_Bounce<number>); "encode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner], $operand0: $type__V0) => $ltir_Region | $ltir_Bounce<$ltir_Region>); "decode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner], $operand0: $ltir_Region, $operand1: number, $operand2: number) => $type__V0 | $ltir_Bounce<$type__V0>) };

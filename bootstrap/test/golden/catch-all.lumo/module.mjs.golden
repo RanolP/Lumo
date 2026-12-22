@@ -41,15 +41,18 @@ const $ltir_run = (result) => {
 const $ltir_tag = (value, tag) => value === tag;
 const $ltir_length = (value, length) => value.length === length;
 
+// The name of a variant's object, its one key.
+const $ltir_key = (value) => { for (const key in value) { return key; } return undefined; };
+
 const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3 = ($ltir_evidence_0)[0]; return $ltir_bounce((($ltir_evidence_3)["eq"]), [() => ([]), $ltir_value_1, $ltir_value_2]); };
 
-const $ltir_function_1 = ($ltir_evidence_4_thunk, $ltir_value_5) => {  { switch ($ltir_value_5) { case "core#Ordering.equal=0": { return "core#Bool.true"; } default: { const $ltir_value_6 = $ltir_value_5; let $ltir_discard_7 = []; return "core#Bool.false"; } } } };
+const $ltir_function_1 = ($ltir_evidence_4_thunk, $ltir_value_5) => {  { switch ($ltir_value_5) { case 0: { return true; } default: { const $ltir_value_6 = $ltir_value_5; let $ltir_discard_7 = []; return false; } } } };
 
-const $ltir_function_2 = ($ltir_evidence_8_thunk, $ltir_value_9, $ltir_value_10) => { const $ltir_evidence_8 = $ltir_evidence_8_thunk(); let $ltir_evidence_11 = ($ltir_evidence_8)[0]; let $ltir_value_12 = $ltir_run((($ltir_evidence_11)["compare"])(() => ([]), $ltir_value_9, $ltir_value_10)); { switch ($ltir_value_12) { case "core#Ordering.equal=0": { return "core#Bool.true"; } default: { const $ltir_value_13 = $ltir_value_12; let $ltir_discard_14 = []; return "core#Bool.false"; } } } };
+const $ltir_function_2 = ($ltir_evidence_8_thunk, $ltir_value_9, $ltir_value_10) => { const $ltir_evidence_8 = $ltir_evidence_8_thunk(); let $ltir_evidence_11 = ($ltir_evidence_8)[0]; let $ltir_value_12 = $ltir_run((($ltir_evidence_11)["compare"])(() => ([]), $ltir_value_9, $ltir_value_10)); { switch ($ltir_value_12) { case 0: { return true; } default: { const $ltir_value_13 = $ltir_value_12; let $ltir_discard_14 = []; return false; } } } };
 
-const $ltir_function_3 = ($ltir_evidence_15_thunk, $ltir_value_16) => { const $ltir_evidence_15 = $ltir_evidence_15_thunk(); let $ltir_evidence_17 = ($ltir_evidence_15)[0]; { switch ($ltir_value_16) { case "catch-all#Filled.more": { return "more"; } default: { const $ltir_value_18 = $ltir_value_16; { switch (typeof $ltir_value_18 === "string" ? $ltir_value_18 : $ltir_value_18[0]) { case "catch-all#Filled.more": { return "other"; } case "catch-all#Filled.eof": { return "eof"; } case "catch-all#Filled.failed": { const $ltir_value_19 = $ltir_value_18[1]; { switch (typeof $ltir_value_19 === "string" ? $ltir_value_19 : $ltir_value_19[0]) { case "catch-all#Reason.reset": { return "other"; } case "catch-all#Reason.os": { const $ltir_value_20 = $ltir_value_19[1]; let $ltir_value_21; let $ltir_value_22 = $ltir_run((($ltir_evidence_17)["compare"])(() => ([]), $ltir_value_20, 5)); { switch ($ltir_value_22) { case "core#Ordering.equal=0": { $ltir_value_21 = "core#Bool.true"; } break; default: { const $ltir_value_23 = $ltir_value_22; let $ltir_discard_24 = []; $ltir_value_21 = "core#Bool.false"; } } } { switch ($ltir_value_21) { case "core#Bool.true": { return "os 5"; } case "core#Bool.false": { return "os other"; } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } } } } };
+const $ltir_function_3 = ($ltir_evidence_15_thunk, $ltir_value_16) => { const $ltir_evidence_15 = $ltir_evidence_15_thunk(); let $ltir_evidence_17 = ($ltir_evidence_15)[0]; { switch ($ltir_value_16) { case "more": { return "more"; } default: { const $ltir_value_18 = $ltir_value_16; { switch (typeof $ltir_value_18 === "object" ? $ltir_key($ltir_value_18) : $ltir_value_18) { case "more": { return "other"; } case "eof": { return "eof"; } case "failed": { const $ltir_value_19 = ($ltir_value_18)["failed"][0]; { if ($ltir_tag($ltir_value_19, "reset")) { return "other"; } else if (typeof $ltir_value_19 === "object" && "os" in $ltir_value_19 && (true)) { const $ltir_value_20 = ($ltir_value_19)["os"][0]; let $ltir_value_21; let $ltir_value_22 = $ltir_run((($ltir_evidence_17)["compare"])(() => ([]), $ltir_value_20, 5)); { switch ($ltir_value_22) { case 0: { $ltir_value_21 = true; } break; default: { const $ltir_value_23 = $ltir_value_22; let $ltir_discard_24 = []; $ltir_value_21 = false; } } } { switch ($ltir_value_21) { case true: { return "os 5"; } case false: { return "os other"; } default: { throw new Error("non-exhaustive LTIR match"); } } } } else { throw new Error("non-exhaustive LTIR match"); } } } default: { throw new Error("non-exhaustive LTIR match"); } } } } } } };
 
-const $ltir_function_4 = ($ltir_evidence_25_thunk) => { const $ltir_evidence_25 = $ltir_evidence_25_thunk(); let $ltir_evidence_26 = ($ltir_evidence_25)[0]; let $ltir_value_27 = $ltir_function_3(() => ([$ltir_evidence_26]), "catch-all#Filled.more"); let $ltir_value_28 = $ltir_function_3(() => ([$ltir_evidence_26]), "catch-all#Filled.eof"); let $ltir_value_29 = $ltir_function_3(() => ([$ltir_evidence_26]), ["catch-all#Filled.failed", ["catch-all#Reason.os", 5]]); let $ltir_value_30 = $ltir_function_3(() => ([$ltir_evidence_26]), ["catch-all#Filled.failed", "catch-all#Reason.reset"]); return [$ltir_value_27, $ltir_value_28, $ltir_value_29, $ltir_value_30]; };
+const $ltir_function_4 = ($ltir_evidence_25_thunk) => { const $ltir_evidence_25 = $ltir_evidence_25_thunk(); let $ltir_evidence_26 = ($ltir_evidence_25)[0]; let $ltir_value_27 = $ltir_function_3(() => ([$ltir_evidence_26]), "more"); let $ltir_value_28 = $ltir_function_3(() => ([$ltir_evidence_26]), "eof"); let $ltir_value_29 = $ltir_function_3(() => ([$ltir_evidence_26]), ({ failed: { 0: ({ os: { 0: 5 } }) } })); let $ltir_value_30 = $ltir_function_3(() => ([$ltir_evidence_26]), ({ failed: { 0: "reset" } })); return [$ltir_value_27, $ltir_value_28, $ltir_value_29, $ltir_value_30]; };
 
 const $ltir_export_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
 
@@ -99,21 +102,21 @@ const arithmetic = ((instances                                                  
     return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
   }));
 })([]);
-const runtime = (({ compared, tags }                                                                                                               )                                                                                                           => {
+const runtime = (({ compared, orderings }                                                                                                                      )                                                                                                           => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
   const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
-    compare: (_capabilities         , left            , right            )                     => {
-      if (kind === "integer") { return tags[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
+    compare: (_capabilities         , left            , right            )                       => {
+      if (kind === "integer") { return orderings[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
-        if (one !== other) { return tags[Math.sign(one - other) + 1]; }
+        if (one !== other) { return orderings[Math.sign(one - other) + 1]; }
         index += String.fromCodePoint(one).length;
       }
-      return tags[Math.sign(first.length - second.length) + 1];
+      return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
   const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";
@@ -124,16 +127,16 @@ const runtime = (({ compared, tags }                                            
   };
   const AllocError                    = { out_of_memory: ()        => { throw new Error("lumo: out of memory"); } };
   return { ...comparisons, Owner, Alloc, AllocError, Trap };
-})({"compared":[["Compare[\"name:i32[]captures[]\"]","integer"]],"tags":["core#Ordering.less=-1","core#Ordering.equal=0","core#Ordering.greater=1"]});
-const conversions = ((casts        , decimals        , tags                                  )                                                         => {
+})({"compared":[["Compare[\"name:i32[]captures[]\"]","integer"]],"orderings":[-1,0,1]});
+const conversions = ((casts        , decimals        , values                                )                                                         => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
-  const tag = (name        )         => tags[name] ?? "";
+  const unit = (name        )       => values[name] ?? name;
   const represent = (value        , minimum        , maximum        )          => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value        , minimum        , maximum        )         => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum])                                 => [key, {
     cast: (_capabilities         , value         )          => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
-    try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? [tag("Option.some"), represent(BigInt(value), minimum, maximum)] : tag("Option.none"),
+    try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? { some: { 0: represent(BigInt(value), minimum, maximum) } } : unit("Option.none"),
   }]);
   const decimal = ()                                                               => {
     const ten = 10n;
@@ -155,14 +158,14 @@ const conversions = ((casts        , decimals        , tags                     
     };
     const parse = (text        , minimum        , maximum        )         => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? [tag("Result.err"), tag(parsed)] : [tag("Result.ok"), represent(parsed, minimum, maximum)];
+      return typeof parsed === "string" ? { err: { 0: unit(parsed) } } : { ok: { 0: represent(parsed, minimum, maximum) } };
     };
     return parse;
   };
   const parse = decimal();
   const texts = decimals.map(([key, minimum, maximum])                                    => [key, { itoa: (_capabilities         , value         )         => String(value), atoi: (_capabilities         , text        )         => parse(text, minimum, maximum) }]);
   return Object.fromEntries                              ([...castings, ...texts]);
-})([], [], {"Option.none":"","Option.some":"","Result.ok":"","Result.err":"","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
+})([], [], {"Option.none":"","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
 const layoutKeys = [];
 const textKeys = [];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {
