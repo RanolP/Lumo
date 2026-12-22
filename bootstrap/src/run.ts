@@ -16,15 +16,25 @@ const runtimeDirectory = path.resolve(import.meta.dirname, "..", "runtime");
 
 const outputFile = (file: string, suffix: string): string => path.resolve(outputDirectory, `${path.basename(file, path.extname(file))}${suffix}`);
 
+// LUMO_ASAN builds the program with AddressSanitizer. Zig ships no runtime for it, so LUMO_ASAN_CC (clang by default) compiles.
+// A use after free or a double free in the emitted code or the runtime then ends the run with ASan's report.
+const asan = process.env.LUMO_ASAN !== undefined;
+const asanCompiler = process.env.LUMO_ASAN_CC ?? "clang";
+// Leaks are LUMO_CHECK's to count, and lumo.c keeps its interned witnesses for the whole run.
+// A failed allocation is the program's AllocError to handle, as with malloc. ASAN_OPTIONS the caller sets replaces these.
+const asanOptions = "detect_leaks=0:allocator_may_return_null=1";
+
 const compileC = async (sourceFile: string, binaryFile: string): Promise<void> => {
   const checkFlag = process.env.LUMO_CHECK === undefined ? [] : ["-DLUMO_CHECK"];
-  await executeFile("mise", ["-C", path.resolve(import.meta.dirname, "..", ".."), "exec", "--", "zig", "cc", "-O1", "-g", ...checkFlag, sourceFile, path.resolve(runtimeDirectory, "lumo.c"), "-I", runtimeDirectory, "-o", binaryFile], {
+  const [command, ...compiler] = asan ? [asanCompiler, "-fsanitize=address", "-fno-omit-frame-pointer"] : ["mise", "-C", path.resolve(import.meta.dirname, "..", ".."), "exec", "--", "zig", "cc"];
+  await executeFile(command, [...compiler, "-O1", "-g", ...checkFlag, sourceFile, path.resolve(runtimeDirectory, "lumo.c"), "-I", runtimeDirectory, "-o", binaryFile], {
     env: { ...process.env, ZIG_GLOBAL_CACHE_DIR: path.resolve(outputDirectory, ".zig-cache") },
   });
 };
 
 // A compiled program that allocates without end once grew to 29.6 GB and OOM-killed the whole machine.
 // The address-space cap makes its allocation fail (lumo.c aborts on a failed malloc) and the timeout stops a program that never ends.
+// ASan reserves terabytes of address space for its shadow memory at start, so under LUMO_ASAN only the timeout applies.
 const memoryLimitGiB = 2;
 const bytesPerGiB = 1_073_741_824;
 const timeLimitSeconds = 60;
@@ -47,15 +57,21 @@ const exitedWith = (error: unknown): Ran | undefined => {
   return { stdout: "stdout" in error ? text(error.stdout) : "", stderr: "stderr" in error ? text(error.stderr) : "", code: error.code };
 };
 
+// The command that runs the binary under the limits, and its environment.
+const limited = (binaryFile: string): { readonly command: readonly [string, ...string[]]; readonly env: NodeJS.ProcessEnv } => asan
+  ? { command: [binaryFile], env: { ...process.env, ASAN_OPTIONS: process.env.ASAN_OPTIONS ?? asanOptions } }
+  : { command: ["prlimit", `--as=${memoryLimitGiB * bytesPerGiB}`, "--", binaryFile], env: process.env };
+
 const executeLimited = async (binaryFile: string): Promise<Ran> => {
+  const { command: [command, ...args], env } = limited(binaryFile);
   try {
-    return { ...await executeFile("prlimit", [`--as=${memoryLimitGiB * bytesPerGiB}`, "--", binaryFile], { timeout: timeLimitSeconds * millisecondsPerSecond, killSignal: "SIGKILL" }), code: 0 };
+    return { ...await executeFile(command, args, { env, timeout: timeLimitSeconds * millisecondsPerSecond, killSignal: "SIGKILL" }), code: 0 };
   } catch (error) {
     const signal = signalOf(error);
     const exited = exitedWith(error);
     if (signal === undefined && exited !== undefined) {return exited;}
     if (signal === undefined) {throw error;}
-    throw new Error(`${binaryFile} was stopped by ${signal} (limits: ${memoryLimitGiB} GiB address space, ${timeLimitSeconds} s)`, { cause: error });
+    throw new Error(`${binaryFile} was stopped by ${signal} (limits: ${asan ? "" : `${memoryLimitGiB} GiB address space, `}${timeLimitSeconds} s)`, { cause: error });
   }
 };
 
