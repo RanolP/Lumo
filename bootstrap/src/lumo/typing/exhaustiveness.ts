@@ -144,7 +144,8 @@ const coverage = {
     return witness === undefined ? undefined : [`(${witness.slice(0, elements.length).join(", ")}${elements.length === 1 ? "," : ""})`, ...witness.slice(elements.length)];
   },
   defaultWitness(matrix: readonly (readonly Pattern[])[], types: readonly Type[], absent: Constructor | undefined): readonly string[] | undefined {
-    const witness = this.missing(matrix.flatMap(([head, ...tail]) => head.kind === "variant" ? [] : [tail]), types);
+    // An integer pattern covers no type: a match of an integer needs `_` or a name, whatever values it lists.
+    const witness = this.missing(matrix.flatMap(([head, ...tail]) => head.kind === "variant" || head.kind === "integer" ? [] : [tail]), types);
     if (witness === undefined) { return undefined; }
     return [absent === undefined ? "_" : render(absent, absent.fields.map(() => "_")), ...witness];
   },

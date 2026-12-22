@@ -1,0 +1,20 @@
+fn name (n: i64): return String :=
+  n match {
+    case `0` => return `zero`,
+    case `-1` => return `minus`,
+    case rest => let _ = drop rest in return `other`,
+  }
+
+fn second (pair: (i64, i64)): return String :=
+  pair match {
+    case (`0`, y) => let _ = drop y in return `left`,
+    case (x, y) => let _ = drop y in let _ = drop x in return `neither`,
+  }
+
+fn main (): return (String, String, String, String, String) :=
+  let a = name(`0`) in
+  let b = name(`-1`) in
+  let c = name(`7`) in
+  let d = second((`0`, `9`)) in
+  let e = second((`9`, `0`)) in
+  return (a, b, c, d, e)

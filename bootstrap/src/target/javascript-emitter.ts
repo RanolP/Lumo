@@ -110,6 +110,7 @@ export class Emitter {
       const target = this.values.numeric({ kind: "tag", value }, this.values.of(subject));
       return target === undefined ? undefined : this.values.literal(value, target.name);
     },
+    integer: (value: string, type: string): string => this.values.literal(value, type),
   };
 
   public constructor(lipir: Readonly<Program>, { pointerWidth, entry, mode, hostCaps, plan }: Readonly<Settings>) {

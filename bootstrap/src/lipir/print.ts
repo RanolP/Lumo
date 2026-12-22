@@ -14,7 +14,7 @@ const tag = (value: string): string => `\`${value}\``;
 const pattern = (item: Pattern): string => {
   if (item.kind === "bind") {return `${item.name}: ${typeText(item.type)}`;}
   if (item.kind === "tag") {return tag(item.value);}
-  return item.kind === "int" ? String(item.value) : `(${item.items.map((part) => pattern(part)).join(", ")})`;
+  return item.kind === "int" ? item.value : `(${item.items.map((part) => pattern(part)).join(", ")})`;
 };
 
 const indent = (depth: number): string => indentUnit.repeat(depth);

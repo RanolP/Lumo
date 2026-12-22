@@ -30,7 +30,7 @@ const passedClosures = new WeakSet<Expression>();
 const merge = (items: readonly (readonly Binding[])[]): readonly Binding[] => [...new Set(items.flat())];
 export const patternBindings = (pattern: Pattern): readonly Binding[] => {
   switch (pattern.kind) {
-    case "wildcard": { return []; }
+    case "wildcard": case "integer": { return []; }
     case "binding": { return [pattern.binding]; }
     case "tuple": case "variant": { return pattern.fields.flatMap(patternBindings); }
     default: { return unreachable(pattern); }

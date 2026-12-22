@@ -212,8 +212,11 @@ Pattern = alternatives:sep(PrimaryPattern, '|')
 PrimaryPattern =
   | ParenPattern
   | WildcardPattern
+  | NumberPattern
   | PathPattern
 WildcardPattern = '_'
+// `0`, `-1`, `255u8`: an integer literal, which a `-` may precede here though an expression has no unary `-`.
+NumberPattern = negative:'-'? value:lit.number
 ParenPattern = '(' items:sep(PatternItem, ',', trailing)? ')'
 PatternItem =
   | Pattern

@@ -1,6 +1,8 @@
 import type { Body, CValue } from "#src/target/c-values.ts";
 import type { Pattern, Stmt } from "#src/lipir/syntax.ts";
 import { addressOf, fieldOf, generic } from "#src/target/c-values.ts";
+import { checkTargetLiteral } from "#src/types/integers.ts";
+import { integerLiteral } from "#src/target/c-literal.ts";
 
 // LIPIR patterns as C (lipir.typ 백엔드 C): a condition on a value, and the parts of the value its binds name. A record
 // Pattern that starts with a tag selects that case of a sum.
@@ -18,11 +20,20 @@ const selected = (pattern: Pattern, value: Readonly<CValue>): number | undefined
 
 const partOf = (body: Readonly<Body>, value: Readonly<CValue>, path: { readonly index: number; readonly selected: number | undefined }): CValue => fieldOf(body, value, { index: path.index, ...path.selected !== undefined && { selected: path.selected } });
 
+// The values an int holds are written bare; a wider one needs its suffix and the compared type.
+const intMaximum = 2_147_483_647n;
+const integerOperand = (body: Readonly<Body>, { value, type }: Extract<Pattern, { readonly kind: "int" }>): string => {
+  const integer = BigInt(value);
+  checkTargetLiteral(integer, type, body.types.pointerWidth);
+  if (integer >= -intMaximum && integer <= intMaximum) {return value;}
+  return `((${body.types.lower({ kind: "int", name: type }).native})${integerLiteral(value)})`;
+};
+
 const condition = (body: Readonly<Body>, pattern: Pattern, value: Readonly<CValue>): string => {
   switch (pattern.kind) {
     case "bind": { return "1"; }
     case "tag": { return `${tagOf(value)} == ${body.types.tag(pattern.value)}`; }
-    case "int": { return `${value.expression} == ${pattern.value}`; }
+    case "int": { return `${value.expression} == ${integerOperand(body, pattern)}`; }
     case "record": {
       const chosen = selected(pattern, value);
       const head = chosen === undefined ? [] : [`${tagOf(value)} == ${body.types.tag(value.ctype.fields[chosen].tag ?? "")}`];

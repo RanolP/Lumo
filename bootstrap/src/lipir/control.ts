@@ -4,7 +4,7 @@ import type { TypedComput, TypedFunctionDeclaration, TypedValue, TypedWithJoin }
 import { contextSites, lastOf, loopName } from "#src/lowering/tail-loops.ts";
 import { empty, returned, selectorType, selectorValue, strip, variable } from "#src/lipir/projection.ts";
 import type { Pattern } from "#src/syntax.ts";
-import { fieldTypes } from "#src/lipir/subtype.ts";
+import { alternatives, fieldTypes } from "#src/lipir/subtype.ts";
 import { joinsOf } from "#src/with-entries.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 import { usesOf } from "#src/lipir/names.ts";
@@ -80,13 +80,20 @@ const recordPattern = (patterns: readonly Pattern[], { env, type, item }: Matche
   return { pattern: { kind: "record", items }, env: current };
 };
 
+// A tag case of an integer tests its value.
+const tagPattern = (value: string, type: Type, projection: Projection): LipirPattern => {
+  const parts = alternatives(projection.declarations, type);
+  const integer = parts.some((part) => part.kind === "tag" && part.value === value) ? undefined : parts.find((part) => part.kind === "int");
+  return integer === undefined ? { kind: "tag", value } : { kind: "int", value, type: integer.name };
+};
+
 // A pattern binds each capture to a variable of the type its part has in the subject's type.
 const patternOf = (pattern: Pattern, { env, type }: Matched, projection: Projection): Projected => {
   if (pattern.kind === "capturePattern") {
     const name = projection.local("value", type);
     return { pattern: { kind: "bind", name, type }, env: new Map([...env, [pattern.name, variable(name)]]) };
   }
-  if (pattern.kind === "tagPattern") {return { pattern: { kind: "tag", value: pattern.value }, env };}
+  if (pattern.kind === "tagPattern") {return { pattern: tagPattern(pattern.value, type, projection), env };}
   return recordPattern(pattern.items, { env, type, item: (part, matched) => patternOf(part, matched, projection) }, projection);
 };
 
@@ -129,8 +136,8 @@ const joinBody = (join: TypedWithJoin, { at, target }: { readonly at: At; readon
 const loopBody = (body: Of<"with">["body"], parts: { readonly loop: Loop; readonly cases: readonly (readonly Stmt[])[]; readonly direct: boolean; readonly inside: At }, projection: Projection): readonly Stmt[] => {
   const { loop, cases, direct, inside } = parts;
   if (loop.selector === undefined) {return cases.at(0) ?? [];}
-  const entry: readonly SwitchCase[] = direct ? [] : [{ pattern: { kind: "int", value: cases.length }, body: projection.comput(body, inside) }];
-  return [{ kind: "switch", value: variable(loop.selector), cases: [...cases.map((stmts, index): SwitchCase => ({ pattern: { kind: "int", value: index }, body: stmts })), ...entry] }];
+  const entry: readonly SwitchCase[] = direct ? [] : [{ pattern: { kind: "int", value: String(cases.length), type: "u32" }, body: projection.comput(body, inside) }];
+  return [{ kind: "switch", value: variable(loop.selector), cases: [...cases.map((stmts, index): SwitchCase => ({ pattern: { kind: "int", value: String(index), type: "u32" }, body: stmts })), ...entry] }];
 };
 
 // A block's joins are the cases of one loop. When the block's body only jumps to one of them, the loop starts at that join.

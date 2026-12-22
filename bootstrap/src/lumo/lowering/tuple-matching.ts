@@ -55,9 +55,12 @@ export const unroll = (value: NameValue, type: LumoType, context: { readonly fre
   return { kind: "let", loc: value.loc, name, value: { kind: "return", loc: value.loc, value: { kind: "unroll", loc: value.loc, value } }, body: context.next({ kind: "name", loc: value.loc, name }) };
 };
 
+// A pattern that tests an integer, itself or in a part: the rows that take any value reach every value's case.
+export const testsInteger = (pattern: LumoPattern): boolean => pattern.kind === "integer" || ((pattern.kind === "tuple" || pattern.kind === "variant") && pattern.fields.some((field) => testsInteger(field)));
+
 // A match needs a decision matrix when a pattern takes apart a tuple, or a variant whose field is a pattern that must be
 // Decided itself.
-export const needsDecision = (pattern: LumoPattern, cells: CellFacts): boolean => pattern.kind === "tuple" || pattern.kind === "variant" && pattern.fields.some((field) => field.kind === "tuple" || field.kind === "variant" && (field.type.kind === "enum" && (field.type.definition.variants.length > 1 || cells.isRecursive(field.type.definition)) || needsDecision(field, cells)));
+export const needsDecision = (pattern: LumoPattern, cells: CellFacts): boolean => pattern.kind === "tuple" || pattern.kind === "variant" && pattern.fields.some((field) => field.kind === "tuple" || field.kind === "integer" || field.kind === "variant" && (field.type.kind === "enum" && (field.type.definition.variants.length > 1 || cells.isRecursive(field.type.definition)) || needsDecision(field, cells)));
 
 // Nested patterns lowered as a decision matrix: each step matches the first column some row still takes apart.
 export const MatchMatrix = class {
@@ -74,7 +77,7 @@ export const MatchMatrix = class {
   public matrix(rows: readonly MatchRow[], subjects: readonly MatchSubject[], loc: Expression["loc"]): Comput {
     const row = rows.at(0);
     if (row === undefined) { return fail(subjects[0].value.loc, "non-exhaustive lowered match"); }
-    const column = row.patterns.findIndex((pattern) => pattern.kind === "variant" || pattern.kind === "tuple");
+    const column = row.patterns.findIndex((pattern) => pattern.kind === "variant" || pattern.kind === "tuple" || pattern.kind === "integer");
     if (column === -1) { return this.decided(rows, subjects, loc); }
     return this.column(rows, subjects, { loc, column });
   }
@@ -91,8 +94,34 @@ export const MatchMatrix = class {
     const { column } = context;
     const subject = subjects[column];
     if (subject.type.kind === "tuple" || subject.type.kind === "unit") { return matchTuple(rows, subjects, { column, loc: context.loc, fresh: () => this.lowering.fresh("p"), next: (specialized, fields) => this.matrix(specialized, fields, context.loc) }); }
+    if (subject.type.kind === "integer") { return this.integer(rows, subjects, context); }
     if (subject.type.kind !== "enum") { return fail(subject.value.loc, "variant pattern requires an enum"); }
     return this.enum(rows, subjects, { ...context, subject: { ...subject, type: subject.type } });
+  }
+  // An integer column: a case for each value its rows name, then one for every other value. A row that takes any value
+  // Goes on in each of them.
+  private integer(rows: readonly MatchRow[], subjects: readonly MatchSubject[], { column, loc }: { readonly loc: Expression["loc"]; readonly column: number }): Comput {
+    const subject = subjects[column];
+    const values = new Set(rows.flatMap((row) => {
+      const pattern = row.patterns[column];
+      return pattern.kind === "integer" ? [pattern.value] : [];
+    }));
+    const decide = (value: bigint | undefined): Comput => this.matrix(MatchMatrix.taking(rows, column, { value, subject }), subjects, loc);
+    const cases = [...values].map((value) => {
+      const pattern: Pattern = { kind: "tagPattern", loc, value: value.toString() };
+      return { loc, pattern, body: decide(value) };
+    });
+    const other: Pattern = { kind: "capturePattern", loc, name: this.lowering.fresh("other") };
+    return { kind: "match", loc, value: subject.value, cases: [...cases, { loc, pattern: other, body: decide(undefined) }] };
+  }
+  // The rows a value takes, or with no value the rows that take any: their column is decided, so it holds `_`.
+  private static taking(rows: readonly MatchRow[], column: number, { value, subject }: { readonly value: bigint | undefined; readonly subject: MatchSubject }): readonly MatchRow[] {
+    return rows.flatMap((row) => {
+      const pattern = row.patterns[column];
+      if (pattern.kind === "integer" && pattern.value !== value) { return []; }
+      const decided: LumoPattern = { kind: "wildcard", loc: pattern.loc, type: pattern.type };
+      return [{ ...row, patterns: [...row.patterns.slice(0, column), decided, ...row.patterns.slice(column + 1)], bindings: pattern.kind === "binding" ? [...row.bindings, [pattern.binding, subject] satisfies readonly [Binding, MatchSubject]] : row.bindings }];
+    });
   }
   private enum(rows: readonly MatchRow[], subjects: readonly MatchSubject[], context: { readonly loc: Expression["loc"]; readonly column: number; readonly subject: MatchSubject & { readonly type: Extract<LumoType, { readonly kind: "enum" }> } }): Comput {
     const { subject, column } = context;

@@ -3,7 +3,7 @@ import type { CapabilityArgument, Capture, Comput, EffectReference, MatchCase, N
 import type { CaptureScope, FunctionContext, FunctionSource } from "#src/lumo/lowering/function-captures.ts";
 import type { GuardBranches, MatchRow, MatchSubject } from "#src/lumo/lowering/shared-arms.ts";
 import type { InlineMethod, Type as LumoType } from "#src/lumo/typing/types.ts";
-import { MatchMatrix, SharedArms, needsDecision, pinTails, tuplePattern, unroll } from "#src/lumo/lowering/shared-arms.ts";
+import { MatchMatrix, SharedArms, needsDecision, pinTails, testsInteger, tuplePattern, unroll } from "#src/lumo/lowering/shared-arms.ts";
 import { abortStep, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
 import { callValues, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
 import { enumTag, lowerType } from "#src/lumo/lowering/signatures.ts";
@@ -129,6 +129,8 @@ const BodyLowering = class {
     switch (source.kind) {
       case "wildcard": { return { kind: "capturePattern", loc: source.loc, name: freshName("_", this.used) }; }
       case "binding": { return { kind: "capturePattern", loc: source.loc, name: this.name(source.binding) }; }
+      // An integer's tag is its value in decimal.
+      case "integer": { return { kind: "tagPattern", loc: source.loc, value: source.value.toString() }; }
       case "tuple": { return { kind: "tuplePattern", loc: source.loc, items: source.fields.map((field) => this.pattern(field)) }; }
       case "variant": {
         if (source.type.kind !== "enum") { return fail(source.loc, "variant pattern requires an enum"); }
@@ -161,9 +163,9 @@ const BodyLowering = class {
       return value.kind === "name" ? test : { kind: "let", loc: guard.loc, name, value: { kind: "return", loc: guard.loc, value }, body: test };
     } });
   }
-  // A match with or-patterns or guards shares each arm's body through a join point when more than one leaf takes it.
+  // A match with or-patterns, guards or integers shares each arm's body through a join point when more than one leaf takes it.
   private decide(expression: Extract<Expression, { readonly kind: "match" }>, subject: MatchSubject, context: BodySlot): Comput {
-    const shared = expression.arms.some((arm) => arm.patterns.length > 1 || arm.guard !== undefined);
+    const shared = expression.arms.some((arm) => arm.patterns.length > 1 || arm.guard !== undefined || arm.patterns.some((pattern) => testsInteger(pattern)));
     const fresh = (name: string): string => freshName(name, this.used);
     const sharing = shared ? new SharedArms({ fresh, label: (name): string => freshLabel(name, this.used), bound: rowBindings, inline: (row, subjects): Comput => this.matrixLeaf(row, subjects, context), joined: (arm, parameters): Comput => this.armBody(arm.body, { ...context, scope: this.leafScope(parameters, context.scope) }), parameterType: (binding, bound): Type => lowerType(binding.type, binding.loc, { captures: bound.captures, cells: this.cells }) }) : undefined;
     const matrix = new MatchMatrix({ cells: this.cells, fresh, tag: (definition, variant): string => enumTag(definition, variant, this.moduleName), leaf: (row, subjects): Comput => sharing === undefined ? this.matrixLeaf(row, subjects, context) : sharing.placeholder(row, subjects), guard: (row, subjects, branches): Comput => this.guardTest(row, subjects, { ...context, branches }) });
