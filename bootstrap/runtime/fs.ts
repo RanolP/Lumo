@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
 
 // What std.fs's Fs.read gives: a byte, the end of the file, or the platform's error code.
-type Got = ["std.fs#Got.byte", number] | "std.fs#Got.end" | ["std.fs#Got.failed", number];
+type Got = { readonly byte: { readonly "0": number } } | "end" | { readonly failed: { readonly "0": number } };
 interface FsHandler {
   readonly open: (capabilities: unknown, path: string) => number;
   readonly create: (capabilities: unknown, path: string) => number;
@@ -36,12 +36,12 @@ const FileTable = class {
   }
   public read(handle: number): Got {
     const file = this.files.get(handle);
-    if (file === undefined) { return ["std.fs#Got.failed", badHandle]; }
+    if (file === undefined) { return { failed: { 0: badHandle } }; }
     const code = file.start === file.end ? this.refill(handle) : 0;
-    if (code !== 0) { return ["std.fs#Got.failed", code]; }
-    if (file.start === file.end) { return "std.fs#Got.end"; }
+    if (code !== 0) { return { failed: { 0: code } }; }
+    if (file.start === file.end) { return "end"; }
     file.start += 1;
-    return ["std.fs#Got.byte", file.read[file.start - 1] ?? 0];
+    return { byte: { 0: file.read[file.start - 1] ?? 0 } };
   }
   // Reads the next chunk ahead of the program; gives 0, or the error code.
   private refill(handle: number): number {

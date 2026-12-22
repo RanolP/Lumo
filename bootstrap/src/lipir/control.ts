@@ -37,6 +37,12 @@ const jumpStmts = (jump: Jump, scope: Readonly<Scope>, projection: Projection): 
   return [...operands.stmts, ...assigned, ...select, { kind: "continue", label: target.label }];
 };
 
+// The tag of the variant an expression builds, through the cell that holds it.
+const headTag = (expr: Expr): { readonly tag?: string } => {
+  const value = expr.kind === "new" ? expr.value : expr;
+  return value.kind === "record" && value.variant === true && value.items[0]?.kind === "tag" ? { tag: value.items[0].value } : {};
+};
+
 // A context site builds its cell with the hole empty, fills the current hole with it and makes its own hole current,
 // Then jumps to the next round with the self call's arguments. Lets before the self call float out ahead of it.
 const siteStmts = (node: Of<"let">, at: Readonly<At>, projection: Projection): readonly Stmt[] => {
@@ -51,7 +57,7 @@ const siteStmts = (node: Of<"let">, at: Readonly<At>, projection: Projection): r
     ...built.stmts,
     { kind: "let", name: cell, type, value: built.expr },
     { kind: "fill", hole: variable(scope.context.hole), value: variable(cell) },
-    { kind: "assign", name: scope.context.hole, value: { kind: "hole", cell: variable(cell), index: site.hole, type: scope.context.result } },
+    { kind: "assign", name: scope.context.hole, value: { kind: "hole", cell: variable(cell), index: site.hole, type: scope.context.result, ...headTag(built.expr) } },
     ...jumpStmts({ name: loopName, arguments: node.value.arguments }, scope, projection),
   ];
 };

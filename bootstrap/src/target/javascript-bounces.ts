@@ -2,7 +2,7 @@ import type { Annotation } from "#src/target/javascript-types.ts";
 
 const bounceRuntime = (annotate: Annotation): string => `
 ${annotate(() => `type $ltir_Numeral = number | bigint | \`\${bigint}\`;\n` +
-  "type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends unknown[] ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);\n" +
+  "type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends (...operands: never[]) => unknown ? Value : Value extends object ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);\n" +
   "type $ltir_RawStep<Value> = Value | $ltir_RawBounce<Value>;\n" +
   "type $ltir_Sink<Value> = (value: Value) => void;\n" +
   "type $ltir_Drive<Value> = (state: $ltir_State, sink: $ltir_Sink<Value>) => void;\n" +

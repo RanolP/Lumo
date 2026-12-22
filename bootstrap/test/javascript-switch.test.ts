@@ -1,3 +1,4 @@
+import { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { emitSwitch } from "#src/target/javascript-control.ts";
@@ -18,7 +19,7 @@ await test("a tag switch keeps case order and the old default without breaks aft
   assert.match(emit(program), /switch \(\$ltir_value_\d+\) \{ case "third": \{ return "three"; \} case "first": \{ return "one"; \} case "second": \{ return "two"; \} default: \{ throw new Error\("non-exhaustive LTIR match"\); \} \}/u);
 });
 
-await test("record-only arms switch on field zero and keep bindings inside the case", async () => {
+await test("record-only arms switch on the variant's name and keep bindings inside the case", async () => {
   const program = toLtir(`
     type Choice = (\`a\`, String) | (\`b\`)
     fn classify(value: Choice): return String := value match {
@@ -28,7 +29,7 @@ await test("record-only arms switch on field zero and keep bindings inside the c
     fn main(): return String := classify((\`a\`, \`payload\`))
   `, "ltir");
   const js = emit(program);
-  assert.match(js, /switch \((?<subject>\$ltir_value_\d+)\[0\]\) \{ case "a": \{ const (?<binding>\$ltir_value_\d+) = \k<subject>\[1\]; return \k<binding>; \} case "b": \{ return "empty"; \}/u);
+  assert.match(js, /switch \(\$ltir_key\((?<subject>\$ltir_value_\d+)\)\) \{ case "a": \{ const (?<binding>\$ltir_value_\d+) = \k<subject>\.a\[0\]; return \k<binding>; \} case "b": \{ return "empty"; \}/u);
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(js)}`);
   assert.ok(module);
   assert.equal(module.main(() => []), "payload");
@@ -46,7 +47,7 @@ await test("bare tags and tagged records dispatch on the same conditional key", 
     fn main(): return String := classify((\`point\`, \`record\`))
   `, "ltir");
   const js = emit(program);
-  assert.match(js, /switch \(typeof (?<subject>\$ltir_value_\d+) === "string" \? \k<subject> : \k<subject>\[0\]\) \{ case "point": \{ const (?<binding>\$ltir_value_\d+) = \k<subject>\[1\]; return \k<binding>; \} case "third": \{ return "three"; \}/u);
+  assert.match(js, /switch \(typeof (?<subject>\$ltir_value_\d+) === "object" \? \$ltir_key\(\k<subject>\) : \k<subject>\) \{ case "point": \{ const (?<binding>\$ltir_value_\d+) = \k<subject>\.point\[0\]; return \k<binding>; \} case "third": \{ return "three"; \}/u);
 });
 
 await test("a trailing bind becomes default and binds the whole subject", async () => {
@@ -59,10 +60,10 @@ await test("a trailing bind becomes default and binds the whole subject", async 
     fn main(): return Choice := classify((\`b\`))
   `, "ltir");
   const js = emit(program);
-  assert.match(js, /switch \(typeof (?<subject>\$ltir_value_\d+) === "string" \? \k<subject> : \k<subject>\[0\]\) .*default: \{ const (?<binding>\$ltir_value_\d+) = \k<subject>; return \k<binding>; \}/u);
+  assert.match(js, /switch \(\$ltir_key\((?<subject>\$ltir_value_\d+)\)\) .*default: \{ const (?<binding>\$ltir_value_\d+) = \k<subject>; return \k<binding>; \}/u);
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(js)}`);
   assert.ok(module);
-  assert.deepEqual(module.main(() => []), ["b"]);
+  assert.deepEqual(module.main(() => []), { b: {} });
 });
 
 await test("a nested record pattern keeps the field and arity checks in the if-chain", () => {
@@ -76,7 +77,7 @@ await test("a nested record pattern keeps the field and arity checks in the if-c
     fn main(): return String := classify((\`b\`, (\`inner\`, \`payload\`)))
   `, "ltir");
   const js = emit(program);
-  assert.match(js, /else if \(Array\.isArray\((?<subject>\$ltir_value_\d+)\).*\(Array\.isArray\(\k<subject>\[1\]\) && \$ltir_length\(\k<subject>\[1\], 2\).*=== "inner"/u);
+  assert.match(js, /else if \(typeof (?<subject>\$ltir_value_\d+) === "object" && "b" in \k<subject> && \(typeof \k<subject>\.b\[0\] === "object" && "inner" in \k<subject>\.b\[0\]/u);
   assert.match(js, /else if \(\$ltir_tag\(\$ltir_value_\d+, "c"\)\)/u);
   assert.doesNotMatch(js, /\bswitch \(/u);
 });
@@ -98,8 +99,10 @@ await test("a duplicate literal on a bare tag and a record arm keeps the if-chai
       // The fixture has only string tags.
     },
     integer: () => "",
+    shapeOf: () => ({ kind: "union", items: [tag, { kind: "record", items: [tag] }] }),
+    layout: () => new JavaScriptLayout({ types: [], caps: [], functions: [], exports: new Map() }),
   });
-  assert.match(js, /if \(\$ltir_tag\((?<subject>\$ltir_s), "a"\)\) \{ {2}\} else if \(Array\.isArray\(\k<subject>\) && \$ltir_length\(\k<subject>, 1\) && \(\k<subject>\[0\] === "a"\)\)/u);
+  assert.match(js, /if \(\$ltir_tag\((?<subject>\$ltir_s), "a"\)\) \{ {2}\} else if \(typeof \k<subject> === "object" && "a" in \k<subject>\)/u);
   assert.doesNotMatch(js, /\bswitch \(/u);
 });
 

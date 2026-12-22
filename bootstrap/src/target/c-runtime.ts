@@ -10,11 +10,12 @@ import { integerCapabilities } from "#src/target/c-integer.ts";
 import { layoutCapabilities } from "#src/target/c-layout.ts";
 import { rootLocal } from "#src/link.ts";
 import { textCapabilities } from "#src/target/c-text.ts";
+import { variantPath } from "#src/types/variant-tags.ts";
 
 // Fs.read's Got: the byte, the end, or the error code the runtime gives.
 const readBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): string => {
   const type = shape.result;
-  const [byte, failed] = ["Got.byte", "Got.failed"].map((suffix) => type.fields.find((member) => member.tag?.endsWith(suffix) === true));
+  const [byte, failed] = ["Got.byte", "Got.failed"].map((suffix) => type.fields.find((member) => variantPath(member.tag ?? "").endsWith(suffix)));
   if (byte === undefined || failed === undefined) {throw new Error("unsupported runtime Fs.read result");}
   return `uint8_t value = 0; int32_t code = lumo_fs_read(arg_0, &value); ${type.native} result = {0};
   if (code == 0) { result.${byte.name}.field_0 = ${caseTag(program, type, "Got.byte")}; result.${byte.name}.field_1 = value; }

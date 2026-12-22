@@ -7,6 +7,7 @@ import { evidenceName } from "#src/types/normalize.ts";
 import { instantiate } from "#src/lipir/types.ts";
 import { integerCasts } from "#src/types/integers.ts";
 import { ownerFree } from "#src/target/c-text.ts";
+import { variantPath } from "#src/types/variant-tags.ts";
 
 // The C runtime's IntCast, C conversions, and its Decimal, whose itoa allocates the String as Text's concat does.
 
@@ -36,7 +37,7 @@ const resultOf = (program: Readonly<CProgram>, [capability, tag, args]: Operatio
 };
 // The statement that sets a case of a sum `result` to its tag and payload.
 const setCase = (program: Readonly<CProgram>, result: CType, [suffix, payload]: readonly [string, string]): string => {
-  const member = result.fields.find((field) => field.tag?.endsWith(suffix) === true);
+  const member = result.fields.find((field) => variantPath(field.tag ?? "").endsWith(suffix));
   const [tagField, valueField] = [member?.type.fields.at(0)?.name ?? "", member?.type.fields.at(1)?.name ?? ""];
   return `result.${member?.name ?? ""}.${tagField} = ${caseTag(program, result, suffix)}; result.${member?.name ?? ""}.${valueField} = ${payload};`;
 };
@@ -94,7 +95,7 @@ const errors = ["ParseIntError.empty", "ParseIntError.invalid_digit", "ParseIntE
 const atoi = (program: Readonly<CProgram>, name: string) => (shape: Readonly<CSignature>): string => {
   const native = nativeOf(program, name);
   const result = resultOf(program, ["Decimal", "atoi", [name]]);
-  const error = result.fields.find((field) => field.tag?.endsWith("Result.err") === true)?.type.fields.at(1)?.type;
+  const error = result.fields.find((field) => variantPath(field.tag ?? "").endsWith("Result.err"))?.type.fields.at(1)?.type;
   if (error === undefined) { throw new Error("internal error: Decimal.atoi's error is not ParseIntError"); }
   return `LumoString *text = arg_0; const char *bytes = text->bytes; size_t length = text->length;
   int negative = ${name.startsWith("i") ? "length > 0 && bytes[0] == '-'" : "0"};

@@ -8,6 +8,7 @@ import type { PointerWidth } from "#src/types/integers.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { orderedKeyedEntries } from "#src/lipir/types.ts";
 import { runtimeSource } from "#src/target/javascript-runtime-source.ts";
+import { unitValue, variantPath } from "#src/types/variant-tags.ts";
 
 // The runtime an emitted JavaScript module's main runs on: the integer, text and layout caps the host provides.
 
@@ -30,11 +31,11 @@ const tagsIn = (type: Type): readonly string[] => {
   if (type.kind === "union" || type.kind === "tuple") { return type.items.flatMap((item) => tagsIn(item)); }
   return type.kind === "mu" ? tagsIn(type.body) : [];
 };
-// The tags of core's Option, Result and ParseIntError that IntCast and Decimal build, by their variant's name.
-const conversionTags = (program: TypedProgram): Readonly<Record<string, string>> => {
+// The values of core's variants without fields that IntCast and Decimal give, by their variant's path.
+const conversionValues = (program: TypedProgram): Readonly<Record<string, string | number | boolean>> => {
   const tags = program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? tagsIn(declaration.body) : []);
-  const names = ["Option.none", "Option.some", "Result.ok", "Result.err", "ParseIntError.empty", "ParseIntError.invalid_digit", "ParseIntError.pos_overflow", "ParseIntError.neg_overflow"];
-  return Object.fromEntries(names.map((name) => [name, tags.find((tag) => tag.endsWith(`#${name}`)) ?? ""]));
+  const names = ["Option.none", "ParseIntError.empty", "ParseIntError.invalid_digit", "ParseIntError.pos_overflow", "ParseIntError.neg_overflow"];
+  return Object.fromEntries(names.map((name) => [name, unitValue(tags.find((tag) => variantPath(tag).endsWith(`#${name}`)) ?? "")]));
 };
 const integerKey = (effect: EffectReference, capability: string, pointerWidth: PointerWidth): readonly (readonly [string, string, string])[] => {
   const type = effect.args?.[0];
@@ -89,8 +90,8 @@ const entriesFor = (program: TypedProgram, effects: readonly EffectReference[], 
     const factory = runtimeSource(annotate);
     return `${factory.types}
 const arithmetic = (${factory.arithmetic})(${JSON.stringify(instances)});
-const runtime = (${factory.integer})(${JSON.stringify({ compared, tags: orderingTags(program) })});
-const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionTags(program))});
+const runtime = (${factory.integer})(${JSON.stringify({ compared, orderings: orderingTags(program).map((tag) => unitValue(tag)) })});
+const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionValues(program))});
 const layoutKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(layouts)};
 const textKeys${annotate(() => ": readonly string[]")} = ${JSON.stringify(texts)};
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ${factory.layout}(bytes)]));

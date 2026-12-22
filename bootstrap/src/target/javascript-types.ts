@@ -1,3 +1,4 @@
+import { JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 import type { Binder, LipirFunction, Program, Type } from "#src/lipir/syntax.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
@@ -52,6 +53,7 @@ class JavaScriptTypes {
   private readonly program: Readonly<Program>;
   private readonly pointerWidth: PointerWidth;
   public readonly bouncing: boolean;
+  public readonly layout: JavaScriptLayout;
   private readonly definitions = new Map<string, string>();
   private readonly recursive = new Map<string, string>();
 
@@ -62,8 +64,8 @@ class JavaScriptTypes {
     var: ({ name }) => (scope) => scope.get(name) ?? variable(name),
     named: (type) => (scope) => this.reference(type, scope),
     cap: (type) => (scope) => this.reference(type, scope),
-    tag: ({ value }) => () => JSON.stringify(value),
-    record: ({ items }) => (scope) => `[${this.list(items, scope)}]`,
+    tag: ({ value }) => () => this.layout.valueType(value),
+    record: (type) => (scope) => this.layout.recordType(headTag(type), type.items.map((item) => this.type(item, scope))),
     union: ({ items }) => (scope) => items.length === 0 ? "never" : `(${items.map((item) => this.type(item, scope)).join(" | ")})`,
     cell: (type) => (scope) => this.cell(type, scope),
     keyed: ({ entries, evidence }) => (scope) => evidence === true ? `[${orderedKeyedEntries(entries).map(({ type }) => this.type(type, scope)).join(", ")}]` : `{ ${entries.map(({ key, type }) => `${JSON.stringify(key)}: ${this.type(type, scope)}`).join("; ")} }`,
@@ -71,7 +73,7 @@ class JavaScriptTypes {
     forall: (type) => (scope) => this.polymorphic(type, scope),
     boundary: () => () => "symbol",
     // The slot index belongs to this cell, whose other fields can have different types.
-    hole: () => () => "[{ [index: number]: unknown }, number]",
+    hole: () => () => "[{ [key: string]: unknown }, string | number]",
     token: () => () => "undefined",
   };
 
@@ -79,6 +81,7 @@ class JavaScriptTypes {
     this.program = program;
     this.pointerWidth = pointerWidth;
     this.bouncing = bouncing;
+    this.layout = new JavaScriptLayout(program);
   }
 
   public type(type: Type, scope: Scope = emptyScope): string {

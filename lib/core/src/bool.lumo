@@ -1,4 +1,4 @@
-enum Bool { .false, .true }
+enum Bool { .false = false, .true = true }
 
 fn not(b: Bool): Bool = match b { Bool.false => Bool.true, Bool.true => Bool.false }
 

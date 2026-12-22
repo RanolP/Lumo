@@ -11,7 +11,8 @@ interface TrapHandler { readonly trap: (reason?: unknown) => never }
 interface OwnerHandler { readonly free: () => never }
 interface AllocHandler { readonly allocate: () => never; readonly resize: () => never; readonly remap: () => never }
 interface AllocErrorHandler { readonly out_of_memory: () => never }
-interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => string | undefined }
+type Ordering = string | number | boolean;
+interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => Ordering | undefined }
 type Comparable = string | number | bigint;
 
 // One file table for the process, as the OS keeps one, however often a program asks for its capabilities.
@@ -74,23 +75,23 @@ export const arithmeticRuntime = (instances: readonly (readonly [string, string,
 };
 
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
-// Compare returns the tag of Ordering whose discriminant is the sign of left - right; tags lists them for -1, 0 and 1.
+// Compare returns the Ordering whose discriminant is the sign of left - right; orderings lists their values for -1, 0 and 1.
 // Integers arrive as numbers or numeral strings and Strings as JavaScript strings; compared lists the keys of each kind.
-export const integerRuntime = ({ compared, tags }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly tags: readonly string[] }): Readonly<Record<string, TrapHandler | CompareHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
+export const integerRuntime = ({ compared, orderings }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly orderings: readonly Ordering[] }): Readonly<Record<string, TrapHandler | CompareHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason?: unknown): never => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
   const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
-    compare: (_capabilities: unknown, left: Comparable, right: Comparable): string | undefined => {
-      if (kind === "integer") { return tags[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
+    compare: (_capabilities: unknown, left: Comparable, right: Comparable): Ordering | undefined => {
+      if (kind === "integer") { return orderings[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
-        if (one !== other) { return tags[Math.sign(one - other) + 1]; }
+        if (one !== other) { return orderings[Math.sign(one - other) + 1]; }
         index += String.fromCodePoint(one).length;
       }
-      return tags[Math.sign(first.length - second.length) + 1];
+      return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
   const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";

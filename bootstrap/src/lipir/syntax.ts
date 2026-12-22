@@ -13,7 +13,8 @@ export type Type =
   // A type the program declares, at its arguments.
   | { readonly kind: "named"; readonly name: string; readonly args: readonly Type[] }
   | { readonly kind: "tag"; readonly value: string }
-  | { readonly kind: "record"; readonly items: readonly Type[] }
+  // A variant's record names the fields after its tag, when the declaration names them.
+  | { readonly kind: "record"; readonly items: readonly Type[]; readonly labels?: readonly (string | undefined)[] }
   | { readonly kind: "union"; readonly items: readonly Type[] }
   // A heap cell; inside its body, `name` stands for the cell type itself.
   | { readonly kind: "cell"; readonly name?: string; readonly body: Type }
@@ -39,10 +40,12 @@ export type Pattern =
 
 export type Expr =
   | { readonly kind: "var"; readonly name: string }
-  | { readonly kind: "tag"; readonly value: string }
+  // A `text` tag is a String literal, never a variant's tag.
+  | { readonly kind: "tag"; readonly value: string; readonly text?: true }
   // An integer literal of an LTIR integer type; the target fixes its representation.
   | { readonly kind: "int"; readonly value: string; readonly type: string }
-  | { readonly kind: "record"; readonly items: readonly Expr[] }
+  // A `variant` record builds a variant, its tag first; where no type says so, a target tells it from a tuple by this.
+  | { readonly kind: "record"; readonly items: readonly Expr[]; readonly variant?: true }
   // A record whose fields are named: an operation bundle, or the evidence a call hands its callee. A `local` one that
   // Stands for a cap is a frame cell (lipir.typ 프레임 셀).
   | { readonly kind: "keyed"; readonly entries: readonly { readonly key: string; readonly value: Expr }[]; readonly local?: boolean }
@@ -57,7 +60,8 @@ export type Expr =
   | { readonly kind: "load"; readonly cell: Expr }
   | { readonly kind: "unroll"; readonly cell: Expr }
   // The hole at field `index` of a cell built with it empty, which takes a value of type `type`.
-  | { readonly kind: "hole"; readonly cell: Expr; readonly index: number; readonly type: Type }
+  // `tag` is the tag of the variant the cell holds, when it holds one.
+  | { readonly kind: "hole"; readonly cell: Expr; readonly index: number; readonly type: Type; readonly tag?: string }
   // A function value: a top-level function at type arguments and the environment it closes over. A function with no
   // Environment takes no environment parameter; one with type parameters and no type arguments stays polymorphic. Its
   // Environment is a cell built from the Alloc `alloc`, or the runtime's, or a frame cell when it is `local`.

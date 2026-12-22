@@ -46,11 +46,16 @@ const written = (variants: readonly Variant[], kind: string): readonly Discrimin
   });
 };
 
-// Only an enum whose variants have no fields takes discriminants, and its values are distinct. An enum that writes none
-// Has none, so its tags keep their plain names; once any variant writes one, every variant has one.
-export const discriminants = (variants: readonly Variant[]): readonly DiscriminantValue[] => {
+// A struct is the enum of one variant named as its type (lumo.typ, struct).
+const structShaped = (enumName: string, variants: readonly Variant[]): boolean => variants.length === 1 && variants[0]?.name === enumName;
+
+// Only an enum whose variants have no fields takes discriminants, and its values are distinct. Such an enum that writes
+// None stands for 0, 1 and so on, a struct apart; an enum with fields has none, so its tags keep their plain names.
+export const discriminants = (enumName: string, variants: readonly Variant[]): readonly DiscriminantValue[] => {
   const first = variants.find((variant) => variant.discriminant !== undefined)?.discriminant;
-  if (first === undefined) { return []; }
+  if (first === undefined) {
+    return !structShaped(enumName, variants) && variants.every((variant) => variant.fields.kind === "unitFields") ? integers(variants) : [];
+  }
   const fielded = variants.find((variant) => variant.fields.kind !== "unitFields");
   if (fielded !== undefined) { return fail(fielded.loc, fieldsMessage); }
   return typeof first.value === "bigint" ? integers(variants) : written(variants, kindOf(first.value));

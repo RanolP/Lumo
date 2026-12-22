@@ -20,7 +20,7 @@ class TypeLowering {
 
   private readonly cases: Cases<LtirType, Type> = {
     tag: (type) => ({ kind: "tag", value: type.value }),
-    tuple: (type) => ({ kind: "record", items: this.list(type.items) }),
+    tuple: (type) => ({ kind: "record", items: this.list(type.items), ...type.labels && { labels: type.labels } }),
     union: (type) => ({ kind: "union", items: this.list(type.items) }),
     name: (type) => this.name(type),
     mu: (type) => ({ kind: "cell", name: type.name, body: this.lower(type.body) }),

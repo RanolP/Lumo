@@ -3,6 +3,7 @@ import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock,
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import { evidenceName } from "#src/types/normalize.ts";
+import { variantPath } from "#src/types/variant-tags.ts";
 
 // The runtime's own Alloc cell, which main hands the program; a cell built from it takes the runtime's fast path.
 const defaultAlloc = "lumo_default_alloc";
@@ -14,7 +15,7 @@ const defaultAlloc = "lumo_default_alloc";
 // Statements that return an Option[Block] from an operation of form `shape`: none when `failed` holds, otherwise some of `block`.
 const optionBlock = (program: Readonly<CProgram>, shape: Readonly<CSignature>, outcome: { readonly failed: string; readonly block: string }): string => {
   const type = shape.result;
-  const some = type.fields.find((member) => member.tag?.endsWith("Option.some") === true);
+  const some = type.fields.find((member) => variantPath(member.tag ?? "").endsWith("Option.some"));
   const [tagField, blockField] = [some?.type.fields.at(0), some?.type.fields.at(1)];
   if (some === undefined || tagField === undefined || blockField === undefined) {throw new Error("internal error: Option[Block] has no some case");}
   return `${type.native} result = {0}; if (${outcome.failed}) { *(int *)&result = ${caseTag(program, type, "Option.none")}; ${returnC(shape, "result")} } result.${some.name}.${tagField.name} = ${caseTag(program, type, "Option.some")}; result.${some.name}.${blockField.name} = ${outcome.block}; ${returnC(shape, "result")}`;

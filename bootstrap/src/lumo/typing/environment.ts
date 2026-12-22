@@ -203,7 +203,7 @@ export const Environment = class EnvironmentScope {
   }
   private completeEnum(header: Readonly<EnumHeader>): void {
     const variantNames = new Set<string>();
-    const values = discriminants(header.source.variants);
+    const values = discriminants(header.source.name, header.source.variants);
     for (const [index, variant] of header.source.variants.entries()) {
       uniqueName(variantNames, variant, "variant");
       const fields = this.fieldsOf(variant.fields, header.environment);

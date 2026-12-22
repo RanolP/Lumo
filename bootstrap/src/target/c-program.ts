@@ -8,6 +8,7 @@ import type { TypedProgram } from "#src/typing/typed.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { declared } from "#src/lipir/types.ts";
 import { prototypeOf } from "#src/target/c-represent.ts";
+import { variantPath } from "#src/types/variant-tags.ts";
 
 // What every part of the C backend shares: the program's C types and definitions, its LIPIR functions, and how many of
 // Each lifted function's type parameters its closures bind, which it reads from its environment instead of taking.
@@ -67,17 +68,17 @@ const evidenceField = (shape: Readonly<CSignature>, capability: string): string 
   return field === undefined ? "NULL" : `((${shape.evidence.native})evidence)->${field.name}`;
 };
 
-// The discriminant of the case of a sum whose tag ends with `suffix`.
+// The discriminant of the case of a sum whose variant's path ends with `suffix`.
 const caseTag = (program: Readonly<CProgram>, type: CType, suffix: string): number => {
   const tags = type.fields.length > 0 ? type.fields.map((field) => field.tag ?? "") : alternatives(program.types.declared, type.source).flatMap((item) => item.kind === "tag" ? [item.value] : []);
-  const tag = tags.find((value) => value.endsWith(suffix));
+  const tag = tags.find((value) => variantPath(value).endsWith(suffix));
   if (tag === undefined) {throw new Error(`internal error: ${type.key} has no ${suffix} case`);}
   return program.types.tag(tag);
 };
 
 // The C expression that reads the Block out of an Option[Block] known to be some.
 const someBlock = (type: CType, value: string): string => {
-  const some = type.fields.find((member) => member.tag?.endsWith("Option.some") === true);
+  const some = type.fields.find((member) => variantPath(member.tag ?? "").endsWith("Option.some"));
   return `${value}.${some?.name ?? ""}.${some?.type.fields.at(1)?.name ?? ""}`;
 };
 

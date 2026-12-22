@@ -125,7 +125,7 @@ class Projector implements Projection {
       }
       case "tag": { return { kind: "tag", value: node.value };
       }
-      case "tuple": { return { kind: "record", items: node.items.map((item) => this.value(item, scope)) };
+      case "tuple": { return { kind: "record", items: node.items.map((item) => this.value(item, scope)), ...node.items[0]?.kind === "tag" && { variant: true } };
       }
       // A thunk reads the evidence of the function that made it, so it ignores the record it is forced with.
       case "thunk": {
@@ -136,11 +136,19 @@ class Projector implements Projection {
       }
       case "unroll": { return { kind: "unroll", cell: this.value(node.value, scope) };
       }
-      case "assertValue": { return integerLiteral(node) ?? this.value(node.value, scope);
+      case "assertValue": { return integerLiteral(node) ?? this.asserted(node, scope);
       }
       default: { return node satisfies never;
       }
     }
+  }
+
+  // An assertion tells a String literal from a variant's tag, and a tuple that starts with one from a variant.
+  private asserted(node: Extract<TypedValue, { readonly kind: "assertValue" }>, scope: Readonly<Scope>): Expr {
+    const value = this.value(node.value, scope);
+    const type = this.lowering.lower(node.type);
+    if (value.kind === "tag" && type.kind === "builtin") { return { ...value, text: true }; }
+    return value.kind === "record" && type.kind === "record" && type.items[0]?.kind !== "tag" ? { kind: "record", items: value.items } : value;
   }
 
   public comput(node: TypedComput, at: Readonly<At>): readonly Stmt[] {

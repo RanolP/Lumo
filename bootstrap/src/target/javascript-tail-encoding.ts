@@ -5,14 +5,15 @@ import type { Type } from "#src/lipir/syntax.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { representsAsNumber } from "#src/types/integers.ts";
 import { sumTag } from "#src/target/sum-types.ts";
+import { type JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 
 interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
 
 const value = "$ltir_raw";
 
-const matches = (type: Type): string => {
-  const tag = JSON.stringify(sumTag(type));
-  return type.kind === "record" ? `Array.isArray(${value}) && ${value}[0] === ${tag}` : `${value} === ${tag}`;
+const matches = (type: Type, layout: JavaScriptLayout): string => {
+  const tag = sumTag(type) ?? "";
+  return type.kind === "record" ? layout.holds(value, tag) : layout.is(value, tag);
 };
 
 // Closed results can encode from the final raw value, regardless of the conversions on deeper tail edges.
@@ -50,8 +51,12 @@ class JavaScriptTailEncoding {
   private body(type: Type): string {
     switch (type.kind) {
       case "int": {return `return ${representsAsNumber(type.name, this.rendering.pointerWidth) ? "Number" : "BigInt"}(${value});`;}
-      case "tag": {return `return ${JSON.stringify(type.value)};`;}
-      case "record": {return `return [${type.items.map((item, index) => `${this.encoder(item)}(${value}[${index}])`).join(", ")}];`;}
+      case "tag": {return `return ${this.rendering.types.layout.value(type.value)};`;}
+      case "record": {
+        const { layout } = this.rendering.types;
+        const tag = headTag(type);
+        return `return ${layout.record(tag, type.items.map((item, index) => `${this.encoder(item)}(${layout.item(value, tag, index)})`))};`;
+      }
       case "cell": {return `return ${this.encoder(unfold(type))}(${value});`;}
       case "union": {return this.union(type);}
       case "named": case "var": {throw new Error(`internal error: a closed encoding contains ${type.name}`);}
@@ -66,7 +71,7 @@ class JavaScriptTailEncoding {
     const input = annotate(() => `: $ltir_Raw<${types.type(type)}>`);
     const branches = alternatives(this.declarations, type).map((item) => {
       const predicate = annotate(() => `: ${value} is $ltir_Raw<${types.type(item)}>`);
-      return `if (((${value}${input})${predicate} => ${matches(item)})(${value})) { return ${this.encoder(item)}(${value}); }`;
+      return `if (((${value}${input})${predicate} => ${matches(item, this.rendering.types.layout)})(${value})) { return ${this.encoder(item)}(${value}); }`;
     });
     return `${branches.join(" ")} throw new Error("internal error: invalid raw tail result");`;
   }

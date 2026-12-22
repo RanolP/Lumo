@@ -1,4 +1,5 @@
-import { AbortFlow, abortRuntime, catchRuntime, emitCatch, emitSwitch, emptyRuntime, matchRuntime, returnsAbort } from "#src/target/javascript-control.ts";
+import { AbortFlow, abortRuntime, catchRuntime, emitCatch, emitSwitch, emptyRuntime, keyRuntime, matchRuntime, returnsAbort } from "#src/target/javascript-control.ts";
+import { type JavaScriptLayout, access } from "#src/target/javascript-layout.ts";
 import type { Annotation, HostCap, Mode, PointerWidth } from "#src/target/javascript-types.ts";
 import type { Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Group, TailPlan } from "#src/target/javascript-tails.ts";
@@ -33,6 +34,7 @@ export class Emitter {
   private usesEmpty = false;
   private usesCatch = false;
   private usesSwitch = false;
+  private usesKey = false;
   private usesEscape = false;
   private readonly flow = new AbortFlow({ conversion: (call: Call): string | undefined => this.values.conversion(call, this.values.result), code: (call: Call): string => dispatch(call, this.exprCases)(), cast: (): string => this.cast });
   // The group of the function being emitted, whose members' tail calls continue its loop.
@@ -42,9 +44,13 @@ export class Emitter {
   private cast = "";
   private readonly exprCases: Cases<Expr, (expected?: Type) => string> = {
     var: (expr) => () => local(expr.name),
-    tag: (expr) => () => JSON.stringify(expr.value),
+    tag: (expr) => (expected) => expr.text === true || expected !== undefined && this.values.isString(expected) ? JSON.stringify(expr.value) : this.types.layout.value(expr.value),
     int: (expr) => () => this.values.literal(expr.value, expr.type),
-    record: (expr) => (expected) => `[${this.list(expr.items, this.values.items(expr, expected))}]`,
+    record: (expr) => (expected) => {
+      const type = this.values.built(expr, expected);
+      const items = type?.items ?? [];
+      return this.types.layout.record(JavaScriptValues.variantOf(expr, type), expr.items.map((item, index) => this.expr(item, items[index])));
+    },
     keyed: (expr) => (expected) => {
       if (expected?.kind === "keyed" && expected.evidence === true) {
         return `[${JavaScriptValues.evidenceEntries(expr, expected).map(({ value, type }) => this.expr(value, type)).join(", ")}]`;
@@ -60,8 +66,15 @@ export class Emitter {
     },
     load: (expr) => () => this.expr(expr.cell),
     unroll: (expr) => () => this.expr(expr.cell),
-    // A hole held in a variable is its cell and index.
-    hole: (expr) => () => `[${this.expr(expr.cell)}, ${expr.index}]`,
+    // A hole held in a variable is the object that holds it and its key there.
+    hole: (expr) => () => {
+      const tag = expr.tag ?? this.values.held(expr.cell);
+      const cell = this.expr(expr.cell);
+      if (tag === undefined) { return `[${cell}, ${expr.index}]`; }
+      const path = this.types.layout.path(tag, expr.index);
+      const holder = path.length === 1 ? cell : access(this.annotate(() => `(${cell} as any)`) || cell, path.slice(0, -1));
+      return `[${holder}, ${JSON.stringify(path.at(-1))}]`;
+    },
     closure: (expr) => () => this.closure(expr),
     // A call that is not in tail position runs the bounces its callee may return.
     call: (expr) => () => this.plan.mayBounce.has(expr.callee) ? `$ltir_run(${this.called(expr)})` : this.called(expr),
@@ -79,7 +92,9 @@ export class Emitter {
     fill: (stmt) => this.fill(stmt.hole, stmt.value),
     switch: (stmt) => {
       this.usesSwitch = true;
-      return emitSwitch(stmt, this.control);
+      const code = emitSwitch(stmt, this.control);
+      this.usesKey ||= code.includes("$ltir_key(");
+      return code;
     },
     loop: (stmt) => `${local(stmt.label)}: while (true) { ${this.stmts(stmt.body)} }`,
     break: (stmt) => `break ${local(stmt.label)};`,
@@ -110,6 +125,8 @@ export class Emitter {
       const target = this.values.numeric({ kind: "tag", value }, this.values.of(subject));
       return target === undefined ? undefined : this.values.literal(value, target.name);
     },
+    shapeOf: (expr: Expr): Type => this.values.of(expr),
+    layout: (): JavaScriptLayout => this.types.layout,
   };
 
   public constructor(lipir: Readonly<Program>, { pointerWidth, entry, mode, hostCaps, plan }: Readonly<Settings>) {
@@ -150,6 +167,7 @@ export class Emitter {
       ...this.usesCatch ? [catchRuntime(this.annotate)] : [],
       ...this.usesEmpty ? [emptyRuntime(this.annotate)] : [],
       ...this.usesSwitch ? [matchRuntime(this.annotate)] : [],
+      ...this.usesKey ? [keyRuntime(this.annotate)] : [],
     ];
   }
 
@@ -263,6 +281,7 @@ export class Emitter {
   }
 
   private expr(expr: Expr, expected?: Type): string {
+    if (expr.kind === "tag" && expr.text === true) { return this.exprCases.tag(expr)(); }
     const target = expected !== undefined && expr.kind === "tag" ? this.values.numeric(expr, expected) : undefined;
     if (expr.kind === "tag" && target !== undefined) { return this.values.literal(expr.value, target.name); }
     const code = this.flow.hoisted.get(expr) ?? dispatch(expr, this.exprCases)(expected);
@@ -282,7 +301,11 @@ export class Emitter {
   private fill(hole: Expr, expr: Expr): string {
     const type = this.values.of(hole);
     const value = this.expr(expr, type.kind === "hole" ? type.value : undefined);
-    if (hole.kind === "hole") {return `${this.expr(hole.cell)}[${hole.index}] = ${value};`;}
+    if (hole.kind === "hole") {
+      const tag = hole.tag ?? this.values.held(hole.cell);
+      const cell = this.expr(hole.cell);
+      return `${this.types.layout.item(tag === undefined ? cell : this.annotate(() => `(${cell} as any)`) || cell, tag, hole.index)} = ${value};`;
+    }
     const held = this.expr(hole);
     return `${held}[0][${held}[1]] = ${value};`;
   }

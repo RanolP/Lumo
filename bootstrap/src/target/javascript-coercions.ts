@@ -8,6 +8,7 @@ import type { Type } from "#src/lipir/syntax.ts";
 import { integerLiteral } from "#src/target/javascript-runtime.ts";
 import { representsAsNumber } from "#src/types/integers.ts";
 import { sumTag } from "#src/target/sum-types.ts";
+import { type JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 
 interface Pair<Item extends Type = Type> { readonly from: Item; readonly to: Item }
 interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
@@ -25,14 +26,6 @@ const evidenceIndices = (from: Of<"keyed">, to: Of<"keyed">): readonly number[] 
   });
 };
 
-interface Discriminant { readonly tag: string; readonly length?: number }
-
-const discriminant = (type: Type): Discriminant | undefined => {
-  const tag = sumTag(type);
-  return tag === undefined ? undefined : { tag, length: type.kind === "record" ? type.items.length : undefined };
-};
-
-const tagged = ({ tag, length }: Discriminant, operand: string): string => length === undefined ? `${operand} === ${JSON.stringify(tag)}` : `Array.isArray(${operand}) && ${operand}.length === ${length} && ${operand}[0] === ${JSON.stringify(tag)}`;
 
 // LIPIR permits numeral tags as subtypes of integers. JavaScript has distinct representations for them.
 class JavaScriptCoercions {
@@ -48,6 +41,8 @@ class JavaScriptCoercions {
     this.rendering = rendering;
     this.tailEncoding = new JavaScriptTailEncoding(declarations, rendering);
   }
+
+  public get layout(): JavaScriptLayout { return this.rendering.types.layout; }
 
   public definitions(): readonly string[] {
     return [...[...this.tests.values(), ...this.converters.values()].map(({ text }) => text), ...this.tailEncoding.definitions()];
@@ -143,7 +138,8 @@ class JavaScriptCoercions {
   private compound({ from, to }: Pair): string | undefined {
     if (from.kind === "cell" && to.kind === "cell") { return `return ${this.apply({ from: unfold(from), to: unfold(to) }, value)};`; }
     if (from.kind === "record" && to.kind === "record") {
-      return `return [${from.items.map((item, index) => this.apply({ from: item, to: to.items[index] }, `${value}[${index}]`)).join(", ")}];`;
+      const tag = headTag(from);
+      return `return ${this.layout.record(tag, from.items.map((item, index) => this.apply({ from: item, to: to.items[index] }, this.layout.item(value, tag, index))))};`;
     }
     if (from.kind === "keyed" && to.kind === "keyed") { return this.keyed(from, to); }
     if (from.kind === "fn" && to.kind === "fn") { return this.functionAdapter(from, to); }
@@ -205,13 +201,14 @@ class JavaScriptCoercions {
 
   // Prefer a unique outer tag. Equal outer tags can require testing a recursive field to distinguish the branches.
   private branchTest(branch: Type, siblings: readonly Type[], operand: string): string {
-    const tag = discriminant(branch);
+    const tag = sumTag(branch);
     if (tag === undefined) { return this.test(branch, operand); }
     const distinct = siblings.filter((item) => item !== branch).every((other) => {
-      const shape = discriminant(other);
-      return shape !== undefined && (shape.tag !== tag.tag || shape.length !== tag.length);
+      const shape = sumTag(other);
+      return shape !== undefined && (shape !== tag || other.kind !== branch.kind);
     });
-    return distinct ? tagged(tag, operand) : this.test(branch, operand);
+    if (!distinct) { return this.test(branch, operand); }
+    return branch.kind === "record" ? this.layout.holds(operand, tag) : this.layout.is(operand, tag);
   }
 
   private test(type: Type, operand: string): string {
@@ -232,7 +229,9 @@ class JavaScriptCoercions {
 
   private shapeTest(type: Type, operand: string): string {
     if (type.kind === "record") {
-      return [`Array.isArray(${operand})`, `${operand}.length === ${type.items.length}`, ...type.items.map((item, index) => this.test(item, `${operand}[${index}]`))].join(" && ");
+      const tag = headTag(type);
+      if (tag === undefined) { return [`Array.isArray(${operand})`, `${operand}.length === ${type.items.length}`, ...type.items.map((item, index) => this.test(item, `${operand}[${index}]`))].join(" && "); }
+      return [this.layout.holds(operand, tag), ...type.items.slice(1).map((item, index) => this.test(item, this.layout.item(operand, tag, index + 1)))].join(" && ");
     }
     if (type.kind === "union") { return `(${type.items.map((item) => this.test(item, operand)).join(" || ")})`; }
     if (type.kind === "cell") { return this.test(unfold(type), operand); }
@@ -241,7 +240,7 @@ class JavaScriptCoercions {
 
   private atom(type: Exclude<Type, { readonly kind: "record" | "union" | "cell" }>, operand: string): string {
     switch (type.kind) {
-      case "tag": { return `${operand} === ${JSON.stringify(type.value)}`; }
+      case "tag": { return this.layout.is(operand, type.value); }
       case "int": { return `typeof ${operand} === ${representsAsNumber(type.name, this.rendering.pointerWidth) ? '"number"' : '"bigint"'}`; }
       case "builtin": { return type.name === "String" ? `typeof ${operand} === "string"` : "true"; }
       case "never": { return "false"; }

@@ -2,6 +2,7 @@ import type { Annotation, JavaScriptTypes, PointerWidth } from "#src/target/java
 import type { Binder, Expr, LipirFunction, Pattern, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
 import { declared, expand, instantiate, operation, orderedKeyedEntries, substitute, unfold } from "#src/lipir/types.ts";
+import { headTag } from "#src/target/javascript-layout.ts";
 import { JavaScriptCoercions } from "#src/target/javascript-coercions.ts";
 import { checkJavaScriptSums } from "#src/target/javascript-sums.ts";
 import { integerLiteral } from "#src/target/javascript-runtime.ts";
@@ -87,14 +88,33 @@ class JavaScriptValues {
     return cell.kind === "cell" ? unfold(cell) : missing("a new value of non-cell type");
   }
 
-  public items(expr: Extract<Expr, { readonly kind: "record" }>, expected: Type | undefined): readonly Type[] {
-    if (expected === undefined) { return []; }
+  // The record type a record expression builds where one of the expected type goes, when the expected type says.
+  public built(expr: Extract<Expr, { readonly kind: "record" }>, expected: Type | undefined): Of<"record"> | undefined {
+    if (expected === undefined) { return undefined; }
     const target = expand(this.declarations, expected);
-    if (target.kind === "record") { return target.items; }
-    if (target.kind !== "union") { return []; }
+    if (target.kind === "record") { return target; }
+    if (target.kind !== "union") { return undefined; }
     const actual = { kind: "record", items: expr.items.map((item): Type => item.kind === "empty" ? { kind: "never" } : this.of(item)) } as const;
     const matching = expand(this.declarations, this.coercions.target(actual, expected));
-    return matching.kind === "record" ? matching.items : [];
+    return matching.kind === "record" ? matching : undefined;
+  }
+
+  // The tag of the variant a record expression builds. A type that is silent leaves it to the expression.
+  public static variantOf(expr: Extract<Expr, { readonly kind: "record" }>, type: Of<"record"> | undefined): string | undefined {
+    if (type !== undefined) { return headTag(type); }
+    const first = expr.variant === true ? expr.items.at(0) : undefined;
+    return first?.kind === "tag" ? first.value : undefined;
+  }
+
+  // The tag of the variant a cell holds.
+  public held(cell: Expr): string | undefined {
+    const variants = this.coercions.layout.shapes(this.of(cell)).flatMap((item) => headTag(item) ?? []);
+    if (variants.length > 1) { return missing("a hole in a cell of more than one variant"); }
+    return variants.at(0);
+  }
+
+  public isString(type: Type): boolean {
+    return this.coercions.layout.isString(type);
   }
 
   public slot(expected: Type | undefined, key: string): Type | undefined {
