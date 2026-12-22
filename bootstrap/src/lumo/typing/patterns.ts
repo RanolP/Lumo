@@ -2,7 +2,7 @@
 // Alternatives (lumo.typ, match): `Option.some(A | B)` is `Option.some(A)`, then `Option.some(B)`.
 import type { Binding, Pattern } from "#src/lumo/typing/elaborated.ts";
 import type { EnumDefinition, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { fail, substitute } from "#src/lumo/typing/types.ts";
+import { fail, integerType, substitute, typeName } from "#src/lumo/typing/types.ts";
 import { missingPattern, unitStruct, variantFor, visiblePatterns } from "#src/lumo/typing/exhaustiveness.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import type { Pattern as SourcePattern } from "#src/lumo/syntax.ts";
@@ -24,12 +24,13 @@ const product = (choices: readonly (readonly Pattern[])[]): readonly (readonly P
 // The pattern with each binding replaced by the one of the same name.
 const sharing = (pattern: Pattern, shared: Readonly<ReadonlyMap<string, Binding>>): Pattern => {
   if (pattern.kind === "binding") { return { ...pattern, binding: shared.get(pattern.binding.name) ?? pattern.binding }; }
-  return pattern.kind === "wildcard" ? pattern : { ...pattern, fields: pattern.fields.map((field) => sharing(field, shared)) };
+  return pattern.kind === "wildcard" || pattern.kind === "integer" ? pattern : { ...pattern, fields: pattern.fields.map((field) => sharing(field, shared)) };
 };
 // A name one alternative binds and another does not.
 const unshared = (first: Branch, other: Branch): string | undefined => [...first.names.keys()].find((name) => !other.names.has(name)) ?? [...other.names.keys()].find((name) => !first.names.has(name));
-// The first part of a let pattern that may fail: a variant pattern of an enum with more than one variant.
+// The first part of a let pattern that may fail: an integer, or a variant pattern of an enum with more than one variant.
 const refutablePart = (part: Pattern): Pattern | undefined => {
+  if (part.kind === "integer") { return part; }
   if (part.kind === "variant" && part.type.kind === "enum" && part.type.definition.variants.length > 1) { return part; }
   return part.kind === "tuple" || part.kind === "variant" ? part.fields.map((field) => refutablePart(field)).find((found) => found !== undefined) : undefined;
 };
@@ -50,18 +51,29 @@ const PatternElaborator = class {
       return witness === undefined ? patterns : fail(source.loc, `or-pattern in let does not cover every value; missing case: ${witness}`);
     }
     const failing = patterns.map((pattern) => refutablePart(pattern)).find((found) => found !== undefined);
-    return failing === undefined ? patterns : fail(failing.loc, "variant pattern of an enum with more than one variant is not allowed in let; expected an irrefutable pattern");
+    if (failing === undefined) { return patterns; }
+    const refused = failing.kind === "integer" ? "integer pattern" : "variant pattern of an enum with more than one variant";
+    return fail(failing.loc, `${refused} is not allowed in let; expected an irrefutable pattern`);
   }
   private expand(source: SourcePattern, type: Type, binder: Binder): readonly Pattern[] {
     const resolved = this.inference.resolve(type);
     switch (source.kind) {
       case "wildcardPattern": { return [{ kind: "wildcard", loc: source.loc, type: resolved }]; }
+      case "integerPattern": { return [this.integer(source, resolved)]; }
       case "variablePattern": { return [unitStruct(source, resolved, binder.environment) ?? PatternElaborator.variable(source, resolved, binder.bind)]; }
       case "tuplePattern": { return this.tuple(source, resolved, binder); }
       case "variantPattern": { return this.variant(source, resolved, binder); }
       case "orPattern": { return this.or(source, resolved, binder); }
       default: { const exhaustive: never = source; return exhaustive; }
     }
+  }
+  // A suffix names the integer's type; without one it is an integer literal of the subject's type.
+  private integer(source: Extract<SourcePattern, { readonly kind: "integerPattern" }>, type: Type): Pattern {
+    const written = source.suffix === "" ? this.inference.literal(source.loc) : integerType(source.suffix);
+    if (written === undefined) { return fail(source.loc, "numeric suffix is not yet supported in elaboration"); }
+    if (!this.inference.integral(type) && type.kind !== "parameter") { return fail(source.loc, `integer pattern requires an integer, got ${typeName(type)}`); }
+    this.inference.unify(type, written, source.loc);
+    return { kind: "integer", loc: source.loc, type: this.inference.resolve(type), value: source.value };
   }
   private static variable(source: Extract<SourcePattern, { readonly kind: "variablePattern" }>, type: Type, bind: Bind): Pattern {
     const binding: Binding = { kind: "pattern", loc: source.loc, name: source.name, type };

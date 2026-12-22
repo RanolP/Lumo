@@ -115,7 +115,8 @@ const joined = (types: readonly Type[]): Type => types.length === 1 ? types[0] :
  * @returns {readonly Type[] | undefined} The item types, or undefined when no alternative can match.
  */
 const fieldTypes = (declarations: Readonly<Declared>, type: Type, tags: readonly (string | undefined)[]): readonly Type[] | undefined => {
-  const accepts = (item: Type, tag: string | undefined): boolean => tag === undefined || alternatives(declarations, item).some((alternative) => alternative.kind === "tag" && alternative.value === tag);
+  // A position that holds an integer accepts a case's test for one of its values.
+  const accepts = (item: Type, tag: string | undefined): boolean => tag === undefined || alternatives(declarations, item).some((alternative) => alternative.kind === "tag" ? alternative.value === tag : alternative.kind === "int" && literalWidens(tag, alternative));
   const records = alternatives(declarations, type).filter((alternative): alternative is Of<"record"> => alternative.kind === "record" && alternative.items.length === tags.length && alternative.items.every((item, index) => accepts(item, tags[index])));
   return records.length === 0 ? undefined : tags.map((_tag, index) => joined(records.map(({ items }) => items[index])));
 };

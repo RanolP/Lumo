@@ -138,6 +138,8 @@ export type Pattern =
   // `A | B` matches what either alternative matches; every alternative binds the same names at the same types.
   | (Node & { readonly kind: "orPattern"; readonly alternatives: readonly Pattern[] })
   | (Node & { readonly kind: "wildcardPattern" })
+  // `0`, `-1`, `255u8`: the integer it matches. An unsuffixed one takes the subject's integer type.
+  | (Node & { readonly kind: "integerPattern"; readonly value: bigint; readonly suffix: string })
   | (Node & { readonly kind: "variantPattern"; readonly path: readonly string[]; readonly fields: PatternFields });
 export type PatternFields = Node & (
   | { readonly kind: "unitFields" }

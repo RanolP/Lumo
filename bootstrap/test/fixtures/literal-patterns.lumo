@@ -1,0 +1,37 @@
+// Integer patterns: alone, negative, suffixed, past 2^53, under an or-pattern, inside a variant or a tuple, and guarded.
+struct Pair { left: i32, right: i32 }
+
+fn name(n: i32): i32 = match n { 0 => 10, 1 => 11, -1 => 9, 1_000 => 12, _ => 13 }
+
+fn byte(n: u8): i32 = match n { 0u8 => 1, 255 => 2, _ => 3 }
+
+fn wide(n: i64): i32 = match n { 9_007_199_254_740_993 => 1, -9223372036854775808 => 2, 9007199254740992 => 3, _ => 4 }
+
+fn huge(n: u64): i32 = match n { 18446744073709551615 => 1, 0 => 2, _ => 3 }
+
+fn either(n: i32): i32 = match n { 2 | 3 | 5 => 1, m => m }
+
+fn inside(o: Option[i32]): i32 = match o { Option.some(0 | 1) => 1, Option.some(2) => 2, Option.some(n) => n, Option.none => 0 }
+
+fn pair(a: i32, b: i32): i32 = match (a, b) {
+  (0, 0) => 1,
+  (0, y) => y,
+  (x, 0) => x,
+  (x, y) => x + y,
+}
+
+fn point(p: Pair): i32 = match p { Pair { left: 7, right } => right, Pair { left, .. } => left }
+
+fn guarded(n: i32, limit: i32): i32 = match n { 0 if limit > 0 => 1, 0 => 2, m if m > limit => 3, 4 => 4, _ => 5 }
+
+fn main(): (i32, i32, i32, i32, i32, i32, i32, i32, i32) = (
+  name(0) * 10000 + name(1) * 1000 + name(0 - 1) * 100 + name(1000),
+  byte(0u8) * 100 + byte(255u8) * 10 + byte(7u8),
+  wide(9007199254740993) * 1000 + wide(9007199254740992) * 100 + wide(1) * 10 + wide(0 - 9223372036854775807 - 1),
+  huge(18446744073709551615) * 100 + huge(0) * 10 + huge(1),
+  either(2) * 1000 + either(3) * 100 + either(5) * 10 + either(8),
+  inside(Option.some(1)) * 1000 + inside(Option.some(2)) * 100 + inside(Option.some(6)) * 10 + inside(Option.none),
+  pair(0, 0) * 1000 + pair(0, 2) * 100 + pair(3, 0) * 10 + pair(4, 5),
+  point(Pair { left: 7, right: 8 }) * 10 + point(Pair { left: 3, right: 9 }),
+  guarded(0, 1) * 10000 + guarded(0, 0) * 1000 + guarded(9, 1) * 100 + guarded(4, 8) * 10 + guarded(2, 8),
+)

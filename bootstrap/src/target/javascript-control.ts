@@ -10,12 +10,15 @@ import { run } from "#src/egraph/runner.ts";
 
 const nonExhaustive = 'throw new Error("non-exhaustive LTIR match");';
 
-const condition = (pattern: Pattern, value: string): string => {
+// The JavaScript spelling of an integer of a type.
+type Spell = (value: string, type: string) => string;
+
+const condition = (pattern: Pattern, value: string, spell: Spell): string => {
   switch (pattern.kind) {
     case "bind": { return "true"; }
     case "tag": { return `${value} === ${JSON.stringify(pattern.value)}`; }
-    case "int": { return `${value} === ${pattern.value}`; }
-    case "record": { return `Array.isArray(${value}) && $ltir_length(${value}, ${pattern.items.length})${pattern.items.map((item, index) => ` && (${condition(item, `${value}[${index}]`)})`).join("")}`; }
+    case "int": { return `${value} === ${spell(pattern.value, pattern.type)}`; }
+    case "record": { return `Array.isArray(${value}) && $ltir_length(${value}, ${pattern.items.length})${pattern.items.map((item, index) => ` && (${condition(item, `${value}[${index}]`, spell)})`).join("")}`; }
     default: { return pattern satisfies never; }
   }
 };
@@ -32,6 +35,7 @@ interface Body {
   readonly typeOf: (expr: Expr) => string;
   readonly annotate: Annotation;
   readonly integerTag: (value: string, subject: Expr) => string | undefined;
+  readonly integer: Spell;
 }
 
 // A catch also places its body's aborts: `within` runs the emission of its body, and `route` sends an abort outward.
@@ -51,16 +55,16 @@ type Test = Extract<SimpleTsNode<never>, { readonly kind: "tagTest" | "raw" }>;
 type Arm = SwitchCase & { readonly test: Test };
 interface Key { readonly expression: string; readonly kind: "bare" | "record" | "mixed" }
 
-const switchTest = (pattern: Pattern, subject: string, integer: string | undefined): Test => {
+const switchTest = (pattern: Pattern, subject: string, { integer, spell }: { readonly integer: string | undefined; readonly spell: Spell }): Test => {
   if (pattern.kind === "tag") {
     const literal = integer ?? JSON.stringify(pattern.value);
     const code = integer === undefined ? `$ltir_tag(${subject}, ${literal})` : `${subject} === ${literal}`;
     return { kind: "tagTest", subject, literal, code };
   }
-  const code = condition(pattern, subject);
+  const code = condition(pattern, subject, spell);
   const first = pattern.kind === "record" ? pattern.items.at(0) : pattern;
   if ((first?.kind === "tag" || first?.kind === "int") && (pattern.kind !== "record" || pattern.items.slice(1).every((item) => item.kind === "bind"))) {
-    const literal = first.kind === "tag" ? JSON.stringify(first.value) : String(first.value);
+    const literal = first.kind === "tag" ? JSON.stringify(first.value) : spell(first.value, first.type);
     return { kind: "tagTest", subject, literal, code };
   }
   return { kind: "raw", code, terminates: false };
@@ -143,7 +147,7 @@ const emitSwitch = (stmt: Extract<Stmt, { readonly kind: "switch" }>, body: Read
   const arms = stmt.cases.map((arm) => {
     const { pattern } = arm;
     const integer = pattern.kind === "tag" ? body.integerTag(pattern.value, stmt.value) : undefined;
-    return { ...arm, test: switchTest(pattern, subject, integer) };
+    return { ...arm, test: switchTest(pattern, subject, { integer, spell: body.integer }) };
   });
   const key = switchKey(arms, subject);
   const subjectType = key !== undefined && (key.kind !== "bare" || arms.at(-1)?.pattern.kind === "bind") ? body.annotate(() => body.typeOf(stmt.value)) : "";

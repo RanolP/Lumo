@@ -146,9 +146,18 @@ const pathPattern = (node: TreeNode): Pattern => {
   return { kind: "variantPattern", path: path.length === 1 ? [...path, ...path] : path, fields: patternFields(written, node.loc), loc: node.loc };
 };
 
+// A pattern's integer may be negative, as a discriminant's may.
+const integerPattern = (node: TreeNode): Pattern => {
+  const literal = numberLiteral(need(token(node, "value")));
+  if (literal.kind !== "integer") { return fail(literal.loc, "expected an integer pattern"); }
+  const magnitude = BigInt(literal.text.slice(0, literal.text.length - literal.suffix.length).replaceAll("_", ""));
+  return { kind: "integerPattern", value: token(node, "negative") === undefined ? magnitude : -magnitude, suffix: literal.suffix, loc: node.loc };
+};
+
 const primaryPattern = (node: TreeNode): Pattern => {
   switch (node.kind) {
     case "wildcard_pattern": { return { kind: "wildcardPattern", loc: node.loc }; }
+    case "number_pattern": { return integerPattern(node); }
     case "paren_pattern": { return parenPattern(node); }
     case "path_pattern": { return pathPattern(node); }
     default: { return fail(node.loc, "expected a pattern"); }

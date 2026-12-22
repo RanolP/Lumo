@@ -97,6 +97,7 @@ await test("a duplicate literal on a bare tag and a record arm keeps the if-chai
     integerTag: (): undefined => {
       // The fixture has only string tags.
     },
+    integer: () => "",
   });
   assert.match(js, /if \(\$ltir_tag\((?<subject>\$ltir_s), "a"\)\) \{ {2}\} else if \(Array\.isArray\(\k<subject>\) && \$ltir_length\(\k<subject>, 1\) && \(\k<subject>\[0\] === "a"\)\)/u);
   assert.doesNotMatch(js, /\bswitch \(/u);
