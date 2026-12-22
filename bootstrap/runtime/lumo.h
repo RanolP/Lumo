@@ -5,7 +5,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* A compiler that does not know musttail, such as GCC before 15 under LUMO_ASAN_CC=gcc, makes such a call an ordinary
+   one, which it may still turn into a jump. */
+#if defined(__has_attribute) && __has_attribute(musttail)
 #define LUMO_MUSTTAIL __attribute__((musttail))
+#else
+#define LUMO_MUSTTAIL
+#endif
 #define LUMO_ALIGN_CONSTANT(size) (((size) + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t))
 
 /* Memory an allocator gave: its address and the length the allocator granted, which may exceed the length asked for. */

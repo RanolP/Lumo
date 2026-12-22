@@ -56,9 +56,20 @@ class Conversion {
   // A value in the C form `target` gives for its own type.
   public represent(value: Readonly<CValue>, target: Readonly<CType>): CValue {
     if (value.ctype.kind === "closure" && target.kind === "closure") {return this.adaptClosure(value, target);}
-    if (generic(target) && !generic(value.ctype)) {return { expression: `&${held(this.body, value).expression}`, type: value.type, ctype: target };}
+    if (generic(target) && !generic(value.ctype)) {return this.widened(value, target);}
     if (!generic(target) && generic(value.ctype)) {return { expression: `(*(${target.native} *)${value.expression})`, type: value.type, ctype: target };}
     return { ...value, ctype: target };
+  }
+
+  // A value of a concrete C type in the bytes form of `target`. A tag, such as a sum's nullary alternative, is an int,
+  // Narrower than the sum whose witness size the reader copies, so it goes at the front of a zeroed buffer of that size.
+  // Any other value has the bytes of its target and is read in place.
+  private widened(value: Readonly<CValue>, target: Readonly<CType>): CValue {
+    const kept = held(this.body, value);
+    if (value.ctype.witness !== "&lumo_w_tag" || !generic(this.body.types.lower(target.source))) {return { expression: `&${kept.expression}`, type: value.type, ctype: target };}
+    const buffer = storage(this.body, target.source, "widened");
+    this.body.line(`memcpy(${buffer.expression}, &${kept.expression}, sizeof ${kept.expression});`);
+    return { expression: buffer.expression, type: value.type, ctype: target };
   }
 
   // The code of a function value whose function `code` takes its operands in the form `from` and that is called in the
