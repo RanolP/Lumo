@@ -1,3 +1,4 @@
+import { suite, test } from "node:test";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { execFile } from "node:child_process";
@@ -5,7 +6,6 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { readCore } from "#src/core-files.ts";
 import { reported } from "./reported.ts";
-import { suite, test } from "node:test";
 import { toLtir } from "#src/compile.ts";
 
 const core = await readCore();
@@ -27,24 +27,29 @@ const zigAvailable = async (): Promise<boolean> => {
 const zig = await zigAvailable();
 const unlessZig = (reason: string): string | false => zig ? false : `zig is unavailable through mise; skipping ${reason}`;
 
+const printed = async (target: "ts" | "c", file: string): Promise<string> => {
+  const ran = await reported(target, file, target === "c" ? { LUMO_CHECK: "1" } : {});
+  return ran.stdout;
+};
+
 const lumoOutput = "111912\n123\n1342\n123\n1118\n1260\n1239\n83\n12345\n";
 const ltirOutput = "zero\nminus\nother\nleft\nneither\n";
 
 await suite("integer patterns", async () => {
   await test("Lumo: integer patterns select their arms on TS", async () => {
-    assert.equal((await reported("ts", fixture("literal-patterns", "lumo"), {})).stdout, lumoOutput);
+    assert.equal(await printed("ts", fixture("literal-patterns", "lumo")), lumoOutput);
   });
 
   await test("Lumo: integer patterns select their arms on C", { skip: unlessZig("C integer pattern test") }, async () => {
-    assert.equal((await reported("c", fixture("literal-patterns", "lumo"), { LUMO_CHECK: "1" })).stdout, lumoOutput);
+    assert.equal(await printed("c", fixture("literal-patterns", "lumo")), lumoOutput);
   });
 
   await test("LTIR: integer cases, one inside a tuple, run on TS", async () => {
-    assert.equal((await reported("ts", fixture("literal-cases", "ltir"), {})).stdout, ltirOutput);
+    assert.equal(await printed("ts", fixture("literal-cases", "ltir")), ltirOutput);
   });
 
   await test("LTIR: integer cases, one inside a tuple, run on C", { skip: unlessZig("C integer case test") }, async () => {
-    assert.equal((await reported("c", fixture("literal-cases", "ltir"), { LUMO_CHECK: "1" })).stdout, ltirOutput);
+    assert.equal(await printed("c", fixture("literal-cases", "ltir")), ltirOutput);
   });
 });
 

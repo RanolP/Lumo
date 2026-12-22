@@ -106,13 +106,13 @@ export const MatchMatrix = class {
       const pattern = row.patterns[column];
       return pattern.kind === "integer" ? [pattern.value] : [];
     }));
-    const decide = (value: bigint | undefined): Comput => this.matrix(MatchMatrix.taking(rows, column, { value, subject }), subjects, loc);
+    const decide = (value?: bigint): Comput => this.matrix(MatchMatrix.taking(rows, column, { value, subject }), subjects, loc);
     const cases = [...values].map((value) => {
       const pattern: Pattern = { kind: "tagPattern", loc, value: value.toString() };
       return { loc, pattern, body: decide(value) };
     });
     const other: Pattern = { kind: "capturePattern", loc, name: this.lowering.fresh("other") };
-    return { kind: "match", loc, value: subject.value, cases: [...cases, { loc, pattern: other, body: decide(undefined) }] };
+    return { kind: "match", loc, value: subject.value, cases: [...cases, { loc, pattern: other, body: decide() }] };
   }
   // The rows a value takes, or with no value the rows that take any: their column is decided, so it holds `_`.
   private static taking(rows: readonly MatchRow[], column: number, { value, subject }: { readonly value: bigint | undefined; readonly subject: MatchSubject }): readonly MatchRow[] {

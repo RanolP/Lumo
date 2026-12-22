@@ -105,12 +105,11 @@ export class Emitter {
     typeOf: (expr: Expr): string => this.types.type(this.values.of(expr)),
     annotate: (content: () => string): string => this.annotate(content),
     within: (frame: Readonly<{ readonly pending: string; readonly label: string }>, emit: () => string): string => this.flow.within(frame, emit),
-    route: (abort: string): string => this.flow.route(abort),
+    route: (abort: string): string => this.flow.route(abort), integer: (value: string, type: string): string => this.values.literal(value, type),
     integerTag: (value: string, subject: Expr): string | undefined => {
       const target = this.values.numeric({ kind: "tag", value }, this.values.of(subject));
       return target === undefined ? undefined : this.values.literal(value, target.name);
     },
-    integer: (value: string, type: string): string => this.values.literal(value, type),
   };
 
   public constructor(lipir: Readonly<Program>, { pointerWidth, entry, mode, hostCaps, plan }: Readonly<Settings>) {

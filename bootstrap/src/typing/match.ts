@@ -1,9 +1,8 @@
 import type { Checker, ComputRule, Site } from "#src/typing/elaboration.ts";
 import type { MatchCase, Pattern, Type } from "#src/syntax.ts";
-import { assignable, requireAssignable } from "#src/types/equivalence.ts";
+import { assignable, isIntegerValue, requireAssignable } from "#src/types/equivalence.ts";
 import { combineDemands, noDemand } from "#src/effects/demand.ts";
 import { element, fail } from "#src/diagnostic.ts";
-import { integerRange, integerTag } from "#src/types/integers.ts";
 import { normalize, typeId } from "#src/types/normalize.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { Aliases } from "#src/types/declarations.ts";
@@ -44,13 +43,6 @@ type Capture = Extract<Pattern, { readonly kind: "capturePattern" }>;
 // A variant matched by a case, then the others it matches, in variant order.
 type Matches = readonly [PatternMatch, ...PatternMatch[]];
 
-// Whether a tag is the decimal spelling of a value of an integer type, so a case may test a value of that type for it.
-const isValueOf = (tag: string, type: Type): boolean => {
-  const range = type.kind === "name" ? integerRange(type.name) : undefined;
-  const value = integerTag(tag);
-  return range !== undefined && value !== undefined && range[0] <= value && value <= range[1];
-};
-
 // The bindings are owned by this one match attempt; a capture adds to them as the pattern is walked.
 const patternBindings = (aliases: Aliases, pattern: Pattern, variant: Variant): PatternMatch | undefined => {
   const bindings = new Map<string, Type>();
@@ -60,14 +52,16 @@ const patternBindings = (aliases: Aliases, pattern: Pattern, variant: Variant): 
     bindings.set(capture.name, type);
     return true;
   };
+  // A tag tests a tag type for the tag itself, and an integer type for one of its values.
+  const tested = (value: string, target: Type): boolean => {
+    if (target.kind === "tag") {return target.value === value;}
+    partial = true;
+    return isIntegerValue(value, target);
+  };
   const visit = (current: Pattern, target: Type): boolean => {
     const normalized = normalize(aliases, target);
     if (current.kind === "capturePattern") {return bind(current, normalized);}
-    if (current.kind === "tagPattern") {
-      if (normalized.kind === "tag") {return normalized.value === current.value;}
-      partial = true;
-      return isValueOf(current.value, normalized);
-    }
+    if (current.kind === "tagPattern") {return tested(current.value, normalized);}
     if (normalized.kind !== "tuple" || normalized.items.length !== current.items.length) {return false;}
     return current.items.every((item, itemIndex) => visit(item, element(normalized.items, itemIndex, current.loc)));
   };

@@ -1,8 +1,8 @@
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Mode, Resolution, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import { fail, modeOf, typeName } from "#src/lumo/typing/types.ts";
 import type { Inline } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import { fail, modeOf, typeName } from "#src/lumo/typing/types.ts";
 import { integerRange } from "#src/types/integers.ts";
 
 export interface Binding {

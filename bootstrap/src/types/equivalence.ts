@@ -52,6 +52,9 @@ const literalWidens = (value: string, target: Type): boolean => {
   return target.name === "String";
 };
 
+// Whether a tag is the decimal spelling of a value of an integer type, so a case may test a value of that type for it.
+const isIntegerValue = (value: string, target: Type): boolean => target.kind === "name" && integerRange(target.name) !== undefined && literalWidens(value, target);
+
 // Two handler types implement the same cap instances, in any order.
 const sameInstances = (aliases: Aliases, source: readonly CapabilityInstance[], target: readonly CapabilityInstance[]): boolean => {
   const sourceIds = new Set(source.map((instance) => capabilityId(aliases, instance)));
@@ -201,4 +204,4 @@ const instanceFills = (aliases: Aliases, available: CapabilityInstance, required
   && (available.args ?? []).every((argument, index) => capturesAssignable(aliases, capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index, required.loc))));
 
 export { atLocality, capabilityId, captureId, distinctCaptures, hasCapture, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
-export { abortsOf, assignable, capturesOf, isScope, scopeCapture, instanceFills, operationAssignable, renamedValues, replaceCaptures, requireAssignable, substituteCaptures, writesNoCaptures };
+export { abortsOf, assignable, capturesOf, isIntegerValue, isScope, scopeCapture, instanceFills, operationAssignable, renamedValues, replaceCaptures, requireAssignable, substituteCaptures, writesNoCaptures };

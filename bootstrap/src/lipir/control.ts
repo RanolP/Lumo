@@ -1,10 +1,10 @@
 import type { At, Env, LoopTarget, Of, Projection, Scope, TailContext } from "#src/lipir/projection.ts";
 import type { Binder, Expr, Pattern as LipirPattern, Stmt, SwitchCase, Type } from "#src/lipir/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedValue, TypedWithJoin } from "#src/typing/typed.ts";
+import { alternatives, fieldTypes } from "#src/lipir/subtype.ts";
 import { contextSites, lastOf, loopName } from "#src/lowering/tail-loops.ts";
 import { empty, returned, selectorType, selectorValue, strip, variable } from "#src/lipir/projection.ts";
 import type { Pattern } from "#src/syntax.ts";
-import { alternatives, fieldTypes } from "#src/lipir/subtype.ts";
 import { joinsOf } from "#src/with-entries.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 import { usesOf } from "#src/lipir/names.ts";
