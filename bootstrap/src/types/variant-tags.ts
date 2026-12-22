@@ -1,6 +1,6 @@
 // The tag of a Lumo variant: `module#Enum.variant`, then `=` and the value a field-less variant stands for outside the
 // Program, when it has one (lumo.typ, 판별값).
-export interface VariantTag {
+interface VariantTag {
   readonly enumName: string;
   readonly variant: string;
   readonly value?: bigint | boolean | string;
@@ -18,8 +18,9 @@ const discriminantValue = (written: string): bigint | boolean | string => {
  * @param {string} tag The tag's spelling.
  * @returns {VariantTag | undefined} The variant, or undefined for a tag no enum declares, as of a handwritten `ok`.
  */
-export const readVariantTag = (tag: string): VariantTag | undefined => {
-  const { enumName, variant, value } = shape.exec(tag)?.groups ?? {};
+const readVariantTag = (tag: string): VariantTag | undefined => {
+  const groups: Readonly<Partial<Record<string, string>>> = shape.exec(tag)?.groups ?? {};
+  const { enumName, variant, value } = groups;
   if (enumName === undefined || variant === undefined) { return undefined; }
   return { enumName, variant, ...value === undefined ? {} : { value: discriminantValue(value) } };
 };
@@ -29,10 +30,7 @@ export const readVariantTag = (tag: string): VariantTag | undefined => {
  * @param {string} tag The tag's spelling.
  * @returns {string} The tag up to its value.
  */
-export const variantPath = (tag: string): string => {
-  const at = shape.exec(tag)?.groups?.value === undefined ? -1 : tag.indexOf("=");
-  return at === -1 ? tag : tag.slice(0, at);
-};
+const variantPath = (tag: string): string => readVariantTag(tag)?.value === undefined ? tag : tag.slice(0, tag.indexOf("="));
 
 /**
  * What a tag used alone is in JavaScript: the value a field-less variant stands for, or its name. A struct with no fields
@@ -40,8 +38,11 @@ export const variantPath = (tag: string): string => {
  * @param {string} tag The tag's spelling.
  * @returns {string | number | boolean} The value.
  */
-export const unitValue = (tag: string): string | number | boolean => {
+const unitValue = (tag: string): string | number | boolean => {
   const read = readVariantTag(tag);
   if (read === undefined) { return tag; }
   return typeof read.value === "bigint" ? Number(read.value) : read.value ?? read.variant;
 };
+
+export type { VariantTag };
+export { readVariantTag, unitValue, variantPath };

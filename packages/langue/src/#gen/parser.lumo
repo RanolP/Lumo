@@ -125,7 +125,7 @@ fn all_rules(arms: Vec[check.Node], i: usize): Bool = match i < arms.len() {
 
 // NodeKind and Field
 
-fn node_kinds(g: Gen): String = "enum NodeKind { " + kind_variants(g, 0, "") + ".error }\n\n"
+fn node_kinds(g: Gen): String = "enum NodeKind { " + kind_variants(g, 0, "") + spelled("error") + "}\n\n"
 
 fn kind_variants(g: Gen, r: usize, acc: String): String = match r < g.f.rules.len() {
   Bool.false => acc,
@@ -133,7 +133,7 @@ fn kind_variants(g: Gen, r: usize, acc: String): String = match r < g.f.rules.le
     let rule = g.f.rules[r];
     let more = match rule.body {
       check.Body.praat(_, rows) => listed_snakes(rule.name, op_kinds(rows), 0, ""),
-      body => match transparent(body) { Bool.true => "", Bool.false => "." + lumo_name(g.snakes[r]) + ", " },
+      body => match transparent(body) { Bool.true => "", Bool.false => spelled(lumo_name(g.snakes[r])) },
     };
     kind_variants(g, r + 1, acc + more)
   },
@@ -141,7 +141,7 @@ fn kind_variants(g: Gen, r: usize, acc: String): String = match r < g.f.rules.le
 
 fn listed_snakes(base: String, suffixes: Vec[String], i: usize, acc: String): String = match i < suffixes.len() {
   Bool.false => acc,
-  Bool.true => listed_snakes(base, suffixes, i + 1, acc + "." + lumo_name(snake(base + suffixes[i])) + ", "),
+  Bool.true => listed_snakes(base, suffixes, i + 1, acc + spelled(lumo_name(snake(base + suffixes[i])))),
 }
 
 // Each label once, in the order the grammar first writes it, then the fields of the operator nodes.

@@ -76,9 +76,12 @@ const caseTag = (program: Readonly<CProgram>, type: CType, suffix: string): numb
   return program.types.tag(tag);
 };
 
+// The field of a sum whose variant's path ends with `suffix`.
+const memberOf = (type: CType, suffix: string): CType["fields"][number] | undefined => type.fields.find((member) => variantPath(member.tag ?? "").endsWith(suffix));
+
 // The C expression that reads the Block out of an Option[Block] known to be some.
 const someBlock = (type: CType, value: string): string => {
-  const some = type.fields.find((member) => variantPath(member.tag ?? "").endsWith("Option.some"));
+  const some = memberOf(type, "Option.some");
   return `${value}.${some?.name ?? ""}.${some?.type.fields.at(1)?.name ?? ""}`;
 };
 
@@ -136,5 +139,5 @@ const prototype = (program: Readonly<CProgram>, item: Readonly<LipirFunction>): 
   return `static ${resultC(shape)} ${functionName(item.name)}(${prototypeParameters(shape).join(", ")})`;
 };
 
-export { caseTag, cellCall, define, evidenceField, functionName, functionShape, hasCap, localName, operation, prepare, prototype, someBlock, staticClosure };
+export { caseTag, memberOf, cellCall, define, evidenceField, functionName, functionShape, hasCap, localName, operation, prepare, prototype, someBlock, staticClosure };
 export type { CProgram, OperationInfo };

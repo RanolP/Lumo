@@ -1,8 +1,8 @@
 import type { Annotation, JavaScriptTypes, PointerWidth } from "#src/target/javascript-types.ts";
 import type { Binder, Expr, LipirFunction, Pattern, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
+import { access, declaredTag, headTag } from "#src/target/javascript-layout.ts";
 import { declared, expand, instantiate, operation, orderedKeyedEntries, substitute, unfold } from "#src/lipir/types.ts";
-import { headTag } from "#src/target/javascript-layout.ts";
 import { JavaScriptCoercions } from "#src/target/javascript-coercions.ts";
 import { checkJavaScriptSums } from "#src/target/javascript-sums.ts";
 import { integerLiteral } from "#src/target/javascript-runtime.ts";
@@ -10,6 +10,7 @@ import { stmtParts } from "#src/lipir/names.ts";
 import { typeOf } from "#src/lipir/typing.ts";
 
 type Call = Extract<Expr, { readonly kind: "call" | "callRef" }>;
+type Render = (expr: Expr, expected?: Type) => string;
 type ClosedOver = Extract<Expr, { readonly kind: "closure" }>;
 type Local = Binder | { readonly name: string; readonly cell: Expr };
 
@@ -103,7 +104,7 @@ class JavaScriptValues {
   public static variantOf(expr: Extract<Expr, { readonly kind: "record" }>, type: Of<"record"> | undefined): string | undefined {
     if (type !== undefined) { return headTag(type); }
     const first = expr.variant === true ? expr.items.at(0) : undefined;
-    return first?.kind === "tag" ? first.value : undefined;
+    return first?.kind === "tag" ? declaredTag(first.value) : undefined;
   }
 
   // The tag of the variant a cell holds.
@@ -111,6 +112,37 @@ class JavaScriptValues {
     const variants = this.coercions.layout.shapes(this.of(cell)).flatMap((item) => headTag(item) ?? []);
     if (variants.length > 1) { return missing("a hole in a cell of more than one variant"); }
     return variants.at(0);
+  }
+
+  // A record's JavaScript: a variant's object where its type or itself says it builds one, else an array.
+  public record(expr: Extract<Expr, { readonly kind: "record" }>, expected: Type | undefined, render: Render): string {
+    const type = this.built(expr, expected);
+    const items = type?.items ?? [];
+    return this.coercions.layout.record(JavaScriptValues.variantOf(expr, type), expr.items.map((item, index) => render(item, items[index])));
+  }
+
+  // The object that holds a hole and the hole's key there.
+  public hole(expr: Extract<Expr, { readonly kind: "hole" }>, render: Render, untyped: () => string): string {
+    const tag = expr.tag ?? this.held(expr.cell);
+    const cell = render(expr.cell);
+    if (tag === undefined) { return `[${cell}, ${expr.index}]`; }
+    const path = this.coercions.layout.path(tag, expr.index);
+    const holder = path.length === 1 ? cell : access(`(${cell}${untyped()})`, path.slice(0, -1));
+    return `[${holder}, ${JSON.stringify(path.at(-1))}]`;
+  }
+
+  // Writes a value into a hole: at its place in the cell, or through the object and key a variable holds.
+  public fill({ hole, value }: Extract<Stmt, { readonly kind: "fill" }>, render: Render, untyped: () => string): string {
+    const type = this.of(hole);
+    const written = render(value, type.kind === "hole" ? type.value : undefined);
+    if (hole.kind !== "hole") {
+      const held = render(hole);
+      return `${held}[0][${held}[1]] = ${written};`;
+    }
+    const tag = hole.tag ?? this.held(hole.cell);
+    const cell = render(hole.cell);
+    const holder = tag === undefined || this.coercions.layout.isStruct(tag) ? cell : `(${cell}${untyped()})`;
+    return `${this.coercions.layout.item(holder, tag, hole.index)} = ${written};`;
   }
 
   public isString(type: Type): boolean {

@@ -1,5 +1,5 @@
-import { JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 import type { Binder, LipirFunction, Program, Type } from "#src/lipir/syntax.ts";
+import { JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -53,7 +53,7 @@ class JavaScriptTypes {
   private readonly program: Readonly<Program>;
   private readonly pointerWidth: PointerWidth;
   public readonly bouncing: boolean;
-  public readonly layout: JavaScriptLayout;
+  public readonly layout: Readonly<JavaScriptLayout>;
   private readonly definitions = new Map<string, string>();
   private readonly recursive = new Map<string, string>();
 

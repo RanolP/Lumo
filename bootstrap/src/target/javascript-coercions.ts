@@ -3,12 +3,13 @@ import type { Declared, Of } from "#src/lipir/types.ts";
 import { alternatives, isSubtype } from "#src/lipir/subtype.ts";
 import { expand, orderedKeyedEntries, unfold } from "#src/lipir/types.ts";
 import { freeTypeVariables, generics } from "#src/target/javascript-types.ts";
+import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import { JavaScriptTailEncoding } from "#src/target/javascript-tail-encoding.ts";
 import type { Type } from "#src/lipir/syntax.ts";
+import { headTag } from "#src/target/javascript-layout.ts";
 import { integerLiteral } from "#src/target/javascript-runtime.ts";
 import { representsAsNumber } from "#src/types/integers.ts";
 import { sumTag } from "#src/target/sum-types.ts";
-import { type JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 
 interface Pair<Item extends Type = Type> { readonly from: Item; readonly to: Item }
 interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
@@ -42,7 +43,7 @@ class JavaScriptCoercions {
     this.tailEncoding = new JavaScriptTailEncoding(declarations, rendering);
   }
 
-  public get layout(): JavaScriptLayout { return this.rendering.types.layout; }
+  public get layout(): Readonly<JavaScriptLayout> { return this.rendering.types.layout; }
 
   public definitions(): readonly string[] {
     return [...[...this.tests.values(), ...this.converters.values()].map(({ text }) => text), ...this.tailEncoding.definitions()];
@@ -208,7 +209,7 @@ class JavaScriptCoercions {
       return shape !== undefined && (shape !== tag || other.kind !== branch.kind);
     });
     if (!distinct) { return this.test(branch, operand); }
-    return branch.kind === "record" ? this.layout.holds(operand, tag) : this.layout.is(operand, tag);
+    return branch.kind === "record" ? this.layout.holds(operand, tag, branch.items.length) : this.layout.is(operand, tag);
   }
 
   private test(type: Type, operand: string): string {
@@ -231,7 +232,7 @@ class JavaScriptCoercions {
     if (type.kind === "record") {
       const tag = headTag(type);
       if (tag === undefined) { return [`Array.isArray(${operand})`, `${operand}.length === ${type.items.length}`, ...type.items.map((item, index) => this.test(item, `${operand}[${index}]`))].join(" && "); }
-      return [this.layout.holds(operand, tag), ...type.items.slice(1).map((item, index) => this.test(item, this.layout.item(operand, tag, index + 1)))].join(" && ");
+      return [this.layout.holds(operand, tag, type.items.length), ...type.items.slice(1).map((item, index) => this.test(item, this.layout.item(operand, tag, index + 1)))].join(" && ");
     }
     if (type.kind === "union") { return `(${type.items.map((item) => this.test(item, operand)).join(" || ")})`; }
     if (type.kind === "cell") { return this.test(unfold(type), operand); }

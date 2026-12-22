@@ -1,19 +1,20 @@
 import type { Annotation, JavaScriptTypes, PointerWidth } from "#src/target/javascript-types.ts";
 import { expand, unfold } from "#src/lipir/types.ts";
 import type { Declared } from "#src/lipir/types.ts";
+import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
+import { headTag } from "#src/target/javascript-layout.ts";
 import { representsAsNumber } from "#src/types/integers.ts";
 import { sumTag } from "#src/target/sum-types.ts";
-import { type JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 
 interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
 
 const value = "$ltir_raw";
 
-const matches = (type: Type, layout: JavaScriptLayout): string => {
+const matches = (type: Type, layout: Readonly<JavaScriptLayout>): string => {
   const tag = sumTag(type) ?? "";
-  return type.kind === "record" ? layout.holds(value, tag) : layout.is(value, tag);
+  return type.kind === "record" ? layout.holds(value, tag, type.items.length) : layout.is(value, tag);
 };
 
 // Closed results can encode from the final raw value, regardless of the conversions on deeper tail edges.
@@ -52,11 +53,7 @@ class JavaScriptTailEncoding {
     switch (type.kind) {
       case "int": {return `return ${representsAsNumber(type.name, this.rendering.pointerWidth) ? "Number" : "BigInt"}(${value});`;}
       case "tag": {return `return ${this.rendering.types.layout.value(type.value)};`;}
-      case "record": {
-        const { layout } = this.rendering.types;
-        const tag = headTag(type);
-        return `return ${layout.record(tag, type.items.map((item, index) => `${this.encoder(item)}(${layout.item(value, tag, index)})`))};`;
-      }
+      case "record": {return this.record(type);}
       case "cell": {return `return ${this.encoder(unfold(type))}(${value});`;}
       case "union": {return this.union(type);}
       case "named": case "var": {throw new Error(`internal error: a closed encoding contains ${type.name}`);}
@@ -64,6 +61,12 @@ class JavaScriptTailEncoding {
       case "boundary": case "cap": case "fn": case "forall": case "hole": case "keyed": case "never": case "token": {return `return ${value};`;}
       default: {return type satisfies never;}
     }
+  }
+
+  private record(type: Extract<Type, { readonly kind: "record" }>): string {
+    const { layout } = this.rendering.types;
+    const tag = headTag(type);
+    return `return ${layout.record(tag, type.items.map((item, index) => `${this.encoder(item)}(${layout.item(value, tag, index)})`))};`;
   }
 
   private union(type: Type): string {

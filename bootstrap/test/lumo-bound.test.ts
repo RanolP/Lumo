@@ -51,10 +51,10 @@ await test("requiring a cap instance requires its supers, so a T: Ord function p
   const generic = `${ordI32}${below}fn order[T: Ord](a: T, b: T): Ordering = Ord.cmp(a, b)
 fn near[T: Ord](a: T, b: T): Option[Ordering] = match Ord.cmp(a, b) { Ordering.equal => a.partial_cmp(b), _ => Option.none }
 `;
-  assert.equal(await run(`${generic}fn main(): Bool = below(1, 2)\n`), "core#Bool.true");
-  assert.equal(await run(`${generic}fn main(): Ordering = order(5, 3)\n`), "core#Ordering.greater=1");
+  assert.equal(await run(`${generic}fn main(): Bool = below(1, 2)\n`), true);
+  assert.equal(await run(`${generic}fn main(): Ordering = order(5, 3)\n`), 1);
   const main = "fn main(): Bool = match near(2, 2) { Option.some(Ordering.equal) => Bool.true, _ => Bool.false }\n";
-  assert.equal(await run(`${generic}${main}`), "core#Bool.true");
+  assert.equal(await run(`${generic}${main}`), true);
   const printed = lower(`${generic}${main}`);
   assert.match(printed, /^cap _L4demo3Ord`Ord`\[_V0`Self`\] \{ `cmp`: fn \(_V0, _V0\) -> return _L4core8Ordering \}$/mu);
   assert.match(printed, /^fn _L4demo5below`below`\[_V0`T`\] \{_L4core10PartialOrd\[_V0\]\} /mu);
@@ -71,8 +71,8 @@ await test("an impl's bound and a cap without operations bring their supers too"
 impl[T: Ord] Wrap[T]: PartialOrd { fn partial_cmp(left: Wrap[T], right: Wrap[T]): Option[Ordering] = match (left, right) { (Wrap.wrap(x), Wrap.wrap(y)) => match x < y { Bool.true => Option.some(Ordering.less), Bool.false => Option.some(Ord.cmp(x, y)) } }; }
 fn main(): Bool = Wrap.wrap(1) < Wrap.wrap(2)
 `;
-  assert.equal(await run(wrapped), "core#Bool.true");
-  assert.equal(await run("cap Eq: PartialEq {}\nimpl i32: Eq {}\nfn same[T: Eq](a: T, b: T): Bool = a == b\nfn main(): Bool = same(3, 3)\n"), "core#Bool.true");
+  assert.equal(await run(wrapped), true);
+  assert.equal(await run("cap Eq: PartialEq {}\nimpl i32: Eq {}\nfn same[T: Eq](a: T, b: T): Bool = a == b\nfn main(): Bool = same(3, 3)\n"), true);
 });
 
 await test("a super is written without Self, never leads back to its cap, and is implicit exactly when its cap is", () => {

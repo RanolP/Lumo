@@ -1,51 +1,17 @@
-import type { Expr, Pattern, Stmt, SwitchCase, Type } from "#src/lipir/syntax.ts";
+import type { Arm, Key, Spell, Subject } from "#src/target/javascript-patterns.ts";
+import type { Expr, Pattern, Stmt, Type } from "#src/lipir/syntax.ts";
+import { bindings, keyAnnotation, switchKey, switchTest } from "#src/target/javascript-patterns.ts";
 import { exprChildren, stmtParts } from "#src/lipir/names.ts";
 import { language, printCost, printSimpleTs, switchRules } from "#src/target/javascript-switch-rules.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
 import type { AppliedId } from "#src/egraph/egraph.ts";
 import { EGraph } from "#src/egraph/egraph.ts";
+import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import type { SimpleTsNode } from "#src/target/simple-ts-ast.ts";
 import { local } from "#src/target/javascript-types.ts";
-import { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import { run } from "#src/egraph/runner.ts";
 
 const nonExhaustive = 'throw new Error("non-exhaustive LTIR match");';
-
-// The JavaScript spelling of an integer of a type.
-type Spell = (value: string, type: string) => string;
-
-// What a pattern is matched against: the value's JavaScript and its type.
-interface Subject { readonly value: string; readonly type: Type }
-interface Matching { readonly layout: JavaScriptLayout; readonly spell: Spell }
-
-const tagCondition = (tag: string, { value, type }: Subject, layout: JavaScriptLayout): string => layout.isString(type) ? `${value} === ${JSON.stringify(tag)}` : layout.is(value, tag);
-
-// Item `position` of a record pattern's subject. A variant's tag item is what its test has already told.
-const part = ({ value }: Subject, { tag, items }: ReturnType<JavaScriptLayout["matched"]>, { position, layout }: { readonly position: number; readonly layout: JavaScriptLayout }): Subject => ({ value: layout.item(value, tag, position), type: items[position] });
-
-const condition = (pattern: Pattern, subject: Subject, matching: Matching): string => {
-  const { value } = subject;
-  const { layout, spell } = matching;
-  switch (pattern.kind) {
-    case "bind": { return "true"; }
-    case "tag": { return tagCondition(pattern.value, subject, layout); }
-    case "int": { return `${value} === ${spell(pattern.value, pattern.type)}`; }
-    case "record": {
-      const record = layout.matched(subject.type, pattern);
-      const shape = record.tag === undefined ? `Array.isArray(${value}) && $ltir_length(${value}, ${pattern.items.length})` : layout.holds(value, record.tag);
-      const items = pattern.items.map((item, position) => record.tag !== undefined && position === 0 ? "" : ` && (${condition(item, part(subject, record, { position, layout }), matching)})`);
-      return `${shape}${items.join("")}`;
-    }
-    default: { return pattern satisfies never; }
-  }
-};
-
-const bindings = (pattern: Pattern, subject: Subject, layout: JavaScriptLayout): readonly string[] => {
-  if (pattern.kind === "bind") { return [`const ${local(pattern.name)} = ${subject.value};`]; }
-  if (pattern.kind !== "record") { return []; }
-  const record = layout.matched(subject.type, pattern);
-  return pattern.items.flatMap((item, position) => bindings(item, part(subject, record, { position, layout }), layout));
-};
 
 interface Body {
   readonly expr: (expr: Expr) => string;
@@ -56,7 +22,7 @@ interface Body {
   readonly integerTag: (value: string, subject: Expr) => string | undefined;
   readonly integer: Spell;
   readonly shapeOf: (expr: Expr) => Type;
-  readonly layout: () => JavaScriptLayout;
+  readonly layout: () => Readonly<JavaScriptLayout>;
 }
 
 // A catch also places its body's aborts: `within` runs the emission of its body, and `route` sends an abort outward.
@@ -70,77 +36,6 @@ const terminates = (stmts: readonly Stmt[]): boolean => {
   // The emitted default throws if none of the cases match.
   if (last?.kind === "switch") { return last.cases.every(({ body }) => terminates(body)); }
   return last?.kind === "return" || last?.kind === "tailcall" || last?.kind === "break" || last?.kind === "continue" || last?.kind === "abort";
-};
-
-type Test = Extract<SimpleTsNode<never>, { readonly kind: "tagTest" | "raw" }>;
-// A test a switch can dispatch on has the key it reads from the subject: the value itself, the name of a variant's
-// Object, or the first item of a tuple.
-type Keyed = "bare" | "object" | "tuple";
-type Arm = SwitchCase & { readonly test: Test; readonly keyed?: Keyed };
-interface Key { readonly expression: string; readonly kind: Keyed | "mixed" }
-
-const raw = (code: string): { readonly test: Test } => ({ test: { kind: "raw", code, terminates: false } });
-
-const tagArm = (tag: string, subject: Subject, { integer, layout }: { readonly integer: string | undefined; readonly layout: JavaScriptLayout }): { readonly test: Test; readonly keyed?: Keyed } => {
-  const { value } = subject;
-  if (integer === undefined && layout.isStruct(tag)) { return raw("true"); }
-  const literal = integer ?? (layout.isString(subject.type) ? JSON.stringify(tag) : layout.value(tag));
-  const code = integer === undefined ? `$ltir_tag(${value}, ${literal})` : `${value} === ${literal}`;
-  return { test: { kind: "tagTest", subject: value, literal, code }, keyed: "bare" };
-};
-
-const recordArm = (pattern: Extract<Pattern, { readonly kind: "record" }>, subject: Subject, matching: Matching): { readonly test: Test; readonly keyed?: Keyed } => {
-  const { layout, spell } = matching;
-  const code = condition(pattern, subject, matching);
-  const { tag } = layout.matched(subject.type, pattern);
-  const [first, ...rest] = pattern.items;
-  const bound = rest.every((item) => item.kind === "bind");
-  if (tag !== undefined) {
-    return bound && !layout.isStruct(tag) ? { test: { kind: "tagTest", subject: subject.value, literal: JSON.stringify(JavaScriptLayout.key(tag)), code }, keyed: "object" } : raw(code);
-  }
-  if ((first?.kind === "tag" || first?.kind === "int") && bound) {
-    const literal = first.kind === "tag" ? layout.value(first.value) : spell(first.value, first.type);
-    return { test: { kind: "tagTest", subject: subject.value, literal, code }, keyed: "tuple" };
-  }
-  return raw(code);
-};
-
-const switchTest = (pattern: Pattern, subject: Subject, matching: Matching & { readonly integer: string | undefined }): { readonly test: Test; readonly keyed?: Keyed } => {
-  if (pattern.kind === "tag") { return tagArm(pattern.value, subject, matching); }
-  if (pattern.kind === "record") { return recordArm(pattern, subject, matching); }
-  const code = condition(pattern, subject, matching);
-  if (pattern.kind !== "int") { return raw(code); }
-  return { test: { kind: "tagTest", subject: subject.value, literal: matching.spell(pattern.value, pattern.type), code }, keyed: "bare" };
-};
-
-const duplicateRecordLiteral = (arms: readonly Arm[]): boolean => {
-  const literals = arms.flatMap(({ test }) => test.kind === "tagTest" ? [test.literal] : []);
-  const groups = Map.groupBy(literals, (literal) => literal);
-  return arms.some(({ pattern, test }) => pattern.kind === "record" && test.kind === "tagTest" && (groups.get(test.literal)?.length ?? 0) > 1);
-};
-
-const keyExpression = (subject: string, kind: Key["kind"]): string => {
-  if (kind === "bare") { return subject; }
-  if (kind === "tuple") { return `${subject}[0]`; }
-  return kind === "object" ? `$ltir_key(${subject})` : `typeof ${subject} === "object" ? $ltir_key(${subject}) : ${subject}`;
-};
-
-// The key all of a switch's tagged arms read. A variant alone and a variant's object read different keys, and mix; a
-// Tuple's first item mixes with neither.
-const switchKey = (arms: readonly Arm[], subject: string): Key | undefined => {
-  const tested = arms.at(-1)?.pattern.kind === "bind" ? arms.slice(0, -1) : arms;
-  const kinds = new Set(tested.map(({ keyed }) => keyed));
-  if (tested.some(({ test }) => test.kind !== "tagTest")) { return undefined; }
-  if (kinds.size > 1 && (kinds.has("tuple") || duplicateRecordLiteral(tested))) { return undefined; }
-  if (kinds.has("tuple") && (duplicateRecordLiteral(tested) || tested.length !== arms.length)) { return undefined; }
-  const kind = kinds.size > 1 ? "mixed" : tested.at(0)?.keyed ?? "bare";
-  return { expression: keyExpression(subject, kind), kind };
-};
-
-const keyAnnotation = (key: Key | undefined, type: string): string => {
-  if (key === undefined || type === "") { return ""; }
-  if (key.kind === "bare") { return ` as ${type}`; }
-  return key.kind === "tuple" ? ` as ${type}[0]` : "";
 };
 
 type Raw = Extract<SimpleTsNode<never>, { readonly kind: "raw" }>;
@@ -161,10 +56,13 @@ const caseBindings = (pattern: Extract<Pattern, { readonly kind: "record" }>, li
   });
 };
 
-const armBody = ({ pattern, test, body: branch }: Readonly<Arm>, site: Readonly<SwitchSite>): Raw => {
+const armBody = ({ pattern, test, keyed, body: branch }: Readonly<Arm>, site: Readonly<SwitchSite>): Raw => {
   const { subject, subjectType, body } = site;
   const statement = body.stmts(branch);
-  const code = `{ ${[...bindings(pattern, subject, body.layout()), statement].join(" ")} }`;
+  // A switch on a variant's name narrows nothing, so its case reads the subject through a cast the JavaScript keeps the
+  // Parentheses of.
+  const narrowed = keyed === "object" ? { ...subject, value: `(${subject.value})` } : subject;
+  const code = `{ ${[...bindings(pattern, narrowed, body.layout()), statement].join(" ")} }`;
   const terminal = terminates(branch);
   if (subjectType === "" || pattern.kind !== "record" || test.kind !== "tagTest" || pattern.items.length === 1) {
     return { kind: "raw", code, terminates: terminal };
@@ -196,6 +94,17 @@ const switchTree = (arms: readonly Arm[], graph: Readonly<EGraph<SimpleTsNode<Ap
   return root;
 };
 
+const printSwitch = (arms: readonly Arm[], site: Readonly<SwitchSite>): string => {
+  const { key, subjectType } = site;
+  const graph = new EGraph(language);
+  const root = switchTree(arms, graph, site);
+  // Each rewrite round can extend the switch by one arm, starting at the last case.
+  if (key !== undefined) {
+    run(graph, switchRules, { iterationLimit: arms.length + 1 });
+  }
+  return printSimpleTs(graph.extract(root, printCost), keyAnnotation(key, subjectType));
+};
+
 const emitSwitch = (stmt: Extract<Stmt, { readonly kind: "switch" }>, body: Readonly<Body>): string => {
   const subject = stmt.value.kind === "var" ? local(stmt.value.name) : "$ltir_subject";
   const head = stmt.value.kind === "var" ? "" : `const ${subject} = ${body.expr(stmt.value)}; `;
@@ -207,13 +116,7 @@ const emitSwitch = (stmt: Extract<Stmt, { readonly kind: "switch" }>, body: Read
   });
   const key = switchKey(arms, subject);
   const subjectType = key !== undefined && (key.kind !== "bare" || arms.at(-1)?.pattern.kind === "bind") ? body.annotate(() => body.typeOf(stmt.value)) : "";
-  const graph = new EGraph(language);
-  const root = switchTree(arms, graph, { subject: matched, key, body, subjectType });
-  // Each rewrite round can extend the switch by one arm, starting at the last case.
-  if (key !== undefined) {
-    run(graph, switchRules, { iterationLimit: arms.length + 1 });
-  }
-  return `{ ${head}${printSimpleTs(graph.extract(root, printCost), keyAnnotation(key, subjectType))} }`;
+  return `{ ${head}${printSwitch(arms, { subject: matched, key, body, subjectType })} }`;
 };
 
 type Call = Extract<Expr, { readonly kind: "call" | "callRef" }>;

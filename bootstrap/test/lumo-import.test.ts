@@ -30,7 +30,7 @@ await test("linked LTIR qualifies every module's names, the root's too, keeps ea
   assert.match(printed, /^fn _L4demo4main`main` /mu);
   assert.match(printed, /^fn _L4demo5twice`twice` /mu);
   assert.match(printed, /^fn _L4demo4util5twice`twice` /mu);
-  assert.match(printed, /`demo\.util#Color\.red`/u);
+  assert.match(printed, /`demo\.util#Color\.red=0`/u);
   assert.equal(print(toLtir(printed, "ltir")), printed);
 });
 

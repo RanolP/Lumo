@@ -15,7 +15,7 @@ fn lexer{Raise[syn.SynError]}(g: syn.Grammar): String = {
   let sets = Vec.new();
   let code = modes_code(g, modes, 0, "", mut keys, mut sets);
   let decoding = match sets.len() == 0 { Bool.true => "", Bool.false => char_decoder() + predicates(sets, 0, "") };
-  "enum TokenKind { " + listed(kinds, 0, "") + ".unknown }\n\n" + lex_loop() + next_token(modes) + act(g, modes) + code + decoding
+  "enum TokenKind { " + listed(kinds, 0, "") + spelled("unknown") + "}\n\n" + lex_loop() + next_token(modes) + act(g, modes) + code + decoding
 }
 
 // Names
@@ -76,8 +76,11 @@ fn index_of(names: Vec[String], name: String, i: usize): usize = match names[i].
 
 fn listed(kinds: Vec[String], i: usize, acc: String): String = match i < kinds.len() {
   Bool.false => acc,
-  Bool.true => listed(kinds, i + 1, acc + "." + kinds[i] + ", "),
+  Bool.true => listed(kinds, i + 1, acc + spelled(kinds[i])),
 }
+
+// A variant that stands for its name, so a target that holds a field-less enum as a value holds the name.
+fn spelled(name: String): String = "." + name + " = \"" + name + "\", "
 
 // A Lumo string literal of bytes, which hold UTF-8 text.
 fn string_literal(bytes: Bytes): String = { let out = Bytes.empty(); escape(bytes, 0, mut out); "\"" + syn.string_of(out) + "\"" }

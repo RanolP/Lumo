@@ -3,12 +3,12 @@ import type { EffectReference, Type } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { arrowGenerics, generics, local } from "#src/target/javascript-types.ts";
 import { checkTargetLiteral, representsAsNumber, targetIntegerRange } from "#src/types/integers.ts";
+import { unitValue, variantPath } from "#src/types/variant-tags.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { orderedKeyedEntries } from "#src/lipir/types.ts";
 import { runtimeSource } from "#src/target/javascript-runtime-source.ts";
-import { unitValue, variantPath } from "#src/types/variant-tags.ts";
 
 // The runtime an emitted JavaScript module's main runs on: the integer, text and layout caps the host provides.
 

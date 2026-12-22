@@ -1,5 +1,4 @@
 import { AbortFlow, abortRuntime, catchRuntime, emitCatch, emitSwitch, emptyRuntime, keyRuntime, matchRuntime, returnsAbort } from "#src/target/javascript-control.ts";
-import { type JavaScriptLayout, access } from "#src/target/javascript-layout.ts";
 import type { Annotation, HostCap, Mode, PointerWidth } from "#src/target/javascript-types.ts";
 import type { Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Group, TailPlan } from "#src/target/javascript-tails.ts";
@@ -42,15 +41,13 @@ export class Emitter {
   private functionName = "";
   // The cast of an abort a function not typed to abort passes on, as a call! to a cap that cannot abort makes it.
   private cast = "";
+  private readonly render = (expr: Expr, expected?: Type): string => this.expr(expr, expected);
+  private readonly untyped = (): string => this.annotate(() => " as any");
   private readonly exprCases: Cases<Expr, (expected?: Type) => string> = {
     var: (expr) => () => local(expr.name),
     tag: (expr) => (expected) => expr.text === true || expected !== undefined && this.values.isString(expected) ? JSON.stringify(expr.value) : this.types.layout.value(expr.value),
     int: (expr) => () => this.values.literal(expr.value, expr.type),
-    record: (expr) => (expected) => {
-      const type = this.values.built(expr, expected);
-      const items = type?.items ?? [];
-      return this.types.layout.record(JavaScriptValues.variantOf(expr, type), expr.items.map((item, index) => this.expr(item, items[index])));
-    },
+    record: (expr) => (expected) => this.values.record(expr, expected, this.render),
     keyed: (expr) => (expected) => {
       if (expected?.kind === "keyed" && expected.evidence === true) {
         return `[${JavaScriptValues.evidenceEntries(expr, expected).map(({ value, type }) => this.expr(value, type)).join(", ")}]`;
@@ -66,15 +63,7 @@ export class Emitter {
     },
     load: (expr) => () => this.expr(expr.cell),
     unroll: (expr) => () => this.expr(expr.cell),
-    // A hole held in a variable is the object that holds it and its key there.
-    hole: (expr) => () => {
-      const tag = expr.tag ?? this.values.held(expr.cell);
-      const cell = this.expr(expr.cell);
-      if (tag === undefined) { return `[${cell}, ${expr.index}]`; }
-      const path = this.types.layout.path(tag, expr.index);
-      const holder = path.length === 1 ? cell : access(this.annotate(() => `(${cell} as any)`) || cell, path.slice(0, -1));
-      return `[${holder}, ${JSON.stringify(path.at(-1))}]`;
-    },
+    hole: (expr) => () => this.values.hole(expr, this.render, this.untyped),
     closure: (expr) => () => this.closure(expr),
     // A call that is not in tail position runs the bounces its callee may return.
     call: (expr) => () => this.plan.mayBounce.has(expr.callee) ? `$ltir_run(${this.called(expr)})` : this.called(expr),
@@ -89,7 +78,7 @@ export class Emitter {
     drop: () => "",
     dropReuse: () => "",
     unrollReuse: (stmt) => `let ${local(stmt.name)}${this.annotate(() => `: ${this.types.type(stmt.type)}`)} = ${this.expr(stmt.cell)};`,
-    fill: (stmt) => this.fill(stmt.hole, stmt.value),
+    fill: (stmt) => this.values.fill(stmt, this.render, this.untyped),
     switch: (stmt) => {
       this.usesSwitch = true;
       const code = emitSwitch(stmt, this.control);
@@ -126,7 +115,7 @@ export class Emitter {
       return target === undefined ? undefined : this.values.literal(value, target.name);
     },
     shapeOf: (expr: Expr): Type => this.values.of(expr),
-    layout: (): JavaScriptLayout => this.types.layout,
+    layout: (): JavaScriptTypes["layout"] => this.types.layout,
   };
 
   public constructor(lipir: Readonly<Program>, { pointerWidth, entry, mode, hostCaps, plan }: Readonly<Settings>) {
@@ -296,18 +285,6 @@ export class Emitter {
 
   private stmts(stmts: readonly Stmt[]): string {
     return stmts.map((stmt) => this.stmt(stmt)).filter((code) => code !== "").join(" ");
-  }
-
-  private fill(hole: Expr, expr: Expr): string {
-    const type = this.values.of(hole);
-    const value = this.expr(expr, type.kind === "hole" ? type.value : undefined);
-    if (hole.kind === "hole") {
-      const tag = hole.tag ?? this.values.held(hole.cell);
-      const cell = this.expr(hole.cell);
-      return `${this.types.layout.item(tag === undefined ? cell : this.annotate(() => `(${cell} as any)`) || cell, tag, hole.index)} = ${value};`;
-    }
-    const held = this.expr(hole);
-    return `${held}[0][${held}[1]] = ${value};`;
   }
 
   private stmt(stmt: Stmt): string {

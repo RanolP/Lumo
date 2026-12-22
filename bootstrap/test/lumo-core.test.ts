@@ -17,8 +17,8 @@ const run = async (source: string): Promise<unknown> => {
 };
 
 await test("Bool and Ordering come from core's prelude, and core's functions through import core", async () => {
-  assert.equal(await run("import core\nfn main(): Bool = core.and(Bool.true, core.not(Bool.false))\n"), "core#Bool.true");
-  assert.equal(await run("import core\nfn main(): Ordering = core.reverse(Ordering.less)\n"), "core#Ordering.greater=1");
+  assert.equal(await run("import core\nfn main(): Bool = core.and(Bool.true, core.not(Bool.false))\n"), true);
+  assert.equal(await run("import core\nfn main(): Ordering = core.reverse(Ordering.less)\n"), 1);
   const matched = "fn code(b: Bool): i32 = match b { Bool.false => 0, Bool.true => 1 }\nfn main(): i32 = code(Bool.true)\n";
   assert.equal(await run(matched), 1);
 });
@@ -26,13 +26,13 @@ await test("Bool and Ordering come from core's prelude, and core's functions thr
 await test("a program keeps only the core declarations it reaches", () => {
   assert.doesNotMatch(lower("fn main(): i32 = 1\n"), /_L4core/u);
   const printed = lower("import core\nfn main(): Bool = core.not(Bool.true)\n");
-  assert.match(printed, /^type _L4core4Bool`Bool` = `core#Bool\.false` \| `core#Bool\.true`$/mu);
+  assert.match(printed, /^type _L4core4Bool`Bool` = `core#Bool\.false=false` \| `core#Bool\.true=true`$/mu);
   assert.match(printed, /^fn _L4core3not`not` /mu);
   assert.doesNotMatch(printed, /_L4core3and|_L4core8Ordering/u);
 });
 
 await test("a module's own declaration shadows a prelude type", async () => {
-  assert.equal(await run("enum Bool { .no, .yes }\nfn main(): Bool = Bool.yes\n"), "demo#Bool.yes");
+  assert.equal(await run("enum Bool { .no, .yes }\nfn main(): Bool = Bool.yes\n"), 1);
 });
 
 await test("core declares Trap and IntAdd, which keep their names and stay out of signatures", () => {
@@ -67,10 +67,10 @@ await test("core performs Compare, which the runtime gives each integer type as 
     const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
     return module?.main(() => ({}));
   };
-  assert.equal(await ordering("core.cmp64(3, 5)"), "core#Ordering.less=-1");
-  assert.equal(await ordering("core.cmp64(5, 5)"), "core#Ordering.equal=0");
-  assert.equal(await ordering("core.cmp64(9223372036854775807, 0)"), "core#Ordering.greater=1");
-  assert.equal(await ordering("core.cmp8(255, 254)"), "core#Ordering.greater=1");
+  assert.equal(await ordering("core.cmp64(3, 5)"), -1);
+  assert.equal(await ordering("core.cmp64(5, 5)"), 0);
+  assert.equal(await ordering("core.cmp64(9223372036854775807, 0)"), 1);
+  assert.equal(await ordering("core.cmp8(255, 254)"), 1);
   // Outside core, Compare is not in scope, so `Compare.compare` reads as an associated function of a type.
   assert.throws(() => lower("fn main(): i32 = { Compare.compare(1, 2); 0 }\n"), /type-associated functions are not yet specified/u);
 });

@@ -1,21 +1,20 @@
 import type { Pattern, Program, Type } from "#src/lipir/syntax.ts";
 import { declared, expand, unfold } from "#src/lipir/types.ts";
-import type { Declared } from "#src/lipir/types.ts";
 import { readVariantTag, unitValue } from "#src/types/variant-tags.ts";
+import type { Declared } from "#src/lipir/types.ts";
 
 // How JavaScript holds the values of the program's enums (lipir.typ 백엔드), as their declarations write them: a variant
 // Alone is its name, or the value it stands for; a variant with fields is `{ name: { field: value } }`, a field without a
-// Name keyed by its place; a struct is the object of its fields. Every other record is an array.
+// Name keyed by its place; a struct is the object of its fields. Every other record is an array, as is one of a
+// Handwritten tag such as `ok`, which no enum declares.
 
 type Record_ = Extract<Type, { readonly kind: "record" }>;
 
 const identifier = /^[A-Za-z_$][\w$]*$/u;
 const index = /^(?:0|[1-9][0-9]*)$/u;
 
-const member = (key: string): string => {
-  if (identifier.test(key)) { return `.${key}`; }
-  return index.test(key) ? `[${key}]` : `[${JSON.stringify(key)}]`;
-};
+// In brackets, which TypeScript also reads on a value it narrowed to never, as a dot would not.
+const member = (key: string): string => index.test(key) ? `[${key}]` : `[${JSON.stringify(key)}]`;
 
 // A `__proto__` written plain in an object literal sets the prototype instead of a property.
 const property = (key: string): string => {
@@ -23,21 +22,22 @@ const property = (key: string): string => {
   return identifier.test(key) || index.test(key) ? key : JSON.stringify(key);
 };
 
+// The types a declared type is made of.
 const parts = (type: Type): readonly Type[] => {
-  switch (type.kind) {
-    case "record": case "union": { return type.items; }
-    case "cell": case "forall": { return [type.body]; }
-    case "keyed": { return type.entries.map((entry) => entry.type); }
-    case "fn": { return [...type.parameters, type.result]; }
-    default: { return []; }
-  }
+  if (type.kind === "record" || type.kind === "union") { return type.items; }
+  if (type.kind === "cell" || type.kind === "forall") { return [type.body]; }
+  if (type.kind === "keyed") { return type.entries.map((entry) => entry.type); }
+  return type.kind === "fn" ? [...type.parameters, type.result] : [];
 };
 
 // The tag of the variant a record type holds.
 const headTag = (type: Type): string | undefined => {
   const first = type.kind === "record" ? type.items.at(0) : undefined;
-  return first?.kind === "tag" ? first.value : undefined;
+  return first?.kind === "tag" && readVariantTag(first.value) !== undefined ? first.value : undefined;
 };
+
+// The same of a value expression.
+const declaredTag = (tag: string): string | undefined => readVariantTag(tag) === undefined ? undefined : tag;
 
 const access = (operand: string, path: readonly string[]): string => `${operand}${path.map((key) => member(key)).join("")}`;
 
@@ -82,8 +82,9 @@ class JavaScriptLayout {
     return `${operand} === ${this.value(tag)}`;
   }
 
-  // Whether a value is the object of the variant with fields.
-  public holds(operand: string, tag: string): string {
+  // Whether a value is the record of the tag: a variant's object, or for a handwritten tag the array of that length.
+  public holds(operand: string, tag: string, length: number): string {
+    if (readVariantTag(tag) === undefined) { return `Array.isArray(${operand}) && ${operand}.length === ${length} && ${operand}[0] === ${JSON.stringify(tag)}`; }
     return this.structs.has(tag) ? `typeof ${operand} === "object"` : `typeof ${operand} === "object" && ${JSON.stringify(JavaScriptLayout.key(tag))} in ${operand}`;
   }
 
@@ -145,4 +146,4 @@ class JavaScriptLayout {
   }
 }
 
-export { JavaScriptLayout, access, headTag, member };
+export { JavaScriptLayout, access, declaredTag, headTag };
