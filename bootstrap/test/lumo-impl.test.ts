@@ -205,7 +205,7 @@ await test("a with names a visible named impl whose instance is the one written,
   assert.throws(() => lower(`${light}${named}fn f(): Bool = { with PartialOrd[Light] = rev(); Light.on < Light.off }\n`), /call requires unnamed effect \{PartialOrd\[Light\]\} in enclosing function, and no impl implements it/u);
   assert.throws(() => lower(`${named}fn f(): Bool = { 1 < 2; with PartialOrd[i32] = descending(); }\n`), /a with is followed by the statements it applies to/u);
   assert.throws(() => lower(`${named}fn f(): Bool = with PartialOrd[i32] = descending(); 1 < 2\n`), /7:16: expected .*, found 'with'/u);
-  assert.throws(() => lower("fn f(): i32 = { let with = 1; with }\n"), /1:21: expected '_', `ident`, '\(', found 'with'/u);
+  assert.throws(() => lower("fn f(): i32 = { let with = 1; with }\n"), /1:21: expected '_', `ident`, `lit.number`, '\(', '-', found 'with'/u);
 });
 
 // H(true) + h(false) below: 10 + 0 + 11 + 1000 when the clause aborts with 0, and 10 + (7 + 11) + 11 + 1000 when it

@@ -34,7 +34,7 @@ const patternVariables = (pattern: Pattern, type: Type, seen: Readonly<Seen>): r
     }
     case "tag": { return alternatives(declarations, type).some((alternative) => isSubtype(declarations, { kind: "tag", value: pattern.value }, alternative)) ? [] : fail(`${typeText(type)} never is ${pattern.value}`);
     }
-    case "int": { return expand(declarations, type).kind === "int" ? [] : fail(`case ${pattern.value} tests ${typeText(type)}`);
+    case "int": { return alternatives(declarations, type).some((alternative) => alternative.kind === "int" && alternative.name === pattern.type) ? [] : fail(`case ${pattern.value} tests ${typeText(type)}`);
     }
     case "record": {
       const parts = fieldTypes(declarations, type, pattern.items.map((item) => item.kind === "tag" ? item.value : undefined)) ?? fail(`no alternative of ${typeText(type)} matches a record of ${pattern.items.length}`);

@@ -12,7 +12,7 @@ const Copier = class {
   // A binding an or-pattern's alternatives share is declared once, by the first alternative that reaches it.
   public pattern(pattern: Pattern): Pattern {
     if (pattern.kind === "binding") { return { ...pattern, binding: this.renamed.get(pattern.binding) ?? this.fresh(pattern.binding) }; }
-    return pattern.kind === "wildcard" ? pattern : { ...pattern, fields: pattern.fields.map((field) => this.pattern(field)) };
+    return pattern.kind === "wildcard" || pattern.kind === "integer" ? pattern : { ...pattern, fields: pattern.fields.map((field) => this.pattern(field)) };
   }
   public expression(expression: Expression): Expression {
     switch (expression.kind) {

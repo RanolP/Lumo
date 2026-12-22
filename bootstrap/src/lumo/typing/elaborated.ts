@@ -1,8 +1,9 @@
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Mode, Resolution, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import { fail, modeOf, typeName } from "#src/lumo/typing/types.ts";
 import type { Inline } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import { modeOf } from "#src/lumo/typing/types.ts";
+import { integerRange } from "#src/types/integers.ts";
 
 export interface Binding {
   readonly kind: "function" | "parameter" | "local" | "pattern" | "operation";
@@ -25,6 +26,7 @@ export interface Argument {
 }
 export type Pattern = { readonly loc: Loc; readonly type: Type } & (
   | { readonly kind: "wildcard" }
+  | { readonly kind: "integer"; readonly value: bigint }
   | { readonly kind: "binding"; readonly binding: Binding }
   | { readonly kind: "tuple"; readonly fields: readonly Pattern[] }
   | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Pattern[] });
@@ -120,10 +122,17 @@ export const TreeResolver = class {
     const inline = impl.inline.map((method) => ({ ...method, parameters: method.parameters.map((parameter) => this.binding(parameter)), body: this.expression(method.body) }));
     return { ...resolution, impl: { ...impl, ...impl.abort === undefined ? {} : { abort: resolve(impl.abort) }, inline } };
   }
+  private static fitting(pattern: Extract<Pattern, { readonly kind: "integer" }>, type: Type): Pattern {
+    const range = type.kind === "integer" ? integerRange(type.name) : undefined;
+    if (range !== undefined && (pattern.value < range[0] || pattern.value > range[1])) { fail(pattern.loc, `${pattern.value} does not fit ${typeName(type)}`); }
+    return { ...pattern, type };
+  }
   private finishPattern(pattern: Pattern): Pattern {
     const type = this.inference.resolve(pattern.type);
     switch (pattern.kind) {
       case "wildcard": { return { ...pattern, type }; }
+      // Inference has fixed the type here, so the pattern's range is known.
+      case "integer": { return TreeResolver.fitting(pattern, type); }
       case "binding": { return { ...pattern, type, binding: this.binding(pattern.binding) }; }
       case "tuple": case "variant": { return { ...pattern, type, fields: pattern.fields.map((field) => this.finishPattern(field)) }; }
       default: { const exhaustive: never = pattern; return exhaustive; }

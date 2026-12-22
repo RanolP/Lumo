@@ -34,7 +34,7 @@ export interface KeyedType { readonly key: string; readonly type: Type }
 export type Pattern =
   | { readonly kind: "bind"; readonly name: string; readonly type: Type }
   | { readonly kind: "tag"; readonly value: string }
-  | { readonly kind: "int"; readonly value: number }
+  | { readonly kind: "int"; readonly value: string; readonly type: string }
   | { readonly kind: "record"; readonly items: readonly Pattern[] };
 
 export type Expr =

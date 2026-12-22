@@ -297,9 +297,11 @@
 
   갈래는 `패턴 => 식`이고 `,`로 구분한다. 마지막 `,`는 생략할 수 있다: #raw("match opt { Option.some(x) => x + 1, Option.none => 0 }").
 
-  패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 튜플 패턴(`(x, y)`), 변수 패턴(`x`), 와일드카드 `_`, or-pattern(`A | B`)이다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
+  패턴은 variant 패턴(`Option.some(x)`, `Shape.rect { w, h }`), 튜플 패턴(`(x, y)`), 변수 패턴(`x`), 와일드카드 `_`, 정수 패턴(`0`, `-1`, `255u8`), or-pattern(`A | B`)이다. variant 패턴 안에 패턴을 중첩할 수 있다: `Option.some(Option.some(x))`. `..`는 남은 field를 drop한다: `Pair.p(x, ..)`, `Shape.rect { w, .. }`.
 
   이름 붙은 field 패턴은 `field: 패턴`과 축약 `field`를 받는다: `Shape.rect { w: Option.some(x), h }`. 축약 `h`는 `h: h`다.
+
+  정수 패턴은 정수 타입의 값 하나와 맞는다: #raw("match n { 0 => \"zero\", 1 | -1 => \"one\", _ => \"other\" }"). 접미사 없는 정수는 대상의 타입을 따르고, 접미사를 적으면 대상의 타입이어야 한다. 값은 대상 타입의 범위에 들어야 한다. 패턴에서는 정수 앞에 `-`를 붙일 수 있다(식에는 단항 `-`가 없다). 실수와 문자열 패턴은 없다. 정수 패턴은 아무리 늘어놓아도 타입을 덮지 않으므로, 정수를 match하면 `_`나 이름이 필요하다. `let`에는 쓸 수 없다.
 
   or-pattern `패턴 | 패턴`은 대안 중 하나가 맞으면 맞는다(Rust의 `|`): #raw("match c { Color.red | Color.blue => 1, Color.green => 2 }"). 패턴 안 어디에나 쓸 수 있다: `Option.some(Shape.a(n) | Shape.b(n))`. 괄호로 묶을 수 있다: `(A | B)`. 대안은 모두 같은 이름을 같은 타입으로 묶어야 한다. 대안은 왼쪽부터 차례로 맞춰 본다.
 

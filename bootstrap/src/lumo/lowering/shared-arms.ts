@@ -77,5 +77,5 @@ const pinTails = (body: Comput, pin: (tail: Comput) => Comput): Comput | undefin
 };
 
 export { SharedArms, pinTails };
-export { MatchMatrix, needsDecision, tuplePattern, unroll } from "#src/lumo/lowering/tuple-matching.ts";
+export { MatchMatrix, needsDecision, testsInteger, tuplePattern, unroll } from "#src/lumo/lowering/tuple-matching.ts";
 export type { GuardBranches, MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";

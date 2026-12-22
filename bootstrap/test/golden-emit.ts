@@ -50,6 +50,7 @@ const SKIPPED = {
     ["test/fixtures/integer-underflow.lumo", "main returns u8, but its result is the exit code: () or i32"],
     ["test/fixtures/join-capture-consumed.lmir", "main returns String, but its result is the exit code: () or i32"],
     ["test/fixtures/list-map.lumo", "main returns String, but its result is the exit code: () or i32"],
+    ["test/fixtures/literal-patterns.lumo", "main returns (i32, i32, i32, i32, i32, i32, i32, i32, i32), but its result is the exit code: () or i32"],
     ["test/fixtures/odd-width-integers.lumo", "main returns (i32, u32, i32, i32), but its result is the exit code: () or i32"],
     ["test/fixtures/narrow-parse.lumo", "main returns (String, String, String, String), but its result is the exit code: () or i32"],
     ["test/fixtures/raise-keeps-copied.lumo", "main returns (String, String), but its result is the exit code: () or i32"],

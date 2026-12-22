@@ -1,6 +1,6 @@
 import type { Checker, ComputRule, Site } from "#src/typing/elaboration.ts";
 import type { MatchCase, Pattern, Type } from "#src/syntax.ts";
-import { assignable, requireAssignable } from "#src/types/equivalence.ts";
+import { assignable, isIntegerValue, requireAssignable } from "#src/types/equivalence.ts";
 import { combineDemands, noDemand } from "#src/effects/demand.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { normalize, typeId } from "#src/types/normalize.ts";
@@ -16,9 +16,11 @@ interface Variant {
   readonly index: number;
 }
 
-// A variant a pattern matches, with the type each pattern name binds there.
+// A variant a pattern matches, with the type each pattern name binds there. A partial match takes only some of the
+// Variant's values, as an integer in the pattern does, so it does not cover the variant.
 interface PatternMatch {
   readonly index: number;
+  readonly partial: boolean;
   readonly bindings: Readonly<ReadonlyMap<string, Type>>;
 }
 
@@ -44,19 +46,26 @@ type Matches = readonly [PatternMatch, ...PatternMatch[]];
 // The bindings are owned by this one match attempt; a capture adds to them as the pattern is walked.
 const patternBindings = (aliases: Aliases, pattern: Pattern, variant: Variant): PatternMatch | undefined => {
   const bindings = new Map<string, Type>();
+  let partial = false;
   const bind = (capture: Capture, type: Type): boolean => {
     if (bindings.has(capture.name)) {fail(capture.loc, `duplicate pattern name '${capture.name}'`);}
     bindings.set(capture.name, type);
     return true;
   };
+  // A tag tests a tag type for the tag itself, and an integer type for one of its values.
+  const tested = (value: string, target: Type): boolean => {
+    if (target.kind === "tag") {return target.value === value;}
+    partial = true;
+    return isIntegerValue(value, target);
+  };
   const visit = (current: Pattern, target: Type): boolean => {
     const normalized = normalize(aliases, target);
     if (current.kind === "capturePattern") {return bind(current, normalized);}
-    if (current.kind === "tagPattern") {return normalized.kind === "tag" && normalized.value === current.value;}
+    if (current.kind === "tagPattern") {return tested(current.value, normalized);}
     if (normalized.kind !== "tuple" || normalized.items.length !== current.items.length) {return false;}
     return current.items.every((item, itemIndex) => visit(item, element(normalized.items, itemIndex, current.loc)));
   };
-  return visit(pattern, variant.type) ? { index: variant.index, bindings } : undefined;
+  return visit(pattern, variant.type) ? { index: variant.index, partial, bindings } : undefined;
 };
 
 const diverges = (aliases: Aliases, type: Type): boolean => {
@@ -119,7 +128,7 @@ const elaborateCase = (state: MatchState, matchCase: MatchCase, scene: MatchScen
   const result = mergedResult(aliases, state.result, { type: body.term.type, loc: matchCase.body.loc, hint: site.hint });
   if (!checker.environment.lmir) {checkCaseLinearity(matchCase, matches[0].bindings, scene);}
   return {
-    covered: new Set([...state.covered, ...matches.map(({ index }) => index)]),
+    covered: new Set([...state.covered, ...matches.flatMap(({ index, partial }) => partial ? [] : [index])]),
     cases: [...state.cases, { ...matchCase, body: body.term }],
     result,
     demand: combineDemands([state.demand, body.demand]),
