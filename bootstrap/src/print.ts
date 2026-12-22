@@ -49,7 +49,7 @@ class LtirPrinter {
 
   private readonly typeCases: Cases<Type, string> = {
     tag: (type) => `${tag(type.value)}${(type.args ?? []).length === 0 ? "" : `[${this.types(type.args ?? [])}]`}${captures(type.captures ?? [], this.typeText)}`,
-    tuple: (type) => `(${this.types(type.items)})${captures(type.captures ?? [], this.typeText)}`,
+    tuple: (type) => `(${type.items.map((item, index) => this.element(item, type.labels?.[index])).join(", ")})${captures(type.captures ?? [], this.typeText)}`,
     union: (type) => `${type.items.map((item) => this.type(item)).join(" | ")}${captures(type.captures ?? [], this.typeText)}`,
     name: (type) => `${type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`)}${captures(type.captures ?? [], this.typeText)}`,
     mu: (type) => `mu ${type.name}. ${this.type(type.body)}${captures(type.captures ?? [], this.typeText)}`,
@@ -117,6 +117,10 @@ class LtirPrinter {
 
   private type(type: Type): string {
     return dispatch(type, this.typeCases);
+  }
+
+  private element(type: Type, label: string | undefined): string {
+    return label === undefined ? this.type(type) : `${tag(label)}: ${this.type(type)}`;
   }
 
   private types(types: readonly Type[]): string {

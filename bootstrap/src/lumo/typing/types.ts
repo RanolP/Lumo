@@ -1,7 +1,7 @@
 import type { Binding, Expression as ElaboratedExpression } from "#src/lumo/typing/elaborated.ts";
+import type { DiscriminantValue, Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
-import type { Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import { isIntegerName } from "#src/types/integers.ts";
 
 const computationType = (type: Type): FunctionType => {
@@ -111,7 +111,7 @@ export interface VariantDefinition {
   readonly name: string;
   readonly loc: Loc;
   // Set on every variant of an enum that writes a discriminant on any of them.
-  readonly discriminant?: bigint;
+  readonly discriminant?: DiscriminantValue;
   readonly style: "unitFields" | "positionalFields" | "namedFields";
   // A priv field is seen only in the module of the enum, EnumDefinition.module.
   readonly fields: readonly { readonly name: string | undefined; readonly priv: boolean; readonly type: Type; readonly loc: Loc }[];

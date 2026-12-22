@@ -39,11 +39,13 @@ export const withIntegers = <Result>(names: readonly string[], lower: () => Resu
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 // An enum's LTIR type name, and its tags, which name the module that declares it.
 export const enumName = (definition: EnumDefinition): string => definition.global ?? definition.name;
-// A variant with a discriminant spells it at the end of its tag, `m#Ordering.less=-1`, which LTIR gives that integer.
+// A variant with a discriminant spells it at the end of its tag, as `m#Ordering.less=-1`, `m#Switch.on=true` or
+// `m#Color.red="red"`. LTIR gives a tag that ends in an integer that integer.
 export const enumTag = (definition: EnumDefinition, variantName: string, moduleName: string): string => {
   const tag = variantTag(definition.module ?? moduleName, definition.name, variantName);
   const discriminant = definition.variants.find((variant) => variant.name === variantName)?.discriminant;
-  return discriminant === undefined ? tag : `${tag}=${discriminant}`;
+  if (discriminant === undefined) { return tag; }
+  return `${tag}=${typeof discriminant === "string" ? JSON.stringify(discriminant) : discriminant}`;
 };
 
 // The implicit cap a heap cell is built from, whose requirement binds the capability variable of its name (ltir.typ 셀 할당).
@@ -85,7 +87,10 @@ export const lowerEnum = (definition: EnumDefinition, moduleName: string, option
       // Every variant's tag carries all the type's arguments, so the type's identity holds them even where no field does.
       const args = type.arguments.map((argument) => lowerType(argument, variant.loc, { enums: lower }));
       const tag: Type = { kind: "tag", loc: variant.loc, value: enumTag(type.definition, variant.name, moduleName), ...(args.length === 0 ? {} : { args }) };
-      return variant.fields.length === 0 ? tag : { kind: "tuple", loc: variant.loc, items: [tag, ...variant.fields.map((field) => lowerType(substitute(field.type, replacements), field.loc, { enums: lower }))] };
+      if (variant.fields.length === 0) { return tag; }
+      const fields = variant.fields.map((field) => lowerType(substitute(field.type, replacements), field.loc, { enums: lower }));
+      // A named variant's fields keep their names; positional ones are known by their place.
+      return { kind: "tuple", loc: variant.loc, items: [tag, ...fields], ...variant.style === "namedFields" ? { labels: [undefined, ...variant.fields.map((field) => field.name)] } : {} };
     });
     return items.length === 1 ? items[0] : { kind: "union", loc: type.definition.loc, items };
   };

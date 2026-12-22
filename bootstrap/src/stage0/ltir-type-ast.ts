@@ -164,6 +164,17 @@ const namedType = (context: Context, node: TreeNode): Type => {
   return { kind: "name", name: text(node, "name"), args: written === undefined ? [] : nodes(written, "arguments").map((item) => outer(context, item)), loc: node.loc };
 };
 
+// `(A, `name`: B)`: the labels only where some element writes one.
+const tupleType = (context: Context, node: TreeNode): Type => {
+  const elements = nodes(node, "elements");
+  const items = elements.map((item) => outer(context, need(child(item, "type_"))));
+  const labels = elements.map((item) => {
+    const label = child(item, "label");
+    return label === undefined ? undefined : tag(label);
+  });
+  return { kind: "tuple", items, ...(labels.every((label) => label === undefined) ? {} : { labels }), loc: node.loc };
+};
+
 const tagType = (context: Context, node: TreeNode): Type => {
   const written = child(node, "arguments");
   const args = written === undefined ? [] : nodes(written, "arguments").map((item) => outer(context, item));
@@ -183,7 +194,7 @@ const simpleType = (context: Context, node: TreeNode): Type => {
   switch (node.kind) {
     case "tag_type": { return tagType(context, node); }
     case "never_type": { return { kind: "name", name: "!", args: [], loc: node.loc }; }
-    case "tuple_type": { return { kind: "tuple", items: nodes(node, "elements").map((item) => outer(context, item)), loc: node.loc }; }
+    case "tuple_type": { return tupleType(context, node); }
     case "named_type": { return namedType(context, node); }
     case "bundle_type": { return { kind: "bundle", entries: typeEntries(context, node, "entries"), loc: node.loc }; }
     case "handler_type": { return handlerType(context, node); }

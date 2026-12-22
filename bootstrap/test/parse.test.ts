@@ -23,6 +23,16 @@ await test("tags that start or end with a backtick or spaces print and parse bac
   assert.equal(single.kind === "typeDeclaration" && single.body.kind === "tag" && single.body.value, " a ");
 });
 
+// A variant's tuple names its fields, so a target can show them as the declaration wrote them.
+await test("a tuple element's field name prints and parses back", () => {
+  const text = "type P = (`m#P.P`, `x`: i32, i32)\n";
+  const program = parse(text);
+  const [declaration] = program.declarations;
+  assert.ok(declaration.kind === "typeDeclaration" && declaration.body.kind === "tuple");
+  assert.deepEqual(declaration.body.labels, [undefined, "x", undefined]);
+  assert.equal(print(program), text);
+});
+
 await test("parse errors include line and column", () => {
   assert.throws(() => parse("fn main(: return () := return ()"), /1:9:/u);
 });

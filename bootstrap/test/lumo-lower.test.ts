@@ -122,7 +122,7 @@ await test("Lumo lowering: nested calls sequence with a fresh temporary", () => 
 });
 
 await test("Lumo lowering: match nests variant patterns and drops wildcard and remaining fields", () => {
-  assert.equal(print(lower("enum Inner { .item(()) } enum Outer { .wrap { nested: Inner, ignored: (), remaining: () } } fn take(v: Outer) = match v { Outer.wrap { nested: Inner.item(x), ignored: _, .. } => x }")), "type _L1m5Inner`Inner` = (`m#Inner.item`, ())\n\ntype _L1m5Outer`Outer` = (`m#Outer.wrap`, _L1m5Inner, (), ())\n\nfn _L1m4take`take` (v: _L1m5Outer): return () :=\n  { v } match { case (`m#Outer.wrap`, (`m#Inner.item`, x), _$, _$$) => return { x } }\n");
+  assert.equal(print(lower("enum Inner { .item(()) } enum Outer { .wrap { nested: Inner, ignored: (), remaining: () } } fn take(v: Outer) = match v { Outer.wrap { nested: Inner.item(x), ignored: _, .. } => x }")), "type _L1m5Inner`Inner` = (`m#Inner.item`, ())\n\ntype _L1m5Outer`Outer` = (`m#Outer.wrap`, `nested`: _L1m5Inner, `ignored`: (), `remaining`: ())\n\nfn _L1m4take`take` (v: _L1m5Outer): return () :=\n  { v } match { case (`m#Outer.wrap`, (`m#Inner.item`, x), _$, _$$) => return { x } }\n");
 });
 
 await test("Lumo lowering: recursive List uses mu types roll construction and unroll matching", () => {
@@ -162,7 +162,7 @@ await test("Lumo lowering: integer addition calls core's Add impl, which it and 
 });
 
 await test("Lumo lowering: named construction preserves source evaluation order and positional layout", () => {
-  assert.equal(print(lower("enum Pair { .pair { left: (), right: () } } fn left() = () fn right() = () fn make(): Pair = Pair.pair { right: right(), left: left() }")), "type _L1m4Pair`Pair` = (`m#Pair.pair`, (), ())\n\nfn _L1m4left`left` (): return () :=\n  return { () }\n\nfn _L1m5right`right` (): return () :=\n  return { () }\n\nfn _L1m4make`make` (): return _L1m4Pair :=\n  let t = _L1m5right() in let t$ = _L1m4left() in return { (`m#Pair.pair`, t$, t) }\n");
+  assert.equal(print(lower("enum Pair { .pair { left: (), right: () } } fn left() = () fn right() = () fn make(): Pair = Pair.pair { right: right(), left: left() }")), "type _L1m4Pair`Pair` = (`m#Pair.pair`, `left`: (), `right`: ())\n\nfn _L1m4left`left` (): return () :=\n  return { () }\n\nfn _L1m5right`right` (): return () :=\n  return { () }\n\nfn _L1m4make`make` (): return _L1m4Pair :=\n  let t = _L1m5right() in let t$ = _L1m4left() in return { (`m#Pair.pair`, t$, t) }\n");
 });
 
 await test("Lumo lowering: a recursive variable pattern returns the original rolled value", () => {
@@ -262,4 +262,22 @@ await test("Lumo lowering: discriminants follow Rust's numbering and end their v
   assert.throws(() => lower("enum S { .a = 1, .b = 0, .c }"), /discriminant 1 is already a's/u);
   assert.throws(() => lower("enum S { .a = 2147483648 }"), /discriminant 2147483648 does not fit i32/u);
   assert.throws(() => lower("enum S { .a = 1u8 }"), /expected an integer without a suffix/u);
+});
+
+await test("Lumo lowering: false, true and strings are discriminants that every variant writes", () => {
+  assert.match(print(lower("enum S { .off = false, .on = true } fn f(s: S): S = s")), /^type _L1m1S`S` = `m#S\.off=false` \| `m#S\.on=true`$/mu);
+  assert.match(print(lower(String.raw`enum S { .a = "red", .b = "a\tb=1" } fn f(s: S): S = s`)), /^type _L1m1S`S` = `m#S\.a="red"` \| `m#S\.b="a\\tb=1"`$/mu);
+  assert.throws(() => lower("enum S { .a = true, .b }"), /every variant of an enum whose discriminants are booleans writes one/u);
+  assert.throws(() => lower("enum S { .a, .b = \"b\" }"), /every variant of an enum whose discriminants are strings writes one/u);
+  assert.throws(() => lower("enum S { .a = 1, .b = true }"), /all of one kind, not integers and booleans/u);
+  assert.throws(() => lower("enum S { .a = \"a\", .b = \"a\" }"), /discriminant "a" is already a's/u);
+  assert.throws(() => lower("enum S { .a(i32) = true }"), /only an enum whose variants have no fields takes discriminants/u);
+  assert.throws(() => lower("enum S { .a = yes }"), /expected an integer, a string, false or true/u);
+  assert.throws(() => lower("enum S { .a = \"#(1)\" }"), /interpolation is not allowed in a discriminant/u);
+});
+
+await test("Lumo lowering: a named variant's tuple keeps its field names", () => {
+  const text = print(lower("struct P { x: i32, y: i32 } enum E { .pair(i32, i32), .rect { w: i32 } } fn f(p: P, e: E): P = p"));
+  assert.match(text, /^type _L1m1P`P` = \(`m#P\.P`, `x`: i32, `y`: i32\)$/mu);
+  assert.match(text, /^type _L1m1E`E` = \(`m#E\.pair`, i32, i32\) \| \(`m#E\.rect`, `w`: i32\)$/mu);
 });

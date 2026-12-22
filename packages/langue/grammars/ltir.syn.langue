@@ -111,7 +111,11 @@ TagType =
   || tag:Tag arguments:TypeArguments
   || tag:Tag
 NeverType = '!'
-TupleType = '(' elements:sep(Type, ',', trailing)? ')'
+TupleType = '(' elements:sep(TupleElement, ',', trailing)? ')'
+// An element may carry, as a tag, the name of the field it holds: (`m#Point.Point`, `x`: i32).
+TupleElement =
+  || label:Tag ':' type:Type
+  || type:Type
 NamedType =
   || name:ident arguments:TypeArguments
   || name:ident

@@ -1,6 +1,6 @@
 // Reads Lumo source with the stage0 parser Langue generates from lumo.syn.langue, and turns its lossless tree into the
 // Module the rest of the compiler reads: the same AST, locs included, that the hand-written parser built.
-import type { Attribute, Declaration, ImplDeclaration, Module, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
+import type { Attribute, Declaration, DiscriminantValue, ImplDeclaration, Module, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Context, ImplBody } from "#src/stage0/lumo-expression-ast.ts";
 import type { TreeChild, TreeError, TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { associatedType, attributes, implBody, method, stringLiteral } from "#src/stage0/lumo-expression-ast.ts";
@@ -42,19 +42,39 @@ const variantFields = (node: TreeNode | undefined, loc: Loc): VariantFields => {
 };
 
 // `= -1` after a variant; only `-` and an unsuffixed integer, since Lumo has no subtraction to fold.
-const discriminant = (node: TreeNode | undefined): Variant["discriminant"] => {
-  if (node === undefined) { return undefined; }
+const integerDiscriminant = (node: TreeNode): bigint => {
   const value = numberLiteral(need(token(node, "value")));
   if (value.kind !== "integer" || value.suffix !== "") { return fail(value.loc, "expected an integer without a suffix"); }
   const magnitude = BigInt(value.text.replaceAll("_", ""));
-  return { value: token(node, "negative") === undefined ? magnitude : -magnitude, loc: node.loc };
+  return token(node, "negative") === undefined ? magnitude : -magnitude;
 };
 
-const enumDeclaration = (node: TreeNode): Declaration => ({
+// `= "red"` after a variant: a plain string, its escapes read.
+const stringDiscriminant = (site: Site, node: TreeNode, loc: Loc): string => {
+  const literal = stringLiteral(site.context, node);
+  if (literal.kind !== "string" || literal.prefix !== "") { return fail(loc, "a discriminant string takes no prefix"); }
+  return literal.parts.map((part) => {
+    if (part.kind === "interpolation") { return fail(part.loc, "interpolation is not allowed in a discriminant"); }
+    return part.value ?? fail(part.loc, "invalid escape in a discriminant");
+  }).join("");
+};
+
+const booleans = new Map([["false", false], ["true", true]]);
+
+const discriminantValue = (site: Site, node: TreeNode): DiscriminantValue => {
+  const name = token(node, "name");
+  if (name !== undefined) { return booleans.get(name.text) ?? fail(name.loc, "expected an integer, a string, false or true"); }
+  const written = child(node, "text");
+  return written === undefined ? integerDiscriminant(node) : stringDiscriminant(site, written, node.loc);
+};
+
+const discriminant = (site: Site, node: TreeNode | undefined): Variant["discriminant"] => node === undefined ? undefined : { value: discriminantValue(site, node), loc: node.loc };
+
+const enumDeclaration = (site: Site, node: TreeNode): Declaration => ({
   kind: "enumDeclaration",
   name: text(node, "name"),
   typeParameters: typeParameters(child(node, "type_parameters")),
-  variants: nodes(node, "variants").map((variant) => ({ name: text(variant, "name"), fields: variantFields(child(variant, "fields"), variant.loc), discriminant: discriminant(child(variant, "discriminant")), loc: variant.loc })),
+  variants: nodes(node, "variants").map((variant) => ({ name: text(variant, "name"), fields: variantFields(child(variant, "fields"), variant.loc), discriminant: discriminant(site, child(variant, "discriminant")), loc: variant.loc })),
   loc: node.loc,
 });
 
@@ -160,7 +180,7 @@ const extImplDeclaration = (site: Site, node: TreeNode): Declaration => {
 const plainDeclaration = (site: Site, node: TreeNode): Declaration => {
   switch (node.kind) {
     case "fn_decl": { return functionDeclaration(site.context, node); }
-    case "enum_decl": { return enumDeclaration(node); }
+    case "enum_decl": { return enumDeclaration(site, node); }
     case "struct_decl": { return structDeclaration(site, node); }
     case "cap_decl": { return capDeclaration(node, []); }
     case "impl_decl": { return implDeclaration(site, node); }

@@ -128,7 +128,8 @@ Effects = '{' effects:sep(Type, ',', trailing)? '}'
 
 EnumDecl = 'enum' name:ident type_parameters:TypeParameters? '{' variants:sep(Variant, ',', trailing)? '}'
 Variant = '.' name:ident fields:Fields? ('=' discriminant:Discriminant)?
-Discriminant = negative:'-'? value:lit.number
+// `= -1`, `= false`, `= "red"`; of the identifiers, the converter admits only `false` and `true`.
+Discriminant = negative:'-'? value:lit.number | name:ident | text:StringExpr
 // A variant, struct, record or variant pattern without fields is written without `()` or `{}`; the reader rejects an empty
 // `()` or `{}` there, so the error names the rule.
 StructDecl = 'struct' name:ident type_parameters:TypeParameters? fields:Fields?

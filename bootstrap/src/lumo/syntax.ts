@@ -34,8 +34,9 @@ export type VariantFields = Node & (
   | { readonly kind: "unitFields" }
   | { readonly kind: "positionalFields"; readonly fields: readonly PositionalTypeField[] }
   | { readonly kind: "namedFields"; readonly fields: readonly NamedTypeField[] });
-// `.less = -1`: the integer a field-less variant stands for outside the program.
-export interface Variant extends Node { readonly name: string; readonly fields: VariantFields; readonly discriminant: (Node & { readonly value: bigint }) | undefined }
+// `.less = -1`, `.on = true`, `.red = "red"`: the value a field-less variant stands for outside the program.
+export type DiscriminantValue = bigint | boolean | string;
+export interface Variant extends Node { readonly name: string; readonly fields: VariantFields; readonly discriminant: (Node & { readonly value: DiscriminantValue }) | undefined }
 export type Declaration =
   | (Node & { readonly kind: "aliasDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly type: Type })
   // `#[test] fn keys_in_order{test.Test}() = …`: a fn's attributes, which only lumo test reads.

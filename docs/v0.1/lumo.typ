@@ -269,13 +269,11 @@
 
   필드 없는 variant는 `.b`로만 쓴다. 선언, 생성, 패턴에서 `.b()`와 `.b {}`는 오류다.
 
-  판별값: field 없는 variant만으로 된 enum은 variant마다 정수 판별값을 적을 수 있다: #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"). 판별값은 프로그램 밖과 주고받을 때의 표현이다. Rust처럼 하나라도 적으면 모든 variant가 판별값을 가지며, 적지 않은 variant는 앞 variant의 값에 1을 더한 값이고 첫 variant는 0이다. 판별값은 서로 달라야 하고 `i32`에 들어가야 한다. 값은 접미사 없는 정수이고 앞에 `-`를 붙일 수 있다. lowering은 판별값을 tag 철자 끝에 붙인다: #raw("`core#Ordering.less=-1`"). 판별값을 적지 않은 enum의 tag는 지금처럼 이름뿐이다. Lumo 소스에서 enum 값을 정수로 바꾸는 방법은 아직 없다.
-
-  미정: 문자열 판별값.
+  판별값: field 없는 variant만으로 된 enum은 variant마다 판별값을 적을 수 있다: #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Switch { .off = false, .on = true }"), #raw("enum Color { .red = \"red\", .green = \"green\" }"). 판별값은 프로그램 밖과 주고받을 때의 표현이며, 정수, `false`·`true`, 문자열 가운데 하나다. 한 enum의 판별값은 모두 같은 종류이고 서로 달라야 한다. 하나라도 적으면 모든 variant가 판별값을 가진다. 정수는 Rust처럼 적지 않은 variant가 앞 variant의 값에 1을 더한 값이고 첫 variant는 0이며, `i32`에 들어가야 한다. 정수는 접미사 없이 적고 앞에 `-`를 붙일 수 있다. 문자열과 `false`·`true`는 다음 값이 없으므로 모든 variant에 적는다. 문자열에는 접두사와 보간을 쓸 수 없다. lowering은 판별값을 tag 철자 끝에 붙인다: #raw("`core#Ordering.less=-1`"), #raw("`m#Switch.on=true`"), #raw("`m#Color.red=\"red\"`"). 판별값을 적지 않은 enum의 tag는 지금처럼 이름뿐이다. 지금 백엔드는 정수 판별값만 표현에 쓰고, `false`·`true`와 문자열 판별값을 가진 tag는 다른 tag와 같게 다룬다. Lumo 소스에서 enum 값을 판별값으로 바꾸는 방법은 아직 없다.
 
   variant는 풀네임으로 만든다: `Option.none`, `Option.some(x)`, `Shape.rect { w: 1, h: 2 }`. 축약 `.some(x)`는 이를 허용하는 추론과 함께 나중에 둔다.
 
-  이름 붙은 필드는 LMIR의 위치 필드로 lowering한다. 위치 순서는 컴파일러가 정하며 선언 순서와 다를 수 있다(packing 등).
+  이름 붙은 필드는 LMIR의 위치 필드로 lowering한다. 위치 순서는 컴파일러가 정하며 선언 순서와 다를 수 있다(packing 등). 그래서 타입 선언의 원소에는 field 이름을 태그로 붙인다: #raw("(`m#Point.Point`, `x`: i32, `y`: i32)").
 
   필드 접근: variant가 하나뿐인 enum의 값은 이름 붙은 필드를 `a.w`로, 이름 없는 필드를 튜플처럼 위치 `a.0`으로 꺼낸다. variant가 여럿인 enum에는 쓸 수 없고 `match`로 푼다. 꺼낸 필드가 `box fn`이면 `(a.f)()`로 부른다. 괄호 없는 `a.f()`는 UFCS 호출이다(호출 절). 필드 이름과 타입 impl fn의 이름은 같아도 된다. lowering은 `a.w`를 #raw("match a { T.v { w, .. } => w }")로 바꾼다.
 
