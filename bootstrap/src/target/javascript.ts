@@ -6,9 +6,9 @@ import type { TypedProgram } from "#src/typing/typed.ts";
 import { defaultJavaScriptPointerWidth } from "#src/types/integers.ts";
 import { emitDeclarations } from "#src/target/javascript-declarations.ts";
 import { entryName } from "#src/link.ts";
+import { offeredBy } from "#src/target/javascript-api.ts";
 import { planTails } from "#src/target/javascript-tails.ts";
 import { returnsCode } from "#src/target/main-result.ts";
-import { runtimeSetup } from "#src/target/javascript-runtime.ts";
 import { toLipir } from "#src/lipir/lipir.ts";
 
 type Options = { readonly pointerWidth?: PointerWidth; readonly mode?: Mode; readonly hostCaps?: readonly HostCap[] } & Partial<Run>;
@@ -21,9 +21,9 @@ const emitArtifacts = (program: TypedProgram, options: Options = {}): Artifacts 
   const { pointerWidth = defaultJavaScriptPointerWidth, mode = "js", hostCaps = [] } = options;
   const entry = entryName(options.root);
   const plan = planTails(lipir);
-  const runtime = runtimeSetup(program, { main: entry, pointerWidth });
-  const module = new Emitter(lipir, { pointerWidth, entry, mode, hostCaps, plan }).emit(lipir, runtime);
-  return mode === "js:dts" ? { module, declarations: emitDeclarations(lipir, { entry, pointerWidth, bouncing: plan.bouncing, runtime, hostCaps: new Set(hostCaps.map(({ key }) => key)) }) } : { module };
+  const given = offeredBy(program, lipir, { root: options.root, entry, pointerWidth, hostCaps });
+  const module = new Emitter(lipir, { pointerWidth, entry, mode, hostCaps, plan }).emit(lipir, given);
+  return mode === "js:dts" ? { module, declarations: emitDeclarations(lipir, { entry, pointerWidth, bouncing: plan.bouncing, ...given, hostCaps: new Set(hostCaps.map(({ key }) => key)) }) } : { module };
 };
 
 const emit = (program: TypedProgram, options: Options = {}): string => emitArtifacts(program, options).module;

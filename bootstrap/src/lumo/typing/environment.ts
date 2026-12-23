@@ -289,5 +289,5 @@ export const declareModule = (module: Module, options: Scope["options"]): { read
 };
 // How a module names its declarations in LTIR, so that several modules can be linked into one program.
 // A named module's name, its package's, and the LTIR name of each of its declarations.
-export interface Naming { readonly module: string; readonly package: string; readonly global: (name: string) => string }
+export interface Naming { readonly module: string; readonly package: string; readonly global: (name: string, written?: string) => string }
 export type ImportResolver = (moduleName: string, loc: Loc) => Scope;

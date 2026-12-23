@@ -58,10 +58,13 @@ const conversions = (effects: readonly EffectReference[], pointerWidth: PointerW
   effects.flatMap((effect) => integerKey(effect, "Decimal", pointerWidth)),
 ];
 
-// Each Layout[T] main requires, and whether T is u8, whose Regions are bytes. Its element type is keyed with the
-// Program's type aliases expanded, as LIPIR keys evidence.
+// The Program's type aliases, which LIPIR expands in the keys of evidence.
+const typeAliases = (program: TypedProgram): Parameters<typeof evidenceName>[0] => new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
+
+// Each Layout[T] required, and whether T is u8, whose Regions are bytes. A type parameter's Region is an array, which
+// Holds any T.
 const layoutKeys = (program: TypedProgram, effects: readonly EffectReference[]): readonly (readonly [string, boolean])[] => {
-  const aliases = new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
+  const aliases = typeAliases(program);
   return effects.flatMap((effect) => effect.capability === "Layout" ? [[evidenceName(aliases, effect), effect.args?.[0]?.kind === "name" && effect.args[0].name === "u8"] as const] : []);
 };
 
@@ -76,10 +79,12 @@ const integerInstances = (effects: readonly EffectReference[], pointerWidth: Poi
 interface EntryRuntime {
   readonly keys: Readonly<ReadonlySet<string>>;
   readonly named: readonly (string | undefined)[];
+  // Whether main requires a cap the runtime supplies.
+  readonly main: boolean;
   readonly setup: (annotate: Annotation) => string;
 }
 
-const entriesFor = (program: TypedProgram, effects: readonly EffectReference[], pointerWidth: PointerWidth): Omit<EntryRuntime, "named"> => {
+const entriesFor = (program: TypedProgram, effects: readonly EffectReference[], pointerWidth: PointerWidth): Omit<EntryRuntime, "named" | "main"> => {
   const instances = integerInstances(effects, pointerWidth);
   const compared = effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]);
   const texts = effects.flatMap((effect) => stringKey(effect, "Text"));
@@ -100,13 +105,19 @@ const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...tex
   } };
 };
 
-const runtimeSetup = (program: TypedProgram, { main: mainName, pointerWidth }: { readonly main: string; readonly pointerWidth: PointerWidth }): EntryRuntime | undefined => {
+interface Required { readonly main: string; readonly exported: readonly TypedFunctionDeclaration[]; readonly pointerWidth: PointerWidth }
+
+// The runtime for the caps main and the module's other exports require, or undefined when none of them is supplied.
+const runtimeSetup = (program: TypedProgram, { main: mainName, exported, pointerWidth }: Readonly<Required>): EntryRuntime | undefined => {
   const main = program.declarations.find((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration" && declaration.name === mainName);
-  if (main === undefined) { return undefined; }
-  const runtime = entriesFor(program, main.effects, pointerWidth);
-  if (!main.effects.some((effect) => runtime.keys.has(evidenceName(new Map(), effect)))) { return undefined; }
-  const named = main.effects.flatMap((effect) => effect.name === undefined ? [] : [evidenceName(new Map(), effect)]).map((key) => runtime.keys.has(key) ? key : undefined);
-  return { ...runtime, named };
+  const aliases = typeAliases(program);
+  const all = [...main === undefined ? [] : [main], ...exported].flatMap((declaration) => declaration.effects);
+  const effects = [...new Map(all.map((effect) => [evidenceName(aliases, effect), effect])).values()];
+  const runtime = entriesFor(program, effects, pointerWidth);
+  if (!effects.some((effect) => runtime.keys.has(evidenceName(aliases, effect)))) { return undefined; }
+  const mainEffects = main?.effects ?? [];
+  const named = mainEffects.flatMap((effect) => effect.name === undefined ? [] : [evidenceName(new Map(), effect)]).map((key) => runtime.keys.has(key) ? key : undefined);
+  return { ...runtime, named, main: mainEffects.some((effect) => runtime.keys.has(evidenceName(aliases, effect))) };
 };
 
 const hostRuntime = (annotate: Annotation): string => `// The host supplies operations at the LIPIR signatures selected for this entry.\nconst $ltir_host = ${annotate(() => "<Capability,>")}(value${annotate(() => ": unknown")})${annotate(() => ": Capability")} => value${annotate(() => " as Capability")};\n`;
@@ -140,8 +151,8 @@ const hostEntry = ({ emitted, entry, item, runtime, external }: Readonly<Entry>,
       return key === undefined ? local(name) : `$ltir_host${annotate(() => `<${types.type(type)}>`)}(supplied[${JSON.stringify(key)}])`;
     }),
   ];
-  return `const ${entry} = ${annotate(() => arrowGenerics(item.typeParameters))}(${[`${thunk}${fallback}`, ...parameters].join(", ")}) => { ${runtime?.setup(annotate) ?? ""} return ${emitted}${annotate(() => generics(item.typeParameters))}(${operands.join(", ")}); };`;
+  return `const ${entry} = ${annotate(() => arrowGenerics(item.typeParameters))}(${[`${thunk}${fallback}`, ...parameters].join(", ")}) => { return ${emitted}${annotate(() => generics(item.typeParameters))}(${operands.join(", ")}); };`;
 };
 
 export type { EntryRuntime };
-export { hostEntry, hostRuntime, hostSignature, integerLiteral, runtimeSetup };
+export { hostEntry, hostRuntime, hostSignature, integerLiteral, runtimeSetup, typeAliases };

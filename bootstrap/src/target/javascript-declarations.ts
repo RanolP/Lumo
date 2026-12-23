@@ -1,12 +1,16 @@
 import { JavaScriptTypes, annotations, generics } from "#src/target/javascript-types.ts";
 import type { LipirFunction, Program } from "#src/lipir/syntax.ts";
+import type { ApiExport } from "#src/target/javascript-api.ts";
 import type { EntryRuntime } from "#src/target/javascript-runtime.ts";
+import { JavaScriptAdapters } from "#src/target/javascript-adapters.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
+import { declared } from "#src/lipir/types.ts";
 import { hostSignature } from "#src/target/javascript-runtime.ts";
+import { signature } from "#src/target/javascript-api.ts";
 
 const reserved: ReadonlySet<string> = new Set("await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield eval arguments".split(" "));
 
-const signature = ({ name, optionalEvidence }: { readonly name: string; readonly optionalEvidence: boolean }, item: Readonly<LipirFunction>, types: Readonly<JavaScriptTypes>): string => {
+const declaredFunction = ({ name, optionalEvidence }: { readonly name: string; readonly optionalEvidence: boolean }, item: Readonly<LipirFunction>, types: Readonly<JavaScriptTypes>): string => {
   const operands = types.parameters(item, annotations(true), optionalEvidence).join(", ");
   const shape = `${generics(item.typeParameters)}(${operands}): ${types.type(item.result)};\n`;
   if (/^[$\w]+$/u.test(name) && !/^\d/u.test(name) && !reserved.has(name)) { return `export declare function ${name}${shape}`; }
@@ -19,20 +23,36 @@ interface Declarations {
   readonly pointerWidth: PointerWidth;
   readonly bouncing: boolean;
   readonly runtime: EntryRuntime | undefined;
+  readonly api: readonly ApiExport[] | undefined;
   readonly hostCaps: Readonly<ReadonlySet<string>>;
 }
 
-const emitDeclarations = (program: Readonly<Program>, { entry, pointerWidth, bouncing, runtime, hostCaps }: Readonly<Declarations>): string => {
+const declare = (name: string, type: string): string => {
+  if (/^[$\w]+$/u.test(name) && !/^\d/u.test(name) && !reserved.has(name)) { return `export declare const ${name}: ${type};\n`; }
+  const alias = `$ltir_declared_${name.replaceAll(/[^$\w]/gu, "_")}`;
+  return `declare const ${alias}: ${type};\nexport { ${alias} as ${JSON.stringify(name)} };\n`;
+};
+
+// The exports of a Lumo module: a function's type, and a type's object of its fns, with a function of the same name.
+const surface = (api: readonly ApiExport[], adapters: Readonly<JavaScriptAdapters>): readonly string[] => [...Map.groupBy(api, ({ path }) => path[0])].map(([name, group]: readonly [string, readonly ApiExport[]]) => {
+  const own = group.filter(({ path }) => path.length === 1).map((each) => `(${signature(each, adapters)})`);
+  const members = group.filter(({ path }) => path.length > 1).map((each) => `${JSON.stringify(each.path.slice(1).join("."))}: ${signature(each, adapters)}`);
+  return declare(name, [...own, ...members.length === 0 ? [] : [`{ ${members.join("; ")} }`]].join(" & "));
+});
+
+const emitDeclarations = (program: Readonly<Program>, { entry, pointerWidth, bouncing, runtime, api, hostCaps }: Readonly<Declarations>): string => {
   const types = new JavaScriptTypes(program, pointerWidth, bouncing);
-  const exports = [...program.exports].filter(([name]: readonly [string, string]) => hostCaps.size === 0 || name === entry).map(([name, code]: readonly [string, string]) => {
+  const functions = [...program.exports].filter(([name]: readonly [string, string]) => name === entry || api === undefined && hostCaps.size === 0).map(([name, code]: readonly [string, string]) => {
     const item = program.functions.find((func) => func.name === code);
     if (item === undefined) { throw new Error(`internal error: no LIPIR export ${code}`); }
     const main = name === entry;
-    const exported = main ? hostSignature(item, runtime, hostCaps) : item;
+    const exported = main ? hostSignature(item, runtime?.main === true ? runtime : undefined, hostCaps) : item;
     const { type } = exported.evidence;
     const optionalEvidence = main && hostCaps.size > 0 && exported.parameters.length === 0 && type.kind === "keyed" && type.entries.length === 0;
-    return signature({ name: main ? "main" : name, optionalEvidence }, exported, types);
+    return declaredFunction({ name: main ? "main" : name, optionalEvidence }, exported, types);
   });
+  const adapters = new JavaScriptAdapters({ annotate: annotations(true), types, declarations: declared(program), supplied: runtime?.keys ?? new Set(), bouncing });
+  const exports = [...functions, ...surface(api ?? [], adapters)];
   const aliases = types.aliases();
   const bounce = aliases.includes("$ltir_Bounce<") || exports.some((item) => item.includes("$ltir_Bounce<")) ? "declare class $ltir_Bounce<Result> { callee: () => Result | $ltir_Bounce<Result>; }\n" : "";
   const abort = aliases.includes("$ltir_Abort") || exports.some((item) => item.includes("$ltir_Abort")) ? "declare const $ltir_abort: unique symbol;\ntype $ltir_Abort = readonly [typeof $ltir_abort, symbol, unknown];\n" : "";

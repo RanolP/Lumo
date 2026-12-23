@@ -141,7 +141,7 @@ const Linker = class {
   // Unnamed impls of the whole program, and one instance meets the same impl in every module (lumo.typ, orphan 규칙).
   public headers(name: string, module: Readonly<Module>): void {
     this.declared.set(name, { module, ...declareModule(module, {
-      naming: { module: name, package: this.packageOf(name), global: (declared) => this.global(name, declared) },
+      naming: { module: name, package: this.packageOf(name), global: (declared, written) => this.global(name, declared, written) },
       resolveImport: (imported) => this.scope(this.resolve(name, imported)),
       linked: () => [...this.declared.values()].map((declared) => declared.scope),
       ...name === coreName ? {} : { prelude: this.scope(coreName) },
@@ -159,9 +159,10 @@ const Linker = class {
   public program(): Program {
     return linkedProgram({ declarations: this.declarations, prunable: this.prunable, sources: this.sources, root: this.root });
   }
-  private global(module: string, declared: string): string {
+  // A type impl's fn is written under its type, which declared is not.
+  private global(module: string, declared: string, written?: string): string {
     const name = globalName(module, declared);
-    this.sources.set(name, declared);
+    if (written !== undefined || !this.sources.has(name)) { this.sources.set(name, written ?? declared); }
     return name;
   }
   private scope(name: string): Declared["scope"] {

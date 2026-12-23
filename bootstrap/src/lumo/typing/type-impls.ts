@@ -112,7 +112,7 @@ const methodHeader = (method: Readonly<MethodDeclaration>, block: Readonly<Block
   const environment = block.child(block.environment);
   const resolved = block.scope.resolveSignature(method, environment);
   const signature: FunctionType = { ...resolved, typeParameters: [...block.typeParameters, ...resolved.typeParameters], effects: [...block.requirements, ...resolved.effects] };
-  const binding: Binding = { kind: "function", name: block.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc };
+  const binding: Binding = { kind: "function", name: block.scope.options.naming?.global(name, `${headName(block.head)}.${method.name}`) ?? name, type: signature, loc: method.loc };
   register(method.name, binding, block);
   return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...inline === undefined ? {} : { inline } };
 };
