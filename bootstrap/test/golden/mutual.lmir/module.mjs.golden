@@ -11,5 +11,6 @@ const $ltir_function_2 = ($ltir_evidence_2_thunk) => {  return "mutual recursion
 
 
 
-const $ltir_entry = ($ltir_evidence_2_thunk) => {  return $ltir_function_2(() => { return []; }); };
+
+const $ltir_entry = ($ltir_evidence_2_thunk) => { return $ltir_function_2(() => { return []; }); };
 export { $ltir_function_0 as "first", $ltir_function_1 as "second", $ltir_entry as "main" };

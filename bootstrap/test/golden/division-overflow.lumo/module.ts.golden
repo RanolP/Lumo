@@ -57,16 +57,12 @@ const $ltir_function_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntDiv<bigint
 
 const $ltir_function_2 = ($ltir_evidence_10_thunk: () => [$ltir_cap_IntDiv<bigint, bigint, bigint>, $ltir_cap_IntSub<bigint, bigint, bigint>, $ltir_cap_Trap]): bigint | $ltir_Bounce<bigint> => { const $ltir_evidence_10 = $ltir_evidence_10_thunk(); let $ltir_evidence_11: $ltir_cap_IntDiv<bigint, bigint, bigint> = ($ltir_evidence_10)[0]; let $ltir_evidence_12: $ltir_cap_Trap = ($ltir_evidence_10)[2]; let $ltir_evidence_13: $ltir_cap_IntSub<bigint, bigint, bigint> = ($ltir_evidence_10)[1]; let $ltir_value_14: bigint = $ltir_run((($ltir_evidence_13)["trapping_sub"])(() => ([$ltir_evidence_12]), 0n, 9223372036854775807n)); let $ltir_value_15: bigint = $ltir_run((($ltir_evidence_13)["trapping_sub"])(() => ([$ltir_evidence_12]), $ltir_value_14, 1n)); let $ltir_value_16: bigint = $ltir_run((($ltir_evidence_13)["trapping_sub"])(() => ([$ltir_evidence_12]), 0n, 1n)); return $ltir_bounce((($ltir_evidence_11)["trapping_div"]), [() => ([$ltir_evidence_12]), $ltir_value_15, $ltir_value_16]); };
 
-const $ltir_export_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntSub<bigint, bigint, bigint>, $ltir_cap_Trap], $ltir_value_1: bigint, $ltir_value_2: bigint) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
+const $ltir_export_0 = ($ltir_evidence_10_thunk: () => [$ltir_cap_IntDiv<bigint, bigint, bigint>, $ltir_cap_IntSub<bigint, bigint, bigint>, $ltir_cap_Trap]) => $ltir_run($ltir_function_2($ltir_evidence_10_thunk));
 
-const $ltir_export_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntDiv<bigint, bigint, bigint>, $ltir_cap_Trap], $ltir_value_6: bigint, $ltir_value_7: bigint) => $ltir_run($ltir_function_1($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7));
-
-const $ltir_export_2 = ($ltir_evidence_10_thunk: () => [$ltir_cap_IntDiv<bigint, bigint, bigint>, $ltir_cap_IntSub<bigint, bigint, bigint>, $ltir_cap_Trap]) => $ltir_run($ltir_function_2($ltir_evidence_10_thunk));
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = <Capability,>(value: unknown): Capability => value as Capability;
-
-const $ltir_entry = ($ltir_evidence_10_thunk: () => {  }) => { type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
+type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = Readonly<Partial<Record<"trapping_add" | "trapping_sub" | "trapping_mul" | "trapping_div" | "trapping_rem", Arithmetic>>>;
 interface TrapHandler { readonly trap: (reason?: unknown) => never }
 interface OwnerHandler { readonly free: () => never }
@@ -344,5 +340,7 @@ const reroot = (region: Region): Store => {
     return new TextDecoder().decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_2(() => { const received = { ...$ltir_evidence_10_thunk() }; return [$ltir_host<$ltir_cap_IntDiv<bigint, bigint, bigint>>(supplied["IntDiv[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<bigint, bigint, bigint>>(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
-export { $ltir_export_0 as "_L4core8_I30_sub", $ltir_export_1 as "_L4core8_I32_div", $ltir_entry as "main" };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
+
+const $ltir_entry = ($ltir_evidence_10_thunk: () => {  }) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_10_thunk() }; return [$ltir_host<$ltir_cap_IntDiv<bigint, bigint, bigint>>(supplied["IntDiv[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<bigint, bigint, bigint>>(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
+export { $ltir_entry as "main" };

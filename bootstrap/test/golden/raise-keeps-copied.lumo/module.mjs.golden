@@ -89,27 +89,14 @@ const $ltir_function_16 = ($ltir_evidence_62_thunk, $ltir_value_63) => { const $
 
 const $ltir_function_17 = ($ltir_evidence_124_thunk) => { const $ltir_evidence_124 = $ltir_evidence_124_thunk(); let $ltir_evidence_125 = ($ltir_evidence_124)[3]; let $ltir_evidence_126 = ($ltir_evidence_124)[0]; let $ltir_evidence_127 = ($ltir_evidence_124)[2]; let $ltir_evidence_128 = ($ltir_evidence_124)[1]; let $ltir_evidence_129 = ($ltir_evidence_124)[4]; let $ltir_value_130; const $ltir_hoist_5 = $ltir_run((($ltir_evidence_125)["concat"])(() => ([$ltir_evidence_126, $ltir_evidence_128, $ltir_evidence_127]), "ab", "c")); if ($ltir_aborted($ltir_hoist_5)) { return $ltir_hoist_5; } let $ltir_value_131 = $ltir_hoist_5; const $ltir_hoist_6 = $ltir_function_16(() => ([$ltir_evidence_126, $ltir_evidence_128, $ltir_evidence_127, $ltir_evidence_125, $ltir_evidence_129]), $ltir_value_131); if ($ltir_aborted($ltir_hoist_6)) { return $ltir_hoist_6; } $ltir_value_130 = $ltir_hoist_6; const $ltir_hoist_7 = $ltir_function_16(() => ([$ltir_evidence_126, $ltir_evidence_128, $ltir_evidence_127, $ltir_evidence_125, $ltir_evidence_129]), "lit"); if ($ltir_aborted($ltir_hoist_7)) { return $ltir_hoist_7; } let $ltir_value_132 = $ltir_hoist_7; return [$ltir_value_130, $ltir_value_132]; };
 
-const $ltir_export_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => $ltir_escape($ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2)));
+const $ltir_export_0 = ($ltir_evidence_124_thunk) => $ltir_escape($ltir_function_17($ltir_evidence_124_thunk));
 
-
-
-const $ltir_export_3 = ($ltir_evidence_31_thunk, $ltir_value_32) => $ltir_escape($ltir_run($ltir_function_5($ltir_evidence_31_thunk, $ltir_value_32)));
-
-const $ltir_export_4 = ($ltir_evidence_34_thunk, $ltir_value_35) => $ltir_run($ltir_function_6($ltir_evidence_34_thunk, $ltir_value_35));
-
-
-const $ltir_export_6 = ($ltir_evidence_45_thunk, $ltir_value_46) => $ltir_escape($ltir_function_8($ltir_evidence_45_thunk, $ltir_value_46));
-
-const $ltir_export_7 = ($ltir_evidence_53_thunk, $ltir_value_54) => $ltir_escape($ltir_run($ltir_function_9($ltir_evidence_53_thunk, $ltir_value_54)));
-
-const $ltir_export_8 = ($ltir_evidence_62_thunk, $ltir_value_63) => $ltir_escape($ltir_function_16($ltir_evidence_62_thunk, $ltir_value_63));
-
-const $ltir_export_9 = ($ltir_evidence_124_thunk) => $ltir_escape($ltir_function_17($ltir_evidence_124_thunk));
+const $ltir_api_0 = { with: ($ltir_handlers) => { const $ltir_handler_0 = { "raise": (_$ltir_a0, $ltir_a0_0) => { $ltir_handlers["Raise[Oops]"]["raise"]($ltir_a0_0); throw new Error("lumo: a handler that cannot return did"); } }; return { run: ($ltir_value_54) => $ltir_escape($ltir_run($ltir_function_9(() => [$ltir_handler_0], $ltir_value_54))) }; } };
+const $ltir_api_1 = ($ltir_value_63) => $ltir_escape($ltir_function_16(() => [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_63));
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
-const $ltir_entry = ($ltir_evidence_124_thunk) => { 
 const arithmetic = ((instances                                                                             )                                           => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const exactNumberMaximum = 9_007_199_254_740_991n;
@@ -314,5 +301,7 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     return new TextDecoder().decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_9(() => { const received = { ...$ltir_evidence_124_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
-export { $ltir_export_0 as "_L4core6concat", $ltir_function_3 as "_L4core8_I13_add", $ltir_function_4 as "_L4core9_I17_pure", $ltir_export_3 as "_L4core10_I18_raise", $ltir_export_4 as "_L4core18_I19_out_of_memory", $ltir_function_7 as "_L4core7_T0_len", $ltir_export_6 as "_L4core14_T3_into_bytes", $ltir_export_7 as "_L18raise_2d_keeps_2d_copied4fail", $ltir_export_8 as "_L18raise_2d_keeps_2d_copied6caught", $ltir_entry as "main" };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
+
+const $ltir_entry = ($ltir_evidence_124_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_124_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+export { $ltir_entry as "main", $ltir_api_0 as "fail", $ltir_api_1 as "caught" };

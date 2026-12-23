@@ -48,20 +48,13 @@ const $ltir_function_3 = ($ltir_evidence_13_thunk, $ltir_value_14, $ltir_value_1
 
 const $ltir_function_4 = ($ltir_evidence_18_thunk) => { const $ltir_evidence_18 = $ltir_evidence_18_thunk(); let $ltir_evidence_19 = ($ltir_evidence_18)[0]; let $ltir_evidence_20 = ($ltir_evidence_18)[1]; let $ltir_evidence_21 = ($ltir_evidence_18)[3]; let $ltir_evidence_22 = ($ltir_evidence_18)[2]; let $ltir_value_23 = $ltir_run((($ltir_evidence_22)["trapping_sub"])(() => ([$ltir_evidence_21]), 0, 63)); let $ltir_value_24 = $ltir_run((($ltir_evidence_22)["trapping_sub"])(() => ([$ltir_evidence_21]), $ltir_value_23, 1)); let $ltir_value_25 = $ltir_run((($ltir_evidence_22)["trapping_sub"])(() => ([$ltir_evidence_21]), 0, 1)); let $ltir_value_26 = $ltir_run((($ltir_evidence_20)["trapping_rem"])(() => ([$ltir_evidence_21]), $ltir_value_24, $ltir_value_25)); return $ltir_bounce((($ltir_evidence_19)["cast"]), [() => ([]), $ltir_value_26]); };
 
-const $ltir_export_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
+const $ltir_export_0 = ($ltir_evidence_18_thunk) => $ltir_run($ltir_function_4($ltir_evidence_18_thunk));
 
-const $ltir_export_1 = ($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7) => $ltir_run($ltir_function_1($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7));
-
-const $ltir_export_2 = ($ltir_evidence_10_thunk, $ltir_value_11) => $ltir_run($ltir_function_2($ltir_evidence_10_thunk, $ltir_value_11));
-
-const $ltir_export_3 = ($ltir_evidence_13_thunk, $ltir_value_14, $ltir_value_15) => $ltir_run($ltir_function_3($ltir_evidence_13_thunk, $ltir_value_14, $ltir_value_15));
-
-const $ltir_export_4 = ($ltir_evidence_18_thunk) => $ltir_run($ltir_function_4($ltir_evidence_18_thunk));
+const $ltir_api_0 = ($ltir_value_14, $ltir_value_15) => $ltir_run($ltir_function_3(() => [$ltir_host(supplied["IntRem[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_14, $ltir_value_15));
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
-const $ltir_entry = ($ltir_evidence_18_thunk) => { 
 const arithmetic = ((instances                                                                             )                                           => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const exactNumberMaximum = 9_007_199_254_740_991n;
@@ -266,5 +259,7 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     return new TextDecoder().decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_4(() => { const received = { ...$ltir_evidence_18_thunk() }; return [$ltir_host(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntRem[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
-export { $ltir_export_0 as "_L4core8_I30_sub", $ltir_export_1 as "_L4core8_I33_rem", $ltir_export_2 as "_L4core9_I53_from", $ltir_export_3 as "_L24narrow_2d_minimum_2d_remainder3rem", $ltir_entry as "main" };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
+
+const $ltir_entry = ($ltir_evidence_18_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_18_thunk() }; return [$ltir_host(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntRem[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+export { $ltir_entry as "main", $ltir_api_0 as "rem" };

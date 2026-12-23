@@ -12,10 +12,10 @@ const $ltir_length = <Length extends number>(value: { readonly length: number },
 const $ltir_function_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_Alloc]): string => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_1: $ltir_cap_Alloc = ($ltir_evidence_0)[0]; let $ltir_value_2: $ltir_named_List<string> = ["cons", "hello from a list", ["nil"]]; let $ltir_value_3: (["nil"] | ["cons", string, $ltir_Cell_0]) = $ltir_value_2; { switch ($ltir_value_3[0] as (["nil"] | ["cons", string, $ltir_Cell_0])[0]) { case "nil": { return "empty"; } case "cons": { const $ltir_value_4 = $ltir_value_3[1 as number] as (typeof $ltir_value_3)[number] | (Extract<(["nil"] | ["cons", string, $ltir_Cell_0]), { 0: "cons" }>[1]) as Extract<(["nil"] | ["cons", string, $ltir_Cell_0]), { 0: "cons" }>[1]; const $ltir_value_5 = $ltir_value_3[2 as number] as (typeof $ltir_value_3)[number] | (Extract<(["nil"] | ["cons", string, $ltir_Cell_0]), { 0: "cons" }>[2]) as Extract<(["nil"] | ["cons", string, $ltir_Cell_0]), { 0: "cons" }>[2]; let $ltir_discard_6: [] = []; return $ltir_value_4; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
 
+
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = <Capability,>(value: unknown): Capability => value as Capability;
-
-const $ltir_entry = ($ltir_evidence_0_thunk: () => {  }) => { type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
+type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = Readonly<Partial<Record<"trapping_add" | "trapping_sub" | "trapping_mul" | "trapping_div" | "trapping_rem", Arithmetic>>>;
 interface TrapHandler { readonly trap: (reason?: unknown) => never }
 interface OwnerHandler { readonly free: () => never }
@@ -293,5 +293,7 @@ const reroot = (region: Region): Store => {
     return new TextDecoder().decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_function_0(() => { const received = { ...$ltir_evidence_0_thunk() }; return [$ltir_host<$ltir_cap_Alloc>(supplied["Alloc"])]; }); };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
+
+const $ltir_entry = ($ltir_evidence_0_thunk: () => {  }) => { return $ltir_function_0(() => { const received = { ...$ltir_evidence_0_thunk() }; return [$ltir_host<$ltir_cap_Alloc>(supplied["Alloc"])]; }); };
 export { $ltir_entry as "main" };

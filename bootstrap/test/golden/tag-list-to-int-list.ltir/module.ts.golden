@@ -7,5 +7,6 @@ const $ltir_function_0 = ($ltir_evidence_0_thunk: () => []): $ltir_named_L => { 
 
 
 
-const $ltir_entry = ($ltir_evidence_0_thunk: () => {  }) => {  return $ltir_function_0(() => { return []; }); };
+
+const $ltir_entry = ($ltir_evidence_0_thunk: () => {  }) => { return $ltir_function_0(() => { return []; }); };
 export { $ltir_entry as "main" };

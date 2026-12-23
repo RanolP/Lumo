@@ -15,10 +15,10 @@ const $ltir_function_1 = ($ltir_evidence_10_thunk: () => [$ltir_cap_Compare<bigi
 
 
 
+
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = <Capability,>(value: unknown): Capability => value as Capability;
-
-const $ltir_entry = ($ltir_evidence_10_thunk: () => {  }) => { type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
+type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = Readonly<Partial<Record<"trapping_add" | "trapping_sub" | "trapping_mul" | "trapping_div" | "trapping_rem", Arithmetic>>>;
 interface TrapHandler { readonly trap: (reason?: unknown) => never }
 interface OwnerHandler { readonly free: () => never }
@@ -296,5 +296,7 @@ const reroot = (region: Region): Store => {
     return new TextDecoder().decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_function_1(() => { const received = { ...$ltir_evidence_10_thunk() }; return [$ltir_host<$ltir_cap_Compare<bigint>>(supplied["Compare[\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<bigint, bigint, bigint>>(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
+
+const $ltir_entry = ($ltir_evidence_10_thunk: () => {  }) => { return $ltir_function_1(() => { const received = { ...$ltir_evidence_10_thunk() }; return [$ltir_host<$ltir_cap_Compare<bigint>>(supplied["Compare[\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<bigint, bigint, bigint>>(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
 export { $ltir_function_0 as "count_down", $ltir_entry as "main" };

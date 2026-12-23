@@ -46,18 +46,13 @@ const $ltir_function_2 = ($ltir_evidence_8_thunk, $ltir_value_9, $ltir_value_10)
 
 const $ltir_function_3 = ($ltir_evidence_13_thunk) => { const $ltir_evidence_13 = $ltir_evidence_13_thunk(); let $ltir_evidence_14 = ($ltir_evidence_13)[1]; let $ltir_evidence_15 = ($ltir_evidence_13)[0]; let $ltir_evidence_16 = ($ltir_evidence_13)[2]; let $ltir_value_17 = $ltir_run((($ltir_evidence_15)["trapping_add"])(() => ([$ltir_evidence_16]), 63, 1)); return $ltir_bounce((($ltir_evidence_14)["cast"]), [() => ([]), $ltir_value_17]); };
 
-const $ltir_export_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
+const $ltir_export_0 = ($ltir_evidence_13_thunk) => $ltir_run($ltir_function_3($ltir_evidence_13_thunk));
 
-const $ltir_export_1 = ($ltir_evidence_5_thunk, $ltir_value_6) => $ltir_run($ltir_function_1($ltir_evidence_5_thunk, $ltir_value_6));
-
-const $ltir_export_2 = ($ltir_evidence_8_thunk, $ltir_value_9, $ltir_value_10) => $ltir_run($ltir_function_2($ltir_evidence_8_thunk, $ltir_value_9, $ltir_value_10));
-
-const $ltir_export_3 = ($ltir_evidence_13_thunk) => $ltir_run($ltir_function_3($ltir_evidence_13_thunk));
+const $ltir_api_0 = ($ltir_value_9, $ltir_value_10) => $ltir_run($ltir_function_2(() => [$ltir_host(supplied["IntAdd[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_9, $ltir_value_10));
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
-const $ltir_entry = ($ltir_evidence_13_thunk) => { 
 const arithmetic = ((instances                                                                             )                                           => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const exactNumberMaximum = 9_007_199_254_740_991n;
@@ -262,5 +257,7 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     return new TextDecoder().decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_3(() => { const received = { ...$ltir_evidence_13_thunk() }; return [$ltir_host(supplied["IntAdd[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
-export { $ltir_export_0 as "_L4core8_I29_add", $ltir_export_1 as "_L4core9_I53_from", $ltir_export_2 as "_L18odd_2d_width_2d_overflow3add", $ltir_entry as "main" };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
+
+const $ltir_entry = ($ltir_evidence_13_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_13_thunk() }; return [$ltir_host(supplied["IntAdd[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+export { $ltir_entry as "main", $ltir_api_0 as "add" };

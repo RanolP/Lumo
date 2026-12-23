@@ -71,17 +71,13 @@ const $ltir_function_4 = ($ltir_capability_13: $ltir_cap_IntAdd<number, number, 
 
 const $ltir_function_5 = ($ltir_evidence_12_thunk: () => [$ltir_cap_Alloc, $ltir_cap_IntSub<number, number, number>], $ltir_capability_13: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_14: $ltir_cap_Trap): number | $ltir_Bounce<number> => { const $ltir_evidence_12 = $ltir_evidence_12_thunk(); let $ltir_evidence_15: $ltir_cap_Alloc = ($ltir_evidence_12)[0]; let $ltir_evidence_16: $ltir_cap_IntSub<number, number, number> = ($ltir_evidence_12)[1]; let $ltir_value_17: $ltir_named__L6struct5Point = ({ x: 30, y: 2 }); { if (typeof $ltir_value_17 === "object" && (true) && (true)) { const $ltir_value_18 = $ltir_value_17["x"]; const $ltir_value_19 = $ltir_value_17["y"]; let $ltir_discard_20: [] = []; let $ltir_value_26: { by: (($evidence: () => []) => (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>) | $ltir_Bounce<(($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>)>) } = ({ by: ($ltir_function_4).bind(undefined, $ltir_capability_13, $ltir_capability_14) }); let $ltir_value_27!: (($evidence: () => []) => (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>) | $ltir_Bounce<(($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>)>); { if (typeof $ltir_value_26 === "object" && (true)) { const $ltir_value_28 = $ltir_value_26["by"]; $ltir_value_27 = $ltir_value_28; } else { throw new Error("non-exhaustive LTIR match"); } } let $ltir_value_29: number = $ltir_run(($ltir_run(($ltir_value_27)(() => ([]))))(() => ([]), $ltir_value_18)); let $ltir_value_30!: number; { if (typeof $ltir_value_17 === "object" && (true) && (true)) { const $ltir_value_31 = $ltir_value_17["x"]; const $ltir_value_32 = $ltir_value_17["y"]; let $ltir_discard_33: [] = []; $ltir_value_30 = $ltir_value_32; } else { throw new Error("non-exhaustive LTIR match"); } } let $ltir_value_34: number = $ltir_run((($ltir_capability_13)["trapping_add"])(() => ([$ltir_capability_14]), $ltir_value_29, $ltir_value_30)); let $ltir_value_35: number = $ltir_run((($ltir_capability_13)["trapping_add"])(() => ([$ltir_capability_14]), $ltir_value_34, 5)); return $ltir_bounce((($ltir_evidence_16)["trapping_sub"]), [() => ([$ltir_capability_14]), $ltir_value_35, 5]); } else { throw new Error("non-exhaustive LTIR match"); } } };
 
-const $ltir_export_0 = ($ltir_evidence_0_thunk: () => [$ltir_cap_IntAdd<number, number, number>, $ltir_cap_Trap], $ltir_value_1: number, $ltir_value_2: number) => $ltir_run($ltir_function_0($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
+const $ltir_export_0 = ($ltir_evidence_12_thunk: () => [$ltir_cap_Alloc, $ltir_cap_IntSub<number, number, number>], $ltir_capability_13: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_14: $ltir_cap_Trap) => $ltir_run($ltir_function_5($ltir_evidence_12_thunk, $ltir_capability_13, $ltir_capability_14));
 
-const $ltir_export_1 = ($ltir_evidence_5_thunk: () => [$ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap], $ltir_value_6: number, $ltir_value_7: number) => $ltir_run($ltir_function_1($ltir_evidence_5_thunk, $ltir_value_6, $ltir_value_7));
-
-
-const $ltir_export_3 = ($ltir_evidence_12_thunk: () => [$ltir_cap_Alloc, $ltir_cap_IntSub<number, number, number>], $ltir_capability_13: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_14: $ltir_cap_Trap) => $ltir_run($ltir_function_5($ltir_evidence_12_thunk, $ltir_capability_13, $ltir_capability_14));
+const $ltir_api_0 = ($ltir_value_11: $ltir_named__L6struct6Origin) => $ltir_function_2(() => [], $ltir_value_11);
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = <Capability,>(value: unknown): Capability => value as Capability;
-
-const $ltir_entry = ($ltir_evidence_12_thunk: () => {  }) => { type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
+type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = Readonly<Partial<Record<"trapping_add" | "trapping_sub" | "trapping_mul" | "trapping_div" | "trapping_rem", Arithmetic>>>;
 interface TrapHandler { readonly trap: (reason?: unknown) => never }
 interface OwnerHandler { readonly free: () => never }
@@ -359,5 +355,7 @@ const reroot = (region: Region): Store => {
     return new TextDecoder().decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts }; return $ltir_export_3(() => { const received = { ...$ltir_evidence_12_thunk() }; return [$ltir_host<$ltir_cap_Alloc>(supplied["Alloc"]), $ltir_host<$ltir_cap_IntSub<number, number, number>>(supplied["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"])]; }, $ltir_host<$ltir_cap_IntAdd<number, number, number>>(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])); };
-export { $ltir_export_0 as "_L4core8_I22_add", $ltir_export_1 as "_L4core8_I23_sub", $ltir_function_2 as "_L6struct2at", $ltir_entry as "main" };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
+
+const $ltir_entry = ($ltir_evidence_12_thunk: () => {  }) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_12_thunk() }; return [$ltir_host<$ltir_cap_Alloc>(supplied["Alloc"]), $ltir_host<$ltir_cap_IntSub<number, number, number>>(supplied["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"])]; }, $ltir_host<$ltir_cap_IntAdd<number, number, number>>(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])); };
+export { $ltir_entry as "main", $ltir_api_0 as "at" };

@@ -12,5 +12,6 @@ const $ltir_function_1 = ($ltir_evidence_5_thunk: () => []): bigint => {  let $l
 
 
 
-const $ltir_entry = ($ltir_evidence_5_thunk: () => {  }) => {  return $ltir_function_1(() => { return []; }); };
+
+const $ltir_entry = ($ltir_evidence_5_thunk: () => {  }) => { return $ltir_function_1(() => { return []; }); };
 export { $ltir_function_0 as "first", $ltir_entry as "main" };
