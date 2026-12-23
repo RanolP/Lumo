@@ -84,12 +84,20 @@ interface EntryRuntime {
   readonly setup: (annotate: Annotation) => string;
 }
 
-const entriesFor = (program: TypedProgram, effects: readonly EffectReference[], pointerWidth: PointerWidth): Omit<EntryRuntime, "named" | "main"> => {
+// The keys of the Layouts every export shares (javascript-adapters.ts).
+const sharedLayouts = [["Layout", false], ["Layout[u8]", true]] as const;
+
+interface Effects { readonly all: readonly EffectReference[]; readonly main: readonly EffectReference[]; readonly exporting: boolean }
+
+const entriesFor = (program: TypedProgram, { all: effects, main, exporting }: Readonly<Effects>, pointerWidth: PointerWidth): Omit<EntryRuntime, "named" | "main"> => {
   const instances = integerInstances(effects, pointerWidth);
   const compared = effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]);
   const texts = effects.flatMap((effect) => stringKey(effect, "Text"));
   const [casts, decimals] = conversions(effects, pointerWidth);
   const layouts = layoutKeys(program, effects);
+  const shared = exporting && layouts.length > 0 ? sharedLayouts : [];
+  // Main looks each of its Layouts up by key; an export takes a shared one, so its keys are not written out.
+  const written = [...layoutKeys(program, main), ...shared];
   const keys = new Set(["Trap", "Owner", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
   return { keys, setup: (annotate: Annotation): string => {
     const factory = runtimeSource(annotate);
@@ -97,7 +105,7 @@ const entriesFor = (program: TypedProgram, effects: readonly EffectReference[], 
 const arithmetic = (${factory.arithmetic})(${JSON.stringify(instances)});
 const runtime = (${factory.integer})(${JSON.stringify({ compared, orderings: orderingTags(program).map((tag) => unitValue(tag)) })});
 const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionValues(program))});
-const layoutKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(layouts)};
+const layoutKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(written)};
 const textKeys${annotate(() => ": readonly string[]")} = ${JSON.stringify(texts)};
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ${factory.layout}(bytes)]));
 const texts = Object.fromEntries(textKeys.map((key) => [key, ${factory.text}(${String(!representsAsNumber("usize", pointerWidth))})]));
@@ -113,9 +121,9 @@ const runtimeSetup = (program: TypedProgram, { main: mainName, exported, pointer
   const aliases = typeAliases(program);
   const all = [...main === undefined ? [] : [main], ...exported].flatMap((declaration) => declaration.effects);
   const effects = [...new Map(all.map((effect) => [evidenceName(aliases, effect), effect])).values()];
-  const runtime = entriesFor(program, effects, pointerWidth);
-  if (!effects.some((effect) => runtime.keys.has(evidenceName(aliases, effect)))) { return undefined; }
   const mainEffects = main?.effects ?? [];
+  const runtime = entriesFor(program, { all: effects, main: mainEffects, exporting: exported.length > 0 }, pointerWidth);
+  if (!effects.some((effect) => runtime.keys.has(evidenceName(aliases, effect)))) { return undefined; }
   const named = mainEffects.flatMap((effect) => effect.name === undefined ? [] : [evidenceName(new Map(), effect)]).map((key) => runtime.keys.has(key) ? key : undefined);
   return { ...runtime, named, main: mainEffects.some((effect) => runtime.keys.has(evidenceName(aliases, effect))) };
 };

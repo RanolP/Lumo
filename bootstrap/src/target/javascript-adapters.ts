@@ -26,6 +26,7 @@ class JavaScriptAdapters {
   // Whether an adapter throws an abort to its JavaScript caller.
   public escapes = false;
   private readonly boundary: Boundary;
+  private readonly given = new Map<string, { readonly name: string; readonly code: string }>();
 
   public constructor(boundary: Readonly<Boundary>) {
     this.boundary = boundary;
@@ -137,8 +138,26 @@ class JavaScriptAdapters {
     return `() => [${slots.join(", ")}]`;
   }
 
-  // A cap the module supplies.
+  // A cap the module supplies. Its key can spell a whole type, so each is looked up once, under a short name. A Layout
+  // Differs only in whether its element is u8, so every export shares the two.
   public slot(key: string, type: Type): string {
+    if (type.kind === "cap" && type.name === "Layout") {
+      const [element] = type.args;
+      return this.cast(type, element.kind === "int" && element.name === "u8" ? "Layout[u8]" : "Layout");
+    }
+    const known = this.given.get(key);
+    if (known !== undefined) { return known.name; }
+    const name = `$ltir_given_${this.given.size}`;
+    this.given.set(key, { name, code: `const ${name} = ${this.cast(type, key)};\n` });
+    return name;
+  }
+
+  // The declarations of the names slot gave.
+  public declarations(): string {
+    return [...this.given.values()].map(({ code }) => code).join("");
+  }
+
+  private cast(type: Type, key: string): string {
     const { annotate, types } = this.boundary;
     return `$ltir_host${annotate(() => `<${types.type(type)}>`)}(supplied[${JSON.stringify(key)}])`;
   }

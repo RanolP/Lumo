@@ -78,7 +78,8 @@ const moduleSurface = (surface: Readonly<Surface>): Module => {
   // The host starts the program at the export named main.
   const names = [...exported.map(({ name, emitted }) => name === entry ? `${hostEntryName} as "main"` : `${emitted} as ${JSON.stringify(name)}`), ...rest.exports.map(([name, emitted]: readonly [string, string]) => `${emitted} as ${JSON.stringify(name)}`)];
   const escapes = adapters.escapes || exported.some(({ name, item, wrapper: text }) => name !== "" && text !== "" && aborting(item));
-  return { code: [...exported.map(({ wrapper: text }) => text), rest.code, setup(main, surface), `export { ${names.join(", ")} };\n`], escapes };
+  // The supplied caps the exports name come after the runtime that supplies them.
+  return { code: [...exported.map(({ wrapper: text }) => text), setup(main, surface), `${adapters.declarations()}${rest.code}`, `export { ${names.join(", ")} };\n`], escapes };
 };
 
 export { moduleSurface };
