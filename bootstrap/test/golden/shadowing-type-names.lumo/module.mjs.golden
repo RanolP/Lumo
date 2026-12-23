@@ -91,8 +91,6 @@ const $ltir_function_17 = ($ltir_evidence_125_thunk) => { const $ltir_evidence_1
 
 const $ltir_export_0 = ($ltir_evidence_125_thunk) => $ltir_escape($ltir_function_17($ltir_evidence_125_thunk));
 
-const $ltir_api_0 = { with: ($ltir_handlers) => { const $ltir_handler_0 = { "raise": (_$ltir_a0, $ltir_a0_0) => { $ltir_handlers["Raise[E]"]["raise"]($ltir_a0_0); throw new Error("lumo: a handler that cannot return did"); } }; return { run: ($ltir_value_123) => $ltir_escape($ltir_run($ltir_function_12(() => [$ltir_handler_0], $ltir_value_123))) }; } };
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -198,7 +196,7 @@ const conversions = ((casts        , decimals        , values                   
   const texts = decimals.map(([key, minimum, maximum])                                    => [key, { itoa: (_capabilities         , value         )         => String(value), atoi: (_capabilities         , text        )         => parse(text, minimum, maximum) }]);
   return Object.fromEntries                              ([...castings, ...texts]);
 })([], [["Decimal[\"name:usize[]captures[]\"]","0","9007199254740991"]], {"Option.none":"none","ParseIntError.empty":0,"ParseIntError.invalid_digit":1,"ParseIntError.pos_overflow":2,"ParseIntError.neg_overflow":3});
-const layoutKeys = [["Layout[\"name:u8[]captures[]\"]",true]];
+const layoutKeys = [["Layout[\"name:u8[]captures[]\"]",true],["Layout",false],["Layout[u8]",true]];
 const textKeys = ["Text[\"name:String[]captures[]\"]"];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {
   const path                              = [];
@@ -303,4 +301,6 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_125_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_125_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Compare[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Layout[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_api_0 = { with: ($ltir_handlers) => { const $ltir_handler_0 = { "raise": (_$ltir_a0, $ltir_a0_0) => { $ltir_handlers["Raise[E]"]["raise"]($ltir_a0_0); throw new Error("lumo: a handler that cannot return did"); } }; return { run: ($ltir_value_123) => $ltir_escape($ltir_run($ltir_function_12(() => [$ltir_handler_0], $ltir_value_123))) }; } };
+
 export { $ltir_entry as "main", $ltir_api_0 as "raise_at" };

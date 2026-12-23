@@ -217,11 +217,6 @@ const $ltir_function_80 = ($ltir_evidence_481_thunk) => { const $ltir_evidence_4
 
 const $ltir_export_0 = ($ltir_evidence_481_thunk) => $ltir_escape($ltir_function_80($ltir_evidence_481_thunk));
 
-const $ltir_api_0 = ($ltir_value_360, $ltir_value_361, $ltir_value_362) => $ltir_escape($ltir_function_38(() => [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Layout[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_360, $ltir_value_361, $ltir_value_362));
-const $ltir_api_1 = ($ltir_value_456) => $ltir_escape($ltir_function_39(() => [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Layout[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_456));
-const $ltir_api_2 = ($ltir_value_467) => $ltir_escape($ltir_run($ltir_function_40(() => [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Decimal[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Owner"])], $ltir_value_467)));
-const $ltir_api_3 = ($ltir_value_474) => $ltir_run($ltir_function_41(() => [$ltir_host(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_474));
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -327,7 +322,7 @@ const conversions = ((casts        , decimals        , values                   
   const texts = decimals.map(([key, minimum, maximum])                                    => [key, { itoa: (_capabilities         , value         )         => String(value), atoi: (_capabilities         , text        )         => parse(text, minimum, maximum) }]);
   return Object.fromEntries                              ([...castings, ...texts]);
 })([], [["Decimal[\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807"],["Decimal[\"name:usize[]captures[]\"]","0","9007199254740991"]], {"Option.none":"none","ParseIntError.empty":0,"ParseIntError.invalid_digit":1,"ParseIntError.pos_overflow":2,"ParseIntError.neg_overflow":3});
-const layoutKeys = [["Layout[\"name:i64[]captures[]\"]",false],["Layout[\"tuple(tag:\\\"core#Vec.Vec\\\"[name:i64[]captures[]]captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\\\"core#Holds.Holds\\\"[name:i64[]captures[]]captures[])captures[]\"]",false],["Layout[\"mu.union(tag:\\\"vec#List.nil\\\"captures[],tuple(tag:\\\"vec#List.cons\\\"captures[],name:i64[]captures[],name:0[]captures[])captures[])captures[]captures[]\"]",false]];
+const layoutKeys = [["Layout[\"name:i64[]captures[]\"]",false],["Layout[\"tuple(tag:\\\"core#Vec.Vec\\\"[name:i64[]captures[]]captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\\\"core#Holds.Holds\\\"[name:i64[]captures[]]captures[])captures[]\"]",false],["Layout[\"mu.union(tag:\\\"vec#List.nil\\\"captures[],tuple(tag:\\\"vec#List.cons\\\"captures[],name:i64[]captures[],name:0[]captures[])captures[])captures[]captures[]\"]",false],["Layout",false],["Layout[u8]",true]];
 const textKeys = ["Text[\"name:String[]captures[]\"]"];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {
   const path                              = [];
@@ -432,4 +427,18 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_481_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_481_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Layout[\"mu.union(tag:\\\"vec#List.nil\\\"captures[],tuple(tag:\\\"vec#List.cons\\\"captures[],name:i64[]captures[],name:0[]captures[])captures[])captures[]captures[]\"]"]), $ltir_host(supplied["Layout[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Layout[\"tuple(tag:\\\"core#Vec.Vec\\\"[name:i64[]captures[]]captures[],name:Region[]captures[],name:usize[]captures[],name:usize[]captures[],tag:\\\"core#Holds.Holds\\\"[name:i64[]captures[]]captures[])captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_given_0 = $ltir_host(supplied["Alloc"]);
+const $ltir_given_1 = $ltir_host(supplied["AllocError"]);
+const $ltir_given_2 = $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]);
+const $ltir_given_3 = $ltir_host(supplied["Decimal[\"name:i64[]captures[]\"]"]);
+const $ltir_given_4 = $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]);
+const $ltir_given_5 = $ltir_host(supplied["Owner"]);
+const $ltir_given_6 = $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]);
+const $ltir_given_7 = $ltir_host(supplied["Trap"]);
+const $ltir_given_8 = $ltir_host(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]);
+const $ltir_api_0 = ($ltir_value_360, $ltir_value_361, $ltir_value_362) => $ltir_escape($ltir_function_38(() => [$ltir_given_0, $ltir_given_1, $ltir_given_2, $ltir_given_3, $ltir_given_4, $ltir_host(supplied["Layout"]), $ltir_given_5, $ltir_given_6, $ltir_given_7], $ltir_value_360, $ltir_value_361, $ltir_value_362));
+const $ltir_api_1 = ($ltir_value_456) => $ltir_escape($ltir_function_39(() => [$ltir_given_0, $ltir_given_1, $ltir_given_2, $ltir_given_3, $ltir_given_4, $ltir_host(supplied["Layout"]), $ltir_given_5, $ltir_given_6, $ltir_given_7], $ltir_value_456));
+const $ltir_api_2 = ($ltir_value_467) => $ltir_escape($ltir_run($ltir_function_40(() => [$ltir_given_0, $ltir_given_1, $ltir_given_3, $ltir_given_5], $ltir_value_467)));
+const $ltir_api_3 = ($ltir_value_474) => $ltir_run($ltir_function_41(() => [$ltir_given_8, $ltir_given_7], $ltir_value_474));
+
 export { $ltir_entry as "main", $ltir_api_0 as "join", $ltir_api_1 as "show", $ltir_api_2 as "found", $ltir_api_3 as "head" };

@@ -112,8 +112,6 @@ const $ltir_function_30 = ($ltir_evidence_317_thunk) => { const $ltir_evidence_3
 
 const $ltir_export_0 = ($ltir_evidence_317_thunk) => $ltir_escape($ltir_function_30($ltir_evidence_317_thunk));
 
-const $ltir_api_0 = ($ltir_value_215, $ltir_value_216) => $ltir_escape($ltir_function_25(() => [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Layout[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_215, $ltir_value_216));
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -219,7 +217,7 @@ const conversions = ((casts        , decimals        , values                   
   const texts = decimals.map(([key, minimum, maximum])                                    => [key, { itoa: (_capabilities         , value         )         => String(value), atoi: (_capabilities         , text        )         => parse(text, minimum, maximum) }]);
   return Object.fromEntries                              ([...castings, ...texts]);
 })([], [], {"Option.none":"none","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
-const layoutKeys = [["Layout[\"name:String[]captures[]\"]",false]];
+const layoutKeys = [["Layout[\"name:String[]captures[]\"]",false],["Layout",false],["Layout[u8]",true]];
 const textKeys = ["Text[\"name:String[]captures[]\"]"];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {
   const path                              = [];
@@ -324,4 +322,14 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_317_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_317_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Layout[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_given_0 = $ltir_host(supplied["Alloc"]);
+const $ltir_given_1 = $ltir_host(supplied["AllocError"]);
+const $ltir_given_2 = $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]);
+const $ltir_given_3 = $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]);
+const $ltir_given_4 = $ltir_host(supplied["IntSub[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]);
+const $ltir_given_5 = $ltir_host(supplied["Owner"]);
+const $ltir_given_6 = $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]);
+const $ltir_given_7 = $ltir_host(supplied["Trap"]);
+const $ltir_api_0 = ($ltir_value_215, $ltir_value_216) => $ltir_escape($ltir_function_25(() => [$ltir_given_0, $ltir_given_1, $ltir_given_2, $ltir_given_3, $ltir_given_4, $ltir_host(supplied["Layout"]), $ltir_given_5, $ltir_given_6, $ltir_given_7], $ltir_value_215, $ltir_value_216));
+
 export { $ltir_entry as "main", $ltir_api_0 as "f" };

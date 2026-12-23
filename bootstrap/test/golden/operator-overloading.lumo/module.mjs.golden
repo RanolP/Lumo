@@ -152,9 +152,6 @@ const $ltir_function_50 = ($ltir_evidence_545_thunk, $ltir_value_546, $ltir_valu
 
 const $ltir_export_0 = ($ltir_evidence_405_thunk) => $ltir_escape($ltir_function_47($ltir_evidence_405_thunk));
 
-const $ltir_api_0 = { with: ($ltir_handlers) => { const $ltir_handler_0 = { "add": (_$ltir_a0, $ltir_a0_0, $ltir_a0_1) => $ltir_handlers["Add[_V0, _V0, _V0]"]["add"]($ltir_a0_0, $ltir_a0_1) }; return { run: ($ltir_value_393, $ltir_value_394, $ltir_value_395) => $ltir_run($ltir_function_35(() => [$ltir_handler_0], $ltir_value_393, $ltir_value_394, $ltir_value_395)) }; } };
-const $ltir_api_1 = ($ltir_value_399, $ltir_value_400) => $ltir_run($ltir_function_36(() => [$ltir_host(supplied["Compare[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_399, $ltir_value_400));
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -260,7 +257,7 @@ const conversions = ((casts        , decimals        , values                   
   const texts = decimals.map(([key, minimum, maximum])                                    => [key, { itoa: (_capabilities         , value         )         => String(value), atoi: (_capabilities         , text        )         => parse(text, minimum, maximum) }]);
   return Object.fromEntries                              ([...castings, ...texts]);
 })([], [["Decimal[\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807"],["Decimal[\"name:u8[]captures[]\"]","0","255"]], {"Option.none":"none","ParseIntError.empty":0,"ParseIntError.invalid_digit":1,"ParseIntError.pos_overflow":2,"ParseIntError.neg_overflow":3});
-const layoutKeys = [["Layout[\"name:u8[]captures[]\"]",true]];
+const layoutKeys = [["Layout[\"name:u8[]captures[]\"]",true],["Layout",false],["Layout[u8]",true]];
 const textKeys = ["Text[\"name:String[]captures[]\"]"];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {
   const path                              = [];
@@ -365,4 +362,11 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_405_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_405_thunk() }; return [received["_L3std2fs2Fs"], $ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Compare[\"name:i32[]captures[]\"]"]), $ltir_host(supplied["Compare[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["Compare[\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["IntMul[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:usize[]captures[]\",\"name:usize[]captures[]\",\"name:usize[]captures[]\"]"]), $ltir_host(supplied["Layout[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_given_0 = $ltir_host(supplied["Compare[\"name:u8[]captures[]\"]"]);
+const $ltir_given_1 = $ltir_host(supplied["IntAdd[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]"]);
+const $ltir_given_2 = $ltir_host(supplied["IntSub[\"name:u8[]captures[]\",\"name:u8[]captures[]\",\"name:u8[]captures[]\"]"]);
+const $ltir_given_3 = $ltir_host(supplied["Trap"]);
+const $ltir_api_0 = { with: ($ltir_handlers) => { const $ltir_handler_0 = { "add": (_$ltir_a0, $ltir_a0_0, $ltir_a0_1) => $ltir_handlers["Add[_V0, _V0, _V0]"]["add"]($ltir_a0_0, $ltir_a0_1) }; return { run: ($ltir_value_393, $ltir_value_394, $ltir_value_395) => $ltir_run($ltir_function_35(() => [$ltir_handler_0], $ltir_value_393, $ltir_value_394, $ltir_value_395)) }; } };
+const $ltir_api_1 = ($ltir_value_399, $ltir_value_400) => $ltir_run($ltir_function_36(() => [$ltir_given_0, $ltir_given_1, $ltir_given_2, $ltir_given_3], $ltir_value_399, $ltir_value_400));
+
 export { $ltir_entry as "main", $ltir_api_0 as "sum3", $ltir_api_1 as "wrap" };

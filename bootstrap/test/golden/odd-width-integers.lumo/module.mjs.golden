@@ -85,10 +85,6 @@ const $ltir_function_14 = ($ltir_evidence_42_thunk, $ltir_value_43) => { const $
 const $ltir_function_15 = ($ltir_evidence_77_thunk) => { const $ltir_evidence_77 = $ltir_evidence_77_thunk(); let $ltir_evidence_78 = ($ltir_evidence_77)[1]; let $ltir_evidence_79 = ($ltir_evidence_77)[5]; let $ltir_evidence_80 = ($ltir_evidence_77)[6]; let $ltir_evidence_81 = ($ltir_evidence_77)[2]; let $ltir_evidence_82 = ($ltir_evidence_77)[3]; let $ltir_evidence_83 = ($ltir_evidence_77)[0]; let $ltir_evidence_84 = ($ltir_evidence_77)[4]; let $ltir_value_85; let $ltir_value_86 = $ltir_run((($ltir_evidence_79)["trapping_sub"])(() => ([$ltir_evidence_80]), 63, 1)); $ltir_value_85 = $ltir_run((($ltir_evidence_78)["cast"])(() => ([]), $ltir_value_86)); let $ltir_value_87 = $ltir_run((($ltir_evidence_82)["trapping_mul"])(() => ([$ltir_evidence_80]), 4095, 4097)); let $ltir_value_88 = $ltir_run((($ltir_evidence_81)["cast"])(() => ([]), $ltir_value_87)); let $ltir_value_89 = $ltir_run($ltir_function_14(() => ([$ltir_evidence_83, $ltir_evidence_78]), 100)); let $ltir_value_90; let $ltir_value_91 = $ltir_run((($ltir_evidence_84)["trapping_sub"])(() => ([$ltir_evidence_80]), 0, 64)); $ltir_value_90 = $ltir_run($ltir_function_14(() => ([$ltir_evidence_83, $ltir_evidence_78]), $ltir_value_91)); return [$ltir_value_85, $ltir_value_88, $ltir_value_89, $ltir_value_90]; };
 
 
-const $ltir_api_0 = ($ltir_value_33, $ltir_value_34) => $ltir_run($ltir_function_8(() => [$ltir_host(supplied["IntSub[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_33, $ltir_value_34));
-const $ltir_api_1 = ($ltir_value_38, $ltir_value_39) => $ltir_run($ltir_function_9(() => [$ltir_host(supplied["IntMul[\"name:u24[]captures[]\",\"name:u24[]captures[]\",\"name:u24[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_38, $ltir_value_39));
-const $ltir_api_2 = ($ltir_value_43) => $ltir_run($ltir_function_14(() => [$ltir_host(supplied["IntCast[\"name:i32[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"])], $ltir_value_43));
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -299,4 +295,13 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_77_thunk) => { return $ltir_function_15(() => { const received = { ...$ltir_evidence_77_thunk() }; return [$ltir_host(supplied["IntCast[\"name:i32[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:u24[]captures[]\",\"name:u32[]captures[]\"]"]), $ltir_host(supplied["IntMul[\"name:u24[]captures[]\",\"name:u24[]captures[]\",\"name:u24[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_given_0 = $ltir_host(supplied["IntSub[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]);
+const $ltir_given_1 = $ltir_host(supplied["Trap"]);
+const $ltir_given_2 = $ltir_host(supplied["IntMul[\"name:u24[]captures[]\",\"name:u24[]captures[]\",\"name:u24[]captures[]\"]"]);
+const $ltir_given_3 = $ltir_host(supplied["IntCast[\"name:i32[]captures[]\",\"name:i7[]captures[]\"]"]);
+const $ltir_given_4 = $ltir_host(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"]);
+const $ltir_api_0 = ($ltir_value_33, $ltir_value_34) => $ltir_run($ltir_function_8(() => [$ltir_given_0, $ltir_given_1], $ltir_value_33, $ltir_value_34));
+const $ltir_api_1 = ($ltir_value_38, $ltir_value_39) => $ltir_run($ltir_function_9(() => [$ltir_given_2, $ltir_given_1], $ltir_value_38, $ltir_value_39));
+const $ltir_api_2 = ($ltir_value_43) => $ltir_run($ltir_function_14(() => [$ltir_given_3, $ltir_given_4], $ltir_value_43));
+
 export { $ltir_entry as "main", $ltir_api_0 as "sub", $ltir_api_1 as "mul", $ltir_api_2 as "fits" };

@@ -59,7 +59,6 @@ const $ltir_function_2 = ($ltir_evidence_10_thunk: () => [$ltir_cap_IntDiv<bigin
 
 const $ltir_export_0 = ($ltir_evidence_10_thunk: () => [$ltir_cap_IntDiv<bigint, bigint, bigint>, $ltir_cap_IntSub<bigint, bigint, bigint>, $ltir_cap_Trap]) => $ltir_run($ltir_function_2($ltir_evidence_10_thunk));
 
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = <Capability,>(value: unknown): Capability => value as Capability;
 type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
@@ -343,4 +342,5 @@ const reroot = (region: Region): Store => {
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_10_thunk: () => {  }) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_10_thunk() }; return [$ltir_host<$ltir_cap_IntDiv<bigint, bigint, bigint>>(supplied["IntDiv[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<bigint, bigint, bigint>>(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
+
 export { $ltir_entry as "main" };

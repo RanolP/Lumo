@@ -52,8 +52,6 @@ const $ltir_function_2 = ($ltir_evidence_6_thunk) => { const $ltir_evidence_6 = 
 
 const $ltir_export_0 = ($ltir_evidence_6_thunk) => $ltir_run($ltir_function_2($ltir_evidence_6_thunk));
 
-const $ltir_api_0 = () => $ltir_function_1(() => []);
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -264,4 +262,6 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_6_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_6_thunk() }; return [$ltir_host(supplied["IntAdd[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_api_0 = () => $ltir_function_1(() => []);
+
 export { $ltir_entry as "main", $ltir_api_0 as "pair" };

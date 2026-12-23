@@ -65,8 +65,6 @@ const $ltir_function_4 = ($ltir_evidence_18_thunk: () => [$ltir_cap_IntCast<numb
 
 const $ltir_export_0 = ($ltir_evidence_18_thunk: () => [$ltir_cap_IntCast<number, number>, $ltir_cap_IntRem<number, number, number>, $ltir_cap_IntSub<number, number, number>, $ltir_cap_Trap]) => $ltir_run($ltir_function_4($ltir_evidence_18_thunk));
 
-const $ltir_api_0 = ($ltir_value_14: number, $ltir_value_15: number) => $ltir_run($ltir_function_3(() => [$ltir_host<$ltir_cap_IntRem<number, number, number>>(supplied["IntRem[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])], $ltir_value_14, $ltir_value_15));
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = <Capability,>(value: unknown): Capability => value as Capability;
 type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
@@ -350,4 +348,8 @@ const reroot = (region: Region): Store => {
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_18_thunk: () => {  }) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_18_thunk() }; return [$ltir_host<$ltir_cap_IntCast<number, number>>(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_IntRem<number, number, number>>(supplied["IntRem[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<number, number, number>>(supplied["IntSub[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
+const $ltir_given_0 = $ltir_host<$ltir_cap_IntRem<number, number, number>>(supplied["IntRem[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]);
+const $ltir_given_1 = $ltir_host<$ltir_cap_Trap>(supplied["Trap"]);
+const $ltir_api_0 = ($ltir_value_14: number, $ltir_value_15: number) => $ltir_run($ltir_function_3(() => [$ltir_given_0, $ltir_given_1], $ltir_value_14, $ltir_value_15));
+
 export { $ltir_entry as "main", $ltir_api_0 as "rem" };

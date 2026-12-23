@@ -169,9 +169,6 @@ const $ltir_function_56 = ($ltir_evidence_406_thunk, $ltir_value_407) => { const
 
 const $ltir_export_0 = ($ltir_evidence_160_thunk) => $ltir_escape($ltir_function_55($ltir_evidence_160_thunk));
 
-const $ltir_api_0 = { with: ($ltir_handlers) => { const $ltir_handler_0 = { "into": (_$ltir_a0, $ltir_a0_0) => $ltir_handlers["Into[_V0, i64]"]["into"]($ltir_a0_0) }; const $ltir_handler_1 = { "into": (_$ltir_a0, $ltir_a0_0) => $ltir_handlers["Into[_V1, i64]"]["into"]($ltir_a0_0) }; return { run: ($ltir_value_115, $ltir_value_116) => $ltir_run($ltir_function_23(() => [$ltir_handler_0, $ltir_handler_1, $ltir_host(supplied["IntAdd[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Trap"])], $ltir_value_115, $ltir_value_116)) }; } };
-const $ltir_api_1 = ($ltir_value_124) => $ltir_escape($ltir_run($ltir_function_28(() => [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Decimal[\"name:i32[]captures[]\"]"]), $ltir_host(supplied["Owner"])], $ltir_value_124)));
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -382,4 +379,13 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_160_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_160_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Decimal[\"name:i32[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:u64[]captures[]\"]"]), $ltir_host(supplied["Decimal[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:i16[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:i32[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:i32[]captures[]\",\"name:u8[]captures[]\"]"]), $ltir_host(supplied["IntCast[\"name:u8[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i16[]captures[]\",\"name:i16[]captures[]\",\"name:i16[]captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_given_0 = $ltir_host(supplied["IntAdd[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]);
+const $ltir_given_1 = $ltir_host(supplied["Trap"]);
+const $ltir_given_2 = $ltir_host(supplied["Alloc"]);
+const $ltir_given_3 = $ltir_host(supplied["AllocError"]);
+const $ltir_given_4 = $ltir_host(supplied["Decimal[\"name:i32[]captures[]\"]"]);
+const $ltir_given_5 = $ltir_host(supplied["Owner"]);
+const $ltir_api_0 = { with: ($ltir_handlers) => { const $ltir_handler_0 = { "into": (_$ltir_a0, $ltir_a0_0) => $ltir_handlers["Into[_V0, i64]"]["into"]($ltir_a0_0) }; const $ltir_handler_1 = { "into": (_$ltir_a0, $ltir_a0_0) => $ltir_handlers["Into[_V1, i64]"]["into"]($ltir_a0_0) }; return { run: ($ltir_value_115, $ltir_value_116) => $ltir_run($ltir_function_23(() => [$ltir_handler_0, $ltir_handler_1, $ltir_given_0, $ltir_given_1], $ltir_value_115, $ltir_value_116)) }; } };
+const $ltir_api_1 = ($ltir_value_124) => $ltir_escape($ltir_run($ltir_function_28(() => [$ltir_given_2, $ltir_given_3, $ltir_given_4, $ltir_given_5], $ltir_value_124)));
+
 export { $ltir_entry as "main", $ltir_api_0 as "total", $ltir_api_1 as "show" };

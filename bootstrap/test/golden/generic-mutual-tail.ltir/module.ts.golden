@@ -64,6 +64,6 @@ const $ltir_export_1 = <$type_B,>($ltir_evidence_4_thunk: () => [], $ltir_value_
 const $ltir_export_2 = ($ltir_evidence_7_thunk: () => []) => $ltir_run($ltir_function_2($ltir_evidence_7_thunk));
 
 
-
 const $ltir_entry = ($ltir_evidence_7_thunk: () => {  }) => { return $ltir_export_2(() => { return []; }); };
+
 export { $ltir_export_0 as "f", $ltir_export_1 as "g", $ltir_entry as "main" };

@@ -65,9 +65,6 @@ const $ltir_function_7 = ($ltir_evidence_40_thunk) => { const $ltir_evidence_40 
 
 const $ltir_export_0 = ($ltir_evidence_40_thunk) => $ltir_escape($ltir_function_7($ltir_evidence_40_thunk));
 
-const $ltir_api_0 = ($ltir_value_17) => $ltir_function_5(() => [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["Layout[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["Owner"])], $ltir_value_17);
-const $ltir_api_1 = ($ltir_value_37) => $ltir_function_6(() => [], $ltir_value_37);
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -173,7 +170,7 @@ const conversions = ((casts        , decimals        , values                   
   const texts = decimals.map(([key, minimum, maximum])                                    => [key, { itoa: (_capabilities         , value         )         => String(value), atoi: (_capabilities         , text        )         => parse(text, minimum, maximum) }]);
   return Object.fromEntries                              ([...castings, ...texts]);
 })([], [], {"Option.none":"none","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
-const layoutKeys = [["Layout[\"name:u8[]captures[]\"]",true]];
+const layoutKeys = [["Layout[\"name:u8[]captures[]\"]",true],["Layout",false],["Layout[u8]",true]];
 const textKeys = ["Text[\"name:String[]captures[]\"]"];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {
   const path                              = [];
@@ -278,4 +275,9 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_40_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_40_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Layout[\"name:u8[]captures[]\"]"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"])]; }); };
+const $ltir_given_0 = $ltir_host(supplied["Alloc"]);
+const $ltir_given_1 = $ltir_host(supplied["Owner"]);
+const $ltir_api_0 = ($ltir_value_17) => $ltir_function_5(() => [$ltir_given_0, $ltir_host(supplied["Layout[u8]"]), $ltir_given_1], $ltir_value_17);
+const $ltir_api_1 = ($ltir_value_37) => $ltir_function_6(() => [], $ltir_value_37);
+
 export { $ltir_entry as "main", $ltir_api_0 as "reserve", $ltir_api_1 as "show" };

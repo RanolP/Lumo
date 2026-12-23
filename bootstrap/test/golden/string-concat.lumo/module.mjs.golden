@@ -48,7 +48,6 @@ const $ltir_function_1 = ($ltir_evidence_7_thunk) => { const $ltir_evidence_7 = 
 
 const $ltir_export_0 = ($ltir_evidence_7_thunk) => $ltir_escape($ltir_run($ltir_function_1($ltir_evidence_7_thunk)));
 
-
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
@@ -259,4 +258,5 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_7_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_7_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"])]; }); };
+
 export { $ltir_entry as "main" };
