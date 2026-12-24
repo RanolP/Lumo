@@ -1,5 +1,7 @@
 // Reads Lumo source with the stage0 parser Langue generates from lumo.syn.langue, and turns its lossless tree into the
 // Module the rest of the compiler reads: the same AST, locs included, that the hand-written parser built.
+// eslint-disable-next-line import/no-namespace -- a parser is its module, which tree.ts takes whole.
+import * as parser from "#src/stage0/lumo.js";
 import type { Attribute, Declaration, DiscriminantValue, ImplDeclaration, Module, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Context, ImplBody } from "#src/stage0/lumo-expression-ast.ts";
 import type { TreeChild, TreeError, TreeNode, TreeToken } from "#src/stage0/tree.ts";
@@ -10,9 +12,7 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import { Positions } from "#src/stage0/positions.ts";
 import { isIdentifier } from "#src/lumo/lex/identifier.ts";
-import { main } from "#src/stage0/lumo.js";
 
-const key = "_L11stage0_lumo4Host";
 const abortMark = "only a cap's operations and the impl fns that implement them are written fn!";
 
 // Langue's parse error (langue.typ, 오류): the names of the tokens expected and the one found.
@@ -236,7 +236,7 @@ const firstError = (root: TreeNode, errors: readonly TreeError[]): Error | undef
 // A module's syntax tree; with an anchor, the source is one of its top-level declarations, and every loc is anchored to it.
 export const readLumo = (source: string, anchor?: string): Module => {
   const positions = new Positions(source, anchor);
-  const { root, errors } = parseWith(main, key, positions);
+  const { root, errors } = parseWith(parser, positions);
   const error = firstError(root, errors);
   if (error !== undefined) { throw error; }
   const context: Context = { source, index: (at) => positions.index(at) };

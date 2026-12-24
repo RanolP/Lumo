@@ -1,0 +1,11 @@
+// What a generated parser gives the TypeScript that calls it. regenerate.ts makes this the root module over the parser
+// Langue generates, so these are all the module exports. parse gives the lossless tree as Lumo holds it, and the others
+// Read its Vecs and Bytes, whose fields are priv.
+import core
+import langue_rt
+import parser
+
+fn parse(text: String): langue_rt.Parsed[parser.NodeKind, parser.TokenKind, parser.Field] = parser.parse(text)
+fn length[T](items: Vec[T]): usize = items.len()
+fn item[T](items: Vec[T], at: usize): T = items[at]
+fn byte_length(bytes: Bytes): usize = bytes.len()

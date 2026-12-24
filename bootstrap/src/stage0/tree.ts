@@ -1,4 +1,4 @@
-// The lossless tree a stage0 parser hands over through host.lumo's Host cap, with positions in the JavaScript string.
+// The lossless tree a stage0 parser gives, read into nodes and tokens with positions in the JavaScript string.
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { Node } from "#src/stage0/tree-node.ts";
 import { Positions } from "#src/stage0/positions.ts";
@@ -11,30 +11,24 @@ type TreeChild = TreeToken | TreeNode;
 interface TreeError { readonly at: number; readonly loc: Loc; readonly expected: readonly string[]; readonly found: string }
 interface Parsed { readonly root: TreeNode; readonly errors: readonly TreeError[] }
 
-// Each cap operation takes the evidence thunk first; host.lumo's operations need none, so it goes unused.
-type Evidence = unknown;
-interface HostOperations {
-  readonly text: (evidence: Evidence) => string;
-  readonly open: (evidence: Evidence, kind: string) => [];
-  readonly close: (evidence: Evidence) => [];
-  readonly label: (evidence: Evidence, field: string) => [];
-  readonly token: (...operands: readonly [Evidence, string, number, number]) => [];
-  readonly missing: (evidence: Evidence, kind: string, at: number) => [];
-  readonly expected: (evidence: Evidence, name: string) => [];
-  readonly error: (evidence: Evidence, at: number, found: string) => [];
+// What a stage0 parser's module exports (parser-api.lumo). Each declares its own Vec and Bytes, which only its length,
+// Item and byte_length read, so here they are unknown; method syntax lets a module's narrower parameters stand for it.
+/* eslint-disable typescript/method-signature-style -- property syntax would refuse the narrower parameters. */
+interface Parser {
+  parse(text: string): { readonly root: LumoNode; readonly errors: unknown };
+  length(items: unknown): number;
+  item(items: unknown, at: number): unknown;
+  byte_length(bytes: unknown): number;
 }
-// A generated parser's main, whose Host parameter names that parser's own cap; parseWith hands it the tree builder.
-type Main = (host: never) => unknown;
+/* eslint-enable typescript/method-signature-style */
+// The parts of langue_rt's tree as their Lumo types come to JavaScript.
+interface LumoNode { readonly kind: string; readonly children: unknown }
+interface LumoToken { readonly kind: string; readonly text: unknown; readonly at: number; readonly missing: boolean }
+type LumoField = "none" | { readonly some: { readonly 0: string } };
+type LumoChild = { readonly token: { readonly 0: LumoToken; readonly 1: LumoField } } | { readonly node: { readonly 0: LumoNode; readonly 1: LumoField } };
+interface LumoError { readonly at: number; readonly expected: unknown; readonly found: string }
 
 const trivia: ReadonlySet<string> = new Set(["space", "comment_line", "comment_open", "comment_close", "comment_text"]);
-// One string for each kind and field name, which every token and node would otherwise slice anew.
-const names = new Map<string, string>();
-const name = (value: string): string => {
-  const known = names.get(value) ?? value.slice(value.lastIndexOf(".") + 1);
-  names.set(value, known);
-  return known;
-};
-
 // The byte offset of a node's first present token that is not trivia, or undefined when it has none.
 const firstAt = (children: readonly TreeChild[]): number | undefined => {
   for (const child of children) {
@@ -51,86 +45,64 @@ const lastAt = (children: readonly TreeChild[]): number => {
   return last.type === "token" ? last.at : lastAt(last.children);
 };
 
-interface Open { readonly kind: string; readonly field: string | undefined; readonly children: TreeChild[] }
+const fieldName = (field: LumoField): string | undefined => field === "none" ? undefined : field.some[0];
 
-class TreeBuilder {
-  public readonly errors: TreeError[] = [];
-  private readonly root: TreeChild[] = [];
-  private readonly stack: Open[] = [];
-  private field: string | undefined = undefined;
-  private expected: string[] = [];
+class TreeReader {
+  private readonly parser: Parser;
   private readonly positions: Readonly<Positions>;
-  private readonly source: string;
   private readonly trivia: boolean;
   // One string for each token text, which a large input repeats many times.
   private readonly texts = new Map<string, string>();
 
-  public constructor(positions: Readonly<Positions>, keepTrivia: boolean) {
-    this.source = positions.source;
+  public constructor(parser: Readonly<Parser>, positions: Readonly<Positions>, keepTrivia: boolean) {
+    this.parser = parser;
     this.positions = positions;
     this.trivia = keepTrivia;
   }
 
-  // Runs a stage0 parser's main, with key naming the parser's Host cap, and gives the tree it built.
-  public run(main: Main, key: string): Parsed {
-    const host = (): Readonly<Record<string, HostOperations>> => ({ [key]: this.operations() });
-    Reflect.apply(main, undefined, [host]);
-    return { root: this.tree(), errors: this.errors };
+  public read(): Parsed {
+    const { root, errors } = this.parser.parse(this.positions.source);
+    return { root: this.node(root), errors: this.items<LumoError>(errors).map((error) => this.error(error)) };
   }
 
-  public tree(): TreeNode {
-    const file = this.root.at(0);
-    if (file?.type !== "node") { throw new Error("internal error: the stage0 parser gave no tree"); }
-    return file;
+  // A Vec's items, of the type the parser's declarations give them.
+  // eslint-disable-next-line typescript/no-unnecessary-type-parameters -- the caller names the item type.
+  private items<Item>(vector: unknown): readonly Item[] {
+    // eslint-disable-next-line typescript/no-unsafe-type-assertion -- the generated declarations name the item type.
+    return Array.from({ length: this.parser.length(vector) }, (_hole, at) => this.parser.item(vector, at) as Item);
   }
 
-  public operations(): HostOperations {
-    return {
-      text: (): string => this.source,
-      open: (_evidence, kind): [] => { this.stack.push({ kind: name(kind), field: this.taken(), children: [] }); return []; },
-      close: (): [] => { this.close(); return []; },
-      label: (_evidence, field): [] => { this.field = name(field); return []; },
-      token: (...[, kind, at, length]: readonly [Evidence, string, number, number]): [] => { this.token(kind, at, at + length); return []; },
-      missing: (_evidence, kind, at): [] => { this.push(new Token(this.positions, { kind: name(kind), text: "", at, missing: true, field: this.taken() })); return []; },
-      expected: (_evidence, expectation): [] => { this.expected.push(expectation); return []; },
-      error: (_evidence, at, found): [] => { this.errors.push({ at, loc: this.positions.loc(at), expected: this.expected, found }); this.expected = []; return []; },
-    };
-  }
-
-  private close(): void {
-    const node = this.stack.pop();
-    if (node === undefined) { return; }
-    const at = firstAt(node.children) ?? lastAt(node.children);
+  private node(node: Readonly<LumoNode>, field?: string): TreeNode {
+    const children: TreeChild[] = [];
+    for (const child of this.items<LumoChild>(node.children)) {
+      if ("node" in child) { children.push(this.node(child.node[0], fieldName(child.node[1]))); } else if (this.trivia || !trivia.has(child.token[0].kind)) { children.push(this.token(child.token[0], fieldName(child.token[1]))); }
+    }
+    const at = firstAt(children) ?? lastAt(children);
     // A copy holds just the children, where the array they were pushed onto holds room for more.
-    this.push(new Node(this.positions, { kind: node.kind, field: node.field, children: [...node.children] }, at));
+    return new Node(this.positions, { kind: node.kind, field, children: [...children] }, at);
   }
 
-  private token(kind: string, at: number, end: number): void {
-    const short = name(kind);
-    if (!this.trivia && trivia.has(short)) { return; }
-    const sliced = this.source.slice(this.positions.index(at), this.positions.index(end));
-    const text = this.texts.get(sliced) ?? sliced;
-    this.texts.set(text, text);
-    this.push(new Token(this.positions, { kind: short, text, at, missing: false, field: this.taken() }));
+  private token({ kind, text, at, missing }: Readonly<LumoToken>, field: string | undefined): TreeToken {
+    const end = at + this.parser.byte_length(text);
+    const sliced = this.positions.source.slice(this.positions.index(at), this.positions.index(end));
+    const shared = this.texts.get(sliced) ?? sliced;
+    this.texts.set(shared, shared);
+    return new Token(this.positions, { kind, text: shared, at, missing, field });
   }
 
-  private push(child: TreeChild): void { (this.stack.at(-1)?.children ?? this.root).push(child); }
-
-  private taken(): string | undefined {
-    const { field } = this;
-    this.field = undefined;
-    return field;
+  private error({ at, expected, found }: Readonly<LumoError>): TreeError {
+    return { at, loc: this.positions.loc(at), expected: this.items<string>(expected), found };
   }
 }
 
-// Runs a stage0 parser's main on the source the positions are of, with key naming the parser's Host cap.
-const parseWith = (main: Main, key: string, positions: Readonly<Positions>): Parsed => new TreeBuilder(positions, true).run(main, key);
+// Runs a stage0 parser on the source the positions are of.
+const parseWith = (parser: Readonly<Parser>, positions: Readonly<Positions>): Parsed => new TreeReader(parser, positions, true).read();
 
 // The same tree without its trivia tokens, for a reader that skips them.
-const parseWithoutTrivia = (main: Main, key: string, source: string): Parsed => new TreeBuilder(new Positions(source), false).run(main, key);
+const parseWithoutTrivia = (parser: Readonly<Parser>, source: string): Parsed => new TreeReader(parser, new Positions(source), false).read();
 
 // Langue reports no expected names where a non-associative row repeats, as in `1 < 2 < 3`.
 const errorMessage = (error: TreeError): string => error.expected.length === 0 ? `unexpected ${error.found}` : `expected ${error.expected.join(", ")}, found ${error.found}`;
 
 export { errorMessage, parseWith, parseWithoutTrivia, trivia };
-export type { Main, Parsed, TreeChild, TreeError, TreeNode, TreeToken };
+export type { Parsed, Parser, TreeChild, TreeError, TreeNode, TreeToken };

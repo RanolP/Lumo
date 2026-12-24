@@ -7,10 +7,7 @@ import { Positions } from "lumo-bootstrap/src/stage0/positions.ts";
 import type { Queries } from "lumo-bootstrap/src/query.ts";
 import type { Range } from "#ide/text.ts";
 import { computing } from "lumo-bootstrap/src/query.ts";
-import { main } from "lumo-bootstrap/src/stage0/lumo.js";
-
-// The name of the Lumo parser's Host cap, which bootstrap/src/stage0/lumo-ast.ts hands the tree builder under.
-const hostKey = "_L11stage0_lumo4Host";
+import * as parser from "lumo-bootstrap/src/stage0/lumo.js";
 
 // A token with its range in the text and the nodes it is inside, outermost first.
 interface Located { readonly token: TreeToken; readonly range: Range; readonly ancestors: readonly TreeNode[] }
@@ -53,7 +50,7 @@ class Syntax {
   public constructor(text: string) {
     this.lines = new LineIndex(text);
     const positions = new Positions(text);
-    const parsed = parseWith(main, hostKey, positions);
+    const parsed = parseWith(parser, positions);
     this.root = parsed.root;
     this.errors = parsed.errors.map((error) => syntaxError(error, text, positions));
     this.tokens = collect(parsed.root, positions);

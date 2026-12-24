@@ -1,8 +1,12 @@
 // Reads LTIR and LMIR source with the stage0 parsers Langue generates from ltir.syn.langue and lmir.syn.langue, and
 // Turns their lossless trees into the Program the rest of the compiler reads: the AST, locs included, that the
 // Hand-written DeclarationParser built.
+// eslint-disable-next-line import/no-namespace -- a parser is its module, which tree.ts takes whole.
+import * as lmir from "#src/stage0/lmir.js";
+// eslint-disable-next-line import/no-namespace -- a parser is its module, which tree.ts takes whole.
+import * as ltir from "#src/stage0/ltir.js";
 import type { BundleEntry, CapabilityArgument, CapabilityInstance, Comput, Declaration, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Program, Value, WithCapability, WithEntry } from "#src/syntax.ts";
-import type { Main, TreeNode } from "#src/stage0/tree.ts";
+import type { Parser, TreeNode } from "#src/stage0/tree.ts";
 import { asComput, asValue, callee } from "#src/parse/slots.ts";
 import { child, effects, fail, flat, instance, named, need, nodes, pattern, tag, tagText, text, token, tokens, type, typeEntries, typeParameters, valueName } from "#src/stage0/ltir-type-ast.ts";
 import { errorMessage, parseWithoutTrivia } from "#src/stage0/tree.ts";
@@ -11,8 +15,6 @@ import type { Context } from "#src/stage0/ltir-type-ast.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import type { WrittenAttribute } from "#src/inline.ts";
 import { isValue } from "#src/syntax.ts";
-import { main as lmirMain } from "#src/stage0/lmir.js";
-import { main as ltirMain } from "#src/stage0/ltir.js";
 
 type FunctionDefinition = Pick<Extract<Comput, { readonly kind: "function" }>, "typeParameters" | "effects" | "parameters" | "result" | "body">;
 
@@ -211,13 +213,13 @@ const endLoc = (input: string): Loc => {
 };
 
 // The first parse error, in Langue's form (langue.typ, 오류): the names of the tokens expected and the one found.
-const read = (main: Main, key: string, input: string): Program => {
-  const { root, errors } = parseWithoutTrivia(main, key, input);
+const read = (parser: Readonly<Parser>, input: string): Program => {
+  const { root, errors } = parseWithoutTrivia(parser, input);
   const error = errors.at(0);
   if (error !== undefined) { throw new LtirSyntaxError(error.loc, errorMessage(error)); }
   const context: Context = { tokens: flat(root), end: endLoc(input) };
   return { declarations: nodes(root, "declarations").map((node) => declaration(context, node)) };
 };
 
-export const readLtir = (input: string): Program => read(ltirMain, "_L11stage0_ltir4Host", input);
-export const readLmir = (input: string): LmirProgram => read(lmirMain, "_L11stage0_lmir4Host", input);
+export const readLtir = (input: string): Program => read(ltir, input);
+export const readLmir = (input: string): LmirProgram => read(lmir, input);

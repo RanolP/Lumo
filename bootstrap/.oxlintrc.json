@@ -3,7 +3,10 @@
   "ignorePatterns": [
     "src/stage0/lumo.js",
     "src/stage0/ltir.js",
-    "src/stage0/lmir.js"
+    "src/stage0/lmir.js",
+    "src/stage0/lumo.d.ts",
+    "src/stage0/ltir.d.ts",
+    "src/stage0/lmir.d.ts"
   ],
   "plugins": [
     "typescript",

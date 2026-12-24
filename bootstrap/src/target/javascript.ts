@@ -29,4 +29,5 @@ const emitArtifacts = (program: TypedProgram, options: Options = {}): Artifacts 
 const emit = (program: TypedProgram, options: Options = {}): string => emitArtifacts(program, options).module;
 
 export type { Mode } from "#src/target/javascript-types.ts";
+export type { Artifacts };
 export { emit, emitArtifacts };
