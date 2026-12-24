@@ -2,6 +2,7 @@
 
 type $ltir_cap_Fail = { "fail": (($evidence: () => [], $operand0: string) => string | $ltir_Abort) };
 
+
 const $ltir_abort = Symbol();
 type $ltir_Abort = readonly [typeof $ltir_abort, symbol, unknown];
 const $ltir_aborted = (result: unknown): result is $ltir_Abort => Array.isArray(result) && result[0] === $ltir_abort;

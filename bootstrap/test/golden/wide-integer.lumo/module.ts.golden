@@ -3,13 +3,26 @@
 type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
 type $ltir_cap_Alloc = { "allocate": (($evidence: () => [], $operand0: number, $operand1: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>); "resize": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core4Bool | $ltir_Bounce<$ltir_named__L4core4Bool>); "remap": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>) };
-type $ltir_named__L4core6Option<$type__V0> = ("none" | { some: { 0: $type__V0 } });
+type $ltir_named__L4core6Option<$type__V0> = ({ none: Record<string, never> } | { some: { 0: $type__V0 } });
 type $ltir_named__L4core4Bool = (false | true);
 type $ltir_cap_AllocError = { "out_of_memory": (($evidence: () => [], $operand0: number) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) };
 type $ltir_cap_Decimal<$type__V0> = { "itoa": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Owner], $operand0: $type__V0) => string | $ltir_Bounce<string>); "atoi": (($evidence: () => [], $operand0: string) => $ltir_named__L4core6Result<$type__V0, $ltir_named__L4core13ParseIntError> | $ltir_Bounce<$ltir_named__L4core6Result<$type__V0, $ltir_named__L4core13ParseIntError>>) };
 type $ltir_cap_Owner = { "free": (($evidence: () => [], $operand0: never, $operand1: number) => [] | $ltir_Bounce<[]>) };
 type $ltir_named__L4core6Result<$type__V0, $type__V1> = ({ ok: { 0: $type__V0 } } | { err: { 0: $type__V1 } });
-type $ltir_named__L4core13ParseIntError = (0 | 1 | 2 | 3);
+type $ltir_named__L4core13ParseIntError = ({ empty: Record<string, never> } | { invalid_digit: Record<string, never> } | { pos_overflow: Record<string, never> } | { neg_overflow: Record<string, never> });
+
+class $ltir_class_ParseIntError {}
+class $ltir_class_Result {}
+class $ltir_class_ParseIntError$empty<Field0> extends $ltir_class_ParseIntError { declare empty: Field0; constructor($ltir_field0: Field0) { super(); this["empty"] = $ltir_field0; } }
+class $ltir_class_ParseIntError$invalid_digit<Field0> extends $ltir_class_ParseIntError { declare invalid_digit: Field0; constructor($ltir_field0: Field0) { super(); this["invalid_digit"] = $ltir_field0; } }
+class $ltir_class_ParseIntError$pos_overflow<Field0> extends $ltir_class_ParseIntError { declare pos_overflow: Field0; constructor($ltir_field0: Field0) { super(); this["pos_overflow"] = $ltir_field0; } }
+class $ltir_class_ParseIntError$neg_overflow<Field0> extends $ltir_class_ParseIntError { declare neg_overflow: Field0; constructor($ltir_field0: Field0) { super(); this["neg_overflow"] = $ltir_field0; } }
+class $ltir_class_Result$ok<Field0> extends $ltir_class_Result { declare ok: Field0; constructor($ltir_field0: Field0) { super(); this["ok"] = $ltir_field0; } }
+class $ltir_class_Result$err<Field0> extends $ltir_class_Result { declare err: Field0; constructor($ltir_field0: Field0) { super(); this["err"] = $ltir_field0; } }
+const $ltir_unit_ParseIntError_empty = new $ltir_class_ParseIntError$empty({});
+const $ltir_unit_ParseIntError_invalid_digit = new $ltir_class_ParseIntError$invalid_digit({});
+const $ltir_unit_ParseIntError_pos_overflow = new $ltir_class_ParseIntError$pos_overflow({});
+const $ltir_unit_ParseIntError_neg_overflow = new $ltir_class_ParseIntError$neg_overflow({});
 
 
 type $ltir_Numeral = number | bigint | `${bigint}`;
@@ -86,8 +99,8 @@ interface CompareHandler { readonly compare: (capabilities: unknown, left: strin
 type Comparable = string | number | bigint;
 
 type Integer = number | bigint;
-type Unit = string | number | boolean;
-type Tagged = Unit | { readonly some: { readonly "0": Integer } } | { readonly ok: { readonly "0": Integer } } | { readonly err: { readonly "0": Unit } };
+type Tagged = unknown;
+type Build = (field?: unknown) => Tagged;
 interface CastHandler {
   readonly cast: (capabilities: unknown, value: Integer) => Integer;
   readonly try_cast: (capabilities: unknown, value: Integer) => Tagged;
@@ -163,15 +176,15 @@ const runtime = (({ compared, orderings }: { readonly compared: readonly (readon
   const AllocError: AllocErrorHandler = { out_of_memory: (): never => { throw new Error("lumo: out of memory"); } };
   return { ...comparisons, Owner, Alloc, AllocError, Trap };
 })({"compared":[],"orderings":[]});
-const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<string, Unit>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
+const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<string, Build>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
-  const unit = (name: string): Unit => values[name] ?? name;
+  const build = (name: string, field?: unknown): Tagged => values[name]?.(field) ?? name;
   const represent = (value: bigint, minimum: string, maximum: string): Integer => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value: bigint, minimum: bigint, maximum: bigint): bigint => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum]): readonly [string, CastHandler] => [key, {
     cast: (_capabilities: unknown, value: Integer): Integer => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
-    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? { some: { 0: represent(BigInt(value), minimum, maximum) } } : unit("Option.none"),
+    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? build("Option.some", represent(BigInt(value), minimum, maximum)) : build("Option.none"),
   }]);
   const decimal = (): ((text: string, minimum: string, maximum: string) => Tagged) => {
     const ten = 10n;
@@ -193,14 +206,14 @@ const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<s
     };
     const parse = (text: string, minimum: string, maximum: string): Tagged => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? { err: { 0: unit(parsed) } } : { ok: { 0: represent(parsed, minimum, maximum) } };
+      return typeof parsed === "string" ? build("Result.err", build(parsed)) : build("Result.ok", represent(parsed, minimum, maximum));
     };
     return parse;
   };
   const parse = decimal();
   const texts = decimals.map(([key, minimum, maximum]): readonly [string, DecimalHandler] => [key, { itoa: (_capabilities: unknown, value: Integer): string => String(value), atoi: (_capabilities: unknown, text: string): Tagged => parse(text, minimum, maximum) }]);
   return Object.fromEntries<CastHandler | DecimalHandler>([...castings, ...texts]);
-})([], [["Decimal[\"name:u65[]captures[]\"]","0","36893488147419103231"]], {"Option.none":"none","ParseIntError.empty":0,"ParseIntError.invalid_digit":1,"ParseIntError.pos_overflow":2,"ParseIntError.neg_overflow":3});
+})([], [["Decimal[\"name:u65[]captures[]\"]","0","36893488147419103231"]], { "ParseIntError.empty": () => $ltir_unit_ParseIntError_empty, "ParseIntError.invalid_digit": () => $ltir_unit_ParseIntError_invalid_digit, "ParseIntError.pos_overflow": () => $ltir_unit_ParseIntError_pos_overflow, "ParseIntError.neg_overflow": () => $ltir_unit_ParseIntError_neg_overflow, "Result.ok": ($ltir_field: unknown) => new $ltir_class_Result$ok({ 0: $ltir_field }), "Result.err": ($ltir_field: unknown) => new $ltir_class_Result$err({ 0: $ltir_field }) });
 const layoutKeys: readonly (readonly [string, boolean])[] = [];
 const textKeys: readonly string[] = [];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes: boolean) => { interface Slots {

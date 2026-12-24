@@ -4,6 +4,7 @@ import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.t
 import { arrowGenerics, generics, local } from "#src/target/javascript-types.ts";
 import { checkTargetLiteral, representsAsNumber, targetIntegerRange } from "#src/types/integers.ts";
 import { unitValue, variantPath } from "#src/types/variant-tags.ts";
+import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { evidenceName } from "#src/types/normalize.ts";
@@ -31,11 +32,26 @@ const tagsIn = (type: Type): readonly string[] => {
   if (type.kind === "union" || type.kind === "tuple") { return type.items.flatMap((item) => tagsIn(item)); }
   return type.kind === "mu" ? tagsIn(type.body) : [];
 };
-// The values of core's variants without fields that IntCast and Decimal give, by their variant's path.
-const conversionValues = (program: TypedProgram): Readonly<Record<string, string | number | boolean>> => {
+// The core variants IntCast and Decimal give, by their paths.
+const castUnits = ["Option.none"];
+const castBuilt = ["Option.some"];
+const decimalUnits = ["ParseIntError.empty", "ParseIntError.invalid_digit", "ParseIntError.pos_overflow", "ParseIntError.neg_overflow"];
+const decimalBuilt = ["Result.ok", "Result.err"];
+
+// Those variants as the module builds them, each by a function: of its field, or of nothing for one without fields.
+const conversionValues = (program: TypedProgram, { casts, decimals }: { readonly casts: boolean; readonly decimals: boolean }, { layout, annotate }: { readonly layout: Readonly<JavaScriptLayout>; readonly annotate: Annotation }): string => {
   const tags = program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? tagsIn(declaration.body) : []);
-  const names = ["Option.none", "ParseIntError.empty", "ParseIntError.invalid_digit", "ParseIntError.pos_overflow", "ParseIntError.neg_overflow"];
-  return Object.fromEntries(names.map((name) => [name, unitValue(tags.find((tag) => variantPath(tag).endsWith(`#${name}`)) ?? "")]));
+  const find = (name: string): string | undefined => tags.find((tag) => variantPath(tag).endsWith(`#${name}`));
+  const units = [...casts ? castUnits : [], ...decimals ? decimalUnits : []].map((name) => {
+    const tag = find(name);
+    return `${JSON.stringify(name)}: () => ${tag === undefined ? JSON.stringify(name) : layout.value(tag)}`;
+  });
+  const built = [...casts ? castBuilt : [], ...decimals ? decimalBuilt : []].map((name) => {
+    const tag = find(name);
+    const code = tag === undefined ? `({ ${name.split(".")[1]}: { 0: $ltir_field } })` : layout.record(tag, ["", "$ltir_field"]);
+    return `${JSON.stringify(name)}: ($ltir_field${annotate(() => ": unknown")}) => ${code}`;
+  });
+  return `{ ${[...units, ...built].join(", ")} }`;
 };
 const integerKey = (effect: EffectReference, capability: string, pointerWidth: PointerWidth): readonly (readonly [string, string, string])[] => {
   const type = effect.args?.[0];
@@ -81,7 +97,7 @@ interface EntryRuntime {
   readonly named: readonly (string | undefined)[];
   // Whether main requires a cap the runtime supplies.
   readonly main: boolean;
-  readonly setup: (annotate: Annotation) => string;
+  readonly setup: (annotate: Annotation, layout: Readonly<JavaScriptLayout>) => string;
 }
 
 // The keys of the Layouts every export shares (javascript-adapters.ts).
@@ -99,12 +115,12 @@ const entriesFor = (program: TypedProgram, { all: effects, main, exporting }: Re
   // Main looks each of its Layouts up by key; an export takes a shared one, so its keys are not written out.
   const written = [...layoutKeys(program, main), ...shared];
   const keys = new Set(["Trap", "Owner", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
-  return { keys, setup: (annotate: Annotation): string => {
+  return { keys, setup: (annotate: Annotation, layout: Readonly<JavaScriptLayout>): string => {
     const factory = runtimeSource(annotate);
     return `${factory.types}
 const arithmetic = (${factory.arithmetic})(${JSON.stringify(instances)});
 const runtime = (${factory.integer})(${JSON.stringify({ compared, orderings: orderingTags(program).map((tag) => unitValue(tag)) })});
-const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${JSON.stringify(conversionValues(program))});
+const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${conversionValues(program, { casts: casts.length > 0, decimals: decimals.length > 0 }, { layout, annotate })});
 const layoutKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(written)};
 const textKeys${annotate(() => ": readonly string[]")} = ${JSON.stringify(texts)};
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ${factory.layout}(bytes)]));

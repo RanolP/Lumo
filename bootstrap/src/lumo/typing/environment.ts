@@ -204,12 +204,13 @@ export const Environment = class EnvironmentScope {
   private completeEnum(header: Readonly<EnumHeader>): void {
     const variantNames = new Set<string>();
     const values = discriminants(header.source.name, header.source.variants);
+    const written = header.source.variants.some((variant) => variant.discriminant !== undefined);
     for (const [index, variant] of header.source.variants.entries()) {
       uniqueName(variantNames, variant, "variant");
       const fields = this.fieldsOf(variant.fields, header.environment);
       validateFields(fields);
       const discriminant = values.at(index);
-      header.addVariant({ name: variant.name, loc: variant.loc, style: variant.fields.kind, fields, ...discriminant === undefined ? {} : { discriminant } });
+      header.addVariant({ name: variant.name, loc: variant.loc, style: variant.fields.kind, fields, ...discriminant === undefined ? {} : { discriminant, ...written ? {} : { implicit: true as const } } });
     }
   }
   // The prelude's types come first, so the module's own enums shadow them.

@@ -1,12 +1,13 @@
-// The tag of a Lumo variant: `module#Enum.variant`, then `=` and the value a field-less variant stands for outside the
-// Program, when it has one (lumo.typ, 판별값).
+// The tag of a Lumo variant: `module#Enum.variant`, then, for a field-less variant of an enum without fields, `=` and
+// The value its enum writes for it, or `~` and its number when the enum writes none (lumo.typ, 판별값). Only a written
+// Value is what the variant stands for outside the program; the number is C's alone.
 interface VariantTag {
   readonly enumName: string;
   readonly variant: string;
   readonly value?: bigint | boolean | string;
 }
 
-const shape = /^[^#]*#(?<enumName>[^.=#]+)\.(?<variant>[^.=#]+)(?:=(?<value>.*))?$/su;
+const shape = /^[^#]*#(?<enumName>[^.=~#]+)\.(?<variant>[^.=~#]+)(?:(?<mark>[=~])(?<value>.*))?$/su;
 
 const discriminantValue = (written: string): bigint | boolean | string => {
   if (written === "false" || written === "true") { return written === "true"; }
@@ -20,9 +21,9 @@ const discriminantValue = (written: string): bigint | boolean | string => {
  */
 const readVariantTag = (tag: string): VariantTag | undefined => {
   const groups: Readonly<Partial<Record<string, string>>> = shape.exec(tag)?.groups ?? {};
-  const { enumName, variant, value } = groups;
+  const { enumName, variant, mark, value } = groups;
   if (enumName === undefined || variant === undefined) { return undefined; }
-  return { enumName, variant, ...value === undefined ? {} : { value: discriminantValue(value) } };
+  return { enumName, variant, ...mark !== "=" || value === undefined ? {} : { value: discriminantValue(value) } };
 };
 
 /**
@@ -30,11 +31,14 @@ const readVariantTag = (tag: string): VariantTag | undefined => {
  * @param {string} tag The tag's spelling.
  * @returns {string} The tag up to its value.
  */
-const variantPath = (tag: string): string => readVariantTag(tag)?.value === undefined ? tag : tag.slice(0, tag.indexOf("="));
+const variantPath = (tag: string): string => {
+  const value = shape.exec(tag)?.groups?.value;
+  return value === undefined ? tag : tag.slice(0, tag.length - value.length - 1);
+};
 
 /**
- * What a tag used alone is in JavaScript: the value a field-less variant stands for, or its name. A struct with no fields
- * is the empty object, which only its declaration tells, so a JavaScript target handles it itself.
+ * The value of a tag that is a primitive in JavaScript: the value its enum writes, or a handwritten tag's own spelling. A
+ * variant of an enum that writes none is an object, which the JavaScript target builds.
  * @param {string} tag The tag's spelling.
  * @returns {string | number | boolean} The value.
  */

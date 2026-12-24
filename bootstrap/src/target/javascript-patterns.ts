@@ -1,5 +1,5 @@
+import { JavaScriptLayout, primitive } from "#src/target/javascript-layout.ts";
 import type { Pattern, SwitchCase, Type } from "#src/lipir/syntax.ts";
-import { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import type { SimpleTsNode } from "#src/target/simple-ts-ast.ts";
 import { local } from "#src/target/javascript-types.ts";
 
@@ -56,6 +56,9 @@ const raw = (code: string): { readonly test: Test } => ({ test: { kind: "raw", c
 const tagArm = (tag: string, subject: Subject, { integer, layout }: { readonly integer: string | undefined; readonly layout: Readonly<JavaScriptLayout> }): { readonly test: Test; readonly keyed?: Keyed } => {
   const { value } = subject;
   if (integer === undefined && layout.isStruct(tag)) { return raw("true"); }
+  if (integer === undefined && !layout.isString(subject.type) && !primitive(tag)) {
+    return { test: { kind: "tagTest", subject: value, literal: JSON.stringify(JavaScriptLayout.key(tag)), code: layout.is(value, tag) }, keyed: "object" };
+  }
   const literal = integer ?? (layout.isString(subject.type) ? JSON.stringify(tag) : layout.value(tag));
   const code = integer === undefined ? `$ltir_tag(${value}, ${literal})` : `${value} === ${literal}`;
   return { test: { kind: "tagTest", subject: value, literal, code }, keyed: "bare" };

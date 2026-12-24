@@ -54,6 +54,18 @@ const freeTypeVariables = (type: Type): readonly string[] => {
   }
 };
 
+// What a d.mts says about the types with methods: a value the module returns has them, one a host writes does not.
+interface Hosted {
+  // Whether a value of the type holds one of a type with methods.
+  readonly holds: (type: Type) => boolean;
+  // Whether a declaration's fields hold one.
+  readonly holdsWithin: (name: string) => boolean;
+  // The type of a declaration's methods, when it has some.
+  readonly methods: (name: string, parameters: readonly string[]) => string | undefined;
+}
+
+interface Written { readonly alias: string; readonly written: string | undefined; readonly parameters: readonly string[] }
+
 class JavaScriptTypes {
   private readonly program: Readonly<Program>;
   private readonly pointerWidth: PointerWidth;
@@ -65,6 +77,9 @@ class JavaScriptTypes {
   private readonly recursive = new Map<string, string>();
   // The exported type being defined and its type parameters, which its priv fields are marked with.
   private owner: { readonly name: string; readonly parameters: readonly string[] } | undefined;
+  public hosted: Hosted | undefined;
+  // Whether the type being written is one a host gives.
+  public taking = false;
 
   private readonly cases: Cases<Type, (scope: Scope) => string> = {
     int: ({ name }) => () => representsAsNumber(name, this.pointerWidth) ? "number" : "bigint",
@@ -96,6 +111,12 @@ class JavaScriptTypes {
 
   public type(type: Type, scope: Scope = emptyScope): string {
     return dispatch(type, this.cases)(scope);
+  }
+
+  public given<Result>(taking: boolean, write: () => Result): Result {
+    const outer = this.taking;
+    this.taking = taking;
+    try { return write(); } finally { this.taking = outer; }
   }
 
   public list(types: readonly Type[], scope: Scope = emptyScope): string {
@@ -149,7 +170,7 @@ class JavaScriptTypes {
 
   private functionType(type: Fn, scope: Scope, parameters: readonly string[] = []): string {
     const evidence = `$evidence: () => ${this.type(type.evidence, scope)}`;
-    const operands = type.parameters.map((item, index) => `$operand${index}: ${this.type(item, scope)}`);
+    const operands = this.given(!this.taking, () => type.parameters.map((item, index) => `$operand${index}: ${this.type(item, scope)}`));
     const result = type.aborts ? `${this.type(type.result, scope)} | $ltir_Abort` : this.type(type.result, scope);
     return `${generics(parameters)}(${[evidence, ...operands].join(", ")}) => ${this.bouncing ? `${result} | $ltir_Bounce<${result}>` : result}`;
   }
@@ -168,7 +189,7 @@ class JavaScriptTypes {
   }
 
   private cellAlias(type: { readonly body: Type; readonly name: string }, parameters: readonly string[]): string {
-    const key = JSON.stringify(type);
+    const key = JSON.stringify([type, this.taking && this.hosted !== undefined]);
     const known = this.recursive.get(key);
     if (known !== undefined) { return known; }
     const alias = `$ltir_Cell_${this.recursive.size}`;
@@ -181,26 +202,38 @@ class JavaScriptTypes {
   private reference(type: Extract<Type, { readonly kind: "cap" | "named" }>, scope: Scope): string {
     // A cap a value holds is its internal form; the type a host writes for it has the declared name (adapters).
     const written = type.kind === "named" ? this.names?.declaration(type.name) : undefined;
-    const alias = written ?? `$ltir_${type.kind}_${type.name}`;
-    if (!this.definitions.has(alias)) { this.alias(alias, type, written); }
+    // A host writes a type that holds methods without them, which has a name of its own.
+    const data = written !== undefined && this.taking && this.hosted?.holds(type) === true ? this.names?.data(type.name) : undefined;
+    const alias = data ?? written ?? `$ltir_${type.kind}_${type.name}`;
+    if (!this.definitions.has(alias)) { this.alias({ alias, written, parameters: this.parametersOf(type) }, type, data !== undefined); }
     return `${alias}${argumentsOf(type.args.map((item) => this.type(item, scope)))}`;
   }
 
-  private alias(alias: string, type: Extract<Type, { readonly kind: "cap" | "named" }>, written: string | undefined): void {
-    this.definitions.set(alias, "");
+  private parametersOf(type: Extract<Type, { readonly kind: "cap" | "named" }>): readonly string[] {
+    if (type.kind === "named" && this.names?.declaration(type.name) !== undefined) { return this.names.variables(type.name); }
+    const declaration = type.kind === "named" ? this.program.types.find(({ name }) => name === type.name) : this.program.caps.find(({ name }) => name === type.name);
+    return declaration?.parameters.map((name) => variable(name)) ?? [];
+  }
+
+  private alias(head: Readonly<Written>, type: Extract<Type, { readonly kind: "cap" | "named" }>, data: boolean): void {
+    this.definitions.set(head.alias, "");
     const declaration = type.kind === "named" ? this.program.types.find(({ name }) => name === type.name) : this.program.caps.find(({ name }) => name === type.name);
     if (declaration === undefined) { throw new Error(`internal error: undeclared JavaScript type ${type.name}`); }
     const body: Type = "body" in declaration ? declaration.body : { kind: "keyed", entries: declaration.operations };
-    const parameters = written === undefined ? declaration.parameters.map((name) => variable(name)) : this.names?.variables(type.name) ?? [];
-    this.definitions.set(alias, this.owned({ alias, written, parameters }, body, scopeOf(declaration.parameters, parameters)));
+    const scope = scopeOf(declaration.parameters, head.parameters);
+    const methods = data || type.kind !== "named" || head.written === undefined ? undefined : this.hosted?.methods(type.name, head.parameters);
+    // The methods go on the type a host writes, unless a field holds methods too, which that one lacks.
+    const plain = methods !== undefined && this.hosted?.holdsWithin(type.name) === false ? this.given(true, () => this.reference({ ...type, args: declaration.parameters.map((name) => ({ kind: "var", name })) }, scope)) : undefined;
+    this.definitions.set(head.alias, this.given(data, () => this.owned(head, { body, scope, methods, plain })));
   }
 
   // One alias's declaration, exported under its written name, with its priv fields marked as its own.
-  private owned({ alias, written, parameters }: { readonly alias: string; readonly written: string | undefined; readonly parameters: readonly string[] }, body: Type, scope: Scope): string {
+  private owned({ alias, written, parameters }: Readonly<Written>, { body, scope, methods, plain }: { readonly body: Type; readonly scope: Scope; readonly methods: string | undefined; readonly plain: string | undefined }): string {
     const head = `${alias}${argumentsOf(parameters)}`;
     const outer = this.owner;
     this.owner = written === undefined ? undefined : { name: written, parameters };
-    const code = `${written === undefined ? "" : "export "}type ${head} = ${this.definition(head, body, scope)};\n`;
+    const held = plain ?? this.definition(head, body, scope);
+    const code = `${written === undefined ? "" : "export "}type ${head} = ${methods === undefined ? held : `${held} & ${methods}`};\n`;
     this.owner = outer;
     return code;
   }
@@ -221,5 +254,5 @@ const signatureOf = (item: Readonly<LipirFunction>): { readonly parameters: read
 };
 
 export type { PointerWidth } from "#src/types/integers.ts";
-export type { Annotation, HostCap, Mode, Scope };
+export type { Annotation, Hosted, HostCap, Mode, Scope };
 export { JavaScriptTypes, annotations, argumentsOf, arrowGenerics, freeTypeVariables, generics, local, scopeOf, signatureOf };

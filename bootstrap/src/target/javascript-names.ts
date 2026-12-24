@@ -55,6 +55,8 @@ const typeNames = (declarations: readonly Named[], root: string | undefined): Re
 interface PublicNames {
   // The exported name of a type or cap declaration, by its LTIR name.
   readonly declaration: (name: string) => string | undefined;
+  // The name of a type as a host writes it, without methods.
+  readonly data: (name: string) => string | undefined;
   // The written names of a declaration's or function's type variables, in order.
   readonly variables: (name: string) => readonly string[];
   // The written names of a function's value parameters.
@@ -71,10 +73,21 @@ const binders = (written: readonly (string | undefined)[]): readonly string[] =>
   return usable(name) ? name : `${name}_`;
 }), new Set());
 
+// The name each type is exported under as a host writes it: its own with Data, where no other declaration has that.
+const dataNames = (types: Readonly<ReadonlyMap<string, string>>): ReadonlyMap<string, string> => {
+  const used = new Set([...taken, ...types.values()]);
+  return new Map([...types].map(([name, written]: readonly [string, string]) => {
+    const chosen = unused(`${written}Data`, used);
+    used.add(chosen);
+    return [name, chosen] as const;
+  }));
+};
+
 const publicNames = (program: TypedProgram, root: string | undefined): PublicNames => {
   const named = program.declarations.filter((declaration) => declaration.kind !== "functionDeclaration");
   const types = typeNames(named, root);
-  const exportedTypes = new Set(types.values());
+  const data = dataNames(types);
+  const exportedTypes = new Set([...types.values(), ...data.values()]);
   const byName = new Map(program.declarations.map((declaration) => [declaration.name, declaration]));
   const variables = (name: string): readonly string[] => {
     const declaration = byName.get(name);
@@ -93,7 +106,7 @@ const publicNames = (program: TypedProgram, root: string | undefined): PublicNam
     return type?.kind === "function" ? binders(type.parameters.map(({ source, name }) => source ?? name)) : [];
   };
   const values = root !== undefined && program.declarations.some(({ name }) => rootLocal(root, name) === "opaque");
-  return { declaration: (name) => types.get(name), variables, parameters, operands, opaque: values ? "$ltir_opaque" : "opaque" };
+  return { declaration: (name) => types.get(name), data: (name) => data.get(name), variables, parameters, operands, opaque: values ? "$ltir_opaque" : "opaque" };
 };
 
 export type { PublicNames };

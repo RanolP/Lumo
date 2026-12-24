@@ -64,8 +64,8 @@ await test("a package's #-folders are modules, the files of a module are read to
     await writeFile(path.join(directory, "src", "main.lumo"), "fn main(): Color = Color.blue\n");
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\n");
     assert.deepEqual(ran(await vesta("build")), ["check demo.util", "js demo", "ltir demo"]);
-    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); console.log(m.main(() => ({})))`]);
-    assert.equal(stdout.trim(), "1");
+    const { stdout } = await executeFile(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(directory, ".vesta", "out", "js", "demo.mjs"))}); console.log(JSON.stringify(m.main(() => ({}))))`]);
+    assert.equal(stdout.trim(), '{"blue":{}}');
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\nfn broken(): i32 = ()\n");
     await assert.rejects(vesta("build"), /src\/#util\/math\.lumo:2:20: type mismatch/u);
   } finally {

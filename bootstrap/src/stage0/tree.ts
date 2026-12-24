@@ -24,7 +24,7 @@ interface Parser {
 // The parts of langue_rt's tree as their Lumo types come to JavaScript.
 interface LumoNode { readonly kind: string; readonly children: unknown }
 interface LumoToken { readonly kind: string; readonly text: unknown; readonly at: number; readonly missing: boolean }
-type LumoField = "none" | { readonly some: { readonly 0: string } };
+type LumoField = { readonly none: Readonly<Record<string, never>> } | { readonly some: { readonly 0: string } };
 type LumoChild = { readonly token: { readonly 0: LumoToken; readonly 1: LumoField } } | { readonly node: { readonly 0: LumoNode; readonly 1: LumoField } };
 interface LumoError { readonly at: number; readonly expected: unknown; readonly found: string }
 
@@ -45,7 +45,7 @@ const lastAt = (children: readonly TreeChild[]): number => {
   return last.type === "token" ? last.at : lastAt(last.children);
 };
 
-const fieldName = (field: LumoField): string | undefined => field === "none" ? undefined : field.some[0];
+const fieldName = (field: LumoField): string | undefined => "some" in field ? field.some[0] : undefined;
 
 class TreeReader {
   private readonly parser: Parser;

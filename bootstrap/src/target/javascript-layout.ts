@@ -1,14 +1,19 @@
 import type { Pattern, Program, Type } from "#src/lipir/syntax.ts";
 import { declared, expand, unfold } from "#src/lipir/types.ts";
 import { readVariantTag, unitValue } from "#src/types/variant-tags.ts";
+import type { Annotation } from "#src/target/javascript-types.ts";
 import type { Declared } from "#src/lipir/types.ts";
 
-// How JavaScript holds the values of the program's enums (lipir.typ 백엔드), as their declarations write them: a variant
-// Alone is its name, or the value it stands for; a variant with fields is `{ name: { field: value } }`, a field without a
-// Name keyed by its place; a struct is the object of its fields. Every other record is an array, as is one of a
-// Handwritten tag such as `ok`, which no enum declares.
+// How JavaScript holds the values of the program's enums (lipir.typ 백엔드), as their declarations write them. A variant
+// Whose enum writes its value is that value. Every other value of an enum or a struct is an instance of a class: a variant
+// Is `{ name: { field: value } }`, one without fields `{ name: {} }`, which every use shares, a field without a name keyed
+// By its place; a struct is the object of its fields, a priv field's key after a `$`, which no method is named with. Every
+// Other record is an array, as is one of a handwritten tag such as `ok`, which no enum declares.
 
 type Record_ = Extract<Type, { readonly kind: "record" }>;
+
+// A class of the file: its fields, one of a variant the variant's name, and the enum class a variant's extends.
+interface Class { readonly name: string; readonly base?: string; readonly fields: readonly string[]; readonly empty?: boolean }
 
 const identifier = /^[A-Za-z_$][\w$]*$/u;
 const index = /^(?:0|[1-9][0-9]*)$/u;
@@ -22,6 +27,24 @@ const property = (key: string): string => {
   return identifier.test(key) || index.test(key) ? key : JSON.stringify(key);
 };
 
+// `this[key] = value`, but a `__proto__` set so would set the prototype.
+const assign = (key: string, value: string): string => key === "__proto__"
+  ? `Object.defineProperty(this, ${JSON.stringify(key)}, { configurable: true, enumerable: true, writable: true, value: ${value} });`
+  : `this${member(key)} = ${value};`;
+
+// A class whose constructor takes its fields, each of the type it is given. A variant's takes its one object of fields.
+const declaration = ({ name, base, fields, empty }: Readonly<Class>, annotate: Annotation): string => {
+  const types = fields.map((_field, at) => `Field${at}`);
+  const generic = annotate(() => fields.length === 0 ? "" : `<${types.join(", ")}>`);
+  const extended = base === undefined ? "" : ` extends ${base}`;
+  // TypeScript gives a class no index signature, which the type of a struct without fields has.
+  if (fields.length === 0) { return `class ${name}${extended} {${empty === true ? annotate(() => " [key: string]: never; ") : ""}}\n`; }
+  const members = annotate(() => fields.map((field, at) => `declare ${property(field)}: ${types[at]}; `).join(""));
+  const parameters = fields.map((_field, at) => `$ltir_field${at}${annotate(() => `: ${types[at]}`)}`).join(", ");
+  const assigned = fields.map((field, at) => assign(field, `$ltir_field${at}`)).join(" ");
+  return `class ${name}${generic}${extended} { ${members}constructor(${parameters}) { ${base === undefined ? "" : "super(); "}${assigned} } }\n`;
+};
+
 // The types a declared type is made of.
 const parts = (type: Type): readonly Type[] => {
   if (type.kind === "record" || type.kind === "union") { return type.items; }
@@ -29,6 +52,15 @@ const parts = (type: Type): readonly Type[] => {
   if (type.kind === "keyed") { return type.entries.map((entry) => entry.type); }
   return type.kind === "fn" ? [...type.parameters, type.result] : [];
 };
+
+// Whether a value stands for the tag: a written value, or a handwritten tag's own spelling.
+const primitive = (tag: string): boolean => {
+  const read = readVariantTag(tag);
+  return read === undefined || read.value !== undefined;
+};
+
+// The enum of a variant's tag, as `module#Enum`.
+const enumOf = (tag: string): string => `${tag.slice(0, tag.indexOf("#"))}#${readVariantTag(tag)?.enumName ?? ""}`;
 
 // The tag of the variant a record type holds.
 const headTag = (type: Type): string | undefined => {
@@ -46,6 +78,13 @@ class JavaScriptLayout {
   private readonly labels = new Map<string, readonly (string | undefined)[]>();
   // A struct is the enum of one variant named as its type (lumo.typ, struct).
   private readonly structs = new Set<string>();
+  // The fields of each variant's record.
+  private readonly arity = new Map<string, number>();
+  // The classes the file uses: each enum's, which its variants' extend, and a struct's own.
+  private readonly classes = new Map<string, Class>();
+  private readonly variants = new Map<string, Class>();
+  private readonly shared = new Map<string, { readonly name: string; readonly of: string }>();
+  private readonly names = new Set<string>();
 
   public constructor(program: Readonly<Program>) {
     this.declarations = declared(program);
@@ -68,24 +107,43 @@ class JavaScriptLayout {
 
   // The JavaScript of a tag used alone.
   public value(tag: string): string {
-    return this.structs.has(tag) ? "({})" : JSON.stringify(unitValue(tag));
+    return primitive(tag) ? JSON.stringify(unitValue(tag)) : this.unit(tag);
   }
 
   // The TypeScript type of a tag used alone.
   public valueType(tag: string): string {
-    return this.structs.has(tag) ? "Record<string, never>" : JSON.stringify(unitValue(tag));
+    if (primitive(tag)) { return JSON.stringify(unitValue(tag)); }
+    return this.structs.has(tag) ? "Record<string, never>" : `{ ${property(JavaScriptLayout.key(tag))}: Record<string, never> }`;
   }
 
-  // Whether a value is the variant of the tag: an object, or a value standing for a variant alone.
+  // Whether a value is the variant of the tag.
   public is(operand: string, tag: string): string {
-    if (this.structs.has(tag)) { return `typeof ${operand} === "object"`; }
-    return `${operand} === ${this.value(tag)}`;
+    return primitive(tag) ? `${operand} === ${this.value(tag)}` : this.named(operand, tag);
   }
 
   // Whether a value is the record of the tag: a variant's object, or for a handwritten tag the array of that length.
   public holds(operand: string, tag: string, length: number): string {
     if (readVariantTag(tag) === undefined) { return `Array.isArray(${operand}) && ${operand}.length === ${length} && ${operand}[0] === ${JSON.stringify(tag)}`; }
-    return this.structs.has(tag) ? `typeof ${operand} === "object"` : `typeof ${operand} === "object" && ${JSON.stringify(JavaScriptLayout.key(tag))} in ${operand}`;
+    return this.named(operand, tag);
+  }
+
+  // The class of an enum or struct, by one of its tags.
+  public classOf(tag: string): string {
+    const key = enumOf(tag);
+    const known = this.classes.get(key);
+    if (known !== undefined) { return known.name; }
+    const name = this.fresh(`$ltir_class_${readVariantTag(tag)?.enumName ?? ""}`);
+    const fields = this.structs.has(tag) ? Array.from({ length: this.arity.get(tag) ?? 0 }, (_hole, at) => this.path(tag, at + 1).at(-1) ?? "") : [];
+    this.classes.set(key, { name, fields, empty: this.structs.has(tag) && fields.length === 0 });
+    return name;
+  }
+
+  // The class declarations and shared instances the file uses, each enum's class before its variants'.
+  public definitions(annotate: Annotation): string {
+    const classes = [...this.classes.values()].map((item) => declaration(item, annotate));
+    const variants = [...this.variants.values()].map((item) => declaration(item, annotate));
+    const instances = [...this.shared.values()].map(({ name, of }) => `const ${name} = ${of};\n`);
+    return [...classes, ...variants, ...instances].join("");
   }
 
   // The keys from a variant's object to its record's item at `position`, which is past the tag.
@@ -97,15 +155,19 @@ class JavaScriptLayout {
   // Item `position` of the record held in `operand`, whose tag is `tag` when it is a variant.
   public item(operand: string, tag: string | undefined, position: number): string {
     if (tag === undefined) { return `${operand}[${position}]`; }
-    return position === 0 ? this.value(tag) : access(operand, this.path(tag, position));
+    if (position !== 0) { return access(operand, this.path(tag, position)); }
+    // A record's tag item, which a variant's object leaves out.
+    if (primitive(tag)) { return this.value(tag); }
+    return this.structs.has(tag) ? "({})" : JSON.stringify(JavaScriptLayout.key(tag));
   }
 
   // A record of the items: a variant's object, which leaves its tag out, or an array.
   public record(tag: string | undefined, items: readonly string[]): string {
     if (tag === undefined) { return `[${items.join(", ")}]`; }
-    const fields = items.slice(1).map((item, at) => `${property(this.path(tag, at + 1).at(-1) ?? "")}: ${item}`).join(", ");
-    const object = fields === "" ? "{}" : `{ ${fields} }`;
-    return this.structs.has(tag) ? `(${object})` : `({ ${property(JavaScriptLayout.key(tag))}: ${object} })`;
+    const values = items.slice(1);
+    if (this.structs.has(tag)) { return values.length === 0 ? this.unit(tag) : `new ${this.classOf(tag)}(${values.join(", ")})`; }
+    const fields = values.map((item, at) => `${property(this.path(tag, at + 1).at(-1) ?? "")}: ${item}`).join(", ");
+    return `new ${this.variantClass(tag)}(${fields === "" ? "{}" : `{ ${fields} }`})`;
   }
 
   // The TypeScript type of the same, without the items that are undefined, which the brand stands for.
@@ -140,11 +202,51 @@ class JavaScriptLayout {
     return { tag: headTag(found), items: found.items };
   }
 
+  // A class of an object's one key tells its variant, which a key Object.prototype also has must be its own.
+  private named(operand: string, tag: string): string {
+    if (this.structs.has(tag)) { return `typeof ${operand} === "object"`; }
+    const key = JavaScriptLayout.key(tag);
+    const test = key in Object.prototype ? `Object.hasOwn(${operand}, ${JSON.stringify(key)})` : `${JSON.stringify(key)} in ${operand}`;
+    return `typeof ${operand} === "object" && ${test}`;
+  }
+
+  private variantClass(tag: string): string {
+    const key = `${enumOf(tag)}.${JavaScriptLayout.key(tag)}`;
+    const known = this.variants.get(key);
+    if (known !== undefined) { return known.name; }
+    const base = this.classOf(tag);
+    const name = this.fresh(`${base}$${JavaScriptLayout.key(tag)}`);
+    this.variants.set(key, { name, base, fields: [JavaScriptLayout.key(tag)] });
+    return name;
+  }
+
+  // The one instance of a variant or struct without fields.
+  private unit(tag: string): string {
+    const known = this.shared.get(tag);
+    if (known !== undefined) { return known.name; }
+    const of = this.structs.has(tag) ? `new ${this.classOf(tag)}()` : `new ${this.variantClass(tag)}({})`;
+    const name = this.fresh(`$ltir_unit_${readVariantTag(tag)?.enumName ?? ""}_${JavaScriptLayout.key(tag)}`);
+    this.shared.set(tag, { name, of });
+    return name;
+  }
+
+  private fresh(wanted: string): string {
+    const spelled = wanted.replaceAll(/[^\p{ID_Continue}$]/gu, "_");
+    let name = spelled;
+    for (let next = 1; this.names.has(name); next += 1) { name = `${spelled}_${next}`; }
+    this.names.add(name);
+    return name;
+  }
+
   private collect(type: Type): void {
     const tag = headTag(type);
-    if (tag !== undefined && type.kind === "record" && type.labels !== undefined) { this.labels.set(tag, type.labels); }
+    if (tag !== undefined && type.kind === "record") {
+      this.arity.set(tag, type.items.length - 1);
+      const labels = type.labels ?? type.items.map((_item, position) => position === 0 ? undefined : String(position - 1));
+      this.labels.set(tag, type.hidden === undefined ? labels : labels.map((label, position) => type.hidden?.[position] === true ? `$${label ?? String(position - 1)}` : label));
+    }
     for (const part of parts(type)) { this.collect(part); }
   }
 }
 
-export { JavaScriptLayout, access, declaredTag, headTag };
+export { JavaScriptLayout, access, declaredTag, enumOf, headTag, primitive, property };

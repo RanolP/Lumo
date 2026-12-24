@@ -62,13 +62,13 @@ export const checkTargetLiteral = (value: bigint, name: string, pointerWidth: Po
 export const isBuiltinTypeName = (name: string): boolean => builtinNames.has(name) || isIntegerName(name);
 
 /**
- * The integer a tag stands for outside the program: a tag spelled with `=` and a decimal integer at its end, as in
- * `m#Ordering.less=-1`. Other tags, number tags such as `1` included, have none.
+ * The integer C holds a tag as: a tag that ends in `=` and a decimal integer, as in `m#Ordering.less=-1`, or a variant's
+ * that ends in `~` and one, as in `m#Kind.word~0`. Other tags, number tags such as `1` included, have none.
  * @param {string} tag The tag's spelling.
  * @returns {bigint | undefined} The integer, or undefined.
  */
 export const tagDiscriminant = (tag: string): bigint | undefined => {
-  const value = /[^=]=(?<value>-?[0-9]+)$/u.exec(tag)?.groups?.value;
+  const value = /(?:[^=]=|#[^.=~#]+\.[^.=~#]+~)(?<value>-?[0-9]+)$/u.exec(tag)?.groups?.value;
   return value === undefined ? undefined : BigInt(value);
 };
 

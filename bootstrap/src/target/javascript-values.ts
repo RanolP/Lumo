@@ -118,7 +118,9 @@ class JavaScriptValues {
   public record(expr: Extract<Expr, { readonly kind: "record" }>, expected: Type | undefined, render: Render): string {
     const type = this.built(expr, expected);
     const items = type?.items ?? [];
-    return this.coercions.layout.record(JavaScriptValues.variantOf(expr, type), expr.items.map((item, index) => render(item, items[index])));
+    const tag = JavaScriptValues.variantOf(expr, type);
+    // A variant's object leaves its tag item out, which written would declare the tag's own value.
+    return this.coercions.layout.record(tag, expr.items.map((item, index) => index === 0 && tag !== undefined ? "" : render(item, items[index])));
   }
 
   // The object that holds a hole and the hole's key there.

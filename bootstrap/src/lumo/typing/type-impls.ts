@@ -98,22 +98,37 @@ const checkName = (method: Readonly<MethodDeclaration>, block: Readonly<Block>):
 
 // A fn is a function of the impl's type parameters and its own, which requires the impl's bounds and its own effects.
 // Records a fn where lookups find it.
-const register = (name: string, binding: Binding, block: Readonly<Block>): void => {
+const register = (name: string, { binding, receiver }: { readonly binding: Binding; readonly receiver: boolean }, block: Readonly<Block>): void => {
   const owner = block.source.extension ? `${block.scope.options.naming?.module.split(".").at(-1) ?? "this module"}.` : "";
-  const first = binding.type.kind === "function" ? binding.type.parameters.at(0) : undefined;
-  block.table.set(name, { binding, receiver: first !== undefined && new TypeInference().equal(first, block.self), path: `${owner}${headName(block.head)}.${name}` });
+  block.table.set(name, { binding, receiver, path: `${owner}${headName(block.head)}.${name}` });
   members.set(block.scope.root, [...declaredMembers(block.scope), binding]);
 };
+// Whether a fn takes its type as its first parameter, and the name it is written as under the type. A type impl's fn
+// That takes it and does not change it is a method of the type's JavaScript values, which `::` says.
+const receiving = (method: Readonly<MethodDeclaration>, signature: FunctionType, block: Readonly<Block>): { readonly receiver: boolean; readonly written: string } => {
+  const first = signature.parameters.at(0);
+  const receiver = first !== undefined && new TypeInference().equal(first, block.self);
+  const separator = receiver && !block.source.extension && method.parameters[0]?.mode === "value" ? "::" : ".";
+  return { receiver, written: `${headName(block.head)}${separator}${method.name}` };
+};
+
+// The fn's name in its module, which no other top-level name has.
+const localName = (method: Readonly<MethodDeclaration>, block: Readonly<Block>): string => {
+  const name = `${block.source.extension ? "_E" : "_T"}${block.index}_${method.name}`;
+  uniqueName(block.names, { name, loc: method.loc }, "top-level name");
+  return name;
+};
+
 const methodHeader = (method: Readonly<MethodDeclaration>, block: Readonly<Block>): FunctionHeader => {
   checkName(method, block);
   const inline = methodAttributes(method);
-  const name = `${block.source.extension ? "_E" : "_T"}${block.index}_${method.name}`;
-  uniqueName(block.names, { name, loc: method.loc }, "top-level name");
+  const name = localName(method, block);
   const environment = block.child(block.environment);
   const resolved = block.scope.resolveSignature(method, environment);
   const signature: FunctionType = { ...resolved, typeParameters: [...block.typeParameters, ...resolved.typeParameters], effects: [...block.requirements, ...resolved.effects] };
-  const binding: Binding = { kind: "function", name: block.scope.options.naming?.global(name, `${headName(block.head)}.${method.name}`) ?? name, type: signature, loc: method.loc };
-  register(method.name, binding, block);
+  const { receiver, written } = receiving(method, signature, block);
+  const binding: Binding = { kind: "function", name: block.scope.options.naming?.global(name, written) ?? name, type: signature, loc: method.loc };
+  register(method.name, { binding, receiver }, block);
   return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...inline === undefined ? {} : { inline } };
 };
 

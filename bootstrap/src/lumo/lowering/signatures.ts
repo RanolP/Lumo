@@ -39,13 +39,15 @@ export const withIntegers = <Result>(names: readonly string[], lower: () => Resu
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 // An enum's LTIR type name, and its tags, which name the module that declares it.
 export const enumName = (definition: EnumDefinition): string => definition.global ?? definition.name;
-// A variant with a discriminant spells it at the end of its tag, as `m#Ordering.less=-1`, `m#Switch.on=true` or
-// `m#Color.red="red"`. LTIR gives a tag that ends in an integer that integer.
+// A variant with a discriminant spells it at the end of its tag: after `=` when the enum writes its values, as
+// `m#Ordering.less=-1`, `m#Switch.on=true` or `m#Color.red="red"`, and after `~` when it writes none, as `m#Kind.word~0`.
+// LTIR gives a tag that ends in either integer that integer.
 export const enumTag = (definition: EnumDefinition, variantName: string, moduleName: string): string => {
   const tag = variantTag(definition.module ?? moduleName, definition.name, variantName);
-  const discriminant = definition.variants.find((variant) => variant.name === variantName)?.discriminant;
+  const variant = definition.variants.find((item) => item.name === variantName);
+  const discriminant = variant?.discriminant;
   if (discriminant === undefined) { return tag; }
-  return `${tag}=${typeof discriminant === "string" ? JSON.stringify(discriminant) : discriminant}`;
+  return `${tag}${variant?.implicit === true ? "~" : "="}${typeof discriminant === "string" ? JSON.stringify(discriminant) : discriminant}`;
 };
 
 // The implicit cap a heap cell is built from, whose requirement binds the capability variable of its name (ltir.typ 셀 할당).

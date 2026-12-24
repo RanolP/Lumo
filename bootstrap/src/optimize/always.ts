@@ -34,7 +34,7 @@ const checkAlways = (program: LmirProgram): void => {
   const refused = alwaysRefusals(program).at(0);
   if (refused === undefined) { return; }
   const [declaration, reason] = refused;
-  fail(declaration.loc, `fn ${declaration.source ?? declaration.name} is #[inline(always)] but cannot be inlined: ${reason}`);
+  fail(declaration.loc, `fn ${declaration.source?.replace("::", ".") ?? declaration.name} is #[inline(always)] but cannot be inlined: ${reason}`);
 };
 
 // Inlines every direct call of an #[inline(always)] function, without the limits of the other rules: those functions
@@ -44,7 +44,7 @@ const inlineAlways = (declaration: FunctionDeclaration, program: Program, reserv
   const inlined = rewriteFunction(declaration, { rules: alwaysRules(program), limits: unlimited, cost: alwaysCost(program), encoding: program.encoding }, reserved);
   const left = alwaysCalls(inlined.body, program).at(0);
   if (left?.callee.kind === "name") {
-    const name = program.inlinable(left.callee.name)?.source ?? left.callee.name;
+    const name = program.inlinable(left.callee.name)?.source?.replace("::", ".") ?? left.callee.name;
     fail(left.loc, `cannot inline this call of ${name}, which is #[inline(always)]: its body uses a capability the optimizer cannot follow, it builds a heap cell where the call hands Alloc by another name, or its result may hold a locality its signature does not write`);
   }
   return inlined;

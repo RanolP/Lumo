@@ -2,6 +2,7 @@
 
 
 
+
 type $ltir_Numeral = number | bigint | `${bigint}`;
 type $ltir_Raw<Value> = Value | (Value extends $ltir_Numeral ? $ltir_Numeral : Value extends string ? string extends Value ? string | $ltir_Numeral : Value : Value extends (...operands: never[]) => unknown ? Value : Value extends object ? { [Field in keyof Value]: $ltir_Raw<Value[Field]> } : Value);
 type $ltir_RawStep<Value> = Value | $ltir_RawBounce<Value>;

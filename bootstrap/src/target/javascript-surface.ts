@@ -2,6 +2,7 @@ import type { Annotation, HostCap, JavaScriptTypes } from "#src/target/javascrip
 import type { LipirFunction, Program } from "#src/lipir/syntax.ts";
 import { arrowGenerics, generics, signatureOf } from "#src/target/javascript-types.ts";
 import { hostEntry, hostRuntime } from "#src/target/javascript-runtime.ts";
+import { methodOwners, registrations } from "#src/target/javascript-methods.ts";
 import type { ApiExport } from "#src/target/javascript-api.ts";
 import type { EntryRuntime } from "#src/target/javascript-runtime.ts";
 import { JavaScriptAdapters } from "#src/target/javascript-adapters.ts";
@@ -59,7 +60,7 @@ const setup = (main: Readonly<Given> | undefined, surface: Readonly<Surface>): s
   const { runtime, hostCaps, types, annotate } = surface;
   const rendering = { types, annotate };
   const host = runtime === undefined && hostCaps.length === 0 ? "" : hostRuntime(annotate);
-  const supplied = runtime === undefined ? "" : `${runtime.setup(annotate)}\n`;
+  const supplied = runtime === undefined ? "" : `${runtime.setup(annotate, types.layout)}\n`;
   if (main === undefined) { return `${host}${supplied}`; }
   const bundle = hostCaps.length === 0 ? "" : hostBundle({ item: main.item, caps: hostCaps }, rendering);
   const external = new Set(hostCaps.map(({ key }) => key));
@@ -73,13 +74,13 @@ const moduleSurface = (surface: Readonly<Surface>): Module => {
   const kept = [...lipir.exports].filter(([name]: readonly [string, string]) => name === entry || api === undefined && hostCaps.length === 0);
   const exported = kept.map((each: readonly [string, string], index) => given(each, index, surface));
   const main = exported.find(({ name }) => name === entry);
-  const adapters = new JavaScriptAdapters({ annotate, types, declarations: declared(lipir), supplied: runtime?.keys ?? new Set(), bouncing: plan.bouncing });
+  const adapters = new JavaScriptAdapters({ annotate, types, declarations: declared(lipir), supplied: runtime?.keys ?? new Set(), bouncing: plan.bouncing, methods: methodOwners(api ?? [], types.layout) });
   const rest = apiModule(api ?? [], { annotate, adapters, declarations: declared(lipir), code: surface.code, bounces: (item) => plan.mayBounce.has(item.name), aborts: aborting });
   // The host starts the program at the export named main.
   const names = [...exported.map(({ name, emitted }) => name === entry ? `${hostEntryName} as "main"` : `${emitted} as ${JSON.stringify(name)}`), ...rest.exports.map(([name, emitted]: readonly [string, string]) => `${emitted} as ${JSON.stringify(name)}`)];
   const escapes = adapters.escapes || exported.some(({ name, item, wrapper: text }) => name !== "" && text !== "" && aborting(item));
   // The supplied caps the exports name come after the runtime that supplies them.
-  return { code: [...exported.map(({ wrapper: text }) => text), setup(main, surface), `${adapters.declarations()}${rest.code}`, `export { ${names.join(", ")} };\n`], escapes };
+  return { code: [...exported.map(({ wrapper: text }) => text), setup(main, surface), `${adapters.declarations()}${rest.code}${registrations(api ?? [], { annotate, layout: types.layout })}`, `export { ${names.join(", ")} };\n`], escapes };
 };
 
 export { moduleSurface };

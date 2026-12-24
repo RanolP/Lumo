@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
 
 // What std.fs's Fs.read gives: a byte, the end of the file, or the platform's error code.
-type Got = { readonly byte: { readonly "0": number } } | "end" | { readonly failed: { readonly "0": number } };
+type Got = { readonly byte: { readonly "0": number } } | { readonly end: Record<string, never> } | { readonly failed: { readonly "0": number } };
 interface FsHandler {
   readonly open: (capabilities: unknown, path: string) => number;
   readonly create: (capabilities: unknown, path: string) => number;
@@ -39,7 +39,7 @@ const FileTable = class {
     if (file === undefined) { return { failed: { 0: badHandle } }; }
     const code = file.start === file.end ? this.refill(handle) : 0;
     if (code !== 0) { return { failed: { 0: code } }; }
-    if (file.start === file.end) { return "end"; }
+    if (file.start === file.end) { return { end: {} }; }
     file.start += 1;
     return { byte: { 0: file.read[file.start - 1] ?? 0 } };
   }

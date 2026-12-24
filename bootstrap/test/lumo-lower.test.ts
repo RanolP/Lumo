@@ -39,7 +39,7 @@ await test("Lumo lowering: id preserves precisely its boxed enum capture", () =>
 });
 
 await test("Lumo lowering: Option variant tags include the module and enum", () => {
-  assert.equal(print(lower("enum T { .unit } enum Option { .some(T), .none }")), "type _L1m1T`T` = `m#T.unit=0`\n\ntype _L1m6Option`Option` = (`m#Option.some`, _L1m1T) | `m#Option.none`\n");
+  assert.equal(print(lower("enum T { .unit } enum Option { .some(T), .none }")), "type _L1m1T`T` = `m#T.unit~0`\n\ntype _L1m6Option`Option` = (`m#Option.some`, _L1m1T) | `m#Option.none`\n");
 });
 
 await test("Lumo lowering: shadowed lets keep separate names and the outer initializer", () => {
@@ -134,11 +134,11 @@ await test("Lumo lowering: a value let initializer receives return", () => {
 });
 
 await test("Lumo lowering: nested union patterns dispatch on the inner enum", () => {
-  assert.equal(print(lower("enum Bit { .on, .off } enum Wrap { .wrap(Bit) } fn choose(v: Wrap) = match v { Wrap.wrap(Bit.on) => (), Wrap.wrap(Bit.off) => () }")), "type _L1m3Bit`Bit` = `m#Bit.on=0` | `m#Bit.off=1`\n\ntype _L1m4Wrap`Wrap` = (`m#Wrap.wrap`, _L1m3Bit)\n\nfn _L1m6choose`choose` (v: _L1m4Wrap): return () :=\n  { v } match { case (`m#Wrap.wrap`, p) => { p } match { case `m#Bit.on=0` => return { () }, case `m#Bit.off=1` => return { () } } }\n");
+  assert.equal(print(lower("enum Bit { .on, .off } enum Wrap { .wrap(Bit) } fn choose(v: Wrap) = match v { Wrap.wrap(Bit.on) => (), Wrap.wrap(Bit.off) => () }")), "type _L1m3Bit`Bit` = `m#Bit.on~0` | `m#Bit.off~1`\n\ntype _L1m4Wrap`Wrap` = (`m#Wrap.wrap`, _L1m3Bit)\n\nfn _L1m6choose`choose` (v: _L1m4Wrap): return () :=\n  { v } match { case (`m#Wrap.wrap`, p) => { p } match { case `m#Bit.on~0` => return { () }, case `m#Bit.off~1` => return { () } } }\n");
 });
 
 await test("Lumo lowering: a constructed match subject is named before matching", () => {
-  assert.equal(print(lower("enum Token { .token } fn consume() = match Token.token { x => () }")), "type _L1m5Token`Token` = `m#Token.token=0`\n\nfn _L1m7consume`consume` (): return () :=\n  let t = return { `m#Token.token=0` } in { t } match { case x => return { () } }\n");
+  assert.equal(print(lower("enum Token { .token } fn consume() = match Token.token { x => () }")), "type _L1m5Token`Token` = `m#Token.token~0`\n\nfn _L1m7consume`consume` (): return () :=\n  let t = return { `m#Token.token~0` } in { t } match { case x => return { () } }\n");
 });
 
 await test("Lumo lowering: boxed callbacks pass unchanged to computation parameters", () => {
@@ -150,7 +150,7 @@ await test("Lumo lowering: mutual enums nest mu and accept separately constructe
 });
 
 await test("Lumo lowering: blocks and matches sequence in value argument slots", () => {
-  assert.equal(print(lower("enum Token { .token } fn f(x: ()) = x fn use(v: Token) = f({ let x = (); match v { Token.token => x } })")), "type _L1m5Token`Token` = `m#Token.token=0`\n\nfn _L1m1f`f` (x: ()): return () :=\n  return { x }\n\nfn _L1m3use`use` (v: _L1m5Token): return () :=\n  let t = let x = return { () } in { v } match { case `m#Token.token=0` => return { x } } in _L1m1f({ t })\n");
+  assert.equal(print(lower("enum Token { .token } fn f(x: ()) = x fn use(v: Token) = f({ let x = (); match v { Token.token => x } })")), "type _L1m5Token`Token` = `m#Token.token~0`\n\nfn _L1m1f`f` (x: ()): return () :=\n  return { x }\n\nfn _L1m3use`use` (v: _L1m5Token): return () :=\n  let t = let x = return { () } in { v } match { case `m#Token.token~0` => return { x } } in _L1m1f({ t })\n");
 });
 
 await test("Lumo lowering: integer addition calls core's Add impl, which it and its callers require IntAdd and Trap for", () => {
@@ -170,7 +170,7 @@ await test("Lumo lowering: a recursive variable pattern returns the original rol
 });
 
 await test("Lumo lowering: recursive binders avoid parameter and enum names", () => {
-  assert.equal(print(lower("enum l { .unit } enum List[l] { .nil, .cons(l, List[l]) }")), "type _L1m1l`l` = `m#l.unit=0`\n\ntype _L1m4List`List`[_V0`l`] = mu l1. `m#List.nil`[_V0] | (`m#List.cons`[_V0], _V0, l1)\n");
+  assert.equal(print(lower("enum l { .unit } enum List[l] { .nil, .cons(l, List[l]) }")), "type _L1m1l`l` = `m#l.unit~0`\n\ntype _L1m4List`List`[_V0`l`] = mu l1. `m#List.nil`[_V0] | (`m#List.cons`[_V0], _V0, l1)\n");
 });
 
 await test("Lumo lowering: nested recursive patterns unroll each inspected list", () => {
@@ -191,7 +191,7 @@ await test("Lumo lowering: recursive match reconstruction retains boxed field ca
 
 
 await test("Lumo lowering: a wildcard match binds a consumable fresh name", () => {
-  assert.equal(print(lower("enum Bit { .on, .off } fn f(v: Bit) = match v { _ => () }")), "type _L1m3Bit`Bit` = `m#Bit.on=0` | `m#Bit.off=1`\n\nfn _L1m1f`f` (v: _L1m3Bit): return () :=\n  { v } match { case _$ => return { () } }\n");
+  assert.equal(print(lower("enum Bit { .on, .off } fn f(v: Bit) = match v { _ => () }")), "type _L1m3Bit`Bit` = `m#Bit.on~0` | `m#Bit.off~1`\n\nfn _L1m1f`f` (v: _L1m3Bit): return () :=\n  { v } match { case _$ => return { () } }\n");
 });
 
 // A recursive field is a cell its parent holds, so it is local wherever the parent is.
@@ -257,7 +257,7 @@ await test("Lumo lowering: aliases expand and tuple positions and lets use tuple
 
 await test("Lumo lowering: discriminants follow Rust's numbering and end their variants' tags", () => {
   assert.match(print(lower("enum S { .a = -1, .b, .c = 5, .d } fn f(s: S): S = s")), /^type _L1m1S`S` = `m#S\.a=-1` \| `m#S\.b=0` \| `m#S\.c=5` \| `m#S\.d=6`$/mu);
-  assert.match(print(lower("enum S { .a, .b } fn f(s: S): S = s")), /^type _L1m1S`S` = `m#S\.a=0` \| `m#S\.b=1`$/mu);
+  assert.match(print(lower("enum S { .a, .b } fn f(s: S): S = s")), /^type _L1m1S`S` = `m#S\.a~0` \| `m#S\.b~1`$/mu);
   assert.throws(() => lower("enum S { .a(i32) = 1, .b }"), /only an enum whose variants have no fields takes discriminants/u);
   assert.throws(() => lower("enum S { .a = 1, .b = 0, .c }"), /discriminant 1 is already a's/u);
   assert.throws(() => lower("enum S { .a = 2147483648 }"), /discriminant 2147483648 does not fit i32/u);

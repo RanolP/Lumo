@@ -48,7 +48,7 @@ const caseBindings = (pattern: Extract<Pattern, { readonly kind: "record" }>, li
   return pattern.items.flatMap((item, index) => {
     if (item.kind !== "bind") { return []; }
     if (record.tag !== undefined) {
-      return index === 0 ? [`const ${local(item.name)} = ${body.layout().value(record.tag)};`] : [`const ${local(item.name)} = ${body.layout().item(`(${value} as any)`, record.tag, index)} as ${body.type(item.type)};`];
+      return index === 0 ? [`const ${local(item.name)} = ${body.layout().item(value, record.tag, index)};`] : [`const ${local(item.name)} = ${body.layout().item(`(${value} as any)`, record.tag, index)} as ${body.type(item.type)};`];
     }
     const field = pattern.items[0].kind === "int" ? body.type(item.type) : `Extract<${subjectType}, { 0: ${literal} }>[${index}]`;
     // The declared type can contain a variant that TypeScript already excluded at this location.

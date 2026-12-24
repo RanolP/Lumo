@@ -32,7 +32,8 @@ await test("a program keeps only the core declarations it reaches", () => {
 });
 
 await test("a module's own declaration shadows a prelude type", async () => {
-  assert.equal(await run("enum Bool { .no, .yes }\nfn main(): Bool = Bool.yes\n"), 1);
+  // Its variant is an object of its own enum, where core's Bool is a boolean.
+  assert.equal(JSON.stringify(await run("enum Bool { .no, .yes }\nfn main(): Bool = Bool.yes\n")), '{"yes":{}}');
 });
 
 await test("core declares Trap and IntAdd, which keep their names and stay out of signatures", () => {

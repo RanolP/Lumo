@@ -14,7 +14,8 @@ import { rootLocal } from "#src/link.ts";
 
 // What a Lumo module's JavaScript exports (lipir.typ JS 내보내기): each function the root module declares, under the name it
 // Declares, and each fn of a type impl under its type, as `Point.sum`. A function takes its parameters. The caps its
-// Host has to give it go under `.with`, by the name the program writes, and the caps the runtime gives it are supplied.
+// Host has to give it go under `.with`, by the name the program writes, and the caps the runtime gives it are supplied. A
+// Type impl's fn that takes its receiver, and does not change it, is also a method of the values of its type.
 
 interface Exported { readonly declaration: TypedFunctionDeclaration; readonly path: readonly string[] }
 
@@ -22,7 +23,7 @@ interface Exported { readonly declaration: TypedFunctionDeclaration; readonly pa
 interface Handler { readonly name: string; readonly cap: Readonly<Of<"cap">>; readonly key?: string; readonly parameter?: number }
 
 // Each cap parameter's evidence key; the cap parameters come before the values.
-interface ApiExport { readonly path: readonly string[]; readonly item: Readonly<LipirFunction>; readonly parameters: readonly string[]; readonly handlers: readonly Handler[] }
+interface ApiExport { readonly path: readonly string[]; readonly item: Readonly<LipirFunction>; readonly parameters: readonly string[]; readonly handlers: readonly Handler[]; readonly receiver: boolean }
 
 const hidden = /^_I\d+(?:_|$)/u;
 
@@ -31,7 +32,7 @@ const exportedDeclarations = (program: TypedProgram, root: string, entry: string
   if (declaration.kind !== "functionDeclaration" || declaration.name === entry) { return []; }
   const own = rootLocal(root, declaration.name);
   if (own === declaration.name || hidden.test(own)) { return []; }
-  return [{ declaration, path: (declaration.source ?? own).split(".") }];
+  return [{ declaration, path: (declaration.source ?? own).split(/\.|::/u) }];
 });
 
 // The name each declaration was written under.
@@ -76,7 +77,8 @@ const apiExports = (program: TypedProgram, exported: readonly Exported[], { lipi
     const item = functions.get(declaration.name);
     if (item === undefined) { throw new Error(`internal error: no LIPIR export ${declaration.name}`); }
     const parameters = declaration.effects.flatMap((effect) => effect.name === undefined ? [] : [evidenceName(aliases, effect)]);
-    return { path, item, parameters, handlers: distinct(handlers(declaration, item, { names, aliases, supplied })) };
+    // Lowering marks a method's source name with `::`.
+    return { path, item, parameters, handlers: distinct(handlers(declaration, item, { names, aliases, supplied })), receiver: declaration.source?.includes("::") === true };
   });
 };
 
@@ -140,16 +142,22 @@ const wrapper = (api: Readonly<ApiExport>, name: string, rendering: Readonly<Ren
   return `const ${name} = { with: ${annotate(() => arrowGenerics(first))}(${argument}) => { ${caps}return { run: ${taking(api, rest, rendering)} }; } };\n`;
 };
 
-// The TypeScript type of the same.
-const signature = (api: Readonly<ApiExport>, adapters: Readonly<JavaScriptAdapters>): string => {
-  const scope = scopeOf(api.item.typeParameters, adapters.names?.variables(api.item.name) ?? []);
-  const binders = (variables: readonly string[]): string => argumentsOf(variables.map((name) => scope.get(name) ?? name));
+// The TypeScript parameters a host gives a function, past the ones skipped.
+const hostParameters = (api: Readonly<ApiExport>, adapters: Readonly<JavaScriptAdapters>, { scope, skip }: { readonly scope: Scope; readonly skip: number }): string => {
   const taken = adapters.names?.parameters(api.item.name) ?? [];
-  const parameters = values(api).map(({ type }, index) => `${taken[index] ?? `arg${index}`}: ${adapters.type(type, scope)}`).join(", ");
-  const result = adapters.type(api.item.result, scope);
-  if (api.handlers.length === 0) { return `${binders(api.item.typeParameters)}(${parameters}) => ${result}`; }
+  return adapters.given(true, () => values(api).slice(skip).map(({ type }, index) => `${taken[index + skip] ?? `arg${index + skip}`}: ${adapters.type(type, scope)}`).join(", "));
+};
+
+// The TypeScript type of the same. As a method it takes no receiver, whose type parameters its type's alias binds.
+const signature = (api: Readonly<ApiExport>, adapters: Readonly<JavaScriptAdapters>, method?: { readonly bound: Scope }): string => {
+  const scope: Scope = new Map([...scopeOf(api.item.typeParameters, adapters.names?.variables(api.item.name) ?? []), ...method?.bound ?? []]);
+  const binders = (variables: readonly string[]): string => argumentsOf(variables.filter((name) => method?.bound.has(name) !== true).map((name) => scope.get(name) ?? name));
+  const parameters = hostParameters(api, adapters, { scope, skip: method === undefined ? 0 : 1 });
+  const result = adapters.given(false, () => adapters.type(api.item.result, scope));
+  if (api.handlers.length === 0) { return `${binders(api.item.typeParameters)}(${parameters})${method === undefined ? " => " : ": "}${result}`; }
   const [first, rest] = bound(api);
-  return `{ with: ${binders(first)}(handlers: ${handlerTypes(api.handlers, adapters, scope)}) => { run: ${binders(rest)}(${parameters}) => ${result} } }`;
+  const handed = adapters.given(true, () => handlerTypes(api.handlers, adapters, scope));
+  return `{ with: ${binders(first)}(handlers: ${handed}) => { run: ${binders(rest)}(${parameters}) => ${result} } }`;
 };
 
 interface Member { readonly type: string; readonly member: string; readonly name: string }
@@ -170,8 +178,11 @@ const groups = (all: readonly ApiExport[], names: readonly string[]): { readonly
   return { code: objects.map(({ code }: TypeObject) => code).join(""), exports: [...functions, ...objects.map(({ type, name }: TypeObject) => [type, name] as const)] };
 };
 
+// The name an export's function has in the module.
+const apiName = (index: number): string => `$ltir_api_${index}`;
+
 const apiModule = (all: readonly ApiExport[], rendering: Readonly<Rendering>): { readonly code: string; readonly exports: Names } => {
-  const names = all.map((_api, index) => `$ltir_api_${index}`);
+  const names = all.map((_api, index) => apiName(index));
   const wrappers = all.map((api, index) => wrapper(api, names[index], rendering)).join("");
   const grouped = groups(all, names);
   return { code: `${wrappers}${grouped.code}`, exports: grouped.exports };
@@ -190,4 +201,4 @@ const offeredBy = (program: TypedProgram, lipir: Readonly<Program>, { root, entr
 };
 
 export type { ApiExport, Offer };
-export { apiModule, offeredBy, signature };
+export { apiModule, apiName, offeredBy, signature, values };

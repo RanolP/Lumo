@@ -1,5 +1,6 @@
 import { JavaScriptTypes, annotations, generics } from "#src/target/javascript-types.ts";
 import type { LipirFunction, Program } from "#src/lipir/syntax.ts";
+import { hosted, methodOwners } from "#src/target/javascript-methods.ts";
 import { publicNames, reserved } from "#src/target/javascript-names.ts";
 import type { ApiExport } from "#src/target/javascript-api.ts";
 import type { EntryRuntime } from "#src/target/javascript-runtime.ts";
@@ -54,7 +55,9 @@ const emitDeclarations = (program: Readonly<Program>, { entry, pointerWidth, bou
     const optionalEvidence = main && hostCaps.size > 0 && exported.parameters.length === 0 && type.kind === "keyed" && type.entries.length === 0;
     return declaredFunction({ name: main ? "main" : name, optionalEvidence }, exported, types);
   });
-  const adapters = new JavaScriptAdapters({ annotate: annotations(true), types, declarations: declared(program), supplied: runtime?.keys ?? new Set(), bouncing });
+  const methods = methodOwners(api ?? [], types.layout);
+  const adapters = new JavaScriptAdapters({ annotate: annotations(true), types, declarations: declared(program), supplied: runtime?.keys ?? new Set(), bouncing, methods });
+  types.hosted = hosted(program, { api: api ?? [], adapters, types, methods });
   const exports = [...functions, ...surface(api ?? [], adapters)];
   const aliases = types.aliases();
   const bounce = aliases.includes("$ltir_Bounce<") || exports.some((item) => item.includes("$ltir_Bounce<")) ? "declare class $ltir_Bounce<Result> { callee: () => Result | $ltir_Bounce<Result>; }\n" : "";

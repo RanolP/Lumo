@@ -3,9 +3,12 @@
 type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
 type $ltir_cap_Alloc = { "allocate": (($evidence: () => [], $operand0: number, $operand1: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>); "resize": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core4Bool | $ltir_Bounce<$ltir_named__L4core4Bool>); "remap": (($evidence: () => [], $operand0: never, $operand1: number, $operand2: number) => $ltir_named__L4core6Option<never> | $ltir_Bounce<$ltir_named__L4core6Option<never>>) };
-type $ltir_named__L4core6Option<$type__V0> = ("none" | { some: { 0: $type__V0 } });
+type $ltir_named__L4core6Option<$type__V0> = ({ none: Record<string, never> } | { some: { 0: $type__V0 } });
 type $ltir_named__L4core4Bool = (false | true);
 type $ltir_named__L12captured_2d_add2Cb = { mk: { 0: (($evidence: () => []) => (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>) | $ltir_Bounce<(($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>)>) } };
+
+class $ltir_class_Cb {}
+class $ltir_class_Cb$mk<Field0> extends $ltir_class_Cb { declare mk: Field0; constructor($ltir_field0: Field0) { super(); this["mk"] = $ltir_field0; } }
 
 
 type $ltir_Numeral = number | bigint | `${bigint}`;
@@ -66,13 +69,13 @@ const $ltir_function_1 = ($ltir_capability_6: $ltir_cap_IntAdd<number, number, n
 
 const $ltir_function_2 = ($ltir_capability_6: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_7: $ltir_cap_Trap, $ltir_evidence_9_thunk: () => []): (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>) => {  return ($ltir_function_1).bind(undefined, $ltir_capability_6, $ltir_capability_7); };
 
-const $ltir_function_3 = ($ltir_evidence_5_thunk: () => [$ltir_cap_Alloc], $ltir_capability_6: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_7: $ltir_cap_Trap): $ltir_named__L12captured_2d_add2Cb => { const $ltir_evidence_5 = $ltir_evidence_5_thunk(); let $ltir_evidence_8: $ltir_cap_Alloc = ($ltir_evidence_5)[0]; return ({ mk: { 0: ($ltir_function_2).bind(undefined, $ltir_capability_6, $ltir_capability_7) } }); };
+const $ltir_function_3 = ($ltir_evidence_5_thunk: () => [$ltir_cap_Alloc], $ltir_capability_6: $ltir_cap_IntAdd<number, number, number>, $ltir_capability_7: $ltir_cap_Trap): $ltir_named__L12captured_2d_add2Cb => { const $ltir_evidence_5 = $ltir_evidence_5_thunk(); let $ltir_evidence_8: $ltir_cap_Alloc = ($ltir_evidence_5)[0]; return new $ltir_class_Cb$mk({ 0: ($ltir_function_2).bind(undefined, $ltir_capability_6, $ltir_capability_7) }); };
 
 const $ltir_function_4 = ($ltir_evidence_16_thunk: () => [], $ltir_value_17: number): number => {  return $ltir_value_17; };
 
 const $ltir_function_5 = ($ltir_evidence_15_thunk: () => []): (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>) => {  return ($ltir_function_4); };
 
-const $ltir_function_6 = ($ltir_evidence_14_thunk: () => []): $ltir_named__L12captured_2d_add2Cb => {  return ({ mk: { 0: ($ltir_function_5) } }); };
+const $ltir_function_6 = ($ltir_evidence_14_thunk: () => []): $ltir_named__L12captured_2d_add2Cb => {  return new $ltir_class_Cb$mk({ 0: ($ltir_function_5) }); };
 
 const $ltir_function_7 = ($ltir_evidence_20_thunk: () => [], $ltir_value_21: $ltir_named__L12captured_2d_add2Cb, $ltir_value_22: number): number | $ltir_Bounce<number> => {  { switch ($ltir_key($ltir_value_21)) { case "mk": { const $ltir_value_23 = ($ltir_value_21 as any)["mk"][0] as (($evidence: () => []) => (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>) | $ltir_Bounce<(($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>)>); return $ltir_bounce(($ltir_run(($ltir_value_23)(() => ([])))), [() => ([]), $ltir_value_22]); } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
@@ -93,8 +96,8 @@ interface CompareHandler { readonly compare: (capabilities: unknown, left: strin
 type Comparable = string | number | bigint;
 
 type Integer = number | bigint;
-type Unit = string | number | boolean;
-type Tagged = Unit | { readonly some: { readonly "0": Integer } } | { readonly ok: { readonly "0": Integer } } | { readonly err: { readonly "0": Unit } };
+type Tagged = unknown;
+type Build = (field?: unknown) => Tagged;
 interface CastHandler {
   readonly cast: (capabilities: unknown, value: Integer) => Integer;
   readonly try_cast: (capabilities: unknown, value: Integer) => Tagged;
@@ -170,15 +173,15 @@ const runtime = (({ compared, orderings }: { readonly compared: readonly (readon
   const AllocError: AllocErrorHandler = { out_of_memory: (): never => { throw new Error("lumo: out of memory"); } };
   return { ...comparisons, Owner, Alloc, AllocError, Trap };
 })({"compared":[],"orderings":[]});
-const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<string, Unit>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
+const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<string, Build>>): Readonly<Record<string, CastHandler | DecimalHandler>> => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
   const limits = { zero: 0n, one: 1n, numberMaximum: 9_007_199_254_740_991n };
-  const unit = (name: string): Unit => values[name] ?? name;
+  const build = (name: string, field?: unknown): Tagged => values[name]?.(field) ?? name;
   const represent = (value: bigint, minimum: string, maximum: string): Integer => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value: bigint, minimum: bigint, maximum: bigint): bigint => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
   const castings = casts.map(([key, minimum, maximum]): readonly [string, CastHandler] => [key, {
     cast: (_capabilities: unknown, value: Integer): Integer => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
-    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? { some: { 0: represent(BigInt(value), minimum, maximum) } } : unit("Option.none"),
+    try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? build("Option.some", represent(BigInt(value), minimum, maximum)) : build("Option.none"),
   }]);
   const decimal = (): ((text: string, minimum: string, maximum: string) => Tagged) => {
     const ten = 10n;
@@ -200,14 +203,14 @@ const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<s
     };
     const parse = (text: string, minimum: string, maximum: string): Tagged => {
       const parsed = kind(text, [BigInt(minimum), BigInt(maximum)]);
-      return typeof parsed === "string" ? { err: { 0: unit(parsed) } } : { ok: { 0: represent(parsed, minimum, maximum) } };
+      return typeof parsed === "string" ? build("Result.err", build(parsed)) : build("Result.ok", represent(parsed, minimum, maximum));
     };
     return parse;
   };
   const parse = decimal();
   const texts = decimals.map(([key, minimum, maximum]): readonly [string, DecimalHandler] => [key, { itoa: (_capabilities: unknown, value: Integer): string => String(value), atoi: (_capabilities: unknown, text: string): Tagged => parse(text, minimum, maximum) }]);
   return Object.fromEntries<CastHandler | DecimalHandler>([...castings, ...texts]);
-})([], [], {"Option.none":"none","ParseIntError.empty":"","ParseIntError.invalid_digit":"","ParseIntError.pos_overflow":"","ParseIntError.neg_overflow":""});
+})([], [], {  });
 const layoutKeys: readonly (readonly [string, boolean])[] = [];
 const textKeys: readonly string[] = [];
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes: boolean) => { interface Slots {

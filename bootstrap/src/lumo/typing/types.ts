@@ -112,6 +112,8 @@ export interface VariantDefinition {
   readonly loc: Loc;
   // Set on every variant of an enum that writes a discriminant on any of them.
   readonly discriminant?: DiscriminantValue;
+  // Set when the enum writes none: the value is only the number C holds the variant as.
+  readonly implicit?: true;
   readonly style: "unitFields" | "positionalFields" | "namedFields";
   // A priv field is seen only in the module of the enum, EnumDefinition.module.
   readonly fields: readonly { readonly name: string | undefined; readonly priv: boolean; readonly type: Type; readonly loc: Loc }[];

@@ -48,7 +48,9 @@ assert.equal(twice(3), 6);
 assert.equal(apply((x) => x * 10, 2), 200);
 assert.equal(adder(5)(10), 15);
 assert.equal(Point.sum({ x: 3, y: 4 }), 7);
-assert.deepEqual(Point.origin(), { x: 0, y: 0 });
+assert.deepEqual({ ...Point.origin() }, { x: 0, y: 0 });
+// A value the module gives has its type's methods, and so does one it copied from what the host wrote.
+assert.equal(Point.origin().sum(), 0);
 const failing = checked.with({ Fail: { fail: (message) => { throw new Error(message); } } });
 assert.equal(failing.run(7), 7);
 assert.throws(() => failing.run(-1), /negative/u);
@@ -58,7 +60,7 @@ assert.equal(taken.run(singleton("a")), "a");
 // A Region JavaScript's element type cannot name is an array, which reads and grows what Lumo made as bytes.
 const [, grown] = pushed(bytes(), 3);
 // A priv field is in the value, and not in the type.
-assert.equal((grown as unknown as { len: number }).len, 3);
+assert.equal((grown as unknown as { $len: number }).$len, 3);
 assert.equal(taken.run(grown), 1);
 const account: Account = opened(7);
 assert.equal(id(account), 7);
@@ -99,7 +101,8 @@ const write = async (directory: string): Promise<void> => {
 // Types and parameters go under the names the program wrote.
 const named = async (path: string): Promise<void> => {
   const declarations = await readFile(path, "utf8");
-  assert.match(declarations, /^export type Point = \{ x: number; y: number \};$/mu);
+  assert.match(declarations, /^export type Point = PointData & \{ "sum"\(\): number \};$/mu);
+  assert.match(declarations, /^export type PointData = \{ x: number; y: number \};$/mu);
   assert.match(declarations, /^export declare const twice: \(\(x: number\) => number\);$/mu);
   assert.match(declarations, /"log"\(message: string\): void/u);
 };
