@@ -329,7 +329,7 @@
 
 / !: 단항 #raw("!a")는 #raw("match a { Bool.true => Bool.false, Bool.false => Bool.true }")의 설탕이다. 함수 값이 필요하면 보통 함수 `core.not`을 쓴다.
 
-/ 논리 구문과 Bool: `if`, `&&`, `||`, `!`의 피연산자와 조건은 `Bool`뿐이고 cap으로 overload하지 않는다. 모듈이 `Bool`을 선언해 prelude를 가려도 이 구문은 `core`의 `Bool`을 쓴다(연산자가 `core`의 cap을 쓰는 것과 같다).
+/ 논리 구문과 Bool: `if`, `&&`, `||`, `!`의 피연산자와 조건은 `Bool`뿐이고 cap으로 overload하지 않는다. 모듈이 `Bool`을 선언해 prelude를 가려도 이 구문은 `core`의 `Bool`을 쓴다(연산자가 `core`의 cap을 쓰는 것과 같다). 조건, `!`의 피연산자, `&&`와 `||`의 왼쪽이 결과가 `!`인 호출이면 `Bool` 자리에도 맞고, 고를 값이 없으므로 구문 전체가 그 호출이다. 갈래는 타입만 검사한다.
 
   모두 `match`로 풀어 쓰는 설탕이라 LMIR 뒤의 층에는 새 구문이 없다. 대입, `mut`, `let` 매개변수가 모든 경로에서 값을 갖는지의 검사, 소유와 선형성 검사, match guard 안의 쓰임은 풀어 쓴 `match`와 같다. 꼬리 자리에 있는 `if`의 갈래와 `&&`, `||`의 오른쪽은 match 갈래처럼 꼬리 호출이 된다.
 
