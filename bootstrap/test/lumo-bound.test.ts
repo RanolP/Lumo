@@ -18,9 +18,9 @@ const ordered = "cap Order[R] { fn before(left: Self, right: R): Bool; }\n";
 
 await test("a cap that writes Self takes it as its first type parameter; one that does not keeps none", () => {
   const printed = lower(`${partialEq}cap Clock { fn now(): i32; }\nfn main(): i32 = 1\n`);
-  assert.match(printed, /^cap _L4demo9PartialEq`PartialEq`\[_V0`Self`\] \{ `eq`: fn \(_V0, _V0\) -> return _L4core4Bool \}$/mu);
+  assert.match(printed, /^cap _L4demo9PartialEq`PartialEq`\[_V0`Self`\] \{ `eq`: fn \(`left`: _V0, `right`: _V0\) -> return _L4core4Bool \}$/mu);
   assert.match(printed, /^cap _L4demo5Clock`Clock` \{ `now`: fn \(\) -> return i32 \}$/mu);
-  assert.match(lower(`${ordered}fn main(): i32 = 1\n`), /^cap _L4demo5Order`Order`\[_V0`Self`, _V1`R`\] \{ `before`: fn \(_V0, _V1\) -> return _L4core4Bool \}$/mu);
+  assert.match(lower(`${ordered}fn main(): i32 = 1\n`), /^cap _L4demo5Order`Order`\[_V0`Self`, _V1`R`\] \{ `before`: fn \(`left`: _V0, `right`: _V1\) -> return _L4core4Bool \}$/mu);
 });
 
 await test("a bound is the effect whose Self is its parameter, and a call instantiates the callee's requirements", () => {
@@ -56,7 +56,7 @@ fn near[T: Ord](a: T, b: T): Option[Ordering] = match Ord.cmp(a, b) { Ordering.e
   const main = "fn main(): Bool = match near(2, 2) { Option.some(Ordering.equal) => Bool.true, _ => Bool.false }\n";
   assert.equal(await run(`${generic}${main}`), true);
   const printed = lower(`${generic}${main}`);
-  assert.match(printed, /^cap _L4demo3Ord`Ord`\[_V0`Self`\] \{ `cmp`: fn \(_V0, _V0\) -> return _L4core8Ordering \}$/mu);
+  assert.match(printed, /^cap _L4demo3Ord`Ord`\[_V0`Self`\] \{ `cmp`: fn \(`left`: _V0, `right`: _V0\) -> return _L4core8Ordering \}$/mu);
   assert.match(printed, /^fn _L4demo5below`below`\[_V0`T`\] \{_L4core10PartialOrd\[_V0\]\} /mu);
   assert.match(printed, /^fn _L4demo4near`near`\[_V0`T`\] \{_L4demo3Ord\[_V0\], _L4core10PartialOrd\[_V0\]\} /mu);
 });

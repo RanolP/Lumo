@@ -27,7 +27,7 @@ fn code(b: Bool): i64 = match b { Bool.true => 1, Bool.false => 10 }
 
 await test("an impl lowers to its methods, which require the impl's bounds, and no function builds its handler", () => {
   const printed = lower(maybe);
-  assert.match(printed, /^fn _L4demo6_I0_eq`_I0_eq` \(%0: _L4demo5Light, %1: _L4demo5Light\): return _L4core4Bool :=$/mu);
+  assert.match(printed, /^fn _L4demo6_I0_eq`_I0_eq` \(%0`left`: _L4demo5Light, %1`right`: _L4demo5Light\): return _L4core4Bool :=$/mu);
   assert.match(printed, /^fn _L4demo6_I1_eq`_I1_eq`\[_V0`T`\] \{_L4core9PartialEq\[_V0\]\} /mu);
   assert.doesNotMatch(printed, /^fn _L4demo\d+_I\d+`_I\d+`\[/mu);
 });
@@ -41,7 +41,7 @@ await test("a clause requires the implicit caps its method performs, and the cal
 
 await test("a named impl lowers like an unnamed one", () => {
   const printed = lower("import core\nimpl descending[T: PartialOrd]() = T: PartialOrd { fn partial_cmp(left: T, right: T): Option[Ordering] = match PartialOrd.partial_cmp(left, right) { Option.some(o) => Option.some(core.reverse(o)), Option.none => Option.none }; }\n");
-  assert.match(printed, /^fn _L4demo15_I0_partial_cmp`_I0_partial_cmp`\[_V0`T`\] \{_L4core10PartialOrd\[_V0\]\} \(%0: _V0, %1: _V0\): return _L4core6Option\[_L4core8Ordering\] :=$/mu);
+  assert.match(printed, /^fn _L4demo15_I0_partial_cmp`_I0_partial_cmp`\[_V0`T`\] \{_L4core10PartialOrd\[_V0\]\} \(%0`left`: _V0, %1`right`: _V0\): return _L4core6Option\[_L4core8Ordering\] :=$/mu);
 });
 
 await test("an impl implements each operation of its cap once, at the operation's signature", () => {

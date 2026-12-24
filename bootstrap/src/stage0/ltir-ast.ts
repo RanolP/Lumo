@@ -24,10 +24,12 @@ const comput = (context: Context, node: TreeNode, slot: string): Comput => asCom
 const value = (context: Context, node: TreeNode, slot: string): Value => asValue(term(context, node), slot, node.loc);
 const values = (context: Context, node: TreeNode, slot: string): readonly Value[] => nodes(node, "arguments").map((item) => value(context, item, slot));
 
-const parameters = (context: Context, node: TreeNode): readonly Parameter[] => nodes(node, "parameters").map((parameter) => {
-  const name = valueName(need(child(parameter, "name")));
-  return { name: name.text, type: type(context, need(child(parameter, "type_"))), loc: name.loc };
-});
+const parameter = (context: Context, node: TreeNode): Parameter => {
+  const name = valueName(need(child(node, "name")));
+  const source = child(node, "source");
+  return { name: name.text, ...source === undefined ? {} : { source: tag(source) }, type: type(context, need(child(node, "type_"))), loc: name.loc };
+};
+const parameters = (context: Context, node: TreeNode): readonly Parameter[] => nodes(node, "parameters").map((written) => parameter(context, written));
 
 const functionDefinition = (context: Context, node: TreeNode): FunctionDefinition => ({
   typeParameters: typeParameters(child(node, "type_parameters")),

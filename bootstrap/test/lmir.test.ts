@@ -17,13 +17,13 @@ await test("LMIR rejects explicit dup", () => {
 
 await test("lowering dups before each non-last use", () => {
   const source = lowerSource("fn triple(x: String): return (String, String, String) := return (x, x, x)");
-  assert.equal(source, "fn triple (%0: String): return (String, String, String) :=\n  let %1 = dup { %0 } in let %2 = dup { %0 } in return { (%1, %2, %0) }\n");
+  assert.equal(source, "fn triple (%0`x`: String): return (String, String, String) :=\n  let %1 = dup { %0 } in let %2 = dup { %0 } in return { (%1, %2, %0) }\n");
 });
 
 // Regression: each name's copies were hoisted on its own pass, so y's copy ran before x's although x's use comes first.
 await test("hoisted dup copies of two names run in use-site order", () => {
   const source = lowerSource("fn pairs(x: String, y: String): return (String, String, String, String) := return (x, y, x, y)");
-  assert.equal(source, "fn pairs (%0: String, %1: String): return (String, String, String, String) :=\n  let %2 = dup { %0 } in let %3 = dup { %1 } in return { (%2, %3, %0, %1) }\n");
+  assert.equal(source, "fn pairs (%0`x`: String, %1`y`: String): return (String, String, String, String) :=\n  let %2 = dup { %0 } in let %3 = dup { %1 } in return { (%2, %3, %0, %1) }\n");
 });
 
 await test("LMIR drops an unused value and produces valid LTIR", () => {
@@ -43,7 +43,7 @@ await test("a fn parameter shadowing an outer binding does not count as a captur
 
 await test("lowering renames binders to de Bruijn levels", () => {
   const source = lowerSource(`cap Get { \`get\`: fn (String) -> return String } fn levels {g: Get, Alloc} (first: String, second: String): return (thunk fn(String) -> return String at {Alloc}, String) := let local = perform g\`get\`(first) in let f = return thunk fn(inner: String): return String := return local in let ignored = perform g\`get\`(second) in return (f, local)${allocDeclarations}`);
-  assert.equal(source.split("\n\n")[1], "fn levels {g: Get, Alloc} (%0: String, %1: String): return (thunk fn (String) -> return String at {Alloc}, String) :=\n  let %2 = perform g`get`({ %0 }) in let %3 = let %5 = dup { %2 } in return { thunk { fn (%3: String): return String := let _ = drop { %3 } in return { %5 } } } in let %4 = perform g`get`({ %1 }) in let _ = drop { %4 } in return { (%3, %2) }");
+  assert.equal(source.split("\n\n")[1], "fn levels {g: Get, Alloc} (%0`first`: String, %1`second`: String): return (thunk fn (String) -> return String at {Alloc}, String) :=\n  let %2 = perform g`get`({ %0 }) in let %3 = let %5 = dup { %2 } in return { thunk { fn (%3: String): return String := let _ = drop { %3 } in return { %5 } } } in let %4 = perform g`get`({ %1 }) in let _ = drop { %4 } in return { (%3, %2) }");
 });
 
 await test("a match pattern shadowing an outer binding lowers and passes check", () => {

@@ -14,7 +14,7 @@ export type Type =
   | { readonly kind: "named"; readonly name: string; readonly args: readonly Type[] }
   | { readonly kind: "tag"; readonly value: string }
   // A variant's record names the fields after its tag, when the declaration names them.
-  | { readonly kind: "record"; readonly items: readonly Type[]; readonly labels?: readonly (string | undefined)[] }
+  | { readonly kind: "record"; readonly items: readonly Type[]; readonly labels?: readonly (string | undefined)[]; readonly hidden?: readonly boolean[] }
   | { readonly kind: "union"; readonly items: readonly Type[] }
   // A heap cell; inside its body, `name` stands for the cell type itself.
   | { readonly kind: "cell"; readonly name?: string; readonly body: Type }

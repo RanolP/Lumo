@@ -1,9 +1,9 @@
-import type { Annotation, HostCap } from "#src/target/javascript-types.ts";
+import type { Annotation, HostCap, Scope } from "#src/target/javascript-types.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
 import type { EffectReference, Type as SyntaxType } from "#src/syntax.ts";
 import type { LipirFunction, Program, Type } from "#src/lipir/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
-import { arrowGenerics, freeTypeVariables, generics, local } from "#src/target/javascript-types.ts";
+import { argumentsOf, arrowGenerics, freeTypeVariables, generics, local, scopeOf } from "#src/target/javascript-types.ts";
 import { runtimeSetup, typeAliases } from "#src/target/javascript-runtime.ts";
 import type { EntryRuntime } from "#src/target/javascript-runtime.ts";
 import type { JavaScriptAdapters } from "#src/target/javascript-adapters.ts";
@@ -128,7 +128,7 @@ const taking = (api: Readonly<ApiExport>, parameters: readonly string[], renderi
   return `${annotate(() => arrowGenerics(parameters))}(${binders.join(", ")}) => ${body(api, rendering)}`;
 };
 
-const handlerTypes = (all: readonly Handler[], adapters: Readonly<JavaScriptAdapters>): string => `{ ${all.map(({ name, cap }) => `${JSON.stringify(name)}: ${adapters.handlerType(cap)}`).join("; ")} }`;
+const handlerTypes = (all: readonly Handler[], adapters: Readonly<JavaScriptAdapters>, scope?: Scope): string => `{ ${all.map(({ name, cap }) => `${JSON.stringify(name)}: ${adapters.handlerType(cap, scope)}`).join("; ")} }`;
 
 // The JavaScript of one export: a function, or an object whose `.with` takes its handlers.
 const wrapper = (api: Readonly<ApiExport>, name: string, rendering: Readonly<Rendering>): string => {
@@ -142,11 +142,14 @@ const wrapper = (api: Readonly<ApiExport>, name: string, rendering: Readonly<Ren
 
 // The TypeScript type of the same.
 const signature = (api: Readonly<ApiExport>, adapters: Readonly<JavaScriptAdapters>): string => {
-  const parameters = values(api).map(({ name, type }) => `${local(name)}: ${adapters.type(type)}`).join(", ");
-  const result = adapters.type(api.item.result);
-  if (api.handlers.length === 0) { return `${generics(api.item.typeParameters)}(${parameters}) => ${result}`; }
+  const scope = scopeOf(api.item.typeParameters, adapters.names?.variables(api.item.name) ?? []);
+  const binders = (variables: readonly string[]): string => argumentsOf(variables.map((name) => scope.get(name) ?? name));
+  const taken = adapters.names?.parameters(api.item.name) ?? [];
+  const parameters = values(api).map(({ type }, index) => `${taken[index] ?? `arg${index}`}: ${adapters.type(type, scope)}`).join(", ");
+  const result = adapters.type(api.item.result, scope);
+  if (api.handlers.length === 0) { return `${binders(api.item.typeParameters)}(${parameters}) => ${result}`; }
   const [first, rest] = bound(api);
-  return `{ with: ${generics(first)}($ltir_handlers: ${handlerTypes(api.handlers, adapters)}) => { run: ${generics(rest)}(${parameters}) => ${result} } }`;
+  return `{ with: ${binders(first)}(handlers: ${handlerTypes(api.handlers, adapters, scope)}) => { run: ${binders(rest)}(${parameters}) => ${result} } }`;
 };
 
 interface Member { readonly type: string; readonly member: string; readonly name: string }

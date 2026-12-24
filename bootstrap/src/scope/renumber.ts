@@ -1,5 +1,5 @@
 import type { Child, Mapper, TypeSite } from "#src/scope/traverse.ts";
-import type { Comput, FunctionDeclaration, Type } from "#src/syntax.ts";
+import type { Comput, FunctionDeclaration, Parameter, Type } from "#src/syntax.ts";
 import { mapComputChildren, mapValueChildren } from "#src/scope/traverse.ts";
 import { renamedValues } from "#src/types/equivalence.ts";
 
@@ -11,6 +11,12 @@ interface Renaming { readonly from: string; readonly to: string }
 const levelName = (names: readonly string[], index: number, level: number): string => {
   const name = names[index] ?? "_";
   return name === "_" ? name : `%${level + names.slice(0, index).filter((earlier) => earlier !== "_").length}`;
+};
+
+// The name a parameter was written under, without the `$`s lowering adds to keep it apart from another binder.
+const sourceName = ({ name, source }: Parameter): { readonly source?: string } => {
+  const written = source ?? name.replace(/\$+$/u, "");
+  return written === "_" || written.startsWith("%") ? {} : { source: written };
 };
 
 const renamingsAt = (names: readonly string[], level: number): Renaming[] => names.map((from, index) => ({ from, to: levelName(names, index, level) }));
@@ -45,7 +51,7 @@ export const renumberValues = (declaration: FunctionDeclaration): { declaration:
     type: (type: Type, inside?: TypeSite) => renamedValues(type, inside === undefined ? scope : extended(scope, renamingsOf(inside.child, level).slice(0, inside.visible))),
   });
   const renamings = renamingsAt(parameterNames, 0);
-  const parameters = declaration.parameters.map((parameter, index) => ({ ...parameter, name: levelName(parameterNames, index, 0), type: renamedValues(parameter.type, extended(new Map(), renamings.slice(0, index))) }));
+  const parameters = declaration.parameters.map((parameter, index) => ({ ...parameter, ...sourceName(parameter), name: levelName(parameterNames, index, 0), type: renamedValues(parameter.type, extended(new Map(), renamings.slice(0, index))) }));
   const scope = extended(new Map(), renamings);
   const body = mapComputChildren(declaration.body, mapperAt(scope, parameterLevel));
   return { declaration: { ...declaration, parameters, result: renamedValues(declaration.result, scope), body }, nextLevel: highest + 1 };

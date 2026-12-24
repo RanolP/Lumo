@@ -17,6 +17,7 @@ token keyword.join    = 'join'
 token keyword.jump    = 'jump'
 token keyword.abort   = 'abort'
 token keyword.match   = 'match'
+token keyword.priv    = 'priv'
 token keyword.case    = 'case'
 token keyword.thunk   = 'thunk'
 token keyword.bundle  = 'bundle'
@@ -85,7 +86,8 @@ Operation = tag:Tag ':' type:Type
 FnDecl = ('fn' aborts:'!'? | aborts:'fn!') name:ident source:Tag? definition:FunctionDefinition
 
 FunctionDefinition = type_parameters:TypeParameters? effects:Effects? '(' parameters:sep(Parameter, ',', trailing)? ')' ':' result:Type ':=' body:Expr
-Parameter = name:ValueName ':' type:Type
+// A parameter may carry, as a tag, the name the program wrote: %0`shape`: Shape.
+Parameter = name:ValueName source:Tag? ':' type:Type
 TypeParameters = '[' parameters:sep(TypeParameter, ',', trailing)? ']'
 TypeParameter = name:ident source:Tag? (':' kind:Kind)?
 // `*`, `* -> *`.
@@ -112,10 +114,11 @@ TagType =
   || tag:Tag
 NeverType = '!'
 TupleType = '(' elements:sep(TupleElement, ',', trailing)? ')'
-// An element may carry, as a tag, the name of the field it holds: (`m#Point.Point`, `x`: i32).
+// An element may carry, as a tag, the name of the field it holds: (`m#Point.Point`, `x`: i32). `priv` marks a field
+// that only its module reaches: (`m#Meters.Meters`, priv i64).
 TupleElement =
-  || label:Tag ':' type:Type
-  || type:Type
+  || private:'priv'? label:Tag ':' type:Type
+  || private:'priv'? type:Type
 NamedType =
   || name:ident arguments:TypeArguments
   || name:ident
@@ -123,9 +126,11 @@ TypeArguments = '[' arguments:sep(Type, ',', trailing)? ']'
 // The arguments of a generic call, whose brackets its operator row reads.
 TypeArgumentList = arguments:sep(Type, ',', trailing)?
 FnType = ('fn' | aborts:'fn!') effects:Effects? '(' parameters:sep(FnTypeParameter, ',', trailing)? ')' '->' result:Type
-// `name: T` and a type that starts with a name share their first token.
+// `name: T` and a type that starts with a name share their first token. A tag before `:` is the name the program wrote,
+// which binds nothing: fn (`at`: usize) -> return ().
 FnTypeParameter =
   || name:ident ':' type:Type
+  || source:Tag ':' type:Type
   || type:Type
 // A thunk type holds one term: `thunk A | B` is `(thunk A) | B`. An `at` that ends it is the thunk's; the reader moves it there.
 ThunkType = ('thunk' | aborts:'thunk!') effects:Effects? body:Type without '|'

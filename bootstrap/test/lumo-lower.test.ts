@@ -12,7 +12,7 @@ import { test } from "node:test";
 const core = await readCore();
 
 // Core's Alloc and the types its operations name, which a module that builds heap cells links.
-const allocDeclarations = "cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }\n\ntype _L4core4Bool`Bool` = `core#Bool.false=false` | `core#Bool.true=true`\n\ntype _L4core6Option`Option`[_V0`T`] = `core#Option.none`[_V0] | (`core#Option.some`[_V0], _V0)\n\n";
+const allocDeclarations = "cap Alloc { `allocate`: fn (`size`: usize, `align`: usize) -> return _L4core6Option[Block], `resize`: fn (`block`: Block, `align`: usize, `size`: usize) -> return _L4core4Bool, `remap`: fn (`block`: Block, `align`: usize, `size`: usize) -> return _L4core6Option[Block] }\n\ntype _L4core4Bool`Bool` = `core#Bool.false=false` | `core#Bool.true=true`\n\ntype _L4core6Option`Option`[_V0`T`] = `core#Option.none`[_V0] | (`core#Option.some`[_V0], _V0)\n\n";
 // The implicit caps a function value performs over a program's integer set, sorted as linking sorts it: each arithmetic
 // Cap per type, Trap, Compare per type, IntCast per ordered pair of distinct types, and Alloc.
 const runtimeSetOver = (integers: readonly string[]): string => [
@@ -24,9 +24,9 @@ const runtimeSetOver = (integers: readonly string[]): string => [
 ].join(", ");
 // An i32 program's integer set: the default integer and the u8 and usize core's own code names.
 const runtimeSet = runtimeSetOver(["i32", "u8", "usize"]);
-const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[_V0`Self`, _V1`R`, _V2`O`] { `trapping_add`: fn {Trap} (_V0, _V1) -> return _V2 }\n\n";
+const additionDeclarations = "cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[_V0`Self`, _V1`R`, _V2`O`] { `trapping_add`: fn {Trap} (`left`: _V0, `right`: _V1) -> return _V2 }\n\n";
 // A function value may compare and widen integers too, so it also links IntCast, Compare and its Ordering.
-const runtimeDeclarations = `${additionDeclarations}cap IntSub[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_sub\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntMul[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_mul\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntDiv[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_div\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntRem[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_rem\`: fn {Trap} (_V0, _V1) -> return _V2 }\n\ncap IntCast[_V0\`Self\`, _V1\`T\`] { \`cast\`: fn (_V0) -> return _V1, \`try_cast\`: fn (_V0) -> return _L4core6Option[_V1] }\n\ncap Compare[_V0\`Self\`] { \`compare\`: fn (_V0, _V0) -> return _L4core8Ordering }\n\n${allocDeclarations}type _L4core8Ordering\`Ordering\` = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
+const runtimeDeclarations = `${additionDeclarations}cap IntSub[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_sub\`: fn {Trap} (\`left\`: _V0, \`right\`: _V1) -> return _V2 }\n\ncap IntMul[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_mul\`: fn {Trap} (\`left\`: _V0, \`right\`: _V1) -> return _V2 }\n\ncap IntDiv[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_div\`: fn {Trap} (\`left\`: _V0, \`right\`: _V1) -> return _V2 }\n\ncap IntRem[_V0\`Self\`, _V1\`R\`, _V2\`O\`] { \`trapping_rem\`: fn {Trap} (\`left\`: _V0, \`right\`: _V1) -> return _V2 }\n\ncap IntCast[_V0\`Self\`, _V1\`T\`] { \`cast\`: fn (\`value\`: _V0) -> return _V1, \`try_cast\`: fn (\`value\`: _V0) -> return _L4core6Option[_V1] }\n\ncap Compare[_V0\`Self\`] { \`compare\`: fn (\`left\`: _V0, \`right\`: _V0) -> return _L4core8Ordering }\n\n${allocDeclarations}type _L4core8Ordering\`Ordering\` = \`core#Ordering.less=-1\` | \`core#Ordering.equal=0\` | \`core#Ordering.greater=1\`\n\n`;
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
   const program = linkLmir([{ name: moduleName, package: moduleName, source }, { name: "core", package: "core", source: core }], moduleName);

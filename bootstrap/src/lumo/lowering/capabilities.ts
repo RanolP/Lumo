@@ -10,6 +10,9 @@ import { writtenId } from "#src/effects/variables.ts";
 type Declaration = Program["declarations"][number];
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
 
+// An operation's type keeps its parameters' names, which the host that implements it reads.
+const parameterOf = (name: string | undefined, type: SyntaxType): { readonly source?: string; readonly type: SyntaxType } => name === undefined || name === "_" ? { type } : { source: name, type };
+
 // The caps an operation requires besides its own, which only an implicit cap's operations have.
 const operationEffects = (definition: CapabilityDefinition, effects: readonly Type[], loc: Loc): readonly EffectReference[] => effects.flatMap((effect): readonly EffectReference[] => {
   if (effect.kind !== "capability") { return fail(loc, "internal error: an operation effect is not a cap"); }
@@ -58,7 +61,7 @@ export const capabilityDeclaration = (definition: CapabilityDefinition): Declara
   kind: "capabilityDeclaration", loc: definition.loc, name: capabilityName(definition), parameters: definition.typeParameters.map((parameter) => ({ loc: parameter.loc, name: parameter.name })),
   entries: definition.operations.map((operation) => ({
     loc: operation.loc, tag: operation.name,
-    type: { kind: "function", loc: operation.loc, aborts: operation.aborts, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type) => ({ type: lowerType(type, operation.loc) })), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
+    type: { kind: "function", loc: operation.loc, aborts: operation.aborts, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type, index) => parameterOf(operation.parameterNames[index], lowerType(type, operation.loc))), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
   })),
 });
 

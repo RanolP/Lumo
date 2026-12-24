@@ -61,7 +61,7 @@ export interface CapabilityDefinition {
   readonly associated: readonly TypeParameter[];
   // A trap operation, whose result is !, ends the process without aborting. An operation declared `fn!` may abort: only
   // Its clauses abort, to the with that chose their impl, and what performs it may not return.
-  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly trap: boolean; readonly aborts: boolean }[];
+  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly parameterNames: readonly (string | undefined)[]; readonly trap: boolean; readonly aborts: boolean }[];
   // The super instances, over the cap's own type parameters: `cap Ord: PartialOrd` has `PartialOrd[Self]`.
   readonly supers: readonly CapabilityType[];
 }

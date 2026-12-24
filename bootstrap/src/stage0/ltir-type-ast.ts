@@ -1,5 +1,5 @@
 // The parts of the LTIR and LMIR trees every conversion reads: tree accessors, names and tags, effects, and types.
-import type { BundleTypeEntry, CapabilityInstance, Capture, EffectReference, Loc, Pattern, Type, TypeParameter } from "#src/syntax.ts";
+import type { BundleTypeEntry, CapabilityInstance, Capture, EffectReference, FunctionTypeParameter, Loc, Pattern, Type, TypeParameter } from "#src/syntax.ts";
 import type { TreeChild, TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import { trivia } from "#src/stage0/tree.ts";
@@ -87,14 +87,17 @@ const inner = (context: Context, node: TreeNode, hoisting: boolean): Hoisted => 
 // eslint-disable-next-line no-use-before-define -- types nest
 const outer = (context: Context, node: TreeNode): Type => type(context, node);
 
+// A function type's parameter: its type, after the name its captures use or a tag of the name the program wrote.
+const functionParameter = (context: Context, node: TreeNode): FunctionTypeParameter => {
+  const name = token(node, "name")?.text;
+  const written = child(node, "source");
+  return { ...name === undefined ? {} : { name }, ...written === undefined ? {} : { source: tag(written) }, type: outer(context, need(child(node, "type_"))) };
+};
+
 // `fn {E} (A) -> R`; the result's trailing captures belong to an enclosing thunk or mu when there is one.
 const functionType = (context: Context, node: TreeNode, hoisting: boolean): Hoisted => {
   const result = inner(context, need(child(node, "result")), hoisting);
-  const parameters = nodes(node, "parameters").map((parameter) => {
-    const name = token(parameter, "name")?.text;
-    const type = outer(context, need(child(parameter, "type_")));
-    return name === undefined ? { type } : { name, type };
-  });
+  const parameters = nodes(node, "parameters").map((written) => functionParameter(context, written));
   return { type: { kind: "function", aborts: token(node, "aborts") !== undefined, effects: effects(context, child(node, "effects")), parameters, result: result.type, loc: node.loc }, captures: result.captures };
 };
 
@@ -164,7 +167,7 @@ const namedType = (context: Context, node: TreeNode): Type => {
   return { kind: "name", name: text(node, "name"), args: written === undefined ? [] : nodes(written, "arguments").map((item) => outer(context, item)), loc: node.loc };
 };
 
-// `(A, `name`: B)`: the labels only where some element writes one.
+// `(A, `name`: B, priv C)`: the labels and the priv marks only where some element writes one.
 const tupleType = (context: Context, node: TreeNode): Type => {
   const elements = nodes(node, "elements");
   const items = elements.map((item) => outer(context, need(child(item, "type_"))));
@@ -172,7 +175,8 @@ const tupleType = (context: Context, node: TreeNode): Type => {
     const label = child(item, "label");
     return label === undefined ? undefined : tag(label);
   });
-  return { kind: "tuple", items, ...(labels.every((label) => label === undefined) ? {} : { labels }), loc: node.loc };
+  const hidden = elements.map((item) => token(item, "private") !== undefined);
+  return { kind: "tuple", items, ...(labels.every((label) => label === undefined) ? {} : { labels }), ...(hidden.includes(true) ? { hidden } : {}), loc: node.loc };
 };
 
 const tagType = (context: Context, node: TreeNode): Type => {

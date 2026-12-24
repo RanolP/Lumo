@@ -107,7 +107,7 @@ const completeCap = (scope: Scope, { source, environment, definition, addOperati
     uniqueName(names, operation, "operation");
     if (operation.typeParameters.length > 0) { fail(operation.loc, "operations with type parameters are not yet supported"); }
     const signature = scope.resolveSignature(operation, child(environment));
-    addOperation({ name: operation.name, loc: operation.loc, trap: isTrap(scope, operation, signature), aborts: abortable(operation), signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
+    addOperation({ name: operation.name, loc: operation.loc, parameterNames: operation.parameters.map((parameter) => parameter.name), trap: isTrap(scope, operation, signature), aborts: abortable(operation), signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
   }
 };
 

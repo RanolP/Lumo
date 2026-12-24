@@ -403,7 +403,7 @@ const $ltir_given_1 = $ltir_host<$ltir_cap_AllocError>(supplied["AllocError"]);
 const $ltir_given_2 = $ltir_host<$ltir_cap_Owner>(supplied["Owner"]);
 const $ltir_given_3 = $ltir_host<$ltir_cap_Text<string>>(supplied["Text[\"name:String[]captures[]\"]"]);
 const $ltir_given_4 = $ltir_host<$ltir_cap_Trap>(supplied["Trap"]);
-const $ltir_api_0 = { with: ($ltir_handlers: { "Raise[Oops]": { "raise"($operand0: $ltir_named__L18raise_2d_keeps_2d_copied4Oops): never } }) => { const $ltir_handler_0: $ltir_cap__L4core5Raise<$ltir_named__L18raise_2d_keeps_2d_copied4Oops> = { "raise": (_$ltir_a0, $ltir_a0_0) => { $ltir_handlers["Raise[Oops]"]["raise"]($ltir_a0_0); throw new Error("lumo: a handler that cannot return did"); } }; return { run: ($ltir_value_54: $ltir_named__L4core5Bytes) => $ltir_escape($ltir_run($ltir_function_9(() => [$ltir_handler_0], $ltir_value_54))) }; } };
+const $ltir_api_0 = { with: ($ltir_handlers: { "Raise[Oops]": { "raise"(arg0: $ltir_named__L18raise_2d_keeps_2d_copied4Oops): never } }) => { const $ltir_handler_0: $ltir_cap__L4core5Raise<$ltir_named__L18raise_2d_keeps_2d_copied4Oops> = { "raise": (_$ltir_a0, $ltir_a0_0) => { $ltir_handlers["Raise[Oops]"]["raise"]($ltir_a0_0); throw new Error("lumo: a handler that cannot return did"); } }; return { run: ($ltir_value_54: $ltir_named__L4core5Bytes) => $ltir_escape($ltir_run($ltir_function_9(() => [$ltir_handler_0], $ltir_value_54))) }; } };
 const $ltir_api_1 = ($ltir_value_63: string) => $ltir_escape($ltir_function_16(() => [$ltir_given_0, $ltir_given_1, $ltir_given_2, $ltir_given_3, $ltir_given_4], $ltir_value_63));
 
 export { $ltir_entry as "main", $ltir_api_0 as "fail", $ltir_api_1 as "caught" };

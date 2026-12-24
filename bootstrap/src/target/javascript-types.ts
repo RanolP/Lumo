@@ -2,9 +2,11 @@ import type { Binder, LipirFunction, Program, Type } from "#src/lipir/syntax.ts"
 import { JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
+import type { PublicNames } from "#src/target/javascript-names.ts";
 import { dispatch } from "#src/syntax.ts";
 import { freeVariables } from "#src/lipir/names.ts";
 import { orderedKeyedEntries } from "#src/lipir/types.ts";
+import { readVariantTag } from "#src/types/variant-tags.ts";
 import { representsAsNumber } from "#src/types/integers.ts";
 
 type Mode = "ts" | "js" | "js:dts";
@@ -18,6 +20,9 @@ const argumentsOf = (parts: readonly string[]): string => parts.length === 0 ? "
 const generics = (parameters: readonly string[]): string => argumentsOf(parameters.map((name) => variable(name)));
 const arrowGenerics = (parameters: readonly string[]): string => parameters.length === 1 ? `<${variable(parameters[0])},>` : generics(parameters);
 const emptyScope: Scope = new Map();
+
+// The scope a written declaration reads its type variables in, and the head of its type parameters.
+const scopeOf = (names: readonly string[], written: readonly string[]): Scope => new Map(names.slice(0, written.length).map((name, index) => [name, written[index]] as const));
 
 // Wholly erased syntax, including type arguments and aliases, goes through this gate.
 type Annotation = (content: () => string) => string;
@@ -53,9 +58,13 @@ class JavaScriptTypes {
   private readonly program: Readonly<Program>;
   private readonly pointerWidth: PointerWidth;
   public readonly bouncing: boolean;
+  // The written names, which only a d.mts takes.
+  public readonly names: PublicNames | undefined;
   public readonly layout: Readonly<JavaScriptLayout>;
   private readonly definitions = new Map<string, string>();
   private readonly recursive = new Map<string, string>();
+  // The exported type being defined and its type parameters, which its priv fields are marked with.
+  private owner: { readonly name: string; readonly parameters: readonly string[] } | undefined;
 
   private readonly cases: Cases<Type, (scope: Scope) => string> = {
     int: ({ name }) => () => representsAsNumber(name, this.pointerWidth) ? "number" : "bigint",
@@ -65,7 +74,7 @@ class JavaScriptTypes {
     named: (type) => (scope) => this.reference(type, scope),
     cap: (type) => (scope) => this.reference(type, scope),
     tag: ({ value }) => () => this.layout.valueType(value),
-    record: (type) => (scope) => this.layout.recordType(headTag(type), type.items.map((item) => this.type(item, scope))),
+    record: (type) => (scope) => this.record(type, scope),
     union: ({ items }) => (scope) => items.length === 0 ? "never" : `(${items.map((item) => this.type(item, scope)).join(" | ")})`,
     cell: (type) => (scope) => this.cell(type, scope),
     keyed: ({ entries, evidence }) => (scope) => evidence === true ? `[${orderedKeyedEntries(entries).map(({ type }) => this.type(type, scope)).join(", ")}]` : `{ ${entries.map(({ key, type }) => `${JSON.stringify(key)}: ${this.type(type, scope)}`).join("; ")} }`,
@@ -77,7 +86,8 @@ class JavaScriptTypes {
     token: () => () => "undefined",
   };
 
-  public constructor(program: Readonly<Program>, pointerWidth: PointerWidth, bouncing: boolean) {
+  public constructor(program: Readonly<Program>, pointerWidth: PointerWidth, { bouncing, names }: { readonly bouncing: boolean; readonly names?: PublicNames }) {
+    this.names = names;
     this.program = program;
     this.pointerWidth = pointerWidth;
     this.bouncing = bouncing;
@@ -106,6 +116,29 @@ class JavaScriptTypes {
 
   public aliases(): string {
     return [...this.definitions.values()].join("");
+  }
+
+  // Adds a declaration the file writes once, under its name.
+  public define(name: string, code: () => string): void {
+    if (this.definitions.has(name)) { return; }
+    this.definitions.set(name, "");
+    this.definitions.set(name, code());
+  }
+
+  // A priv field stays out of an exported type, which a unique symbol keeps a host from writing.
+  private record(type: Extract<Type, { readonly kind: "record" }>, scope: Scope): string {
+    const hidden = this.names === undefined ? undefined : type.hidden;
+    const items = type.items.map((item, index) => hidden?.[index] === true ? undefined : this.type(item, scope));
+    return this.layout.recordType(headTag(type), items, hidden === undefined ? undefined : this.brand(type));
+  }
+
+  private brand(type: Extract<Type, { readonly kind: "record" }>): string {
+    const { opaque } = this.names ?? { opaque: "opaque" };
+    this.define(opaque, () => `declare const ${opaque}: unique symbol;\n`);
+    const tag = readVariantTag(headTag(type) ?? "");
+    const variant = tag === undefined || tag.enumName === tag.variant ? "" : `.${tag.variant}`;
+    const label = `${this.owner?.name ?? tag?.enumName ?? ""}${variant}`;
+    return `{ readonly [${opaque}]: [${[JSON.stringify(label), ...this.owner?.parameters ?? []].join(", ")}] }`;
   }
 
   private runtime(name: string): string {
@@ -146,23 +179,35 @@ class JavaScriptTypes {
   }
 
   private reference(type: Extract<Type, { readonly kind: "cap" | "named" }>, scope: Scope): string {
-    const alias = `$ltir_${type.kind}_${type.name}`;
-    if (!this.definitions.has(alias)) { this.alias(alias, type); }
+    // A cap a value holds is its internal form; the type a host writes for it has the declared name (adapters).
+    const written = type.kind === "named" ? this.names?.declaration(type.name) : undefined;
+    const alias = written ?? `$ltir_${type.kind}_${type.name}`;
+    if (!this.definitions.has(alias)) { this.alias(alias, type, written); }
     return `${alias}${argumentsOf(type.args.map((item) => this.type(item, scope)))}`;
   }
 
-  private alias(alias: string, type: Extract<Type, { readonly kind: "cap" | "named" }>): void {
+  private alias(alias: string, type: Extract<Type, { readonly kind: "cap" | "named" }>, written: string | undefined): void {
     this.definitions.set(alias, "");
     const declaration = type.kind === "named" ? this.program.types.find(({ name }) => name === type.name) : this.program.caps.find(({ name }) => name === type.name);
     if (declaration === undefined) { throw new Error(`internal error: undeclared JavaScript type ${type.name}`); }
-    const head = `${alias}${generics(declaration.parameters)}`;
     const body: Type = "body" in declaration ? declaration.body : { kind: "keyed", entries: declaration.operations };
-    this.definitions.set(alias, `type ${head} = ${this.definition(head, body)};\n`);
+    const parameters = written === undefined ? declaration.parameters.map((name) => variable(name)) : this.names?.variables(type.name) ?? [];
+    this.definitions.set(alias, this.owned({ alias, written, parameters }, body, scopeOf(declaration.parameters, parameters)));
   }
 
-  private definition(head: string, body: Type): string {
-    if (body.kind === "cell" && body.name !== undefined) { return this.type(body.body, new Map([[body.name, head]])); }
-    return this.type(body);
+  // One alias's declaration, exported under its written name, with its priv fields marked as its own.
+  private owned({ alias, written, parameters }: { readonly alias: string; readonly written: string | undefined; readonly parameters: readonly string[] }, body: Type, scope: Scope): string {
+    const head = `${alias}${argumentsOf(parameters)}`;
+    const outer = this.owner;
+    this.owner = written === undefined ? undefined : { name: written, parameters };
+    const code = `${written === undefined ? "" : "export "}type ${head} = ${this.definition(head, body, scope)};\n`;
+    this.owner = outer;
+    return code;
+  }
+
+  private definition(head: string, body: Type, scope: Scope): string {
+    if (body.kind === "cell" && body.name !== undefined) { return this.type(body.body, new Map([...scope, [body.name, head]])); }
+    return this.type(body, scope);
   }
 }
 
@@ -176,5 +221,5 @@ const signatureOf = (item: Readonly<LipirFunction>): { readonly parameters: read
 };
 
 export type { PointerWidth } from "#src/types/integers.ts";
-export type { Annotation, HostCap, Mode };
-export { JavaScriptTypes, annotations, argumentsOf, arrowGenerics, freeTypeVariables, generics, local, signatureOf };
+export type { Annotation, HostCap, Mode, Scope };
+export { JavaScriptTypes, annotations, argumentsOf, arrowGenerics, freeTypeVariables, generics, local, scopeOf, signatureOf };

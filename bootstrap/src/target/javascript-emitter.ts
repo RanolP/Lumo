@@ -121,7 +121,7 @@ export class Emitter {
     this.entry = entry;
     this.annotate = annotations(mode === "ts");
     this.plan = plan;
-    this.types = new JavaScriptTypes(lipir, pointerWidth, this.plan.bouncing);
+    this.types = new JavaScriptTypes(lipir, pointerWidth, { bouncing: this.plan.bouncing });
     this.functions = new Map(lipir.functions.map((item) => [item.name, item]));
     this.values = new JavaScriptValues(lipir, this.functions, { annotate: this.annotate, types: this.types, pointerWidth });
     this.hostCaps = hostCaps;

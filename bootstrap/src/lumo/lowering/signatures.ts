@@ -89,8 +89,8 @@ export const lowerEnum = (definition: EnumDefinition, moduleName: string, option
       const tag: Type = { kind: "tag", loc: variant.loc, value: enumTag(type.definition, variant.name, moduleName), ...(args.length === 0 ? {} : { args }) };
       if (variant.fields.length === 0) { return tag; }
       const fields = variant.fields.map((field) => lowerType(substitute(field.type, replacements), field.loc, { enums: lower }));
-      // A named variant's fields keep their names; positional ones are known by their place.
-      return { kind: "tuple", loc: variant.loc, items: [tag, ...fields], ...variant.style === "namedFields" ? { labels: [undefined, ...variant.fields.map((field) => field.name)] } : {} };
+      // A named variant's fields keep their names; positional ones are known by their place. A priv field is marked.
+      return { kind: "tuple", loc: variant.loc, items: [tag, ...fields], ...variant.style === "namedFields" ? { labels: [undefined, ...variant.fields.map((field) => field.name)] } : {}, ...variant.fields.some((field) => field.priv) ? { hidden: [false, ...variant.fields.map((field) => field.priv)] } : {} };
     });
     return items.length === 1 ? items[0] : { kind: "union", loc: type.definition.loc, items };
   };

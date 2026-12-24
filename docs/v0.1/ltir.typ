@@ -23,7 +23,7 @@
   - 타입 매개변수는 `_V0`, `_V1`…로 짓는다. 번호는 선언마다 0부터 센다. 선언 이름이 `_L`로 시작하므로 타입 변수와 겹치지 않고, 한 선언을 고쳐도 다른 선언의 이름은 바뀌지 않는다.
   - 값 이름은 지금처럼 `%N`이다. capture 집합이 값을 가리킬 때도 그 이름을 적는다: #raw("at {%0}").
 
-  메타데이터는 진단과 사람용 표현만 본다. 타입 검사, 대입, 코드 생성은 고유 이름만 본다. 사람용 표현은 묶는 자리에서 고유 이름 뒤에 원래 이름을 태그로 붙인다: #raw("fn _L1m1f`f`[_V0`T`] …"). 쓰는 자리에는 고유 이름만 적는다. 태그가 없으면 원래 이름은 고유 이름과 같다. 진입점은 루트 모듈의 `main`이다: 호스트가 루트 모듈 경로를 넘기고, 모듈 `m`이면 진입점은 `_L1m4main`이다. 모듈이 lowering하지 않고 손으로 쓴 LTIR은 `main`이 진입점이다. C 백엔드의 extern 함수는 루트 모듈의 cap이면 원래 이름으로(`lumo_extern_Clock_now`), 다른 모듈의 cap이면 LTIR 이름으로 짓는다.
+  타입 검사, 대입, 코드 생성은 고유 이름만 본다. 메타데이터는 진단, 사람용 표현, 그리고 host에게 보이는 선언(JS의 `.d.mts`)만 본다. 사람용 표현은 묶는 자리에서 고유 이름 뒤에 원래 이름을 태그로 붙인다: #raw("fn _L1m1f`f`[_V0`T`] …"). 선언의 값 매개변수도 같다: #raw("(%0`shape`: Shape)"). cap operation의 타입은 매개변수의 원래 이름을 타입 앞의 태그로 가진다: #raw("fn (`at`: usize) -> return ()"). 이 태그는 이름을 묶지 않는다. 그래서 `at`처럼 LTIR의 키워드인 이름도 담는다. 쓰는 자리에는 고유 이름만 적는다. 태그가 없으면 원래 이름은 고유 이름과 같다. 진입점은 루트 모듈의 `main`이다: 호스트가 루트 모듈 경로를 넘기고, 모듈 `m`이면 진입점은 `_L1m4main`이다. 모듈이 lowering하지 않고 손으로 쓴 LTIR은 `main`이 진입점이다. C 백엔드의 extern 함수는 루트 모듈의 cap이면 원래 이름으로(`lumo_extern_Clock_now`), 다른 모듈의 cap이면 LTIR 이름으로 짓는다.
 / abort: effectful call, `perform`, `force`가 abort하면 그 지점에 남아 있는 모든 소비 의무의 값을 drop한 뒤 abort를 바깥으로 전파한다.
 
   abort는 builtin cap `Abort[R]`이다(Koka의 `exn`과 같은 방식). cap 선언은 operation마다 그 handler 절이 `Abort`를 받는지 operation 타입을 `fn`과 `fn!`로 나눠 적어 밝힌다. 받는 operation을 perform하는 계산은 돌아오지 않을 수 있고, 이는 effect 집합을 따라 전파된다. `fn!` operation이 있는 cap의 capability 변수를 capture한 계산도 abort를 쓰는 계산이다. 표시가 없는 operation의 절은 abort할 수 없고, abort하는 operation도 perform할 수 없다. 예: 할당기의 free. 절도 함수 리터럴이므로 `fn`과 `fn!`로 나눠 쓴다. 절은 operation과 절이 모두 `fn!`일 때만 abort할 수 있다. `fn!` operation의 절을 `fn`으로 쓰면 그 절은 abort하지 않는다: `fn` ≤ `fn!`이므로 그 operation을 구현할 수 있고, 타입이 그것을 밝히므로 최적화기는 그 perform을 절의 본문으로 바꿀 수 있다.
@@ -377,7 +377,7 @@
     tag가 escape를 필요로 할 경우 반복해 적어 우회한다: #raw("``it can include single ` here``") 구분자가 backtick 두 개 이상이고 안쪽 양 끝이 모두 공백이면, 양 끝 공백 하나씩은 채움이라 tag에 들지 않는다. 그래서 backtick으로 시작하거나 끝나는 tag도 쓸 수 있다: #raw("`` `a` ``")는 #raw("`a`")를 담은 tag다.
   - 튜플: `(a, b, ...)` \
     괄호는 언제나 튜플이다. `()`와 `(a)`도 튜플이다. 괄호로 묶은 표현은 없다. \
-    튜플 타입의 원소에는 그 원소가 담는 field의 이름을 태그로 붙일 수 있다: #raw("(`m#Point.Point`, `x`: i32, `y`: i32)"). 이름은 타입의 같음과 값 표현에 영향을 주지 않는다. Lumo lowering은 이름 있는 field를 가진 variant에 붙인다.
+    튜플 타입의 원소에는 그 원소가 담는 field의 이름을 태그로 붙일 수 있다: #raw("(`m#Point.Point`, `x`: i32, `y`: i32)"). 이름은 타입의 같음과 값 표현에 영향을 주지 않는다. Lumo lowering은 이름 있는 field를 가진 variant에 붙인다. `priv` field를 담는 원소 앞에는 `priv`를 적는다: #raw("(`m#Meters.Meters`, priv i64)"). 이 표시도 타입의 같음과 값 표현에 영향을 주지 않는다.
   - thunk: `thunk x`
   - roll: `roll x` \
     roll할 타입은 타입 단언으로 지정한다.

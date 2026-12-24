@@ -1,4 +1,4 @@
-import type { BundleEntry, CapabilityArgument, CapabilityInstance, Capture, Cases, Comput, Declaration, EffectReference, FunctionDeclaration, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
+import type { BundleEntry, CapabilityArgument, CapabilityInstance, Capture, Cases, Comput, Declaration, EffectReference, FunctionDeclaration, FunctionTypeParameter, Inline, Parameter, Pattern, Program, Type, TypeParameter, Value, WithEntry } from "./syntax.ts";
 import { argumentName, variableName } from "#src/effects/arguments.ts";
 import { dispatch } from "./syntax.ts";
 import { unreachable } from "./diagnostic.ts";
@@ -49,13 +49,13 @@ class LtirPrinter {
 
   private readonly typeCases: Cases<Type, string> = {
     tag: (type) => `${tag(type.value)}${(type.args ?? []).length === 0 ? "" : `[${this.types(type.args ?? [])}]`}${captures(type.captures ?? [], this.typeText)}`,
-    tuple: (type) => `(${type.items.map((item, index) => this.element(item, type.labels?.[index])).join(", ")})${captures(type.captures ?? [], this.typeText)}`,
+    tuple: (type) => `(${type.items.map((item, index) => `${type.hidden?.[index] === true ? "priv " : ""}${this.element(item, type.labels?.[index])}`).join(", ")})${captures(type.captures ?? [], this.typeText)}`,
     union: (type) => `${type.items.map((item) => this.type(item)).join(" | ")}${captures(type.captures ?? [], this.typeText)}`,
     name: (type) => `${type.name + (type.args.length === 0 ? "" : `[${this.types(type.args)}]`)}${captures(type.captures ?? [], this.typeText)}`,
     mu: (type) => `mu ${type.name}. ${this.type(type.body)}${captures(type.captures ?? [], this.typeText)}`,
     thunk: (type) => `thunk${type.aborts && type.computation.kind === "return" ? "!" : ""} ${effects(type.effects, this.typeText)}${this.type(type.computation)}${captures(type.captures, this.typeText)}`,
     return: (type) => `return ${this.type(type.value)}`,
-    function: (type) => `fn${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}(${type.parameters.map((parameter) => `${parameter.name === undefined ? "" : `${parameter.name}: `}${this.type(parameter.type)}`).join(", ")}) -> ${this.type(type.result)}`,
+    function: (type) => `fn${type.aborts ? "!" : ""} ${effects(type.effects, this.typeText)}(${type.parameters.map((parameter) => this.operand(parameter)).join(", ")}) -> ${this.type(type.result)}`,
     forall: (type) => `forall ${type.parameters.map((parameter) => typeParameter(parameter)).join(", ")}. ${this.type(type.body)}`,
     bundle: (type) => `bundle { ${type.entries.map((entry) => `${tag(entry.tag)}: ${this.type(entry.type)}`).join(", ")} }`,
     handler: (type) => `handler[${this.type(type.result)}] ${effects(type.effects, this.typeText)}for ${type.capabilities.map((item) => instance(item, this.typeText)).join(", ")}${captures(type.captures, this.typeText)}`,
@@ -119,6 +119,12 @@ class LtirPrinter {
     return dispatch(type, this.typeCases);
   }
 
+  // A function type's parameter, under the name its captures use, or the one the program wrote as a tag.
+  private operand({ name, source, type }: FunctionTypeParameter): string {
+    if (name !== undefined) { return `${name}: ${this.type(type)}`; }
+    return source === undefined ? this.type(type) : `${tag(source)}: ${this.type(type)}`;
+  }
+
   private element(type: Type, label: string | undefined): string {
     return label === undefined ? this.type(type) : `${tag(label)}: ${this.type(type)}`;
   }
@@ -140,7 +146,7 @@ class LtirPrinter {
   }
 
   private parameters(parameters: readonly Parameter[]): string {
-    return `(${parameters.map(({ name, type }) => `${name}: ${this.type(type)}`).join(", ")})`;
+    return `(${parameters.map(({ name, source, type }) => `${name}${source === undefined ? "" : tag(source)}: ${this.type(type)}`).join(", ")})`;
   }
 
   private withEntry(entry: WithEntry): string {

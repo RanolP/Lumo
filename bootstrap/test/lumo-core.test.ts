@@ -37,17 +37,17 @@ await test("a module's own declaration shadows a prelude type", async () => {
 
 await test("core declares Trap and IntAdd, which keep their names and stay out of signatures", () => {
   const printed = lower("fn main(): i32 = 1 + 2\n");
-  assert.ok(printed.startsWith("cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[_V0`Self`, _V1`R`, _V2`O`] { `trapping_add`: fn {Trap} (_V0, _V1) -> return _V2 }\n\n"));
+  assert.ok(printed.startsWith("cap Trap { `trap`: fn () -> return ! }\n\ncap IntAdd[_V0`Self`, _V1`R`, _V2`O`] { `trapping_add`: fn {Trap} (`left`: _V0, `right`: _V1) -> return _V2 }\n\n"));
   assert.throws(() => lower("import core\nfn f{core.Trap}() = ()\nfn main(): i32 = 1\n"), /cap Trap is implicit and is not written in effects/u);
   assert.throws(() => lower("import core\nfn main() = core.Trap.trap()\n"), /of an implicit cap is performed only in core/u);
 });
 
 await test("core's Alloc is an Owner that allocates, and concat requires it with AllocError, whose out_of_memory may abort and returns !", async () => {
   const printed = lower("import core\nfn main(): String = core.concat(\"a\", \"b\")\n");
-  assert.match(printed, /^cap Owner \{ `free`: fn \(Block, usize\) -> return \(\) \}$/mu);
-  assert.match(printed, /^cap Alloc \{ `allocate`: fn \(usize, usize\) -> return _L4core6Option\[Block\], `resize`: [^}]*, `remap`: fn \(Block, usize, usize\) -> return _L4core6Option\[Block\] \}$/mu);
-  assert.match(printed, /^cap AllocError \{ `out_of_memory`: fn! \(usize\) -> return ! \}$/mu);
-  assert.match(printed, /^cap Text\[_V0`Self`\] \{ `concat`: fn \{Alloc, Owner, AllocError\} \(_V0, _V0\) -> return _V0, `utf8_len`: fn \(_V0\) -> return usize, `encode`: fn \{Alloc, Owner, AllocError\} \(_V0\) -> return Region, `decode`: fn \{Alloc, Owner, AllocError\} \(Region, usize, usize\) -> return _V0 \}$/mu);
+  assert.match(printed, /^cap Owner \{ `free`: fn \(`block`: Block, `align`: usize\) -> return \(\) \}$/mu);
+  assert.match(printed, /^cap Alloc \{ `allocate`: fn \(`size`: usize, `align`: usize\) -> return _L4core6Option\[Block\], `resize`: [^}]*, `remap`: fn \(`block`: Block, `align`: usize, `size`: usize\) -> return _L4core6Option\[Block\] \}$/mu);
+  assert.match(printed, /^cap AllocError \{ `out_of_memory`: fn! \(`size`: usize\) -> return ! \}$/mu);
+  assert.match(printed, /^cap Text\[_V0`Self`\] \{ `concat`: fn \{Alloc, Owner, AllocError\} \(`left`: _V0, `right`: _V0\) -> return _V0, `utf8_len`: fn \(`text`: _V0\) -> return usize, `encode`: fn \{Alloc, Owner, AllocError\} \(`text`: _V0\) -> return Region, `decode`: fn \{Alloc, Owner, AllocError\} \(`bytes`: Region, `start`: usize, `len`: usize\) -> return _V0 \}$/mu);
   assert.match(printed, /^fn! _L4demo4main`main` \{Text\[String\], Alloc, Owner, AllocError\} /mu);
   assert.equal(await run("import core\nfn main(): String = core.concat(\"a\", \"b\")\n"), "ab");
 });
@@ -55,7 +55,7 @@ await test("core's Alloc is an Owner that allocates, and concat requires it with
 await test("core's Layout makes Regions, which only core names, and returns each mut parameter after its result", () => {
   const first = "fn first(): u8 = { let r = Layout.region(1, byte_layout()); let start: usize = 0; Layout.claim(mut r, mut start, 0, 1, byte_layout()); Layout.store(mut r, 0, 7u8); Layout.load(r, 0) }\n";
   const printed = print(toLtir("import core\nfn main(): u8 = core.first()\n", "lumo", { moduleName: "demo", core: `${core}${first}` }));
-  assert.match(printed, /^cap Layout\[_V0`T`\] \{ .*`claim`: fn \{Alloc, Owner, AllocError\} \(Region, usize, usize, usize, _L4core5Holds\[_V0\]\) -> return \(\(\), Region, usize\).*`store`: fn \(Region, usize, _V0\) -> return \(\(\), Region\)/mu);
+  assert.match(printed, /^cap Layout\[_V0`T`\] \{ .*`claim`: fn \{Alloc, Owner, AllocError\} \(`r`: Region, `start`: usize, `len`: usize, `extra`: usize, `of`: _L4core5Holds\[_V0\]\) -> return \(\(\), Region, usize\).*`store`: fn \(`r`: Region, `at`: usize, `value`: _V0\) -> return \(\(\), Region\)/mu);
   assert.match(printed, /^fn! _L4demo4main`main` \{Layout\[u8\], Alloc, Owner, AllocError\} /mu);
   assert.throws(() => lower("fn f(r: Region): i32 = 1\nfn main(): i32 = 1\n"), /unknown type Region/u);
 });
@@ -94,7 +94,7 @@ fn first(o: Option[String]): String = match o { Option.none => stop(), Option.so
 
 await test("the prelude holds core's caps, so a bound names PartialEq without an import", () => {
   const printed = lower("fn same[T: PartialEq](a: T, b: T): Bool = PartialEq.eq(a, b)\nfn main{PartialEq[i32]}(): Bool = same(1, 2)\n");
-  assert.match(printed, /^cap _L4core9PartialEq`PartialEq`\[_V0`Self`\] \{ `eq`: fn \(_V0, _V0\) -> return _L4core4Bool \}$/mu);
+  assert.match(printed, /^cap _L4core9PartialEq`PartialEq`\[_V0`Self`\] \{ `eq`: fn \(`left`: _V0, `right`: _V0\) -> return _L4core4Bool \}$/mu);
   assert.match(printed, /^fn _L4demo4main`main` \{_L4core9PartialEq\[i32\]\} /mu);
 });
 

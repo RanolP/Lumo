@@ -23,7 +23,7 @@ const emitArtifacts = (program: TypedProgram, options: Options = {}): Artifacts 
   const plan = planTails(lipir);
   const given = offeredBy(program, lipir, { root: options.root, entry, pointerWidth, hostCaps });
   const module = new Emitter(lipir, { pointerWidth, entry, mode, hostCaps, plan }).emit(lipir, given);
-  return mode === "js:dts" ? { module, declarations: emitDeclarations(lipir, { entry, pointerWidth, bouncing: plan.bouncing, ...given, hostCaps: new Set(hostCaps.map(({ key }) => key)) }) } : { module };
+  return mode === "js:dts" ? { module, declarations: emitDeclarations(lipir, { entry, pointerWidth, bouncing: plan.bouncing, ...given, hostCaps: new Set(hostCaps.map(({ key }) => key)), written: program, root: options.root }) } : { module };
 };
 
 const emit = (program: TypedProgram, options: Options = {}): string => emitArtifacts(program, options).module;

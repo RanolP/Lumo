@@ -1,7 +1,8 @@
-import type { Annotation, JavaScriptTypes } from "#src/target/javascript-types.ts";
+import type { Annotation, JavaScriptTypes, Scope } from "#src/target/javascript-types.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
-import { arrowGenerics, generics } from "#src/target/javascript-types.ts";
+import { argumentsOf, arrowGenerics, generics, scopeOf } from "#src/target/javascript-types.ts";
 import { expand, operation, orderedKeyedEntries } from "#src/lipir/types.ts";
+import type { PublicNames } from "#src/target/javascript-names.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 
 // Where a value crosses the boundary (lipir.typ JS 내보내기). A JavaScript function takes its operands alone, and a Lumo
@@ -21,6 +22,7 @@ interface Boundary {
 }
 
 const identifier = /^[A-Za-z_$][\w$]*$/u;
+const emptyScope: Scope = new Map();
 
 class JavaScriptAdapters {
   // Whether an adapter throws an abort to its JavaScript caller.
@@ -30,6 +32,11 @@ class JavaScriptAdapters {
 
   public constructor(boundary: Readonly<Boundary>) {
     this.boundary = boundary;
+  }
+
+  // The written names, which only a d.mts takes.
+  public get names(): PublicNames | undefined {
+    return this.boundary.types.names;
   }
 
   // A value given by JavaScript, as Lumo holds it.
@@ -61,25 +68,40 @@ class JavaScriptAdapters {
     return `{ ${operations.join(", ")} }`;
   }
 
-  public type(type: Type): string {
+  public type(type: Type, scope: Scope = emptyScope): string {
     const fn = this.fn(type);
-    if (fn === undefined) { return this.boundary.types.type(type); }
-    return `(${generics(fn.parameters)}${this.signature(fn.type, " => ")})`;
+    if (fn === undefined) { return this.boundary.types.type(type, scope); }
+    return `(${generics(fn.parameters)}${this.signature(fn.type, " => ", { scope })})`;
   }
 
-  // The methods a host object has to have to handle a cap.
-  public handlerType(cap: Of<"cap">): string {
+  // The type a host object has to have to handle a cap: in a d.mts, the cap's declared name, and elsewhere its methods.
+  public handlerType(cap: Of<"cap">, scope: Scope = emptyScope): string {
+    const { names } = this.boundary.types;
+    const declaration = this.boundary.declarations.caps.get(cap.name);
+    const written = names?.declaration(cap.name);
+    if (declaration === undefined || names === undefined || written === undefined) { return this.methods(cap, scope); }
+    const parameters = names.variables(cap.name);
+    this.boundary.types.define(written, () => {
+      const general: Of<"cap"> = { ...cap, args: declaration.parameters.map((name) => ({ kind: "var", name })) };
+      return `export type ${written}${argumentsOf(parameters)} = ${this.methods(general, scopeOf(declaration.parameters, parameters))};\n`;
+    });
+    return `${written}${argumentsOf(cap.args.map((item) => this.boundary.types.type(item, scope)))}`;
+  }
+
+  // The methods of a cap's operations.
+  private methods(cap: Of<"cap">, scope: Scope): string {
     const declaration = this.boundary.declarations.caps.get(cap.name);
     const methods = (declaration?.operations ?? []).map(({ key }) => {
       const fn = this.arrow(operation(this.boundary.declarations, cap, key) ?? cap);
-      return fn === undefined ? "" : `${JSON.stringify(key)}${generics(fn.parameters)}${this.signature(fn.type, ": ")}`;
+      const operands = this.boundary.types.names?.operands(cap.name, key);
+      return fn === undefined ? "" : `${JSON.stringify(key)}${generics(fn.parameters)}${this.signature(fn.type, ": ", { scope, operands })}`;
     });
     return `{ ${methods.join("; ")} }`;
   }
 
-  private signature(type: Fn, arrow: string): string {
-    const parameters = type.parameters.map((item, index) => `$operand${index}: ${this.type(item)}`);
-    const result = this.isUnit(type.result) ? "void" : this.type(type.result);
+  private signature(type: Fn, arrow: string, { scope, operands }: { readonly scope: Scope; readonly operands?: readonly string[] }): string {
+    const parameters = type.parameters.map((item, index) => `${operands?.[index] ?? `arg${index}`}: ${this.type(item, scope)}`);
+    const result = this.isUnit(type.result) ? "void" : this.type(type.result, scope);
     return `(${parameters.join(", ")})${arrow}${result}`;
   }
 

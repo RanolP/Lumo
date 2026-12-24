@@ -1,14 +1,14 @@
 import { JavaScriptTypes, annotations, generics } from "#src/target/javascript-types.ts";
 import type { LipirFunction, Program } from "#src/lipir/syntax.ts";
+import { publicNames, reserved } from "#src/target/javascript-names.ts";
 import type { ApiExport } from "#src/target/javascript-api.ts";
 import type { EntryRuntime } from "#src/target/javascript-runtime.ts";
 import { JavaScriptAdapters } from "#src/target/javascript-adapters.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
+import type { TypedProgram } from "#src/typing/typed.ts";
 import { declared } from "#src/lipir/types.ts";
 import { hostSignature } from "#src/target/javascript-runtime.ts";
 import { signature } from "#src/target/javascript-api.ts";
-
-const reserved: ReadonlySet<string> = new Set("await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield eval arguments".split(" "));
 
 const declaredFunction = ({ name, optionalEvidence }: { readonly name: string; readonly optionalEvidence: boolean }, item: Readonly<LipirFunction>, types: Readonly<JavaScriptTypes>): string => {
   const operands = types.parameters(item, annotations(true), optionalEvidence).join(", ");
@@ -25,6 +25,9 @@ interface Declarations {
   readonly runtime: EntryRuntime | undefined;
   readonly api: readonly ApiExport[] | undefined;
   readonly hostCaps: Readonly<ReadonlySet<string>>;
+  // The program LTIR wrote its names in, and the module whose names a host sees first.
+  readonly written: TypedProgram;
+  readonly root: string | undefined;
 }
 
 const declare = (name: string, type: string): string => {
@@ -40,8 +43,8 @@ const surface = (api: readonly ApiExport[], adapters: Readonly<JavaScriptAdapter
   return declare(name, [...own, ...members.length === 0 ? [] : [`{ ${members.join("; ")} }`]].join(" & "));
 });
 
-const emitDeclarations = (program: Readonly<Program>, { entry, pointerWidth, bouncing, runtime, api, hostCaps }: Readonly<Declarations>): string => {
-  const types = new JavaScriptTypes(program, pointerWidth, bouncing);
+const emitDeclarations = (program: Readonly<Program>, { entry, pointerWidth, bouncing, runtime, api, hostCaps, written, root }: Readonly<Declarations>): string => {
+  const types = new JavaScriptTypes(program, pointerWidth, { bouncing, names: publicNames(written, root) });
   const functions = [...program.exports].filter(([name]: readonly [string, string]) => name === entry || api === undefined && hostCaps.size === 0).map(([name, code]: readonly [string, string]) => {
     const item = program.functions.find((func) => func.name === code);
     if (item === undefined) { throw new Error(`internal error: no LIPIR export ${code}`); }

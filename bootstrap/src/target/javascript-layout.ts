@@ -108,11 +108,12 @@ class JavaScriptLayout {
     return this.structs.has(tag) ? `(${object})` : `({ ${property(JavaScriptLayout.key(tag))}: ${object} })`;
   }
 
-  // The TypeScript type of the same.
-  public recordType(tag: string | undefined, items: readonly string[]): string {
+  // The TypeScript type of the same, without the items that are undefined, which the brand stands for.
+  public recordType(tag: string | undefined, items: readonly (string | undefined)[], brand?: string): string {
     if (tag === undefined) { return `[${items.join(", ")}]`; }
-    const fields = items.slice(1).map((item, at) => `${property(this.path(tag, at + 1).at(-1) ?? "")}: ${item}`).join("; ");
-    const object = fields === "" ? "{}" : `{ ${fields} }`;
+    const fields = items.slice(1).flatMap((item, at) => item === undefined ? [] : [`${property(this.path(tag, at + 1).at(-1) ?? "")}: ${item}`]).join("; ");
+    const shown = fields === "" ? [] : [`{ ${fields} }`];
+    const object = [...shown, ...brand === undefined ? [] : [brand]].join(" & ") || "{}";
     return this.structs.has(tag) ? object : `{ ${property(JavaScriptLayout.key(tag))}: ${object} }`;
   }
 

@@ -19,7 +19,7 @@ export type Type =
   // A struct's or enum's tag carries every type argument of its type, so the type's identity holds them; absent means none.
   | (Node & { readonly kind: "tag"; readonly captures?: readonly Capture[]; readonly value: string; readonly args?: readonly Type[] })
   // Labels, one for each item, name the fields a variant's tuple holds; type identity ignores them.
-  | (Node & { readonly kind: "tuple"; readonly captures?: readonly Capture[]; readonly items: readonly Type[]; readonly labels?: readonly (string | undefined)[] })
+  | (Node & { readonly kind: "tuple"; readonly captures?: readonly Capture[]; readonly items: readonly Type[]; readonly labels?: readonly (string | undefined)[]; readonly hidden?: readonly boolean[] })
   | (Node & { readonly kind: "union"; readonly captures?: readonly Capture[]; readonly items: readonly Type[] })
   | (Node & { readonly kind: "name"; readonly captures?: readonly Capture[]; readonly name: string; readonly args: readonly Type[] })
   | (Node & { readonly kind: "mu"; readonly captures?: readonly Capture[]; readonly name: string; readonly body: Type })
@@ -67,11 +67,14 @@ export interface BundleTypeEntry extends Node {
   readonly type: Type;
 }
 
-// A function type's parameter; a named one can be named in the captures of the types after it.
-export interface FunctionTypeParameter { readonly name?: string; readonly type: Type }
+// A function type's parameter; a named one can be named in the captures of the types after it. A source binds nothing:
+// It is what the program wrote for a cap operation's parameter.
+export interface FunctionTypeParameter { readonly name?: string; readonly source?: string; readonly type: Type }
 
+// Its source is the name the program wrote, which LTIR writes as a tag after the renumbered name.
 export interface Parameter extends Node {
   readonly name: string;
+  readonly source?: string;
   readonly type: Type;
 }
 
