@@ -40,3 +40,7 @@ await test("a type error is one diagnostic at the token it names, and typed rule
 await test("a syntax error is reported, and only syntax rules run", async () => {
   assert.deepEqual(await lint("fn Main( = 1\n"), ["naming@1: Main should be snake_case", "lumo@1: expected ')', found '='"]);
 });
+
+await test("unused-binding sees past a number pattern", async () => {
+  assert.deepEqual(await lint("fn f(n: i32, b: i32): i32 = match n {\n  0 => 1,\n  _ => 2,\n}\nfn main(): i32 = f(1, 2)\n"), ["unused-binding@1: b is never read; remove it or name it _b"]);
+});

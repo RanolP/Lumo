@@ -80,6 +80,33 @@ export interface ElaboratedModule {
   readonly scope: Scope;
 }
 
+// The two walks every reader of these trees needs, kept beside the types so a new kind is added to both at once.
+
+// The expressions directly inside one, a closure's body among them, in the order they are written. A with's inline impls
+// Are not among them.
+export const children = (expression: Expression): readonly Expression[] => {
+  switch (expression.kind) {
+    case "closure": { return [expression.body]; }
+    case "assign": case "abort": { return [expression.value]; }
+    case "call": { return [expression.callee, ...expression.arguments.map((argument) => argument.expression)]; }
+    case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
+    case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...expression.result === undefined ? [] : [expression.result]]; }
+    case "match": { return [expression.subject, ...expression.arms.flatMap((arm) => arm.guard === undefined ? [arm.body] : [arm.guard, arm.body])]; }
+    case "integer": case "string": case "unit": case "reference": { return []; }
+    default: { const exhaustive: never = expression; return exhaustive; }
+  }
+};
+
+// The names a pattern binds.
+export const patternBindings = (pattern: Pattern): readonly Binding[] => {
+  switch (pattern.kind) {
+    case "wildcard": case "integer": { return []; }
+    case "binding": { return [pattern.binding]; }
+    case "tuple": case "variant": { return pattern.fields.flatMap(patternBindings); }
+    default: { const exhaustive: never = pattern; return exhaustive; }
+  }
+};
+
 export const TreeResolver = class {
   private readonly inference: Readonly<InstanceType<typeof TypeInference>>;
   private readonly resolvedBindings = new Map<Binding, Binding>();

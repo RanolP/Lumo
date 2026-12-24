@@ -1,11 +1,11 @@
-import type { Argument, Binding, ElaboratedFunction, Expression, Pattern } from "#src/lumo/typing/elaborated.ts";
+import type { Argument, Binding, ElaboratedFunction, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { Capture, Cases } from "#src/syntax.ts";
 import type { FunctionType, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import { distinctCaptures, noAliases } from "#src/types/normalize.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { dispatch } from "#src/syntax.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
-import { unreachable } from "#src/diagnostic.ts";
+import { patternBindings } from "#src/lumo/typing/elaborated.ts";
 
 type Dependencies = Readonly<ReadonlyMap<Binding, readonly Binding[]>>;
 type Bound = Readonly<ReadonlyMap<Binding, readonly Capture[]>>;
@@ -28,14 +28,6 @@ const reference = (binding: Binding, loc: Binding["loc"]): Expression => ({ kind
 // The closures a call passes to its fn parameters, which take the captures those parameters give.
 const passedClosures = new WeakSet<Expression>();
 const merge = (items: readonly (readonly Binding[])[]): readonly Binding[] => [...new Set(items.flat())];
-export const patternBindings = (pattern: Pattern): readonly Binding[] => {
-  switch (pattern.kind) {
-    case "wildcard": case "integer": { return []; }
-    case "binding": { return [pattern.binding]; }
-    case "tuple": case "variant": { return pattern.fields.flatMap(patternBindings); }
-    default: { return unreachable(pattern); }
-  }
-};
 
 // Only a closure passed to a fn parameter may take or return a box: the parameter gives its box parameters their captures.
 export const passedToParameter = (closure: Expression): boolean => passedClosures.has(closure);

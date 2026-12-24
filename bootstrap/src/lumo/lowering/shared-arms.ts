@@ -7,7 +7,7 @@ import type { Comput, Type, WithJoin } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
 import { fail } from "#src/diagnostic.ts";
 import { mapComputChildren } from "#src/scope/traverse.ts";
-import { patternBindings } from "#src/lumo/lowering/captures.ts";
+import { patternBindings } from "#src/lumo/typing/elaborated.ts";
 
 interface Leaf { readonly row: MatchRow; readonly subjects: readonly MatchSubject[] }
 // What sharing arms takes from the lowering around it.

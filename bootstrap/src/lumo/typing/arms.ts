@@ -8,6 +8,7 @@ import type { Binding, Expression, Pattern } from "#src/lumo/typing/elaborated.t
 import type { EnumDefinition, Mode, Type } from "#src/lumo/typing/types.ts";
 import { Copier } from "#src/lumo/typing/copy.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { children } from "#src/lumo/typing/elaborated.ts";
 import { fail } from "#src/lumo/typing/types.ts";
 
 type Arm = Extract<Expression, { readonly kind: "match" }>["arms"][number];
@@ -75,18 +76,9 @@ const rowsMatch = (subject: Expression, rows: readonly Row[], options: Shape & {
 };
 
 // Whether an expression assigns a place or passes one as a mut or let argument. A closure in it may not hold such a place.
-const writesPlace = (expression: Expression): boolean => {
-  switch (expression.kind) {
-    case "assign": { return true; }
-    case "call": { return expression.arguments.some((arg) => arg.place !== undefined || writesPlace(arg.expression)) || writesPlace(expression.callee); }
-    case "tuple": case "variant": { return expression.fields.some((field) => writesPlace(field.expression)); }
-    case "block": { return expression.statements.some((statement) => writesPlace(statement.kind === "let" ? statement.value : statement.expression)) || (expression.result !== undefined && writesPlace(expression.result)); }
-    case "match": { return writesPlace(expression.subject) || expression.arms.some((arm) => (arm.guard !== undefined && writesPlace(arm.guard)) || writesPlace(arm.body)); }
-    case "abort": { return writesPlace(expression.value); }
-    case "closure": case "reference": case "integer": case "string": case "unit": { return false; }
-    default: { const exhaustive: never = expression; return exhaustive; }
-  }
-};
+const writesPlace = (expression: Expression): boolean => expression.kind === "assign"
+  || (expression.kind === "call" && expression.arguments.some((arg) => arg.place !== undefined))
+  || (expression.kind !== "closure" && children(expression).some((child) => writesPlace(child)));
 
 export type { Row };
 export { alternativeRows, rowsMatch, writesPlace };

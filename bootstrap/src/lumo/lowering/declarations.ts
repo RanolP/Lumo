@@ -5,12 +5,13 @@ import type { GuardBranches, MatchRow, MatchSubject } from "#src/lumo/lowering/s
 import type { InlineMethod, Type as LumoType } from "#src/lumo/typing/types.ts";
 import { MatchMatrix, SharedArms, needsDecision, pinTails, testsInteger, tuplePattern, unroll } from "#src/lumo/lowering/shared-arms.ts";
 import { abortStep, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
-import { callValues, passedToParameter, patternBindings } from "#src/lumo/lowering/captures.ts";
+import { callValues, passedToParameter } from "#src/lumo/lowering/captures.ts";
 import { enumTag, lowerType } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { FunctionCaptures } from "#src/lumo/lowering/function-captures.ts";
 import { closureCalls } from "#src/lumo/lowering/integers.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
+import { patternBindings } from "#src/lumo/typing/elaborated.ts";
 
 interface ValueInsertion {
   readonly next: (value: Value) => Comput;

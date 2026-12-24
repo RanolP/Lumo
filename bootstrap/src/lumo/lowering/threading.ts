@@ -1,5 +1,6 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Place, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { FunctionType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
+import { children, patternBindings } from "#src/lumo/typing/elaborated.ts";
 import { fail, modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 
@@ -50,23 +51,14 @@ const current = (versions: Versions, binding: Binding, loc: Loc): Binding => {
   return version;
 };
 
-const children = (expression: Expression): readonly Expression[] => {
-  switch (expression.kind) {
-    case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
-    case "call": { return [expression.callee, ...expression.arguments.map((arg) => arg.expression)]; }
-    case "assign": case "abort": { return [expression.value]; }
-    case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...expression.result === undefined ? [] : [expression.result]]; }
-    case "match": { return [expression.subject, ...expression.arms.flatMap((arm) => arm.guard === undefined ? [arm.body] : [arm.guard, arm.body])]; }
-    case "closure": case "reference": case "integer": case "string": case "unit": { return []; }
-    default: { const exhaustive: never = expression; return exhaustive; }
-  }
-};
+// What this pass looks into: a closure's body is threaded on its own.
+const outsideClosures = (expression: Expression): readonly Expression[] => expression.kind === "closure" ? [] : children(expression);
 const writing = new WeakMap<Expression, boolean>();
 // Whether an expression assigns or passes mut or let arguments outside any closure in it.
 const writes = (expression: Expression): boolean => {
   const known = writing.get(expression);
   if (known !== undefined) { return known; }
-  const found = expression.kind === "assign" || (expression.kind === "call" && expression.arguments.some((arg) => arg.place !== undefined)) || children(expression).some((child) => writes(child));
+  const found = expression.kind === "assign" || (expression.kind === "call" && expression.arguments.some((arg) => arg.place !== undefined)) || outsideClosures(expression).some((child) => writes(child));
   writing.set(expression, found);
   return found;
 };
@@ -74,7 +66,7 @@ const writes = (expression: Expression): boolean => {
 const written = (expression: Expression): readonly Binding[] => {
   const passed = expression.kind === "call" ? expression.arguments.flatMap((arg) => arg.place?.mode === "mut" ? [arg.place.binding] : []) : [];
   const own = expression.kind === "assign" ? [expression.place.binding] : passed;
-  return [...new Set([...own, ...children(expression).flatMap((child) => written(child))])];
+  return [...new Set([...own, ...outsideClosures(expression).flatMap((child) => written(child))])];
 };
 // The names an expression gives a whole value on every path through it.
 const assigned = (expression: Expression): Readonly<ReadonlySet<Binding>> => {
@@ -85,14 +77,10 @@ const assigned = (expression: Expression): Readonly<ReadonlySet<Binding>> => {
   }
   const own = expression.kind === "assign" && expression.place.path.length === 0 ? [expression.place.binding] : [];
   const found = new Set(own);
-  for (const child of children(expression)) { for (const binding of assigned(child)) { found.add(binding); } }
+  for (const child of outsideClosures(expression)) { for (const binding of assigned(child)) { found.add(binding); } }
   return found;
 };
 
-const patternBindings = (pattern: Pattern): readonly Binding[] => {
-  if (pattern.kind === "binding") { return [pattern.binding]; }
-  return "fields" in pattern ? pattern.fields.flatMap((field) => patternBindings(field)) : [];
-};
 // The names a block's lets or a match's patterns bind.
 const ownDeclared = (expression: Expression): readonly Binding[] => {
   if (expression.kind === "block") { return expression.statements.flatMap((statement) => statement.kind === "let" ? [statement.binding] : []); }
@@ -101,7 +89,7 @@ const ownDeclared = (expression: Expression): readonly Binding[] => {
 // The names an expression binds itself, outside any closure in it: they hold no value before it.
 const declared = (expression: Expression): Readonly<ReadonlySet<Binding>> => {
   const found = new Set(ownDeclared(expression));
-  for (const child of children(expression)) { for (const binding of declared(child)) { found.add(binding); } }
+  for (const child of outsideClosures(expression)) { for (const binding of declared(child)) { found.add(binding); } }
   return found;
 };
 

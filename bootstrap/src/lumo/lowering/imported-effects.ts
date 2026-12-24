@@ -5,7 +5,7 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { EffectReference } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
-import { children } from "#src/lumo/lowering/integers.ts";
+import { children } from "#src/lumo/typing/elaborated.ts";
 import { fail } from "#src/diagnostic.ts";
 
 // The loc of the first reference to each binding, in the order the module's functions and their bodies are written.

@@ -1,5 +1,7 @@
 // The lossless Lumo tree the bootstrap's Langue parser builds, with its tokens' places as UTF-16 offsets, and walks over it
 // That know each token's ancestors (tooling.typ, 기반).
+// eslint-disable-next-line import/no-namespace -- a parser is its module, which tree.ts takes whole.
+import * as parser from "lumo-bootstrap/src/stage0/lumo.js";
 import type { TreeError, TreeNode, TreeToken } from "lumo-bootstrap/src/stage0/tree.ts";
 import { errorMessage, parseWith } from "lumo-bootstrap/src/stage0/tree.ts";
 import { LineIndex } from "#ide/text.ts";
@@ -7,7 +9,6 @@ import { Positions } from "lumo-bootstrap/src/stage0/positions.ts";
 import type { Queries } from "lumo-bootstrap/src/query.ts";
 import type { Range } from "#ide/text.ts";
 import { computing } from "lumo-bootstrap/src/query.ts";
-import * as parser from "lumo-bootstrap/src/stage0/lumo.js";
 
 // A token with its range in the text and the nodes it is inside, outermost first.
 interface Located { readonly token: TreeToken; readonly range: Range; readonly ancestors: readonly TreeNode[] }

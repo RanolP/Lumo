@@ -5,6 +5,7 @@ import { abortEffect, operationEffect, operationEffects } from "#src/lumo/loweri
 import { allocEffect, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { capabilityId, noAliases } from "#src/types/normalize.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
+import { children } from "#src/lumo/typing/elaborated.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
@@ -22,18 +23,6 @@ interface SuppliedFacts extends EffectFacts { readonly supplies: SupplyFacts }
 // A requirement as its callers' callers see it: the name it is passed by belongs to the declaring function.
 const withoutName = (effect: EffectReference): EffectReference => ({ kind: "capability", loc: effect.loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args } });
 
-const children = (expression: Expression): readonly Expression[] => {
-  switch (expression.kind) {
-    case "closure": { return [expression.body]; }
-    case "assign": case "abort": { return [expression.value]; }
-    case "call": { return [expression.callee, ...expression.arguments.map((argument) => argument.expression)]; }
-    case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
-    case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...(expression.result === undefined ? [] : [expression.result])]; }
-    case "match": { return [expression.subject, ...expression.arms.flatMap((arm) => arm.guard === undefined ? [arm.body] : [arm.guard, arm.body])]; }
-    case "integer": case "string": case "unit": case "reference": { return []; }
-    default: { return unreachable(expression); }
-  }
-};
 const isAlloc = (effect: EffectReference): boolean => effect.capability === allocEffect(effect.loc).capability;
 
 // A generic callee's requirements at the call's type arguments.
@@ -125,5 +114,5 @@ const closureCalls = (expression: Expression, facts: EffectFacts): readonly Effe
   }
 };
 
-export { boxedReferences, builtCells, calledEffects, calleeEffects, children, closureCalls, effectSet, heldByThunk, instantiated, isAlloc, ownEffects, runtimeId, runtimeName, withoutName };
+export { boxedReferences, builtCells, calledEffects, calleeEffects, closureCalls, effectSet, heldByThunk, instantiated, isAlloc, ownEffects, runtimeId, runtimeName, withoutName };
 export type { EffectFacts, SuppliedFacts, SupplyFacts };

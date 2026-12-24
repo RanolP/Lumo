@@ -1,8 +1,8 @@
 import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { EffectFacts, SuppliedFacts } from "#src/lumo/lowering/integers.ts";
-import { boxedReferences, builtCells, children, heldByThunk, instantiated, isAlloc, ownEffects, withoutName } from "#src/lumo/lowering/integers.ts";
+import { boxedReferences, builtCells, heldByThunk, instantiated, isAlloc, ownEffects, withoutName } from "#src/lumo/lowering/integers.ts";
+import { children, patternBindings } from "#src/lumo/typing/elaborated.ts";
 import type { EffectReference } from "#src/syntax.ts";
-import { patternBindings } from "#src/lumo/lowering/captures.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
