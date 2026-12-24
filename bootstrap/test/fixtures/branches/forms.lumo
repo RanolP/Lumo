@@ -97,6 +97,12 @@ fn all(n: i64): Bool = n == 0 || all(n - 1)
 
 fn none(n: i64): Bool = n != 0 && none(n - 1)
 
+// A variant written as a condition or operand, whose own type is that variant alone.
+fn constants(): String = {
+  let first = if Bool.true { "y" } else { "n" };
+  first + show(!Bool.false) + show(Bool.true && Bool.false) + show(Bool.false || Bool.true) + show(!!Bool.true) + show(!(1 < 2 && Bool.false) && { Bool.true })
+}
+
 fn main{fs.Fs}(): String = {
   let picked = pick(Bool.true) + pick(Bool.false);
   let grades = grade(3) + " " + grade(2) + " " + grade(1) + " " + grade(0);
@@ -108,5 +114,5 @@ fn main{fs.Fs}(): String = {
   let guards = guarded(5) + " " + guarded(20) + " " + guarded(0) + " " + guarded(200);
   let writes = written(5, Bool.true) + " " + written(5, Bool.false);
   let deep = count(1000000, 0).to_string() + show(all(1000000)) + show(none(1000000));
-  picked + "\n" + grades + "\n" + single + "\n" + joined + "\n" + precedence() + "\n" + guards + "\n" + writes + "\n" + assignments() + "\n" + deep
+  picked + "\n" + grades + "\n" + single + "\n" + joined + "\n" + precedence() + "\n" + guards + "\n" + writes + "\n" + assignments() + "\n" + deep + "\n" + constants()
 }

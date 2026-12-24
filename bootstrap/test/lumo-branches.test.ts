@@ -47,6 +47,7 @@ const result = [
   "kept 6 bumped 6",
   "12 10,11 11,11",
   "1000000tf",
+  "ytfttt",
 ];
 const expected = [...written, ...result].map((line) => `${line}\n`).join("");
 

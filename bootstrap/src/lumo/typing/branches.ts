@@ -23,6 +23,12 @@ const coreBool = (context: Context, loc: Loc): EnumDefinition => {
 
 const boolType = (context: Context, loc: Loc): Type => ({ kind: "enum", definition: coreBool(context, loc), arguments: [] });
 
+// Whether every value of an expression is a variant written there. Such a value's type is its variant alone, which a
+// Pattern of another variant cannot match.
+const written = (value: Expression): boolean => value.kind === "variant"
+  || (value.kind === "block" && value.result !== undefined && written(value.result))
+  || (value.kind === "match" && value.arms.every((arm) => written(arm.body)));
+
 const BranchElaborator = class {
   private readonly inference: Readonly<InstanceType<typeof TypeInference>>;
   private readonly elaborating: Elaborating;
@@ -69,7 +75,16 @@ const BranchElaborator = class {
     const arms = [arm("true", whenTrue), arm("false", whenFalse)];
     // A `!` condition never gives a value to choose by, so the whole form is that condition, which fits any slot. A
     // Match has no pattern for `!`, and the branches, checked above, never run.
-    return this.inference.resolve(subject.type).kind === "never" ? subject : { ...this.node(loc, type), kind: "match", subject, arms };
+    const chosen = (value: Expression): Expression => ({ ...this.node(loc, type), kind: "match", subject: value, arms });
+    if (this.inference.resolve(subject.type).kind === "never") { return subject; }
+    return written(subject) ? this.held(context, subject, chosen) : chosen(subject);
+  }
+  // Holds the subject in a Bool, so both patterns match it.
+  private held(context: Context, value: Expression, use: (held: Expression) => Expression): Expression {
+    const { loc } = value;
+    const binding = { kind: "local", name: "condition#", loc, type: boolType(context, loc) } as const;
+    const result = use({ ...this.node(loc, binding.type), kind: "reference", binding });
+    return { ...this.node(loc, result.type), kind: "block", statements: [{ kind: "let", loc, binding, value, slotMode: "computation" }], result };
   }
   private side(source: SourceExpression, expected: Type | undefined): Side { return (context) => this.elaborating.expression(source, context, expected); }
   private condition(source: SourceExpression, context: Context): Expression { return this.elaborating.expression(source, context, boolType(context, source.loc)); }
