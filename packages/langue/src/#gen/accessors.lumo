@@ -272,7 +272,7 @@ fn named_all(items: Vec[check.Node], i: usize, label: String, cur: Option[String
   Bool.true => named_all(items, i + 1, label, cur, named(items[i], label, cur, acc)),
 }
 
-fn named_rule(acc: Named, r: usize, here: Bool): Named = match core.and(here, core.not(holds(acc.rules, r, 0))) {
+fn named_rule(acc: Named, r: usize, here: Bool): Named = match here && core.not(holds(acc.rules, r, 0)) {
   Bool.true => { let rules = acc.rules; rules.push(r); Named { token: acc.token, rules: rules } },
   Bool.false => acc,
 }

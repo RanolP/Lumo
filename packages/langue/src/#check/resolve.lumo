@@ -120,7 +120,7 @@ fn pushed{Raise[syn.SynError]}(modes: collections.TreeMap[Bytes, Bool], m: Strin
 fn reuse{Raise[syn.SynError]}(decls: Vec[syn.TokenDecl], d: syn.TokenDecl, names: collections.TreeMap[Bytes, usize], mut reused: collections.TreeSet[Bytes]) = match names.find(d.name.into_bytes()) {
   Option.some(o) => {
     let key = (d.mode + " " + d.name).into_bytes();
-    match core.or(reused.contains(key), decls[o].mode.into_bytes() == d.mode.into_bytes()) {
+    match reused.contains(key) || decls[o].mode.into_bytes() == d.mode.into_bytes() {
       Bool.false => reused.insert(key),
       Bool.true => fail(d.at, "`" + d.name + "` is declared twice in the mode `" + d.mode + "`"),
     };
@@ -310,23 +310,23 @@ fn classify{Raise[syn.SynError]}(elems: Vec[Elem], at: usize): Op = {
   }
 }
 
-// o t, then tokens and rules with no operand. Arguments are evaluated before the call, so the length is checked first.
+// o t, then tokens and rules with no operand. The length is checked first, since slice traps past the end.
 fn is_postfix(shape: Bytes): Bool = match shape.len() < 2 {
   Bool.true => Bool.false,
-  Bool.false => core.and(shape.slice(0, 2) == "ot".into_bytes(), core.not(has_operand(shape, 1))),
+  Bool.false => shape.slice(0, 2) == "ot".into_bytes() && core.not(has_operand(shape, 1)),
 }
 
 fn has_operand(shape: Bytes, i: usize): Bool = match shape.get(i) {
   Option.none => Bool.false,
-  Option.some(b) => core.or(b == 111, has_operand(shape, i + 1)),
+  Option.some(b) => b == 111 || has_operand(shape, i + 1),
 }
 
 // o t o t … o with at least two t: odd positions are tokens, even ones operands.
-fn mixfix_shape(shape: Bytes): Bool = core.and(core.not(shape.len() < 5), core.and(shape.len() % 2 == 1, alternating(shape, 0)))
+fn mixfix_shape(shape: Bytes): Bool = core.not(shape.len() < 5) && shape.len() % 2 == 1 && alternating(shape, 0)
 
 fn alternating(shape: Bytes, i: usize): Bool = match shape.get(i) {
   Option.none => Bool.true,
-  Option.some(b) => core.and(b == match i % 2 == 0 { Bool.true => 111, Bool.false => 116 }, alternating(shape, i + 1)),
+  Option.some(b) => b == match i % 2 == 0 { Bool.true => 111, Bool.false => 116 } && alternating(shape, i + 1),
 }
 
 fn tail(elems: Vec[Elem], i: usize, mut out: Vec[Part]): Vec[Part] = match i < elems.len() {

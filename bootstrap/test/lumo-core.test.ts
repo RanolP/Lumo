@@ -17,7 +17,7 @@ const run = async (source: string): Promise<unknown> => {
 };
 
 await test("Bool and Ordering come from core's prelude, and core's functions through import core", async () => {
-  assert.equal(await run("import core\nfn main(): Bool = core.and(Bool.true, core.not(Bool.false))\n"), true);
+  assert.equal(await run("import core\nfn main(): Bool = Bool.true && core.not(Bool.false)\n"), true);
   assert.equal(await run("import core\nfn main(): Ordering = core.reverse(Ordering.less)\n"), 1);
   const matched = "fn code(b: Bool): i32 = match b { Bool.false => 0, Bool.true => 1 }\nfn main(): i32 = code(Bool.true)\n";
   assert.equal(await run(matched), 1);
@@ -28,7 +28,7 @@ await test("a program keeps only the core declarations it reaches", () => {
   const printed = lower("import core\nfn main(): Bool = core.not(Bool.true)\n");
   assert.match(printed, /^type _L4core4Bool`Bool` = `core#Bool\.false=false` \| `core#Bool\.true=true`$/mu);
   assert.match(printed, /^fn _L4core3not`not` /mu);
-  assert.doesNotMatch(printed, /_L4core3and|_L4core8Ordering/u);
+  assert.doesNotMatch(printed, /_L4core7reverse|_L4core8Ordering/u);
 });
 
 await test("a module's own declaration shadows a prelude type", async () => {

@@ -52,7 +52,7 @@ fn kind_names{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], i: usize, mut see
       syn.Pattern.reuse => (),
       _ => {
         let k = kind(t.name).into_bytes();
-        match core.or(seen.contains(k), k == "unknown".into_bytes()) {
+        match seen.contains(k) || k == "unknown".into_bytes() {
           Bool.true => Raise.raise(syn.SynError { at: t.at, message: "`" + t.name + "` becomes the TokenKind `" + kind(t.name) + "`, which another token or the unknown token already is" }),
           Bool.false => { seen.insert(k); out.push(kind(t.name)) },
         }
@@ -88,7 +88,7 @@ fn string_literal(bytes: Bytes): String = { let out = Bytes.empty(); escape(byte
 fn escape(bytes: Bytes, i: usize, mut out: Bytes) = match bytes.get(i) {
   Option.none => (),
   Option.some(b) => {
-    match core.or(core.or(b == 34, b == 92), b == 35) {
+    match b == 34 || b == 92 || b == 35 {
       Bool.true => { out.push(92); out.push(b) },
       Bool.false => match b == 10 {
         Bool.true => { out.push(92); out.push(110) },

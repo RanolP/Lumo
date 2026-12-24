@@ -63,7 +63,7 @@ fn quote(bytes: Bytes): String = { let out = Bytes.empty(); "'" + string_of(esca
 fn escape(bytes: Bytes, i: usize, mut out: Bytes): Bytes = match bytes.get(i) {
   Option.none => out,
   Option.some(b) => {
-    match core.or(b == 39, b == 92) {
+    match b == 39 || b == 92 {
       Bool.true => { out.push(92); out.push(b) },
       Bool.false => match b == 10 {
         Bool.true => { out.push(92); out.push(110) },

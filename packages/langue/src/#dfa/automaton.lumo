@@ -50,7 +50,7 @@ fn in_mode(decl: syn.TokenDecl, mode: String): Bool = decl.mode.into_bytes() == 
 fn rank{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], mode: String, i: usize, k: usize, mut ranked: Vec[usize]) = match i < tokens.len() {
   Bool.false => (),
   Bool.true => {
-    match core.and(in_mode(tokens[i], mode), kind(effective(tokens, i)) == k) {
+    match in_mode(tokens[i], mode) && kind(effective(tokens, i)) == k {
       Bool.false => (),
       Bool.true => { same_literal(tokens, mode, i, 0); ranked.push(i) },
     };
@@ -353,7 +353,7 @@ fn joined_move(mut moves: Vec[(u8, u8, usize)], low: u8, high: u8, to: usize) = 
     Bool.true => moves.push((low, high, to)),
     Bool.false => {
       let (first, last, target) = moves[n - 1];
-      match core.and(target == to, usize.from(last) + 1 == usize.from(low)) {
+      match target == to && usize.from(last) + 1 == usize.from(low) {
         Bool.true => moves.set(n - 1, (first, high, to)),
         Bool.false => moves.push((low, high, to)),
       }

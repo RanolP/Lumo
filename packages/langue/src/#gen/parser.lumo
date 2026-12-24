@@ -49,7 +49,7 @@ fn snake(name: String): String = {
 fn lower(bytes: Bytes, i: usize, mut out: Bytes) = match bytes.get(i) {
   Option.none => (),
   Option.some(b) => {
-    match core.and(core.not(b < 65), b < 91) {
+    match core.not(b < 65) && b < 91 {
       Bool.true => { match i == 0 { Bool.true => (), Bool.false => out.push(95) }; out.push(b + 32) },
       Bool.false => out.push(b),
     };
@@ -253,7 +253,7 @@ fn trivia_kinds(decls: Vec[syn.TokenDecl], i: usize, seen: collections.TreeSet[B
   Bool.false => acc,
   Bool.true => {
     let k = kind(decls[i].name);
-    match core.and(decls[i].trivia, core.not(seen.contains(k.into_bytes()))) {
+    match decls[i].trivia && core.not(seen.contains(k.into_bytes())) {
       Bool.false => trivia_kinds(decls, i + 1, seen, acc),
       Bool.true => { let more = seen; more.insert(k.into_bytes()); trivia_kinds(decls, i + 1, more, alternative(acc, "TokenKind." + k)) },
     }
@@ -324,7 +324,7 @@ fn recovery(): String = "// What a parse threads through: the errors so far, the
   + "// where an error raises, or, when its rule can end there, before a token an outer place takes.\n"
   + "fn stops(toks: Toks, i: usize, st: State, fr: langue_rt.Frames, a: usize, ae: Bool): Bool = {\n"
   + "  let next = peek(toks, i);\n"
-  + "  match next { Option.none => Bool.true, Option.some(_) => core.or(st.strict, core.or(in_set(a, next), core.and(ae, core.or(follows(fr, next), core.not(taker(fr, next, 0) == 0))))) }\n"
+  + "  match next { Option.none => Bool.true, Option.some(_) => st.strict || in_set(a, next) || ae && (follows(fr, next) || core.not(taker(fr, next, 0) == 0)) }\n"
   + "}\n\n"
   + "// Recovery at a place that expects the set e, after which the set a comes, or what comes after the rule when ae. It notes\n"
   + "// The error and gives what to do: 0 put a MISSING token in, which has tells is possible, 1 read the place again after\n"
@@ -334,7 +334,7 @@ fn recovery(): String = "// What a parse threads through: the errors so far, the
   + "  let next = peek(toks, i);\n"
   + "  match next {\n"
   + "    Option.none => match has { Bool.true => (kids, i, st, 0), Bool.false => (langue_rt.with_node(kids, error_node(no_kids()), Option.none), i, st, 2) },\n"
-  + "    Option.some(_) => match core.and(has, core.or(in_set(a, next), core.and(ae, follows(fr, next)))) {\n"
+  + "    Option.some(_) => match has && (in_set(a, next) || ae && follows(fr, next)) {\n"
   + "      Bool.true => (kids, i, st, 0),\n"
   + "      Bool.false => { let d = taker(fr, next, 0); match d == 0 { Bool.false => (kids, i, unwinding(st, d), 2), Bool.true => skipping(toks, i, no_kids(), kids, st, fr, e, has) } },\n"
   + "    },\n"
@@ -773,7 +773,7 @@ fn lead_arms(g: Gen, toks: Vec[usize], i: usize, binds: String, call: String, ac
   Bool.false => acc,
   Bool.true => {
     let t = toks[i];
-    let arm = "  Option.some(TokenKind." + kind(g.f.decls[t].name) + ") => match core.and(" + binds + ", core.not(langue_rt.has(off, " + t.to_string() + "))) { Bool.true => " + call + ", Bool.false => (lhs, i, st) },\n";
+    let arm = "  Option.some(TokenKind." + kind(g.f.decls[t].name) + ") => match " + binds + " && core.not(langue_rt.has(off, " + t.to_string() + ")) { Bool.true => " + call + ", Bool.false => (lhs, i, st) },\n";
     lead_arms(g, toks, i + 1, binds, call, acc + arm)
   },
 }

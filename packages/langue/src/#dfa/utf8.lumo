@@ -53,12 +53,12 @@ fn same_run_end(seqs: Vec[Vec[(u8, u8)]], j: usize, to: usize, depth: usize, r: 
   Bool.true => match same_range(seqs[j][depth], r) { Bool.true => same_run_end(seqs, j + 1, to, depth, r), Bool.false => j },
 }
 
-fn same_range(a: (u8, u8), b: (u8, u8)): Bool = { let (a0, a1) = a; let (b0, b1) = b; core.and(a0 == b0, a1 == b1) }
+fn same_range(a: (u8, u8), b: (u8, u8)): Bool = { let (a0, a1) = a; let (b0, b1) = b; a0 == b0 && a1 == b1 }
 
 // Adds the sequences of low..=high to seqs.
 fn split_range(low: u32, high: u32, mut seqs: Vec[Vec[(u8, u8)]]) = match high < low {
   Bool.true => (),
-  Bool.false => match core.and(core.not(57343 < low), core.not(high < 55296)) {
+  Bool.false => match core.not(57343 < low) && core.not(high < 55296) {
     // The range touches U+D800..U+DFFF: the parts before and after it.
     Bool.true => {
       match low < 55296 { Bool.true => split_range(low, 55295, mut seqs), Bool.false => () };
@@ -71,7 +71,7 @@ fn split_range(low: u32, high: u32, mut seqs: Vec[Vec[(u8, u8)]]) = match high <
 fn max(a: u32, b: u32): u32 = match a < b { Bool.true => b, Bool.false => a }
 
 // Splits low..=high where the encoded length changes, past 127, 2047 and 65535, then by continuation bytes.
-fn at_length(low: u32, high: u32, last: u32, mut seqs: Vec[Vec[(u8, u8)]]) = match core.and(core.not(last < low), last < high) {
+fn at_length(low: u32, high: u32, last: u32, mut seqs: Vec[Vec[(u8, u8)]]) = match core.not(last < low) && last < high {
   Bool.true => { same_length(low, last, mut seqs); split_range(last + 1, high, mut seqs) },
   Bool.false => match last == 127 {
     Bool.true => at_length(low, high, 2047, mut seqs),

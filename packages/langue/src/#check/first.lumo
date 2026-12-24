@@ -41,8 +41,8 @@ fn first_round(rules: Vec[Rule], r: usize, mut sets: Vec[First], changed: Bool):
     let old = sets[r];
     let new = body_first(rules[r].body, sets);
     sets.set(r, new);
-    let grew = core.or(core.not(new.tokens.len() == old.tokens.len()), core.not(new.nullable == old.nullable));
-    first_round(rules, r + 1, mut sets, core.or(changed, grew))
+    let grew = core.not(new.tokens.len() == old.tokens.len()) || core.not(new.nullable == old.nullable);
+    first_round(rules, r + 1, mut sets, changed || grew)
   },
 }
 
@@ -59,7 +59,7 @@ fn atoms_first(simple: Vec[(usize, usize)], sets: Vec[First], i: usize, acc: Fir
   Bool.false => acc,
   Bool.true => {
     let (r, _) = simple[i];
-    atoms_first(simple, sets, i + 1, First { tokens: union(acc.tokens, sets[r].tokens), nullable: core.or(acc.nullable, sets[r].nullable) })
+    atoms_first(simple, sets, i + 1, First { tokens: union(acc.tokens, sets[r].tokens), nullable: acc.nullable || sets[r].nullable })
   },
 }
 
@@ -111,7 +111,7 @@ fn alt_first(arms: Vec[Node], i: usize, sets: Vec[First], acc: First): First = m
   Bool.false => acc,
   Bool.true => {
     let arm = node_first(arms[i], sets);
-    alt_first(arms, i + 1, sets, First { tokens: union(acc.tokens, arm.tokens), nullable: core.or(acc.nullable, arm.nullable) })
+    alt_first(arms, i + 1, sets, First { tokens: union(acc.tokens, arm.tokens), nullable: acc.nullable || arm.nullable })
   },
 }
 

@@ -21,7 +21,7 @@ impl Bytes {
     Bool.false => Option.none,
   };
   // The bytes [from, to), sharing the Region; traps when from > to or to > len.
-  fn slice(self: Self, from: usize, to: usize): Self = match or(to < from, self.len < to) {
+  fn slice(self: Self, from: usize, to: usize): Self = match to < from || self.len < to {
     Bool.true => Trap.trap(),
     Bool.false => Bytes { region: self.region, start: self.start + from, len: to - from },
   };

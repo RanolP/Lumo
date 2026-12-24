@@ -1209,7 +1209,7 @@ fn taker(fr: langue_rt.Frames, next: Option[TokenKind], n: usize): usize = match
 // where an error raises, or, when its rule can end there, before a token an outer place takes.
 fn stops(toks: Toks, i: usize, st: State, fr: langue_rt.Frames, a: usize, ae: Bool): Bool = {
   let next = peek(toks, i);
-  match next { Option.none => Bool.true, Option.some(_) => core.or(st.strict, core.or(in_set(a, next), core.and(ae, core.or(follows(fr, next), core.not(taker(fr, next, 0) == 0))))) }
+  match next { Option.none => Bool.true, Option.some(_) => st.strict || in_set(a, next) || ae && (follows(fr, next) || core.not(taker(fr, next, 0) == 0)) }
 }
 
 // Recovery at a place that expects the set e, after which the set a comes, or what comes after the rule when ae. It notes
@@ -1220,7 +1220,7 @@ fn recover{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids, st: St
   let next = peek(toks, i);
   match next {
     Option.none => match has { Bool.true => (kids, i, st, 0), Bool.false => (langue_rt.with_node(kids, error_node(no_kids()), Option.none), i, st, 2) },
-    Option.some(_) => match core.and(has, core.or(in_set(a, next), core.and(ae, follows(fr, next)))) {
+    Option.some(_) => match has && (in_set(a, next) || ae && follows(fr, next)) {
       Bool.true => (kids, i, st, 0),
       Bool.false => { let d = taker(fr, next, 0); match d == 0 { Bool.false => (kids, i, unwinding(st, d), 2), Bool.true => skipping(toks, i, no_kids(), kids, st, fr, e, has) } },
     },
@@ -1891,25 +1891,25 @@ fn expr_bp{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: V
 fn expr_operand{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids, st: State, fr: langue_rt.Frames, off: Vec[usize]): (Kids, usize, State) = match starts_5(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_ident_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_56(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_number_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_57(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_string_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_113(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_raw_string_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_10(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_paren_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_31(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_block_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_126(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_if_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_129(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_match_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_16(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_closure_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_122(peek(toks, i)) { Bool.true => { let (node, i, st) = parse_elements_expr(toks, i, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_82(peek(toks, i)) { Bool.true => { let (node, i, st) = expr_row_0(toks, i, off, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => match starts_25(peek(toks, i)) { Bool.true => { let (node, i, st) = expr_row_7(toks, i, off, st, fr); (attach(kids, node, Option.none), i, st) }, Bool.false => { let (kids, i, st, act) = recover(toks, i, kids, st, fr, 28, 146, Bool.true, Vec[String]#{ "'fn'", "'match'", "'abort'", "'if'", "`ident`", "`lit.number`", "`string.open`", "`raw.open`", "'('", "'{'", "'\#{'", "'!'", }, Bool.true); match act == 0 { Bool.true => (attach(kids, langue_rt.Node { kind: NodeKind.ident_expr, children: langue_rt.with_token(no_kids(), missing(toks, i, TokenKind.ident), Option.some(Field.name)) }, Option.none), i, st), Bool.false => match act == 1 { Bool.true => expr_operand(toks, i, kids, st, fr, off), Bool.false => (kids, i, st) } } } } } } } } } } } } } } }
 
 fn expr_loop{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, min: usize, off: Vec[usize], lhs: Tree, last: Option[usize], st: State, fr: langue_rt.Frames): (Tree, usize, State) = match peek(toks, i) {
-  Option.some(TokenKind.op_eq) => match core.and(min < 11, core.not(langue_rt.has(off, 44))) { Bool.true => expr_row_1(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_oror) => match core.and(min < 12, core.not(langue_rt.has(off, 41))) { Bool.true => expr_row_2(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_andand) => match core.and(min < 14, core.not(langue_rt.has(off, 40))) { Bool.true => expr_row_3(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_eqeq) => match core.and(min < 20, core.not(langue_rt.has(off, 45))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_ne) => match core.and(min < 20, core.not(langue_rt.has(off, 46))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_lt) => match core.and(min < 20, core.not(langue_rt.has(off, 47))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_le) => match core.and(min < 20, core.not(langue_rt.has(off, 48))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_gt) => match core.and(min < 20, core.not(langue_rt.has(off, 49))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_ge) => match core.and(min < 20, core.not(langue_rt.has(off, 50))) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_plus) => match core.and(min < 30, core.not(langue_rt.has(off, 51))) { Bool.true => expr_row_5(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_minus) => match core.and(min < 30, core.not(langue_rt.has(off, 52))) { Bool.true => expr_row_5(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_star) => match core.and(min < 40, core.not(langue_rt.has(off, 53))) { Bool.true => expr_row_6(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_slash) => match core.and(min < 40, core.not(langue_rt.has(off, 54))) { Bool.true => expr_row_6(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.op_percent) => match core.and(min < 40, core.not(langue_rt.has(off, 55))) { Bool.true => expr_row_6(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.paren_open) => match core.and(min < 100, core.not(langue_rt.has(off, 26))) { Bool.true => expr_row_8(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.bracket_open) => match core.and(min < 100, core.not(langue_rt.has(off, 28))) { Bool.true => expr_row_9(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.elements_open) => match core.and(min < 100, core.not(langue_rt.has(off, 33))) { Bool.true => expr_row_10(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.dot) => match core.and(min < 100, core.not(langue_rt.has(off, 37))) { Bool.true => expr_row_11(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
-  Option.some(TokenKind.brace_open) => match core.and(min < 100, core.not(langue_rt.has(off, 30))) { Bool.true => expr_row_12(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_eq) => match min < 11 && core.not(langue_rt.has(off, 44)) { Bool.true => expr_row_1(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_oror) => match min < 12 && core.not(langue_rt.has(off, 41)) { Bool.true => expr_row_2(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_andand) => match min < 14 && core.not(langue_rt.has(off, 40)) { Bool.true => expr_row_3(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_eqeq) => match min < 20 && core.not(langue_rt.has(off, 45)) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_ne) => match min < 20 && core.not(langue_rt.has(off, 46)) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_lt) => match min < 20 && core.not(langue_rt.has(off, 47)) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_le) => match min < 20 && core.not(langue_rt.has(off, 48)) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_gt) => match min < 20 && core.not(langue_rt.has(off, 49)) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_ge) => match min < 20 && core.not(langue_rt.has(off, 50)) { Bool.true => expr_row_4(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_plus) => match min < 30 && core.not(langue_rt.has(off, 51)) { Bool.true => expr_row_5(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_minus) => match min < 30 && core.not(langue_rt.has(off, 52)) { Bool.true => expr_row_5(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_star) => match min < 40 && core.not(langue_rt.has(off, 53)) { Bool.true => expr_row_6(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_slash) => match min < 40 && core.not(langue_rt.has(off, 54)) { Bool.true => expr_row_6(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.op_percent) => match min < 40 && core.not(langue_rt.has(off, 55)) { Bool.true => expr_row_6(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.paren_open) => match min < 100 && core.not(langue_rt.has(off, 26)) { Bool.true => expr_row_8(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.bracket_open) => match min < 100 && core.not(langue_rt.has(off, 28)) { Bool.true => expr_row_9(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.elements_open) => match min < 100 && core.not(langue_rt.has(off, 33)) { Bool.true => expr_row_10(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.dot) => match min < 100 && core.not(langue_rt.has(off, 37)) { Bool.true => expr_row_11(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
+  Option.some(TokenKind.brace_open) => match min < 100 && core.not(langue_rt.has(off, 30)) { Bool.true => expr_row_12(toks, i, min, off, lhs, last, st, fr), Bool.false => (lhs, i, st) },
   _ => (lhs, i, st),
 }
 

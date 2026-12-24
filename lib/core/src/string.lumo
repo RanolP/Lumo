@@ -93,16 +93,16 @@ fn utf8_four(bytes: Bytes, at: usize, lead: u8): usize = match lead == 240 {
 }
 
 // width when the byte after the lead lies in second and the rest of the width bytes are continuations, otherwise 0.
-fn utf8_tail(bytes: Bytes, at: usize, second: (u8, u8), width: usize): usize = match and(utf8_byte_in(bytes, at + 1, second), utf8_continuations(bytes, at + 2, width - 2)) {
+fn utf8_tail(bytes: Bytes, at: usize, second: (u8, u8), width: usize): usize = match utf8_byte_in(bytes, at + 1, second) && utf8_continuations(bytes, at + 2, width - 2) {
   Bool.true => width,
   Bool.false => 0,
 }
 fn utf8_continuations(bytes: Bytes, at: usize, n: usize): Bool = match n == 0 {
   Bool.true => Bool.true,
-  Bool.false => and(utf8_byte_in(bytes, at, (128, 191)), utf8_continuations(bytes, at + 1, n - 1)),
+  Bool.false => utf8_byte_in(bytes, at, (128, 191)) && utf8_continuations(bytes, at + 1, n - 1),
 }
 // Whether bytes has a byte at at within the inclusive range.
 fn utf8_byte_in(bytes: Bytes, at: usize, range: (u8, u8)): Bool = match bytes.get(at) {
   Option.none => Bool.false,
-  Option.some(b) => { let (low, high) = range; and(not(b < low), not(high < b)) },
+  Option.some(b) => { let (low, high) = range; not(b < low) && not(high < b) },
 }

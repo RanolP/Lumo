@@ -108,11 +108,11 @@ fn check_arms{Raise[syn.SynError]}(f: Facts, arms: Vec[Node], i: usize, after: c
       Option.none => (),
       Option.some(t) => fail(spot, "two alternatives can both start with " + tok_name(f, t)),
     };
-    match core.and(arm.nullable, empty) {
+    match arm.nullable && empty {
       Bool.false => (),
       Bool.true => fail(spot, "two alternatives can both match nothing"),
     };
-    check_arms(f, arms, i + 1, after, at, union(seen, arm.tokens), core.or(empty, arm.nullable))
+    check_arms(f, arms, i + 1, after, at, union(seen, arm.tokens), empty || arm.nullable)
   },
 }
 

@@ -82,7 +82,7 @@ fn counted_best(l: Lexer, top: Frame, input: Bytes, at: usize, i: usize, best: O
         Bool.true => {
           let buf = Bytes.empty();
           let want = expand(pieces, top.count, 0, mut buf);
-          match core.and(starts_with(input, at, want, 0), beats(want.len(), best)) { Bool.true => Option.some((want.len(), i)), Bool.false => best }
+          match starts_with(input, at, want, 0) && beats(want.len(), best) { Bool.true => Option.some((want.len(), i)), Bool.false => best }
         },
       },
       _ => best,

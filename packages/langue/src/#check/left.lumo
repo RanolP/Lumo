@@ -24,7 +24,7 @@ fn left_items(items: Vec[Node], i: usize, sets: Vec[First], mut out: Vec[usize])
 
 fn left_arms(arms: Vec[Node], i: usize, sets: Vec[First], mut out: Vec[usize], nullable: Bool): Bool = match i < arms.len() {
   Bool.false => nullable,
-  Bool.true => { let arm = left_edges(arms[i], sets, mut out); left_arms(arms, i + 1, sets, mut out, core.or(nullable, arm)) },
+  Bool.true => { let arm = left_edges(arms[i], sets, mut out); left_arms(arms, i + 1, sets, mut out, nullable || arm) },
 }
 
 // A praat rule starts with its operands; its own operand before an infix or postfix row is the Pratt loop's, not a call.

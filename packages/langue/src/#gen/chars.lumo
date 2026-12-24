@@ -27,7 +27,7 @@ fn lead_moves(d: dfa.Dfa, moves: Vec[(u8, u8, usize)], i: usize, mut memo: Vec[O
     let (low, high, to) = moves[i];
     match high < 128 {
       Bool.true => lead_moves(d, moves, i + 1, mut memo, mut out),
-      Bool.false => match core.or(low < 194, 244 < high) {
+      Bool.false => match low < 194 || 244 < high {
         Bool.true => Bool.false,
         Bool.false => match leads(d, usize.from(low), usize.from(high), to, mut memo, mut out) {
           Bool.true => lead_moves(d, moves, i + 1, mut memo, mut out),
@@ -69,7 +69,7 @@ fn within(moves: Vec[(u8, u8, usize)], i: usize, low: usize, high: usize): Bool 
   Bool.false => Bool.true,
   Bool.true => {
     let (first, last, _) = moves[i];
-    match core.or(usize.from(first) < low, high < usize.from(last)) {
+    match usize.from(first) < low || high < usize.from(last) {
       Bool.true => Bool.false,
       Bool.false => within(moves, i + 1, low, high),
     }
@@ -132,7 +132,7 @@ fn joined_run(mut out: Vec[(usize, usize, usize)], low: usize, high: usize, to: 
     Bool.true => out.push((low, high, to)),
     Bool.false => {
       let (first, last, target) = out[n - 1];
-      match core.and(target == to, last + 1 == low) {
+      match target == to && last + 1 == low {
         Bool.true => out.set(n - 1, (first, high, to)),
         Bool.false => out.push((low, high, to)),
       }
@@ -160,7 +160,7 @@ fn kept_moves(d: dfa.Dfa, moves: Vec[(u8, u8, usize)], i: usize, ascii: Bool, mu
   Bool.false => (),
   Bool.true => {
     let (_, high, to) = moves[i];
-    match core.and(ascii, core.not(high < 128)) {
+    match ascii && core.not(high < 128) {
       Bool.true => (),
       Bool.false => kept_states(d, to, mut kept, mut chars, mut memo),
     };

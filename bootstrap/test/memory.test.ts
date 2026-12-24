@@ -78,7 +78,7 @@ const written = `fn written(): Bool = {
   let from = r;
   Layout.claim(mut r, mut start, 3, 3, byte_layout());
   Layout.copy(mut r, 3, from, 0, 3, byte_layout());
-  and(and(load8(r, 0) == 1, load8(r, 4) == 2), and(load8(r, 5) == 3, start == 0))
+  load8(r, 0) == 1 && load8(r, 4) == 2 && load8(r, 5) == 3 && start == 0
 }
 `;
 await test("Layout[u8] builds a Region, claims, stores and copies bytes, and loads them back on both targets", { skip: skipC }, async () => {
@@ -87,7 +87,7 @@ await test("Layout[u8] builds a Region, claims, stores and copies bytes, and loa
   const unmoved = varied(written, [
     ["fn written()", "fn unmoved()"],
     ["  let from = r;\n  Layout.claim(mut r, mut start, 3, 3, byte_layout());\n  Layout.copy(mut r, 3, from, 0, 3, byte_layout());\n", ""],
-    ["and(and(load8(r, 0) == 1, load8(r, 4) == 2), and(load8(r, 5) == 3, start == 0))", "and(and(load8(r, 0) == 1, load8(r, 2) == 3), start == 0)"],
+    ["load8(r, 0) == 1 && load8(r, 4) == 2 && load8(r, 5) == 3 && start == 0", "load8(r, 0) == 1 && load8(r, 2) == 3 && start == 0"],
   ]);
   assert.equal(await allocated("written", written) - await allocated("unmoved", unmoved), 1);
 });
@@ -106,7 +106,7 @@ const shared = `fn shared(): Bool = {
   Layout.store(mut other, 2, 12u8);
   Layout.claim(mut r, mut start, 2, 1, byte_layout());
   Layout.store(mut r, 2, 20u8);
-  and(and(load8(other, 2) == 12, load8(r, 2) == 20), and(load8(r, 1) == 11, load8(other, 1) == 11))
+  load8(other, 2) == 12 && load8(r, 2) == 20 && load8(r, 1) == 11 && load8(other, 1) == 11
 }
 `;
 await test("claiming a Region whose claimed end another slice holds copies, leaving that slice's bytes intact, on both targets", { skip: skipC }, async () => {
@@ -115,7 +115,7 @@ await test("claiming a Region whose claimed end another slice holds copies, leav
   const unclaimed = varied(shared, [
     ["fn shared()", "fn unclaimed()"],
     ["  Layout.claim(mut r, mut start, 2, 1, byte_layout());\n  Layout.store(mut r, 2, 20u8);\n", ""],
-    ["and(and(load8(other, 2) == 12, load8(r, 2) == 20), and(load8(r, 1) == 11, load8(other, 1) == 11))", "and(load8(other, 2) == 12, and(load8(r, 1) == 11, load8(other, 1) == 11))"],
+    ["load8(other, 2) == 12 && load8(r, 2) == 20 && load8(r, 1) == 11 && load8(other, 1) == 11", "load8(other, 2) == 12 && load8(r, 1) == 11 && load8(other, 1) == 11"],
   ]);
   assert.equal(await allocated("shared", shared) - await allocated("unclaimed", unclaimed), 1);
 });
@@ -129,7 +129,7 @@ const grown = `fn grown(): Bool = {
   Layout.claim(mut r, mut start, 2, 2, byte_layout());
   Layout.store(mut r, 3, 7u8);
   Layout.copy(mut r, 2, Layout.empty(byte_layout()), 0, 0, byte_layout());
-  and(load8(r, 1) == 5, load8(r, 3) == 7)
+  load8(r, 1) == 5 && load8(r, 3) == 7
 }
 `;
 await test("claiming at a Region's claimed end grows it in place without a new Region on both targets", { skip: skipC }, async () => {
@@ -138,7 +138,7 @@ await test("claiming at a Region's claimed end grows it in place without a new R
   const ungrown = varied(grown, [
     ["fn grown()", "fn ungrown()"],
     ["  Layout.claim(mut r, mut start, 2, 2, byte_layout());\n  Layout.store(mut r, 3, 7u8);\n", ""],
-    ["and(load8(r, 1) == 5, load8(r, 3) == 7)", "load8(r, 1) == 5"],
+    ["load8(r, 1) == 5 && load8(r, 3) == 7", "load8(r, 1) == 5"],
   ]);
   assert.equal(await allocated("grown", grown) - await allocated("ungrown", ungrown), 0);
 });
