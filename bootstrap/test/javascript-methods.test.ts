@@ -32,6 +32,7 @@ enum Tree { .leaf, .node(Tree, i64, Tree) }
 
 impl Tree {
   fn sum(self: Self): i64 = match self { Tree.leaf => 0, Tree.node(l, v, r) => l.sum() + v + r.sum() };
+  fn top(self: Self): i64 = match self { Tree.leaf => 0, Tree.node(_, v, _) => v };
   fn put(self: Self, value: i64): Self = Tree.node(self, value, Tree.leaf);
 }
 
@@ -79,6 +80,10 @@ assert.equal(unwrap(loose).weight(), 2n);
 assert.equal(hold(loose).kinds.get().weight(), 2n);
 assert.equal(Box.get(boxed).sum(), 11n);
 assert.equal(both([{ space: {} }, 1n]).weight(), 1n);
+
+let deep: Parameters<typeof Tree.top>[0] = { leaf: {} };
+for (let depth = 0n; depth < 100_000n; depth += 1n) { deep = { node: { 0: deep, 1: depth, 2: { leaf: {} } } }; }
+assert.equal(Tree.top(deep), 99_999n);
 
 export const misused = (): void => {
   // @ts-expect-error a plain object has no methods

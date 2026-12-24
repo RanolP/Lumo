@@ -1,18 +1,16 @@
 import type { Annotation, JavaScriptTypes, Scope } from "#src/target/javascript-types.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
-import { argumentsOf, arrowGenerics, freeTypeVariables, generics, scopeOf } from "#src/target/javascript-types.ts";
-import { enumOf, headTag, primitive } from "#src/target/javascript-layout.ts";
+import { argumentsOf, arrowGenerics, generics, scopeOf } from "#src/target/javascript-types.ts";
 import { expand, operation, orderedKeyedEntries } from "#src/lipir/types.ts";
-import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
+import { JavaScriptCopies } from "#src/target/javascript-copies.ts";
 import type { PublicNames } from "#src/target/javascript-names.ts";
 import type { Type } from "#src/lipir/syntax.ts";
-import { readVariantTag } from "#src/types/variant-tags.ts";
 
 // Where a value crosses the boundary (lipir.typ JS 내보내기). A JavaScript function takes its operands alone, and a Lumo
 // Function value takes its evidence thunk first, so each function that crosses, a callback, a handler's operation or a
 // Returned function, is wrapped the same way. A value of a type with methods, or one that holds such a value, that
-// JavaScript may have written as a plain object is copied into the module's classes, so what comes back has its methods.
-// Every other value is the same on both sides.
+// JavaScript may have written as a plain object is copied into the module's classes (javascript-copies.ts). Every other
+// Value is the same on both sides.
 
 type Fn = Of<"fn">;
 interface Arrow { readonly type: Fn; readonly parameters: readonly string[] }
@@ -29,34 +27,18 @@ interface Boundary {
 }
 
 const identifier = /^[A-Za-z_$][\w$]*$/u;
-const copied = "$ltir_value";
 const emptyScope: Scope = new Map();
-
-interface Owned { readonly layout: Readonly<JavaScriptLayout>; readonly methods: Readonly<ReadonlySet<string>> }
-
-// Whether a value of the type is one of a type with methods, or holds one.
-const holdsMethods = (type: Type, owned: Readonly<Owned>, seen: Readonly<Set<string>> = new Set<string>()): boolean => {
-  const key = JSON.stringify(type);
-  if (seen.has(key)) { return false; }
-  seen.add(key);
-  return owned.layout.shapes(type).some((shape) => {
-    if (shape.kind === "record") {
-      const tag = headTag(shape);
-      return tag !== undefined && owned.methods.has(enumOf(tag)) || shape.items.slice(tag === undefined ? 0 : 1).some((item) => holdsMethods(item, owned, seen));
-    }
-    return shape.kind === "tag" && readVariantTag(shape.value) !== undefined && !primitive(shape.value) && owned.methods.has(enumOf(shape.value));
-  });
-};
 
 class JavaScriptAdapters {
   // Whether an adapter throws an abort to its JavaScript caller.
   public escapes = false;
   private readonly boundary: Boundary;
   private readonly provided = new Map<string, { readonly name: string; readonly code: string }>();
-  private readonly copies = new Map<string, { readonly name: string; readonly code: string }>();
+  private readonly copies: JavaScriptCopies;
 
   public constructor(boundary: Readonly<Boundary>) {
     this.boundary = boundary;
+    this.copies = new JavaScriptCopies({ annotate: boundary.annotate, layout: boundary.types.layout, methods: boundary.methods, adapted: (type: Type): boolean => this.fn(type) !== undefined });
   }
 
   // The written names, which only a d.mts takes.
@@ -73,8 +55,8 @@ class JavaScriptAdapters {
   public lumo(value: string, type: Type, depth = 0): string {
     const fn = this.fn(type);
     if (fn === undefined) {
-      const copy = this.copy(type);
-      return copy === undefined ? value : `${copy}(${value})`;
+      const copy = this.copies.copy(type);
+      return copy === undefined ? value : `$ltir_copied(${value}, ${copy})`;
     }
     if (!identifier.test(value)) { return `(($ltir_f${depth}) => ${this.lumo(`$ltir_f${depth}`, type, depth + 1)})(${value})`; }
     const performed = this.performed(value, fn.type, depth);
@@ -208,66 +190,9 @@ class JavaScriptAdapters {
     return name;
   }
 
-  // The declarations of the names slot and copy gave.
+  // The declarations of the names slot gave, and of the copiers.
   public declarations(): string {
-    return [...this.provided.values(), ...this.copies.values()].map(({ code }) => code).join("");
-  }
-
-  // The function that copies a value of the type into the classes, or undefined when it holds no value with methods.
-  private copy(type: Type): string | undefined {
-    if (!holdsMethods(type, { layout: this.boundary.types.layout, methods: this.boundary.methods })) { return undefined; }
-    const key = JSON.stringify(type);
-    const known = this.copies.get(key);
-    if (known !== undefined) { return known.name; }
-    const name = `$ltir_from_${this.copies.size}`;
-    // Reserve the name before the fields, which may call back into it.
-    this.copies.set(key, { name, code: "" });
-    this.copies.set(key, { name, code: this.copier(name, type) });
-    return name;
-  }
-
-  private copier(name: string, type: Type): string {
-    const any = this.boundary.annotate(() => ": any");
-    return `function ${name}(${copied}${any})${any} { ${this.copying(type)}return ${copied}; }\n`;
-  }
-
-  // An object of a class is one already, unless the class is generic: its fields may then hold what a host wrote.
-  private copying(type: Type): string {
-    const { layout } = this.boundary.types;
-    const generic = freeTypeVariables(type).length > 0 || (type.kind === "named" && type.args.length > 0);
-    const cases = layout.shapes(type).map((shape) => {
-      if (shape.kind === "record") { return this.copyingRecord(shape, generic); }
-      return shape.kind === "tag" && !primitive(shape.value) ? `if (${layout.is(copied, shape.value)}) { return ${layout.value(shape.value)}; } ` : "";
-    });
-    const tag = layout.shapes(type).flatMap((shape) => {
-      if (shape.kind === "record") { return headTag(shape) ?? []; }
-      return shape.kind === "tag" && !primitive(shape.value) ? [shape.value] : [];
-    }).at(0);
-    const own = tag === undefined || generic || primitive(tag) ? "" : `if (${copied} instanceof ${layout.classOf(tag)}) { return ${copied}; } `;
-    return `${own}${cases.join("")}`;
-  }
-
-  private copyingRecord(shape: Of<"record">, generic: boolean): string {
-    const { layout } = this.boundary.types;
-    const tag = headTag(shape);
-    const items = shape.items.map((item, index) => {
-      if (tag !== undefined && index === 0) { return ""; }
-      const read = layout.item(copied, tag, index);
-      const copy = this.fn(item) === undefined ? this.copy(item) : undefined;
-      return copy === undefined ? read : `${copy}(${read})`;
-    });
-    if (tag === undefined) { return `if (Array.isArray(${copied})) { return [${items.join(", ")}]; } `; }
-    return `if (${layout.holds(copied, tag, shape.items.length)}) { ${this.rebuilt(tag, items.slice(1), generic)} } `;
-  }
-
-  // The object of the tag with the fields copied, which is the one given when a generic class's fields did not change.
-  private rebuilt(tag: string, items: readonly string[], generic: boolean): string {
-    const { layout } = this.boundary.types;
-    const fields = items.map((_item, at) => `$ltir_copy${at}`);
-    const read = fields.map((field, at) => `const ${field} = ${items[at]}; `).join("");
-    const unchanged = [`${copied} instanceof ${layout.classOf(tag)}`, ...fields.map((field, at) => `${field} === ${layout.item(copied, tag, at + 1)}`)];
-    const same = generic ? `if (${unchanged.join(" && ")}) { return ${copied}; } ` : "";
-    return `${read}${same}return ${layout.record(tag, ["", ...fields])};`;
+    return `${[...this.provided.values()].map(({ code }) => code).join("")}${this.copies.declarations()}`;
   }
 
   private cast(type: Type, key: string): string {
@@ -288,4 +213,4 @@ class JavaScriptAdapters {
 }
 
 export type { Boundary };
-export { JavaScriptAdapters, holdsMethods };
+export { JavaScriptAdapters };

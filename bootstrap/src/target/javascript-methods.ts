@@ -5,7 +5,7 @@ import { enumOf, headTag, primitive } from "#src/target/javascript-layout.ts";
 import type { ApiExport } from "#src/target/javascript-api.ts";
 import type { JavaScriptAdapters } from "#src/target/javascript-adapters.ts";
 import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
-import { holdsMethods } from "#src/target/javascript-adapters.ts";
+import { holdsMethods } from "#src/target/javascript-copies.ts";
 import { readVariantTag } from "#src/types/variant-tags.ts";
 
 // The methods of a module's enum and struct values (lipir.typ JS 내보내기): on each one's class, and in the d.mts on the
