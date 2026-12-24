@@ -1,6 +1,7 @@
 import { executeFile, reported } from "./reported.ts";
 import { suite, test } from "node:test";
 import assert from "node:assert/strict";
+import { emit } from "#src/target/javascript.ts";
 import path from "node:path";
 import { readCore } from "#src/core-files.ts";
 import { toLtir } from "#src/compile.ts";
@@ -85,6 +86,10 @@ await suite("if, &&, || and !", async () => {
 
   await test("Lumo: a ! branch fits either side of an if", () => {
     compile("cap Die { fn die(): !; }\nfn f{Die}(c: Bool) = if c { Die.die() }\nfn g{Die}(c: Bool): i32 = if c { 1 } else { Die.die() }\nfn h{Die}(c: Bool): i32 = if c { Die.die() } else { 2 }\nfn i{Die}(c: Bool): Bool = c && Die.die()");
+  });
+
+  await test("Lumo: a ! condition or operand fits where a Bool stands", () => {
+    emit(toLtir("cap Die { fn die(): !; }\nfn f{Die}(): i32 = if Die.die() { 1 } else { 2 }\nfn g{Die}(): Bool = Die.die() && Bool.true\nfn h{Die}(): Bool = Die.die() || Bool.true\nfn i{Die}(): Bool = !Die.die()\nfn j{Die}() = if Die.die() { }", "lumo", { core, moduleName: "branches" }), { root: "branches" });
   });
 });
 

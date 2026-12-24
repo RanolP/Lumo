@@ -66,7 +66,10 @@ const BranchElaborator = class {
   private match(context: Context, { subject, whenTrue, whenFalse }: Sides, { loc, type }: { readonly loc: Loc; readonly type: Type }): Expression {
     const definition = coreBool(context, loc);
     const arm = (name: "true" | "false", side: Side): MatchArm => ({ loc, patterns: [boolPattern(definition, name, loc)], guard: undefined, body: side({ ...context, environment: new Environment(context.environment) }), slotMode: "computation" });
-    return { ...this.node(loc, type), kind: "match", subject, arms: [arm("true", whenTrue), arm("false", whenFalse)] };
+    const arms = [arm("true", whenTrue), arm("false", whenFalse)];
+    // A `!` condition never gives a value to choose by, so the whole form is that condition, which fits any slot. A
+    // Match has no pattern for `!`, and the branches, checked above, never run.
+    return this.inference.resolve(subject.type).kind === "never" ? subject : { ...this.node(loc, type), kind: "match", subject, arms };
   }
   private side(source: SourceExpression, expected: Type | undefined): Side { return (context) => this.elaborating.expression(source, context, expected); }
   private condition(source: SourceExpression, context: Context): Expression { return this.elaborating.expression(source, context, boolType(context, source.loc)); }
