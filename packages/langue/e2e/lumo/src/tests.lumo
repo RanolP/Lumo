@@ -143,6 +143,7 @@ fn kind_name(k: NodeKind): String = match k {
   NodeKind.ident_expr => "ident",
   NodeKind.number_expr => "number",
   NodeKind.paren_expr => "paren",
+  NodeKind.if_expr => "if",
   NodeKind.match_expr => "match",
   NodeKind.match_arm => "arm",
   NodeKind.pattern => "pattern",
@@ -191,6 +192,12 @@ fn rows_bind_by_power_and_group_by_side{test.Test}() = {
 }
 
 #[test]
+fn conditionals_and_logical_rows_bind_by_power{test.Test}() = {
+  test.assert_eq(body("!a.f(x) || b && !c == d"), "(infix (prefix ! (postfix (postfix (ident a) . (member f)) ( (args (ident x)) ))) || (infix (ident b) && (infix (prefix ! (ident c)) == (ident d))))");
+  test.assert_eq(body("if a { b } else if c { d } else { e }"), "(if if (ident a) (block { (stmt (ident b)) }) else (if if (ident c) (block { (stmt (ident d)) }) else (block { (stmt (ident e)) })))")
+}
+
+#[test]
 fn a_row_whose_sides_bind_equally_does_not_chain{test.Test}() = {
   test.assert_eq(body("a == b == c"), "(infix (infix (ident a) == (ident b)) == (ident c)); error at 16: expected, found '=='");
   test.assert_eq(body("a < b == c"), "(infix (infix (ident a) < (ident b)) == (ident c)); error at 15: expected, found '=='");
@@ -222,7 +229,7 @@ fn ordered_choice_tries_the_next_reading_where_one_fails{test.Test}() = {
 fn an_error_names_the_tokens_that_could_have_come{test.Test}() = {
   test.assert_eq(tree("fn f( = x"), "(file (item (fn_decl fn f (signature ( (MISSING ')')) = (ident x)))); error at 6: expected ')', found '='");
   test.assert_eq(tree("fn f() = x y"), "(file (item (fn_decl fn f (signature ( )) = (ident x))) (error y)); error at 11: expected 'fn' 'enum' 'struct' 'cap' 'impl' 'ext' 'type' 'import' '\#[', found `ident`");
-  test.assert_eq(tree("fn f() = "), "(file (item (fn_decl fn f (signature ( )) = (ident (MISSING `ident`))))); error at 9: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found the end of the input")
+  test.assert_eq(tree("fn f() = "), "(file (item (fn_decl fn f (signature ( )) = (ident (MISSING `ident`))))); error at 9: expected 'fn' 'match' 'abort' 'if' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{' '!', found the end of the input")
 }
 
 #[test]
@@ -301,14 +308,14 @@ fn a_missing_token_goes_in_where_the_next_token_could_follow_it{test.Test}() = {
 
 #[test]
 fn recovery_skips_into_an_error_node_up_to_a_token_an_open_place_takes{test.Test}() = {
-  test.assert_eq(body("{ a ) b }"), "(block { (stmt (ident a)) (error )) (stmt (ident b)) }); error at 13: expected 'fn' 'let' 'match' 'with' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '}' '\#{', found ')'");
+  test.assert_eq(body("{ a ) b }"), "(block { (stmt (ident a)) (error )) (stmt (ident b)) }); error at 13: expected 'fn' 'let' 'match' 'with' 'abort' 'if' `ident` `lit.number` `string.open` `raw.open` '(' '{' '}' '\#{' '!', found ')'");
   test.assert_eq(tree(") fn f() = x"), "(file (error )) (item (fn_decl fn f (signature ( )) = (ident x)))); error at 0: expected 'fn' 'enum' 'struct' 'cap' 'impl' 'ext' 'type' 'import' '\#[', found ')'")
 }
 
 #[test]
 fn the_end_of_the_input_closes_every_open_place_with_missing_tokens{test.Test}() = {
-  test.assert_eq(tree("fn f("), "(file (item (fn_decl fn f (signature ( (MISSING ')')) (MISSING '=') (ident (MISSING `ident`))))); error at 5: expected ')', found the end of the input; error at 5: expected '=', found the end of the input; error at 5: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found the end of the input");
-  test.assert_eq(body("match x { _ => }"), "(match match (ident x) { (arm (pattern (wildcard _)) => (ident (MISSING `ident`))) }); error at 24: expected 'fn' 'match' 'abort' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{', found '}'")
+  test.assert_eq(tree("fn f("), "(file (item (fn_decl fn f (signature ( (MISSING ')')) (MISSING '=') (ident (MISSING `ident`))))); error at 5: expected ')', found the end of the input; error at 5: expected '=', found the end of the input; error at 5: expected 'fn' 'match' 'abort' 'if' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{' '!', found the end of the input");
+  test.assert_eq(body("match x { _ => }"), "(match match (ident x) { (arm (pattern (wildcard _)) => (ident (MISSING `ident`))) }); error at 24: expected 'fn' 'match' 'abort' 'if' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{' '!', found '}'")
 }
 
 #[test]

@@ -81,4 +81,4 @@ const writesPlace = (expression: Expression): boolean => expression.kind === "as
   || (expression.kind !== "closure" && children(expression).some((child) => writesPlace(child)));
 
 export type { Row };
-export { alternativeRows, rowsMatch, writesPlace };
+export { alternativeRows, boolPattern, rowsMatch, writesPlace };

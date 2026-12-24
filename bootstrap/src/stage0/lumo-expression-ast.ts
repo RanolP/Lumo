@@ -6,6 +6,7 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import { scanString } from "#src/lumo/lex/strings.ts";
 
 const comparisons = new Map<string, "==" | "!=" | "<" | "<=" | ">" | ">=">([["op_eqeq", "=="], ["op_ne", "!="], ["op_lt", "<"], ["op_le", "<="], ["op_gt", ">"], ["op_ge", ">="]]);
+const logical = new Map<string, "&&" | "||">([["op_andand", "&&"], ["op_oror", "||"]]);
 const arithmetic = new Map<string, "+" | "-" | "*" | "/" | "%">([["op_plus", "+"], ["op_minus", "-"], ["op_star", "*"], ["op_slash", "/"], ["op_percent", "%"]]);
 
 // What a conversion needs besides the node: the source and the UTF-16 index of each of its UTF-8 offsets.
@@ -211,14 +212,21 @@ const postfix = (context: Context, node: TreeNode): Expression => {
   }
 };
 
+// `a && b`, or an arithmetic operator or `=`, the operators between operands that are no comparison.
+const joined = (kind: string, left: Expression, right: Expression): Expression => {
+  const connective = logical.get(kind);
+  if (connective !== undefined) { return { kind: "logical", operator: connective, left, right, loc: left.loc }; }
+  const operator = arithmetic.get(kind);
+  return operator === undefined ? { kind: "assign", target: left, value: right, loc: left.loc } : { kind: "add", operator, left, right, loc: left.loc };
+};
+
 const infix = (context: Context, node: TreeNode): Expression => {
   const left = expressionAt(context, node, "lhs");
   const right = expressionAt(context, node, "rhs");
   const { kind } = operatorOf(node);
   const comparison = comparisons.get(kind);
   if (comparison !== undefined) { return { kind: "comparison", operator: comparison, left, right, loc: left.loc }; }
-  const operator = arithmetic.get(kind);
-  return operator === undefined ? { kind: "assign", target: left, value: right, loc: left.loc } : { kind: "add", operator, left, right, loc: left.loc };
+  return joined(kind, left, right);
 };
 
 const parenExpression = (context: Context, node: TreeNode): Expression => {
@@ -234,10 +242,28 @@ const matchExpression = (context: Context, node: TreeNode): Expression => ({
   loc: node.loc,
 });
 
+const ifExpression = (context: Context, node: TreeNode): Expression => {
+  const alternative = child(node, "alternative");
+  return {
+    kind: "if",
+    condition: expressionAt(context, node, "condition"),
+    consequent: expressionAt(context, node, "consequent"),
+    // eslint-disable-next-line no-use-before-define -- expressions nest
+    alternative: alternative === undefined ? undefined : expression(context, alternative),
+    loc: node.loc,
+  };
+};
+
+// `!a` and `abort v`, the operators written before their operand.
+const prefixExpression = (context: Context, node: TreeNode): Expression => {
+  const operand = expressionAt(context, node, "operand");
+  return operatorOf(node).kind === "bang" ? { kind: "not", operand, loc: node.loc } : { kind: "abort", value: operand, loc: node.loc };
+};
+
 // The expressions an operator joins, and the rest.
 const compound = (context: Context, node: TreeNode): Expression => {
   switch (node.kind) {
-    case "expr_prefix": { return { kind: "abort", value: expressionAt(context, node, "operand"), loc: node.loc }; }
+    case "expr_prefix": { return prefixExpression(context, node); }
     case "expr_infix": { return infix(context, node); }
     case "expr_postfix": { return postfix(context, node); }
     case "paren_expr": { return parenExpression(context, node); }
@@ -252,6 +278,7 @@ const expression = (context: Context, node: TreeNode): Expression => {
     case "string_expr":
     case "raw_string_expr": { return stringLiteral(context, node); }
     case "block_expr": { return statementsOf(context, nodes(node, "statements"), node.loc); }
+    case "if_expr": { return ifExpression(context, node); }
     case "match_expr": { return matchExpression(context, node); }
     case "closure_expr": { return { kind: "closure", ...signature(need(child(node, "signature")), node.loc), body: expressionAt(context, node, "body") }; }
     case "elements_expr": { return elements(context, need(child(node, "body")), { prefix: undefined, loc: node.loc }); }

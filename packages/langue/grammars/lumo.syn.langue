@@ -26,6 +26,7 @@ token keyword.priv   = 'priv'
 token keyword.with   = 'with'
 token keyword.abort  = 'abort'
 token keyword.if     = 'if'
+token keyword.else   = 'else'
 token wildcard       = '_'
 
 token ident = /[\p{XID_Start}_$][\p{XID_Continue}$]*/      // GAP 3: NFC
@@ -52,6 +53,8 @@ token colon         = ':'
 token dot           = '.' push member
 token dotdot        = '..'
 token bang          = '!'
+token op.andand     = '&&'
+token op.oror       = '||'
 token arrow.fat     = '=>'
 token arrow.thin    = '->'
 token op.eq         = '='
@@ -254,6 +257,12 @@ ElementsRest =
 CountRest = ';' count:Expr
 ListRest = ',' items:sep(Expr, ',', trailing)?
 
+// The `{` after a condition opens its block, as the one after a match's subject opens its arms.
+IfExpr = 'if' condition:Expr without '{' consequent:BlockExpr ('else' alternative:ElseBranch)?
+ElseBranch =
+  | IfExpr
+  | BlockExpr
+
 MatchExpr = 'match' subject:Expr without '{' '{' arms:sep(MatchArm, ',', trailing)? '}'
 // `p if g => b`: a guard g, a Bool, decides the arm once p matches.
 MatchArm = pattern:Pattern ('if' guard:Expr)? '=>' body:Expr
@@ -291,14 +300,17 @@ FieldValue = name:ident ':' value:Expr
 // Binding powers follow langue.typ: a row binds while its right power is above the current one and reads its right
 // operand at its left power, so a higher left power groups to the left.
 Expr = praat {
-  simple = IdentExpr | NumberExpr | StringExpr | RawStringExpr | ParenExpr | BlockExpr | MatchExpr | ClosureExpr | ElementsExpr
+  simple = IdentExpr | NumberExpr | StringExpr | RawStringExpr | ParenExpr | BlockExpr | IfExpr | MatchExpr | ClosureExpr | ElementsExpr
   operators {
     'abort' @0,
     @10 '=' @11,
+    @13 '||' @12,
+    @15 '&&' @14,
     // Sides that bind equally make comparisons non-associative: `a == b == c` does not parse.
     @20 '==' | '!=' | '<' | '<=' | '>' | '>=' @20,
     @31 '+' | '-' @30,
     @41 '*' | '/' | '%' @40,
+    '!' @50,
     @100 '(' CallArgs ')',
     @100 '[' BracketTail,
     @100 '#{' ElementsBody '}',

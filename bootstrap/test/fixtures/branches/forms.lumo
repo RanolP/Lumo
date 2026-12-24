@@ -1,0 +1,112 @@
+import std.fs
+import std.io
+
+struct Flag { on: Bool }
+
+impl Flag {
+  fn get(self: Self): Bool = self.on;
+}
+
+fn show(value: Bool): String = match value { Bool.true => "t", Bool.false => "f" }
+
+// Prints its label when evaluated, so the output shows which operands ran and in what order.
+fn say{fs.Fs}(label: String, value: Bool): Bool = { io.println(label); value }
+
+fn pick{fs.Fs}(condition: Bool): String = if condition { io.println("then"); "A" } else { io.println("else"); "B" }
+
+fn grade(n: i32): String = if n > 2 { "big" } else if n == 2 { "two" } else if n == 1 { "one" } else { "none" }
+
+fn only{fs.Fs}(condition: Bool) = if condition { io.println("ran"); }
+
+fn once{fs.Fs}(): String = if say("condition", Bool.true) { "x" } else { "y" }
+
+fn conjunctions{fs.Fs}(): String = {
+  let a = say("a1", Bool.false) && say("b1", Bool.true);
+  let b = say("a2", Bool.true) && say("b2", Bool.false);
+  let c = say("a3", Bool.true) || say("b3", Bool.false);
+  let d = say("a4", Bool.false) || say("b4", Bool.true);
+  let e = say("a5", Bool.true) && say("b5", Bool.true);
+  let f = say("a6", Bool.false) || say("b6", Bool.false);
+  show(a) + show(b) + show(c) + show(d) + show(e) + show(f)
+}
+
+fn precedence(): String = {
+  let yes = Bool.true;
+  let no = Bool.false;
+  let off = Flag { on: Bool.false };
+  let method = !off.get();
+  let equality = !yes == no;
+  let ordering = !yes < no;
+  let mixed = yes || no && no;
+  let first = no && no || yes;
+  let sum = 1 + 2 < 4 && yes;
+  let late = 1 + 2 < 4 && no;
+  let twice = !!yes;
+  let different = !(1 != 2);
+  let wrapped = if (off == (Flag { on: Bool.false })) { Bool.true } else { Bool.false };
+  show(method) + show(equality) + show(ordering) + show(mixed) + show(first) + show(sum) + show(late) + show(twice) + show(different) + show(wrapped)
+}
+
+impl Flag: PartialEq {
+  fn eq(left: Flag, right: Flag): Bool = left.on == right.on;
+}
+
+fn guarded{fs.Fs}(n: i32): String = match n {
+  x if x > 0 && say("small?", x < 10) => "small",
+  x if !(x > 0) || say("odd?", Bool.false) => "none",
+  x if if x > 100 { Bool.true } else { Bool.false } => "huge",
+  _ => "big",
+}
+
+fn bump(mut n: i32): Bool = { n = n + 1; Bool.true }
+
+// A guard that writes a place leaves elaboration as plain matches, so its short circuit is checked on that path too.
+fn written(start: i32, condition: Bool): String = counted(start, condition, 0)
+
+fn counted(n: i32, condition: Bool, extra: i32): String = bumped(mut n, condition) + " " + n.to_string()
+
+fn bumped(mut n: i32, condition: Bool): String = match condition {
+  c if c && bump(mut n) => "kept",
+  c if c || bump(mut n) => "bumped",
+  _ => "other",
+}
+
+fn set(let out: i32, condition: Bool) = if condition { out = 1 } else { out = 2 }
+
+fn right(mut n: i32, condition: Bool): Bool = condition && bump(mut n)
+
+fn left(mut n: i32, condition: Bool): Bool = condition || bump(mut n)
+
+fn assignments(): String = {
+  set(let taken, Bool.true);
+  set(let skipped, Bool.false);
+  taken.to_string() + skipped.to_string() + " " + stepped(10, Bool.false) + " " + stepped(10, Bool.true)
+}
+
+// Right bumps n only when the condition holds, left only when it does not.
+fn stepped(n: i32, condition: Bool): String = {
+  let _ = right(mut n, condition);
+  let after_and = n;
+  let _ = left(mut n, condition);
+  after_and.to_string() + "," + n.to_string()
+}
+
+fn count(n: i64, total: i64): i64 = if n == 0 { total } else { count(n - 1, total + 1) }
+
+fn all(n: i64): Bool = n == 0 || all(n - 1)
+
+fn none(n: i64): Bool = n != 0 && none(n - 1)
+
+fn main{fs.Fs}(): String = {
+  let picked = pick(Bool.true) + pick(Bool.false);
+  let grades = grade(3) + " " + grade(2) + " " + grade(1) + " " + grade(0);
+  only(Bool.true);
+  only(Bool.false);
+  io.println("after");
+  let single = once();
+  let joined = conjunctions();
+  let guards = guarded(5) + " " + guarded(20) + " " + guarded(0) + " " + guarded(200);
+  let writes = written(5, Bool.true) + " " + written(5, Bool.false);
+  let deep = count(1000000, 0).to_string() + show(all(1000000)) + show(none(1000000));
+  picked + "\n" + grades + "\n" + single + "\n" + joined + "\n" + precedence() + "\n" + guards + "\n" + writes + "\n" + assignments() + "\n" + deep
+}

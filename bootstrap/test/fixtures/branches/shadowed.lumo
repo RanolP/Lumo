@@ -1,0 +1,10 @@
+// The module's own Bool hides the prelude's; if, &&, || and ! still take and give core's, which the comparisons give.
+enum Bool { .maybe }
+
+fn main(): String = {
+  let low = 1 < 2;
+  let high = 2 < 1;
+  let a = if low && !high { "t" } else { "f" };
+  let b = if high || !low { "t" } else { "f" };
+  a + b
+}

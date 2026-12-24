@@ -118,6 +118,11 @@ export type Expression =
   // An operation of core's cap, whatever the module names: `a[i]` is Index.index(a, i), and element literals elaborate
   // To FromElements' operations.
   | (Node & { readonly kind: "coreOperation"; readonly capability: string; readonly member: string; readonly arguments: readonly Expression[] })
+  // `if c { a } else { b }`; without an else the false side is `()`.
+  | (Node & { readonly kind: "if"; readonly condition: Expression; readonly consequent: Expression; readonly alternative: Expression | undefined })
+  // `a && b` and `a || b` run b only when a does not decide the result.
+  | (Node & { readonly kind: "logical"; readonly operator: "&&" | "||"; readonly left: Expression; readonly right: Expression })
+  | (Node & { readonly kind: "not"; readonly operand: Expression })
   | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] })
   // `mut t.0` and `let rest`, written only as a call's argument.
   | (Node & { readonly kind: "modeArgument"; readonly mode: "mut" | "let"; readonly place: Expression })

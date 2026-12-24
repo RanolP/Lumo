@@ -1,7 +1,7 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
+import { BranchElaborator, MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/match-elaboration.ts";
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
-import { MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/match-elaboration.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
@@ -29,6 +29,7 @@ const Elaborator = class {
   private readonly selves = new WeakMap<SourceExpression, Type>();
   private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements, perform: (sources, target, scene): Expression => this.performOperation(sources, target, scene) });
   private readonly matches = new MatchElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), block: (source, context, expected): Expression => this.block(source, context, expected) });
+  private readonly branches = new BranchElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected) });
   private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
   public constructor(defaultInteger: IntegerType, options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope }) {
     this.defaultInteger = defaultInteger;
@@ -66,6 +67,9 @@ const Elaborator = class {
       position: (node) => this.position(node, context),
       block: (node) => this.block(node, context, expected),
       match: (node) => this.matches.match(node, { context, expected }),
+      if: (node) => this.branches.branch(node, { context, expected }),
+      logical: (node) => this.branches.branch(node, { context, expected }),
+      not: (node) => this.branches.branch(node, { context, expected }),
       closure: (node) => this.closure(node, context),
       add: (node) => this.add(node, context, expected),
       comparison: (node) => this.comparison(node, context, expected),
