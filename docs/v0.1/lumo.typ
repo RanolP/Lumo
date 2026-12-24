@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`, `if`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`, `if`, `else`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 원소 리터럴의 `#{`도 같은 까닭으로 둘과 겹치지 않는다. attribute는 괄호 안에 식별자 인자를 `,`로 나누어 받을 수 있다: `#[inline(always)]`. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation), 테스트 fn에 붙이는 `test`(std.test 항목), 그리고 fn에 붙이는 inline attribute뿐이다. 앞의 셋은 인자를 받지 않는다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. inline attribute는 Rust의 것을 따른다. `#[inline]`은 인라인을 바란다는 뜻으로, 최적화는 본문 크기 한도 없이 인라인을 고려한다. `#[inline(always)]`는 직접 호출을 모두 인라인한다. Rust와 달리 인라인할 수 없으면(재귀, abort 등) 오류다. `#[inline(never)]`는 인라인하지 않는다. 한 fn에 하나만 쓴다. 자세한 것은 #link("ltir.pdf")[LTIR]의 최적화 항목에 있다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
@@ -177,7 +177,7 @@
 
   `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }"), #raw("enum Result[T, E] { .ok(T), .err(E) }")를 선언한다.
 
-  `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool; }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering]; }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 operation 없는 cap과 상위 cap이 생기면 넣는다. 분기는 `match`로 한다: #raw("match b { Bool.true => …, Bool.false => … }").
+  `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool; }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering]; }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 operation 없는 cap과 상위 cap이 생기면 넣는다. 분기는 `match`나 `if`로 한다(if 항목): #raw("if b { … } else { … }").
 
   비교 연산자: `a == b`, `a != b`, `a < b`, `a <= b`, `a > b`, `a >= b`는 `core`의 함수 `eq`, `ne`, `lt`, `le`, `gt`, `ge`를 부른다(Rust의 `PartialEq`, `PartialOrd` 메서드 이름). `eq`와 `ne`는 `PartialEq`를, 나머지는 `PartialOrd`의 `partial_cmp`를 쓰고, `partial_cmp`가 `.none`이면 거짓이다. 비교는 산술 연산자보다 나중에 계산하고 이어 쓸 수 없다: `a < b < c`는 오류다.
 
@@ -320,6 +320,20 @@
   Lumo에는 untagged union이 없다.
 
   LMIR tag 이름은 #raw("module#name")이다. enum variant의 tag에서 `name`은 `EnumName.variantName`이다: #raw("module#Option.some"). `$`는 Lumo 식별자에 쓸 수 있는 문자이므로 구분자로 `#`을 쓴다.
+
+/ if: #raw("if c { a } else { b }")는 식이고 #raw("match c { Bool.true => { a }, Bool.false => { b } }")의 설탕이다. `c`는 `Bool`이다. 중괄호는 반드시 쓴다. `else` 뒤에는 블록이나 다른 `if`가 온다: #raw("if a { 1 } else if b { 2 } else { 3 }"). `else`가 없으면 `Bool.false` 갈래는 `()`다. 그래서 `else` 없는 `if`의 블록은 타입이 `()`여야 한다(`!`는 여느 자리처럼 여기에도 맞는다).
+
+  조건 뒤의 `{`는 `match` 대상 뒤의 `{`처럼 언제나 블록을 연다. 조건에서 struct나 이름 붙은 field의 variant를 만들려면 괄호로 감싼다: #raw("if (p == Point { x: 1 }) { … }").
+
+/ && 와 ||: 함수 호출이나 cap 연산자가 아니라 `if`와 같은 제어 구문이다. 오른쪽은 인자가 아니라 갈래라서 왼쪽에 따라서만 평가된다. `Bool` 값을 내는 식이므로 식 자리에 쓴다. #raw("a && b")는 #raw("match a { Bool.true => b, Bool.false => Bool.false }")의, #raw("a || b")는 #raw("match a { Bool.true => Bool.true, Bool.false => b }")의 설탕이다. 둘 다 왼쪽부터 묶는다.
+
+/ !: 단항 #raw("!a")는 #raw("match a { Bool.true => Bool.false, Bool.false => Bool.true }")의 설탕이다. 함수 값이 필요하면 보통 함수 `core.not`을 쓴다.
+
+/ 논리 구문과 Bool: `if`, `&&`, `||`, `!`의 피연산자와 조건은 `Bool`뿐이고 cap으로 overload하지 않는다. 모듈이 `Bool`을 선언해 prelude를 가려도 이 구문은 `core`의 `Bool`을 쓴다(연산자가 `core`의 cap을 쓰는 것과 같다).
+
+  모두 `match`로 풀어 쓰는 설탕이라 LMIR 뒤의 층에는 새 구문이 없다. 대입, `mut`, `let` 매개변수가 모든 경로에서 값을 갖는지의 검사, 소유와 선형성 검사, match guard 안의 쓰임은 풀어 쓴 `match`와 같다. 꼬리 자리에 있는 `if`의 갈래와 `&&`, `||`의 오른쪽은 match 갈래처럼 꼬리 호출이 된다.
+
+/ 연산자 우선순위: 세게 묶는 것부터 후위(`.`, 호출, `[…]`), 단항 `!`, `*` `/` `%`, `+` `-`, 비교, `&&`, `||`, 대입이다. #raw("!a.f()")는 #raw("!(a.f())"), #raw("!a == b")는 #raw("(!a) == b"), #raw("a || b && c")는 #raw("a || (b && c)")다.
 
 == 정수 연산
 
