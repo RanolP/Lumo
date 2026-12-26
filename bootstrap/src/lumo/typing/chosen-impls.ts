@@ -17,7 +17,7 @@ type Inference = Readonly<InstanceType<typeof TypeInference>>;
 interface Around { readonly environment: Scope; readonly effects: readonly Type[]; readonly chosen?: Requirement["chosen"] }
 // `abort` is the type an abort in a fn! fn of an impl that may abort ends its with with; elsewhere abort is an error.
 // `condition` marks a condition's terms, whose calls may name their impls, and `result` is what `return` names in an ensures.
-interface Context extends Around { readonly abort?: Type; readonly directAbort?: true; readonly abortRefused?: string; readonly condition?: true; readonly result?: Binding }
+interface Context extends Around { readonly abort?: Type; readonly directAbort?: true; readonly abortRefused?: string; readonly condition?: true }
 // The elaborator's own elaboration of an expression in a context, and the requirements it resolves once inference is
 // Complete, in the order they are met.
 interface Elaborating {

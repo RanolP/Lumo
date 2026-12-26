@@ -47,7 +47,7 @@ const clause = (node: TreeNode, term: Term): Clause => {
   const first = need(child(node, "first"));
   const named = child(node, "named");
   if (named === undefined) { return { name: undefined, condition: condition(first, term), loc: node.loc }; }
-  if (first.kind !== "ident_expr") { return fail(first.loc, "a clause's name is an identifier"); }
+  if (first.kind !== "ident_expr" || text(first, "name") === "return") { return fail(first.loc, "a clause's name is an identifier"); }
   return { name: text(first, "name"), condition: condition(named, term), loc: node.loc };
 };
 
@@ -62,4 +62,17 @@ const implReference = (node: TreeNode): ImplReference => node.kind === "bound_im
   ? { kind: "boundImpl", self: type(need(child(node, "self"))), capability: type(need(child(node, "cap_"))), loc: node.loc }
   : { kind: "namedImpl", path: texts(node, "path"), arguments: typeList(child(node, "type_arguments"), "arguments"), loc: node.loc };
 
-export { condition, contracts, implReference, operatorOf };
+// The fields or impl names a `{…}` holds, when the node is one.
+const braced = (node: TreeNode): readonly TreeNode[] => {
+  const tail = node.kind === "expr_postfix" && operatorOf(node).kind === "brace_open" ? child(node, "tail") : undefined;
+  return tail === undefined ? [] : nodes(tail, "fields");
+};
+const namesImpls = (items: readonly TreeNode[]): boolean => items.some((item) => item.kind !== "field_value");
+
+// A call's callee apart from the impls a `{…}` after it names.
+const appliedImpls = (applied: TreeNode): { readonly operand: TreeNode; readonly impls?: readonly ImplReference[] } => {
+  const items = braced(applied);
+  return namesImpls(items) ? { operand: need(child(applied, "operand")), impls: items.map((item) => implReference(item)) } : { operand: applied };
+};
+
+export { appliedImpls, braced, condition, contracts, namesImpls, operatorOf };

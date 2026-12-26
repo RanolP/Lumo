@@ -99,6 +99,9 @@ await test("return and field names are what a condition may read where it is wri
   refused("struct S { x: i32 } where return > 0\n", "return", /return is written only in an ensures/u);
   refused("struct S { x: i32 } where y > 0\n", "y >", /unknown name y/u);
   accepted("fn f(x: i32): i32 ensures return > 0 = x\n");
+  // `return` is no keyword: elsewhere it is a name like any other, and in an ensures it is the result a method is called on.
+  accepted("fn f(return: i32): i32 = return\n");
+  accepted("struct S { x: i32 }\nimpl S { fn get(self: Self): i32 = self.x; }\nfn f(s: S): S ensures return.get() === s.get() = s\n");
   refused("fn f(x: i32): i32 = return\n", "return", /return is written only in an ensures/u);
 });
 

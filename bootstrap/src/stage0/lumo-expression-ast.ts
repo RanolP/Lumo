@@ -1,7 +1,7 @@
 // Reads the expressions of the Lumo stage0 tree, with the fns and associated types of the impl bodies a with holds.
-import type { AssociatedType, Attribute, ChosenImpl, ElementsPrefix, Expression, ImplReference, MethodDeclaration, Statement, StringPart } from "#src/lumo/syntax.ts";
-import { child, closing, fail, fieldless, has, need, nodes, numberLiteral, ownToken, parenthesized, pattern, readerAt, signature, text, texts, token, tokens, type, typeList } from "#src/stage0/lumo-type-ast.ts";
-import { contracts, implReference, operatorOf } from "#src/stage0/lumo-condition-ast.ts";
+import type { AssociatedType, Attribute, ChosenImpl, ElementsPrefix, Expression, MethodDeclaration, Statement, StringPart } from "#src/lumo/syntax.ts";
+import { appliedImpls, braced, contracts, namesImpls, operatorOf } from "#src/stage0/lumo-condition-ast.ts";
+import { child, fail, fieldless, has, need, nodes, numberLiteral, ownToken, parenthesized, pattern, readerAt, signature, text, texts, token, tokens, type, typeList } from "#src/stage0/lumo-type-ast.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { TreeNode } from "#src/stage0/tree.ts";
 import { scanString } from "#src/lumo/lex/strings.ts";
@@ -150,12 +150,16 @@ const callArguments = (context: Context, node: TreeNode): readonly Expression[] 
 // The receiver and member of `a.b`.
 const memberOf = (context: Context, node: TreeNode): { readonly receiver: Expression; readonly member: string } => ({ receiver: expressionAt(context, node, "operand"), member: text(need(child(node, "tail")), "name") });
 
-const call = (context: Context, operand: TreeNode, { tail, impls }: { readonly tail: TreeNode; readonly impls?: readonly ImplReference[] }): Expression => {
-  const chosen = impls === undefined ? {} : { impls };
-  if (isMember(operand)) {
-    const target = memberOf(context, operand);
-    return { kind: "dottedCall", ...target, arguments: callArguments(context, tail), ...chosen, loc: target.receiver.loc };
-  }
+// `a.b(x)`, whose meaning typing finds.
+const dottedCall = (context: Context, operand: TreeNode, rest: Pick<Extract<Expression, { readonly kind: "dottedCall" }>, "arguments" | "impls">): Expression => {
+  const target = memberOf(context, operand);
+  return { kind: "dottedCall", ...target, ...rest, loc: target.receiver.loc };
+};
+
+// `f{…}(x)` calls f with the impls its `{…}` names.
+const call = (context: Context, applied: TreeNode, tail: TreeNode): Expression => {
+  const { operand, ...chosen } = appliedImpls(applied);
+  if (isMember(operand)) { return dottedCall(context, operand, { arguments: callArguments(context, tail), ...chosen }); }
   // eslint-disable-next-line no-use-before-define -- expressions nest
   const callee = expression(context, operand);
   return { kind: "call", callee, arguments: callArguments(context, tail), ...chosen, loc: callee.loc };
@@ -170,12 +174,12 @@ const recordTarget = (context: Context, operand: TreeNode): { readonly receiver:
 
 // `Point { x: 1 }` builds a struct, which is `Point.Point { x: 1 }`; `m.T { … }` builds a variant.
 const record = (context: Context, operand: TreeNode, node: TreeNode): Expression => {
-  const [open] = tokens(node, "op");
-  const tail = need(child(node, "tail"));
+  const [open, close] = tokens(node, "op");
   const target = recordTarget(context, operand);
   if (target === undefined) { return fail(need(open).loc, "only a name or a dotted name builds a record, such as Point { x: 1 } or Shape.Circle { r: 1 }"); }
-  const written = nodes(tail, "fields");
-  if (written.length === 0) { return fail(closing(tail).loc, fieldless); }
+  const written = braced(node);
+  // An empty `{}`, or one that names impls with no call after it.
+  if (written.length === 0 || namesImpls(written)) { return fail(need(written.length === 0 ? close : open).loc, written.length === 0 ? fieldless : "a {…} that names impls stands between a function and the arguments of its call"); }
   const values = written.map((field) => ({ name: text(field, "name"), value: expressionAt(context, field, "value"), loc: field.loc }));
   return { kind: "recordConstruction", ...target, fields: values, loc: target.receiver.loc };
 };
@@ -207,11 +211,8 @@ const prefixedElements = (context: Context, operand: TreeNode, node: TreeNode): 
 const postfix = (context: Context, node: TreeNode): Expression => {
   const operand = need(child(node, "operand"));
   switch (operatorOf(node).kind) {
-    case "brace_open": {
-      const tail = need(child(node, "tail"));
-      return tail.kind === "impl_arguments" ? call(context, operand, { tail: need(child(tail, "arguments")), impls: nodes(tail, "impls").map((item) => implReference(item)) }) : record(context, operand, node);
-    }
-    case "paren_open": { return call(context, operand, { tail: need(child(node, "tail")) }); }
+    case "brace_open": { return record(context, operand, node); }
+    case "paren_open": { return call(context, operand, need(child(node, "tail"))); }
     case "bracket_open": { return bracketed(context, operand, need(child(node, "tail"))); }
     case "dot": { return member(context, operand, need(child(node, "tail"))); }
     default: { return prefixedElements(context, operand, node); }
@@ -274,7 +275,6 @@ const compound = (context: Context, node: TreeNode): Expression => {
     case "expr_infix": { return infix(context, node); }
     case "expr_postfix": { return postfix(context, node); }
     case "paren_expr": { return parenExpression(context, node); }
-    case "return_expr": { return { kind: "return", loc: node.loc }; }
     default: { return fail(node.loc, "expected an expression"); }
   }
 };

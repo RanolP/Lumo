@@ -124,7 +124,6 @@ export type Expression =
   | (Node & { readonly kind: "dottedAccess"; readonly receiver: Expression; readonly member: string })
   | (Node & { readonly kind: "dottedCall"; readonly receiver: Expression; readonly member: string; readonly arguments: readonly Expression[]; readonly impls?: readonly ImplReference[] })
   // The result, in an ensures.
-  | (Node & { readonly kind: "return" })
   | (Node & { readonly kind: "recordConstruction"; readonly receiver: Expression; readonly member: string; readonly fields: readonly NamedValueField[] })
   // `a + b`, `a - b`, `a * b`, `a / b` and `a % b` perform trapping_add, trapping_sub, trapping_mul, trapping_div and trapping_rem.
   | (Node & { readonly kind: "add"; readonly operator: ArithmeticOperator; readonly left: Expression; readonly right: Expression })

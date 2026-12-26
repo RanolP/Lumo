@@ -29,7 +29,6 @@ token keyword.if     = 'if'
 token keyword.else   = 'else'
 token keyword.ensures = 'ensures'
 token keyword.where  = 'where'
-token keyword.return = 'return'
 token wildcard       = '_'
 
 token ident = /[\p{XID_Start}_$][\p{XID_Continue}$]*/      // GAP 3: NFC
@@ -249,8 +248,6 @@ FieldPattern = name:ident (':' pattern:Pattern)?
 // === Expressions ===
 
 IdentExpr = name:ident
-// The result, in an ensures.
-ReturnExpr = 'return'
 NumberExpr = value:lit.number
 StringExpr = open:string.open parts:StringPart* string.close
 StringPart = text:string.text | text:string.hash | Interpolation
@@ -306,19 +303,16 @@ ElementsTail = arguments:sep(Type, ',', trailing)? ']' '#{' body:ElementsBody '}
 IndexTail = index:Expr ']'
 MemberName = name:ident | position:position
 // `Point { x: 1 }` builds a record, and `f{T as PartialOrd}(x)`, in a condition, names the impls a call resolves with. A
-// name is followed by `:` only in the first.
-BraceTail = RecordFields || ImplArguments
-RecordFields = fields:sep(FieldValue, ',', trailing)? '}'
-ImplArguments = impls:sep(ImplRef, ',', trailing) '}' '(' arguments:CallArgs ')'
-ImplRef = NamedImplRef || BoundImplRef
+// name is followed by `:` only in the first; the reader rejects a `{…}` that holds both.
+RecordFields = fields:sep(RecordItem, ',', trailing)?
+RecordItem = FieldValue || NamedImplRef || BoundImplRef
 NamedImplRef = path:sep(ident, '.') type_arguments:TypeArguments? '(' ')'
 BoundImplRef = self:Type 'as' cap:Type
 FieldValue = name:ident ':' value:Expr
-
 // Binding powers follow langue.typ: a row binds while its right power is above the current one and reads its right
 // operand at its left power, so a higher left power groups to the left.
 Expr = praat {
-  simple = IdentExpr | ReturnExpr | NumberExpr | StringExpr | RawStringExpr | ParenExpr | BlockExpr | IfExpr | MatchExpr | ClosureExpr | ElementsExpr
+  simple = IdentExpr | NumberExpr | StringExpr | RawStringExpr | ParenExpr | BlockExpr | IfExpr | MatchExpr | ClosureExpr | ElementsExpr
   operators {
     'abort' @0,
     // `p -> q`, in a condition, is right-associative and binds weakest there.
@@ -335,7 +329,7 @@ Expr = praat {
     @100 '[' BracketTail,
     @100 '#{' ElementsBody '}',
     @100 '.' MemberName,
-    @100 '{' BraceTail,
+    @100 '{' RecordFields '}',
   }
 }
 

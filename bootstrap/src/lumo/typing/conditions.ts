@@ -37,7 +37,9 @@ const ConditionElaborator = class {
     const names = new Set<string>();
     const [{ loc }] = clauses;
     const result: Binding = { kind: "result", name: "return", type, loc };
-    return { parameters, result, clauses: clauses.map((clause): Clause => this.clause(clause, names, { ...context, result, condition: true })) };
+    const environment = new Environment(context.environment);
+    environment.bindLocal(result);
+    return { parameters, result, clauses: clauses.map((clause): Clause => this.clause(clause, names, { ...context, environment, condition: true })) };
   }
   private clause({ name, condition, loc }: SourceClause, names: Readonly<Set<string>>, context: Context): Clause {
     if (name !== undefined) { uniqueName(names, { name, loc }, "clause name"); }

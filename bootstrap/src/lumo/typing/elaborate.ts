@@ -99,7 +99,6 @@ const Elaborator = class {
       call: (node) => this.chosen(node.impls, this.call(node, context, expected), context),
       dottedAccess: (node) => this.member(node, context, expected),
       dottedCall: (node) => this.chosen(node.impls, this.member(node, context, expected), context),
-      return: (node) => context.result === undefined ? fail(node.loc, "return is written only in an ensures") : { ...this.node(node.loc, context.result.type), kind: "reference", binding: context.result },
       recordConstruction: (node) => this.construction(node, context, expected),
       real: (node) => this.leaf(node, context),
       string: (node) => this.leaf(node, context),
@@ -148,7 +147,8 @@ const Elaborator = class {
     const binding = context.environment.local(source.name);
     if (binding === undefined && context.environment.imported(source.name) !== undefined) { return fail(source.loc, `module ${source.name} is not a value; name one of its functions, such as ${source.name}.f`); }
     if (binding === undefined && isStruct(enumOf(source, context.environment))) { return this.construction({ kind: "dottedAccess", receiver: source, member: source.name, loc: source.loc }, context); }
-    if (binding === undefined) { return fail(source.loc, `unknown name ${source.name}`); }
+    // A condition binds `return` to the result.
+    if (binding === undefined) { return fail(source.loc, source.name === "return" ? "return is written only in an ensures" : `unknown name ${source.name}`); }
     return { ...this.node(source.loc, binding.type), kind: "reference", binding };
   }
   private block(source: Extract<SourceExpression, { readonly kind: "block" }>, context: Context, expected: Type | undefined): Expression {
@@ -187,7 +187,7 @@ const Elaborator = class {
     const parameters = bindParameters(source, signature, environment);
     // The body meets requirements by the closure's own effects, then by what it captures: the withs and bounds around it.
     // A closure in a fn! fn may abort too; LTIR keeps it from leaving the clause.
-    const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort }, ...context.condition === undefined ? {} : { condition: context.condition }, ...context.result === undefined ? {} : { result: context.result } }, signature.result);
+    const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort }, ...context.condition === undefined ? {} : { condition: context.condition } }, signature.result);
     return { ...this.node(source.loc, signature), kind: "closure", signature, parameters, body };
   }
   // `a + b` is `<typeof(a) as Add>.add(a, b)`, found as UFCS finds a cap operation's; an integer a gives b and the result

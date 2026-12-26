@@ -18,9 +18,7 @@ const abortMark = "only a cap's operations and the impl fns that implement them 
 
 // Langue's parse error (langue.typ, 오류): the names of the tokens expected and the one found.
 const comparisons = new Set(["'<'", "'<='", "'>'", "'>='", "'=='", "'!='"]);
-// The grammar reads `return` wherever a term may stand, but only an ensures clause accepts it, so it is not offered.
-const offered = (error: TreeError): TreeError => ({ ...error, expected: error.expected.filter((name) => name !== "'return'") });
-const treeError = (error: TreeError): Error => new LumoSyntaxError(error.loc, error.expected.length === 0 && comparisons.has(error.found) ? "comparisons do not chain; use parentheses" : errorMessage(offered(error)));
+const treeError = (error: TreeError): Error => new LumoSyntaxError(error.loc, error.expected.length === 0 && comparisons.has(error.found) ? "comparisons do not chain; use parentheses" : errorMessage(error));
 
 // What a declaration reads besides its node: the loc just after its last token, where some errors are reported, so a
 // Declaration's tree does not depend on the one after it (tooling.typ, 위치).
