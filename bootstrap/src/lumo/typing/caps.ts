@@ -1,8 +1,8 @@
 import type { Attribute, Declaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
-import type { CapabilityDefinition, CapabilityType, FunctionType, TypeParameter } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, CapabilityType, FunctionType, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, signatureMentionsSelf, unbounded, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
+import { fail, withSupers } from "#src/lumo/typing/types.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import { fail } from "#src/lumo/typing/types.ts";
 
 type CapSource = Extract<Declaration, { readonly kind: "capDeclaration" }>;
 type Child = (parent: Scope) => Scope;
@@ -12,6 +12,14 @@ interface CapHeader {
   readonly definition: CapabilityDefinition;
   readonly addOperation: (operation: CapabilityDefinition["operations"][number]) => void;
   readonly addSuper: (instance: CapabilityType) => void;
+}
+// An operation that writes ensures, whose names resolve in the operation's scope; its effects are its own and its cap's.
+interface OperationHeader {
+  readonly capability: CapabilityDefinition;
+  readonly source: CapSource["operations"][number];
+  readonly environment: Scope;
+  readonly signature: FunctionType;
+  readonly effects: readonly Type[];
 }
 // The module's cap declarations, which a cap's supers may name before their headers exist.
 interface SelfSearch { readonly scope: Scope; readonly sources: readonly CapSource[]; readonly visited: Readonly<Set<string>> }
@@ -100,32 +108,48 @@ const checkCycle = (root: CapabilityDefinition, current: CapabilityDefinition = 
   }
 };
 
+const contractHeader = (capability: CapabilityDefinition, header: Pick<OperationHeader, "source" | "environment" | "signature">): readonly OperationHeader[] => {
+  if (header.source.ensures === undefined) { return []; }
+  const effects = withSupers([{ kind: "capability", definition: capability, arguments: capability.typeParameters }, ...header.signature.effects]);
+  for (const effect of effects) { header.environment.bindInstance(effect); }
+  return [{ capability, ...header, effects }];
+};
+
+const checkOperation = (operation: CapSource["operations"][number]): void => {
+  if (operation.typeParameters.length > 0) { fail(operation.loc, "operations with type parameters are not yet supported"); }
+};
+
 // An operation requires its own cap, so performing it needs the cap in the enclosing function's effects.
-const completeCap = (scope: Scope, { source, environment, definition, addOperation }: Readonly<CapHeader>, child: Child): void => {
+const completeCap = (scope: Scope, { source, environment, definition, addOperation }: Readonly<CapHeader>, child: Child): readonly OperationHeader[] => {
+  const contracted: OperationHeader[] = [];
   const names = new Set<string>();
   for (const operation of source.operations) {
     uniqueName(names, operation, "operation");
-    if (operation.typeParameters.length > 0) { fail(operation.loc, "operations with type parameters are not yet supported"); }
-    const signature = scope.resolveSignature(operation, child(environment));
+    checkOperation(operation);
+    const operationScope = child(environment);
+    const signature = scope.resolveSignature(operation, operationScope);
+    contracted.push(...contractHeader(definition, { source: operation, environment: operationScope, signature }));
     addOperation({ name: operation.name, loc: operation.loc, parameterNames: operation.parameters.map((parameter) => parameter.name), trap: isTrap(scope, operation, signature), aborts: abortable(operation), signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
   }
+  return contracted;
 };
 
 // Supers resolve once every cap has its header, and before any operation.
-const completeCaps = (scope: Scope, headers: readonly CapHeader[], child: Child): void => {
+const completeCaps = (scope: Scope, headers: readonly CapHeader[], child: Child): readonly OperationHeader[] => {
   for (const header of headers) { resolveSupers(scope, header); }
   for (const header of headers) { checkCycle(header.definition); }
-  for (const header of headers) { completeCap(scope, header, child); }
+  return headers.flatMap((header) => completeCap(scope, header, child));
 };
 
 // Every cap is named before any operation's signature is resolved, so operations may mention each other's caps' types.
 // The prelude's caps come first, as its types do; implicit caps stay out, since only operators reach them.
-const declareCaps = (scope: Scope, declarations: readonly Declaration[], child: Child): readonly CapabilityDefinition[] => {
+const declareCaps = (scope: Scope, declarations: readonly Declaration[], child: Child): { readonly capabilities: readonly CapabilityDefinition[]; readonly operations: readonly OperationHeader[] } => {
   for (const [name, definition] of scope.options.prelude?.capabilities ?? []) { if (!definition.implicit) { scope.capabilities.set(name, definition); } }
   const sources = declarations.filter((declaration) => declaration.kind === "capDeclaration");
   const headers = sources.map((source) => capHeader(scope, source, { child, sources }));
-  completeCaps(scope, headers, child);
-  return headers.map((header) => header.definition);
+  const operations = completeCaps(scope, headers, child);
+  return { capabilities: headers.map((header) => header.definition), operations };
 };
 
 export { declareCaps };
+export type { OperationHeader };

@@ -5,8 +5,9 @@ import * as parser from "#src/stage0/lumo.js";
 import type { Attribute, Declaration, DiscriminantValue, ImplDeclaration, Module, Type, TypeImplDeclaration, Variant, VariantFields } from "#src/lumo/syntax.ts";
 import type { Context, ImplBody } from "#src/stage0/lumo-expression-ast.ts";
 import type { TreeChild, TreeError, TreeNode, TreeToken } from "#src/stage0/tree.ts";
-import { associatedType, attributes, implBody, method, stringLiteral } from "#src/stage0/lumo-expression-ast.ts";
+import { associatedType, attributes, expression, implBody, method, stringLiteral } from "#src/stage0/lumo-expression-ast.ts";
 import { child, closing, fail, fieldless, need, nodes, numberLiteral, ownToken, signature, text, texts, token, type, typeList, typeParameters } from "#src/stage0/lumo-type-ast.ts";
+import { condition, contracts } from "#src/stage0/lumo-condition-ast.ts";
 import { errorMessage, parseWith, trivia } from "#src/stage0/tree.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
@@ -17,7 +18,9 @@ const abortMark = "only a cap's operations and the impl fns that implement them 
 
 // Langue's parse error (langue.typ, 오류): the names of the tokens expected and the one found.
 const comparisons = new Set(["'<'", "'<='", "'>'", "'>='", "'=='", "'!='"]);
-const treeError = (error: TreeError): Error => new LumoSyntaxError(error.loc, error.expected.length === 0 && comparisons.has(error.found) ? "comparisons do not chain; use parentheses" : errorMessage(error));
+// The grammar reads `return` wherever a term may stand, but only an ensures clause accepts it, so it is not offered.
+const offered = (error: TreeError): TreeError => ({ ...error, expected: error.expected.filter((name) => name !== "'return'") });
+const treeError = (error: TreeError): Error => new LumoSyntaxError(error.loc, error.expected.length === 0 && comparisons.has(error.found) ? "comparisons do not chain; use parentheses" : errorMessage(offered(error)));
 
 // What a declaration reads besides its node: the loc just after its last token, where some errors are reported, so a
 // Declaration's tree does not depend on the one after it (tooling.typ, 위치).
@@ -83,17 +86,18 @@ const structDeclaration = (site: Site, node: TreeNode): Declaration => {
   const name = text(node, "name");
   const written = child(node, "fields");
   const fieldsAt = written?.loc ?? site.next;
-  return { kind: "enumDeclaration", name, typeParameters: typeParameters(child(node, "type_parameters")), variants: [{ name, fields: variantFields(written, fieldsAt), discriminant: undefined, loc: node.loc }], loc: node.loc };
+  const invariant = child(node, "condition");
+  return { kind: "enumDeclaration", name, typeParameters: typeParameters(child(node, "type_parameters")), variants: [{ name, fields: variantFields(written, fieldsAt), discriminant: undefined, loc: node.loc }], ...invariant === undefined ? {} : { where: condition(invariant, (term) => expression(site.context, term)) }, loc: node.loc };
 };
 
-const operation = (item: TreeNode): Extract<Declaration, { readonly kind: "capDeclaration" }>["operations"][number] => {
+const operation = (site: Site, item: TreeNode): Extract<Declaration, { readonly kind: "capDeclaration" }>["operations"][number] => {
   const written = signature(need(child(item, "signature")), ownToken(item, "keyword_fn").loc);
-  return { name: text(item, "name"), attributes: attributes(item), aborts: token(item, "aborts") !== undefined, ...written };
+  return { name: text(item, "name"), attributes: attributes(item), aborts: token(item, "aborts") !== undefined, ...written, ...contracts(item, (term) => expression(site.context, term)) };
 };
 
-const capDeclaration = (node: TreeNode, marks: readonly Attribute[]): Declaration => {
+const capDeclaration = (site: Site, node: TreeNode, marks: readonly Attribute[]): Declaration => {
   const members = nodes(node, "members");
-  const operations = members.filter((item) => item.kind === "operation").map((item) => operation(item));
+  const operations = members.filter((item) => item.kind === "operation").map((item) => operation(site, item));
   return { kind: "capDeclaration", name: text(node, "name"), attributes: marks, typeParameters: typeParameters(child(node, "type_parameters")), supers: typeList(node, "supers"), associated: members.filter((item) => item.kind === "associated_type").map((item) => associatedType(item)), operations, loc: node.loc };
 };
 
@@ -182,7 +186,7 @@ const plainDeclaration = (site: Site, node: TreeNode): Declaration => {
     case "fn_decl": { return functionDeclaration(site.context, node); }
     case "enum_decl": { return enumDeclaration(site, node); }
     case "struct_decl": { return structDeclaration(site, node); }
-    case "cap_decl": { return capDeclaration(node, []); }
+    case "cap_decl": { return capDeclaration(site, node, []); }
     case "impl_decl": { return implDeclaration(site, node); }
     case "ext_impl_decl": { return extImplDeclaration(site, node); }
     case "alias_decl": { return { kind: "aliasDeclaration", name: text(node, "name"), typeParameters: typeParameters(child(node, "type_parameters")), type: type(need(child(node, "type_"))), loc: node.loc }; }
@@ -195,7 +199,7 @@ const declaration = (site: Site, item: TreeNode): Declaration => {
   const marks = attributes(item);
   const node = need(child(item, "declaration"));
   if (marks.length > 0 && node.kind === "fn_decl") { return { ...functionDeclaration(site.context, node), attributes: marks }; }
-  if (marks.length > 0) { return node.kind === "cap_decl" ? capDeclaration(node, marks) : fail(node.loc, "only a cap, its operations or a fn take attributes"); }
+  if (marks.length > 0) { return node.kind === "cap_decl" ? capDeclaration(site, node, marks) : fail(node.loc, "only a cap, its operations or a fn take attributes"); }
   return plainDeclaration(site, node);
 };
 

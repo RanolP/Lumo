@@ -1,5 +1,5 @@
-import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
-import { BranchElaborator, MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/match-elaboration.ts";
+import type { Argument, Binding, Contract, ElaboratedFunction, ElaboratedModule, Expression, Invariant, OperationContract, Statement } from "#src/lumo/typing/elaborated.ts";
+import { BranchElaborator, ConditionElaborator, MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/match-elaboration.ts";
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
@@ -27,7 +27,8 @@ const Elaborator = class {
   // Each call's requirements, checked once inference is complete; an impl meets one the enclosing function lacks.
   private readonly effectRequirements: Requirement[] = [];
   private readonly selves = new WeakMap<SourceExpression, Type>();
-  private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements, perform: (sources, target, scene): Expression => this.performOperation(sources, target, scene) });
+  private readonly conditions = new ConditionElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements });
+  private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements, contract: (clauses, contracted): Contract => this.conditions.contract(clauses, contracted), perform: (sources, target, scene): Expression => this.performOperation(sources, target, scene) });
   private readonly matches = new MatchElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), block: (source, context, expected): Expression => this.block(source, context, expected) });
   private readonly branches = new BranchElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected) });
   private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
@@ -39,21 +40,41 @@ const Elaborator = class {
     const root = declared?.scope ?? new Environment(undefined, this.options);
     const environment = declared?.headers ?? root.module(source);
     const functions = environment.functions.map((header) => this.function(header));
+    const operations = environment.operations.map((header): OperationContract => this.operation(header));
+    const invariants = environment.invariants.map((header): Invariant => this.invariant(header));
     for (const [index, found] of resolveRequirements(this.effectRequirements, this.inference, this.defaultInteger).entries()) { this.effectRequirements[index].instances.push(...found); }
     const finished = functions.map((fn) => this.finishFunction(fn));
     const impls = [...root.impls.values()].map((impl) => this.finishImpl(impl));
-    return { kind: "module", loc: source.loc, enums: environment.enums, capabilities: environment.capabilities, functions: finished, impls, imported: importedFunctions(root).map((binding) => this.tree.binding(binding)), scope: root };
+    return { kind: "module", loc: source.loc, enums: environment.enums, capabilities: environment.capabilities, functions: finished, impls, ...this.finishContracts(operations, invariants), imported: importedFunctions(root).map((binding) => this.tree.binding(binding)), scope: root };
+  }
+  private finishContracts(operations: readonly OperationContract[], invariants: readonly Invariant[]): Pick<ElaboratedModule, "operationContracts" | "invariants"> {
+    return {
+      operationContracts: operations.map(({ capability, operation, contract }) => ({ capability, operation, contract: this.tree.contract(contract) })),
+      invariants: invariants.map(({ definition, fields, condition }) => ({ definition, fields: fields.map((field) => this.tree.binding(field)), condition: this.tree.condition(condition) })),
+    };
+  }
+  private operation({ capability, source, environment, signature, effects }: DeclaredHeaders["operations"][number]): OperationContract {
+    const parameters = bindParameters(source, signature, environment);
+    return { capability, operation: source.name, contract: this.conditions.contract(source.ensures ?? [], { parameters, result: signature.result, context: { environment, effects } }) };
   }
   private finishImpl(impl: ImplDefinition): ImplDefinition {
     return { ...impl, methods: impl.methods.map((method) => ({ operation: method.operation, binding: this.tree.binding(method.binding) })) };
   }
+  private invariant({ definition, environment, condition }: DeclaredHeaders["invariants"][number]): Invariant {
+    const scope = new Environment(environment);
+    const fields = definition.variants.flatMap((variant) => variant.fields).flatMap((field): readonly Binding[] => field.name === undefined ? [] : [{ kind: "field", name: field.name, type: field.type, loc: field.loc }]);
+    for (const field of fields) { scope.bindUnique(field); }
+    return { definition, fields, condition: this.conditions.condition(condition, { environment: scope, effects: [], condition: true }) };
+  }
   private function(header: FunctionHeader): ElaboratedFunction {
     const parameters = bindParameters(header.source, header.signature, header.environment);
     const body = this.expression(header.source.body, { environment: header.environment, effects: header.signature.effects, ...header.abort === undefined ? {} : { abort: header.abort }, ...header.abortRefused === undefined ? {} : { abortRefused: header.abortRefused } }, header.signature.result);
-    return { kind: "function", binding: header.binding, signature: header.signature, parameters, body, bodySlotMode: "computation", ...header.inline === undefined ? {} : { inline: header.inline }, loc: header.source.loc };
+    const { ensures } = header.source;
+    const contract = ensures === undefined ? {} : { contract: this.conditions.contract(ensures, { parameters, result: header.signature.result, context: { environment: header.environment, effects: header.signature.effects } }) };
+    return { kind: "function", binding: header.binding, signature: header.signature, parameters, body, bodySlotMode: "computation", ...header.inline === undefined ? {} : { inline: header.inline }, ...contract, loc: header.source.loc };
   }
   private finishFunction(fn: ElaboratedFunction): ElaboratedFunction {
-    return { kind: "function", binding: this.tree.binding(fn.binding), signature: fn.signature, parameters: fn.parameters.map((parameter) => this.tree.binding(parameter)), body: this.tree.expression(fn.body), bodySlotMode: "computation", ...fn.inline === undefined ? {} : { inline: fn.inline }, loc: fn.loc };
+    return { kind: "function", binding: this.tree.binding(fn.binding), signature: fn.signature, parameters: fn.parameters.map((parameter) => this.tree.binding(parameter)), body: this.tree.expression(fn.body), bodySlotMode: "computation", ...fn.inline === undefined ? {} : { inline: fn.inline }, ...fn.contract === undefined ? {} : { contract: this.tree.contract(fn.contract) }, loc: fn.loc };
   }
   private node(loc: Loc, type: Type): Pick<Expression, "loc" | "type" | "mode"> { return { loc, type, mode: modeOf(this.inference.resolve(type)) }; }
   private expression(source: SourceExpression, context: Context, expected?: Type): Expression {
@@ -75,9 +96,10 @@ const Elaborator = class {
       comparison: (node) => this.comparison(node, context, expected),
       coreOperation: (node) => this.settled(this.performOperation(node.arguments, { ...coreTarget([node.capability, node.member], context.environment, node.loc), self: this.selves.get(node) }, { loc: node.loc, context, expected })),
       elements: (node) => { const self = elementsType(node, { environment: context.environment, inference: this.inference, expected }); return this.expression(elementsBlock(node, (operation) => { this.selves.set(operation, self); return operation; }), context, self); },
-      call: (node) => this.call(node, context, expected),
+      call: (node) => this.chosen(node.impls, this.call(node, context, expected), context),
       dottedAccess: (node) => this.member(node, context, expected),
-      dottedCall: (node) => this.member(node, context, expected),
+      dottedCall: (node) => this.chosen(node.impls, this.member(node, context, expected), context),
+      return: (node) => context.result === undefined ? fail(node.loc, "return is written only in an ensures") : { ...this.node(node.loc, context.result.type), kind: "reference", binding: context.result },
       recordConstruction: (node) => this.construction(node, context, expected),
       real: (node) => this.leaf(node, context),
       string: (node) => this.leaf(node, context),
@@ -90,6 +112,10 @@ const Elaborator = class {
       modeArgument: (node) => fail(node.loc, `${node.mode} is written only before a call's argument`),
     };
     return dispatch(source, cases);
+  }
+  private chosen(impls: Extract<SourceExpression, { readonly kind: "call" }>["impls"], call: Expression, context: Context): Expression {
+    if (impls !== undefined) { this.conditions.choose(impls, call, context); }
+    return call;
   }
   private tuple(source: Extract<SourceExpression, { readonly kind: "tuple" }>, context: Context, expected: Type | undefined): Expression {
     const fields = source.elements.map((element, index): Argument => {
@@ -161,7 +187,7 @@ const Elaborator = class {
     const parameters = bindParameters(source, signature, environment);
     // The body meets requirements by the closure's own effects, then by what it captures: the withs and bounds around it.
     // A closure in a fn! fn may abort too; LTIR keeps it from leaving the clause.
-    const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort } }, signature.result);
+    const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort }, ...context.condition === undefined ? {} : { condition: context.condition }, ...context.result === undefined ? {} : { result: context.result } }, signature.result);
     return { ...this.node(source.loc, signature), kind: "closure", signature, parameters, body };
   }
   // `a + b` is `<typeof(a) as Add>.add(a, b)`, found as UFCS finds a cap operation's; an integer a gives b and the result
@@ -246,7 +272,7 @@ const Elaborator = class {
     if (expected !== undefined) { this.inference.compatible(expected, instantiated.result, source.loc); }
     const args = bindPlaces(this.arguments(source.arguments, { types: instantiated.parameters, loc: source.loc, modes: instantiated.modes }, context), context.environment, source.loc);
     const instances: Resolution[] = [];
-    this.effectRequirements.push({ required: instantiated.effects, allowed: context.effects, environment: context.environment, loc: source.loc, instances, chosen: context.chosen ?? [] });
+    this.effectRequirements.push({ required: instantiated.effects, allowed: context.effects, environment: context.environment, loc: source.loc, instances, chosen: context.chosen ?? [], ...context.condition === undefined ? {} : { condition: context.condition } });
     return { ...this.node(source.loc, this.inference.resolve(instantiated.result)), kind: "call", callee, arguments: args, typeArguments: signature.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter), instances };
   }
   private construction(source: Dotted, context: Context, expected?: Type): Expression {

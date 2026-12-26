@@ -97,4 +97,4 @@ const BranchElaborator = class {
   private node(loc: Loc, type: Type): Pick<Expression, "loc" | "type" | "mode"> { return { loc, type, mode: modeOf(this.inference.resolve(type)) }; }
 };
 
-export { BranchElaborator };
+export { BranchElaborator, coreBool };

@@ -1,8 +1,9 @@
 import type { CapabilityType, ImplDefinition, IntegerType, Resolution, Type, TypeInference, TypeParameter } from "#src/lumo/typing/types.ts";
 import { fail, substitute, typeName } from "#src/lumo/typing/types.ts";
-import { inPackages, packagesOf, reachableImpls } from "#src/lumo/typing/impl-packages.ts";
+import { inPackages, packagesOf, reachableImpls, visibleModules } from "#src/lumo/typing/impl-packages.ts";
 import { inputs, outputs } from "#src/lumo/typing/associated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { applyBound } from "#src/lumo/typing/fit.ts";
 
@@ -28,10 +29,14 @@ interface Requirement {
   readonly instances: Resolution[];
   // The withs around the call, innermost first.
   readonly chosen: readonly Around[];
-  // Set on a with's own requirement: the named impl it chose for each required instance, which resolves only to that impl.
-  readonly named?: readonly ImplDefinition[];
+  // The named impl a with, or a call in a condition, chose for a required instance, which resolves only to that impl.
+  readonly named?: readonly (ImplDefinition | undefined)[];
   // The type arguments a with fixed for an impl that may abort, from its scope's type, before the impl meets the instance.
   readonly preset?: readonly (Readonly<ReadonlyMap<TypeParameter, Type>> | undefined)[];
+  // Set on a call in a condition, which must say which impl meets an instance that more than one can.
+  readonly condition?: true;
+  // The required instances a call named an impl or bound for.
+  readonly explicit?: readonly boolean[];
 }
 // A with around a call: the instances it chose impls for, and those impls. Inherited by a closure made in its scope, it
 // Is a choice the closure holds rather than the with's handler, which does not outlive the with.
@@ -110,10 +115,11 @@ const picked = (needed: CapabilityType, search: Readonly<Search>): Picked | unde
     const instances = required.map((candidate) => search.resolve(candidate));
     const index = instances.findIndex((candidate) => sameInstance(candidate, needed, search.equal));
     const instance = instances.at(index);
+    const impl = named.at(index);
     // A closure rebuilds a named impl that does not abort; one that may abort, or one written in the with, it takes from
     // The with, which is its abort boundary.
-    const rebuilt = inherited === true && named[index]?.abort === undefined && named[index]?.inline === undefined;
-    if (index !== -1 && instance?.kind === "capability") { return rebuilt ? { named: named[index], outside: search.chosen.slice(position + 1) } : { resolution: { impl: named[index], instance, typeArguments: [], requirements: [], chosen: true } }; }
+    const rebuilt = inherited === true && impl?.abort === undefined && impl?.inline === undefined;
+    if (index !== -1 && impl !== undefined && instance?.kind === "capability") { return rebuilt ? { named: impl, outside: search.chosen.slice(position + 1) } : { resolution: { impl, instance, typeArguments: [], requirements: [], chosen: true } }; }
   }
   return undefined;
 };
@@ -180,13 +186,44 @@ const meet = (effect: CapabilityType, search: Readonly<Search>, chosenImpl: Pick
   for (const [index, wanted] of outputs(effect).entries()) { search.unify(wanted, supplied[index]); }
   return resolution;
 };
+// Whether a named impl could meet an instance, its bounds included, had a with chosen it.
+const possible = (effect: CapabilityType, impl: ImplDefinition, search: Readonly<Search>): boolean => {
+  try {
+    provide(effect, search, { active: [], named: impl });
+    return true;
+  } catch (error) {
+    if (error instanceof LumoSyntaxError) { return false; }
+    throw error;
+  }
+};
+// The visible named impls that could meet an instance in place of what meets it unnamed.
+const namedRivals = (effect: CapabilityType, search: Readonly<Search>, environment: Scope): readonly ImplDefinition[] => {
+  const impls = new Set<ImplDefinition>();
+  for (const module of visibleModules(environment)) { for (const impl of module.impls.values()) { impls.add(impl); } }
+  return [...impls].filter((impl) => impl.name !== undefined && impl.abort === undefined && impl.instance.definition === effect.definition && match(impl, effect, search.equal) !== undefined && possible(effect, impl, search));
+};
+// A condition says what it says by the impls its calls use, so a type's instance that both what an ordinary call would
+// Take and a visible named impl can meet is written in {…}. A cap without Self is an effect, which a with handles.
+const unambiguous = (effect: CapabilityType, search: Readonly<Search>, environment: Scope): void => {
+  if (effect.definition.typeParameters[0]?.name !== "Self" || picked(effect, search) !== undefined) { return; }
+  const rivals = namedRivals(effect, search, environment);
+  if (rivals.length === 0) { return; }
+  const ordinary = enclosing(effect, search) === undefined ? "the unnamed impl" : "the enclosing bound";
+  fail(search.loc, `more than one impl can meet {${typeName(effect)}} in a condition: ${ordinary}, ${rivals.map((impl) => impl.name).join(", ")}; write which in {…}`);
+};
 // The impls that meet a call's requirements. Every function requires the implicit caps without writing them; the withs
 // Around the call come first, then the enclosing function's own requirements, then the unnamed impls.
 const requireEffects = (requirement: Called, inference: Inference): readonly Resolution[] => {
   const search = searchFor(requirement, inference);
   return requirement.required.flatMap((candidate, index) => {
     const effect = inference.resolve(candidate);
-    if (effect.kind === "capability") { return effect.definition.implicit && requirement.named === undefined ? [] : meet(effect, search, { named: requirement.named?.[index], preset: requirement.preset?.[index] }) ?? []; }
+    if (effect.kind === "capability") {
+      const named = requirement.named?.[index];
+      if (effect.definition.implicit && named === undefined) { return []; }
+      const resolution = meet(effect, search, { named, preset: requirement.preset?.[index] });
+      if (requirement.condition === true && requirement.explicit?.[index] !== true) { unambiguous(effect, search, requirement.environment); }
+      return resolution ?? [];
+    }
     return requirement.allowed.some((other) => inference.equal(effect, other)) ? [] : fail(requirement.loc, `call requires unnamed effect {${typeName(effect)}} in enclosing function`);
   });
 };

@@ -53,4 +53,7 @@ const orphanReason = (impl: Readonly<Pick<ImplDefinition, "name" | "package" | "
   return `an unnamed impl belongs to the package that declares ${impl.instance.definition.name} or the head type of Self or of a cap argument; name it and choose it with with`;
 };
 
-export { inPackages, instancePackages, orphanReason, packagesOf, reachableImpls };
+// The modules whose impls a module names: its own, core and those it imports directly.
+const visibleModules = (environment: Scope): readonly Scope[] => [environment, ...environment.options.prelude === undefined ? [] : [environment.options.prelude], ...environment.imports.values()];
+
+export { visibleModules, inPackages, instancePackages, orphanReason, packagesOf, reachableImpls };

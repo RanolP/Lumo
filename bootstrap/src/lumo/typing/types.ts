@@ -1,4 +1,4 @@
-import type { Binding, Expression as ElaboratedExpression } from "#src/lumo/typing/elaborated.ts";
+import type { Binding, Contract, Expression as ElaboratedExpression } from "#src/lumo/typing/elaborated.ts";
 import type { DiscriminantValue, Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
@@ -93,6 +93,7 @@ export interface InlineMethod {
   readonly parameters: readonly Binding[];
   readonly body: ElaboratedExpression;
   readonly aborts: boolean;
+  readonly contract?: Contract;
   readonly loc: Loc;
 }
 export type CapabilityType = Extract<Type, { readonly kind: "capability" }>;

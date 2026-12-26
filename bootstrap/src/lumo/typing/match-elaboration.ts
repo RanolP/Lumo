@@ -81,4 +81,5 @@ const MatchElaborator = class {
 // The elaborator reads places and fields through here too, beside matches.
 export { MatchElaborator };
 export { BranchElaborator } from "#src/lumo/typing/branches.ts";
+export { ConditionElaborator } from "#src/lumo/typing/conditions.ts";
 export { bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";

@@ -37,21 +37,37 @@ export type VariantFields = Node & (
 // `.less = -1`, `.on = true`, `.red = "red"`: the value a field-less variant stands for outside the program.
 export type DiscriminantValue = bigint | boolean | string;
 export interface Variant extends Node { readonly name: string; readonly fields: VariantFields; readonly discriminant: (Node & { readonly value: DiscriminantValue }) | undefined }
+// What a condition says (lumo.typ, 조건): a Bool term is true, `a === b` that both are the same value.
+export type Condition = Node & (
+  | { readonly kind: "holds"; readonly term: Expression }
+  | { readonly kind: "same"; readonly left: Expression; readonly right: Expression }
+  | { readonly kind: "both" | "either"; readonly left: Condition; readonly right: Condition }
+  | { readonly kind: "negated"; readonly operand: Condition }
+  | { readonly kind: "implies"; readonly premise: Condition; readonly conclusion: Condition });
+// `ensures name: cond`.
+export interface Clause extends Node { readonly name: string | undefined; readonly condition: Condition }
+// A fn's ensures, present only when it writes any.
+export interface Contracted { readonly ensures?: readonly Clause[] }
+// `{T as PartialOrd}` and `{descending[T]()}`: an impl a call in a condition names.
+export type ImplReference = Node & (
+  | { readonly kind: "boundImpl"; readonly self: Type; readonly capability: Type }
+  | { readonly kind: "namedImpl"; readonly path: readonly string[]; readonly arguments: readonly Type[] });
 export type Declaration =
   | (Node & { readonly kind: "aliasDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly type: Type })
   // `#[test] fn keys_in_order{test.Test}() = …`: a fn's attributes, which only lumo test reads.
-  | (Signature & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression; readonly attributes?: readonly Attribute[] })
-  | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[] })
+  | (Signature & Contracted & { readonly kind: "functionDeclaration"; readonly name: string; readonly body: Expression; readonly attributes?: readonly Attribute[] })
+  // `where` is a struct's condition on its fields.
+  | (Node & { readonly kind: "enumDeclaration"; readonly name: string; readonly typeParameters: readonly TypeParameter[]; readonly variants: readonly Variant[]; readonly where?: Condition })
   // `type Output;` in a cap declares an associated type, which each impl gives with `type Output = …;`. Its supers are
   // The caps after `:`, `cap Ord: PartialOrd`, written without their Self.
-  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly attributes: readonly Attribute[]; readonly typeParameters: readonly TypeParameter[]; readonly supers: readonly Type[]; readonly associated: readonly AssociatedType[]; readonly operations: readonly (Signature & { readonly name: string; readonly attributes: readonly Attribute[]; readonly aborts: boolean })[] })
+  | (Node & { readonly kind: "capDeclaration"; readonly name: string; readonly attributes: readonly Attribute[]; readonly typeParameters: readonly TypeParameter[]; readonly supers: readonly Type[]; readonly associated: readonly AssociatedType[]; readonly operations: readonly (Signature & Contracted & { readonly name: string; readonly attributes: readonly Attribute[]; readonly aborts: boolean })[] })
   | (Node & { readonly kind: "importDeclaration"; readonly path: readonly string[]; readonly alias: string | undefined })
   | ImplDeclaration
   | TypeImplDeclaration;
 export interface AssociatedType extends Node { readonly name: string; readonly type: Type | undefined }
 // `fn! out_of_memory(…)`: an impl's fn repeats the mark of the operation it implements.
 // `#[inline] fn get(…)`: a method's attributes, which only an impl's or a type's methods may write.
-export type MethodDeclaration = Signature & { readonly name: string; readonly aborts: boolean; readonly body: Expression; readonly attributes?: readonly Attribute[] };
+export type MethodDeclaration = Signature & Contracted & { readonly name: string; readonly aborts: boolean; readonly body: Expression; readonly attributes?: readonly Attribute[] };
 // `impl[T: PartialEq] Option[T]: PartialEq { … }` is the default implementation for its type; a named impl
 // `impl descending[T: Ord]() = T: Ord { … }` is chosen only by its name, and `impl quiet() = Clock { … }` implements a cap
 // Without Self. Only a named impl may end its header with `abort R`, the type of the value its clauses abort with.
@@ -104,9 +120,11 @@ export type Expression =
   | (Node & { readonly kind: "position"; readonly receiver: Expression; readonly index: number })
   | (Node & { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined })
   | (Signature & { readonly kind: "closure"; readonly body: Expression })
-  | (Node & { readonly kind: "call"; readonly callee: Expression; readonly arguments: readonly Expression[] })
+  | (Node & { readonly kind: "call"; readonly callee: Expression; readonly arguments: readonly Expression[]; readonly impls?: readonly ImplReference[] })
   | (Node & { readonly kind: "dottedAccess"; readonly receiver: Expression; readonly member: string })
-  | (Node & { readonly kind: "dottedCall"; readonly receiver: Expression; readonly member: string; readonly arguments: readonly Expression[] })
+  | (Node & { readonly kind: "dottedCall"; readonly receiver: Expression; readonly member: string; readonly arguments: readonly Expression[]; readonly impls?: readonly ImplReference[] })
+  // The result, in an ensures.
+  | (Node & { readonly kind: "return" })
   | (Node & { readonly kind: "recordConstruction"; readonly receiver: Expression; readonly member: string; readonly fields: readonly NamedValueField[] })
   // `a + b`, `a - b`, `a * b`, `a / b` and `a % b` perform trapping_add, trapping_sub, trapping_mul, trapping_div and trapping_rem.
   | (Node & { readonly kind: "add"; readonly operator: ArithmeticOperator; readonly left: Expression; readonly right: Expression })

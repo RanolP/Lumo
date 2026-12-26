@@ -1,8 +1,9 @@
 // Reads the expressions of the Lumo stage0 tree, with the fns and associated types of the impl bodies a with holds.
-import type { AssociatedType, Attribute, ChosenImpl, ElementsPrefix, Expression, MethodDeclaration, Statement, StringPart } from "#src/lumo/syntax.ts";
-import type { TreeNode, TreeToken } from "#src/stage0/tree.ts";
-import { child, fail, fieldless, has, need, nodes, numberLiteral, ownToken, parenthesized, pattern, readerAt, signature, text, texts, token, tokens, type, typeList } from "#src/stage0/lumo-type-ast.ts";
+import type { AssociatedType, Attribute, ChosenImpl, ElementsPrefix, Expression, ImplReference, MethodDeclaration, Statement, StringPart } from "#src/lumo/syntax.ts";
+import { child, closing, fail, fieldless, has, need, nodes, numberLiteral, ownToken, parenthesized, pattern, readerAt, signature, text, texts, token, tokens, type, typeList } from "#src/stage0/lumo-type-ast.ts";
+import { contracts, implReference, operatorOf } from "#src/stage0/lumo-condition-ast.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import type { TreeNode } from "#src/stage0/tree.ts";
 import { scanString } from "#src/lumo/lex/strings.ts";
 
 const comparisons = new Map<string, "==" | "!=" | "<" | "<=" | ">" | ">=">([["op_eqeq", "=="], ["op_ne", "!="], ["op_lt", "<"], ["op_le", "<="], ["op_gt", ">"], ["op_ge", ">="]]);
@@ -14,7 +15,6 @@ interface Context { readonly source: string; readonly index: (at: number) => num
 
 interface ImplBody { readonly methods: readonly MethodDeclaration[]; readonly associated: readonly AssociatedType[] }
 
-const operatorOf = (node: TreeNode): TreeToken => need(tokens(node, "op").at(0));
 const isMember = (node: TreeNode): boolean => node.kind === "expr_postfix" && operatorOf(node).kind === "dot" && token(need(child(node, "tail")), "name") !== undefined;
 
 // A string literal, read again by the old lexer's string scanner over its text, with each interpolation's expression read
@@ -63,6 +63,8 @@ const method = (context: Context, node: TreeNode): MethodDeclaration => {
     name: text(node, "name"),
     aborts: token(node, "aborts") !== undefined,
     ...signature(need(child(node, "signature")), ownToken(node, "keyword_fn").loc),
+    // eslint-disable-next-line no-use-before-define -- expressions nest
+    ...contracts(node, (written) => expression(context, written)),
     body: expressionAt(context, node, "body"),
     ...marks.length === 0 ? {} : { attributes: marks },
   };
@@ -148,14 +150,15 @@ const callArguments = (context: Context, node: TreeNode): readonly Expression[] 
 // The receiver and member of `a.b`.
 const memberOf = (context: Context, node: TreeNode): { readonly receiver: Expression; readonly member: string } => ({ receiver: expressionAt(context, node, "operand"), member: text(need(child(node, "tail")), "name") });
 
-const call = (context: Context, operand: TreeNode, tail: TreeNode): Expression => {
+const call = (context: Context, operand: TreeNode, { tail, impls }: { readonly tail: TreeNode; readonly impls?: readonly ImplReference[] }): Expression => {
+  const chosen = impls === undefined ? {} : { impls };
   if (isMember(operand)) {
     const target = memberOf(context, operand);
-    return { kind: "dottedCall", ...target, arguments: callArguments(context, tail), loc: target.receiver.loc };
+    return { kind: "dottedCall", ...target, arguments: callArguments(context, tail), ...chosen, loc: target.receiver.loc };
   }
   // eslint-disable-next-line no-use-before-define -- expressions nest
   const callee = expression(context, operand);
-  return { kind: "call", callee, arguments: callArguments(context, tail), loc: callee.loc };
+  return { kind: "call", callee, arguments: callArguments(context, tail), ...chosen, loc: callee.loc };
 };
 
 // The receiver and member a record's head names: `Point`, which is `Point.Point`, or `m.T`.
@@ -167,12 +170,12 @@ const recordTarget = (context: Context, operand: TreeNode): { readonly receiver:
 
 // `Point { x: 1 }` builds a struct, which is `Point.Point { x: 1 }`; `m.T { … }` builds a variant.
 const record = (context: Context, operand: TreeNode, node: TreeNode): Expression => {
-  const [open, close] = tokens(node, "op");
-  const tail = child(node, "tail");
+  const [open] = tokens(node, "op");
+  const tail = need(child(node, "tail"));
   const target = recordTarget(context, operand);
   if (target === undefined) { return fail(need(open).loc, "only a name or a dotted name builds a record, such as Point { x: 1 } or Shape.Circle { r: 1 }"); }
-  const written = tail === undefined ? [] : nodes(tail, "fields");
-  if (written.length === 0) { return fail(need(close).loc, fieldless); }
+  const written = nodes(tail, "fields");
+  if (written.length === 0) { return fail(closing(tail).loc, fieldless); }
   const values = written.map((field) => ({ name: text(field, "name"), value: expressionAt(context, field, "value"), loc: field.loc }));
   return { kind: "recordConstruction", ...target, fields: values, loc: target.receiver.loc };
 };
@@ -204,8 +207,11 @@ const prefixedElements = (context: Context, operand: TreeNode, node: TreeNode): 
 const postfix = (context: Context, node: TreeNode): Expression => {
   const operand = need(child(node, "operand"));
   switch (operatorOf(node).kind) {
-    case "brace_open": { return record(context, operand, node); }
-    case "paren_open": { return call(context, operand, need(child(node, "tail"))); }
+    case "brace_open": {
+      const tail = need(child(node, "tail"));
+      return tail.kind === "impl_arguments" ? call(context, operand, { tail: need(child(tail, "arguments")), impls: nodes(tail, "impls").map((item) => implReference(item)) }) : record(context, operand, node);
+    }
+    case "paren_open": { return call(context, operand, { tail: need(child(node, "tail")) }); }
     case "bracket_open": { return bracketed(context, operand, need(child(node, "tail"))); }
     case "dot": { return member(context, operand, need(child(node, "tail"))); }
     default: { return prefixedElements(context, operand, node); }
@@ -223,7 +229,8 @@ const joined = (kind: string, left: Expression, right: Expression): Expression =
 const infix = (context: Context, node: TreeNode): Expression => {
   const left = expressionAt(context, node, "lhs");
   const right = expressionAt(context, node, "rhs");
-  const { kind } = operatorOf(node);
+  const { kind, loc } = operatorOf(node);
+  if (kind === "op_same" || kind === "arrow_thin") { return fail(loc, `${kind === "op_same" ? "===" : "->"} is written only in a condition`); }
   const comparison = comparisons.get(kind);
   if (comparison !== undefined) { return { kind: "comparison", operator: comparison, left, right, loc: left.loc }; }
   return joined(kind, left, right);
@@ -267,6 +274,7 @@ const compound = (context: Context, node: TreeNode): Expression => {
     case "expr_infix": { return infix(context, node); }
     case "expr_postfix": { return postfix(context, node); }
     case "paren_expr": { return parenExpression(context, node); }
+    case "return_expr": { return { kind: "return", loc: node.loc }; }
     default: { return fail(node.loc, "expected an expression"); }
   }
 };

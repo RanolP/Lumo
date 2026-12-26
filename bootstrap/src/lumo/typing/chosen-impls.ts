@@ -1,33 +1,34 @@
+import type { Binding, Contract, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, CapabilityType, ImplDefinition, InlineMethod, Type, TypeInference } from "#src/lumo/typing/types.ts";
-import type { ChosenImpl, Expression as SourceExpression } from "#src/lumo/syntax.ts";
+import type { ChosenImpl, Clause, Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import { builtinType, fail, integerType, modeOf, substitute } from "#src/lumo/typing/types.ts";
 import { checkInlineMethods, checkSignature, fnRefusal } from "#src/lumo/typing/impls.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
-import type { Expression } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { headOf } from "#src/lumo/typing/type-impls.ts";
 import { settle } from "#src/lumo/typing/resolve.ts";
+import { visibleModules } from "#src/lumo/typing/impl-packages.ts";
 
 type Inference = Readonly<InstanceType<typeof TypeInference>>;
 // Where a with is written: its scope, the enclosing function's requirements and the withs around it, innermost first.
 interface Around { readonly environment: Scope; readonly effects: readonly Type[]; readonly chosen?: Requirement["chosen"] }
 // `abort` is the type an abort in a fn! fn of an impl that may abort ends its with with; elsewhere abort is an error.
-interface Context extends Around { readonly abort?: Type; readonly directAbort?: true; readonly abortRefused?: string }
+// `condition` marks a condition's terms, whose calls may name their impls, and `result` is what `return` names in an ensures.
+interface Context extends Around { readonly abort?: Type; readonly directAbort?: true; readonly abortRefused?: string; readonly condition?: true; readonly result?: Binding }
 // The elaborator's own elaboration of an expression in a context, and the requirements it resolves once inference is
 // Complete, in the order they are met.
 interface Elaborating {
   readonly expression: (source: SourceExpression, context: Context, expected?: Type) => Expression;
   readonly requirements: () => Requirement[];
+  readonly contract: (clauses: readonly Clause[], contracted: { readonly parameters: readonly Binding[]; readonly result: Type; readonly context: Context }) => Contract;
   readonly perform: (sources: readonly SourceExpression[], target: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number]; readonly self?: Type }, scene: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }) => Expression;
 }
 
 // The head an untyped integer literal takes beside an abort type's head: that head when it is an integer, else none of its own.
 const integerHead = (head: ImplDefinition["owner"]): string => typeof head === "string" && integerType(head) !== undefined ? head : "integer";
-// The modules a with sees impls in: its own, core and those it imports directly.
-const visibleModules = (environment: Scope): readonly Scope[] => [environment, ...environment.options.prelude === undefined ? [] : [environment.options.prelude], ...environment.imports.values()];
 // The type a path before an impl's name names, `Option` or `util.Option`, when it names one rather than a module.
 // A path of a module and a name in it, `util.Option`.
 const qualifiedPath = 2;
@@ -46,7 +47,7 @@ const modulesFor = (path: readonly string[], owner: ImplDefinition["owner"], env
 // The named impl a path names: `descending` in this module or core, `util.descending` in a module it imports, or
 // `Option.capture` and `util.Option.capture`, held by a type's type impl. An unnamed impl is known only by its hidden
 // Name, which a with may not choose.
-const namedImpl = ({ path, loc }: Readonly<Extract<ChosenImpl, { readonly kind: "namedChoice" }>>, environment: Scope): ImplDefinition => {
+const namedImpl = ({ path, loc }: { readonly path: readonly string[]; readonly loc: Loc }, environment: Scope): ImplDefinition => {
   const name = path.at(-1) ?? "";
   const owner = ownerOf(path.slice(0, -1), environment);
   const modules = modulesFor(path, owner, environment);
@@ -144,10 +145,14 @@ const WithElaborator = class {
       checkSignature(method, signature, instance);
       const parameters = bindParameters(method, signature, scope);
       const body = this.elaborating.expression(method.body, { environment: scope, effects: context.effects, ...context.chosen === undefined ? {} : { chosen: context.chosen }, ...method.aborts ? { abort, directAbort: true as const } : { abortRefused: fnRefusal(method, instance) } }, signature.result);
-      return { operation: method.name, signature, parameters, body, aborts: method.aborts, loc: method.loc };
+      return { operation: method.name, signature, parameters, body, aborts: method.aborts, ...this.inlineContract(method, { parameters, result: signature.result, context: { ...context, environment: scope } }), loc: method.loc };
     });
     const impl: ImplDefinition = { name: undefined, global: "with", loc: source.loc, typeParameters: [], requirements: [], instance, methods: [], abort, inline };
     return { requirement: { required: [instance], named: [impl], allowed: context.effects, environment, loc: source.loc, instances: [], chosen: context.chosen ?? [] }, abort };
+  }
+  // The ensures of an impl's fn written in a with, which sees the names and requirements around the with, as its body does.
+  private inlineContract({ ensures }: { readonly ensures?: readonly Clause[] }, { parameters, result, context: { environment, effects, chosen } }: Parameters<Elaborating["contract"]>[1]): Pick<InlineMethod, "contract"> {
+    return ensures === undefined ? {} : { contract: this.elaborating.contract(ensures, { parameters, result, context: { environment, effects, ...chosen === undefined ? {} : { chosen } } }) };
   }
   // `abort v` ends the with that chose the impl with v, so it does not return.
   public abort(source: Extract<SourceExpression, { readonly kind: "abort" }>, context: Context): Expression {
@@ -159,5 +164,5 @@ const WithElaborator = class {
   }
 };
 
-export { WithElaborator };
+export { WithElaborator, namedImpl };
 export type { Context };

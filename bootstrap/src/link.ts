@@ -8,6 +8,7 @@ import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { linkedProgram } from "#src/lumo/reached.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
+import { proverOf } from "#src/lumo/config.ts";
 
 type Declaration = Program["declarations"][number];
 
@@ -172,6 +173,13 @@ const Linker = class {
   }
 };
 
+const proveModules = (order: readonly string[], { parsed, sources, prove }: { readonly parsed: Readonly<ReadonlyMap<string, Module>>; readonly sources: Readonly<ReadonlyMap<string, string>>; readonly prove: (module: Module) => void }): void => {
+  for (const name of order) {
+    const module = parsed.get(name);
+    if (module !== undefined) { placing(name, sources, () => { prove(module); }); }
+  }
+};
+
 /**
  * Elaborates every module of every package the root reaches, core's too, and links them into one LMIR program.
  * Every module's declarations get module-qualified LTIR names, the root's too, so the host finds main by entryName.
@@ -204,6 +212,8 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
       placing(name, sources, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });
     }
     for (const name of order) { placing(name, sources, () => { linker.add(name); }); }
+    // Every module is checked by now, so an ill-typed contract has had its own error.
+    proveModules(order, { parsed, sources, prove: proverOf(options) });
     return linker.program();
   });
 };

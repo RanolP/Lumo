@@ -27,6 +27,9 @@ token keyword.with   = 'with'
 token keyword.abort  = 'abort'
 token keyword.if     = 'if'
 token keyword.else   = 'else'
+token keyword.ensures = 'ensures'
+token keyword.where  = 'where'
+token keyword.return = 'return'
 token wildcard       = '_'
 
 token ident = /[\p{XID_Start}_$][\p{XID_Continue}$]*/      // GAP 3: NFC
@@ -59,6 +62,7 @@ token arrow.fat     = '=>'
 token arrow.thin    = '->'
 token op.eq         = '='
 token op.eqeq       = '=='
+token op.same       = '==='
 token op.ne         = '!='
 token op.lt         = '<'
 token op.le         = '<='
@@ -121,7 +125,12 @@ Declaration =
   | AliasDecl
   | ImportDecl
 
-FnDecl = 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr
+FnDecl = 'fn' aborts:'!'? name:ident signature:Signature contracts:Contracts? '=' body:Expr
+// What a fn promises of its result, checked at compile time (lumo.typ, 계약).
+Contracts = clauses:sep(Ensures, ',')
+// `ensures c` or `ensures name: c`; the reader takes a name only from an identifier. A condition is read as an expression
+// without `=`, which opens the fn's body, and the reader rejects what a condition may not be.
+Ensures = 'ensures' first:Expr without '=' (':' named:Expr without '=')?
 Signature = type_parameters:TypeParameters? effects:Effects? '(' parameters:sep(Parameter, ',', trailing)? ')' (':' result:Type)?
 Parameter = mode:ParameterMode? name:ident ':' type:Type
 ParameterMode = 'mut' | 'let'
@@ -135,7 +144,7 @@ Variant = '.' name:ident fields:Fields? ('=' discriminant:Discriminant)?
 Discriminant = negative:'-'? value:lit.number | name:ident | text:StringExpr
 // A variant, struct, record or variant pattern without fields is written without `()` or `{}`; the reader rejects an empty
 // `()` or `{}` there, so the error names the rule.
-StructDecl = 'struct' name:ident type_parameters:TypeParameters? fields:Fields?
+StructDecl = 'struct' name:ident type_parameters:TypeParameters? fields:Fields? ('where' condition:Expr without '=')?
 Fields =
   | PositionalFields
   | NamedFields
@@ -158,7 +167,7 @@ CapDecl = 'cap' name:ident type_parameters:TypeParameters? (':' supers:sep(Type,
 CapMember =
   | Operation
   | AssociatedType
-Operation = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signature ';'
+Operation = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signature contracts:Contracts? ';'
 AssociatedType = 'type' name:ident ('=' type:Type)? ';'
 
 // `impl[T] Option[T]: PartialEq { … }`, `impl[T] Option[T] { … }`, `impl none_on_oom[T]() = AllocError abort Option[T] { … }`.
@@ -182,7 +191,7 @@ ImplMember =
   | HeldImpl
   | AssociatedType
 // `#[inline(always)] fn index(…) = …`: a method takes the attributes a fn does.
-Method = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signature '=' body:Expr ';'
+Method = attributes:Attribute* 'fn' aborts:'!'? name:ident signature:Signature contracts:Contracts? '=' body:Expr ';'
 HeldImpl = 'impl' impl:NamedImpl ';'
 
 // === Types ===
@@ -240,6 +249,8 @@ FieldPattern = name:ident (':' pattern:Pattern)?
 // === Expressions ===
 
 IdentExpr = name:ident
+// The result, in an ensures.
+ReturnExpr = 'return'
 NumberExpr = value:lit.number
 StringExpr = open:string.open parts:StringPart* string.close
 StringPart = text:string.text | text:string.hash | Interpolation
@@ -294,20 +305,29 @@ BracketTail = ElementsTail || IndexTail
 ElementsTail = arguments:sep(Type, ',', trailing)? ']' '#{' body:ElementsBody '}'
 IndexTail = index:Expr ']'
 MemberName = name:ident | position:position
-RecordFields = fields:sep(FieldValue, ',', trailing)?
+// `Point { x: 1 }` builds a record, and `f{T as PartialOrd}(x)`, in a condition, names the impls a call resolves with. A
+// name is followed by `:` only in the first.
+BraceTail = RecordFields || ImplArguments
+RecordFields = fields:sep(FieldValue, ',', trailing)? '}'
+ImplArguments = impls:sep(ImplRef, ',', trailing) '}' '(' arguments:CallArgs ')'
+ImplRef = NamedImplRef || BoundImplRef
+NamedImplRef = path:sep(ident, '.') type_arguments:TypeArguments? '(' ')'
+BoundImplRef = self:Type 'as' cap:Type
 FieldValue = name:ident ':' value:Expr
 
 // Binding powers follow langue.typ: a row binds while its right power is above the current one and reads its right
 // operand at its left power, so a higher left power groups to the left.
 Expr = praat {
-  simple = IdentExpr | NumberExpr | StringExpr | RawStringExpr | ParenExpr | BlockExpr | IfExpr | MatchExpr | ClosureExpr | ElementsExpr
+  simple = IdentExpr | ReturnExpr | NumberExpr | StringExpr | RawStringExpr | ParenExpr | BlockExpr | IfExpr | MatchExpr | ClosureExpr | ElementsExpr
   operators {
     'abort' @0,
+    // `p -> q`, in a condition, is right-associative and binds weakest there.
+    @8 '->' @9,
     @10 '=' @11,
     @13 '||' @12,
     @15 '&&' @14,
     // Sides that bind equally make comparisons non-associative: `a == b == c` does not parse.
-    @20 '==' | '!=' | '<' | '<=' | '>' | '>=' @20,
+    @20 '==' | '!=' | '<' | '<=' | '>' | '>=' | '===' @20,
     @31 '+' | '-' @30,
     @41 '*' | '/' | '%' @40,
     '!' @50,
@@ -315,7 +335,7 @@ Expr = praat {
     @100 '[' BracketTail,
     @100 '#{' ElementsBody '}',
     @100 '.' MemberName,
-    @100 '{' RecordFields '}',
+    @100 '{' BraceTail,
   }
 }
 

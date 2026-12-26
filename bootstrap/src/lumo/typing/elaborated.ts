@@ -1,4 +1,4 @@
-import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Mode, Resolution, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, InlineMethod, Mode, Resolution, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
 import { fail, modeOf, typeName } from "#src/lumo/typing/types.ts";
 import type { Inline } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -6,7 +6,8 @@ import type { Scope } from "#src/lumo/typing/environment.ts";
 import { integerRange } from "#src/types/integers.ts";
 
 export interface Binding {
-  readonly kind: "function" | "parameter" | "local" | "pattern" | "operation";
+  // A field is one a struct's where reads, and a result what `return` names in an ensures.
+  readonly kind: "function" | "parameter" | "local" | "pattern" | "operation" | "field" | "result";
   // An operation's binding is named by the operation and carries its cap; calling it performs the operation.
   readonly capability?: CapabilityDefinition;
   readonly name: string;
@@ -55,6 +56,25 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   // Or in an impl written in a with, whose clause it is in, aborts directly.
   | { readonly kind: "abort"; readonly value: Expression; readonly capability: CapabilityDefinition; readonly direct: boolean }
   | { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] });
+// A typed condition (lumo.typ, 조건), which only contracts hold: no other pass reads one. Its terms are expressions typed
+// As any other, with one difference in meaning: integer arithmetic and comparison a term performs by core's integer impls,
+// Which its calls' instances name, are those of the unbounded integers, ubig and ibig, and neither overflow nor trap.
+// A call's instances hold the impls it resolved with; a requirement missing there is met by the enclosing bound.
+export type Condition = { readonly loc: Loc } & (
+  // The Bool term is true.
+  | { readonly kind: "holds"; readonly term: Expression }
+  // Both are the same value, of one type.
+  | { readonly kind: "same"; readonly left: Expression; readonly right: Expression }
+  | { readonly kind: "both" | "either"; readonly left: Condition; readonly right: Condition }
+  | { readonly kind: "negated"; readonly operand: Condition }
+  | { readonly kind: "implies"; readonly premise: Condition; readonly conclusion: Condition });
+export interface Clause { readonly name: string | undefined; readonly condition: Condition; readonly loc: Loc }
+// A fn's ensures: the clauses, in order, over its parameters and the result, which `return` names.
+export interface Contract { readonly parameters: readonly Binding[]; readonly result: Binding; readonly clauses: readonly Clause[] }
+export interface OperationContract { readonly capability: CapabilityDefinition; readonly operation: string; readonly contract: Contract }
+// A struct's where, over its fields.
+export interface Invariant { readonly definition: EnumDefinition; readonly fields: readonly Binding[]; readonly condition: Condition }
+
 export interface ElaboratedFunction {
   readonly kind: "function";
   readonly binding: Binding;
@@ -64,6 +84,7 @@ export interface ElaboratedFunction {
   readonly bodySlotMode: "computation";
   // What the fn's inline attribute asks, which lowering hands LMIR.
   readonly inline?: Inline;
+  readonly contract?: Contract;
   readonly loc: Loc;
 }
 export interface ElaboratedModule {
@@ -74,6 +95,9 @@ export interface ElaboratedModule {
   readonly functions: readonly ElaboratedFunction[];
   // The module's impls; their methods are among its functions.
   readonly impls: readonly ImplDefinition[];
+  // The ensures of the module's cap operations and the wheres of its structs; a fn's ensures are with the fn.
+  readonly operationContracts: readonly OperationContract[];
+  readonly invariants: readonly Invariant[];
   // The function bindings of imported modules, whose names are their LTIR names.
   readonly imported: readonly Binding[];
   // The module's top-level scope, which modules that import it resolve names in.
@@ -119,6 +143,21 @@ export const TreeResolver = class {
     return resolved;
   }
 
+  public contract(contract: Contract): Contract {
+    return { parameters: contract.parameters.map((parameter) => this.binding(parameter)), result: this.binding(contract.result), clauses: contract.clauses.map((clause) => this.clause(clause)) };
+  }
+  private clause(clause: Readonly<Clause>): Clause { return { name: clause.name, condition: this.condition(clause.condition), loc: clause.loc }; }
+  public condition(condition: Condition): Condition {
+    switch (condition.kind) {
+      case "holds": { return { ...condition, term: this.expression(condition.term) }; }
+      case "same": { return { ...condition, left: this.expression(condition.left), right: this.expression(condition.right) }; }
+      case "both": case "either": { return { ...condition, left: this.condition(condition.left), right: this.condition(condition.right) }; }
+      case "negated": { return { ...condition, operand: this.condition(condition.operand) }; }
+      case "implies": { return { ...condition, premise: this.condition(condition.premise), conclusion: this.condition(condition.conclusion) }; }
+      default: { const exhaustive: never = condition; return exhaustive; }
+    }
+  }
+
   public expression(expression: Expression): Expression {
     const type = this.inference.resolve(expression.type);
     return { ...this.contents(expression), type, mode: modeOf(type) };
@@ -147,8 +186,10 @@ export const TreeResolver = class {
     if (impl.inline === undefined) { return resolution; }
     const resolve = (type: Type): Type => this.inference.resolve(type);
     const inline = impl.inline.map((method) => ({ ...method, parameters: method.parameters.map((parameter) => this.binding(parameter)), body: this.expression(method.body) }));
-    return { ...resolution, impl: { ...impl, ...impl.abort === undefined ? {} : { abort: resolve(impl.abort) }, inline } };
+    const contracted = inline.map((method: Readonly<InlineMethod>) => this.inlineContract(method));
+    return { ...resolution, impl: { ...impl, ...impl.abort === undefined ? {} : { abort: resolve(impl.abort) }, inline: contracted } };
   }
+  private inlineContract(method: InlineMethod): InlineMethod { return method.contract === undefined ? method : { ...method, contract: this.contract(method.contract) }; }
   private static fitting(pattern: Extract<Pattern, { readonly kind: "integer" }>, type: Type): Pattern {
     const range = type.kind === "integer" ? integerRange(type.name) : undefined;
     if (range !== undefined && (pattern.value < range[0] || pattern.value > range[1])) { fail(pattern.loc, `${pattern.value} does not fit ${typeName(type)}`); }
