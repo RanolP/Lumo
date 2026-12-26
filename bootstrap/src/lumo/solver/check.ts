@@ -27,6 +27,8 @@ const operands = (term: Operator): readonly Term[] => {
 class SortChecker {
   readonly #datas: Readonly<Datas>;
   readonly #symbols = new Map<string, string>();
+  // The sorts found, so that a term used in many places is checked once.
+  readonly #sorts = new Map<Term, Sort>();
 
   public constructor(datas: Readonly<Datas>) {
     this.#datas = datas;
@@ -42,6 +44,12 @@ class SortChecker {
   }
 
   #sortOf(term: Term): Sort {
+    const sort = this.#sorts.get(term) ?? this.#infer(term);
+    this.#sorts.set(term, sort);
+    return sort;
+  }
+
+  #infer(term: Term): Sort {
     if (term.kind === "int" || term.kind === "bool") { return term.kind === "int" ? intSort : boolSort; }
     if (term.kind === "apply") { return this.#application(term); }
     return term.kind === "construct" || term.kind === "field" || term.kind === "is" ? this.#datum(term) : this.#operator(term);
@@ -74,7 +82,7 @@ class SortChecker {
     }
     this.#datas.variant(term);
     this.#expect(term.arg, data);
-    return term.kind === "is" ? boolSort : this.#datas.field(term, term.field).sort;
+    return term.kind === "is" ? boolSort : this.#datas.field(term, term.field).field.sort;
   }
 
   #fields(reference: VariantReference, args: readonly Term[]): void {

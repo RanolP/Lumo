@@ -10,15 +10,23 @@ interface Branch {
   readonly open: readonly Formula[];
 }
 
-// The literals and disjunctions a formula asserts together.
-const parts = (formula: Formula): readonly Formula[] => {
-  if (formula.kind === "all") { return formula.of.flatMap((each) => parts(each)); }
-  return formula.kind === "any" && formula.of.length === 1 ? parts(formula.of[0]) : [formula];
+// The literals and disjunctions the formulas assert together, in order. Without recursion, however deep they nest.
+const parts = (formulas: readonly Formula[]): readonly Formula[] => {
+  const pending = formulas.toReversed();
+  const asserted: Formula[] = [];
+  for (let formula = pending.pop(); formula !== undefined; formula = pending.pop()) {
+    if (formula.kind === "all" || (formula.kind === "any" && formula.of.length === 1)) {
+      for (let index = formula.of.length - 1; index >= 0; index -= 1) { pending.push(formula.of[index]); }
+    } else {
+      asserted.push(formula);
+    }
+  }
+  return asserted;
 };
 
 // Undefined when a formula is false outright.
 const assume = ({ literals, open }: Branch, formulas: readonly Formula[]): Branch | undefined => {
-  const asserted = formulas.flatMap((formula) => parts(formula));
+  const asserted = parts(formulas);
   if (asserted.some((formula) => formula.kind === "any" && formula.of.length === 0)) { return undefined; }
   return {
     literals: [...literals, ...asserted.flatMap((formula) => formula.kind === "all" || formula.kind === "any" ? [] : [formula])],
@@ -40,24 +48,26 @@ const split = (theory: Readonly<Theory>, branch: Branch): readonly [Split, Branc
   return refinement === undefined ? undefined : [refinement, branch];
 };
 
-// The branches that follow, the first alternative last so that it is taken first.
-const children = (theory: Readonly<Theory>, branch: Branch): readonly Branch[] | "model" => {
-  const next = split(theory, branch);
-  if (next === undefined) { return "model"; }
-  const [alternatives, rest] = next;
-  return alternatives.toReversed().flatMap((alternative) => assume(rest, [alternative]) ?? []);
+// Checks a branch: it is closed, it is a model, or it splits.
+const follow = (table: Readonly<Table>, branch: Branch, budget: Readonly<Budget>): readonly [Split, Branch] | "closed" | "model" => {
+  budget.spend(1);
+  const theory = new Theory(table, branch.literals, budget);
+  return theory.isConsistent() ? split(theory, branch) ?? "model" : "closed";
 };
+
+// A branch not yet taken: what it extends and by what. It is built when taken, so that a split with many alternatives
+// Costs only as far as it is followed.
+type Pending = readonly [Branch, Formula];
 
 // Depth first over the case splits, without recursion, so that no input overflows the stack.
 const hasModel = (table: Readonly<Table>, formulas: readonly Formula[], budget: Readonly<Budget>): boolean => {
-  const branches = [assume({ literals: [], open: [] }, formulas)].flatMap((start) => start ?? []);
-  for (let branch = branches.pop(); branch !== undefined; branch = branches.pop()) {
-    budget.spend(1);
-    const theory = new Theory(table, branch.literals, budget);
-    if (theory.isConsistent()) {
-      const next = children(theory, branch);
-      if (next === "model") { return true; }
-      branches.push(...next);
+  const pending: Pending[] = [[{ literals: [], open: [] }, { kind: "all", of: formulas }]];
+  for (let taken = pending.pop(); taken !== undefined; taken = pending.pop()) {
+    const branch = assume(taken[0], [taken[1]]);
+    const next = branch === undefined ? "closed" : follow(table, branch, budget);
+    if (next === "model") { return true; }
+    if (next !== "closed") {
+      for (const alternative of next[0].toReversed()) { pending.push([next[1], alternative]); }
     }
   }
   return false;

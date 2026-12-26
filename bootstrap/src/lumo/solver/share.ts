@@ -101,5 +101,5 @@ const share = ({ facts, goal }: Problem): Shared => {
   return { goal: shared.goal, facts: shared.facts.toSorted((left, right) => rank(left) - rank(right)), uses: (term) => sharing.uses(term), rank };
 };
 
-export { share };
+export { childrenOf, share };
 export type { Shared };

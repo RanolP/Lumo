@@ -3,6 +3,7 @@ import { Datas } from "#src/lumo/solver/datas.ts";
 import { Lowering } from "#src/lumo/solver/lower.ts";
 import { OutOfStepsError } from "#src/lumo/solver/out-of-steps.ts";
 import type { Problem } from "#src/lumo/solver/syntax.ts";
+import type { Shared } from "#src/lumo/solver/share.ts";
 import { SortChecker } from "#src/lumo/solver/check.ts";
 import { Table } from "#src/lumo/solver/table.ts";
 import { byRelevance } from "#src/lumo/solver/relevance.ts";
@@ -20,11 +21,10 @@ const defaultStepLimit = 200_000;
 
 // The goal holds when the facts and its negation have no model. Facts are taken in an order of their own, so that the
 // Order the caller gives them in changes neither the answer nor the steps.
-const refute = (problem: Problem, budget: Readonly<Budget>): boolean => {
-  const { facts, goal, rank } = share(problem);
-  const table = new Table(new Datas(problem.datas));
-  const lowering = new Lowering(table, rank);
-  const formulas = [lowering.formula(goal, false), ...byRelevance(goal, facts).map((fact) => lowering.formula(fact, true))];
+const refute = (datas: Readonly<Datas>, shared: Shared, budget: Readonly<Budget>): boolean => {
+  const table = new Table(datas);
+  const lowering = new Lowering(table, shared, budget);
+  const formulas = [lowering.formula(shared.goal, false), ...byRelevance(shared.goal, shared.facts).map((fact) => lowering.formula(fact, true))];
   return !hasModel(table, [...formulas, ...lowering.definitions], budget);
 };
 
@@ -36,10 +36,12 @@ const refute = (problem: Problem, budget: Readonly<Budget>): boolean => {
  * @throws {Error} When the problem is ill-sorted.
  */
 const solve = (problem: Problem, stepLimit: number = defaultStepLimit): Answer => {
-  new SortChecker(new Datas(problem.datas)).check(problem);
+  const datas = new Datas(problem.datas);
+  const shared = share(problem);
+  new SortChecker(datas).check({ ...shared, datas: problem.datas });
   const budget = new Budget(stepLimit);
   try {
-    return refute(problem, budget) ? { proved: true, steps: budget.used } : { proved: false, reason: "counterexample", steps: budget.used };
+    return refute(datas, shared, budget) ? { proved: true, steps: budget.used } : { proved: false, reason: "counterexample", steps: budget.used };
   } catch (error) {
     if (error instanceof OutOfStepsError) { return { proved: false, reason: "step limit", steps: budget.used }; }
     throw error;
