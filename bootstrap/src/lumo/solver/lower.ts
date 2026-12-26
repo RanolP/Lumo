@@ -162,7 +162,7 @@ class Lowering {
     if (sort.kind !== "data" || this.#defined.has(node)) { return node; }
     this.#defined.add(node);
     const { variants } = this.#table.datas.get(sort.name);
-    if (variants.length === 1) { this.#definitions.push(equal(node, this.#table.expand({ data: sort.name, variant: variants[0].name }, node))); }
+    if (variants.length === 1 && this.#table.datas.isInhabited(sort.name)) { this.#definitions.push(equal(node, this.#table.expand({ data: sort.name, variant: variants[0].name }, node))); }
     return node;
   }
 

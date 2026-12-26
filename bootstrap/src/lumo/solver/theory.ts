@@ -89,7 +89,7 @@ class Theory {
       case "equal": { return this.#equalInModel(formula.left, formula.right); }
       case "differ": { return !this.#equalInModel(formula.left, formula.right); }
       case "nonnegative": { return (this.#model?.evaluate(formula.linear) ?? zero) >= zero; }
-      case "excludes": { return this.#closure.constructorOf(formula.node) !== undefined && !this.#refuted(formula); }
+      case "excludes": { return !this.#mustBuild(formula.node) && !this.#refuted(formula); }
       default: { const exhaustive: never = formula; return exhaustive; }
     }
   }
@@ -98,7 +98,7 @@ class Theory {
   public violated(): Split | undefined {
     for (const literal of this.#literals) {
       if (literal.kind === "differ" && !this.holds(literal)) { return apart(literal); }
-      if (literal.kind === "excludes" && this.#closure.constructorOf(literal.node) === undefined) { return this.#variants(literal.node); }
+      if (literal.kind === "excludes" && this.#mustBuild(literal.node)) { return this.#variants(literal.node); }
     }
     return undefined;
   }
@@ -107,16 +107,17 @@ class Theory {
   public refine(): Split | undefined {
     const argument = this.#undecidedArgument();
     if (argument !== undefined) { return [equal(argument, trueNode), equal(argument, falseNode)]; }
-    const unbuilt = this.#nodes.find(({ id, sort }) => sort.kind === "data" && this.#isSplittable(sort.name) && this.#closure.constructorOf(id) === undefined);
+    const unbuilt = this.#nodes.find(({ id, sort }) => sort.kind === "data" && this.#table.datas.isFinite(sort.name) && this.#mustBuild(id));
     if (unbuilt !== undefined) { return this.#variants(unbuilt.id); }
     const pair = this.#clash();
     return pair === undefined ? undefined : [equal(pair.left, pair.right), ...apart(pair)];
   }
 
-  // A finite type is split whether or not anything tests it, since it may be too small for what is asked of its values.
-  // A type without variants is not: the table holds fields of variants no value takes, and they must contradict nothing.
-  #isSplittable(data: string): boolean {
-    return this.#table.datas.isFinite(data) && this.#table.datas.get(data).variants.length > 0;
+  // Whether the node is a value of one of its type's variants that nothing has yet chosen. A finite type's are all
+  // Chosen, tested or not, since it may be too small for what is asked of its values.
+  #mustBuild(node: number): boolean {
+    const { sort } = this.#table.node(node);
+    return sort.kind === "data" && this.#table.datas.isInhabited(sort.name) && this.#closure.constructorOf(node) === undefined;
   }
 
   #variants(node: number): Split {

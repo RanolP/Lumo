@@ -117,6 +117,30 @@ await test("a field of a variant no value takes contradicts nothing", () => {
   assert.equal(verdict(empty, { facts: ["(= either either)"], goal: "false" }), "counterexample");
 });
 
+// Either.left takes a value of the type named, so where that type has no value either is right.
+const lacking = (datas: Vocabulary["datas"], name: string): Vocabulary => ({
+  datas: { ...datas, Never: {}, Either: { left: { value: name }, right: {} } },
+  symbols: { either: "Either" },
+});
+
+await test("a type with variants but no values proves nothing either", () => {
+  const lone = lacking({ Box: { full: { item: "Never" } } }, "Box");
+  const loop = lacking({ Loop: { loop: { next: "Loop" } } }, "Loop");
+  const two = lacking({ Box: { full: { item: "Never" }, spare: { item: "Never" } } }, "Box");
+  const mutual = lacking({ Ping: { ping: { next: "Pong" } }, Pong: { pong: { next: "Ping" } } }, "Ping");
+  const unread = "(Either.left.value either)";
+  // Each fact reads a field either = right does not have, so none may rule that model out.
+  const unproved: readonly (readonly [Vocabulary, string])[] = [
+    [lone, `(not (Box.full? ${unread}))`],
+    [loop, `(not (Loop.loop? ${unread}))`],
+    [two, `(not (Box.full? ${unread}))`],
+    [two, `(and (not (Box.full? ${unread})) (not (Box.spare? ${unread})))`],
+    [mutual, `(not (Ping.ping? ${unread}))`],
+    [mutual, `(not (Pong.pong? (Ping.ping.next ${unread})))`],
+  ];
+  for (const [given, fact] of unproved) { assert.equal(verdict(given, { facts: [fact], goal: "false" }), "counterexample", fact); }
+});
+
 await test("bools are arguments and fields", () => {
   proves(["p", "q"], "(= (h p) (h q))");
   proves(["(= p (< x y))", "(< x y)"], "(= (h p) (h true))");

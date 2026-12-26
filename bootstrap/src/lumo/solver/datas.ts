@@ -18,10 +18,15 @@ const shapeOf = (variant: Variant, data: string): Shape => {
 };
 
 // The declared data sorts of one problem.
+//
+// A type without a value, such as one without variants or a struct that holds itself, is still given to terms: a field of
+// A variant a value is not has the field's type whether or not that has values. Such a term stands for nothing, so no
+// Rule may say which variant it is.
 class Datas {
   readonly #declared: ReadonlyMap<string, DataDeclaration>;
   readonly #shapes: ReadonlyMap<string, ReadonlyMap<string, Shape>>;
   readonly #finite: ReadonlySet<string>;
+  readonly #inhabited: ReadonlySet<string>;
 
   public constructor(declarations: readonly DataDeclaration[]) {
     this.#declared = byName(declarations, "data");
@@ -31,6 +36,7 @@ class Datas {
       if (sort.kind === "data") { this.get(sort.name); }
     }
     this.#finite = new FixedPoint(declarations, { allows: (sort): boolean => sort.kind === "bool", needed: ({ variants }): number => variants.length }).names;
+    this.#inhabited = new FixedPoint(declarations, { allows: (sort): boolean => sort.kind !== "data", needed: (): number => 1 }).names;
   }
 
   public get(name: string): DataDeclaration {
@@ -53,6 +59,11 @@ class Datas {
   // Whether the data sort has finitely many values: it holds no int, opaque value or itself.
   public isFinite(name: string): boolean {
     return this.#finite.has(name);
+  }
+
+  // Whether the data sort has a value: some variant's fields all have types that do.
+  public isInhabited(name: string): boolean {
+    return this.#inhabited.has(name);
   }
 }
 
