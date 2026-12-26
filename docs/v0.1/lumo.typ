@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`, `if`, `else`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`, `if`, `else`, `ensures`, `where`, `return`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 원소 리터럴의 `#{`도 같은 까닭으로 둘과 겹치지 않는다. attribute는 괄호 안에 식별자 인자를 `,`로 나누어 받을 수 있다: `#[inline(always)]`. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation), 테스트 fn에 붙이는 `test`(std.test 항목), 그리고 fn에 붙이는 inline attribute뿐이다. 앞의 셋은 인자를 받지 않는다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. inline attribute는 Rust의 것을 따른다. `#[inline]`은 인라인을 바란다는 뜻으로, 최적화는 본문 크기 한도 없이 인라인을 고려한다. `#[inline(always)]`는 직접 호출을 모두 인라인한다. Rust와 달리 인라인할 수 없으면(재귀, abort 등) 오류다. `#[inline(never)]`는 인라인하지 않는다. 한 fn에 하나만 쓴다. 자세한 것은 #link("ltir.pdf")[LTIR]의 최적화 항목에 있다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
@@ -542,6 +542,33 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   instance가 다른 두 값은 함께 쓸 수 없다. 예: `Ord`가 다른 두 `Set`의 `union`은 불가능하다.
 
   미정: instance를 타입에서 구분하는 방법. 검토 중인 안은 given마다 타입 이름을 만들고 `Set[A, O]`처럼 타입 인자로 받는 것이다. 실행 중에 만든 instance를 위해 existential을 넣을지, 넣는다면 Rust의 `impl T`처럼 함수마다 타입 하나인지 #raw("exists O.")처럼 값마다 새 타입인지 정하지 않았다.
+
+== 계약
+
+/ 계약: 계약은 컴파일할 때 검사하는 약속이다: fn의 `ensures`와 struct의 `where`. 실행 중에는 검사하지 않고, `requires`, 따로 쓰는 증명 정의, ghost 코드는 없다. 지금은 파싱하고 타입을 검사하기까지 한다. 증명하지 못하므로, 타입 검사를 통과한 프로그램이라도 `ensures`나 `where`가 있으면 "contracts cannot be proved yet" 오류다. 검사하지 않은 약속은 받지 않는다.
+
+/ ensures: #raw("clause := \"ensures\" (ident \":\")? cond"). 최상위 fn, impl의 fn(타입 impl, ext impl, `with`에 쓴 impl 포함), cap operation에 쓴다. 절은 `,`로 나누고 `=` 앞에, cap operation이면 `;` 앞에 둔다. 마지막 절 뒤에는 `,`를 쓰지 않는다. closure에는 쓰지 않는다.
+
+  #raw("fn reverse[T: PartialOrd](xs: Vec[T]): Vec[T]\n  ensures len: return.len() === xs.len(),\n  ensures cap(return) -> return.len() <= 10\n  = …", block: true)
+
+  `return`은 결과 값이고 `ensures`에서만 쓴다. 조건은 fn의 매개변수와 bound를 본문처럼 본다. 이름은 생략할 수 있고 그 절의 조건 전체를 가리킨다. 한 fn에서 이름이 겹치면 오류다. 뒤 절은 dependent tuple처럼 앞 절에 기댈 수 있다. 미정: 부르는 쪽이 이름 있는 절을 가리키는 방법. 미정: `ensures`에서 `mut`, `let` 매개변수의 이름이 들어올 때의 값과 나갈 때의 값 중 어느 것을 뜻하는지.
+
+/ where: struct는 field 뒤에 `where cond` 하나를 쓸 수 있다: #raw("struct Range { priv from: usize, priv to: usize } where from <= to"). 조건의 값 이름은 그 struct의 field뿐이고, `return`은 쓸 수 없다.
+
+/ 조건: 조건(`cond`)은 다음 중 하나다.
+
+  - `Bool` 식 `t`: `t`가 `Bool.true`라는 뜻이다.
+  - `a === b`: 같은 값이라는 뜻이다. 두 쪽의 타입이 같아야 하고 `PartialEq`는 필요 없다. `==`는 그대로 `PartialEq`를 실행한다. `===`라는 표기는 임시다.
+  - `p && q`, `p || q`, `!p`.
+  - `p -> q`: `p`이면 `q`다. `q`는 `p`를 아는 채로 검사한다. 가장 약하게 묶고 오른쪽 결합이다: `a && b -> c -> d`는 `(a && b) -> (c -> d)`다.
+
+  괄호로 묶을 수 있다. `===`와 `->`는 조건에만 쓴다. 조건이 아닌 식과, `Bool` 식의 안(호출의 인자, `match`의 갈래 등)에서는 오류다. 조건 바깥쪽에는 `=`를 쓸 수 없다: `=`는 fn의 본문을 연다.
+
+  조건의 타입 오류는 조건의 그 자리에서 알린다.
+
+/ 조건의 정수: 조건의 정수 산술과 비교는 수학의 정수에서 한다(`ubig`, `ibig`). 그래서 `start + len <= cap`은 overflow하지도 trap하지도 않는다. 타입 검사는 다른 식과 같고, 식의 타입은 적힌 정수 타입 그대로다. 타입 있는 조건 안에서 core의 정수 impl로 푼 연산이 수학 연산을 뜻한다. 미정: 그 결과를 정수 타입의 매개변수에 넘길 때의 범위.
+
+/ 조건의 impl: 조건은 부른 cap operation과 bound 있는 호출마다 고른 `impl`을 기록한다. 조건 안의 호출은 그 impl을 `{…}`로 적을 수 있다: bound를 채우는 것은 `f{T as PartialOrd}(xs)`, 이름 있는 impl은 `f{descending[T]()}(xs)`다. 여러 개면 `,`로 나눈다. `T as Cap`은 둘러싼 bound나 이름 없는 impl로 `Self`가 `T`인 `Cap`의 instance를 채운다. 이름 있는 impl의 `[…]`는 그 impl의 타입 인자이고, 추론할 수 있으면 생략한다. 적지 않은 requirement는 보통 호출처럼 푼다. 가능한 impl이 하나뿐이면 `{…}`를 생략할 수 있다. 가능한 impl은 보통 호출이 고르는 것(bound나 이름 없는 impl)과, 그 instance를 채울 수 있는 보이는(자기 모듈, `core`, 직접 `import`한 모듈) 이름 있는 impl이다. 둘 이상이면 `{…}` 없이는 오류다. 연산자에는 `{…}`를 쓸 수 없으므로 그때는 `lt{T as PartialOrd}(a, b)`처럼 함수로 쓴다. `{…}` 없이 이름 있는 impl을 고르지는 않는다. 이름 있는 impl은 `with`처럼 고르지만 그 호출에만 적용된다. abort하는 impl은 고를 수 없다. 적은 impl이 호출의 어느 requirement도 채우지 않으면 오류다. `{…}`는 조건에만 쓴다. record 생성 `Name { field: e }`와는 `{` 뒤 첫 이름 다음이 `:`인지로 갈린다.
 
 == 값과 계산
 
