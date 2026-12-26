@@ -2,8 +2,8 @@ import type { EffectReference, Program } from "#src/syntax.ts";
 import { ModuleError, placing, rendering } from "#src/lumo/anchors.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
 import { finishLmir, validateLmir } from "#src/finish.ts";
+import { isContractCheck, lowerCached, moduleKeys } from "#src/lumo/module-cache.ts";
 import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
-import { lowerCached, moduleKeys } from "#src/lumo/module-cache.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { linkedProgram } from "#src/lumo/reached.ts";
@@ -158,7 +158,14 @@ const Linker = class {
     this.declarations.push(...declarations);
   }
   public program(): Program {
-    return linkedProgram({ declarations: this.declarations, prunable: this.prunable, sources: this.sources, root: this.root });
+    return this.linked(this.declarations.filter((declaration) => !isContractCheck(declaration)));
+  }
+  // Checks the program with the functions that evaluate contracts' terms, when any module has one.
+  public checkContracts(): void {
+    if (this.declarations.some(isContractCheck)) { finishLmir(this.linked(this.declarations), this.options.queries); }
+  }
+  private linked(declarations: readonly Declaration[]): Program {
+    return linkedProgram({ declarations, prunable: this.prunable, sources: this.sources, root: this.root });
   }
   // A type impl's fn is written under its type, which declared is not.
   private global(module: string, declared: string, written?: string): string {
@@ -173,7 +180,8 @@ const Linker = class {
   }
 };
 
-const proveModules = (order: readonly string[], { parsed, sources, prove }: { readonly parsed: Readonly<ReadonlyMap<string, Module>>; readonly sources: Readonly<ReadonlyMap<string, string>>; readonly prove: (module: Module) => void }): void => {
+const proveModules = (order: readonly string[], { parsed, sources, linker, prove }: { readonly parsed: Readonly<ReadonlyMap<string, Module>>; readonly sources: Readonly<ReadonlyMap<string, string>>; readonly linker: Readonly<InstanceType<typeof Linker>>; readonly prove: (module: Module) => void }): void => {
+  rendering(sources, () => { linker.checkContracts(); });
   for (const name of order) {
     const module = parsed.get(name);
     if (module !== undefined) { placing(name, sources, () => { prove(module); }); }
@@ -213,7 +221,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
     }
     for (const name of order) { placing(name, sources, () => { linker.add(name); }); }
     // Every module is checked by now, so an ill-typed contract has had its own error.
-    proveModules(order, { parsed, sources, prove: proverOf(options) });
+    proveModules(order, { parsed, sources, linker, prove: proverOf(options) });
     return linker.program();
   });
 };

@@ -119,6 +119,31 @@ await test("a contract reads the types the body settled and decides none", () =>
   assert.throws(() => { accepted(open("ensures v === Option.some(1) ")); }, /cannot infer type argument/u);
 });
 
+await test("an integer literal in a condition fits its type, as in a body", () => {
+  accepted("fn f(x: u8): u8 ensures x > 255 || return === 2_55u8 = x\n");
+  refused("fn f(x: u8): u8 ensures x > 300 = x\n", "300", /300 does not fit u8/u);
+  refused("fn f(x: u8): u8 ensures x > 300u8 = x\n", "300u8", /300 does not fit u8/u);
+  refused("fn f(x: i32): i32 ensures return === 99999999999999999999 = x\n", "999", /99999999999999999999 does not fit i32/u);
+  refused("struct S { a: u8 } where a < 1000\n", "1000", /1000 does not fit u8/u);
+  refused("cap C { fn f(x: u8): u8 ensures return < 256; }\n", "256", /256 does not fit u8/u);
+});
+
+// A condition with a with, whose fn has the body.
+const holding = (body: string): string => `cap C { fn g(x: i32): i32; }\nfn f(mut y: i32): () ensures { with C { fn g(x: i32): i32 = ${body}; }; C.g(1) > 0 } = ()\n`;
+
+await test("a condition's terms pass the checks a body's do", () => {
+  accepted("fn f(x: i32): () ensures { let g = fn(): Bool = x > 0; Bool.true } = ()\n");
+  assert.throws(() => { accepted("fn f(mut x: i32): () ensures { let g = fn(): Bool = x > 0; Bool.true } = ()\n"); }, /a closure cannot capture mut or let parameter x/u);
+  accepted("fn b(n: i32): Bool = Bool.true\nfn f(): () ensures { let g = b; Bool.true } = ()\n");
+  assert.throws(() => { accepted("fn b(mut n: i32): Bool = Bool.true\nfn f(): () ensures { let g = b; Bool.true } = ()\n"); }, /has mut or let parameters, so it is only called/u);
+  assert.throws(() => { accepted("fn id[T](x: T): T = x\nstruct S { x: Bool } where { let g = id; g(x) }\n"); }, /only a global function name or a computation parameter is called directly/u);
+  accepted(holding("x"));
+  // Shapes the check must not refuse: a let parameter of an operation, and a clause that may abort its with.
+  accepted("cap C { fn f(let x: i32): i32 ensures return > x; }\n");
+  accepted("cap C { fn! g(x: i32): i32; }\nfn f(a: i32): Option[i32] = { with C abort Option[i32] { fn! g(x: i32): i32 ensures return > x = if x > 0 { x } else { abort Option.none }; }; Option.some(C.g(a)) }\n");
+  assert.throws(() => { accepted(holding("{ y = x; x }")); }, /does not yet write mut or let places/u);
+});
+
 await test("return and field names are what a condition may read where it is written", () => {
   accepted("struct S { x: i32 } where x > 0\n");
   refused("struct S { x: i32 } where return > 0\n", "return", /return is written only in an ensures/u);

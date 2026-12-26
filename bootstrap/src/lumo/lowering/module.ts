@@ -5,6 +5,7 @@ import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
 import type { FunctionType } from "#src/lumo/typing/types.ts";
 import { analyseModule } from "#src/lumo/lowering/analysis.ts";
 import { capabilityDeclaration } from "#src/lumo/lowering/capabilities.ts";
+import { contractChecks } from "#src/lumo/lowering/contract-checks.ts";
 import { fail } from "#src/diagnostic.ts";
 import { threadModule } from "#src/lumo/lowering/threading.ts";
 
@@ -35,6 +36,6 @@ const lowerThreaded = (module: ElaboratedModule, moduleName: string, options: { 
   return { declarations };
 };
 // Lowers an elaborated module to LMIR; options.imported has the LTIR effects of every function it may import, by LTIR name.
-const lowerModule = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>>} = {}): Program => lowerThreaded(threadModule(module), moduleName, options);
+const lowerModule = (module: ElaboratedModule, moduleName: string, options: { readonly imported?: Readonly<ReadonlyMap<string, readonly EffectReference[]>>} = {}): Program => lowerThreaded(threadModule({ ...module, functions: [...module.functions, ...contractChecks(module)] }), moduleName, options);
 
 export { lowerModule };

@@ -284,4 +284,4 @@ const threadModule = (module: ElaboratedModule): ElaboratedModule => {
   return { ...module, functions, imported: module.imported.map((binding) => threading.binding(binding)), impls: module.impls.map((impl) => ({ ...impl, methods: impl.methods.map((method) => ({ ...method, binding: threading.binding(method.binding) })) })) };
 };
 
-export { threadModule, threaded, writes };
+export { mapChildren, threadModule, threaded, writes };

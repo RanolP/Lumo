@@ -131,9 +131,14 @@ export const patternBindings = (pattern: Pattern): readonly Binding[] => {
   }
 };
 
+// The number an integer literal's text writes, without its suffix and `_`s.
+export const integerValue = (text: string): bigint => BigInt(text.replace(/[ui](?:[1-9][0-9]*|size)$/u, "").replaceAll("_", ""));
+
 export const TreeResolver = class {
   private readonly inference: Readonly<InstanceType<typeof TypeInference>>;
   private readonly resolvedBindings = new Map<Binding, Binding>();
+  // Set within a condition, whose terms no later pass of a program reads.
+  private conditional = false;
   public constructor(inference: Readonly<InstanceType<typeof TypeInference>>) { this.inference = inference; }
   public binding(binding: Binding): Binding {
     const existing = this.resolvedBindings.get(binding);
@@ -147,7 +152,15 @@ export const TreeResolver = class {
     return { parameters: contract.parameters.map((parameter) => this.binding(parameter)), result: this.binding(contract.result), clauses: contract.clauses.map((clause) => this.clause(clause)) };
   }
   private clause(clause: Readonly<Clause>): Clause { return { name: clause.name, condition: this.condition(clause.condition), loc: clause.loc }; }
+  // A condition's integer literals are checked here, by the check patterns take, at the literal.
   public condition(condition: Condition): Condition {
+    const outer = this.conditional;
+    this.conditional = true;
+    const resolved = this.parts(condition);
+    this.conditional = outer;
+    return resolved;
+  }
+  private parts(condition: Condition): Condition {
     switch (condition.kind) {
       case "holds": { return { ...condition, term: this.expression(condition.term) }; }
       case "same": { return { ...condition, left: this.expression(condition.left), right: this.expression(condition.right) }; }
@@ -160,6 +173,7 @@ export const TreeResolver = class {
 
   public expression(expression: Expression): Expression {
     const type = this.inference.resolve(expression.type);
+    if (this.conditional && expression.kind === "integer") { TreeResolver.fitting({ kind: "integer", loc: expression.loc, type, value: integerValue(expression.text) }, type); }
     return { ...this.contents(expression), type, mode: modeOf(type) };
   }
   private argument(arg: Argument): Argument {
