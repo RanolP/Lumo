@@ -48,5 +48,5 @@ const solve = (problem: Problem, stepLimit: number = defaultStepLimit): Answer =
   }
 };
 
-export { defaultStepLimit, solve };
+export { solve };
 export type { Answer };

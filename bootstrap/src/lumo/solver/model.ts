@@ -1,5 +1,4 @@
 import type { Linear } from "#src/lumo/solver/linear.ts";
-import { zero } from "#src/lumo/solver/integer.ts";
 
 // Far apart, so that variables nothing constrains rarely come out equal.
 const spacing = 1009n;
@@ -24,10 +23,6 @@ class Model {
       sum += coefficient * value;
     }
     return sum;
-  }
-
-  public isZero(linear: Linear): boolean {
-    return this.evaluate(linear) === zero;
   }
 }
 

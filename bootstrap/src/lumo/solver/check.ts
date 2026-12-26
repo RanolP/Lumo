@@ -92,4 +92,4 @@ class SortChecker {
   }
 }
 
-export { boolSort, intSort, SortChecker };
+export { boolSort, SortChecker };
