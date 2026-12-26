@@ -104,7 +104,7 @@ export interface ElaboratedModule {
   readonly scope: Scope;
 }
 
-// The two walks every reader of these trees needs, kept beside the types so a new kind is added to both at once.
+// The walks every reader of these trees needs, kept beside the types so a new kind is added to both at once.
 
 // The expressions directly inside one, a closure's body among them, in the order they are written. A with's inline impls
 // Are not among them.
@@ -118,6 +118,18 @@ export const children = (expression: Expression): readonly Expression[] => {
     case "match": { return [expression.subject, ...expression.arms.flatMap((arm) => arm.guard === undefined ? [arm.body] : [arm.guard, arm.body])]; }
     case "integer": case "string": case "unit": case "reference": { return []; }
     default: { const exhaustive: never = expression; return exhaustive; }
+  }
+};
+
+// The terms of a condition, in the order they are written; they are not among any expression's children.
+export const termsOf = (condition: Condition): readonly Expression[] => {
+  switch (condition.kind) {
+    case "holds": { return [condition.term]; }
+    case "same": { return [condition.left, condition.right]; }
+    case "both": case "either": { return [...termsOf(condition.left), ...termsOf(condition.right)]; }
+    case "negated": { return termsOf(condition.operand); }
+    case "implies": { return [...termsOf(condition.premise), ...termsOf(condition.conclusion)]; }
+    default: { const exhaustive: never = condition; return exhaustive; }
   }
 };
 

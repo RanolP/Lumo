@@ -2,8 +2,8 @@
 // Has one, this adds a function that evaluates the terms; the linker checks it and leaves it out of the program.
 import type { Binding, Clause, Condition, Contract, ElaboratedFunction, ElaboratedModule, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { FunctionType, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
+import { children, termsOf } from "#src/lumo/typing/elaborated.ts";
 import { capabilityName } from "#src/lumo/lowering/capabilities.ts";
-import { children } from "#src/lumo/typing/elaborated.ts";
 import { enumName } from "#src/lumo/lowering/signatures.ts";
 import { mapChildren } from "#src/lumo/lowering/threading.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
@@ -11,17 +11,6 @@ import { modeOf } from "#src/lumo/typing/types.ts";
 // The end of such a function's name; `#` is in no source name.
 const suffix = "#contract";
 const unit: Type = { kind: "unit" };
-
-const termsOf = (condition: Condition): readonly Expression[] => {
-  switch (condition.kind) {
-    case "holds": { return [condition.term]; }
-    case "same": { return [condition.left, condition.right]; }
-    case "both": case "either": { return [...termsOf(condition.left), ...termsOf(condition.right)]; }
-    case "negated": { return termsOf(condition.operand); }
-    case "implies": { return [...termsOf(condition.premise), ...termsOf(condition.conclusion)]; }
-    default: { const exhaustive: never = condition; return exhaustive; }
-  }
-};
 
 // Whether a clause written in a with may abort it. LMIR refuses a call after such an abort, a limit of its own that a body
 // Meets too, so the terms of one's ensures are not checked here.

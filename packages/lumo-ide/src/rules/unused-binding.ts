@@ -1,8 +1,8 @@
 // Unused-binding: a let binding, pattern binding or parameter that nothing reads (tooling.typ, lumo-lint). It reads the
 // Elaborated module, where every name a body reads is a reference to the binding it resolved to.
-import type { Binding, ElaboratedModule, Expression } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
+import type { Binding, Contract, ElaboratedModule, Expression } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
 import type { Finding, Rule, RuleContext, Typed } from "#ide/rules/rule.ts";
-import { children, patternBindings } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
+import { children, patternBindings, termsOf } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
 import type { Syntax } from "#ide/syntax.ts";
 
 // The bindings one expression declares and reads itself; those inside it are its children's.
@@ -27,8 +27,16 @@ const own = (expression: Readonly<Expression>): Own => {
   }
 };
 
+const clauseTerms = (contract: Readonly<Contract> | undefined): readonly Expression[] => (contract?.clauses ?? []).flatMap((clause) => termsOf(clause.condition));
+
+// What a with's fns hold, their bodies and the terms of their ensures, which are not children of its block.
+const held = (expression: Readonly<Expression>): readonly Expression[] => (expression.kind === "block" ? expression.chosen ?? [] : []).flatMap((resolution) => (resolution.impl.inline ?? []).flatMap((method) => [[method.body], clauseTerms(method.contract)].flat()));
+
 // An expression and all those inside it, outermost first.
 const within = (expression: Readonly<Expression>): readonly Expression[] => [expression, ...children(expression).flatMap((child) => within(child))];
+
+// Those and, at any depth, the ones a with's fns hold, which may read a binding as well.
+const reading = (expression: Readonly<Expression>): readonly Expression[] => [expression, ...[...children(expression), ...held(expression)].flatMap((child) => reading(child))];
 
 // Whether the program wrote a binding: the checker names the ones it makes up with characters no identifier holds.
 const written = (binding: Readonly<Binding>): boolean => /^[\p{XID_Start}$][\p{XID_Continue}$]*$/u.test(binding.name) && !binding.name.startsWith("_");
@@ -38,7 +46,8 @@ const unread = (module: Readonly<ElaboratedModule>): readonly Binding[] => {
   const methods = new Set(module.impls.flatMap((impl) => impl.methods.map((method) => method.binding)));
   const parameters = module.functions.flatMap((fn) => (methods.has(fn.binding) ? [] : fn.parameters.filter((parameter) => parameter.mode === undefined && parameter.name !== "self")));
   const expressions = module.functions.flatMap((fn) => within(fn.body)).map((expression) => own(expression));
-  const read = new Set(expressions.flatMap((found) => found.reads));
+  const readers = module.functions.flatMap((fn) => [fn.body, ...clauseTerms(fn.contract)]).flatMap((expression) => reading(expression));
+  const read = new Set(readers.flatMap((expression) => own(expression).reads));
   return [...parameters, ...expressions.flatMap((found) => found.declares)].filter((binding) => !read.has(binding) && written(binding));
 };
 
