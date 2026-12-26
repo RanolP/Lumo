@@ -144,6 +144,15 @@ await test("a condition's terms pass the checks a body's do", () => {
   assert.throws(() => { accepted(holding("{ y = x; x }")); }, /does not yet write mut or let places/u);
 });
 
+await test("an ensures a with writes is kept, and its types are resolved", () => {
+  const { functions } = elaborated("cap C { fn g(x: u8): u8; }\nfn f(): u8 = { with C { fn g(x: u8): u8 ensures return === 1 = x; }; C.g(1) }\n");
+  const [block] = functions.flatMap((fn) => fn.body.kind === "block" && fn.body.result !== undefined ? [fn.body.result] : []);
+  assert.ok(block.kind === "block");
+  const condition = block.chosen?.[0]?.impl.inline?.[0]?.contract?.clauses[0]?.condition;
+  assert.ok(condition?.kind === "same");
+  assert.deepEqual([condition.left.type, condition.right.type], [{ kind: "integer", name: "u8" }, { kind: "integer", name: "u8" }]);
+});
+
 await test("return and field names are what a condition may read where it is written", () => {
   accepted("struct S { x: i32 } where x > 0\n");
   refused("struct S { x: i32 } where return > 0\n", "return", /return is written only in an ensures/u);
@@ -229,12 +238,20 @@ fn g[T: PartialOrd, U: PartialOrd](a: T, b: U): Bool ensures two{descending()}(a
   refused(apart, "descending()}(a, b)", /could meet more than one requirement/u);
 });
 
+// A condition that calls within a closure.
+const within = (call: string): string => `${ordered}${descending}fn f(x: Light): Bool ensures { let g = fn(): Bool = ${call}; Bool.true } = Bool.true\n`;
+
+await test("a call in a closure in a condition is a condition's call", () => {
+  accepted(within("less{descending()}(x, x)"));
+  refused(within("less(x, x)"), "less(x, x); Bool", /more than one impl can meet/u);
+});
+
 await test("a record construction still reads as one in a condition", () => {
   accepted("struct P { x: i32 }\nfn f(p: P): P ensures return === P { x: 1 } = p\n");
 });
 
 await test("a well-typed contract is refused once every module is checked", () => {
-  for (const source of ["fn f(x: i32): i32 ensures return === x = x\n", "struct S { x: i32 } where x > 0\n", "cap C { fn f(x: i32): i32 ensures return > x; }\n"]) {
+  for (const source of ["fn f(x: i32): i32 ensures return === x = x\n", "struct S { x: i32 } where x > 0\n", "cap C { fn f(x: i32): i32 ensures return > x; }\n", "struct S { x: i32 }\nimpl S { fn get(self: Self): i32 ensures return === self.x = self.x; }\n", written("ensures return === x ")]) {
     assert.throws(() => linkLmir([demo(source), core], "demo"), /contracts cannot be proved yet/u);
   }
   linkLmir([demo("fn f(x: i32): i32 = x\n"), core], "demo");
