@@ -8,7 +8,7 @@
 
 / 식별자: 식별자는 UAX #31을 따른다. 첫 글자는 `XID_Start`나 `_`, `$`이고 이어지는 글자는 `XID_Continue`나 `$`다. `$`는 UAX #31 profile로 더한 문자다. 식별자는 NFC로 정규화해 비교한다. 예: `값`, `_tmp`, `x1`, `a$b`.
 
-/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`, `if`, `else`, `ensures`, `where`, `return`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
+/ 키워드: 키워드는 정한 문법에 나오는 단어다: `fn`, `enum`, `struct`, `cap`, `impl`, `ext`, `type`, `let`, `mut`, `match`, `import`, `box`, `as`, `priv`, `with`, `abort`, `if`, `else`, `ensures`, `where`. `ext`는 임시 이름이다. 키워드는 식별자로 쓸 수 없다. `_`는 와일드카드이고 식별자가 아니다. 새 문법을 정할 때 그 키워드를 더한다.
 
 / attribute: attribute는 선언 앞에 `#[경로]`로 쓴다. 경로는 식별자를 `.`로 잇는다: `#[builtins.implicit]`. `#[`는 raw string의 `#`와 겹치지 않는다: raw string의 `#` 뒤에는 `#`나 `"`가 온다. 원소 리터럴의 `#{`도 같은 까닭으로 둘과 겹치지 않는다. attribute는 괄호 안에 식별자 인자를 `,`로 나누어 받을 수 있다: `#[inline(always)]`. 지금 정한 attribute는 core만 쓰는 `builtins.implicit`(cap)와 `builtins.trap`(operation), 테스트 fn에 붙이는 `test`(std.test 항목), 그리고 fn에 붙이는 inline attribute뿐이다. 앞의 셋은 인자를 받지 않는다. 그 밖의 attribute와 다른 자리의 attribute는 오류다. inline attribute는 Rust의 것을 따른다. `#[inline]`은 인라인을 바란다는 뜻으로, 최적화는 본문 크기 한도 없이 인라인을 고려한다. `#[inline(always)]`는 직접 호출을 모두 인라인한다. Rust와 달리 인라인할 수 없으면(재귀, abort 등) 오류다. `#[inline(never)]`는 인라인하지 않는다. 한 fn에 하나만 쓴다. 자세한 것은 #link("ltir.pdf")[LTIR]의 최적화 항목에 있다. `builtins`는 컴파일러가 아는 약속이라, 짧은 이름은 나중의 attribute를 위해 비워 둔다.
 
@@ -551,7 +551,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   #raw("fn reverse[T: PartialOrd](xs: Vec[T]): Vec[T]\n  ensures len: return.len() === xs.len(),\n  ensures cap(return) -> return.len() <= 10\n  = …", block: true)
 
-  `return`은 결과 값이고 `ensures`에서만 쓴다. 조건은 fn의 매개변수와 bound를 본문처럼 본다. 이름은 생략할 수 있고 그 절의 조건 전체를 가리킨다. 한 fn에서 이름이 겹치면 오류다. 뒤 절은 dependent tuple처럼 앞 절에 기댈 수 있다. 미정: 부르는 쪽이 이름 있는 절을 가리키는 방법. 미정: `ensures`에서 `mut`, `let` 매개변수의 이름이 들어올 때의 값과 나갈 때의 값 중 어느 것을 뜻하는지.
+  `ensures`의 조건에서 `return`은 결과 값이다. `return`은 키워드가 아니어서 다른 곳에서는 보통 식별자이고, 그 이름을 따로 묶지 않고 읽으면 오류다. 조건은 fn의 매개변수와 bound를 본문처럼 본다. 이름은 생략할 수 있고 그 절의 조건 전체를 가리킨다. 한 fn에서 이름이 겹치면 오류다. 뒤 절은 dependent tuple처럼 앞 절에 기댈 수 있다. 미정: 부르는 쪽이 이름 있는 절을 가리키는 방법. 미정: `ensures`에서 `mut`, `let` 매개변수의 이름이 들어올 때의 값과 나갈 때의 값 중 어느 것을 뜻하는지.
 
 / where: struct는 field 뒤에 `where cond` 하나를 쓸 수 있다: #raw("struct Range { priv from: usize, priv to: usize } where from <= to"). 조건의 값 이름은 그 struct의 field뿐이고, `return`은 쓸 수 없다.
 
