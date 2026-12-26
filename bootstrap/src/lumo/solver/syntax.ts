@@ -24,7 +24,9 @@ type Term =
   | { readonly kind: "and" | "or"; readonly args: readonly Term[] }
   // On bools, equal is "if and only if".
   | { readonly kind: "equal"; readonly left: Term; readonly right: Term }
-  | { readonly kind: "implies" | "less" | "atMost" | "add" | "subtract" | "multiply"; readonly left: Term; readonly right: Term }
+  | { readonly kind: "implies"; readonly left: Term; readonly right: Term }
+  | { readonly kind: "less" | "atMost"; readonly left: Term; readonly right: Term }
+  | { readonly kind: "add" | "subtract" | "multiply"; readonly left: Term; readonly right: Term }
   | (VariantReference & { readonly kind: "construct"; readonly args: readonly Term[] })
   // Unconstrained on a value of another variant.
   | (VariantReference & { readonly kind: "field"; readonly field: string; readonly arg: Term })
