@@ -1,6 +1,6 @@
 import { add, constant, scale, subtract } from "#src/lumo/solver/linear.ts";
 import { all, any, equal, nonnegative } from "#src/lumo/solver/formula.ts";
-import { falseNode, plain, trueNode } from "#src/lumo/solver/table.ts";
+import { falseNode, plain, productSymbol, trueNode } from "#src/lumo/solver/table.ts";
 import { minusOne, one } from "#src/lumo/solver/integer.ts";
 import type { Formula } from "#src/lumo/solver/formula.ts";
 import type { Linear } from "#src/lumo/solver/linear.ts";
@@ -75,12 +75,12 @@ class Lowering {
     return this.#table.linear(this.#node(term));
   }
 
-  // Linear when a side is a constant. Otherwise an uninterpreted function of the two factors, in either order.
+  // Linear when a side is a constant. Otherwise an uninterpreted function of the two factors.
   #product(left: Linear, right: Linear): Linear {
     if (left.coefficients.size === 0) { return scale(right, left.constant); }
     if (right.coefficients.size === 0) { return scale(left, right.constant); }
-    const args = [this.#table.sum(left), this.#table.sum(right)].toSorted((one_, other) => one_ - other);
-    return this.#table.linear(this.#table.intern({ symbol: "product", args, sort: { kind: "int" }, role: plain }));
+    const args = [this.#table.sum(left), this.#table.sum(right)];
+    return this.#table.linear(this.#table.intern({ symbol: productSymbol, args, sort: { kind: "int" }, role: plain }));
   }
 
   #node(term: Term): number {

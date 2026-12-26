@@ -1,4 +1,4 @@
-import { falseNode, trueNode } from "#src/lumo/solver/table.ts";
+import { falseNode, productSymbol, trueNode } from "#src/lumo/solver/table.ts";
 import type { Budget } from "#src/lumo/solver/steps.ts";
 import type { Node } from "#src/lumo/solver/table.ts";
 
@@ -52,7 +52,8 @@ class Closure {
     const seen = new Map<string, number>();
     for (const { id, symbol, args } of nodes) {
       if (args.length > 0) {
-        const signature = `${symbol} ${args.map((arg) => this.root(arg)).join(" ")}`;
+        const roots = args.map((arg) => this.root(arg));
+        const signature = `${symbol} ${(symbol === productSymbol ? roots.toSorted((left, right) => left - right) : roots).join(" ")}`;
         const other = seen.get(signature);
         if (other === undefined) { seen.set(signature, id); } else { this.merge(id, other); }
       }

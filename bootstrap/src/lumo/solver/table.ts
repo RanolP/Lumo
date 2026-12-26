@@ -25,6 +25,8 @@ interface Node extends Description { readonly id: number }
 const plain: Role = { kind: "plain" };
 const trueNode = 0;
 const falseNode = 1;
+// The function a product of two unknowns applies. It commutes.
+const productSymbol = "product";
 
 // Every term of a problem as a node, each distinct term once. A node means something in every model, so one that a
 // Single branch of the search needed does no harm in the others.
@@ -80,5 +82,5 @@ class Table {
   }
 }
 
-export { falseNode, plain, Table, trueNode };
+export { falseNode, plain, productSymbol, Table, trueNode };
 export type { Node };
