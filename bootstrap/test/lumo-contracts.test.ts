@@ -207,6 +207,28 @@ await test("a call in a condition that more than one impl can meet names it", ()
   refused(`${ordered}fn f(x: Light): Bool ensures less{rising()}(x, x) = Bool.true\n`, "rising", /unknown impl rising/u);
 });
 
+// The impls a clause's call was recorded with, one for each requirement the bound does not meet.
+const impls = (entries: string): readonly (string | undefined)[] => {
+  const module = elaborated(`${ordered}${descending}fn two[T: PartialOrd, U: PartialOrd](a: T, b: U): Bool = a < a
+fn f(x: Light): Bool ensures two{${entries}}(x, x) = Bool.true
+`);
+  return module.functions.flatMap((fn) => fn.contract?.clauses ?? []).flatMap((clause) => chosen(clause.condition).flat());
+};
+
+await test("entries for requirements of one instance fill them in declaration order", () => {
+  assert.deepEqual(impls("descending(), Light as PartialOrd"), ["descending", undefined]);
+  assert.deepEqual(impls("Light as PartialOrd, descending()"), [undefined, "descending"]);
+  // One entry fills the first, and the second is still ambiguous.
+  assert.throws(() => impls("descending()"), /more than one impl can meet \{PartialOrd\[Light\]\}/u);
+  // An entry that two different instances could take names neither.
+  const apart = `${ordered}${descending}enum Dark { .on }
+impl Dark: PartialOrd { fn partial_cmp(left: Dark, right: Dark): Option[Ordering] = Option.none; }
+fn two[T: PartialOrd, U: PartialOrd](a: T, b: U): Bool = a < a
+fn g[T: PartialOrd, U: PartialOrd](a: T, b: U): Bool ensures two{descending()}(a, b) = Bool.true
+`;
+  refused(apart, "descending()}(a, b)", /could meet more than one requirement/u);
+});
+
 await test("a record construction still reads as one in a condition", () => {
   accepted("struct P { x: i32 }\nfn f(p: P): P ensures return === P { x: 1 } = p\n");
 });

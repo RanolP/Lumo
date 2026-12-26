@@ -145,7 +145,8 @@ const ConditionElaborator = class {
       this.inference.unify(preset.get(impl.typeParameters[index]) ?? impl.typeParameters[index], valueTypeArgument(environment.resolveType(argument, environment), argument.loc), argument.loc);
     }
   }
-  // The one requirement of the call an instance meets, whose cap arguments become the instance's.
+  // The requirement of the call an instance meets, whose cap arguments become the instance's. Of several it could meet
+  // That are one instance, it is the first one declared that nothing is named for.
   private requirementOf(instance: Capability, chosen: Chosen, loc: Expression["loc"]): number {
     const wanted = inputs(instance);
     const found = chosen.required.flatMap((candidate, index) => {
@@ -154,10 +155,14 @@ const ConditionElaborator = class {
       return open && inputs(needed).every((argument, position) => this.overlaps(argument, wanted[position])) ? [{ index, needed }] : [];
     });
     const written = typeName(this.inference.resolve(instance));
-    if (found.length !== 1) { fail(loc, found.length === 0 ? `this call requires no {${written}}` : `{${written}} could meet more than one requirement of this call`); }
-    const [{ index, needed }] = found;
+    const first = found.at(0) ?? fail(loc, `this call requires no {${written}}`);
+    if (found.map((each: Readonly<{ needed: Type }>) => each.needed).some((needed: Readonly<Type>) => !this.same(needed, first.needed))) { fail(loc, `{${written}} could meet more than one requirement of this call`); }
+    const { index, needed } = first;
     for (const [position, argument] of inputs(needed).entries()) { this.inference.unify(argument, wanted[position], loc); }
     return index;
+  }
+  private same(left: Type, right: Type): boolean {
+    return left.kind === "capability" && right.kind === "capability" && inputs(left).every((argument, position) => this.inference.equal(argument, inputs(right)[position]));
   }
   // Whether two types can still become one: a part inference has not fixed may become anything.
   private overlaps(left: Type, right: Type): boolean {
