@@ -1,11 +1,11 @@
-import type { Problem, Term } from "#src/lumo/solver/syntax.ts";
 import { Budget } from "#src/lumo/solver/steps.ts";
 import { Datas } from "#src/lumo/solver/datas.ts";
 import { Lowering } from "#src/lumo/solver/lower.ts";
 import { OutOfStepsError } from "#src/lumo/solver/budget.ts";
+import type { Problem } from "#src/lumo/solver/syntax.ts";
 import { SortChecker } from "#src/lumo/solver/check.ts";
 import { Table } from "#src/lumo/solver/table.ts";
-import { canonical } from "#src/lumo/solver/canonical.ts";
+import { byRelevance } from "#src/lumo/solver/relevance.ts";
 import { hasModel } from "#src/lumo/solver/search.ts";
 
 type Answer =
@@ -15,14 +15,13 @@ type Answer =
 
 const defaultStepLimit = 2_000_000;
 
-// The goal holds when the facts and its negation have no model. Facts are taken in a fixed order, so that the order the
-// Caller gives them in changes neither the answer nor the steps.
+// The goal holds when the facts and its negation have no model. Facts are taken in an order of their own, so that the
+// Order the caller gives them in changes neither the answer nor the steps.
 const refute = ({ datas, facts, goal }: Problem, budget: Readonly<Budget>): boolean => {
   const table = new Table(new Datas(datas));
   const lowering = new Lowering(table);
-  const ordered = facts.map((fact): readonly [string, Term] => [canonical(fact), fact]).toSorted(([left], [right]) => left < right ? -1 : Number(left > right));
-  const formulas = [lowering.formula(goal, false), ...ordered.map(([, fact]) => lowering.formula(fact, true))];
-  return !hasModel(table, [...lowering.definitions, ...formulas], budget);
+  const formulas = [lowering.formula(goal, false), ...byRelevance(goal, facts).map((fact) => lowering.formula(fact, true))];
+  return !hasModel(table, [...formulas, ...lowering.definitions], budget);
 };
 
 /**

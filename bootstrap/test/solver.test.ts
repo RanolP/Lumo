@@ -163,6 +163,14 @@ await test("the solver gives up at the step limit, and says so", () => {
   assert.deepEqual(ask(words, question, steps - 1), { proved: false, reason: "step limit", steps });
 });
 
+await test("disjunctions that say nothing about the goal are not split", () => {
+  const idle = range(cases.length * cases.length).map((index) => `w${index}`);
+  const words: Vocabulary = { symbols: { ...numbered(idle).symbols, "x": "Int", "y": "Int", "z": "Int" } };
+  // Split in the order of their text, the 25 idle choices would come first and take 2^25 branches.
+  const facts = [...idle.map((name) => `(or (= ${name} 0) (= ${name} 1))`), "(or (< x y) (= x y))", "(<= y z)"];
+  assert.equal(verdict(words, { facts, goal: "(<= x z)" }), "proved");
+});
+
 await test("repeating a question or reordering its facts changes neither answer nor steps", () => {
   const mixed: readonly [Vocabulary, Question] = [vocabulary, { facts: ["(or p q)", "(=> p (< x y))", "(=> q (< x y))", "(<= y z)"], goal: "(< x z)" }];
   for (const [words, { facts, goal }] of [chain(cases.length), choices(cases.length), mixed]) {

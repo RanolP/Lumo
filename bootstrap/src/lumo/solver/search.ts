@@ -22,7 +22,8 @@ const assume = ({ literals, open }: Branch, formulas: readonly Formula[]): Branc
   if (asserted.some((formula) => formula.kind === "any" && formula.of.length === 0)) { return undefined; }
   return {
     literals: [...literals, ...asserted.flatMap((formula) => formula.kind === "all" || formula.kind === "any" ? [] : [formula])],
-    open: [...open, ...asserted.filter((formula) => formula.kind === "any")],
+    // What a split has just exposed is split before what has waited: it is about the same things.
+    open: [...asserted.filter((formula) => formula.kind === "any"), ...open],
   };
 };
 
