@@ -2,14 +2,20 @@ import type { DataDeclaration, Field, Variant, VariantReference } from "#src/lum
 
 const illSorted = (message: string): never => { throw new Error(`ill-sorted solver input: ${message}`); };
 
+const distinct = (named: readonly { readonly name: string }[], what: string): void => {
+  if (new Set(named.map(({ name }) => name)).size !== named.length) { illSorted(`a ${what} is declared twice`); }
+};
+
 // The declared data sorts of one problem.
 class Datas {
   readonly #declared = new Map<string, DataDeclaration>();
   readonly #finite = new Map<string, boolean>();
 
   public constructor(declarations: readonly DataDeclaration[]) {
+    distinct(declarations, "data");
     for (const data of declarations) {
-      if (this.#declared.has(data.name)) { illSorted(`data ${data.name} is declared twice`); }
+      distinct(data.variants, `variant of ${data.name}`);
+      for (const variant of data.variants) { distinct(variant.fields, `field of ${data.name}.${variant.name}`); }
       this.#declared.set(data.name, data);
     }
     for (const { variants } of declarations) {

@@ -106,10 +106,16 @@ class Theory {
   public refine(): Split | undefined {
     const argument = this.#undecidedArgument();
     if (argument !== undefined) { return [equal(argument, trueNode), equal(argument, falseNode)]; }
-    const unbuilt = this.#nodes.find(({ id, sort }) => sort.kind === "data" && this.#table.datas.isFinite(sort.name) && this.#closure.constructorOf(id) === undefined);
+    const unbuilt = this.#nodes.find(({ id, sort }) => sort.kind === "data" && this.#isSplittable(sort.name) && this.#closure.constructorOf(id) === undefined);
     if (unbuilt !== undefined) { return this.#variants(unbuilt.id); }
     const pair = this.#clash();
     return pair === undefined ? undefined : [equal(pair.left, pair.right), ...this.#apart(pair)];
+  }
+
+  // A finite type is split whether or not anything tests it, since it may be too small for what is asked of its values.
+  // A type without variants is not: the table holds fields of variants no value takes, and they must contradict nothing.
+  #isSplittable(data: string): boolean {
+    return this.#table.datas.isFinite(data) && this.#table.datas.get(data).variants.length > 0;
   }
 
   #apart({ left, right }: Pair): Split {

@@ -13,10 +13,22 @@ const domain: Domain = { datas: [], ints: Array.from({ length: reach + reach + 1
 const most = { coefficient: 7, offset: 12, facts: 4 };
 const signed = (random: Readonly<Random>, bound: number): number => random.below(bound + bound + 1) - bound;
 
+// The sum with these coefficients, its terms in a random order, since the order must not matter.
+const sum = (random: Readonly<Random>, coefficients: readonly number[]): string => {
+  const first = random.below(names.length);
+  const turned = [...names.keys()].map((index) => (index + first) % names.length);
+  let written = "0";
+  for (const index of random.pick([turned, turned.toReversed()])) { written = `(+ ${written} (* ${coefficients[index]} ${names[index]}))`; }
+  return written;
+};
+
 const comparison = (random: Readonly<Random>): string => {
-  let sum = "0";
-  for (const name of names) { sum = `(+ ${sum} (* ${signed(random, most.coefficient)} ${name}))`; }
-  return `(${random.pick(["<=", "<=", "<=", "=", "!="])} ${sum} ${signed(random, most.offset)})`;
+  const coefficients = names.map(() => signed(random, most.coefficient));
+  const offset = signed(random, most.offset);
+  const single = `(${random.pick(["<=", "<=", "<=", "=", "!="])} ${sum(random, coefficients)} ${offset})`;
+  // An equality said as two inequalities.
+  const pinned = `(and (<= ${sum(random, coefficients)} ${offset}) (<= ${-offset} ${sum(random, coefficients.map((coefficient) => -coefficient))}))`;
+  return random.pick([single, single, single, pinned]);
 };
 
 const parse = (source: string): Term => read(vocabulary, source);

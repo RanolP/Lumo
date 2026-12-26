@@ -2,6 +2,7 @@ import type { Question, Vocabulary } from "./solver-terms.ts";
 import { ask, verdict } from "./solver-terms.ts";
 import assert from "node:assert/strict";
 import { cases } from "./solver-cases.ts";
+import { solve } from "#src/lumo/solver/solve.ts";
 import { test } from "node:test";
 
 const vocabulary: Vocabulary = {
@@ -51,6 +52,8 @@ await test("arithmetic is over the integers", () => {
   proves(["(= (* 2 x) 1)"], "false");
   proves(["(< x y)"], "(<= (+ x 1) y)");
   refutes(["(<= x y)"], "(< x y)");
+  // Two opposite bounds are an equality however their terms were written.
+  proves(["(<= 0 (+ (* -1 x) y))", "(<= 0 (+ (* -1 y) x))"], "(= x y)");
   proves(["(>= x 0)", "(> 2 x)", "(!= x 0)"], "(= x 1)");
   // Pugh's example: rational solutions, no integer one, and no variable that projects out exactly.
   const sum = "(+ (* 11 x) (* 13 y))";
@@ -108,6 +111,12 @@ await test("a value of an enum is one of its variants", () => {
   proves(["(!= (flag p) (flag q))", "(!= (flag q) (flag r))"], "(= (flag p) (flag r))");
 });
 
+await test("a field of a variant no value takes contradicts nothing", () => {
+  const empty: Vocabulary = { datas: { Never: {}, Either: { left: { value: "Never" }, right: {} } }, symbols: { either: "Either" } };
+  // Splitting either builds its left variant, whose field has no value: that must not rule out the right one.
+  assert.equal(verdict(empty, { facts: ["(= either either)"], goal: "false" }), "counterexample");
+});
+
 await test("bools are arguments and fields", () => {
   proves(["p", "q"], "(= (h p) (h q))");
   proves(["(= p (< x y))", "(< x y)"], "(= (h p) (h true))");
@@ -126,6 +135,7 @@ await test("an ill-sorted problem throws", () => {
   assert.throws(() => verdict(vocabulary, { facts: [], goal: "x" }), /ill-sorted/u);
   assert.throws(() => verdict(vocabulary, { facts: ["(= (f p) 0)"], goal: "(= (f x) 0)" }), /signatures/u);
   assert.throws(() => verdict(vocabulary, { facts: [], goal: "(Color.pink? shade)" }), /no variant/u);
+  assert.throws(() => solve({ datas: [{ name: "Twice", variants: [{ name: "one", fields: [] }, { name: "one", fields: [] }] }], facts: [], goal: { kind: "bool", value: true } }), /declared twice/u);
   assert.throws(() => verdict({ symbols: { shade: "Color" } }, { facts: [], goal: "(Color.red? shade)" }), /not declared/u);
 });
 

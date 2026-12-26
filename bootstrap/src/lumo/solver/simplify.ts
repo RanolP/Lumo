@@ -35,8 +35,8 @@ const simplify = (inequalities: readonly Linear[]): System | undefined => {
   const all = [...kept.values()];
   if (all.some((inequality) => (slack(inequality) ?? zero) < zero)) { return undefined; }
   const fixed = all.filter((inequality) => slack(inequality) === zero);
-  // Both members of a fixed pair say the same equality, so one of them is kept.
-  const equalities = fixed.filter((inequality) => (inequality.coefficients.values().next().value ?? zero) > zero);
+  // Both members of a fixed pair say the same equality: the one where the lowest variable counts positively is kept.
+  const equalities = fixed.filter(({ coefficients }) => (coefficients.get(Math.min(...coefficients.keys())) ?? zero) > zero);
   return { equalities, inequalities: all.filter((inequality) => slack(inequality) !== zero) };
 };
 

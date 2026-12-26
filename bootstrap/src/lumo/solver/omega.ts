@@ -85,7 +85,7 @@ class Omega {
   }
 
   #weigh(name: number, inequalities: readonly Linear[]): { readonly bounds: Bounds; readonly cost: number; readonly settled: boolean } {
-    this.#budget.spend(1);
+    this.#budget.spend(inequalities.length);
     const bounds = boundsOf(name, inequalities);
     const pairs = bounds.lowers.length * bounds.uppers.length;
     const exact = isExact(bounds);
