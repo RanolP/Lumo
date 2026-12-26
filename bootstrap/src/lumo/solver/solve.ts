@@ -13,7 +13,9 @@ type Answer =
   // A counterexample is a candidate: the solver is incomplete, so the goal may still hold.
   | { readonly proved: false; readonly reason: "counterexample" | "step limit"; readonly steps: number };
 
-const defaultStepLimit = 2_000_000;
+// Proposed: contracts like the standard library's take tens to hundreds of steps, and the worst inputs measured reach
+// This many within about a second. A step's time grows with the size of the integers, so this is no bound on time.
+const defaultStepLimit = 200_000;
 
 // The goal holds when the facts and its negation have no model. Facts are taken in an order of their own, so that the
 // Order the caller gives them in changes neither the answer nor the steps.
