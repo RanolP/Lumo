@@ -1,10 +1,10 @@
 import type { Formula, Literal } from "#src/lumo/solver/formula.ts";
 import type { Node, Table } from "#src/lumo/solver/table.ts";
-import { constant, subtract } from "#src/lumo/solver/linear.ts";
+import { constant, subtract, variable } from "#src/lumo/solver/linear.ts";
 import { equal, nonnegative } from "#src/lumo/solver/formula.ts";
 import { falseNode, trueNode } from "#src/lumo/solver/table.ts";
 import { one, zero } from "#src/lumo/solver/integer.ts";
-import type { Budget } from "#src/lumo/solver/steps.ts";
+import type { Budget } from "#src/lumo/solver/budget.ts";
 import { Closure } from "#src/lumo/solver/closure.ts";
 import type { Linear } from "#src/lumo/solver/linear.ts";
 import type { Model } from "#src/lumo/solver/model.ts";
@@ -14,6 +14,13 @@ import { Omega } from "#src/lumo/solver/omega.ts";
 type Split = readonly Formula[];
 
 interface Pair { readonly left: number; readonly right: number }
+
+// The two ways two ints differ.
+const below = (low: number, high: number): Formula => {
+  const difference = subtract(variable(high), variable(low));
+  return nonnegative(subtract(difference, constant(one)));
+};
+const apart = ({ left, right }: Pair): Split => [below(left, right), below(right, left)];
 
 // The literals' congruences and integer values, which together are a candidate model once nothing is left to split.
 class Theory {
@@ -55,21 +62,15 @@ class Theory {
     for (const { id, sort, definition } of this.#nodes) {
       if (sort.kind === "int") {
         const root = this.#closure.root(id);
-        if (definition !== undefined) { equalities.push(subtract(this.#variable(id), definition)); }
-        if (root !== id) { equalities.push(subtract(this.#variable(id), this.#variable(root))); }
+        if (definition !== undefined) { equalities.push(subtract(variable(id), definition)); }
+        if (root !== id) { equalities.push(subtract(variable(id), variable(root))); }
       }
     }
     return equalities;
   }
 
-  // The unknown standing for a node's own value, defined or not.
-  // eslint-disable-next-line class-methods-use-this
-  #variable(id: number): Linear {
-    return { coefficients: new Map([[id, one]]), constant: zero };
-  }
-
   #value(id: number): bigint {
-    return this.#model?.evaluate(this.#variable(id)) ?? zero;
+    return this.#model?.evaluate(variable(id)) ?? zero;
   }
 
   #same(left: number, right: number): boolean {
@@ -96,7 +97,7 @@ class Theory {
   // A literal the candidate model does not yet honour: a difference it gives equal values, or a variant it must not be.
   public violated(): Split | undefined {
     for (const literal of this.#literals) {
-      if (literal.kind === "differ" && !this.holds(literal)) { return this.#apart(literal); }
+      if (literal.kind === "differ" && !this.holds(literal)) { return apart(literal); }
       if (literal.kind === "excludes" && this.#closure.constructorOf(literal.node) === undefined) { return this.#variants(literal.node); }
     }
     return undefined;
@@ -109,21 +110,13 @@ class Theory {
     const unbuilt = this.#nodes.find(({ id, sort }) => sort.kind === "data" && this.#isSplittable(sort.name) && this.#closure.constructorOf(id) === undefined);
     if (unbuilt !== undefined) { return this.#variants(unbuilt.id); }
     const pair = this.#clash();
-    return pair === undefined ? undefined : [equal(pair.left, pair.right), ...this.#apart(pair)];
+    return pair === undefined ? undefined : [equal(pair.left, pair.right), ...apart(pair)];
   }
 
   // A finite type is split whether or not anything tests it, since it may be too small for what is asked of its values.
   // A type without variants is not: the table holds fields of variants no value takes, and they must contradict nothing.
   #isSplittable(data: string): boolean {
     return this.#table.datas.isFinite(data) && this.#table.datas.get(data).variants.length > 0;
-  }
-
-  #apart({ left, right }: Pair): Split {
-    const below = (low: number, high: number): Formula => {
-      const difference = subtract(this.#variable(high), this.#variable(low));
-      return nonnegative(subtract(difference, constant(one)));
-    };
-    return [below(left, right), below(right, left)];
   }
 
   #variants(node: number): Split {

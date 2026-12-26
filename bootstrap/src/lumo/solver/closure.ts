@@ -1,5 +1,5 @@
 import { falseNode, productSymbol, trueNode } from "#src/lumo/solver/table.ts";
-import type { Budget } from "#src/lumo/solver/steps.ts";
+import type { Budget } from "#src/lumo/solver/budget.ts";
 import type { Node } from "#src/lumo/solver/table.ts";
 
 // Congruence closure over the table's nodes, with the rules of data: constructors are injective, different variants

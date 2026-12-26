@@ -1,7 +1,7 @@
-import { Budget } from "#src/lumo/solver/steps.ts";
+import { Budget } from "#src/lumo/solver/budget.ts";
 import { Datas } from "#src/lumo/solver/datas.ts";
 import { Lowering } from "#src/lumo/solver/lower.ts";
-import { OutOfStepsError } from "#src/lumo/solver/budget.ts";
+import { OutOfStepsError } from "#src/lumo/solver/out-of-steps.ts";
 import type { Problem } from "#src/lumo/solver/syntax.ts";
 import { SortChecker } from "#src/lumo/solver/check.ts";
 import { Table } from "#src/lumo/solver/table.ts";

@@ -1,5 +1,5 @@
 import type { Formula, Literal } from "#src/lumo/solver/formula.ts";
-import type { Budget } from "#src/lumo/solver/steps.ts";
+import type { Budget } from "#src/lumo/solver/budget.ts";
 import type { Split } from "#src/lumo/solver/theory.ts";
 import type { Table } from "#src/lumo/solver/table.ts";
 import { Theory } from "#src/lumo/solver/theory.ts";

@@ -2,7 +2,7 @@ import { add, constant, substitute } from "#src/lumo/solver/linear.ts";
 import { assign, boundsOf, coefficientOf, isExact, shadow } from "#src/lumo/solver/bounds.ts";
 import { floorDivide, greatest, one, zero } from "#src/lumo/solver/integer.ts";
 import type { Bounds } from "#src/lumo/solver/bounds.ts";
-import type { Budget } from "#src/lumo/solver/steps.ts";
+import type { Budget } from "#src/lumo/solver/budget.ts";
 import type { Linear } from "#src/lumo/solver/linear.ts";
 import { Model } from "#src/lumo/solver/model.ts";
 import type { System } from "#src/lumo/solver/simplify.ts";
