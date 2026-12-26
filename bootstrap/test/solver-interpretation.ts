@@ -13,6 +13,8 @@ const vocabulary: Vocabulary = {
     Odd: { one: {}, odd: { below: "Even" } },
     Even: { even: { below: "Odd" } },
     Pair: { pair: { first: "Color", second: "HoldsBox" } },
+    // Two variants with a field each, so that reading one of the other has an argument it must not be taken for.
+    Side: { low: { item: "Nat" }, high: { item: "Nat" } },
     Never: {},
     Box: { full: { item: "Never" } },
     Choice: { this: { item: "Never" }, that: { item: "Never" } },

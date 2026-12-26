@@ -42,3 +42,8 @@ await test("one object used twice and two equal objects take the same steps", ()
   assert.deepEqual(solve({ datas, facts: [...facts, ...facts], goal }), solve({ datas, facts: [...facts, ...problem().facts], goal }));
   assert.deepEqual(solve({ datas, facts: [...facts, ...facts], goal }), solve({ datas, facts, goal }));
 });
+
+await test("the order of the facts changes neither answer nor steps", () => {
+  const { datas, facts, goal } = problem();
+  assert.deepEqual(solve({ datas, facts: facts.toReversed(), goal }), solve({ datas, facts, goal }));
+});
