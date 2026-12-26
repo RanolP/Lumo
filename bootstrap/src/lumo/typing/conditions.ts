@@ -1,8 +1,9 @@
 // Elaborates conditions, the Bool terms and `===` of contracts (lumo.typ, 계약), and the impls a call in one names.
 import type { Binding, Clause, Condition, Contract, Expression } from "#src/lumo/typing/elaborated.ts";
-import type { ImplDefinition, Type, TypeInference, TypeParameter } from "#src/lumo/typing/types.ts";
+import type { ImplDefinition, IntegerType, Type, TypeInference, TypeParameter } from "#src/lumo/typing/types.ts";
 import type { ImplReference, Clause as SourceClause, Condition as SourceCondition, Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import { fail, substitute, typeName, valueTypeArgument } from "#src/lumo/typing/types.ts";
+import { resolveRequirements, settle } from "#src/lumo/typing/resolve.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
@@ -10,7 +11,6 @@ import type { Scope } from "#src/lumo/typing/environment.ts";
 import { coreBool } from "#src/lumo/typing/branches.ts";
 import { inputs } from "#src/lumo/typing/associated.ts";
 import { namedImpl } from "#src/lumo/typing/chosen-impls.ts";
-import { settle } from "#src/lumo/typing/resolve.ts";
 import { uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 
 type Inference = Readonly<InstanceType<typeof TypeInference>>;
@@ -29,9 +29,38 @@ interface Chosen { readonly required: readonly Type[]; readonly picks: Readonly<
 const ConditionElaborator = class {
   private readonly inference: Inference;
   private readonly elaborating: Elaborating;
+  // The requirements met so far, and the ensures of withs' fns not yet read.
+  private met = 0;
+  private readonly deferred: (() => void)[] = [];
   public constructor(inference: Inference, elaborating: Elaborating) {
     this.inference = inference;
     this.elaborating = elaborating;
+  }
+  // Meets the requirements gathered since the last time, which settles every type they and their literals have.
+  private resolve(defaultInteger: IntegerType): void {
+    const pending = this.elaborating.requirements().slice(this.met);
+    this.met += pending.length;
+    for (const [index, found] of resolveRequirements(pending, this.inference, defaultInteger).entries()) { pending[index].instances.push(...found); }
+  }
+  // Every body's types are settled before a fn's ensures are read, and every ensures a with writes comes after them.
+  public afterBodies<Read>(defaultInteger: IntegerType, ensures: () => Read): Read {
+    this.resolve(defaultInteger);
+    const read = ensures();
+    this.resolveDeferred(defaultInteger);
+    return read;
+  }
+  // Reads an ensures once the code around it is settled, in the scope as it is here.
+  public defer(clauses: readonly SourceClause[], contracted: Contracted, keep: (contract: Contract) => void): void {
+    const context = { ...contracted.context, environment: contracted.context.environment.snapshot() };
+    this.deferred.push(() => { keep(this.contract(clauses, { ...contracted, context })); });
+  }
+  // One such ensures may hold a with whose fns have their own, read in the round after.
+  private resolveDeferred(defaultInteger: IntegerType): void {
+    this.resolve(defaultInteger);
+    const tasks = this.deferred.splice(0);
+    if (tasks.length === 0) { return; }
+    for (const task of tasks) { task(); }
+    this.resolveDeferred(defaultInteger);
   }
   public contract(clauses: readonly SourceClause[], { parameters, result: type, context }: Contracted): Contract {
     const names = new Set<string>();
@@ -60,7 +89,11 @@ const ConditionElaborator = class {
     }
   }
   // The impls a call's `{…}` names meet the requirements of its instances they implement, in place of what would.
-  public choose(written: readonly ImplReference[], elaborated: Expression, context: Context): void {
+  public choose(written: readonly ImplReference[] | undefined, elaborated: Expression, context: Context): Expression {
+    if (written !== undefined) { this.take(written, elaborated, context); }
+    return elaborated;
+  }
+  private take(written: readonly ImplReference[], elaborated: Expression, context: Context): void {
     const [{ loc }] = written;
     if (context.condition !== true) { fail(loc, "a call names its impls in {…} only in a condition"); }
     const requirements = this.elaborating.requirements();

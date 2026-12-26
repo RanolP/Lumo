@@ -1,5 +1,5 @@
-import type { CapabilityDefinition, FunctionType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
-import type { Declaration, MethodDeclaration, Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { Condition, Declaration, MethodDeclaration, Signature, Type as SyntaxType, TypeParameter } from "#src/lumo/syntax.ts";
 import { inlineOf, isInline } from "#src/inline.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Inline } from "#src/syntax.ts";
@@ -69,6 +69,8 @@ export const validateFields = (fields: VariantDefinition["fields"]): void => {
     if (field.type.kind === "function") { fail(field.loc, "computation in a data field requires box"); }
   }
 };
+// A struct's where, whose names resolve with the struct's type parameters.
+export interface InvariantHeader { readonly definition: EnumDefinition; readonly environment: Scope; readonly condition: Condition }
 export interface FunctionHeader {
   readonly source: Extract<Declaration, { readonly kind: "functionDeclaration" }>;
   readonly environment: Scope;

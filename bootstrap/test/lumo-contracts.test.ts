@@ -94,6 +94,31 @@ await test("an ill-typed return or clause name is an error at its place", () => 
   refused("fn f(x: i32): i32 ensures a: x > 0, ensures a: x > 1 = x\n", "ensures a: x > 1", /duplicate clause name a/u);
 });
 
+// A fn whose with writes an impl's fn with the clause.
+const written = (clause: string): string => `cap C { fn g(x: i32): i32; }
+fn f(): i32 = {
+  let n = 2000000000;
+  let m = n + n;
+  let y = { with C { fn g(x: i32): i32 ${clause}= x; }; C.g(m) };
+  let later = y;
+  later
+}
+`;
+
+// A fn that leaves a type argument unfixed, beside a with whose fn has the clause.
+const open = (clause: string): string => `cap C { fn g(x: i32): i32; }\nfn f(): i32 = { let v = Option.none; with C { fn g(x: i32): i32 ${clause}= x; }; 1 }\n`;
+
+await test("a contract reads the types the body settled and decides none", () => {
+  accepted(written(""));
+  accepted(written("ensures n === 5 "));
+  // Without the clause n is i32, so the clause cannot make it i64.
+  refused(written("ensures n === 5i64 "), "5i64", /type mismatch: expected i32, got i64/u);
+  // It sees the names its with sees, not one bound after.
+  refused(written("ensures later > 0 "), "later > 0", /unknown name later/u);
+  assert.throws(() => { accepted(open("")); }, /cannot infer type argument/u);
+  assert.throws(() => { accepted(open("ensures v === Option.some(1) ")); }, /cannot infer type argument/u);
+});
+
 await test("return and field names are what a condition may read where it is written", () => {
   accepted("struct S { x: i32 } where x > 0\n");
   refused("struct S { x: i32 } where return > 0\n", "return", /return is written only in an ensures/u);

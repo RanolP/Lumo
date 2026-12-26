@@ -1,11 +1,10 @@
-import type { Argument, Binding, Contract, ElaboratedFunction, ElaboratedModule, Expression, Invariant, OperationContract, Statement } from "#src/lumo/typing/elaborated.ts";
+import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Invariant, OperationContract, Statement } from "#src/lumo/typing/elaborated.ts";
 import { BranchElaborator, ConditionElaborator, MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/match-elaboration.ts";
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
-import { resolveRequirements, settle } from "#src/lumo/typing/resolve.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
 import type { Dotted } from "#src/lumo/typing/calls.ts";
@@ -16,6 +15,7 @@ import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
 import { WithElaborator } from "#src/lumo/typing/chosen-impls.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { dispatch } from "#src/syntax.ts";
+import { settle } from "#src/lumo/typing/resolve.ts";
 
 type Loc = SourceExpression["loc"];
 const comparisonFunctions = { "==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" } as const;
@@ -28,7 +28,7 @@ const Elaborator = class {
   private readonly effectRequirements: Requirement[] = [];
   private readonly selves = new WeakMap<SourceExpression, Type>();
   private readonly conditions = new ConditionElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements });
-  private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements, contract: (clauses, contracted): Contract => this.conditions.contract(clauses, contracted), perform: (sources, target, scene): Expression => this.performOperation(sources, target, scene) });
+  private readonly withs = new WithElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), requirements: (): Requirement[] => this.effectRequirements, defer: (clauses, contracted, keep): void => { this.conditions.defer(clauses, contracted, keep); }, perform: (sources, target, scene): Expression => this.performOperation(sources, target, scene) });
   private readonly matches = new MatchElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected), block: (source, context, expected): Expression => this.block(source, context, expected) });
   private readonly branches = new BranchElaborator(this.inference, { expression: (source, context, expected): Expression => this.expression(source, context, expected) });
   private readonly options: { readonly naming?: Naming; readonly resolveImport?: ImportResolver; readonly prelude?: Scope };
@@ -39,10 +39,10 @@ const Elaborator = class {
   public module(source: Module, declared?: { readonly scope: Scope; readonly headers: DeclaredHeaders }): ElaboratedModule {
     const root = declared?.scope ?? new Environment(undefined, this.options);
     const environment = declared?.headers ?? root.module(source);
-    const functions = environment.functions.map((header) => this.function(header));
+    const bodies = environment.functions.map((header) => this.function(header));
     const operations = environment.operations.map((header): OperationContract => this.operation(header));
     const invariants = environment.invariants.map((header): Invariant => this.invariant(header));
-    for (const [index, found] of resolveRequirements(this.effectRequirements, this.inference, this.defaultInteger).entries()) { this.effectRequirements[index].instances.push(...found); }
+    const functions = this.conditions.afterBodies(this.defaultInteger, () => bodies.map((ensured) => ensured()));
     const finished = functions.map((fn) => this.finishFunction(fn));
     const impls = [...root.impls.values()].map((impl) => this.finishImpl(impl));
     return { kind: "module", loc: source.loc, enums: environment.enums, capabilities: environment.capabilities, functions: finished, impls, ...this.finishContracts(operations, invariants), imported: importedFunctions(root).map((binding) => this.tree.binding(binding)), scope: root };
@@ -66,12 +66,14 @@ const Elaborator = class {
     for (const field of fields) { scope.bindUnique(field); }
     return { definition, fields, condition: this.conditions.condition(condition, { environment: scope, effects: [], condition: true }) };
   }
-  private function(header: FunctionHeader): ElaboratedFunction {
+  private function(header: FunctionHeader): () => ElaboratedFunction {
     const parameters = bindParameters(header.source, header.signature, header.environment);
     const body = this.expression(header.source.body, { environment: header.environment, effects: header.signature.effects, ...header.abort === undefined ? {} : { abort: header.abort }, ...header.abortRefused === undefined ? {} : { abortRefused: header.abortRefused } }, header.signature.result);
-    const { ensures } = header.source;
-    const contract = ensures === undefined ? {} : { contract: this.conditions.contract(ensures, { parameters, result: header.signature.result, context: { environment: header.environment, effects: header.signature.effects } }) };
-    return { kind: "function", binding: header.binding, signature: header.signature, parameters, body, bodySlotMode: "computation", ...header.inline === undefined ? {} : { inline: header.inline }, ...contract, loc: header.source.loc };
+    return (): ElaboratedFunction => {
+      const { ensures } = header.source;
+      const contract = ensures === undefined ? {} : { contract: this.conditions.contract(ensures, { parameters, result: header.signature.result, context: { environment: header.environment, effects: header.signature.effects } }) };
+      return { kind: "function", binding: header.binding, signature: header.signature, parameters, body, bodySlotMode: "computation", ...header.inline === undefined ? {} : { inline: header.inline }, ...contract, loc: header.source.loc };
+    };
   }
   private finishFunction(fn: ElaboratedFunction): ElaboratedFunction {
     return { kind: "function", binding: this.tree.binding(fn.binding), signature: fn.signature, parameters: fn.parameters.map((parameter) => this.tree.binding(parameter)), body: this.tree.expression(fn.body), bodySlotMode: "computation", ...fn.inline === undefined ? {} : { inline: fn.inline }, ...fn.contract === undefined ? {} : { contract: this.tree.contract(fn.contract) }, loc: fn.loc };
@@ -96,9 +98,9 @@ const Elaborator = class {
       comparison: (node) => this.comparison(node, context, expected),
       coreOperation: (node) => this.settled(this.performOperation(node.arguments, { ...coreTarget([node.capability, node.member], context.environment, node.loc), self: this.selves.get(node) }, { loc: node.loc, context, expected })),
       elements: (node) => { const self = elementsType(node, { environment: context.environment, inference: this.inference, expected }); return this.expression(elementsBlock(node, (operation) => { this.selves.set(operation, self); return operation; }), context, self); },
-      call: (node) => this.chosen(node.impls, this.call(node, context, expected), context),
+      call: (node) => this.conditions.choose(node.impls, this.call(node, context, expected), context),
       dottedAccess: (node) => this.member(node, context, expected),
-      dottedCall: (node) => this.chosen(node.impls, this.member(node, context, expected), context),
+      dottedCall: (node) => this.conditions.choose(node.impls, this.member(node, context, expected), context),
       recordConstruction: (node) => this.construction(node, context, expected),
       real: (node) => this.leaf(node, context),
       string: (node) => this.leaf(node, context),
@@ -111,10 +113,6 @@ const Elaborator = class {
       modeArgument: (node) => fail(node.loc, `${node.mode} is written only before a call's argument`),
     };
     return dispatch(source, cases);
-  }
-  private chosen(impls: Extract<SourceExpression, { readonly kind: "call" }>["impls"], call: Expression, context: Context): Expression {
-    if (impls !== undefined) { this.conditions.choose(impls, call, context); }
-    return call;
   }
   private tuple(source: Extract<SourceExpression, { readonly kind: "tuple" }>, context: Context, expected: Type | undefined): Expression {
     const fields = source.elements.map((element, index): Argument => {

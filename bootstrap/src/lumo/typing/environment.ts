@@ -1,11 +1,11 @@
 import type { CapabilityDefinition, CapabilityType, EnumDefinition, FunctionType, ImplDefinition, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
-import type { Condition, Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
+import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
+import type { FunctionHeader, InvariantHeader } from "#src/lumo/typing/signature-syntax.ts";
 import { associatedProjection, hiddenParameters } from "#src/lumo/typing/associated.ts";
 import { builtinType, fail, substitute, valueTypeArgument, withSupers } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, fnAttributes, parameterNames, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
-import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { OperationHeader } from "#src/lumo/typing/caps.ts";
 import { declareCaps } from "#src/lumo/typing/caps.ts";
@@ -19,10 +19,6 @@ interface EnumHeader {
   readonly definition: EnumDefinition;
   readonly addVariant: (variant: VariantDefinition) => void;
 }
-
-
-// A struct's where, whose names resolve with the struct's type parameters.
-interface InvariantHeader { readonly definition: EnumDefinition; readonly environment: Scope; readonly condition: Condition }
 
 export const Environment = class EnvironmentScope {
   public readonly enums: Readonly<Map<string, EnumDefinition>>;
@@ -47,6 +43,7 @@ export const Environment = class EnvironmentScope {
   private readonly parent: Readonly<EnvironmentScope> | undefined;
   // The module's top-level scope, and the type `Self` names in a type impl.
   private self: Type | undefined = undefined;
+  private sealed = false;
   public constructor(parent?: Readonly<EnvironmentScope>, options: EnvironmentScope["options"] = {}) {
     this.parent = parent;
     this.options = parent?.options ?? options;
@@ -59,7 +56,10 @@ export const Environment = class EnvironmentScope {
     this.functions = parent?.functions ?? new Map<string, Binding>();
     this.impls = parent?.impls ?? new Map<string, ImplDefinition>();
   }
-  public local(name: string): Binding | undefined { return this.locals.get(name) ?? this.parent?.local(name) ?? this.functions.get(name); }
+  public local(name: string): Binding | undefined { return this.locals.get(name) ?? (this.sealed ? undefined : this.parent?.local(name)) ?? this.functions.get(name); }
+  // This scope as it is now: a name bound in it or around it later is not seen.
+  public snapshot(): EnvironmentScope { const copy = new EnvironmentScope(this); for (const [name, binding] of this.visible()) { copy.locals.set(name, binding); } copy.sealed = true; return copy; }
+  public visible(): ReadonlyMap<string, Binding> { return this.sealed ? this.locals : new Map([...this.parent?.visible() ?? [], ...this.locals]); }
   public imported(name: string): Readonly<EnvironmentScope> | undefined { return this.local(name) === undefined && this.typeParameter(name) === undefined ? this.imports.get(name) : undefined; }
   // A type another module refers to by name, with its arguments already resolved in that module's scope.
   public exportedType(name: string, args: readonly Type[], loc: Loc): Type {

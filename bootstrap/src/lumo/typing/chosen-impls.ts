@@ -1,6 +1,6 @@
 import type { Binding, Contract, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, CapabilityType, ImplDefinition, InlineMethod, Type, TypeInference } from "#src/lumo/typing/types.ts";
-import type { ChosenImpl, Clause, Expression as SourceExpression } from "#src/lumo/syntax.ts";
+import type { ChosenImpl, Clause, MethodDeclaration, Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import { builtinType, fail, integerType, modeOf, substitute } from "#src/lumo/typing/types.ts";
 import { checkInlineMethods, checkSignature, fnRefusal } from "#src/lumo/typing/impls.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
@@ -23,7 +23,7 @@ interface Context extends Around { readonly abort?: Type; readonly directAbort?:
 interface Elaborating {
   readonly expression: (source: SourceExpression, context: Context, expected?: Type) => Expression;
   readonly requirements: () => Requirement[];
-  readonly contract: (clauses: readonly Clause[], contracted: { readonly parameters: readonly Binding[]; readonly result: Type; readonly context: Context }) => Contract;
+  readonly defer: (clauses: readonly Clause[], contracted: { readonly parameters: readonly Binding[]; readonly result: Type; readonly context: Context }, keep: (contract: Contract) => void) => void;
   readonly perform: (sources: readonly SourceExpression[], target: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number]; readonly self?: Type }, scene: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }) => Expression;
 }
 
@@ -77,6 +77,11 @@ const chooseImpl = (binding: Readonly<ChosenImpl>, around: Around, inference: In
   if (preset !== undefined) { inference.unify(substitute(impl.instance, preset), required[0], binding.loc); }
   const requirement: Requirement = { required, named: [impl], ...preset === undefined ? {} : { preset: [preset] }, allowed: around.effects, environment, loc: binding.loc, instances: [], chosen: around.chosen ?? [] };
   return { requirement, abort: impl.abort === undefined || preset === undefined ? undefined : substitute(impl.abort, preset) };
+};
+
+const checkWrittenHeader = ({ typeParameters, effects, parameters, loc }: MethodDeclaration): void => {
+  if (typeParameters.length > 0 || effects.length > 0) { fail(loc, "an impl's fn takes no type parameters or effects"); }
+  if (parameters.some((parameter) => parameter.mode !== "value")) { fail(loc, "an impl written in a with does not yet take mut or let parameters"); }
 };
 
 // A with, the impl it chooses and the aborts of that impl's fns; the expressions within them are the elaborator's.
@@ -137,22 +142,21 @@ const WithElaborator = class {
     checkInlineMethods(source, instance);
     if (source.associated.length > 0) { return fail(source.associated[0].loc, "an impl written in a with gives no associated types"); }
     const abort = source.abort === undefined ? this.inference.instantiate([{ kind: "parameter", name: "abort type", loc: source.loc }], source.loc).values().next().value ?? fail(source.loc, "internal error: no abort type") : environment.resolveType(source.abort, environment);
-    const inline = source.methods.map((method): InlineMethod => {
-      if (method.typeParameters.length > 0 || method.effects.length > 0) { return fail(method.loc, "an impl's fn takes no type parameters or effects"); }
-      if (method.parameters.some((parameter) => parameter.mode !== "value")) { return fail(method.loc, "an impl written in a with does not yet take mut or let parameters"); }
+    const inline = source.methods.map((method, index): InlineMethod => {
+      checkWrittenHeader(method);
       const scope = new Environment(environment);
       const signature = scope.resolveSignature(method, scope);
       checkSignature(method, signature, instance);
       const parameters = bindParameters(method, signature, scope);
       const body = this.elaborating.expression(method.body, { environment: scope, effects: context.effects, ...context.chosen === undefined ? {} : { chosen: context.chosen }, ...method.aborts ? { abort, directAbort: true as const } : { abortRefused: fnRefusal(method, instance) } }, signature.result);
-      return { operation: method.name, signature, parameters, body, aborts: method.aborts, ...this.inlineContract(method, { parameters, result: signature.result, context: { ...context, environment: scope } }), loc: method.loc };
+      this.inlineContract(method, { parameters, result: signature.result, context: { ...context, environment: scope } }, (contract) => { inline[index] = { ...inline[index], contract }; });
+      return { operation: method.name, signature, parameters, body, aborts: method.aborts, loc: method.loc };
     });
-    const impl: ImplDefinition = { name: undefined, global: "with", loc: source.loc, typeParameters: [], requirements: [], instance, methods: [], abort, inline };
-    return { requirement: { required: [instance], named: [impl], allowed: context.effects, environment, loc: source.loc, instances: [], chosen: context.chosen ?? [] }, abort };
+    return { requirement: { required: [instance], named: [{ name: undefined, global: "with", loc: source.loc, typeParameters: [], requirements: [], instance, methods: [], abort, inline }], allowed: context.effects, environment, loc: source.loc, instances: [], chosen: context.chosen ?? [] }, abort };
   }
   // The ensures of an impl's fn written in a with, which sees the names and requirements around the with, as its body does.
-  private inlineContract({ ensures }: { readonly ensures?: readonly Clause[] }, { parameters, result, context: { environment, effects, chosen } }: Parameters<Elaborating["contract"]>[1]): Pick<InlineMethod, "contract"> {
-    return ensures === undefined ? {} : { contract: this.elaborating.contract(ensures, { parameters, result, context: { environment, effects, ...chosen === undefined ? {} : { chosen } } }) };
+  private inlineContract({ ensures }: { readonly ensures?: readonly Clause[] }, { parameters, result, context: { environment, effects, chosen } }: Parameters<Elaborating["defer"]>[1], keep: (contract: Contract) => void): void {
+    if (ensures !== undefined) { this.elaborating.defer(ensures, { parameters, result, context: { environment, effects, ...chosen === undefined ? {} : { chosen } } }, keep); }
   }
   // `abort v` ends the with that chose the impl with v, so it does not return.
   public abort(source: Extract<SourceExpression, { readonly kind: "abort" }>, context: Context): Expression {
