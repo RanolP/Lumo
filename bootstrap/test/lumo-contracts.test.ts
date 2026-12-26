@@ -144,6 +144,15 @@ await test("a condition's terms pass the checks a body's do", () => {
   assert.throws(() => { accepted(holding("{ y = x; x }")); }, /does not yet write mut or let places/u);
 });
 
+await test("a condition may be a match or an if whose arms give different Bools", () => {
+  const either = "match x { 1 => Bool.true, _ => Bool.false }";
+  accepted(`fn f(x: i32): i32 ensures ${either} = x\n`);
+  accepted(`fn f(x: i32): i32 ensures x > 0 && ${either}, ensures ${either} === Bool.true = x\n`);
+  accepted("fn f(x: i32): i32 ensures if x > 0 { Bool.true } else { Bool.false } = x\n");
+  accepted("struct S { a: i32 } where match a { 1 => Bool.false, _ => Bool.true }\n");
+  accepted(`cap C { fn g(x: i32): i32 ensures ${either}; }\n`);
+});
+
 await test("an ensures a with writes is kept, and its types are resolved", () => {
   const { functions } = elaborated("cap C { fn g(x: u8): u8; }\nfn f(): u8 = { with C { fn g(x: u8): u8 ensures return === 1 = x; }; C.g(1) }\n");
   const [block] = functions.flatMap((fn) => fn.body.kind === "block" && fn.body.result !== undefined ? [fn.body.result] : []);

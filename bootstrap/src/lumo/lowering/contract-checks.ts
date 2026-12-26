@@ -30,8 +30,9 @@ class Checked {
     return mapped.kind === "block" && mapped.chosen !== undefined ? { ...mapped, chosen: mapped.chosen.map((resolution) => this.resolution(resolution)) } : mapped;
   }
 
+  // A let for each term, not a statement of its own: LMIR refuses to discard some values that a body may use.
   public statements(terms: readonly Expression[]): readonly Statement[] {
-    return terms.map((term) => ({ kind: "expressionStatement", loc: term.loc, expression: this.expression(term) }));
+    return terms.map((term) => ({ kind: "let", loc: term.loc, binding: { kind: "local", name: "#term", type: term.type, loc: term.loc }, value: this.expression(term), slotMode: "computation" }));
   }
 
   // `{ let return = body; term; …; return }`. A body of type ! gives return no value, so its terms are not checked here.
