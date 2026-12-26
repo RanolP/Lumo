@@ -1,5 +1,4 @@
 import type { Term } from "#src/lumo/solver/syntax.ts";
-import { canonical } from "#src/lumo/solver/canonical.ts";
 
 const symbolsOf = (term: Term): readonly string[] => {
   const children = Object.values(term).flat().filter((child): child is Term => typeof child === "object");
@@ -15,15 +14,11 @@ const nearest = (waiting: readonly Fact[], reached: Readonly<ReadonlySet<string>
   return near.length > 0 ? near : waiting;
 };
 
-const inTextOrder = (facts: readonly Term[]): readonly Fact[] => facts.map((term): readonly [string, Term] => [canonical(term), term])
-  .toSorted(([left], [right]) => left < right ? -1 : Number(left > right))
-  .map(([, term]) => ({ term, symbols: symbolsOf(term) }));
-
 // The facts nearest the goal first: those sharing a symbol with it, then those sharing one with these, and so on. The
 // Search splits disjunctions in this order, so that ones that say nothing about the goal wait, and mostly are never
-// Split. Within one distance the order is that of the facts' text, so the caller's order makes no difference.
+// Split. Within one distance the order they come in is kept.
 const byRelevance = (goal: Term, facts: readonly Term[]): readonly Term[] => {
-  let waiting = inTextOrder(facts);
+  let waiting: readonly Fact[] = facts.map((term) => ({ term, symbols: symbolsOf(term) }));
   const reached = new Set(symbolsOf(goal));
   const ordered: Term[] = [];
   while (waiting.length > 0) {

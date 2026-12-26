@@ -7,6 +7,7 @@ import { SortChecker } from "#src/lumo/solver/check.ts";
 import { Table } from "#src/lumo/solver/table.ts";
 import { byRelevance } from "#src/lumo/solver/relevance.ts";
 import { hasModel } from "#src/lumo/solver/search.ts";
+import { share } from "#src/lumo/solver/share.ts";
 
 type Answer =
   | { readonly proved: true; readonly steps: number }
@@ -19,9 +20,10 @@ const defaultStepLimit = 200_000;
 
 // The goal holds when the facts and its negation have no model. Facts are taken in an order of their own, so that the
 // Order the caller gives them in changes neither the answer nor the steps.
-const refute = ({ datas, facts, goal }: Problem, budget: Readonly<Budget>): boolean => {
-  const table = new Table(new Datas(datas));
-  const lowering = new Lowering(table);
+const refute = (problem: Problem, budget: Readonly<Budget>): boolean => {
+  const { facts, goal, rank } = share(problem);
+  const table = new Table(new Datas(problem.datas));
+  const lowering = new Lowering(table, rank);
   const formulas = [lowering.formula(goal, false), ...byRelevance(goal, facts).map((fact) => lowering.formula(fact, true))];
   return !hasModel(table, [...formulas, ...lowering.definitions], budget);
 };

@@ -7,7 +7,6 @@ import type { Linear } from "#src/lumo/solver/linear.ts";
 import type { Table } from "#src/lumo/solver/table.ts";
 import type { Term } from "#src/lumo/solver/syntax.ts";
 import { boolSort } from "#src/lumo/solver/check.ts";
-import { canonical } from "#src/lumo/solver/canonical.ts";
 
 type Of<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
 
@@ -20,8 +19,11 @@ class Lowering {
   readonly #definitions: Formula[] = [];
   readonly #defined = new Set<number>();
 
-  public constructor(table: Readonly<Table>) {
+  readonly #rank: (term: Term) => number;
+
+  public constructor(table: Readonly<Table>, rank: (term: Term) => number) {
     this.#table = table;
+    this.#rank = rank;
   }
 
   public get definitions(): readonly Formula[] { return this.#definitions; }
@@ -114,7 +116,7 @@ class Lowering {
 
   // A compound bool used as a value: a node that is true exactly when the formula holds.
   #proxy(term: Term): number {
-    const node = this.#table.intern({ symbol: `formula ${canonical(term)}`, args: [], sort: boolSort, role: plain });
+    const node = this.#table.intern({ symbol: `formula ${this.#rank(term)}`, args: [], sort: boolSort, role: plain });
     if (!this.#defined.has(node)) {
       this.#defined.add(node);
       const as = (holds: boolean): Formula => all([equal(node, holds ? trueNode : falseNode), this.formula(term, holds)]);
