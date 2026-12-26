@@ -154,7 +154,8 @@ const Linker = class {
     if (declared === undefined) { throw new Error(`internal error: ${name} is not declared`); }
     const elaborateModule = (): ReturnType<typeof elaborate> => elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared });
     const declarations = lowerCached({ name, key: this.keys.get(name) ?? fail(`internal error: ${name} has no key`), imported: declaredEffects(this.declarations), elaborate: elaborateModule, options: this.options });
-    if (isCoreModule(name) || this.packageOf(name) !== this.packageOf(this.root)) { for (const declaration of declarations) { this.prunable.add(declaration); } }
+    // Another package's declarations are kept when named, which a contract's check never is, so it is not prunable.
+    if (isCoreModule(name) || this.packageOf(name) !== this.packageOf(this.root)) { for (const declaration of declarations.filter((each) => !isContractCheck(each))) { this.prunable.add(declaration); } }
     this.declarations.push(...declarations);
   }
   public program(): Program {
