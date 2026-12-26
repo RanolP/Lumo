@@ -23,6 +23,13 @@ const rebuilt = (term: Term, children: readonly Term[]): Term => {
   return "args" in term ? { ...term, args: children } : { ...term, left: first, right: second };
 };
 
+// A number every shared term has. One without it would pass for another term, so asking is an error.
+const numberOf = (numbers: Readonly<ReadonlyMap<Term, number>>, term: Term): number => {
+  const number = numbers.get(term);
+  if (number === undefined) { throw new Error("a term that was not shared"); }
+  return number;
+};
+
 interface Keyed { readonly term: Term; readonly head: string; readonly below: readonly number[] }
 
 const compare = (left: Keyed, right: Keyed): number => {
@@ -43,7 +50,7 @@ class Sharing {
     const known = this.#byObject.get(term);
     if (known !== undefined) { return known; }
     const children = childrenOf(term).map((child) => this.share(child));
-    const key = `${headOf(term)} ${children.map((child) => this.#numbers.get(child)).join(" ")}`;
+    const key = `${headOf(term)} ${children.map((child) => numberOf(this.#numbers, child)).join(" ")}`;
     const shared = this.#byKey.get(key) ?? this.#add(key, term, children);
     this.#byObject.set(term, shared);
     return shared;
@@ -78,7 +85,7 @@ class Sharing {
     for (const [term, { height }] of this.#infos) { (levels[height] ??= []).push(term); }
     const ranks = new Map<Term, number>();
     for (const level of levels) {
-      const keyed = level.map((term): Keyed => ({ term, head: this.#info(term).head, below: this.#info(term).children.map((child) => ranks.get(child) ?? 0) }));
+      const keyed = level.map((term): Keyed => ({ term, head: this.#info(term).head, below: this.#info(term).children.map((child) => numberOf(ranks, child)) }));
       for (const { term } of keyed.toSorted((left, right) => compare(left, right))) { ranks.set(term, ranks.size); }
     }
     return ranks;
@@ -97,7 +104,7 @@ const share = ({ facts, goal }: Problem): Shared => {
   const sharing = new Sharing();
   const shared = { goal: sharing.share(goal), facts: [...new Set(facts.map((fact) => sharing.share(fact)))] };
   const ranks = sharing.ranks();
-  const rank = (term: Term): number => ranks.get(term) ?? 0;
+  const rank = (term: Term): number => numberOf(ranks, term);
   return { goal: shared.goal, facts: shared.facts.toSorted((left, right) => rank(left) - rank(right)), uses: (term) => sharing.uses(term), rank };
 };
 

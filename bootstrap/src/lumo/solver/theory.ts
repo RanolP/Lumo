@@ -69,8 +69,9 @@ class Theory {
     return equalities;
   }
 
-  #value(id: number): bigint {
-    return this.#model?.evaluate(variable(id)) ?? zero;
+  #evaluate(linear: Linear): bigint {
+    if (this.#model === undefined) { throw new Error("no integer model before the literals are found consistent"); }
+    return this.#model.evaluate(linear);
   }
 
   #same(left: number, right: number): boolean {
@@ -79,7 +80,7 @@ class Theory {
 
   // Equal in the candidate model.
   #equalInModel(left: number, right: number): boolean {
-    return this.#same(left, right) || (this.#table.node(left).sort.kind === "int" && this.#value(left) === this.#value(right));
+    return this.#same(left, right) || (this.#table.node(left).sort.kind === "int" && this.#evaluate(variable(left)) === this.#evaluate(variable(right)));
   }
 
   public holds(formula: Formula): boolean {
@@ -88,7 +89,7 @@ class Theory {
       case "any": { return formula.of.some((each) => this.holds(each)); }
       case "equal": { return this.#equalInModel(formula.left, formula.right); }
       case "differ": { return !this.#equalInModel(formula.left, formula.right); }
-      case "nonnegative": { return (this.#model?.evaluate(formula.linear) ?? zero) >= zero; }
+      case "nonnegative": { return this.#evaluate(formula.linear) >= zero; }
       case "excludes": { return !this.#mustBuild(formula.node) && !this.#refuted(formula); }
       default: { const exhaustive: never = formula; return exhaustive; }
     }

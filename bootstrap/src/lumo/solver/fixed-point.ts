@@ -54,7 +54,9 @@ class FixedPoint {
 
   // Counts one variant of the type as qualified.
   #qualify(data: string): void {
-    const missing = (this.#missing.get(data) ?? 0) - 1;
+    const before = this.#missing.get(data);
+    if (before === undefined) { throw new Error(`data ${data} has no count of missing variants`); }
+    const missing = before - 1;
     this.#missing.set(data, missing);
     if (missing === 0) { this.#found.push(data); }
   }

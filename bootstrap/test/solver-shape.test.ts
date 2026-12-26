@@ -2,6 +2,7 @@ import { declarations, read } from "./solver-terms.ts";
 import type { Problem } from "#src/lumo/solver/syntax.ts";
 import type { Vocabulary } from "./solver-terms.ts";
 import assert from "node:assert/strict";
+import { share } from "#src/lumo/solver/share.ts";
 import { solve } from "#src/lumo/solver/solve.ts";
 import { test } from "node:test";
 
@@ -46,4 +47,9 @@ await test("one object used twice and two equal objects take the same steps", ()
 await test("the order of the facts changes neither answer nor steps", () => {
   const { datas, facts, goal } = problem();
   assert.deepEqual(solve({ datas, facts: facts.toReversed(), goal }), solve({ datas, facts, goal }));
+});
+
+await test("a term that was never shared has no rank", () => {
+  // Formulas are named by rank, so one given another's would be taken for it.
+  assert.throws(() => share(problem()).rank(read(vocabulary, "(or p q)")), /not shared/u);
 });
