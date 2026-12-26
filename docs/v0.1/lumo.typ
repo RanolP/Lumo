@@ -568,7 +568,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   계약은 본문이 정한 타입을 읽기만 하고 정하지 않는다. 본문의 requirement를 모두 풀고 integer literal의 타입을 정한 뒤에 계약을 검사한다. 그래서 `with`에 쓴 impl의 fn에 붙인 `ensures`도 둘러싼 코드의 타입, impl 선택, effect를 바꾸지 않고, 그 `with` 자리에서 보이는 이름만 본다.
 
-/ 조건의 정수: 조건의 정수 산술과 비교는 수학의 정수에서 한다(`ubig`, `ibig`). 그래서 `start + len <= cap`은 overflow하지도 trap하지도 않는다. 타입 검사는 다른 식과 같고, 식의 타입은 적힌 정수 타입 그대로다. 타입 있는 조건 안에서 core의 정수 impl로 푼 연산이 수학 연산을 뜻한다. 미정: 그 결과를 정수 타입의 매개변수에 넘길 때의 범위.
+  조건의 식은 본문의 식이 받는 검사를 모두 받는다: closure는 `mut`, `let` 매개변수를 capture할 수 없고, `mut` 매개변수를 가진 fn은 값으로 쓸 수 없는 것 같은 제한이다. 조건은 실행하지 않으므로 이 검사에만 쓰고, 만드는 코드에는 들지 않는다.
+
+/ 조건의 정수: 조건의 정수 산술과 비교는 수학의 정수에서 한다(`ubig`, `ibig`). 그래서 `start + len <= cap`은 overflow하지도 trap하지도 않는다. 타입 검사는 다른 식과 같고, 식의 타입은 적힌 정수 타입 그대로다. 그래서 integer literal은 본문에서처럼 그 타입의 범위에 들어야 한다. 타입 있는 조건 안에서 core의 정수 impl로 푼 연산이 수학 연산을 뜻한다. 미정: 그 결과를 정수 타입의 매개변수에 넘길 때의 범위.
 
 / 조건의 impl: 조건은 부른 cap operation과 bound 있는 호출마다 고른 `impl`을 기록한다. 조건 안의 호출은 그 impl을 `{…}`로 적을 수 있다: bound를 채우는 것은 `f{T as PartialOrd}(xs)`, 이름 있는 impl은 `f{descending[T]()}(xs)`다. 여러 개면 `,`로 나눈다. `T as Cap`은 둘러싼 bound나 이름 없는 impl로 `Self`가 `T`인 `Cap`의 instance를 채운다. 이름 있는 impl의 `[…]`는 그 impl의 타입 인자이고, 추론할 수 있으면 생략한다. 적지 않은 requirement는 보통 호출처럼 푼다. 가능한 impl이 하나뿐이면 `{…}`를 생략할 수 있다. 가능한 impl은 보통 호출이 고르는 것(bound나 이름 없는 impl)과, 그 instance를 채울 수 있는 보이는(자기 모듈, `core`, 직접 `import`한 모듈) 이름 있는 impl이다. 둘 이상이면 `{…}` 없이는 오류다. 연산자에는 `{…}`를 쓸 수 없으므로 그때는 `lt{T as PartialOrd}(a, b)`처럼 함수로 쓴다. `{…}` 없이 이름 있는 impl을 고르지는 않는다. 이름 있는 impl은 `with`처럼 고르지만 그 호출에만 적용된다. abort하는 impl은 고를 수 없다. 적은 impl이 호출의 어느 requirement도 채우지 않으면 오류다. `{…}`는 조건에만 쓴다. record 생성 `Name { field: e }`와는 `{` 뒤 첫 이름 다음이 `:`인지로 갈린다.
 
