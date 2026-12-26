@@ -7,11 +7,12 @@ const openers: ReadonlySet<string> = new Set(["paren_open", "bracket_open", "bra
 const closers: ReadonlySet<string> = new Set(["paren_close", "bracket_close", "brace_close"]);
 // `,` and `:` take no space before them and one after them on the same line.
 const punctuation: ReadonlySet<string> = new Set(["comma", "colon"]);
-// A line that starts with an infix operator or a member's `.`, or follows a line that ends with one, continues the expression
+// A line that starts with a fn's `ensures`, an infix operator or a member's `.`, or follows a line that ends with one, continues the expression
 // Of the line before it, one level deeper. An enum's variants start with `.` too, and do not continue anything.
 const infix = (kind: string): boolean => kind.startsWith("op_") || kind.startsWith("arrow_");
 const continues = (previous: Readonly<Located> | undefined, next: Readonly<Located>): boolean => {
   const { kind } = next.token;
+  if (kind === "keyword_ensures") { return true; }
   if (kind === "dot") { return next.ancestors.at(-1)?.kind !== "variant"; }
   return infix(kind) || (previous !== undefined && infix(previous.token.kind));
 };

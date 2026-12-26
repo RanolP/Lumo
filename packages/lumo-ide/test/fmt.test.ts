@@ -17,6 +17,11 @@ await test("a line that starts with an operator continues the line before it", (
   assert.equal(formatted("fn f(): String = \"a\"\n+ \"b\"\n"), "fn f(): String = \"a\"\n  + \"b\"\n");
 });
 
+await test("a line that starts with ensures is one level under its fn", () => {
+  const text = "fn f(x: i32): i32\n  ensures a: return === x,\n  ensures x === x\n  = x\n";
+  assert.equal(formatted(text), text);
+});
+
 await test("an enum's variants are not continuations", () => {
   assert.equal(formatted("enum E {\n.a,\n.b,\n}\n"), "enum E {\n  .a,\n  .b,\n}\n");
 });
