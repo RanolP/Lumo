@@ -59,6 +59,18 @@ await test("a report names a fn as it was written", () => {
   assert.throws(() => { link("fn big(x: u8): Bool = x > 9\nfn f(x: u8): u8 ensures return === 0 = if big(x) { x } else { 0 }\n"); }, /\n +big\(x\)/u);
 });
 
+await test("a report says && as it was written", () => {
+  assert.throws(() => { link("fn f(x: u8): u8 ensures return === 0 = if x > 0 && x < 10 { x } else { 0 }\n"); }, /\n +\(0 < x\) && \(x < 10\)$/u);
+});
+
+await test("a goal that takes too many steps is reported as undecided", () => {
+  // Nine values below eight, each unlike every other: there are none, but seeing it takes a case for each order.
+  const names = "a b c d e f g h i".split(" ");
+  const conditions = [...names.map((name) => `${name} < 8`), ...names.flatMap((name, index) => names.slice(index + 1).map((other) => `${name} != ${other}`))];
+  const source = `fn f(${names.map((name) => `${name}: u8`).join(", ")}): u8 ensures return === 0 = if ${conditions.join(" && ")} { 1 } else { 0 }\n`;
+  assert.throws(() => { link(source); }, /ensures is not decided: step limit reached after \d+ steps/u);
+});
+
 await test("a caller sees the written ensures and never the body", () => {
   rejected("fn one(): u8 = 1\nfn f(): u8 ensures return === 1 = one()\n");
   rejected("fn pos(): u8 ensures return > 0 = 1\nfn f(): Bool ensures return = pos() == 1\n");

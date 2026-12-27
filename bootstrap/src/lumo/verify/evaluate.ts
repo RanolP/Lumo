@@ -5,7 +5,7 @@
 import type { Argument, Binding, Condition, Expression, Invariant, MatchArm, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { Sort, Term } from "#src/lumo/solver/syntax.ts";
 import type { Type, TypeParameter } from "#src/lumo/typing/types.ts";
-import { all, equal, falsity, given, not, truth } from "#src/lumo/verify/terms.ts";
+import { all, any, equal, falsity, given, not, truth } from "#src/lumo/verify/terms.ts";
 import { children, integerValue } from "#src/lumo/typing/elaborated.ts";
 import { destructure, matching } from "#src/lumo/verify/patterns.ts";
 import type { Context } from "#src/lumo/verify/context.ts";
@@ -233,18 +233,29 @@ class Evaluator {
     return this.value(only.body);
   }
 
+  // A Bool match is the term of its arms, so that && and || read back as themselves; another gives a value of its own.
   private branches(expression: Match): Term {
-    const result = this.unknown("match", expression.type);
+    const direct = this.sortOf(expression.type).kind === "bool" && expression.arms.every(({ body }) => body.type.kind !== "never");
+    const result = direct ? undefined : this.unknown("match", expression.type);
     const taken: Term[] = [];
+    const values: Term[] = [];
     this.arms(expression, (inside, body) => {
       const value = inside.value(body);
-      if (body.type.kind !== "never") { inside.assume(equal(result, value)); }
-      taken.push(all(inside.path.slice(this.frame.path.length)));
+      const path = all(inside.path.slice(this.frame.path.length));
+      if (result !== undefined && body.type.kind !== "never") { inside.assume(equal(result, value)); }
+      taken.push(path);
+      values.push(all([path, value]));
     });
-    // A match is exhaustive: some arm is taken.
-    if (taken.length > 0 && !taken.some((arm) => arm.kind === "bool")) { this.assume({ kind: "or", args: taken }); }
+    this.exhaustive(expression, taken);
+    if (result === undefined) { return any(values); }
     this.ranged(result, expression.type);
     return result;
+  }
+
+  // A match is exhaustive: some arm is taken. That a Bool is true or false needs no saying.
+  private exhaustive({ subject, arms }: Match, taken: readonly Term[]): void {
+    const trivial = this.sortOf(subject.type).kind === "bool" && arms.every(({ guard }) => guard === undefined);
+    if (!trivial && taken.length > 0 && !taken.some((arm) => arm.kind === "bool")) { this.assume({ kind: "or", args: taken }); }
   }
 
   // Reads each arm where it is taken: its pattern matches, its guard holds and no earlier arm was taken.
