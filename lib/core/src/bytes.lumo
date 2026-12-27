@@ -18,7 +18,7 @@ impl Bytes {
   // The byte at index at, or none past the end.
   fn get(self: Self, at: usize): Option[u8]
     ensures within: match return { Option.some(_) => at < self.len, Option.none => Bool.true }
-  = match at < self.len {
+    = match at < self.len {
     Bool.true => Option.some(Layout.load(self.region, self.start + at)),
     Bool.false => Option.none,
   };
