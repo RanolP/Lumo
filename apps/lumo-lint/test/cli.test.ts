@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { test } from "node:test";
 import { text } from "node:stream/consumers";
 
-const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+const cli = decodeURIComponent(new URL("../src/cli.ts", import.meta.url).pathname);
 const failure = 1;
 interface Ran { readonly code: number; readonly stdout: string }
 

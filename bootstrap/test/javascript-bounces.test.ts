@@ -5,7 +5,7 @@ import { executeFile } from "./reported.ts";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
 
-const tsc = new URL("../node_modules/.bin/tsc", import.meta.url).pathname;
+const tsc = decodeURIComponent(new URL("../node_modules/.bin/tsc", import.meta.url).pathname);
 
 const stress = (typed: boolean): string => {
   const annotate = annotations(typed);

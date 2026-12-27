@@ -12,7 +12,7 @@ import { toLtir } from "#src/compile.ts";
 const examples = new URL("../examples/", import.meta.url);
 const tailFixtures = ["closed-tail-fields.ltir", "generic-tail-fields.ltir", "monomorphic-tail-conversion.ltir", "polymorphic-tail-conversion.ltir"];
 const io = new URL("../runtime/io.ts", import.meta.url).href;
-const tsc = new URL("../node_modules/.bin/tsc", import.meta.url).pathname;
+const tsc = decodeURIComponent(new URL("../node_modules/.bin/tsc", import.meta.url).pathname);
 
 const flags = ["--noEmit", "--strict", "--erasableSyntaxOnly", "--target", "es2024", "--module", "nodenext", "--allowJs", "false", "--checkJs", "false"];
 const runner = `import { flushFiles, io } from ${JSON.stringify(io)};
@@ -117,7 +117,7 @@ for (const module of [await import("./compiled-ts.mts"), await import("./compile
 }`;
     const files = { "compiled-ts.mts": artifacts.typed, "compiled.mjs": artifacts.js, "compiled.d.mts": artifacts.declarations, "runner.mts": evidenceRunner };
     await Promise.all(Object.entries(files).map(async ([name, content]: readonly [string, string]) => { await writeFile(`${directory}/${name}`, content); }));
-    await executeFile(tsc, [...flags, "--allowImportingTsExtensions", "--types", "node", "--typeRoots", new URL("../node_modules/@types", import.meta.url).pathname, "./runner.mts"], { cwd: directory });
+    await executeFile(tsc, [...flags, "--allowImportingTsExtensions", "--types", "node", "--typeRoots", decodeURIComponent(new URL("../node_modules/@types", import.meta.url).pathname), "./runner.mts"], { cwd: directory });
     await executeFile(process.execPath, ["runner.mts"], { cwd: directory });
   } finally {
     await rm(directory, { recursive: true, force: true });

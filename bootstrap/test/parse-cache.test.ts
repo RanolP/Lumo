@@ -76,7 +76,7 @@ const wholeOf = (source: string): unknown => {
 // Every module in the repository parses by its declarations to the same tree as whole, once its lines count from the
 // Module's first line.
 await test("every module in the repository parses by its declarations as it parses whole", async () => {
-  const roots = ["../../lib", "../examples", "fixtures", "../../packages/langue/src"].map((root) => new URL(root, import.meta.url).pathname);
+  const roots = ["../../lib", "../examples", "fixtures", "../../packages/langue/src"].map((root) => decodeURIComponent(new URL(root, import.meta.url).pathname));
   const found = await Promise.all(roots.map(async (root) => {
     const sources = await sourcesUnder(root);
     return sources;

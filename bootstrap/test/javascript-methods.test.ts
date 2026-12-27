@@ -6,7 +6,7 @@ import { readCoreModules } from "#src/core-files.ts";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
 
-const tsc = new URL("../node_modules/.bin/tsc", import.meta.url).pathname;
+const tsc = decodeURIComponent(new URL("../node_modules/.bin/tsc", import.meta.url).pathname);
 const flags = ["--noEmit", "--strict", "--erasableSyntaxOnly", "--target", "es2024", "--module", "nodenext", "--allowImportingTsExtensions", "--allowJs", "false"];
 
 // Enum and struct values with their types' methods, and what a host writes for them.
@@ -108,7 +108,7 @@ await test("enum and struct values have their types' methods, whether the module
   try {
     const files = await emitted();
     await Promise.all(Object.entries(files).map(async ([name, content]: readonly [string, string]) => { await writeFile(`${directory}/${name}`, content); }));
-    const types = ["--types", new URL("../node_modules/@types/node", import.meta.url).pathname];
+    const types = ["--types", decodeURIComponent(new URL("../node_modules/@types/node", import.meta.url).pathname)];
     await executeFile(tsc, [...flags, ...types, "typed.ts"], { cwd: directory });
     await executeFile(tsc, [...flags, ...types, "consumer.mts"], { cwd: directory });
     await executeFile(process.execPath, ["consumer.mts"], { cwd: directory });

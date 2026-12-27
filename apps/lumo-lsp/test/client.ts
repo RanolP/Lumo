@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
-const server = new URL("../bin/lumo-lsp", import.meta.url).pathname;
+const server = decodeURIComponent(new URL("../bin/lumo-lsp", import.meta.url).pathname);
 // How long a test waits for a message before it fails.
 const patience = 20_000;
 
