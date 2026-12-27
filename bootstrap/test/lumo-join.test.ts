@@ -136,6 +136,14 @@ await test("a condition bounds no value that one of its arms aborts for", () => 
   link(`${die}fn f(x: i32): i32 ensures x != 0 -> return <= match x { 0 => die(), _ => 1 } = 1`);
 });
 
+// The arms after one that always matches are never taken: they must not leave the prover a choice to make.
+await test("a match whose first arm always matches is its value", () => {
+  const count = 16;
+  const lets = ["a", "b", "c"].map((name) => `let ${name} = ${matched("y", count, (index) => `x + ${index}`)};`).join(" ");
+  const first = "match (x, y) { ((n | n), _) => 2, (_, 1) => x, _ => x }";
+  link(`fn f(x: i32, y: i32): i32 ensures return === x || return === 2 = { ${lets} let r = ${first}; if a + b + c < 0 { r } else { r } }`);
+});
+
 const assigned = (bound: number): string => `fn f(mut x: i32): i32 ensures 0 <= return && return <= ${bound} = { match x { 0 => { x = 1; }, 1 => { x = 2; }, _ => { x = 0; } }; x }`;
 
 await test("what one arm knows is not known after the others", () => {
