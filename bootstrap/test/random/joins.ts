@@ -28,8 +28,8 @@ class Joins {
   private nested = 2;
   public constructor(random: Random) { this.random = random; }
 
-  // Typing takes a match's type from its first arm, and an ensures does not yet check with an aborting fallback after an
-  // Or-pattern, so neither of those arms aborts.
+  // An arm may abort unless it is one whose abort typing does not yet take: the first, whose type the match takes, one of an
+  // Or-pattern, and the fallback after one.
   private given(names: readonly string[], first = false): Expression {
     const choice = this.random.below(10);
     if (choice === 0 && !first) { return { kind: "die" }; }
@@ -57,7 +57,7 @@ class Joins {
     const arms: Arm[] = Array.from({ length: count }, (_unused, index) => {
       const [pattern, bound] = this.random.pick(open);
       const guard: Expression | undefined = this.random.chance(0.2) ? { kind: "binary", operator: "<", type: "i32", left: name(this.random.pick(["x", ...bound])), right: number(2) } : undefined;
-      return { pattern, guard, body: bound.length > 0 && this.random.chance(0.4) ? name(bound[0]) : this.given([...names, ...bound], index === 0) };
+      return { pattern, guard, body: bound.length > 0 && this.random.chance(0.4) ? name(bound[0]) : this.given([...names, ...bound], index === 0 || pattern.kind === "or") };
     });
     return { kind: "match", subject: name(subject), arms: [...arms, { pattern: { kind: "wildcard" }, guard: undefined, body: this.given(names, true) }] };
   }
