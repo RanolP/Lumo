@@ -1,5 +1,5 @@
 import type { Run, Target } from "#src/run.ts";
-import { toLtir, withTestMain } from "./compile.ts";
+import { reported, toLtir, withTestMain } from "./compile.ts";
 import type { Dialect } from "./compile.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { emit } from "#src/target/javascript.ts";
@@ -90,7 +90,15 @@ const main = async (): Promise<void> => {
   const written = await readFile(path.resolve(request.file), "utf8");
   const source = request.command === "test" && request.dialect === "lumo" ? withTestMain(written) : written;
   const moduleName = request.root ?? path.basename(request.file, path.extname(request.file));
-  await actions[request.command](toLtir(source, request.dialect, { moduleName, core: await readCoreModules() }), request);
+  const core = await readCoreModules();
+  const compiled = (): TypedProgram => {
+    try {
+      return toLtir(source, request.dialect, { moduleName, core });
+    } catch (error) {
+      throw new Error(reported(error, moduleName), { cause: error });
+    }
+  };
+  await actions[request.command](compiled(), request);
 };
 
 try {

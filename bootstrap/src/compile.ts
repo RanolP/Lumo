@@ -32,3 +32,4 @@ export const toLtir = (source: string, dialect: Dialect, options: IntegerOptions
 };
 
 export { withTestMain } from "#src/test-main.ts";
+export { reported } from "#src/module-error.ts";

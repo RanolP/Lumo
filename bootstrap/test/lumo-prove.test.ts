@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { linkLmir } from "#src/link.ts";
 import { readCore } from "#src/core-files.ts";
+import { reported } from "#src/module-error.ts";
 import { test } from "node:test";
 
 const core = await readCore();
@@ -53,6 +54,11 @@ await test("a call with an effect or a mut argument gives a new value each time"
 await test("a read of memory written in between gives a new value", () => {
   rejected("fn f(mut v: Vec[u8]): Bool ensures return = { let a = v[0]; v.set(0, 9); a == v[0] }\n");
   rejected("fn first(v: Vec[u8]): u8 = v[0]\nfn f(mut v: Vec[u8]): Bool ensures return = { let a = first(v); v.set(0, 9); a == first(v) }\n");
+});
+
+await test("an error in another module than the one compiled names it", () => {
+  const weakened = core.replace("match valid == bytes.len {", "match valid <= bytes.len {");
+  assert.throws(() => { link("", { coreSource: weakened }); }, (error: unknown) => /^module core: \d+:\d+: the where of Utf8Bytes/u.test(reported(error, "demo")));
 });
 
 await test("a report names a fn as it was written", () => {
