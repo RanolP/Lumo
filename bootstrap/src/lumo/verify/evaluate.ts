@@ -2,18 +2,19 @@
 /* oxlint-disable typescript/prefer-readonly-parameter-types -- a proof fills in the frames, facts and sorts it is given */
 // Reads a typed expression as a term, collecting the facts that hold once it has run. An expression in a condition is read
 // Without running: its integers are mathematical and its calls promise nothing.
-import type { Argument, Binding, Condition, Expression, MatchArm, Statement } from "#src/lumo/typing/elaborated.ts";
+import type { Argument, Binding, Condition, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { Sort, Term } from "#src/lumo/solver/syntax.ts";
 import type { Type, TypeParameter } from "#src/lumo/typing/types.ts";
-import { all, any, equal, falsity, given, not, truth } from "#src/lumo/verify/terms.ts";
+import { all, any, equal, falsity, given, not } from "#src/lumo/verify/terms.ts";
 import { built, entered, leaves, suspect } from "#src/lumo/verify/invariants.ts";
 import { children, integerValue } from "#src/lumo/typing/elaborated.ts";
-import { destructure, matching } from "#src/lumo/verify/patterns.ts";
 import type { Context } from "#src/lumo/verify/context.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { called } from "#src/lumo/verify/calls.ts";
+import { destructure } from "#src/lumo/verify/patterns.ts";
 import { isBool } from "#src/lumo/verify/sorts.ts";
 import { rangeOf } from "#src/lumo/verify/ranges.ts";
+import { readArms } from "#src/lumo/verify/arms.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
 
 type Match = Extract<Expression, { readonly kind: "match" }>;
@@ -27,7 +28,6 @@ interface Frame {
   readonly spec: boolean;
   readonly types: Readonly<ReadonlyMap<TypeParameter, Type>>;
 }
-interface Scrutinee { readonly term: Term; readonly type: Type; readonly earlier: readonly Term[] }
 
 const start = (): Frame => ({ env: new Map(), path: [], spec: false, types: new Map() });
 
@@ -106,7 +106,7 @@ class Evaluator {
       case "string": { return { kind: "apply", symbol: `string ${JSON.stringify(expression.value)}`, sort: this.sortOf(expression.type), args: [] }; }
       case "unit": { return this.construct(expression.type, "()", []); }
       case "tuple": { return this.construct(expression.type, "tuple", this.values(expression.fields, expression.threaded)); }
-      case "variant": { return this.construct(expression.type, expression.variant.name, this.values(expression.fields, expression.threaded)); }
+      case "variant": { return this.construct(expression.type, expression.variant.name, this.inOrder(expression)); }
       default: { const exhaustive: never = expression; return exhaustive; }
     }
   }
@@ -132,7 +132,15 @@ class Evaluator {
     });
   }
 
+  // A struct's fields run in the order they are written, which need not be the order it declares them.
+  private inOrder({ fields, fieldEvaluationOrder, threaded }: Extract<Expression, { readonly kind: "variant" }>): readonly Term[] {
+    const values = this.values(fieldEvaluationOrder.map((index) => fields[index]), threaded);
+    return fields.map((_field, index) => values[fieldEvaluationOrder.indexOf(index)]);
+  }
+
+  // What is called is read before its arguments, as it runs.
   private call(expression: Extract<Expression, { readonly kind: "call" }>): Term {
+    if (expression.callee.kind !== "reference") { this.value(expression.callee); }
     const result = called(this, expression, this.values(expression.arguments));
     if (expression.type.kind === "never") { this.stop(); }
     this.entered(result, expression.type);
@@ -169,10 +177,9 @@ class Evaluator {
   private handled(block: Block): Term {
     // An abort gives the places back the values they had before the with.
     for (const carried of block.carried ?? []) { this.leaves(this.value(carried), carried.type, carried.loc); }
-    this.context.scoped(() => {
-      this.leaves(this.block(block), block.type, block.loc);
-      for (const method of (block.chosen ?? []).flatMap((resolution) => resolution.impl.inline ?? [])) { this.body(method.parameters, method.body); }
-    });
+    // A with's fn runs whenever the block calls it, so it knows only what held before the with.
+    for (const method of (block.chosen ?? []).flatMap((resolution) => resolution.impl.inline ?? [])) { this.context.scoped(() => { this.body(method.parameters, method.body); }); }
+    this.context.scoped(() => { this.leaves(this.block(block), block.type, block.loc); });
     const result = this.unknown("with", block.type);
     this.entered(result, block.type);
     return result;
@@ -181,9 +188,20 @@ class Evaluator {
   // A closure's or a with's fn's body, which runs later: what it reads of the enclosing fn leaves here, and what it gives
   // Leaves it.
   private body(parameters: readonly Binding[], body: Expression): void {
-    for (const { binding, loc } of this.captured(body)) { this.leaves(this.value({ kind: "reference", binding, loc, type: binding.type, mode: "value" }), binding.type, loc); }
-    for (const parameter of parameters) { this.parameter(parameter); }
-    this.leaves(this.value(body), body.type, body.loc);
+    const captured = this.captured(body);
+    for (const { binding, loc } of captured) { this.leaves(this.value({ kind: "reference", binding, loc, type: binding.type, mode: "value" }), binding.type, loc); }
+    this.unsettled(captured.map(({ binding }) => binding), () => {
+      for (const parameter of parameters) { this.parameter(parameter); }
+      this.leaves(this.value(body), body.type, body.loc);
+    });
+  }
+
+  // A name the fn assigns may hold any value of its type when the body runs, one that breaks a where among them.
+  private unsettled(captured: readonly Binding[], read: () => void): void {
+    const before = captured.filter((binding) => this.context.assigned.has(binding)).map((binding) => [binding, this.value({ kind: "reference", binding, loc: binding.loc, type: binding.type, mode: "value" })] as const);
+    for (const [binding] of before) { this.context.suspects.add(this.bind(binding)); }
+    read();
+    for (const [binding, value] of before) { this.frame.env.set(binding, value); }
   }
 
   private captured(expression: Expression): readonly { readonly binding: Binding; readonly loc: Loc }[] {
@@ -222,7 +240,7 @@ class Evaluator {
     const result = direct ? undefined : this.unknown("match", expression.type);
     const taken: Term[] = [];
     const values: Term[] = [];
-    this.arms(expression, (inside, body) => {
+    readArms(this, expression, (inside, body) => {
       const value = inside.value(body);
       if (result !== undefined && suspect(inside, value)) { this.context.suspects.add(result); }
       const path = all(inside.path.slice(this.frame.path.length));
@@ -240,23 +258,6 @@ class Evaluator {
   private exhaustive({ subject, arms }: Match, taken: readonly Term[]): void {
     const trivial = this.sortOf(subject.type).kind === "bool" && arms.every(({ guard }) => guard === undefined);
     if (!trivial && taken.length > 0 && !taken.some((arm) => arm.kind === "bool")) { this.assume({ kind: "or", args: taken }); }
-  }
-
-  // Reads each arm where it is taken: its pattern matches, its guard holds and no earlier arm was taken.
-  public arms({ subject, arms }: Match, read: (inside: Evaluator, body: Expression) => void): void {
-    const term = this.value(subject);
-    const earlier: Term[] = [];
-    for (const arm of arms) { earlier.push(not(this.arm(arm, { term, type: subject.type, earlier: [...earlier] }, read))); }
-  }
-
-  private arm({ patterns, guard, body }: MatchArm, scrutinee: Scrutinee, read: (inside: Evaluator, body: Expression) => void): Term {
-    const matches = patterns.map((pattern) => matching(this, pattern, scrutinee));
-    const matched: Term = matches.length === 1 ? matches[0] : { kind: "or", args: matches };
-    const inside = this.under(...scrutinee.earlier, matched);
-    for (const [index, pattern] of patterns.entries()) { destructure(patterns.length === 1 ? inside : inside.under(matches[index]), pattern, scrutinee); }
-    const condition = guard === undefined ? truth : inside.value(guard);
-    read(inside.under(condition), body);
-    return all([matched, condition]);
   }
 
   // The condition as a term, read in this frame.

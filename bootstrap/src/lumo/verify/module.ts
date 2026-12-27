@@ -13,6 +13,7 @@ import type { Term } from "#src/lumo/solver/syntax.ts";
 import type { Type } from "#src/lumo/typing/types.ts";
 import { equal } from "#src/lumo/verify/terms.ts";
 import { holdsInvariant } from "#src/lumo/verify/invariants.ts";
+import { readArms } from "#src/lumo/verify/arms.ts";
 
 const unprovable = "contracts cannot be proved yet, so ensures and where are not accepted";
 const refuse = (loc: Loc, message: string): never => { throw new LumoSyntaxError(loc, message); };
@@ -76,7 +77,7 @@ class Proof {
       return;
     }
     if (expression.kind === "match") {
-      this.context.scoped(() => { at.arms(expression, (inside, body) => { this.context.scoped(() => { this.tail(inside, body); }); }); });
+      this.context.scoped(() => { readArms(at, expression, (inside, body) => { this.context.scoped(() => { this.tail(inside, body); }); }); });
       return;
     }
     if (expression.kind === "block" && expression.chosen === undefined && expression.result !== undefined) {
@@ -133,7 +134,7 @@ const provable = (context: Context, fn: ElaboratedFunction): boolean => fn.contr
 const verifyModule = (module: ElaboratedModule, program: Program): void => {
   refuseUnproved(module);
   for (const fn of module.functions) {
-    const context = new Context(program);
+    const context = new Context(program, fn.assigned);
     if (provable(context, fn)) {
       refuseModes(fn);
       new Proof(context, fn).run();

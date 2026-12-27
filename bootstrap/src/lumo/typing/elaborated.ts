@@ -15,6 +15,8 @@ export interface Binding {
   readonly loc: Loc;
   // A mut or let parameter, which its function may assign.
   readonly mode?: "mut" | "let";
+  // A name the compiler made up for a field: it stands for the field's value itself.
+  readonly generated?: true;
 }
 // `m.conn.0`: a local name and the field indices that lead into it.
 export interface Place { readonly binding: Binding; readonly path: readonly number[] }
@@ -86,6 +88,8 @@ export interface ElaboratedFunction {
   // What the fn's inline attribute asks, which lowering hands LMIR.
   readonly inline?: Inline;
   readonly contract?: Contract;
+  // The names the body assigns, which threading records.
+  readonly assigned?: readonly Binding[];
   readonly loc: Loc;
 }
 export interface ElaboratedModule {

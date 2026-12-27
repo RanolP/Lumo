@@ -26,6 +26,7 @@ const threaded = (signature: FunctionType): FunctionType => {
 const reference = (binding: Binding, loc: Loc): Expression => ({ loc, type: binding.type, mode: modeOf(binding.type), kind: "reference", binding });
 const unit = (loc: Loc): Expression => ({ loc, type: { kind: "unit" }, mode: modeOf({ kind: "unit" }), kind: "unit" });
 const local = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc });
+const fieldLocal = (type: Type, loc: Loc): Binding => ({ kind: "local", name: "field", type, loc, generated: true });
 const bound = (binding: Binding): Pattern => ({ kind: "binding", loc: binding.loc, type: binding.type, binding });
 const argument = (expression: Expression): Argument => ({ expression, slotType: expression.type, slotMode: modeOf(expression.type) });
 const tuple = (items: readonly Expression[], loc: Loc): Expression => {
@@ -119,7 +120,7 @@ const rebuild = (whole: Expression, path: readonly number[], value: Expression):
   if (index === undefined) { return value; }
   const { loc, type } = whole;
   const { variant, types } = fieldTypes(type, loc);
-  const fields = types.map((field) => local("field", field, loc));
+  const fields = types.map((field) => fieldLocal(field, loc));
   const items = fields.map((field, position) => position === index ? rebuild(reference(field, loc), path.slice(1), value) : reference(field, loc));
   if (variant === undefined) { return destructure(whole, { pattern: { kind: "tuple", loc, type, fields: fields.map((field) => bound(field)) }, body: tuple(items, loc) }); }
   return destructure(whole, { pattern: { kind: "variant", loc, type, variant, fields: fields.map((field) => bound(field)) }, body: { loc, type, mode: modeOf(type), kind: "variant", variant, fields: items.map((item) => argument(item)), fieldEvaluationOrder: items.map((_item, position) => position), threaded: true } });
@@ -190,7 +191,7 @@ const Threading = class {
       if (missing !== undefined) { return fail(missing.loc, `let parameter ${missing.name} has no value on some path to the end of the function`); }
       return passed.length === 0 ? value : tuple([value, ...passed.map((parameter) => reference(current(after, parameter, fn.loc), fn.loc))], fn.loc);
     });
-    return { ...fn, binding: this.binding(fn.binding), signature: threaded(fn.signature), parameters: fn.parameters.filter((parameter) => parameter.mode !== "let"), body };
+    return { ...fn, assigned: written(fn.body), binding: this.binding(fn.binding), signature: threaded(fn.signature), parameters: fn.parameters.filter((parameter) => parameter.mode !== "let"), body };
   }
   private process(expression: Expression, versions: Versions, next: Next): Expression {
     return writes(expression) ? this.write(expression, versions, next) : next(this.read(expression, versions), versions);

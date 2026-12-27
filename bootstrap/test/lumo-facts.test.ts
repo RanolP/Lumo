@@ -1,0 +1,64 @@
+// A fact holds only where the run has met it (lumo.typ, 아는 사실): what an or-pattern binds, what a body that runs later
+// Knows, the order parts of an expression run in, and which fns are core's.
+import assert from "node:assert/strict";
+import { linkLmir } from "#src/link.ts";
+import { readCore } from "#src/core-files.ts";
+import { test } from "node:test";
+
+const core = await readCore();
+const link = (source: string): void => {
+  linkLmir([{ name: "demo", package: "demo", source: `${source}\nfn main(): i32 = 1\n` }, { name: "core", package: "core", source: core }], "demo");
+};
+const rejected = (source: string): void => {
+  assert.throws(() => { link(source); }, /(?:ensures|the where of \w+).* is not (?:established|decided)/u, source);
+};
+
+const pair = (ensures: string, arms: string): string => `fn f(p: (i32, i32)): i32 ensures ${ensures} = match p { ${arms} }`;
+const either = "(1, x) | (x, 2) => x, _ => p.0";
+const guarded = "(x, _) | (_, x) if x == 2 => x, (a, _) => a";
+
+await test("an or-pattern binds what its first alternative that is taken binds", () => {
+  rejected(pair("p.1 === 2 -> return === p.0", either));
+  rejected(pair("return === p.0", "(1, field) | (field, 2) => field, _ => p.0"));
+  rejected(pair("return === p.0", "(1, element) | (element, 2) => element, _ => p.0"));
+  rejected(pair("return === p.0", guarded));
+  rejected(pair("return === 2 -> p.0 === 2", "(x, _) | (_, x) if x == 2 => 2, (a, _) => a"));
+  rejected("fn f(p: ((i32, i32), i32)): i32 ensures return === p.1 = match p { ((1, x) | (x, 1), _) | ((_, _), x) => x }");
+  link(pair("p.0 === 1 -> return === p.1", either));
+  link(pair("p.0 != 1 && p.1 === 2 -> return === p.0", either));
+  link(pair("p.0 === 2 || p.1 === 2 -> return === 2", guarded));
+  link(pair("p.1 === 2 -> return === 2", "(x, _) | (_, x) if x == 2 => 2, (a, _) => a"));
+  link("fn f(p: ((i32, i32), i32)): i32 ensures p.0.0 === 1 -> return === p.0.1 = match p { ((1, x) | (x, 1), _) | ((_, _), x) => x }");
+});
+
+await test("a name an or-pattern binds is broken when a part of it may be", () => {
+  const types = "struct Range { from: u8, to: u8 } where from <= to\nstruct Pair { inner: Range, n: u8 }\n";
+  const matched = "match p { Pair { inner, n: 0 } | Pair { inner, .. } => inner.from <= inner.to }";
+  rejected(`${types}fn f(mut p: Pair): Bool ensures return = { p.inner.from = 255; let ok = ${matched}; p.inner.from = 0; ok }`);
+  link(`${types}fn f(p: Pair): Bool ensures return = ${matched}`);
+});
+
+const ranged = "struct Range { from: i32, to: i32 } where from <= to\nfn get(r: Range): i32 ensures return === 1 = if r.from <= r.to { 1 } else { 0 }\nfn die(): ! = die()\n";
+
+await test("a with's fn knows only what held before the with", () => {
+  rejected(`${ranged}cap Stop { fn! stop(): !; }\nfn run(n: i32): i32 = { with Stop { fn! stop(): ! = abort get(Range { from: n, to: 10 }) + 100; }; if n > 0 { Stop.stop() } else { () }; if n <= 10 { () } else { die() }; 5 }`);
+  const peek = "cap Peek { fn dead(): i32; fn peek(): i32; }\n";
+  rejected(`${ranged}${peek}fn run(n: i32): i32 = { with Peek { fn dead(): i32 = die(); fn peek(): i32 = get(Range { from: n, to: 10 }); }; Peek.peek() }`);
+  link(`${ranged}${peek}fn run(n: i32): i32 = { if n <= 10 { () } else { die() }; with Peek { fn dead(): i32 = die(); fn peek(): i32 = get(Range { from: n, to: 10 }); }; Peek.peek() }`);
+});
+
+await test("a with's fn knows nothing of a name the fn assigns", () => {
+  const cap = "cap C { fn g(): i32; }\n";
+  rejected(`${ranged}${cap}fn f(mut r: Range): i32 = { with C { fn g(): i32 = get(r); }; r.from = 100; let y = C.g(); r.from = 0; r.to = 100; y }`);
+  rejected(`${ranged}${cap}fn f(mut n: i32): i32 = { if n <= 10 { () } else { die() }; with C { fn g(): i32 = get(Range { from: n, to: 10 }); }; n = 20; C.g() }`);
+  link(`${ranged}${cap}fn f(mut r: Range): i32 = { with C { fn g(): i32 = get(r); }; C.g() }`);
+});
+
+await test("what runs first knows nothing of what runs after it", () => {
+  rejected(`${ranged}struct S { a: i32, b: i32 }\nfn run(n: i32): i32 = { let s = S { b: get(Range { from: n, to: 10 }), a: if n <= 10 { 0 } else { die() } }; s.b }`);
+  link(`${ranged}struct S { a: i32, b: i32 }\nfn run(n: i32): i32 = { let s = S { b: if n <= 10 { 0 } else { die() }, a: get(Range { from: n, to: 10 }) }; s.b }`);
+});
+
+await test("a local is not core's fn for having its LTIR name", () => {
+  rejected("fn f(b: Bool, _L4core3not: fn(Bool) -> Bool): Bool ensures return === !b = _L4core3not(b)");
+});

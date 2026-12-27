@@ -1,5 +1,5 @@
 // What is known where a body is being read: the facts, each under the conditions of the branches it was met in.
-import type { Contract, Invariant } from "#src/lumo/typing/elaborated.ts";
+import type { Binding, Contract, Invariant } from "#src/lumo/typing/elaborated.ts";
 import type { FunctionType, Type } from "#src/lumo/typing/types.ts";
 import type { Sort, Term } from "#src/lumo/solver/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -34,9 +34,12 @@ class Context {
   private readonly names = new Map<string, string>();
   private readonly counts = new Map<string, number>();
   public readonly program: Program;
+  // The names the fn being proved assigns.
+  public readonly assigned: Readonly<ReadonlySet<Binding>>;
 
-  public constructor(program: Program) {
+  public constructor(program: Program, assigned: readonly Binding[] = []) {
     this.program = program;
+    this.assigned = new Set(assigned);
   }
 
   // A new unknown value, printed as name.

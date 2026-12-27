@@ -36,12 +36,9 @@ const matching = (at: Evaluator, pattern: Pattern, whole: Omit<Part, "pattern">)
   }
 };
 
-// Whether the compiler made a binding up: a name no identifier holds, or the one a field access takes its field by.
-const generated = ({ name }: Binding): boolean => name === "element" || name === "field" || /[#$]/u.test(name);
-
 // The compiler's own names stand for the value itself.
 const named = (at: Evaluator, binding: Binding, term: Term): void => {
-  if (!generated(binding)) { at.bind(binding, term); return; }
+  if (binding.generated !== true) { at.bind(binding, term); return; }
   at.set(binding, term);
   at.ranged(term, binding.type);
 };

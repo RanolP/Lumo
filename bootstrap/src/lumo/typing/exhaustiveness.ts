@@ -49,7 +49,7 @@ const parts = (type: Type, member: string | number, { loc, environment }: { read
 const fieldAccess = (subject: Expression, member: string | number, { loc, inference, environment }: { readonly loc: Loc; readonly inference: Readonly<InstanceType<typeof TypeInference>>; readonly environment: Scope }): Expression => {
   const { types, index, pattern } = parts(inference.resolve(subject.type), member, { loc, environment });
   const element = types[index];
-  const binding: Binding = { kind: "pattern", name: "element", type: element, loc };
+  const binding: Binding = { kind: "pattern", name: "element", type: element, loc, generated: true };
   const fields = types.map((field, position): Pattern => position === index ? { kind: "binding", type: field, binding, loc } : { kind: "wildcard", type: field, loc });
   const node = { loc, type: element, mode: modeOf(element) };
   return { ...node, kind: "match", subject, arms: [{ loc, patterns: [pattern(fields)], guard: undefined, body: { ...node, kind: "reference", binding }, slotMode: "computation" }] };
