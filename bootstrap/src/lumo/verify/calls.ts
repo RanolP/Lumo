@@ -11,7 +11,12 @@ import { not } from "#src/lumo/verify/terms.ts";
 import { typeKey } from "#src/lumo/verify/sorts.ts";
 
 // The name a program wrote a global as: the last of an LTIR name's length-prefixed segments.
-const readable = (name: string): string => /^_L(?:\d+[A-Za-z0-9_$]*?)*?\d+(?<last>[A-Za-z_$][A-Za-z0-9_$]*)$/u.exec(name)?.groups?.last ?? name;
+const lastSegment = (segments: string): string => {
+  const digits = /^\d*/u.exec(segments)?.[0] ?? "";
+  const end = digits.length + Number(digits);
+  return digits !== "" && end < segments.length ? lastSegment(segments.slice(end)) : segments.slice(digits.length);
+};
+const readable = (name: string): string => name.startsWith("_L") ? lastSegment(name.slice("_L".length)) : name;
 
 const nameOf = ({ callee }: Call): string => callee.kind === "reference" ? callee.binding.name : "call";
 
