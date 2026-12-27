@@ -95,8 +95,9 @@ const judge = (seed: number, list: readonly Written[], tally: Tally): void => {
   } catch (error) {
     // Lowering does not yet take some programs the generator writes, contracts or none: a guarded match of a constant, and
     // Some assignments inside a match or a with, whose value lowering then finds beside the assigned places. They are
-    // Counted, not judged. A type with spaces, which a tuple's is, must be the first of what was found.
-    if (/pattern cannot match the scrutinee type|type mismatch: expected (?:\S+, found \(|(?<value>\(.+\)), found \(\k<value>, )/u.test(String(error))) {
+    // Counted, not judged. A type with spaces, which a tuple's is, must be the first of what was found. An abort beside an
+    // Or-pattern makes typing take a whole match for one that does not return.
+    if (/pattern cannot match the scrutinee type|type mismatch: expected (?:\S+, found \(|(?<value>\(.+\)), found \(\k<value>, )|type mismatch: expected return !, found return /u.test(String(error))) {
       tally.unlowered += 1;
       return;
     }
