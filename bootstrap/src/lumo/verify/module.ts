@@ -12,7 +12,7 @@ import type { Program } from "#src/lumo/verify/context.ts";
 import type { Term } from "#src/lumo/solver/syntax.ts";
 import type { Type } from "#src/lumo/typing/types.ts";
 import { equal } from "#src/lumo/verify/terms.ts";
-import { holdsInvariant } from "#src/lumo/verify/calls.ts";
+import { holdsInvariant } from "#src/lumo/verify/invariants.ts";
 
 const unprovable = "contracts cannot be proved yet, so ensures and where are not accepted";
 const refuse = (loc: Loc, message: string): never => { throw new LumoSyntaxError(loc, message); };

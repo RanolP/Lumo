@@ -41,7 +41,8 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   | { readonly kind: "integer"; readonly text: string }
   | { readonly kind: "string"; readonly value: string }
   | { readonly kind: "unit" }
-  | { readonly kind: "tuple"; readonly fields: readonly Argument[] }
+  // Threaded marks the values threading builds again for an assignment, which nothing is given.
+  | { readonly kind: "tuple"; readonly fields: readonly Argument[]; readonly threaded?: true }
   | { readonly kind: "reference"; readonly binding: Binding }
   // A with's block holds the impls it chose, which the calls in it use.
   // Once mut and let places are values, a with's block that changes names known before it returns them after its result;
@@ -50,7 +51,7 @@ export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode
   | { readonly kind: "closure"; readonly signature: FunctionType; readonly parameters: readonly Binding[]; readonly body: Expression }
   // The requirements the enclosing function lacks, each met by an impl.
   | { readonly kind: "call"; readonly callee: Expression; readonly typeArguments: readonly Type[]; readonly arguments: readonly Argument[]; readonly instances: readonly Resolution[] }
-  | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[] }
+  | { readonly kind: "variant"; readonly variant: VariantDefinition; readonly fields: readonly Argument[]; readonly fieldEvaluationOrder: readonly number[]; readonly threaded?: true }
   | { readonly kind: "assign"; readonly place: Place; readonly value: Expression }
   // `abort v` in a fn! fn of an impl that may abort, whose type is !. It performs raise of core's Abort cap at v's type,
   // Or in an impl written in a with, whose clause it is in, aborts directly.

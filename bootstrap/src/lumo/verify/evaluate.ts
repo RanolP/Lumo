@@ -2,16 +2,16 @@
 /* oxlint-disable typescript/prefer-readonly-parameter-types -- a proof fills in the frames, facts and sorts it is given */
 // Reads a typed expression as a term, collecting the facts that hold once it has run. An expression in a condition is read
 // Without running: its integers are mathematical and its calls promise nothing.
-import type { Argument, Binding, Condition, Expression, Invariant, MatchArm, Statement } from "#src/lumo/typing/elaborated.ts";
+import type { Argument, Binding, Condition, Expression, MatchArm, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { Sort, Term } from "#src/lumo/solver/syntax.ts";
 import type { Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import { all, any, equal, falsity, given, not, truth } from "#src/lumo/verify/terms.ts";
+import { built, entered, leaves, suspect } from "#src/lumo/verify/invariants.ts";
 import { children, integerValue } from "#src/lumo/typing/elaborated.ts";
 import { destructure, matching } from "#src/lumo/verify/patterns.ts";
 import type { Context } from "#src/lumo/verify/context.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { called } from "#src/lumo/verify/calls.ts";
-import { demandWhere } from "#src/lumo/verify/obligation.ts";
 import { isBool } from "#src/lumo/verify/sorts.ts";
 import { rangeOf } from "#src/lumo/verify/ranges.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
@@ -72,41 +72,18 @@ class Evaluator {
     this.assume({ kind: "atMost", left: term, right: { kind: "int", value: range[1] } }, true);
   }
 
-  // The where of a struct's value, read over its fields.
-  private holding(term: Term, type: Type): { readonly name: string; readonly goal: () => Term } | undefined {
-    const found = this.typed(type);
-    const invariant = this.frame.spec || found.kind !== "enum" ? undefined : this.context.program.invariant(found);
-    if (invariant === undefined || found.kind !== "enum") { return undefined; }
-    return { name: found.definition.name, goal: () => this.invariantOver(invariant, found, term) };
-  }
-
-  private invariantOver({ definition, fields, condition }: Invariant, type: Extract<Type, { readonly kind: "enum" }>, term: Term): Term {
-    const sort = this.context.sorts.of(type);
-    if (sort.kind !== "data") { throw new Error("internal error: a struct's sort is no data"); }
-    const [{ name: variant }] = definition.variants;
-    const env = new Map(fields.map((field, index): readonly [Binding, Term] => [field, { kind: "field", data: sort.name, variant, field: this.context.sorts.field(sort.name, variant, index), arg: term }]));
-    const types = new Map(definition.typeParameters.map((parameter, index) => [parameter, type.arguments[index]]));
-    return this.specification(env, types).condition(condition);
-  }
-
   // A value that comes from elsewhere was checked where it left.
-  public entered(term: Term, type: Type): void {
-    const holding = this.holding(term, type);
-    if (holding !== undefined) { this.assume(holding.goal()); }
-  }
+  public entered(term: Term, type: Type): void { entered(this, { term, type }); }
 
   // Proves the where of a value that leaves.
-  public leaves(term: Term, type: Type, loc: Loc): void {
-    const holding = this.holding(term, type);
-    if (holding === undefined) { return; }
-    this.context.scoped(() => { demandWhere(this.context, this.frame.path, { goal: holding.goal(), name: holding.name, loc }); });
-  }
+  public leaves(term: Term, type: Type, loc: Loc): void { leaves(this, { term, type }, { loc, seen: new Set() }); }
 
   // Gives a binding a value of its own name, equal to the term when one is given.
   public bind(binding: Binding, value?: Term): Term {
     const variable = this.unknown(binding.name.replace(/[#$].*$/u, "") || "_", binding.type);
     this.frame.env.set(binding, variable);
     if (value !== undefined) { this.assume(equal(variable, value)); }
+    if (value !== undefined && suspect(this, value)) { this.context.suspects.add(variable); }
     this.ranged(variable, binding.type);
     return variable;
   }
@@ -128,8 +105,8 @@ class Evaluator {
       case "integer": { return { kind: "int", value: integerValue(expression.text) }; }
       case "string": { return { kind: "apply", symbol: `string ${JSON.stringify(expression.value)}`, sort: this.sortOf(expression.type), args: [] }; }
       case "unit": { return this.construct(expression.type, "()", []); }
-      case "tuple": { return this.construct(expression.type, "tuple", this.values(expression.fields)); }
-      case "variant": { return this.construct(expression.type, expression.variant.name, this.values(expression.fields)); }
+      case "tuple": { return this.construct(expression.type, "tuple", this.values(expression.fields, expression.threaded)); }
+      case "variant": { return this.construct(expression.type, expression.variant.name, this.values(expression.fields, expression.threaded)); }
       default: { const exhaustive: never = expression; return exhaustive; }
     }
   }
@@ -146,10 +123,11 @@ class Evaluator {
     }
   }
 
-  private values(fields: readonly Argument[]): readonly Term[] {
+  // What a fn is given or a value is built from leaves; what threading builds again for an assignment does not.
+  private values(fields: readonly Argument[], threaded = false): readonly Term[] {
     return fields.map(({ expression }) => {
       const term = this.value(expression);
-      this.leaves(term, expression.type, expression.loc);
+      if (!threaded) { this.leaves(term, expression.type, expression.loc); }
       return term;
     });
   }
@@ -165,7 +143,10 @@ class Evaluator {
     const found = this.typed(type);
     if (found.kind === "enum" && isBool(found.definition)) { return { kind: "bool", value: variant === "true" }; }
     const sort = this.context.sorts.of(found);
-    return sort.kind === "data" ? { kind: "construct", data: sort.name, variant, args } : this.unknown(variant, found);
+    if (sort.kind !== "data") { return this.unknown(variant, found); }
+    const term: Term = { kind: "construct", data: sort.name, variant, args };
+    built(this, term, found);
+    return term;
   }
 
   // Control does not go on from here.
@@ -186,6 +167,8 @@ class Evaluator {
 
   // A with's block may end by an abort, so what is met inside it is forgotten and its value is unknown.
   private handled(block: Block): Term {
+    // An abort gives the places back the values they had before the with.
+    for (const carried of block.carried ?? []) { this.leaves(this.value(carried), carried.type, carried.loc); }
     this.context.scoped(() => {
       this.leaves(this.block(block), block.type, block.loc);
       for (const method of (block.chosen ?? []).flatMap((resolution) => resolution.impl.inline ?? [])) { this.body(method.parameters, method.body); }
@@ -241,6 +224,7 @@ class Evaluator {
     const values: Term[] = [];
     this.arms(expression, (inside, body) => {
       const value = inside.value(body);
+      if (result !== undefined && suspect(inside, value)) { this.context.suspects.add(result); }
       const path = all(inside.path.slice(this.frame.path.length));
       if (result !== undefined && body.type.kind !== "never") { inside.assume(equal(result, value)); }
       taken.push(path);

@@ -29,6 +29,8 @@ interface Program {
 class Context {
   public readonly sorts = new Sorts();
   public facts: Fact[] = [];
+  // The values that may not satisfy a where.
+  public readonly suspects = new WeakSet<Term>();
   private readonly names = new Map<string, string>();
   private readonly counts = new Map<string, number>();
   public readonly program: Program;

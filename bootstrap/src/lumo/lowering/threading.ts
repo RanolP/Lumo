@@ -30,7 +30,7 @@ const bound = (binding: Binding): Pattern => ({ kind: "binding", loc: binding.lo
 const argument = (expression: Expression): Argument => ({ expression, slotType: expression.type, slotMode: modeOf(expression.type) });
 const tuple = (items: readonly Expression[], loc: Loc): Expression => {
   const type: Type = { kind: "tuple", elements: items.map((item) => item.type) };
-  return { loc, type, mode: modeOf(type), kind: "tuple", fields: items.map((item) => argument(item)) };
+  return { loc, type, mode: modeOf(type), kind: "tuple", fields: items.map((item) => argument(item)), threaded: true };
 };
 // `match subject { pattern => body }`, which binds the pattern's names in body.
 const destructure = (subject: Expression, arm: { readonly pattern: Pattern; readonly body: Expression }): Expression => ({ loc: subject.loc, type: arm.body.type, mode: arm.body.mode, kind: "match", subject, arms: [{ loc: subject.loc, patterns: [arm.pattern], guard: undefined, body: arm.body, slotMode: "computation" }] });
@@ -122,7 +122,7 @@ const rebuild = (whole: Expression, path: readonly number[], value: Expression):
   const fields = types.map((field) => local("field", field, loc));
   const items = fields.map((field, position) => position === index ? rebuild(reference(field, loc), path.slice(1), value) : reference(field, loc));
   if (variant === undefined) { return destructure(whole, { pattern: { kind: "tuple", loc, type, fields: fields.map((field) => bound(field)) }, body: tuple(items, loc) }); }
-  return destructure(whole, { pattern: { kind: "variant", loc, type, variant, fields: fields.map((field) => bound(field)) }, body: { loc, type, mode: modeOf(type), kind: "variant", variant, fields: items.map((item) => argument(item)), fieldEvaluationOrder: items.map((_item, position) => position) } });
+  return destructure(whole, { pattern: { kind: "variant", loc, type, variant, fields: fields.map((field) => bound(field)) }, body: { loc, type, mode: modeOf(type), kind: "variant", variant, fields: items.map((item) => argument(item)), fieldEvaluationOrder: items.map((_item, position) => position), threaded: true } });
 };
 
 // `x = v` and `t.0 = v` give the place's name a new binding.
