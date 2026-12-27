@@ -3,11 +3,11 @@
 // To prove. A value is suspect while this fn has made or assigned it, or part of it, and it may not satisfy its where: it
 // Lends no where as a fact, and it is checked wherever it leaves.
 import type { EnumDefinition, Type } from "#src/lumo/typing/types.ts";
+import { decide, demandWhere } from "#src/lumo/verify/obligation.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Evaluator } from "#src/lumo/verify/evaluate.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Term } from "#src/lumo/solver/syntax.ts";
-import { demandWhere } from "#src/lumo/verify/obligation.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
 import { typeKey } from "#src/lumo/verify/sorts.ts";
 
@@ -73,12 +73,6 @@ const leaves = (at: Evaluator, { term, type }: Part, { loc, seen }: Exit): void 
   for (const part of parts(at, term, type)) { leaves(at, part, { loc, seen: within }); }
 };
 
-// Marks a struct or tuple built here, which nothing has checked when it has a where or holds a suspect value.
-const built = (at: Evaluator, term: Extract<Term, { readonly kind: "construct" }>, type: Type): void => {
-  const where = type.kind === "enum" && at.context.program.invariant(type) !== undefined;
-  if (single(type) && (where || term.args.some((arg) => suspect(at, arg)))) { at.context.suspects.add(term); }
-};
-
 const heldBy = (definition: Readonly<EnumDefinition>): readonly Type[] => definition.variants.flatMap((variant) => variant.fields.map((field) => field.type));
 
 // Whether a value of the type holds one whose where must hold.
@@ -89,6 +83,18 @@ const holdsInvariant = (at: Evaluator, type: Type, seen = new Set<EnumDefinition
   if (seen.has(type.definition)) { return false; }
   seen.add(type.definition);
   return heldBy(type.definition).some((field) => holdsInvariant(at, field, seen));
+};
+
+// A struct or tuple built here is suspect when it holds a suspect value, or its where is not known to hold here. A where
+// Known here is a fact from here on: asking costs no error, and a value that is whole again is as any other.
+const built = (at: Evaluator, term: Extract<Term, { readonly kind: "construct" }>, type: Type): void => {
+  if (at.spec || !single(type)) { return; }
+  const goal = holding(at, term, type)?.goal();
+  const known = goal === undefined || decide(at.context, at.path, goal).proved;
+  if (known && goal !== undefined) { at.assume(goal); }
+  // A suspect number or Bool holds no struct whose where could be broken.
+  const fields = fieldTypes(type);
+  if (!known || term.args.some((arg, index) => holdsInvariant(at, fields[index]) && suspect(at, arg))) { at.context.suspects.add(term); }
 };
 
 export { built, entered, holdsInvariant, leaves, suspect };
