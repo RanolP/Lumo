@@ -79,5 +79,5 @@ const moduleKeys = (queries: Queries | undefined, graph: Readonly<Graph>, intege
   return new Map([...graph.parsed.keys()].map((name) => [name, keyOf(name)] as const));
 };
 
-export { moduleKeys };
+export { dependencies, moduleKeys };
 export type { Graph };

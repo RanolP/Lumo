@@ -1,8 +1,8 @@
 import type { EffectReference, Program } from "#src/syntax.ts";
 import { ModuleError, placing, rendering } from "#src/lumo/anchors.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
+import { dependencies, isContractCheck, lowerCached, moduleKeys, proveContracts } from "#src/lumo/module-cache.ts";
 import { finishLmir, validateLmir } from "#src/finish.ts";
-import { isContractCheck, lowerCached, moduleKeys, proveContracts } from "#src/lumo/module-cache.ts";
 import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
@@ -229,7 +229,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
     for (const name of order) { placing(name, sources, () => { linker.add(name); }); }
     // Every module is checked by now, so an ill-typed contract has had its own error.
     rendering(sources, () => { linker.checkContracts(); });
-    proveContracts({ order, parsed, sources, keys, options, elaborated: (name) => linker.elaborated(name) });
+    proveContracts({ order, parsed, sources, keys, options, dependencies: (name) => dependencies(graph, name), elaborated: (name) => linker.elaborated(name) });
     return linker.program();
   });
 };

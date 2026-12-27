@@ -20,13 +20,14 @@ const stableExpression = (expression: Expression, candidates: Readonly<ReadonlyS
   return children(expression).every((child) => stableExpression(child, candidates, trusted));
 };
 
-// Every fn that might be stable, less those that call one that is not, until none does: fns that call each other stay.
-const stableFunctions = (functions: readonly ElaboratedFunction[], trusted: Trusted): ReadonlySet<string> => {
+// Every fn of a module that might be stable, less those that call one that is not, until none does: fns that call each
+// Other stay. Imported names those of the modules it sees that are.
+const stableFunctions = (functions: readonly ElaboratedFunction[], trusted: Trusted, imported: Readonly<ReadonlySet<string>>): readonly string[] => {
   const candidates = new Map(functions.filter((fn) => fn.signature.effects.length === 0 && fn.signature.modes === undefined).map((fn) => [fn.binding.name, fn]));
   for (;;) {
-    const names = new Set(candidates.keys());
+    const names = new Set([...imported, ...candidates.keys()]);
     const unstable = [...candidates.values()].filter((fn) => !stableExpression(fn.body, names, trusted));
-    if (unstable.length === 0) { return names; }
+    if (unstable.length === 0) { return [...candidates.keys()]; }
     for (const fn of unstable) { candidates.delete(fn.binding.name); }
   }
 };

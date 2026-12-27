@@ -42,8 +42,9 @@ const structName = (definition: EnumDefinition, module: string): string => `${de
 const invariantsOf = (linked: Linked, contracted: readonly string[]): ((name: string) => Invariant | undefined) => gathered(contracted, (module) =>
   linked.elaborated(module).invariants.map((invariant) => [structName(invariant.definition, module), invariant] as const));
 
-// Whether a struct with a where can be made or changed outside its module, which then every module's proof is about.
+// Whether a struct with a where can be made or changed outside its module, which then every module's proof is about. The
+// Syntax tells, so that a module whose proof is kept is not elaborated.
 const openStructs = (linked: Linked, contracted: readonly string[]): boolean => contracted.some((module) =>
-  linked.elaborated(module).invariants.some(({ definition }) => definition.variants.some((variant) => variant.fields.some((field) => !field.priv))));
+  linked.parsed.get(module)?.declarations.some((declaration) => declaration.kind === "enumDeclaration" && declaration.where !== undefined && declaration.variants.some((variant) => variant.fields.kind !== "unitFields" && variant.fields.fields.some((field) => !field.priv))) === true);
 
 export { invariantsOf, openStructs, promisesOf, structName, trustOf };

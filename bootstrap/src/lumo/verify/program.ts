@@ -21,18 +21,52 @@ interface Linked {
   readonly parsed: Readonly<ReadonlyMap<string, Module>>;
   readonly sources: Readonly<ReadonlyMap<string, string>>;
   readonly keys: Readonly<ReadonlyMap<string, string>>;
+  // The modules a module's elaboration may read.
+  readonly dependencies: (name: string) => readonly string[];
   readonly elaborated: (name: string) => ElaboratedModule;
   readonly options: LinkOptions;
 }
 
+// The stable fns a module sees, its own apart from those of the modules it reads.
+interface Stability { readonly own: readonly string[]; readonly imported: readonly string[] }
+type StabilityOf = (name: string, trusted: Trusted) => Stability;
+
+const isNames = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+
+// Which fns of a module are stable is a query of its source and of which of the fns it sees are, so that a module whose
+// Source did not change is not elaborated again, and one that sees a change is.
+const stability = (linked: Linked): StabilityOf => {
+  const { queries = ambient } = linked.options;
+  const found = new Map<string, Stability>();
+  const of: StabilityOf = (name, trusted) => {
+    const id = JSON.stringify([name, trusted]);
+    const known = found.get(id);
+    if (known !== undefined) { return known; }
+    // Only a module checked before this one: an impl module found without an import may come after it.
+    const checkedBefore = new Set(linked.order.slice(0, linked.order.indexOf(name)));
+    const imported = linked.dependencies(name).filter((module) => checkedBefore.has(module)).flatMap((module) => of(module, trusted).own);
+    const own = placing(name, linked.sources, () => queries.run({
+      kind: "lumo.stable", key: JSON.stringify([linked.keys.get(name), trusted, imported]), encode: JSON.stringify,
+      decode: (text) => { const value: unknown = JSON.parse(text); return isNames(value) ? value : undefined; },
+      compute: () => stableFunctions(threadModule(linked.elaborated(name)).functions, trusted, new Set(imported)),
+    }));
+    const stable = { own, imported };
+    found.set(id, stable);
+    return stable;
+  };
+  return of;
+};
+
+interface Proving { readonly contracted: readonly string[]; readonly trusted: Trusted; readonly stable: Stability }
+
 // Core's own proofs are about what its caps mean; a program that changes that takes nothing from them.
-const verify = (linked: Linked, name: string, { contracted, trusted }: { readonly contracted: readonly string[]; readonly trusted: Trusted }): void => {
+const verify = (linked: Linked, name: string, { contracted, trusted, stable }: Proving): void => {
   const module = threadModule(linked.elaborated(name));
   const meant = trusted.arithmetic && trusted.bytes;
   const promised = promisesOf(linked, name === "core" || meant ? contracted : contracted.filter((other) => other !== "core"));
   const invariants = invariantsOf(linked, contracted);
   verifyModule(module, {
-    promised, trusted, stable: stableFunctions(module.functions, trusted),
+    promised, trusted, stable: new Set([...stable.own, ...stable.imported]),
     invariant: (type: Type) => type.kind === "enum" ? invariants(structName(type.definition, name)) : undefined,
     written: (loc: Loc) => {
       const place = placed(loc, name, linked.sources);
@@ -45,13 +79,15 @@ const proveProgram = (linked: Linked): void => {
   const contracted = linked.order.filter((name) => contractsIn(linked.parsed.get(name), new Set()).length > 0);
   const program = trustOf(linked);
   const open = openStructs(linked, contracted);
+  const stableOf = stability(linked);
   const { queries = ambient } = linked.options;
   for (const name of linked.order.filter((module) => contracted.includes(module) || (open && module !== "core"))) {
     const trusted = name === "core" ? { arithmetic: true, bytes: true } : program;
+    const stable = stableOf(name, trusted);
     placing(name, linked.sources, () => {
       queries.run({
-        kind: "lumo.proof", key: JSON.stringify([linked.keys.get(name), trusted, open]), encode: (value) => value, decode: (text) => text,
-        compute: () => { verify(linked, name, { contracted, trusted }); return "proved"; },
+        kind: "lumo.proof", key: JSON.stringify([linked.keys.get(name), trusted, open, stable.imported]), encode: (value) => value, decode: (text) => text,
+        compute: () => { verify(linked, name, { contracted, trusted, stable }); return "proved"; },
       });
     });
   }
