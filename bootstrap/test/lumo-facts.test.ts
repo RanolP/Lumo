@@ -19,11 +19,13 @@ const guarded = "(x, _) | (_, x) if x == 2 => x, (a, _) => a";
 
 await test("an or-pattern binds what its first alternative that is taken binds", () => {
   rejected(pair("p.1 === 2 -> return === p.0", either));
-  rejected(pair("return === p.0", "(1, field) | (field, 2) => field, _ => p.0"));
-  rejected(pair("return === p.0", "(1, element) | (element, 2) => element, _ => p.0"));
+  for (const name of ["field", "element"]) { rejected(pair("return === p.0", `(1, ${name}) | (${name}, 2) => ${name}, _ => p.0`)); }
   rejected(pair("return === p.0", guarded));
   rejected(pair("return === 2 -> p.0 === 2", "(x, _) | (_, x) if x == 2 => 2, (a, _) => a"));
   rejected("fn f(p: ((i32, i32), i32)): i32 ensures return === p.1 = match p { ((1, x) | (x, 1), _) | ((_, _), x) => x }");
+});
+
+await test("an or-pattern's name is the part that was matched", () => {
   link(pair("p.0 === 1 -> return === p.1", either));
   link(pair("p.0 != 1 && p.1 === 2 -> return === p.0", either));
   link(pair("p.0 === 2 || p.1 === 2 -> return === 2", guarded));
@@ -65,5 +67,5 @@ await test("a local is not core's fn for having its LTIR name", () => {
 
 await test("a where error names the value and where it was last assigned, and no compiler's value", () => {
   const source = "struct Range { from: u8, to: u8 } where from <= to\nstruct Pair { inner: Range }\nfn shift(mut p: Pair, high: Bool): () = {\n  if high { p.inner.from = 255; } else {};\n}";
-  assert.throws(() => { link(source); }, (error: Error) => /not established for p\.inner, which leaves at 3:1 and was last assigned at 4:28;/u.test(error.message) && !/match|result/u.test(error.message));
+  assert.throws(() => { link(source); }, /not established for p\.inner, which leaves at 3:1 and was last assigned at 4:28; known there:\n {4}p\.inner\.from <= p\.inner\.to$/u);
 });
