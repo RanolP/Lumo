@@ -563,7 +563,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 / where: struct는 field 뒤에 `where cond` 하나를 쓸 수 있다: #raw("struct Range { priv from: usize, priv to: usize } where from <= to"). 조건의 값 이름은 그 struct의 field뿐이고, `return`은 쓸 수 없다.
 
-/ where의 증명: struct 타입의 값을 가지면 `where`의 조건이 사실이다: 매개변수, 호출의 결과, 다른 값에서 읽은 field가 그렇다. 조건은 값이 그 fn을 떠날 때 증명한다: fn에 넘기거나, 반환하거나, 다른 값(struct, enum, tuple)에 넣거나, closure나 `with`의 fn이 capture하거나, abort하거나, `mut` 매개변수의 마지막 값이 될 때다. field 하나를 대입할 때마다 검사하지는 않으므로 대입 사이에는 조건이 깨져 있어도 된다. 다만 갈래를 지나며 바뀐 값은 갈래의 끝에서 검사한다. 중첩된 field에 대입하면 안쪽 struct가 다시 만들어지므로 그 대입에서 바로 검사한다. 조건은 그 struct의 field만 읽고, equality에는 들지 않는다. platform이 만드는 값은 검사할 수 없으므로, `where`가 있는 struct를 결과에 담은 cap operation의 호출은 오류다. field가 모두 `priv`인 struct는 선언한 모듈만 만들고 바꾸므로 그 모듈만 증명하고, 아니면 프로그램의 모든 모듈을 증명한다. 미정: build의 host가 export한 fn에 넘기는 값은 검사하지 않는다.
+/ where의 증명: struct 타입의 값을 가지면 `where`의 조건이 사실이다: 매개변수, 호출의 결과, 그 값에서 읽은 field(중첩된 struct와 tuple 포함)가 그렇다. 조건은 값을 넘기거나 반환할 때 증명한다: fn에 넘기거나, 반환하거나, 생성자에 써서 다른 값(struct, enum, tuple)에 넣거나, closure나 `with`의 fn이 capture하거나, abort하거나, `mut` 매개변수의 마지막 값이 될 때다. 안에 든 struct와 tuple의 조건도 함께 증명한다. field에 대입할 때는 검사하지 않고, 대입하며 둘러싼 struct를 다시 만드는 것은 값이 떠나는 것이 아니다: 그래서 대입 사이에도, 갈래 안에서 깨고 갈래가 합친 뒤에 고쳐도 된다. 검사하지 않은 값(직접 만든 struct, field에 대입한 값, 그런 값이 섞인 갈래의 결과와 그것들을 담은 값)은 `where`를 사실로 주지 않는다. `with` 블록이 끝나며 내보내는 값과, abort가 되돌려 둘 `with` 이전의 값은 그 자리에서 검사한다. 조건은 그 struct의 field만 읽고, equality에는 들지 않는다. platform이 만드는 값은 검사할 수 없으므로, `where`가 있는 struct를 결과에 담은 cap operation의 호출은 오류다. field가 모두 `priv`인 struct는 선언한 모듈만 만들고 바꾸므로 그 모듈만 증명하고, 아니면 프로그램의 모든 모듈을 증명한다.
+
+/ host가 넘기는 값: build의 host는 export한 fn에 매개변수 타입을 만족하는 값을 넘긴다고 믿는다. `where`는 타입의 일부여서, 다른 타입의 표현을 맞춰야 하는 것처럼 `where`도 지켜야 한다. export를 막거나 실행 중에 검사하지 않는다. JavaScript 경계는 method가 있는 타입의 값을 class로 복사할 뿐 검증하지 않는다. host가 이를 어기면 그 프로그램의 증명(`where`와 그것에 기댄 `ensures`)은 무효다.
 
   `core`의 `String.from_utf8`은 UTF-8 조건을 담은 `struct Utf8Bytes { priv bytes: Bytes } where utf8_valid_up_to(bytes, 0) === bytes.len`을 거쳐 decode한다. platform의 `Text.decode`는 그대로 `(Region, start, len)`을 받는다.
 
