@@ -11,8 +11,8 @@ import { readArms } from "#src/lumo/verify/arms.ts";
 import { suspect } from "#src/lumo/verify/invariants.ts";
 
 type Match = Extract<Expression, { readonly kind: "match" }>;
-// One arm where it is taken: what leads to it, what its body met there, and its value unless it does not return.
-interface Arm { readonly path: Term; readonly met: readonly Term[]; readonly value?: Term }
+// One arm where it is taken: what leads to it, what its body met there, its value and whether it returns one.
+interface Arm { readonly path: Term; readonly met: readonly Term[]; readonly value: Term; readonly returns: boolean }
 
 // Facts met below a frame's path, as terms that hold in the frame.
 const below = (depth: number, facts: readonly Fact[]): readonly Term[] => facts.map(({ path, term }): Term => {
@@ -28,7 +28,7 @@ const armsOf = (at: Evaluator, expression: Match, result?: Term): readonly Arm[]
     const value = inside.value(body);
     if (result !== undefined && suspect(inside, value)) { at.context.suspects.add(result); }
     const met = below(inside.path.length, at.context.facts.splice(known));
-    arms.push({ path: all(inside.path.slice(at.path.length)), met, ...body.type.kind === "never" ? {} : { value } });
+    arms.push({ path: all(inside.path.slice(at.path.length)), met, value, returns: body.type.kind !== "never" });
   });
   return arms;
 };
@@ -58,7 +58,7 @@ const truthOf = (at: Evaluator, expression: Match): Term => {
   const arms = armsOf(at, expression);
   if (arms.every(({ met }) => met.length === 0)) { exhaustive(at, expression, arms.map(({ path }) => path)); }
   else { at.assume(any(arms.map(({ path, met }) => all([path, ...met])))); }
-  return any(arms.map(({ path, value }) => all([path, value ?? { kind: "bool", value: false }])));
+  return any(arms.map(({ path, value }) => all([path, value])));
 };
 
 // Another gives a value of its own. An arm that does not return has met that it does not, so it is not the one taken; in a
@@ -66,9 +66,9 @@ const truthOf = (at: Evaluator, expression: Match): Term => {
 const valueOf = (at: Evaluator, expression: Match): Term => {
   const result = at.unknown("match", expression.type);
   const arms = armsOf(at, expression, result);
-  at.assume(any(arms.map(({ path, met, value }) => all([path, ...met, ...value === undefined ? [] : [equal(result, value)]]))));
+  at.assume(any(arms.map(({ path, met, value, returns }) => all([path, ...met, ...returns ? [equal(result, value)] : []]))));
   // In a condition an arm that does not return leaves the value unbounded.
-  if (!at.spec || arms.every(({ value }) => value !== undefined)) { bounded(at, result, arms.flatMap(({ value }) => value === undefined ? [] : [value])); }
+  if (!at.spec || arms.every(({ returns }) => returns)) { bounded(at, result, arms.filter(({ returns }) => returns).map(({ value }) => value)); }
   at.ranged(result, expression.type);
   return result;
 };

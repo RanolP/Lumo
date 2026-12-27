@@ -130,6 +130,12 @@ await test("a value chosen by guards or given by a call is known", () => {
   }
 });
 
+// A condition runs nothing, so an arm that would abort leaves the value unknown there rather than ruling its case out.
+await test("a condition bounds no value that one of its arms aborts for", () => {
+  rejected(`${die}fn f(x: i32): i32 ensures return <= match x { 0 => die(), _ => 1 } = 1`);
+  link(`${die}fn f(x: i32): i32 ensures x != 0 -> return <= match x { 0 => die(), _ => 1 } = 1`);
+});
+
 const assigned = (bound: number): string => `fn f(mut x: i32): i32 ensures 0 <= return && return <= ${bound} = { match x { 0 => { x = 1; }, 1 => { x = 2; }, _ => { x = 0; } }; x }`;
 
 await test("what one arm knows is not known after the others", () => {
