@@ -11,7 +11,7 @@ import type { Reads } from "./interpret.ts";
 import { body, inputs, itself } from "./programs.ts";
 import { prover } from "./prover.ts";
 
-interface Tally { programs: number; unlowered: number; fns: number; accepted: number; nontrivial: number; readonly failures: string[] }
+interface Tally { programs: number; unlowered: number; fns: number; accepted: number; nontrivial: number; binding: number; performing: number; readonly failures: string[] }
 
 const sampled = 200;
 
@@ -51,6 +51,9 @@ const trivial = (clause: Clause, result: Type): boolean => {
   const given = new Map<string, Value>(parameters.map(({ name, type }) => [name, type === "Pair" || type === "R" ? { tag: type, fields: [1n, 1n] } : type === "Bool" ? true : 1n]));
   return others.every((value) => holds(clause, { given, result: value }));
 };
+
+// Whether a node of a generated tree, or one inside it, passes the test.
+const some = (value: unknown, test: (node: { readonly kind?: unknown }) => boolean): boolean => typeof value === "object" && value !== null && (test(value) || Object.values(value).some((inner) => some(inner, test)));
 
 const writeOne = (random: Random, { name, result, mutating }: Pick<Fn, "name" | "result" | "mutating">, { fns, count }: { readonly fns: Map<string, Fn>; readonly count: number }): readonly Written[] => {
   const callees = helpers.filter((each) => fns.has(each.name)).map((each) => ({ ...each, recursive: false }));
@@ -124,13 +127,18 @@ const check = (seed: number, { each, contracted, source }: { readonly each: Writ
   if (!contracted || each.clause === undefined) { return; }
   const { clause } = each;
   tally.accepted += 1;
-  if (!trivial(clause, each.fn.result)) { tally.nontrivial += 1; }
+  if (!trivial(clause, each.fn.result)) {
+    tally.nontrivial += 1;
+    // What the suite's seeds must go on reaching: or-patterns that bind a name, and the fns of a with.
+    if (some(each.fn.body, (node) => node.kind === "or" && some(node, (inner) => inner.kind === "bind"))) { tally.binding += 1; }
+    if (some(each.fn.body, (node) => node.kind === "get" || node.kind === "abort")) { tally.performing += 1; }
+  }
   const wrong = each.runs.find((run) => !holds(clause, run));
   if (wrong !== undefined) { tally.failures.push(`${found}: ensures ${written(clause)} is false, given ${shown([...wrong.given])}, result ${shown(wrong.result)}\n${source}`); }
 };
 
 const tried = (seeds: readonly number[]): Tally => {
-  const tally: Tally = { programs: 0, unlowered: 0, fns: 0, accepted: 0, nontrivial: 0, failures: [] };
+  const tally: Tally = { programs: 0, unlowered: 0, fns: 0, accepted: 0, nontrivial: 0, binding: 0, performing: 0, failures: [] };
   for (const seed of seeds) { program(seed, tally); }
   return tally;
 };
