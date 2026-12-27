@@ -174,12 +174,16 @@ const Linker = class {
   public program(): Program {
     return this.linked(this.declarations.filter((declaration) => !isContractCheck(declaration)));
   }
-  // Checks the program with the functions that evaluate contracts' terms, when any module has one.
+  // Checks the functions that evaluate contracts' terms and what they name, when any module has one: the LMIR check,
+  // Which reports a body's errors (checkLumo). The rest of the program is checked without them, so a program with no
+  // Contract of its own pays for little more than core's.
   public checkContracts(): void {
-    if (this.declarations.some(isContractCheck)) { finishLmir(this.linked(this.declarations), this.options.queries); }
+    if (!this.declarations.some(isContractCheck)) { return; }
+    const rest = new Set(this.declarations.filter((declaration) => !isContractCheck(declaration)));
+    validateLmir(this.linked(this.declarations, rest), this.options.queries);
   }
-  private linked(declarations: readonly Declaration[]): Program {
-    return linkedProgram({ declarations, prunable: this.prunable, sources: this.sources, root: this.root });
+  private linked(declarations: readonly Declaration[], prunable: Readonly<ReadonlySet<Declaration>> = this.prunable): Program {
+    return linkedProgram({ declarations, prunable, sources: this.sources, root: this.root });
   }
   // A type impl's fn is written under its type, which declared is not.
   private global(module: string, declared: string, written?: string): string {
