@@ -15,9 +15,18 @@ const decide = (context: Context, path: readonly Term[], goal: Term): Answer => 
   return solve({ datas: context.sorts.datas(), facts, goal });
 };
 
+const inside = (term: Term): readonly Term[] => {
+  if ("args" in term) { return term.args; }
+  if ("arg" in term) { return [term.arg]; }
+  return "left" in term ? [term.left, term.right] : [];
+};
+const mentions = (term: Term, symbols: Readonly<ReadonlySet<string>>): boolean => (term.kind === "apply" && symbols.has(term.symbol)) || inside(term).some((part) => mentions(part, symbols));
+
 // Why a goal failed and what is known where it stands, less the ranges of types, as the end of a message.
-const explain = (context: Context, path: readonly Term[], answer: Failed): { readonly why: string; readonly known: string } => {
-  const known = [...path, ...context.facts.filter((fact) => !fact.range && fact.path.every((condition, index) => path[index] === condition)).map((fact) => fact.term)];
+// The facts that mention an unsaid symbol are left out.
+const explain = (context: Context, path: readonly Term[], { answer, unsaid }: { readonly answer: Failed; readonly unsaid: Readonly<ReadonlySet<string>> }): { readonly why: string; readonly known: string } => {
+  const here = [...path, ...context.facts.filter((fact) => !fact.range && fact.path.every((condition, index) => path[index] === condition)).map((fact) => fact.term)];
+  const known = here.filter((term) => !mentions(term, unsaid));
   const listed = [...new Set(known.map((term) => print(term, context, true)))];
   return {
     why: answer.reason === "step limit" ? `is not decided: step limit reached after ${answer.steps} steps` : "is not established",
@@ -25,12 +34,32 @@ const explain = (context: Context, path: readonly Term[], answer: Failed): { rea
   };
 };
 
+// A field of a value just built is the value it was built from.
+const taken = (term: Term): Term => {
+  if (term.kind !== "field") { return term; }
+  const arg = taken(term.arg);
+  return arg.kind === "construct" ? taken(arg.args[Number(term.field)] ?? { ...term, arg }) : { ...term, arg };
+};
+const root = (term: Term): Term => term.kind === "field" ? root(term.arg) : term;
+
+// The value as the source writes it, when a name of the source leads to it, and where that name was last assigned.
+const described = (context: Context, value: Term): { readonly value: string; readonly changed: Loc | undefined } => {
+  const term = taken(value);
+  const base = root(term);
+  if (base.kind !== "apply" || !context.sources.has(base.symbol)) { return { value: "the value that", changed: undefined }; }
+  return { value: `${print(term, context).replaceAll(/'+/gu, "")}, which`, changed: context.sources.get(base.symbol) };
+};
+
+interface Demand { readonly goal: Term; readonly name: string; readonly value: Term; readonly loc: Loc }
+
 // Throws where a struct's value leaves unless its where holds there.
-const demandWhere = (context: Context, path: readonly Term[], { goal, name, loc }: { readonly goal: Term; readonly name: string; readonly loc: Loc }): void => {
+const demandWhere = (context: Context, path: readonly Term[], { goal, name, value, loc }: Demand): void => {
   const answer = decide(context, path, goal);
   if (answer.proved) { return; }
-  const { why, known } = explain(context, path, answer);
-  throw new LumoSyntaxError(loc, `the where of ${name} ${why} for the value that leaves at ${context.program.written(loc)}; ${known}`);
+  const { why, known } = explain(context, path, { answer, unsaid: context.hidden });
+  const { value: what, changed } = described(context, value);
+  const assigned = changed === undefined ? "" : ` and was last assigned at ${context.program.written(changed)}`;
+  throw new LumoSyntaxError(loc, `the where of ${name} ${why} for ${what} leaves at ${context.program.written(loc)}${assigned}; ${known}`);
 };
 
 export { decide, demandWhere, explain };

@@ -68,7 +68,7 @@ const leaves = (at: Evaluator, { term, type }: Part, { loc, seen }: Exit): void 
   const key = typeKey(at.typed(type));
   if (at.spec || seen.has(key) || !suspect(at, term)) { return; }
   const own = holding(at, term, type);
-  if (own !== undefined) { at.context.scoped(() => { demandWhere(at.context, at.path, { goal: own.goal(), name: own.name, loc }); }); }
+  if (own !== undefined) { at.context.scoped(() => { demandWhere(at.context, at.path, { goal: own.goal(), name: own.name, value: term, loc }); }); }
   const within = new Set([...seen, key]);
   for (const part of parts(at, term, type)) { leaves(at, part, { loc, seen: within }); }
 };

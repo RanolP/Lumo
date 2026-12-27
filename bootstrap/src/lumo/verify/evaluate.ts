@@ -64,6 +64,13 @@ class Evaluator {
     return this.context.unknown(name, this.sortOf(type));
   }
 
+  // A value no source names, which an error says nothing about.
+  public unnamed(name: string, type: Type): Term {
+    const value = this.unknown(name, type);
+    if (value.kind === "apply") { this.context.hidden.add(value.symbol); }
+    return value;
+  }
+
   // A machine integer is in its type's range.
   public ranged(term: Term, type: Type): void {
     const range = this.frame.spec ? undefined : rangeOf(this.typed(type));
@@ -82,6 +89,7 @@ class Evaluator {
   public bind(binding: Binding, value?: Term): Term {
     const variable = this.unknown(binding.name.replace(/[#$].*$/u, "") || "_", binding.type);
     this.frame.env.set(binding, variable);
+    this.context.record(variable, binding);
     if (value !== undefined) { this.assume(equal(variable, value)); }
     if (value !== undefined && suspect(this, value)) { this.context.suspects.add(variable); }
     this.ranged(variable, binding.type);
@@ -180,7 +188,7 @@ class Evaluator {
     // A with's fn runs whenever the block calls it, so it knows only what held before the with.
     for (const method of (block.chosen ?? []).flatMap((resolution) => resolution.impl.inline ?? [])) { this.context.scoped(() => { this.body(method.parameters, method.body); }); }
     this.context.scoped(() => { this.leaves(this.block(block), block.type, block.loc); });
-    const result = this.unknown("with", block.type);
+    const result = this.unnamed("with", block.type);
     this.entered(result, block.type);
     return result;
   }
@@ -237,7 +245,7 @@ class Evaluator {
   // A Bool match is the term of its arms, so that && and || read back as themselves; another gives a value of its own.
   private branches(expression: Match): Term {
     const direct = this.sortOf(expression.type).kind === "bool" && expression.arms.every(({ body }) => body.type.kind !== "never");
-    const result = direct ? undefined : this.unknown("match", expression.type);
+    const result = direct ? undefined : this.unnamed("match", expression.type);
     const taken: Term[] = [];
     const values: Term[] = [];
     readArms(this, expression, (inside, body) => {

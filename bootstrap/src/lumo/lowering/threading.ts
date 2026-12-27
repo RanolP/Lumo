@@ -3,6 +3,7 @@ import type { FunctionType, Type, VariantDefinition } from "#src/lumo/typing/typ
 import { children, patternBindings } from "#src/lumo/typing/elaborated.ts";
 import { fail, modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { lastChange } from "#src/lumo/lowering/last-change.ts";
 
 // What a name holds at a point of a body: its current binding, no value yet (a let parameter), or nothing a closure may read.
 type Version = Binding | "unassigned" | "captured";
@@ -26,6 +27,7 @@ const threaded = (signature: FunctionType): FunctionType => {
 const reference = (binding: Binding, loc: Loc): Expression => ({ loc, type: binding.type, mode: modeOf(binding.type), kind: "reference", binding });
 const unit = (loc: Loc): Expression => ({ loc, type: { kind: "unit" }, mode: modeOf({ kind: "unit" }), kind: "unit" });
 const local = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc });
+const held = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc, internal: true });
 const fieldLocal = (type: Type, loc: Loc): Binding => ({ kind: "local", name: "field", type, loc, generated: true });
 const bound = (binding: Binding): Pattern => ({ kind: "binding", loc: binding.loc, type: binding.type, binding });
 const argument = (expression: Expression): Argument => ({ expression, slotType: expression.type, slotMode: modeOf(expression.type) });
@@ -41,8 +43,8 @@ const atomic = (expression: Expression): boolean => ["reference", "unit", "integ
 // A value later code reads after something else runs is held in a name first, so it is computed in source order.
 const hold = (value: Expression, next: (held: Expression) => Expression): Expression => {
   if (atomic(value)) { return next(value); }
-  const held = local("value", value.type, value.loc);
-  return letIn(held, value, next(reference(held, value.loc)));
+  const kept = held("value", value.type, value.loc);
+  return letIn(kept, value, next(reference(kept, value.loc)));
 };
 
 const current = (versions: Versions, binding: Binding, loc: Loc): Binding => {
@@ -129,7 +131,7 @@ const rebuild = (whole: Expression, path: readonly number[], value: Expression):
 // `x = v` and `t.0 = v` give the place's name a new binding.
 const write = ({ place, value }: Update, versions: Versions, next: (versions: Versions) => Expression): Expression => {
   const { binding, path } = place;
-  const version = local(binding.name, binding.type, value.loc);
+  const version: Binding = { ...local(binding.name, binding.type, value.loc), changed: value.loc };
   const whole = path.length === 0 ? value : rebuild(reference(current(versions, binding, value.loc), value.loc), path, value);
   return letIn(version, whole, next(new Map([...versions, [binding, version]])));
 };
@@ -142,8 +144,8 @@ const store = (updates: readonly Update[], versions: Versions, next: (versions: 
 const unpack = (call: Call, versions: Versions, next: Next): Expression => {
   const { loc } = call;
   const places = call.arguments.flatMap((arg): readonly Passed[] => arg.place === undefined ? [] : [{ place: arg.place, type: arg.slotType }]);
-  const result = local("result", call.type, loc);
-  const outs = places.map(({ place, type }: Passed) => place.mode === "let" ? place.binding : local(place.binding.name, type, loc));
+  const result = held("result", call.type, loc);
+  const outs = places.map(({ place, type }: Passed): Binding => place.mode === "let" ? place.binding : { ...local(place.binding.name, type, loc), changed: loc });
   const type: Type = { kind: "tuple", elements: [call.type, ...outs.map((out) => out.type)] };
   const subject: Expression = { ...call, type, mode: modeOf(type), arguments: call.arguments.filter((arg) => arg.place?.mode !== "let").map(({ place: _place, ...arg }) => arg) };
   const updates = places.flatMap(({ place }: Passed, index): readonly Update[] => place.mode === "mut" ? [{ place, value: reference(outs[index], loc) }] : []);
@@ -154,8 +156,8 @@ const unpack = (call: Call, versions: Versions, next: Next): Expression => {
 const carry = (inner: Match | Block, carried: readonly Binding[], { versions, next }: { readonly versions: Versions; readonly next: Next }): Expression => {
   const { loc } = inner;
   const type: Type = { kind: "tuple", elements: [inner.type, ...carried.map((root) => root.type)] };
-  const result = local("result", inner.type, loc);
-  const after = carried.map((root) => local(root.name, root.type, loc));
+  const result = held("result", inner.type, loc);
+  const after = carried.map((root): Binding => ({ ...local(root.name, root.type, loc), changed: lastChange(inner, root.name) }));
   const changed = new Map([...versions, ...carried.map((root, index): [Binding, Version] => [root, after[index]])]);
   return destructure({ ...inner, type, mode: modeOf(type) }, { pattern: { kind: "tuple", loc, type, fields: [result, ...after].map((binding) => bound(binding)) }, body: next(reference(result, loc), changed) });
 };

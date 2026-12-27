@@ -33,6 +33,9 @@ class Context {
   public readonly suspects = new WeakSet<Term>();
   private readonly names = new Map<string, string>();
   private readonly counts = new Map<string, number>();
+  // The symbols of the names a source gives, with where each was last assigned, and of the values no source names.
+  public readonly sources = new Map<string, Loc | undefined>();
+  public readonly hidden = new Set<string>();
   public readonly program: Program;
   // The names the fn being proved assigns.
   public readonly assigned: Readonly<ReadonlySet<Binding>>;
@@ -49,6 +52,13 @@ class Context {
     const symbol = `${name}#${count}`;
     this.names.set(symbol, count === 0 ? name : `${name}${"'".repeat(count)}`);
     return { kind: "apply", symbol, sort, args: [] };
+  }
+
+  // Notes whether a source names a binding's value, and where it was last assigned.
+  public record(value: Term, binding: Binding): void {
+    if (value.kind !== "apply") { return; }
+    if (binding.internal === true || binding.generated === true) { this.hidden.add(value.symbol); return; }
+    this.sources.set(value.symbol, binding.changed);
   }
 
   public named(symbol: string, name: string): void { this.names.set(symbol, name); }

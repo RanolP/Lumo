@@ -62,3 +62,8 @@ await test("what runs first knows nothing of what runs after it", () => {
 await test("a local is not core's fn for having its LTIR name", () => {
   rejected("fn f(b: Bool, _L4core3not: fn(Bool) -> Bool): Bool ensures return === !b = _L4core3not(b)");
 });
+
+await test("a where error names the value and where it was last assigned, and no compiler's value", () => {
+  const source = "struct Range { from: u8, to: u8 } where from <= to\nstruct Pair { inner: Range }\nfn shift(mut p: Pair, high: Bool): () = {\n  if high { p.inner.from = 255; } else {};\n}";
+  assert.throws(() => { link(source); }, (error: Error) => /not established for p\.inner, which leaves at 3:1 and was last assigned at 4:28;/u.test(error.message) && !/match|result/u.test(error.message));
+});

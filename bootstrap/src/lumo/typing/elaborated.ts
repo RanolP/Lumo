@@ -15,6 +15,10 @@ export interface Binding {
   readonly loc: Loc;
   // A mut or let parameter, which its function may assign.
   readonly mode?: "mut" | "let";
+  // Where the assignment is that last gave a mut or let name this value, which a proof's error points to.
+  readonly changed?: Loc;
+  // A value the compiler holds, which no source names: a proof's error says nothing about it.
+  readonly internal?: true;
   // A name the compiler made up for a field: it stands for the field's value itself.
   readonly generated?: true;
 }
