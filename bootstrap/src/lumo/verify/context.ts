@@ -6,6 +6,7 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import { Sorts } from "#src/lumo/verify/sorts.ts";
 import type { Trusted } from "#src/lumo/verify/stable.ts";
 
+interface Hull { readonly low: bigint; readonly high: bigint }
 interface Fact {
   readonly path: readonly Term[];
   readonly term: Term;
@@ -31,6 +32,8 @@ class Context {
   public facts: Fact[] = [];
   // The values that may not satisfy a where.
   public readonly suspects = new WeakSet<Term>();
+  // The least and greatest integer a match's value may be, where every arm gives one.
+  public readonly hulls = new WeakMap<Term, Hull>();
   private readonly names = new Map<string, string>();
   private readonly counts = new Map<string, number>();
   // The symbols of the names a source gives, with where each was last assigned.
@@ -83,4 +86,4 @@ class Context {
 }
 
 export { Context };
-export type { Fact, Program, Promise_ };
+export type { Fact, Hull, Program, Promise_ };

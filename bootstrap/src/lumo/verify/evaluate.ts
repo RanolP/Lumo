@@ -5,16 +5,16 @@
 import type { Argument, Binding, Condition, Expression, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { Sort, Term } from "#src/lumo/solver/syntax.ts";
 import type { Type, TypeParameter } from "#src/lumo/typing/types.ts";
-import { all, any, equal, falsity, given, not } from "#src/lumo/verify/terms.ts";
 import { built, entered, leaves, suspect } from "#src/lumo/verify/invariants.ts";
 import { children, integerValue } from "#src/lumo/typing/elaborated.ts";
+import { equal, falsity, given, not } from "#src/lumo/verify/terms.ts";
 import type { Context } from "#src/lumo/verify/context.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { called } from "#src/lumo/verify/calls.ts";
 import { destructure } from "#src/lumo/verify/patterns.ts";
 import { isBool } from "#src/lumo/verify/sorts.ts";
+import { joined } from "#src/lumo/verify/join.ts";
 import { rangeOf } from "#src/lumo/verify/ranges.ts";
-import { readArms } from "#src/lumo/verify/arms.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
 
 type Match = Extract<Expression, { readonly kind: "match" }>;
@@ -238,35 +238,9 @@ class Evaluator {
   // A match of one arm without a guard, as a field access is, is always taken.
   private match(expression: Match): Term {
     const [only] = expression.arms;
-    if (expression.arms.length > 1 || only.patterns.length > 1 || only.guard !== undefined) { return this.branches(expression); }
+    if (expression.arms.length > 1 || only.patterns.length > 1 || only.guard !== undefined) { return joined(this, expression); }
     destructure(this, only.patterns[0], { term: this.value(expression.subject), type: expression.subject.type });
     return this.value(only.body);
-  }
-
-  // A Bool match is the term of its arms, so that && and || read back as themselves; another gives a value of its own.
-  private branches(expression: Match): Term {
-    const direct = this.sortOf(expression.type).kind === "bool" && expression.arms.every(({ body }) => body.type.kind !== "never");
-    const result = direct ? undefined : this.unknown("match", expression.type);
-    const taken: Term[] = [];
-    const values: Term[] = [];
-    readArms(this, expression, (inside, body) => {
-      const value = inside.value(body);
-      if (result !== undefined && suspect(inside, value)) { this.context.suspects.add(result); }
-      const path = all(inside.path.slice(this.frame.path.length));
-      if (result !== undefined && body.type.kind !== "never") { inside.assume(equal(result, value)); }
-      taken.push(path);
-      values.push(all([path, value]));
-    });
-    this.exhaustive(expression, taken);
-    if (result === undefined) { return any(values); }
-    this.ranged(result, expression.type);
-    return result;
-  }
-
-  // A match is exhaustive: some arm is taken. That a Bool is true or false needs no saying.
-  private exhaustive({ subject, arms }: Match, taken: readonly Term[]): void {
-    const trivial = this.sortOf(subject.type).kind === "bool" && arms.every(({ guard }) => guard === undefined);
-    if (!trivial && taken.length > 0 && !taken.some((arm) => arm.kind === "bool")) { this.assume({ kind: "or", args: taken }); }
   }
 
   // The condition as a term, read in this frame.
