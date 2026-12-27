@@ -76,6 +76,18 @@ await test("a closure capture checks a value that may be broken", () => {
   unmet(`fn f(): u8 = { let r = ${broken}; let g = fn(): Bool = r.from <= r.to; 1 }`);
 });
 
+// A body read once for each alternative of an or-pattern around it.
+const readTwice = (body: string): string => `fn f(p: (i32, i32)): u8 = match p { (1, x) | (x, 1) => { ${body} }, _ => 0 }`;
+
+await test("a local of a closure or a with's fn is not captured when its arm is read again", () => {
+  const local = `let r = ${broken}; let n = r.from; 1`;
+  link(readTwice(`let g = fn(): u8 = { ${local} }; 1`));
+  link(readTwice(`let g = fn(): u8 = { let h = fn(): u8 = { ${local} }; 1 }; 1`));
+  link(`cap C { fn g(): u8; }\n${readTwice(`with C { fn g(): u8 = { ${local} }; }; C.g()`)}`);
+  unmet(readTwice(`let r = ${broken}; let g = fn(): u8 = r.from; 1`));
+  unmet(`cap C { fn g(): u8; }\n${readTwice(`let r = ${broken}; with C { fn g(): u8 = r.from; }; C.g()`)}`);
+});
+
 await test("a field read of an outer struct gives no broken where, and is checked where it leaves", () => {
   const read = "let ok = p.inner.from <= p.inner.to;";
   unlent(`fn f(mut p: Pair): Bool ensures return = { p.inner.from = 255; ${read} p.inner.from = 0; ok }`);

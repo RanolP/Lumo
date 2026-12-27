@@ -187,12 +187,16 @@ class Evaluator {
     // An abort gives the places back the values they had before the with.
     for (const carried of block.carried ?? []) { this.leaves(this.value(carried), carried.type, carried.loc); }
     // A with's fn runs whenever the block calls it, so it knows only what held before the with.
-    for (const method of (block.chosen ?? []).flatMap((resolution) => resolution.impl.inline ?? [])) { this.context.scoped(() => { this.body(method.parameters, method.body); }); }
+    for (const method of (block.chosen ?? []).flatMap((resolution) => resolution.impl.inline ?? [])) { this.context.scoped(() => { this.later().body(method.parameters, method.body); }); }
     this.context.scoped(() => { this.leaves(this.block(block), block.type, block.loc); });
     const result = this.unknown("with", block.type);
     this.entered(result, block.type);
     return result;
   }
+
+  // A frame for what runs later, whose own names end with it: left behind, they would look captured when the same source
+  // Is read again.
+  private later(): Evaluator { return new Evaluator(this.context, { ...this.frame, env: new Map(this.frame.env) }); }
 
   // A closure's or a with's fn's body, which runs later: what it reads of the enclosing fn leaves here, and what it gives
   // Leaves it.
@@ -225,7 +229,7 @@ class Evaluator {
   }
 
   private closure({ parameters, body, type }: Closure): Term {
-    this.context.scoped(() => { this.body(parameters, body); });
+    this.context.scoped(() => { this.later().body(parameters, body); });
     return this.unknown("closure", type);
   }
 
