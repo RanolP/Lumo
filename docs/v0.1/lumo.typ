@@ -545,7 +545,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 == 계약
 
-/ 계약: 계약은 컴파일할 때 검사하는 약속이다: fn의 `ensures`와 struct의 `where`. 실행 중에는 검사하지 않고, `requires`, 따로 쓰는 증명 정의, ghost 코드는 없다. 컴파일러가 증명하고, 증명하지 못한 약속은 오류다. fn의 `ensures`는 증명한다. 지금은 struct의 `where`, cap operation의 `ensures`, `with`에 쓴 impl의 fn의 `ensures`는 증명하지 못해 "contracts cannot be proved yet" 오류다.
+/ 계약: 계약은 컴파일할 때 검사하는 약속이다: fn의 `ensures`와 struct의 `where`. 실행 중에는 검사하지 않고, `requires`, 따로 쓰는 증명 정의, ghost 코드는 없다. 컴파일러가 증명하고, 증명하지 못한 약속은 오류다. fn의 `ensures`와 struct의 `where`는 증명한다. 지금은 cap operation의 `ensures`, `with`에 쓴 impl의 fn의 `ensures`는 증명하지 못해 "contracts cannot be proved yet" 오류다.
 
 / 증명기: 계약은 내장 solver가 정한다. 다루는 것은 quantifier 없는 식(boolean, 해석하지 않는 함수, data type, 정수 선형 산술)이고, 사실과 목표의 부정을 만족하는 model이 없음을 보여 목표를 증명한다. 정하지 못한 것은 그렇다고 알리며 증명한 것으로 치지 않는다. 한계는 시간이 아니라 step 수(200000)이고, step을 다 쓴 것은 "not established"와 따로 알린다.
 
@@ -562,6 +562,10 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   `ensures`의 조건에서 `return`은 결과 값이다. `return`은 키워드가 아니어서 다른 곳에서는 보통 식별자이고, 그 이름을 따로 묶지 않고 읽으면 오류다. 조건은 fn의 매개변수와 bound를 본문처럼 본다. 이름은 생략할 수 있고 그 절의 조건 전체를 가리킨다. 한 fn에서 이름이 겹치면 오류다. 뒤 절은 dependent tuple처럼 앞 절에 기댈 수 있다. 미정: 부르는 쪽이 이름 있는 절을 가리키는 방법. 미정: `ensures`에서 `mut`, `let` 매개변수의 이름이 들어올 때의 값과 나갈 때의 값 중 어느 것을 뜻하는지.
 
 / where: struct는 field 뒤에 `where cond` 하나를 쓸 수 있다: #raw("struct Range { priv from: usize, priv to: usize } where from <= to"). 조건의 값 이름은 그 struct의 field뿐이고, `return`은 쓸 수 없다.
+
+/ where의 증명: struct 타입의 값을 가지면 `where`의 조건이 사실이다: 매개변수, 호출의 결과, 다른 값에서 읽은 field가 그렇다. 조건은 값이 그 fn을 떠날 때 증명한다: fn에 넘기거나, 반환하거나, 다른 값(struct, enum, tuple)에 넣거나, closure나 `with`의 fn이 capture하거나, abort하거나, `mut` 매개변수의 마지막 값이 될 때다. field 하나를 대입할 때마다 검사하지는 않으므로 대입 사이에는 조건이 깨져 있어도 된다. 다만 갈래를 지나며 바뀐 값은 갈래의 끝에서 검사한다. 조건은 그 struct의 field만 읽고, equality에는 들지 않는다. platform이 만드는 값은 검사할 수 없으므로, `where`가 있는 struct를 결과에 담은 cap operation의 호출은 오류다. field가 모두 `priv`인 struct는 선언한 모듈만 만들고 바꾸므로 그 모듈만 증명하고, 아니면 프로그램의 모든 모듈을 증명한다. 미정: build의 host가 export한 fn에 넘기는 값은 검사하지 않는다.
+
+  `core`의 `String.from_utf8`은 UTF-8 조건을 담은 `struct Utf8Bytes { priv bytes: Bytes } where utf8_valid_up_to(bytes, 0) === bytes.len`을 거쳐 decode한다. platform의 `Text.decode`는 그대로 `(Region, start, len)`을 받는다.
 
 / 조건: 조건(`cond`)은 다음 중 하나다.
 
