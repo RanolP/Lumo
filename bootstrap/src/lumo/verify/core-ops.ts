@@ -36,15 +36,16 @@ const integerMeaning = (call: Call): Meaning | undefined => {
   const [instance] = call.instances;
   if (call.callee.kind !== "reference" || !isIntegerImpl(instance)) { return undefined; }
   const { binding } = call.callee;
-  if (binding.kind !== "operation") { return comparisons.get(binding.name); }
+  // A name a program may give a local says nothing: what is core's is told by what it names.
+  if (binding.kind === "function") { return comparisons.get(binding.name); }
   return binding.capability?.module === "core" ? arithmetic.get(binding.capability.name) : undefined;
 };
 
-const isNot = (call: Call): boolean => call.callee.kind === "reference" && call.callee.binding.name === negation;
+const isNot = (call: Call): boolean => call.callee.kind === "reference" && call.callee.binding.kind === "function" && call.callee.binding.name === negation;
 
 const isBytesGet = (call: Call): boolean => {
   const receiver = call.arguments.at(0)?.expression.type;
-  return call.callee.kind === "reference" && /^_L4core\d+_T\d+_get$/u.test(call.callee.binding.name) && receiver?.kind === "enum" && receiver.definition.module === "core" && receiver.definition.name === "Bytes";
+  return call.callee.kind === "reference" && call.callee.binding.kind === "function" && /^_L4core\d+_T\d+_get$/u.test(call.callee.binding.name) && receiver?.kind === "enum" && receiver.definition.module === "core" && receiver.definition.name === "Bytes";
 };
 
 export { integerMeaning, isBytesGet, isNot };

@@ -9,7 +9,7 @@ interface Trusted { readonly arithmetic: boolean; readonly bytes: boolean }
 const stableCall = (call: Call, candidates: Readonly<ReadonlySet<string>>, trusted: Trusted): boolean => {
   if (call.callee.kind !== "reference") { return false; }
   if (trusted.arithmetic && integerMeaning(call) !== undefined) { return true; }
-  return isNot(call) || (trusted.bytes && isBytesGet(call)) || candidates.has(call.callee.binding.name);
+  return isNot(call) || (trusted.bytes && isBytesGet(call)) || (call.callee.binding.kind === "function" && candidates.has(call.callee.binding.name));
 };
 
 const stableExpression = (expression: Expression, candidates: Readonly<ReadonlySet<string>>, trusted: Trusted): boolean => {
