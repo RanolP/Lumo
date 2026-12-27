@@ -48,6 +48,11 @@ await test("a call with an effect or a mut argument gives a new value each time"
   rejected("fn next(mut x: u8): u8 = { x = x + 1; x }\nfn f(): Bool ensures return = { let a = 0; let first = next(mut a); let second = next(mut a); first == second }\n");
 });
 
+await test("a read of memory written in between gives a new value", () => {
+  rejected("fn f(mut v: Vec[u8]): Bool ensures return = { let a = v[0]; v.set(0, 9); a == v[0] }\n");
+  rejected("fn first(v: Vec[u8]): u8 = v[0]\nfn f(mut v: Vec[u8]): Bool ensures return = { let a = first(v); v.set(0, 9); a == first(v) }\n");
+});
+
 await test("a caller sees the written ensures and never the body", () => {
   rejected("fn one(): u8 = 1\nfn f(): u8 ensures return === 1 = one()\n");
   rejected("fn pos(): u8 ensures return > 0 = 1\nfn f(): Bool ensures return = pos() == 1\n");
