@@ -1,20 +1,18 @@
 /* oxlint-disable typescript/prefer-readonly-parameter-types -- a proof fills in the frames, facts and sorts it is given */
-// Proves the ensures of one module's fns: at each place a fn returns, the facts known there imply each clause.
+// Proves the contracts of one module's fns: at each place a fn returns, the facts known there imply each clause, and
+// Wherever a struct's value leaves, its where.
 import type { Clause, ElaboratedFunction, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import { children, termsOf } from "#src/lumo/typing/elaborated.ts";
-import type { Answer } from "#src/lumo/solver/solve.ts";
+import { decide, explain } from "#src/lumo/verify/obligation.ts";
 import { Context } from "#src/lumo/verify/context.ts";
 import { Evaluator } from "#src/lumo/verify/evaluate.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Program } from "#src/lumo/verify/context.ts";
 import type { Term } from "#src/lumo/solver/syntax.ts";
+import type { Type } from "#src/lumo/typing/types.ts";
 import { equal } from "#src/lumo/verify/terms.ts";
-import { print } from "#src/lumo/verify/print.ts";
-import { solve } from "#src/lumo/solver/solve.ts";
-
-// How a loc within the module is written in a message.
-type Written = (loc: Loc) => string;
+import { holdsInvariant } from "#src/lumo/verify/calls.ts";
 
 const unprovable = "contracts cannot be proved yet, so ensures and where are not accepted";
 const refuse = (loc: Loc, message: string): never => { throw new LumoSyntaxError(loc, message); };
@@ -31,8 +29,8 @@ const unproved = (expression: Expression): void => {
   for (const child of children(expression)) { unproved(child); }
 };
 
-const refuseUnproved = ({ functions, operationContracts, invariants }: ElaboratedModule): void => {
-  const loc = invariants.at(0)?.condition.loc ?? operationContracts.at(0)?.contract.clauses.at(0)?.loc;
+const refuseUnproved = ({ functions, operationContracts }: ElaboratedModule): void => {
+  const loc = operationContracts.at(0)?.contract.clauses.at(0)?.loc;
   if (loc !== undefined) { refuse(loc, unprovable); }
   for (const fn of functions) { unproved(fn.body); }
 };
@@ -49,31 +47,34 @@ const refuseModes = ({ contract }: ElaboratedFunction): void => {
 };
 
 // A return: where it is, the frame that reaches it and the value it gives.
-interface Return { readonly at: Evaluator; readonly value: Term; readonly loc: Loc }
+interface Return { readonly at: Evaluator; readonly value: Term; readonly loc: Loc; readonly type: Type }
 
 class Proof {
   private readonly context: Context;
   private readonly fn: ElaboratedFunction;
   private readonly contract: NonNullable<ElaboratedFunction["contract"]>;
-  private readonly written: Written;
   private readonly parameters = new Map<NonNullable<ElaboratedFunction["contract"]>["result"], Term>();
 
-  public constructor(context: Context, { fn, written }: { readonly fn: ElaboratedFunction; readonly written: Written }) {
+  public constructor(context: Context, fn: ElaboratedFunction) {
     this.context = context;
     this.fn = fn;
     this.contract = fn.contract ?? { parameters: [], result: fn.binding, clauses: [] };
-    this.written = written;
   }
 
   public run(): void {
     const start = new Evaluator(this.context);
-    for (const parameter of this.contract.parameters) { this.parameters.set(parameter, start.bind(parameter)); }
+    for (const parameter of this.contract.parameters) { this.parameters.set(parameter, start.parameter(parameter)); }
+    for (const parameter of this.fn.parameters.filter((each) => !this.parameters.has(each))) { start.parameter(parameter); }
     this.tail(start, this.fn.body);
   }
 
   // Each path to a return is proved on its own, so that an error names the one that fails.
   private tail(at: Evaluator, expression: Expression): void {
-    if (expression.type.kind === "never") { return; }
+    // Nothing returns from here, but what leaves on the way is still checked.
+    if (expression.type.kind === "never") {
+      at.value(expression);
+      return;
+    }
     if (expression.kind === "match") {
       this.context.scoped(() => { at.arms(expression, (inside, body) => { this.context.scoped(() => { this.tail(inside, body); }); }); });
       return;
@@ -82,7 +83,7 @@ class Proof {
       this.after(at, expression.statements, expression.result);
       return;
     }
-    this.returns({ at, value: at.value(expression), loc: expression.loc });
+    this.returns({ at, value: at.value(expression), loc: expression.loc, type: expression.type });
   }
 
   private after(at: Evaluator, statements: readonly Parameters<Evaluator["statement"]>[0][], result: Expression): void {
@@ -100,48 +101,45 @@ class Proof {
   }
 
   private returns(point: Return): void {
+    point.at.leaves(point.value, point.type, point.loc);
     const spec = point.at.specification(new Map([...this.parameters, [this.contract.result, this.result(point)]]));
     for (const clause of this.contract.clauses) { spec.assume(this.established(spec, clause, point)); }
   }
 
-  private established(spec: Evaluator, clause: Clause, point: Return): Term {
+  private established(spec: Evaluator, clause: Clause, { at, loc }: Return): Term {
     const goal = spec.condition(clause.condition);
-    const { path } = point.at;
-    const facts = [...path, ...this.context.facts.map((fact): Term => fact.path.length === 0 ? fact.term : { kind: "implies", left: { kind: "and", args: fact.path }, right: fact.term })];
-    const answer = solve({ datas: this.context.sorts.datas(), facts, goal });
-    return answer.proved ? goal : this.report(clause, point, answer);
-  }
-
-  // What is known where a return is reached, less the ranges of types.
-  private known({ path }: Evaluator): readonly Term[] {
-    return [...path, ...this.context.facts.filter((fact) => !fact.range && fact.path.every((condition, index) => path[index] === condition)).map((fact) => fact.term)];
-  }
-
-  private report(clause: Clause, point: Return, answer: Extract<Answer, { readonly proved: false }>): never {
-    const known = this.known(point.at);
-    const listed = [...new Set(known.map((term) => print(term, this.context, true)))];
-    const why = answer.reason === "step limit" ? `is not decided: step limit reached after ${answer.steps} steps` : "is not established";
+    const answer = decide(this.context, at.path, goal);
+    if (answer.proved) { return goal; }
+    const { why, known } = explain(this.context, at.path, answer);
     const name = clause.name === undefined ? "" : ` ${clause.name}`;
-    return refuse(clause.loc, `ensures${name} ${why} at the return at ${this.written(point.loc)}; known there:${listed.map((fact) => `\n    ${fact}`).join("")}`);
+    return refuse(clause.loc, `ensures${name} ${why} at the return at ${this.context.program.written(loc)}; ${known}`);
   }
 }
 
+// Whether an expression, or one inside it, has a type that holds a struct with a where.
+const mentions = (context: Context, expression: Expression): boolean => {
+  const at = new Evaluator(context);
+  const inline = expression.kind === "block" ? (expression.chosen ?? []).flatMap((resolution) => resolution.impl.inline ?? []).map((method) => method.body) : [];
+  return holdsInvariant(at, expression.type) || [...children(expression), ...inline].some((child) => mentions(context, child));
+};
+
+const provable = (context: Context, fn: ElaboratedFunction): boolean => fn.contract !== undefined || fn.parameters.some((parameter) => holdsInvariant(new Evaluator(context), parameter.type)) || mentions(context, fn.body);
+
 /**
- * Proves a module's contracts, throwing at the first clause some return does not establish.
+ * Proves a module's contracts, throwing at the first that is not established.
  * @param {ElaboratedModule} module - The module, its mut and let places threaded into values.
  * @param {Program} program - The ensures it may call on and which fns are stable.
- * @param {Written} written - How a loc is written in a message.
  */
-const verifyModule = (module: ElaboratedModule, program: Program, written: Written): void => {
+const verifyModule = (module: ElaboratedModule, program: Program): void => {
   refuseUnproved(module);
   for (const fn of module.functions) {
-    if (fn.contract !== undefined) {
+    const context = new Context(program);
+    if (provable(context, fn)) {
       refuseModes(fn);
-      new Proof(new Context(program), { fn, written }).run();
+      new Proof(context, fn).run();
     }
   }
 };
 
 export { verifyModule };
-export type { Written };
 export type { Promise_ } from "#src/lumo/verify/context.ts";

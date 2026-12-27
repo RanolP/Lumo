@@ -1,7 +1,8 @@
 // What is known where a body is being read: the facts, each under the conditions of the branches it was met in.
+import type { Contract, Invariant } from "#src/lumo/typing/elaborated.ts";
+import type { FunctionType, Type } from "#src/lumo/typing/types.ts";
 import type { Sort, Term } from "#src/lumo/solver/syntax.ts";
-import type { Contract } from "#src/lumo/typing/elaborated.ts";
-import type { FunctionType } from "#src/lumo/typing/types.ts";
+import type { Loc } from "#src/lumo/syntax-error.ts";
 import { Sorts } from "#src/lumo/verify/sorts.ts";
 import type { Trusted } from "#src/lumo/verify/stable.ts";
 
@@ -18,6 +19,10 @@ interface Program {
   readonly promised: (name: string) => Promise_ | undefined;
   readonly stable: Readonly<ReadonlySet<string>>;
   readonly trusted: Trusted;
+  // The where of the struct a type is, when it has one.
+  readonly invariant: (type: Type) => Invariant | undefined;
+  // How a loc within the module being proved is written in a message.
+  readonly written: (loc: Loc) => string;
 }
 
 // One module's proofs: its sorts, the facts so far and the names of the unknown values.

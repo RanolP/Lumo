@@ -84,3 +84,51 @@ await test("weakening a branch of core's byte reads breaks their ensures", () =>
     rejected(source, "within", { coreSource: core.replace(written, weakened) });
   }
 });
+
+const range = "struct Range { from: u8, to: u8 } where from <= to\n";
+const unmet = (source: string, options: { readonly util?: string; readonly coreSource?: string } = {}): void => {
+  assert.throws(() => { link(source, options); }, /the where of \w+ is not (?:established|decided)/u);
+};
+
+await test("a struct's where is a fact of a value that arrives and proved of one that leaves", () => {
+  proved(`${range}fn width(r: Range): u8 ensures return === r.to - r.from = r.to - r.from\n`);
+  proved(`${range}fn low(r: Range): Bool ensures return = r.from <= r.to\n`);
+  proved(`${range}struct Pair { inner: Range }\nfn f(p: Pair): Bool ensures return = p.inner.from <= p.inner.to\n`);
+  proved(`${range}fn f(mut r: Range): () = { r.from = r.to; }\n`);
+  // Broken between two assignments, whole again where it leaves.
+  proved(`${range}fn f(mut r: Range): () = { r.from = 255; r.to = 255; }\n`);
+});
+
+await test("a where is proved wherever a value leaves", () => {
+  const broken = "Range { from: 2, to: 1 }";
+  unmet(`${range}fn f(): Range = ${broken}\n`);
+  unmet(`${range}fn g(r: Range): u8 = 1\nfn f(): u8 = g(${broken})\n`);
+  unmet(`${range}fn f(): Option[Range] = Option.some(${broken})\n`);
+  unmet(`${range}fn f(): (Range, u8) = (${broken}, 1)\n`);
+  unmet(`${range}struct Pair { inner: Range }\nfn f(): Pair = Pair { inner: ${broken} }\n`);
+});
+
+await test("a where is proved of a value captured, left in a mut parameter or handed to a handler", () => {
+  const broken = "Range { from: 2, to: 1 }";
+  unmet(`${range}fn f(): u8 = { let r = ${broken}; let g = fn(): u8 = r.from; 1 }\n`);
+  unmet(`${range}fn f(mut r: Range): () = { r.from = 255; }\n`);
+  unmet(`${range}fn f(r: Range): Range = { let g = fn(): Range = ${broken}; r }\n`);
+  unmet(`${range}fn boom(r: Range): ! = boom(r)\nfn f(): u8 = boom(${broken})\n`);
+  unmet(`${range}cap C { fn g(x: i32): u8; }\nfn f(): u8 = { let r = ${broken}; with C { fn g(x: i32): u8 = r.from; }; C.g(1) }\n`);
+});
+
+await test("a value the prover cannot check is refused", () => {
+  assert.throws(() => { proved(`${range}cap Source { fn get(): Range; }\nfn f{Source}(): u8 = Source.get().from\n`); }, /cannot be checked yet/u);
+});
+
+await test("a where another module could break is proved there too", () => {
+  unmet("import demo.util\nfn f(): u8 = util.first(util.Range { from: 2, to: 1 })\n", { util: `${range}fn first(r: Range): u8 = r.from\n` });
+});
+
+await test("String.from_utf8 decodes only what it has checked", () => {
+  const source = "fn f(x: u8): u8 = x\n";
+  const branch = "match valid == bytes.len {";
+  assert.ok(core.includes(branch));
+  unmet(source, { coreSource: core.replace(branch, "match valid <= bytes.len {") });
+  unmet(source, { coreSource: core.replace(branch, "match valid == valid {") });
+});

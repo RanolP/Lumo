@@ -563,7 +563,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 / where: struct는 field 뒤에 `where cond` 하나를 쓸 수 있다: #raw("struct Range { priv from: usize, priv to: usize } where from <= to"). 조건의 값 이름은 그 struct의 field뿐이고, `return`은 쓸 수 없다.
 
-/ where의 증명: struct 타입의 값을 가지면 `where`의 조건이 사실이다: 매개변수, 호출의 결과, 다른 값에서 읽은 field가 그렇다. 조건은 값이 그 fn을 떠날 때 증명한다: fn에 넘기거나, 반환하거나, 다른 값(struct, enum, tuple)에 넣거나, closure나 `with`의 fn이 capture하거나, abort하거나, `mut` 매개변수의 마지막 값이 될 때다. field 하나를 대입할 때마다 검사하지는 않으므로 대입 사이에는 조건이 깨져 있어도 된다. 다만 갈래를 지나며 바뀐 값은 갈래의 끝에서 검사한다. 조건은 그 struct의 field만 읽고, equality에는 들지 않는다. platform이 만드는 값은 검사할 수 없으므로, `where`가 있는 struct를 결과에 담은 cap operation의 호출은 오류다. field가 모두 `priv`인 struct는 선언한 모듈만 만들고 바꾸므로 그 모듈만 증명하고, 아니면 프로그램의 모든 모듈을 증명한다. 미정: build의 host가 export한 fn에 넘기는 값은 검사하지 않는다.
+/ where의 증명: struct 타입의 값을 가지면 `where`의 조건이 사실이다: 매개변수, 호출의 결과, 다른 값에서 읽은 field가 그렇다. 조건은 값이 그 fn을 떠날 때 증명한다: fn에 넘기거나, 반환하거나, 다른 값(struct, enum, tuple)에 넣거나, closure나 `with`의 fn이 capture하거나, abort하거나, `mut` 매개변수의 마지막 값이 될 때다. field 하나를 대입할 때마다 검사하지는 않으므로 대입 사이에는 조건이 깨져 있어도 된다. 다만 갈래를 지나며 바뀐 값은 갈래의 끝에서 검사한다. 중첩된 field에 대입하면 안쪽 struct가 다시 만들어지므로 그 대입에서 바로 검사한다. 조건은 그 struct의 field만 읽고, equality에는 들지 않는다. platform이 만드는 값은 검사할 수 없으므로, `where`가 있는 struct를 결과에 담은 cap operation의 호출은 오류다. field가 모두 `priv`인 struct는 선언한 모듈만 만들고 바꾸므로 그 모듈만 증명하고, 아니면 프로그램의 모든 모듈을 증명한다. 미정: build의 host가 export한 fn에 넘기는 값은 검사하지 않는다.
 
   `core`의 `String.from_utf8`은 UTF-8 조건을 담은 `struct Utf8Bytes { priv bytes: Bytes } where utf8_valid_up_to(bytes, 0) === bytes.len`을 거쳐 decode한다. platform의 `Text.decode`는 그대로 `(Region, start, len)`을 받는다.
 

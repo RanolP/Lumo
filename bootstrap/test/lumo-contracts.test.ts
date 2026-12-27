@@ -260,7 +260,7 @@ await test("a record construction still reads as one in a condition", () => {
 });
 
 await test("a well-typed contract nothing proves is refused once every module is checked", () => {
-  for (const source of ["struct S { x: i32 } where x > 0\n", "cap C { fn f(x: i32): i32 ensures return > x; }\n", written("ensures return === x ")]) {
+  for (const source of ["cap C { fn f(x: i32): i32 ensures return > x; }\n", written("ensures return === x ")]) {
     assert.throws(() => linkLmir([demo(source), core], "demo"), /contracts cannot be proved yet/u);
   }
   linkLmir([demo("fn f(x: i32): i32 = x\n"), core], "demo");

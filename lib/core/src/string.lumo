@@ -41,6 +41,11 @@ fn concat(left: String, right: String): String = Text.concat(left, right)
 // The error of bytes that are not valid UTF-8, as Rust's Utf8Error: the bytes before valid_up_to are valid UTF-8.
 struct Utf8Error { valid_up_to: usize }
 
+// Bytes that are valid UTF-8, which only from_utf8 has checked can be decoded.
+struct Utf8Bytes { priv bytes: Bytes } where utf8_valid_up_to(bytes, 0) === bytes.len
+
+fn decode(text: Utf8Bytes): String = Text.decode(text.bytes.region, text.bytes.start, text.bytes.len)
+
 impl String {
   // The UTF-8 bytes of self, copied into a new Bytes.
   fn into_bytes(self: Self): Bytes = Bytes { region: Text.encode(self), start: 0, len: Text.utf8_len(self) };
@@ -48,7 +53,7 @@ impl String {
   fn from_utf8{Raise[Utf8Error]}(bytes: Bytes): Self = {
     let valid = utf8_valid_up_to(bytes, 0);
     match valid == bytes.len {
-      Bool.true => Text.decode(bytes.region, bytes.start, bytes.len),
+      Bool.true => decode(Utf8Bytes { bytes: bytes }),
       Bool.false => Raise.raise(Utf8Error { valid_up_to: valid }),
     }
   };

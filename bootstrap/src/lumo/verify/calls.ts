@@ -4,7 +4,9 @@ import type { Context, Promise_ } from "#src/lumo/verify/context.ts";
 import { integerMeaning, isBytesGet, isNot } from "#src/lumo/verify/core-ops.ts";
 import type { Call } from "#src/lumo/verify/core-ops.ts";
 import type { Evaluator } from "#src/lumo/verify/evaluate.ts";
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Term } from "#src/lumo/solver/syntax.ts";
+import type { Type } from "#src/lumo/typing/types.ts";
 import { not } from "#src/lumo/verify/terms.ts";
 import { typeKey } from "#src/lumo/verify/sorts.ts";
 
@@ -59,12 +61,24 @@ const computed = (at: Evaluator, expression: Call, args: readonly Term[]): Term 
   return value;
 };
 
+// Whether a value of the type holds one whose where must hold.
+const holdsInvariant = (at: Evaluator, type: Type): boolean => {
+  if (type.kind === "tuple") { return type.elements.some((element) => holdsInvariant(at, element)); }
+  return type.kind === "enum" && (at.context.program.invariant(type) !== undefined || type.arguments.some((argument) => holdsInvariant(at, argument)));
+};
+
+// A cap operation's result comes from whatever implements it, which may be the platform.
+const refuseUncheckable = (at: Evaluator, { callee, type, loc }: Call): void => {
+  if (!at.spec && callee.kind === "reference" && callee.binding.kind === "operation" && holdsInvariant(at, at.typed(type))) { throw new LumoSyntaxError(loc, "the where of a value a cap operation gives cannot be checked yet"); }
+};
+
 const called = (at: Evaluator, expression: Call, args: readonly Term[]): Term => {
   if (expression.callee.kind !== "reference") {
     at.value(expression.callee);
     return at.unknown("call", expression.type);
   }
+  refuseUncheckable(at, expression);
   return isNot(expression) ? not(args[0]) : computed(at, expression, args);
 };
 
-export { called };
+export { called, holdsInvariant };

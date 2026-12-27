@@ -48,7 +48,10 @@ const named = (at: Evaluator, binding: Binding, term: Term): void => {
 
 const destructure = (at: Evaluator, pattern: Pattern, whole: Omit<Part, "pattern">): void => {
   if (pattern.kind === "tuple" || pattern.kind === "variant") {
-    for (const part of parts(at, pattern, whole)) { destructure(at, part.pattern, part); }
+    for (const part of parts(at, pattern, whole)) {
+      at.entered(part.term, part.type);
+      destructure(at, part.pattern, part);
+    }
     return;
   }
   if (pattern.kind === "binding") { named(at, pattern.binding, whole.term); }
