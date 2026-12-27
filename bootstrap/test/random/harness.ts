@@ -93,8 +93,9 @@ const judge = (seed: number, list: readonly Written[], tally: Tally): void => {
     proof = prover(source);
   } catch (error) {
     // Lowering does not yet take some programs the generator writes, contracts or none: a guarded match of a constant, and
-    // Some assignments inside a match or a with. They are counted, not judged.
-    if (/pattern cannot match the scrutinee type|type mismatch: expected \S+, found \(/u.test(String(error))) {
+    // Some assignments inside a match or a with, whose value lowering then finds beside the assigned places in place of the
+    // Value alone. They are counted, not judged.
+    if (/pattern cannot match the scrutinee type|type mismatch: expected (?<value>.+), found \(\k<value>, /u.test(String(error))) {
       tally.unlowered += 1;
       return;
     }
