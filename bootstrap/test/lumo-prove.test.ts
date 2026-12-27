@@ -37,6 +37,8 @@ await test("a recursive fn's ensures is a fact only after the recursive call", (
 });
 
 await test("an assignment leaves no old fact on the new value", () => {
+  rejected("fn f(mut y: u8): u8 ensures return < 5 = if y < 5 { y = 100; y } else { 0 }\n");
+  rejected("struct P { n: u8 }\nfn f(mut p: P): u8 ensures return < 5 = if p.n < 5 { p.n = 100; p.n } else { 0 }\n");
   rejected("fn f(x: u8, mut y: u8): u8 ensures return === x = { y = x; y = 0; y }\n");
   rejected("struct P { n: u8 }\nfn f(mut p: P): u8 ensures return === 1 = { p = P { n: 1 }; p.n = 2; p.n }\n");
 });
