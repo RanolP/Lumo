@@ -1,7 +1,7 @@
 import type { EffectReference, Program } from "#src/syntax.ts";
 import { ModuleError, placing, rendering } from "#src/lumo/anchors.ts";
+import { checkedContracts, dependencies, isContractCheck, lowerCached, moduleKeys, proveContracts } from "#src/lumo/module-cache.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
-import { dependencies, isContractCheck, lowerCached, moduleKeys, proveContracts } from "#src/lumo/module-cache.ts";
 import { finishLmir, validateLmir } from "#src/finish.ts";
 import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
@@ -138,6 +138,8 @@ const Linker = class {
   private readonly elaborations = new Map<string, () => ReturnType<typeof elaborate>>();
   // Each module's key, which names everything its lowering reads but the effects it asks for.
   private readonly keys: Readonly<ReadonlyMap<string, string>>;
+  // The functions that evaluate contracts' terms, of each module that has any.
+  private readonly checks = new Map<string, readonly Declaration[]>();
   // The name each module wrote, by LTIR name.
   private readonly sources = new Map<string, string>();
   public constructor(root: string, options: LinkOptions, { resolve, packageOf, keys }: { readonly resolve: Resolve; readonly packageOf: PackageOf; readonly keys: Readonly<ReadonlyMap<string, string>> }) {
@@ -164,9 +166,14 @@ const Linker = class {
     const elaborateModule = once(() => elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared }));
     this.elaborations.set(name, elaborateModule);
     const declarations = lowerCached({ name, key: this.keys.get(name) ?? fail(`internal error: ${name} has no key`), imported: declaredEffects(this.declarations), elaborate: elaborateModule, options: this.options });
+    this.keep(name, declarations);
+  }
+  private keep(name: string, declarations: readonly Declaration[]): void {
     // Another package's declarations are kept when named, which a contract's check never is, so it is not prunable.
     if (isCoreModule(name) || this.packageOf(name) !== this.packageOf(this.root)) { for (const declaration of declarations.filter((each) => !isContractCheck(each))) { this.prunable.add(declaration); } }
     this.declarations.push(...declarations);
+    const checks = declarations.filter((each) => isContractCheck(each));
+    if (checks.length > 0) { this.checks.set(name, checks); }
   }
   public elaborated(name: string): ReturnType<typeof elaborate> {
     return this.elaborations.get(name)?.() ?? fail(`internal error: ${name} is not checked`);
@@ -174,13 +181,18 @@ const Linker = class {
   public program(): Program {
     return this.linked(this.declarations.filter((declaration) => !isContractCheck(declaration)));
   }
-  // Checks the functions that evaluate contracts' terms and what they name, when any module has one: the LMIR check,
-  // Which reports a body's errors (checkLumo). The rest of the program is checked without them, so a program with no
-  // Contract of its own pays for little more than core's.
-  public checkContracts(): void {
-    if (!this.declarations.some(isContractCheck)) { return; }
-    const rest = new Set(this.declarations.filter((declaration) => !isContractCheck(declaration)));
-    validateLmir(this.linked(this.declarations, rest), this.options.queries);
+  // Checks each module's functions that evaluate contracts' terms, and what they name, with the LMIR check, which reports
+  // A body's errors (checkLumo). Nothing else of the program is checked, and a module whose dependencies did not change is
+  // Not checked again.
+  public checkContracts(readBy: (name: string) => readonly string[]): void {
+    for (const [name, checks] of this.checks) {
+      const keys = readBy(name).map((module) => this.keys.get(module) ?? fail(`internal error: ${module} has no key`));
+      checkedContracts(this.options.queries, keys, () => { this.validate(new Set(checks)); });
+    }
+  }
+  private validate(checks: Readonly<ReadonlySet<Declaration>>): void {
+    const others = this.declarations.filter((declaration) => !checks.has(declaration));
+    validateLmir(this.linked(this.declarations, new Set(others)), this.options.queries);
   }
   private linked(declarations: readonly Declaration[], prunable: Readonly<ReadonlySet<Declaration>> = this.prunable): Program {
     return linkedProgram({ declarations, prunable, sources: this.sources, root: this.root });
@@ -232,7 +244,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
     }
     for (const name of order) { placing(name, sources, () => { linker.add(name); }); }
     // Every module is checked by now, so an ill-typed contract has had its own error.
-    rendering(sources, () => { linker.checkContracts(); });
+    rendering(sources, () => { linker.checkContracts((name) => dependencies(graph, name)); });
     proveContracts({ order, parsed, sources, keys, options, dependencies: (name) => dependencies(graph, name), elaborated: (name) => linker.elaborated(name) });
     return linker.program();
   });

@@ -20,4 +20,6 @@ const linked = (ensures: string): readonly string[] => {
 await test("another package's conditions are checked, and their checks stay out of the program", () => {
   assert.throws(() => linked("ensures { let g = id; g(x) } "), /only a global function name or a computation parameter is called directly/u);
   assert.deepEqual(linked("ensures id(x) "), linked(""));
+  // A module checked before is checked again once it changes.
+  assert.throws(() => linked("ensures { let h = id; h(x) } "), /only a global function name or a computation parameter is called directly/u);
 });

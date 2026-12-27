@@ -1,9 +1,9 @@
 // Each module's lowering, a query (tooling.typ, 질의 목록), keyed as module-keys.ts keys it. Lowering also reads the effects
 // Of the functions a module imports, which their bodies decide: it asks for each one, locs left out too, so a kept
 // Lowering is used only while they are the same.
+import type { Answer, Queries } from "#src/query.ts";
 import type { EffectReference, Program } from "#src/syntax.ts";
 import { fromJson, toJson, toJsonWithout } from "#src/lumo/cache-json.ts";
-import type { Answer } from "#src/query.ts";
 import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -79,7 +79,20 @@ const lowerCached = (request: Readonly<Lowering>): Declarations => {
   return "error" in entry ? rethrow(entry.error) : entry.declarations;
 };
 
-export { lowerCached };
+/**
+ * Checks a module's contract checks once for all that they read, a query. A failure is not kept.
+ * @param {Queries | undefined} queries - The handler; the process's memory by default.
+ * @param {readonly string[]} read - The keys of the modules the module depends on, its own among them.
+ * @param {() => void} check - Throws when the checks are ill typed.
+ */
+const checkedContracts = (queries: Queries | undefined, read: readonly string[], check: () => void): void => {
+  (queries ?? ambient).run({
+    kind: "lumo.contracts", key: JSON.stringify(read), encode: (value) => value, decode: (text) => text,
+    compute: () => { check(); return "checked"; },
+  });
+};
+
+export { checkedContracts, lowerCached };
 export { isContractCheck } from "#src/lumo/lowering/contract-checks.ts";
 export { dependencies, moduleKeys } from "#src/lumo/module-keys.ts";
 export { proveContracts } from "#src/lumo/verify/program.ts";
