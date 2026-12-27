@@ -10,6 +10,7 @@ import { Interpreter } from "./interpret.ts";
 import type { Reads } from "./interpret.ts";
 import { body, inputs, itself } from "./programs.ts";
 import { prover } from "./prover.ts";
+import { bounds, joinBody } from "./joins.ts";
 
 interface Tally { programs: number; unlowered: number; fns: number; accepted: number; nontrivial: number; binding: number; performing: number; readonly failures: string[] }
 
@@ -138,11 +139,28 @@ const check = (seed: number, { each, contracted, source }: { readonly each: Writ
   if (wrong !== undefined) { tally.failures.push(`${found}: ensures ${written(clause)} is false, given ${shown([...wrong.given])}, result ${shown(wrong.result)}\n${source}`); }
 };
 
-const tried = (seeds: readonly number[]): Tally => {
+// Fns that bind the values of matches and ifs, each body tried once for each ensures.
+const chosenProgram = (seed: number, tally: Tally): void => {
+  const random = new Random(seed);
+  const list: Written[] = [];
+  for (let index = 0; index < targets; index += 1) {
+    const target: Fn = { name: `j${index}`, mutating: false, result: random.pick<Type>(["i32", "i32", "i32", "R"]), body: { kind: "die" } };
+    const shaped: Fn = { ...target, body: joinBody(random, target) };
+    const { runs, broken } = observed(new Map(), shaped, inputs(random, false, sampled));
+    const clauses = runs.length === 0 ? [] : [...bounds(runs), ...chosen(random, target.result, runs).slice(0, 6)];
+    list.push(...[...clauses, ...clauses.length === 0 ? [undefined] : []].map((clause, own): Written => {
+      const called = `${target.name}_c${own}`;
+      return { name: called, fn: shaped, clause, runs, broken, calls: [], source: fn({ ...shaped, name: called }, clause === undefined ? undefined : written(clause)) };
+    }));
+  }
+  judge(seed, list, tally);
+};
+
+const tried = (seeds: readonly number[], write = program): Tally => {
   const tally: Tally = { programs: 0, unlowered: 0, fns: 0, accepted: 0, nontrivial: 0, binding: 0, performing: 0, failures: [] };
-  for (const seed of seeds) { program(seed, tally); }
+  for (const seed of seeds) { write(seed, tally); }
   return tally;
 };
 
-export { tried };
+export { chosenProgram, tried };
 export type { Tally };
