@@ -77,6 +77,13 @@ await test("a goal that takes too many steps is reported as undecided", () => {
   assert.throws(() => { link(source); }, /ensures is not decided: step limit reached after \d+ steps/u);
 });
 
+// The contracts that were refused while nothing proved them.
+await test("a well-typed contract that is proved is accepted", () => {
+  proved("fn f(x: i32): i32 ensures return === x = x\n");
+  proved("struct S { x: i32 } where x > 0\n");
+  proved("struct S { x: i32 }\nimpl S { fn get(self: Self): i32 ensures return === self.x = self.x; }\n");
+});
+
 await test("a caller sees the written ensures and never the body", () => {
   rejected("fn one(): u8 = 1\nfn f(): u8 ensures return === 1 = one()\n");
   rejected("fn pos(): u8 ensures return > 0 = 1\nfn f(): Bool ensures return = pos() == 1\n");

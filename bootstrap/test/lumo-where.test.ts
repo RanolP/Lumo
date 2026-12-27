@@ -8,6 +8,8 @@ import { test } from "node:test";
 const core = await readCore();
 const types = "struct Range { from: u8, to: u8 } where from <= to\nstruct Pair { inner: Range, n: u8 }\n";
 const broken = "Range { from: 2, to: 1 }";
+// A recursive fn that writes its parameter first.
+const recursive = (first: string): string => `fn f(mut r: Range, n: u8): Bool = if n == 0 { ${first} let ok = n == 0; ok } else { f(mut r, n - 1) }`;
 const link = (source: string): void => {
   linkLmir([{ name: "demo", package: "demo", source: `${types}${source}\nfn main(): i32 = 1\n` }, { name: "core", package: "core", source: core }], "demo");
 };
@@ -65,4 +67,35 @@ await test("a value that may be broken gives no where as a fact", () => {
 
 await test("a cap operation's result that holds a where struct is refused", () => {
   assert.throws(() => { link("cap Source { fn get(): Pair; }\nfn f{Source}(): u8 = Source.get().n"); }, /cannot be checked yet/u);
+});
+
+await test("a closure capture checks a value that may be broken", () => {
+  unmet("fn f(mut r: Range): () = { r.from = 255; let q = r; let g = fn(): u8 = q.from; r.from = 0; }");
+  unmet("fn f(mut p: Pair): () = { p.inner.from = 255; let q = p; let g = fn(): u8 = q.inner.from; p.inner.from = 0; }");
+  unmet("fn f(mut p: Pair): () = { p.inner.from = 255; let q = p; let g = fn(): u8 = { let h = fn(): u8 = q.n; 1 }; p.inner.from = 0; }");
+  unmet(`fn f(): u8 = { let r = ${broken}; let g = fn(): Bool = r.from <= r.to; 1 }`);
+});
+
+await test("a field read of an outer struct gives no broken where, and is checked where it leaves", () => {
+  const read = "let ok = p.inner.from <= p.inner.to;";
+  unlent(`fn f(mut p: Pair): Bool ensures return = { p.inner.from = 255; ${read} p.inner.from = 0; ok }`);
+  unlent("fn f(mut p: Pair): Bool ensures return = { p.inner.from = 255; let q = p; let ok = q.inner.from <= q.inner.to; p.inner.from = 0; ok }");
+  unlent("struct Three { pair: Pair }\nfn f(mut t: Three): Bool ensures return = { t.pair.inner.from = 255; let ok = t.pair.inner.from <= t.pair.inner.to; t.pair.inner.from = 0; ok }");
+  unlent(`fn f(mut p: Pair): Bool ensures return = { p.inner = ${broken}; ${read} p.inner.from = 0; ok }`);
+  unmet("fn g(r: Range): u8 = 1\nfn f(mut p: Pair): () = { p.inner.from = 255; let x = g(p.inner); p.inner.from = 0; }");
+  unmet("fn f(mut p: Pair): Range = { p.inner.from = 255; let i = p.inner; p.inner.from = 0; i }");
+});
+
+// Lumo has no loop: recursion is how a program repeats.
+await test("a recursive call takes no broken value and makes none lend its where", () => {
+  const spin = "fn spin(n: u8): () = if n == 0 { () } else { spin(n - 1) }\n";
+  unmet("fn f(mut r: Range, n: u8): () = { if n > 0 { r.from = 255; f(mut r, n - 1); } else {}; r.from = 0; }");
+  unlent(`${spin}fn f(mut r: Range): Bool ensures return = { r.from = 255; spin(3); let ok = r.from <= r.to; r.from = 0; ok }`);
+  unlent(`fn f(n: u8): Bool ensures return = if n == 0 { let r = ${broken}; r.from <= r.to } else { f(n - 1) }`);
+  unlent("fn f(mut r: Range, n: u8): Bool ensures return = if n == 0 { r.from = 255; let ok = r.from <= r.to; r.from = 0; ok } else { f(mut r, n - 1) }");
+});
+
+await test("a value that is whole again costs the prover nothing later", () => {
+  link(recursive("r.from = 0; r.from = 0;"));
+  link(recursive("r.from = 255; r.from = 0;"));
 });
