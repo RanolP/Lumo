@@ -1,0 +1,60 @@
+// What is known where a body is being read: the facts, each under the conditions of the branches it was met in.
+import type { Sort, Term } from "#src/lumo/solver/syntax.ts";
+import type { Contract } from "#src/lumo/typing/elaborated.ts";
+import type { FunctionType } from "#src/lumo/typing/types.ts";
+import { Sorts } from "#src/lumo/verify/sorts.ts";
+import type { Trusted } from "#src/lumo/verify/stable.ts";
+
+interface Fact {
+  readonly path: readonly Term[];
+  readonly term: Term;
+  // A type's range, which a report leaves out.
+  readonly range: boolean;
+}
+// A fn whose ensures a caller may take as a fact: each is proved before any module that calls it.
+interface Promise_ { readonly signature: FunctionType; readonly contract: Contract }
+
+interface Program {
+  readonly promised: (name: string) => Promise_ | undefined;
+  readonly stable: Readonly<ReadonlySet<string>>;
+  readonly trusted: Trusted;
+}
+
+// One module's proofs: its sorts, the facts so far and the names of the unknown values.
+class Context {
+  public readonly sorts = new Sorts();
+  public facts: Fact[] = [];
+  private readonly names = new Map<string, string>();
+  private readonly counts = new Map<string, number>();
+  public readonly program: Program;
+
+  public constructor(program: Program) {
+    this.program = program;
+  }
+
+  // A new unknown value, printed as name.
+  public unknown(name: string, sort: Sort): Term {
+    const count = this.counts.get(name) ?? 0;
+    this.counts.set(name, count + 1);
+    const symbol = `${name}#${count}`;
+    this.names.set(symbol, count === 0 ? name : `${name}${"'".repeat(count)}`);
+    return { kind: "apply", symbol, sort, args: [] };
+  }
+
+  public named(symbol: string, name: string): void { this.names.set(symbol, name); }
+
+  public nameOf(symbol: string): string { return this.names.get(symbol) ?? symbol; }
+
+  // Runs a step, forgetting what it learned.
+  public scoped<Result>(step: () => Result): Result {
+    const known = this.facts.length;
+    try {
+      return step();
+    } finally {
+      this.facts.length = known;
+    }
+  }
+}
+
+export { Context };
+export type { Fact, Program, Promise_ };

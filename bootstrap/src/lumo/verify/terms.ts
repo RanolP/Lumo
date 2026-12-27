@@ -1,0 +1,18 @@
+// The terms the prover builds again and again.
+import type { Term } from "#src/lumo/solver/syntax.ts";
+
+const truth: Term = { kind: "bool", value: true };
+const falsity: Term = { kind: "bool", value: false };
+const not = (arg: Term): Term => ({ kind: "not", arg });
+const equal = (left: Term, right: Term): Term => ({ kind: "equal", left, right });
+
+// Those that say something: a condition that is true does not.
+const given = (conditions: readonly Term[]): readonly Term[] => conditions.filter((condition) => !(condition.kind === "bool" && condition.value));
+
+const all = (args: readonly Term[]): Term => {
+  const parts = given(args.flatMap((arg) => arg.kind === "and" ? arg.args : [arg]));
+  if (parts.length === 0) { return truth; }
+  return parts.length === 1 ? parts[0] : { kind: "and", args: parts };
+};
+
+export { all, equal, falsity, given, not, truth };

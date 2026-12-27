@@ -2,7 +2,6 @@ import type { ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
 import type { IntegerType } from "#src/lumo/typing/types.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import type { Queries } from "#src/query.ts";
-import { refuseContracts } from "#src/lumo/contracts.ts";
 
 export interface IntegerOptions {
   readonly defaultInteger?: IntegerType;
@@ -16,9 +15,6 @@ export interface IntegerOptions {
 export interface LinkOptions extends IntegerOptions {
   readonly queries?: Queries;
   readonly observe?: (module: string, key: string, elaborated: () => ElaboratedModule) => void;
-  // What discharges a checked module's contracts, throwing for one it cannot; refuseContracts (contracts.ts) when unset.
+  // What discharges a checked module's contracts, throwing for one it cannot; the prover (verify/program.ts) when unset.
   readonly prove?: (module: Module) => void;
 }
-
-// What checks each module's contracts once the whole program is type-checked.
-export const proverOf = (options: LinkOptions): NonNullable<LinkOptions["prove"]> => options.prove ?? refuseContracts;

@@ -1,8 +1,6 @@
-// A module's contracts, its fns' ensures and its structs' wheres (lumo.typ, 계약), and the gate that refuses them, which
-// Nothing proves yet.
-import type { Module, Node } from "#src/lumo/syntax.ts";
+// A module's contracts, its fns' ensures and its structs' wheres (lumo.typ, 계약).
 import type { Loc } from "#src/lumo/syntax-error.ts";
-import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
+import type { Node } from "#src/lumo/syntax.ts";
 
 interface Written { readonly loc: Loc; readonly written: unknown }
 
@@ -19,11 +17,4 @@ const contractsIn = (value: unknown, left: Readonly<ReadonlySet<string>>): reado
   });
 };
 
-// A program that writes a contract is refused rather than accepted on an unchecked promise. A prover (#70) takes this
-// Function's place.
-const refuseContracts = (module: Readonly<Module>): void => {
-  const first = contractsIn(module, new Set()).at(0);
-  if (first !== undefined) { throw new LumoSyntaxError(first.loc, "contracts cannot be proved yet, so ensures and where are not accepted"); }
-};
-
-export { contractsIn, refuseContracts };
+export { contractsIn };

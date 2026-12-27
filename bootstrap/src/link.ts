@@ -2,13 +2,12 @@ import type { EffectReference, Program } from "#src/syntax.ts";
 import { ModuleError, placing, rendering } from "#src/lumo/anchors.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
 import { finishLmir, validateLmir } from "#src/finish.ts";
-import { isContractCheck, lowerCached, moduleKeys } from "#src/lumo/module-cache.ts";
+import { isContractCheck, lowerCached, moduleKeys, proveContracts } from "#src/lumo/module-cache.ts";
 import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { linkedProgram } from "#src/lumo/reached.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
-import { proverOf } from "#src/lumo/config.ts";
 
 type Declaration = Program["declarations"][number];
 
@@ -118,6 +117,15 @@ const declaredEffects = (declarations: readonly Declaration[]): ReadonlyMap<stri
   return effects;
 };
 
+// A step run when first asked for, its result kept.
+const once = <Result>(step: () => Result): (() => Result) => {
+  const kept: { result?: Result } = {};
+  return () => {
+    kept.result ??= step();
+    return kept.result;
+  };
+};
+
 const Linker = class {
   private readonly root: string;
   private readonly options: LinkOptions;
@@ -127,6 +135,7 @@ const Linker = class {
   private readonly prunable = new Set<Declaration>();
   private readonly resolve: Resolve;
   private readonly packageOf: PackageOf;
+  private readonly elaborations = new Map<string, () => ReturnType<typeof elaborate>>();
   // Each module's key, which names everything its lowering reads but the effects it asks for.
   private readonly keys: Readonly<ReadonlyMap<string, string>>;
   // The name each module wrote, by LTIR name.
@@ -152,11 +161,15 @@ const Linker = class {
   public add(name: string): void {
     const declared = this.declared.get(name);
     if (declared === undefined) { throw new Error(`internal error: ${name} is not declared`); }
-    const elaborateModule = (): ReturnType<typeof elaborate> => elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared });
+    const elaborateModule = once(() => elaborate(declared.module, { defaultInteger: this.options.defaultInteger ?? { kind: "integer", name: "i32" }, declared }));
+    this.elaborations.set(name, elaborateModule);
     const declarations = lowerCached({ name, key: this.keys.get(name) ?? fail(`internal error: ${name} has no key`), imported: declaredEffects(this.declarations), elaborate: elaborateModule, options: this.options });
     // Another package's declarations are kept when named, which a contract's check never is, so it is not prunable.
     if (isCoreModule(name) || this.packageOf(name) !== this.packageOf(this.root)) { for (const declaration of declarations.filter((each) => !isContractCheck(each))) { this.prunable.add(declaration); } }
     this.declarations.push(...declarations);
+  }
+  public elaborated(name: string): ReturnType<typeof elaborate> {
+    return this.elaborations.get(name)?.() ?? fail(`internal error: ${name} is not checked`);
   }
   public program(): Program {
     return this.linked(this.declarations.filter((declaration) => !isContractCheck(declaration)));
@@ -178,14 +191,6 @@ const Linker = class {
     const module = this.declared.get(name);
     if (module === undefined) { throw new Error(`internal error: ${name} is not declared`); }
     return module.scope;
-  }
-};
-
-const proveModules = (order: readonly string[], { parsed, sources, linker, prove }: { readonly parsed: Readonly<ReadonlyMap<string, Module>>; readonly sources: Readonly<ReadonlyMap<string, string>>; readonly linker: Readonly<InstanceType<typeof Linker>>; readonly prove: (module: Module) => void }): void => {
-  rendering(sources, () => { linker.checkContracts(); });
-  for (const name of order) {
-    const module = parsed.get(name);
-    if (module !== undefined) { placing(name, sources, () => { prove(module); }); }
   }
 };
 
@@ -215,14 +220,16 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
   const order = [coreName, ...dependencyOrder(parsed, root, { resolve, packageOf }).filter((module) => module !== coreName)];
   const graph = { parsed, sources, scopes, resolve, packageOf };
   return linkOverIntegers(options.defaultInteger?.name ?? "i32", order.map((name) => parsed.get(name)), (integers) => {
-    const linker = new Linker(root, options, { resolve, packageOf, keys: moduleKeys(options.queries, graph, [options.defaultInteger?.name ?? "i32", ...integers]) });
+    const keys = moduleKeys(options.queries, graph, [options.defaultInteger?.name ?? "i32", ...integers]);
+    const linker = new Linker(root, options, { resolve, packageOf, keys });
     for (const name of order) {
       const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
       placing(name, sources, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });
     }
     for (const name of order) { placing(name, sources, () => { linker.add(name); }); }
     // Every module is checked by now, so an ill-typed contract has had its own error.
-    proveModules(order, { parsed, sources, linker, prove: proverOf(options) });
+    rendering(sources, () => { linker.checkContracts(); });
+    proveContracts({ order, parsed, sources, keys, options, elaborated: (name) => linker.elaborated(name) });
     return linker.program();
   });
 };

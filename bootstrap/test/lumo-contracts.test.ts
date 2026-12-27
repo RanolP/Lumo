@@ -259,8 +259,8 @@ await test("a record construction still reads as one in a condition", () => {
   accepted("struct P { x: i32 }\nfn f(p: P): P ensures return === P { x: 1 } = p\n");
 });
 
-await test("a well-typed contract is refused once every module is checked", () => {
-  for (const source of ["fn f(x: i32): i32 ensures return === x = x\n", "struct S { x: i32 } where x > 0\n", "cap C { fn f(x: i32): i32 ensures return > x; }\n", "struct S { x: i32 }\nimpl S { fn get(self: Self): i32 ensures return === self.x = self.x; }\n", written("ensures return === x ")]) {
+await test("a well-typed contract nothing proves is refused once every module is checked", () => {
+  for (const source of ["struct S { x: i32 } where x > 0\n", "cap C { fn f(x: i32): i32 ensures return > x; }\n", written("ensures return === x ")]) {
     assert.throws(() => linkLmir([demo(source), core], "demo"), /contracts cannot be proved yet/u);
   }
   linkLmir([demo("fn f(x: i32): i32 = x\n"), core], "demo");

@@ -1,0 +1,86 @@
+// Proving ensures (lumo.typ, 계약): what is accepted, and each way a false ensures could slip through, rejected.
+import assert from "node:assert/strict";
+import { linkLmir } from "#src/link.ts";
+import { readCore } from "#src/core-files.ts";
+import { test } from "node:test";
+
+const core = await readCore();
+const link = (source: string, { util = "", coreSource = core }: { readonly util?: string; readonly coreSource?: string } = {}): void => {
+  const modules = [{ name: "demo", package: "demo", source: `${source}fn main(): i32 = 1\n` }, { name: "core", package: "core", source: coreSource }, ...util === "" ? [] : [{ name: "demo.util", package: "demo", source: util }]];
+  linkLmir(modules, "demo");
+};
+const proved = (source: string): void => { link(source); };
+const rejected = (source: string, clause = "return", options: { readonly util?: string; readonly coreSource?: string } = {}): void => {
+  assert.throws(() => { link(source, options); }, { message: new RegExp(`ensures( ${clause})? is (not established|not decided)`, "u") });
+};
+
+await test("the facts of branches, lets, calls and integer operations prove an ensures", () => {
+  proved("fn max(a: i32, b: i32): i32 ensures return >= a, ensures return >= b = if a < b { b } else { a }\n");
+  proved("fn f(x: u8): u8 ensures return > 0 = if x > 0 && x < 10 { x } else { 1 }\n");
+  proved("fn f(x: u8): u8 ensures return > 0 = if !(x == 0) || x > 3 { x } else { 1 }\n");
+  proved("fn f(x: u8): u8 ensures return != 0 = match x { n if n > 0 => n, _ => 1 }\n");
+  proved("fn f(x: u8): u8 ensures return === x + 1 = { let y = x + 1; y }\n");
+  proved("fn pos(x: u8): u8 ensures return > 0 = if x > 0 { x } else { 1 }\nfn f(x: u8): u8 ensures return > 0 = pos(x)\n");
+  proved("fn f(x: u8): u8 ensures a: return === x, ensures return === x = x\n");
+  proved("fn boom(): ! = boom()\nfn f(x: u8): u8 ensures return === 0 = if x == 0 { x } else { boom() }\n");
+  proved("fn f(mut y: u8): u8 ensures return === 0 = { y = 0; y }\n");
+  proved("fn g(x: u8): u8 = x\nfn f(x: u8): Bool ensures return = g(x) == g(x)\n");
+});
+
+await test("a branch's facts stay in the branch", () => {
+  rejected("fn f(x: u8): u8 ensures return < 10 = { let y = if x < 10 { x } else { 0 }; x }\n");
+  rejected("fn f(o: Option[u8]): u8 ensures return < 5 = { let seen = match o { Option.some(n) => if n < 5 { n } else { 0 }, Option.none => 0 }; match o { Option.some(n) => n, Option.none => seen } }\n");
+});
+
+await test("a recursive fn's ensures is a fact only after the recursive call", () => {
+  rejected("fn f(n: u8): Bool ensures return = if n == 0 { Bool.false } else { f(n - 1) }\n");
+});
+
+await test("an assignment leaves no old fact on the new value", () => {
+  rejected("fn f(x: u8, mut y: u8): u8 ensures return === x = { y = x; y = 0; y }\n");
+  rejected("struct P { n: u8 }\nfn f(mut p: P): u8 ensures return === 1 = { p = P { n: 1 }; p.n = 2; p.n }\n");
+});
+
+await test("a call with an effect or a mut argument gives a new value each time", () => {
+  const clock = "cap Clock { fn now(): u64; }\nfn now{Clock}(): u64 = Clock.now()\n";
+  rejected(`${clock}fn f{Clock}(): Bool ensures return = Clock.now() == Clock.now()\n`);
+  rejected(`${clock}fn f{Clock}(): u64 ensures return === now() = now()\n`);
+  rejected("fn next(mut x: u8): u8 = { x = x + 1; x }\nfn f(): Bool ensures return = { let a = 0; let first = next(mut a); let second = next(mut a); first == second }\n");
+});
+
+await test("a caller sees the written ensures and never the body", () => {
+  rejected("fn one(): u8 = 1\nfn f(): u8 ensures return === 1 = one()\n");
+  rejected("fn pos(): u8 ensures return > 0 = 1\nfn f(): Bool ensures return = pos() == 1\n");
+  rejected("fn pos(x: u8): u8 ensures return > 0 = if x > 0 { x } else { 1 }\nfn f(x: u8): u8 ensures pos(x) > 0 = x\n");
+});
+
+await test("an imported fn's ensures is proved before a caller takes it", () => {
+  const source = "import demo.util\nfn f(): u8 ensures return > 0 = util.pos()\n";
+  link(source, { util: "fn pos(): u8 ensures return > 0 = 1\n" });
+  rejected(source, "return", { util: "fn pos(): u8 ensures return > 0 = 0\n" });
+});
+
+await test("what the prover does not understand is unknown", () => {
+  rejected("fn f(x: u8): u8 ensures return === x / 1 = x\n");
+  rejected("fn f(x: u8): u8 ensures return === x = { let g = fn(y: u8): u8 = y; let h = g; x + 0 * 1 - 0 + 0 / 1 }\n");
+});
+
+await test("an impl a with chose gives no arithmetic facts", () => {
+  rejected("impl wrap() = u8: Add[u8, u8] { type Output = u8; fn add(left: u8, right: u8): u8 = 0; }\nfn f(x: u8): u8 ensures return >= x = { with Add[u8, u8, u8] = wrap(); x + 1 }\n");
+  rejected("fn g(x: u8): u8 ensures return > x = x + 1\nfn main2(): u8 = { with IntAdd[u8, u8, u8] { fn trapping_add(left: u8, right: u8): u8 = 0; }; g(1) }\n");
+});
+
+await test("contracts nothing proves yet are refused", () => {
+  for (const source of ["cap C { fn f(x: i32): i32 ensures return > x; }\n", "cap C { fn g(x: i32): i32; }\nfn f(): i32 = { with C { fn g(x: i32): i32 ensures return === x = x; }; C.g(1) }\n"]) {
+    assert.throws(() => { proved(source); }, /contracts cannot be proved yet/u);
+  }
+  assert.throws(() => { proved("fn f(mut x: u8): u8 ensures return === x = x\n"); }, /cannot yet read the mut parameter x/u);
+});
+
+await test("weakening a branch of core's byte reads breaks their ensures", () => {
+  const source = "fn f(x: u8): u8 = x\n";
+  for (const [written, weakened] of [["match at < self.len {", "match at <= self.len {"], ["Option.none => Bool.false,\n  Option.some(b)", "Option.none => Bool.true,\n  Option.some(b)"], ["(128, 191)) && utf8_continuations", "(128, 191)) || utf8_continuations"]]) {
+    assert.ok(core.includes(written));
+    rejected(source, "within", { coreSource: core.replace(written, weakened) });
+  }
+});

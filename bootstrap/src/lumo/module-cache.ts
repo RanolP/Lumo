@@ -82,4 +82,5 @@ const lowerCached = (request: Readonly<Lowering>): Declarations => {
 export { lowerCached };
 export { isContractCheck } from "#src/lumo/lowering/contract-checks.ts";
 export { moduleKeys } from "#src/lumo/module-keys.ts";
+export { proveContracts } from "#src/lumo/verify/program.ts";
 export type { Graph } from "#src/lumo/module-keys.ts";
