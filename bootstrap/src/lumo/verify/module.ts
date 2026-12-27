@@ -111,7 +111,7 @@ class Proof {
     const goal = spec.condition(clause.condition);
     const answer = decide(this.context, at.path, goal);
     if (answer.proved) { return goal; }
-    const { why, known } = explain(this.context, at.path, { answer, unsaid: new Set() });
+    const { why, known } = explain(this.context, at.path, answer);
     const name = clause.name === undefined ? "" : ` ${clause.name}`;
     return refuse(clause.loc, `ensures${name} ${why} at the return at ${this.context.program.written(loc)}; ${known}`);
   }

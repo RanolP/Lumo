@@ -69,3 +69,24 @@ await test("a where error names the value and where it was last assigned, and no
   const source = "struct Range { from: u8, to: u8 } where from <= to\nstruct Pair { inner: Range }\nfn shift(mut p: Pair, high: Bool): () = {\n  if high { p.inner.from = 255; } else {};\n}";
   assert.throws(() => { link(source); }, /not established for p\.inner, which leaves at 3:1 and was last assigned at 4:28; known there:\n {4}p\.inner\.from <= p\.inner\.to$/u);
 });
+
+await test("true contracts over or-patterns that bind a name are proved", () => {
+  link(pair("return >= 0", "(0, x) | (x, 0) if x > 0 => x, (1, x) | (x, 1) if x > 0 => x, (2, x) | (x, 2) if x > 0 => x, _ => 0"));
+  link(pair("return === p.0 || return === 0", "(x, 0) | (x, 1) | (x, 2) | (x, 3) | (x, 4) | (x, 5) => x, _ => 0"));
+});
+
+// Five matches of four alternatives each, one inside the next: more readings than each alternative is given its own, so
+// Those of the innermost share one.
+const deep = (ensures: string, innermost: string, otherwise: (outer: string) => string): string => {
+  let body = innermost;
+  for (const [name, outer] of [["d", "x"], ["c", "x"], ["b", "x"], ["a", "x"]]) {
+    body = `match ${name} { (0, x) | (x, 0) | (1, x) | (x, 1) if x > 0 => ${body}, _ => ${otherwise(outer)} }`;
+  }
+  return `fn die(): ! = die()\nfn f(a: (i32, i32), b: (i32, i32), c: (i32, i32), d: (i32, i32), e: (i32, i32)): i32 ensures ${ensures} = ${body}`;
+};
+
+await test("an or-pattern nested too deep to read each alternative apart binds what the taken one binds", () => {
+  link(deep("return >= 0", "match e { (0, y) | (y, 0) | (1, y) | (y, 1) if y > 0 => y, _ => 0 }", () => "0"));
+  const second = "match e { (1, y) | (y, 2) => y, _ => die() }";
+  assert.throws(() => { link(deep("e.1 === 2 -> return === e.0", second, () => "die()")); }, /ensures is not established/u);
+});

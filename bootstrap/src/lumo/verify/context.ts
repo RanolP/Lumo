@@ -33,9 +33,10 @@ class Context {
   public readonly suspects = new WeakSet<Term>();
   private readonly names = new Map<string, string>();
   private readonly counts = new Map<string, number>();
-  // The symbols of the names a source gives, with where each was last assigned, and of the values no source names.
+  // The symbols of the names a source gives, with where each was last assigned.
   public readonly sources = new Map<string, Loc | undefined>();
-  public readonly hidden = new Set<string>();
+  // The symbols an error may say: what a name holds before anything assigns or hides it, and a stable fn's results.
+  public readonly said = new Set<string>();
   public readonly program: Program;
   // The names the fn being proved assigns.
   public readonly assigned: Readonly<ReadonlySet<Binding>>;
@@ -56,12 +57,17 @@ class Context {
 
   // Notes whether a source names a binding's value, and where it was last assigned.
   public record(value: Term, binding: Binding): void {
-    if (value.kind !== "apply") { return; }
-    if (binding.internal === true || binding.generated === true) { this.hidden.add(value.symbol); return; }
+    if (value.kind !== "apply" || binding.internal === true || binding.generated === true || binding.name === "_") { return; }
     this.sources.set(value.symbol, binding.changed);
+    // A name printed with primes is one of several values the source calls the same.
+    if (binding.changed === undefined && !this.nameOf(value.symbol).endsWith("'")) { this.said.add(value.symbol); }
   }
 
-  public named(symbol: string, name: string): void { this.names.set(symbol, name); }
+  // A stable fn's symbol, which the source says by the fn's name.
+  public named(symbol: string, name: string): void {
+    this.names.set(symbol, name);
+    this.said.add(symbol);
+  }
 
   public nameOf(symbol: string): string { return this.names.get(symbol) ?? symbol; }
 

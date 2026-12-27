@@ -27,9 +27,11 @@ interface Frame {
   // Whether this reads a condition, which runs nothing.
   readonly spec: boolean;
   readonly types: Readonly<ReadonlyMap<TypeParameter, Type>>;
+  // How many times what is read here is read: once for each alternative of each or-pattern around it read on its own.
+  readonly readings: number;
 }
 
-const start = (): Frame => ({ env: new Map(), path: [], spec: false, types: new Map() });
+const start = (): Frame => ({ env: new Map(), path: [], spec: false, types: new Map(), readings: 1 });
 
 class Evaluator {
   public readonly context: Context;
@@ -42,6 +44,12 @@ class Evaluator {
 
   public get path(): readonly Term[] { return this.frame.path; }
   public get spec(): boolean { return this.frame.spec; }
+  public get readings(): number { return this.frame.readings; }
+
+  // A frame whose reading is one of so many of the same source.
+  public repeated(times: number): Evaluator {
+    return new Evaluator(this.context, { ...this.frame, readings: this.frame.readings * times });
+  }
 
   public under(...conditions: readonly Term[]): Evaluator {
     return new Evaluator(this.context, { ...this.frame, path: [...this.frame.path, ...given(conditions)] });
@@ -49,7 +57,7 @@ class Evaluator {
 
   // A frame that reads a condition over these values, knowing what is known here.
   public specification(env: Readonly<Map<Binding, Term>>, types: Readonly<ReadonlyMap<TypeParameter, Type>> = this.frame.types): Evaluator {
-    return new Evaluator(this.context, { env, path: this.frame.path, spec: true, types });
+    return new Evaluator(this.context, { env, path: this.frame.path, spec: true, types, readings: this.frame.readings });
   }
 
   public typed(type: Type): Type { return this.frame.types.size === 0 ? type : substitute(type, this.frame.types); }
@@ -62,13 +70,6 @@ class Evaluator {
 
   public unknown(name: string, type: Type): Term {
     return this.context.unknown(name, this.sortOf(type));
-  }
-
-  // A value no source names, which an error says nothing about.
-  public unnamed(name: string, type: Type): Term {
-    const value = this.unknown(name, type);
-    if (value.kind === "apply") { this.context.hidden.add(value.symbol); }
-    return value;
   }
 
   // A machine integer is in its type's range.
@@ -188,7 +189,7 @@ class Evaluator {
     // A with's fn runs whenever the block calls it, so it knows only what held before the with.
     for (const method of (block.chosen ?? []).flatMap((resolution) => resolution.impl.inline ?? [])) { this.context.scoped(() => { this.body(method.parameters, method.body); }); }
     this.context.scoped(() => { this.leaves(this.block(block), block.type, block.loc); });
-    const result = this.unnamed("with", block.type);
+    const result = this.unknown("with", block.type);
     this.entered(result, block.type);
     return result;
   }
@@ -245,7 +246,7 @@ class Evaluator {
   // A Bool match is the term of its arms, so that && and || read back as themselves; another gives a value of its own.
   private branches(expression: Match): Term {
     const direct = this.sortOf(expression.type).kind === "bool" && expression.arms.every(({ body }) => body.type.kind !== "never");
-    const result = direct ? undefined : this.unnamed("match", expression.type);
+    const result = direct ? undefined : this.unknown("match", expression.type);
     const taken: Term[] = [];
     const values: Term[] = [];
     readArms(this, expression, (inside, body) => {
