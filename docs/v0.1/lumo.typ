@@ -545,7 +545,15 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 == 계약
 
-/ 계약: 계약은 컴파일할 때 검사하는 약속이다: fn의 `ensures`와 struct의 `where`. 실행 중에는 검사하지 않고, `requires`, 따로 쓰는 증명 정의, ghost 코드는 없다. 지금은 파싱하고 타입을 검사하기까지 한다. 증명하지 못하므로, 타입 검사를 통과한 프로그램이라도 `ensures`나 `where`가 있으면 "contracts cannot be proved yet" 오류다. 검사하지 않은 약속은 받지 않는다.
+/ 계약: 계약은 컴파일할 때 검사하는 약속이다: fn의 `ensures`와 struct의 `where`. 실행 중에는 검사하지 않고, `requires`, 따로 쓰는 증명 정의, ghost 코드는 없다. 컴파일러가 증명하고, 증명하지 못한 약속은 오류다. fn의 `ensures`는 증명한다. 지금은 struct의 `where`, cap operation의 `ensures`, `with`에 쓴 impl의 fn의 `ensures`는 증명하지 못해 "contracts cannot be proved yet" 오류다.
+
+/ 증명기: 계약은 내장 solver가 정한다. 다루는 것은 quantifier 없는 식(boolean, 해석하지 않는 함수, data type, 정수 선형 산술)이고, 사실과 목표의 부정을 만족하는 model이 없음을 보여 목표를 증명한다. 정하지 못한 것은 그렇다고 알리며 증명한 것으로 치지 않는다. 한계는 시간이 아니라 step 수(200000)이고, step을 다 쓴 것은 "not established"와 따로 알린다.
+
+/ 증명할 것: `ensures`는 "호출이 정상적으로 반환하면"이라는 뜻이다. fn이 정상 반환하는 곳마다 그곳에서 아는 사실이 절을 함의해야 한다. 타입이 `!`인 갈래, trap, raise, abort는 반환하지 않으므로 무엇이든 만족한다. 앞 절은 뒤 절을 증명할 때 사실이다. 증명하지 못하면 절의 자리에서 오류를 알리고, 실패한 반환의 자리와 거기서 아는 사실을 Lumo 식으로 적는다.
+
+/ 아는 사실: 둘러싼 `if`, `match`의 조건과 guard(`&&`, `||`, `!` 포함), `let x = e`, 호출이 돌아온 뒤 부른 fn의 `ensures`, 그리고 `core`의 정수 impl을 고른 산술과 비교의 수학적 결과다. `with`가 impl을 바꾸면 산술 사실이 없다. 기계 값인 정수는 그 타입의 범위에 있다(`usize`, `isize`는 64 bit로 본다. 더 좁은 target의 값은 그 부분집합이다). 사실은 SSA 값에 붙는다: `mut`에 대입하면 새 값이고 옛 사실은 따라가지 않는다. 갈래의 사실은 그 갈래에서만 안다. variant의 field는 그 variant인 곳에서만 안다. `with` 블록 안에서 안 사실은 밖으로 나가지 않는다: 블록이 abort로 끝날 수 있다.
+
+/ 증명에서의 fn: 부르는 쪽은 적힌 `ensures`만 보고 본문은 보지 않는다. 조건에 나오는 fn은 모르는 값이고, 그 fn의 `ensures`도 본문도 주지 않는다. 같은 입력이면 같은 값이라고 보는 것은 안정된(stable) fn뿐이다: 검사하는 모듈의 fn 가운데 `mut`, `let` 매개변수와 effect가 없고, 본문이 생성, `match`, `let`, `core`의 정수 impl의 연산과 비교, `!`, 다른 안정된 fn만 쓰는 것이다. 그 밖의 호출은 부를 때마다 새 값이다. `core`에서 메모리를 읽는 것 가운데 안정하다고 보는 것은 `Bytes.get` 하나다: `Bytes`의 길이 안의 slot은 만든 뒤 다시 쓰지 않고, `region`은 `priv`라 `core`만 쓴다. `ensures`가 있는 다른 모듈의 fn은 그 모듈을 먼저 증명한 뒤에 그 `ensures`를 사실로 준다. 번역하지 못하는 식은 모르는 값이다. 미정: `ensures`에서 `mut`, `let` 매개변수를 읽는 것은 지금 오류다.
 
 / ensures: #raw("clause := \"ensures\" (ident \":\")? cond"). 최상위 fn, impl의 fn(타입 impl, ext impl, `with`에 쓴 impl 포함), cap operation에 쓴다. 절은 `,`로 나누고 `=` 앞에, cap operation이면 `;` 앞에 둔다. 마지막 절 뒤에는 `,`를 쓰지 않는다. closure에는 쓰지 않는다.
 
