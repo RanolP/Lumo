@@ -17,6 +17,8 @@ interface Invocation {
   readonly command: string | undefined;
   readonly target: string | undefined;
   readonly file: string | undefined;
+  // What follows `--`, the arguments of the program that run or test starts.
+  readonly given: readonly string[];
 }
 
 interface Request {
@@ -26,21 +28,25 @@ interface Request {
   readonly dialect: Dialect;
   // The module a Lumo file is, whose main the program starts at; LTIR and LMIR files name their main main.
   readonly root: string | undefined;
+  readonly given: readonly string[];
 }
 
 type Action = (program: TypedProgram, request: Request) => Promise<void> | void;
 
-const usage = "usage: node src/cli.ts <run|test|check|emit|lower|project> [--target ts|c] file.(ltir|lmir|lumo)";
+const usage = "usage: node src/cli.ts <run|test|check|emit|lower|project> [--target ts|c] file.(ltir|lmir|lumo) [-- argument...]";
 
 // The node binary and this script come before the command; `--target` and its value may sit anywhere after it.
 const readInvocation = (argv: readonly string[]): Invocation => {
-  const [_node, _script, command, ...words] = argv;
+  const separator = argv.indexOf("--");
+  const [own, given] = separator === -1 ? [argv, []] : [argv.slice(0, separator), argv.slice(separator + 1)];
+  const [_node, _script, command, ...words] = own;
   const targetIndex = words.indexOf("--target");
-  if (targetIndex === -1) {return { command, target: "ts", file: words.at(0) };}
+  if (targetIndex === -1) {return { command, target: "ts", file: words.at(0), given };}
   return {
     command,
     target: words.at(targetIndex + 1),
     file: words.find((_word, index) => index !== targetIndex && index !== targetIndex + 1),
+    given,
   };
 };
 
@@ -53,12 +59,13 @@ const dialectOf = (file: string): Dialect | undefined => {
   return extension === ".lmir" ? "lmir" : undefined;
 };
 
-const validate = ({ command, target, file }: Invocation): Request => {
+const validate = ({ command, target, file, given }: Invocation): Request => {
   if (target !== "ts" && target !== "c") {throw new Error(usage);}
   if (file === undefined || !isCommand(command)) {throw new Error(usage);}
+  if (given.length > 0 && command !== "run" && command !== "test") {throw new Error(usage);}
   const dialect = dialectOf(file);
   if (dialect === undefined) {throw new Error(usage);}
-  return { command, target, file, dialect, root: dialect === "lumo" ? path.basename(file, path.extname(file)) : undefined };
+  return { command, target, file, dialect, root: dialect === "lumo" ? path.basename(file, path.extname(file)) : undefined, given };
 };
 
 const emitFor = (target: Target, program: TypedProgram, run: Partial<Run>): string => target === "c" ? emitC(program, run) : emit(program, run);
@@ -76,12 +83,12 @@ const actions: Readonly<Record<Command, Action>> = {
   emit: (program, { target, root }) => {
     process.stdout.write(target === "c" ? emitC(program, { root }) : emit(program, { mode: "ts", root }));
   },
-  run: async (program, { target, file, root }) => {
-    await runEmitted(target, file, { emitted: emitFor(target, program, { ending: "exit", root }), ending: "exit" });
+  run: async (program, { target, file, root, given }) => {
+    await runEmitted(target, file, { emitted: emitFor(target, program, { ending: "exit", root }), ending: "exit", given });
   },
   // A Lumo file gets the main that runs its #[test] fns; an LTIR or LMIR file writes that main itself.
-  test: async (program, { target, file, root }) => {
-    await runEmitted(target, file, { emitted: emitFor(target, program, { ending: "test", root }), ending: "test" });
+  test: async (program, { target, file, root, given }) => {
+    await runEmitted(target, file, { emitted: emitFor(target, program, { ending: "test", root }), ending: "test", given });
   },
 };
 

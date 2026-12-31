@@ -141,6 +141,8 @@
 
   연산은 타입 impl의 fn이다. `TreeMap`: `TreeMap.new()`, `len(self): usize`, `keys(self): Vec[K]`(키 순서), #raw("entries(self: Self): Vec[(K, V)]")(키 순서), 그리고 `K: PartialOrd`일 때 `find(self, key): Option[V]`, #raw("get{Raise[Missing]}(self: Self, key: K): V"), `contains(self, key): Bool`, #raw("insert(mut self: Self, key: K, value: V)")(같은 키가 있으면 키와 값을 바꾼다), #raw("remove(mut self: Self, key: K)")(없으면 아무것도 하지 않는다). `TreeSet`은 값이 `()`인 `TreeMap`이다: `TreeSet.new()`, `len`, `keys`, `contains`, `insert(mut self, key)`, `remove(mut self, key)`.
 
+/ List: `core.collections`의 #raw("cap List[T] { fn len(): usize; fn get{Raise[Missing]}(at: usize): T; }")는 `T`를 차례로 담은 목록 하나를 읽는 cap이다. `Self`가 없다: 이 cap의 instance가 곧 목록이다. `len`은 항목 수이고, `get`은 `at`이 `len` 이상이면 `Missing`을 raise한다. 어떤 목록이 프로그램에 하나뿐일 때 그 이름의 하위 cap으로 쓴다: `std.cli`의 `Args`가 그렇다.
+
 / 모듈: 모듈 경계는 이름이 `#`로 시작하는 폴더다. `#`가 없는 폴더는 모듈을 나누지 않는다. `src/aa.lumo`, `src/bb/bb1.lumo`, `src/bb/bb2.lumo`는 모두 `import pkg`이고, `src/#inner-module/cc.lumo`는 `import "pkg.inner-module" as inner`이다.
 
   import 경로는 식별자를 `.`로 이은 `import pkg.inner`나 문자열 `import "pkg.inner-module"`로 쓴다. 마지막 조각이 식별자가 아니면 `as 이름`으로 소스에서 쓸 이름을 붙여야 한다. LMIR tag는 backtick으로 감싸므로 `-`를 그대로 담는다: #raw("`pkg.inner-module#Option.some`").
@@ -166,6 +168,10 @@
   `std.fs`는 파일을 `core.io`의 스트림으로 준다. 파일 연산은 `Self`가 없는 cap `Fs`이고, 플랫폼이 구현한다: `main`이 요구하면 runtime이 진입점에 넣는다. #raw("fs.open(path)")와 #raw("fs.create(path)")는 #raw("enum Opened { .file(File), .failed(OpenError) }")를 돌려준다. `File`의 구현은 #raw("impl{Fs} File: io.Read")와 #raw("impl{Fs} File: io.Write")다(impl의 effect 항목). 그래서 `File`을 읽거나 쓰는 함수는 `{fs.Fs}`를 적는다. `File`은 drop해도 닫히지 않는다: #raw("fs.close(file)")로 닫는다.
 
   표준 스트림은 `std.fs`의 #raw("enum Stream { .input, .output, .error }")와 #raw("fs.standard(stream: Stream): File")로 연다. 플랫폼 `Fs`의 #raw("fn standard(stream: i32): i32")가 표준 입력, 출력, 오류(0, 1, 2)의 핸들을 준다. `std.io`는 이것을 #raw("io.stdin()"), #raw("io.stdout()"), #raw("io.stderr()")로 주고, 텍스트 한 줄을 표준 출력에 쓰는 #raw("io.println{fs.Fs}(text: String)")을 둔다. `println`은 쓰기 오류를 무시한다: std는 `Trap`을 수행할 수 없다. 표준 출력과 오류에 쓴 것은 `main`이 끝나거나 trap할 때 runtime이 내보낸다. 프로그램이 밖으로 내는 것은 `File`에 쓴 것과 종료 코드(`main`의 결과, LTIR 설계의 runtime 항목)뿐이다.
+
+  `std.cli`는 프로그램이 받은 인자를 #raw("cap Args: collections.List[String] {}")로 준다. `Args`를 요구하는 fn은 `List[String]`의 operation을 `Args`의 것으로 쓴다(상위 cap 항목): #raw("fn main{cli.Args, fs.Fs}() = io.println(cli.Args.len().to_string())"). 프로그램 이름은 인자가 아니므로 `cli.Args.get(0)`이 첫 인자다. 플랫폼이 구현하고, `main`이 요구하면 runtime이 진입점에 넣는다. 테스트는 #raw("with cli.Args { fn len(): usize = …; fn get(at: usize): String = …; };")로 바꾼다.
+
+  `lumo run`과 `lumo test`는 `--` 뒤의 것을 그대로 인자로 넘긴다: `lumo run a.lumo -- .name in.json`. 인자는 `String`이므로 UTF-8이어야 한다. C 프로그램은 `Args`를 요구할 때 인자를 모두 검사하고, UTF-8이 아닌 것이 있으면 `main`을 부르기 전에 trap한다. JS에서는 호스트가 그런 바이트를 이미 U+FFFD로 바꿔 준다.
 
   `std.test`는 테스트를 돕는다. JUnit, TestNG, pytest, vitest, Go의 `testing`에서 골랐다. 테스트는 `#[test]`를 붙인 fn이고, 타입 매개변수와 값 매개변수와 결과가 없다: #raw("#[test] fn keys_in_order{test.Test}() = test.assert_eq(map.len(), 3)"). 테스트가 쓰는 cap은 #raw("cap Test { fn! fail(failure: Failure): !; fn! skip(reason: String): !; fn check(failure: Failure); fn note(key: String, value: String); }")이고, 실패는 #raw("struct Failure { message: String, compared: Option[(String, String)] }")다. `fail`은 테스트를 그 자리에서 끝낸다(JUnit의 assertion, Go의 `t.Fatal`). `check`는 실패를 적고 계속한다(vitest의 `expect.soft`, Go의 `t.Error`). `skip`은 테스트를 건너뛴 것으로 끝낸다(JUnit의 assumption, `pytest.skip`). `note`는 결과에 붙는 이름과 값이다(pytest의 `record_property`). `compared`는 기대한 값과 실제 값을 서식 없이 따로 담는다. diff는 호스트가 그린다(JUnit의 `AssertionFailedError`, chai의 `expected`와 `actual`).
 
@@ -487,7 +493,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering은 cap 선언을 같은 이름의 LMIR cap으로, operation 수행을 `perform`으로 보낸다. operation의 LMIR 타입은 `fn`이고, `fn!` operation은 `fn!`이다. 프로그램 밖의 구현은 abort하지 않는다: 프로그램 밖의 코드가 낸 abort는 Lumo의 경계가 받을 수 없다.
 
-/ 외부 구현: foreign 코드를 따로 선언하는 문법은 두지 않는다. 프로그램 밖의 코드는 cap을 구현한다. `main`이 요구하는 cap 가운데 runtime이 주지 않는 것은 build가 타겟마다 진입점에 넣는다. 어떤 코드가 구현하는지는 build config가 타겟마다 정한다. 선택한 타겟에 구현이 없으면 build는 실패한다.
+/ 외부 구현: foreign 코드를 따로 선언하는 문법은 두지 않는다. 프로그램 밖의 코드는 cap을 구현한다. `main`이 요구하는 cap 가운데 runtime이 주지 않는 것은(`fs.Fs`, `cli.Args`는 runtime이 준다) build가 타겟마다 진입점에 넣는다. 어떤 코드가 구현하는지는 build config가 타겟마다 정한다. 선택한 타겟에 구현이 없으면 build는 실패한다.
 
   미정: operation의 타입 매개변수와 effect, 프로그램 밖과 주고받을 수 있는 값의 표현. bootstrap은 정수와 `()`만 넘긴다.
 

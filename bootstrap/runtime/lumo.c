@@ -290,6 +290,36 @@ bool lumo_block_remap(LumoBlock *block, size_t align, size_t size) {
   return true;
 }
 void lumo_block_free(LumoBlock block, size_t align) { (void)align; free(block.address); live_objects--; }
+/* The bytes of the UTF-8 sequence at `text`, or 0 when it is none: too long a form, a surrogate and a value past U+10FFFF
+   are not UTF-8. */
+static size_t utf8_sequence(const unsigned char *text) {
+  if (text[0] < 0x80) { return 1; }
+  size_t length = text[0] >= 0xC2 && text[0] < 0xE0 ? 2 : text[0] >= 0xE0 && text[0] < 0xF0 ? 3 : text[0] >= 0xF0 && text[0] < 0xF5 ? 4 : 0;
+  for (size_t i = 1; i < length; i++) { if ((text[i] & 0xC0) != 0x80) { return 0; } }
+  if ((text[0] == 0xE0 && text[1] < 0xA0) || (text[0] == 0xED && text[1] >= 0xA0) || (text[0] == 0xF0 && text[1] < 0x90) || (text[0] == 0xF4 && text[1] >= 0x90)) { return 0; }
+  return length;
+}
+static LumoString *args;
+static size_t args_length;
+void lumo_args_start(int argc, char **argv) {
+  if (argc < 2) { return; }
+  args_length = (size_t)argc - 1;
+  args = calloc(args_length, sizeof *args);
+  if (args == NULL) { lumo_trap_reason = "out of memory"; lumo_trap(); }
+  for (size_t at = 0; at < args_length; at++) {
+    const unsigned char *text = (const unsigned char *)argv[at + 1];
+    size_t length = 0;
+    while (text[length] != 0) {
+      size_t sequence = utf8_sequence(text + length);
+      if (sequence == 0) { lumo_trap_reason = "an argument is not UTF-8"; lumo_trap(); }
+      length += sequence;
+    }
+    args[at].length = length;
+    args[at].bytes = argv[at + 1];
+  }
+}
+size_t lumo_args_len(void) { return args_length; }
+LumoString *lumo_args_get(size_t at) { return args + at; }
 /* std.fs's Fs over stdio, whose FILE buffers make a byte at a time cheap. A handle is an index into the table plus 1;
    a closed slot is NULL. EBADF answers a handle Fs never gave or already closed. */
 static FILE **fs_files;

@@ -141,6 +141,11 @@ void lumo_unroll(const LumoWitness *witness, void *value, LumoMu *cell);
    the aborting function returns beside its result (lipir.typ 백엔드 C). */
 const LumoBoundary *lumo_abort_with(const LumoBoundary *boundary, const void *value);
 LumoString *lumo_string_text(const char *text);
+/* std.cli's Args: the arguments main was given, without the program's name, as static Strings over argv's own bytes.
+   An argument that is not UTF-8 cannot be a String, so it ends the program before Lumo's main runs. */
+void lumo_args_start(int argc, char **argv);
+size_t lumo_args_len(void);
+LumoString *lumo_args_get(size_t at);
 bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block);
 bool lumo_block_remap(LumoBlock *block, size_t align, size_t size);
 void lumo_block_free(LumoBlock block, size_t align);

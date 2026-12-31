@@ -1,3 +1,4 @@
+import { defaultJavaScriptPointerWidth, representsAsNumber } from "#src/types/integers.ts";
 import { flushFiles, io, reporter } from "#runtime/io.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { EmittedModule } from "#src/target/emitted-module.ts";
@@ -9,6 +10,10 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 type Target = "ts" | "c";
+
+// An emitted program to run. `ending` says whether main's result or the test report gives the exit code, and `given` are
+// The arguments the program is started with.
+interface Program { readonly emitted: string; readonly ending: Ending; readonly given: readonly string[] }
 
 const executeFile = promisify(execFile);
 const outputDirectory = path.resolve(import.meta.dirname, "..", "out");
@@ -58,12 +63,12 @@ const exitedWith = (error: unknown): Ran | undefined => {
 };
 
 // The command that runs the binary under the limits, and its environment.
-const limited = (binaryFile: string): { readonly command: readonly [string, ...string[]]; readonly env: NodeJS.ProcessEnv } => asan
-  ? { command: [binaryFile], env: { ...process.env, ASAN_OPTIONS: process.env.ASAN_OPTIONS ?? asanOptions } }
-  : { command: ["prlimit", `--as=${memoryLimitGiB * bytesPerGiB}`, "--", binaryFile], env: process.env };
+const limited = (binaryFile: string, given: readonly string[]): { readonly command: readonly [string, ...string[]]; readonly env: NodeJS.ProcessEnv } => asan
+  ? { command: [binaryFile, ...given], env: { ...process.env, ASAN_OPTIONS: process.env.ASAN_OPTIONS ?? asanOptions } }
+  : { command: ["prlimit", `--as=${memoryLimitGiB * bytesPerGiB}`, "--", binaryFile, ...given], env: process.env };
 
-const executeLimited = async (binaryFile: string): Promise<Ran> => {
-  const { command: [command, ...args], env } = limited(binaryFile);
+const executeLimited = async (binaryFile: string, given: readonly string[]): Promise<Ran> => {
+  const { command: [command, ...args], env } = limited(binaryFile, given);
   try {
     return { ...await executeFile(command, args, { env, timeout: timeLimitSeconds * millisecondsPerSecond, killSignal: "SIGKILL" }), code: 0 };
   } catch (error) {
@@ -75,12 +80,12 @@ const executeLimited = async (binaryFile: string): Promise<Ran> => {
   }
 };
 
-const runC = async (file: string, emitted: string): Promise<void> => {
+const runC = async (file: string, { emitted, given }: Program): Promise<void> => {
   const sourceFile = outputFile(file, ".c");
   const binaryFile = outputFile(file, "-c");
   await writeFile(sourceFile, emitted);
   await compileC(sourceFile, binaryFile);
-  const result = await executeLimited(binaryFile);
+  const result = await executeLimited(binaryFile, given);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   process.exitCode = result.code;
@@ -113,20 +118,19 @@ const imported = async (file: string, emitted: string): Promise<EmittedModule> =
   return module;
 };
 
-const runTypeScript = async (file: string, emitted: string, ending: Ending): Promise<void> => {
+const runTypeScript = async (file: string, { emitted, ending, given }: Program): Promise<void> => {
   const module = await imported(file, emitted);
   try {
-    const result = module.main(io);
+    const result = module.main(() => io({ words: given, wide: !representsAsNumber("usize", defaultJavaScriptPointerWidth) }));
     flushFiles();
     finish(result, ending);
   } catch (error) { trapped(error); } finally { flushFiles(); }
 };
 
-// Writes the emitted program under out/, named after the source file, and runs it there; ending says whether main's
-// Result or the test report gives the exit code.
-const runEmitted = async (target: Target, file: string, { emitted, ending }: { readonly emitted: string; readonly ending: Ending }): Promise<void> => {
+// Writes the emitted program under out/, named after the source file, and runs it there.
+const runEmitted = async (target: Target, file: string, program: Program): Promise<void> => {
   await mkdir(outputDirectory, { recursive: true });
-  await (target === "c" ? runC(file, emitted) : runTypeScript(file, emitted, ending));
+  await (target === "c" ? runC(file, program) : runTypeScript(file, program));
 };
 
 export { type Target, runEmitted };

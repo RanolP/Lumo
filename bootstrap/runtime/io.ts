@@ -1,5 +1,7 @@
+import type { ArgsHandler, Given } from "#runtime/args.ts";
 import type { FsHandler } from "#runtime/fs.ts";
 import type { ReporterHandler } from "#runtime/reporter.ts";
+import { argsRuntime } from "#runtime/args.ts";
 import { fsRuntime } from "#runtime/fs.ts";
 import { reporterRuntime } from "#runtime/reporter.ts";
 
@@ -18,7 +20,8 @@ type Comparable = string | number | bigint;
 const files = fsRuntime();
 
 export interface RuntimeIo {
-  // Std.fs's Fs and std.test's TestReporter, by their LTIR names.
+  // Std.cli's Args, std.fs's Fs and std.test's TestReporter, by their LTIR names.
+  _L3std3cli4Args: ArgsHandler;
   _L3std2fs2Fs: FsHandler;
   _L3std4test12TestReporter: ReporterHandler;
 }
@@ -29,7 +32,8 @@ export const flushFiles = (): void => { files.flushAll(); };
 // The report lumo test's main writes through TestReporter, which the runtime ends when main returns or traps.
 export const reporter = reporterRuntime(flushFiles);
 
-export const io = (): RuntimeIo => ({ _L3std2fs2Fs: files, _L3std4test12TestReporter: reporter });
+// The caps the runtime gives main, for what the program was started with; with nothing given, it has no arguments.
+export const io = (given?: Given): RuntimeIo => ({ _L3std3cli4Args: argsRuntime(given ?? { words: [], wide: false }), _L3std2fs2Fs: files, _L3std4test12TestReporter: reporter });
 
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
 // Instances lists each trapping arithmetic key with its type's range and operator; integers arrive as numbers or numeral

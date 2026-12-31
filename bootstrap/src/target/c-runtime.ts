@@ -1,8 +1,8 @@
 import type { CProgram, OperationInfo } from "#src/target/c-program.ts";
 import type { CapDeclaration, LipirFunction, Type } from "#src/lipir/syntax.ts";
-import { cIdentifier, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { caseTag, define, hasCap, memberOf, operation, staticClosure } from "#src/target/c-program.ts";
-import { fsCapability, reporterCapability, runtimeProvided } from "#src/interface.ts";
+import { abortC, cIdentifier, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
+import { argsCapability, fsCapability, reporterCapability, runtimeProvided } from "#src/interface.ts";
+import { caseTag, cellCall, define, evidenceField, hasCap, memberOf, operation, staticClosure } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { expand } from "#src/lipir/types.ts";
@@ -30,6 +30,16 @@ const fsBody = (program: Readonly<CProgram>, tag: string, shape: Readonly<CSigna
     case "flush": case "close": case "standard": {return returnC(shape, `lumo_fs_${tag}(arg_0)`);}
     default: {throw new Error(`unsupported runtime Fs.${tag}`);}
   }
+};
+// The caps a function requires, by name.
+const requiredCaps = (shape: Readonly<CSignature>): ReadonlySet<string> => new Set([...shape.evidence.fields.map(({ type }) => type.key), ...shape.parameters.map(({ key }) => key)].flatMap((key) => key.startsWith("cap ") ? [key.slice("cap ".length)] : []));
+// Args.get past the end performs the Raise[Missing] it is handed, and returns to its performer only with an abort.
+const argsBody = (program: Readonly<CProgram>, tag: string, shape: Readonly<CSignature>): string => {
+  if (tag === "len") {return returnC(shape, "lumo_args_len()");}
+  const capability = [...requiredCaps(shape)].at(0);
+  if (tag !== "get" || capability === undefined) {throw new Error(`unsupported runtime Args.${tag}`);}
+  const raised = cellCall(program, [capability, "raise"], { cell: evidenceField(shape, capability), args: "&lumo_w_tag, &missing", read: "aborted" });
+  return `if (arg_0 < lumo_args_len()) { ${returnC(shape, "lumo_args_get(arg_0)")} } int missing = ${program.types.tag("core#Missing.Missing")}; ${abortC(shape, raised)}`;
 };
 const passable: ReadonlySet<string> = new Set(["uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "size_t", "ptrdiff_t"]);
 // The C function that implements an operation outside the program: `lumo_extern_Clock_now` for the root module's `Clock`'s
@@ -64,14 +74,18 @@ const externCapabilities = (program: Readonly<CProgram>, required: Readonly<Read
 // Std.test's TestReporter: lumo_reporter_start(arg_0) for start, and so on; each returns ().
 const hostBody = (tag: string, shape: Readonly<CSignature>): string => `lumo_reporter_${tag}(${Array.from({ length: shape.parameters.length }, (_argument, index) => `arg_${index}`).join(", ")}); ${returnC(shape, "(LumoUnit){0}")}`;
 
-// A cap the runtime implements for IO, std.fs's Fs or std.test's TestReporter, each operation through its lumo_ functions.
+// The body of an operation of a cap the runtime implements for IO.
+const ioBody = (program: Readonly<CProgram>, name: string, { tag, shape }: { readonly tag: string; readonly shape: Readonly<CSignature> }): string => {
+  if (name === fsCapability) {return fsBody(program, tag, shape);}
+  return name === argsCapability ? argsBody(program, tag, shape) : hostBody(tag, shape);
+};
+// A cap the runtime implements for IO, std.cli's Args, std.fs's Fs or std.test's TestReporter, each operation through its lumo_ functions.
 const ioCapability = (program: Readonly<CProgram>, name: string): string => {
   const slots = program.lipir.caps.find((cap) => cap.name === name)?.operations.map(({ key }) => {
     const info = operation(program, name, key);
     const shape = shapeOf(info.type);
     const code = program.types.fresh("io_operation");
-    const body = name === fsCapability ? fsBody(program, key, shape) : hostBody(key, shape);
-    define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body} }`);
+    define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${ioBody(program, name, { tag: key, shape })} }`);
     return `.${info.slot} = ${staticClosure(program, code)}`;
   }) ?? [];
   const cell = program.types.fresh("io_capability");
@@ -82,7 +96,7 @@ const ioCapability = (program: Readonly<CProgram>, name: string): string => {
 // The caps the runtime hands main, by evidence key or cap name; `required` names the caps main requires.
 const runtimeCapabilities = (program: Readonly<CProgram>, required: Readonly<ReadonlySet<string>>): Readonly<ReadonlyMap<string, string>> => {
   const values = new Map([...integerCapabilities(program), ...textCapabilities(program)]);
-  for (const name of [fsCapability, reporterCapability].filter((each) => hasCap(program, each))) {values.set(name, ioCapability(program, name));}
+  for (const name of [argsCapability, fsCapability, reporterCapability].filter((each) => hasCap(program, each))) {values.set(name, ioCapability(program, name));}
   return new Map([...values, ...externCapabilities(program, required)]);
 };
 
@@ -101,11 +115,15 @@ const mainParameter = (program: Readonly<CProgram>, values: Readonly<ReadonlyMap
  * @param {CSignature} shape Main's C form.
  * @returns {readonly string[]} The C arguments.
  */
-export const mainArguments = (program: Readonly<CProgram>, main: Readonly<LipirFunction>, shape: Readonly<CSignature>): readonly string[] => {
-  const keys = [...shape.evidence.fields.map(({ type }) => type.key), ...shape.parameters.map(({ key }) => key)];
-  const required = new Set(keys.flatMap((key) => key.startsWith("cap ") ? [key.slice("cap ".length)] : []));
+const mainArguments = (program: Readonly<CProgram>, main: Readonly<LipirFunction>, shape: Readonly<CSignature>): readonly string[] => {
+  const required = requiredCaps(shape);
   const values = new Map([...runtimeCapabilities(program, required), ...layoutCapabilities(program, main.evidence.type)]);
   const evidence = shape.evidence.fields.map((field) => `.${field.name} = ${values.get(field.key ?? "") ?? values.get(field.type.key.slice("cap ".length)) ?? "NULL"}`);
   const record = shape.evidence.native === undefined || shape.evidence.fields.length === 0 ? "NULL" : `&(${shape.evidence.native.replace(/\s*\*$/u, "")}){${evidence.join(", ")}}`;
   return [record, ...main.parameters.map(({ type }) => mainParameter(program, values, type))];
 };
+
+// Whether main reads the process's arguments, through std.cli's Args.
+const takesArguments = (main: Readonly<CSignature>): boolean => requiredCaps(main).has(argsCapability);
+
+export { mainArguments, takesArguments };

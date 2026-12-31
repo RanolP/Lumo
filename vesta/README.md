@@ -5,6 +5,7 @@ Vesta builds Lumo programs through a content-addressed store. Each step (elabora
 ```sh
 node vesta/src/cli.ts build hello.lumo --target c --target c:aarch64-linux-musl --target js
 node vesta/src/cli.ts run hello.lumo
+node vesta/src/cli.ts run hello.lumo -- .name in.json   # what follows -- is the program's std.cli Args
 node vesta/src/cli.ts test       # run the #[test] fns of the package's modules
 node vesta/src/cli.ts why        # what the last build ran, and which input changed for each
 node vesta/src/cli.ts build hello.lumo --check   # rebuild everything and fail on any output that differs

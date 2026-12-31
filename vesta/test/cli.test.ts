@@ -340,3 +340,24 @@ await test("vesta run on JS writes what main printed and exits with main's resul
     await done();
   }
 });
+
+await test("vesta run gives the program what follows --", async () => {
+  const { directory, done } = await session();
+  try {
+    const source = `import std.cli
+import std.fs
+import std.io
+fn show{cli.Args, fs.Fs}(at: usize) = {
+  let found: Option[String] = { with Raise[Missing] = Option.capture(); cli.Args.get(at) };
+  match found { Option.some(text) => { io.println(text); show(at + 1) }, Option.none => () }
+}
+fn main{cli.Args, fs.Fs}() = show(0)
+`;
+    await writeFile(path.join(directory, "say.lumo"), source);
+    const { stdout } = await executeFile(process.execPath, [cli, "run", "say.lumo", "--target", "js", "--", "--target", "in put.json"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
+    assert.equal(stdout, "--target\nin put.json\n");
+    await assert.rejects(executeFile(process.execPath, [cli, "build", "say.lumo", "--", "x"], { cwd: directory }), /only vesta run takes -- /u);
+  } finally {
+    await done();
+  }
+});
