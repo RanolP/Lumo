@@ -1,25 +1,151 @@
-// Streams as values, as Rust's Read and Write take self, that touch the caller's Bytes only on refill and drain, as Zig's
-// Reader and Writer do. Whether a Bytes may change shows in `mut`, not in its type. The OS implementations, such as File's,
-// live in std and the platform.
+// Streams as values. No operation here allocates: the bytes go into room the caller gives, or the stream shows bytes it
+// already holds. Where there is neither, the answer is .full. That is why every operation is `fn`, not `fn!`.
 
-// Why a stream could not read. os carries the platform's error code.
-enum ReadError { .reset, .timed_out, .canceled, .denied, .os(i32) }
+import core
 
-// Why a stream could not write. os carries the platform's error code.
-enum WriteError { .closed, .reset, .timed_out, .canceled, .denied, .os(i32) }
+// Why a stream could not read. truncated is a stream that stopped before its own end, such as a gzip file cut short or a
+// TLS connection closed without its last record: what was read is not all there was. invalid is one whose bytes are not
+// what it reads. os carries the platform's error code.
+enum ReadError { .reset, .timed_out, .canceled, .denied, .truncated, .invalid, .os(i32) }
 
-// What fill did: appended at least min bytes, reached the end before it could, or failed.
-enum Filled { .more, .eof, .failed(ReadError) }
+// Why a stream could not write. closed is a stream nothing reads any more; no_memory is one that must hold or change bytes
+// and found no memory for them. os carries the platform's error code.
+enum WriteError { .closed, .reset, .timed_out, .canceled, .denied, .no_memory, .os(i32) }
 
-// What drain did: how many bytes it wrote, or why it could not.
-enum Drained { .wrote(usize), .failed(WriteError) }
+// What read did: appended at least one byte, found the end, found no room for a byte, or failed.
+enum Filled { .more, .end, .full, .failed(ReadError) }
 
-// fill appends at least min bytes to into, or reports why it could not.
-cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled; }
+// read appends between 1 and most bytes to into, and waits only while it has none to give. An into that is empty and has
+// no room may become a slice of the bytes the stream holds: the same value as appending them, without a copy.
+cap Read { fn read(mut self: Self, mut into: Bytes, most: usize): Filled; }
 
-// drain writes from the front of buf, then data repeated splat times (Zig's logical memset), and removes what it wrote
-// from buf. flush writes what the stream itself still holds.
+// What peek saw: at least the bytes asked for; all that is left, when the stream ends first; all it can hold, when that
+// is fewer; or why it failed.
+enum Peeked { .bytes(Bytes), .end(Bytes), .full(Bytes), .failed(ReadError) }
+
+// A stream that holds bytes it has read and not given out. peek shows at least `least` of them and gives none out: a read
+// takes what was seen. A read into an empty Bytes without room lends a slice.
+cap BufRead: Read { fn peek(mut self: Self, least: usize): Peeked; }
+
+// write takes all of bytes, or gives the first error, which every later write and flush gives again. flush sends on what
+// the stream still holds.
 cap Write {
-  fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained;
+  fn write(mut self: Self, bytes: Bytes): Option[WriteError];
   fn flush(mut self: Self): Option[WriteError];
+}
+
+// Why a copy stopped: the source ended, it copied as much as asked, the source could hold nothing, or a side failed.
+enum Stop { .end, .most, .full, .unread(ReadError), .unwritten(WriteError) }
+struct Copied { count: usize, stop: Stop }
+
+// Copies up to most bytes. It lends each piece from the source, so it needs no room of its own.
+fn copy[R: BufRead, W: Write](mut from: R, mut to: W, most: usize): Copied = copying(mut from, mut to, most, 0)
+fn copying[R: BufRead, W: Write](mut from: R, mut to: W, most: usize, count: usize): Copied = if count == most { Copied { count: count, stop: Stop.most } } else {
+  let piece = Bytes.empty();
+  match from.read(mut piece, most - count) {
+    Filled.more => { let n = piece.len(); match to.write(piece) { Option.none => copying(mut from, mut to, most, count + n), Option.some(why) => Copied { count: count, stop: Stop.unwritten(why) } } },
+    Filled.end => Copied { count: count, stop: Stop.end },
+    Filled.full => Copied { count: count, stop: Stop.full },
+    Filled.failed(why) => Copied { count: count, stop: Stop.unread(why) },
+  }
+}
+
+// Reads until into has n more bytes: .more when it has them, .end when the stream ended first.
+fn read_exact[R: Read](mut from: R, mut into: Bytes, n: usize): Filled = if n == 0 { Filled.more } else {
+  let had = into.len();
+  match from.read(mut into, n) { Filled.more => read_exact(mut from, mut into, n - (into.len() - had)), stopped => stopped }
+}
+
+fn found(seen: Bytes, stop: u8, at: usize): Option[usize] = match seen.get(at) {
+  Option.none => Option.none,
+  Option.some(b) => if b == stop { Option.some(at) } else { found(seen, stop, at + 1) },
+}
+fn least_of(a: usize, b: usize): usize = if a < b { a } else { b }
+
+// Reads through the next stop byte, and no more than most bytes: .more when into ends with stop, .end when the stream
+// ended first, .full when neither most nor the memory on either side let it get there. What was read stays in into.
+fn read_until[R: BufRead](mut from: R, mut into: Bytes, stop: u8, most: usize): Filled = until(mut from, mut into, stop, most, 0)
+fn until[R: BufRead](mut from: R, mut into: Bytes, stop: u8, most: usize, known: usize): Filled = match from.peek(least_of(known + 1, most)) {
+  Peeked.bytes(seen) => match found(seen, stop, known) {
+    Option.some(at) => if at < most { taken(mut from, mut into, at + 1) } else { past(mut from, mut into, most) },
+    Option.none => if seen.len() < most { until(mut from, mut into, stop, most, seen.len()) } else { past(mut from, mut into, most) },
+  },
+  Peeked.end(rest) => match found(rest, stop, known) {
+    Option.some(at) => if at < most { taken(mut from, mut into, at + 1) } else { past(mut from, mut into, most) },
+    Option.none => match taken(mut from, mut into, least_of(rest.len(), most)) { Filled.more => if most < rest.len() { Filled.full } else { Filled.end }, stopped => stopped },
+  },
+  Peeked.full(held) => if held.len() == 0 { Filled.full } else { match taken(mut from, mut into, held.len()) { Filled.more => until(mut from, mut into, stop, most - held.len(), 0), stopped => stopped } },
+  Peeked.failed(why) => Filled.failed(why),
+}
+fn past[R: BufRead](mut from: R, mut into: Bytes, most: usize): Filled = match taken(mut from, mut into, most) { Filled.more => Filled.full, stopped => stopped }
+
+// read_exact on a BufRead: handing R on as a Read makes a new instance in the heap at every call today.
+fn taken[R: BufRead](mut from: R, mut into: Bytes, n: usize): Filled = if n == 0 { Filled.more } else {
+  let had = into.len();
+  match from.read(mut into, n) { Filled.more => taken(mut from, mut into, n - (into.len() - had)), stopped => stopped }
+}
+
+// Gives n bytes away: .more when it did, .end when the stream ended first.
+fn skip[R: BufRead](mut from: R, n: usize): Filled = if n == 0 { Filled.more } else {
+  let piece = Bytes.empty();
+  match from.read(mut piece, n) { Filled.more => skip(mut from, n - piece.len()), stopped => stopped }
+}
+
+// Gives any Read the buffer BufRead needs: memory's room to begin with, and more when a peek asks for more than that or
+// when what it lent is still held. Where there is no more memory, it answers .full.
+struct Buffered[R] { priv inner: R, priv held: Bytes }
+fn buffered[R](inner: R, memory: Bytes): Buffered[R] = Buffered { inner: inner, held: memory }
+
+impl none_on_oom[T]() = AllocError abort Option[T] { fn! out_of_memory(size: usize): ! = abort Option.none; }
+fn grown(held: Bytes, n: usize): Option[Bytes] = { with AllocError = none_on_oom(); let bytes = held; bytes.reserve(n); Option.some(bytes) }
+
+// Whether held has room for a byte: when it has none, it gives back what it no longer holds, and then grows.
+fn make_room(mut held: Bytes): Bool = if held.room() == 0 {
+  held.reclaim();
+  if held.room() == 0 { match grown(held, if held.len() < 4096 { 4096 } else { held.len() }) { Option.some(more) => { held = more; Bool.true }, Option.none => Bool.false } } else { Bool.true }
+} else { Bool.true }
+
+fn hold[R: Read](mut inner: R, mut held: Bytes, least: usize): Peeked = if held.len() < least {
+  if make_room(mut held) {
+    match inner.read(mut held, held.room()) { Filled.more => hold(mut inner, mut held, least), Filled.end => Peeked.end(held), Filled.full => Peeked.full(held), Filled.failed(why) => Peeked.failed(why) }
+  } else { Peeked.full(held) }
+} else { Peeked.bytes(held) }
+
+// Moves up to most held bytes to into, lending them when it has no room, which only an empty one may lack here.
+fn hand(mut held: Bytes, mut into: Bytes, most: usize): Filled = {
+  if into.room() == 0 { into = held.split_to(least_of(held.len(), most)); } else { into.append_within(mut held, most); };
+  Filled.more
+}
+
+fn read_held[R: Read](mut inner: R, mut held: Bytes, mut into: Bytes, most: usize): Filled = if most == 0 || 0 < into.len() && into.room() == 0 { Filled.full } else {
+  if held.len() == 0 {
+    held.reclaim();
+    // Reading ahead gains nothing when the caller's room is larger than the buffer.
+    if held.room() < least_of(into.room(), most) { inner.read(mut into, most) } else {
+      match hold(mut inner, mut held, 1) { Peeked.bytes(_) => hand(mut held, mut into, most), Peeked.end(_) => Filled.end, Peeked.full(_) => Filled.full, Peeked.failed(why) => Filled.failed(why) }
+    }
+  } else { hand(mut held, mut into, most) }
+}
+// self is taken apart first, so that nothing but held holds its Region.
+impl[R: Read] Buffered[R]: Read {
+  fn read(mut self: Buffered[R], mut into: Bytes, most: usize): Filled = {
+    let Buffered { inner, held } = self;
+    let got = read_held(mut inner, mut held, mut into, most);
+    self = Buffered { inner: inner, held: held };
+    got
+  };
+}
+impl[R: Read] Buffered[R]: BufRead {
+  fn read(mut self: Buffered[R], mut into: Bytes, most: usize): Filled = {
+    let Buffered { inner, held } = self;
+    let got = read_held(mut inner, mut held, mut into, most);
+    self = Buffered { inner: inner, held: held };
+    got
+  };
+  fn peek(mut self: Buffered[R], least: usize): Peeked = {
+    let Buffered { inner, held } = self;
+    let seen = hold(mut inner, mut held, least);
+    self = Buffered { inner: inner, held: held };
+    seen
+  };
 }

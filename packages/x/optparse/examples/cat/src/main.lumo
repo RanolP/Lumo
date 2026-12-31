@@ -46,30 +46,29 @@ fn write_all{fs.Fs}(number: Bool, files: Vec[fs.Path], at: usize, mut line: u64,
 } else { code }
 fn warn{fs.Fs}(text: String) = {
   let out = io.stderr();
-  let bytes = ("cat: " + text + "\n").into_bytes();
-  let _ = out.drain(mut bytes, Bytes.empty(), 0);
+  let _ = out.write(("cat: " + text + "\n").into_bytes());
 }
+// Writes what is left of the file, numbered or as it is, and says whether it could be read to its end.
 fn write{fs.Fs}(number: Bool, from: fs.File, mut line: u64): Bool = {
   let file = from;
-  let bytes = Bytes.empty();
-  let done = read(mut file, mut bytes);
-  let text = if number { let numbered = Bytes.empty(); number_lines(bytes, 0, 0, mut line, mut numbered); numbered } else { bytes };
   let out = io.stdout();
-  let _ = out.drain(mut text, Bytes.empty(), 0);
-  done
+  if number { write_lines(mut file, mut out, mut line) } else { write_bytes(mut file, mut out) }
 }
-fn read{fs.Fs}(mut file: fs.File, mut into: Bytes): Bool = match file.fill(mut into, 4096) {
-  streams.Filled.more => read(mut file, mut into),
-  streams.Filled.eof => Bool.true,
-  streams.Filled.failed(_) => Bool.false,
+fn write_bytes{fs.Fs}(mut from: fs.File, mut to: fs.File): Bool = match streams.copy(mut from, mut to, 1000000000).stop {
+  streams.Stop.most => write_bytes(mut from, mut to),
+  streams.Stop.end => Bool.true,
+  _ => Bool.false,
 }
-fn number_lines(b: Bytes, from: usize, at: usize, mut line: u64, mut out: Bytes) = match b.get(at) {
-  Option.some(10) => { number_line(b.slice(from, at + 1), mut line, mut out); number_lines(b, at + 1, at + 1, mut line, mut out) },
-  Option.some(_) => number_lines(b, from, at + 1, mut line, mut out),
-  Option.none => if from < at { number_line(b.slice(from, at), mut line, mut out) } else { () },
+fn write_lines{fs.Fs}(mut from: fs.File, mut to: fs.File, mut line: u64): Bool = {
+  let text = Bytes.empty();
+  match streams.read_until(mut from, mut text, 10, 1000000000) {
+    streams.Filled.more => { write_line(mut to, text, mut line); write_lines(mut from, mut to, mut line) },
+    streams.Filled.end => { if text.len() == 0 { () } else { write_line(mut to, text, mut line) }; Bool.true },
+    _ => Bool.false,
+  }
 }
-fn number_line(text: Bytes, mut line: u64, mut out: Bytes) = {
-  out.append((line.to_string() + "\t").into_bytes());
-  out.append(text);
+fn write_line{fs.Fs}(mut to: fs.File, text: Bytes, mut line: u64) = {
+  let _ = to.write((line.to_string() + "\t").into_bytes());
+  let _ = to.write(text);
   line = line + 1;
 }

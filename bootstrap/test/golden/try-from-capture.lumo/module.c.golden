@@ -336,9 +336,8 @@ static LumoClosure lumo_static_closure_119 = {.env = {.header = {0}}, .code = (v
 static LumoClosure lumo_static_closure_123 = {.env = {.header = {0}}, .code = (void (*)(void))lumo_intcast_try_cast_120};
 int main(void) {
   LumoReturn_int32_t returned = lumo_fn__L16try_2d_from_2d_capture4main(NULL, &(lumo_keyed_9){.slot_0 = &lumo_intcast_cell_117});
-  if (returned.aborted != NULL) return 1;
+  if (returned.aborted != NULL) return lumo_runtime_finish(1);
   int32_t result = returned.value;
   int code = (int)result;
-  int leaked = lumo_runtime_finish();
-  return leaked != 0 ? leaked : code;
+  return lumo_runtime_finish(code);
 }

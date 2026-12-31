@@ -143,21 +143,24 @@ await test("an integer comparison inlines core's lt and installs no handler", ()
   assert.doesNotMatch(less, /with /u);
 });
 
-await test("core.io's Read takes the stream and the caller's Bytes as mut, and a generic reader calls fill by automut", async () => {
-  const source = `import core.io
+await test("core.io's Read takes the stream and the caller's Bytes as mut, and a generic reader calls read by automut", async () => {
+  const source = `import core
+import core.io
 struct Counter { reads: i32 }
 impl Counter: io.Read {
-  fn! fill(mut self: Counter, mut into: Bytes, min: usize): io.Filled = {
+  fn read(mut self: Counter, mut into: Bytes, most: usize): io.Filled = {
     self.reads = self.reads + 1;
-    into.push(7);
-    match self.reads < 3 { Bool.true => io.Filled.more, Bool.false => io.Filled.eof }
+    with AllocError = core.trap_on_oom();
+    let seven = "7".into_bytes();
+    into.append_within(mut seven, most);
+    match self.reads < 3 { Bool.true => io.Filled.more, Bool.false => io.Filled.end }
   };
 }
-fn count[R: io.Read](mut r: R, mut b: Bytes): i32 = match r.fill(mut b, 1) { io.Filled.more => 1 + count(mut r, mut b), _ => 0 }
-fn main(): usize = { let c = Counter { reads: 0 }; let b = Bytes.empty(); let n = count(mut c, mut b); match n + c.reads == 5 { Bool.true => b.len(), Bool.false => 0 } }`;
+fn count[R: io.Read](mut r: R, mut b: Bytes): i32 = match r.read(mut b, 1) { io.Filled.more => 1 + count(mut r, mut b), _ => 0 }
+fn main(): usize = { let c = Counter { reads: 0 }; let b = Bytes.with_capacity(4); let n = count(mut c, mut b); match n + c.reads == 5 { Bool.true => b.len(), Bool.false => 0 } }`;
   const code = emit(toLtir(source, "lumo", { moduleName: "demo", core: await readCoreModules() }), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
-  // Each of the three fills pushed a byte into the caller's Bytes; a usize is a number on JavaScript.
+  // Each of the three reads appended a byte to the caller's Bytes; a usize is a number on JavaScript.
   const pushed = 3;
   assert.equal(module?.main(() => ({})), pushed);
 });

@@ -23,8 +23,8 @@ const capDisposers = (program: Readonly<CProgram>): readonly string[] => program
   return `static void lumo_dispose_cap_${id}(LumoHeader *header) { struct lumo_cap_${id} *self = (void *)header; ${type.fields.map((field) => `lumo_release(self->${field.name});`).join(" ")} }`;
 });
 
-// Main's exit code: its i32, or under lumo test the report's (lumo.typ, std.test). A leak LUMO_CHECK reports also fails
-// The run.
+// Main's exit code: its i32, or under lumo test the report's (lumo.typ, std.test). The runtime
+// Gives 1 in place of 0 after a leak or a lost output.
 const ending = (program: Readonly<CProgram>, run: Run): string => {
   const code = returnsCode(program.lipir, run);
   if (run.ending === "test") {return "int code = lumo_reporter_summary();";}
@@ -33,7 +33,7 @@ const ending = (program: Readonly<CProgram>, run: Run): string => {
 
 // Main's call, binding its result; an abort out of main ends the program with 1.
 const mainCall = (shape: Readonly<CSignature>, call: string): string => shape.aborts ? `${resultC(shape)} returned = ${call};
-  if (returned.aborted != NULL) return 1;
+  if (returned.aborted != NULL) return lumo_runtime_finish(1);
   ${shape.result.native} result = returned.value;` : `${shape.result.native} result = ${call};`;
 
 // C's main, which takes the process's arguments when Lumo's main requires std.cli's Args.
@@ -51,8 +51,7 @@ const mainFunction = (program: Readonly<CProgram>, run: Run): string => {
   const call = `${functionName(main.name)}(${["NULL", ...args].join(", ")})`;
   return cMain(`  ${mainCall(shape, call)}
   ${ending(program, run)}${drop}
-  int leaked = lumo_runtime_finish();
-  return leaked != 0 ? leaked : code;`, takesArguments(shape));
+  return lumo_runtime_finish(code);`, takesArguments(shape));
 };
 
 /**

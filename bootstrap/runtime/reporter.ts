@@ -1,7 +1,5 @@
-import { writeSync } from "node:fs";
-
-// Std.test's TestReporter, which lumo test gives main (lumo.typ, std.test): each operation writes its line of the report to
-// Standard output, after what the program's Files hold, and returns ().
+// Std.test's TestReporter, which lumo test gives main (lumo.typ, std.test): each operation writes its line of the report through
+// Standard output's File, in order with what the program writes there, and returns ().
 interface ReporterHandler {
   readonly start: (capabilities: unknown, name: string) => [];
   readonly failure: (capabilities: unknown, message: string) => [];
@@ -12,8 +10,6 @@ interface ReporterHandler {
 }
 // What the runtime does with the report when main returns or traps: summary writes the counts and gives the exit code.
 interface ReporterSummary { readonly crashed: () => void; readonly summary: () => number }
-
-const standardOutput = 1;
 
 // The test running and what it reported, and the counts of finished tests.
 const Report = class {
@@ -31,9 +27,9 @@ const Report = class {
   }
 };
 
-const reporterRuntime = (flush: () => void): ReporterHandler & ReporterSummary => {
+const reporterRuntime = (say: (text: string) => void): ReporterHandler & ReporterSummary => {
   const report = new Report();
-  const line = (text: string): [] => { flush(); writeSync(standardOutput, `${text}\n`); return []; };
+  const line = (text: string): [] => { say(`${text}\n`); return []; };
   return {
     start: (_capabilities: unknown, name: string): [] => { Object.assign(report, { running: true, failed: false, skipped: false }); return line(`test ${name}`); },
     failure: (_capabilities: unknown, message: string): [] => { report.failed = true; return line(`  failed: ${message}`); },

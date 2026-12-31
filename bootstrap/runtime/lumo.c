@@ -1,10 +1,28 @@
+/* For copy_file_range. */
+#define _GNU_SOURCE
 #include "lumo.h"
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#include <windows.h>
+#else
+#include <poll.h>
+#include <sys/uio.h>
+#include <unistd.h>
+#ifndef __wasi__
+#include <signal.h>
+#endif
+#endif
+#ifdef __linux__
+#include <sys/sendfile.h>
+#endif
 
 static size_t live_objects;
 static size_t allocations;
@@ -341,20 +359,78 @@ void lumo_args_start(int argc, char **argv) {
 }
 size_t lumo_args_len(void) { return args_length; }
 LumoOsString lumo_args_get(size_t at) { return args[at]; }
-/* std.fs's Fs over stdio, whose FILE buffers make a byte at a time cheap. A handle is an index into the table plus 1;
-   a closed slot is NULL. EBADF answers a handle Fs never gave or already closed. */
-static FILE **fs_files;
+/* std.fs's Fs over the system's descriptors. A handle is an index into the table plus 1; EBADF answers a handle Fs never
+   gave or already closed. A file's buffers belong to the open file, so every copy of its handle meets the same bytes:
+   `length` unread bytes of `region` from `start`, which a slice given to the program may share, and `held` bytes of `out`
+   the system has not been given. `error` is the first failed write's code, which every later one gives again. */
+enum { FS_CHUNK = 65536 };
+typedef struct { int fd; bool open, terminal, regular; LumoRegion *region; size_t start, length; uint8_t *out; size_t held; int32_t error; } FsFile;
+static FsFile *fs_files;
 static int32_t fs_count;
-/* A handle for file in the first free slot, or -ENOMEM. */
-static int32_t fs_register(FILE *file) {
+
+/* What the systems do differently. FS_MOST is the most one call moves: macOS refuses more, and Linux moves less. */
+#define FS_MOST ((size_t)0x7ffff000)
+static size_t fs_step(size_t length) { return length < FS_MOST ? length : FS_MOST; }
+#ifdef _WIN32
+static int fs_open_name(const char *name, bool create) { return _open(name, _O_BINARY | _O_NOINHERIT | (create ? _O_WRONLY | _O_CREAT | _O_TRUNC : _O_RDONLY), _S_IREAD | _S_IWRITE); }
+static ptrdiff_t fs_read_some(int fd, void *into, size_t length) { return _read(fd, into, (unsigned)fs_step(length)); }
+static ptrdiff_t fs_write_some(int fd, const uint8_t *held, size_t held_length, const uint8_t *from, size_t length) {
+  return held_length > 0 ? _write(fd, held, (unsigned)held_length) : _write(fd, from, (unsigned)fs_step(length));
+}
+static void fs_wait(int fd, bool input) { (void)fd; (void)input; Sleep(1); }
+static void fs_describe(FsFile *file) { struct _stat64 status; file->terminal = _isatty(file->fd) != 0; file->regular = _fstat64(file->fd, &status) == 0 && (status.st_mode & _S_IFMT) == _S_IFREG; }
+static void fs_seek_back(const FsFile *file) { _lseeki64(file->fd, -(int64_t)file->length, SEEK_CUR); }
+static void fs_begin(void) { for (int fd = 0; fd <= 2; fd++) { _setmode(fd, _O_BINARY); } }
+static void fs_reader_gone(void) { _exit(141); }
+#define fs_close_descriptor _close
+#else
+static int fs_open_name(const char *name, bool create) {
+  int fd;
+  do { fd = open(name, O_CLOEXEC | (create ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY), 0666); } while (fd < 0 && errno == EINTR);
+#ifdef F_DUPFD_CLOEXEC
+  /* A program started with a standard stream closed must not take a file for it. */
+  if (fd >= 0 && fd <= 2) { int low = fd; fd = fcntl(low, F_DUPFD_CLOEXEC, 3); int code = errno; close(low); errno = code; }
+#endif
+  return fd;
+}
+static ptrdiff_t fs_read_some(int fd, void *into, size_t length) { return read(fd, into, fs_step(length)); }
+/* The held bytes and those after them in one call. */
+static ptrdiff_t fs_write_some(int fd, const uint8_t *held, size_t held_length, const uint8_t *from, size_t length) {
+  struct iovec parts[2] = {{(void *)(uintptr_t)held, held_length}, {(void *)(uintptr_t)from, fs_step(length)}};
+  return held_length == 0 ? write(fd, from, fs_step(length)) : length == 0 ? write(fd, held, held_length) : writev(fd, parts, 2);
+}
+static void fs_wait(int fd, bool input) { struct pollfd one = {fd, input ? POLLIN : POLLOUT, 0}; poll(&one, 1, -1); }
+static void fs_describe(FsFile *file) { struct stat status; file->terminal = isatty(file->fd) != 0; file->regular = fstat(file->fd, &status) == 0 && S_ISREG(status.st_mode); }
+static void fs_seek_back(const FsFile *file) { (void)lseek(file->fd, -(off_t)file->length, SEEK_CUR); }
+#ifdef __wasi__
+static void fs_begin(void) {}
+static void fs_reader_gone(void) { _Exit(141); }
+#else
+/* A write to a pipe nothing reads gives its error to the program, not a signal, unless the pipe is a standard stream. */
+static void fs_begin(void) { struct sigaction now; if (sigaction(SIGPIPE, NULL, &now) == 0 && now.sa_handler == SIG_DFL) { signal(SIGPIPE, SIG_IGN); } }
+/* The reader of standard output has all it wants, as in `| head`: the program ends as the signal would end it. */
+static void fs_reader_gone(void) { signal(SIGPIPE, SIG_DFL); raise(SIGPIPE); _Exit(141); }
+#endif
+#define fs_close_descriptor close
+#endif
+
+static FsFile *fs_file(int32_t handle) { return handle >= 1 && handle <= fs_count && fs_files[handle - 1].open ? &fs_files[handle - 1] : NULL; }
+static int32_t fs_code(void) { return errno == 0 ? EIO : errno; }
+/* A handle for the open descriptor in the first free slot, or -ENOMEM. */
+static int32_t fs_register(int fd) {
+  static bool begun = false;
+  if (!begun) { begun = true; fs_begin(); }
   int32_t slot = 0;
-  while (slot < fs_count && fs_files[slot] != NULL) { slot++; }
+  while (slot < fs_count && fs_files[slot].open) { slot++; }
   if (slot == fs_count) {
-    FILE **grown = realloc(fs_files, sizeof *grown * (size_t)(fs_count + 1));
+    int32_t count = fs_count == 0 ? 4 : 2 * fs_count;
+    FsFile *grown = realloc(fs_files, sizeof *grown * (size_t)count);
     if (grown == NULL) { return -ENOMEM; }
-    fs_files = grown; fs_count++;
+    memset(grown + fs_count, 0, sizeof *grown * (size_t)(count - fs_count));
+    fs_files = grown; fs_count = count;
   }
-  fs_files[slot] = file;
+  fs_files[slot] = (FsFile){.fd = fd, .open = true};
+  fs_describe(&fs_files[slot]);
   return slot + 1;
 }
 bool lumo_fs_is_windows(void) {
@@ -371,80 +447,248 @@ int32_t lumo_fs_open(const char *path, size_t length, bool create) {
   if (name == NULL) { return -ENOMEM; }
   memcpy(name, path, length); name[length] = '\0';
   errno = 0;
-  FILE *file = fopen(name, create ? "wb" : "rb");
+  int fd = fs_open_name(name, create);
+  int32_t code = fs_code();
   free(name);
-  if (file == NULL) { return errno == 0 ? -EIO : -errno; }
-  int32_t handle = fs_register(file);
-  if (handle < 0) { fclose(file); }
+  if (fd < 0) { return -code; }
+  int32_t handle = fs_register(fd);
+  if (handle < 0) { fs_close_descriptor(fd); }
   return handle;
 }
 /* The handle of standard input, output or error (0, 1 or 2), registered the first time the program asks for it. */
 int32_t lumo_fs_standard(int32_t stream) {
-  FILE *file = stream == 0 ? stdin : stream == 1 ? stdout : stream == 2 ? stderr : NULL;
-  if (file == NULL) { return -EBADF; }
-  for (int32_t slot = 0; slot < fs_count; slot++) { if (fs_files[slot] == file) { return slot + 1; } }
-  return fs_register(file);
+  if (stream < 0 || stream > 2) { return -EBADF; }
+  for (int32_t slot = 0; slot < fs_count; slot++) { if (fs_files[slot].open && fs_files[slot].fd == stream) { return slot + 1; } }
+  return fs_register(stream);
 }
-static FILE *fs_file(int32_t handle) { return handle >= 1 && handle <= fs_count ? fs_files[handle - 1] : NULL; }
-int32_t lumo_fs_read(int32_t handle, uint8_t *byte) {
-  FILE *file = fs_file(handle);
-  if (file == NULL) { return EBADF; }
-  int got = fgetc(file);
-  if (got != EOF) { *byte = (uint8_t)got; return 0; }
-  return ferror(file) ? (errno == 0 ? EIO : errno) : -1;
-}
-int32_t lumo_fs_write(int32_t handle, uint8_t byte) {
-  FILE *file = fs_file(handle);
-  if (file == NULL) { return EBADF; }
-  return fputc(byte, file) == EOF ? (errno == 0 ? EIO : errno) : 0;
+/* Gives the system what the file holds, then the bytes after them: 0, or the first error, after which nothing is tried. */
+static int32_t fs_put(FsFile *file, const uint8_t *from, size_t length) {
+  const uint8_t *held = file->out; size_t held_length = file->held;
+  file->held = 0;
+  while (file->error == 0 && held_length + length > 0) {
+    errno = 0;
+    ptrdiff_t put = fs_write_some(file->fd, held, held_length, from, length);
+    if (put > 0) {
+      size_t first = (size_t)put < held_length ? (size_t)put : held_length;
+      held += first; held_length -= first; from += (size_t)put - first; length -= (size_t)put - first;
+    }
+    else if (put == 0) { file->error = ENOSPC; }
+    else if (errno == EAGAIN) { fs_wait(file->fd, false); }
+    else if (errno == EPIPE && file->fd <= 2) { fs_reader_gone(); }
+    else if (errno != EINTR) { file->error = fs_code(); }
+  }
+  return file->error;
 }
 int32_t lumo_fs_flush(int32_t handle) {
-  FILE *file = fs_file(handle);
+  FsFile *file = fs_file(handle);
+  return file == NULL ? EBADF : fs_put(file, NULL, 0);
+}
+static void fs_flush_all(void) { for (int32_t slot = 0; slot < fs_count; slot++) { if (fs_files[slot].open && fs_files[slot].held > 0) { fs_put(&fs_files[slot], NULL, 0); } } }
+/* Holds a piece that fits beside what the file holds, and gives a larger one to the system with it. Standard error holds
+   nothing, and goes out after everything written before it; nor does a file whose buffer finds no memory. */
+int32_t lumo_fs_write(int32_t handle, const uint8_t *from, size_t length) {
+  FsFile *file = fs_file(handle);
   if (file == NULL) { return EBADF; }
-  return fflush(file) == 0 ? 0 : (errno == 0 ? EIO : errno);
+  if (file->error != 0 || length == 0) { return file->error; }
+  if (file->fd == 2) { fs_flush_all(); return fs_put(file, from, length); }
+  if (file->out == NULL) { file->out = malloc(FS_CHUNK); }
+  if (file->out == NULL || length > FS_CHUNK - file->held) { return fs_put(file, from, length); }
+  memcpy(file->out + file->held, from, length); file->held += length;
+  return file->terminal && memchr(from, '\n', length) != NULL ? fs_put(file, NULL, 0) : 0;
+}
+/* Reads once into [into, into + length): how many bytes, 0 at the end, or -1 with file's error in *code. Before it may have
+   to wait for someone, what the program has written goes out, so that a question is seen before its answer is read. */
+static ptrdiff_t fs_get(const FsFile *file, void *into, size_t length, int32_t *code) {
+  if (!file->regular) { fs_flush_all(); }
+  for (;;) {
+    errno = 0;
+    ptrdiff_t got = fs_read_some(file->fd, into, length);
+    if (got >= 0) { return got; }
+    if (errno == EAGAIN) { fs_wait(file->fd, true); }
+    else if (errno != EINTR) { *code = fs_code(); return -1; }
+  }
+}
+static uint8_t *fs_bytes(LumoRegion *region) { return (uint8_t *)(region + 1); }
+/* Room in the file's Region for at least one more unread byte: false when there is no memory. The Region grows with the bytes
+   it holds, not with what a program asks to see, and moves its bytes to the front only when that frees as much as it moves. */
+static bool fs_room(FsFile *file) {
+  LumoRegion *region = file->region; size_t end = file->start + file->length;
+  bool alone = region != NULL && (region->header.references >> LUMO_FLAG_BITS) == 1;
+  if (alone && file->start > 0 && (file->length == 0 || (end == region->capacity && file->start >= file->length))) {
+    memmove(fs_bytes(region), fs_bytes(region) + file->start, file->length);
+    file->start = 0; end = region->claimed = file->length;
+  }
+  if (region != NULL && region->claimed == end && region->capacity > end) { return true; }
+  size_t capacity = file->length <= FS_CHUNK / 2 ? FS_CHUNK : 2 * file->length;
+  LumoBlock block;
+  if (!lumo_block_allocate(sizeof *region + capacity, LUMO_CELL_ALIGN, &block)) { return false; }
+  LumoRegion *made = block.address;
+  *made = (LumoRegion){{LUMO_REFERENCE_ONE | LUMO_DEFAULT_OWNER, NULL, {lumo_default_free, NULL}, block.length}, capacity, file->length, &lumo_w_u8};
+  if (region != NULL) { memcpy(fs_bytes(made), fs_bytes(region) + file->start, file->length); lumo_release(region); }
+  file->region = made; file->start = 0;
+  return true;
+}
+/* Shows the unread bytes in *seen: LUMO_FS_MORE with at least `least`, LUMO_FS_END with all that are left, LUMO_FS_FULL with
+   all there is memory for, or an error code. */
+int32_t lumo_fs_peek(int32_t handle, size_t least, LumoSlice *seen) {
+  static LumoRegion none;
+  FsFile *file = fs_file(handle); int32_t code = LUMO_FS_MORE;
+  if (file == NULL) { return EBADF; }
+  while (file->length < least && code == LUMO_FS_MORE) {
+    if (!fs_room(file)) { code = LUMO_FS_FULL; break; }
+    size_t end = file->start + file->length;
+    ptrdiff_t got = fs_get(file, fs_bytes(file->region) + end, file->region->capacity - end, &code);
+    if (got > 0) { file->length += (size_t)got; file->region->claimed = end + (size_t)got; } else if (got == 0) { code = LUMO_FS_END; }
+  }
+  if (code <= 0) {
+    LumoRegion *region = file->region == NULL ? &none : file->region;
+    lumo_retain(region); *seen = (LumoSlice){region, file->start, file->length};
+  }
+  return code;
+}
+/* Appends between 1 and `most` unread bytes to *into, within its room: LUMO_FS_MORE, or LUMO_FS_END, LUMO_FS_FULL or an
+   error code and *into is as it was. An empty slice without room becomes a slice of the file's own Region. The system
+   writes straight into room for a chunk, and into any room when the file's Region finds no memory. */
+int32_t lumo_fs_read(int32_t handle, LumoSlice *into, size_t most) {
+  FsFile *file = fs_file(handle);
+  if (file == NULL) { return EBADF; }
+  size_t end = into->start + into->length, room = end == into->region->claimed ? into->region->capacity - end : 0;
+  if (most == 0 || (room == 0 && into->length > 0)) { return LUMO_FS_FULL; }
+  size_t want = room < most ? room : most;
+  LumoSlice seen; int32_t code = LUMO_FS_FULL;
+  if (file->length > 0 || want < FS_CHUNK) {
+    code = lumo_fs_peek(handle, 1, &seen);
+    if (code == LUMO_FS_END || code == LUMO_FS_FULL) { lumo_release(seen.region); }
+  }
+  if (code == LUMO_FS_FULL && room > 0) {
+    ptrdiff_t got = fs_get(file, fs_bytes(into->region) + end, want, &code);
+    if (got > 0) { into->region->claimed = end + (size_t)got; into->length += (size_t)got; }
+    return got > 0 ? LUMO_FS_MORE : got == 0 ? LUMO_FS_END : code;
+  }
+  if (code != LUMO_FS_MORE) { return code; }
+  size_t count = room == 0 ? most : want;
+  if (seen.length < count) { count = seen.length; }
+  if (room == 0) { lumo_release(into->region); *into = (LumoSlice){seen.region, seen.start, count}; }
+  else {
+    memcpy(fs_bytes(into->region) + end, fs_bytes(seen.region) + seen.start, count); lumo_release(seen.region);
+    into->region->claimed = end + count; into->length += count;
+  }
+  file->start += count; file->length -= count;
+  return LUMO_FS_MORE;
+}
+/* Moves up to `most` bytes from one file to another inside the system: how many, 0 when it cannot say more than that, or
+   -1. `whole` is a call for two regular files, which may share the bytes on the disk. */
+static ptrdiff_t fs_move(const FsFile *to, const FsFile *from, size_t most, bool whole) {
+#ifdef __linux__
+  return whole ? copy_file_range(from->fd, NULL, to->fd, NULL, fs_step(most), 0) : sendfile(to->fd, from->fd, NULL, fs_step(most));
+#else
+  (void)to; (void)from; (void)most; (void)whole; return 0;
+#endif
+}
+/* Sends up to `most` bytes of `from` to `to`, counting them in *count: why it stopped, with a failure's code in *code. */
+LumoFsStop lumo_fs_send(int32_t to_handle, int32_t from_handle, size_t most, size_t *count, int32_t *code) {
+  FsFile *to = fs_file(to_handle), *from = fs_file(from_handle);
+  *count = 0; *code = EBADF;
+  if (from == NULL) { return LUMO_FS_UNREAD; }
+  if (to == NULL) { return LUMO_FS_UNWRITTEN; }
+  bool inside = from->regular && from != to, whole = to->regular;
+  while (*count < most) {
+    if (from->length == 0 && inside) {
+      if ((*code = fs_put(to, NULL, 0)) != 0) { return LUMO_FS_UNWRITTEN; }
+      ptrdiff_t moved = fs_move(to, from, most - *count, whole);
+      if (moved > 0) { *count += (size_t)moved; continue; }
+      if (moved < 0 && errno == EINTR) { continue; }
+      if (moved < 0 && errno == EAGAIN) { fs_wait(to->fd, false); continue; }
+      /* The system cannot do it for this pair, or says 0, as for a file of /proc that has no size: reading decides. */
+      if (moved < 0 && whole) { whole = false; } else { inside = false; }
+      continue;
+    }
+    LumoSlice seen; int32_t read = lumo_fs_peek(from_handle, 1, &seen);
+    if (read > 0) { *code = read; return LUMO_FS_UNREAD; }
+    if (read != LUMO_FS_MORE) { lumo_release(seen.region); return read == LUMO_FS_END ? LUMO_FS_ENDED : LUMO_FS_NO_ROOM; }
+    size_t step = seen.length < most - *count ? seen.length : most - *count;
+    *code = lumo_fs_write(to_handle, fs_bytes(seen.region) + seen.start, step);
+    lumo_release(seen.region);
+    if (*code != 0) { return LUMO_FS_UNWRITTEN; }
+    from->start += step; from->length -= step; *count += step;
+  }
+  return LUMO_FS_MOST;
 }
 int32_t lumo_fs_close(int32_t handle) {
-  FILE *file = fs_file(handle);
+  FsFile *file = fs_file(handle);
   if (file == NULL) { return EBADF; }
-  fs_files[handle - 1] = NULL;
-  return fclose(file) == 0 ? 0 : (errno == 0 ? EIO : errno);
+  int32_t code = fs_put(file, NULL, 0);
+  lumo_release(file->region); free(file->out);
+  errno = 0;
+  /* After EINTR the descriptor is closed on Linux and may belong to another file, so it is not closed again. */
+  if (fs_close_descriptor(file->fd) != 0 && errno != EINTR && code == 0) { code = fs_code(); }
+  *file = (FsFile){0};
+  return code;
 }
-/* std.test's TestReporter: the test running, what it reported, and the counts of finished tests (lumo.typ, std.test). */
+/* When main returns or traps: what the files hold goes out, input the program did not take goes back where the file can
+   seek, so that the next program reads it, and the buffers are freed. Gives whether an output was lost. */
+static bool fs_end(void) {
+  bool lost = false;
+  fs_flush_all();
+  for (int32_t slot = 0; slot < fs_count; slot++) {
+    FsFile *file = &fs_files[slot];
+    if (!file->open) { continue; }
+    if (file->error != 0) { lost = true; fprintf(stderr, "lumo: output lost: %s\n", strerror(file->error)); }
+    if (file->regular && file->length > 0) { fs_seek_back(file); }
+    lumo_release(file->region); free(file->out);
+    *file = (FsFile){0};
+  }
+  return lost;
+}
+/* std.test's TestReporter: the test running, what it reported, and the counts of finished tests (lumo.typ, std.test). Its
+   lines go through standard output's File, in order with what the program writes there. */
 static bool reporter_running, reporter_failed, reporter_skipped;
 static size_t reporter_passed, reporter_failures, reporter_skips;
+static void reporter_say(const char *text, size_t length) { lumo_fs_write(lumo_fs_standard(1), (const uint8_t *)text, length); }
+static void reporter_word(const char *text) { reporter_say(text, strlen(text)); }
 static void reporter_text(const char *prefix, LumoString *text) {
-  fputs(prefix, stdout); fwrite(text->bytes, 1, text->length, stdout); putchar('\n'); lumo_release(text);
+  reporter_word(prefix); reporter_say(text->bytes, text->length); reporter_word("\n"); lumo_release(text);
 }
 void lumo_reporter_start(LumoString *name) { reporter_running = true; reporter_failed = false; reporter_skipped = false; reporter_text("test ", name); }
 void lumo_reporter_failure(LumoString *message) { reporter_failed = true; reporter_text("  failed: ", message); }
 void lumo_reporter_compared(LumoString *expected, LumoString *actual) { reporter_text("    expected: ", expected); reporter_text("    actual: ", actual); }
 void lumo_reporter_note(LumoString *key, LumoString *value) {
-  fputs("  ", stdout); fwrite(key->bytes, 1, key->length, stdout); lumo_release(key); reporter_text(": ", value);
+  reporter_word("  "); reporter_say(key->bytes, key->length); lumo_release(key); reporter_text(": ", value);
 }
 void lumo_reporter_skip(LumoString *reason) { reporter_skipped = true; reporter_text("  skipped: ", reason); }
 void lumo_reporter_finish(void) {
   reporter_running = false;
-  if (reporter_failed) { reporter_failures++; puts("  FAILED"); } else if (reporter_skipped) { reporter_skips++; puts("  skipped"); } else { reporter_passed++; puts("  ok"); }
+  if (reporter_failed) { reporter_failures++; reporter_word("  FAILED\n"); } else if (reporter_skipped) { reporter_skips++; reporter_word("  skipped\n"); } else { reporter_passed++; reporter_word("  ok\n"); }
 }
 int lumo_reporter_summary(void) {
-  printf("%zu passed, %zu failed, %zu skipped\n", reporter_passed, reporter_failures, reporter_skips);
+  char counts[96];
+  snprintf(counts, sizeof counts, "%zu passed, %zu failed, %zu skipped\n", reporter_passed, reporter_failures, reporter_skips);
+  reporter_word(counts);
   return reporter_failures == 0 ? 0 : 1;
 }
 const char *lumo_trap_reason = "trap";
 // A trap ends the process with 101, as Rust's panic does, apart from the codes main returns (ltir.typ, runtime); a test
 // Running under lumo test is reported crashed first.
 _Noreturn void lumo_trap(void) {
-  if (reporter_running) { puts("  crashed"); }
+  if (reporter_running) { reporter_word("  crashed\n"); }
+  fs_flush_all();
   fprintf(stderr, "lumo: %s\n", lumo_trap_reason);
+  fs_end();
   exit(101);
 }
-int lumo_runtime_finish(void) {
+#ifdef _WIN32
+#define LUMO_EXIT_CODE(code) (code)
+#else
+#define LUMO_EXIT_CODE(code) ((code) & 0xFF)
+#endif
+int lumo_runtime_finish(int code) {
+  bool lost = fs_end();
 #ifdef LUMO_CHECK
   fprintf(stderr, "lumo: %zu live objects\n", live_objects);
 #endif
   const char *stats = getenv("LUMO_STATS");
   if (stats != NULL && strcmp(stats, "1") == 0) { fprintf(stderr, "lumo: %zu allocations\n", allocations); }
-  return live_objects == 0 ? 0 : 1;
+  return LUMO_EXIT_CODE(code) == 0 && (lost || live_objects != 0) ? 1 : code;
 }
 
 /* A float's bits in its type, whose precision names it: 24 for f32 and 53 for f64. Every value is held as a double, which

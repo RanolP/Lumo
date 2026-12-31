@@ -164,27 +164,23 @@ const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((byte
     Object.assign(node, { diff: undefined });
   }
   return region.store;
-}; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )                     => {
+}; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )        => {
   const store = reroot(region);
   within(from + length <= store.claimed);
-  const values            = [];
-  for (let index = from; index < from + length; index += 1) { values.push(store.bytes[index]); }
-  return values;
-}; const write = (region        , to        , values                    )       => {
+  return store.bytes.slice(from, from + length);
+}; const write = (region        , to        , values       )       => {
   const store = reroot(region);
   within(to + values.length <= store.claimed);
+  if (store.bytes instanceof Uint8Array && values instanceof Uint8Array) { store.bytes.set(values, to); return; }
   for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
-}; const zero = (start      )       => {
-  const origin = 0n;
-  return typeof start === "bigint" ? origin : 0;
-}; return ((bytes         , { reroot: rerooted, within: inRange, read: slots, write: written, zero: front }         )                => {
+}; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const sized = (like      , value        )       => typeof like === "bigint" ? BigInt(value) : value; return ((bytes         , { reroot: rerooted, within: inRange, read: slots, write: written, blank: made, sized: size }         )                => {
   // A Region moved by claim holds at least twice the slots it needs.
   const growth = 2;
-  // A new Region of count slots whose first claimed slots are claimed.
+  // A new Region, or the abort AllocError's clause returns when there is no memory for it.
   const fresh = (capabilities              , count        , claimed = 0)                   => {
-    try { return { store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }; } catch { return capabilities()[1].out_of_memory(capabilities, count); }
+    try { return made(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
   };
-  const empty         = { store: { bytes: bytes ? new Uint8Array(0) : [], claimed: 0 }, diff: undefined };
+  const empty = made(bytes, 0, 0);
   return {
     empty: ()         => empty,
     region: (capabilities              , count      )                   => fresh(capabilities, Number(count)),
@@ -199,10 +195,10 @@ const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((byte
       const [from, length, more, store] = [Number(start), Number(len), Number(extra), rerooted(region)];
       inRange(from + length <= store.claimed);
       if (from + length === store.claimed && store.bytes.length - store.claimed >= more) { Object.assign(store, { claimed: store.claimed + more }); return [[], region, start]; }
-      const made = fresh(capabilities, growth * (length + more), length + more);
-      if (!("store" in made)) { return made; }
-      written(made, 0, slots(region, from, length));
-      return [[], made, front(start)];
+      const moved = fresh(capabilities, growth * (length + more), length + more);
+      if (!("store" in moved)) { return moved; }
+      written(moved, 0, slots(region, from, length));
+      return [[], moved, size(start, 0)];
     },
     store: (...[, region, at, value]                                           )               => { written(region, Number(at), [value]); return [[], region]; },
     // The source is read before region is rerooted, since both may be versions of one array.
@@ -211,13 +207,20 @@ const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((byte
     replace: (...[, region, start, len, at, value]                                                            )                     => {
       const [slot, store] = [Number(start) + Number(at), rerooted(region)];
       inRange(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
-      const made         = { store, diff: undefined };
-      Object.assign(region, { diff: { at: slot, old: store.bytes[slot], next: made } });
+      const changed         = { store, diff: undefined };
+      Object.assign(region, { diff: { at: slot, old: store.bytes[slot], next: changed } });
       Reflect.set(store.bytes, slot, value);
-      return [[], made, start];
+      return [[], changed, start];
+    },
+    room: (...[, { store }, start, len]                                                 )       => size(start, Number(start) + Number(len) === store.claimed ? store.bytes.length - store.claimed : 0),
+    // The slots kept move to a new Region of the same size, since whether something else holds this one is not known here.
+    reclaim: (...[, region, start, len]                                                 )                     => {
+      const [kept, length] = [made(bytes, region.store.bytes.length, Number(len)), Number(len)];
+      written(kept, 0, slots(region, Number(start), length));
+      return [[], kept, size(start, 0)];
     },
   };
-})(bytes, { reroot, within, read, write, zero }); })(bytes)]));
+})(bytes, { reroot, within, read, write, blank, sized }); })(bytes)]));
 const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const reroot = (region        )        => {
   const path                              = [];
   for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
@@ -227,20 +230,16 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     Object.assign(node, { diff: undefined });
   }
   return region.store;
-}; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )                     => {
+}; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )        => {
   const store = reroot(region);
   within(from + length <= store.claimed);
-  const values            = [];
-  for (let index = from; index < from + length; index += 1) { values.push(store.bytes[index]); }
-  return values;
-}; const write = (region        , to        , values                    )       => {
+  return store.bytes.slice(from, from + length);
+}; const write = (region        , to        , values       )       => {
   const store = reroot(region);
   within(to + values.length <= store.claimed);
+  if (store.bytes instanceof Uint8Array && values instanceof Uint8Array) { store.bytes.set(values, to); return; }
   for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
-}; const zero = (start      )       => {
-  const origin = 0n;
-  return typeof start === "bigint" ? origin : 0;
-}; return ((wide         , { read: slots }                   )              => ({
+}; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const sized = (like      , value        )       => typeof like === "bigint" ? BigInt(value) : value; return ((wide         , { read: slots }                   )              => ({
   concat: (_capabilities         , left        , right        )         => left + right,
   utf8_len: (_capabilities         , text        )       => {
     const { length } = new TextEncoder().encode(text);
@@ -254,7 +253,7 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   },
-}))(wide, { reroot, within, read, write, zero }); })(false)]));
+}))(wide, { reroot, within, read, write, blank, sized }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
 const $ltir_entry = ($ltir_evidence_6_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_6_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"])]; }); };

@@ -37,6 +37,28 @@ impl Bytes {
       front
     },
   };
+  // How many bytes push and append can add without allocating.
+  fn room(self: Self): usize = Layout.room(self.region, self.start, self.len, byte_layout());
+  // Makes room for at least n more bytes.
+  fn reserve(mut self: Self, n: usize) = if self.room() < n {
+    let made = Bytes.with_capacity(self.len + n);
+    made.append(self);
+    self = made;
+  } else { };
+  // Gives the room of bytes no longer in it back to self, without allocating, when nothing else holds them.
+  // self is taken apart first, as Vec.set does, so that its Region has no other holder.
+  fn reclaim(mut self: Self) = {
+    let Bytes { region, start, len } = self;
+    Layout.reclaim(mut region, mut start, len, byte_layout());
+    self = Bytes { region: region, start: start, len: len };
+  };
+  // Moves up to most bytes from the front of from to the end of self, as many as its room takes, without allocating.
+  fn append_within(mut self: Self, mut from: Bytes, most: usize) = {
+    with AllocError = trap_on_oom();
+    self.append(from.split_to(smaller(smaller(most, from.len()), self.room())));
+  };
+  // Holds no bytes, and keeps the room when nothing else holds it.
+  fn clear(mut self: Self) = { self.len = 0; self.reclaim(); if self.room() == 0 { self = Bytes.empty(); } else { } };
   // Appends b.
   fn push(mut self: Self, b: u8) = {
     Layout.claim(mut self.region, mut self.start, self.len, 1, byte_layout());
@@ -50,6 +72,8 @@ impl Bytes {
     self.len = self.len + other.len;
   };
 }
+
+fn smaller(a: usize, b: usize): usize = if a < b { a } else { b }
 
 // Bytes compare byte by byte from index at, and a Bytes before every longer Bytes that starts with it.
 fn compare_bytes(left: Bytes, right: Bytes, at: usize): Ordering = match (left.get(at), right.get(at)) {

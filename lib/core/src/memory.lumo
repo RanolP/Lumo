@@ -28,4 +28,9 @@ cap Layout[T] {
   // Writes value at the at-th slot of [start, start + len): in place when the caller holds the Region alone, and
   // otherwise after copying that slice to the front of a new Region and setting start to 0.
   fn replace{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, at: usize, value: T);
+  // How many slots claim could add after [start, start + len) in place.
+  fn room(r: Region, start: usize, len: usize, of: Holds[T]): usize;
+  // Gives back the slots outside [start, start + len) without allocating. When the caller holds the Region alone, it moves
+  // the kept slots to the front and unclaims the rest; otherwise it changes nothing.
+  fn reclaim(mut r: Region, mut start: usize, len: usize, of: Holds[T]);
 }

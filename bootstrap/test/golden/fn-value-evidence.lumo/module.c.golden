@@ -327,6 +327,5 @@ static LumoClosure lumo_static_closure_132 = {.env = {.header = {0}}, .code = (v
 int main(void) {
   int32_t result = lumo_fn__L17fn_2d_value_2d_evidence4main(NULL, &(lumo_keyed_7){.slot_0 = &lumo_default_alloc, .slot_1 = &lumo_compare_i32_cell_78, .slot_2 = &lumo_compare_u8_cell_81, .slot_3 = &lumo_compare_usize_cell_84, .slot_4 = &lumo_add_i32_cell_33, .slot_5 = &lumo_add_u8_cell_36, .slot_6 = &lumo_add_usize_cell_39, .slot_7 = &lumo_intcast_cell_95, .slot_8 = &lumo_intcast_cell_102, .slot_9 = &lumo_intcast_cell_109, .slot_10 = &lumo_intcast_cell_114, .slot_11 = &lumo_intcast_cell_119, .slot_12 = &lumo_intcast_cell_124, .slot_13 = &lumo_div_i32_cell_60, .slot_14 = &lumo_div_u8_cell_63, .slot_15 = &lumo_div_usize_cell_66, .slot_16 = &lumo_mul_i32_cell_51, .slot_17 = &lumo_mul_u8_cell_54, .slot_18 = &lumo_mul_usize_cell_57, .slot_19 = &lumo_rem_i32_cell_69, .slot_20 = &lumo_rem_u8_cell_72, .slot_21 = &lumo_rem_usize_cell_75, .slot_22 = &lumo_sub_i32_cell_42, .slot_23 = &lumo_sub_u8_cell_45, .slot_24 = &lumo_sub_usize_cell_48, .slot_25 = &lumo_trap_cell_30});
   int code = (int)result;
-  int leaked = lumo_runtime_finish();
-  return leaked != 0 ? leaked : code;
+  return lumo_runtime_finish(code);
 }

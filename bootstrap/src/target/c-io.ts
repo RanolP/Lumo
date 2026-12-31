@@ -1,21 +1,49 @@
+import type { CSignature, CType } from "#src/target/c-types.ts";
 import { abortC, cIdentifier, returnC, shapeOf } from "#src/target/c-types.ts";
 import { argsCapability, fsCapability, reporterCapability } from "#src/interface.ts";
 import { caseTag, cellCall, define, defineFunction, evidenceField, hasCap, memberOf, operation, staticClosure } from "#src/target/c-program.ts";
 import { readOsString, returnOsString } from "#src/target/c-os-string.ts";
 import type { CProgram } from "#src/target/c-program.ts";
-import type { CSignature } from "#src/target/c-types.ts";
 
-// Fs.read's Got: the byte, the end, or the error code the runtime gives.
-const readBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): string => {
-  const type = shape.result;
-  const [byte, failed] = ["Got.byte", "Got.failed"].map((suffix) => memberOf(type, suffix));
-  if (byte === undefined || failed === undefined) {throw new Error("unsupported runtime Fs.read result");}
-  return `uint8_t value = 0; int32_t code = lumo_fs_read(arg_0, &value); ${type.native} result = {0};
-  if (code == 0) { result.${byte.name}.field_0 = ${caseTag(program, type, "Got.byte")}; result.${byte.name}.field_1 = value; }
-  else if (code < 0) { *(int *)&result = ${caseTag(program, type, "Got.end")}; }
-  else { result.${failed.name}.field_0 = ${caseTag(program, type, "Got.failed")}; result.${failed.name}.field_1 = code; }
+// The assignments that make the C value at `target`, of a sum type, its case `suffix`, whose fields after the tag hold
+// `values`. A case without fields is its tag alone, and so is a sum of such cases.
+const givenCase = (program: Readonly<CProgram>, type: CType, { target, suffix, values }: { readonly target: string; readonly suffix: string; readonly values: readonly string[] }): string => {
+  const [member, tag] = [memberOf(type, suffix), caseTag(program, type, suffix)];
+  const place = member === undefined ? target : `${target}.${member.name}`;
+  return values.length === 0 ? `${place} = ${tag};` : [tag, ...values].map((value, index) => `${place}.field_${index} = ${value};`).join(" ");
+};
+// A core Bytes of the slice `seen`.
+const bytesOf = (program: Readonly<CProgram>, type: CType | undefined): string => `(${type?.native ?? ""}){${program.types.tag("core#Bytes.Bytes")}, seen.region, seen.start, seen.length}`;
+const peekBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): string => {
+  const { result } = shape;
+  const given = (suffix: string, value: string): string => `{ ${givenCase(program, result, { target: "result", suffix, values: [value] })} }`;
+  const bytes = bytesOf(program, memberOf(result, "Peeked.bytes")?.type.fields.at(1)?.type);
+  return `LumoSlice seen; int32_t code = lumo_fs_peek(arg_0, arg_1, &seen); ${result.native} result = {0};
+  if (code == LUMO_FS_MORE) ${given("Peeked.bytes", bytes)} else if (code == LUMO_FS_END) ${given("Peeked.end", bytes)} else if (code == LUMO_FS_FULL) ${given("Peeked.full", bytes)}
+  else ${given("Peeked.failed", "code")}
   ${returnC(shape, "result")}`;
 };
+// Fs.read gives what it did and, last, the Bytes it appended to.
+const readBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): string => {
+  const [into, got] = shape.result.fields.toReversed();
+  const given = (suffix: string, ...values: readonly string[]): string => `{ ${givenCase(program, got.type, { target: `result.${got.name}`, suffix, values })} }`;
+  return `LumoSlice seen = {arg_1.field_1, arg_1.field_2, arg_1.field_3}; int32_t code = lumo_fs_read(arg_0, &seen, arg_2); ${shape.result.native} result = {0};
+  result.${into.name} = ${bytesOf(program, into.type)};
+  if (code == LUMO_FS_MORE) ${given("Got.more")} else if (code == LUMO_FS_END) ${given("Got.end")} else if (code == LUMO_FS_FULL) ${given("Got.full")}
+  else ${given("Got.failed", "code")}
+  ${returnC(shape, "result")}`;
+};
+const sendBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): string => {
+  const [tag, count, stop] = shape.result.fields;
+  const given = (suffix: string, ...values: readonly string[]): string => `{ ${givenCase(program, stop.type, { target: `result.${stop.name}`, suffix, values })} }`;
+  return `size_t count; int32_t code; LumoFsStop stopped = lumo_fs_send(arg_0, arg_1, arg_2, &count, &code); ${shape.result.native} result = {0};
+  result.${tag.name} = ${program.types.tag("std.fs#Sent.Sent")}; result.${count.name} = count;
+  if (stopped == LUMO_FS_ENDED) ${given("Halt.end")} else if (stopped == LUMO_FS_MOST) ${given("Halt.most")} else if (stopped == LUMO_FS_NO_ROOM) ${given("Halt.full")}
+  else if (stopped == LUMO_FS_UNREAD) ${given("Halt.unread", "code")}
+  else ${given("Halt.unwritten", "code")}
+  ${returnC(shape, "result")}`;
+};
+const writeBody = (shape: Readonly<CSignature>): string => `int32_t code = lumo_fs_write(arg_0, (const uint8_t *)(arg_1.field_1 + 1) + arg_1.field_2, arg_1.field_3); lumo_release(arg_1.field_1); ${returnC(shape, "code")}`;
 // Fs.open and create, of the file whose name is the OsString they take.
 const openBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>, create: boolean): string => {
   const path = shape.parameters.at(0);
@@ -26,8 +54,10 @@ const fsBody = (program: Readonly<CProgram>, tag: string, shape: Readonly<CSigna
   switch (tag) {
     case "open": case "create": {return openBody(program, shape, tag === "create");}
     case "style": {return returnC(shape, `lumo_fs_is_windows() ? ${caseTag(program, shape.result, "Style.windows")} : ${caseTag(program, shape.result, "Style.posix")}`);}
+    case "peek": {return peekBody(program, shape);}
     case "read": {return readBody(program, shape);}
-    case "write": {return returnC(shape, "lumo_fs_write(arg_0, arg_1)");}
+    case "send": {return sendBody(program, shape);}
+    case "write": {return writeBody(shape);}
     case "flush": case "close": case "standard": {return returnC(shape, `lumo_fs_${tag}(arg_0)`);}
     default: {throw new Error(`unsupported runtime Fs.${tag}`);}
   }

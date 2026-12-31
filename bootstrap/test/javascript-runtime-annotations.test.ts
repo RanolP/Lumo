@@ -24,13 +24,15 @@ const factory = (source: string, name: string, end = "\n};"): string => {
 
 const typesOnly = (source: string): string => source.replaceAll(/^\s*\/\/[^\n]*\n/gmu, "");
 
+// The helpers of layout.ts written on one line.
+const oneLine = new Set(["within", "blank", "sized"]);
 const layouts = (source: string): Readonly<{ readonly layout: string; readonly text: string }> => {
-  const helpers = ["reroot", "within", "read", "write", "zero"].map((name) => `const ${name} = ${factory(source, name, name === "within" ? ";\n" : "\n};").replace(/;$/u, "")};`).join(" ");
+  const helpers = ["reroot", "within", "read", "write", "blank", "sized"].map((name) => `const ${name} = ${factory(source, name, oneLine.has(name) ? ";\n" : "\n};").replace(/;$/u, "")};`).join(" ");
   const declarations = typesOnly(`${between(source, "interface Slots", "// Makes region the root")}${between(source, "interface Helpers", "// JavaScript holds no reference counts")}`);
   const textTypes = between(source, "interface TextHandler", "// The Text of String");
   return {
-    layout: `((bytes: boolean) => { ${declarations}${helpers} return (${factory(source, "layoutRuntime")})(bytes, { reroot, within, read, write, zero }); })`,
-    text: `((wide: boolean) => { ${declarations}${textTypes}${helpers} return (${factory(source, "textRuntime", "\n});")})(wide, { reroot, within, read, write, zero }); })`,
+    layout: `((bytes: boolean) => { ${declarations}${helpers} return (${factory(source, "layoutRuntime")})(bytes, { reroot, within, read, write, blank, sized }); })`,
+    text: `((wide: boolean) => { ${declarations}${textTypes}${helpers} return (${factory(source, "textRuntime", "\n});")})(wide, { reroot, within, read, write, blank, sized }); })`,
   };
 };
 

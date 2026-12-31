@@ -24,12 +24,10 @@ const skipC = await zigAvailable() ? false : "zig is unavailable through mise; s
 const copy = `import core.io
 import std.fs
 
-fn copy{fs.Fs}(mut from: fs.File, mut to: fs.File) = { let buffer = Bytes.empty(); match from.fill(mut buffer, 1) { io.Filled.more => { let _ = to.drain(mut buffer, Bytes.empty(), 0); copy(mut from, mut to) }, _ => () } }
 fn main{fs.Fs}(): i32 = {
   let from = fs.standard(fs.Stream.input); let to = fs.standard(fs.Stream.output); let errors = fs.standard(fs.Stream.error);
-  copy(mut from, mut to);
-  let said = "ended".into_bytes();
-  let _ = errors.drain(mut said, Bytes.empty(), 0);
+  let copied = io.copy(mut from, mut to, 1000000000);
+  let _ = errors.write((match copied.stop { io.Stop.end => "ended", _ => "stopped" }).into_bytes());
   7
 }
 `;

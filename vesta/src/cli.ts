@@ -14,7 +14,7 @@ import { underHeapCap } from "#vesta/heap.ts";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
 import { coreModules, libraryDirectory } from "../../bootstrap/src/core-files.ts";
 import { exactCommand, exactWords } from "../../bootstrap/runtime/exact-words.ts";
-import { flushFiles, io } from "../../bootstrap/runtime/io.ts";
+import { endFiles, io, say, trapped } from "../../bootstrap/runtime/io.ts";
 import { reporterCapability } from "../../bootstrap/src/interface.ts";
 import { reporterRuntime } from "../../bootstrap/runtime/reporter.ts";
 import type { Ending } from "../../bootstrap/src/target/main-result.ts";
@@ -54,8 +54,6 @@ const millisecondsPerDay = 86_400_000;
 const bytesPerMegabyte = 1_048_576;
 const defaultMaxMegabytes = collectLimits.maxBytes / bytesPerMegabyte;
 const defaultMaxDays = collectLimits.maxAgeMilliseconds / millisecondsPerDay;
-// A trap ends a program with 101 (ltir.typ, runtime).
-const trapCode = 101;
 // POSIX keeps the low 8 bits of an exit code.
 const exitCodeBits = 8;
 
@@ -247,19 +245,14 @@ interface Start { readonly ending?: Ending; readonly given: readonly string[] }
 // Runs a JS program in this process, as a C binary would run: main's result, or under vesta test the report's counts, gives
 // The exit code, and a trap gives 101 and ends the test that ran as crashed.
 const executeJs = (main: (capabilities: typeof io) => unknown, { ending, given, wide }: Start & { readonly wide: boolean }): number => {
-  const reporter = reporterRuntime(flushFiles);
+  const reporter = reporterRuntime(say);
   try {
     const words = exactWords(given);
     const result = main(() => ({ ...io({ words, wide }), [reporterCapability]: reporter }));
-    flushFiles();
     if (ending === "test") {return reporter.summary();}
     return typeof result === "number" || typeof result === "bigint" ? Number(BigInt.asUintN(exitCodeBits, BigInt(result))) : 0;
   } catch (error) {
-    if (!(error instanceof Error) || !error.message.startsWith("lumo: ")) {throw error;}
-    flushFiles();
-    reporter.crashed();
-    process.stderr.write(`${error.message}\n`);
-    return trapCode;
+    return trapped(error, reporter);
   }
 };
 
@@ -268,7 +261,7 @@ const execute = async (name: string, target: Target, start: Start): Promise<numb
   if (target.backend === "js") {
     const module = await importEmitted(`${pathToFileURL(artifact).href}?v=${Date.now()}`);
     if (module === undefined) {throw new Error(`${name} does not declare fn main`);}
-    return executeJs(module.main, { ...start, wide: !representsAsNumber("usize", target.pointerWidth) });
+    return endFiles(executeJs(module.main, { ...start, wide: !representsAsNumber("usize", target.pointerWidth) }));
   }
   const [file, words] = exactCommand([artifact], start.given);
   const child = spawn(file, words, { stdio: "inherit" });

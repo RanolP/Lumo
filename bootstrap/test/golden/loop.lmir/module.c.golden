@@ -124,6 +124,5 @@ static LumoClosure lumo_static_closure_33 = {.env = {.header = {0}}, .code = (vo
 int main(void) {
   LumoUnit result = lumo_fn_main(NULL, &(lumo_keyed_2){.slot_0 = &lumo_compare_i64_cell_29, .slot_1 = &lumo_sub_i64_cell_26, .slot_2 = &lumo_trap_cell_23});
   int code = 0;
-  int leaked = lumo_runtime_finish();
-  return leaked != 0 ? leaked : code;
+  return lumo_runtime_finish(code);
 }
