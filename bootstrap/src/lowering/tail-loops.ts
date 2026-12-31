@@ -67,9 +67,11 @@ const unpackedStep = (node: Comput, shape: Shape): Step | undefined => {
 };
 
 // Whether a computation only hands back what `shape` names, renamed or unpacked and repacked: Lumo threads mut
-// Parameters through results this way, so the call whose result it continues is still in tail position.
+// Parameters through results this way, so the call whose result it continues is still in tail position. A let of an
+// Identity continuation names what the shape does, so one of them may continue another.
 const isIdentity = (node: Comput, shape: Shape): boolean => {
   if (node.kind === "return") {return matches(node.value, shape);}
+  if (node.kind === "let" && node.value.kind !== "return" && node.name !== "_" && isIdentity(node.value, shape)) {return isIdentity(node.body, { kind: "name", name: node.name });}
   const next = node.kind === "let" ? renamedStep(node, shape) : unpackedStep(node, shape);
   return next !== undefined && isIdentity(next.node, next.shape);
 };

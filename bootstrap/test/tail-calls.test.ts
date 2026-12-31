@@ -54,6 +54,25 @@ fn main(): (String, String, String) = {
 `);
 });
 
+// What the arms return follows the parameters, whichever an arm changes first, and buffer, which nothing reads after the
+// Match, stays inside it; either would leave something to do after the self call.
+await test("a self call that passes two mut parameters on loops, whatever order the arms change them in", { skip: skipC }, async () => {
+  await both("two-mut", `fn pour(mut from: usize, mut to: usize, n: usize) = match n == 0 { Bool.true => (), Bool.false => { to = to + 1; from = from - 1; pour(mut from, mut to, n - 1) } }
+fn take(mut from: usize, mut into: Bytes): Bool = match from == 0 { Bool.true => Bool.false, Bool.false => { from = from - 1; into = Bytes.empty(); into.push(1); Bool.true } }
+fn clear(mut b: Bytes) = { b = Bytes.empty(); }
+fn drain(mut from: usize, mut to: usize) = { let buffer = Bytes.empty(); match take(mut from, mut buffer) { Bool.true => { to = to + buffer.len(); clear(mut buffer); drain(mut from, mut to) }, Bool.false => () } }
+fn main(): (String, String) = {
+  let from = 1000000; let to = 0;
+  pour(mut from, mut to, 1000000);
+  let r1 = say(from == 0 && to == 1000000);
+  let more = 1000000;
+  drain(mut more, mut to);
+  let r2 = say(more == 0 && to == 2000000);
+  (r1, r2)
+}
+`);
+});
+
 // The parameter is open, so it holds what it is named for, but each round passes on a Stack that also holds cells from grow's Alloc.
 await test("a self call that passes a mut parameter holding more cells than it took loops", { skip: skipC }, async () => {
   await both("widened", `enum Stack { .empty, .push(usize, Stack) }
