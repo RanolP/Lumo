@@ -1,0 +1,185 @@
+// An enum field that is one of its options, words left for a later positional, commands, and declarations that are wrong.
+
+enum When { .always, .never }
+impl When: optparse.Value {
+  fn! words(): optparse.Words[When] = optparse.one_of("WHEN", Vec#{"always", "never"});
+  fn! read(given: Vec[os.OsString]): When = {
+    let word = optparse.text(given[0]);
+    if word == "always" { When.always } else { if word == "never" { When.never } else {
+      Raise.raise(optparse.Bad { text: "not always or never: " + optparse.quote(given[0]) })
+    } }
+  };
+}
+enum Mode { .link, .reflink(When) }
+struct ModeKeys { link: optparse.Alt[()], reflink: optparse.Alt[When] }
+impl Mode: optparse.Choice {
+  type Keys = ModeKeys;
+  fn! variants(_of: optparse.Of[Mode], mut a: optparse.Alts): ModeKeys =
+    ModeKeys { link: a.option(Vec#{"-l", "--link"}, "hard link"), reflink: a.option(Vec#{"--reflink"}, "clone") };
+  fn! pick(k: ModeKeys, h: optparse.Hit): Mode =
+    match h.get(k.link) { Option.some(_) => Mode.link, Option.none =>
+      match h.get(k.reflink) { Option.some(w) => Mode.reflink(w), Option.none => h.lost() } };
+}
+struct Cp { mode: Mode, color: Option[optparse.Glued[When]], src: Vec[String], dst: String }
+struct CpKeys { mode: optparse.Pick[ModeKeys], color: optparse.Key[Option[optparse.Glued[When]]], src: optparse.Key[Vec[String]], dst: optparse.Key[String] }
+impl Cp: optparse.Parse {
+  type Keys = CpKeys;
+  fn! declare(_of: optparse.Of[Cp], mut s: optparse.Spec): CpKeys = {
+    let mode: optparse.Of[Mode] = optparse.Of;
+    CpKeys { mode: optparse.Parse.declare(mode, mut s), color: s.option(Vec#{"-c", "--color"}, "color"), src: s.positional("SRC", ""), dst: s.positional("DST", "") }
+  };
+  fn! build(k: CpKeys, g: optparse.Given): Cp = Cp { mode: optparse.Parse.build(k.mode, g), color: g.get(k.color), src: g.get(k.src), dst: g.get(k.dst) };
+}
+fn show_when(w: When): String = match w { When.always => "always", When.never => "never" }
+fn show_cp(o: Cp): String = (match o.mode { Mode.link => "link", Mode.reflink(w) => "reflink-" + show_when(w) })
+  + (match o.color { Option.none => "", Option.some(g) => match g.value { Option.none => " color", Option.some(w) => " color-" + show_when(w) } })
+  + " " + optparse.join(o.src, ",") + "->" + o.dst
+fn cp(words: Vec[String]): String = {
+  let given = args(words);
+  let r: Result[Cp, optparse.Stop] = { with Raise[optparse.Stop] = Result.capture(); let o: Cp = optparse.parse(given); o };
+  match r { Result.ok(o) => show_cp(o), Result.err(s) => show_stop(s) }
+}
+
+#[test]
+fn many_leaves_the_last{test.Test}() = test.assert_eq(cp(Vec#{"-l", "a", "b", "c"}), "link a,b->c")
+#[test]
+fn many_can_be_none{test.Test}() = test.assert_eq(cp(Vec#{"-l", "c"}), "link ->c")
+#[test]
+fn one_of_missing{test.Test}() = test.assert_eq(cp(Vec#{"a", "c"}), "error missing --link | --reflink")
+#[test]
+fn one_of_both{test.Test}() = test.assert_eq(cp(Vec#{"--reflink=never", "-l", "c"}), "error only one of: --link | --reflink")
+#[test]
+fn glued_only{test.Test}() = test.assert_eq(cp(Vec#{"-l", "--color", "always", "c"}), "link color always->c")
+#[test]
+fn glued_short{test.Test}() = test.assert_eq(cp(Vec#{"-lcnever", "c"}), "link color-never ->c")
+#[test]
+fn every_wrong_count{test.Test}() = test.assert_eq(cp(Vec#{"--color", "--color"}), "error missing DST; missing --link | --reflink; given more than once: --color")
+#[test]
+fn not_a_choice{test.Test}() = test.assert_eq(cp(Vec#{"--reflink", "no", "--color=x", "c"}), "error --reflink: not always or never: 'no'; --color: not always or never: 'x'")
+
+struct Common { verbose: Vec[()], dry: Bool }
+struct CommonKeys { verbose: optparse.Key[Vec[()]], dry: optparse.Key[Bool] }
+impl Common: optparse.Parse {
+  type Keys = CommonKeys;
+  fn! declare(_of: optparse.Of[Common], mut s: optparse.Spec): CommonKeys = CommonKeys { verbose: s.option(Vec#{"-v"}, "more"), dry: s.option(Vec#{"-n"}, "dry") };
+  fn! build(k: CommonKeys, g: optparse.Given): Common = Common { verbose: g.get(k.verbose), dry: g.get(k.dry) };
+}
+struct Add { common: Common, level: Vec[i32], path: String, more: Option[String] }
+struct AddKeys { common: CommonKeys, level: optparse.Key[Vec[i32]], path: optparse.Key[String], more: optparse.Key[Option[String]] }
+impl Add: optparse.Parse {
+  type Keys = AddKeys;
+  fn! declare(_of: optparse.Of[Add], mut s: optparse.Spec): AddKeys = {
+    let common: optparse.Of[Common] = optparse.Of;
+    s.about("add a path");
+    AddKeys { common: optparse.Parse.declare(common, mut s), level: s.option(Vec#{"--level"}, ""), path: s.positional("PATH", ""), more: s.positional("MORE", "") }
+  };
+  fn! build(k: AddKeys, g: optparse.Given): Add = Add { common: optparse.Parse.build(k.common, g), level: g.get(k.level), path: g.get(k.path), more: g.get(k.more) };
+}
+struct Run { user: Option[String], program: String, args: Vec[os.OsString] }
+struct RunKeys { user: optparse.Key[Option[String]], program: optparse.Key[String], args: optparse.Key[Vec[os.OsString]] }
+impl Run: optparse.Parse {
+  type Keys = RunKeys;
+  fn! declare(_of: optparse.Of[Run], mut s: optparse.Spec): RunKeys = RunKeys { user: s.option(Vec#{"-u"}, ""), program: s.positional("PROGRAM", ""), args: s.rest("ARG", "") };
+  fn! build(k: RunKeys, g: optparse.Given): Run = Run { user: g.get(k.user), program: g.get(k.program), args: g.get(k.args) };
+}
+enum Cmd { .add(Add), .run(Run), .list }
+struct CmdKeys { add: optparse.Sub[AddKeys], run: optparse.Sub[RunKeys], list: optparse.Sub[()] }
+impl Cmd: optparse.Choice {
+  type Keys = CmdKeys;
+  fn! variants(_of: optparse.Of[Cmd], mut a: optparse.Alts): CmdKeys = {
+    let add: optparse.Of[Add] = optparse.Of;
+    let run: optparse.Of[Run] = optparse.Of;
+    let list: optparse.Of[()] = optparse.Of;
+    CmdKeys { add: a.command(add, "add"), run: a.command(run, "run"), list: a.command(list, "list") }
+  };
+  fn! pick(k: CmdKeys, h: optparse.Hit): Cmd =
+    match h.under(k.add) { Option.some(g) => Cmd.add(optparse.Parse.build(k.add.keys, g)), Option.none =>
+      match h.under(k.run) { Option.some(g) => Cmd.run(optparse.Parse.build(k.run.keys, g)), Option.none =>
+        match h.under(k.list) { Option.some(_) => Cmd.list, Option.none => h.lost() } } };
+}
+struct Tool { common: Common, cmd: Cmd }
+struct ToolKeys { common: CommonKeys, cmd: optparse.Pick[CmdKeys] }
+impl Tool: optparse.Parse {
+  type Keys = ToolKeys;
+  fn! declare(_of: optparse.Of[Tool], mut s: optparse.Spec): ToolKeys = {
+    let common: optparse.Of[Common] = optparse.Of;
+    let cmd: optparse.Of[Cmd] = optparse.Of;
+    ToolKeys { common: optparse.Parse.declare(common, mut s), cmd: optparse.Parse.declare(cmd, mut s) }
+  };
+  fn! build(k: ToolKeys, g: optparse.Given): Tool = Tool { common: optparse.Parse.build(k.common, g), cmd: optparse.Parse.build(k.cmd, g) };
+}
+fn show_common(c: Common): String = (if c.verbose.len() == 0 { "" } else { "v" + c.verbose.len().to_string() + " " }) + (if c.dry { "n " } else { "" })
+fn escaped(v: Vec[os.OsString], at: usize): String = if at < v.len() { (if at == 0 { "" } else { "," }) + v[at].escape() + escaped(v, at + 1) } else { "" }
+fn show_tool(o: Tool): String = show_common(o.common) + (match o.cmd {
+  Cmd.list => "list",
+  Cmd.add(a) => "add " + show_common(a.common) + a.path + (match a.more { Option.some(m) => "+" + m, Option.none => "" }),
+  Cmd.run(r) => "run " + (match r.user { Option.some(u) => "u=" + u + " ", Option.none => "" }) + r.program + "(" + escaped(r.args, 0) + ")",
+})
+fn tool(words: Vec[String]): String = {
+  let given = args(words);
+  let r: Result[Tool, optparse.Stop] = { with Raise[optparse.Stop] = Result.capture(); let o: Tool = optparse.parse(given); o };
+  match r { Result.ok(o) => show_tool(o), Result.err(s) => show_stop(s) }
+}
+
+#[test]
+fn command{test.Test}() = test.assert_eq(tool(Vec#{"-v", "add", "-vvn", "p"}), "v1 add v2 n p")
+#[test]
+fn command_without_fields{test.Test}() = test.assert_eq(tool(Vec#{"list"}), "list")
+#[test]
+fn no_command{test.Test}() = test.assert_eq(tool(Vec#{"-v"}), "error missing add | run | list")
+#[test]
+fn unknown_command{test.Test}() = test.assert_eq(tool(Vec#{"ad"}), "error unknown command 'ad'")
+#[test]
+fn rest_takes_options{test.Test}() = test.assert_eq(tool(Vec#{"run", "-u", "me", "ls", "-u", "--", "%ff"}), "run u=me ls(-u,--,$'\\377')")
+#[test]
+fn rest_after_dashes{test.Test}() = test.assert_eq(tool(Vec#{"run", "--", "-x", "--"}), "run -x(--)")
+#[test]
+fn help_of_a_command{test.Test}() = {
+  let given = args(Vec#{"add", "-x", "--help"});
+  let r: Result[Tool, optparse.Stop] = { with Raise[optparse.Stop] = Result.capture(); let o: Tool = optparse.parse(given); o };
+  test.assert_eq(match r { Result.err(optparse.Stop.ask(name, help)) => name + "\n" + help, _ => "" },
+    "--help\nadd a path\n  --help          show this help\n  -v...           more\n  -n              dry\n  --level INT...\n  PATH\n  [MORE]")
+}
+#[test]
+fn optional_word{test.Test}() = test.assert_eq(tool(Vec#{"add", "p", "q"}), "add p+q")
+#[test]
+fn extra_word{test.Test}() = test.assert_eq(tool(Vec#{"add", "p", "q", "r"}), "error unexpected 'r'")
+#[test]
+fn every_bad_value_of_a_command{test.Test}() =
+  test.assert_eq(tool(Vec#{"add", "--level", "x", "--level=1", "--level", "", "%ff"}), "error --level: not a number: 'x'; --level: not a number: ''; PATH: not UTF-8: $'\\377'")
+
+// Wrong whatever the words are.
+struct Clash { a: Bool, c: Common }
+struct ClashKeys { a: optparse.Key[Bool], b: optparse.Key[Vec[String]], d: optparse.Key[Vec[String]], e: optparse.Key[Bool], c: CommonKeys }
+impl Clash: optparse.Parse {
+  type Keys = ClashKeys;
+  fn! declare(_of: optparse.Of[Clash], mut s: optparse.Spec): ClashKeys = {
+    let c: optparse.Of[Common] = optparse.Of;
+    ClashKeys { a: s.option(Vec#{"-v", "--a=b"}, ""), b: s.positional("B", ""), d: s.positional("D", ""), e: s.option(Vec#{"-한", "-ab"}, ""), c: optparse.Parse.declare(c, mut s) }
+  };
+  fn! build(k: ClashKeys, g: optparse.Given): Clash = Clash { a: g.get(k.a), c: optparse.Parse.build(k.c, g) };
+}
+#[test]
+fn broken{test.Test}() = {
+  let of: optparse.Of[Clash] = optparse.Of;
+  test.assert_eq(optparse.join(optparse.problems(optparse.describe(of)), "; "),
+    "bad option name '--a=b'; bad option name '-ab'; two options named -v; two positionals take any number of words")
+}
+
+fn tab_jq(before: Vec[String], word: String): String = { let of: optparse.Of[Jq] = optparse.Of; optparse.join(optparse.complete(optparse.describe(of), args(before), word), " ") }
+fn tab_tool(before: Vec[String], word: String): String = { let of: optparse.Of[Tool] = optparse.Of; optparse.join(optparse.complete(optparse.describe(of), args(before), word), " ") }
+fn tab_cp(before: Vec[String], word: String): String = { let of: optparse.Of[Cp] = optparse.Of; optparse.join(optparse.complete(optparse.describe(of), args(before), word), " ") }
+#[test]
+fn tab_option{test.Test}() = test.assert_eq(tab_jq(Vec#{"-j"}, "--"), "--help --version --raw-output --from-file --indent --library-path --arg --argjson --slurpfile --rawfile --args --jsonargs")
+#[test]
+fn tab_in_a_value{test.Test}() = test.assert_eq(tab_jq(Vec#{"--arg", "a"}, "-"), "")
+#[test]
+fn tab_command{test.Test}() = test.assert_eq(tab_tool(Vec#{"-v"}, ""), "add run list")
+#[test]
+fn tab_after_a_command{test.Test}() = test.assert_eq(tab_tool(Vec#{"add", "-n"}, "-"), "--help -v --level")
+#[test]
+fn tab_choice{test.Test}() = test.assert_eq(tab_cp(Vec#{"--reflink"}, "a"), "always")
+#[test]
+fn tab_glued_choice{test.Test}() = test.assert_eq(tab_cp(Vec#{}, "--color=n"), "--color=never")
+#[test]
+fn tab_other_variant{test.Test}() = test.assert_eq(tab_cp(Vec#{"-l"}, "--r"), "")

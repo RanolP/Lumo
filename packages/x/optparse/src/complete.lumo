@@ -1,0 +1,57 @@
+// Completion: the words before are cut as parse cuts them, so what is offered is what parse would take there.
+
+// What word can become, after the words before.
+fn complete(d: Desc, before: Vec[os.OsString], word: String): Vec[String] = {
+  let out: Vec[String] = Vec.new();
+  complete_from(d, before, 0, word, mut out);
+  out
+}
+fn complete_from(d: Desc, before: Vec[os.OsString], from: usize, word: String, mut out: Vec[String]) = {
+  let s = empty_scan();
+  let i = input(d, before);
+  scan(d, i, from, mut s);
+  match entered(d, s.hits) {
+    Option.some(h) => complete_from(d.slots[h.slot].sub[0], before, h.at + 1, word, mut out),
+    Option.none => match s.open {
+      Option.some(slot) => keep(d.slots[slot].choices, "", word, 0, mut out),
+      Option.none => if !s.plain && starts(word, "-") { complete_option(d, s.hits, word, mut out) }
+      else { if i.commands && s.words.len() == i.ahead { offer(d, s.hits, Bool.true, word, 0, mut out) }
+        else { complete_word(d, s.words.len() + 1, word, mut out) } },
+    },
+  }
+}
+// The command the words before went into, which is always the last hit.
+fn entered(d: Desc, h: Vec[Hit]): Option[Hit] =
+  match last(h) { Option.some(l) => if d.slots[l.slot].kind.is_command() { Option.some(l) } else { Option.none }, Option.none => Option.none }
+fn complete_option(d: Desc, h: Vec[Hit], word: String, mut out: Vec[String]) = {
+  let b = word.into_bytes();
+  match equals_sign(b, 0) {
+    Option.none => offer(d, h, Bool.false, word, 0, mut out),
+    Option.some(e) => match find(d, b.slice(0, e), 0) {
+      Option.none => (),
+      Option.some(slot) => keep(d.slots[slot].choices, shown(b.slice(0, e)) + "=", word, 0, mut out),
+    },
+  }
+}
+// The choices of the positional that gets the n-th word.
+fn complete_word(d: Desc, n: usize, word: String, mut out: Vec[String]) = {
+  let v = seats(d);
+  let least = least_from(v, 0);
+  match assign(v, 0, if n < least { least } else { n }) {
+    Option.none => (),
+    Option.some(times) => keep(d.slots[seat_of(v, times, n, 0)].choices, "", word, 0, mut out),
+  }
+}
+fn seat_of(v: Vec[Seat], times: Vec[usize], n: usize, at: usize): usize =
+  if n <= times[at] * v[at].size { v[at].slot } else { seat_of(v, times, n - times[at] * v[at].size, at + 1) }
+fn keep(v: Vec[String], front: String, word: String, at: usize, mut out: Vec[String]) = if at < v.len() {
+  if starts(front + v[at], word) { out.push(front + v[at]) } else { () };
+  keep(v, front, word, at + 1, mut out)
+} else { () }
+// The names of the commands, or of the options, that may still come.
+fn offer(d: Desc, h: Vec[Hit], command: Bool, word: String, at: usize, mut out: Vec[String]) = if at < d.slots.len() {
+  let s = d.slots[at];
+  let is_kind = if command { s.kind.is_command() } else { s.kind.is_named() };
+  if is_kind && (d.groups[s.group].many || hits_of(h, d, s.group, 0, 0) == 0) { keep(s.names, "", word, 0, mut out) } else { () };
+  offer(d, h, command, word, at + 1, mut out)
+} else { () }

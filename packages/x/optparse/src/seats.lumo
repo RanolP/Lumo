@@ -1,0 +1,102 @@
+// Handing the positional words to the positionals, and counting what every slot got.
+
+// A positional: how many words one occurrence is, how many occurrences there have to be, and whether any number may come.
+struct Seat { slot: usize, size: usize, least: usize, many: Bool }
+
+fn seats(d: Desc): Vec[Seat] = { let out: Vec[Seat] = Vec.new(); seats_from(d, 0, mut out); out }
+fn seats_from(d: Desc, at: usize, mut out: Vec[Seat]) = if at < d.slots.len() {
+  let s = d.slots[at];
+  let g = d.groups[s.group];
+  // One of several variants does not have to come, since another may.
+  let least = if g.required && group_size(d, s.group, 0) == 1 { 1usize } else { 0usize };
+  if s.kind.is_positional() || s.kind.is_rest() { out.push(Seat { slot: at, size: s.words.len(), least: least, many: g.many }) } else { () };
+  seats_from(d, at + 1, mut out)
+} else { () }
+fn group_size(d: Desc, group: usize, at: usize): usize =
+  if at < d.slots.len() { (if d.slots[at].group == group { 1 } else { 0 }) + group_size(d, group, at + 1) } else { 0 }
+
+fn least_from(v: Vec[Seat], at: usize): usize = if at < v.len() { v[at].least * v[at].size + least_from(v, at + 1) } else { 0 }
+// The most words the seats from at on can take, or none for any number.
+fn most_from(v: Vec[Seat], at: usize): Option[usize] = if at < v.len() {
+  if v[at].many { Option.none } else { match most_from(v, at + 1) { Option.none => Option.none, Option.some(m) => Option.some(m + v[at].size) } }
+} else { Option.some(0) }
+fn fits(v: Vec[Seat], at: usize, n: usize): Bool =
+  least_from(v, at) <= n && (match most_from(v, at) { Option.none => Bool.true, Option.some(m) => n <= m })
+
+// How many occurrences each seat gets of n words: from the left as many as leave the seats after it what they must have, as
+// SRC... DST leaves the last word to DST. None when no split uses all the words.
+fn assign(v: Vec[Seat], at: usize, n: usize): Option[Vec[usize]] = if at < v.len() {
+  let top = n / v[at].size;
+  assign_from(v, at, n, if v[at].many || top < 1 { top } else { 1 })
+} else { if n == 0 { Option.some(Vec.new()) } else { Option.none } }
+fn assign_from(v: Vec[Seat], at: usize, n: usize, take: usize): Option[Vec[usize]] = {
+  let rest = n - take * v[at].size;
+  let after = if v[at].least <= take && fits(v, at + 1, rest) { assign(v, at + 1, rest) } else { Option.none };
+  match after {
+    Option.some(more) => { let all = Vec#{take}; append(mut all, more, 0); Option.some(all) },
+    Option.none => if take == 0 { Option.none } else { assign_from(v, at, n, take - 1) },
+  }
+}
+
+// Gives the positional words to their seats and puts them among the hits by where they were. False when they do not fit.
+fn seat(d: Desc, mut s: Scan): Bool = {
+  let v = seats(d);
+  let n = s.words.len();
+  match assign(v, 0, n) {
+    Option.some(times) => {
+      let placed: Vec[Hit] = Vec.new();
+      place(v, times, 0, 0, s.words, 0, mut placed);
+      let all: Vec[Hit] = Vec.new();
+      merge(s.hits, 0, placed, 0, mut all);
+      s.hits = all;
+      Bool.true
+    },
+    Option.none => { s.count.push(misfit(d, v, s.words)); Bool.false },
+  }
+}
+fn misfit(d: Desc, v: Vec[Seat], words: Vec[Word]): String = {
+  let n = words.len();
+  if n < least_from(v, 0) { let out: Vec[String] = Vec.new(); unmet(d, v, 0, n, mut out); "missing " + join(out, ", ") }
+  else {
+    let first = match most_from(v, 0) { Option.some(m) => if m < n { Option.some(m) } else { Option.none }, Option.none => Option.none };
+    match first { Option.some(m) => "unexpected " + quote(words[m].text), Option.none => "a word is left over: " + quote(words[n - 1].text) }
+  }
+}
+// The seats that have to be filled and that n words do not reach.
+fn unmet(d: Desc, v: Vec[Seat], at: usize, n: usize, mut out: Vec[String]) = if at < v.len() {
+  if v[at].least == 0 { unmet(d, v, at + 1, n, mut out) }
+  else { if v[at].size <= n { unmet(d, v, at + 1, n - v[at].size, mut out) }
+    else { out.push(label(d.slots[v[at].slot])); unmet(d, v, at + 1, 0, mut out) } }
+} else { () }
+fn place(v: Vec[Seat], times: Vec[usize], seat: usize, done: usize, words: Vec[Word], from: usize, mut out: Vec[Hit]) = if seat < v.len() {
+  if done < times[seat] {
+    let taken: Vec[os.OsString] = Vec.new();
+    chunk(words, from, v[seat].size, mut taken);
+    out.push(Hit { at: words[from].at, slot: v[seat].slot, words: taken, sub: Vec.new() });
+    place(v, times, seat, done + 1, words, from + v[seat].size, mut out)
+  } else { place(v, times, seat + 1, 0, words, from, mut out) }
+} else { () }
+fn chunk(words: Vec[Word], from: usize, size: usize, mut out: Vec[os.OsString]) =
+  if out.len() < size { out.push(words[from + out.len()].text); chunk(words, from, size, mut out) } else { () }
+fn merge(a: Vec[Hit], i: usize, b: Vec[Hit], j: usize, mut out: Vec[Hit]) =
+  if i < a.len() && (b.len() <= j || a[i].at < b[j].at) { out.push(a[i]); merge(a, i + 1, b, j, mut out) }
+else { if j < b.len() { out.push(b[j]); merge(a, i, b, j + 1, mut out) } else { () } }
+
+// Whether each group came as often as it may. When the words did not fit (seated), misfit has said which positional misses.
+fn count(d: Desc, seated: Bool, group: usize, mut s: Scan) = if group < d.groups.len() {
+  let g = d.groups[group];
+  let n = hits_of(s.hits, d, group, 0, 0);
+  let names: Vec[String] = Vec.new();
+  names_of(d, group, 0, mut names);
+  if g.required && n == 0 && (seated || !all_positional(d, group, 0)) { s.count.push("missing " + join(names, " | ")) } else { () };
+  if !g.many && 1 < n { s.count.push((if names.len() == 1 { "given more than once: " } else { "only one of: " }) + join(names, " | ")) } else { () };
+  count(d, seated, group + 1, mut s)
+} else { () }
+fn hits_of(h: Vec[Hit], d: Desc, group: usize, at: usize, n: usize): usize =
+  if at < h.len() { hits_of(h, d, group, at + 1, if d.slots[h[at].slot].group == group { n + 1 } else { n }) } else { n }
+fn names_of(d: Desc, group: usize, at: usize, mut out: Vec[String]) = if at < d.slots.len() {
+  if d.slots[at].group == group { out.push(label(d.slots[at])) } else { () };
+  names_of(d, group, at + 1, mut out)
+} else { () }
+fn all_positional(d: Desc, group: usize, at: usize): Bool =
+  at == d.slots.len() || ((d.slots[at].group != group || d.slots[at].kind.is_positional()) && all_positional(d, group, at + 1))

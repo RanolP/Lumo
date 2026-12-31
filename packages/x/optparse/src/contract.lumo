@@ -1,0 +1,41 @@
+// Command line options from the types that hold them. A struct is all of its fields, an enum is one of its variants, and a
+// field's type says how often its option may be given. README.md shows the impls a program writes, which are the ones
+// #[derive] will write once the language has it.
+import core
+import "core.io" as streams
+import std.cli
+import std.fs
+import std.io
+import std.os
+
+// Why there is no value. ask: the words ask for something other than a run, as --help does; its name, and the help of the
+// command it was given to. wrong: what is wrong with the words. broken: what is wrong with the declared options, whatever
+// the words.
+enum Stop { .ask(String, String), .wrong(Vec[String]), .broken(Vec[String]) }
+// Why words are not a value, without the option's name.
+struct Bad { text: String }
+// Names T where only a type is meant.
+struct Of[T]
+
+// What one occurrence of T takes: a word for each name in names, which --help shows. glued takes only a word written onto
+// the option, as in --color[=WHEN]. choices is every word it can be, for --help and completion, or empty.
+struct Words[T] { names: Vec[String], glued: Bool, choices: Vec[String] }
+// A value read from one occurrence. given has as many words as words().names, or none for a glued value left out.
+cap Value { fn! words(): Words[Self]; fn! read{Raise[Bad]}(given: Vec[os.OsString]): Self; }
+
+// How often T may occur. many without required is any number of times, and neither is at most once.
+struct Shape[T] { words: Words[T], required: Bool, many: Bool }
+// A value read from every occurrence, in order. times has as many as shape() allows. It raises all that is wrong in them.
+cap Field { fn! shape(): Shape[Self]; fn! collect{Raise[Vec[Bad]]}(times: Vec[Vec[os.OsString]]): Self; }
+
+// A struct: all of these. declare names each field's option and gets a key for it; build gets each value with its key. Keys
+// has a key for every field, so no field is left undeclared, and a key gives only a value of its own type.
+cap Parse { type Keys; fn! declare(of: Of[Self], mut s: Spec): Keys; fn! build{Raise[Stop]}(k: Keys, g: Given): Self; }
+// An enum: one of these. pick makes the variant of one occurrence.
+cap Choice { type Keys; fn! variants(of: Of[Self], mut a: Alts): Keys; fn! pick{Raise[Stop]}(k: Keys, h: Hit): Self; }
+
+// The key of a field, of a variant, of a command, and of an enum field.
+struct Key[T] { priv slot: usize, priv label: String }
+struct Alt[T] { priv slot: usize, priv label: String }
+struct Sub[K] { priv slot: usize, keys: K }
+struct Pick[K] { priv from: usize, priv to: usize, priv keys: K }

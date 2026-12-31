@@ -1,0 +1,41 @@
+// Why a field without a mark is an option: a field added later must not change what the words of an old command mean.
+
+struct Old { filter: String, files: Vec[String] }
+struct OldKeys { filter: optparse.Key[String], files: optparse.Key[Vec[String]] }
+impl Old: optparse.Parse {
+  type Keys = OldKeys;
+  fn! declare(_of: optparse.Of[Old], mut s: optparse.Spec): OldKeys = OldKeys { filter: s.positional("FILTER", ""), files: s.positional("FILE", "") };
+  fn! build(k: OldKeys, g: optparse.Given): Old = Old { filter: g.get(k.filter), files: g.get(k.files) };
+}
+struct NewKeys { filter: optparse.Key[String], theme: optparse.Key[Option[String]], files: optparse.Key[Vec[String]] }
+struct AsOption { filter: String, theme: Option[String], files: Vec[String] }
+impl AsOption: optparse.Parse {
+  type Keys = NewKeys;
+  fn! declare(_of: optparse.Of[AsOption], mut s: optparse.Spec): NewKeys = NewKeys { filter: s.positional("FILTER", ""), theme: s.option(Vec#{"--theme"}, ""), files: s.positional("FILE", "") };
+  fn! build(k: NewKeys, g: optparse.Given): AsOption = AsOption { filter: g.get(k.filter), theme: g.get(k.theme), files: g.get(k.files) };
+}
+struct AsWord { filter: String, theme: Option[String], files: Vec[String] }
+impl AsWord: optparse.Parse {
+  type Keys = NewKeys;
+  fn! declare(_of: optparse.Of[AsWord], mut s: optparse.Spec): NewKeys = NewKeys { filter: s.positional("FILTER", ""), theme: s.positional("THEME", ""), files: s.positional("FILE", "") };
+  fn! build(k: NewKeys, g: optparse.Given): AsWord = AsWord { filter: g.get(k.filter), theme: g.get(k.theme), files: g.get(k.files) };
+}
+
+#[test]
+fn before{test.Test}() = {
+  with Raise[optparse.Stop] = core.trap_on_raise();
+  let o: Old = optparse.parse(args(Vec#{".", "a", "b"}));
+  test.assert_eq(optparse.join(o.files, ","), "a,b")
+}
+#[test]
+fn an_option_keeps_the_files{test.Test}() = {
+  with Raise[optparse.Stop] = core.trap_on_raise();
+  let o: AsOption = optparse.parse(args(Vec#{".", "a", "b"}));
+  test.assert_eq(optparse.join(o.files, ","), "a,b")
+}
+#[test]
+fn a_positional_takes_one{test.Test}() = {
+  with Raise[optparse.Stop] = core.trap_on_raise();
+  let o: AsWord = optparse.parse(args(Vec#{".", "a", "b"}));
+  test.assert_eq(optparse.join(o.files, ","), "b")
+}

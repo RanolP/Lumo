@@ -1,0 +1,85 @@
+// What the words were cut into, in the order they came and with nothing left out, and the values keys read from it.
+
+// One occurrence of a slot: where its first word was, the words it took, and what a command was given.
+struct Hit { priv at: usize, priv slot: usize, priv words: Vec[os.OsString], priv sub: Vec[Given] }
+struct Given { priv hits: Vec[Hit] }
+
+fn times(h: Vec[Hit], slot: usize, at: usize, mut out: Vec[Vec[os.OsString]]) = if at < h.len() {
+  if h[at].slot == slot { out.push(h[at].words) } else { () };
+  times(h, slot, at + 1, mut out)
+} else { () }
+fn within(h: Vec[Hit], from: usize, to: usize, at: usize, mut out: Vec[Hit]) = if at < h.len() {
+  if from <= h[at].slot && h[at].slot < to { out.push(h[at]) } else { () };
+  within(h, from, to, at + 1, mut out)
+} else { () }
+fn labelled(label: String, bad: Vec[Bad], at: usize, mut out: Vec[String]) = if at < bad.len() {
+  out.push(label + ": " + bad[at].text);
+  labelled(label, bad, at + 1, mut out)
+} else { () }
+
+impl[T: Field] Key[T] {
+  fn read(self: Self, h: Vec[Hit]): Result[T, Vec[String]] = {
+    let given: Vec[Vec[os.OsString]] = Vec.new();
+    times(h, self.slot, 0, mut given);
+    let all: Result[T, Vec[Bad]] = { with Raise[Vec[Bad]] = Result.capture(); Result.ok(Field.collect(given)) };
+    match all {
+      Result.ok(v) => Result.ok(v),
+      Result.err(bad) => { let out: Vec[String] = Vec.new(); labelled(self.label, bad, 0, mut out); Result.err(out) },
+    }
+  };
+}
+impl[T: Value] Alt[T] {
+  // None when h is another variant's.
+  fn read(self: Self, h: Hit): Result[Option[T], String] = if h.slot == self.slot {
+    let words = h.words;
+    let one: Result[T, Bad] = { with Raise[Bad] = Result.capture(); Result.ok(Value.read(words)) };
+    match one { Result.ok(v) => Result.ok(Option.some(v)), Result.err(bad) => Result.err(self.label + ": " + bad.text) }
+  } else { Result.ok(Option.none) };
+}
+
+// parse has read every value once by the time build asks, so these raise only for a type whose read does not always give
+// the same.
+impl Given {
+  fn get[T: Field]{Raise[Stop]}(self: Self, k: Key[T]): T =
+    match k.read(self.hits) { Result.ok(v) => v, Result.err(wrong) => Raise.raise(Stop.wrong(wrong)) };
+}
+impl Hit {
+  // The variant's value, or none when h is another variant's.
+  fn get[T: Value]{Raise[Stop]}(self: Self, k: Alt[T]): Option[T] =
+    match k.read(self) { Result.ok(v) => v, Result.err(wrong) => Raise.raise(Stop.wrong(Vec#{wrong})) };
+  // What the command was given, or none when h is another variant's.
+  fn under[K](self: Self, k: Sub[K]): Option[Given] = if self.slot == k.slot { Option.some(self.sub[0]) } else { Option.none };
+  // The last arm of pick, when no variant has the key.
+  fn lost{Raise[Stop]}(self: Self): ! = Raise.raise(Stop.broken(Vec#{"pick has no variant for an option that variants declares"}));
+}
+
+// A struct without fields, as for a command that takes nothing.
+impl (): Parse { type Keys = (); fn! declare(_of: Of[()], mut _s: Spec): () = (); fn! build(_k: (), _g: Given): () = (); }
+
+// An enum field counts as a value does: T is one of the variants, Option at most one, and Vec any number in the order given.
+fn choice[T: Choice](of: Of[T], mut s: Spec, required: Bool, many: Bool): Pick[T.Keys] = {
+  let group = s.desc.group(required, many);
+  let from = s.desc.slots.len();
+  let a = Alts { spec: s, group: group };
+  let keys = Choice.variants(of, mut a);
+  s = a.spec;
+  Pick { from: from, to: s.desc.slots.len(), keys: keys }
+}
+impl[K] Pick[K] { fn of(self: Self, g: Given): Vec[Hit] = { let out: Vec[Hit] = Vec.new(); within(g.hits, self.from, self.to, 0, mut out); out }; }
+impl[T: Choice] T: Parse {
+  type Keys = Pick[T.Keys];
+  fn! declare(of: Of[T], mut s: Spec): Pick[T.Keys] = choice(of, mut s, Bool.true, Bool.false);
+  fn! build(k: Pick[T.Keys], g: Given): T = Choice.pick(k.keys, k.of(g)[0]);
+}
+impl[T: Choice] Option[T]: Parse {
+  type Keys = Pick[T.Keys];
+  fn! declare(_of: Of[Option[T]], mut s: Spec): Pick[T.Keys] = { let one: Of[T] = Of; choice(one, mut s, Bool.false, Bool.false) };
+  fn! build(k: Pick[T.Keys], g: Given): Option[T] = { let h = k.of(g); if h.len() == 0 { Option.none } else { Option.some(Choice.pick(k.keys, h[0])) } };
+}
+impl[T: Choice] Vec[T]: Parse {
+  type Keys = Pick[T.Keys];
+  fn! declare(_of: Of[Vec[T]], mut s: Spec): Pick[T.Keys] = { let one: Of[T] = Of; choice(one, mut s, Bool.false, Bool.true) };
+  fn! build(k: Pick[T.Keys], g: Given): Vec[T] = { let out: Vec[T] = Vec.new(); pick_all(k.keys, k.of(g), 0, mut out); out };
+}
+fn pick_all[T: Choice]{Raise[Stop]}(k: T.Keys, h: Vec[Hit], at: usize, mut out: Vec[T]) =
+  if at < h.len() { out.push(Choice.pick(k, h[at])); pick_all(k, h, at + 1, mut out) } else { () }

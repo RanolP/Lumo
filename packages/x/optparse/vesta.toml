@@ -1,0 +1,3 @@
+[package]
+name = "x.optparse"
+targets = ["js", "c"]

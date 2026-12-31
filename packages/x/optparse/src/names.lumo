@@ -1,0 +1,33 @@
+// Words and names, byte by byte.
+
+// Text without control characters in quotes, or as the shell's $'...', which escape writes.
+fn quote(word: os.OsString): String = { let e = word.escape(); if starts(e, "$'") { e } else { "'" + e + "'" } }
+// An option's name as it was written, on one line.
+fn shown(name: Bytes): String = os.OsString.from_bytes(name).escape()
+fn starts(s: String, front: String): Bool = begins(s.into_bytes(), front.into_bytes())
+fn begins(b: Bytes, front: Bytes): Bool = front.len() <= b.len() && b.slice(0, front.len()) == front
+// Where the first = from at is.
+fn equals_sign(b: Bytes, at: usize): Option[usize] =
+  match b.get(at) { Option.some(c) => if c == 61 { Option.some(at) } else { equals_sign(b, at + 1) }, Option.none => Option.none }
+// How many bytes the one-letter option at at has: one scalar, or one byte that is not UTF-8.
+fn letter(b: Bytes, at: usize): usize = {
+  let n = match b.get(at) {
+    Option.some(c) => if c < 128 { 1usize } else { if c < 224 { 2usize } else { if c < 240 { 3usize } else { 4usize } } },
+    Option.none => 0usize,
+  };
+  let whole: Option[String] = if at + n <= b.len() { with Raise[Utf8Error] = Option.capture(); String.from_utf8(b.slice(at, at + n)) } else { Option.none };
+  match whole { Option.some(_) => n, Option.none => 1 }
+}
+fn join(v: Vec[String], between: String): String = join_from(v, between, 0, "")
+fn join_from(v: Vec[String], between: String, at: usize, out: String): String =
+  if at < v.len() { join_from(v, between, at + 1, if at == 0 { v[at] } else { out + between + v[at] }) } else { out }
+fn append[T](mut to: Vec[T], from: Vec[T], at: usize) = if at < from.len() { to.push(from[at]); append(mut to, from, at + 1) } else { () }
+fn has(v: Vec[String], name: String, at: usize): Bool = at < v.len() && (v[at] == name || has(v, name, at + 1))
+// The slot with this name, dashes included. A name that is not UTF-8 is no slot's.
+fn find(d: Desc, name: Bytes, at: usize): Option[usize] = if at < d.slots.len() {
+  if d.slots[at].kind.is_named() && spells(d.slots[at].names, name, 0) { Option.some(at) } else { find(d, name, at + 1) }
+} else { Option.none }
+fn find_command(d: Desc, name: Bytes, at: usize): Option[usize] = if at < d.slots.len() {
+  if d.slots[at].kind.is_command() && spells(d.slots[at].names, name, 0) { Option.some(at) } else { find_command(d, name, at + 1) }
+} else { Option.none }
+fn spells(v: Vec[String], name: Bytes, at: usize): Bool = at < v.len() && (v[at].into_bytes() == name || spells(v, name, at + 1))

@@ -1,0 +1,75 @@
+// Writes files to standard output, as cat does: `vesta run -- -n a.txt b.txt`.
+import core
+import "core.io" as streams
+import std.cli
+import std.fs
+import std.io
+import x.optparse
+
+struct Cat { number: Bool, files: Vec[fs.Path] }
+
+// What #[derive(optparse.Parse)] will write.
+struct CatKeys { number: optparse.Key[Bool], files: optparse.Key[Vec[fs.Path]] }
+impl Cat: optparse.Parse {
+  type Keys = CatKeys;
+  fn! declare(_of: optparse.Of[Cat], mut s: optparse.Spec): CatKeys = {
+    s.about("cat [options] [FILE]...\nWrites each FILE, or standard input when there is none, to standard output.\n");
+    s.ask(Vec#{"-V", "--version"}, "show the version");
+    CatKeys {
+      number: s.option(Vec#{"-n", "--number"}, "number the lines"),
+      files: s.positional("FILE", "what to write; - is standard input"),
+    }
+  };
+  fn! build(k: CatKeys, g: optparse.Given): Cat = Cat { number: g.get(k.number), files: g.get(k.files) };
+}
+
+fn main{cli.Args, fs.Fs}(): i32 = {
+  let given: Result[Cat, optparse.Stop] = { with Raise[optparse.Stop] = Result.capture(); let c: Cat = optparse.from_args(); c };
+  match given {
+    Result.ok(c) => { let line = 1u64; write_all(c.number, if c.files.len() == 0 { Vec#{From.from("-")} } else { c.files }, 0, mut line, 0) },
+    Result.err(optparse.Stop.ask(name, help)) => { io.println(if name == "--version" { "cat 0.1.0" } else { help }); 0 },
+    Result.err(stop) => stop.tell("cat"),
+  }
+}
+
+// Writes the files from at on, and gives the exit code: 1 when any could not be read.
+fn write_all{fs.Fs}(number: Bool, files: Vec[fs.Path], at: usize, mut line: u64, code: i32): i32 = if at < files.len() {
+  let name = files[at];
+  let done = if name == From.from("-") { write(number, io.stdin(), mut line) } else {
+    match fs.open(name) {
+      fs.Opened.file(f) => { let done = write(number, f, mut line); let _ = fs.close(f); done },
+      fs.Opened.failed(_) => Bool.false,
+    }
+  };
+  if done { () } else { warn("cannot read " + name.escape()) };
+  write_all(number, files, at + 1, mut line, if done { code } else { 1 })
+} else { code }
+fn warn{fs.Fs}(text: String) = {
+  let out = io.stderr();
+  let bytes = ("cat: " + text + "\n").into_bytes();
+  let _ = out.drain(mut bytes, Bytes.empty(), 0);
+}
+fn write{fs.Fs}(number: Bool, from: fs.File, mut line: u64): Bool = {
+  let file = from;
+  let bytes = Bytes.empty();
+  let done = read(mut file, mut bytes);
+  let text = if number { let numbered = Bytes.empty(); number_lines(bytes, 0, 0, mut line, mut numbered); numbered } else { bytes };
+  let out = io.stdout();
+  let _ = out.drain(mut text, Bytes.empty(), 0);
+  done
+}
+fn read{fs.Fs}(mut file: fs.File, mut into: Bytes): Bool = match file.fill(mut into, 4096) {
+  streams.Filled.more => read(mut file, mut into),
+  streams.Filled.eof => Bool.true,
+  streams.Filled.failed(_) => Bool.false,
+}
+fn number_lines(b: Bytes, from: usize, at: usize, mut line: u64, mut out: Bytes) = match b.get(at) {
+  Option.some(10) => { number_line(b.slice(from, at + 1), mut line, mut out); number_lines(b, at + 1, at + 1, mut line, mut out) },
+  Option.some(_) => number_lines(b, from, at + 1, mut line, mut out),
+  Option.none => if from < at { number_line(b.slice(from, at), mut line, mut out) } else { () },
+}
+fn number_line(text: Bytes, mut line: u64, mut out: Bytes) = {
+  out.append((line.to_string() + "\t").into_bytes());
+  out.append(text);
+  line = line + 1;
+}

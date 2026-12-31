@@ -1,0 +1,105 @@
+// Cutting the words. The declaration alone says how many words an option takes, so what a word looks like never decides
+// whether it is a value: after -L, the word -r is the value of -L.
+
+// A positional word.
+struct Word { at: usize, text: os.OsString }
+// syntax: the mistakes of cutting. count: too many or too few of something. asks: the asks and the help where they stand.
+// open: the option the words ran out in, for completion. plain: whether -- has ended the options.
+struct Scan { hits: Vec[Hit], words: Vec[Word], syntax: Vec[String], count: Vec[String], asks: Vec[(String, String)], open: Option[usize], plain: Bool }
+// The words, and how to read a positional one. commands: the word after ahead others names a command. stops: options end at
+// the first (Kind.rest).
+struct Input { args: Vec[os.OsString], commands: Bool, stops: Bool, ahead: usize }
+
+fn empty_scan(): Scan =
+  Scan { hits: Vec.new(), words: Vec.new(), syntax: Vec.new(), count: Vec.new(), asks: Vec.new(), open: Option.none, plain: Bool.false }
+fn input(d: Desc, args: Vec[os.OsString]): Input =
+  Input { args: args, commands: has_command(d, 0), stops: has_rest(d, 0), ahead: ahead(d, 0) }
+fn has_command(d: Desc, at: usize): Bool = at < d.slots.len() && (d.slots[at].kind.is_command() || has_command(d, at + 1))
+fn has_rest(d: Desc, at: usize): Bool = at < d.slots.len() && (d.slots[at].kind.is_rest() || has_rest(d, at + 1))
+fn ahead(d: Desc, at: usize): usize =
+  if at < d.slots.len() { (if d.slots[at].kind.is_positional() { d.slots[at].words.len() } else { 0 }) + ahead(d, at + 1) } else { 0 }
+
+fn scan(d: Desc, i: Input, at: usize, mut s: Scan) = if at < i.args.len() {
+  let word = i.args[at];
+  let b = word.into_bytes();
+  if s.plain || b.len() < 2 || !begins(b, "-".into_bytes()) {
+    if i.stops { take_words(i.args, at, mut s) }
+    else { if i.commands && s.words.len() == i.ahead { enter(d, i.args, at, mut s) }
+      else { s.words.push(Word { at: at, text: word }); scan(d, i, at + 1, mut s) } }
+  } else {
+    let next = if b == "--".into_bytes() { s.plain = Bool.true; at + 1 }
+    else { if begins(b, "--".into_bytes()) { long(d, i.args, b, at, mut s) }
+      else { letters(d, i.args, b, 1, at, mut s) } };
+    scan(d, i, next, mut s)
+  }
+} else { () }
+
+// --name or --name=value. It gives the index of the word after what it took, as the others below do.
+fn long(d: Desc, args: Vec[os.OsString], b: Bytes, at: usize, mut s: Scan): usize = {
+  let equals = equals_sign(b, 0);
+  let name = match equals { Option.some(e) => b.slice(0, e), Option.none => b };
+  let glued: Vec[os.OsString] = Vec.new();
+  match equals { Option.some(e) => glued.push(os.OsString.from_bytes(b.slice(e + 1, b.len()))), Option.none => () };
+  match find(d, name, 0) {
+    Option.none => { s.syntax.push("unknown option " + shown(name)); at + 1 },
+    Option.some(slot) => if d.slots[slot].words.len() < glued.len() {
+      s.syntax.push(shown(name) + " takes no value");
+      at + 1
+    } else { take(d, slot, args, at, glued, mut s) },
+  }
+}
+// The one-letter options of -abc from from on. The first that takes a word takes the letters after it, if any.
+fn letters(d: Desc, args: Vec[os.OsString], b: Bytes, from: usize, at: usize, mut s: Scan): usize = if from < b.len() {
+  let to = from + letter(b, from);
+  let name = "-".into_bytes();
+  name.append(b.slice(from, to));
+  match find(d, name, 0) {
+    Option.none => { s.syntax.push("unknown option " + shown(name)); at + 1 },
+    Option.some(slot) => if d.slots[slot].words.len() == 0 {
+      let _ = take(d, slot, args, at, Vec.new(), mut s);
+      letters(d, args, b, to, at, mut s)
+    } else {
+      let glued: Vec[os.OsString] = Vec.new();
+      if to < b.len() { glued.push(os.OsString.from_bytes(b.slice(to, b.len()))) } else { () };
+      take(d, slot, args, at, glued, mut s)
+    },
+  }
+} else { at + 1 }
+// The option at takes its words: glued, then the words after it, whatever they look like.
+fn take(d: Desc, slot: usize, args: Vec[os.OsString], at: usize, glued: Vec[os.OsString], mut s: Scan): usize = {
+  let it = d.slots[slot];
+  let words = glued;
+  if it.glued { () } else { more(args, at + 1, it.words.len(), mut words) };
+  if !it.glued && words.len() < it.words.len() {
+    s.syntax.push(label(it) + " needs " + join(it.words, " "));
+    s.open = Option.some(slot);
+    args.len()
+  } else {
+    if it.kind.is_ask() { s.asks.push((label(it), usage(d))) } else { s.hits.push(Hit { at: at, slot: slot, words: words, sub: Vec.new() }) };
+    at + 1 + words.len() - glued.len()
+  }
+}
+fn more(args: Vec[os.OsString], from: usize, size: usize, mut words: Vec[os.OsString]) =
+  if words.len() < size && from < args.len() { words.push(args[from]); more(args, from + 1, size, mut words) } else { () }
+fn take_words(args: Vec[os.OsString], at: usize, mut s: Scan) =
+  if at < args.len() { s.words.push(Word { at: at, text: args[at] }); take_words(args, at + 1, mut s) } else { () }
+// The command that the word at at names takes every word after it.
+fn enter(d: Desc, args: Vec[os.OsString], at: usize, mut s: Scan) = match find_command(d, args[at].into_bytes(), 0) {
+  Option.none => s.syntax.push("unknown command " + quote(args[at])),
+  Option.some(slot) => {
+    let inner = cut(d.slots[slot].sub[0], args, at + 1);
+    s.hits.push(Hit { at: at, slot: slot, words: Vec#{args[at]}, sub: Vec#{Given { hits: inner.hits }} });
+    append(mut s.syntax, inner.syntax, 0);
+    append(mut s.count, inner.count, 0);
+    append(mut s.asks, inner.asks, 0);
+  },
+}
+
+// The words from from on, cut and counted.
+fn cut(d: Desc, args: Vec[os.OsString], from: usize): Scan = {
+  let s = empty_scan();
+  scan(d, input(d, args), from, mut s);
+  let seated = seat(d, mut s);
+  count(d, seated, 0, mut s);
+  s
+}
