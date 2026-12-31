@@ -1,5 +1,5 @@
 import { defaultJavaScriptPointerWidth, representsAsNumber } from "#src/types/integers.ts";
-import { exactWords, passableWords } from "#runtime/exact-words.ts";
+import { exactCommand, exactWords } from "#runtime/exact-words.ts";
 import { flushFiles, io, reporter } from "#runtime/io.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { EmittedModule } from "#src/target/emitted-module.ts";
@@ -64,12 +64,12 @@ const exitedWith = (error: unknown): Ran | undefined => {
 };
 
 // The command that runs the binary under the limits, and its environment.
-const limited = (binaryFile: string, given: readonly string[]): { readonly command: readonly [string, ...string[]]; readonly env: NodeJS.ProcessEnv } => asan
-  ? { command: [binaryFile, ...given], env: { ...process.env, ASAN_OPTIONS: process.env.ASAN_OPTIONS ?? asanOptions } }
-  : { command: ["prlimit", `--as=${memoryLimitGiB * bytesPerGiB}`, "--", binaryFile, ...given], env: process.env };
+const limited = (binaryFile: string, given: readonly string[]): { readonly command: readonly [string, readonly string[]]; readonly env: NodeJS.ProcessEnv } => asan
+  ? { command: exactCommand([binaryFile], given), env: { ...process.env, ASAN_OPTIONS: process.env.ASAN_OPTIONS ?? asanOptions } }
+  : { command: exactCommand(["prlimit", `--as=${memoryLimitGiB * bytesPerGiB}`, "--", binaryFile], given), env: process.env };
 
 const executeLimited = async (binaryFile: string, given: readonly string[]): Promise<Ran> => {
-  const { command: [command, ...args], env } = limited(binaryFile, given);
+  const { command: [command, args], env } = limited(binaryFile, given);
   try {
     return { ...await executeFile(command, args, { env, timeout: timeLimitSeconds * millisecondsPerSecond, killSignal: "SIGKILL" }), code: 0 };
   } catch (error) {
@@ -82,12 +82,11 @@ const executeLimited = async (binaryFile: string, given: readonly string[]): Pro
 };
 
 const runC = async (file: string, { emitted, given }: Program): Promise<void> => {
-  const passable = passableWords(given);
   const sourceFile = outputFile(file, ".c");
   const binaryFile = outputFile(file, "-c");
   await writeFile(sourceFile, emitted);
   await compileC(sourceFile, binaryFile);
-  const result = await executeLimited(binaryFile, passable);
+  const result = await executeLimited(binaryFile, given);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   process.exitCode = result.code;

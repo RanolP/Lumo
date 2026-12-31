@@ -1,5 +1,5 @@
 import { getHeapStatistics } from "node:v8";
-import { passableWords } from "../../bootstrap/runtime/exact-words.ts";
+import { exactCommand } from "../../bootstrap/runtime/exact-words.ts";
 import { spawn } from "node:child_process";
 
 // V8 sizes its heap from the machine's memory and collects lazily below that size, so a build whose live data stays
@@ -31,7 +31,8 @@ const exitWith = (code: number | null, signal: NodeJS.Signals | null): number =>
 const underHeapCap = (): Promise<number> | undefined => {
   const megabytes = cap();
   if (megabytes === 0 || getHeapStatistics().heap_size_limit <= (megabytes + slackMegabytes) * bytesPerMegabyte) { return undefined; }
-  const child = spawn(process.execPath, [...process.execArgv, `--max-old-space-size=${megabytes}`, ...process.argv.slice(1, given), ...passableWords(process.argv.slice(given))], { stdio: "inherit" });
+  const [file, words] = exactCommand([process.execPath, ...process.execArgv, `--max-old-space-size=${megabytes}`, ...process.argv.slice(1, given)], process.argv.slice(given));
+  const child = spawn(file, words, { stdio: "inherit" });
   const { promise, resolve } = Promise.withResolvers<number>();
   child.on("exit", (code, signal) => { resolve(exitWith(code, signal)); });
   return promise;

@@ -357,15 +357,15 @@ fn main{cli.Args, fs.Fs}() = show(0)
     await writeFile(path.join(directory, "say.lumo"), source);
     const { stdout } = await executeFile(process.execPath, [cli, "run", "say.lumo", "--target", "js", "--", "--target", "in put.json"], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
     assert.equal(stdout, "--target\nin put.json\n");
-    // The shell writes the byte FF, since Node gives a child process only UTF-8. Vesta starts itself again under its heap
-    // Cap, so it can hand the byte to the program only where it runs without one.
+    // The shell writes the byte FF, since Node gives a child process only UTF-8. Under a heap cap vesta starts itself
+    // Again, which hands the byte on too.
     const withByte = async (heap: string): Promise<string> => {
       const command = `exec "$0" "${cli}" run say.lumo --target js -- "$(printf 'a\\377')"`;
       const byVesta = await executeFile("sh", ["-c", command, process.execPath], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store"), VESTA_HEAP_MB: heap } });
       return byVesta.stdout;
     };
     assert.equal(await withByte("0"), "$'a\\377'\n");
-    await assert.rejects(withByte("64"), /an argument is not UTF-8, and Node cannot pass it on/u);
+    assert.equal(await withByte("1024"), "$'a\\377'\n");
     await assert.rejects(executeFile(process.execPath, [cli, "build", "say.lumo", "--", "x"], { cwd: directory }), /only vesta run takes -- /u);
   } finally {
     await done();
