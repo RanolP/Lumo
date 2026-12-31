@@ -1,0 +1,11 @@
+enum Chain { .nil, .cons(i32, Chain) }
+cap Two { fn first(): i32; fn second(): i32; }
+
+fn head(chain: Chain): i32 = match chain { Chain.nil => 0, Chain.cons(value, _) => value }
+fn both{Two}(): i32 = Two.first() + Two.second()
+
+fn main(): i32 = {
+  let chain = Chain.cons(21, Chain.nil);
+  with Two { fn first(): i32 = head(chain); fn second(): i32 = head(chain); };
+  both()
+}

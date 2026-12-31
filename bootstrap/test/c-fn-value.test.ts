@@ -37,6 +37,16 @@ await test("a function value of a top-level function reads its own evidence on b
   assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
 });
 
+// Regression: a handler's function value holds a local two clauses read, and it held the one reference of the two the
+// Clauses were counted for, so the other leaked.
+await test("two clauses of a with that read one local leave no object live on both targets", { skip: unlessZig("C backend shared capture test") }, async () => {
+  const file = path.resolve(root, "test", "fixtures", "clauses-share-capture.lumo");
+  const [typescript, compiled] = [await run("ts", file), await run("c", file)];
+  assert.equal(typescript.stdout, "42\n");
+  assert.equal(compiled.stdout, typescript.stdout);
+  assert.match(compiled.stderr, /^lumo: 0 live objects\n$/u);
+});
+
 // Regression: a plain fn passed where a fn! value is expected is called in the aborting convention, and an abort after it,
 // From a handler clause written as a plain fn under a fn! operation, reaches the with's catch instead of trapping.
 await test("a plain function value converted to fn! keeps the abort path to its catch on both targets", { skip: unlessZig("C backend converted function value test") }, async () => {
