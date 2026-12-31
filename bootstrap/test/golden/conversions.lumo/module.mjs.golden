@@ -392,7 +392,7 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
   },
   decode: (...[, region, start, len]                                        )         => {
     const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
