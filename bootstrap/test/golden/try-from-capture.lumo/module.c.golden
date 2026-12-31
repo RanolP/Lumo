@@ -160,16 +160,16 @@ static LumoReturn_int32_t lumo_fn__L16try_2d_from_2d_capture4main_40_0(void *sel
   v_result_17 = v_caught_16;
   } else {
   lumo_release(v_required_18);
-  (&lumo_record_20_w)->drop(&lumo_record_20_w, &(v_installed_19));
+  lumo_release(v_installed_19.field_0);
   lumo_release(v_required_28);
-  (&lumo_record_21_w)->drop(&lumo_record_21_w, &(v_installed_29));
+  lumo_release(v_installed_29.field_0);
   return (LumoReturn_int32_t){.aborted = lumo_aborted};
   }
   lumo_caught_25:;
   lumo_release(v_required_18);
-  (&lumo_record_20_w)->drop(&lumo_record_20_w, &(v_installed_19));
+  lumo_release(v_installed_19.field_0);
   lumo_release(v_required_28);
-  (&lumo_record_21_w)->drop(&lumo_record_21_w, &(v_installed_29));
+  lumo_release(v_installed_29.field_0);
   v_value_14 = v_result_17;
   if ((*(const int *)&(v_value_14)) == 1) {
   uint8_t v_value_43 = (v_value_14).case_1.field_1;

@@ -153,12 +153,12 @@ static int32_t lumo_fn__L21clauses_2d_share_2d_capture4main_40_0(void *self, con
   v_result_24 = v_caught_23;
   } else {
   lumo_release(v_required_25);
-  (&lumo_record_5_w)->drop(&lumo_record_5_w, &(v_installed_26));
+  lumo_release(v_installed_26.field_0);
   lumo_trap();
   }
   lumo_caught_38:;
   lumo_release(v_required_25);
-  (&lumo_record_5_w)->drop(&lumo_record_5_w, &(v_installed_26));
+  lumo_release(v_installed_26.field_0);
   return v_result_24;
   __builtin_unreachable();
 }
