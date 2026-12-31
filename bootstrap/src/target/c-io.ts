@@ -1,6 +1,6 @@
-import { abortC, cIdentifier, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
+import { abortC, cIdentifier, returnC, shapeOf } from "#src/target/c-types.ts";
 import { argsCapability, fsCapability, reporterCapability } from "#src/interface.ts";
-import { caseTag, cellCall, define, evidenceField, hasCap, memberOf, operation, staticClosure } from "#src/target/c-program.ts";
+import { caseTag, cellCall, define, defineFunction, evidenceField, hasCap, memberOf, operation, staticClosure } from "#src/target/c-program.ts";
 import { readOsString, returnOsString } from "#src/target/c-os-string.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
@@ -39,7 +39,7 @@ const argsBody = (program: Readonly<CProgram>, tag: string, shape: Readonly<CSig
   if (tag === "len") {return returnC(shape, "lumo_args_len()");}
   const capability = [...requiredCaps(shape)].at(0);
   if (tag !== "get" || capability === undefined) {throw new Error(`unsupported runtime Args.${tag}`);}
-  const raised = cellCall(program, [capability, "raise"], { cell: evidenceField(shape, capability), args: "&lumo_w_tag, &missing", read: "aborted" });
+  const raised = cellCall(program, [capability, "raise"], { cell: evidenceField(shape, capability), args: ["&lumo_w_tag", "&missing"], read: "aborted" });
   return `if (arg_0 < lumo_args_len()) { ${returnOsString(program, shape, "lumo_args_get(arg_0)")} } int missing = ${program.types.tag("core#Missing.Missing")}; ${abortC(shape, raised)}`;
 };
 // Std.test's TestReporter: lumo_reporter_start(arg_0) for start, and so on; each returns ().
@@ -56,7 +56,7 @@ const ioCapability = (program: Readonly<CProgram>, name: string): string => {
     const info = operation(program, name, key);
     const shape = shapeOf(info.type);
     const code = program.types.fresh("io_operation");
-    define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${ioBody(program, name, { tag: key, shape })} }`);
+    defineFunction(program, shape, { code, body: ioBody(program, name, { tag: key, shape }) });
     return `.${info.slot} = ${staticClosure(program, code)}`;
   }) ?? [];
   const cell = program.types.fresh("io_capability");

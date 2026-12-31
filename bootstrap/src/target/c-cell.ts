@@ -1,7 +1,7 @@
 import type { CSignature, CType } from "#src/target/c-types.ts";
 import type { Expr, LipirFunction, Type } from "#src/lipir/syntax.ts";
 import { addressOf, fieldOf, generic, held, storage, witness } from "#src/target/c-values.ts";
-import { binding, instantiatedShape, prototypeOf } from "#src/target/c-represent.ts";
+import { binding, instantiatedShape } from "#src/target/c-represent.ts";
 import { caseTag, cellCall, define, functionName, functionShape, localName, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import { codeIn, represent } from "#src/target/c-convert.ts";
 import { environmentLayout, shapeOf } from "#src/target/c-types.ts";
@@ -9,6 +9,7 @@ import { expand, instantiate, substitute } from "#src/lipir/types.ts";
 import type { CValue } from "#src/target/c-values.ts";
 import type { Emitting } from "#src/target/c-emitting.ts";
 import { allocFree } from "#src/target/c-text.ts";
+import { prototypeOf } from "#src/target/c-operands.ts";
 
 // LIPIR cells and function values as C (lipir.typ 백엔드 C): what an Alloc builds, or the frame when a cell is local.
 
@@ -193,7 +194,7 @@ class CellBuilder {
     if (known !== undefined) {return known;}
     const name = program.types.fresh("alloc_through");
     const { result } = shapeOf(operation(program, "Alloc", "allocate").type);
-    const given = cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "size, LUMO_CELL_ALIGN", read: "value" });
+    const given = cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: ["size", "LUMO_CELL_ALIGN"], read: "value" });
     define(program, "static struct lumo_cap_Alloc lumo_default_alloc;", `static bool ${name}(void *context, size_t size, LumoBlock *block) { struct lumo_cap_Alloc *alloc = context; ${result.native} given = ${given}; if (*(const int *)&given == ${caseTag(program, result, "Option.none")}) { return false; } *block = ${someBlock(result, "given")}; return true; }`);
     throughs.set(program, name);
     return name;

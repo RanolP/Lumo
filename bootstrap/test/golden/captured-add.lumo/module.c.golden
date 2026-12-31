@@ -43,11 +43,11 @@ static lumo_record_6 lumo_fn__L12captured_2d_add3inc(void *self, const void *evi
 static int32_t lumo_fn__25_function_18(void *self, const void *evidence, int32_t arg_0);
 static LumoClosure * lumo_fn__25_thunk_19(void *self, const void *evidence);
 static lumo_record_6 lumo_fn__L12captured_2d_add4same(void *self, const void *evidence);
-static int32_t lumo_fn__L12captured_2d_add3run(void *self, const void *evidence, lumo_record_6 arg_0, int32_t arg_1);
+static int32_t lumo_fn__L12captured_2d_add3run(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1, int32_t arg_1);
 static int32_t lumo_fn__L12captured_2d_add4main(void *self, const void *evidence);
 static struct lumo_cap_Alloc lumo_default_alloc;
 static bool lumo_alloc_through_19(void *context, size_t size, LumoBlock *block) { struct lumo_cap_Alloc *alloc = context; lumo_sum_4 given = ((lumo_sum_4 (*)(void *, const void *, size_t, size_t))(alloc)->slot_0->code)((alloc)->slot_0, NULL, size, LUMO_CELL_ALIGN); if (*(const int *)&given == 0) { return false; } *block = given.case_1.field_1; return true; }
-static void lumo_alloc_free_20(void *context, LumoBlock block, size_t align) { struct lumo_cap_Alloc *alloc = context; ((LumoUnit (*)(void *, const void *, LumoBlock, size_t))(alloc)->slot_1->code)((alloc)->slot_1, NULL, block, align); lumo_release(alloc); }
+static void lumo_alloc_free_20(void *context, LumoBlock block, size_t align) { struct lumo_cap_Alloc *alloc = context; ((LumoUnit (*)(void *, const void *, uint64_t, uint64_t, size_t))(alloc)->slot_1->code)((alloc)->slot_1, NULL, LUMO_WORD(block, 0), LUMO_WORD(block, 1), align); lumo_release(alloc); }
 static LumoUnit lumo_trap_31(void *self, const void *evidence) { lumo_trap(); }
 static struct lumo_cap_Trap lumo_trap_cell_32 = {.env = {.header = {0}}, .slot_0 = (&lumo_static_closure_33)};
 static void lumo_add_i32_34(void *self, const void *evidence, const LumoWitness * type_0, const LumoWitness * type_1, const LumoWitness * type_2, void * output, const void * arg_0, const void * arg_1) { int32_t left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_add_overflow(left, right, &result)) { lumo_trap_reason = "integer overflow"; struct lumo_cap_Trap *trap = ((lumo_keyed_1 *)evidence)->slot_0; ((LumoUnit (*)(void *, const void *))(trap)->slot_0->code)((trap)->slot_0, NULL); lumo_trap(); } memcpy(output, &result, sizeof result); return; }
@@ -55,9 +55,9 @@ static struct lumo_cap_IntAdd lumo_add_i32_cell_35 = {.env = {.header = {0}}, .s
 static void lumo_add_usize_37(void *self, const void *evidence, const LumoWitness * type_0, const LumoWitness * type_1, const LumoWitness * type_2, void * output, const void * arg_0, const void * arg_1) { size_t left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_add_overflow(left, right, &result)) { lumo_trap_reason = "integer overflow"; struct lumo_cap_Trap *trap = ((lumo_keyed_1 *)evidence)->slot_0; ((LumoUnit (*)(void *, const void *))(trap)->slot_0->code)((trap)->slot_0, NULL); lumo_trap(); } memcpy(output, &result, sizeof result); return; }
 static struct lumo_cap_IntAdd lumo_add_usize_cell_38 = {.env = {.header = {0}}, .slot_0 = (&lumo_static_closure_39)};
 static lumo_sum_4 lumo_alloc_allocate_40(void *self, const void *evidence, size_t arg_0, size_t arg_1) { LumoBlock block; lumo_sum_4 result = {0}; if (!lumo_block_allocate(arg_0, arg_1, &block)) { *(int *)&result = 0; return result; } result.case_1.field_0 = 1; result.case_1.field_1 = block; return result; }
-static int lumo_alloc_resize_42(void *self, const void *evidence, LumoBlock arg_0, size_t arg_1, size_t arg_2) { (void)arg_0; (void)arg_1; (void)arg_2; return 3; }
-static lumo_sum_4 lumo_alloc_remap_44(void *self, const void *evidence, LumoBlock arg_0, size_t arg_1, size_t arg_2) { LumoBlock block = arg_0; lumo_sum_4 result = {0}; if (!lumo_block_remap(&block, arg_1, arg_2)) { *(int *)&result = 0; return result; } result.case_1.field_0 = 1; result.case_1.field_1 = block; return result; }
-static LumoUnit lumo_alloc_free_46(void *self, const void *evidence, LumoBlock arg_0, size_t arg_1) { lumo_block_free(arg_0, arg_1); return (LumoUnit){0}; }
+static int lumo_alloc_resize_42(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1, size_t arg_1, size_t arg_2) { LumoBlock arg_0; LUMO_JOIN(arg_0, arg_0_0, arg_0_1); (void)arg_0; (void)arg_1; (void)arg_2; return 3; }
+static lumo_sum_4 lumo_alloc_remap_44(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1, size_t arg_1, size_t arg_2) { LumoBlock arg_0; LUMO_JOIN(arg_0, arg_0_0, arg_0_1); LumoBlock block = arg_0; lumo_sum_4 result = {0}; if (!lumo_block_remap(&block, arg_1, arg_2)) { *(int *)&result = 0; return result; } result.case_1.field_0 = 1; result.case_1.field_1 = block; return result; }
+static LumoUnit lumo_alloc_free_46(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1, size_t arg_1) { LumoBlock arg_0; LUMO_JOIN(arg_0, arg_0_0, arg_0_1); lumo_block_free(arg_0, arg_1); return (LumoUnit){0}; }
 static struct lumo_cap_Alloc lumo_default_alloc = {.env = {.header = {0}}, .slot_0 = (&lumo_static_closure_41), .slot_3 = (&lumo_static_closure_43), .slot_2 = (&lumo_static_closure_45), .slot_1 = (&lumo_static_closure_47)};
 static int32_t lumo_fn__L4core8_I23_add(void *self, const void *evidence, int32_t arg_0, int32_t arg_1) {
   lumo_keyed_2 * v_evidence_0 = (lumo_keyed_2 *)evidence;
@@ -132,8 +132,9 @@ static lumo_record_6 lumo_fn__L12captured_2d_add4same(void *self, const void *ev
   return lumo_record_23;
   __builtin_unreachable();
 }
-static int32_t lumo_fn__L12captured_2d_add3run(void *self, const void *evidence, lumo_record_6 arg_0, int32_t arg_1) {
+static int32_t lumo_fn__L12captured_2d_add3run(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1, int32_t arg_1) {
   lumo_keyed_0 * v_evidence_20 = (lumo_keyed_0 *)evidence;
+  lumo_record_6 arg_0; LUMO_JOIN(arg_0, arg_0_0, arg_0_1);
   lumo_record_6 v_value_21 = arg_0;
   int32_t v_value_22 = arg_1;
   if ((((v_value_21).field_0) == 2)) {

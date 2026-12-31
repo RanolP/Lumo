@@ -89,7 +89,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 == 최적화 (LIPIR → LIPIR)
 
-/ TCO: LTIR join/jump로 표현할 수 있으므로 LTIR → LTIR 변환으로 한다. 투영이 join을 라벨 블록과 루프로 내리므로 LIPIR에서는 루프가 된다. 함수의 매개변수는 join의 매개변수가 되고, 함수는 새 이름의 매개변수로 join에 들어간다. capture를 적지 않은 매개변수가 쥔 것은 join 밖의 그 매개변수 이름 `p`다. 자기 꼬리 호출이 그보다 많이 쥔 값을 넘기면(셀을 더한 `mut` 매개변수처럼), join은 함수 안에 있으므로 그 join 매개변수를 자기 꼬리 호출들이 넘기는 집합까지 넓힌다: 각 매개변수는 `{p}`와, 그 자리에 넘긴 인자의 capture 집합을 같은 치환으로 넓힌 것의 합집합이 될 때까지 넓힌다. join 본문은 함수 본문 그대로다: 본문의 타입이 적은 매개변수 이름은 join 매개변수를 가리키므로 함께 넓어진다. 함수가 보지 못하는 capture(호출 scope)가 섞이면 넓히지 않고 호출로 둔다.
+/ TCO: LTIR join/jump로 표현할 수 있으므로 LTIR → LTIR 변환으로 한다. 결과를 이름을 바꾸거나 튜플로 풀었다 다시 묶어서 돌려주기만 하는 문맥은 몇 겹이 이어져도 꼬리 위치다. 투영이 join을 라벨 블록과 루프로 내리므로 LIPIR에서는 루프가 된다. 함수의 매개변수는 join의 매개변수가 되고, 함수는 새 이름의 매개변수로 join에 들어간다. capture를 적지 않은 매개변수가 쥔 것은 join 밖의 그 매개변수 이름 `p`다. 자기 꼬리 호출이 그보다 많이 쥔 값을 넘기면(셀을 더한 `mut` 매개변수처럼), join은 함수 안에 있으므로 그 join 매개변수를 자기 꼬리 호출들이 넘기는 집합까지 넓힌다: 각 매개변수는 `{p}`와, 그 자리에 넘긴 인자의 capture 집합을 같은 치환으로 넓힌 것의 합집합이 될 때까지 넓힌다. join 본문은 함수 본문 그대로다: 본문의 타입이 적은 매개변수 이름은 join 매개변수를 가리키므로 함께 넓어진다. 함수가 보지 못하는 capture(호출 scope)가 섞이면 넓히지 않고 호출로 둔다.
 
 / TRMC: 생성자 인자 자리의 재귀 호출 `new Cons(f(x), map(rest, f))`을 루프로 바꾼다(Koka의 constructor context). 셀을 필드 하나가 비어 있는 채로 만들고(구멍), 앞 반복의 구멍에 이번 셀을 채운 뒤 다음 반복으로 간다: #raw("let c = new Cons(f(x), _) at hole; fill prev with c; prev = hole")의 꼴이다. 구멍은 한 번만 채우고, 채우기 전에는 셀을 읽지 않는다.
 
@@ -105,9 +105,10 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 == 백엔드
 
-/ C: LIPIR 함수 하나가 C 함수 하나다. 값의 표현, 셀 헤더, 참조 계수, value witness는 LTIR `== 런타임 표현`을 따른다: 정수와 tag는 C 정수, 실수는 `float`과 `double`, 레코드는 struct, 합은 판별자를 앞에 둔 tagged union이고 값으로 넘긴다. 셀, `String`, `Region`, 함수 값, 키 레코드, cap은 셀 포인터다. 타입 매개변수가 든 타입의 값은 witness가 크기를 정한 바이트다.
+/ C: LIPIR 함수 하나가 C 함수 하나다. 값의 표현, 셀 헤더, 참조 계수, value witness는 LTIR `== 런타임 표현`을 따른다: 정수와 tag는 C 정수, 실수는 `float`과 `double`, 레코드는 struct, 합은 판별자를 앞에 둔 tagged union이고, 넘길 때는 64 bit 워드로 나눈다. 셀, `String`, `Region`, 함수 값, 키 레코드, cap은 셀 포인터다. 타입 매개변수가 든 타입의 값은 witness가 크기를 정한 바이트다.
 
   - C 함수의 인자는 차례로 자기 함수 값(`self`), evidence 레코드, 함수 값이 묶지 않은 타입 매개변수의 witness, 결과가 바이트이면 그것을 쓸 자리, 인자다. 함수 값은 환경 셀 뒤에 코드 포인터를 둔다. 함수 값이 고정한 타입 인자의 witness는 환경에 담는다. 같은 LIPIR 함수 타입이라도 C 꼴(바이트인지 C 값인지)이 다른 자리로 함수 값을 넘기면 꼴을 바꾸는 adapter로 감싼다. 정적 함수 값의 adapter도 정적이다.
+  - C 함수의 인자는 모두 스칼라다. struct와 union은 부르는 쪽이 `uint64_t` 워드로 나눠 넘기고, 불린 쪽이 처음에 다시 맞춘다. 값으로 넘긴 struct는 부른 쪽의 메모리에 있다: x86-64는 인자 자리에 펼치고, AArch64와 Windows는 프레임에 둔 사본의 주소를 넘긴다. 꼬리 호출은 그 메모리를 놓거나 덮어쓴 뒤에 callee를 실행하므로 `musttail`과 함께 쓸 수 없다. 워드의 수는 포인터가 64 bit일 때의 크기로 정하고, 남는 워드는 0이다.
   - 값을 상위 타입 자리에 넘기는 일과 C 꼴을 바꾸는 일은 따로다. 꼴은 같은 타입 안에서만 바꾼다: C 값은 그 자리의 주소가 바이트이고, 바이트는 그 타입으로 읽는다. 하위 타입의 바이트는 상위 타입의 바이트가 아니므로(합의 한 갈래는 합보다 작다), 먼저 제 타입으로 읽은 값에서 상위 타입의 값을 새로 만든다. 제네릭 타입의 합과 레코드는 witness가 정한 자리에 쓴다.
   - cap은 operation을 키 이름 순의 슬롯에 담은 struct다. 슬롯의 C 꼴은 cap 선언의 타입 매개변수로 정하고, 거기에 담는 함수 값의 adapter는 그 instance의 타입 인자로 operand와 결과의 타입을 안다. evidence 레코드는 요구마다 cap 포인터를 담은 struct다.
   - abort할 수 있는 함수만 C 꼴이 바뀐다. 결과가 C 값이면 `{ value, aborted }` struct(`LumoReturn_T`)를, 결과가 바이트이면 경계 포인터만 돌려준다. `aborted`가 NULL이면 정상 반환이다. LIPIR 함수가 `aborts`이거나 `abort` 문이나 `call!`을 담을 때 abort할 수 있다. 함수 값의 C 꼴은 그 함수 타입이 abort할 수 있을 때만 abort할 수 있는 꼴이다: 타입이 `aborts`이거나, `boundary` 매개변수를 받거나, evidence나 cap 매개변수가 abort할 수 있는 cap을 가리킬 때다. cap은 operation 하나가 `aborts`이거나, operation의 evidence가 abort할 수 있는 cap을 가리키면 abort할 수 있다. 선언을 모르는 cap과 타입 변수인 evidence는 abort할 수 있다고 본다. `fn!` operation의 절은 `fn`으로 적었어도 `with`로 abort할 수 있으므로 abort하는 타입으로 묶는다. abort하지 않는 함수 값을 abort하는 자리로 넘기면 꼴을 바꾸는 adapter로 감싼다. abort하는 함수 값을 abort하지 않는 자리로 넘기는 adapter는 abort가 닿으면 trap한다. abort할 수 없는 함수는 본래 꼴을 지킨다.
@@ -115,7 +116,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
   - 프레임 셀의 메모리는 C 함수 첫머리에 잡는다. 그래서 그것을 만든 블록이 끝나도 살아 있다.
   - 재사용 token은 셀 `Block`의 길이가 C 상수로 같을 때만 새 셀이 가져간다. 아니면 그 자리에서 해제한다.
   - 함수 타입 매개변수는 빌린다(`Binder.borrowed`). 함수는 나가는 길마다 그것을 drop한다.
-  - `tailcall`은 callee의 C 원형이 자기 원형과 같고, 바이트로 받는 인자가 없고, 넘기는 것이 이 프레임에 살지 않고, `owing`이 없을 때 `musttail`이다. 아니면 일반 호출 뒤 반환한다. 미정: 원형이 다른 함수끼리, 특히 함수 값끼리 서로 꼬리 호출할 때 스택을 쌓지 않는 방법. 지금은 JS 백엔드만 그 경우를 보장한다.
+  - `tailcall`은 callee의 C 원형이 자기 원형과 같고(struct는 워드의 수만 같으면 된다), 바이트로 받는 인자가 없고, 넘기는 것이 이 프레임에 살지 않고, `owing`이 없을 때 `musttail`이다. 아니면 일반 호출 뒤 반환한다. 미정: 원형이 다른 함수끼리, 특히 함수 값끼리 서로 꼬리 호출할 때 스택을 쌓지 않는 방법. 지금은 JS 백엔드만 그 경우를 보장한다.
 
 / JS: enum과 struct의 값은 선언한 모양의 class 객체다. field가 있는 variant는 `{ 이름: { field: 값 } }`이고(#raw("{ rect: { w: 1, h: 2 } }")), 이름 없는 field는 자리 번호 `"0"`, `"1"`이 키다(#raw("{ some: { 0: 1 } }")). field 없는 variant는 `{ 이름: {} }`이며 모든 곳이 객체 하나를 같이 쓴다. 판별값을 적은 enum(`=`)의 값만 그 원시값(정수, `false`·`true`, 문자열)이다. 그래서 core `Bool`은 JS `false`·`true`다. struct는 field의 객체이고(#raw("{ x: 1, y: 2 }")), field 없는 struct는 `{}`다. `priv` field의 키는 `$` 뒤에 이름을 둔다. enum마다 class 하나와 그것을 상속하는 variant class를 둔다. variant는 객체의 키로 가르고, 객체가 같은지로 가르지 않는다. 그래서 같은 모양의 평범한 객체도 그 값이다. 타입이 `#Enum.variant` 꼴의 tag를 앞에 둔 레코드일 때만 이렇게 하고, 그 밖의 레코드(튜플, `()`, 손으로 쓴 `ok` 같은 tag를 앞에 둔 것)는 배열이다. 루프는 라벨 루프, abort는 반환값이다. `[$ltir_abort, 경계, 값]` 배열을 돌려주고, `call!` 뒤에서 이 배열인지 확인해 가장 안쪽 `catch`의 라벨로 가거나 그대로 돌려준다. `catch`는 `try` 없는 라벨 블록이다. 내보낸 함수와 `main`은 abort를 호스트에 던진다. `dup`, `drop`, 재사용 token은 버린다.
 

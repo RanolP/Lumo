@@ -6,6 +6,7 @@ import { functionShape, localName, prototype } from "#src/target/c-program.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import type { CValue } from "#src/target/c-values.ts";
+import { joined } from "#src/target/c-operands.ts";
 import { typeOf } from "#src/lipir/typing.ts";
 
 // A C function's frame (lipir.typ 백엔드 C): its locals and the variables they hold, the memory of its frame cells,
@@ -168,6 +169,7 @@ class FunctionFrame implements Statements {
 
   // The parameters; the function drops those it borrows on every way out.
   private parameters(): void {
+    this.line(...joined(this.shape));
     for (const [index, binder] of this.item.parameters.entries()) {
       const value = this.local(binder, generic(this.types.lower(binder.type)) ? `(unsigned char *)arg_${index}` : `arg_${index}`, binder.borrowed === true);
       if (binder.borrowed === true) {this.borrowedParameters.push(value);}

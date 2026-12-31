@@ -54,6 +54,53 @@ fn main(): (String, String, String) = {
 `);
 });
 
+// What the arms return follows the parameters, whichever an arm changes first, and buffer, which nothing reads after the
+// Match, stays inside it; either would leave something to do after the self call.
+await test("a self call that passes two mut parameters on loops, whatever order the arms change them in", { skip: skipC }, async () => {
+  await both("two-mut", `fn pour(mut from: usize, mut to: usize, n: usize) = match n == 0 { Bool.true => (), Bool.false => { to = to + 1; from = from - 1; pour(mut from, mut to, n - 1) } }
+fn take(mut from: usize, mut into: Bytes): Bool = match from == 0 { Bool.true => Bool.false, Bool.false => { from = from - 1; into = Bytes.empty(); into.push(1); Bool.true } }
+fn clear(mut b: Bytes) = { b = Bytes.empty(); }
+fn drain(mut from: usize, mut to: usize) = { let buffer = Bytes.empty(); match take(mut from, mut buffer) { Bool.true => { to = to + buffer.len(); clear(mut buffer); drain(mut from, mut to) }, Bool.false => () } }
+fn main(): (String, String) = {
+  let from = 1000000; let to = 0;
+  pour(mut from, mut to, 1000000);
+  let r1 = say(from == 0 && to == 1000000);
+  let more = 1000000;
+  drain(mut more, mut to);
+  let r2 = say(more == 0 && to == 2000000);
+  (r1, r2)
+}
+`);
+});
+
+// Each struct is larger than two registers, so C would pass it in memory of the caller's frame.
+await test("functions that tail-call each other with structs swap them a million times", { skip: skipC }, async () => {
+  await both("structs", `struct Span { bytes: Bytes, seen: usize }
+fn there(left: Span, right: Span, n: usize): (Span, Span) = match n == 0 { Bool.true => (left, right), Bool.false => back(right, Span { bytes: left.bytes, seen: left.seen + 1 }, n - 1) }
+fn back(left: Span, right: Span, n: usize): (Span, Span) = match n == 0 { Bool.true => (left, right), Bool.false => there(Span { bytes: right.bytes, seen: right.seen + 2 }, left, n - 1) }
+fn main(): String = {
+  let one = Bytes.empty(); one.push(1);
+  let (left, right) = there(Span { bytes: one, seen: 0 }, Span { bytes: Bytes.empty(), seen: 0 }, 1000000);
+  say(left.bytes.len() + right.bytes.len() == 1 && left.seen + right.seen == 1500000)
+}
+`);
+});
+
+// A cap's operation hands the structs it was given on to the fn that implements it.
+await test("an operation that hands its structs on leaves its caller's frame whole", { skip: skipC }, async () => {
+  await both("handed-on", `struct Wide { bytes: Bytes, n: usize }
+cap Pull { fn pull(mut self: Self, mut into: Bytes, most: usize): usize; }
+fn pull_wide(mut wide: Wide, mut into: Bytes, most: usize): usize = if wide.bytes.len() < most { wide.n = wide.n + 1; into = wide.bytes; 0 } else { wide.bytes = into; wide.n + most }
+impl Wide: Pull { fn pull(mut self: Wide, mut into: Bytes, most: usize): usize = pull_wide(mut self, mut into, most); }
+fn pulled[P: Pull](mut from: P, mut into: Bytes, n: usize): usize = if n == 0 { 0 } else { from.pull(mut into, n) + pulled(mut from, mut into, n - 1) }
+fn main(): String = {
+  let wide = Wide { bytes: "hello".into_bytes(), n: 1 }; let into = Bytes.empty();
+  let first = wide.pull(mut into, 9);
+  say(first + pulled(mut wide, mut into, 3) == 12)
+}
+`);
+});
+
 // The parameter is open, so it holds what it is named for, but each round passes on a Stack that also holds cells from grow's Alloc.
 await test("a self call that passes a mut parameter holding more cells than it took loops", { skip: skipC }, async () => {
   await both("widened", `enum Stack { .empty, .push(usize, Stack) }

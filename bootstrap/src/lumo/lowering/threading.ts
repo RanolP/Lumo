@@ -1,9 +1,8 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Place, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { FunctionType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { children, patternBindings } from "#src/lumo/typing/elaborated.ts";
+import { assigned, declared, lastChange, readNames, writes, written } from "#src/lumo/lowering/place-names.ts";
 import { fail, modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
-import { lastChange } from "#src/lumo/lowering/last-change.ts";
 
 // What a name holds at a point of a body: its current binding, no value yet (a let parameter), or nothing a closure may read.
 type Version = Binding | "unassigned" | "captured";
@@ -52,48 +51,6 @@ const current = (versions: Versions, binding: Binding, loc: Loc): Binding => {
   if (version === "unassigned") { return fail(loc, `${binding.name} is read before it has a value`); }
   if (version === "captured") { return fail(loc, `a closure cannot capture mut or let parameter ${binding.name}`); }
   return version;
-};
-
-// What this pass looks into: a closure's body is threaded on its own.
-const outsideClosures = (expression: Expression): readonly Expression[] => expression.kind === "closure" ? [] : children(expression);
-const writing = new WeakMap<Expression, boolean>();
-// Whether an expression assigns or passes mut or let arguments outside any closure in it.
-const writes = (expression: Expression): boolean => {
-  const known = writing.get(expression);
-  if (known !== undefined) { return known; }
-  const found = expression.kind === "assign" || (expression.kind === "call" && expression.arguments.some((arg) => arg.place !== undefined)) || outsideClosures(expression).some((child) => writes(child));
-  writing.set(expression, found);
-  return found;
-};
-// The names an expression may change.
-const written = (expression: Expression): readonly Binding[] => {
-  const passed = expression.kind === "call" ? expression.arguments.flatMap((arg) => arg.place?.mode === "mut" ? [arg.place.binding] : []) : [];
-  const own = expression.kind === "assign" ? [expression.place.binding] : passed;
-  return [...new Set([...own, ...outsideClosures(expression).flatMap((child) => written(child))])];
-};
-// The names an expression gives a whole value on every path through it.
-const assigned = (expression: Expression): Readonly<ReadonlySet<Binding>> => {
-  if (expression.kind === "match") {
-    const arms = expression.arms.map((arm) => assigned(arm.body));
-    const every = [...arms.at(0) ?? []].filter((binding) => arms.every((arm: Readonly<ReadonlySet<Binding>>) => arm.has(binding)));
-    return new Set([...assigned(expression.subject), ...every]);
-  }
-  const own = expression.kind === "assign" && expression.place.path.length === 0 ? [expression.place.binding] : [];
-  const found = new Set(own);
-  for (const child of outsideClosures(expression)) { for (const binding of assigned(child)) { found.add(binding); } }
-  return found;
-};
-
-// The names a block's lets or a match's patterns bind.
-const ownDeclared = (expression: Expression): readonly Binding[] => {
-  if (expression.kind === "block") { return expression.statements.flatMap((statement) => statement.kind === "let" ? [statement.binding] : []); }
-  return expression.kind === "match" ? expression.arms.flatMap((arm) => patternBindings(arm.patterns[0])) : [];
-};
-// The names an expression binds itself, outside any closure in it: they hold no value before it.
-const declared = (expression: Expression): Readonly<ReadonlySet<Binding>> => {
-  const found = new Set(ownDeclared(expression));
-  for (const child of outsideClosures(expression)) { for (const binding of declared(child)) { found.add(binding); } }
-  return found;
 };
 
 const mapChildren = (expression: Expression, map: (child: Expression) => Expression): Expression => {
@@ -152,27 +109,43 @@ const unpack = (call: Call, versions: Versions, next: Next): Expression => {
   return destructure(subject, { pattern: { kind: "tuple", loc, type, fields: [result, ...outs].map((binding) => bound(binding)) }, body: store(updates, versions, (after) => next(reference(result, loc), after)) });
 };
 
-// A match that changes names known before it returns their new values with its result, and they take them after it.
-const carry = (inner: Match | Block, carried: readonly Binding[], { versions, next }: { readonly versions: Versions; readonly next: Next }): Expression => {
+// Names leave a block or match in the order their function lists them, so that a call in tail position returns what the
+// Function returns, however the block changed them, and stays a tail call.
+const inOrder = (names: readonly Binding[], versions: Versions): readonly Binding[] => {
+  const position = new Map([...versions.keys()].map((binding, index) => [binding, index]));
+  return names.toSorted((left, right) => (position.get(left) ?? versions.size) - (position.get(right) ?? versions.size));
+};
+
+// A value with the values that `places` have after it, or alone when there are none.
+const withPlaces = (value: Expression, places: readonly Binding[], { after, loc }: { readonly after: Versions; readonly loc: Loc }): Expression => places.length === 0 ? value : tuple([value, ...places.map((root) => reference(current(after, root, loc), loc))], loc);
+
+// What a match or a with's block that changes names is after threading, given those it returns with its result.
+type Carrier = (carried: readonly Binding[]) => Match | Block;
+// A match that changes names known before it returns the new values of those the code after it reads, and that code takes
+// Them. One it does not read ends inside, so that a call after the last change to it is still the last thing done.
+const carry = (inner: Match | Block, names: readonly Binding[], { versions, next: rest, carrier }: { readonly versions: Versions; readonly next: Next; readonly carrier: Carrier }): Expression => {
   const { loc } = inner;
-  const type: Type = { kind: "tuple", elements: [inner.type, ...carried.map((root) => root.type)] };
   const result = held("result", inner.type, loc);
-  const after = carried.map((root): Binding => ({ ...local(root.name, root.type, loc), changed: lastChange(inner, root.name) }));
-  const changed = new Map([...versions, ...carried.map((root, index): [Binding, Version] => [root, after[index]])]);
-  return destructure({ ...inner, type, mode: modeOf(type) }, { pattern: { kind: "tuple", loc, type, fields: [result, ...after].map((binding) => bound(binding)) }, body: next(reference(result, loc), changed) });
+  const after = names.map((root): readonly [Binding, Binding] => [root, { ...local(root.name, root.type, loc), changed: lastChange(inner, root) }]);
+  const body = rest(reference(result, loc), new Map<Binding, Version>([...versions, ...after]));
+  const read = readNames(body, new Set(after.map(([, version]) => version)));
+  const [roots, taken] = [after.filter(([, version]) => read.has(version)).map(([root]) => root), after.flatMap(([, version]) => read.has(version) ? [version] : [])];
+  if (roots.length === 0) { return letIn(result, carrier([]), body); }
+  const type: Type = { kind: "tuple", elements: [inner.type, ...roots.map((root) => root.type)] };
+  return destructure({ ...carrier(roots), type, mode: modeOf(type) }, { pattern: { kind: "tuple", loc, type, fields: [result, ...taken].map((binding) => bound(binding)) }, body });
 };
 // The names a match carries out: those an arm may change that hold a value before it or get one on every arm. A name an
 // Arm binds itself is not seen outside it.
 const carriedNames = (match: Match, versions: Versions): readonly Binding[] => {
   const inside = declared({ ...match, subject: unit(match.loc) });
   const changed = [...new Set(match.arms.flatMap((arm) => written(arm.body)))].filter((root) => !inside.has(root));
-  return changed.filter((root) => typeof (versions.get(root) ?? root) !== "string" || match.arms.every((arm) => assigned(arm.body).has(root)));
+  return inOrder(changed, versions).filter((root) => typeof (versions.get(root) ?? root) !== "string" || match.arms.every((arm) => assigned(arm.body).has(root)));
 };
 // The names a with's block carries out: those it may change, outside the names it binds itself, that hold a value
 // Before it or get one on every path through it.
 const blockChanged = (block: Block, versions: Versions): readonly Binding[] => {
   const inside = declared(block);
-  return [...new Set(written(block))].filter((root) => !inside.has(root) && (typeof (versions.get(root) ?? root) !== "string" || assigned(block).has(root)));
+  return inOrder([...new Set(written(block))], versions).filter((root) => !inside.has(root) && (typeof (versions.get(root) ?? root) !== "string" || assigned(block).has(root)));
 };
 const captured = (versions: Versions): Versions => new Map([...versions].map(([binding, version]: readonly [Binding, Version]): [Binding, Version] => [binding, binding.mode === undefined ? version : "captured"]));
 
@@ -246,11 +219,14 @@ const Threading = class {
     const aborts = block.chosen?.some(({ impl }) => impl.abort !== undefined || impl.inline?.some((method) => method.aborts) === true) === true;
     const empty = changed.find((root) => versions.get(root) === "unassigned");
     if (aborts && empty !== undefined) { return fail(loc, `let parameter ${empty.name} gets its value in the scope of an impl that may abort, which would leave it without one`); }
-    const inner = this.statements(block.statements, block, { versions, next: (value, after) => changed.length === 0 ? value : tuple([value, ...changed.map((root) => reference(current(after, root, loc), loc))], loc) });
-    const carried = aborts && changed.length > 0 ? { carried: changed.map((root) => reference(current(versions, root, loc), loc)) } : {};
     // Carry gives the block the type of its result and the places after it, as it does a match.
-    const wrapped: Block = { ...block, statements: [], result: inner, ...carried };
-    return changed.length === 0 ? next(wrapped, versions) : carry(wrapped, changed, { versions, next });
+    const carrier = (carried: readonly Binding[]): Block => ({
+      ...block,
+      statements: [],
+      result: this.statements(block.statements, block, { versions, next: (value, after) => withPlaces(value, carried, { after, loc }) }),
+      ...aborts && carried.length > 0 && { carried: carried.map((root) => reference(current(versions, root, loc), loc)) },
+    });
+    return changed.length === 0 ? next(carrier([]), versions) : carry(block, changed, { versions, next, carrier });
   }
   // A function with mut or let parameters is named only as a callee, where it takes its threaded type.
   private call(expression: Call, versions: Versions, next: Next): Expression {
@@ -264,9 +240,9 @@ const Threading = class {
   // A guard writes no place (typing/arms.ts): it reads the places as they are before the match on every path.
   private match(expression: Match, versions: Versions, next: Next): Expression {
     return this.process(expression.subject, versions, (subject, before) => {
-      const carried = carriedNames(expression, before);
-      const arms = expression.arms.map((arm) => ({ ...arm, guard: arm.guard === undefined ? undefined : this.guard(arm.guard, before), body: this.process(arm.body, before, (value, after) => carried.length === 0 ? value : tuple([value, ...carried.map((root) => reference(current(after, root, arm.loc), arm.loc))], arm.loc)) }));
-      return carried.length === 0 ? next({ ...expression, subject, arms }, before) : carry({ ...expression, subject, arms }, carried, { versions: before, next });
+      const names = carriedNames(expression, before);
+      const carrier = (carried: readonly Binding[]): Match => ({ ...expression, subject, arms: expression.arms.map((arm) => ({ ...arm, guard: arm.guard === undefined ? undefined : this.guard(arm.guard, before), body: this.process(arm.body, before, (value, after) => withPlaces(value, carried, { after, loc: arm.loc })) })) });
+      return names.length === 0 ? next(carrier([]), before) : carry(expression, names, { versions: before, next, carrier });
     });
   }
   private guard(guard: Expression, versions: Versions): Expression { return writes(guard) ? fail(guard.loc, "internal error: a guard that writes a place reached threading") : this.read(guard, versions); }
@@ -287,4 +263,5 @@ const threadModule = (module: ElaboratedModule): ElaboratedModule => {
   return { ...module, functions, imported: module.imported.map((binding) => threading.binding(binding)), impls: module.impls.map((impl) => ({ ...impl, methods: impl.methods.map((method) => ({ ...method, binding: threading.binding(method.binding) })) })) };
 };
 
-export { mapChildren, threadModule, threaded, writes };
+export { mapChildren, threadModule, threaded };
+export { writes } from "#src/lumo/lowering/place-names.ts";

@@ -435,7 +435,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   대입: 본문은 `mut`, `let` 매개변수와 그 place에 대입으로 값을 쓴다: `self = e`, `self.pos = e`. 다른 이름에는 대입할 수 없다. 대입식의 타입은 `()`다. 대입한 값은 안쪽 블록이나 match 갈래가 끝나도 남는다: #raw("match c { Bool.true => rest = a, Bool.false => rest = b }") 뒤의 `rest`는 고른 갈래의 값이다. 값이 없는 `let` 매개변수를 읽으면 오류다.
 
-  lowering은 대입과 `mut`, `let` 인자를 받은 호출 뒤의 place에 새 이름을 붙인다. 블록이나 match가 바깥의 place를 바꾸면, 그 블록이나 match는 결과와 함께 place의 새 값을 튜플로 돌려주고 바깥에서 새 이름을 붙인다.
+  lowering은 대입과 `mut`, `let` 인자를 받은 호출 뒤의 place에 새 이름을 붙인다. 블록이나 match가 바깥의 place를 바꾸면, 그 블록이나 match는 결과와 함께 뒤에서 읽는 place의 새 값을 fn의 매개변수 순서로 튜플에 담아 돌려주고 바깥에서 새 이름을 붙인다. 뒤에서 읽지 않는 place의 값은 안에서 끝난다. 그래서 갈래가 place를 어떤 순서로 바꾸든, 마지막에 하는 호출은 꼬리 호출이다.
 
   미정: fn 타입과 클로저의 `mut`, `let` 매개변수. 지금은 fn 선언, cap의 operation, impl의 fn만 받는다. `mut`, `let` 매개변수가 있는 함수는 부르기만 하고 값으로 쓸 수 없다.
 

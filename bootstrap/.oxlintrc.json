@@ -67,6 +67,7 @@
         "src/cli.ts",
         "src/stage0/regenerate.ts",
         "src/core-files.ts",
+        "src/run-c.ts",
         "src/run.ts",
         "test/*.test.ts",
         "test/golden-emit.ts",
@@ -91,6 +92,7 @@
     },
     {
       "files": [
+        "src/run-c.ts",
         "src/run.ts",
         "src/stage0/regenerate.ts",
         "test/c.test.ts",
@@ -106,6 +108,7 @@
         "test/std-cli.test.ts",
         "test/std-os.test.ts",
         "test/std-path.test.ts",
+        "test/run-streams.test.ts",
         "test/tail-calls.test.ts",
         "test/c-subtype.test.ts",
         "test/reported.ts",

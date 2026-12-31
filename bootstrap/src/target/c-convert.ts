@@ -1,8 +1,9 @@
 import type { Body, CValue } from "#src/target/c-values.ts";
 import type { CSignature, CType } from "#src/target/c-types.ts";
-import { abortC, prototypeParameters, resultC, returnC } from "#src/target/c-types.ts";
+import { abortC, resultC, returnC } from "#src/target/c-types.ts";
 import { addressOf, assign, caseOf, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness } from "#src/target/c-values.ts";
-import { evidenceFits, prototypeOf, sameBytes, sameForm } from "#src/target/c-represent.ts";
+import { definition, handedOver, prototypeOf } from "#src/target/c-operands.ts";
+import { evidenceFits, sameBytes, sameForm } from "#src/target/c-represent.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { expand } from "#src/lipir/types.ts";
 import { typeText } from "#src/lipir/type-text.ts";
@@ -176,13 +177,13 @@ class Conversion {
     const name = this.body.types.fresh("adapter");
     if (shapes.direct === undefined) {lines.push(`LumoClosure *inner = ${original ?? "*(LumoClosure **)lumo_capture((const LumoEnv *)self, 0)"};`);}
     inner.forward(shapes);
-    this.body.define(`static ${resultC(shapes.to)} ${name}(${prototypeParameters(shapes.to).join(", ")}) { ${lines.join(" ")} }`);
+    this.body.define(definition(shapes.to, name, lines.join(" ")));
     return name;
   }
 
   // An adapter's body: the call of the original and the return of its result.
   private forward({ from, to, direct }: AdapterShapes): void {
-    const operands = from.parameters.map((type, index) => this.operand(type, to.parameters[index], index));
+    const operands = from.parameters.flatMap((type, index) => this.operand(type, to.parameters[index], index));
     const types = from.types.length === to.types.length ? to.types.map((_type, index) => `type_${index}`) : [];
     const out = generic(from.result) ? storage(this.body, from.result.source, "adapted") : undefined;
     const call = `${direct ?? `((${prototypeOf(from)})inner->code)`}(${[direct === undefined ? "inner" : "self", this.evidenceFor(from.evidence, to.evidence), ...types, ...out === undefined ? [] : [addressOf(out)], ...operands].join(", ")})`;
@@ -217,10 +218,10 @@ class Conversion {
   }
 
   // The adapter's operand `arg_index`, given in the form `given`, in the form `type` the original takes it.
-  private operand(type: Readonly<CType>, given: Readonly<CType>, index: number): string {
+  private operand(type: CType, given: Readonly<CType>, index: number): readonly string[] {
     const value = this.toForm({ expression: generic(given) ? `((unsigned char *)arg_${index})` : `arg_${index}`, type: given.source, ctype: given }, type);
-    if (generic(type)) {return generic(value.ctype) ? value.expression : addressOf(held(this.body, value));}
-    return generic(value.ctype) ? `(*(${type.native} *)${value.expression})` : value.expression;
+    if (generic(type)) {return [generic(value.ctype) ? value.expression : addressOf(held(this.body, value))];}
+    return handedOver(this.body, generic(value.ctype) ? { ...value, expression: `(*(${type.native} *)${value.expression})`, ctype: type } : value, type);
   }
 
   // Returns the original's result in the form `target` the adapter's caller takes it.
