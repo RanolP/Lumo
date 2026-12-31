@@ -1,18 +1,16 @@
-import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Pattern, Place, Statement } from "#src/lumo/typing/elaborated.ts";
-import type { FunctionType, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Place, Statement } from "#src/lumo/typing/elaborated.ts";
+import type { FunctionType, Type } from "#src/lumo/typing/types.ts";
+import type { Version, Versions } from "#src/lumo/lowering/places.ts";
 import { assigned, declared, lastChange, readNames, writes, written } from "#src/lumo/lowering/place-names.ts";
-import { fail, modeOf, substitute } from "#src/lumo/typing/types.ts";
+import { atomic, bound, current, destructure, held, hold, letIn, local, put, reference, takeOut, tuple, unit } from "#src/lumo/lowering/places.ts";
+import { fail, modeOf } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { children } from "#src/lumo/typing/elaborated.ts";
 
-// What a name holds at a point of a body: its current binding, no value yet (a let parameter), or nothing a closure may read.
-type Version = Binding | "unassigned" | "captured";
-type Versions = Readonly<ReadonlyMap<Binding, Version>>;
 type Next = (value: Expression, versions: Versions) => Expression;
 type Call = Extract<Expression, { readonly kind: "call" }>;
 type Match = Extract<Expression, { readonly kind: "match" }>;
 type Block = Extract<Expression, { readonly kind: "block" }>;
-interface Update { readonly place: Place; readonly value: Expression }
-interface Passed { readonly place: NonNullable<Argument["place"]>; readonly type: Type }
 
 // `fn next(mut self: Self): Option[Item]` becomes `fn (Self) -> (Option[Item], Self)`: the result carries each mut and let
 // Parameter after it, in order, and let parameters leave the parameters.
@@ -21,36 +19,6 @@ const threaded = (signature: FunctionType): FunctionType => {
   if (modes === undefined) { return signature; }
   const passed = signature.parameters.filter((_type, index) => modes[index] !== "value");
   return { ...rest, parameters: signature.parameters.filter((_type, index) => modes[index] !== "let"), result: { kind: "tuple", elements: [signature.result, ...passed] } };
-};
-
-const reference = (binding: Binding, loc: Loc): Expression => ({ loc, type: binding.type, mode: modeOf(binding.type), kind: "reference", binding });
-const unit = (loc: Loc): Expression => ({ loc, type: { kind: "unit" }, mode: modeOf({ kind: "unit" }), kind: "unit" });
-const local = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc });
-const held = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc, internal: true });
-const fieldLocal = (type: Type, loc: Loc): Binding => ({ kind: "local", name: "field", type, loc, generated: true });
-const bound = (binding: Binding): Pattern => ({ kind: "binding", loc: binding.loc, type: binding.type, binding });
-const argument = (expression: Expression): Argument => ({ expression, slotType: expression.type, slotMode: modeOf(expression.type) });
-const tuple = (items: readonly Expression[], loc: Loc): Expression => {
-  const type: Type = { kind: "tuple", elements: items.map((item) => item.type) };
-  return { loc, type, mode: modeOf(type), kind: "tuple", fields: items.map((item) => argument(item)), threaded: true };
-};
-// `match subject { pattern => body }`, which binds the pattern's names in body.
-const destructure = (subject: Expression, arm: { readonly pattern: Pattern; readonly body: Expression }): Expression => ({ loc: subject.loc, type: arm.body.type, mode: arm.body.mode, kind: "match", subject, arms: [{ loc: subject.loc, patterns: [arm.pattern], guard: undefined, body: arm.body, slotMode: "computation" }] });
-// `{ let binding = value; body }`
-const letIn = (binding: Binding, value: Expression, body: Expression): Expression => ({ loc: value.loc, type: body.type, mode: body.mode, kind: "block", statements: [{ kind: "let", loc: value.loc, binding, value, slotMode: "computation" }], result: body });
-const atomic = (expression: Expression): boolean => ["reference", "unit", "integer", "float", "string", "closure"].includes(expression.kind);
-// A value later code reads after something else runs is held in a name first, so it is computed in source order.
-const hold = (value: Expression, next: (held: Expression) => Expression): Expression => {
-  if (atomic(value)) { return next(value); }
-  const kept = held("value", value.type, value.loc);
-  return letIn(kept, value, next(reference(kept, value.loc)));
-};
-
-const current = (versions: Versions, binding: Binding, loc: Loc): Binding => {
-  const version = versions.get(binding) ?? binding;
-  if (version === "unassigned") { return fail(loc, `${binding.name} is read before it has a value`); }
-  if (version === "captured") { return fail(loc, `a closure cannot capture mut or let parameter ${binding.name}`); }
-  return version;
 };
 
 const mapChildren = (expression: Expression, map: (child: Expression) => Expression): Expression => {
@@ -65,48 +33,29 @@ const mapChildren = (expression: Expression, map: (child: Expression) => Express
   }
 };
 
-// The field types of a tuple or a struct, and the struct's variant.
-const fieldTypes = (type: Type, loc: Loc): { readonly variant: VariantDefinition | undefined; readonly types: readonly Type[] } => {
-  if (type.kind === "tuple") { return { variant: undefined, types: type.elements }; }
-  if (type.kind !== "enum") { return fail(loc, "internal error: a place's field is not in a tuple or a struct"); }
-  const [variant] = type.definition.variants;
-  const replacements = new Map(type.definition.typeParameters.map((parameter, position) => [parameter, type.arguments[position]]));
-  return { variant, types: variant.fields.map((field) => substitute(field.type, replacements)) };
-};
-// The value `whole` holds once its field at `path` is `value`: each level is taken apart and built again around it.
-const rebuild = (whole: Expression, path: readonly number[], value: Expression): Expression => {
-  const index = path.at(0);
-  if (index === undefined) { return value; }
-  const { loc, type } = whole;
-  const { variant, types } = fieldTypes(type, loc);
-  const fields = types.map((field) => fieldLocal(field, loc));
-  const items = fields.map((field, position) => position === index ? rebuild(reference(field, loc), path.slice(1), value) : reference(field, loc));
-  if (variant === undefined) { return destructure(whole, { pattern: { kind: "tuple", loc, type, fields: fields.map((field) => bound(field)) }, body: tuple(items, loc) }); }
-  return destructure(whole, { pattern: { kind: "variant", loc, type, variant, fields: fields.map((field) => bound(field)) }, body: { loc, type, mode: modeOf(type), kind: "variant", variant, fields: items.map((item) => argument(item)), fieldEvaluationOrder: items.map((_item, position) => position), threaded: true } });
-};
+interface Passed { readonly place: NonNullable<Argument["place"]>; readonly out: Binding }
 
-// `x = v` and `t.0 = v` give the place's name a new binding.
-const write = ({ place, value }: Update, versions: Versions, next: (versions: Versions) => Expression): Expression => {
-  const { binding, path } = place;
-  const version: Binding = { ...local(binding.name, binding.type, value.loc), changed: value.loc };
-  const whole = path.length === 0 ? value : rebuild(reference(current(versions, binding, value.loc), value.loc), path, value);
-  return letIn(version, whole, next(new Map([...versions, [binding, version]])));
-};
-const store = (updates: readonly Update[], versions: Versions, next: (versions: Versions) => Expression): Expression => {
-  const first = updates.at(0);
-  return first === undefined ? next(versions) : write(first, versions, (after) => store(updates.slice(1), after, next));
-};
+// Whether an expression reads a name, in a closure in it too.
+const reads = (expression: Expression, binding: Binding): boolean => (expression.kind === "reference" && expression.binding === binding) || children(expression).some((child) => reads(child, binding));
+// The mut arguments whose places are taken when the call runs. A later argument that changes the name would change what
+// Was passed, so such a place's value is copied where it is written.
+const movedPlaces = (args: readonly Argument[]): readonly Place[] => args.flatMap(({ place }: Argument, index) => place?.mode === "mut" && !args.slice(index + 1).some((later) => written(later.expression).includes(place.binding)) ? [place] : []);
 
 // A call with mut or let arguments returns a tuple: its result, then each place's new value, which the places take.
-const unpack = (call: Call, versions: Versions, next: Next): Expression => {
+// While it runs, no name holds what was moved into it.
+const unpack = (call: Call, moved: readonly Place[], { versions, next }: { readonly versions: Versions; readonly next: Next }): Expression => {
   const { loc } = call;
-  const places = call.arguments.flatMap((arg): readonly Passed[] => arg.place === undefined ? [] : [{ place: arg.place, type: arg.slotType }]);
+  const places = call.arguments.flatMap(({ place, slotType }: Argument): readonly Passed[] => place === undefined ? [] : [{ place, out: place.mode === "let" ? place.binding : { ...local(place.binding.name, slotType, loc), changed: loc } }]);
   const result = held("result", call.type, loc);
-  const outs = places.map(({ place, type }: Passed): Binding => place.mode === "let" ? place.binding : { ...local(place.binding.name, type, loc), changed: loc });
-  const type: Type = { kind: "tuple", elements: [call.type, ...outs.map((out) => out.type)] };
-  const subject: Expression = { ...call, type, mode: modeOf(type), arguments: call.arguments.filter((arg) => arg.place?.mode !== "let").map(({ place: _place, ...arg }) => arg) };
-  const updates = places.flatMap(({ place }: Passed, index): readonly Update[] => place.mode === "mut" ? [{ place, value: reference(outs[index], loc) }] : []);
-  return destructure(subject, { pattern: { kind: "tuple", loc, type, fields: [result, ...outs].map((binding) => bound(binding)) }, body: store(updates, versions, (after) => next(reference(result, loc), after)) });
+  const type: Type = { kind: "tuple", elements: [call.type, ...places.map(({ out }: Passed) => out.type)] };
+  const news = new Map(places.flatMap(({ place, out }: Passed): readonly [Place, Expression][] => place.mode === "mut" ? [[place, reference(out, loc)]] : []));
+  return takeOut(moved, { versions, loc }, (values, store) => {
+    const args = call.arguments.flatMap(({ place, expression, slotType, slotMode }: Argument) => place?.mode === "let" ? [] : [{ expression: (place === undefined ? undefined : values.get(place)) ?? expression, slotType, slotMode }]);
+    const subject: Expression = { ...call, type, mode: modeOf(type), arguments: args };
+    const fields = [result, ...places.map(({ out }: Passed) => out)].map((binding) => bound(binding));
+    const copied = new Map([...news].filter(([place]: readonly [Place, Expression]) => !moved.includes(place)));
+    return destructure(subject, { pattern: { kind: "tuple", loc, type, fields }, body: store(news, (after) => put(copied, { versions: after, loc }, (stored) => next(reference(result, loc), stored))) });
+  });
 };
 
 // Names leave a block or match in the order their function lists them, so that a call in tail position returns what the
@@ -173,7 +122,7 @@ const Threading = class {
   }
   private write(expression: Expression, versions: Versions, next: Next): Expression {
     switch (expression.kind) {
-      case "assign": { return this.process(expression.value, versions, (value, after) => write({ place: expression.place, value }, after, (stored) => next(unit(expression.loc), stored))); }
+      case "assign": { return this.process(expression.value, versions, (value, after) => hold(value, (kept) => put(new Map([[expression.place, kept]]), { versions: after, loc: value.loc }, (stored) => next(unit(expression.loc), stored)))); }
       case "call": { return this.call(expression, versions, next); }
       case "block": { return expression.chosen === undefined ? this.statements(expression.statements, expression, { versions, next }) : this.chosenBlock(expression, versions, next); }
       case "match": { return this.match(expression, versions, next); }
@@ -186,19 +135,19 @@ const Threading = class {
   }
   private fields(expression: Extract<Expression, { readonly kind: "tuple" | "variant" }>, versions: Versions, next: Next): Expression {
     const order = expression.kind === "variant" ? expression.fieldEvaluationOrder : expression.fields.map((_field, index) => index);
-    return this.sequence(order.map((index) => expression.fields[index].expression), versions, (values, after) => {
+    return this.sequence(order.map((index) => expression.fields[index].expression), { versions }, (values, after) => {
       const placed = new Map(order.map((index, position) => [index, values[position]]));
       return next({ ...expression, fields: expression.fields.map((field, index) => ({ ...field, expression: placed.get(index) ?? field.expression })) }, after);
     });
   }
-  // Each expression runs in order; one whose value is used after a later one writes is held in a name.
-  private sequence(expressions: readonly Expression[], versions: Versions, next: (values: readonly Expression[], versions: Versions) => Expression): Expression {
+  // Each expression runs in order; one whose value is used after a later one writes, or `kept`, is held in a name.
+  private sequence(expressions: readonly Expression[], { versions, kept = false }: { readonly versions: Versions; readonly kept?: boolean }, next: (values: readonly Expression[], versions: Versions) => Expression): Expression {
     const first = expressions.at(0);
     if (first === undefined) { return next([], versions); }
     const rest = expressions.slice(1);
-    const later = rest.some((expression) => writes(expression));
+    const later = kept || rest.some((expression) => writes(expression));
     return this.process(first, versions, (value, after) => {
-      const keep = (item: Expression): Expression => this.sequence(rest, after, (items, final) => next([item, ...items], final));
+      const keep = (item: Expression): Expression => this.sequence(rest, { versions: after, kept }, (items, final) => next([item, ...items], final));
       return later ? hold(value, keep) : keep(value);
     });
   }
@@ -229,12 +178,17 @@ const Threading = class {
     return changed.length === 0 ? next(carrier([]), versions) : carry(block, changed, { versions, next, carrier });
   }
   // A function with mut or let parameters is named only as a callee, where it takes its threaded type.
+  // What a call moves out of its places is taken once every other argument has its value, so none of them still reads it.
   private call(expression: Call, versions: Versions, next: Next): Expression {
-    const { callee } = expression;
+    const { callee, arguments: args } = expression;
     const named = callee.kind === "reference" && callee.type.kind === "function" ? { ...callee, binding: this.binding(callee.binding), type: threaded(callee.type) } : callee;
-    return this.sequence([named, ...expression.arguments.map((arg) => arg.expression)], versions, ([value, ...items], after) => {
-      const call: Call = { ...expression, callee: value, arguments: expression.arguments.map((arg, index) => ({ ...arg, expression: items[index] })) };
-      return call.arguments.some((arg) => arg.place !== undefined) ? unpack(call, after, next) : next(call, after);
+    const moved = movedPlaces(args);
+    const others = args.map((arg) => arg.place !== undefined && moved.includes(arg.place) ? unit(arg.expression.loc) : arg.expression);
+    const kept = others.some((other) => moved.some(({ binding }) => reads(other, binding)));
+    return this.sequence([named, ...others], { versions, kept }, ([value, ...items], after) => {
+      const call: Call = { ...expression, callee: value, arguments: args.map((arg, index) => ({ ...arg, expression: items[index] })) };
+      for (const { expression: read, place } of args) { if (place !== undefined && moved.includes(place)) { current(after, place.binding, read.loc); } }
+      return args.some((arg) => arg.place !== undefined) ? unpack(call, moved, { versions: after, next }) : next(call, after);
     });
   }
   // A guard writes no place (typing/arms.ts): it reads the places as they are before the match on every path.
