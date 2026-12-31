@@ -34,11 +34,20 @@ type PackageOf = (module: string) => string;
 // The text of each module, by name.
 const sourcesOf = (modules: readonly ModuleSource[]): ReadonlyMap<string, string> => new Map(modules.map((module) => [module.name, module.source] as const));
 
-// The syntax tree of each module, by name; core must be among them.
-const parsedModules = (modules: readonly ModuleSource[], sources: Readonly<ReadonlyMap<string, string>>, queries: LinkOptions["queries"]): ReadonlyMap<string, Module> => {
-  const parsed = new Map(modules.map((module) => [module.name, placing(module.name, sources, () => parseLumo(module.source, queries))] as const));
-  if (!parsed.has(coreName)) { throw new Error("internal error: linking without the core library"); }
-  return parsed;
+// The syntax tree of each module, by name, made when the link first reaches the module: a program links only the packages
+// It reaches, so a module of another package is not parsed.
+type Parsing = (name: string) => Module | undefined;
+// Core must be among them.
+const parsing = (modules: readonly ModuleSource[], sources: Readonly<ReadonlyMap<string, string>>, queries: LinkOptions["queries"]): { readonly parsed: ReadonlyMap<string, Module>; readonly parse: Parsing } => {
+  const parsed = new Map<string, Module>();
+  const texts = new Map(modules.map((module) => [module.name, module.source] as const));
+  const parse: Parsing = (name) => {
+    const source = texts.get(name);
+    if (source !== undefined && !parsed.has(name)) { parsed.set(name, placing(name, sources, () => parseLumo(source, queries))); }
+    return parsed.get(name);
+  };
+  if (parse(coreName) === undefined) { throw new Error("internal error: linking without the core library"); }
+  return { parsed, parse };
 };
 
 const escapeSegment = (part: string): string => part.replaceAll(/[^A-Za-z0-9_]/gu, (character) => `_${character.codePointAt(0)?.toString(hexadecimal) ?? ""}_`);
@@ -86,12 +95,12 @@ const cycleError = (path: readonly string[], name: string): Error => {
 // Every module of every package the root reaches, its own and core included, dependencies first. A package's modules are all
 // Linked, as Rust compiles every module of a crate, so an unnamed impl is seen without an import (lumo.typ, 구현 찾기). The
 // Program keeps only what it reaches of packages other than the root's, so the unimported modules do not grow it.
-const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: string, { resolve, packageOf }: { readonly resolve: Resolve; readonly packageOf: PackageOf }): readonly string[] => {
+const dependencyOrder = (names: readonly string[], root: string, { parse, resolve, packageOf }: { readonly parse: Parsing; readonly resolve: Resolve; readonly packageOf: PackageOf }): readonly string[] => {
   const order: string[] = [];
   const visit = (name: string, path: readonly string[]): void => {
     if (path.includes(name)) { throw cycleError(path, name); }
     if (order.includes(name)) { return; }
-    const module = parsed.get(name);
+    const module = parse(name);
     if (module === undefined) { throw new ModuleError(path.at(-1) ?? name, new Error(`unknown module ${name}`)); }
     for (const imported of importsOf(module)) { visit(resolve(name, imported), [...path, name]); }
     order.push(name);
@@ -102,7 +111,7 @@ const dependencyOrder = (parsed: Readonly<ReadonlyMap<string, Module>>, root: st
   // Reached. Core is reached by every module through its prelude.
   const pending = (): readonly string[] => {
     const packages = new Set([coreName, ...order].map((name) => packageOf(name)));
-    return [...parsed.keys()].filter((name) => !order.includes(name) && packages.has(packageOf(name)));
+    return names.filter((name) => !order.includes(name) && packages.has(packageOf(name)));
   };
   for (let next = pending(); next.length > 0; next = pending()) { for (const name of next) { visit(name, []); } }
   return order;
@@ -220,7 +229,7 @@ const Linker = class {
  */
 const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): Program => {
   const sources = sourcesOf(modules);
-  const parsed = parsedModules(modules, sources, options.queries);
+  const { parsed, parse } = parsing(modules, sources, options.queries);
   const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
   const packages = new Map(modules.map((module) => [module.name, module.package] as const));
   const packageOf: PackageOf = (module) => packages.get(module) ?? fail(`internal error: ${module} has no package`);
@@ -233,14 +242,14 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
     return length === undefined ? imported : [scope[prefix(length)], ...segments.slice(length)].join(".");
   };
   // Every module sees core's prelude, so core comes first.
-  const order = [coreName, ...dependencyOrder(parsed, root, { resolve, packageOf }).filter((module) => module !== coreName)];
+  const order = [coreName, ...dependencyOrder(modules.map((module) => module.name), root, { parse, resolve, packageOf }).filter((module) => module !== coreName)];
   const graph = { parsed, sources, scopes, resolve, packageOf };
   return linkOverIntegers(options.defaultInteger?.name ?? "i32", order.map((name) => parsed.get(name)), (integers) => {
     const keys = moduleKeys(options.queries, graph, [options.defaultInteger?.name ?? "i32", ...integers]);
     const linker = new Linker(root, options, { resolve, packageOf, keys });
     for (const name of order) {
       const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
-      placing(name, sources, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers) : module); });
+      placing(name, sources, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers, options.queries) : module); });
     }
     for (const name of order) { placing(name, sources, () => { linker.add(name); }); }
     // Every module is checked by now, so an ill-typed contract has had its own error.
