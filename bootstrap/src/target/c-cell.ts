@@ -5,27 +5,14 @@ import { binding, instantiatedShape } from "#src/target/c-represent.ts";
 import { caseTag, cellCall, define, functionName, functionShape, localName, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import { codeIn, represent } from "#src/target/c-convert.ts";
 import { environmentLayout, shapeOf } from "#src/target/c-types.ts";
-import { expand, instantiate, substitute } from "#src/lipir/types.ts";
 import type { CValue } from "#src/target/c-values.ts";
 import type { Emitting } from "#src/target/c-emitting.ts";
 import { allocFree } from "#src/target/c-text.ts";
-import { prototypeOf } from "#src/target/c-operands.ts";
+import { substitute } from "#src/lipir/types.ts";
 
 // LIPIR cells and function values as C (lipir.typ 백엔드 C): what an Alloc builds, or the frame when a cell is local.
 
 type Of<Kind extends Expr["kind"]> = Extract<Expr, { readonly kind: Kind }>;
-type Fn = Extract<Type, { readonly kind: "fn" }>;
-// The callee of a call: its C code, `self` and form, its LIPIR type, the witnesses it is handed, and a function value
-// The call releases after it.
-interface Callee {
-  readonly code: string;
-  readonly self: string;
-  readonly shape: CSignature;
-  readonly fn: Fn;
-  readonly witnesses: readonly string[];
-  readonly release?: CValue;
-}
-
 // The code a function value runs and the C form it has.
 interface Form { readonly code: string; readonly ctype: CType }
 
@@ -96,27 +83,6 @@ class CellBuilder {
     const form = this.closureForm(expr, item, { own, signature, target });
     const value = (expr.environment ?? []).length === 0 && (expr.typeArguments ?? []).length === 0 ? this.staticFunction(form, own.source) : this.environmentClosure(expr, item, form);
     return represent(this.owner, value, target);
-  }
-
-  public direct(expr: Extract<Expr, { readonly kind: "call" }>): Callee {
-    const item = this.owner.program.functions.get(expr.callee);
-    if (item === undefined) {throw new Error(`internal error: no LIPIR function ${expr.callee}`);}
-    const by = binding(item.typeParameters, expr.typeArguments);
-    const fn: Fn = { kind: "fn", evidence: substitute(item.evidence.type, by), parameters: item.parameters.map(({ type }) => substitute(type, by)), result: substitute(item.result, by), aborts: item.aborts };
-    return { code: functionName(item.name), self: "NULL", shape: instantiatedShape(functionShape(this.owner.program, item), by), fn, witnesses: expr.typeArguments.map((type) => witness(this.owner, type)) };
-  }
-
-  // A call of a function value runs its code on it; an operation's value fixes the cap's type parameters first.
-  public indirect(expr: Extract<Expr, { readonly kind: "callRef" }>): Callee {
-    const instance = instantiate(expand(this.owner.types.declared, this.owner.typeOf(expr.callee)), expr.typeArguments);
-    const fn = instance === undefined ? undefined : expand(this.owner.types.declared, instance);
-    if (fn?.kind !== "fn") {throw new Error("internal error: a call of no function");}
-    const { value, owned } = this.emitting.expr(expr.callee);
-    const kept = held(this.owner, value);
-    const capType = expr.callee.kind === "slot" ? expand(this.owner.types.declared, this.owner.typeOf(expr.callee.record)) : undefined;
-    const typeArguments = capType?.kind === "cap" ? [...capType.args, ...expr.typeArguments] : expr.typeArguments;
-    const shape = instantiatedShape(shapeOf(kept.ctype), binding(shapeOf(kept.ctype).types, typeArguments));
-    return { code: `((${prototypeOf(shape)})(${kept.expression})->code)`, self: `(${kept.expression})`, shape, fn, witnesses: typeArguments.map((type) => witness(this.owner, type)), ...owned && { release: kept } };
   }
 
   // A local cell whose Block has a constant length lives in the frame's memory.
@@ -202,4 +168,3 @@ class CellBuilder {
 }
 
 export { CellBuilder };
-export type { Callee };

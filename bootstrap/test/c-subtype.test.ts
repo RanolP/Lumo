@@ -60,8 +60,9 @@ await test("cases, sums and records go into wider generic types on both targets"
 });
 
 // Regression: a case of known types was handed over in place, and its reader copied the size of the whole sum, past its end.
+// Used asks for a larger type at every call, so past some depth its copies take the type when the program runs.
 await test("a case of known types is copied into its generic sum before the sum's bytes are read", () => {
-  const program = toLtir("type E[T] = (`big`, T) | (`small`, i32)\nfn make[T] (big: T): return E[T] := let _ = drop big in return (`small`, `7`)\nfn main(): return () := return ()", "ltir");
+  const program = toLtir("type E[T] = (`big`, T) | (`small`, i32)\nfn make[T] (big: T): return E[T] := let _ = drop big in return (`small`, `7`)\nfn used[T] (big: T): return () := let made = make[T](big) in used[E[T]](made)\nfn main(): return () := used[String](`a`)", "ltir");
   const emitted = emitC(program);
   const [, returned = ""] = /memcpy\(output, (?<value>\S+), \(lumo_witness_\d+\)->size\)/u.exec(emitted) ?? [];
   assert.match(emitted, new RegExp(String.raw`unsigned char ${returned}\[\(lumo_witness_\d+\)->size\];`, "u"));

@@ -16,73 +16,59 @@ static const LumoWitness lumo_record_3_w = {sizeof(lumo_record_3), _Alignof(lumo
 typedef struct { int32_t field_0; lumo_record_3 field_1; } lumo_record_4;
 static const LumoField lumo_record_4_fields[] = {{&lumo_w_i32, offsetof(lumo_record_4, field_0), 0}, {&lumo_record_3_w, offsetof(lumo_record_4, field_1), 0}};
 static const LumoWitness lumo_record_4_w = {sizeof(lumo_record_4), _Alignof(lumo_record_4), lumo_aggregate_dup, lumo_aggregate_drop, 2, lumo_record_4_fields, false};
-typedef struct { int field_0; int32_t field_1; } lumo_record_16;
-static const LumoField lumo_record_16_fields[] = {{&lumo_w_tag, offsetof(lumo_record_16, field_0), 0}, {&lumo_w_i32, offsetof(lumo_record_16, field_1), 0}};
-static const LumoWitness lumo_record_16_w = {sizeof(lumo_record_16), _Alignof(lumo_record_16), lumo_aggregate_dup, lumo_aggregate_drop, 2, lumo_record_16_fields, false};
-typedef union { int case_0; lumo_record_16 case_1; } lumo_sum_17;
-static const LumoField lumo_sum_17_fields[] = {{&lumo_w_tag, offsetof(lumo_sum_17, case_0), 1}, {&lumo_record_16_w, offsetof(lumo_sum_17, case_1), 2}};
-static const LumoWitness lumo_sum_17_w = {sizeof(lumo_sum_17), _Alignof(lumo_sum_17), lumo_aggregate_dup, lumo_aggregate_drop, 2, lumo_sum_17_fields, true};
-static LumoClosure lumo_static_closure_50;
-static LumoClosure lumo_static_closure_53;
+static LumoClosure lumo_static_closure_7;
+static LumoClosure lumo_static_closure_10;
+typedef struct { int field_0; int32_t field_1; } lumo_record_17;
+static const LumoField lumo_record_17_fields[] = {{&lumo_w_tag, offsetof(lumo_record_17, field_0), 0}, {&lumo_w_i32, offsetof(lumo_record_17, field_1), 0}};
+static const LumoWitness lumo_record_17_w = {sizeof(lumo_record_17), _Alignof(lumo_record_17), lumo_aggregate_dup, lumo_aggregate_drop, 2, lumo_record_17_fields, false};
+typedef union { int case_0; lumo_record_17 case_1; } lumo_sum_18;
+static const LumoField lumo_sum_18_fields[] = {{&lumo_w_tag, offsetof(lumo_sum_18, case_0), 1}, {&lumo_record_17_w, offsetof(lumo_sum_18, case_1), 2}};
+static const LumoWitness lumo_sum_18_w = {sizeof(lumo_sum_18), _Alignof(lumo_sum_18), lumo_aggregate_dup, lumo_aggregate_drop, 2, lumo_sum_18_fields, true};
 static void lumo_dispose_cap_Trap(LumoHeader *header) { struct lumo_cap_Trap *self = (void *)header; lumo_release(self->slot_0); }
 static void lumo_dispose_cap_IntAdd(LumoHeader *header) { struct lumo_cap_IntAdd *self = (void *)header; lumo_release(self->slot_0); }
-static int32_t lumo_fn__L4core8_I23_add(void *self, const void *evidence, int32_t arg_0, int32_t arg_1);
 static int32_t lumo_fn__L9type_2d_impl4main(void *self, const void *evidence);
-static lumo_record_3 lumo_fn__L9type_2d_impl7_T0_new(void *self, const void *evidence, int32_t arg_0);
-static lumo_record_4 lumo_fn__L9type_2d_impl8_T0_tick(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1);
-static void lumo_fn__L9type_2d_impl6_E1_or(void *self, const void *evidence, const LumoWitness * type_0, void * output, const void * arg_0, const void * arg_1);
-static int32_t lumo_fn__L9type_2d_impl9_E2_twice(void *self, const void *evidence, int32_t arg_0);
-static LumoUnit lumo_trap_48(void *self, const void *evidence) { lumo_trap(); }
-static struct lumo_cap_Trap lumo_trap_cell_49 = {.env = {.header = {0}}, .slot_0 = (&lumo_static_closure_50)};
-static void lumo_add_i32_51(void *self, const void *evidence, const LumoWitness * type_0, const LumoWitness * type_1, const LumoWitness * type_2, void * output, const void * arg_0, const void * arg_1) { int32_t left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_add_overflow(left, right, &result)) { lumo_trap_reason = "integer overflow"; struct lumo_cap_Trap *trap = ((lumo_keyed_1 *)evidence)->slot_0; ((LumoUnit (*)(void *, const void *))(trap)->slot_0->code)((trap)->slot_0, NULL); lumo_trap(); } memcpy(output, &result, sizeof result); return; }
-static struct lumo_cap_IntAdd lumo_add_i32_cell_52 = {.env = {.header = {0}}, .slot_0 = (&lumo_static_closure_53)};
-static int32_t lumo_fn__L4core8_I23_add(void *self, const void *evidence, int32_t arg_0, int32_t arg_1) {
-  lumo_keyed_2 * v_evidence_0 = (lumo_keyed_2 *)evidence;
-  int32_t v_value_1 = arg_0;
-  int32_t v_value_2 = arg_1;
-  struct lumo_cap_IntAdd * v_evidence_3 = (v_evidence_0)->slot_0;
-  struct lumo_cap_Trap * v_evidence_4 = (v_evidence_0)->slot_1;
-  LumoClosure * lumo_held_7 = (v_evidence_3)->slot_0;
-  lumo_keyed_1 lumo_evidence_8 = {0};
-  lumo_evidence_8.slot_0 = v_evidence_4;
-  int32_t lumo_result_9 = {0};
-  ((void (*)(void *, const void *, const LumoWitness *, const LumoWitness *, const LumoWitness *, void *, const void *, const void *))(lumo_held_7)->code)((lumo_held_7), (&lumo_evidence_8), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_9), &v_value_1, &v_value_2);
-  return lumo_result_9;
-  __builtin_unreachable();
-}
+static int32_t lumo_fn__L9type_2d_impl4main_40_0(void *self, const void *evidence);
+static lumo_record_4 lumo_fn__L9type_2d_impl8_T0_tick_40_1(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1);
+static LumoUnit lumo_trap_5(void *self, const void *evidence) { lumo_trap(); }
+static struct lumo_cap_Trap lumo_trap_cell_6 = {.env = {.header = {0}}, .slot_0 = (&lumo_static_closure_7)};
+static void lumo_add_i32_8(void *self, const void *evidence, const LumoWitness * type_0, const LumoWitness * type_1, const LumoWitness * type_2, void * output, const void * arg_0, const void * arg_1) { int32_t left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); if (__builtin_add_overflow(left, right, &result)) { lumo_trap_reason = "integer overflow"; struct lumo_cap_Trap *trap = ((lumo_keyed_1 *)evidence)->slot_0; ((LumoUnit (*)(void *, const void *))(trap)->slot_0->code)((trap)->slot_0, NULL); lumo_trap(); } memcpy(output, &result, sizeof result); return; }
+static struct lumo_cap_IntAdd lumo_add_i32_cell_9 = {.env = {.header = {0}}, .slot_0 = (&lumo_static_closure_10)};
 static int32_t lumo_fn__L9type_2d_impl4main(void *self, const void *evidence) {
   lumo_keyed_2 * v_evidence_5 = (lumo_keyed_2 *)evidence;
-  struct lumo_cap_IntAdd * v_evidence_6 = (v_evidence_5)->slot_0;
-  struct lumo_cap_Trap * v_evidence_7 = (v_evidence_5)->slot_1;
-  lumo_record_3 lumo_record_10 = {0};
-  (lumo_record_10).field_0 = 0;
-  (lumo_record_10).field_1 = ((int32_t)UINT64_C(0));
-  (lumo_record_10).field_2 = ((int32_t)UINT64_C(5));
-  lumo_record_3 v_value_8 = lumo_record_10;
-  lumo_record_4 lumo_result_11 = lumo_fn__L9type_2d_impl8_T0_tick(NULL, evidence, LUMO_WORD(v_value_8, 0), LUMO_WORD(v_value_8, 1));
-  lumo_record_4 v_value_9 = lumo_result_11;
+  int32_t lumo_result_11 = lumo_fn__L9type_2d_impl4main_40_0(NULL, NULL);
+  return lumo_result_11;
+  __builtin_unreachable();
+}
+static int32_t lumo_fn__L9type_2d_impl4main_40_0(void *self, const void *evidence) {
+  lumo_keyed_0 * v_evidence_5 = (lumo_keyed_0 *)evidence;
+  lumo_record_3 lumo_record_12 = {0};
+  (lumo_record_12).field_0 = 0;
+  (lumo_record_12).field_1 = ((int32_t)UINT64_C(0));
+  (lumo_record_12).field_2 = ((int32_t)UINT64_C(5));
+  lumo_record_3 v_value_8 = lumo_record_12;
+  lumo_record_4 lumo_result_13 = lumo_fn__L9type_2d_impl8_T0_tick_40_1(NULL, NULL, LUMO_WORD(v_value_8, 0), LUMO_WORD(v_value_8, 1));
+  lumo_record_4 v_value_9 = lumo_result_13;
   if (1) {
   int32_t v_value_10 = (v_value_9).field_0;
   lumo_record_3 v_value_11 = (v_value_9).field_1;
   LumoUnit v_discard_12 = ((LumoUnit){0});
-  lumo_record_4 lumo_result_12 = lumo_fn__L9type_2d_impl8_T0_tick(NULL, evidence, LUMO_WORD(v_value_11, 0), LUMO_WORD(v_value_11, 1));
-  lumo_record_4 v_value_13 = lumo_result_12;
+  lumo_record_4 lumo_result_14 = lumo_fn__L9type_2d_impl8_T0_tick_40_1(NULL, NULL, LUMO_WORD(v_value_11, 0), LUMO_WORD(v_value_11, 1));
+  lumo_record_4 v_value_13 = lumo_result_14;
   if (1) {
   int32_t v_value_14 = (v_value_13).field_0;
   lumo_record_3 v_value_15 = (v_value_13).field_1;
   (&lumo_record_3_w)->drop(&lumo_record_3_w, &(v_value_15));
   LumoUnit v_discard_16 = ((LumoUnit){0});
   int32_t v_value_17 = {0};
-  LumoClosure * lumo_held_13 = (v_evidence_6)->slot_0;
-  lumo_keyed_1 lumo_evidence_14 = {0};
-  lumo_evidence_14.slot_0 = v_evidence_7;
-  int32_t lumo_result_15 = {0};
-  ((void (*)(void *, const void *, const LumoWitness *, const LumoWitness *, const LumoWitness *, void *, const void *, const void *))(lumo_held_13)->code)((lumo_held_13), (&lumo_evidence_14), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_15), &v_value_14, &v_value_14);
-  v_value_17 = lumo_result_15;
+  lumo_keyed_1 lumo_evidence_15 = {0};
+  lumo_evidence_15.slot_0 = (&lumo_trap_cell_6);
+  int32_t lumo_result_16 = {0};
+  lumo_add_i32_8((&lumo_static_closure_10), (&lumo_evidence_15), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_16), &v_value_14, &v_value_14);
+  v_value_17 = lumo_result_16;
   int32_t v_value_18 = {0};
-  lumo_sum_17 lumo_variant_18 = {0};
-  lumo_variant_18.case_0 = 1;
-  lumo_sum_17 v_match_20 = lumo_variant_18;
+  lumo_sum_18 lumo_variant_19 = {0};
+  lumo_variant_19.case_0 = 1;
+  lumo_sum_18 v_match_20 = lumo_variant_19;
   if ((*(const int *)&(v_match_20)) == 2) {
   int32_t v_value_19 = (v_match_20).case_1.field_1;
   v_value_18 = v_value_19;
@@ -91,44 +77,30 @@ static int32_t lumo_fn__L9type_2d_impl4main(void *self, const void *evidence) {
   v_value_18 = ((int32_t)UINT64_C(2));
   }
   else { __builtin_unreachable(); }
-  LumoClosure * lumo_held_19 = (v_evidence_6)->slot_0;
   lumo_keyed_1 lumo_evidence_20 = {0};
-  lumo_evidence_20.slot_0 = v_evidence_7;
+  lumo_evidence_20.slot_0 = (&lumo_trap_cell_6);
   int32_t lumo_result_21 = {0};
-  ((void (*)(void *, const void *, const LumoWitness *, const LumoWitness *, const LumoWitness *, void *, const void *, const void *))(lumo_held_19)->code)((lumo_held_19), (&lumo_evidence_20), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_21), &v_value_17, &v_value_18);
+  lumo_add_i32_8((&lumo_static_closure_10), (&lumo_evidence_20), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_21), &v_value_17, &v_value_18);
   int32_t v_value_21 = lumo_result_21;
   int32_t v_value_22 = ((int32_t)UINT64_C(20));
-  LumoClosure * lumo_held_22 = (v_evidence_6)->slot_0;
-  lumo_keyed_1 lumo_evidence_23 = {0};
-  lumo_evidence_23.slot_0 = v_evidence_7;
-  int32_t lumo_result_24 = {0};
-  ((void (*)(void *, const void *, const LumoWitness *, const LumoWitness *, const LumoWitness *, void *, const void *, const void *))(lumo_held_22)->code)((lumo_held_22), (&lumo_evidence_23), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_24), &v_value_21, &v_value_22);
-  return lumo_result_24;
+  lumo_keyed_1 lumo_evidence_22 = {0};
+  lumo_evidence_22.slot_0 = (&lumo_trap_cell_6);
+  int32_t lumo_result_23 = {0};
+  lumo_add_i32_8((&lumo_static_closure_10), (&lumo_evidence_22), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_23), &v_value_21, &v_value_22);
+  return lumo_result_23;
   }
   else { __builtin_unreachable(); }
   }
   else { __builtin_unreachable(); }
   __builtin_unreachable();
 }
-static lumo_record_3 lumo_fn__L9type_2d_impl7_T0_new(void *self, const void *evidence, int32_t arg_0) {
-  lumo_keyed_0 * v_evidence_23 = (lumo_keyed_0 *)evidence;
-  int32_t v_value_24 = arg_0;
-  lumo_record_3 lumo_record_25 = {0};
-  (lumo_record_25).field_0 = 0;
-  (lumo_record_25).field_1 = ((int32_t)UINT64_C(0));
-  (lumo_record_25).field_2 = v_value_24;
-  return lumo_record_25;
-  __builtin_unreachable();
-}
-static lumo_record_4 lumo_fn__L9type_2d_impl8_T0_tick(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1) {
-  lumo_keyed_2 * v_evidence_25 = (lumo_keyed_2 *)evidence;
+static lumo_record_4 lumo_fn__L9type_2d_impl8_T0_tick_40_1(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1) {
+  lumo_keyed_0 * v_evidence_25 = (lumo_keyed_0 *)evidence;
   lumo_record_3 arg_0; LUMO_JOIN(arg_0, arg_0_0, arg_0_1);
   lumo_record_3 v_value_26 = arg_0;
-  struct lumo_cap_IntAdd * v_evidence_27 = (v_evidence_25)->slot_0;
-  struct lumo_cap_Trap * v_evidence_28 = (v_evidence_25)->slot_1;
   int32_t v_value_29 = {0};
-  lumo_record_3 lumo_duplicate_26 = {0};
-  (&lumo_record_3_w)->dup(&lumo_record_3_w, &(lumo_duplicate_26), &(v_value_26));
+  lumo_record_3 lumo_duplicate_24 = {0};
+  (&lumo_record_3_w)->dup(&lumo_record_3_w, &(lumo_duplicate_24), &(v_value_26));
   if ((((v_value_26).field_0) == 0)) {
   int32_t v_value_30 = (v_value_26).field_1;
   int32_t v_value_31 = (v_value_26).field_2;
@@ -138,8 +110,8 @@ static lumo_record_4 lumo_fn__L9type_2d_impl8_T0_tick(void *self, const void *ev
   else { __builtin_unreachable(); }
   int32_t v_value_33 = {0};
   int32_t v_value_34 = {0};
-  lumo_record_3 lumo_duplicate_27 = {0};
-  (&lumo_record_3_w)->dup(&lumo_record_3_w, &(lumo_duplicate_27), &(v_value_26));
+  lumo_record_3 lumo_duplicate_25 = {0};
+  (&lumo_record_3_w)->dup(&lumo_record_3_w, &(lumo_duplicate_25), &(v_value_26));
   if ((((v_value_26).field_0) == 0)) {
   int32_t v_value_35 = (v_value_26).field_1;
   int32_t v_value_36 = (v_value_26).field_2;
@@ -147,75 +119,31 @@ static lumo_record_4 lumo_fn__L9type_2d_impl8_T0_tick(void *self, const void *ev
   v_value_34 = v_value_36;
   }
   else { __builtin_unreachable(); }
-  LumoClosure * lumo_held_28 = (v_evidence_27)->slot_0;
-  lumo_keyed_1 lumo_evidence_29 = {0};
-  lumo_evidence_29.slot_0 = v_evidence_28;
-  int32_t lumo_result_30 = {0};
-  ((void (*)(void *, const void *, const LumoWitness *, const LumoWitness *, const LumoWitness *, void *, const void *, const void *))(lumo_held_28)->code)((lumo_held_28), (&lumo_evidence_29), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_30), &v_value_29, &v_value_34);
-  v_value_33 = lumo_result_30;
+  lumo_keyed_1 lumo_evidence_26 = {0};
+  lumo_evidence_26.slot_0 = (&lumo_trap_cell_6);
+  int32_t lumo_result_27 = {0};
+  lumo_add_i32_8((&lumo_static_closure_10), (&lumo_evidence_26), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_27), &v_value_29, &v_value_34);
+  v_value_33 = lumo_result_27;
   if ((((v_value_26).field_0) == 0)) {
   int32_t v_value_38 = (v_value_26).field_1;
   int32_t v_value_39 = (v_value_26).field_2;
   LumoUnit v_discard_40 = ((LumoUnit){0});
-  lumo_record_4 lumo_record_31 = {0};
-  (lumo_record_31).field_0 = v_value_33;
-  lumo_record_3 lumo_record_32 = {0};
-  (lumo_record_32).field_0 = 0;
-  (lumo_record_32).field_1 = v_value_33;
-  (lumo_record_32).field_2 = v_value_39;
-  (lumo_record_31).field_1 = lumo_record_32;
-  return lumo_record_31;
+  lumo_record_4 lumo_record_28 = {0};
+  (lumo_record_28).field_0 = v_value_33;
+  lumo_record_3 lumo_record_29 = {0};
+  (lumo_record_29).field_0 = 0;
+  (lumo_record_29).field_1 = v_value_33;
+  (lumo_record_29).field_2 = v_value_39;
+  (lumo_record_28).field_1 = lumo_record_29;
+  return lumo_record_28;
   }
   else { __builtin_unreachable(); }
   __builtin_unreachable();
 }
-static void lumo_fn__L9type_2d_impl6_E1_or(void *self, const void *evidence, const LumoWitness * type_0, void * output, const void * arg_0, const void * arg_1) {
-  lumo_keyed_0 * v_evidence_41 = (lumo_keyed_0 *)evidence;
-  unsigned char *v_value_42 = (unsigned char *)arg_0;
-  unsigned char *v_value_43 = (unsigned char *)arg_1;
-  if ((*(const int *)v_value_42) == 2) {
-  const LumoField lumo_fields_33[] = {{&lumo_w_tag, 0, 0}, {type_0, 0, 0}};
-  static const LumoWitness *lumo_site_34;
-  const LumoWitness *lumo_witness_35 = lumo_intern(&lumo_site_34, 2, lumo_fields_33, false);
-  const LumoField lumo_fields_36[] = {{&lumo_w_tag, 0, 1}, {lumo_witness_35, 0, 2}};
-  static const LumoWitness *lumo_site_37;
-  const LumoWitness *lumo_witness_38 = lumo_intern(&lumo_site_37, 2, lumo_fields_36, true);
-  const LumoField lumo_fields_39[] = {{&lumo_w_tag, 0, 0}, {type_0, 0, 0}};
-  static const LumoWitness *lumo_site_40;
-  const LumoWitness *lumo_witness_41 = lumo_intern(&lumo_site_40, 2, lumo_fields_39, false);
-  const LumoField lumo_fields_42[] = {{&lumo_w_tag, 0, 1}, {lumo_witness_41, 0, 2}};
-  static const LumoWitness *lumo_site_43;
-  const LumoWitness *lumo_witness_44 = lumo_intern(&lumo_site_43, 2, lumo_fields_42, true);
-  unsigned char *v_value_44 = (unsigned char *)((unsigned char *)v_value_42 + (lumo_witness_44)->fields[1].witness->fields[1].offset);
-  (type_0)->drop(type_0, v_value_43);
-  LumoUnit v_discard_45 = ((LumoUnit){0});
-  memcpy(output, v_value_44, (type_0)->size);
-  return;
-  }
-  else if ((*(const int *)v_value_42) == 1) {
-  memcpy(output, v_value_43, (type_0)->size);
-  return;
-  }
-  else { __builtin_unreachable(); }
-  __builtin_unreachable();
-}
-static int32_t lumo_fn__L9type_2d_impl9_E2_twice(void *self, const void *evidence, int32_t arg_0) {
-  lumo_keyed_2 * v_evidence_46 = (lumo_keyed_2 *)evidence;
-  int32_t v_value_47 = arg_0;
-  struct lumo_cap_IntAdd * v_evidence_48 = (v_evidence_46)->slot_0;
-  struct lumo_cap_Trap * v_evidence_49 = (v_evidence_46)->slot_1;
-  LumoClosure * lumo_held_45 = (v_evidence_48)->slot_0;
-  lumo_keyed_1 lumo_evidence_46 = {0};
-  lumo_evidence_46.slot_0 = v_evidence_49;
-  int32_t lumo_result_47 = {0};
-  ((void (*)(void *, const void *, const LumoWitness *, const LumoWitness *, const LumoWitness *, void *, const void *, const void *))(lumo_held_45)->code)((lumo_held_45), (&lumo_evidence_46), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_47), &v_value_47, &v_value_47);
-  return lumo_result_47;
-  __builtin_unreachable();
-}
-static LumoClosure lumo_static_closure_50 = {.env = {.header = {0}}, .code = (void (*)(void))lumo_trap_48};
-static LumoClosure lumo_static_closure_53 = {.env = {.header = {0}}, .code = (void (*)(void))lumo_add_i32_51};
+static LumoClosure lumo_static_closure_7 = {.env = {.header = {0}}, .code = (void (*)(void))lumo_trap_5};
+static LumoClosure lumo_static_closure_10 = {.env = {.header = {0}}, .code = (void (*)(void))lumo_add_i32_8};
 int main(void) {
-  int32_t result = lumo_fn__L9type_2d_impl4main(NULL, &(lumo_keyed_2){.slot_0 = &lumo_add_i32_cell_52, .slot_1 = &lumo_trap_cell_49});
+  int32_t result = lumo_fn__L9type_2d_impl4main(NULL, &(lumo_keyed_2){.slot_0 = &lumo_add_i32_cell_9, .slot_1 = &lumo_trap_cell_6});
   int code = (int)result;
   return lumo_runtime_finish(code);
 }

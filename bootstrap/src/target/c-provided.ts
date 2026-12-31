@@ -1,7 +1,7 @@
+import type { CProgram, CapSlot } from "#src/target/c-program.ts";
 import type { CSignature, CType } from "#src/target/c-types.ts";
 import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { caseTag, cellCall, define, defineFunction, evidenceField, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
-import type { CProgram } from "#src/target/c-program.ts";
+import { capCell, capSlot, caseTag, cellCall, defineFunction, evidenceField, operation, someBlock } from "#src/target/c-program.ts";
 import { allocFree } from "#src/target/c-text.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { instantiate } from "#src/lipir/types.ts";
@@ -14,18 +14,14 @@ const loc = { line: 1, column: 1 } as const;
 const named = (name: string): { readonly kind: "name"; readonly name: string; readonly args: readonly []; readonly loc: typeof loc } => ({ kind: "name", name, args: [], loc });
 const numberType = (name: string): { readonly kind: "int" | "float"; readonly name: string } => ({ kind: isFloatName(name) ? "float" : "int", name });
 const nativeOf = (program: Readonly<CProgram>, name: string): string => program.types.lower(numberType(name)).native ?? "";
-const cell = (program: Readonly<CProgram>, capability: string, slots: readonly string[]): string => {
-  const name = program.types.fresh(`${capability.toLowerCase()}_cell`);
-  define(program, `static struct lumo_cap_${capability} ${name} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
-  return `&${name}`;
-};
+const cell = (program: Readonly<CProgram>, capability: string, slots: readonly CapSlot[]): string => capCell(program, capability, { name: program.types.fresh(`${capability.toLowerCase()}_cell`), slots });
 // A slot of `capability`'s operation `tag` whose C function has the body given for its form.
-const slot = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], body: (shape: Readonly<CSignature>) => string): string => {
+const slot = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], body: (shape: Readonly<CSignature>) => string): CapSlot => {
   const info = operation(program, capability, tag);
   const shape = shapeOf(info.type);
   const code = program.types.fresh(`${capability.toLowerCase()}_${tag}`);
   defineFunction(program, shape, { code, body: body(shape) });
-  return `.${info.slot} = ${staticClosure(program, code)}`;
+  return capSlot(program, info.slot, code);
 };
 
 type Operation = readonly [string, string, readonly string[]];

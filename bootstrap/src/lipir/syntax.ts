@@ -41,6 +41,8 @@ export type Pattern =
 
 export type Expr =
   | { readonly kind: "var"; readonly name: string }
+  // A cap the linked program fixes (lipir.typ 정적 연결): the platform's, by the key of the evidence it is given as.
+  | { readonly kind: "given"; readonly key: string; readonly type: Type }
   // A `text` tag is a String literal, never a variant's tag.
   | { readonly kind: "tag"; readonly value: string; readonly text?: true }
   // An integer literal of an LTIR integer type; the target fixes its representation.
@@ -105,7 +107,9 @@ export type Stmt =
 
 // A borrowed parameter is one the function does not own: its caller keeps it, and the function drops it on every way out
 // (lipir.typ 소유).
-export interface Binder { readonly name: string; readonly type: Type; readonly borrowed?: boolean }
+// `key` is the evidence key of the requirement a cap parameter stands for, by which whoever gives the caps of evidence
+// Gives it too.
+export interface Binder { readonly name: string; readonly type: Type; readonly borrowed?: boolean; readonly key?: string }
 
 // `environment` lists the variables a closure's environment binds, in order; `evidence` names the evidence record the
 // Function is called with (lipir.typ evidence 항목). A function lifted out of another takes its maker's type parameters.

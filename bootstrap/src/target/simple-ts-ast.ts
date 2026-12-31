@@ -36,14 +36,15 @@ const mergedCases = (cases: readonly SwitchArm<string>[], otherwise: string): st
   return [...bodies].map(([code, literals]: readonly [string, readonly string[]]) => `${literals.map((literal) => `case ${literal}: `).join("")}${code} `).join("");
 };
 
-const printSimpleTsNode = (node: Readonly<SimpleTsNode<string>>, keyAnnotation = "", merge = false): string => {
+// `spell` writes the subject of a switch, which the node names in short.
+const printSimpleTsNode = (node: Readonly<SimpleTsNode<string>>, spell = (subject: string): string => subject, merge = false): string => {
   switch (node.kind) {
     case "raw":
     case "tagTest": { return node.code; }
     case "if": { return `if (${node.test}) ${node.consequent} else ${node.otherwise}`; }
     case "switch": {
       const cases = merge ? mergedCases(node.cases, node.otherwise) : node.cases.map(({ literal, body, terminates }) => `case ${literal}: ${body}${terminates ? "" : " break;"} `).join("");
-      return `switch (${node.subject}${keyAnnotation}) { ${cases}default: ${node.otherwise} }`;
+      return `switch (${spell(node.subject)}) { ${cases}default: ${node.otherwise} }`;
     }
     default: { return node satisfies never; }
   }

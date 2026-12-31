@@ -17,6 +17,8 @@ interface Signature { readonly evidence: Binder; readonly parameters: readonly B
 
 const binder = (projection: Projection, prefix: string, type: Type): Binder => ({ name: projection.local(prefix, type), type });
 
+const required = (projection: Projection, effect: CapabilityInstance): Binder => ({ ...binder(projection, "capability", projection.lowering.cap(effect)), key: evidenceName(projection.lowering.aliases, effect) });
+
 const received = (shape: Shape, projection: Projection): readonly { readonly instance: CapabilityInstance; readonly local: Binder }[] => shape.receives.map((instance) => ({ instance, local: binder(projection, "evidence", projection.lowering.cap(instance)) }));
 
 /**
@@ -28,7 +30,7 @@ const received = (shape: Shape, projection: Projection): readonly { readonly ins
  */
 const signature = (shape: Shape, outer: Readonly<Scope>, projection: Projection): Signature => {
   const evidence = binder(projection, "evidence", projection.lowering.evidence(shape.effects));
-  const named = shape.effects.flatMap((effect) => effect.name === undefined ? [] : [[effect.name, binder(projection, "capability", projection.lowering.cap(effect))] as const]);
+  const named = shape.effects.flatMap((effect) => effect.name === undefined ? [] : [[effect.name, required(projection, effect)] as const]);
   const values = shape.parameters.map(({ name, type }) => [name, { ...binder(projection, "value", projection.lowering.parameter(type)), ...projection.lowering.borrowed(type) && { borrowed: true } }] as const);
   const evidences = received(shape, projection);
   const bindings = {

@@ -21,6 +21,7 @@ LIPIR(`docs/v0.1/lipir.typ`)을 bootstrap 컴파일러에 구현하는 작업이
 - C 함수의 인자는 모두 스칼라: struct와 union은 `uint64_t` 워드로 나눠 넘긴다(`src/target/c-operands.ts`). 값으로 넘긴 struct는 부른 쪽 메모리에 있어 `musttail`과 함께 쓸 수 없다.
 - C 꼬리 호출: callee의 C 원형이 같고, 바이트로 받는 인자가 없고, 넘기는 것이 프레임에 살지 않고, `owing`이 없을 때만 `musttail`. 아니면 일반 호출 뒤 반환. 함수 값끼리 서로 꼬리 호출하는(ping/bounce) 테스트는 JS만 대상으로 한다(`test/tail-calls.test.ts`의 `targets`).
 - C 재사용 token은 셀 `Block` 길이가 C 상수로 같을 때만 쓴다. 제네릭 배치에서는 늘 해제한다(정확하지만 재사용은 없다).
+- 두 backend는 모두 정적 연결(`src/lipir/link.ts`)을 거친 LIPIR에서 코드를 낸다. `project`와 `lipir.test.ts`가 보이는 것은 연결하기 전이다. 내보낸 함수가 닿지 않는 함수는 내지 않으므로, 낸 코드를 보는 테스트는 `main`이 그 함수를 부르게 쓴다.
 - 이 저장소에는 CI가 없다. 검증은 로컬 테스트와 lint다.
 
 ## 남은 일 (`lipir.typ`의 "미정")
@@ -35,7 +36,7 @@ LIPIR(`docs/v0.1/lipir.typ`)을 bootstrap 컴파일러에 구현하는 작업이
 
 | 파일 | 맡는 일 |
 |---|---|
-| `c.ts` | 진입: `toLipir` 뒤 C 번역 단위 조립 |
+| `c.ts` | 진입: `toLinked` 뒤 C 번역 단위 조립 |
 | `c-program.ts` | 프로그램 공유 상태, 함수 이름·원형, 정적 클로저 |
 | `c-types.ts` | LIPIR 타입 → C 타입(`CTypes`), cap struct, 원형 인자 순서 |
 | `c-values.ts` | `Body`, `CValue`, witness, dup/drop, 필드 접근 |
@@ -43,7 +44,8 @@ LIPIR(`docs/v0.1/lipir.typ`)을 bootstrap 컴파일러에 구현하는 작업이
 | `c-emitting.ts` | 함수 emitter와 식 emitter 사이의 인터페이스(타입만) |
 | `c-frame.ts` / `c-function.ts` | 지역 변수·프레임 메모리·나가는 길 / 문장 |
 | `c-call.ts` | 호출, 꼬리 호출, evidence 레코드 |
-| `c-build.ts` / `c-cell.ts` | 레코드·키 레코드·cap / 셀·구멍·함수 값·callee·allocator |
+| `c-callee.ts` | 호출이 부르는 C 함수: 프로그램의 함수, 플랫폼 cap의 연산, 함수 값의 코드 |
+| `c-build.ts` / `c-cell.ts` | 레코드·키 레코드·cap / 셀·구멍·함수 값·allocator |
 | `c-pattern.ts` | `switch` 패턴 |
 | `c-runtime.ts`, `c-integer.ts`, `c-float.ts`, `c-text.ts`, `c-memory.ts` | 런타임이 main에 주는 cap |
 

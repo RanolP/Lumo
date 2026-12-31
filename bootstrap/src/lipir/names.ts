@@ -9,6 +9,7 @@ const none = (): readonly Expr[] => [];
 
 const childCases: Cases<Expr, readonly Expr[]> = {
   var: none,
+  given: none,
   tag: none,
   int: none,
   float: none,

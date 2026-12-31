@@ -1,5 +1,6 @@
 import { JavaScriptLayout, primitive } from "#src/target/javascript-layout.ts";
 import type { Pattern, SwitchCase, Type } from "#src/lipir/syntax.ts";
+import type { Annotation } from "#src/target/javascript-types.ts";
 import type { SimpleTsNode } from "#src/target/simple-ts-ast.ts";
 import { local } from "#src/target/javascript-types.ts";
 
@@ -106,6 +107,17 @@ const keyExpression = (subject: string, kind: Key["kind"]): string => {
   }
 };
 
+// The name of the variant whose object a subject is. An engine reads a property it knows the place of faster than it lists
+// An object's keys, unless there are many to read. No method has the name of a variant, but a property every object
+// Inherits may.
+const mostRead = 4;
+const variantKey = (arms: readonly Arm[], subject: string, annotate: Annotation): string => {
+  const names = [...new Set(arms.flatMap(({ test }) => test.kind === "tagTest" ? [test.literal] : []))];
+  if (names.length > mostRead || names.some((name) => String(JSON.parse(name)) in Object.prototype)) { return keyExpression(subject, "object"); }
+  const read = `(${subject}${annotate(() => " as unknown as Readonly<Record<string, unknown>>")})`;
+  return `${names.map((name) => `${read}[${name}] !== undefined ? ${name} : `).join("")}undefined`;
+};
+
 // A switch whose tagged arms read records of one kind.
 const recordKey = (record: "object" | "tuple", arms: readonly Arm[], subject: string): Key => {
   // Only records reach the arms when every arm tests one; a default or a bare arm may see a variant alone.
@@ -133,4 +145,4 @@ const keyAnnotation = (key: Key | undefined, type: string): string => {
 };
 
 export type { Arm, Key, Matching, Spell, Subject };
-export { bindings, keyAnnotation, switchKey, switchTest };
+export { bindings, keyAnnotation, switchKey, switchTest, variantKey };

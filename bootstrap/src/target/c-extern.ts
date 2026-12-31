@@ -1,6 +1,6 @@
-import type { CProgram, OperationInfo } from "#src/target/c-program.ts";
+import type { CProgram, CapSlot, OperationInfo } from "#src/target/c-program.ts";
 import { cIdentifier, returnC, shapeOf } from "#src/target/c-types.ts";
-import { define, defineFunction, operation, staticClosure } from "#src/target/c-program.ts";
+import { capCell, capSlot, define, defineFunction, operation } from "#src/target/c-program.ts";
 import type { CapDeclaration } from "#src/lipir/syntax.ts";
 import { rootLocal } from "#src/link.ts";
 import { runtimeProvided } from "#src/interface.ts";
@@ -11,7 +11,7 @@ const passable: ReadonlySet<string> = new Set(["uint8_t", "uint16_t", "uint32_t"
 const externSymbol = (program: Readonly<CProgram>, capability: string, tag: string): string => `lumo_extern_${cIdentifier(rootLocal(program.root, capability))}_${cIdentifier(tag)}`;
 
 // An operation of a cap from outside the program calls its extern C function; only integers and () cross that boundary.
-const externOperation = (program: Readonly<CProgram>, name: string, [tag, info]: readonly [string, OperationInfo]): string => {
+const externOperation = (program: Readonly<CProgram>, name: string, [tag, info]: readonly [string, OperationInfo]): CapSlot => {
   const shape = shapeOf(info.type);
   const [natives, unit] = [shape.parameters.map((type) => type.native ?? ""), shape.result.native === "LumoUnit"];
   if (natives.some((native) => !passable.has(native)) || (!unit && !passable.has(shape.result.native ?? ""))) {throw new Error(`${name}.${tag}: an operation implemented outside the program takes and returns only integers and () on the C target`);}
@@ -20,16 +20,14 @@ const externOperation = (program: Readonly<CProgram>, name: string, [tag, info]:
   const code = program.types.fresh("extern_operation");
   define(program, `${unit ? "void" : shape.result.native ?? ""} ${symbol}(${natives.join(", ") || "void"});`);
   defineFunction(program, shape, { code, body: unit ? `${call}; ${returnC(shape, "(LumoUnit){0}")}` : returnC(shape, call) });
-  return `.${info.slot} = ${staticClosure(program, code)}`;
+  return capSlot(program, info.slot, code);
 };
 
 // A cap that nothing in the program implements comes from outside it, from code linked into the program.
 const externCapability = (program: Readonly<CProgram>, capability: Readonly<CapDeclaration>): string => {
   const { name } = capability;
   const slots = capability.operations.map(({ key }) => externOperation(program, name, [key, operation(program, name, key)]));
-  const cell = program.types.fresh("extern_capability");
-  define(program, `static struct lumo_cap_${cIdentifier(name)} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
-  return `&${cell}`;
+  return capCell(program, name, { name: program.types.fresh("extern_capability"), slots });
 };
 
 // Caps that handlers inside the program implement are not main's requirements, so they get no extern functions.

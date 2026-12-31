@@ -24,7 +24,16 @@ interface CProgram {
   readonly define: (...lines: readonly string[]) => void;
   // Static function values, defined after every C function they may point to.
   readonly defineClosure: (line: string) => void;
+  // The slots of each static cap cell, by the cell's C value.
+  readonly addCell: (cell: string, slots: readonly CapSlot[]) => void;
+  readonly slotsOf: (cell: string) => readonly CapSlot[];
+  // The C value of each cap the platform gives the program, by its evidence key.
+  readonly give: (key: string, cap: string) => void;
+  readonly given: (key: string) => string | undefined;
 }
+
+// A slot of a static cap cell: the function value it holds, and the C function that value runs.
+interface CapSlot { readonly slot: string; readonly code: string; readonly value: string }
 
 interface OperationInfo { readonly slot: string; readonly type: CType }
 
@@ -51,6 +60,15 @@ const staticClosure = (program: Readonly<CProgram>, code: string): string => {
   program.types.emitDeclaration(`static LumoClosure ${name};`);
   program.defineClosure(`static LumoClosure ${name} = {.env = {.header = {0}}, .code = (void (*)(void))${code}};`);
   return `(&${name})`;
+};
+
+const capSlot = (program: Readonly<CProgram>, slot: string, code: string): CapSlot => ({ slot, code, value: staticClosure(program, code) });
+
+// A static cell of a cap the runtime provides, as a C value.
+const capCell = (program: Readonly<CProgram>, capability: string, { name, slots }: { readonly name: string; readonly slots: readonly CapSlot[] }): string => {
+  define(program, `static struct lumo_cap_${cIdentifier(capability)} ${name} = {.env = {.header = {0}}, ${slots.map(({ slot, value }) => `.${slot} = ${value}`).join(", ")}};`);
+  program.addCell(`&${name}`, slots);
+  return `&${name}`;
 };
 
 // A call of an operation of `capability` through the cap cell `cell`, which takes no evidence: its witnesses,
@@ -105,11 +123,20 @@ const boundTypes = (functions: readonly LipirFunction[]): ReadonlyMap<string, nu
   return bound;
 };
 
+// The platform's caps as the target makes them.
+const platform = (): Pick<CProgram, "addCell" | "slotsOf" | "give" | "given"> => {
+  const [cells, caps] = [new Map<string, readonly CapSlot[]>(), new Map<string, string>()];
+  return {
+    addCell: (cell, slots): void => {cells.set(cell, slots);}, slotsOf: (cell): readonly CapSlot[] => cells.get(cell) ?? [],
+    give: (key, cap): void => {caps.set(key, cap);}, given: (key): string | undefined => caps.get(key),
+  };
+};
+
 // The program and where its definitions and static function values go.
 const prepare = (lipir: Program, checked: TypedProgram, { pointerWidth, root }: { readonly pointerWidth: PointerWidth; readonly root: string | undefined }): readonly [CProgram, readonly string[], readonly string[]] => {
   const aliases = new Map(checked.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
   const [definitions, closures]: readonly [string[], string[]] = [[], []];
-  const program = { types: new CTypes(declared(lipir), pointerWidth), lipir, aliases, functions: new Map(lipir.functions.map((item) => [item.name, item])), bound: boundTypes(lipir.functions), root, define: (...lines: readonly string[]): void => {definitions.push(...lines);}, defineClosure: (line: string): void => {closures.push(line);} };
+  const program = { types: new CTypes(declared(lipir), pointerWidth), lipir, aliases, functions: new Map(lipir.functions.map((item) => [item.name, item])), bound: boundTypes(lipir.functions), root, ...platform(), define: (...lines: readonly string[]): void => {definitions.push(...lines);}, defineClosure: (line: string): void => {closures.push(line);} };
   return [program, definitions, closures];
 };
 
@@ -144,5 +171,5 @@ const prototype = (program: Readonly<CProgram>, item: Readonly<LipirFunction>): 
   return `static ${resultC(shape)} ${functionName(item.name)}(${prototypeParameters(shape).join(", ")})`;
 };
 
-export { caseTag, memberOf, cellCall, define, defineFunction, evidenceField, functionName, functionShape, hasCap, localName, operation, prepare, prototype, someBlock, staticClosure };
-export type { CProgram, OperationInfo };
+export { capCell, capSlot, caseTag, memberOf, cellCall, define, defineFunction, evidenceField, functionName, functionShape, hasCap, localName, operation, prepare, prototype, someBlock, staticClosure };
+export type { CProgram, CapSlot, OperationInfo };

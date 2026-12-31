@@ -1,6 +1,6 @@
+import type { CProgram, CapSlot } from "#src/target/c-program.ts";
 import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { caseTag, cellCall, define, defineFunction, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
-import type { CProgram } from "#src/target/c-program.ts";
+import { capCell, capSlot, caseTag, cellCall, define, defineFunction, evidenceField, hasCap, operation, someBlock } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { variantPath } from "#src/types/variant-tags.ts";
@@ -28,11 +28,9 @@ const runtimeCell = (program: Readonly<CProgram>, [capability, name]: readonly [
     const shape = shapeOf(info.type);
     const code = program.types.fresh(`${capability.toLowerCase()}_${tag}`);
     defineFunction(program, shape, { code, body: body(shape) });
-    return `.${info.slot} = ${staticClosure(program, code)}`;
+    return capSlot(program, info.slot, code);
   });
-  const cell = name ?? program.types.fresh(`${capability.toLowerCase()}_cell`);
-  define(program, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
-  return `&${cell}`;
+  return capCell(program, capability, { name: name ?? program.types.fresh(`${capability.toLowerCase()}_cell`), slots });
 };
 const allocCapability = (program: Readonly<CProgram>): string => runtimeCell(program, ["Alloc", defaultAlloc], new Map([
   ["allocate", (shape: Readonly<CSignature>): string => `LumoBlock block; ${optionBlock(program, shape, { failed: "!lumo_block_allocate(arg_0, arg_1, &block)", block: "block" })}`],
@@ -149,12 +147,12 @@ const utf8Bodies = (program: Readonly<CProgram>, { free }: ConcatParts): Readonl
   memcpy(output, &string, sizeof string);
   ${returnC(shape, "")}`,
 });
-const utf8Operations = (program: Readonly<CProgram>, parts: ConcatParts): readonly string[] => Object.entries(utf8Bodies(program, parts)).map(([tag, body]: readonly [string, Utf8Body]) => {
+const utf8Operations = (program: Readonly<CProgram>, parts: ConcatParts): readonly CapSlot[] => Object.entries(utf8Bodies(program, parts)).map(([tag, body]: readonly [string, Utf8Body]) => {
   const info = operation(program, "Text", tag);
   const shape = shapeOf(info.type);
   const code = program.types.fresh(`text_${tag}`);
   defineFunction(program, shape, { code, body: body(shape) });
-  return `.${info.slot} = ${staticClosure(program, code)}`;
+  return capSlot(program, info.slot, code);
 });
 
 // Concat writes into left's bytes when left is a String nothing else holds in a Block from its Alloc; otherwise it
@@ -173,11 +171,9 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
   size_t capacity = sizeof(LumoString) + (length < 2 * left->length ? 2 * left->length : length);
   ${reuseBranch(parts)}
   ${copyBranch(parts)}` });
-  const slots = [`.${concat.slot} = ${staticClosure(program, code)}`, ...utf8Operations(program, parts)];
-  const cell = program.types.fresh("text_cell");
-  define(program, `static struct lumo_cap_Text ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
+  const slots = [capSlot(program, concat.slot, code), ...utf8Operations(program, parts)];
   const type = { kind: "name", name: "String", args: [], loc: { line: 1, column: 1 } } as const;
-  return [evidenceName(program.aliases, { capability: "Text", args: [type], loc: type.loc }), `&${cell}`];
+  return [evidenceName(program.aliases, { capability: "Text", args: [type], loc: type.loc }), capCell(program, "Text", { name: program.types.fresh("text_cell"), slots })];
 };
 
 const textCapabilities = (program: Readonly<CProgram>): readonly (readonly [string, string])[] => [

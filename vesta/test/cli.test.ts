@@ -180,7 +180,7 @@ await test("a cap main requires is implemented by the module vesta.toml names fo
     await executeFile("mkdir", ["-p", path.join(directory, "src", "#util"), path.join(directory, "native")]);
     const manifest = '[package]\nname = "demo"\ntargets = ["js"]\n\n[caps.util.Clock]\njs = "native/clock.mjs"\n';
     await writeFile(path.join(directory, "vesta.toml"), manifest);
-    await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\ncap Out { fn show(x: i32); }\nfn main{Out, util.Clock}() = Out.show(util.Clock.now() + 2)\n");
+    await writeFile(path.join(directory, "src", "main.lumo"), "import demo.util\ncap Out { fn show(x: i32); }\nfn after(read: box fn () -> i32, n: i32): i32 = if n == 0 { read() } else { after(read, n - 1) }\nfn main{Out, util.Clock}() = Out.show(after(fn (): i32 = util.Clock.now(), 3) + 2)\n");
     await writeFile(path.join(directory, "src", "#util", "clock.lumo"), "cap Clock { fn now(): i32; }\n");
     await writeFile(path.join(directory, "native", "clock.mjs"), "export const now = () => 40;\n");
     await writeFile(path.join(directory, "native", "out.mjs"), "export const show = (x) => { console.log(`shown ${x}`); };\n");

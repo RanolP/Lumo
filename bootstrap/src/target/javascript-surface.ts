@@ -24,6 +24,7 @@ interface Surface {
   readonly types: Readonly<JavaScriptTypes>;
   readonly annotate: Annotation;
   readonly plan: Readonly<TailPlan>;
+  // Whether the module reads the caps the host starts main with.
   readonly code: (name: string) => string;
 }
 
@@ -84,3 +85,4 @@ const moduleSurface = (surface: Readonly<Surface>): Module => {
 };
 
 export { moduleSurface };
+export type { Offer } from "#src/target/javascript-api.ts";

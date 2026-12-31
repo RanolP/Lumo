@@ -200,5 +200,5 @@ const offeredBy = (program: TypedProgram, lipir: Readonly<Program>, { root, entr
   return { runtime, api };
 };
 
-export type { ApiExport, Offer };
-export { apiModule, apiName, offeredBy, signature, values };
+export type { ApiExport, Offer, Requested };
+export { apiModule, apiName, exportedDeclarations, offeredBy, signature, values };
