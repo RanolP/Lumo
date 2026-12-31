@@ -1,0 +1,20 @@
+import core
+
+// A visitor that carries an accumulator, whatever its type.
+enum Tree { .leaf(i32), .node(Tree, Tree) }
+
+fn walk[S](tree: Tree, mut state: S, visit: fn(mut S, i32)) = match tree {
+  Tree.leaf(n) => visit(mut state, n),
+  Tree.node(l, r) => { walk(l, mut state, visit); walk(r, mut state, visit) },
+}
+
+fn keep(mut v: Vec[i32], n: i32) = { with AllocError = core.trap_on_oom(); v.push(n) }
+
+fn main(): i32 = {
+  let t = Tree.node(Tree.node(Tree.leaf(1), Tree.leaf(2)), Tree.leaf(3));
+  let sum = 0;
+  walk(t, mut sum, fn(mut s: i32, n: i32) = { s = s + n });
+  let seen: Vec[i32] = Vec.new();
+  walk(t, mut seen, fn(mut v: Vec[i32], n: i32) = keep(mut v, n));
+  sum * 10 + seen[2]
+}

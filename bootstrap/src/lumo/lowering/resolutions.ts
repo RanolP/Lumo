@@ -5,10 +5,10 @@ import { abortEffect, capabilityName, declaredEffects, handedOnce, handing, isOw
 import { argumentFor, effectInstance } from "#src/effects/arguments.ts";
 import { namedInstance, writtenId } from "#src/effects/variables.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
-import { threaded, writes } from "#src/lumo/lowering/threading.ts";
 import type { Declared } from "#src/lumo/lowering/capabilities.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
+import { threaded } from "#src/lumo/lowering/threaded-types.ts";
 import { typeName } from "#src/lumo/typing/types.ts";
 
 type Call = Extract<Expression, { readonly kind: "call" }>;
@@ -101,7 +101,6 @@ const chosenVariable = (resolution: Readonly<Resolution>, supply: Readonly<Suppl
 const writtenClause = (method: InlineMethod, operation: ClauseOperation, supply: Readonly<Supply>): Comput => {
   const { loc } = supply;
   if (supply.inline === undefined) { return { kind: "return", loc, value: { kind: "tuple", loc, items: [] } }; }
-  if (writes(method.body)) { return fail(method.loc, "a fn of an impl written in a with does not yet write mut or let places"); }
   return supply.inline(method, operation);
 };
 // The clauses of the handler for a resolution's impl. An impl that may abort first has the with bind raise, which its

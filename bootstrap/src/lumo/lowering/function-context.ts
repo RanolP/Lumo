@@ -15,6 +15,8 @@ interface CaptureScope {
   // The variables of the enclosing function's own requirements, which a with or a call's impl may shadow in runtime.
   readonly functionRuntime?: Readonly<ReadonlyMap<number, CapabilityInstance>>;
   readonly boxed?: boolean;
+  // The closure made here is given where a fn type is written, which takes a fn that returns.
+  readonly returns?: boolean;
   // A clause of an impl written in a with names what it requires as the with does, so the with hands it over.
   readonly clause?: boolean;
   // The handlers of the withs around that chose an impl that may abort or wrote one in place: a closure made in their

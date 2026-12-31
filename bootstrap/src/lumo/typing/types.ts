@@ -24,6 +24,13 @@ const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Ty
   }
 };
 
+// The function type with its type parameters named as the other's.
+const renamedAs = (actual: FunctionType, expected: FunctionType): FunctionType => {
+  const names = new Map(actual.typeParameters.map((parameter, index) => [parameter, expected.typeParameters[index]]));
+  return computationType(mapTypeParameters(actual, (parameter) => names.get(parameter) ?? parameter));
+};
+// `mut ` or `let ` before a parameter's type, nothing before a value's.
+const markOf = (modes: FunctionType["modes"], index: number): string => { const mode = modes?.[index] ?? "value"; return mode === "value" ? "" : `${mode} `; };
 // An integer type: uN or iN for any width N, usize or isize.
 export interface IntegerType { readonly kind: "integer"; readonly name: string }
 // F32 or f64.
@@ -151,7 +158,7 @@ export const typeName = (type: Type): string => {
     case "enum": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
     case "box": { return `box ${typeName(type.type)}`; }
     case "capability": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
-    case "function": { return `fn(${type.parameters.map(typeName).join(", ")}) -> ${typeName(type.result)}`; }
+    case "function": { return `fn(${type.parameters.map((parameter, index) => `${markOf(type.modes, index)}${typeName(parameter)}`).join(", ")}) -> ${typeName(type.result)}`; }
     default: { const exhaustive: never = type; return exhaustive; }
   }
 };
@@ -243,8 +250,9 @@ export const TypeInference = class {
   }
   private unifyFunctions(expected: FunctionType, actual: FunctionType, loc: Loc): void {
     if (expected.typeParameters.length !== actual.typeParameters.length) { fail(loc, "function type parameter arity mismatch"); }
-    const renamed = substitute(actual, new Map(actual.typeParameters.map((parameter, index) => [parameter, expected.typeParameters[index]])));
-    if (renamed.kind !== "function") { throw new Error("function substitution invariant"); }
+    const renamed = renamedAs(actual, expected);
+    // `mut` is part of the type: a call writes it, and the parameter's new value comes back.
+    if ((expected.modes ?? []).join(",") !== (renamed.modes ?? []).join(",")) { fail(loc, `type mismatch: expected ${typeName(expected)}, got ${typeName(renamed)}`); }
     this.unifyList(expected.parameters, renamed.parameters, loc);
     this.unify(expected.result, renamed.result, loc);
     if (!this.sameEffects(expected.effects, renamed.effects)) { fail(loc, "function effect types differ; effect subtyping is not yet specified"); }

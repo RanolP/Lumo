@@ -207,8 +207,8 @@ BoxType = 'box' inner:Type
 FnType = 'fn' type_parameters:TypeParameters? effects:Effects? '(' parameters:sep(FnTypeParameter, ',', trailing)? ')' ('->' result:Type)?
 // `name: T` and a type that starts with a name share their first token.
 FnTypeParameter =
-  || name:ident ':' type:Type
-  || type:Type
+  || mode:ParameterMode? name:ident ':' type:Type
+  || mode:ParameterMode? type:Type
 // The reader rejects a length that is not an integer literal.
 ArrayType = '[' element:Type (';' length:ArrayLength)? ']'
 ArrayLength = value:lit.number | written:Type

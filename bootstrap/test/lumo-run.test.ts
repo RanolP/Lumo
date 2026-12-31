@@ -143,7 +143,6 @@ await test("Lumo: mut and let are rejected where the spec forbids them", () => {
     ["fn f(let r: i32, x: i32) = { r = x; } fn main() = f(let r, r)", /unknown name r/u],
     ["fn f(mut x: i32) = { let g = fn(): i32 = x; }", /a closure cannot capture mut or let parameter x/u],
     ["fn f(mut x: i32) = { let g = fn() = { x = 1; }; }", /a closure cannot capture mut or let parameter x/u],
-    ["fn inc(mut x: i32) = () fn main() = { let g = inc; }", /only called/u],
     ["cap Gen { fn next(mut self: Self): i32; } impl i32: Gen { fn next(self: i32): i32 = self; }", /unlike its operation/u],
   ];
   for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
