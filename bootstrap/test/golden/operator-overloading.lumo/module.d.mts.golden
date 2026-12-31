@@ -6,7 +6,7 @@ declare const opaque: unique symbol;
 export type Got = ({ byte: { 0: number } } | { end: Record<string, never> } | { failed: { 0: number } });
 export type Style = (0 | 1);
 export type Add<Self, R, Output> = { "add"(left: Self, right: R): Output };
-export declare function main($ltir_evidence_399_thunk: () => { "_L3std2fs2Fs": $ltir_cap__L3std2fs2Fs }): [];
+export declare function main($ltir_evidence_387_thunk: () => { "_L3std2fs2Fs": $ltir_cap__L3std2fs2Fs }): [];
 export declare const sum3: ({ with: <T>(handlers: { "Add[_V0, _V0, _V0]": Add<T, T, T> }) => { run: (a: T, b: T, c: T) => T } });
 export declare const wrap: ((a: number, b: number) => number);
 export {};
