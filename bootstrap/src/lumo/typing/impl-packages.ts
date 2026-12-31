@@ -10,7 +10,7 @@ const packageOf = (declared: { readonly package?: string | undefined }): string 
 // The package that declares a type's head: an enum's module's, or core's for a built-in type. Other types have no head.
 const headPackage = (type: Type): string | undefined => {
   if (type.kind === "enum") { return packageOf(type.definition); }
-  return type.kind === "integer" || type.kind === "primitive" ? corePackage : undefined;
+  return type.kind === "integer" || type.kind === "float" || type.kind === "primitive" ? corePackage : undefined;
 };
 
 // The packages whose unnamed impls an instance sees: the cap's and those of the head types of Self and the cap arguments.

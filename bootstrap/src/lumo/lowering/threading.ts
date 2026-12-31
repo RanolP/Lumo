@@ -39,7 +39,7 @@ const tuple = (items: readonly Expression[], loc: Loc): Expression => {
 const destructure = (subject: Expression, arm: { readonly pattern: Pattern; readonly body: Expression }): Expression => ({ loc: subject.loc, type: arm.body.type, mode: arm.body.mode, kind: "match", subject, arms: [{ loc: subject.loc, patterns: [arm.pattern], guard: undefined, body: arm.body, slotMode: "computation" }] });
 // `{ let binding = value; body }`
 const letIn = (binding: Binding, value: Expression, body: Expression): Expression => ({ loc: value.loc, type: body.type, mode: body.mode, kind: "block", statements: [{ kind: "let", loc: value.loc, binding, value, slotMode: "computation" }], result: body });
-const atomic = (expression: Expression): boolean => ["reference", "unit", "integer", "string", "closure"].includes(expression.kind);
+const atomic = (expression: Expression): boolean => ["reference", "unit", "integer", "float", "string", "closure"].includes(expression.kind);
 // A value later code reads after something else runs is held in a name first, so it is computed in source order.
 const hold = (value: Expression, next: (held: Expression) => Expression): Expression => {
   if (atomic(value)) { return next(value); }
@@ -103,7 +103,7 @@ const mapChildren = (expression: Expression, map: (child: Expression) => Express
     case "assign": case "abort": { return { ...expression, value: map(expression.value) }; }
     case "block": { return { ...expression, statements: expression.statements.map((statement): Statement => statement.kind === "let" ? { ...statement, value: map(statement.value) } : { ...statement, expression: map(statement.expression) }), result: expression.result === undefined ? undefined : map(expression.result) }; }
     case "match": { return { ...expression, subject: map(expression.subject), arms: expression.arms.map((arm) => ({ ...arm, guard: arm.guard === undefined ? undefined : map(arm.guard), body: map(arm.body) })) }; }
-    case "closure": case "reference": case "integer": case "string": case "unit": { return expression; }
+    case "closure": case "reference": case "integer": case "float": case "string": case "unit": { return expression; }
     default: { const exhaustive: never = expression; return exhaustive; }
   }
 };
@@ -207,7 +207,7 @@ const Threading = class {
       // An abort writes nothing: the places keep the values they had before it.
       case "abort": { return this.process(expression.value, versions, (value, after) => next({ ...expression, value }, after)); }
       case "tuple": case "variant": { return this.fields(expression, versions, next); }
-      case "closure": case "reference": case "integer": case "string": case "unit": { return next(this.read(expression, versions), versions); }
+      case "closure": case "reference": case "integer": case "float": case "string": case "unit": { return next(this.read(expression, versions), versions); }
       default: { const exhaustive: never = expression; return exhaustive; }
     }
   }

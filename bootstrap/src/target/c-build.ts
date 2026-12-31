@@ -5,12 +5,11 @@ import { addressOf, dupValue, fieldOf, generic, held, storage, witness } from "#
 import { convert, represent } from "#src/target/c-convert.ts";
 import type { CValue } from "#src/target/c-values.ts";
 import { cIdentifier } from "#src/target/c-types.ts";
-import { checkTargetLiteral } from "#src/types/integers.ts";
 import { expand } from "#src/lipir/types.ts";
 import { fixedAt } from "#src/target/c-represent.ts";
-import { integerLiteral } from "#src/target/c-literal.ts";
+import { numberLiteral } from "#src/target/c-literal.ts";
 
-// LIPIR values built in place as C (lipir.typ 백엔드 C): integers, records, keyed records and caps, and the parts of
+// LIPIR values built in place as C (lipir.typ 백엔드 C): numbers, records, keyed records and caps, and the parts of
 // Records and keyed records read.
 
 type Of<Kind extends Expr["kind"]> = Extract<Expr, { readonly kind: Kind }>;
@@ -28,11 +27,10 @@ class ValueBuilder {
     return this.emitting.owner;
   }
 
-  public integer(expr: Of<"int">): CValue {
-    const type: Type = { kind: "int", name: expr.type };
-    checkTargetLiteral(BigInt(expr.value), expr.type, this.owner.types.pointerWidth);
+  public number(expr: Of<"int" | "float">): CValue {
+    const type = { kind: expr.kind, name: expr.type };
     const ctype = this.owner.types.lower(type);
-    return { expression: `((${ctype.native})${integerLiteral(expr.value)})`, type, ctype };
+    return { expression: `(${numberLiteral(expr.value, type, { native: ctype.native, pointerWidth: this.owner.types.pointerWidth })})`, type, ctype };
   }
 
   public record(expr: Of<"record">, expected: Type | undefined): CValue {

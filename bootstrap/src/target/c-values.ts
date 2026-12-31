@@ -1,9 +1,9 @@
 import type { CField, CType, CTypeTable } from "#src/target/c-types.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
-import { checkTargetLiteral } from "#src/types/integers.ts";
 import { expand } from "#src/lipir/types.ts";
-import { integerLiteral } from "#src/target/c-literal.ts";
+import { numberLiteral } from "#src/target/c-literal.ts";
+import { typeText } from "#src/lipir/type-text.ts";
 
 // Values in a C function body (lipir.typ 백엔드 C). A value of a native C type is an rvalue; a value of a type with a
 // Type parameter in it has no C type and is the address of bytes its witness sizes.
@@ -126,13 +126,14 @@ const caseOf = (value: Readonly<CValue>, field: Readonly<CField>): CValue => {
   return { expression: generic(type) ? value.expression : `(*(${type.native} *)${value.expression})`, type: type.source, ctype: type };
 };
 
-// The integer a numeral tag converts to, by a switch over the tags the value may hold.
+// The number a numeral tag converts to, by a switch over the tags the value may hold.
 const numeral = (body: Readonly<Body>, value: Readonly<CValue>, target: Type): CValue => {
-  const ctype = body.types.lower(target);
+  const { source, native } = body.types.lower(target);
+  if (source.kind !== "int" && source.kind !== "float") {throw new Error(`internal error: ${typeText(source)} is not a number type`);}
+  const { pointerWidth } = body.types;
   const tags = [...new Set(alternatives(body.types.declared, value.type).flatMap((item) => item.kind === "tag" ? [item.value] : []))];
-  if (ctype.source.kind === "int") {for (const text of tags) {checkTargetLiteral(BigInt(text), ctype.source.name, body.types.pointerWidth);}}
   const result = storage(body, target, "numeral");
-  body.line(`switch (${value.expression}) {`, ...tags.map((text) => `case ${body.types.tag(text)}: ${result.expression} = (${ctype.native})${integerLiteral(BigInt(text).toString())}; break;`), "default: __builtin_unreachable();", "}");
+  body.line(`switch (${value.expression}) {`, ...tags.map((text) => `case ${body.types.tag(text)}: ${result.expression} = ${numberLiteral(text, source, { native, pointerWidth })}; break;`), "default: __builtin_unreachable();", "}");
   return result;
 };
 

@@ -4,6 +4,7 @@ import { expand, operation, substitute, unfold } from "#src/lipir/types.ts";
 import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Cases } from "#src/syntax.ts";
 import { dispatch } from "#src/syntax.ts";
+import { taggedFloat } from "#src/types/floats.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 
 // Subtyping between LIPIR types. A named type and a cell are compared by what they stand for, assuming the pair being
@@ -11,9 +12,11 @@ import { typeText } from "#src/lipir/type-text.ts";
 
 type Check = (right: Type) => boolean;
 
-// A tag literal also inhabits the primitive its spelling fits: an integer type whose range holds it, or String.
+// A tag literal also inhabits the primitive its spelling fits: an integer type whose range holds it, a float type
+// That has its value, or String.
 const literalWidens = (value: string, target: Type): boolean => {
   if (target.kind === "builtin") {return target.name === "String";}
+  if (target.kind === "float") {return taggedFloat(value, target.name) !== undefined;}
   const range = target.kind === "int" ? integerRange(target.name) : undefined;
   const integer = integerTag(value);
   return range !== undefined && integer !== undefined && range[0] <= integer && integer <= range[1];
@@ -31,6 +34,7 @@ class Subtyping {
 
   private readonly cases: Cases<Type, Check> = {
     int: (left) => (right) => right.kind === "int" && right.name === left.name,
+    float: (left) => (right) => right.kind === "float" && right.name === left.name,
     builtin: (left) => (right) => right.kind === "builtin" && right.name === left.name,
     var: (left) => (right) => right.kind === "var" && right.name === left.name,
     tag: (left) => (right) => right.kind === "tag" ? right.value === left.value : literalWidens(left.value, right),

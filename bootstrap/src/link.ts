@@ -3,7 +3,7 @@ import { ModuleError, placing, rendering } from "#src/lumo/anchors.ts";
 import { checkedContracts, dependencies, isContractCheck, lowerCached, moduleKeys, proveContracts } from "#src/lumo/module-cache.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
 import { finishLmir, validateLmir } from "#src/finish.ts";
-import { linkOverIntegers, withIntegerImpls } from "#src/lumo/integer-impls.ts";
+import { linkOverNumbers, withNameableImpls, withNumberImpls } from "#src/lumo/integer-impls.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { linkedProgram } from "#src/lumo/reached.ts";
@@ -243,18 +243,19 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
   };
   // Every module sees core's prelude, so core comes first.
   const order = [coreName, ...dependencyOrder(modules.map((module) => module.name), root, { parse, resolve, packageOf }).filter((module) => module !== coreName)];
-  const graph = { parsed, sources, scopes, resolve, packageOf };
-  return linkOverIntegers(options.defaultInteger?.name ?? "i32", order.map((name) => parsed.get(name)), (integers) => {
-    const keys = moduleKeys(options.queries, graph, [options.defaultInteger?.name ?? "i32", ...integers]);
+  const defaultInteger = options.defaultInteger?.name ?? "i32";
+  const graph = { parsed: withNameableImpls({ defaultInteger, modules: parsed, whole: (name) => packageOf(name) === packageOf(root) }), sources, scopes, resolve, packageOf };
+  return linkOverNumbers(defaultInteger, order.map((name) => graph.parsed.get(name)), (numbers) => {
+    const keys = moduleKeys(options.queries, graph, [defaultInteger, ...numbers]);
     const linker = new Linker(root, options, { resolve, packageOf, keys });
     for (const name of order) {
-      const module = parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
-      placing(name, sources, () => { linker.headers(name, name === coreName ? withIntegerImpls(module, integers, options.queries) : module); });
+      const module = graph.parsed.get(name) ?? { kind: "module", declarations: [], loc: { line: 1, column: 1 } } as const;
+      placing(name, sources, () => { linker.headers(name, name === coreName ? withNumberImpls(module, numbers, options.queries) : module); });
     }
     for (const name of order) { placing(name, sources, () => { linker.add(name); }); }
     // Every module is checked by now, so an ill-typed contract has had its own error.
     rendering(sources, () => { linker.checkContracts((name) => dependencies(graph, name)); });
-    proveContracts({ order, parsed, sources, keys, options, dependencies: (name) => dependencies(graph, name), elaborated: (name) => linker.elaborated(name) });
+    proveContracts({ order, parsed: graph.parsed, sources, keys, options, dependencies: (name) => dependencies(graph, name), elaborated: (name) => linker.elaborated(name) });
     return linker.program();
   });
 };

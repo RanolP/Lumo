@@ -36,6 +36,8 @@ impl u16: Shown { fn! shown(self: u16): String = self.to_string(); }
 impl u32: Shown { fn! shown(self: u32): String = self.to_string(); }
 impl u64: Shown { fn! shown(self: u64): String = self.to_string(); }
 impl usize: Shown { fn! shown(self: usize): String = self.to_string(); }
+impl f32: Shown { fn! shown(self: f32): String = self.to_string(); }
+impl f64: Shown { fn! shown(self: f64): String = self.to_string(); }
 impl String: Shown { fn! shown(self: String): String = self; }
 
 // Ends the test as failed with message unless condition holds.

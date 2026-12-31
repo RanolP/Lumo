@@ -6,6 +6,7 @@ import { dispatch } from "#src/syntax.ts";
 class TypePrinter {
   private readonly cases: Cases<Type, string> = {
     int: (type) => type.name,
+    float: (type) => type.name,
     builtin: (type) => type.name,
     never: () => "!",
     var: (type) => type.name,

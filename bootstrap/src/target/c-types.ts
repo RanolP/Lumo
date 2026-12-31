@@ -57,6 +57,7 @@ const canonical = (declared: Readonly<Declared>, type: Type): string => {
     never: () => "()",
     builtin: typeText,
     int: typeText,
+    float: typeText,
     named: typeText,
     tag: typeText,
     var: typeText,
@@ -131,6 +132,7 @@ class CTypes implements CTypeTable {
 
   private readonly cases: Cases<Type, (source: Type) => CType> = {
     int: (type) => () => this.integer(type),
+    float: (type) => (source) => ({ key: type.name, source, kind: "plain", native: type.name === "f32" ? "float" : "double", witness: `&lumo_w_${type.name}`, fields: [] }),
     builtin: (type) => (source) => {
       const found = builtins.get(type.name);
       if (found === undefined) {throw new Error(`C representation of ${type.name} is undecided`);}

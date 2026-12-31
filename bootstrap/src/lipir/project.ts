@@ -2,7 +2,7 @@ import type { At, Computed, Controlled, Lifted, Projection, Scope, Simple } from
 import type { Binder, Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Cases, Type as LtirType } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
-import { bindingsOf, finish, integerLiteral, isSimple, lookup, noBindings, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
+import { bindingsOf, finish, isSimple, lookup, noBindings, numberLiteral, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
 import { capabilityOf, evidenceOf, evidenceRecord } from "#src/lipir/evidence.ts";
 import { functionBody, jumpStmts, letStmts, matchStmts } from "#src/lipir/control.ts";
 import { handlerExpr, withStmts } from "#src/lipir/effects.ts";
@@ -136,7 +136,7 @@ class Projector implements Projection {
       }
       case "unroll": { return { kind: "unroll", cell: this.value(node.value, scope) };
       }
-      case "assertValue": { return integerLiteral(node) ?? this.asserted(node, scope);
+      case "assertValue": { return numberLiteral(node) ?? this.asserted(node, scope);
       }
       default: { return node satisfies never;
       }

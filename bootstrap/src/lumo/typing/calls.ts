@@ -125,7 +125,6 @@ const coreTarget = ([name, member]: readonly [string, string], environment: Scop
   const operation = capability.operations.find((candidate) => candidate.name === member) ?? fail(loc, `internal error: core has no ${name}.${member}`);
   return { kind: "operation", capability, operation };
 };
-const operatorTarget = (operator: keyof typeof arithmeticOperations, environment: Scope, loc: Loc): Extract<Target, { readonly kind: "operation" }> => coreTarget(arithmeticOperations[operator], environment, loc);
 
 // A type impl or ext impl fn is a UFCS candidate when its first parameter is Self.
 const asTarget = (method: Method): readonly Target[] => method.receiver ? [{ kind: "function", binding: method.binding, path: method.path }] : [];
@@ -247,5 +246,5 @@ const elementsType = (source: Elements, scene: { readonly environment: Scope; re
   return { kind: "enum", definition, arguments: [...inference.instantiate(definition.typeParameters, source.loc).values()] };
 };
 
-export { capabilityOf, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, operatorTarget, passReceiver, qualifiedTarget, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
+export { arithmeticOperations, capabilityOf, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, passReceiver, qualifiedTarget, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
 export type { Dotted };

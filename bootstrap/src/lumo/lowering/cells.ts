@@ -13,7 +13,7 @@ const references = (type: Type): readonly EnumDefinition[] => {
     case "enum": { return [type.definition, ...type.arguments.flatMap(references)]; }
     case "box": { return references(type.type); }
     case "function": { return [...type.parameters.flatMap(references), ...references(type.result)]; }
-    case "integer": case "primitive": case "unit": case "never": case "parameter": case "capability": { return []; }
+    case "integer": case "float": case "primitive": case "unit": case "never": case "parameter": case "capability": { return []; }
     default: { return unreachable(type); }
   }
 };
@@ -45,7 +45,7 @@ const Cells = class {
       case "box": { return true; }
       case "parameter": { const argument = scope.get(type); return argument !== undefined && this.containsCell(argument.type, argument.scope, visited); }
       case "enum": { return this.isRecursive(type.definition) || !visited.has(type.definition) && this.fieldsContainCell(type, scope, visited); }
-      case "function": case "integer": case "primitive": case "unit": case "never": case "capability": { return false; }
+      case "function": case "integer": case "float": case "primitive": case "unit": case "never": case "capability": { return false; }
       default: { return unreachable(type); }
     }
   }

@@ -140,11 +140,11 @@ await test("Lumo rejects separators in exponent and fraction digits at the under
   }
 });
 
-await test("Lumo permits f32 after an exponent and leaves every fraction suffix unspecified", () => {
-  for (const suffix of ["f32", "u32", "i32", "udl"]) {
-    assert.throws(() => scanNumber(createSourceReader(`3.1${suffix}`)), (error: unknown) => error instanceof LumoSyntaxError && /not yet specified/u.test(error.message) && error.loc.line === 1 && error.loc.column === "3.1".length + 1);
+await test("Lumo permits only a float type's suffix on a literal with a fraction", () => {
+  for (const literal of ["3.1f32", "3.1f64", "1e-4f32", "3.25e2f64"]) {assert.equal(scanNumber(createSourceReader(literal)).suffix, literal.slice(-"f32".length));}
+  for (const [suffix, message] of [["u32", /cannot have an integer suffix/u], ["i32", /cannot have an integer suffix/u], ["udl", /not yet specified/u]] as const) {
+    assert.throws(() => scanNumber(createSourceReader(`3.1${suffix}`)), (error: unknown) => error instanceof LumoSyntaxError && message.test(error.message) && error.loc.line === 1 && error.loc.column === "3.1".length + 1);
   }
-  assert.equal(scanNumber(createSourceReader("1e-4f32")).suffix, "f32");
 });
 
 await test("Lumo default escapes decode while preserving their spelling for every prefix", () => {

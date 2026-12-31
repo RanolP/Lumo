@@ -5,8 +5,10 @@ import { isNarrow, outsideRange } from "#src/target/c-width.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { conversionCapabilities } from "#src/target/c-conversion.ts";
 import { evidenceName } from "#src/types/normalize.ts";
+import { floatCapabilities } from "#src/target/c-float.ts";
 import { integerRange } from "#src/types/integers.ts";
-import { integersUsed } from "#src/target/c-integers-used.ts";
+import { isFloatName } from "#src/types/floats.ts";
+import { numbersUsed } from "#src/target/c-numbers-used.ts";
 
 const trapCapability = (program: Readonly<CProgram>): string | undefined => {
   if (!hasCap(program, "Trap")) {return undefined;}
@@ -74,9 +76,9 @@ export const integerCapabilities = (program: Readonly<CProgram>): Readonly<Reado
   const values = new Map<string, string>();
   const trap = trapCapability(program);
   if (trap !== undefined) {values.set("Trap", trap);}
-  const integers = integersUsed(program.lipir);
+  const integers = numbersUsed(program.lipir).filter((name) => !isFloatName(name));
   for (const [capability, tag, instance, strings] of integerOperations) {
     if (hasCap(program, capability)) {for (const name of strings ? [...integers, "String"] : integers) {values.set(...instance(name, operation(program, capability, tag), program));}}
   }
-  return new Map([...values, ...conversionCapabilities(program, integers)]);
+  return new Map([...values, ...conversionCapabilities(program, integers), ...floatCapabilities(program, numbersUsed(program.lipir))]);
 };

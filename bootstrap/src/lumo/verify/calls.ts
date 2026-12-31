@@ -61,7 +61,7 @@ const applied = (at: Evaluator, expression: Call, args: readonly Term[]): Term =
 const computed = (at: Evaluator, expression: Call, args: readonly Term[]): Term => {
   const meaning = at.context.program.trusted.arithmetic ? integerMeaning(expression) : undefined;
   if (meaning === undefined) { return applied(at, expression, args); }
-  const value = meaning(args[0], args[1]);
+  const value = meaning(...args);
   at.ranged(value, expression.type);
   return value;
 };

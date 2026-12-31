@@ -7,6 +7,7 @@ import type { Aliases } from "#src/types/declarations.ts";
 import { dispatch } from "#src/syntax.ts";
 import { effectsAssignable } from "#src/effects/reference.ts";
 import { mapChildTypes } from "#src/types/substitute.ts";
+import { taggedFloat } from "#src/types/floats.ts";
 
 type NonUnion = Exclude<Type, { readonly kind: "union" }>;
 
@@ -48,6 +49,7 @@ const literalWidens = (value: string, target: Type): boolean => {
     const integer = integerTag(value);
     return integer !== undefined && range[0] <= integer && integer <= range[1];
   }
+  if (taggedFloat(value, target.name) !== undefined) {return true;}
   // Every string tag is a String: a sequence of Unicode scalar values whose layout the target chooses.
   return target.name === "String";
 };

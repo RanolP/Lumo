@@ -1,9 +1,9 @@
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, InlineMethod, Mode, Resolution, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import { checkInteger, floatLiteralTag, integerValue } from "#src/lumo/typing/literals.ts";
 import { fail, modeOf, typeName } from "#src/lumo/typing/types.ts";
 import type { Inline } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import { integerRange } from "#src/types/integers.ts";
 
 export interface Binding {
   // A field is one a struct's where reads, and a result what `return` names in an ensures.
@@ -44,7 +44,10 @@ export type Statement = { readonly loc: Loc } & (
   | { readonly kind: "let"; readonly binding: Binding; readonly value: Expression; readonly slotMode: "computation" }
   | { readonly kind: "expressionStatement"; readonly expression: Expression });
 export type Expression = { readonly loc: Loc; readonly type: Type; readonly mode: Mode } & (
+  // A number literal, of a type inference may not have fixed yet; one of a float type is resolved to a float.
   | { readonly kind: "integer"; readonly text: string }
+  // A float literal's value, as its LTIR tag spells it.
+  | { readonly kind: "float"; readonly tag: string }
   | { readonly kind: "string"; readonly value: string }
   | { readonly kind: "unit" }
   // Threaded marks the values threading builds again for an assignment, which nothing is given.
@@ -125,7 +128,7 @@ export const children = (expression: Expression): readonly Expression[] => {
     case "tuple": case "variant": { return expression.fields.map((field) => field.expression); }
     case "block": { return [...expression.statements.map((statement) => statement.kind === "let" ? statement.value : statement.expression), ...expression.result === undefined ? [] : [expression.result]]; }
     case "match": { return [expression.subject, ...expression.arms.flatMap((arm) => arm.guard === undefined ? [arm.body] : [arm.guard, arm.body])]; }
-    case "integer": case "string": case "unit": case "reference": { return []; }
+    case "integer": case "float": case "string": case "unit": case "reference": { return []; }
     default: { const exhaustive: never = expression; return exhaustive; }
   }
 };
@@ -152,8 +155,11 @@ export const patternBindings = (pattern: Pattern): readonly Binding[] => {
   }
 };
 
-// The number an integer literal's text writes, without its suffix and `_`s.
-export const integerValue = (text: string): bigint => BigInt(text.replace(/[ui](?:[1-9][0-9]*|size)$/u, "").replaceAll("_", ""));
+// A literal's LTIR tag: an integer's is its value in decimal, a float's its shortest text and a string's its text.
+export const literalTag = (literal: Extract<Expression, { readonly kind: "integer" | "float" | "string" }>): string => {
+  if (literal.kind === "integer") { return integerValue(literal.text).toString(); }
+  return literal.kind === "float" ? literal.tag : literal.value;
+};
 
 export const TreeResolver = class {
   private readonly inference: Readonly<InstanceType<typeof TypeInference>>;
@@ -194,8 +200,14 @@ export const TreeResolver = class {
 
   public expression(expression: Expression): Expression {
     const type = this.inference.resolve(expression.type);
-    if (this.conditional && expression.kind === "integer") { TreeResolver.fitting({ kind: "integer", loc: expression.loc, type, value: integerValue(expression.text) }, type); }
+    if (expression.kind === "integer") { return this.number(expression, type); }
     return { ...this.contents(expression), type, mode: modeOf(type) };
+  }
+  private number(literal: Extract<Expression, { readonly kind: "integer" }>, type: Type): Expression {
+    const { loc, mode, text } = literal;
+    if (type.kind === "float") { return { kind: "float", loc, mode, type, tag: floatLiteralTag(text, type, loc) }; }
+    if (this.conditional && type.kind === "integer") { checkInteger(integerValue(text), type, loc); }
+    return { ...literal, type };
   }
   private argument(arg: Argument): Argument {
     const slotType = this.inference.resolve(arg.slotType);
@@ -204,7 +216,7 @@ export const TreeResolver = class {
   }
   private contents(expression: Expression): Expression {
     switch (expression.kind) {
-      case "integer": case "string": case "unit": case "reference": { return expression.kind === "reference" ? { ...expression, binding: this.binding(expression.binding) } : expression; }
+      case "integer": case "float": case "string": case "unit": case "reference": { return expression.kind === "reference" ? { ...expression, binding: this.binding(expression.binding) } : expression; }
       case "assign": { return { ...expression, place: { ...expression.place, binding: this.binding(expression.place.binding) }, value: this.expression(expression.value) }; }
       case "call": { return { ...expression, callee: this.expression(expression.callee), arguments: expression.arguments.map((arg) => this.argument(arg)), typeArguments: expression.typeArguments.map((type) => this.inference.resolve(type)) }; }
       case "tuple": case "variant": { return { ...expression, fields: expression.fields.map((arg) => this.argument(arg)) }; }
@@ -226,8 +238,8 @@ export const TreeResolver = class {
   }
   private inlineContract(method: InlineMethod): InlineMethod { return method.contract === undefined ? method : { ...method, contract: this.contract(method.contract) }; }
   private static fitting(pattern: Extract<Pattern, { readonly kind: "integer" }>, type: Type): Pattern {
-    const range = type.kind === "integer" ? integerRange(type.name) : undefined;
-    if (range !== undefined && (pattern.value < range[0] || pattern.value > range[1])) { fail(pattern.loc, `${pattern.value} does not fit ${typeName(type)}`); }
+    if (type.kind !== "integer") { return fail(pattern.loc, `integer pattern requires an integer, got ${typeName(type)}`); }
+    checkInteger(pattern.value, type, pattern.loc);
     return { ...pattern, type };
   }
   private finishPattern(pattern: Pattern): Pattern {

@@ -12,11 +12,13 @@ interface Context {
   readonly inference: Inference;
   readonly fix: (variable: Type, type: Type) => void;
   readonly bind?: (parameter: TypeParameter, type: Type) => void;
+  // Whether the candidate may give an unfixed part the type.
+  readonly accepts: (variable: Type, type: Type) => boolean;
 }
 
 // An unfixed part fits any type it may become, and the candidate fixes it when that type is the candidate's own.
 const fitVariable = (pattern: Type, variable: Type, context: Readonly<Context>): boolean => {
-  if (!context.inference.accepts(variable, pattern)) { return false; }
+  if (!context.accepts(variable, pattern)) { return false; }
   if (!parametersIn(pattern).some((parameter) => context.free.has(parameter))) { context.fix(variable, pattern); }
   return true;
 };
@@ -48,26 +50,30 @@ const ignore = (): void => {
 };
 // A candidate's own parameter that one argument fixes holds in its others too: `Result[T, E]: Capturable[T]` meeting
 // Capturable[Result[?, ?], i8] fixes the Result's T to i8. So the parameters known arguments bind are put in first.
-const fitted = (candidate: CapabilityType, wanted: CapabilityType, { free, inference }: Readonly<Omit<Context, "fix" | "bind">>): readonly Fixes[] => {
+const fitted = (candidate: CapabilityType, wanted: CapabilityType, { free, inference, accepts }: Readonly<Omit<Context, "fix" | "bind">>): readonly Fixes[] => {
   const targets = inputs(wanted);
   const bound = new Map<TypeParameter, Type>();
   const bind = (parameter: TypeParameter, type: Type): void => { if (!bound.has(parameter)) { bound.set(parameter, type); } };
-  if (candidate.definition !== wanted.definition || !inputs(candidate).every((argument, index) => fit(argument, targets[index], { free, inference, fix: ignore, bind }))) { return []; }
+  if (candidate.definition !== wanted.definition || !inputs(candidate).every((argument, index) => fit(argument, targets[index], { free, inference, accepts, fix: ignore, bind }))) { return []; }
   const pattern = bound.size === 0 ? candidate : substitute(candidate, bound);
   const rest = new Set([...free].filter((parameter) => !bound.has(parameter)));
   const fixes: (readonly [Type, Type])[] = [];
-  const fits = pattern.kind === "capability" && inputs(pattern).every((argument, index) => fit(argument, targets[index], { free: rest, inference, fix: (variable, type) => { fixes.push([variable, type]); } }));
+  const fits = pattern.kind === "capability" && inputs(pattern).every((argument, index) => fit(argument, targets[index], { free: rest, inference, accepts, fix: (variable, type) => { fixes.push([variable, type]); } }));
   return fits ? [fixes] : [];
 };
 
 // What could meet a requirement whose arguments are not all known: the enclosing function's bounds, and only when none
 // Fits, the unnamed impls.
 const candidates = (wanted: CapabilityType, { allowed, impls }: Readonly<Candidates>, inference: Inference): readonly Fixes[] => {
-  const bounds = allowed.flatMap((bound) => bound.kind === "capability" ? fitted(bound, wanted, { free: new Set(), inference }) : []);
+  const accepts = (variable: Type, type: Type): boolean => inference.literals.accepts(variable, type);
+  const bounds = allowed.flatMap((bound) => bound.kind === "capability" ? fitted(bound, wanted, { free: new Set(), inference, accepts }) : []);
   if (bounds.length > 0) { return bounds; }
   // A part not yet known may become a type of any package, whose impls the instance would then see.
   const packages = packagesOf(wanted, (part) => { const resolved = inference.resolve(part); return resolved.kind === "parameter" && !inference.settled(resolved); });
-  return impls.flatMap((impl) => impl.name === undefined && inPackages(impl, packages) ? fitted(impl.instance, wanted, { free: new Set(impl.typeParameters), inference }) : []);
+  // An impl gives a real literal only the type it takes without one. Were the 0.1 of `f32.from(0.1)` an f32 because no
+  // Other impl fits, a new float type's From would break it, as f16's did in Rust (rust-lang/rust#123824).
+  const keepsDefault = (variable: Type, type: Type): boolean => accepts(variable, type) && inference.literals.keepsDefault(variable, type);
+  return impls.flatMap((impl) => impl.name === undefined && inPackages(impl, packages) ? fitted(impl.instance, wanted, { free: new Set(impl.typeParameters), inference, accepts: keepsDefault }) : []);
 };
 
 // Fixes the unknown arguments of a requirement from the one bound or impl that can meet it, before integer literals take

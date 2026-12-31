@@ -341,6 +341,19 @@ await test("vesta run on JS writes what main printed and exits with main's resul
   }
 });
 
+await Promise.all(["js", "c"].map(async (target) => {
+  await test(`vesta run gives a program with floats the runtime's float caps on ${target}`, { skip: target === "js" || isolation ? false : "needs zig through mise and Linux user namespaces" }, async () => {
+    const { directory, done } = await session();
+    try {
+      await writeFile(path.join(directory, "third.lumo"), "import std.fs\nimport std.io\nfn main{fs.Fs}() = { let x: f32 = 1; io.println((x / 3).sqrt().mul_add(3, f32.from_nearest(16777217i32)).to_string() + \" \" + (0.1 + 0.2).to_string()) }\n");
+      const { stdout } = await executeFile(process.execPath, [cli, "run", "third.lumo", "--target", target], { cwd: directory, env: { ...process.env, LUMO_CACHE: path.join(directory, "store") } });
+      assert.equal(stdout, "16777218.0 0.30000000000000004\n");
+    } finally {
+      await done();
+    }
+  });
+}));
+
 await test("vesta run gives the program what follows --", async () => {
   const { directory, done } = await session();
   try {

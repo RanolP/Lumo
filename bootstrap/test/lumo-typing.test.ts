@@ -124,7 +124,7 @@ await test("positional rest patterns and redundant arms are accepted", () => {
   check("enum List[T] { .nil, .cons(T, List[T]) } fn run[T](xs: List[T]) = match xs { List.nil => (), List.cons(x, ..) => (), _ => () }");
 });
 await test("omitted results are unit and signatures are checked", () => {
-  rejects("fn run() = 1", /integer literal requires an integer type/u);
+  rejects("fn run() = 1", /integer literal requires a number type/u);
   rejects("fn run(x: u8): u16 = x", /expected u16, got u8/u);
 });
 await Promise.all(([
@@ -246,7 +246,7 @@ await test("generic call effects use literal types after defaulting and later co
   rejects("enum Log[T] {} fn emit[T]{Log[T]}(x: T): T = x fn run{Log[u16]}() = { let x = emit(1); }", /requires unnamed effect \{Log\[i32\]\}/u);
 });
 await test("an unsuffixed literal cannot resolve to an enum type", () => {
-  rejects("enum Token { .token } fn run() = { let x: Token = 1; }", /integer literal requires an integer type/u);
+  rejects("enum Token { .token } fn run() = { let x: Token = 1; }", /integer literal requires a number type/u);
 });
 await test("fieldless variant calls parse unresolved and fail at elaboration", () => {
   const text = "enum E { .b }\nfn f(): E = E.b()";

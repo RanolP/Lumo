@@ -37,6 +37,7 @@ class LipirPrinter {
     var: (item) => item.name,
     tag: (item) => tag(item.value),
     int: (item) => `${item.value}${item.type}`,
+    float: (item) => `${item.value}${item.type}`,
     record: (item) => `(${this.list(item.items)})`,
     keyed: (item) => `{ ${item.entries.map(({ key, value }) => `${tag(key)}: ${this.expr(value)}`).join(", ")} }${framed(item.local)}`,
     field: (item) => `${this.operand(item.record)}.${item.index}`,

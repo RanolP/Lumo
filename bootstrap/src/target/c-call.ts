@@ -42,7 +42,8 @@ class CallEmitter {
       return { value: found.value, owned: !found.borrowed };
     },
     tag: (expr) => () => ({ value: { expression: String(this.owner.types.tag(expr.value)), type: expr, ctype: this.owner.types.lower(expr) }, owned: true }),
-    int: (expr) => () => ({ value: this.values.integer(expr), owned: true }),
+    int: (expr) => () => ({ value: this.values.number(expr), owned: true }),
+    float: (expr) => () => ({ value: this.values.number(expr), owned: true }),
     record: (expr) => (expected) => ({ value: this.values.record(expr, expected), owned: true }),
     keyed: (expr) => (expected) => ({ value: this.values.keyed(expr, expected), owned: true }),
     field: (expr) => () => this.values.field(expr),

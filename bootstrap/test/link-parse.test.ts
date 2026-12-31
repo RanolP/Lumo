@@ -36,3 +36,16 @@ await test("the impls of the integer types are parsed once however many types a 
   assert.equal(few.filter((text) => text.startsWith(written)).length, 1);
   assert.deepEqual(many, few);
 });
+
+await test("an impl of a library gives a program no number type that the program names nowhere", async () => {
+  const modules = await readCoreModules();
+  // A fn type performs the implicit caps at every number type of the program (lumo.typ, RuntimeCapabilities).
+  const linked = (source: string): string => JSON.stringify(linkLumo([{ name: "a", source: `import std.io\nfn apply(f: fn(i32) -> i32): i32 = f(1)\n${source}`, package: "a" }, ...modules], "a").declarations);
+  // Std.test, which std.io's package holds, implements Shown for f32, f64 and i16.
+  const none = linked("fn main(): i32 = 0\n");
+  assert.ok(!none.includes("FloatAdd") && !none.includes('"i16"'));
+  assert.ok(linked("fn main(): i32 = { let x = 0.5; 0 }\n").includes("FloatAdd"));
+  assert.ok(linked("fn main(x: i16): i32 = 0\n").includes('"i16"'));
+  // The program's own are checked all the same.
+  assert.throws(() => linked("cap Shape { fn area(self: Self): i32; }\nimpl i16: Shape { fn area(self: i16): i32 = self; }\nfn main(): i32 = 0\n"), /expected i32, got i16/u);
+});

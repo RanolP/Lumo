@@ -5,7 +5,7 @@ import type { Term } from "#src/lumo/solver/syntax.ts";
 import { intSort } from "#src/lumo/verify/sorts.ts";
 
 type Call = Extract<Expression, { readonly kind: "call" }>;
-type Meaning = (left: Term, right: Term) => Term;
+type Meaning = (...operands: readonly Term[]) => Term;
 
 const comparisons: ReadonlyMap<string, Meaning> = new Map<string, Meaning>([
   ["_L4core2eq", (left, right): Term => ({ kind: "equal", left, right })],
@@ -25,6 +25,7 @@ const arithmetic: ReadonlyMap<string, Meaning> = new Map<string, Meaning>([
   ["Mul", (left, right): Term => ({ kind: "multiply", left, right })],
   ["Div", unknown("core /")],
   ["Rem", unknown("core %")],
+  ["Neg", (right): Term => ({ kind: "subtract", left: { kind: "int", value: 0n }, right })],
 ]);
 
 // The impl the compiler gives core's caps at integer types, which no with chose and no program can write.

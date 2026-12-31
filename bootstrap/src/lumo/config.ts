@@ -11,7 +11,7 @@ export interface IntegerOptions {
 // Callback that meets each module before it is lowered, as editor tools that read types do: with the module's key, which
 // Names everything its elaboration reads, and its elaboration, done when first forced and shared with its lowering. A tool
 // Keeps what it derives from the elaboration in a query under that key, so an unchanged module is never elaborated for it.
-// Linking may run more than once (linkOverIntegers), so a module can be met again; the last one counts.
+// Linking may run more than once (linkOverNumbers), so a module can be met again; the last one counts.
 export interface LinkOptions extends IntegerOptions {
   readonly queries?: Queries;
   readonly observe?: (module: string, key: string, elaborated: () => ElaboratedModule) => void;

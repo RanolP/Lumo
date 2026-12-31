@@ -16,7 +16,7 @@ const listed = (types: readonly Type[]): string => types.map((type) => typeKey(t
 // A type as text that tells it apart from every other.
 const typeKey = (type: Type): string => {
   switch (type.kind) {
-    case "integer": case "primitive": case "parameter": { return type.name; }
+    case "integer": case "float": case "primitive": case "parameter": { return type.name; }
     case "unit": { return "()"; }
     case "never": { return "!"; }
     case "tuple": { return `(${listed(type.elements)})`; }
@@ -55,7 +55,7 @@ class Sorts {
       case "unit": { return this.data("()", () => [{ name: "()", fields: [] }]); }
       case "never": { return this.data("!", () => []); }
       case "tuple": { return this.data(typeKey(type), () => [{ name: "tuple", fields: type.elements.map((element, index) => ({ name: String(index), type: element })) }]); }
-      case "primitive": case "parameter": case "capability": case "box": case "function": { return { kind: "opaque", name: typeKey(type) }; }
+      case "float": case "primitive": case "parameter": case "capability": case "box": case "function": { return { kind: "opaque", name: typeKey(type) }; }
       default: { const exhaustive: never = type; return exhaustive; }
     }
   }

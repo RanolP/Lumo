@@ -12,7 +12,7 @@ const typeChildren = (type: Type): readonly Type[] => {
     case "cell": case "forall": {return [type.body];}
     case "boundary": case "hole": {return [type.value];}
     case "token": {return [type.cell];}
-    case "int": case "builtin": case "never": case "var": case "tag": {return [];}
+    case "int": case "float": case "builtin": case "never": case "var": case "tag": {return [];}
     default: {return type satisfies never;}
   }
 };

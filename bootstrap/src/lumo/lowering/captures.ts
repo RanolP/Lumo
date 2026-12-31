@@ -78,7 +78,7 @@ export const CaptureAnalysis = class {
     };
     const cases: Cases<Expression, readonly Binding[]> = {
       reference: (node) => [node.binding],
-      unit: () => [], integer: () => [], string: () => [],
+      unit: () => [], integer: () => [], float: () => [], string: () => [],
       closure: (node) => closureReferences(node),
       call: (node) => merge([CaptureAnalysis.references(node.callee, bound), ...node.arguments.map((argument) => CaptureAnalysis.references(argument.expression, bound))]),
       tuple: (node) => merge(node.fields.map((field) => CaptureAnalysis.references(field.expression, bound))),
@@ -99,7 +99,7 @@ export const CaptureAnalysis = class {
   public expression(expression: Expression, scope: Dependencies): readonly Binding[] {
     const cases: Cases<Expression, readonly Binding[]> = {
       reference: (node) => scope.get(node.binding) ?? (node.binding.kind === "function" ? [] : [node.binding]),
-      integer: () => [], string: () => [], unit: () => [],
+      integer: () => [], float: () => [], string: () => [], unit: () => [],
       block: (node) => this.block(node, scope),
       tuple: (node) => merge(node.fields.map((field) => this.expression(field.expression, scope))),
       variant: (node) => merge(node.fields.map((field) => this.expression(field.expression, scope))),

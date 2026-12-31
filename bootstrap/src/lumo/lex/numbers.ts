@@ -1,6 +1,7 @@
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { SourceReader } from "#src/lumo/lex/source-reader.ts";
+import { isFloatName } from "#src/types/floats.ts";
 import { isIntegerName } from "#src/types/integers.ts";
 
 const digits = (reader: SourceReader): string => {
@@ -37,10 +38,10 @@ const scanSuffix = (reader: SourceReader, fraction: boolean, power: boolean): st
   let suffix = "";
   while (/[\p{XID_Continue}$]/u.test(reader.peek())) {suffix += reader.take();}
   const integer = isIntegerName(suffix);
-  if (suffix !== "" && ((fraction && !power) || (!integer && (!power || suffix !== "f32")))) {
+  if (suffix !== "" && !integer && !isFloatName(suffix)) {
     throw new LumoSyntaxError(loc, "numeric suffix is not yet specified");
   }
-  if (integer && power) {throw new LumoSyntaxError(loc, "a real literal cannot have an integer suffix");}
+  if (integer && (power || fraction)) {throw new LumoSyntaxError(loc, "a real literal cannot have an integer suffix");}
   return suffix;
 };
 

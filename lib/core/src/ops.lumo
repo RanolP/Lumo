@@ -17,6 +17,9 @@ cap Div[R] { type Output; fn div(left: Self, right: R): Output; }
 // `a % b` performs rem.
 cap Rem[R] { type Output; fn rem(left: Self, right: R): Output; }
 
+// `-a` performs neg.
+cap Neg { type Output; fn neg(value: Self): Output; }
+
 // `a[i]` performs index, as Rust's core::ops::Index.
 cap Index[I] { type Output; fn index(self: Self, at: I): Output; }
 

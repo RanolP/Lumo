@@ -1,7 +1,10 @@
 import type { Binding, Contract, Expression as ElaboratedExpression } from "#src/lumo/typing/elaborated.ts";
 import type { DiscriminantValue, Expression as SourceExpression } from "#src/lumo/syntax.ts";
+import type { FloatName } from "#src/types/floats.ts";
+import { LiteralTypes } from "#src/lumo/typing/literal-types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
+import { isFloatName } from "#src/types/floats.ts";
 import { isIntegerName } from "#src/types/integers.ts";
 
 const computationType = (type: Type): FunctionType => {
@@ -16,13 +19,15 @@ const mapTypeParameters = (type: Type, replace: (parameter: TypeParameter) => Ty
     case "function": { return { ...type, parameters: type.parameters.map((parameter) => mapTypeParameters(parameter, replace)), effects: type.effects.map((effect) => mapTypeParameters(effect, replace)), result: mapTypeParameters(type.result, replace) }; }
     case "box": { return { kind: "box", type: computationType(mapTypeParameters(type.type, replace)) }; }
     case "capability": { return type.arguments.length === 0 ? type : { ...type, arguments: type.arguments.map((argument) => mapTypeParameters(argument, replace)) }; }
-    case "integer": case "primitive": case "unit": case "never": { return type; }
+    case "integer": case "float": case "primitive": case "unit": case "never": { return type; }
     default: { const exhaustive: never = type; return exhaustive; }
   }
 };
 
 // An integer type: uN or iN for any width N, usize or isize.
 export interface IntegerType { readonly kind: "integer"; readonly name: string }
+// F32 or f64.
+export interface FloatType { readonly kind: "float"; readonly name: FloatName }
 export type Mode = "value" | "computation";
 export interface TypeParameter { readonly kind: "parameter"; readonly name: string; readonly loc: Loc }
 export interface FunctionType {
@@ -124,7 +129,7 @@ export interface VariantDefinition {
 // An opaque type the compiler defines. String holds Unicode scalar values in a layout its target chooses; Block is
 // Memory an allocator gave and Region a cell that owns one, which only core names.
 export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Block" | "Region" }
-export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | PrimitiveType | { readonly kind: "unit" } | TypeParameter
+export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | FloatType | PrimitiveType | { readonly kind: "unit" } | TypeParameter
   // `!`, the result of a computation that does not return.
   | { readonly kind: "never" }
   | { readonly kind: "enum"; readonly definition: EnumDefinition; readonly arguments: readonly Type[] }
@@ -134,12 +139,13 @@ export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] 
 
 export const modeOf = (type: Type): Mode => type.kind === "function" ? "computation" : "value";
 export const integerType = (name: string): IntegerType | undefined => isIntegerName(name) ? { kind: "integer", name } : undefined;
-// A type the compiler defines under a name: the integer types and String, and in core Block and Region.
-export const builtinType = (name: string, inCore = false): IntegerType | PrimitiveType | undefined =>
-  name === "String" || (inCore && (name === "Block" || name === "Region")) ? { kind: "primitive", name } : integerType(name);
+export const numberType = (name: string): IntegerType | FloatType | undefined => isFloatName(name) ? { kind: "float", name } : integerType(name);
+// A type the compiler defines under a name: the number types and String, and in core Block and Region.
+export const builtinType = (name: string, inCore = false): IntegerType | FloatType | PrimitiveType | undefined =>
+  name === "String" || (inCore && (name === "Block" || name === "Region")) ? { kind: "primitive", name } : numberType(name);
 export const typeName = (type: Type): string => {
   switch (type.kind) {
-    case "integer": case "primitive": case "parameter": { return type.name; }
+    case "integer": case "float": case "primitive": case "parameter": { return type.name; }
     case "unit": case "never": { return type.kind === "unit" ? "()" : "!"; }
     case "tuple": { return `(${type.elements.map(typeName).join(", ")}${type.elements.length === 1 ? "," : ""})`; }
     case "enum": { return type.definition.name + (type.arguments.length === 0 ? "" : `[${type.arguments.map(typeName).join(", ")}]`); }
@@ -167,7 +173,7 @@ export const valueTypeArgument = (type: Type, loc: Loc): Type => {
 export const TypeInference = class {
   private readonly substitutions = new Map<TypeParameter, Type>();
   private readonly flexible = new Set<TypeParameter>();
-  private readonly literals = new Set<TypeParameter>();
+  public readonly literals: Readonly<LiteralTypes> = new LiteralTypes((type) => this.resolve(type), (type) => type.kind === "parameter" && this.flexible.has(type));
 
   public resolve(type: Type): Type {
     return mapTypeParameters(type, (parameter) => {
@@ -175,16 +181,11 @@ export const TypeInference = class {
       return replacement === undefined ? parameter : this.resolve(replacement);
     });
   }
-  public literal(loc: Loc): TypeParameter {
-    const parameter: TypeParameter = { kind: "parameter", name: "integer literal", loc };
+  public literal(loc: Loc, real = false): TypeParameter {
+    const parameter: TypeParameter = { kind: "parameter", name: real ? "real literal" : "integer literal", loc };
     this.flexible.add(parameter);
-    this.literals.add(parameter);
+    this.literals.add(parameter, real);
     return parameter;
-  }
-  // Whether the type is an integer type or an integer literal's type that inference has not fixed yet.
-  public integral(type: Type): boolean {
-    const resolved = this.resolve(type);
-    return resolved.kind === "integer" || [...this.literals].some((literal) => this.resolve(literal) === resolved);
   }
   public instantiate(parameters: readonly TypeParameter[], loc: Loc): Readonly<ReadonlyMap<TypeParameter, Type>> {
     return new Map(parameters.map((parameter) => {
@@ -195,16 +196,11 @@ export const TypeInference = class {
   }
   // Whether inference has fixed every part of the type.
   public settled(type: Type): boolean { return !parametersIn(this.resolve(type)).some((parameter) => this.flexible.has(parameter)); }
-  // Whether an unfixed type may become the given one: an integer literal's type only becomes an integer type.
-  public accepts(variable: Type, type: Type): boolean {
-    const resolved = this.resolve(variable);
-    return type.kind === "integer" || ![...this.literals].some((literal) => this.resolve(literal) === resolved);
-  }
   public defaultLiterals(defaultInteger: IntegerType): void {
-    for (const literal of this.literals) {
+    for (const [literal, type] of this.literals.defaults(defaultInteger)) {
       const resolved = this.resolve(literal);
-      if (resolved.kind === "parameter" && this.flexible.has(resolved)) { this.assign(resolved, defaultInteger, literal.loc); }
-      else if (resolved.kind !== "integer") { fail(literal.loc, `integer literal requires an integer type, got ${typeName(resolved)}`); }
+      if (resolved.kind === "parameter" && this.flexible.has(resolved)) { this.assign(resolved, type, literal.loc); }
+      else if (!this.literals.numeric(resolved) || (type.kind === "float" && resolved.kind === "integer")) { fail(literal.loc, `${literal.name} requires a ${type.kind === "float" ? "float" : "number"} type, got ${typeName(resolved)}`); }
     }
   }
   public complete(): void {
@@ -262,9 +258,8 @@ export const TypeInference = class {
   }
   private equalStructure(expected: Type, actual: Type): boolean {
     switch (expected.kind) {
-      case "unit": case "primitive": case "never": { return actual.kind === expected.kind && typeName(actual) === typeName(expected); }
+      case "unit": case "never": case "integer": case "float": case "primitive": { return actual.kind === expected.kind && typeName(actual) === typeName(expected); }
       case "tuple": { return actual.kind === "tuple" && expected.elements.length === actual.elements.length && expected.elements.every((element, index) => this.equal(element, actual.elements[index])); }
-      case "integer": { return actual.kind === "integer" && expected.name === actual.name; }
       case "enum": { return actual.kind === "enum" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
       case "box": { return actual.kind === "box" && this.equal(expected.type, actual.type); }
       case "capability": { return actual.kind === "capability" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
@@ -280,7 +275,7 @@ export const TypeInference = class {
       case "enum": case "capability": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
       case "box": { return this.occurs(parameter, resolved.type); }
       case "function": { return [...resolved.parameters, ...resolved.effects, resolved.result].some((part) => this.occurs(parameter, part)); }
-      case "integer": case "primitive": case "unit": case "never": { return false; }
+      case "integer": case "float": case "primitive": case "unit": case "never": { return false; }
       default: { const exhaustive: never = resolved; return exhaustive; }
     }
   }

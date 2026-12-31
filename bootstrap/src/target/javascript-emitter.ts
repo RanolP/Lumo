@@ -46,6 +46,7 @@ export class Emitter {
     var: (expr) => () => local(expr.name),
     tag: (expr) => (expected) => expr.text === true || expected !== undefined && this.values.isString(expected) ? JSON.stringify(expr.value) : this.types.layout.value(expr.value),
     int: (expr) => () => this.values.literal(expr.value, expr.type),
+    float: (expr) => () => this.values.literal(expr.value, expr.type),
     record: (expr) => (expected) => this.values.record(expr, expected, this.render),
     keyed: (expr) => (expected) => {
       if (expected?.kind === "keyed" && expected.evidence === true) {

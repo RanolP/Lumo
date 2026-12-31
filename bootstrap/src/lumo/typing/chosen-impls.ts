@@ -1,7 +1,7 @@
 import type { Binding, Contract, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, CapabilityType, ImplDefinition, InlineMethod, Type, TypeInference } from "#src/lumo/typing/types.ts";
 import type { ChosenImpl, Clause, MethodDeclaration, Expression as SourceExpression } from "#src/lumo/syntax.ts";
-import { builtinType, fail, integerType, modeOf, substitute } from "#src/lumo/typing/types.ts";
+import { builtinType, fail, modeOf, numberType, substitute } from "#src/lumo/typing/types.ts";
 import { checkInlineMethods, checkSignature, fnRefusal, operationSignature } from "#src/lumo/typing/impls.ts";
 import { receiving, settle } from "#src/lumo/typing/resolve.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
@@ -27,8 +27,6 @@ interface Elaborating {
   readonly perform: (sources: readonly SourceExpression[], target: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number]; readonly self?: Type }, scene: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }) => Expression;
 }
 
-// The head an untyped integer literal takes beside an abort type's head: that head when it is an integer, else none of its own.
-const integerHead = (head: ImplDefinition["owner"]): string => typeof head === "string" && integerType(head) !== undefined ? head : "integer";
 // The type a path before an impl's name names, `Option` or `util.Option`, when it names one rather than a module.
 // A path of a module and a name in it, `util.Option`.
 const qualifiedPath = 2;
@@ -106,12 +104,18 @@ const WithElaborator = class {
   private aborting(body: Expression, context: Context, scene: { readonly abort: Type; readonly expected: Type | undefined; readonly loc: Loc }): Expression {
     const resolved = this.inference.resolve(body.type);
     const head = headOf(this.inference.resolve(scene.abort));
-    // An integer literal not yet typed has the abort type's head when that is an integer, as `1000` with abort i64.
-    const bodyHead = headOf(resolved) ?? (this.inference.integral(resolved) ? integerHead(head) : undefined);
+    const bodyHead = headOf(resolved) ?? this.literalHead(resolved, head);
     if (head !== undefined && bodyHead === undefined && resolved.kind !== "never") { return fail(body.loc, "the result of a with whose impl may abort must have a known type, to know whether it is captured; annotate it"); }
     if (head !== undefined && bodyHead !== undefined && bodyHead !== head) { return this.captured(body, context, scene); }
     this.uncaptured(body.type, scene);
     return body;
+  }
+  // The head of a number literal not yet typed: the abort type's when it may become that type, as `1000` with abort i64,
+  // Else none a type has.
+  private literalHead(type: Type, head: ImplDefinition["owner"]): string | undefined {
+    if (!this.inference.literals.numeric(type)) { return undefined; }
+    const wanted = typeof head === "string" ? numberType(head) : undefined;
+    return wanted !== undefined && this.inference.literals.accepts(type, wanted) ? wanted.name : "number";
   }
   // An uncaptured result has the abort type, and a result of ! takes it from the slot.
   private uncaptured(type: Type, { abort, expected, loc }: { readonly abort: Type; readonly expected: Type | undefined; readonly loc: Loc }): void {

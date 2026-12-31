@@ -59,7 +59,7 @@ const runtime = (expression: Expression, { of, facts, lexical }: { readonly of: 
     // An arm that returns what its pattern bound returns what the match's subject holds, as a mut call's threaded result does.
     case "match": { return expression.arms.flatMap((arm, index) => [arm.body, ...lexical.bound?.[index] === true && facts.cells.containsCell(expression.subject.type) ? [expression.subject] : []]).flatMap((node) => of(node).runtime); }
     case "call": { return callRuntime(expression, of, facts); }
-    case "integer": case "string": case "unit": case "assign": case "abort": { return []; }
+    case "integer": case "float": case "string": case "unit": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
   }
 };
@@ -70,7 +70,7 @@ const closures = (expression: Expression, of: Of, facts: EffectFacts): readonly 
     case "tuple": case "variant": { return expression.fields.flatMap((field) => facts.cells.containsCell(field.slotType) ? of(field.expression).closures : []); }
     case "block": { return expression.result === undefined ? [] : of(expression.result).closures; }
     case "match": { return expression.arms.flatMap((arm) => of(arm.body).closures); }
-    case "closure": case "call": case "reference": case "integer": case "string": case "unit": case "assign": case "abort": { return []; }
+    case "closure": case "call": case "reference": case "integer": case "float": case "string": case "unit": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
   }
 };

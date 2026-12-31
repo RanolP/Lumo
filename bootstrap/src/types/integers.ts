@@ -1,3 +1,5 @@
+import { isFloatName } from "#src/types/floats.ts";
+
 const zero = 0n;
 const u64Maximum = 18_446_744_073_709_551_615n;
 const i64Minimum = -9_223_372_036_854_775_808n;
@@ -59,7 +61,7 @@ export const checkTargetLiteral = (value: bigint, name: string, pointerWidth: Po
   if (range !== undefined && (value < range[0] || value > range[1])) {throw new Error(`integer literal ${value} does not fit ${name} on a ${pointerWidth}-bit target`);}
 };
 
-export const isBuiltinTypeName = (name: string): boolean => builtinNames.has(name) || isIntegerName(name);
+export const isBuiltinTypeName = (name: string): boolean => builtinNames.has(name) || isIntegerName(name) || isFloatName(name);
 
 /**
  * The integer C holds a tag as: a tag that ends in `=` and a decimal integer, as in `m#Ordering.less=-1`, or a variant's

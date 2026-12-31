@@ -45,6 +45,10 @@ await test("unused-binding sees past a number pattern", async () => {
   assert.deepEqual(await lint("fn f(n: i32, b: i32): i32 = match n {\n  0 => 1,\n  _ => 2,\n}\nfn main(): i32 = f(1, 2)\n"), ["unused-binding@1: b is never read; remove it or name it _b"]);
 });
 
+await test("unused-binding sees past float literals and unary -", async () => {
+  assert.deepEqual(await lint("fn f(x: f64, b: f64): f64 = -x * 0.5\nfn main(): f64 = f(1.5, 2)\n"), ["unused-binding@1: b is never read; remove it or name it _b"]);
+});
+
 await test("unused-binding counts what a contract or a with's fn reads", async () => {
   const unproved = "contracts cannot be proved yet, so ensures and where are not accepted";
   assert.deepEqual(await lint("fn f(a: i32, b: i32): i32\n  ensures return === a || return === 0\n= 0\nfn main(): i32 = f(1, 2)\n"), ["unused-binding@1: b is never read; remove it or name it _b"]);

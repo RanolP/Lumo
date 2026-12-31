@@ -3,8 +3,8 @@ import { BranchElaborator, ConditionElaborator, MatchElaborator, bindPlaces, fie
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
-import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
-import { callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
+import { TypeInference, fail, modeOf, numberType, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
+import { arithmeticOperations, callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
 import { receiving, settle } from "#src/lumo/typing/resolve.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
@@ -94,7 +94,7 @@ const Elaborator = class {
       logical: (node) => this.branches.branch(node, { context, expected }),
       not: (node) => this.branches.branch(node, { context, expected }),
       closure: (node) => this.closure(node, context),
-      add: (node) => this.add(node, context, expected),
+      add: (node) => this.operator([node.left, node.right], arithmeticOperations[node.operator], { loc: node.loc, context, expected }),
       comparison: (node) => this.comparison(node, context, expected),
       coreOperation: (node) => this.settled(this.performOperation(node.arguments, { ...coreTarget([node.capability, node.member], context.environment, node.loc), self: this.selves.get(node) }, { loc: node.loc, context, expected })),
       elements: (node) => { const self = elementsType(node, { environment: context.environment, inference: this.inference, expected }); return this.expression(elementsBlock(node, (operation) => { this.selves.set(operation, self); return operation; }), context, self); },
@@ -102,6 +102,7 @@ const Elaborator = class {
       dottedAccess: (node) => this.member(node, context, expected),
       dottedCall: (node) => this.conditions.choose(node.impls, this.member(node, context, expected), context),
       recordConstruction: (node) => this.construction(node, context, expected),
+      negate: (node) => this.operator([node.operand], ["Neg", "neg"], { loc: node.loc, context, expected }),
       real: (node) => this.leaf(node, context),
       string: (node) => this.leaf(node, context),
       integer: (node) => this.leaf(node, context),
@@ -128,16 +129,16 @@ const Elaborator = class {
   }
   private leaf(source: Extract<SourceExpression, { readonly kind: "real" | "string" | "integer" | "unit" | "identifier" }>, context: Context): Expression {
     switch (source.kind) {
-      case "real": { return fail(source.loc, "real numbers are not yet supported in elaboration"); }
+      case "real": { return this.number(source); }
       case "string": { return { ...this.node(source.loc, { kind: "primitive", name: "String" }), kind: "string", value: stringValue(source) }; }
-      case "integer": { return this.integer(source); }
+      case "integer": { return this.number(source); }
       case "unit": { return { ...this.node(source.loc, { kind: "unit" }), kind: "unit" }; }
       case "identifier": { return this.reference(source, context); }
       default: { const exhaustive: never = source; return exhaustive; }
     }
   }
-  private integer(source: Extract<SourceExpression, { readonly kind: "integer" | "real" }>): Expression {
-    const type = source.suffix === "" ? this.inference.literal(source.loc) : integerType(source.suffix);
+  private number(source: Extract<SourceExpression, { readonly kind: "integer" | "real" }>): Expression {
+    const type = source.suffix === "" ? this.inference.literal(source.loc, source.kind === "real") : numberType(source.suffix);
     if (type === undefined) { return fail(source.loc, "numeric suffix is not yet supported in elaboration"); }
     return { ...this.node(source.loc, type), kind: "integer", text: source.text };
   }
@@ -188,13 +189,14 @@ const Elaborator = class {
     const body = this.expression(source.body, { environment, ...receiving(signature.effects, { effects: context.effects, chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })) }), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort }, ...context.condition === undefined ? {} : { condition: context.condition } }, signature.result);
     return { ...this.node(source.loc, signature), kind: "closure", signature, parameters, body };
   }
-  // `a + b` is `<typeof(a) as Add>.add(a, b)`, found as UFCS finds a cap operation's; an integer a gives b and the result
-  // Its type, as Rust's built-in operators do. The result is known once the operands are: `(a + b).cents`.
-  private add(source: Extract<SourceExpression, { readonly kind: "add" }>, context: Context, expected: Type | undefined): Expression {
-    const call = this.performOperation([source.left, source.right], operatorTarget(source.operator, context.environment, source.loc), { loc: source.loc, context, expected });
+  // `a + b` is `<typeof(a) as Add>.add(a, b)` and `-a` is `<typeof(a) as Neg>.neg(a)`, found as UFCS finds a cap
+  // Operation's; a number a gives b and the result its type, as Rust's built-in operators do. The result is known once the
+  // Operands are: `(a + b).cents`.
+  private operator(operands: readonly SourceExpression[], operation: readonly [string, string], scene: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
+    const call = this.performOperation(operands, coreTarget(operation, scene.context.environment, scene.loc), scene);
     if (call.kind !== "call") { return call; }
-    const [self, right, output] = call.typeArguments;
-    if (this.inference.integral(self)) { for (const type of [right, output]) { this.inference.unify(self, type, source.loc); } }
+    const [self, ...others] = call.typeArguments;
+    if (this.inference.literals.numeric(self)) { for (const type of others) { this.inference.unify(self, type, scene.loc); } }
     return this.settled(call);
   }
   private settled(call: Expression): Expression { settle(this.effectRequirements.slice(-1), this.inference); return { ...call, type: this.inference.resolve(call.type) }; }
