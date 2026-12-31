@@ -53,7 +53,7 @@ C 함수 인자 순서: `self`, evidence, 묶이지 않은 타입 매개변수 w
 
 - PATH: `export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"`
 - 타입 검사 `npx tsc --noEmit`, lint `npm run lint`, 전체 테스트 `npm test`(약 2.5분)
-- C 관련 테스트만: `node --test test/c.test.ts test/c-alloc.test.ts test/c-representation.test.ts test/memory.test.ts test/bytes.test.ts test/tail-calls.test.ts test/std-fs.test.ts test/lumo-cap.test.ts`
+- C 관련 테스트만: `node --test test/c.test.ts test/c-alloc.test.ts test/c-representation.test.ts test/memory.test.ts test/bytes.test.ts test/tail-calls.test.ts test/std-fs.test.ts test/std-io.test.ts test/lumo-cap.test.ts`
 - 실행: `LUMO_CHECK=1 [LUMO_STATS=1] node src/cli.ts run --target c <file>`. 만든 C는 `out/<name>.c`.
 
 ## 주의
