@@ -83,7 +83,7 @@ class Conversion {
     const [from, target] = [value.ctype, this.body.types.lower(to)];
     const source = expand(this.body.types.declared, value.type);
     if (target.native === "int" && from.native === "int") {return { ...value, type: to, ctype: target };}
-    if (target.kind === "plain" && target.source.kind === "int" && from.native === "int") {return numeral(this.body, value, to);}
+    if (target.kind === "plain" && (target.source.kind === "int" || target.source.kind === "float") && from.native === "int") {return numeral(this.body, value, to);}
     if (target.native === "LumoString *" && source.kind === "tag") {return stringLiteral(this.body, source.value, to);}
     return this.restructure(value, to);
   }

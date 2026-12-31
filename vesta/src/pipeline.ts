@@ -164,7 +164,7 @@ const buildC = async (context: Context, ltir: string, moduleName: string, { targ
       return { c: emitC(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth, ending, root }) };
     },
   });
-  const compile = ["cc", "-target", triple, ...optimization[profile], "-c"];
+  const compile = ["cc", "-target", triple, ...optimization[profile], "-ffp-contract=off", "-c"];
   const [program, runtime] = await Promise.all([
     zigAction(context, { "main.c": emitted.c ?? "", "lumo.h": context.runtime.header }, { kind: "c.compile", label: `cc ${moduleName} ${triple}`, arguments: [...compile, "main.c", "-o", "main.o"], output: "main.o" }),
     zigAction(context, { "lumo.c": context.runtime.source, "lumo.h": context.runtime.header }, { kind: "c.compile", label: `cc runtime ${triple}`, arguments: [...compile, "lumo.c", "-o", "lumo.o"], output: "lumo.o" }),

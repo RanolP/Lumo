@@ -5,6 +5,7 @@
 // The evidence a function takes is a keyed record of caps. Capture sets are erased.
 export type Type =
   | { readonly kind: "int"; readonly name: string }
+  | { readonly kind: "float"; readonly name: string }
   | { readonly kind: "builtin"; readonly name: string }
   // The type of a computation that never returns, which every type accepts.
   | { readonly kind: "never" }
@@ -44,6 +45,8 @@ export type Expr =
   | { readonly kind: "tag"; readonly value: string; readonly text?: true }
   // An integer literal of an LTIR integer type; the target fixes its representation.
   | { readonly kind: "int"; readonly value: string; readonly type: string }
+  // A float type's value, as its tag spells it (ltir.typ).
+  | { readonly kind: "float"; readonly value: string; readonly type: string }
   // A `variant` record builds a variant, its tag first; where no type says so, a target tells it from a tuple by this.
   | { readonly kind: "record"; readonly items: readonly Expr[]; readonly variant?: true }
   // A record whose fields are named: an operation bundle, or the evidence a call hands its callee. A `local` one that

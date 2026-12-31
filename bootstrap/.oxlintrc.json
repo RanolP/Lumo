@@ -110,6 +110,8 @@
         "test/c-subtype.test.ts",
         "test/reported.ts",
         "test/lumo-integer-widths.test.ts",
+        "test/lumo-floats.test.ts",
+        "test/float-types.test.ts",
         "test/lumo-literal-patterns.test.ts"
       ],
       "rules": {

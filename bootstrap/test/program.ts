@@ -1,4 +1,4 @@
-import { integerSet, withIntegerImpls } from "#src/lumo/integer-impls.ts";
+import { numberSet, withNumberImpls } from "#src/lumo/integer-impls.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { check } from "#src/typing/program.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
@@ -40,7 +40,7 @@ const run = async (source: string, capabilities: () => unknown = io): Promise<un
 // Names them would give.
 const corePrelude = async (integers: readonly string[] = []): Promise<Scope> => {
   const core = parseLumo(await readCore());
-  const withImpls = withIntegerImpls(core, [...new Set([...integerSet("i32", [core]), ...integers])]);
+  const withImpls = withNumberImpls(core, [...new Set([...numberSet("i32", [core]), ...integers])]);
   return elaborate(withImpls, { defaultInteger: { kind: "integer", name: "i32" }, naming: { module: "core", package: "core", global: (declared): string => declared } }).scope;
 };
 

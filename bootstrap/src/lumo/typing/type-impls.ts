@@ -39,7 +39,7 @@ const members = new WeakMap<Scope, Binding[]>();
 
 const headOf = (type: Type): Head | undefined => {
   if (type.kind === "enum") { return type.definition; }
-  return type.kind === "integer" || type.kind === "primitive" ? type.name : undefined;
+  return type.kind === "integer" || type.kind === "float" || type.kind === "primitive" ? type.name : undefined;
 };
 const headName = (head: Head): string => typeof head === "string" ? head : head.name;
 const tableIn = <Key>(tables: Readonly<Map<Key, Table>>, key: Key): Table => {

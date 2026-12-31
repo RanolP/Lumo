@@ -22,7 +22,7 @@ const own = (expression: Readonly<Expression>): Own => {
     case "closure": { return { ...none, declares: expression.parameters }; }
     case "call": { return { ...none, reads: placesRead(expression) }; }
     case "reference": { return { ...none, reads: [expression.binding] }; }
-    case "tuple": case "variant": case "assign": case "abort": case "integer": case "string": case "unit": { return none; }
+    case "tuple": case "variant": case "assign": case "abort": case "integer": case "float": case "string": case "unit": { return none; }
     default: { const exhaustive: never = expression; return exhaustive; }
   }
 };

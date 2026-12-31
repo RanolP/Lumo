@@ -5,7 +5,7 @@ import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { headTag } from "#src/target/javascript-layout.ts";
-import { representsAsNumber } from "#src/types/integers.ts";
+import { numberFunction } from "#src/target/javascript-literal.ts";
 import { sumTag } from "#src/target/sum-types.ts";
 
 interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
@@ -51,7 +51,7 @@ class JavaScriptTailEncoding {
 
   private body(type: Type): string {
     switch (type.kind) {
-      case "int": {return `return ${representsAsNumber(type.name, this.rendering.pointerWidth) ? "Number" : "BigInt"}(${value});`;}
+      case "int": case "float": {return `return ${numberFunction(type, this.rendering.pointerWidth)}(${value});`;}
       case "tag": {return `return ${this.rendering.types.layout.value(type.value)};`;}
       case "record": {return this.record(type);}
       case "cell": {return `return ${this.encoder(unfold(type))}(${value});`;}

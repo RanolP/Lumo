@@ -71,7 +71,7 @@ const PatternElaborator = class {
   private integer(source: Extract<SourcePattern, { readonly kind: "integerPattern" }>, type: Type): Pattern {
     const written = source.suffix === "" ? this.inference.literal(source.loc) : integerType(source.suffix);
     if (written === undefined) { return fail(source.loc, "numeric suffix is not yet supported in elaboration"); }
-    if (!this.inference.integral(type) && type.kind !== "parameter") { return fail(source.loc, `integer pattern requires an integer, got ${typeName(type)}`); }
+    if (!this.inference.literals.numeric(type) && type.kind !== "parameter") { return fail(source.loc, `integer pattern requires an integer, got ${typeName(type)}`); }
     this.inference.unify(type, written, source.loc);
     return { kind: "integer", loc: source.loc, type: this.inference.resolve(type), value: source.value };
   }

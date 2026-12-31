@@ -262,10 +262,12 @@ const ifExpression = (context: Context, node: TreeNode): Expression => {
   };
 };
 
-// `!a` and `abort v`, the operators written before their operand.
+// `!a`, `-a` and `abort v`, the operators written before their operand.
 const prefixExpression = (context: Context, node: TreeNode): Expression => {
   const operand = expressionAt(context, node, "operand");
-  return operatorOf(node).kind === "bang" ? { kind: "not", operand, loc: node.loc } : { kind: "abort", value: operand, loc: node.loc };
+  if (operatorOf(node).kind !== "op_minus") { return operatorOf(node).kind === "bang" ? { kind: "not", operand, loc: node.loc } : { kind: "abort", value: operand, loc: node.loc }; }
+  if ((operand.kind === "integer" || operand.kind === "real") && !operand.text.startsWith("-")) { return { ...operand, text: `-${operand.text}`, loc: node.loc }; }
+  return { kind: "negate", operand, loc: node.loc };
 };
 
 // The expressions an operator joins, and the rest.

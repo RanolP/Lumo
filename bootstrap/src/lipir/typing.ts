@@ -54,6 +54,7 @@ class ExprTyping {
     var: (expr) => () => this.typing.variables.get(expr.name) ?? this.typing.fail(`${expr.name} is not in scope`),
     tag: (expr) => () => ({ kind: "tag", value: expr.value }),
     int: (expr) => () => ({ kind: "int", name: expr.type }),
+    float: (expr) => () => ({ kind: "float", name: expr.type }),
     // Only a record a new builds may leave a field empty; the empty field fits any type until a fill writes it.
     record: (expr) => (inNew) => ({ kind: "record", items: expr.items.map((item) => item.kind === "empty" && inNew ? { kind: "never" } : this.of(item)) }),
     keyed: (expr) => () => ({ kind: "keyed", entries: expr.entries.map(({ key, value }) => ({ key, type: this.of(value) })) }),

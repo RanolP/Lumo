@@ -140,6 +140,8 @@ export type Expression =
   // `a && b` and `a || b` run b only when a does not decide the result.
   | (Node & { readonly kind: "logical"; readonly operator: "&&" | "||"; readonly left: Expression; readonly right: Expression })
   | (Node & { readonly kind: "not"; readonly operand: Expression })
+  // `-a`, core's Neg; a `-` before a number is part of the literal.
+  | (Node & { readonly kind: "negate"; readonly operand: Expression })
   | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] })
   // `mut t.0` and `let rest`, written only as a call's argument.
   | (Node & { readonly kind: "modeArgument"; readonly mode: "mut" | "let"; readonly place: Expression })

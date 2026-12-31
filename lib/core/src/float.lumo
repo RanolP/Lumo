@@ -1,0 +1,52 @@
+// f32 and f64 hold IEEE 754's binary32 and binary64 values, with one NaN. One rule gives every operation its result: the
+// exact mathematical result, rounded once to the type, to the nearest value and to the even one of two as near. A result
+// too large rounds to infinity, and one that is no number, as 0.0 / 0.0, is NaN; nothing traps. So a program computes the
+// same values on every target, and a compiler may not reorder operations, fuse them or keep extra precision.
+//
+// The caps behind it, one per operation, as integers have: a target gives only those it computes by that rule, and a
+// program that needs another fails to build there unless the build implements it. The compiler gives f32 and f64 the impls
+// that perform them when the program names the type (bootstrap/src/lumo/float-impls.ts).
+#[builtins.implicit]
+cap FloatAdd { fn add(left: Self, right: Self): Self; }
+#[builtins.implicit]
+cap FloatSub { fn sub(left: Self, right: Self): Self; }
+#[builtins.implicit]
+cap FloatMul { fn mul(left: Self, right: Self): Self; }
+#[builtins.implicit]
+cap FloatDiv { fn div(left: Self, right: Self): Self; }
+// What is left of left after taking right away a whole number of times toward zero, as C's fmod; it is always exact.
+#[builtins.implicit]
+cap FloatRem { fn rem(left: Self, right: Self): Self; }
+#[builtins.implicit]
+cap FloatSqrt { fn sqrt(value: Self): Self; }
+// left * right + add, rounded once.
+#[builtins.implicit]
+cap FloatFused { fn mul_add(left: Self, right: Self, add: Self): Self; }
+// Whole numbers near a value; each is exact.
+#[builtins.implicit]
+cap FloatWhole { fn floor(value: Self): Self; fn ceil(value: Self): Self; fn trunc(value: Self): Self; fn round_ties_even(value: Self): Self; }
+// None when either is NaN; -0.0 and 0.0 are equal.
+#[builtins.implicit]
+cap FloatCompare { fn compare(left: Self, right: Self): Option[Ordering]; }
+// The value's bits in the unsigned integer as wide; NaN is always 0x7fc00000 or 0x7ff8000000000000, and all of a NaN's
+// Bits read as NaN.
+#[builtins.implicit]
+cap FloatBits[B] { fn to_bits(value: Self): B; fn from_bits(bits: B): Self; }
+// From any number type to a float type, rounded.
+#[builtins.implicit]
+cap FloatNearest[T] { fn nearest(value: Self): T; }
+// Between a float type and any number type: the same number, or none when T has none.
+#[builtins.implicit]
+cap FloatExact[T] { fn exact(value: Self): Option[T]; }
+// The shortest decimal text that reads back as the value, and the value nearest to a text's number.
+#[builtins.implicit]
+cap FloatText { fn write{Alloc, AllocError}(value: Self): String; fn read(text: String): Result[Self, ParseFloatError]; }
+
+// A conversion that rounds, where From may not: the value of Self nearest to value.
+cap FromNearest[T] { fn from_nearest(value: T): Self; }
+
+// The error of a conversion from or to a float type whose value the target type does not have.
+struct TryFromFloatError
+
+// A text that is no number, or a number past the type's largest.
+enum ParseFloatError { .empty, .invalid, .pos_overflow, .neg_overflow }

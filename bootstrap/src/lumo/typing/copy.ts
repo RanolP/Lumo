@@ -16,7 +16,7 @@ const Copier = class {
   }
   public expression(expression: Expression): Expression {
     switch (expression.kind) {
-      case "integer": case "string": case "unit": { return expression; }
+      case "integer": case "float": case "string": case "unit": { return expression; }
       case "reference": { return { ...expression, binding: this.binding(expression.binding) }; }
       case "tuple": case "variant": { return this.fielded(expression); }
       case "call": case "assign": case "abort": { return this.operation(expression); }

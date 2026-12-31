@@ -48,7 +48,7 @@ static void lumo_dispose_cap_IntCast(LumoHeader *header) { struct lumo_cap_IntCa
 static void lumo_dispose_cap__L4core5Raise(LumoHeader *header) { struct lumo_cap__L4core5Raise *self = (void *)header; lumo_release(self->slot_0); }
 static void lumo_fn__L4core9_I14_pure(void *self, const void *evidence, const LumoWitness * type_0, void * output, const void * arg_0);
 static LumoReturn_LumoUnit lumo_fn__L4core10_I15_raise(void *self, const void *evidence, const LumoWitness * type_0, const LumoWitness * type_1, const void * arg_0);
-static LumoReturn_uint8_t lumo_fn__L4core13_I44_try_from(void *self, const void *evidence, int32_t arg_0);
+static LumoReturn_uint8_t lumo_fn__L4core13_I45_try_from(void *self, const void *evidence, int32_t arg_0);
 static LumoReturn_LumoUnit lumo_fn__25_function_23(void *self, const void *evidence, lumo_sum_8 arg_0);
 static LumoReturn_LumoUnit lumo_fn__25_clause_27(void *self, const void *evidence, lumo_sum_8 arg_0);
 static LumoReturn_LumoUnit lumo_fn__25_function_35(void *self, const void *evidence, struct lumo_cap_AbortWith * arg_0, int arg_1);
@@ -134,7 +134,7 @@ static LumoReturn_LumoUnit lumo_fn__L4core10_I15_raise(void *self, const void *e
   return (LumoReturn_LumoUnit){lumo_result_50, NULL};
   __builtin_unreachable();
 }
-static LumoReturn_uint8_t lumo_fn__L4core13_I44_try_from(void *self, const void *evidence, int32_t arg_0) {
+static LumoReturn_uint8_t lumo_fn__L4core13_I45_try_from(void *self, const void *evidence, int32_t arg_0) {
   lumo_keyed_6 * v_evidence_6 = (lumo_keyed_6 *)evidence;
   int32_t v_value_7 = arg_0;
   struct lumo_cap_IntCast * v_evidence_8 = (v_evidence_6)->slot_1;

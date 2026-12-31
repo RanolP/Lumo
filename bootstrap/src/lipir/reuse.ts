@@ -55,6 +55,7 @@ class FunctionReuse {
     var: () => nothing,
     tag: () => nothing,
     int: () => nothing,
+    float: () => nothing,
     empty: () => nothing,
     record: (expr) => (claim) => {
       const items = this.claimList(expr.items, claim);

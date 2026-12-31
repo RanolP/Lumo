@@ -27,7 +27,7 @@ interface ArmLowering {
 // A body no larger than the jump that would reach it: an integer, (), a local's name or a variant without fields. Each leaf
 // That takes its arm returns it in place.
 const small = (body: Expression): boolean =>
-  body.kind === "integer" || body.kind === "unit" || (body.kind === "reference" && body.binding.kind !== "function") || (body.kind === "variant" && body.fields.length === 0);
+  body.kind === "integer" || body.kind === "float" || body.kind === "unit" || (body.kind === "reference" && body.binding.kind !== "function") || (body.kind === "variant" && body.fields.length === 0);
 
 const SharedArms = class {
   private readonly leaves = new Map<string, Leaf>();

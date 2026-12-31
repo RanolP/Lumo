@@ -28,6 +28,11 @@ await test("the facts of branches, lets, calls and integer operations prove an e
   proved("fn g(x: u8): u8 = x\nfn f(x: u8): Bool ensures return = g(x) == g(x)\n");
 });
 
+await test("negating an integer is subtracting it from 0", () => {
+  proved("fn f(x: i32): i32 ensures return >= 0, ensures return === x || return === -x = if x < 0 { -x } else { x }\n");
+  rejected("fn f(x: i8): i8 ensures return > 0 = -x\n");
+});
+
 await test("a branch's facts stay in the branch", () => {
   rejected("fn f(x: u8): u8 ensures return < 10 = { let y = if x < 10 { x } else { 0 }; x }\n");
   rejected("fn f(o: Option[u8]): u8 ensures return < 5 = { let seen = match o { Option.some(n) => if n < 5 { n } else { 0 }, Option.none => 0 }; match o { Option.some(n) => n, Option.none => seen } }\n");

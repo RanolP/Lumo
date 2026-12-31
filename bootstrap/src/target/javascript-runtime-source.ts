@@ -3,8 +3,9 @@ import { layoutSource, textSource } from "#runtime/layout.ts";
 import { runtimeOverlays, runtimeTypeDeclarations } from "#src/target/javascript-runtime-annotations.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
 import { conversionRuntime } from "#runtime/convert.ts";
+import { floatSource } from "#runtime/float.ts";
 
-interface Factories { readonly types: string; readonly arithmetic: string; readonly integer: string; readonly conversion: string; readonly layout: string; readonly text: string }
+interface Factories { readonly types: string; readonly arithmetic: string; readonly integer: string; readonly conversion: string; readonly layout: string; readonly text: string; readonly float: string }
 
 type Overlay = Readonly<Record<number, string>>;
 
@@ -38,6 +39,7 @@ const runtimeSource = (annotate: Annotation): Factories => {
     conversion: annotate(() => restore(conversion, runtimeOverlays.conversion)) || conversion,
     layout: annotate(() => restore(layoutSource, runtimeOverlays.layout)) || layoutSource,
     text: annotate(() => restore(textSource, runtimeOverlays.text)) || textSource,
+    float: annotate(() => restore(floatSource, runtimeOverlays.float)) || floatSource,
   };
 };
 

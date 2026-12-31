@@ -26,11 +26,11 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 == 값과 타입
 
-/ 기본 타입: 정수 타입, `String`, `Region`, `Block`은 LTIR과 같은 built-in이다. tag 합은 번호를 매긴 정수다.
+/ 기본 타입: 정수 타입, 실수 타입, `String`, `Region`, `Block`은 LTIR과 같은 built-in이다. tag 합은 번호를 매긴 정수다.
 
 / 타입 문법: LIPIR의 타입은 이것뿐이다.
 
-  - 정수, built-in, `!`(돌아오지 않는 계산), 타입 매개변수, 선언한 타입 이름
+  - 정수, 실수, built-in, `!`(돌아오지 않는 계산), 타입 매개변수, 선언한 타입 이름
   - tag, 레코드 `(A, B)`, 합 `A | B`
   - 셀 `mu l. T`: 셀 안에서 `l`은 셀 자신이다.
   - 키 레코드 `{ k: T }`: operation bundle과 evidence 레코드. 기대보다 키가 많아도 된다.
@@ -105,7 +105,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 == 백엔드
 
-/ C: LIPIR 함수 하나가 C 함수 하나다. 값의 표현, 셀 헤더, 참조 계수, value witness는 LTIR `== 런타임 표현`을 따른다: 정수와 tag는 C 정수, 레코드는 struct, 합은 판별자를 앞에 둔 tagged union이고 값으로 넘긴다. 셀, `String`, `Region`, 함수 값, 키 레코드, cap은 셀 포인터다. 타입 매개변수가 든 타입의 값은 witness가 크기를 정한 바이트다.
+/ C: LIPIR 함수 하나가 C 함수 하나다. 값의 표현, 셀 헤더, 참조 계수, value witness는 LTIR `== 런타임 표현`을 따른다: 정수와 tag는 C 정수, 실수는 `float`과 `double`, 레코드는 struct, 합은 판별자를 앞에 둔 tagged union이고 값으로 넘긴다. 셀, `String`, `Region`, 함수 값, 키 레코드, cap은 셀 포인터다. 타입 매개변수가 든 타입의 값은 witness가 크기를 정한 바이트다.
 
   - C 함수의 인자는 차례로 자기 함수 값(`self`), evidence 레코드, 함수 값이 묶지 않은 타입 매개변수의 witness, 결과가 바이트이면 그것을 쓸 자리, 인자다. 함수 값은 환경 셀 뒤에 코드 포인터를 둔다. 함수 값이 고정한 타입 인자의 witness는 환경에 담는다. 같은 LIPIR 함수 타입이라도 C 꼴(바이트인지 C 값인지)이 다른 자리로 함수 값을 넘기면 꼴을 바꾸는 adapter로 감싼다. 정적 함수 값의 adapter도 정적이다.
   - 값을 상위 타입 자리에 넘기는 일과 C 꼴을 바꾸는 일은 따로다. 꼴은 같은 타입 안에서만 바꾼다: C 값은 그 자리의 주소가 바이트이고, 바이트는 그 타입으로 읽는다. 하위 타입의 바이트는 상위 타입의 바이트가 아니므로(합의 한 갈래는 합보다 작다), 먼저 제 타입으로 읽은 값에서 상위 타입의 값을 새로 만든다. 제네릭 타입의 합과 레코드는 witness가 정한 자리에 쓴다.
@@ -123,7 +123,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
 / JS 출력: JS 백엔드는 세 가지를 낸다. 대상 `ts`는 타입을 단 TypeScript다. `js`는 같은 코드에서 타입만 뺀 JavaScript다. `js:dts`는 그 JavaScript와, 내보낸 함수의 선언을 담은 `.d.mts`다. 세 출력은 한 emitter에서 나온다: 타입 주석을 쓸지만 다르고, 코드는 바이트 하나 다르지 않다. TypeScript 출력은 타입만 지우면 실행되는 문법만 쓴다(`enum`, `namespace`, 매개변수 속성 없음). 그래서 Node는 `ts` 출력을 그대로 실행한다. `.d.mts`는 `tsc` 없이 같은 타입 번역으로 만든다. 내보낸 것마다 `export declare`와, 그 시그니처가 닿는 타입 별칭을 적는다.
 
-  LIPIR 타입은 이렇게 옮긴다. 범위가 ±(2#super[53] − 1) 안인 정수 타입은 `number`, 그 밖의 정수 타입은 `bigint`다. tag는 JS 항목의 값의 리터럴 타입, enum의 레코드는 JS 항목의 객체 타입, 그 밖의 레코드는 튜플, union은 `|`다. 셀은 담은 값의 타입이고, 자기 이름을 묶는 셀은 재귀 `type` 별칭이 된다. operation bundle과 cap은 키를 속성으로 가진 객체 타입이다. evidence 레코드는 요구를 키 이름 순으로 담은 튜플이다. 함수 타입은 환경, evidence thunk, 매개변수를 차례로 받는 함수 타입이다. `forall`은 제네릭, never는 `never`, 경계는 `symbol`이다. 구멍은 그 셀과 번호의 튜플이다. trampoline 값을 돌려줄 수 있는 함수의 결과는 그 값과의 union이다. abort할 수 있는 함수의 결과는 abort 튜플(`readonly [typeof $ltir_abort, symbol, unknown]`)과의 union이다. `Region`, `Block` 같은 built-in은 JS 런타임이 정한 타입이다. 정수 타입은 수 tag의 합이므로(LTIR 문서), 수 tag와 같은 수의 정수는 같은 값이다. JS 백엔드는 C 백엔드와 같은 합 타입만 받는다: 대안이 모두 tag이거나, 대안마다 tag 판별값이 서로 다른 합이다. 정수 타입이나 타입 변수를 대안으로 가진 합(`i32 | i64`, `i32 | A`)은 런타임에 대안을 가를 수 없으므로 표현을 정하지 않은 오류다. 그래서 받는 타입 안에서 값마다 JS 표현은 하나다: 정수 타입 자리의 수 tag는 그 정수 타입의 값이고, `#Enum.variant` 꼴이 아닌 그 밖의 tag는 수 tag라도 문자열이다. 타입 사이의 변환은 값을 타입 없이 읽고(문자열 수 tag, `number`, `bigint`는 모두 그 수다) 대상 타입의 표현으로 다시 쓰는 것이다. 따라서 대상 타입에 타입 변수가 없는 변환은 그 앞에 적용된 변환을 모두 덮는다. 꼬리 호출은 이렇게 변환한다. 서로 부르는 함수 묶음 안에서는 결과 타입이 서로의 subtype이므로 변환이 필요 없다. 묶음의 진입점에서 한 번만 변환한다. trampoline은 아직 적용하지 않은 변환을 바깥 것부터 쌓고, 타입 변수 없는 변환을 쌓은 뒤로는 더 깊은 변환을 버린다. 그리고 사슬이 끝날 때 안쪽 것부터 적용한다. 루프와 trampoline은 변환 때문에 끊기지 않는다.
+  LIPIR 타입은 이렇게 옮긴다. 범위가 ±(2#super[53] − 1) 안인 정수 타입은 `number`, 그 밖의 정수 타입은 `bigint`다. 실수 타입은 `number`이고, `f32`의 값은 `f32`에 있는 수뿐이다. tag는 JS 항목의 값의 리터럴 타입, enum의 레코드는 JS 항목의 객체 타입, 그 밖의 레코드는 튜플, union은 `|`다. 셀은 담은 값의 타입이고, 자기 이름을 묶는 셀은 재귀 `type` 별칭이 된다. operation bundle과 cap은 키를 속성으로 가진 객체 타입이다. evidence 레코드는 요구를 키 이름 순으로 담은 튜플이다. 함수 타입은 환경, evidence thunk, 매개변수를 차례로 받는 함수 타입이다. `forall`은 제네릭, never는 `never`, 경계는 `symbol`이다. 구멍은 그 셀과 번호의 튜플이다. trampoline 값을 돌려줄 수 있는 함수의 결과는 그 값과의 union이다. abort할 수 있는 함수의 결과는 abort 튜플(`readonly [typeof $ltir_abort, symbol, unknown]`)과의 union이다. `Region`, `Block` 같은 built-in은 JS 런타임이 정한 타입이다. 정수와 실수 타입은 수 tag의 합이므로(LTIR 문서), 수 tag와 같은 수의 값은 같은 값이다. JS 백엔드는 C 백엔드와 같은 합 타입만 받는다: 대안이 모두 tag이거나, 대안마다 tag 판별값이 서로 다른 합이다. 정수 타입이나 타입 변수를 대안으로 가진 합(`i32 | i64`, `i32 | A`)은 런타임에 대안을 가를 수 없으므로 표현을 정하지 않은 오류다. 그래서 받는 타입 안에서 값마다 JS 표현은 하나다: 정수 타입 자리의 수 tag는 그 정수 타입의 값이고, `#Enum.variant` 꼴이 아닌 그 밖의 tag는 수 tag라도 문자열이다. 타입 사이의 변환은 값을 타입 없이 읽고(문자열 수 tag, `number`, `bigint`는 모두 그 수다) 대상 타입의 표현으로 다시 쓰는 것이다. 따라서 대상 타입에 타입 변수가 없는 변환은 그 앞에 적용된 변환을 모두 덮는다. 꼬리 호출은 이렇게 변환한다. 서로 부르는 함수 묶음 안에서는 결과 타입이 서로의 subtype이므로 변환이 필요 없다. 묶음의 진입점에서 한 번만 변환한다. trampoline은 아직 적용하지 않은 변환을 바깥 것부터 쌓고, 타입 변수 없는 변환을 쌓은 뒤로는 더 깊은 변환을 버린다. 그리고 사슬이 끝날 때 안쪽 것부터 적용한다. 루프와 trampoline은 변환 때문에 끊기지 않는다.
 
   evidence 레코드의 키(`Compare[usize]`, `Layout[...]` 같은 요구 이름)는 컴파일할 때만 쓰고 출력에 남기지 않는다. 기대보다 키가 많은 evidence 레코드를 넘기면 C 백엔드처럼 기대하는 튜플을 슬롯마다 다시 채운다. 이름은 host가 cap을 이름으로 넣는 진입점과 내보내는 `main`의 선언에만 남는다.
 

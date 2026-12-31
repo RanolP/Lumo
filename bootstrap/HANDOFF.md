@@ -44,7 +44,7 @@ LIPIR(`docs/v0.1/lipir.typ`)을 bootstrap 컴파일러에 구현하는 작업이
 | `c-call.ts` | 호출, 꼬리 호출, evidence 레코드 |
 | `c-build.ts` / `c-cell.ts` | 레코드·키 레코드·cap / 셀·구멍·함수 값·callee·allocator |
 | `c-pattern.ts` | `switch` 패턴 |
-| `c-runtime.ts`, `c-integer.ts`, `c-text.ts`, `c-memory.ts` | 런타임이 main에 주는 cap |
+| `c-runtime.ts`, `c-integer.ts`, `c-float.ts`, `c-text.ts`, `c-memory.ts` | 런타임이 main에 주는 cap |
 
 C 함수 인자 순서: `self`, evidence, 묶이지 않은 타입 매개변수 witness, (결과가 바이트이면) 출력 자리, 인자. 런타임은 `runtime/lumo.{h,c}`.
 

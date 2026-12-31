@@ -128,7 +128,7 @@ const implBounds = (source: Readonly<Pick<ImplSource, "typeParameters" | "loc"> 
 const ownerOf = (source: Readonly<ImplSource>, scope: Scope, environment: Scope): Pick<ImplDefinition, "owner"> => {
   const owned = source.owner === undefined ? undefined : scope.resolveType(source.owner, environment);
   if (owned?.kind === "enum") { return { owner: owned.definition }; }
-  return owned?.kind === "integer" || owned?.kind === "primitive" ? { owner: owned.name } : {};
+  return owned?.kind === "integer" || owned?.kind === "float" || owned?.kind === "primitive" ? { owner: owned.name } : {};
 };
 // The module that declares an impl and its package, when the scope is a named module.
 const moduleOf = (scope: Scope): Pick<ImplDefinition, "module" | "package"> => {

@@ -11,6 +11,7 @@ const childCases: Cases<Expr, readonly Expr[]> = {
   var: none,
   tag: none,
   int: none,
+  float: none,
   empty: none,
   record: (expr) => expr.items,
   keyed: (expr) => expr.entries.map(({ value }) => value),

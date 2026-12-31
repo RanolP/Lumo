@@ -20,6 +20,7 @@ const without = (by: Substitution, names: readonly string[]): Substitution => ne
 class Substituter {
   private readonly cases: Cases<Type, (by: Substitution) => Type> = {
     int: (type) => () => type,
+    float: (type) => () => type,
     builtin: (type) => () => type,
     never: (type) => () => type,
     tag: (type) => () => type,

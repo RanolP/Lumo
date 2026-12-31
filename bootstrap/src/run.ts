@@ -33,7 +33,7 @@ const asanOptions = "detect_leaks=0:allocator_may_return_null=1";
 const compileC = async (sourceFile: string, binaryFile: string): Promise<void> => {
   const checkFlag = process.env.LUMO_CHECK === undefined ? [] : ["-DLUMO_CHECK"];
   const [command, ...compiler] = asan ? [asanCompiler, "-fsanitize=address", "-fno-omit-frame-pointer"] : ["mise", "-C", path.resolve(import.meta.dirname, "..", ".."), "exec", "--", "zig", "cc"];
-  await executeFile(command, [...compiler, "-O1", "-g", ...checkFlag, sourceFile, path.resolve(runtimeDirectory, "lumo.c"), "-I", runtimeDirectory, "-o", binaryFile], {
+  await executeFile(command, [...compiler, "-O1", "-g", "-ffp-contract=off", ...checkFlag, sourceFile, path.resolve(runtimeDirectory, "lumo.c"), "-I", runtimeDirectory, "-lm", "-o", binaryFile], {
     env: { ...process.env, ZIG_GLOBAL_CACHE_DIR: path.resolve(outputDirectory, ".zig-cache") },
   });
 };

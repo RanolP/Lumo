@@ -26,13 +26,15 @@
 
 / 수: 수는 `1`, `3`, `4`, `6`, `3.1`, `1e-2`, `1e+4`, `1.4`, `10_00_00`처럼 쓰는 것이 기본이다.
 
-  `1.`과 `.3`처럼 소수점 한쪽을 비워 쓸 수 없다. 수 뒤의 `.` 다음에 숫자가 오지 않으면 그 `.`은 수에 속하지 않는다. 예: `1.max(2)`는 `1`, `.`, `max(2)`로 나뉜다. `1e+4`처럼 지수를 쓴 수는 항상 실수다. `e[+-]?\d+` 꼴의 접미사는 지수를 뜻하는 예약 UDL이다: `1e2`, `1e+2`, `1e-2`. 사용자는 이 이름의 UDL을 정의할 수 없다. 지수 뒤에는 접미사 하나를 더 붙일 수 있다. 예: `1e-4f32`. 지수를 쓴 수는 실수이므로 정수 접미사는 붙일 수 없다. 예: `1e2u32`는 오류다.
+  `1.`과 `.3`처럼 소수점 한쪽을 비워 쓸 수 없다. 수 뒤의 `.` 다음에 숫자가 오지 않으면 그 `.`은 수에 속하지 않는다. 예: `1.max(2)`는 `1`, `.`, `max(2)`로 나뉜다. `1e+4`처럼 지수를 쓴 수는 항상 실수다. `e[+-]?\d+` 꼴의 접미사는 지수를 뜻하는 예약 UDL이다: `1e2`, `1e+2`, `1e-2`. 사용자는 이 이름의 UDL을 정의할 수 없다. 지수 뒤에는 접미사 하나를 더 붙일 수 있다. 예: `1e-4f32`. 소수점이나 지수를 쓴 수는 실수이므로 정수 접미사는 붙일 수 없다. 예: `1e2u32`, `1.5i32`는 오류다.
 
-  접미사 없는 정수는 그 자리의 타입을 따른다: `let y: u8 = 1`의 `1`은 `u8`이다. 호출이 요구하는 cap instance도 자리의 타입을 정한다. 둘러싼 함수의 bound를 먼저 보고, 맞는 bound가 없으면 이름 없는 impl을 본다. 맞는 후보가 하나일 때만 정한다: #raw("fn shift[T: Add[i64]](x: T): T.Output = Add.add(x, 10)")의 `10`은 `i64`이다. 그래도 타입이 없으면 build config의 기본 정수 타입이다: `let y = 1`.
+  접미사 없는 정수는 그 자리의 타입을 따른다: `let y: u8 = 1`의 `1`은 `u8`이다. 호출이 요구하는 cap instance도 자리의 타입을 정한다. 둘러싼 함수의 bound를 먼저 보고, 맞는 bound가 없으면 이름 없는 impl을 본다. 맞는 후보가 하나일 때만 정한다: #raw("fn shift[T: Add[i64]](x: T): T.Output = Add.add(x, 10)")의 `10`은 `i64`이다. 그래도 타입이 없으면 build config의 기본 정수 타입이다: `let y = 1`. 정수는 실수 타입의 자리에도 쓸 수 있고, 그 타입에 그 값이 있어야 한다: `let x: f32 = 16777216`은 되고, f32에 없는 `16777217`은 오류다.
 
-  접미사로 타입을 적는다. built-in 정수 타입은 모두 접미사로 쓸 수 있다: `1u8`, `1i7`, `1u24`, `1usize`. UDL(user-defined literal)은 나중에 지원한다.
+  접미사 없는 실수도 자리의 타입과 둘러싼 함수의 bound를 따르고, 그래도 타입이 없으면 `f64`다. 이 기본 타입은 build config로 바꾸지 않는다: 바꾸면 같은 소스의 값이 달라진다. 정수와 달리 이름 없는 impl은 실수 리터럴에 `f64` 밖의 타입을 정하지 못한다: `f32.from(0.1)`은 오류이고 `0.1f32`로 쓴다. 맞는 impl이 하나라서 타입을 정하면, 실수 타입의 impl이 늘 때 맞던 코드가 깨진다.
 
-  미정: 실수. 어떻게 구현할지 정하지 않았다.
+  실수 리터럴의 값은 적힌 수를 그 타입으로 한 번 반올림한 것이다(실수 연산 절). 가장 큰 값을 넘는 리터럴은 오류다: `1e39f32`. 0에 가까워 반올림하면 0인 리터럴은 0이다.
+
+  접미사로 타입을 적는다. built-in 정수 타입은 모두 접미사로 쓸 수 있다: `1u8`, `1i7`, `1u24`, `1usize`. `f32`와 `f64`는 어느 수에나 붙는다: `1f32`, `0.5f64`. UDL(user-defined literal)은 나중에 지원한다.
 
 / 문자열: 문자열은 일단 한 줄로 쓰며, `"asdf"`와 `b"asdf"`를 갖는다.
 
@@ -160,7 +162,7 @@
 
   `core`도 모듈 규칙대로 하위 모듈을 가진다: `#io` 폴더는 모듈 `core.io`이고 `import core.io`로 쓴다. 하위 모듈은 `core`의 prelude를 보고, `core`처럼 implicit cap의 operation을 수행할 수 있다. 하위 모듈의 선언은 prelude에 들지 않는다.
 
-  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `From`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `Utf8Error`, `Vec`, `FromElements`, `Index`, `Holds`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
+  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `From`, `FromNearest`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `TryFromFloatError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `ParseFloatError`, `Utf8Error`, `Vec`, `FromElements`, `Index`, `Holds`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
 
   `core.io`는 스트림을 값으로 다룬다. `Read`와 `Write`는 Rust처럼 스트림을 `Self`로 받고, Zig처럼 부르는 쪽이 가진 `Bytes`를 채우거나 비울 때만 부른다. OS 구현은 `std`와 플랫폼이 준다:
   #raw("cap Read { fn! fill(mut self: Self, mut into: Bytes, min: usize): Filled; }"), #raw("cap Write { fn drain(mut self: Self, mut buf: Bytes, data: Bytes, splat: usize): Drained; fn flush(mut self: Self): Option[WriteError]; }"). 결과는 #raw("enum Filled { .more, .eof, .failed(ReadError) }")와 #raw("enum Drained { .wrote(usize), .failed(WriteError) }")이고, 오류는 연산마다 닫힌 enum이며 `.os(i32)`가 플랫폼의 오류 코드를 담는다. `fill`은 `into`를 늘리며 할당하므로 `fn!`다(cap 선언 항목): 그 절은 `AllocError`를 그대로 쓴다.
@@ -187,7 +189,7 @@
 
   `std.test`는 테스트를 돕는다. JUnit, TestNG, pytest, vitest, Go의 `testing`에서 골랐다. 테스트는 `#[test]`를 붙인 fn이고, 타입 매개변수와 값 매개변수와 결과가 없다: #raw("#[test] fn keys_in_order{test.Test}() = test.assert_eq(map.len(), 3)"). 테스트가 쓰는 cap은 #raw("cap Test { fn! fail(failure: Failure): !; fn! skip(reason: String): !; fn check(failure: Failure); fn note(key: String, value: String); }")이고, 실패는 #raw("struct Failure { message: String, compared: Option[(String, String)] }")다. `fail`은 테스트를 그 자리에서 끝낸다(JUnit의 assertion, Go의 `t.Fatal`). `check`는 실패를 적고 계속한다(vitest의 `expect.soft`, Go의 `t.Error`). `skip`은 테스트를 건너뛴 것으로 끝낸다(JUnit의 assumption, `pytest.skip`). `note`는 결과에 붙는 이름과 값이다(pytest의 `record_property`). `compared`는 기대한 값과 실제 값을 서식 없이 따로 담는다. diff는 호스트가 그린다(JUnit의 `AssertionFailedError`, chai의 `expected`와 `actual`).
 
-  `std.test`는 `Test` 위에 #raw("test.assert{Test}(condition: Bool, message: String)")와 #raw("test.assert_eq[T: PartialEq + Shown]{Test}(actual: T, expected: T)")를 둔다. #raw("cap Shown { fn! shown(self: Self): String; }")는 `std.test`가 정수 타입과 `String`에만 구현한다. 글로 쓰는 것은 할당하므로 `fn!`다. 값을 글로 쓰는 cap이 core에 생기면 그것으로 바꾼다. 실패해야 통과하는 테스트(pytest의 `xfail`, Rust의 `should_panic`)는 따로 두지 않는다: `Test`를 다른 impl로 채우면 된다.
+  `std.test`는 `Test` 위에 #raw("test.assert{Test}(condition: Bool, message: String)")와 #raw("test.assert_eq[T: PartialEq + Shown]{Test}(actual: T, expected: T)")를 둔다. #raw("cap Shown { fn! shown(self: Self): String; }")는 `std.test`가 정수 타입, 실수 타입과 `String`에만 구현한다. 글로 쓰는 것은 할당하므로 `fn!`다. 값을 글로 쓰는 cap이 core에 생기면 그것으로 바꾼다. 실패해야 통과하는 테스트(pytest의 `xfail`, Rust의 `should_panic`)는 따로 두지 않는다: `Test`를 다른 impl로 채우면 된다.
 
   `lumo test`는 파일의 `#[test]` fn마다 #raw("test.begin(\"name\"); { with test.Test = test.reporting(); name() }; test.end()")을 차례로 하는 `main`을 만든다. 그 `main`의 요구는 `test.TestReporter`와, 테스트들이 `Test` 밖에 요구한 cap이다. 파일이 `main`을 선언하면 오류다. `reporting`은 `Test`를 `abort ()`로 구현한 이름 있는 impl이다. 그 `with`가 테스트 하나의 경계이고, 절은 일어난 일을 호스트에 알린다. 테스트 fn을 값으로 받는 #raw("test.run(name, body: box fn{Test}() -> ())")은 effect가 있는 fn 타입을 lowering할 수 있게 되면 둔다. 호스트에 알리는 cap은 #raw("cap TestReporter { fn start(name: String); fn failure(message: String); fn compared(expected: String, actual: String); fn note(key: String, value: String); fn skip(reason: String); fn finish(); }")다. JUnit의 실행 리스너처럼 사건을 차례로 받는다. 프로그램 밖의 구현은 abort하지 않으므로(외부 구현 항목), 호스트가 `Test`를 바로 구현하지는 않는다. `compared`는 바로 앞의 `failure`에 붙는다. 테스트의 결과는 `failure`가 하나라도 있으면 실패, `skip`이 있으면 건너뜀, 둘 다 없으면 통과다.
 
@@ -195,19 +197,19 @@
 
   `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }"), #raw("enum Result[T, E] { .ok(T), .err(E) }")를 선언한다.
 
-  `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool; }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering]; }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 `PartialEq`와 `PartialOrd`의 하위 cap으로 넣는다. 아직 넣지 않았다. 분기는 `match`나 `if`로 한다(if 항목): #raw("if b { … } else { … }").
+  `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool; }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering]; }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로, 실수의 구현은 `FloatCompare`로 비교한다. `Eq`와 `Ord`는 `PartialEq`와 `PartialOrd`의 하위 cap으로 넣는다. 아직 넣지 않았다. 실수는 둘을 구현하지 않는다. 분기는 `match`나 `if`로 한다(if 항목): #raw("if b { … } else { … }").
 
   비교 연산자: `a == b`, `a != b`, `a < b`, `a <= b`, `a > b`, `a >= b`는 `core`의 함수 `eq`, `ne`, `lt`, `le`, `gt`, `ge`를 부른다(Rust의 `PartialEq`, `PartialOrd` 메서드 이름). `eq`와 `ne`는 `PartialEq`를, 나머지는 `PartialOrd`의 `partial_cmp`를 쓰고, `partial_cmp`가 `.none`이면 거짓이다. 비교는 산술 연산자보다 나중에 계산하고 이어 쓸 수 없다: `a < b < c`는 오류다.
 
-  `core`는 산술 cap #raw("cap Add[R] { type Output; fn add(left: Self, right: R): Output; }")와 같은 꼴의 `Sub`(`sub`), `Mul`(`mul`), `Div`(`div`), `Rem`(`rem`)을 선언한다(Rust의 `core::ops`).
+  `core`는 산술 cap #raw("cap Add[R] { type Output; fn add(left: Self, right: R): Output; }")와 같은 꼴의 `Sub`(`sub`), `Mul`(`mul`), `Div`(`div`), `Rem`(`rem`)을 선언한다(Rust의 `core::ops`). 단항 연산자의 cap은 #raw("cap Neg { type Output; fn neg(value: Self): Output; }")다.
 
-  산술 연산자: `a + b`는 #raw("<typeof(a) as Add>.add(a, b)")다. `Self`는 `a`의 타입이고 `R`는 `b`의 타입이다. instance는 UFCS의 cap operation 층과 같은 방법으로 찾는다: 둘러싼 함수의 bound를 먼저 보고, 없으면 보이는 이름 없는 impl을 보며, `with`가 고른 impl이 둘보다 먼저다(구현 찾기 항목). 모듈이 같은 이름의 cap을 선언해도 연산자는 `core`의 cap을 쓴다. `-`, `*`, `/`, `%`는 각각 `Sub.sub`, `Mul.mul`, `Div.div`, `Rem.rem`이다. 결과 타입은 고른 instance의 `Output`이며, 피연산자의 타입이 정해지면 그 자리에서 정해진다: #raw("let m = a + b; m.cents"). 예: #raw("impl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = …; }"), #raw("fn twice[T: Add[T]](x: T): Add[T, T].Output = x + x").
+  산술 연산자: `a + b`는 #raw("<typeof(a) as Add>.add(a, b)")다. `Self`는 `a`의 타입이고 `R`는 `b`의 타입이다. instance는 UFCS의 cap operation 층과 같은 방법으로 찾는다: 둘러싼 함수의 bound를 먼저 보고, 없으면 보이는 이름 없는 impl을 보며, `with`가 고른 impl이 둘보다 먼저다(구현 찾기 항목). 모듈이 같은 이름의 cap을 선언해도 연산자는 `core`의 cap을 쓴다. `-`, `*`, `/`, `%`는 각각 `Sub.sub`, `Mul.mul`, `Div.div`, `Rem.rem`이다. 결과 타입은 고른 instance의 `Output`이며, 피연산자의 타입이 정해지면 그 자리에서 정해진다: #raw("let m = a + b; m.cents"). 예: #raw("impl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = …; }"), #raw("fn twice[T: Add[T]](x: T): Add[T, T].Output = x + x"). 단항 `-a`는 같은 방법으로 찾은 #raw("<typeof(a) as Neg>.neg(a)")다. 수 리터럴 앞의 `-`는 리터럴의 일부다: `let x: i8 = -128`은 된다. 부호 없는 정수에는 `Neg`가 없다.
 
   인덱스 연산자: `a[i]`는 #raw("<typeof(a) as Index>.index(a, i)")다. `core`는 #raw("cap Index[I] { type Output; fn index(self: Self, at: I): Output; }")를 선언한다(Rust의 `core::ops::Index`). instance 찾기와 결과 타입은 산술 연산자와 같다. 호출, `.`처럼 후위로 붙고 왼쪽부터 묶는다: `m[i][j]`, `v[i].x`. `a[i] = e`는 미정이다. 그때까지는 `set`을 쓴다. 식 뒤의 `[…]` 다음에 `#{`가 오면 `[…]`는 원소 리터럴 접두사의 타입 인자다: #raw("Vec[i32]#{1}").
 
-  `a`가 정수 타입(또는 아직 정해지지 않은 정수 리터럴)이면 Rust의 built-in 연산자처럼 `R`와 `Output`도 `a`의 타입이다. 그래서 `u8` 자리의 `1 + 2`는 `u8`끼리의 덧셈이다. 찾기는 같으므로 `with`가 고른 impl은 정수 연산자에도 쓰인다.
+  `a`가 정수나 실수 타입(또는 아직 타입이 정해지지 않은 수 리터럴)이면 Rust의 built-in 연산자처럼 `R`와 `Output`도 `a`의 타입이다. 그래서 `u8` 자리의 `1 + 2`는 `u8`끼리의 덧셈이고, `x: f32`일 때 `x / 2`의 `2`는 `f32`다. 찾기는 같으므로 `with`가 고른 impl은 수의 연산자에도 쓰인다.
 
-  컴파일러는 프로그램이 쓰는 정수 타입마다 다섯 산술 cap을 implicit cap `IntAdd`, `IntSub`, `IntMul`, `IntDiv`, `IntRem`으로 구현한 impl을 `core`에 넣는다(정수 연산 절). Rust가 매크로로 만드는 impl과 같은 자리다. 이 impl은 보통 impl이라 `u7`도 `u8`과 같은 구현 찾기로 찾는다. `PartialEq`, `PartialOrd`(`Compare`), 아래의 `From`, `TryFrom`, 십진 문자열 fn도 같다. `core`는 `String`에 `Add[String]`을 구현한다: `"a" + "b"`는 이어 붙인 `String`이다. `add`는 `fn!`가 아니므로 이 impl은 메모리가 모자라면 `trap_on_oom()`으로 trap한다. 메모리 부족을 받으려면 `core.concat`을 쓴다.
+  컴파일러는 프로그램이 쓰는 정수 타입마다 다섯 산술 cap을 implicit cap `IntAdd`, `IntSub`, `IntMul`, `IntDiv`, `IntRem`으로 구현한 impl을 `core`에 넣는다(정수 연산 절). Rust가 매크로로 만드는 impl과 같은 자리다. 이 impl은 보통 impl이라 `u7`도 `u8`과 같은 구현 찾기로 찾는다. `PartialEq`, `PartialOrd`(`Compare`), 아래의 `From`, `TryFrom`, 십진 문자열 fn도 같다. 부호 있는 정수의 `Neg`는 0에서 빼는 것이라 최솟값에서 trap한다. 실수 타입의 impl도 프로그램이 그 타입을 쓸 때 컴파일러가 넣는다(실수 연산 절). `core`는 `String`에 `Add[String]`을 구현한다: `"a" + "b"`는 이어 붙인 `String`이다. `add`는 `fn!`가 아니므로 이 impl은 메모리가 모자라면 `trap_on_oom()`으로 trap한다. 메모리 부족을 받으려면 `core.concat`을 쓴다.
 
   변환 cap: `core`는 #raw("cap From[T] { fn from(value: T): Self; }")와 #raw("cap Into[T] { fn into(self: Self): T; }")를 선언한다(Rust의 `core::convert`). `From` impl은 Rust처럼 값을 잃지 않고 실패하지 않으며, 변환한 값은 원래 값과 같은 것을 뜻한다. 그래서 `1`은 `"1"`이 되지 않는다. `core`는 두 blanket impl #raw("impl[T] T: From[T]")와 #raw("impl[T, U: From[T]] T: Into[U] { fn into(self: T): U = From.from(self); }")를 둔다: 모든 타입은 자기로 변환되고, `From`을 구현하면 `Into`가 따른다. 그래서 타입은 `From`을 구현하고, 변환할 수 있는 인자를 받는 bound는 `Into`를 요구한다: #raw("fn f[T: Into[i64]](x: T): i64 = x.into()"). 결과 타입은 받는 자리가 정하거나, 타입 이름으로 한정한 호출이 정한다(호출 절의 타입 한정 operation): #raw("let y: i64 = x.into()"), #raw("i64.from(x)").
 
@@ -215,13 +217,15 @@
 
   실패할 수 있는 변환: #raw("cap TryFrom[T] { type Error; fn try_from{Raise[Error]}(value: T): Self; }")와 #raw("cap TryInto[T] { type Error; fn try_into{Raise[Error]}(self: Self): T; }")(Rust의 `TryFrom`, `TryInto`). 실패는 결과 타입이 아니라 operation의 effect `Raise[Error]`다(실패 항목). blanket impl #raw("impl[T, U: TryFrom[T]] T: TryInto[U] { type Error = TryFrom[U, T].Error; fn try_into(self: T): U = TryFrom.try_from(self); }")가 `TryFrom`에서 `TryInto`를 준다. `TryFrom`은 `From`이 있는 쌍을 포함해 프로그램이 쓰는 서로 다른 정수 타입의 모든 순서쌍에 있다. `Error`는 #raw("struct TryFromIntError")이고, 값이 대상 타입의 범위 밖이면 #raw("Raise.raise(TryFromIntError)")를 수행한다: #raw("{ with Raise[TryFromIntError] = Result.capture(); u8.try_from(300i32) }")는 #raw("Result.err(TryFromIntError)"), `300i32` 대신 `200i32`이면 #raw("Result.ok(200)")이다. 이 impl은 `IntCast`의 `try_cast`를 수행한다. 같은 타입 사이(`i32` → `i32`)의 `TryFrom`은 없다.
 
+  반올림하는 변환: `From`은 값을 잃지 않으므로, 가장 가까운 값으로 반올림하는 변환은 다른 cap #raw("cap FromNearest[T] { fn from_nearest(value: T): Self; }")이다. 실수 타입과 다른 수 타입 사이의 변환은 셋이다. `From`은 대상이 원래 타입의 모든 값을 담을 때만 있다: `f32` → `f64`, `i32` → `f64`, `i16` → `f32`. `usize`, `isize`에서는 없다. `FromNearest`는 어느 수 타입에서나 실수 타입으로 있다: #raw("f32.from_nearest(x)"). `TryFrom`은 양쪽으로 있고 `Error`는 #raw("struct TryFromFloatError")다: 대상 타입에 같은 수가 있으면 그 값이고, 없으면 raise한다. 그래서 `i32.try_from(0.5)`는 raise하고, 소수 부분을 버리려면 먼저 #raw("x.trunc()")로 적는다. NaN은 실수 타입 사이에서는 NaN이고, 정수로는 raise한다. `From`이 없는 쌍에 `from`을 쓰면 오류가 나머지 두 변환을 알린다.
+
   십진 문자열(1.0 전까지의 임시 장치): 정수 타입마다 type impl fn #raw("fn to_string(self: Self): String")과 #raw("fn parse{Raise[ParseIntError]}(text: String): Self")가 있다: #raw("n.to_string()"), #raw("i32.parse(\"-42\")"). 서식과 파싱의 cap이 생기면 그것으로 바꾼다. `to_string`은 십진수로 쓰고, 음수는 `-`로 시작한다. `parse`는 Rust의 `str::parse`가 받는 것을 받는다: 부호 하나(`+`, 부호 있는 타입이면 `-`도)를 붙일 수 있는 십진 숫자열. 그 밖의 문자열은 Rust의 `IntErrorKind`처럼 실패 종류를 raise한다: #raw("enum ParseIntError { .empty, .invalid_digit, .pos_overflow, .neg_overflow }"). 빈 문자열은 `.empty`, 숫자가 아닌 문자와 부호뿐인 문자열(부호 없는 타입의 `-` 포함)은 `.invalid_digit`, 최댓값보다 큰 값은 `.pos_overflow`, 최솟값보다 작은 값은 `.neg_overflow`다. `to_string`은 할당하므로 `fn!`다. 둘은 implicit cap `Decimal`의 `itoa`와 `atoi`를 수행한다.
 
   실패: `core`는 실패를 enum이 아니라 cap #raw("cap Raise[E] { fn! raise(error: E): !; }")로 둔다(Effekt의 `Exception[E]`, Koka의 `exn`). 실패할 수 있는 fn은 실패를 결과 타입이 아니라 effect에 적는다: #raw("fn parse{Raise[ParseIntError]}(text: String): Self"). 성공 값은 결과 타입 그대로이고, `raise`는 그 instance를 고른 가장 가까운 `with`까지 간다. 값이 없다는 실패에는 따로 cap을 두지 않고 #raw("struct Missing")을 raise한다: `Raise[Missing]`. `Option[T]`와 `Result[T, E]`는 실패를 값으로 담는 데이터 타입이다.
 
   capture: `Option`과 `Result`는 타입 impl 안에 이름 있는 impl `capture`를 둔다(타입 impl 항목): #raw("impl[T] Option[T] { impl capture[E]() = Raise[E] abort Option[T] { fn! raise(error: E): ! = abort Option.none; }; }"), #raw("impl[T, E] Result[T, E] { impl capture() = Raise[E] abort Result[T, E] { fn! raise(error: E): ! = abort Result.err(error); }; }"). `Option.capture()`는 오류를 버린다(Rust의 `.ok()`). 성공 값은 `with`의 capture 규칙(impl 고르기 항목)이 #raw("cap Capturable[T] { fn pure(value: T): Self; }")(Haskell의 `pure`)로 담는다. `core`는 #raw("impl[T] Option[T]: Capturable[T]")(`Option.some`)와 #raw("impl[T, E] Result[T, E]: Capturable[T]")(`Result.ok`)를 둔다. 예: #raw("let n = { with Raise[ParseIntError] = Result.capture(); i32.parse(s) }")에서 `n`은 `Result[i32, ParseIntError]`이고, #raw("let m = { with Raise[ParseIntError] = Option.capture(); i32.parse(s) }")에서 `m`은 `Option[i32]`다. 실패를 trap으로 바꾸려면(Rust의 `unwrap`) #raw("impl trap_on_raise[E]() = Raise[E] { fn! raise(error: E): ! = Trap.trap(); }")를 고른다: #raw("{ with Raise[ParseIntError] = core.trap_on_raise(); i32.parse(s) }").
 
-  `core`는 정수 타입마다, 그리고 `Bool`, `Ordering`, `Option[T]`에 `PartialEq`와 `PartialOrd`를 구현한다. 정수는 `Compare`로 비교한다. `Bool`과 `Ordering`은 선언 순서로(`false < true`, `less < equal < greater`), `Option`은 `none`이 모든 `some`보다 작다. `Vec[T]`는 `T: PartialEq`일 때 `PartialEq`만 구현한다: 길이가 같고 차례로 원소가 같으면 같다.
+  `core`는 정수와 실수 타입마다, 그리고 `Bool`, `Ordering`, `Option[T]`에 `PartialEq`와 `PartialOrd`를 구현한다. 정수는 `Compare`로 비교한다. `Bool`과 `Ordering`은 선언 순서로(`false < true`, `less < equal < greater`), `Option`은 `none`이 모든 `some`보다 작다. `Vec[T]`는 `T: PartialEq`일 때 `PartialEq`만 구현한다: 길이가 같고 차례로 원소가 같으면 같다.
 
   implicit cap: `#[builtins.implicit]`를 붙인 cap은 `{Effects}`에 적지 않아도 요구된다(정수 연산의 RuntimeCapabilities). 이것은 언어의 성질이므로 core가 정하고, 플랫폼마다 달라지지 않는다. 그래서 같은 소스는 어느 플랫폼에서나 같은 LTIR 타입을 갖는다. implicit cap은 LTIR에서 모듈 이름을 붙이지 않은 자기 이름을 쓴다: `Trap`, `IntAdd`, `Compare`. 소스는 implicit cap을 `{Effects}`에 적을 수 없다.
 
@@ -317,7 +321,7 @@
 
   이름 붙은 field 패턴은 `field: 패턴`과 축약 `field`를 받는다: `Shape.rect { w: Option.some(x), h }`. 축약 `h`는 `h: h`다.
 
-  정수 패턴은 정수 타입의 값 하나와 맞는다: #raw("match n { 0 => \"zero\", 1 | -1 => \"one\", _ => \"other\" }"). 접미사 없는 정수는 대상의 타입을 따르고, 접미사를 적으면 대상의 타입이어야 한다. 값은 대상 타입의 범위에 들어야 한다. 패턴에서는 정수 앞에 `-`를 붙일 수 있다(식에는 단항 `-`가 없다). 실수와 문자열 패턴은 없다. 정수 패턴은 아무리 늘어놓아도 타입을 덮지 않으므로, 정수를 match하면 `_`나 이름이 필요하다. `let`에는 쓸 수 없다.
+  정수 패턴은 정수 타입의 값 하나와 맞는다: #raw("match n { 0 => \"zero\", 1 | -1 => \"one\", _ => \"other\" }"). 접미사 없는 정수는 대상의 타입을 따르고, 접미사를 적으면 대상의 타입이어야 한다. 값은 대상 타입의 범위에 들어야 한다. 패턴에서는 정수 앞에 `-`를 붙일 수 있다. 실수와 문자열 패턴은 없고, 실수 타입의 대상에는 정수 패턴도 쓸 수 없다(`==`와 guard로 가른다). 정수 패턴은 아무리 늘어놓아도 타입을 덮지 않으므로, 정수를 match하면 `_`나 이름이 필요하다. `let`에는 쓸 수 없다.
 
   or-pattern `패턴 | 패턴`은 대안 중 하나가 맞으면 맞는다(Rust의 `|`): #raw("match c { Color.red | Color.blue => 1, Color.green => 2 }"). 패턴 안 어디에나 쓸 수 있다: `Option.some(Shape.a(n) | Shape.b(n))`. 괄호로 묶을 수 있다: `(A | B)`. 대안은 모두 같은 이름을 같은 타입으로 묶어야 한다. 대안은 왼쪽부터 차례로 맞춰 본다.
 
@@ -351,13 +355,13 @@
 
   모두 `match`로 풀어 쓰는 설탕이라 LMIR 뒤의 층에는 새 구문이 없다. 대입, `mut`, `let` 매개변수가 모든 경로에서 값을 갖는지의 검사, 소유와 선형성 검사, match guard 안의 쓰임은 풀어 쓴 `match`와 같다. 꼬리 자리에 있는 `if`의 갈래와 `&&`, `||`의 오른쪽은 match 갈래처럼 꼬리 호출이 된다.
 
-/ 연산자 우선순위: 세게 묶는 것부터 후위(`.`, 호출, `[…]`), 단항 `!`, `*` `/` `%`, `+` `-`, 비교, `&&`, `||`, 대입이다. #raw("!a.f()")는 #raw("!(a.f())"), #raw("!a == b")는 #raw("(!a) == b"), #raw("a || b && c")는 #raw("a || (b && c)")다.
+/ 연산자 우선순위: 세게 묶는 것부터 후위(`.`, 호출, `[…]`), 단항 `!`와 `-`, `*` `/` `%`, `+` `-`, 비교, `&&`, `||`, 대입이다. #raw("!a.f()")는 #raw("!(a.f())"), #raw("!a == b")는 #raw("(!a) == b"), #raw("-a.abs()")는 #raw("-(a.abs())"), #raw("-a * b")는 #raw("(-a) * b"), #raw("a || b && c")는 #raw("a || (b && c)")다.
 
 == 정수 연산
 
 built-in 정수 타입은 폭이 `N`비트(`N` ≥ 1)인 부호 없는 `uN`과 부호 있는 `iN`, 그리고 `usize`, `isize`이다(Zig와 같다): `u8`, `i7`, `u24`, `i64`. `uN`의 범위는 0부터 2#super[N] − 1까지이고, `iN`은 −2#super[N−1]부터 2#super[N−1] − 1까지다.
 
-프로그램이 쓰는 정수 타입은 build config의 기본 정수 타입과, 링크한 모듈이 타입이나 리터럴 접미사로 적은 정수 타입이다. 정수 타입마다, 또는 정수 타입의 쌍마다 있는 impl과 RuntimeCapabilities는 이 타입들에만 있다.
+프로그램이 쓰는 정수 타입은 build config의 기본 정수 타입과, 링크한 모듈이 타입이나 리터럴 접미사로 적은 정수 타입이다. 실수 타입은 타입이나 접미사로 적은 것과, 모듈이 실수 리터럴을 쓰면 `f64`다. 다른 package의 이름 없는 impl이 `Self`로 적은 것은 세지 않는다: `std.test`에 #raw("impl f32: Shown")이 있어도, `f32`를 달리 적지 않은 프로그램은 `f32`를 쓰는 프로그램이 아니고 그 impl은 링크하지 않는다. 수 타입마다, 또는 수 타입의 쌍마다 있는 impl과 RuntimeCapabilities는 이 타입들에만 있다.
 
 `usize`, `isize`의 크기는 build config가 정한다.
 
@@ -365,7 +369,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 정수 타입 사이에는 암묵 변환이 없다: `u8` 값은 `u16` 자리에 들어가지 않는다. 변환은 `core`의 `From`과 `Into`로 적는다(core 항목의 변환 cap).
 
-/ overflow: 정수의 산술 연산자 `+`, `-`, `*`, `/`, `%`는 `core`의 정수 impl을 거쳐 각각 `trapping_add`, `trapping_sub`, `trapping_mul`, `trapping_div`, `trapping_rem`을 수행하며, overflow를 만나면 build profile과 상관없이 trap한다. 부호 없는 정수에서 `1u8 - 2u8`도 overflow다. `/`와 `%`는 Rust처럼 0 쪽으로 버린다: `-7 / 2`는 `-3`, `-7 % 2`는 `-1`이고, `%`의 부호는 왼쪽 피연산자를 따른다. `/`와 `%`는 오른쪽이 0이면 trap하고, 부호 있는 정수의 최솟값을 `-1`로 나누면 몫이 overflow하므로 `MIN / -1`과 `MIN % -1` 모두 trap한다(Rust와 같다). `*`, `/`, `%`는 `+`, `-`보다 먼저 묶는다. 같은 우선순위끼리는 왼쪽부터 묶는다: `a - b + c`는 `(a - b) + c`, `a / b * c`는 `(a / b) * c`다. 단항 `-`는 없다.
+/ overflow: 정수의 산술 연산자 `+`, `-`, `*`, `/`, `%`는 `core`의 정수 impl을 거쳐 각각 `trapping_add`, `trapping_sub`, `trapping_mul`, `trapping_div`, `trapping_rem`을 수행하며, overflow를 만나면 build profile과 상관없이 trap한다. 부호 없는 정수에서 `1u8 - 2u8`도 overflow다. `/`와 `%`는 Rust처럼 0 쪽으로 버린다: `-7 / 2`는 `-3`, `-7 % 2`는 `-1`이고, `%`의 부호는 왼쪽 피연산자를 따른다. `/`와 `%`는 오른쪽이 0이면 trap하고, 부호 있는 정수의 최솟값을 `-1`로 나누면 몫이 overflow하므로 `MIN / -1`과 `MIN % -1` 모두 trap한다(Rust와 같다). `*`, `/`, `%`는 `+`, `-`보다 먼저 묶는다. 같은 우선순위끼리는 왼쪽부터 묶는다: `a - b + c`는 `(a - b) + c`, `a / b * c`는 `(a / b) * c`다. 단항 `-a`는 `0 - a`와 같고, 부호 있는 정수의 최솟값에서 trap한다.
 
   다른 overflow 동작은 Rust처럼 함수로 쓴다. 예: `wrapping_add`, `saturating_add`, `checked_add`, `overflowing_add`
 
@@ -383,7 +387,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   `box` fn 타입은 예외다. `box`에 든 fn은 쓰는 RuntimeCapabilities를 만들 때 캡처한다. 그래서 LMIR thunk 타입의 effect 집합에는 RuntimeCapabilities가 들지 않는다. 캡처한 RuntimeCapabilities는 그 fn을 만드는 함수의 required set에 든다.
 
-  RuntimeCapabilities는 프로그램이 쓰는 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, `Decimal[T]`, 서로 다른 정수 타입의 쌍 `S`, `T`마다 둔 `IntCast[S, T]`, 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. std.fs의 `Fs` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
+  RuntimeCapabilities는 프로그램이 쓰는 정수 타입 `T`마다 둔 `IntAdd[T, T, T]`, `IntSub[T, T, T]`, `IntMul[T, T, T]`, `IntDiv[T, T, T]`, `IntRem[T, T, T]`와 `Compare[T]`, `Decimal[T]`, 서로 다른 정수 타입의 쌍 `S`, `T`마다 둔 `IntCast[S, T]`, 실수 타입의 cap(실수 연산 절), 그리고 `Trap`이다. `Compare[T]`는 두 정수를 비교해 `Ordering`을 돌려준다. 플랫폼과 주고받는 값은 `Ordering`의 판별값 -1, 0, 1이다. `trapping_add`가 요구하는 `Trap`은 perform하는 함수가 넘기므로 `Trap`도 required set에 든다. std.fs의 `Fs` 같은 IO cap은 RuntimeCapabilities에 들지 않는다. IO cap은 시그니처에 적는다.
 
   trap cap의 이름은 `Trap`이다. `Trap`은 abort(`Abort[R]`)와 따로 둔다. trap은 handler로 잡을 수 없다. `Trap`을 구현하는 handler는 runtime이 프로그램 진입점에 넣는 것 하나뿐이다. 소스에서 `Trap` handler를 만들 수 없다.
 
@@ -392,6 +396,24 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   변환의 두 cap도 core의 implicit cap이다: #raw("cap IntCast[Self, T] { `cast`: fn (Self) -> return T, `try_cast`: fn (Self) -> return Option[T] }")와 #raw("cap Decimal[Self] { `itoa`: fn {Alloc, AllocError} (Self) -> return String, `atoi`: fn (String) -> return Result[Self, ParseIntError] }"). `cast`는 Rust의 정수 `as`다: 값을 대상 타입의 비트 수로 2의 보수로 줄이거나 늘린다(`i32` 300은 `u8` 44, `i8` -1은 `u8` 255). `try_cast`는 값이 대상 타입의 범위에 들면 `.some`, 아니면 `.none`이다. `atoi`는 받은 `String`을 소비하고, 실패하면 `parse`가 raise할 `ParseIntError`를 `.err`로 돌려준다. Lumo fn 타입의 effect 집합에는 `IntCast`가 들고, `Text`처럼 메모리 부족으로 abort할 수 있는 `Decimal`은 들지 않는다.
 
   미정: 산술 연산자의 cap 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
+
+== 실수 연산
+
+실수 타입은 `f32`와 `f64`이고, 값은 IEEE 754의 binary32와 binary64다. NaN은 하나다. 서로 다른 타입이고 암묵 변환이 없다. 고정소수점과 다른 부동소수점 형식(`bf16` 같은)은 아직 없다.
+
+/ 한 번의 반올림: 모든 연산의 결과는 정확한 수학적 결과를 그 타입으로 한 번만 반올림한 것이다. 가장 가까운 값으로, 똑같이 가까운 두 값이면 짝수 쪽으로 간다(ties to even). 가장 큰 값을 넘으면 무한대이고, `0.0 / 0.0`처럼 수가 아닌 결과는 NaN이다. 실수 연산은 trap하지 않는다. 그래서 컴파일러는 연산의 순서를 바꾸거나 `a * b + c`를 하나로 합치거나 중간 결과를 더 정밀하게 남길 수 없고, 같은 프로그램은 어느 타겟에서나 같은 값을 낸다. 리터럴, 정수와 문자열에서 오는 변환도 연산이다: `f64`를 거쳐 `f32`로 두 번 반올림하지 않는다.
+
+/ 연산자: `+`, `-`, `*`, `/`, `%`와 단항 `-`다. `%`는 C의 `fmod`처럼 0 쪽으로 버린 몫의 나머지이고 부호는 왼쪽을 따른다. `-x`는 0에서 빼는 것이 아니라 부호를 바꾸는 것이다: `x`가 `0.0`이면 `-0.0`이다.
+
+/ 비교: `==`와 `<`는 IEEE 754를 따른다: NaN은 자기와도 같지 않고 순서가 없으며(`partial_cmp`가 `.none`), `-0.0 == 0.0`이다. 전순서는 타입 impl 안의 이름 있는 impl `total_order`다: #raw("with PartialOrd[f64] = f64.total_order();")를 고르면 `-0.0 < 0.0`이고 NaN이 모든 값보다 크다.
+
+/ fn: 타입 impl에 `infinity()`, `nan()`, `is_nan`, `is_finite`, `abs`, `sqrt`, `mul_add`, `floor`, `ceil`, `trunc`, `round_ties_even`, `max`, `min`, `next_up`, `next_down`, `to_bits`, `from_bits`가 있다. #raw("a.mul_add(b, c)")는 `a * b + c`를 한 번 반올림한 값이다. `max`와 `min`은 둘 중 하나가 NaN이면 NaN이고 `-0.0 < 0.0`이다(IEEE 754-2019의 `maximum`, `minimum`). `to_bits`는 같은 크기의 부호 없는 정수를 주며, NaN은 늘 `0x7fc00000`(`f64`는 `0x7ff8000000000000`)이다. `from_bits`는 NaN의 모든 비트를 NaN으로 읽는다. 타겟마다 값이 다른 `sin`, `exp` 같은 함수는 `core`에 두지 않는다.
+
+/ 문자열: `to_string`은 다시 읽으면 같은 값이 되는 가장 짧은 십진수를 쓰고, 똑같이 짧으면 값에 가까운 쪽, 똑같이 가까우면 마지막 자리가 짝수인 쪽을 고른다. 늘 `.`이나 `e`가 있다: `1.0`, `0.1`, `1e16`, `1e-5`, `-0.0`, `inf`, `-inf`, `NaN`. 크기가 10#super[−4]보다 작거나 10#super[16] 이상이면 지수로 쓴다. #raw("fn parse{Raise[ParseFloatError]}(text: String): Self")는 부호, 숫자, 소수점(한쪽이 비어도 된다), 지수와 `inf`, `infinity`, `nan`(대소문자 구분 없이)을 읽고 로캘에 기대지 않는다. 오류는 #raw("enum ParseFloatError { .empty, .invalid, .pos_overflow, .neg_overflow }")이고, 뒤의 둘은 반올림해도 가장 큰 값을 넘는 수다.
+
+/ 느슨한 계산: 규칙을 푸는 컴파일러 플래그는 없다. subnormal을 0으로 보거나, 곱셈과 덧셈을 합치거나, 하드웨어의 빠른 연산을 쓰려는 프로그램은 그 일을 하는 이름 있는 impl을 `with`로 고른다: #raw("with Mul[f32, f32] = flushing();"). 그래서 어느 계산이 규칙을 벗어나는지 소스에 보인다.
+
+/ cap: 연산마다 core가 선언한 implicit cap이 하나씩 있다: `FloatAdd`, `FloatSub`, `FloatMul`, `FloatDiv`, `FloatRem`, `FloatSqrt`, `FloatFused`, `FloatWhole`, `FloatCompare`, `FloatBits[B]`, `FloatNearest[T]`, `FloatExact[T]`, `FloatText`(`lib/core/src/float.lumo`). 할당하는 `FloatText`는 `Decimal`처럼 Lumo fn 타입의 effect 집합에 들지 않는다. 타겟은 위의 규칙대로 계산하는 cap만 준다. 규칙을 지키지 못하는 연산의 cap은 주지 않으므로, 그 연산을 쓰는 프로그램은 그 타겟에서 build되지 않는다. 예: `f64`가 없는 GPU 타겟은 `FloatAdd[f64]`를 주지 않는다.
 
 == 함수
 
@@ -569,9 +591,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 / 증명할 것: `ensures`는 "호출이 정상적으로 반환하면"이라는 뜻이다. fn이 정상 반환하는 곳마다 그곳에서 아는 사실이 절을 함의해야 한다. 타입이 `!`인 갈래, trap, raise, abort는 반환하지 않으므로 무엇이든 만족한다. 앞 절은 뒤 절을 증명할 때 사실이다. 증명하지 못하면 절의 자리에서 오류를 알리고, 실패한 반환의 자리와 거기서 아는 사실을 Lumo 식으로 적는다. `where`를 증명하지 못하면 값이 떠나는 자리에서 알린다. source의 이름으로 가리킬 수 있는 값은 그 이름(`p.inner`)과 마지막으로 대입한 자리를 적는다. `ensures`와 `where` 어느 오류든, 아는 사실 가운데 source가 가리킬 수 없는 값(컴파일러가 만든 값, 그리고 대입이나 같은 이름으로 생긴 새 판)에 관한 것은 적지 않는다.
 
-/ 아는 사실: 둘러싼 `if`, `match`의 조건과 guard(`&&`, `||`, `!` 포함), `let x = e`, 호출이 돌아온 뒤 부른 fn의 `ensures`, 그리고 `core`의 정수 impl을 고른 산술과 비교의 수학적 결과다. `with`가 impl을 바꾸면 산술 사실이 없다. 기계 값인 정수는 그 타입의 범위에 있다(`usize`, `isize`는 64 bit로 본다. 더 좁은 target의 값은 그 부분집합이다). 사실은 SSA 값에 붙는다: `mut`에 대입하면 새 값이고 옛 사실은 따라가지 않는다. 갈래의 사실은 그 갈래에서만 안다. variant의 field는 그 variant인 곳에서만 안다. 사실은 실행 순서를 따른다: struct의 field는 적은 순서로, 호출은 부르는 값을 인자보다 먼저 읽는다. or-pattern이 묶은 이름은, 패턴이 맞고 guard가 참인 첫 대안이 묶는 값이다. 그 값 가운데 하나라도 `where`를 만족하지 않을 수 있으면 그 이름도 그렇다. `with`에 쓴 impl의 fn의 본문과 closure의 본문은 언제 불릴지 모르므로, 각자 그 자리 앞에서 안 사실만 안다: `with` 블록이나 다른 fn의 사실은 모른다. 그 fn이 둘러싼 fn이 대입하는 `mut`, `let` 매개변수를 읽으면 그 값은 모르는 값이고 `where`도 사실이 아니다. `with` 블록 안에서 안 사실은 밖으로 나가지 않는다: 블록이 abort로 끝날 수 있다. 값을 주는 `match`, `if`가 끝난 뒤에는 갈래 가운데 하나를 탔다는 것과 그 갈래에서 안 사실, 그 갈래의 값을 안다. 반환하는 갈래의 값이 모두 정수 literal(또는 그런 `match`, `if`의 값)이면 결과가 그 가운데 가장 작은 값과 가장 큰 값 사이라는 것도 안다. 여러 `match`의 갈래를 함께 따져야만 하는 증명은 경우의 수가 갈래 수의 곱이라 step 한계를 넘을 수 있고, 그러면 증명하지 못한 것이다.
+/ 아는 사실: 둘러싼 `if`, `match`의 조건과 guard(`&&`, `||`, `!` 포함), `let x = e`, 호출이 돌아온 뒤 부른 fn의 `ensures`, 그리고 `core`의 정수 impl을 고른 산술과 비교의 수학적 결과다. `with`가 impl을 바꾸면 산술 사실이 없다. 실수는 해석하지 않는 값이다: 값이 같은 리터럴은 같고, `x == y`가 참이어도 `x === y`는 아니다(`-0.0 == 0.0`). 기계 값인 정수는 그 타입의 범위에 있다(`usize`, `isize`는 64 bit로 본다. 더 좁은 target의 값은 그 부분집합이다). 사실은 SSA 값에 붙는다: `mut`에 대입하면 새 값이고 옛 사실은 따라가지 않는다. 갈래의 사실은 그 갈래에서만 안다. variant의 field는 그 variant인 곳에서만 안다. 사실은 실행 순서를 따른다: struct의 field는 적은 순서로, 호출은 부르는 값을 인자보다 먼저 읽는다. or-pattern이 묶은 이름은, 패턴이 맞고 guard가 참인 첫 대안이 묶는 값이다. 그 값 가운데 하나라도 `where`를 만족하지 않을 수 있으면 그 이름도 그렇다. `with`에 쓴 impl의 fn의 본문과 closure의 본문은 언제 불릴지 모르므로, 각자 그 자리 앞에서 안 사실만 안다: `with` 블록이나 다른 fn의 사실은 모른다. 그 fn이 둘러싼 fn이 대입하는 `mut`, `let` 매개변수를 읽으면 그 값은 모르는 값이고 `where`도 사실이 아니다. `with` 블록 안에서 안 사실은 밖으로 나가지 않는다: 블록이 abort로 끝날 수 있다. 값을 주는 `match`, `if`가 끝난 뒤에는 갈래 가운데 하나를 탔다는 것과 그 갈래에서 안 사실, 그 갈래의 값을 안다. 반환하는 갈래의 값이 모두 정수 literal(또는 그런 `match`, `if`의 값)이면 결과가 그 가운데 가장 작은 값과 가장 큰 값 사이라는 것도 안다. 여러 `match`의 갈래를 함께 따져야만 하는 증명은 경우의 수가 갈래 수의 곱이라 step 한계를 넘을 수 있고, 그러면 증명하지 못한 것이다.
 
-/ 증명에서의 fn: 부르는 쪽은 적힌 `ensures`만 보고 본문은 보지 않는다. 조건에 나오는 fn은 모르는 값이고, 그 fn의 `ensures`도 본문도 주지 않는다. 같은 입력이면 같은 값이라고 보는 것은 안정된(stable) fn뿐이다: `mut`, `let` 매개변수와 effect가 없고, 본문이 생성, `match`, `let`, `core`의 정수 impl의 연산과 비교, `!`, 다른 안정된 fn만 쓰는 것이다. 다른 모듈의 fn이 안정한지는 그 fn을 정의한 모듈의 source에서 정하고, 어느 모듈의 fn이 안정한지가 달라지면 그것을 볼 수 있는 모듈을 다시 증명한다. 그 밖의 호출은 부를 때마다 새 값이다. `core`에서 메모리를 읽는 것 가운데 안정하다고 보는 것은 `Bytes.get` 하나다: `Bytes`의 길이 안의 slot은 만든 뒤 다시 쓰지 않고, `region`은 `priv`라 `core`만 쓴다. `ensures`가 있는 다른 모듈의 fn은 그 모듈을 먼저 증명한 뒤에 그 `ensures`를 사실로 준다. 번역하지 못하는 식은 모르는 값이다. 미정: `ensures`에서 `mut`, `let` 매개변수를 읽는 것은 지금 오류다.
+/ 증명에서의 fn: 부르는 쪽은 적힌 `ensures`만 보고 본문은 보지 않는다. 조건에 나오는 fn은 모르는 값이고, 그 fn의 `ensures`도 본문도 주지 않는다. 같은 입력이면 같은 값이라고 보는 것은 안정된(stable) fn뿐이다: `mut`, `let` 매개변수와 effect가 없고, 본문이 생성, `match`, `let`, `core`의 정수 impl의 연산과 비교, `!`, 다른 안정된 fn만 쓰는 것이다. 다른 모듈의 fn이 안정한지는 그 fn을 정의한 모듈의 source에서 정하고, 어느 모듈의 fn이 안정한지가 달라지면 그것을 볼 수 있는 모듈을 다시 증명한다. 실수의 연산과 비교는 여기에 들지 않는다. 그 밖의 호출은 부를 때마다 새 값이다. `core`에서 메모리를 읽는 것 가운데 안정하다고 보는 것은 `Bytes.get` 하나다: `Bytes`의 길이 안의 slot은 만든 뒤 다시 쓰지 않고, `region`은 `priv`라 `core`만 쓴다. `ensures`가 있는 다른 모듈의 fn은 그 모듈을 먼저 증명한 뒤에 그 `ensures`를 사실로 준다. 번역하지 못하는 식은 모르는 값이다. 미정: `ensures`에서 `mut`, `let` 매개변수를 읽는 것은 지금 오류다.
 
 / ensures: #raw("clause := \"ensures\" (ident \":\")? cond"). 최상위 fn, impl의 fn(타입 impl, ext impl, `with`에 쓴 impl 포함), cap operation에 쓴다. 절은 `,`로 나누고 `=` 앞에, cap operation이면 `;` 앞에 둔다. 마지막 절 뒤에는 `,`를 쓰지 않는다. closure에는 쓰지 않는다.
 

@@ -1,5 +1,6 @@
 import type { Capture, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import type { EnumDefinition, FunctionType, Type as LumoType } from "#src/lumo/typing/types.ts";
+import { floatEffects, isFloatName } from "#src/types/floats.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -10,31 +11,33 @@ import { substitute } from "#src/lumo/typing/types.ts";
 type EnumType = Extract<LumoType, { readonly kind: "enum" }>;
 type EnumLowering = (type: EnumType, loc: Loc) => Type;
 
-// The integer types of the program being lowered, whose instances of the implicit caps a function value may perform.
+// The number types of the program being lowered, whose instances of the implicit caps a function value may perform.
 // Integer types have no bound, so the linker collects the ones a program names and sets them while it lowers.
-const programIntegers: { names: readonly string[] } = { names: [] };
+const program: { integers: readonly string[]; floats: readonly string[] } = { integers: [], floats: [] };
 
 // The arithmetic caps, such as IntAdd[Self, R, O], take the integer type three times; Compare[Self] once.
 const additionArguments = 3;
-const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => programIntegers.names.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
+const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => program.integers.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
+// The float caps core's float impls perform, at each float type of the program, but FloatText, which may run out of memory.
+const floatInstances = (loc: Loc): readonly EffectReference[] => program.floats.flatMap((name) => floatEffects(name, program).map(({ capability, args }) => ({ kind: "capability", loc, capability, args: args.map((item): Type => ({ kind: "name", loc, name: item, args: [] })) })));
 // The implicit caps core's integer impls of Add, Sub, Mul, Div and Rem perform.
 const arithmeticCapabilities = ["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"];
 // IntCast[S, T] for each pair of distinct integer types of the program.
-const castInstances = (loc: Loc): readonly EffectReference[] => integerCasts(programIntegers.names).map((pair) => ({ kind: "capability", loc, capability: "IntCast", args: pair.map((name): Type => ({ kind: "name", loc, name, args: [] })) }));
+const castInstances = (loc: Loc): readonly EffectReference[] => integerCasts(program.integers).map((pair) => ({ kind: "capability", loc, capability: "IntCast", args: pair.map((name): Type => ({ kind: "name", loc, name, args: [] })) }));
 
 // A mu binder: l, then l1, l2 and so on. LTIR identifiers are letters, digits and `_`.
 const binderName = (index: number): string => index === 0 ? "l" : `l${index}`;
 
 /**
- * Runs a lowering whose function types perform the implicit caps at the given integer types only.
- * @param {readonly string[]} names The program's integer types.
+ * Runs a lowering whose function types perform the implicit caps at the given number types only.
+ * @param {readonly string[]} names The program's number types.
  * @param {() => Result} lower The lowering.
  * @returns {Result} What lower returns.
  */
-export const withIntegers = <Result>(names: readonly string[], lower: () => Result): Result => {
-  const outer = programIntegers.names;
-  programIntegers.names = names;
-  try { return lower(); } finally { programIntegers.names = outer; }
+export const withNumbers = <Result>(names: readonly string[], lower: () => Result): Result => {
+  const outer = { ...program };
+  Object.assign(program, { integers: names.filter((name) => !isFloatName(name)), floats: names.filter((name) => isFloatName(name)) });
+  try { return lower(); } finally { Object.assign(program, outer); }
 };
 export const variantTag = (moduleName: string, enumName: string, variantName: string): string => `${moduleName}#${enumName}.${variantName}`;
 // An enum's LTIR type name, and its tags, which name the module that declares it.
@@ -55,7 +58,7 @@ export const allocEffect = (loc: Loc): EffectReference => ({ kind: "capability",
 
 // The implicit caps a function value may perform, and the Alloc it may build cells from. Size integers keep their own
 // Instances: LTIR leaves their width to the target.
-export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...arithmeticCapabilities.flatMap((capability) => integerInstances(capability, additionArguments, loc)), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc), ...castInstances(loc), allocEffect(loc)];
+export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...arithmeticCapabilities.flatMap((capability) => integerInstances(capability, additionArguments, loc)), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc), ...castInstances(loc), ...floatInstances(loc), allocEffect(loc)];
 
 // A type lowered at captures places them on the enums that hold a cell, which `cells` tells.
 export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly Capture[]; readonly cells?: CellFacts; readonly enums?: EnumLowering } = {}): Type => {
@@ -70,6 +73,7 @@ export const lowerType = (source: LumoType, loc: Loc, options: { readonly captur
     tuple: (type) => ({ kind: "tuple", loc, items: type.elements.map((element) => lowerType(element, loc, options)) }),
     unit: () => ({ kind: "tuple", loc, items: [] }),
     never: () => ({ kind: "name", loc, name: "!", args: [] }),
+    float: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     integer: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     primitive: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
     parameter: (type) => ({ kind: "name", loc, name: type.name, args: [] }),

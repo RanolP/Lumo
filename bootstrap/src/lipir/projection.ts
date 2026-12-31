@@ -5,6 +5,7 @@ import type { Comput } from "#src/syntax.ts";
 import type { ContextSite } from "#src/lowering/tail-loops.ts";
 import type { Declared } from "#src/lipir/types.ts";
 import type { TypeLowering } from "#src/lipir/lower-type.ts";
+import { taggedFloat } from "#src/types/floats.ts";
 
 // What the parts of the projection LTIR → LIPIR (lipir.typ 투영) share: where a computation's result goes, the joins
 // And holes in scope, and the projector the parts call back into.
@@ -88,9 +89,11 @@ const finish = (dest: Readonly<Dest>, expr: Expr): readonly Stmt[] => {
   return [{ kind: "assign", name: dest.name, value: expr }, ...dest.exit === undefined ? [] : [{ kind: "break", label: dest.exit } as const]];
 };
 
-const integerLiteral = (node: Extract<TypedValue, { readonly kind: "assertValue" }>): Expr | undefined => {
-  if (node.type.kind !== "name" || !isIntegerName(node.type.name) || node.value.kind !== "tag" || integerTag(node.value.value) === undefined) {return undefined;}
-  return { kind: "int", value: node.value.value, type: node.type.name };
+const numberLiteral = (node: Extract<TypedValue, { readonly kind: "assertValue" }>): Expr | undefined => {
+  if (node.type.kind !== "name" || node.value.kind !== "tag") {return undefined;}
+  const { value: { value }, type: { name } } = node;
+  if (taggedFloat(value, name) !== undefined) {return { kind: "float", value, type: name };}
+  return isIntegerName(name) && integerTag(value) !== undefined ? { kind: "int", value, type: name } : undefined;
 };
 
 const lookup = (scope: Readonly<Scope>, name: string): Expr => {
@@ -106,5 +109,5 @@ const owedOf = (names: readonly string[] | undefined, scope: Readonly<Scope>): r
   return found?.kind === "var" ? [found.name] : [];
 }), ...scope.owed ?? []];
 
-export { bindingsOf, empty, noBindings, owedOf, finish, integerLiteral, isSimple, lookup, noEvidence, returned, selectorType, selectorValue, strip, unit, variable };
+export { bindingsOf, empty, noBindings, owedOf, finish, isSimple, lookup, noEvidence, numberLiteral, returned, selectorType, selectorValue, strip, unit, variable };
 export type { At, Bindings, Computed, Controlled, Dest, Env, Lifted, LoopTarget, Of, Projection, Scope, Simple, TailContext };

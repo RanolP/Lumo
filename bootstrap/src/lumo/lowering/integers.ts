@@ -114,7 +114,7 @@ const closureCalls = (expression: Expression, facts: EffectFacts): readonly Effe
     case "tuple": case "variant": { return expression.fields.flatMap((field) => facts.cells.containsCell(field.slotType) ? visit(field.expression) : []); }
     case "block": { return expression.result === undefined ? [] : visit(expression.result); }
     case "match": { return expression.arms.flatMap((arm) => visit(arm.body)); }
-    case "call": case "reference": case "integer": case "string": case "unit": case "assign": case "abort": { return []; }
+    case "call": case "reference": case "integer": case "float": case "string": case "unit": case "assign": case "abort": { return []; }
     default: { return unreachable(expression); }
   }
 };

@@ -6,13 +6,14 @@ import type { Argument, Binding, Condition, Expression, Statement } from "#src/l
 import type { Sort, Term } from "#src/lumo/solver/syntax.ts";
 import type { Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import { built, entered, leaves, suspect } from "#src/lumo/verify/invariants.ts";
-import { children, integerValue } from "#src/lumo/typing/elaborated.ts";
 import { equal, falsity, given, not } from "#src/lumo/verify/terms.ts";
+import { isBool, typeKey } from "#src/lumo/verify/sorts.ts";
 import type { Context } from "#src/lumo/verify/context.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { called } from "#src/lumo/verify/calls.ts";
+import { children } from "#src/lumo/typing/elaborated.ts";
 import { destructure } from "#src/lumo/verify/patterns.ts";
-import { isBool } from "#src/lumo/verify/sorts.ts";
+import { integerValue } from "#src/lumo/typing/literals.ts";
 import { joined } from "#src/lumo/verify/join.ts";
 import { rangeOf } from "#src/lumo/verify/ranges.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
@@ -102,22 +103,30 @@ class Evaluator {
   public value(expression: Expression): Term {
     switch (expression.kind) {
       case "block": case "match": case "call": case "closure": case "abort": case "assign": { return this.computed(expression); }
-      case "integer": case "string": case "unit": case "tuple": case "variant": { return this.written(expression); }
+      case "integer": case "float": case "string": case "unit": case "tuple": case "variant": { return this.written(expression); }
       case "reference": { return this.frame.env.get(expression.binding) ?? this.unknown(expression.binding.name, expression.type); }
       default: { const exhaustive: never = expression; return exhaustive; }
     }
   }
 
   // A value written out: a literal or a constructor.
-  private written(expression: Extract<Expression, { readonly kind: "integer" | "string" | "unit" | "tuple" | "variant" }>): Term {
+  private written(expression: Extract<Expression, { readonly kind: "integer" | "float" | "string" | "unit" | "tuple" | "variant" }>): Term {
     switch (expression.kind) {
       case "integer": { return { kind: "int", value: integerValue(expression.text) }; }
+      case "float": { return this.float(expression); }
       case "string": { return { kind: "apply", symbol: `string ${JSON.stringify(expression.value)}`, sort: this.sortOf(expression.type), args: [] }; }
       case "unit": { return this.construct(expression.type, "()", []); }
       case "tuple": { return this.construct(expression.type, "tuple", this.values(expression.fields, expression.threaded)); }
       case "variant": { return this.construct(expression.type, expression.variant.name, this.inOrder(expression)); }
       default: { const exhaustive: never = expression; return exhaustive; }
     }
+  }
+
+  // A float is a value the proof knows only by its literal, which names one value.
+  private float(expression: Extract<Expression, { readonly kind: "float" }>): Term {
+    const symbol = `${expression.tag}${typeKey(expression.type)}`;
+    this.context.named(symbol, symbol);
+    return { kind: "apply", symbol, sort: this.sortOf(expression.type), args: [] };
   }
 
   private computed(expression: Extract<Expression, { readonly kind: "block" | "match" | "call" | "closure" | "abort" | "assign" }>): Term {

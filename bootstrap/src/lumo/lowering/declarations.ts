@@ -8,7 +8,7 @@ import { abortStep, besideDeclared, directCapabilities, directMethod, heldHandle
 import { callValues, passedToParameter } from "#src/lumo/lowering/captures.ts";
 import { enumTag, lowerType } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
-import { integerValue, patternBindings } from "#src/lumo/typing/elaborated.ts";
+import { literalTag, patternBindings } from "#src/lumo/typing/elaborated.ts";
 import type { ClauseOperation } from "#src/lumo/lowering/resolutions.ts";
 import { FunctionCaptures } from "#src/lumo/lowering/function-captures.ts";
 import { closureCalls } from "#src/lumo/lowering/integers.ts";
@@ -110,8 +110,7 @@ const BodyLowering = class {
       case "tuple": { return this.tuple(expression, scope, insertion); }
       case "variant": { return this.variant(expression, scope, insertion); }
       case "closure": { return insertion.next(this.closure(expression, scope)); }
-      // A literal becomes its tag: an integer's tag is its value in decimal, a string's its text.
-      case "integer": case "string": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: expression.kind === "string" ? expression.value : integerValue(expression.text).toString() }, type: lowerType(expression.type, expression.loc) }); }
+      case "integer": case "float": case "string": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: literalTag(expression) }, type: lowerType(expression.type, expression.loc) }); }
       case "abort":
       case "call": case "block": case "match": {
         const name = freshName("t", this.used);

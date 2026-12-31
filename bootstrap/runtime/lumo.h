@@ -1,9 +1,29 @@
 #ifndef LUMO_H
 #define LUMO_H
 
+#include <float.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+/* Float operations round once to their type (core's float.lumo): no wider intermediate results, no a * b + c fused into
+   one operation, no fast math. GCC has no FP_CONTRACT pragma, so the build also passes -ffp-contract=off. */
+#pragma STDC FP_CONTRACT OFF
+/* Whether they do under the compiler's flags, which a program that has floats asserts: not under -ffast-math, nor on 32-bit
+   x86 without -msse2 -mfpmath=sse. */
+#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__)
+#define LUMO_IEEE_FLOATS 0
+#else
+#define LUMO_IEEE_FLOATS (FLT_EVAL_METHOD == 0)
+#endif
+/* A function of a float type takes the type's precision, FLT_MANT_DIG for f32 or DBL_MANT_DIG for f64, and holds its values
+   as doubles. The bits of a value, and the value of bits: */
+uint64_t lumo_float_bits(double value, int precision);
+double lumo_float_of(uint64_t bits, int precision);
+/* Writes core's to_string, whose longest text is -2.2250738585072014e-308 and the like, and gives its length. */
+#define LUMO_FLOAT_TEXT 32
+size_t lumo_float_write(double value, int precision, char *text);
+/* Reads a text as core's parse: 0 for a value, else 1 for empty, 2 invalid, 3 pos_overflow and 4 neg_overflow. */
+int lumo_float_read(const char *text, size_t length, int precision, double *value);
 
 /* A compiler that does not know musttail, such as GCC before 15 under LUMO_ASAN_CC=gcc, makes such a call an ordinary
    one, which it may still turn into a jump. */
@@ -72,6 +92,7 @@ struct LumoWitness {
 
 extern const LumoWitness lumo_w_i8, lumo_w_i16, lumo_w_i32, lumo_w_i64;
 extern const LumoWitness lumo_w_u8, lumo_w_u16, lumo_w_u32, lumo_w_u64;
+extern const LumoWitness lumo_w_f32, lumo_w_f64;
 extern const LumoWitness lumo_w_usize, lumo_w_isize, lumo_w_tag, lumo_w_pointer;
 extern const LumoWitness lumo_w_string, lumo_w_unit, lumo_w_block, lumo_w_region;
 /* An address the program does not count, such as an abort boundary, a hole or a reuse token. */

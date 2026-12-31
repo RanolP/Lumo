@@ -5,7 +5,7 @@ import { access, declaredTag, headTag } from "#src/target/javascript-layout.ts";
 import { declared, expand, instantiate, operation, orderedKeyedEntries, substitute, unfold } from "#src/lipir/types.ts";
 import { JavaScriptCoercions } from "#src/target/javascript-coercions.ts";
 import { checkJavaScriptSums } from "#src/target/javascript-sums.ts";
-import { integerLiteral } from "#src/target/javascript-runtime.ts";
+import { numberLiteral } from "#src/target/javascript-literal.ts";
 import { stmtParts } from "#src/lipir/names.ts";
 import { typeOf } from "#src/lipir/typing.ts";
 
@@ -171,17 +171,17 @@ class JavaScriptValues {
   }
 
   public literal(value: string, type: string): string {
-    return integerLiteral(value, type, this.pointerWidth);
+    return numberLiteral(value, type, this.pointerWidth);
   }
 
-  public numeric(expr: Expr, expected: Type): Of<"int"> | undefined {
+  public numeric(expr: Expr, expected: Type): Of<"int" | "float"> | undefined {
     const target = expand(this.declarations, expr.kind === "tag" ? this.coercions.target(expr, expected) : expected);
-    return target.kind === "int" ? target : undefined;
+    return target.kind === "int" || target.kind === "float" ? target : undefined;
   }
 
   public conversion(expr: Expr, expected: Type): string | undefined {
     const target = expand(this.declarations, expected);
-    if (target.kind !== "cell" && target.kind !== "record" && target.kind !== "union" && target.kind !== "int" && target.kind !== "fn" && target.kind !== "keyed") { return undefined; }
+    if (target.kind !== "cell" && target.kind !== "record" && target.kind !== "union" && target.kind !== "int" && target.kind !== "float" && target.kind !== "fn" && target.kind !== "keyed") { return undefined; }
     return this.coercions.converter(this.of(expr), expected);
   }
 

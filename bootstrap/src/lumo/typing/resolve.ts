@@ -6,6 +6,7 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { applyBound } from "#src/lumo/typing/fit.ts";
+import { conversionHint } from "#src/lumo/typing/conversion-hint.ts";
 import { withSupers } from "#src/lumo/typing/supers.ts";
 
 type Inference = Readonly<InstanceType<typeof TypeInference>>;
@@ -104,7 +105,7 @@ const chosen = (instance: CapabilityType, search: Readonly<Search>, active: read
   const index = found.length > 1 ? mostSpecific(found, search.equal) : 0;
   if (index === -1) { return fail(search.loc, `two impls implement {${key}}, and neither is more specific than the other`); }
   if (active.includes(key) || active.length >= depthLimit) { return fail(search.loc, `the impl for {${active[0] ?? key}} requires itself`); }
-  return found.at(index) ?? fail(search.loc, `call requires unnamed effect {${key}} in enclosing function, and no impl implements it`);
+  return found.at(index) ?? fail(search.loc, `call requires unnamed effect {${key}} in enclosing function, and no impl implements it${conversionHint(instance, search.impls)}`);
 };
 
 const sameInstance = (candidate: CapabilityType, needed: CapabilityType, equal: Search["equal"]): boolean => {

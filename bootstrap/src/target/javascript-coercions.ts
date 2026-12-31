@@ -3,12 +3,11 @@ import type { Declared, Of } from "#src/lipir/types.ts";
 import { alternatives, isSubtype } from "#src/lipir/subtype.ts";
 import { expand, orderedKeyedEntries, unfold } from "#src/lipir/types.ts";
 import { freeTypeVariables, generics } from "#src/target/javascript-types.ts";
+import { numberFunction, numberLiteral } from "#src/target/javascript-literal.ts";
 import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import { JavaScriptTailEncoding } from "#src/target/javascript-tail-encoding.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { headTag } from "#src/target/javascript-layout.ts";
-import { integerLiteral } from "#src/target/javascript-runtime.ts";
-import { representsAsNumber } from "#src/types/integers.ts";
 import { sumTag } from "#src/target/sum-types.ts";
 
 interface Pair<Item extends Type = Type> { readonly from: Item; readonly to: Item }
@@ -67,15 +66,15 @@ class JavaScriptCoercions {
   public converter(from: Type, to: Type): string | undefined {
     if (!this.changes({ from, to }, new Set())) { return undefined; }
     const target = expand(this.declarations, this.target(from, to));
-    return target.kind === "int" ? this.integer(from, target.name) : this.named({ from, to });
+    return target.kind === "int" || target.kind === "float" ? this.number(from, target) : this.named({ from, to });
   }
 
-  private integer(from: Type, type: string): string {
+  private number(from: Type, type: Of<"int" | "float">): string {
     const { pointerWidth } = this.rendering;
     for (const item of alternatives(this.declarations, from)) {
-      if (item.kind === "tag") { integerLiteral(item.value, type, pointerWidth); }
+      if (item.kind === "tag") { numberLiteral(item.value, type.name, pointerWidth); }
     }
-    return representsAsNumber(type, pointerWidth) ? "Number" : "BigInt";
+    return numberFunction(type, pointerWidth);
   }
 
   private changes(pair: Pair, seen: Readonly<ReadonlySet<string>>, numeric = true): boolean {
@@ -89,7 +88,7 @@ class JavaScriptCoercions {
   }
 
   private changesShape({ from, to }: Pair, seen: Readonly<ReadonlySet<string>>, numeric: boolean): boolean {
-    if (from.kind === "tag") { return numeric && to.kind === "int"; }
+    if (from.kind === "tag") { return numeric && (to.kind === "int" || to.kind === "float"); }
     if (from.kind === "cell" && to.kind === "cell") { return this.changes({ from: unfold(from), to: unfold(to) }, seen, numeric); }
     if (from.kind === "keyed" && to.kind === "keyed") { return this.changesKeyed({ from, to }, seen, numeric); }
     if (from.kind === "fn" && to.kind === "fn") {
@@ -132,8 +131,8 @@ class JavaScriptCoercions {
     if (from.kind === "union") { return this.branches(from, pair.to); }
     const to = expand(this.declarations, this.target(from, pair.to));
     const compound = this.compound({ from, to });
-    const integer = from.kind === "tag" && to.kind === "int" ? integerLiteral(from.value, to.name, this.rendering.pointerWidth) : value;
-    return compound ?? `return ${integer};`;
+    const number = from.kind === "tag" && (to.kind === "int" || to.kind === "float") ? numberLiteral(from.value, to.name, this.rendering.pointerWidth) : value;
+    return compound ?? `return ${number};`;
   }
 
   private compound({ from, to }: Pair): string | undefined {
@@ -242,7 +241,7 @@ class JavaScriptCoercions {
   private atom(type: Exclude<Type, { readonly kind: "record" | "union" | "cell" }>, operand: string): string {
     switch (type.kind) {
       case "tag": { return this.layout.is(operand, type.value); }
-      case "int": { return `typeof ${operand} === ${representsAsNumber(type.name, this.rendering.pointerWidth) ? '"number"' : '"bigint"'}`; }
+      case "int": case "float": { return `typeof ${operand} === "${numberFunction(type, this.rendering.pointerWidth).toLowerCase()}"`; }
       case "builtin": { return type.name === "String" ? `typeof ${operand} === "string"` : "true"; }
       case "never": { return "false"; }
       case "boundary": case "cap": case "fn": case "forall": case "hole": case "keyed": case "named": case "token": case "var": { return "true"; }

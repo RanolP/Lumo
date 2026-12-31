@@ -49,7 +49,7 @@ const freeTypeVariables = (type: Type): readonly string[] => {
     case "fn": { return [type.evidence, ...type.parameters, type.result].flatMap((item) => freeTypeVariables(item)); }
     case "cell": { return freeTypeVariables(type.body).filter((name) => name !== type.name); }
     case "forall": { return freeTypeVariables(type.body).filter((name) => !type.parameters.includes(name)); }
-    case "boundary": case "builtin": case "hole": case "int": case "never": case "tag": case "token": { return []; }
+    case "boundary": case "builtin": case "float": case "hole": case "int": case "never": case "tag": case "token": { return []; }
     default: { return type satisfies never; }
   }
 };
@@ -82,6 +82,7 @@ class JavaScriptTypes {
   public taking = false;
 
   private readonly cases: Cases<Type, (scope: Scope) => string> = {
+    float: () => () => "number",
     int: ({ name }) => () => representsAsNumber(name, this.pointerWidth) ? "number" : "bigint",
     builtin: ({ name }) => () => this.runtime(name),
     never: () => () => "never",

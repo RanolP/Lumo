@@ -1,78 +1,17 @@
 import type { Annotation, JavaScriptTypes } from "#src/target/javascript-types.ts";
-import type { EffectReference, Type } from "#src/syntax.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import { arrowGenerics, generics, local } from "#src/target/javascript-types.ts";
-import { checkTargetLiteral, representsAsNumber, targetIntegerRange } from "#src/types/integers.ts";
-import { unitValue, variantPath } from "#src/types/variant-tags.ts";
+import { castVariants, conversions, decimalVariants, floatInstances, floatVariants, integerInstances, integerKey, orderings, stringKey, variantValues } from "#src/target/javascript-provided.ts";
+import type { EffectReference } from "#src/syntax.ts";
 import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { orderedKeyedEntries } from "#src/lipir/types.ts";
+import { representsAsNumber } from "#src/types/integers.ts";
 import { runtimeSource } from "#src/target/javascript-runtime-source.ts";
 
 // The runtime an emitted JavaScript module's main runs on: the integer, text and layout caps the host provides.
-
-// The items of the union an operation of a cap returns, such as Compare.compare's Ordering.
-const resultItems = (program: TypedProgram, capability: string, tag: string): readonly Type[] => {
-  const declared = program.declarations.find((declaration) => declaration.kind === "capabilityDeclaration" && declaration.name === capability);
-  const operation = declared?.kind === "capabilityDeclaration" ? declared.entries.find((entry) => entry.tag === tag)?.type : undefined;
-  const result = operation?.kind === "function" && operation.result.kind === "return" ? operation.result.value : undefined;
-  const union = program.declarations.find((declaration) => declaration.kind === "typeDeclaration" && result?.kind === "name" && declaration.name === result.name);
-  return union?.kind === "typeDeclaration" && union.body.kind === "union" ? union.body.items : [];
-};
-// The tags of the Ordering that Compare returns, in discriminant order: less, equal and greater.
-const orderingTags = (program: TypedProgram): readonly string[] => {
-  const tags = resultItems(program, "Compare", "compare").flatMap((item) => item.kind === "tag" ? [item.value] : []);
-  return tags.toSorted((left, right) => Number(left.split("=").at(-1)) - Number(right.split("=").at(-1)));
-};
-// The tags a type's values may carry, through its unions, tuples and recursion.
-const tagsIn = (type: Type): readonly string[] => {
-  if (type.kind === "tag") { return [type.value]; }
-  if (type.kind === "union" || type.kind === "tuple") { return type.items.flatMap((item) => tagsIn(item)); }
-  return type.kind === "mu" ? tagsIn(type.body) : [];
-};
-// The core variants IntCast and Decimal give, by their paths.
-const castUnits = ["Option.none"];
-const castBuilt = ["Option.some"];
-const decimalUnits = ["ParseIntError.empty", "ParseIntError.invalid_digit", "ParseIntError.pos_overflow", "ParseIntError.neg_overflow"];
-const decimalBuilt = ["Result.ok", "Result.err"];
-
-// Those variants as the module builds them, each by a function: of its field, or of nothing for one without fields.
-const conversionValues = (program: TypedProgram, { casts, decimals }: { readonly casts: boolean; readonly decimals: boolean }, { layout, annotate }: { readonly layout: Readonly<JavaScriptLayout>; readonly annotate: Annotation }): string => {
-  const tags = program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? tagsIn(declaration.body) : []);
-  const find = (name: string): string | undefined => tags.find((tag) => variantPath(tag).endsWith(`#${name}`));
-  const units = [...casts ? castUnits : [], ...decimals ? decimalUnits : []].map((name) => {
-    const tag = find(name);
-    return `${JSON.stringify(name)}: () => ${tag === undefined ? JSON.stringify(name) : layout.value(tag)}`;
-  });
-  const built = [...casts ? castBuilt : [], ...decimals ? decimalBuilt : []].map((name) => {
-    const tag = find(name);
-    const code = tag === undefined ? `({ ${name.split(".")[1]}: { 0: $ltir_field } })` : layout.record(tag, ["", "$ltir_field"]);
-    return `${JSON.stringify(name)}: ($ltir_field${annotate(() => ": unknown")}) => ${code}`;
-  });
-  return `{ ${[...units, ...built].join(", ")} }`;
-};
-const integerKey = (effect: EffectReference, capability: string, pointerWidth: PointerWidth): readonly (readonly [string, string, string])[] => {
-  const type = effect.args?.[0];
-  const range = type?.kind === "name" ? targetIntegerRange(type.name, pointerWidth) : undefined;
-  return effect.capability === capability && range !== undefined ? [[evidenceName(new Map(), effect), String(range[0]), String(range[1])]] : [];
-};
-
-const stringKey = (effect: EffectReference, capability: string): readonly string[] => {
-  const type = effect.args?.[0];
-  return effect.capability === capability && type?.kind === "name" && type.name === "String" ? [evidenceName(new Map(), effect)] : [];
-};
-
-// The IntCast keys main requires, each with its target type's range, and the Decimal keys with their type's range.
-const conversions = (effects: readonly EffectReference[], pointerWidth: PointerWidth): readonly [readonly (readonly [string, string, string])[], readonly (readonly [string, string, string])[]] => [
-  effects.flatMap((effect) => {
-    const target = effect.args?.[1];
-    const range = target?.kind === "name" ? targetIntegerRange(target.name, pointerWidth) : undefined;
-    return effect.capability === "IntCast" && range !== undefined ? [[evidenceName(new Map(), effect), String(range[0]), String(range[1])] as const] : [];
-  }),
-  effects.flatMap((effect) => integerKey(effect, "Decimal", pointerWidth)),
-];
 
 // The Program's type aliases, which LIPIR expands in the keys of evidence.
 const typeAliases = (program: TypedProgram): Parameters<typeof evidenceName>[0] => new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
@@ -83,14 +22,6 @@ const layoutKeys = (program: TypedProgram, effects: readonly EffectReference[]):
   const aliases = typeAliases(program);
   return effects.flatMap((effect) => effect.capability === "Layout" ? [[evidenceName(aliases, effect), effect.args?.[0]?.kind === "name" && effect.args[0].name === "u8"] as const] : []);
 };
-
-const integerLiteral = (text: string, type: string, pointerWidth: PointerWidth): string => {
-  const value = BigInt(text);
-  checkTargetLiteral(value, type, pointerWidth);
-  return `${value}${representsAsNumber(type, pointerWidth) ? "" : "n"}`;
-};
-
-const integerInstances = (effects: readonly EffectReference[], pointerWidth: PointerWidth): readonly (readonly [string, string, string, string])[] => effects.flatMap((effect) => ([["IntAdd", "+"], ["IntSub", "-"], ["IntMul", "*"], ["IntDiv", "/"], ["IntRem", "%"]] as const).flatMap(([capability, operator]) => integerKey(effect, capability, pointerWidth).map(([key, minimum, maximum]) => [key, minimum, maximum, operator] as const)));
 
 interface EntryRuntime {
   readonly keys: Readonly<ReadonlySet<string>>;
@@ -110,22 +41,23 @@ const entriesFor = (program: TypedProgram, { all: effects, main, exporting }: Re
   const compared = effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]);
   const texts = effects.flatMap((effect) => stringKey(effect, "Text"));
   const [casts, decimals] = conversions(effects, pointerWidth);
-  const layouts = layoutKeys(program, effects);
+  const [layouts, floats] = [layoutKeys(program, effects), floatInstances(effects, pointerWidth)];
   const shared = exporting && layouts.length > 0 ? sharedLayouts : [];
   // Main looks each of its Layouts up by key; an export takes a shared one, so its keys are not written out.
   const written = [...layoutKeys(program, main), ...shared];
-  const keys = new Set(["Trap", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
+  const keys = new Set(["Trap", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key), ...floats.map(({ key }) => key)]);
   return { keys, setup: (annotate: Annotation, layout: Readonly<JavaScriptLayout>): string => {
     const factory = runtimeSource(annotate);
     return `${factory.types}
 const arithmetic = (${factory.arithmetic})(${JSON.stringify(instances)});
-const runtime = (${factory.integer})(${JSON.stringify({ compared, orderings: orderingTags(program).map((tag) => unitValue(tag)) })});
-const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${conversionValues(program, { casts: casts.length > 0, decimals: decimals.length > 0 }, { layout, annotate })});
+const runtime = (${factory.integer})(${JSON.stringify({ compared, orderings: orderings(program) })});
+const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${variantValues(program, [...casts.length > 0 ? [castVariants] : [], ...decimals.length > 0 ? [decimalVariants] : []], { layout, annotate })});${floats.length > 0 ? `
+const floats = ${factory.float}(${JSON.stringify(floats)}, ${variantValues(program, [floatVariants], { layout, annotate })});` : ""}
 const layoutKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(written)};
 const textKeys${annotate(() => ": readonly string[]")} = ${JSON.stringify(texts)};
 const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ${factory.layout}(bytes)]));
 const texts = Object.fromEntries(textKeys.map((key) => [key, ${factory.text}(${String(!representsAsNumber("usize", pointerWidth))})]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };`;
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts${floats.length > 0 ? ", ...floats" : ""} };`;
   } };
 };
 
@@ -179,4 +111,4 @@ const hostEntry = ({ emitted, entry, item, runtime, external }: Readonly<Entry>,
 };
 
 export type { EntryRuntime };
-export { hostEntry, hostRuntime, hostSignature, integerLiteral, runtimeSetup, typeAliases };
+export { hostEntry, hostRuntime, hostSignature, runtimeSetup, typeAliases };
