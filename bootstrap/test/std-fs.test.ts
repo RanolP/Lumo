@@ -1,3 +1,4 @@
+import { compiledCommand, lumo } from "./lumo.ts";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -53,7 +54,7 @@ await Promise.all((["ts", "c"] as const).map(async (target) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), `lumo-fs-${target}-`));
     const file = path.join(directory, "fs.lumo");
     await writeFile(file, program(directory));
-    const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root, env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined } });
+    const { stdout, stderr } = await lumo(["run", "--target", target, file], { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined });
     assert.equal(stdout, "wrote 1\nwrote 6\nread 7\nnot found\n");
     assert.equal(await readFile(path.join(directory, "out.txt"), "latin1"), "!hihihi");
     if (target === "c") {assert.match(stderr, /^lumo: 0 live objects\n$/u);}
@@ -85,9 +86,11 @@ fn main{fs.Fs, cli.Args}() = {
 // The command that runs opening, which it writes to file; its argument follows.
 const openingCommand = async (target: "ts" | "c", file: string): Promise<readonly string[]> => {
   await writeFile(file, opening);
-  const cli = path.resolve(root, "src", "cli.ts");
-  if (target === "ts") {return [process.execPath, cli, "run", file, "--"];}
-  await executeFile(process.execPath, [cli, "run", "--target", target, file], { cwd: root });
+  if (target === "ts") {
+    const { command } = await compiledCommand(["run", file]);
+    return command;
+  }
+  await lumo(["run", "--target", target, file]);
   return [path.resolve(root, "out", "opening_c-c")];
 };
 
@@ -115,7 +118,7 @@ import std.io
 fn say(o: fs.Opened): String = match o { fs.Opened.file(_) => "opened", fs.Opened.failed(fs.OpenError.no_such_name) => "no such name", fs.Opened.failed(_) => "failed" }
 fn main{fs.Fs}() = { io.println(say(fs.open("${directory}/a\\0b"))); io.println(say(fs.create("${directory}/a\\0b"))) }
 `);
-    const { stdout } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root });
+    const { stdout } = await lumo(["run", "--target", target, file]);
     assert.equal(stdout, "no such name\nno such name\n");
     assert.equal(await readFile(path.join(directory, "a"), "utf8"), "A");
   });

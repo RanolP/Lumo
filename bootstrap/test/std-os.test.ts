@@ -1,6 +1,7 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { lumo } from "./lumo.ts";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -60,7 +61,7 @@ await Promise.all((["ts", "c"] as const).map(async (target) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), `lumo-os-${target}-`));
     const file = path.join(directory, "os_string.lumo");
     await writeFile(file, program);
-    const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", "test", "--target", target, file], { cwd: root, env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined } });
+    const { stdout, stderr } = await lumo(["test", "--target", target, file], { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined });
     assert.match(stdout, /^3 passed, 0 failed, 0 skipped$/mu);
     if (target === "c") {assert.match(stderr, /^lumo: 0 live objects\n$/u);}
   });

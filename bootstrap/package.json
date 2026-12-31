@@ -4,7 +4,7 @@
   "type": "module",
   "imports": { "#src/*": "./src/*", "#runtime/*": "./runtime/*" },
   "scripts": {
-    "test": "node --test test/*.test.ts",
+    "test": "node test/all.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware src test runtime"
   },

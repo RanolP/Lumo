@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { exactWords } from "#runtime/exact-words.ts";
 import { execFile } from "node:child_process";
+import { lumo } from "./lumo.ts";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -22,11 +23,11 @@ const zig = await zigAvailable();
 const skip = (target: "ts" | "c"): string | false => target === "c" && !zig ? "zig is unavailable through mise" : false;
 
 // Runs the source with the words after its file name; under C the run must leave no object live.
-const lumo = async (command: "run" | "test", target: "ts" | "c", { source, words }: { readonly source: string; readonly words: readonly string[] }): Promise<string> => {
+const outcome = async (command: "run" | "test", target: "ts" | "c", { source, words }: { readonly source: string; readonly words: readonly string[] }): Promise<string> => {
   const directory = await mkdtemp(path.join(os.tmpdir(), `lumo-cli-${target}-`));
   const file = path.join(directory, `cli_${command}.lumo`);
   await writeFile(file, source);
-  const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", command, "--target", target, file, ...words], { cwd: root, env: { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined } });
+  const { stdout, stderr } = await lumo([command, "--target", target, file, ...words], { ...process.env, LUMO_CHECK: target === "c" ? "1" : undefined });
   if (target === "c") { assert.match(stderr, /^lumo: 0 live objects\n$/u); }
   return stdout;
 };
@@ -49,8 +50,8 @@ fn main{cli.Args, fs.Fs}() = { show(0); stdio.println(count().to_string()) }
 
 await Promise.all((["ts", "c"] as const).map(async (target) => {
   await test(`std.cli's Args are what the program was started with on ${target}`, { skip: skip(target) }, async () => {
-    assert.equal(await lumo("run", target, { source: program, words: ["--", ".a.b", "in put.json", "--target", "한글", "\u{FFFD}", ""] }), ".a.b\nin put.json\n--target\n한글\n\u{FFFD}\n\n6\n");
-    assert.equal(await lumo("run", target, { source: program, words: [] }), "0\n");
+    assert.equal(await outcome("run", target, { source: program, words: ["--", ".a.b", "in put.json", "--target", "한글", "\u{FFFD}", ""] }), ".a.b\nin put.json\n--target\n한글\n\u{FFFD}\n\n6\n");
+    assert.equal(await outcome("run", target, { source: program, words: [] }), "0\n");
   });
   await test(`a with gives a test its own Args on ${target}`, { skip: skip(target) }, async () => {
     const source = `import std.cli
@@ -65,7 +66,7 @@ fn at{cli.Args}(i: usize): Option[os.OsString] = { with Raise[Missing] = Option.
   test.assert(match at(1) { Option.none => Bool.true, _ => Bool.false }, "past the last argument");
 }
 `;
-    assert.match(await lumo("test", target, { source, words: [] }), /^1 passed, 0 failed, 0 skipped$/mu);
+    assert.match(await outcome("test", target, { source, words: [] }), /^1 passed, 0 failed, 0 skipped$/mu);
   });
 }));
 
@@ -93,7 +94,7 @@ await test("Args keeps the bytes of an argument that is not UTF-8 on ts", async 
 
 await test("Args keeps the bytes of an argument that is not UTF-8 on c", { skip: skip("c") }, async () => {
   const file = await placed("cli_bytes_c.lumo", program);
-  await executeFile(process.execPath, ["src/cli.ts", "run", "--target", "c", file], { cwd: root });
+  await lumo(["run", "--target", "c", file]);
   await Promise.all(bad.map(async ([bytes, shown]) => {
     assert.equal(await withBytes(bytes, [path.resolve(root, "out", "cli_bytes_c-c"), "\u{FFFD}"]), `\u{FFFD}\n${shown}\n2\n`);
   }));
