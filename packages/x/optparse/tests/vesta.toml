@@ -1,0 +1,6 @@
+[package]
+name = "x.optparse.tests"
+targets = ["js", "c"]
+
+[dependencies]
+"x.optparse" = { path = ".." }

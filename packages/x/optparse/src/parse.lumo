@@ -1,0 +1,44 @@
+// What a program calls.
+
+// What T declares.
+fn describe[T: Parse](of: Of[T]): Desc = { let s = fresh(Option.none); let _ = Parse.declare(of, mut s); s.desc }
+
+// The value of args, which hold no program name. Mistakes are told by kind, all of the first kind that has any: how the
+// words are cut, then how many of each there are, then their values. A later kind would only guess at what was meant.
+fn parse[T: Parse]{Raise[Stop]}(args: Vec[os.OsString]): T = {
+  let of: Of[T] = Of;
+  let d = describe(of);
+  let broken = problems(d);
+  if 0 < broken.len() { Raise.raise(Stop.broken(broken)) } else { () };
+  let s = cut(d, args, 0);
+  if 0 < s.asks.len() { Raise.raise(Stop.ask(s.asks[0].0, s.asks[0].1)) } else { () };
+  if 0 < s.syntax.len() { Raise.raise(Stop.wrong(s.syntax)) } else { () };
+  if 0 < s.count.len() { Raise.raise(Stop.wrong(s.count)) } else { () };
+  let reading = fresh(Option.some(s.hits));
+  let keys = Parse.declare(of, mut reading);
+  if 0 < reading.wrong.len() { Raise.raise(Stop.wrong(reading.wrong)) } else { () };
+  Parse.build(keys, Given { hits: s.hits })
+}
+
+// The value of the arguments the program was started with.
+fn from_args[T: Parse]{cli.Args, Raise[Stop]}(): T = { let all: Vec[os.OsString] = Vec.new(); arguments(0, mut all); parse(all) }
+fn arguments{cli.Args}(at: usize, mut out: Vec[os.OsString]) = if at < cli.Args.len() {
+  match { with Raise[Missing] = Option.capture(); cli.Args.get(at) } { Option.some(a) => out.push(a), Option.none => () };
+  arguments(at + 1, mut out)
+} else { () }
+
+impl Stop {
+  // Says why there is no value and gives the exit code to end with: help goes to standard output with 0, mistakes to
+  // standard error with 2, one a line after the program's name, and a broken declaration with 101, as a trap does.
+  fn tell{fs.Fs}(self: Self, program: String): i32 = match self {
+    Stop.ask(_, help) => { io.println(help); 0 },
+    Stop.wrong(all) => { complain(program + ": ", all, 0); 2 },
+    Stop.broken(all) => { complain(program + ": broken options: ", all, 0); 101 },
+  };
+}
+fn complain{fs.Fs}(front: String, all: Vec[String], at: usize) = if at < all.len() {
+  let out = io.stderr();
+  let bytes = (front + all[at] + "\n").into_bytes();
+  let _ = out.drain(mut bytes, Bytes.empty(), 0);
+  complain(front, all, at + 1)
+} else { () }

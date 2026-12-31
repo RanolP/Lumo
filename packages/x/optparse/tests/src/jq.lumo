@@ -1,0 +1,244 @@
+// The options of jq, which take two words, keep their order among each other, and split the words between them. The impls
+// are what #[derive] will write.
+import core
+import std.fs
+import std.os
+import std.test
+import x.optparse
+
+struct Binding { name: String, value: String }
+impl Binding: optparse.Value {
+  fn! words(): optparse.Words[Binding] = optparse.words(Vec#{"NAME", "VALUE"});
+  fn! read(given: Vec[os.OsString]): Binding = Binding { name: optparse.text(given[0]), value: optparse.text(given[1]) };
+}
+// The name is text, and the file is any name the system has.
+struct Source { name: String, file: fs.Path }
+impl Source: optparse.Value {
+  fn! words(): optparse.Words[Source] = optparse.words(Vec#{"NAME", "FILE"});
+  fn! read(given: Vec[os.OsString]): Source = Source { name: optparse.text(given[0]), file: From.from(given[1]) };
+}
+
+enum Var { .arg(Binding), .argjson(Binding), .slurpfile(Source), .rawfile(Source) }
+struct VarKeys { arg: optparse.Alt[Binding], argjson: optparse.Alt[Binding], slurpfile: optparse.Alt[Source], rawfile: optparse.Alt[Source] }
+impl Var: optparse.Choice {
+  type Keys = VarKeys;
+  fn! variants(_of: optparse.Of[Var], mut a: optparse.Alts): VarKeys = VarKeys {
+    arg: a.option(Vec#{"--arg"}, "set $NAME to the string"),
+    argjson: a.option(Vec#{"--argjson"}, "set $NAME to the JSON"),
+    slurpfile: a.option(Vec#{"--slurpfile"}, "set $NAME to the JSON values in the file"),
+    rawfile: a.option(Vec#{"--rawfile"}, "set $NAME to the text of the file"),
+  };
+  fn! pick(k: VarKeys, h: optparse.Hit): Var =
+    match h.get(k.arg) { Option.some(v) => Var.arg(v), Option.none =>
+      match h.get(k.argjson) { Option.some(v) => Var.argjson(v), Option.none =>
+        match h.get(k.slurpfile) { Option.some(v) => Var.slurpfile(v), Option.none =>
+          match h.get(k.rawfile) { Option.some(v) => Var.rawfile(v), Option.none => h.lost() } } } };
+}
+// A word is a string after --args, JSON after --jsonargs and a file before both, which jq tells from the order.
+enum Rest { .args, .jsonargs, .word(os.OsString) }
+struct RestKeys { args: optparse.Alt[()], jsonargs: optparse.Alt[()], word: optparse.Alt[os.OsString] }
+impl Rest: optparse.Choice {
+  type Keys = RestKeys;
+  fn! variants(_of: optparse.Of[Rest], mut a: optparse.Alts): RestKeys = RestKeys {
+    args: a.option(Vec#{"--args"}, "the words after this are strings"),
+    jsonargs: a.option(Vec#{"--jsonargs"}, "the words after this are JSON"),
+    word: a.positional("FILE", "inputs"),
+  };
+  fn! pick(k: RestKeys, h: optparse.Hit): Rest =
+    match h.get(k.args) { Option.some(_) => Rest.args, Option.none =>
+      match h.get(k.jsonargs) { Option.some(_) => Rest.jsonargs, Option.none =>
+        match h.get(k.word) { Option.some(v) => Rest.word(v), Option.none => h.lost() } } };
+}
+
+struct Jq { raw_output: Bool, join_output: Bool, from_file: Bool, indent: optparse.Last[i32], library_path: Vec[fs.Path], vars: Vec[Var], filter: String, rest: Vec[Rest] }
+struct JqKeys {
+  raw_output: optparse.Key[Bool],
+  join_output: optparse.Key[Bool],
+  from_file: optparse.Key[Bool],
+  indent: optparse.Key[optparse.Last[i32]],
+  library_path: optparse.Key[Vec[fs.Path]],
+  vars: optparse.Pick[VarKeys],
+  filter: optparse.Key[String],
+  rest: optparse.Pick[RestKeys],
+}
+impl Jq: optparse.Parse {
+  type Keys = JqKeys;
+  fn! declare(_of: optparse.Of[Jq], mut s: optparse.Spec): JqKeys = {
+    let vars: optparse.Of[Vec[Var]] = optparse.Of;
+    let rest: optparse.Of[Vec[Rest]] = optparse.Of;
+    s.about("jq");
+    s.ask(Vec#{"-h"}, "same as --help");
+    s.ask(Vec#{"-V", "--version"}, "show the version");
+    JqKeys {
+      raw_output: s.option(Vec#{"-r", "--raw-output"}, "strings without quotes"),
+      join_output: s.option(Vec#{"-j", "--join-output"}, "-r without newlines"),
+      from_file: s.option(Vec#{"-f", "--from-file"}, "FILTER is a file"),
+      indent: s.option(Vec#{"--indent"}, "spaces per level"),
+      library_path: s.option(Vec#{"-L", "--library-path"}, "search modules here"),
+      vars: optparse.Parse.declare(vars, mut s),
+      filter: s.positional("FILTER", "what to run"),
+      rest: optparse.Parse.declare(rest, mut s),
+    }
+  };
+  fn! build(k: JqKeys, g: optparse.Given): Jq = Jq {
+    raw_output: g.get(k.raw_output),
+    join_output: g.get(k.join_output),
+    from_file: g.get(k.from_file),
+    indent: g.get(k.indent),
+    library_path: g.get(k.library_path),
+    vars: optparse.Parse.build(k.vars, g),
+    filter: g.get(k.filter),
+    rest: optparse.Parse.build(k.rest, g),
+  };
+}
+
+fn vars(v: Vec[Var], at: usize): String = if at < v.len() {
+  (match v[at] {
+    Var.arg(b) => " arg:" + b.name + "=" + b.value,
+    Var.argjson(b) => " json:" + b.name + "=" + b.value,
+    Var.slurpfile(b) => " slurp:" + b.name + "=" + b.file.escape(),
+    Var.rawfile(b) => " raw:" + b.name + "=" + b.file.escape(),
+  }) + vars(v, at + 1)
+} else { "" }
+fn rest(v: Vec[Rest], at: usize, mode: String): String = if at < v.len() {
+  match v[at] {
+    Rest.args => rest(v, at + 1, "str"),
+    Rest.jsonargs => rest(v, at + 1, "json"),
+    Rest.word(w) => " " + mode + ":" + w.escape() + rest(v, at + 1, mode),
+  }
+} else { "" }
+fn paths(v: Vec[fs.Path], at: usize): String = if at < v.len() { (if at == 0 { "" } else { "," }) + v[at].escape() + paths(v, at + 1) } else { "" }
+fn show_jq(o: Jq): String = (if o.raw_output { "r " } else { "" }) + (if o.join_output { "j " } else { "" }) + (if o.from_file { "f " } else { "" })
+  + (match o.indent.value { Option.some(n) => "indent" + n.to_string() + " ", Option.none => "" })
+  + (if o.library_path.len() == 0 { "" } else { "L[" + paths(o.library_path, 0) + "] " })
+  + "[" + o.filter + "]" + vars(o.vars, 0) + rest(o.rest, 0, "file")
+fn show_stop(s: optparse.Stop): String = match s {
+  optparse.Stop.ask(name, _) => "ask " + name,
+  optparse.Stop.wrong(all) => "error " + optparse.join(all, "; "),
+  optparse.Stop.broken(all) => "broken " + optparse.join(all, "; "),
+}
+// words as the system gives them, where %ff is the byte 0xff.
+fn args(words: Vec[String]): Vec[os.OsString] = { let out: Vec[os.OsString] = Vec.new(); args_from(words, 0, mut out); out }
+fn args_from(words: Vec[String], at: usize, mut out: Vec[os.OsString]) = if at < words.len() {
+  let b = Bytes.empty();
+  unescape(words[at].into_bytes(), 0, mut b);
+  out.push(os.OsString.from_bytes(b));
+  args_from(words, at + 1, mut out)
+} else { () }
+fn unescape(b: Bytes, at: usize, mut out: Bytes) = match b.get(at) {
+  Option.some(37) => { out.push(255); unescape(b, at + 3, mut out) },
+  Option.some(c) => { out.push(c); unescape(b, at + 1, mut out) },
+  Option.none => (),
+}
+fn jq(words: Vec[String]): String = {
+  let given = args(words);
+  let r: Result[Jq, optparse.Stop] = { with Raise[optparse.Stop] = Result.capture(); let o: Jq = optparse.parse(given); o };
+  match r { Result.ok(o) => show_jq(o), Result.err(s) => show_stop(s) }
+}
+
+#[test]
+fn long_equals{test.Test}() = test.assert_eq(jq(Vec#{"--indent=4", "."}), "indent4 [.]")
+#[test]
+fn long_equals_empty{test.Test}() = test.assert_eq(jq(Vec#{"--library-path=", "."}), "L[] [.]")
+#[test]
+fn long_equals_twice{test.Test}() = test.assert_eq(jq(Vec#{"--library-path=a=b", "."}), "L[a=b] [.]")
+#[test]
+fn bundle{test.Test}() = test.assert_eq(jq(Vec#{"-rj", "."}), "r j [.]")
+#[test]
+fn short_glued{test.Test}() = test.assert_eq(jq(Vec#{"-rLdir", "."}), "r L[dir] [.]")
+#[test]
+fn short_equals{test.Test}() = test.assert_eq(jq(Vec#{"-L=dir", "."}), "L[=dir] [.]")
+#[test]
+fn dash{test.Test}() = test.assert_eq(jq(Vec#{".", "-"}), "[.] file:-")
+#[test]
+fn dashes{test.Test}() = test.assert_eq(jq(Vec#{"--", "-r", "--"}), "[-r] file:--")
+#[test]
+fn negative_value{test.Test}() = test.assert_eq(jq(Vec#{"--indent", "-1", "."}), "indent-1 [.]")
+#[test]
+fn negative_word{test.Test}() = test.assert_eq(jq(Vec#{"-1"}), "error unknown option -1")
+#[test]
+fn dash_value{test.Test}() = test.assert_eq(jq(Vec#{"-L", "-r", "."}), "L[-r] [.]")
+#[test]
+fn dashes_value{test.Test}() = test.assert_eq(jq(Vec#{"-L", "--", "."}), "L[--] [.]")
+#[test]
+fn repeat_error{test.Test}() = test.assert_eq(jq(Vec#{"-r", "-r", "."}), "error given more than once: --raw-output")
+#[test]
+fn repeat_last{test.Test}() = test.assert_eq(jq(Vec#{"--indent", "2", "--indent", "4", "."}), "indent4 [.]")
+#[test]
+fn after_words{test.Test}() = test.assert_eq(jq(Vec#{".", "a", "-r", "b"}), "r [.] file:a file:b")
+#[test]
+fn word_missing{test.Test}() = test.assert_eq(jq(Vec#{".", "--arg", "a"}), "error --arg needs NAME VALUE")
+#[test]
+fn filter_missing{test.Test}() = test.assert_eq(jq(Vec#{"-r"}), "error missing FILTER")
+#[test]
+fn flag_value{test.Test}() = test.assert_eq(jq(Vec#{"--raw-output=1", "."}), "error --raw-output takes no value")
+#[test]
+fn unknown_all{test.Test}() = test.assert_eq(jq(Vec#{"-z", "--what", "4", "."}), "error unknown option -z; unknown option --what")
+#[test]
+fn empty{test.Test}() = test.assert_eq(jq(Vec#{"", ""}), "[] file:")
+#[test]
+fn short_form{test.Test}() = test.assert_eq(jq(Vec#{"--raw", "."}), "error unknown option --raw")
+#[test]
+fn help_beside_error{test.Test}() = test.assert_eq(jq(Vec#{"-z", "--help"}), "ask --help")
+#[test]
+fn help_as_value{test.Test}() = test.assert_eq(jq(Vec#{"-L", "--help", "."}), "L[--help] [.]")
+#[test]
+fn version{test.Test}() = test.assert_eq(jq(Vec#{"-rV"}), "ask --version")
+#[test]
+fn bad_value{test.Test}() = test.assert_eq(jq(Vec#{"--indent=x", "."}), "error --indent: not a number: 'x'")
+#[test]
+fn pairs_in_order{test.Test}() = test.assert_eq(jq(Vec#{"--arg", "a", "1", "--argjson", "a", "2", ".", "--arg", "b", "3"}), "[.] arg:a=1 json:a=2 arg:b=3")
+#[test]
+fn args_after_a_file{test.Test}() = test.assert_eq(jq(Vec#{".", "f1", "--args", "a", "-r", "b", "--jsonargs", "1"}), "r [.] file:f1 str:a str:b json:1")
+#[test]
+fn args_first{test.Test}() = test.assert_eq(jq(Vec#{"--args", ".", "a"}), "[.] str:a")
+#[test]
+fn not_ascii{test.Test}() = test.assert_eq(jq(Vec#{"-한", "."}), "error unknown option -한")
+
+// Words that are not UTF-8.
+#[test]
+fn raw_file{test.Test}() = test.assert_eq(jq(Vec#{".", "a%ff.json"}), "[.] file:$'a\\377.json'")
+#[test]
+fn raw_text{test.Test}() = test.assert_eq(jq(Vec#{".%ff"}), "error FILTER: not UTF-8: $'.\\377'")
+#[test]
+fn raw_glued{test.Test}() = test.assert_eq(jq(Vec#{"-rLd%ff", "--library-path=%ff=", "."}), "r L[$'d\\377',$'\\377='] [.]")
+#[test]
+fn raw_unknown{test.Test}() = test.assert_eq(jq(Vec#{"-r%ffx", "--%ff=1", "--raw-output%ff", "."}), "error unknown option $'-\\377'; unknown option $'--\\377'; unknown option $'--raw-output\\377'")
+#[test]
+fn raw_pair{test.Test}() = test.assert_eq(jq(Vec#{"--slurpfile", "a", "%ff", "--rawfile", "b", "c", "."}), "[.] slurp:a=$'\\377' raw:b=c")
+#[test]
+fn raw_pair_text{test.Test}() = test.assert_eq(jq(Vec#{"--arg", "a", "%ff", "."}), "error --arg: not UTF-8: $'\\377'")
+#[test]
+fn raw_number{test.Test}() = test.assert_eq(jq(Vec#{"--indent", "%ff", "."}), "error --indent: not UTF-8: $'\\377'")
+#[test]
+fn no_mixup{test.Test}() = test.assert_eq(jq(Vec#{".", "\u{fffd}", "%ff"}), "[.] file:\u{fffd} file:$'\\377'")
+
+// Mistakes in values are told all at once, as the others are, each by the option it is in.
+#[test]
+fn every_bad_value{test.Test}() =
+  test.assert_eq(jq(Vec#{"--indent", "x", "--arg", "%ff", "1", "--indent=99999999999", "--slurpfile", "%ff", "f", "%ff"}),
+  "error --indent: not a number: 'x'; --indent: too large: '99999999999'; --arg: not UTF-8: $'\\377'; --slurpfile: not UTF-8: $'\\377'; FILTER: not UTF-8: $'\\377'")
+#[test]
+fn values_after_counts{test.Test}() = test.assert_eq(jq(Vec#{"--indent=x"}), "error missing FILTER")
+
+fn usage_of_jq(): String = { let of: optparse.Of[Jq] = optparse.Of; optparse.usage(optparse.describe(of)) }
+#[test]
+fn usage_lines{test.Test}() = test.assert_eq(usage_of_jq(), optparse.join(Vec#{
+  "jq",
+  "  --help                      show this help",
+  "  -h                          same as --help",
+  "  -V, --version               show the version",
+  "  -r, --raw-output            strings without quotes",
+  "  -j, --join-output           -r without newlines",
+  "  -f, --from-file             FILTER is a file",
+  "  --indent INT...             spaces per level",
+  "  -L, --library-path PATH...  search modules here",
+  "  --arg NAME VALUE...         set $NAME to the string",
+  "  --argjson NAME VALUE...     set $NAME to the JSON",
+  "  --slurpfile NAME FILE...    set $NAME to the JSON values in the file",
+  "  --rawfile NAME FILE...      set $NAME to the text of the file",
+  "  FILTER                      what to run",
+  "  --args...                   the words after this are strings",
+  "  --jsonargs...               the words after this are JSON",
+  "  [FILE]...                   inputs",
+}, "\n"))

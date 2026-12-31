@@ -1,0 +1,171 @@
+// The types a field can have.
+
+// Words that are always given and can be anything.
+fn words[T](names: Vec[String]): Words[T] = Words { names: names, glued: Bool.false, choices: Vec.new() }
+// One word out of choices.
+fn one_of[T](name: String, choices: Vec[String]): Words[T] = Words { names: Vec#{name}, glued: Bool.false, choices: choices }
+// The words of A for B, which takes the same.
+fn words_as[A, B](w: Words[A], _of: Of[B]): Words[B] = Words { names: w.names, glued: w.glued, choices: w.choices }
+
+// word as text. Only a value that has to be text comes through here, so a file name can be any name the system has.
+fn text{Raise[Bad]}(word: os.OsString): String = {
+  let read: Option[String] = { with Raise[Utf8Error] = Option.capture(); String.try_from(word) };
+  match read { Option.some(s) => s, Option.none => Raise.raise(Bad { text: "not UTF-8: " + quote(word) }) }
+}
+
+impl String: Value {
+  fn! words(): Words[String] = words(Vec#{"STRING"});
+  fn! read(given: Vec[os.OsString]): String = text(given[0]);
+}
+impl os.OsString: Value {
+  fn! words(): Words[os.OsString] = words(Vec#{"STRING"});
+  fn! read(given: Vec[os.OsString]): os.OsString = given[0];
+}
+impl fs.Path: Value {
+  fn! words(): Words[fs.Path] = words(Vec#{"PATH"});
+  fn! read(given: Vec[os.OsString]): fs.Path = From.from(given[0]);
+}
+// An option without words, as a variant or in a Vec that counts it.
+impl (): Value {
+  fn! words(): Words[()] = words(Vec.new());
+  fn! read(_given: Vec[os.OsString]): () = ();
+}
+
+fn number[T]{Raise[Bad]}(read: Result[T, ParseIntError], word: os.OsString): T = match read {
+  Result.ok(n) => n,
+  Result.err(ParseIntError.pos_overflow) => Raise.raise(Bad { text: "too large: " + quote(word) }),
+  Result.err(ParseIntError.neg_overflow) => Raise.raise(Bad { text: "too small: " + quote(word) }),
+  Result.err(_) => Raise.raise(Bad { text: "not a number: " + quote(word) }),
+}
+impl i8: Value {
+  fn! words(): Words[i8] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): i8 = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); i8.parse(word) }, given[0])
+  };
+}
+impl i16: Value {
+  fn! words(): Words[i16] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): i16 = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); i16.parse(word) }, given[0])
+  };
+}
+impl i32: Value {
+  fn! words(): Words[i32] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): i32 = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); i32.parse(word) }, given[0])
+  };
+}
+impl i64: Value {
+  fn! words(): Words[i64] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): i64 = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); i64.parse(word) }, given[0])
+  };
+}
+impl isize: Value {
+  fn! words(): Words[isize] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): isize = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); isize.parse(word) }, given[0])
+  };
+}
+impl u8: Value {
+  fn! words(): Words[u8] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): u8 = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); u8.parse(word) }, given[0])
+  };
+}
+impl u16: Value {
+  fn! words(): Words[u16] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): u16 = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); u16.parse(word) }, given[0])
+  };
+}
+impl u32: Value {
+  fn! words(): Words[u32] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): u32 = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); u32.parse(word) }, given[0])
+  };
+}
+impl u64: Value {
+  fn! words(): Words[u64] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): u64 = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); u64.parse(word) }, given[0])
+  };
+}
+impl usize: Value {
+  fn! words(): Words[usize] = words(Vec#{"INT"});
+  fn! read(given: Vec[os.OsString]): usize = {
+    let word = text(given[0]);
+    number({ with Raise[ParseIntError] = Result.capture(); usize.parse(word) }, given[0])
+  };
+}
+
+// --color[=WHEN]: only a word written onto the option is its value, so --color never is --color and the word never.
+struct Glued[T] { value: Option[T] }
+impl[T: Value] Glued[T]: Value {
+  fn! words(): Words[Glued[T]] = { let w: Words[T] = Value.words(); Words { names: w.names, glued: Bool.true, choices: w.choices } };
+  fn! read(given: Vec[os.OsString]): Glued[T] =
+    Glued { value: if given.len() == 0 { Option.none } else { Option.some(Value.read(given)) } };
+}
+
+// Every occurrence of a T, or all that is wrong in them.
+fn read_all[T: Value]{Raise[Vec[Bad]]}(times: Vec[Vec[os.OsString]]): Vec[T] = {
+  let out: Vec[T] = Vec.new();
+  let bad: Vec[Bad] = Vec.new();
+  read_from(times, 0, mut out, mut bad);
+  if bad.len() == 0 { out } else { Raise.raise(bad) }
+}
+fn read_from[T: Value](times: Vec[Vec[os.OsString]], at: usize, mut out: Vec[T], mut bad: Vec[Bad]) = if at < times.len() {
+  let words = times[at];
+  let one: Result[T, Bad] = { with Raise[Bad] = Result.capture(); Result.ok(Value.read(words)) };
+  match one { Result.ok(v) => out.push(v), Result.err(b) => bad.push(b) };
+  read_from(times, at + 1, mut out, mut bad)
+} else { () }
+
+// A T is given exactly once.
+impl[T: Value] T: Field {
+  fn! shape(): Shape[T] = Shape { words: Value.words(), required: Bool.true, many: Bool.false };
+  fn! collect(times: Vec[Vec[os.OsString]]): T = { let all: Vec[T] = read_all(times); all[0] };
+}
+// At most once.
+impl[T: Value] Option[T]: Field {
+  fn! shape(): Shape[Option[T]] = {
+    let w: Words[T] = Value.words();
+    Shape { words: words_as(w, Of), required: Bool.false, many: Bool.false }
+  };
+  fn! collect(times: Vec[Vec[os.OsString]]): Option[T] = { let all: Vec[T] = read_all(times); last(all) };
+}
+// Any number of times.
+impl[T: Value] Vec[T]: Field {
+  fn! shape(): Shape[Vec[T]] = {
+    let w: Words[T] = Value.words();
+    Shape { words: words_as(w, Of), required: Bool.false, many: Bool.true }
+  };
+  fn! collect(times: Vec[Vec[os.OsString]]): Vec[T] = read_all(times);
+}
+// Any number of times, of which the last is the value. The others are read too, so a mistake in one is not lost.
+struct Last[T] { value: Option[T] }
+impl[T: Value] Last[T]: Field {
+  fn! shape(): Shape[Last[T]] = {
+    let w: Words[T] = Value.words();
+    Shape { words: words_as(w, Of), required: Bool.false, many: Bool.true }
+  };
+  fn! collect(times: Vec[Vec[os.OsString]]): Last[T] = { let all: Vec[T] = read_all(times); Last { value: last(all) } };
+}
+// Whether it is given, at most once.
+impl Bool: Field {
+  fn! shape(): Shape[Bool] = {
+    let w: Words[()] = Value.words();
+    Shape { words: words_as(w, Of), required: Bool.false, many: Bool.false }
+  };
+  fn! collect(times: Vec[Vec[os.OsString]]): Bool = 0 < times.len();
+}
+fn last[T](v: Vec[T]): Option[T] = if v.len() == 0 { Option.none } else { Option.some(v[v.len() - 1]) }

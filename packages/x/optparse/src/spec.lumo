@@ -1,0 +1,97 @@
+// What a program declares: a slot for each option, positional and command.
+
+enum Kind { .option, .ask, .positional, .rest, .command }
+struct Slot { kind: Kind, names: Vec[String], help: String, words: Vec[String], glued: Bool, choices: Vec[String], group: usize, sub: Vec[Desc] }
+// The slots counted together: a field's one, or every variant's of an enum field.
+struct Group { required: Bool, many: Bool }
+struct Desc { about: String, slots: Vec[Slot], groups: Vec[Group] }
+
+impl Kind {
+  // Whether a slot's names start with a dash.
+  fn is_named(self: Self): Bool = match self { Kind.option => Bool.true, Kind.ask => Bool.true, _ => Bool.false };
+  fn is_ask(self: Self): Bool = match self { Kind.ask => Bool.true, _ => Bool.false };
+  fn is_positional(self: Self): Bool = match self { Kind.positional => Bool.true, _ => Bool.false };
+  fn is_rest(self: Self): Bool = match self { Kind.rest => Bool.true, _ => Bool.false };
+  fn is_command(self: Self): Bool = match self { Kind.command => Bool.true, _ => Bool.false };
+}
+impl Desc {
+  fn slot(mut self: Self, s: Slot): usize = { let at = self.slots.len(); self.slots.push(s); at };
+  fn group(mut self: Self, required: Bool, many: Bool): usize = {
+    let at = self.groups.len();
+    self.groups.push(Group { required: required, many: many });
+    at
+  };
+}
+fn slot[T](kind: Kind, names: Vec[String], help: String, w: Words[T], group: usize): Slot =
+  Slot { kind: kind, names: names, help: help, words: w.names, glued: w.glued, choices: w.choices, group: group, sub: Vec.new() }
+// The name a slot has in messages: its longest, which comes last.
+fn label(s: Slot): String = if s.names.len() == 0 { "" } else { s.names[s.names.len() - 1] }
+
+// A declaration under way. declare runs twice: once to say what there is, and once more with heard, what the words were cut
+// into, to read every value and gather all that is wrong before build makes any. It has no effects, so both runs declare
+// the same slots.
+struct Spec { priv desc: Desc, priv heard: Option[Vec[Hit]], priv wrong: Vec[String] }
+struct Alts { priv spec: Spec, priv group: usize }
+
+fn fresh(heard: Option[Vec[Hit]]): Spec = {
+  let s = Spec { desc: Desc { about: "", slots: Vec.new(), groups: Vec.new() }, heard: heard, wrong: Vec.new() };
+  s.ask(Vec#{"--help"}, "show this help");
+  s
+}
+
+impl Spec {
+  // The line --help starts with.
+  fn about(mut self: Self, text: String) = { self.desc.about = text; };
+  // names are all its names, the short one first: Vec#{"-r", "--raw-output"}.
+  fn option[T: Field](mut self: Self, names: Vec[String], help: String): Key[T] = self.field(Kind.option, names, help);
+  fn positional[T: Field](mut self: Self, name: String, help: String): Key[T] = self.field(Kind.positional, Vec#{name}, help);
+  // Every word from the first positional word that no positional takes, options too, as for a command that runs another.
+  fn rest[T: Value](mut self: Self, name: String, help: String): Key[Vec[T]] = self.field(Kind.rest, Vec#{name}, help);
+  // An option that asks for something other than a run, and wins over any mistake: --version. Stop.ask has its last name.
+  fn ask(mut self: Self, names: Vec[String], help: String) = {
+    let none: Words[()] = Value.words();
+    let group = self.desc.group(Bool.false, Bool.true);
+    let _ = self.desc.slot(slot(Kind.ask, names, help, none, group));
+  };
+  fn field[T: Field](mut self: Self, kind: Kind, names: Vec[String], help: String): Key[T] = {
+    let shape: Shape[T] = Field.shape();
+    let group = self.desc.group(shape.required, shape.many);
+    let s = slot(kind, names, help, shape.words, group);
+    let key: Key[T] = Key { slot: self.desc.slot(s), label: label(s) };
+    match self.heard {
+      Option.some(h) => match key.read(h) { Result.ok(_) => (), Result.err(w) => append(mut self.wrong, w, 0) },
+      Option.none => (),
+    };
+    key
+  };
+}
+
+impl Alts {
+  fn option[T: Value](mut self: Self, names: Vec[String], help: String): Alt[T] = self.variant(Kind.option, names, help);
+  fn positional[T: Value](mut self: Self, name: String, help: String): Alt[T] = self.variant(Kind.positional, Vec#{name}, help);
+  // A command: its name hands every word after it to T.
+  fn command[T: Parse](mut self: Self, of: Of[T], name: String): Sub[T.Keys] = {
+    let at = self.spec.desc.slots.len();
+    let inner = fresh(match self.spec.heard { Option.some(h) => under(h, at, 0), Option.none => Option.none });
+    let keys = Parse.declare(of, mut inner);
+    append(mut self.spec.wrong, inner.wrong, 0);
+    let none: Words[()] = Value.words();
+    let s = slot(Kind.command, Vec#{name}, inner.desc.about, none, self.group);
+    s.sub.push(inner.desc);
+    Sub { slot: self.spec.desc.slot(s), keys: keys }
+  };
+  fn variant[T: Value](mut self: Self, kind: Kind, names: Vec[String], help: String): Alt[T] = {
+    let w: Words[T] = Value.words();
+    let s = slot(kind, names, help, w, self.group);
+    let key: Alt[T] = Alt { slot: self.spec.desc.slot(s), label: label(s) };
+    match self.spec.heard { Option.some(h) => read_hits(key, h, 0, mut self.spec.wrong), Option.none => () };
+    key
+  };
+}
+fn read_hits[T: Value](key: Alt[T], h: Vec[Hit], at: usize, mut wrong: Vec[String]) = if at < h.len() {
+  match key.read(h[at]) { Result.ok(_) => (), Result.err(w) => wrong.push(w) };
+  read_hits(key, h, at + 1, mut wrong)
+} else { () }
+// What the command at slot was given.
+fn under(h: Vec[Hit], slot: usize, at: usize): Option[Vec[Hit]] =
+  if at < h.len() { if h[at].slot == slot { Option.some(h[at].sub[0].hits) } else { under(h, slot, at + 1) } } else { Option.none }

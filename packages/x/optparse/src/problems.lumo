@@ -1,0 +1,38 @@
+// Mistakes in a declaration. They do not depend on the words, so the first run of a program finds them all.
+
+fn problems(d: Desc): Vec[String] = { let out: Vec[String] = Vec.new(); problems_in(d, mut out); out }
+fn problems_in(d: Desc, mut out: Vec[String]) = {
+  let seen: Vec[String] = Vec.new();
+  check_slots(d, 0, mut seen, mut out);
+  let v = seats(d);
+  if 1 < endless(v, 0) { out.push("two positionals take any number of words") } else { () };
+  if has_command(d, 0) && !exact(v, 0) { out.push("positionals before a command must take exactly one") } else { () };
+}
+fn check_slots(d: Desc, at: usize, mut seen: Vec[String], mut out: Vec[String]) = if at < d.slots.len() {
+  let s = d.slots[at];
+  if s.kind.is_named() {
+    if s.names.len() == 0 { out.push("an option without a name") } else { () };
+    check_names(s.names, 0, mut seen, mut out)
+  } else { () };
+  if (s.kind.is_positional() || s.kind.is_rest()) && (s.words.len() == 0 || s.glued) { out.push("a positional needs a word: " + label(s)) } else { () };
+  if s.kind.is_command() {
+    if has(seen, label(s), 0) { out.push("two commands named " + label(s)) } else { () };
+    seen.push(label(s));
+    problems_in(s.sub[0], mut out)
+  } else { () };
+  check_slots(d, at + 1, mut seen, mut out)
+} else { () }
+fn check_names(names: Vec[String], at: usize, mut seen: Vec[String], mut out: Vec[String]) = if at < names.len() {
+  if is_name(names[at]) { () } else { out.push("bad option name '" + names[at] + "'") };
+  if has(seen, names[at], 0) { out.push("two options named " + names[at]) } else { () };
+  seen.push(names[at]);
+  check_names(names, at + 1, mut seen, mut out)
+} else { () }
+// --word without =, or - and one letter.
+fn is_name(name: String): Bool = {
+  let b = name.into_bytes();
+  if starts(name, "--") { 2 < b.len() && (match equals_sign(b, 0) { Option.some(_) => Bool.false, Option.none => Bool.true }) }
+  else { starts(name, "-") && 1 < b.len() && 1 + letter(b, 1) == b.len() }
+}
+fn endless(v: Vec[Seat], at: usize): usize = if at < v.len() { (if v[at].many { 1 } else { 0 }) + endless(v, at + 1) } else { 0 }
+fn exact(v: Vec[Seat], at: usize): Bool = at == v.len() || (v[at].least == 1 && !v[at].many && exact(v, at + 1))

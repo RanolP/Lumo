@@ -1,0 +1,30 @@
+// The text of --help: a line for each slot, with what is given in one column and what it means in the next.
+
+fn usage(d: Desc): String = {
+  let left: Vec[String] = Vec.new();
+  lefts(d, 0, mut left);
+  usage_from(d, left, widest(left, 0, 0), 0, d.about)
+}
+fn usage_from(d: Desc, left: Vec[String], width: usize, at: usize, out: String): String = if at < left.len() {
+  let s = d.slots[at];
+  let right = s.help + (if s.choices.len() == 0 { "" } else { (if s.help == "" { "" } else { " " }) + "(" + join(s.choices, ", ") + ")" });
+  let line = "  " + left[at] + (if right == "" { "" } else { spaces(width + 2 - columns(left[at]), "") + right });
+  usage_from(d, left, width, at + 1, if at == 0 && out == "" { line } else { out + "\n" + line })
+} else { out }
+fn lefts(d: Desc, at: usize, mut out: Vec[String]) = if at < d.slots.len() { out.push(left(d, d.slots[at])); lefts(d, at + 1, mut out) } else { () }
+// -L, --library-path PATH... or --color[=WHEN] or [FILE]...
+fn left(d: Desc, s: Slot): String = {
+  let g = d.groups[s.group];
+  let dots = if g.many && !s.kind.is_ask() { "..." } else { "" };
+  if s.kind.is_named() {
+    let words = if s.words.len() == 0 { "" } else { if s.glued { "[=" + join(s.words, " ") + "]" } else { " " + join(s.words, " ") } };
+    join(s.names, ", ") + words + dots
+  } else { if s.kind.is_command() || (g.required && group_size(d, s.group, 0) == 1) { label(s) + dots } else { "[" + label(s) + "]" + dots } }
+}
+// A scalar a column, which is short for East Asian text: its widths need tables this package does not carry.
+fn columns(s: String): usize = scalars(s.into_bytes(), 0, 0)
+fn scalars(b: Bytes, at: usize, n: usize): usize =
+  match b.get(at) { Option.some(c) => scalars(b, at + 1, if c < 128 || 191 < c { n + 1 } else { n }), Option.none => n }
+fn widest(v: Vec[String], at: usize, most: usize): usize =
+  if at < v.len() { let n = columns(v[at]); widest(v, at + 1, if most < n { n } else { most }) } else { most }
+fn spaces(n: usize, out: String): String = if n == 0 { out } else { spaces(n - 1, out + " ") }
