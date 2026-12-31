@@ -1,5 +1,6 @@
 import type { Annotation, HostCap, JavaScriptTypes } from "#src/target/javascript-types.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
+import { requirements } from "#src/lipir/requirements.ts";
 
 interface Bundle {
   readonly item: LipirFunction;
@@ -18,7 +19,7 @@ const imports = (caps: readonly HostCap[], annotate: Annotation): string => {
 };
 
 const hostValues = ({ item, caps }: Readonly<Bundle>, { types, annotate }: Readonly<Rendering>): string => {
-  const entries = item.evidence.type.kind === "keyed" ? item.evidence.type.entries : [];
+  const entries = requirements(item);
   return caps.map(({ key }, index) => {
     const entry = entries.find((part) => part.key === key);
     if (entry === undefined) { throw new Error(`internal error: main requires no host cap ${key}`); }

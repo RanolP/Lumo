@@ -48,6 +48,18 @@ await test(`main's i32 is the exit code, a trap exits with 101, and another resu
   }));
 });
 
+// A cap that a function value binds is a parameter of the main that makes it, and the platform gives it as it gives the rest.
+const binding = `struct Person { name: String, age: i32 }
+fn applied(f: box fn (Vec[Person]) -> i32, v: Vec[Person], n: i32): i32 = if n == 0 { f(v) } else { applied(f, v, n - 1) }
+fn main(): i32 = applied(fn (v: Vec[Person]): i32 = v[0].age + 1, Vec#{Person { name: "ann", age: 7 }}, 3)
+`;
+
+await test(`main gives a function value the caps it binds on ${targets.join(" and ")}`, async () => {
+  await Promise.all(targets.map(async (target) => {
+    assert.deepEqual(await exited(target, [`binding-${target}`, binding]), { code: 8, stdout: "", stderr: "" }, target);
+  }));
+});
+
 // Each kind of result a test can end with: a pass, a failure that compares values, a skip, and a soft failure after a note
 // And a line the test printed itself.
 const tests = `import std.test

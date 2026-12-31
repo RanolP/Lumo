@@ -4,7 +4,6 @@ import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import type { KeyedType } from "#src/lipir/syntax.ts";
 import { allocFree } from "#src/target/c-text.ts";
-import { expand } from "#src/lipir/types.ts";
 
 // The C runtime's Layout[T] (lumo.typ Vec): a Region whose slots each hold a value of T, laid out by T's witness, which
 // The Region records so that disposing it drops the values before its claimed end. One C body serves every T: each
@@ -120,11 +119,10 @@ const bodies = (make: string): Readonly<Record<string, Body>> => ({
   result.field_1 = region; result.field_2 = start; ${returnC(shape, "result")}`,
 });
 
-// The instance of each Layout[T] main's evidence names, by evidence key: a static closure per operation whose
+// The instance of each Layout[T] main requires, by evidence key: a static closure per operation whose
 // Environment holds T's witness, gathered in one cap cell.
-const layoutCapabilities = (program: Readonly<CProgram>, evidence: KeyedType["type"]): readonly (readonly [string, string])[] => {
-  const record = expand(program.types.declared, evidence);
-  const entries = record.kind === "keyed" ? record.entries.flatMap((entry) => entry.type.kind === "cap" && entry.type.name === "Layout" ? [{ key: entry.key, element: entry.type.args[0] }] : []) : [];
+const layoutCapabilities = (program: Readonly<CProgram>, required: readonly KeyedType[]): readonly (readonly [string, string])[] => {
+  const entries = [...new Map(required.flatMap(({ key, type }) => type.kind === "cap" && type.name === "Layout" ? [[key, { key, element: type.args[0] }]] : [])).values()];
   if (entries.length === 0 || !hasCap(program, "Layout")) { return []; }
   const operations = Object.entries(bodies(shared(program))).map(([tag, body]: readonly [string, Body]) => {
     const info = operation(program, "Layout", tag);

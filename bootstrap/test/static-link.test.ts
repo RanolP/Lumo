@@ -68,6 +68,12 @@ await test("functions no export reaches are left out, and functions with the sam
   assert.equal(occurrences(text, /^fn [^\n(]*count/gmu), 1);
 });
 
+await test("the caps a function value of main binds are fixed too", () => {
+  const text = linked("fn applied(f: box fn (i32) -> i32, n: i32): i32 = if n == 0 { f(n) } else { applied(f, n - 1) }\nfn main(): i32 = applied(fn (n: i32): i32 = n + 1, 3)\n");
+  assert.doesNotMatch(text, /call ref (?!platform)[^\n]*`trapping_add`/u);
+  assert.match(text, /call ref platform[^\n]*`trapping_add`/u);
+});
+
 const pair = (last: string): string => linked(`fn ping(n: i32): i32 = if n == 0 { 1 } else { pong(n - 1) }\nfn pong(n: i32): i32 = if n == 0 { ${last} } else { ping(n - 1) }\nfn main(): i32 = ping(7)\n`);
 
 await test("functions that call each other are one when their code is the same all the way round", () => {

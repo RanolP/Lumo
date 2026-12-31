@@ -107,7 +107,9 @@ export type Stmt =
 
 // A borrowed parameter is one the function does not own: its caller keeps it, and the function drops it on every way out
 // (lipir.typ 소유).
-export interface Binder { readonly name: string; readonly type: Type; readonly borrowed?: boolean }
+// `key` is the evidence key of the requirement a cap parameter stands for, by which whoever gives the caps of evidence
+// Gives it too.
+export interface Binder { readonly name: string; readonly type: Type; readonly borrowed?: boolean; readonly key?: string }
 
 // `environment` lists the variables a closure's environment binds, in order; `evidence` names the evidence record the
 // Function is called with (lipir.typ evidence 항목). A function lifted out of another takes its maker's type parameters.

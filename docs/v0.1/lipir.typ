@@ -104,7 +104,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 / 정적 연결: 백엔드는 프로그램 전체를 보므로, 호출이 넘기는 것 가운데 실행 전에 이미 정해진 것을 안다. 정해진 것은 넘기지 않고 callee의 사본에 적는다. 정해진 것은 세 가지다.
 
   - 타입 변수가 없는 타입 인자
-  - 플랫폼이 주는 cap: C에서는 `main`이 요구하는 cap 전부(런타임의 cap과 프로그램에 함께 링크한 extern), JS에서는 모듈의 런타임이 넣는 cap과 패키지의 extern
+  - 플랫폼이 주는 cap: C에서는 `main`이 요구하는 cap 전부(런타임의 cap과 프로그램에 함께 링크한 extern), JS에서는 모듈의 런타임이 넣는 cap과 패키지의 extern. `main`이 만드는 함수 값에 담겨 `main`이 인자로 받는 cap도 evidence의 cap과 같은 요구이고, 같은 키로 찾는다
   - `with`가 설치하는 cap 가운데, 그 자리에 적힌 handler의 절이 아무것도 캡처하지 않고(경계를 캡처하는 `abort`도 없다), handler가 요구하는 cap도 모두 정해진 것
 
   LIPIR은 플랫폼의 cap을 `platform.C`로 적는다. 정해진 cap의 operation을 부르는 `call_ref`는 직접 호출이 된다: 설치한 cap이면 절의 사본을, 플랫폼의 cap이면 플랫폼의 함수를 부른다. 설치한 cap만 쓰던 셀은 만들지 않는다. 사본은 정해진 것의 조합마다 하나이고, evidence 레코드와 매개변수에서 정해진 것을 뺀 꼴을 가진다. `with` 둘이 같은 절과 같은 요구로 설치한 cap은 같은 cap이다. 서로를 요구하는 cap들은 한 cap에서 시작해 만나는 차례로 번호를 매긴 글로 견준다.

@@ -4,6 +4,7 @@ import { FunctionLinker, entriesOf, nothing } from "#src/lipir/function-linker.t
 import { InstalledCaps, heldKey, typesText } from "#src/lipir/installed-caps.ts";
 import type { Given } from "#src/lipir/given.ts";
 import type { Held } from "#src/lipir/installed-caps.ts";
+import { isGiven } from "#src/lipir/given.ts";
 
 // Static linking over a program (lipir.typ 정적 연결): the functions its host reaches, each copied once for each thing its
 // Calls fix.
@@ -57,9 +58,10 @@ class Linker implements Copies {
   private exported(item: LipirFunction, platform: (entry: KeyedType) => boolean): LipirFunction {
     const linker = new FunctionLinker(this, item, unfixed);
     const entries = entriesOf(item.evidence.type);
-    if (!entries.some((entry) => platform(entry))) {return linker.linked(item.name);}
+    const operands = item.parameters.map(({ name, key, type }): Expr => key !== undefined && platform({ key, type }) ? { kind: "given", key, type } : { kind: "var", name });
+    if (!entries.some((entry) => platform(entry)) && !operands.some((operand) => isGiven(operand))) {return linker.linked(item.name);}
     const evidence: Expr = { kind: "keyed", entries: entries.map((entry) => ({ key: entry.key, value: platform(entry) ? { kind: "given", key: entry.key, type: entry.type } : { kind: "slot", record: { kind: "var", name: item.evidence.name }, key: entry.key } })) };
-    const call = linker.call({ kind: "call", aborts: true }, { item, types: item.typeParameters.map((name) => ({ kind: "var", name })), evidence, operands: item.parameters.map(({ name }) => ({ kind: "var", name })) });
+    const call = linker.call({ kind: "call", aborts: true }, { item, types: item.typeParameters.map((name) => ({ kind: "var", name })), evidence, operands });
     return { ...item, body: [{ kind: "return", value: call }] };
   }
 }
