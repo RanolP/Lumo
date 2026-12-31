@@ -1,7 +1,7 @@
 import type { Body, CValue } from "#src/target/c-values.ts";
+import type { CSignature, CType } from "#src/target/c-types.ts";
 import type { Expr, LipirFunction, Type } from "#src/lipir/syntax.ts";
 import type { CProgram } from "#src/target/c-program.ts";
-import type { CSignature } from "#src/target/c-types.ts";
 
 // How the parts of the C backend that emit one function's code reach each other.
 
@@ -40,6 +40,8 @@ interface Statements extends Body {
 interface Emitting {
   readonly owner: Readonly<Statements>;
   readonly expr: (expr: Expr, expected?: Type) => Emitted;
+  // A function value in the form `target` gives.
+  readonly closure: (expr: Extract<Expr, { readonly kind: "closure" }>, target: CType) => CValue;
 }
 
 export type { Emitted, Emitting, Expressions, Statements, Variable };

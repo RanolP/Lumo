@@ -40,4 +40,13 @@ const instantiated = (type: Readonly<CType>, by: Readonly<ReadonlyMap<string, Ty
 };
 const instantiatedShape = (shape: Readonly<CSignature>, by: Readonly<ReadonlyMap<string, Type>>): CSignature => ({ ...shape, evidence: instantiated(shape.evidence, by), parameters: shape.parameters.map((type) => instantiated(type, by)), result: instantiated(shape.result, by) });
 
-export { binding, evidenceFits, instantiatedShape, prototypeOf, sameBytes, sameForm };
+// A function value type whose first type parameters are fixed at `args`, as a cap's are in an instance of it. A call still
+// Passes their witnesses, but the types it takes no longer name them.
+const fixedAt = (type: Readonly<CType>, args: readonly Type[]): CType => {
+  const { signature } = type;
+  if (signature === undefined || args.length === 0) {return type;}
+  const by = binding(signature.types, args);
+  return { ...type, signature: { ...instantiatedShape(signature, by), types: signature.types.map((name) => by.has(name) ? "" : name) } };
+};
+
+export { binding, evidenceFits, fixedAt, instantiatedShape, prototypeOf, sameBytes, sameForm };

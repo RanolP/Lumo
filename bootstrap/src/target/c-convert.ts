@@ -1,10 +1,11 @@
 import type { Body, CValue } from "#src/target/c-values.ts";
 import type { CSignature, CType } from "#src/target/c-types.ts";
 import { abortC, prototypeParameters, resultC, returnC } from "#src/target/c-types.ts";
-import { addressOf, assign, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness } from "#src/target/c-values.ts";
+import { addressOf, assign, caseOf, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness } from "#src/target/c-values.ts";
 import { evidenceFits, prototypeOf, sameBytes, sameForm } from "#src/target/c-represent.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { expand } from "#src/lipir/types.ts";
+import { typeText } from "#src/lipir/type-text.ts";
 
 // A value of one LIPIR type where a supertype stands (lipir.typ 값과 타입): types the C backend gives one C form need
 // Nothing, and the rest are rebuilt: a tag or a record goes into its case of a sum, a numeral tag becomes an integer, a
@@ -20,8 +21,6 @@ const slotOf = (record: Readonly<CType>, key: string | undefined): string => {
   if (slot === undefined) {throw new Error(`internal error: evidence ${record.key} has no entry ${key ?? ""}`);}
   return slot.name;
 };
-
-const caseIndex = (target: Readonly<CType>, tag: string | undefined): number => target.fields.findIndex((field) => field.tag === tag);
 
 // The forms an adapter takes a call in (`to`) and calls the original in (`from`). `direct` names the C function the
 // Adapter calls with its own `self`, when the adapter is the code of a function value built with the original's
@@ -47,29 +46,19 @@ class Conversion {
   public convert(value: Readonly<CValue>, to: Type): CValue {
     const target = this.body.types.lower(to);
     if (value.ctype.kind === "closure" && target.kind === "closure") {return { ...this.represent(value, target), type: to };}
-    if (value.ctype.key === target.key || (generic(value.ctype) && generic(target) && sameBytes(value.ctype, target))) {return { ...value, type: to, ctype: target };}
+    const own = this.represent(value, this.body.types.lower(value.type));
+    if (own.ctype.key === target.key || (generic(own.ctype) && generic(target) && sameBytes(own.ctype, target))) {return { ...own, type: to, ctype: target };}
     if (expand(this.body.types.declared, value.type).kind === "never") {return this.unreachable(to);}
-    if (generic(target) !== generic(value.ctype)) {return { ...this.represent(value, target), type: to };}
-    return this.rebuild(value, to);
+    return this.rebuild(own, to);
   }
 
-  // A value in the C form `target` gives for its own type.
+  // A value in the C form `target` gives for the value's own type. This never changes the type: a subtype has other bytes
+  // Than its supertype, a case being smaller than its sum, so `convert` makes the supertype's value first.
   public represent(value: Readonly<CValue>, target: Readonly<CType>): CValue {
     if (value.ctype.kind === "closure" && target.kind === "closure") {return this.adaptClosure(value, target);}
-    if (generic(target) && !generic(value.ctype)) {return this.widened(value, target);}
+    if (generic(target) && !generic(value.ctype)) {return { expression: `&${held(this.body, value).expression}`, type: value.type, ctype: target };}
     if (!generic(target) && generic(value.ctype)) {return { expression: `(*(${target.native} *)${value.expression})`, type: value.type, ctype: target };}
     return { ...value, ctype: target };
-  }
-
-  // A value of a concrete C type in the bytes form of `target`. A tag, such as a sum's nullary alternative, is an int,
-  // Narrower than the sum whose witness size the reader copies, so it goes at the front of a zeroed buffer of that size.
-  // Any other value has the bytes of its target and is read in place.
-  private widened(value: Readonly<CValue>, target: Readonly<CType>): CValue {
-    const kept = held(this.body, value);
-    if (value.ctype.witness !== "&lumo_w_tag" || !generic(this.body.types.lower(target.source))) {return { expression: `&${kept.expression}`, type: value.type, ctype: target };}
-    const buffer = storage(this.body, target.source, "widened");
-    this.body.line(`memcpy(${buffer.expression}, &${kept.expression}, sizeof ${kept.expression});`);
-    return { expression: buffer.expression, type: value.type, ctype: target };
   }
 
   // The code of a function value whose function `code` takes its operands in the form `from` and that is called in the
@@ -78,7 +67,7 @@ class Conversion {
     if (sameForm(shapes.from, shapes.to)) {return code;}
     const known = directAdapters.get(this.body.types) ?? new Map<string, string>();
     directAdapters.set(this.body.types, known);
-    const key = `${code} ${prototypeOf(shapes.to)} ${shapes.to.evidence.key} ${shapes.to.result.key} ${shapes.to.parameters.map(({ key: part }) => part).join(",")} ${[...shapes.bound ?? []].join(",")}`;
+    const key = `${code} ${prototypeOf(shapes.to)} ${[shapes.to.evidence, shapes.to.result, ...shapes.to.parameters].map((part) => `${part.key} ${typeText(part.source)}`).join(",")} ${[...shapes.bound ?? []].join(",")}`;
     const found = known.get(key) ?? this.adapterCode(undefined, { ...shapes, direct: code });
     known.set(key, found);
     return found;
@@ -112,7 +101,7 @@ class Conversion {
     if (value.ctype.kind === "sum") {return this.resum(value, to);}
     const result = storage(this.body, to, "variant");
     if (value.ctype.native === "int" && value.ctype.kind === "plain" && expand(this.body.types.declared, value.type).kind !== "tag") {
-      this.body.line(`*(int *)&${result.expression} = ${value.expression};`);
+      this.body.line(`*(int *)${addressOf(result)} = ${value.expression};`);
       return result;
     }
     this.intoCase(value, result);
@@ -123,25 +112,23 @@ class Conversion {
   private intoCase(value: Readonly<CValue>, result: Readonly<CValue>): void {
     const target = result.ctype;
     const tag = tagOf(expand(this.body.types.declared, value.type));
-    const field = target.fields.at(caseIndex(target, tag));
+    const field = tag === undefined ? undefined : target.fields.find((item) => item.tag === tag);
     if (field === undefined) {
       undecided(value.ctype, target);
       return;
     }
-    const converted = this.convert(value, field.type.source);
-    if (generic(target)) {assign(this.body, `((unsigned char *)${result.expression})`, converted);}
-    else {this.body.line(`${result.expression}.${field.name} = ${converted.expression};`);}
+    assign(this.body, caseOf(result, field).expression, this.convert(value, field.type.source));
   }
 
   // A sum into one with more cases or wider ones, case by case.
   private resum(value: Readonly<CValue>, to: Type): CValue {
     const result = storage(this.body, to, "resum");
     const kept = held(this.body, value);
-    this.body.line(`switch (*(const int *)&${kept.expression}) {`);
+    this.body.line(`switch (*(const int *)${addressOf(kept)}) {`);
     for (const field of value.ctype.fields) {
       this.body.line(`case ${this.body.types.tag(field.tag ?? "")}: {`);
-      const converted = this.convert({ expression: `(${kept.expression}).${field.name}`, type: field.type.source, ctype: field.type }, to);
-      this.body.line(`${result.expression} = ${converted.expression}; break; }`);
+      this.intoCase(caseOf(kept, field), result);
+      this.body.line("break; }");
     }
     this.body.line("default: __builtin_unreachable();", "}");
     return result;
@@ -236,21 +223,15 @@ class Conversion {
     return generic(value.ctype) ? `(*(${type.native} *)${value.expression})` : value.expression;
   }
 
-  // Returns the original's result in the form `target` the adapter's caller takes it. A result the caller takes as bytes
-  // May be of a type parameter only the caller knows, so the adapter copies as many bytes as the original returned.
+  // Returns the original's result in the form `target` the adapter's caller takes it.
   private giveBack(result: Readonly<CValue>, to: Readonly<CSignature>): void {
-    const target = to.result;
-    if (generic(target) && !generic(result.ctype)) {
-      this.body.line(`memcpy(output, &${result.expression}, sizeof ${result.expression});`, returnC(to, ""));
+    const converted = held(this.body, this.toForm(result, to.result));
+    if (generic(to.result)) {
+      const [from, size] = generic(converted.ctype) ? [converted.expression, `(${witness(this.body, converted.type)})->size`] : [`&${converted.expression}`, `sizeof ${converted.expression}`];
+      this.body.line(`memcpy(output, ${from}, ${size});`, returnC(to, ""));
       return;
     }
-    if (generic(target)) {
-      const converted = this.convert(result, target.source);
-      this.body.line(`memcpy(output, ${converted.expression}, (${witness(this.body, converted.type)})->size);`, returnC(to, ""));
-      return;
-    }
-    const converted = held(this.body, this.toForm(result, target));
-    this.body.line(returnC(to, generic(converted.ctype) ? `*(${target.native} *)${converted.expression}` : converted.expression));
+    this.body.line(returnC(to, generic(converted.ctype) ? `*(${to.result.native} *)${converted.expression}` : converted.expression));
   }
 }
 

@@ -7,6 +7,7 @@ import type { CValue } from "#src/target/c-values.ts";
 import { cIdentifier } from "#src/target/c-types.ts";
 import { checkTargetLiteral } from "#src/types/integers.ts";
 import { expand } from "#src/lipir/types.ts";
+import { fixedAt } from "#src/target/c-represent.ts";
 import { integerLiteral } from "#src/target/c-literal.ts";
 
 // LIPIR values built in place as C (lipir.typ 백엔드 C): integers, records, keyed records and caps, and the parts of
@@ -114,8 +115,10 @@ class ValueBuilder {
   private capSlot(expr: Of<"keyed">, target: CapType, field: Readonly<CField>): Slot {
     const entry = expr.entries.find(({ key }) => key === field.key);
     if (entry === undefined) {throw new Error(`internal error: a ${target.name} without ${field.key ?? ""}`);}
-    const { value, owned } = this.emitting.expr(entry.value, field.type.source);
-    return { field, value: represent(this.owner, owned ? value : dupValue(this.owner, value, true), field.type) };
+    // The slot's form is the cap's own, and its types are the instance's: only they say what bytes a call hands over.
+    const form = fixedAt(field.type, target.args);
+    const { value, owned } = entry.value.kind === "closure" ? { value: this.emitting.closure(entry.value, form), owned: true } : this.emitting.expr(entry.value);
+    return { field, value: represent(this.owner, owned ? value : dupValue(this.owner, value, true), form) };
   }
 
   // A cap whose slots are all static is static too.

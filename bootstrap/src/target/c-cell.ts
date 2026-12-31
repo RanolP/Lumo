@@ -84,15 +84,14 @@ class CellBuilder {
 
   // A function value: a static cell when it binds nothing, and otherwise an environment cell holding what it binds and
   // The witnesses of the type arguments it fixes, from its Alloc or in the frame. A value with no fixed type arguments
-  // Is built with code in the form `expected` gives, so it needs no adapter around it.
-  public closure(expr: Of<"closure">, expected: Type | undefined): CValue {
+  // Is built with code in the form `target` gives, so it needs no adapter around it.
+  public closure(expr: Of<"closure">, target: CType): CValue {
     const item = this.owner.program.functions.get(expr.code);
     if (item === undefined) {throw new Error(`internal error: no LIPIR function ${expr.code}`);}
     const by = binding(item.typeParameters, expr.typeArguments ?? []);
     // The code takes the fixed type parameters' values as bytes; their sources name the types they are fixed at.
     const signature = instantiatedShape(functionShape(this.owner.program, item), by);
     const own: CType = { key: "fn", source: this.owner.typeOf(expr), kind: "closure", native: "LumoClosure *", witness: "&lumo_w_pointer", fields: [], signature };
-    const target = this.owner.types.lower(expected ?? own.source);
     const form = this.closureForm(expr, item, { own, signature, target });
     const value = (expr.environment ?? []).length === 0 && (expr.typeArguments ?? []).length === 0 ? this.staticFunction(form, own.source) : this.environmentClosure(expr, item, form);
     return represent(this.owner, value, target);
