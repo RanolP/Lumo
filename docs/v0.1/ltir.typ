@@ -184,7 +184,7 @@
 
   최상위 연결이 정적으로 정해지면 lowering은 `import`를 그 모듈의 심볼 참조로 직접 바꾼다. handler를 바꿔 끼우는 경우(예: 테스트의 mock)에만 간접 호출이 남는다.
 
-  이 변환은 LTIR 단계에서 한다. 최상위 연결에서 모듈 함수를 정적 `import` bundle에 대해 specialization한 뒤, 알려진 bundle의 operation 호출을 구현 심볼 호출로 바꾸는 패턴 rewrite로 한다. e-graph는 나중에 대상 언어마다 idiomatic한 출력을 만드는 데 쓴다. 이 e-graph는 slotted e-graph다: e-class가 자유 변수를 slot으로 받아, 변수 이름만 다른 식을 한 class로 공유한다. slot의 순열 대칭(`c[x,y] = c[y,x]`)은 기록하지 않는다: 그런 식은 다른 class로 남아 노드가 늘 뿐, 동치를 잘못 합치지는 않는다. e-graph는 두 층에서 돈다: LMIR 층은 dup/drop을 넣기 전에 대상과 무관한 규칙(beta 축약, let 병합, 한 번만 쓰는 값 인라인)을 맡고, 대상 식 트리 층(JS라면 emitter가 만드는 JS 식 트리)은 대상다운 출력을 만드는 규칙을 맡는다. dup/drop과 재사용은 e-graph가 고른 프로그램에서 계산하므로, 규칙은 소유권을 따지지 않는다. 손으로 쓴 최적화 pass는 두지 않는다.
+  handler와 타입 인자가 정적으로 정해진 호출을 그 구현의 직접 호출로 바꾸는 일은 LIPIR의 정적 연결이 한다(lipir.typ 최적화). evidence 레코드와 `with`의 요구 evidence 셀은 투영한 뒤에야 보이고, 함수마다 필요한 사본을 만드는 일은 같은 식 가운데 하나를 고르는 일이 아니어서 e-graph에 맡기지 않는다. e-graph는 대상 언어마다 idiomatic한 출력을 만드는 데 쓴다. 이 e-graph는 slotted e-graph다: e-class가 자유 변수를 slot으로 받아, 변수 이름만 다른 식을 한 class로 공유한다. slot의 순열 대칭(`c[x,y] = c[y,x]`)은 기록하지 않는다: 그런 식은 다른 class로 남아 노드가 늘 뿐, 동치를 잘못 합치지는 않는다. e-graph는 두 층에서 돈다: LMIR 층은 dup/drop을 넣기 전에 대상과 무관한 규칙(beta 축약, let 병합, 한 번만 쓰는 값 인라인)을 맡고, 대상 식 트리 층(JS라면 emitter가 만드는 JS 식 트리)은 대상다운 출력을 만드는 규칙을 맡는다. dup/drop과 재사용은 e-graph가 고른 프로그램에서 계산하므로, 규칙은 소유권을 따지지 않는다. 식을 같은 뜻의 식으로 바꾸는 최적화를 손으로 쓴 pass로 두지 않는다.
 
   `#[inline(always)]`를 붙인 fn의 직접 호출은 다른 규칙보다 먼저, 작은 함수 인라인 규칙만으로 노드 수와 반복 횟수의 한도 없이 모두 인라인한다. 그런 fn은 재귀하지 않으므로 이 과정은 끝난다. 그 fn이 아래 규칙의 인라인 조건(재귀, abort, 이름 있는 effect, 계산 타입 매개변수 등)에 걸리면 fn 선언에서, 호출 자리에서 인라인할 수 없으면(넘긴 capability를 바꿀 수 없거나 결과 타입이 locality를 가질 수 있는 경우) 그 호출에서 오류다. 값으로 넘겨 간접 호출하는 것은 인라인하지 않으며 오류도 아니다.
 
@@ -448,7 +448,7 @@
 
 / thunk·클로저: thunk와 클로저는 힙 셀 포인터 하나다. 셀에는 코드 포인터와 캡처를 담는다. 캡처가 없으면 refcount를 세지 않는 정적 셀을 가리키므로 할당하지 않는다.
 
-/ bundle: bundle은 tag마다 슬롯을 고정한 C struct를 담은 셀의 포인터다. 슬롯 순서는 tag 이름 순이므로 같은 bundle 타입은 어디서나 같은 레이아웃을 가진다. #raw("b`op`")는 슬롯 접근이다. 캡처가 없으면 정적 셀을 쓴다. bundle 값이 정적으로 정해지는 자리에서는 슬롯을 거치지 않고 그 함수를 직접 부를 수 있다(정적 링킹).
+/ bundle: bundle은 tag마다 슬롯을 고정한 C struct를 담은 셀의 포인터다. 슬롯 순서는 tag 이름 순이므로 같은 bundle 타입은 어디서나 같은 레이아웃을 가진다. #raw("b`op`")는 슬롯 접근이다. 캡처가 없으면 정적 셀을 쓴다. bundle 값이 정적으로 정해지는 자리에서는 슬롯을 거치지 않고 그 함수를 직접 부른다(lipir.typ 정적 연결).
 
 / capability 전달: `:61`의 0번 인자는 evidence struct다. 함수의 effect 집합의 요구마다 슬롯을 하나 두고, 순서는 요구 이름 순이다. 각 슬롯은 그 cap을 구현한 handler를 가리킨다. handler는 그 cap의 operation 슬롯(bundle 레이아웃)과 abort 경계 정보를 담는다. perform은 슬롯 접근으로 내린다. 부르는 쪽은 callee의 요구 순서에 맞춰 evidence struct를 만든다.
 
