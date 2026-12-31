@@ -1,0 +1,6 @@
+// The command line. The platform provides Args to main, so a function that reads it says so in its effects, and a with
+// can give a test its own.
+import core.collections
+
+// The arguments the program was started with, without the program's name.
+cap Args: collections.List[String] {}

@@ -1,0 +1,6 @@
+// A sequence read by position, from 0. A cap that is one, such as std.cli's Args, has it as its super. get raises Missing
+// at or past len.
+cap List[T] {
+  fn len(): usize;
+  fn get{Raise[Missing]}(at: usize): T;
+}

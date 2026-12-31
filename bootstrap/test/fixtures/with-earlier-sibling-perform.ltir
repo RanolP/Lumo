@@ -4,7 +4,6 @@ fn main {Alloc} (): return String :=
   let r = with { {b: B} = handler[String] { B { `go`: fn(): return String := return `from B` } }, {a: A} = handler[String] { A { `go`: fn(): return String := perform b`go`() } } } in perform a`go`() in
   return r
 
-cap Owner { `free`: fn (Block, usize) -> return () }
-cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block], `free`: fn (Block, usize) -> return () }
 type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
 type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

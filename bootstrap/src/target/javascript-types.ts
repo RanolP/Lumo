@@ -32,7 +32,7 @@ const builtin = (name: string): string => {
   switch (name) {
     case "String": { return "string"; }
     case "Region": { return "$ltir_Region"; }
-    // The garbage collector requires no allocated Block and never calls Alloc or Owner.
+    // The garbage collector requires no allocated Block and never calls Alloc.
     case "Block": { return "never"; }
     default: { throw new Error(`internal error: unknown JavaScript runtime type ${name}`); }
   }

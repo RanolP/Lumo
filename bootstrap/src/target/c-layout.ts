@@ -3,8 +3,8 @@ import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock 
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import type { KeyedType } from "#src/lipir/syntax.ts";
+import { allocFree } from "#src/target/c-text.ts";
 import { expand } from "#src/lipir/types.ts";
-import { ownerFree } from "#src/target/c-text.ts";
 
 // The C runtime's Layout[T] (lumo.typ Vec): a Region whose slots each hold a value of T, laid out by T's witness, which
 // The Region records so that disposing it drops the values before its claimed end. One C body serves every T: each
@@ -26,20 +26,20 @@ static void lumo_layout_dispose(LumoHeader *header) {
   for (size_t at = 0; at < region->claimed; at += 1) { region->layout->drop(region->layout, lumo_layout_slot(region, region->layout, at)); }
 }`);
   const name = program.types.fresh("layout_region");
-  define(program, `static LumoLayoutMade ${name}(struct lumo_cap_Alloc *alloc, struct lumo_cap_Owner *owner, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, size_t count) {
+  define(program, `static LumoLayoutMade ${name}(struct lumo_cap_Alloc *alloc, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, size_t count) {
   size_t stride = lumo_layout_stride(w);
   if (stride != 0 && count > (SIZE_MAX - sizeof(LumoRegion)) / stride) { ${outOfMemory} }
   ${allocated.native} given = ${cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "sizeof(LumoRegion) + count * stride, LUMO_CELL_ALIGN", read: "value" })};
   if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${outOfMemory} }
   LumoBlock block = ${someBlock(allocated, "given")};
   LumoRegion *region = block.address;
-  *region = (LumoRegion){{LUMO_REFERENCE_ONE, lumo_layout_dispose, {${ownerFree(program)}, owner}, block.length}, count, 0, w};
-  lumo_retain(owner);
+  *region = (LumoRegion){{LUMO_REFERENCE_ONE, lumo_layout_dispose, {${allocFree(program)}, alloc}, block.length}, count, 0, w};
+  lumo_retain(alloc);
   return (LumoLayoutMade){region, NULL};
 }
 // The slots [start, start + length) of region, duplicated to the front of a new Region of count slots; region is released.
-static LumoLayoutMade lumo_layout_move(struct lumo_cap_Alloc *alloc, struct lumo_cap_Owner *owner, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, LumoRegion *region, size_t start, size_t length, size_t count) {
-  LumoLayoutMade moved = ${name}(alloc, owner, alloc_error, w, count);
+static LumoLayoutMade lumo_layout_move(struct lumo_cap_Alloc *alloc, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, LumoRegion *region, size_t start, size_t length, size_t count) {
+  LumoLayoutMade moved = ${name}(alloc, alloc_error, w, count);
   if (moved.region != NULL) {
     for (size_t at = 0; at < length; at += 1) { w->dup(w, lumo_layout_slot(moved.region, w, at), lumo_layout_slot(region, w, start + at)); }
     moved.region->claimed = length;
@@ -53,7 +53,7 @@ static LumoLayoutMade lumo_layout_move(struct lumo_cap_Alloc *alloc, struct lumo
 type Body = (shape: CSignature) => string;
 const witness = "const LumoWitness *w = ((const LumoEnv *)self)->types[0];";
 // The arguments a Region maker takes from an operation's evidence.
-const allocating = (shape: CSignature): string => ["Alloc", "Owner", "AllocError"].map((capability) => evidenceField(shape, capability)).join(", ");
+const allocating = (shape: CSignature): string => ["Alloc", "AllocError"].map((capability) => evidenceField(shape, capability)).join(", ");
 const unique = "(region->header.references & ~LUMO_FLAGS) == LUMO_REFERENCE_ONE";
 
 const bodies = (make: string): Readonly<Record<string, Body>> => ({

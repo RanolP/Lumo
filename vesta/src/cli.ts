@@ -17,6 +17,7 @@ import { flushFiles, io } from "../../bootstrap/runtime/io.ts";
 import { reporterCapability } from "../../bootstrap/src/interface.ts";
 import { reporterRuntime } from "../../bootstrap/runtime/reporter.ts";
 import type { Ending } from "../../bootstrap/src/target/main-result.ts";
+import { representsAsNumber } from "../../bootstrap/src/types/integers.ts";
 import { testMain } from "../../bootstrap/src/test-main.ts";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,7 +25,7 @@ import { spawn } from "node:child_process";
 
 const usage = `usage:
   vesta build [<file>...] [--target ts|js|js:dts|c|c:<triple>]... [--release] [--check] [--no-sandbox]
-  vesta run [<file>] [--target ...] [--release] [--no-sandbox] [--locked]
+  vesta run [<file>] [--target ...] [--release] [--no-sandbox] [--locked] [-- argument...]   what follows -- is the program's
   vesta test [--target ...] [--release] [--no-sandbox] [--locked]   run the #[test] fns of each module of the package
   vesta update [<name>...]   resolve every dependency, or the named ones, again and rewrite vesta.lock
   Without files, vesta builds the package whose vesta.toml is in the current directory.
@@ -34,6 +35,8 @@ const usage = `usage:
 interface Options {
   readonly command: string;
   readonly files: readonly string[];
+  // The arguments the program vesta run starts is given.
+  readonly given: readonly string[];
   readonly targets: readonly Target[] | undefined;
   readonly profile: Profile;
   readonly check: boolean;
@@ -56,7 +59,10 @@ const trapCode = 101;
 const exitCodeBits = 8;
 
 const parse = (argv: readonly string[]): Options => {
-  const [command = "", ...rest] = argv;
+  const separator = argv.indexOf("--");
+  const [command = "", ...rest] = separator === -1 ? argv : argv.slice(0, separator);
+  const given = separator === -1 ? [] : argv.slice(separator + 1);
+  if (separator !== -1 && command !== "run") {throw new Error(`only vesta run takes -- and a program's arguments\n${usage}`);}
   const files: string[] = [];
   const targets: Target[] = [];
   const flags = { profile: "dev" as Profile, check: false, sandbox: true, locked: false, maxMegabytes: defaultMaxMegabytes, maxDays: defaultMaxDays };
@@ -78,7 +84,7 @@ const parse = (argv: readonly string[]): Options => {
     else if (argument.startsWith("--")) {throw new Error(`unknown option ${argument}\n${usage}`);}
     else {files.push(argument);}
   }
-  return { command, files, targets: targets.length === 0 ? undefined : targets, ...flags };
+  return { command, files, given, targets: targets.length === 0 ? undefined : targets, ...flags };
 };
 
 const readTrace = async (): Promise<readonly TraceEntry[]> => {
@@ -235,12 +241,14 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   }
 };
 
+// How a built program is started: what gives its exit code, main's result unless it is a test's, and its arguments.
+interface Start { readonly ending?: Ending; readonly given: readonly string[] }
 // Runs a JS program in this process, as a C binary would run: main's result, or under vesta test the report's counts, gives
 // The exit code, and a trap gives 101 and ends the test that ran as crashed.
-const executeJs = (main: (capabilities: typeof io) => unknown, ending: Ending | undefined): number => {
+const executeJs = (main: (capabilities: typeof io) => unknown, { ending, given, wide }: Start & { readonly wide: boolean }): number => {
   const reporter = reporterRuntime(flushFiles);
   try {
-    const result = main(() => ({ ...io(), [reporterCapability]: reporter }));
+    const result = main(() => ({ ...io({ words: given, wide }), [reporterCapability]: reporter }));
     flushFiles();
     if (ending === "test") {return reporter.summary();}
     return typeof result === "number" || typeof result === "bigint" ? Number(BigInt.asUintN(exitCodeBits, BigInt(result))) : 0;
@@ -253,14 +261,14 @@ const executeJs = (main: (capabilities: typeof io) => unknown, ending: Ending | 
   }
 };
 
-const execute = async (name: string, target: Target, ending?: Ending): Promise<number> => {
+const execute = async (name: string, target: Target, start: Start): Promise<number> => {
   const artifact = artifactPath(name, target);
   if (target.backend === "js") {
     const module = await importEmitted(`${pathToFileURL(artifact).href}?v=${Date.now()}`);
     if (module === undefined) {throw new Error(`${name} does not declare fn main`);}
-    return executeJs(module.main, ending);
+    return executeJs(module.main, { ...start, wide: !representsAsNumber("usize", target.pointerWidth) });
   }
-  const child = spawn(artifact, [], { stdio: "inherit" });
+  const child = spawn(artifact, start.given, { stdio: "inherit" });
   const { promise, resolve } = Promise.withResolvers<number>();
   child.on("exit", (code, signal) => {
     resolve(code ?? (signal === null ? 1 : 128));
@@ -299,7 +307,7 @@ const main = async (): Promise<number> => {
       const program = built.find(([, , result]) => result.artifact !== undefined);
       if (program === undefined) {throw new Error("nothing to run: the package has no root module");}
       const [name, target] = program;
-      return execute(name, target);
+      return execute(name, target, { given: options.given });
     }
     case "test": {
       if (options.files.length > 0) {throw new Error(usage);}
@@ -310,7 +318,7 @@ const main = async (): Promise<number> => {
       return built.reduce(async (previous, [name, target]) => {
         const code = await previous;
         process.stdout.write(`${name.slice("test-".length)}\n`);
-        return Math.max(code, await execute(name, target, "test"));
+        return Math.max(code, await execute(name, target, { ending: "test", given: [] }));
       }, Promise.resolve(0));
     }
     case "update": {

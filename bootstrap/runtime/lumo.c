@@ -45,8 +45,8 @@ void lumo_retain(void *cell) {
   if (counted(cell)) { ((LumoHeader *)cell)->references += LUMO_REFERENCE_ONE; }
 }
 
-/* The last release disposes the cell's contents, then hands its Block to the Owner its header records; a stack cell
-   has no Owner. A cell whose last reference a dispose drops waits in a queue, linked through its dead header's first
+/* The last release disposes the cell's contents, then hands its Block to the owner its header records; a stack cell
+   has no owner. A cell whose last reference a dispose drops waits in a queue, linked through its dead header's first
    word, until the outermost release reaches it: releasing a list a million cells long takes no stack. */
 static LumoHeader *dead_cells = NULL;
 static bool releasing = false;
@@ -170,7 +170,7 @@ static void dispose_environment(LumoHeader *header) {
   LumoEnv *env = (void *)header;
   for (size_t i = 0; i < env->count; i++) { const LumoField *f = env->fields + i; f->witness->drop(f->witness, (char *)env + f->offset); }
 }
-/* A token's Block goes back to its Owner, unless the allocator about to build a cell has that Owner: then it is reused. */
+/* A token's Block goes back to its owner, unless the allocator about to build a cell has that owner: then it is reused. */
 static LumoHeader *reusable(LumoHeader *token, const LumoAllocator *allocator) {
   if (token == NULL) { return NULL; }
   LumoOwner owner = owner_of(allocator);
@@ -195,7 +195,7 @@ static LumoEnv *environment(LumoPlace place, size_t prefix, size_t count, const 
   }
   else if (token == NULL) { env = lumo_allocate_from(place.allocator, size, dispose_environment); }
   else {
-    /* A reuse token keeps its header, with its count of one, its Owner and its Block's length. */
+    /* A reuse token keeps its header, with its count of one, its owner and its Block's length. */
     assert(token->length >= size);
     env = (void *)token;
     memset((char *)env + sizeof *token, 0, size - sizeof *token);
@@ -270,7 +270,7 @@ LumoString *lumo_string_text(const char *text) {
   LumoString *value = lumo_allocate(sizeof *value + length, NULL);
   char *buffer = (void *)(value + 1); memcpy(buffer, text, length); value->length = length; value->bytes = buffer; return value;
 }
-/* The default Alloc, over malloc and realloc, and the default Owner, over free. Every heap cell is a Block from here
+/* The default Alloc, over malloc, realloc and free. Every heap cell is a Block from here
    unless a program's own Alloc made it. malloc cannot grow a block in place, so the generated resize always declines;
    remap may move it.
    Each Block counts once as a live object and an allocation, so LUMO_CHECK reports a Block nothing freed. */
@@ -290,6 +290,36 @@ bool lumo_block_remap(LumoBlock *block, size_t align, size_t size) {
   return true;
 }
 void lumo_block_free(LumoBlock block, size_t align) { (void)align; free(block.address); live_objects--; }
+/* The bytes of the UTF-8 sequence at `text`, or 0 when it is none: too long a form, a surrogate and a value past U+10FFFF
+   are not UTF-8. */
+static size_t utf8_sequence(const unsigned char *text) {
+  if (text[0] < 0x80) { return 1; }
+  size_t length = text[0] >= 0xC2 && text[0] < 0xE0 ? 2 : text[0] >= 0xE0 && text[0] < 0xF0 ? 3 : text[0] >= 0xF0 && text[0] < 0xF5 ? 4 : 0;
+  for (size_t i = 1; i < length; i++) { if ((text[i] & 0xC0) != 0x80) { return 0; } }
+  if ((text[0] == 0xE0 && text[1] < 0xA0) || (text[0] == 0xED && text[1] >= 0xA0) || (text[0] == 0xF0 && text[1] < 0x90) || (text[0] == 0xF4 && text[1] >= 0x90)) { return 0; }
+  return length;
+}
+static LumoString *args;
+static size_t args_length;
+void lumo_args_start(int argc, char **argv) {
+  if (argc < 2) { return; }
+  args_length = (size_t)argc - 1;
+  args = calloc(args_length, sizeof *args);
+  if (args == NULL) { lumo_trap_reason = "out of memory"; lumo_trap(); }
+  for (size_t at = 0; at < args_length; at++) {
+    const unsigned char *text = (const unsigned char *)argv[at + 1];
+    size_t length = 0;
+    while (text[length] != 0) {
+      size_t sequence = utf8_sequence(text + length);
+      if (sequence == 0) { lumo_trap_reason = "an argument is not UTF-8"; lumo_trap(); }
+      length += sequence;
+    }
+    args[at].length = length;
+    args[at].bytes = argv[at + 1];
+  }
+}
+size_t lumo_args_len(void) { return args_length; }
+LumoString *lumo_args_get(size_t at) { return args + at; }
 /* std.fs's Fs over stdio, whose FILE buffers make a byte at a time cheap. A handle is an index into the table plus 1;
    a closed slot is NULL. EBADF answers a handle Fs never gave or already closed. */
 static FILE **fs_files;

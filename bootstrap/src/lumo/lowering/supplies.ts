@@ -1,13 +1,12 @@
 import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { EffectReference, Loc, Type as SyntaxType } from "#src/syntax.ts";
 import type { ImplDefinition, Resolution } from "#src/lumo/typing/types.ts";
-import { declaredEffects, lowerCapability } from "#src/lumo/lowering/resolutions.ts";
+import { declaredEffects, lowerCapability, methodEffects } from "#src/lumo/lowering/capabilities.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import type { SupplyFacts } from "#src/lumo/lowering/integers.ts";
 import { children } from "#src/lumo/typing/elaborated.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
-import { methodEffects } from "#src/lumo/lowering/capabilities.ts";
 import { writtenId } from "#src/effects/variables.ts";
 
 type Call = Extract<Expression, { readonly kind: "call" }>;

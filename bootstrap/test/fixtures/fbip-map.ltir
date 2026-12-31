@@ -5,7 +5,7 @@ cap Trap { `trap`: fn () -> return ! }
 cap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }
 type _L4core8Ordering = `core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`
 cap AllocError { `out_of_memory`: fn! (usize) -> return ! }
-cap Text[Self] { `concat`: fn {Alloc, Owner, AllocError} (Self, Self) -> return Self, `utf8_len`: fn (Self) -> return usize, `encode`: fn {Alloc, Owner, AllocError} (Self) -> return Region, `decode`: fn {Alloc, Owner, AllocError} (Region, usize, usize) -> return Self }
+cap Text[Self] { `concat`: fn {Alloc, AllocError} (Self, Self) -> return Self, `utf8_len`: fn (Self) -> return usize, `encode`: fn {Alloc, AllocError} (Self) -> return Region, `decode`: fn {Alloc, AllocError} (Region, usize, usize) -> return Self }
 
 fn count_down {Compare[i64], IntSub[i64, i64, i64], Trap} (n: i64): return Step :=
   let k = dup n in
@@ -34,7 +34,7 @@ fn map {Alloc} (list: List): return List at {Alloc} :=
       return { roll (`cons`, `mapped`, mapped) : List },
   }
 
-fn! show {Text[String], Alloc, Owner, AllocError} (list: List, shown: String): return String :=
+fn! show {Text[String], Alloc, AllocError} (list: List, shown: String): return String :=
   let raw = return unroll list in
   raw match {
     case (`nil`) => return shown,
@@ -45,7 +45,7 @@ fn! show {Text[String], Alloc, Owner, AllocError} (list: List, shown: String): r
       show(tail, line),
   }
 
-fn! main {Compare[i64], IntSub[i64, i64, i64], Trap, Text[String], Alloc, Owner, AllocError} (): return String :=
+fn! main {Compare[i64], IntSub[i64, i64, i64], Trap, Text[String], Alloc, AllocError} (): return String :=
   let list = build(`101`) in
   let mapped = map(list) in
   let raw = return unroll mapped in
@@ -54,7 +54,6 @@ fn! main {Compare[i64], IntSub[i64, i64, i64], Trap, Text[String], Alloc, Owner,
     case (`cons`, head, tail) => show(tail, head),
   }
 
-cap Owner { `free`: fn (Block, usize) -> return () }
-cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block], `free`: fn (Block, usize) -> return () }
 type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
 type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

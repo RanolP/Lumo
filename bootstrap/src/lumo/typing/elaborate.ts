@@ -5,6 +5,7 @@ import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/t
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
 import { TypeInference, fail, integerType, modeOf, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, operatorTarget, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
+import { receiving, settle } from "#src/lumo/typing/resolve.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
 import type { Dotted } from "#src/lumo/typing/calls.ts";
@@ -15,7 +16,6 @@ import { TreeResolver } from "#src/lumo/typing/elaborated.ts";
 import { WithElaborator } from "#src/lumo/typing/chosen-impls.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { dispatch } from "#src/syntax.ts";
-import { settle } from "#src/lumo/typing/resolve.ts";
 
 type Loc = SourceExpression["loc"];
 const comparisonFunctions = { "==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" } as const;
@@ -185,7 +185,7 @@ const Elaborator = class {
     const parameters = bindParameters(source, signature, environment);
     // The body meets requirements by the closure's own effects, then by what it captures: the withs and bounds around it.
     // A closure in a fn! fn may abort too; LTIR keeps it from leaving the clause.
-    const body = this.expression(source.body, { environment, effects: [...signature.effects, ...context.effects], chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort }, ...context.condition === undefined ? {} : { condition: context.condition } }, signature.result);
+    const body = this.expression(source.body, { environment, ...receiving(signature.effects, { effects: context.effects, chosen: context.chosen?.map((around) => ({ ...around, inherited: true as const })) }), ...context.abort === undefined ? {} : { abort: context.abort }, ...context.directAbort === undefined ? {} : { directAbort: context.directAbort }, ...context.condition === undefined ? {} : { condition: context.condition } }, signature.result);
     return { ...this.node(source.loc, signature), kind: "closure", signature, parameters, body };
   }
   // `a + b` is `<typeof(a) as Add>.add(a, b)`, found as UFCS finds a cap operation's; an integer a gives b and the result

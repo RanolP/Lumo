@@ -4,11 +4,12 @@ import type { CaptureScope, FunctionContext, FunctionSource } from "#src/lumo/lo
 import type { GuardBranches, MatchRow, MatchSubject } from "#src/lumo/lowering/shared-arms.ts";
 import type { InlineMethod, Type as LumoType } from "#src/lumo/typing/types.ts";
 import { MatchMatrix, SharedArms, needsDecision, pinTails, testsInteger, tuplePattern, unroll } from "#src/lumo/lowering/shared-arms.ts";
-import { abortStep, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
+import { abortStep, besideDeclared, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
 import { callValues, passedToParameter } from "#src/lumo/lowering/captures.ts";
 import { enumTag, lowerType } from "#src/lumo/lowering/signatures.ts";
 import { fail, unreachable } from "#src/diagnostic.ts";
 import { integerValue, patternBindings } from "#src/lumo/typing/elaborated.ts";
+import type { ClauseOperation } from "#src/lumo/lowering/resolutions.ts";
 import { FunctionCaptures } from "#src/lumo/lowering/function-captures.ts";
 import { closureCalls } from "#src/lumo/lowering/integers.ts";
 import { modeOf } from "#src/lumo/typing/types.ts";
@@ -224,7 +225,8 @@ const BodyLowering = class {
   }
   // A fn of an impl written in a with is the with's clause, lowered where the with is; its abort goes to that with. Its
   // Function is fn! when its operation is and it may abort: it is written fn!, or it requires a cap with an fn! operation.
-  private inlineClause(method: InlineMethod, aborts: boolean, scope: CaptureScope): Comput {
+  private inlineClause(method: InlineMethod, { aborts, declared }: ClauseOperation, outer: CaptureScope): Comput {
+    const scope = { ...outer, ...besideDeclared(outer, declared) };
     const lowered = this.function({ signature: method.signature, parameters: method.parameters, body: method.body, loc: method.loc }, { ...scope, clause: true });
     return { ...lowered, aborts: aborts && (method.aborts || lowered.aborts) };
   }
@@ -232,7 +234,7 @@ const BodyLowering = class {
   // Values from before it to an abort of an impl written in the with.
   private block(expression: Extract<Expression, { readonly kind: "block" }>, scope: CaptureScope, slot: LumoType): Comput {
     const carried = expression.carried?.map((value): Value => value.kind === "reference" ? { kind: "name", loc: value.loc, name: this.name(value.binding) } : fail(value.loc, "internal error: a carried place is not a name"));
-    const supplied = suppliedBlock(expression, { ...carried === undefined ? {} : { carried }, effects: this.effects, aborting: this.aborting, runtime: scope.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression), heldInClosures: () => closureCalls(expression, { effects: this.effects, cells: this.cells }), inline: (method, aborts) => this.inlineClause(method, aborts, { ...scope, ...carried === undefined ? {} : { abortCarry: carried } }) }, expression.chosen === undefined ? undefined : lowerType(slot, expression.loc, { captures: this.functions.captures(expression, scope), cells: this.cells }));
+    const supplied = suppliedBlock(expression, { ...carried === undefined ? {} : { carried }, effects: this.effects, aborting: this.aborting, runtime: scope.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression), heldInClosures: () => closureCalls(expression, { effects: this.effects, cells: this.cells }), inline: (method, operation) => this.inlineClause(method, operation, { ...scope, ...carried === undefined ? {} : { abortCarry: carried } }) }, expression.chosen === undefined ? undefined : lowerType(slot, expression.loc, { captures: this.functions.captures(expression, scope), cells: this.cells }));
     return supplied.wrap(this.statements(expression.statements, expression, { scope: { ...scope, runtime: supplied.runtime, held: heldHandlers(expression, supplied.runtime, scope.held) }, slot }));
   }
   // A call whose requirements impls meet runs inside the with that builds them, and passes each by its variable.

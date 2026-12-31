@@ -1,15 +1,16 @@
+import type { ArgsHandler, Given } from "#runtime/args.ts";
 import type { FsHandler } from "#runtime/fs.ts";
 import type { ReporterHandler } from "#runtime/reporter.ts";
+import { argsRuntime } from "#runtime/args.ts";
 import { fsRuntime } from "#runtime/fs.ts";
 import { reporterRuntime } from "#runtime/reporter.ts";
 
 type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
 type IntegerHandler = Readonly<Partial<Record<"trapping_add" | "trapping_sub" | "trapping_mul" | "trapping_div" | "trapping_rem", Arithmetic>>>;
 interface TrapHandler { readonly trap: (reason?: unknown) => never }
-// JavaScript's garbage collector owns memory, so nothing on this target performs Owner or Alloc, nor runs out of memory
+// JavaScript's garbage collector owns memory, so nothing on this target performs Alloc, nor runs out of memory
 // For AllocError to report.
-interface OwnerHandler { readonly free: () => never }
-interface AllocHandler { readonly allocate: () => never; readonly resize: () => never; readonly remap: () => never }
+interface AllocHandler { readonly allocate: () => never; readonly resize: () => never; readonly remap: () => never; readonly free: () => never }
 interface AllocErrorHandler { readonly out_of_memory: () => never }
 type Ordering = string | number | boolean;
 interface CompareHandler { readonly compare: (capabilities: unknown, left: string | number | bigint, right: string | number | bigint) => Ordering | undefined }
@@ -19,7 +20,8 @@ type Comparable = string | number | bigint;
 const files = fsRuntime();
 
 export interface RuntimeIo {
-  // Std.fs's Fs and std.test's TestReporter, by their LTIR names.
+  // Std.cli's Args, std.fs's Fs and std.test's TestReporter, by their LTIR names.
+  _L3std3cli4Args: ArgsHandler;
   _L3std2fs2Fs: FsHandler;
   _L3std4test12TestReporter: ReporterHandler;
 }
@@ -30,7 +32,8 @@ export const flushFiles = (): void => { files.flushAll(); };
 // The report lumo test's main writes through TestReporter, which the runtime ends when main returns or traps.
 export const reporter = reporterRuntime(flushFiles);
 
-export const io = (): RuntimeIo => ({ _L3std2fs2Fs: files, _L3std4test12TestReporter: reporter });
+// The caps the runtime gives main, for what the program was started with; with nothing given, it has no arguments.
+export const io = (given?: Given): RuntimeIo => ({ _L3std3cli4Args: argsRuntime(given ?? { words: [], wide: false }), _L3std2fs2Fs: files, _L3std4test12TestReporter: reporter });
 
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
 // Instances lists each trapping arithmetic key with its type's range and operator; integers arrive as numbers or numeral
@@ -77,7 +80,7 @@ export const arithmeticRuntime = (instances: readonly (readonly [string, string,
 // This factory is embedded in emitted modules, so all of its runtime dependencies are arguments.
 // Compare returns the Ordering whose discriminant is the sign of left - right; orderings lists their values for -1, 0 and 1.
 // Integers arrive as numbers or numeral strings and Strings as JavaScript strings; compared lists the keys of each kind.
-export const integerRuntime = ({ compared, orderings }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly orderings: readonly Ordering[] }): Readonly<Record<string, TrapHandler | CompareHandler | OwnerHandler | AllocHandler | AllocErrorHandler>> => {
+export const integerRuntime = ({ compared, orderings }: { readonly compared: readonly (readonly [string, "integer" | "string"])[]; readonly orderings: readonly Ordering[] }): Readonly<Record<string, TrapHandler | CompareHandler | AllocHandler | AllocErrorHandler>> => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason?: unknown): never => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
@@ -94,12 +97,11 @@ export const integerRuntime = ({ compared, orderings }: { readonly compared: rea
       return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
-  const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";
-  const Owner: OwnerHandler = { free: (): never => { throw new Error(unperformed); } };
+  const unperformed = "lumo: the JavaScript target does not perform Alloc";
   const Alloc: AllocHandler = {
     allocate: (): never => { throw new Error(unperformed); }, resize: (): never => { throw new Error(unperformed); },
-    remap: (): never => { throw new Error(unperformed); },
+    remap: (): never => { throw new Error(unperformed); }, free: (): never => { throw new Error(unperformed); },
   };
   const AllocError: AllocErrorHandler = { out_of_memory: (): never => { throw new Error("lumo: out of memory"); } };
-  return { ...comparisons, Owner, Alloc, AllocError, Trap };
+  return { ...comparisons, Alloc, AllocError, Trap };
 };

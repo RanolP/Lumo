@@ -1,9 +1,10 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, CapabilityInstance, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
-import type { CapabilityDefinition, Type } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, CapabilityType, Type } from "#src/lumo/typing/types.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
+import { substituteEffects } from "#src/types/substitute.ts";
 import { threaded } from "#src/lumo/lowering/threading.ts";
 import { writtenId } from "#src/effects/variables.ts";
 
@@ -31,6 +32,23 @@ const methodEffects = (effects: Requirements, binding: Binding): readonly Effect
 
 // A cap's LTIR name, which the code that implements it outside the program also uses.
 export const capabilityName = (definition: CapabilityDefinition): string => definition.global ?? definition.name;
+
+// A cap instance as the effect that requires it.
+export const lowerCapability = (type: CapabilityType, loc: Loc): EffectReference => {
+  const args = type.arguments.map((argument) => lowerType(argument, loc));
+  return { kind: "capability", loc, capability: capabilityName(type.definition), ...args.length === 0 ? {} : { args } };
+};
+
+// The caps the operation of a clause declares, by number: the performer passes them, so the clause requires them itself.
+export type Declared = Readonly<ReadonlySet<number>>;
+
+// The caps an operation of the instance declares, at the instance's arguments, by number.
+export const declaredEffects = (instance: CapabilityType, operation: string, loc: Loc): Declared => {
+  const lowered = lowerCapability(instance, loc);
+  const substitutions = new Map(instance.definition.typeParameters.map((parameter, index): readonly [string, SyntaxType] => [parameter.name, lowered.args?.[index] ?? { kind: "name", loc, name: parameter.name, args: [] }]));
+  const found = instance.definition.operations.find((candidate) => candidate.name === operation);
+  return new Set(found === undefined ? [] : substituteEffects(operationEffects(instance.definition, found.signature.effects, loc), substitutions).map((effect) => writtenId(effect)));
+};
 
 // The cap instance an operation call performs, as the effect its callers require; its type arguments are the call's.
 export const operationEffect = (binding: Binding, typeArguments: readonly Type[], loc: Loc): EffectReference => {

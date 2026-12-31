@@ -5,7 +5,6 @@ fn! g {s: Stop} (): return String := perform s`stop`()
 fn inner {s: Stop, Alloc} (): return String := let h = return thunk handler[String] { Stop2 { `stop2`: fn!(): return String := g {s: s} () } } in with { {t: Stop2} = force h } in perform t`stop2`()
 fn main {Alloc} (): return String := let r = with { {s: Stop} = handler[String] { Stop { `stop`: fn!(): return String := abort `stopped` } } } in inner {s: s} () in return r
 
-cap Owner { `free`: fn (Block, usize) -> return () }
-cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block], `free`: fn (Block, usize) -> return () }
 type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
 type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

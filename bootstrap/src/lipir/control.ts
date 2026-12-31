@@ -6,6 +6,7 @@ import { contextSites, lastOf, loopName } from "#src/lowering/tail-loops.ts";
 import { empty, returned, selectorType, selectorValue, strip, variable } from "#src/lipir/projection.ts";
 import type { Pattern } from "#src/syntax.ts";
 import { joinsOf } from "#src/with-entries.ts";
+import { letVariable } from "#src/lipir/shared-captures.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 import { usesOf } from "#src/lipir/names.ts";
 
@@ -66,8 +67,9 @@ const siteStmts = (node: Of<"let">, at: Readonly<At>, projection: Projection): r
 const letStmts = (node: Of<"let">, at: Readonly<At>, projection: Projection): readonly Stmt[] => {
   if (at.scope.context?.sites.has(lastOf(node.value)) === true) {return siteStmts(node, at, projection);}
   const value = projection.named(node.value, at.scope, node.name === "_" ? "discard" : "value");
-  const env = node.name === "_" ? at.scope.env : new Map([...at.scope.env, [node.name, value.expr]]);
-  return [...value.stmts, ...projection.comput(node.body, { ...at, scope: { ...at.scope, env } })];
+  const own = letVariable(node, value.expr, { env: at.scope.env, projection });
+  const env = node.name === "_" ? at.scope.env : new Map([...at.scope.env, [node.name, own.expr]]);
+  return [...value.stmts, ...own.stmts, ...projection.comput(node.body, { ...at, scope: { ...at.scope, env } })];
 };
 
 interface Projected { readonly pattern: LipirPattern; readonly env: Env }

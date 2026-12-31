@@ -74,7 +74,7 @@
 
   `Bytes`는 core가 pure Lumo로 정의한다: #raw("struct Bytes { priv region: Region, priv start: usize, priv len: usize }"). 값은 `Region`의 `[start, start + len)` 구간이다. 미정: 타겟이 `Bytes`와 그 타입 impl을 자기 표현으로 바꾸는 것(JS의 `Uint8Array`).
 
-  `Region`은 core만 이름을 쓰는 built-in 타입이다. 할당기가 준 `Block` 하나를 소유하는 셀이고, 마지막 참조가 사라지면 그 할당기의 `Owner`로 해제된다. `Region`은 `replace`가 아니면 한 번 쓴 칸을 다시 바꾸지 않는다. 그 대신 지금까지 쓴 끝(`claimed`)을 기억하고, 그 뒤만 새로 쓸 수 있다. 값을 어떻게 놓는지는 layout이 정하고(Vec 항목의 layout), `Bytes`는 `Layout[u8]`로 한 칸에 한 바이트를 놓는다. 아래 연산은 `Layout`의 것이고, `Bytes`에서는 칸이 바이트다.
+  `Region`은 core만 이름을 쓰는 built-in 타입이다. 할당기가 준 `Block` 하나를 소유하는 셀이고, 마지막 참조가 사라지면 그 할당기의 `free`로 해제된다. `Region`은 `replace`가 아니면 한 번 쓴 칸을 다시 바꾸지 않는다. 그 대신 지금까지 쓴 끝(`claimed`)을 기억하고, 그 뒤만 새로 쓸 수 있다. 값을 어떻게 놓는지는 layout이 정하고(Vec 항목의 layout), `Bytes`는 `Layout[u8]`로 한 칸에 한 바이트를 놓는다. 아래 연산은 `Layout`의 것이고, `Bytes`에서는 칸이 바이트다.
   `empty`는 할당하지 않는 정적 `Region`이다. `claim`은 `[start, start + len)` 뒤의 `extra` 바이트를 부른 쪽만 쓸 수 있게 한다: `start + len`이 `claimed`이고 용량이 남으면 제자리에서 `claimed`를 늘리고, 아니면 `[start, start + len)`을 적어도 두 배 크기의 새 `Region`으로 복사하고 `start`를 0으로 바꾼다. `store`와 `copy`는 `claim`으로 받은 바이트에만 쓰고, `load`와 `copy`의 원본은 `claimed`보다 앞만 읽는다. 어기면 trap한다. 같은 `Region`을 공유하는 다른 `Bytes`는 자기 구간만 읽으므로 이 쓰기를 보지 못한다. 그래서 공유된 `Bytes`도 복사 없이 덧붙일 수 있고(Go의 `append`), 참조 계수를 보지 않으므로 참조 계수가 없는 타겟에서도 같다.
 
   연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 `Region`을 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환은 `String`의 `into_bytes`와 `from_utf8`이다.
@@ -89,7 +89,7 @@
 
   core는 scalar 단위 연산과 ASCII 연산(`to_ascii_lowercase` 등)만 둔다. Unicode 테이블이 필요한 것은 core 밖 공식 package에 둔다: 사람이 보는 글자(UAX #29)는 `x.unicode.text-segmenter`, 정규화(UAX #15)는 `x.unicode.normalizer`, 로캘을 따르는 대소문자 변환은 `x.unicode.case-mapper`. 그래서 core는 Unicode 버전에 묶이지 않는다.
 
-  할당자: core의 implicit cap `Alloc`이다. Zig와 Rust의 할당자에서 골라 합쳤다. 메모리를 놓기만 하는 쪽은 `Owner`이고, `Alloc`은 그 상위 cap으로 `Owner`를 둔다: #raw("cap Owner { fn free(block: Block, align: usize); }"), #raw("cap Alloc: Owner { fn allocate(…); fn resize(…); fn remap(…); }"). 할당기에서 오지 않은 메모리(정적 데이터, 부트로더가 넘긴 메모리, DMA 버퍼)는 놓는 법만 아는 `Owner`가 소유한다. Rust처럼 평소에는 보이지 않고, handler로 scope마다 바꿀 수 있어 Zig처럼 호출 지점마다 고를 수 있다. 해제할 때 크기와 정렬을 함께 넘기므로 할당자는 크기 헤더를 두지 않는다. `allocate`는 요청보다 큰 `Block`을 줄 수 있고, 받은 쪽은 여유분을 쓴다. 크기 바꾸기는 Zig처럼 제자리에서만 바꾸는 `resize`(성공 여부)와 옮길 수 있는 `remap`으로 나뉜다. 할당자는 메모리가 없으면 `none`을 돌려주고, 프로그램을 위해 할당하는 연산은 그때 implicit cap `AllocError`의 operation을 수행한다: #raw("cap AllocError { fn! out_of_memory(size: usize): !; }"). runtime이 진입점에 넣는 기본 구현은 trap한다. `Trap`과 달리 `AllocError`는 handler가 받을 수 있게 할 cap이다: 커널은 시스템 호출 경계에서 abort해 오류를 돌려준다. 예(inline impl 항목): #raw("{ with AllocError { fn! out_of_memory(size: usize): ! = abort Option.none; }; Option.some(Bytes.with_capacity(n)) }"). core는 trap하는 이름 있는 impl도 둔다: #raw("impl trap_on_oom() = AllocError { fn! out_of_memory(size: usize): ! = Trap.trap(); }"). abort할 수 없는 자리에서 할당하는 코드는 이것을 고른다(cap 선언 항목). `Block`은 할당자가 준 메모리이고 core만 이름을 쓸 수 있다.
+  할당자: core의 implicit cap `Alloc`이다. Zig와 Rust의 할당자에서 골라 합쳤다. 메모리를 놓기만 하는 쪽은 `Owner`이고, `Alloc`은 그 상위 cap으로 `Owner`를 두어 `free`도 자기 operation으로 가진다: #raw("cap Owner { fn free(block: Block, align: usize); }"), #raw("cap Alloc: Owner { fn allocate(…); fn resize(…); fn remap(…); }"). 할당기에서 오지 않은 메모리(정적 데이터, 부트로더가 넘긴 메모리, DMA 버퍼)는 놓는 법만 아는 `Owner`가 소유한다. Rust처럼 평소에는 보이지 않고, handler로 scope마다 바꿀 수 있어 Zig처럼 호출 지점마다 고를 수 있다. 해제할 때 크기와 정렬을 함께 넘기므로 할당자는 크기 헤더를 두지 않는다. 한꺼번에 놓는 arena는 `free`를 빈 fn으로 적는다. `allocate`는 요청보다 큰 `Block`을 줄 수 있고, 받은 쪽은 여유분을 쓴다. 크기 바꾸기는 Zig처럼 제자리에서만 바꾸는 `resize`(성공 여부)와 옮길 수 있는 `remap`으로 나뉜다. 할당자는 메모리가 없으면 `none`을 돌려주고, 프로그램을 위해 할당하는 연산은 그때 implicit cap `AllocError`의 operation을 수행한다: #raw("cap AllocError { fn! out_of_memory(size: usize): !; }"). runtime이 진입점에 넣는 기본 구현은 trap한다. `Trap`과 달리 `AllocError`는 handler가 받을 수 있게 할 cap이다: 커널은 시스템 호출 경계에서 abort해 오류를 돌려준다. 예(inline impl 항목): #raw("{ with AllocError { fn! out_of_memory(size: usize): ! = abort Option.none; }; Option.some(Bytes.with_capacity(n)) }"). core는 trap하는 이름 있는 impl도 둔다: #raw("impl trap_on_oom() = AllocError { fn! out_of_memory(size: usize): ! = Trap.trap(); }"). abort할 수 없는 자리에서 할당하는 코드는 이것을 고른다(cap 선언 항목). `Block`은 할당자가 준 메모리이고 core만 이름을 쓸 수 있다.
 
   #raw("fn allocate(size: usize, align: usize): Option[Block]"), #raw("fn resize(block: Block, align: usize, size: usize): Bool"), #raw("fn remap(block: Block, align: usize, size: usize): Option[Block]"), #raw("fn free(block: Block, align: usize)")
 
@@ -141,6 +141,8 @@
 
   연산은 타입 impl의 fn이다. `TreeMap`: `TreeMap.new()`, `len(self): usize`, `keys(self): Vec[K]`(키 순서), #raw("entries(self: Self): Vec[(K, V)]")(키 순서), 그리고 `K: PartialOrd`일 때 `find(self, key): Option[V]`, #raw("get{Raise[Missing]}(self: Self, key: K): V"), `contains(self, key): Bool`, #raw("insert(mut self: Self, key: K, value: V)")(같은 키가 있으면 키와 값을 바꾼다), #raw("remove(mut self: Self, key: K)")(없으면 아무것도 하지 않는다). `TreeSet`은 값이 `()`인 `TreeMap`이다: `TreeSet.new()`, `len`, `keys`, `contains`, `insert(mut self, key)`, `remove(mut self, key)`.
 
+/ List: `core.collections`의 #raw("cap List[T] { fn len(): usize; fn get{Raise[Missing]}(at: usize): T; }")는 `T`를 차례로 담은 목록 하나를 읽는 cap이다. `Self`가 없다: 이 cap의 instance가 곧 목록이다. `len`은 항목 수이고, `get`은 `at`이 `len` 이상이면 `Missing`을 raise한다. 어떤 목록이 프로그램에 하나뿐일 때 그 이름의 하위 cap으로 쓴다: `std.cli`의 `Args`가 그렇다.
+
 / 모듈: 모듈 경계는 이름이 `#`로 시작하는 폴더다. `#`가 없는 폴더는 모듈을 나누지 않는다. `src/aa.lumo`, `src/bb/bb1.lumo`, `src/bb/bb2.lumo`는 모두 `import pkg`이고, `src/#inner-module/cc.lumo`는 `import "pkg.inner-module" as inner`이다.
 
   import 경로는 식별자를 `.`로 이은 `import pkg.inner`나 문자열 `import "pkg.inner-module"`로 쓴다. 마지막 조각이 식별자가 아니면 `as 이름`으로 소스에서 쓸 이름을 붙여야 한다. LMIR tag는 backtick으로 감싸므로 `-`를 그대로 담는다: #raw("`pkg.inner-module#Option.some`").
@@ -167,6 +169,10 @@
 
   표준 스트림은 `std.fs`의 #raw("enum Stream { .input, .output, .error }")와 #raw("fs.standard(stream: Stream): File")로 연다. 플랫폼 `Fs`의 #raw("fn standard(stream: i32): i32")가 표준 입력, 출력, 오류(0, 1, 2)의 핸들을 준다. `std.io`는 이것을 #raw("io.stdin()"), #raw("io.stdout()"), #raw("io.stderr()")로 주고, 텍스트 한 줄을 표준 출력에 쓰는 #raw("io.println{fs.Fs}(text: String)")을 둔다. `println`은 쓰기 오류를 무시한다: std는 `Trap`을 수행할 수 없다. 표준 출력과 오류에 쓴 것은 `main`이 끝나거나 trap할 때 runtime이 내보낸다. 프로그램이 밖으로 내는 것은 `File`에 쓴 것과 종료 코드(`main`의 결과, LTIR 설계의 runtime 항목)뿐이다.
 
+  `std.cli`는 프로그램이 받은 인자를 #raw("cap Args: collections.List[String] {}")로 준다. `Args`를 요구하는 fn은 `List[String]`의 operation을 `Args`의 것으로 쓴다(상위 cap 항목): #raw("fn main{cli.Args, fs.Fs}() = io.println(cli.Args.len().to_string())"). 프로그램 이름은 인자가 아니므로 `cli.Args.get(0)`이 첫 인자다. 플랫폼이 구현하고, `main`이 요구하면 runtime이 진입점에 넣는다. 테스트는 #raw("with cli.Args { fn len(): usize = …; fn get(at: usize): String = …; };")로 바꾼다.
+
+  `lumo run`과 `lumo test`는 `--` 뒤의 것을 그대로 인자로 넘긴다: `lumo run a.lumo -- .name in.json`. 인자는 `String`이므로 UTF-8이어야 한다. C 프로그램은 `Args`를 요구할 때 인자를 모두 검사하고, UTF-8이 아닌 것이 있으면 `main`을 부르기 전에 trap한다. JS에서는 호스트가 그런 바이트를 이미 U+FFFD로 바꿔 준다.
+
   `std.test`는 테스트를 돕는다. JUnit, TestNG, pytest, vitest, Go의 `testing`에서 골랐다. 테스트는 `#[test]`를 붙인 fn이고, 타입 매개변수와 값 매개변수와 결과가 없다: #raw("#[test] fn keys_in_order{test.Test}() = test.assert_eq(map.len(), 3)"). 테스트가 쓰는 cap은 #raw("cap Test { fn! fail(failure: Failure): !; fn! skip(reason: String): !; fn check(failure: Failure); fn note(key: String, value: String); }")이고, 실패는 #raw("struct Failure { message: String, compared: Option[(String, String)] }")다. `fail`은 테스트를 그 자리에서 끝낸다(JUnit의 assertion, Go의 `t.Fatal`). `check`는 실패를 적고 계속한다(vitest의 `expect.soft`, Go의 `t.Error`). `skip`은 테스트를 건너뛴 것으로 끝낸다(JUnit의 assumption, `pytest.skip`). `note`는 결과에 붙는 이름과 값이다(pytest의 `record_property`). `compared`는 기대한 값과 실제 값을 서식 없이 따로 담는다. diff는 호스트가 그린다(JUnit의 `AssertionFailedError`, chai의 `expected`와 `actual`).
 
   `std.test`는 `Test` 위에 #raw("test.assert{Test}(condition: Bool, message: String)")와 #raw("test.assert_eq[T: PartialEq + Shown]{Test}(actual: T, expected: T)")를 둔다. #raw("cap Shown { fn! shown(self: Self): String; }")는 `std.test`가 정수 타입과 `String`에만 구현한다. 글로 쓰는 것은 할당하므로 `fn!`다. 값을 글로 쓰는 cap이 core에 생기면 그것으로 바꾼다. 실패해야 통과하는 테스트(pytest의 `xfail`, Rust의 `should_panic`)는 따로 두지 않는다: `Test`를 다른 impl로 채우면 된다.
@@ -177,7 +183,7 @@
 
   `core`는 #raw("enum Bool { .false, .true }"), #raw("enum Ordering { .less = -1, .equal = 0, .greater = 1 }"), #raw("enum Option[T] { .none, .some(T) }"), #raw("enum Result[T, E] { .ok(T), .err(E) }")를 선언한다.
 
-  `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool; }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering]; }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 operation 없는 cap과 상위 cap이 생기면 넣는다. 분기는 `match`나 `if`로 한다(if 항목): #raw("if b { … } else { … }").
+  `core`는 비교 cap #raw("cap PartialEq { fn eq(left: Self, right: Self): Bool; }")와 #raw("cap PartialOrd { fn partial_cmp(left: Self, right: Self): Option[Ordering]; }")를 선언한다. `partial_cmp`는 비교할 수 없는 두 값(float의 NaN 같은)에 `.none`을 돌려준다. 정수의 구현은 implicit cap `Compare`로 비교한다. `Eq`와 `Ord`는 `PartialEq`와 `PartialOrd`의 하위 cap으로 넣는다. 아직 넣지 않았다. 분기는 `match`나 `if`로 한다(if 항목): #raw("if b { … } else { … }").
 
   비교 연산자: `a == b`, `a != b`, `a < b`, `a <= b`, `a > b`, `a >= b`는 `core`의 함수 `eq`, `ne`, `lt`, `le`, `gt`, `ge`를 부른다(Rust의 `PartialEq`, `PartialOrd` 메서드 이름). `eq`와 `ne`는 `PartialEq`를, 나머지는 `PartialOrd`의 `partial_cmp`를 쓰고, `partial_cmp`가 `.none`이면 거짓이다. 비교는 산술 연산자보다 나중에 계산하고 이어 쓸 수 없다: `a < b < c`는 오류다.
 
@@ -223,7 +229,7 @@
 
   할당한 값은 자기 할당기 cap을 쥔다. drop은 그 cap으로 free를 부른다. 그래서 drop하는 자리에는 할당기 요구가 생기지 않는다. 할당한 값은 할당기 cap을 캡처하므로 locality가 그 scope다. 예: `Vec at {a}`
 
-  할당기의 free 연산은 abort할 수 없다. drop은 어디서나 일어나므로 `Owner.free`는 막히지 않고 재진입해도 안전해야 한다. 이것은 타입이 아니라 `Owner`를 구현하는 쪽의 약속이다. 락이 필요한 할당기는 해제를 큐에 넣고 나중에 처리한다.
+  할당기의 free 연산은 abort할 수 없다. drop은 어디서나 일어나므로 `free`는 막히지 않고 재진입해도 안전해야 한다. 이것은 타입이 아니라 `Owner`를 구현하는 쪽의 약속이다. 락이 필요한 할당기는 해제를 큐에 넣고 나중에 처리한다.
 
   이 제약은 LTIR의 operation 타입으로 적는다: free operation은 `fn!`가 아닌 `fn`이다.
 
@@ -371,7 +377,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   일곱 cap은 core가 implicit cap으로 선언한다(core 항목). LMIR에서 일곱 cap의 선언은 #raw("cap IntAdd[Self, R, O] { `trapping_add`: fn {Trap} (Self, R) -> return O }"), #raw("cap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }"), `IntMul`, `IntDiv`, `IntRem`(각각 `trapping_mul`, `trapping_div`, `trapping_rem`, 꼴은 `IntSub`와 같다), #raw("cap Compare[Self] { `compare`: fn (Self, Self) -> return Ordering }"), #raw("cap Trap { `trap`: fn () -> return ! }")이다. `Ordering`은 core의 `Ordering`이 LTIR에서 갖는 이름이다. `trap`은 `with` 경계로 abort하지 않고 프로세스를 끝내므로 `fn!`이 아니다.
 
-  변환의 두 cap도 core의 implicit cap이다: #raw("cap IntCast[Self, T] { `cast`: fn (Self) -> return T, `try_cast`: fn (Self) -> return Option[T] }")와 #raw("cap Decimal[Self] { `itoa`: fn {Alloc, Owner, AllocError} (Self) -> return String, `atoi`: fn (String) -> return Result[Self, ParseIntError] }"). `cast`는 Rust의 정수 `as`다: 값을 대상 타입의 비트 수로 2의 보수로 줄이거나 늘린다(`i32` 300은 `u8` 44, `i8` -1은 `u8` 255). `try_cast`는 값이 대상 타입의 범위에 들면 `.some`, 아니면 `.none`이다. `atoi`는 받은 `String`을 소비하고, 실패하면 `parse`가 raise할 `ParseIntError`를 `.err`로 돌려준다. Lumo fn 타입의 effect 집합에는 `IntCast`가 들고, `Text`처럼 메모리 부족으로 abort할 수 있는 `Decimal`은 들지 않는다.
+  변환의 두 cap도 core의 implicit cap이다: #raw("cap IntCast[Self, T] { `cast`: fn (Self) -> return T, `try_cast`: fn (Self) -> return Option[T] }")와 #raw("cap Decimal[Self] { `itoa`: fn {Alloc, AllocError} (Self) -> return String, `atoi`: fn (String) -> return Result[Self, ParseIntError] }"). `cast`는 Rust의 정수 `as`다: 값을 대상 타입의 비트 수로 2의 보수로 줄이거나 늘린다(`i32` 300은 `u8` 44, `i8` -1은 `u8` 255). `try_cast`는 값이 대상 타입의 범위에 들면 `.some`, 아니면 `.none`이다. `atoi`는 받은 `String`을 소비하고, 실패하면 `parse`가 raise할 `ParseIntError`를 `.err`로 돌려준다. Lumo fn 타입의 effect 집합에는 `IntCast`가 들고, `Text`처럼 메모리 부족으로 abort할 수 있는 `Decimal`은 들지 않는다.
 
   미정: 산술 연산자의 cap 밖의 정수 연산 cap(`wrapping_add` 같은 함수가 요구하는 cap)의 이름과 선언.
 
@@ -433,9 +439,9 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   상위 cap: cap 이름 뒤에 `: Cap[…]`로 상위 cap을 적는다. 여럿은 `+`로 잇는다: #raw("cap Alloc: Owner { fn allocate(size: usize, align: usize): Option[Block]; …; }"), #raw("cap Ord: PartialOrd { fn cmp(left: Self, right: Self): Ordering; }"). 상위 cap의 타입 인자에는 cap의 타입 매개변수와 `Self`를 쓸 수 있다. 상위 cap에 `Self`가 있으면 cap에도 `Self`가 있고, 상위 cap의 `Self` 자리는 적지 않는다: `cap Ord: PartialOrd`의 상위 instance는 `PartialOrd[Self]`다. implicit cap의 상위 cap은 implicit cap이어야 하고, implicit이 아닌 cap의 상위 cap은 implicit이 아니어야 한다. 상위 cap을 따라가다 자기로 돌아오면 오류다.
 
-  instance를 요구하면 그 상위 instance도 요구한다. 상위의 상위도 같다. 그래서 bound `T: Ord`나 effect `{Alloc}`을 가진 함수는 상위 cap의 operation도 수행할 수 있다: #raw("fn below[T: Ord](a: T, b: T): Bool = a < b"). 타입 검사는 요구를 상위 instance까지 펼친다. lowering은 다른 요구처럼 본문이 쓰는 instance만 LMIR 함수의 effect로 남긴다: `<`만 쓰는 `below`는 LMIR #raw("fn below[T]{PartialOrd[T]}")이고, `Ord.cmp`도 쓰면 #raw("{Ord[T], PartialOrd[T]}")이다. LTIR에는 상위 cap이 없다.
+  하위 cap은 상위 cap의 operation을 자기 operation으로 가진다. 상위의 상위도 같다. #raw("cap Args: List[String] {}")의 operation은 `len`과 `get`이고, #raw("Args.len()")으로 수행한다. 두 길로 닿는 같은 상위 instance의 operation은 한 번만 가진다. 이름이 같은 operation이 둘이면 cap 선언에서 오류다. 그래서 impl은 상위 cap의 operation도 적는다: #raw("impl i64: Ord { fn partial_cmp(left: i64, right: i64): Option[Ordering] = PartialOrd.partial_cmp(left, right); fn cmp(left: i64, right: i64): Ordering = …; }"). 프로그램 밖의 코드가 구현할 때도 같다.
 
-  impl은 자기 cap의 operation만 구현한다. 상위 instance는 따로 구현한다: `impl i64: Ord`를 쓰려면 `PartialOrd[i64]`의 구현도 있어야 한다. 부르는 자리는 상위 instance도 다른 요구처럼 채우므로, 구현이 없으면 그 자리에서 오류다. 프로그램 밖의 코드가 구현하는 cap은 상위 cap도 구현한다.
+  하위 instance는 상위 instance를 담으므로, 받은 하위 instance는 상위 instance가 필요한 자리에도 쓴다(구현 찾기 항목): bound `T: Ord`를 가진 함수는 `a < b`를 쓰고, effect `{Args}`를 가진 함수는 `{List[String]}`을 요구하는 함수를 부른다. 담긴 상위 instance는 하위 instance를 만들 때 정해진다. 그 뒤에 `with`로 `List[String]`의 impl을 골라도 이미 있는 `Args`는 바뀌지 않는다. 함수의 요구는 적은 그대로다: `T: Ord`만 적은 함수는 LMIR에서도 `{Ord[T]}`만 요구한다. LTIR에는 상위 cap이 없다. LTIR의 cap은 상위의 operation까지 적고, 하위 instance에서 상위 instance를 만드는 handler는 컴파일러가 cap마다 두는 이름 없는 impl로 만든다: `Args`의 것은 #raw("impl _{Args}() = List[String] { fn len(): usize = Args.len(); … }")과 같다. 소스는 이 impl을 고를 수 없고, 구현 찾기의 후보도 아니다.
 
   operation 수행 `PartialEq.eq(x, y)`의 cap 타입 인자는 인자에서 추론한다.
 
@@ -455,7 +461,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering은 impl의 fn마다 최상위 함수를 둔다: #raw("fn _I1_eq[T] {PartialEq[T]} (…)"). impl의 타입 매개변수가 함수의 타입 매개변수이고, impl의 요구와 fn이 쓰는 implicit cap이 함수의 요구다. handler는 impl을 쓰는 자리마다 만든다(아래 구현 찾기). 그 절은 이 함수를 부르고 abort하지 않는다. operation을 부르는 자리의 instance를 타입 매개변수와 요구가 없고 abort하지 않는 이름 없는 impl이 채우면, 그 handler의 절은 이 함수를 부를 뿐이므로 lowering은 handler를 만들지 않고 이 함수를 바로 부른다: `i32`의 `a + b`는 `core`의 `i32` `add` 호출이다.
 
-  구현 찾기: 부르는 자리가 callee의 요구를 채운다. 둘러싼 함수가 같은 요구를 가졌으면 그것을 넘긴다. 아니면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 요구도 같은 방법으로 채운다. 그래서 `File`을 `R: io.Read`로 받는 함수를 부르는 자리는 `fs.Fs`를 가져야 한다. 보이는 impl은 cap을 선언한 package와, instance의 머리 타입(`Self`와 cap 인자의 머리 타입)을 선언한 package의 것이다. `import`하지 않아도 보인다. 모듈의 package는 모듈 항목대로 manifest가 정하고, built-in 타입의 package는 `core`다. 이름 있는 impl은 후보가 아니다. 후보가 없으면 오류다. 후보가 여럿이면 다른 모든 후보보다 엄격히 구체적인 하나를 고른다: 그 instance가 다른 후보의 instance에 타입을 대입한 꼴이고, 그 역은 아닌 것이다. `impl[T] T: Shown`과 `impl Money: Shown`이 있으면 `Money`의 instance는 뒤의 것을 쓴다. 그런 하나가 없으면 오류다. 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다. 타입 변수가 남은 instance는 그 자리에서 impl을 고르지 않는다: 둘러싼 함수의 요구가 되고, 그 함수를 부르는 자리가 같은 방법으로 채운다. 이 요구는 effect처럼 본문에서 추론하므로 시그니처에 적지 않아도 된다. 그래서 generic 함수 `f[T]` 안의 `Show[Vec[T]]`는 `f[u8]`을 부르는 자리에서 `impl Vec[u8]: Show`를 고르고, 직접 호출과 같은 impl을 쓴다.
+  구현 찾기: 부르는 자리가 callee의 요구를 가까운 층부터 채운다. 먼저 둘러싼 `with`를 안쪽부터 하나씩 보고, 다음으로 둘러싼 함수가 받은 instance를 한 층으로 본다. 두 층에서는 요구한 instance이거나 그것을 상위 instance로 담은 instance가 요구를 채운다(상위 cap 항목). 둘러싼 함수가 받은 instance 가운데 채울 수 있는 것이 둘이면 오류다: `{Args, Files}`를 가진 함수의 `List.len()`은 어느 목록인지 말하지 않으므로 `Args.len()`처럼 하위 cap의 이름으로 수행한다. 두 층이 채우지 못하면 보이는 이름 없는 impl 중에서 instance가 맞는 것을 고르고, 그 impl의 요구도 같은 방법으로 채운다. 그래서 `File`을 `R: io.Read`로 받는 함수를 부르는 자리는 `fs.Fs`를 가져야 한다. 보이는 impl은 cap을 선언한 package와, instance의 머리 타입(`Self`와 cap 인자의 머리 타입)을 선언한 package의 것이다. `import`하지 않아도 보인다. 모듈의 package는 모듈 항목대로 manifest가 정하고, built-in 타입의 package는 `core`다. 이름 있는 impl은 후보가 아니고, 하위 cap의 impl도 후보가 아니다: `impl Light: Ord`는 `PartialOrd[Light]`를 채우지 않는다. 다른 package가 하위 cap과 그 impl을 더해도 고르는 impl이 바뀌지 않게 하려는 것이다. 후보가 없으면 오류다. 후보가 여럿이면 다른 모든 후보보다 엄격히 구체적인 하나를 고른다: 그 instance가 다른 후보의 instance에 타입을 대입한 꼴이고, 그 역은 아닌 것이다. `impl[T] T: Shown`과 `impl Money: Shown`이 있으면 `Money`의 instance는 뒤의 것을 쓴다. 그런 하나가 없으면 오류다. 찾다가 같은 instance로 돌아오면(impl이 자기를 요구하면) 오류다. 맞추기는 `Self`와 cap 인자만 본다. 연관 타입은 고른 impl(또는 둘러싼 함수의 bound)이 주는 것으로 추론한다. 그래서 `Self`와 cap 인자가 같은 이름 없는 impl 둘은 연관 타입이 달라도 충돌한다. 타입 변수가 남은 instance는 그 자리에서 impl을 고르지 않는다: 둘러싼 함수의 요구가 되고, 그 함수를 부르는 자리가 같은 방법으로 채운다. 이 요구는 effect처럼 본문에서 추론하므로 시그니처에 적지 않아도 된다. 그래서 generic 함수 `f[T]` 안의 `Show[Vec[T]]`는 `f[u8]`을 부르는 자리에서 `impl Vec[u8]: Show`를 고르고, 직접 호출과 같은 impl을 쓴다.
 
   orphan 규칙: 이름 없는 impl은 cap을 선언한 package나 instance의 머리 타입을 선언한 package에만 둘 수 있다. 다른 package에 두면 오류다(Rust의 orphan rule). 그래서 같은 instance는 어디서 찾아도 같은 impl이 된다. 이름 있는 impl은 `with`로 고르므로 어느 package에나 둔다.
 
@@ -465,11 +471,11 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   `abort R`이 있는 impl을 고르면 `with` 범위의 값은 `R` 타입이다. 범위의 결과, 곧 그 뒤의 문장과 블록 결과의 타입을 `B`라 하자. `B`의 머리 타입이 `R`의 머리 타입과 같으면 `B`가 `R`이어야 한다: #raw("{ with AllocError = none_on_oom(); Option.some(Bytes.with_capacity(n)) }"). 다르면 범위의 값은 결과를 담은 #raw("Capturable[R, B].pure(b)")다(capture). 그 instance는 `with`를 쓴 자리에서 구현 찾기로 찾는다: #raw("{ with AllocError = none_on_oom(); Bytes.with_capacity(n) }")의 값은 #raw("Option.some(…)")인 `Option[Bytes]`다. `B`가 `!`이면 capture하지 않는다. 타입이 아직 정해지지 않은 정수 리터럴은 `R`의 머리 타입이 정수 타입이면 그 타입이고, 아니면 capture한다: #raw("{ with Fail = zero(); 1000 }")에서 `R`이 `i64`이면 `1000`은 `i64`다. 그 밖에 `B`의 머리 타입이 정해지지 않았으면 오류다. 머리 타입으로 정하므로 `R`과 머리가 같은 값은 capture하지 않는다: `Option[Option[i64]]`에 담으려면 #raw("Option.pure(x)")를 적는다. impl의 타입 매개변수는 instance와 함께 `R`과 `B`로, capture하면 고른 `Capturable` impl로 추론한다: 두 예에서 `none_on_oom`의 `T`는 `Bytes`다.
 
-  inline impl: `with` 문장은 impl 이름 대신 본문을 바로 적을 수 있다: #raw("{ with AllocError { fn! out_of_memory(size: usize): ! = abort Option.none; }; Option.some(Bytes.with_capacity(n)) }"). `with Cap[A, …] { fn …; …; }`는 그 자리에서 instance 하나를 구현하는 이름 없는 impl이다. 본문의 규칙은 impl과 같고, 절 본문은 클로저처럼 둘러싼 범위의 이름과 둘러싼 함수의 요구를 쓴다. inline impl은 `abort R`을 생략할 수 있다: 생략하면 `R`은 `with` 범위의 결과 타입이다. 추론할 수 없는 자리에서는 적는다: #raw("with AllocError abort Option[T] { … };"). 생략은 적은 것의 줄임이므로, 적은 `R`과 생략한 `R`의 의미는 같다.
+  inline impl: `with` 문장은 impl 이름 대신 본문을 바로 적을 수 있다: #raw("{ with AllocError { fn! out_of_memory(size: usize): ! = abort Option.none; }; Option.some(Bytes.with_capacity(n)) }"). `with Cap[A, …] { fn …; …; }`는 그 자리에서 instance 하나를 구현하는 이름 없는 impl이다. 본문의 규칙은 impl과 같고, 절 본문은 클로저처럼 둘러싼 범위의 이름과 둘러싼 함수의 요구를 쓴다. operation이 선언한 effect는 impl의 fn에서처럼 operation을 수행한 쪽이 넘기므로, 둘러싼 `with`보다 먼저 그것을 쓴다: `Args.get`의 절에서 raise한 `Missing`은 `with`를 적은 자리가 아니라 `Args.get`을 수행한 자리로 간다. inline impl은 `abort R`을 생략할 수 있다: 생략하면 `R`은 `with` 범위의 결과 타입이다. 추론할 수 없는 자리에서는 적는다: #raw("with AllocError abort Option[T] { … };"). 생략은 적은 것의 줄임이므로, 적은 `R`과 생략한 `R`의 의미는 같다.
 
   abort하는 impl(`abort R`이 있는 impl, 그리고 `abort`를 쓰는 inline impl)을 고른 범위에서 만든 클로저는 impl을 다시 만들지 않고 그 `with`의 capability를 캡처한다. abort 경계가 그 `with`이기 때문이다. 그래서 그런 클로저는 `with` 범위 밖으로 나갈 수 없다.
 
-  범위 안의 호출이 그 instance를 요구하면 구현 찾기는 둘러싼 함수의 bound와 이름 없는 impl보다 이 `with`를 먼저 본다. 같은 instance를 고른 `with`가 여럿 닿으면 `let`처럼 나중 것이 앞의 것을 가린다. `with`는 적은 instance 하나만 바꾸고, 그 상위 instance는 따로 찾는다. 고른 impl의 요구는 `with`를 쓴 자리에서 구현 찾기로 채운다. 블록 밖으로는 고른 impl이 닿지 않는다. 범위 안에서 만든 값은 그 instance를 기억하지 않는다(given 항목의 미정과 같다). 범위 안에서 만든 클로저의 본문도 그 선택을 쓴다: 클로저는 다른 변수처럼 고른 impl과 둘러싼 함수의 bound를 캡처한다. 클로저가 캡처하는 것은 `with`의 handler가 아니라 고른 impl이다. 클로저 본문이 그 impl의 handler를 다시 만들고, 그 bound는 `with`를 쓴 자리에서처럼 그 `with` 밖의 `with`와 둘러싼 함수의 bound로 채운다. 그래서 클로저는 `with` 블록 밖으로 나가도 같은 impl을 쓴다: #raw("fn down(): box fn (i64, i64) -> Bool = { with PartialOrd[i64] = descending(); fn (x: i64, y: i64): Bool = x < y }").
+  범위 안의 호출이 그 instance나 그 상위 instance를 요구하면 구현 찾기는 둘러싼 함수의 bound와 이름 없는 impl보다 이 `with`를 먼저 본다. 요구를 채우는 `with`가 여럿 닿으면 `let`처럼 나중 것이 앞의 것을 가린다. `with`는 적은 instance를 바꿀 뿐이고, 그것을 상위로 담은 바깥의 하위 instance는 그대로다. 고른 impl의 요구는 `with`를 쓴 자리에서 구현 찾기로 채운다. 블록 밖으로는 고른 impl이 닿지 않는다. 범위 안에서 만든 값은 그 instance를 기억하지 않는다(given 항목의 미정과 같다). 범위 안에서 만든 클로저의 본문도 그 선택을 쓴다: 클로저는 다른 변수처럼 고른 impl과 둘러싼 함수의 bound를 캡처한다. 클로저가 캡처하는 것은 `with`의 handler가 아니라 고른 impl이다. 클로저 본문이 그 impl의 handler를 다시 만들고, 그 bound는 `with`를 쓴 자리에서처럼 그 `with` 밖의 `with`와 둘러싼 함수의 bound로 채운다. 그래서 클로저는 `with` 블록 밖으로 나가도 같은 impl을 쓴다: #raw("fn down(): box fn (i64, i64) -> Bool = { with PartialOrd[i64] = descending(); fn (x: i64, y: i64): Bool = x < y }").
 
   호출과 `with`가 impl로 요구를 채우려고 만든 handler는 그 호출과 블록 안에서만 산다. 그래서 그 결과가 handler를 붙잡으면 오류다. 예: bound를 캡처한 클로저를 돌려주는 #raw("fn less[T: PartialOrd](): box fn (T, T) -> Bool")를 `call(less())`처럼 부르면, 이름 없는 impl이 그 호출에만 `PartialOrd[i64]`를 채우므로 오류다. 결과를 쓰는 곳까지 `with`로 감싸면 된다: #raw("{ with PartialOrd[i64] = descending(); call(less()) }"). 미정: impl의 handler를 호출보다 넓은 범위에 두어 이런 값을 받는 것.
 
@@ -487,7 +493,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering은 cap 선언을 같은 이름의 LMIR cap으로, operation 수행을 `perform`으로 보낸다. operation의 LMIR 타입은 `fn`이고, `fn!` operation은 `fn!`이다. 프로그램 밖의 구현은 abort하지 않는다: 프로그램 밖의 코드가 낸 abort는 Lumo의 경계가 받을 수 없다.
 
-/ 외부 구현: foreign 코드를 따로 선언하는 문법은 두지 않는다. 프로그램 밖의 코드는 cap을 구현한다. `main`이 요구하는 cap 가운데 runtime이 주지 않는 것은 build가 타겟마다 진입점에 넣는다. 어떤 코드가 구현하는지는 build config가 타겟마다 정한다. 선택한 타겟에 구현이 없으면 build는 실패한다.
+/ 외부 구현: foreign 코드를 따로 선언하는 문법은 두지 않는다. 프로그램 밖의 코드는 cap을 구현한다. `main`이 요구하는 cap 가운데 runtime이 주지 않는 것은(`fs.Fs`, `cli.Args`는 runtime이 준다) build가 타겟마다 진입점에 넣는다. 어떤 코드가 구현하는지는 build config가 타겟마다 정한다. 선택한 타겟에 구현이 없으면 build는 실패한다.
 
   미정: operation의 타입 매개변수와 effect, 프로그램 밖과 주고받을 수 있는 값의 표현. bootstrap은 정수와 `()`만 넘긴다.
 
@@ -526,7 +532,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   `f`는 세 층에서 차례로 찾고, 후보가 있는 첫 층에서 멈춘다. 한 층에 후보가 둘 이상이면 오류이고, 그때는 한정해서 부른다: `Vec.len(v)`, `Iterator.next(mut it)`, `util.Option.or_trap(o)`.
 
   1. 타입 impl: `a`의 타입의 머리 타입에 선언된 fn `f`. import 없이 보인다. `a`의 타입이 타입 변수면 이 층은 비어 있다.
-  2. cap operation: 첫 매개변수가 `Self`인 operation `f`를 가진 보이는 cap 가운데 instance를 찾을 수 있는 것. 보이는 cap은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. instance는 구현 찾기와 같은 방법으로 찾는다: 둘러싼 함수의 bound를 먼저 보고, 없으면 이름 없는 impl을 본다. 그래서 `T: Iterator`인 `it.next()`와 구체 타입의 `range.next()`가 모두 된다. 이름 있는 impl과 implicit cap은 후보가 아니다.
+  2. cap operation: 첫 매개변수가 `Self`인 operation `f`를 선언한 보이는 cap 가운데 instance를 찾을 수 있는 것. 보이는 cap은 자기 모듈, `core`, 직접 `import`한 모듈의 것이다. instance는 구현 찾기와 같은 방법으로 찾는다: 둘러싼 함수의 bound를 먼저 보고, 없으면 이름 없는 impl을 본다. 그래서 `T: Iterator`인 `it.next()`와 구체 타입의 `range.next()`가 모두 된다. 하위 cap은 상위의 operation을 선언한 것이 아니므로 그 이름으로는 찾지 않는다: `T: Ord`인 `a.partial_cmp(b)`는 `PartialOrd`의 것이다. 이름 있는 impl과 implicit cap은 후보가 아니다.
   3. ext impl: 보이는 ext impl 가운데 `a`의 머리 타입에 대한 fn `f`.
 
   찾을 때 `a`의 타입은 적어도 머리 타입까지 정해져 있어야 한다. 정해지지 않았으면 오류다.

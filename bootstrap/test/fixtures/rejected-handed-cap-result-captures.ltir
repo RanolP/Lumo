@@ -3,7 +3,6 @@ fn mk {Log, Alloc} (): return thunk return String at {Log, Alloc} := return thun
 fn outer {Log, Alloc} (): return thunk return String at {Log, Alloc} := with { {l: Log} = handler[thunk return String at {Log, Alloc}] { Log { `log`: fn(): return String := return `inner` } } } in mk {Log: l} ()
 fn main {Alloc} (): return String := let r = with { {o: Log} = handler[String] { Log { `log`: fn(): return String := return `outer` } } } in let k = outer {Log: o} () in force k in return r
 
-cap Owner { `free`: fn (Block, usize) -> return () }
-cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block], `free`: fn (Block, usize) -> return () }
 type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
 type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

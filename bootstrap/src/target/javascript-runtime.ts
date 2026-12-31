@@ -114,7 +114,7 @@ const entriesFor = (program: TypedProgram, { all: effects, main, exporting }: Re
   const shared = exporting && layouts.length > 0 ? sharedLayouts : [];
   // Main looks each of its Layouts up by key; an export takes a shared one, so its keys are not written out.
   const written = [...layoutKeys(program, main), ...shared];
-  const keys = new Set(["Trap", "Owner", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
+  const keys = new Set(["Trap", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key)]);
   return { keys, setup: (annotate: Annotation, layout: Readonly<JavaScriptLayout>): string => {
     const factory = runtimeSource(annotate);
     return `${factory.types}

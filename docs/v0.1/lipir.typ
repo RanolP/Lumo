@@ -22,7 +22,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 
   `dup`/`drop`은 LTIR에서 정확히 옮긴다. 재사용은 그 위에서 `drop`과 `unroll`을 token을 남기는 꼴로 바꾼다.
 
-/ 소유: 변수는 값을 소유하거나 빌린다. 클로저의 환경 변수, LTIR이 세지 않는 함수 매개변수(LTIR의 fn 타입 매개변수, `borrowed`), 변수에서 읽은 필드와 슬롯은 빌린 것이다. cap, evidence 레코드, 경계, 구멍은 LIPIR이 세지 않으므로 늘 빌린 것이다. 값을 가져가는 자리(인자, 반환, 대입, 셀과 레코드의 필드, 환경, `switch`와 `unroll`의 대상, 부르는 함수 값)에 빌린 값이 오면 타겟이 dup한다. 빌린 변수의 `dup`/`drop`은 아무 일도 하지 않고, 함수는 빌린 매개변수를 나가는 길마다 drop한다. 투영이 스스로 만든 값(TRMC의 시작 셀, `with`가 설치한 cap 레코드와 요구 evidence 셀)은 투영이 `dup`/`drop`을 적는다.
+/ 소유: 변수는 값을 소유하거나 빌린다. 클로저의 환경 변수, LTIR이 세지 않는 함수 매개변수(LTIR의 fn 타입 매개변수, `borrowed`), 변수에서 읽은 필드와 슬롯은 빌린 것이다. cap, evidence 레코드, 경계, 구멍은 LIPIR이 세지 않으므로 늘 빌린 것이다. 값을 가져가는 자리(인자, 반환, 대입, 셀과 레코드의 필드, 환경, `switch`와 `unroll`의 대상, 부르는 함수 값)에 빌린 값이 오면 타겟이 dup한다. 빌린 변수의 `dup`/`drop`은 아무 일도 하지 않고, 함수는 빌린 매개변수를 나가는 길마다 drop한다. 투영이 스스로 만든 값(TRMC의 시작 셀, `with`가 설치한 cap 레코드와 요구 evidence 셀)은 투영이 `dup`/`drop`을 적는다. 함수 값은 환경에 담은 변수마다 참조 하나를 소유한다. 그래서 `dup`한 사본의 이름과 원본의 이름을 한 함수 값이 함께 담으면, 투영은 사본에 변수를 따로 준다.
 
 == 값과 타입
 
@@ -108,7 +108,7 @@ LIPIR(Lumo Imperative Projection IR)은 LTIR을 명령형 언어의 공통 모�
 / C: LIPIR 함수 하나가 C 함수 하나다. 값의 표현, 셀 헤더, 참조 계수, value witness는 LTIR `== 런타임 표현`을 따른다: 정수와 tag는 C 정수, 레코드는 struct, 합은 판별자를 앞에 둔 tagged union이고 값으로 넘긴다. 셀, `String`, `Region`, 함수 값, 키 레코드, cap은 셀 포인터다. 타입 매개변수가 든 타입의 값은 witness가 크기를 정한 바이트다.
 
   - C 함수의 인자는 차례로 자기 함수 값(`self`), evidence 레코드, 함수 값이 묶지 않은 타입 매개변수의 witness, 결과가 바이트이면 그것을 쓸 자리, 인자다. 함수 값은 환경 셀 뒤에 코드 포인터를 둔다. 함수 값이 고정한 타입 인자의 witness는 환경에 담는다. 같은 LIPIR 함수 타입이라도 C 꼴(바이트인지 C 값인지)이 다른 자리로 함수 값을 넘기면 꼴을 바꾸는 adapter로 감싼다. 정적 함수 값의 adapter도 정적이다.
-  - cap은 operation을 키 이름 순의 슬롯에 담은 struct다. `Alloc`은 자기가 만든 셀에 기록할 `Owner`도 담는다. evidence 레코드는 요구마다 cap 포인터를 담은 struct다.
+  - cap은 operation을 키 이름 순의 슬롯에 담은 struct다. evidence 레코드는 요구마다 cap 포인터를 담은 struct다.
   - abort할 수 있는 함수만 C 꼴이 바뀐다. 결과가 C 값이면 `{ value, aborted }` struct(`LumoReturn_T`)를, 결과가 바이트이면 경계 포인터만 돌려준다. `aborted`가 NULL이면 정상 반환이다. LIPIR 함수가 `aborts`이거나 `abort` 문이나 `call!`을 담을 때 abort할 수 있다. 함수 값의 C 꼴은 그 함수 타입이 abort할 수 있을 때만 abort할 수 있는 꼴이다: 타입이 `aborts`이거나, `boundary` 매개변수를 받거나, evidence나 cap 매개변수가 abort할 수 있는 cap을 가리킬 때다. cap은 operation 하나가 `aborts`이거나, operation의 evidence가 abort할 수 있는 cap을 가리키면 abort할 수 있다. 선언을 모르는 cap과 타입 변수인 evidence는 abort할 수 있다고 본다. `fn!` operation의 절은 `fn`으로 적었어도 `with`로 abort할 수 있으므로 abort하는 타입으로 묶는다. abort하지 않는 함수 값을 abort하는 자리로 넘기면 꼴을 바꾸는 adapter로 감싼다. abort하는 함수 값을 abort하지 않는 자리로 넘기는 adapter는 abort가 닿으면 trap한다. abort할 수 없는 함수는 본래 꼴을 지킨다.
   - `catch`는 라벨 붙은 블록이다. abort는 경계에 값을 적고 경계 포인터를 프레임 지역 변수에 담아 가장 안쪽 `catch`의 라벨로 가거나, 그 포인터를 돌려주며 함수에서 나간다. `call!` 뒤에서 돌려받은 포인터가 NULL이 아니면 `owing`의 값을 drop하고 같은 길로 abort를 잇는다. `catch`는 받은 포인터를 자기 경계와 비교해 같으면 `on v`로 가고, 다르면 바깥으로 잇는다. abort할 수 없는 함수에서 바깥으로 잇는 길에는 abort가 닿지 않으므로, 닿으면 프로그램을 trap한다.
   - 프레임 셀의 메모리는 C 함수 첫머리에 잡는다. 그래서 그것을 만든 블록이 끝나도 살아 있다.

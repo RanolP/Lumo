@@ -2,14 +2,14 @@ import type { Binding, Contract, Expression } from "#src/lumo/typing/elaborated.
 import type { CapabilityDefinition, CapabilityType, ImplDefinition, InlineMethod, Type, TypeInference } from "#src/lumo/typing/types.ts";
 import type { ChosenImpl, Clause, MethodDeclaration, Expression as SourceExpression } from "#src/lumo/syntax.ts";
 import { builtinType, fail, integerType, modeOf, substitute } from "#src/lumo/typing/types.ts";
-import { checkInlineMethods, checkSignature, fnRefusal } from "#src/lumo/typing/impls.ts";
+import { checkInlineMethods, checkSignature, fnRefusal, operationSignature } from "#src/lumo/typing/impls.ts";
+import { receiving, settle } from "#src/lumo/typing/resolve.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Requirement } from "#src/lumo/typing/resolve.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { bindParameters } from "#src/lumo/typing/signature-syntax.ts";
 import { headOf } from "#src/lumo/typing/type-impls.ts";
-import { settle } from "#src/lumo/typing/resolve.ts";
 import { visibleModules } from "#src/lumo/typing/impl-packages.ts";
 
 type Inference = Readonly<InstanceType<typeof TypeInference>>;
@@ -148,8 +148,10 @@ const WithElaborator = class {
       const signature = scope.resolveSignature(method, scope);
       checkSignature(method, signature, instance);
       const parameters = bindParameters(method, signature, scope);
-      const body = this.elaborating.expression(method.body, { environment: scope, effects: context.effects, ...context.chosen === undefined ? {} : { chosen: context.chosen }, ...method.aborts ? { abort, directAbort: true as const } : { abortRefused: fnRefusal(method, instance) } }, signature.result);
-      this.inlineContract(method, { parameters, result: signature.result, context: { ...context, environment: scope } }, (contract) => { inline[index] = { ...inline[index], contract }; });
+      // As in an impl, the operation's own effects are the fn's: the performer hands them.
+      const inner = { environment: scope, ...receiving(operationSignature(instance, method.name)?.effects.slice(1) ?? [], context) };
+      const body = this.elaborating.expression(method.body, { ...inner, ...method.aborts ? { abort, directAbort: true as const } : { abortRefused: fnRefusal(method, instance) } }, signature.result);
+      this.inlineContract(method, { parameters, result: signature.result, context: { ...context, ...inner } }, (contract) => { inline[index] = { ...inline[index], contract }; });
       return { operation: method.name, signature, parameters, body, aborts: method.aborts, loc: method.loc };
     });
     return { requirement: { required: [instance], named: [{ name: undefined, global: "with", loc: source.loc, typeParameters: [], requirements: [], instance, methods: [], abort, inline }], allowed: context.effects, environment, loc: source.loc, instances: [], chosen: context.chosen ?? [] }, abort };

@@ -43,11 +43,11 @@ const $ltir_abort = Symbol();
 const $ltir_aborted = (result) => Array.isArray(result) && result[0] === $ltir_abort;
 const $ltir_escape = (result) => { if ($ltir_aborted(result)) { throw { $ltir: result[1], value: result[2] }; } return result; };
 
-const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3 = ($ltir_evidence_0)[3]; let $ltir_evidence_4 = ($ltir_evidence_0)[0]; let $ltir_evidence_5 = ($ltir_evidence_0)[2]; let $ltir_evidence_6 = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["concat"]), [() => ([$ltir_evidence_4, $ltir_evidence_6, $ltir_evidence_5]), $ltir_value_1, $ltir_value_2]); };
+const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3 = ($ltir_evidence_0)[2]; let $ltir_evidence_4 = ($ltir_evidence_0)[0]; let $ltir_evidence_5 = ($ltir_evidence_0)[1]; return $ltir_bounce((($ltir_evidence_3)["concat"]), [() => ([$ltir_evidence_4, $ltir_evidence_5]), $ltir_value_1, $ltir_value_2]); };
 
-const $ltir_function_1 = ($ltir_evidence_7_thunk) => { const $ltir_evidence_7 = $ltir_evidence_7_thunk(); let $ltir_evidence_8 = ($ltir_evidence_7)[3]; let $ltir_evidence_9 = ($ltir_evidence_7)[0]; let $ltir_evidence_10 = ($ltir_evidence_7)[2]; let $ltir_evidence_11 = ($ltir_evidence_7)[1]; const $ltir_hoist_0 = $ltir_run((($ltir_evidence_8)["concat"])(() => ([$ltir_evidence_9, $ltir_evidence_11, $ltir_evidence_10]), "x", "y")); if ($ltir_aborted($ltir_hoist_0)) { return $ltir_hoist_0; } let $ltir_value_12 = $ltir_hoist_0; const $ltir_hoist_1 = $ltir_run((($ltir_evidence_8)["concat"])(() => ([$ltir_evidence_9, $ltir_evidence_11, $ltir_evidence_10]), $ltir_value_12, "z")); if ($ltir_aborted($ltir_hoist_1)) { return $ltir_hoist_1; } let $ltir_value_13 = $ltir_hoist_1; const $ltir_hoist_2 = $ltir_run((($ltir_evidence_8)["concat"])(() => ([$ltir_evidence_9, $ltir_evidence_11, $ltir_evidence_10]), $ltir_value_13, "😀\u0000")); if ($ltir_aborted($ltir_hoist_2)) { return $ltir_hoist_2; } let $ltir_value_14 = $ltir_hoist_2; return $ltir_bounce((($ltir_evidence_8)["concat"]), [() => ([$ltir_evidence_9, $ltir_evidence_11, $ltir_evidence_10]), $ltir_value_14, "한글"]); };
+const $ltir_function_1 = ($ltir_evidence_6_thunk) => { const $ltir_evidence_6 = $ltir_evidence_6_thunk(); let $ltir_evidence_7 = ($ltir_evidence_6)[2]; let $ltir_evidence_8 = ($ltir_evidence_6)[0]; let $ltir_evidence_9 = ($ltir_evidence_6)[1]; const $ltir_hoist_0 = $ltir_run((($ltir_evidence_7)["concat"])(() => ([$ltir_evidence_8, $ltir_evidence_9]), "x", "y")); if ($ltir_aborted($ltir_hoist_0)) { return $ltir_hoist_0; } let $ltir_value_10 = $ltir_hoist_0; const $ltir_hoist_1 = $ltir_run((($ltir_evidence_7)["concat"])(() => ([$ltir_evidence_8, $ltir_evidence_9]), $ltir_value_10, "z")); if ($ltir_aborted($ltir_hoist_1)) { return $ltir_hoist_1; } let $ltir_value_11 = $ltir_hoist_1; const $ltir_hoist_2 = $ltir_run((($ltir_evidence_7)["concat"])(() => ([$ltir_evidence_8, $ltir_evidence_9]), $ltir_value_11, "😀\u0000")); if ($ltir_aborted($ltir_hoist_2)) { return $ltir_hoist_2; } let $ltir_value_12 = $ltir_hoist_2; return $ltir_bounce((($ltir_evidence_7)["concat"]), [() => ([$ltir_evidence_8, $ltir_evidence_9]), $ltir_value_12, "한글"]); };
 
-const $ltir_export_0 = ($ltir_evidence_7_thunk) => $ltir_escape($ltir_run($ltir_function_1($ltir_evidence_7_thunk)));
+const $ltir_export_0 = ($ltir_evidence_6_thunk) => $ltir_escape($ltir_run($ltir_function_1($ltir_evidence_6_thunk)));
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
@@ -90,7 +90,7 @@ const arithmetic = ((instances                                                  
     return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
   }));
 })([]);
-const runtime = (({ compared, orderings }                                                                                                                      )                                                                                                           => {
+const runtime = (({ compared, orderings }                                                                                                                      )                                                                                            => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
@@ -107,14 +107,13 @@ const runtime = (({ compared, orderings }                                       
       return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
-  const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";
-  const Owner               = { free: ()        => { throw new Error(unperformed); } };
+  const unperformed = "lumo: the JavaScript target does not perform Alloc";
   const Alloc               = {
     allocate: ()        => { throw new Error(unperformed); }, resize: ()        => { throw new Error(unperformed); },
-    remap: ()        => { throw new Error(unperformed); },
+    remap: ()        => { throw new Error(unperformed); }, free: ()        => { throw new Error(unperformed); },
   };
   const AllocError                    = { out_of_memory: ()        => { throw new Error("lumo: out of memory"); } };
-  return { ...comparisons, Owner, Alloc, AllocError, Trap };
+  return { ...comparisons, Alloc, AllocError, Trap };
 })({"compared":[],"orderings":[]});
 const conversions = ((casts        , decimals        , values                                 )                                                         => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
@@ -258,6 +257,6 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
-const $ltir_entry = ($ltir_evidence_7_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_7_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Owner"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"])]; }); };
+const $ltir_entry = ($ltir_evidence_6_thunk) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_6_thunk() }; return [$ltir_host(supplied["Alloc"]), $ltir_host(supplied["AllocError"]), $ltir_host(supplied["Text[\"name:String[]captures[]\"]"])]; }); };
 
 export { $ltir_entry as "main" };

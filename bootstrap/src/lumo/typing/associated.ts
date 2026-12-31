@@ -2,6 +2,7 @@ import type { CapabilityType, Type, TypeParameter } from "#src/lumo/typing/types
 import { TypeInference, fail, typeName } from "#src/lumo/typing/types.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import type { Type as SyntaxType } from "#src/lumo/syntax.ts";
+import { withSupers } from "#src/lumo/typing/supers.ts";
 
 type Projection = Extract<SyntaxType, { readonly kind: "projectionType" }>;
 // Gives an associated type parameter of a cap the type an instance takes for it.
@@ -20,6 +21,11 @@ const hiddenParameters = (loc: TypeParameter["loc"]): { readonly fill: Fill; rea
     hidden.push(fresh);
     return fresh;
   } };
+};
+
+// Gives a scope the instances its bounds and effects name and those they hold, which projections read.
+const bindInstances = (environment: Scope, effects: readonly Type[]): void => {
+  for (const effect of withSupers(effects)) { environment.bindInstance(effect); }
 };
 
 const sameInputs = (left: CapabilityType, right: CapabilityType): boolean => {
@@ -50,5 +56,5 @@ const associatedProjection = (source: Projection, environment: Scope, resolve: (
   return outputs(instance)[instance.definition.associated.findIndex((parameter) => parameter.name === source.member)];
 };
 
-export { associatedProjection, hiddenParameters, inputs, outputs, sameInputs };
+export { associatedProjection, bindInstances, hiddenParameters, inputs, outputs, sameInputs };
 export type { Fill };

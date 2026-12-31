@@ -94,7 +94,7 @@ const arithmetic = ((instances                                                  
     return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
   }));
 })([["IntAdd[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]","-64","63","+"]]);
-const runtime = (({ compared, orderings }                                                                                                                      )                                                                                                           => {
+const runtime = (({ compared, orderings }                                                                                                                      )                                                                                            => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
@@ -111,14 +111,13 @@ const runtime = (({ compared, orderings }                                       
       return orderings[Math.sign(first.length - second.length) + 1];
     },
   }]));
-  const unperformed = "lumo: the JavaScript target does not perform Owner or Alloc";
-  const Owner               = { free: ()        => { throw new Error(unperformed); } };
+  const unperformed = "lumo: the JavaScript target does not perform Alloc";
   const Alloc               = {
     allocate: ()        => { throw new Error(unperformed); }, resize: ()        => { throw new Error(unperformed); },
-    remap: ()        => { throw new Error(unperformed); },
+    remap: ()        => { throw new Error(unperformed); }, free: ()        => { throw new Error(unperformed); },
   };
   const AllocError                    = { out_of_memory: ()        => { throw new Error("lumo: out of memory"); } };
-  return { ...comparisons, Owner, Alloc, AllocError, Trap };
+  return { ...comparisons, Alloc, AllocError, Trap };
 })({"compared":[],"orderings":[]});
 const conversions = ((casts        , decimals        , values                                 )                                                         => {
   // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
