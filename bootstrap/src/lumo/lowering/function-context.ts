@@ -1,4 +1,4 @@
-import type { CapabilityInstance, Capture, EffectReference, Value } from "#src/syntax.ts";
+import type { CapabilityInstance, Capture, Value } from "#src/syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { BodyCaptureFacts } from "#src/lumo/lowering/body-captures.ts";
 import type { CaptureAnalysis } from "#src/lumo/lowering/captures.ts";
@@ -32,7 +32,6 @@ interface FunctionContext {
   readonly cells: CellFacts;
   readonly body: BodyCaptureFacts;
   readonly reserved: readonly string[];
-  readonly imported: Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
   readonly aborting: Readonly<ReadonlySet<string>>;
   readonly used: Readonly<Set<string>>;
 }

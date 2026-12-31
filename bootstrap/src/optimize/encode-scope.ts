@@ -1,5 +1,5 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
-import type { Comput, EffectReference, FunctionDeclaration, Type, WithEntry } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityInstance, Comput, EffectReference, FunctionDeclaration, Type, WithEntry } from "#src/syntax.ts";
 import type { Instance, NodeScene, Part, Term } from "#src/optimize/language.ts";
 import { childPart } from "#src/optimize/language.ts";
 import { freshSlot } from "#src/egraph/egraph.ts";
@@ -76,6 +76,9 @@ const bindCapabilities = (scope: Scope, bound: readonly (readonly [number, Insta
 
 type Of<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
 
+const retypeInstance = (instance: CapabilityInstance, mapType: MapType): CapabilityInstance => instance.args === undefined ? instance : { ...instance, args: instance.args.map(mapType) };
+const retypeArguments = (written: readonly CapabilityArgument[], mapType: MapType): readonly CapabilityArgument[] => written.map((argument) => ({ ...argument, target: retypeInstance(argument.target, mapType), variable: retypeInstance(argument.variable, mapType) }));
+
 const retypeFunction = (source: Of<"function">, mapType: MapType): Of<"function"> => ({ ...source, effects: source.effects.map((effect) => effect.args === undefined ? effect : { ...effect, args: effect.args.map(mapType) }), parameters: source.parameters.map((parameter) => ({ ...parameter, type: mapType(parameter.type) })), result: mapType(source.result) });
 
 const retypeHandler = (source: Of<"handler">, mapType: MapType): Of<"handler"> => ({ ...source, result: mapType(source.result), capabilities: source.capabilities.map((capability) => capability.args === undefined ? capability : { ...capability, args: capability.args.map(mapType) }) });
@@ -110,4 +113,4 @@ const opaque = (step: Step, hidden: boolean): NodeScene => {
 };
 
 export type { Encoding, MapType, Namespace, Of, OperationSignature, Scope, Step };
-export { bindCapabilities, bindNames, children, effectsScope, emptyScope, instanceOf, opaque, retypeFunction, retypeHandler, retypeWith };
+export { bindCapabilities, bindNames, children, effectsScope, emptyScope, instanceOf, opaque, retypeArguments, retypeFunction, retypeHandler, retypeWith };

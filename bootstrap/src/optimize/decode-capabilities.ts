@@ -7,12 +7,19 @@ import { nowhere } from "#src/optimize/language.ts";
 // The capability arguments a call or perform writes for the effects its slots fill: a named effect by its name, an
 // Unnamed one only when the variable is not the one a left-out slot of its instance takes, which fills it when nothing
 // Is written.
-const capabilityArgumentsOf = (caps: readonly CapUse[], { references, implicit }: { readonly references: readonly CapabilityInstance[]; readonly implicit: readonly boolean[] }): readonly CapabilityArgument[] => caps.flatMap((cap, index): readonly CapabilityArgument[] => {
-  const variable = references.at(index) ?? cap.instance;
-  if (cap.name === undefined && implicit.at(index) === true && writtenId(variable) === writtenId(cap.instance)) { return []; }
-  const target = cap.name === undefined ? cap.instance : namedInstance(cap.name, nowhere);
-  return [{ target, variable, loc: nowhere }];
-});
+// Two unnamed ones the type arguments made one instance are handed by one argument; were they handed two variables, both
+// Stay for the checker to refuse.
+const capabilityArgumentsOf = (caps: readonly CapUse[], { references, implicit }: { readonly references: readonly CapabilityInstance[]; readonly implicit: readonly boolean[] }): readonly CapabilityArgument[] => {
+  const handed = new Map<number, number>();
+  return caps.flatMap((cap, index): readonly CapabilityArgument[] => {
+    const variable = references.at(index) ?? cap.instance;
+    const target = cap.name === undefined ? cap.instance : namedInstance(cap.name, nowhere);
+    const own = cap.name === undefined && implicit.at(index) === true && writtenId(variable) === writtenId(cap.instance);
+    if (own || handed.get(writtenId(target)) === writtenId(variable)) { return []; }
+    handed.set(writtenId(target), writtenId(variable));
+    return [{ target, variable, loc: nowhere }];
+  });
+};
 
 // The slots a node's parts bind, outermost first, down the chain of binders the parts open.
 const boundSlots = (parts: readonly Part[]): readonly Slot[] => parts.flatMap((part) => part.kind === "bind" ? [part.slot, ...boundSlots(part.body)] : []);
