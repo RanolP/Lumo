@@ -182,12 +182,19 @@ LumoOsString lumo_args_get(size_t at);
 bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block);
 bool lumo_block_remap(LumoBlock *block, size_t align, size_t size);
 void lumo_block_free(LumoBlock block, size_t align);
-/* std.fs's Fs. open gives a handle, 0 when no file can have the name, or the negated error code; read gives 0 with the
-   byte, -1 at the end, or the error code; write, flush and close give 0 or the error code. */
+/* std.fs's Fs. open gives a handle, 0 when no file can have the name, or the negated error code; write, flush and close give 0
+   or the error code. peek and read give an error code or one of these. */
+enum { LUMO_FS_MORE = 0, LUMO_FS_END = -1, LUMO_FS_FULL = -2 };
+/* Why send stopped: the source ended, it sent as much as asked, there was no memory to read into, or a side failed. */
+typedef enum { LUMO_FS_ENDED, LUMO_FS_MOST, LUMO_FS_NO_ROOM, LUMO_FS_UNREAD, LUMO_FS_UNWRITTEN } LumoFsStop;
+/* The bytes [start, start + length) of a Region of bytes, as core's Bytes holds them. */
+typedef struct { LumoRegion *region; size_t start, length; } LumoSlice;
 bool lumo_fs_is_windows(void);
 int32_t lumo_fs_open(const char *path, size_t length, bool create);
-int32_t lumo_fs_read(int32_t handle, uint8_t *byte);
-int32_t lumo_fs_write(int32_t handle, uint8_t byte);
+int32_t lumo_fs_peek(int32_t handle, size_t least, LumoSlice *seen);
+int32_t lumo_fs_read(int32_t handle, LumoSlice *into, size_t most);
+int32_t lumo_fs_write(int32_t handle, const uint8_t *from, size_t length);
+LumoFsStop lumo_fs_send(int32_t to, int32_t from, size_t most, size_t *count, int32_t *code);
 int32_t lumo_fs_flush(int32_t handle);
 int32_t lumo_fs_close(int32_t handle);
 int32_t lumo_fs_standard(int32_t stream);

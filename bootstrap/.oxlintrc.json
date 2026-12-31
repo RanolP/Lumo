@@ -105,6 +105,7 @@
         "test/memory.test.ts",
         "test/bytes.test.ts",
         "test/std-fs.test.ts",
+        "test/std-io.test.ts",
         "test/std-cli.test.ts",
         "test/std-os.test.ts",
         "test/std-path.test.ts",
@@ -126,11 +127,22 @@
       "files": [
         "runtime/exact-words.ts",
         "runtime/fs.ts",
+        "runtime/open-file.ts",
         "runtime/reporter.ts"
       ],
       "rules": {
         "import/no-nodejs-modules": "off",
         "node/no-sync": "off"
+      }
+    },
+    {
+      "files": [
+        "runtime/fs.ts",
+        "runtime/open-file.ts"
+      ],
+      "rules": {
+        "typescript/prefer-readonly-parameter-types": "off",
+        "unicorn/no-process-exit": "off"
       }
     }
   ]

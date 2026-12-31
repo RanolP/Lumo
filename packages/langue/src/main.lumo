@@ -19,14 +19,16 @@ fn main{fs.Fs}(): i32 = {
   }
 }
 
-fn read_all{fs.Fs}(mut file: fs.File, mut into: Bytes): Option[Bytes] = match { with AllocError = core.trap_on_oom(); file.fill(mut into, 4096) } {
-  io.Filled.more => read_all(mut file, mut into),
-  io.Filled.eof => Option.some(into),
-  io.Filled.failed(_) => Option.none,
+fn read_all{fs.Fs}(mut file: fs.File, mut into: Bytes): Option[Bytes] = {
+  if into.room() == 0 { with AllocError = core.trap_on_oom(); into.reserve(into.len() + 65536) } else { () };
+  match file.read(mut into, into.room()) {
+    io.Filled.more => read_all(mut file, mut into),
+    io.Filled.end => Option.some(into),
+    _ => Option.none,
+  }
 }
 
 fn write{fs.Fs}(stream: fs.Stream, text: String) = {
   let file = fs.standard(stream);
-  let bytes = text.into_bytes();
-  let _ = file.drain(mut bytes, Bytes.empty(), 0);
+  let _ = file.write(text.into_bytes());
 }

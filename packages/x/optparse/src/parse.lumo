@@ -38,7 +38,6 @@ impl Stop {
 }
 fn complain{fs.Fs}(front: String, all: Vec[String], at: usize) = if at < all.len() {
   let out = io.stderr();
-  let bytes = (front + all[at] + "\n").into_bytes();
-  let _ = out.drain(mut bytes, Bytes.empty(), 0);
+  let _ = out.write((front + all[at] + "\n").into_bytes());
   complain(front, all, at + 1)
 } else { () }

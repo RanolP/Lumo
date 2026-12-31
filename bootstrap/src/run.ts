@@ -1,5 +1,5 @@
 import { defaultJavaScriptPointerWidth, representsAsNumber } from "#src/types/integers.ts";
-import { flushFiles, io, reporter } from "#runtime/io.ts";
+import { endFiles, flushFiles, io, reporter } from "#runtime/io.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import { outputDirectory, outputFile, runC } from "#src/run-c.ts";
 import type { EmittedModule } from "#src/target/emitted-module.ts";
@@ -54,7 +54,8 @@ const runTypeScript = async (file: string, { emitted, ending, given }: Program):
     const result = module.main(() => io({ words, wide: !representsAsNumber("usize", defaultJavaScriptPointerWidth) }));
     flushFiles();
     finish(result, ending);
-  } catch (error) { trapped(error); } finally { flushFiles(); }
+  } catch (error) { trapped(error); }
+  process.exitCode = endFiles(Number(process.exitCode ?? 0));
 };
 
 // Writes the emitted program under out/, named after the source file, and runs it there.

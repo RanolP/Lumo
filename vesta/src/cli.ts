@@ -14,7 +14,7 @@ import { underHeapCap } from "#vesta/heap.ts";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
 import { coreModules, libraryDirectory } from "../../bootstrap/src/core-files.ts";
 import { exactCommand, exactWords } from "../../bootstrap/runtime/exact-words.ts";
-import { flushFiles, io } from "../../bootstrap/runtime/io.ts";
+import { endFiles, flushFiles, io } from "../../bootstrap/runtime/io.ts";
 import { reporterCapability } from "../../bootstrap/src/interface.ts";
 import { reporterRuntime } from "../../bootstrap/runtime/reporter.ts";
 import type { Ending } from "../../bootstrap/src/target/main-result.ts";
@@ -268,7 +268,7 @@ const execute = async (name: string, target: Target, start: Start): Promise<numb
   if (target.backend === "js") {
     const module = await importEmitted(`${pathToFileURL(artifact).href}?v=${Date.now()}`);
     if (module === undefined) {throw new Error(`${name} does not declare fn main`);}
-    return executeJs(module.main, { ...start, wide: !representsAsNumber("usize", target.pointerWidth) });
+    return endFiles(executeJs(module.main, { ...start, wide: !representsAsNumber("usize", target.pointerWidth) }));
   }
   const [file, words] = exactCommand([artifact], start.given);
   const child = spawn(file, words, { stdio: "inherit" });

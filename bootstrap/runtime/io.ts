@@ -29,6 +29,10 @@ export interface RuntimeIo {
 // Writes what the program wrote to its files and has not flushed, as the runtime does when main returns or traps.
 export const flushFiles = (): void => { files.flushAll(); };
 
+// Ends the program's files when main has returned or trapped, and gives its exit code: 1 in place of 0 when something it
+// Wrote was lost.
+export const endFiles = (code: number): number => files.end() && code === 0 ? 1 : code;
+
 // The report lumo test's main writes through TestReporter, which the runtime ends when main returns or traps.
 export const reporter = reporterRuntime(flushFiles);
 

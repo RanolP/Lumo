@@ -26,7 +26,7 @@ const osString = (bytes: readonly number[], wide: boolean): OsString => {
 const osBytes = ({ $form: form }: OsString): readonly number[] => {
   if ("text" in form) { return [...Buffer.from(form.text[0], "utf8")]; }
   const { raw: { 0: { $region: region, $start: start, $len: length } } } = form;
-  return read(region, Number(start), Number(length)).map(Number);
+  return Array.from(read(region, Number(start), Number(length)), Number);
 };
 
 export { osBytes, osString, textOf };

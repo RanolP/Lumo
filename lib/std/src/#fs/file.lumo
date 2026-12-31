@@ -4,17 +4,24 @@ import core
 import core.io
 import std.os
 
-// What the platform gives for one read: a byte, the end of the file, or the platform's error code.
-enum Got { .byte(u8), .end, .failed(i32) }
+// What the platform's peek saw, and what its read did; see core.io's Peeked and Filled. failed carries its error code.
+enum Peeked { .bytes(Bytes), .end(Bytes), .full(Bytes), .failed(i32) }
+enum Got { .more, .end, .full, .failed(i32) }
+// How many bytes the platform sent, and why it stopped: the source ended, it sent as much as asked, it found no memory to
+// read into, or reading or writing failed with the error code.
+enum Halt { .end, .most, .full, .unread(i32), .unwritten(i32) }
+struct Sent { count: usize, stop: Halt }
 
-// The file operations the platform implements, a byte at a time through a buffer it keeps for each handle. open and
+// The file operations the platform implements, through buffers it keeps for each open file. open and
 // create give a handle, 0 when path has something no file name can hold there, such as a NUL, or the negated error
 // code; create makes the file empty, or makes a new one. write, flush and close give 0, or the error code.
 cap Fs: Paths {
   fn open(path: os.OsString): i32;
   fn create(path: os.OsString): i32;
-  fn read(handle: i32): Got;
-  fn write(handle: i32, byte: u8): i32;
+  fn peek(handle: i32, least: usize): Peeked;
+  fn read(handle: i32, mut into: Bytes, most: usize): Got;
+  fn send(to: i32, from: i32, most: usize): Sent;
+  fn write(handle: i32, bytes: Bytes): i32;
   fn flush(handle: i32): i32;
   fn close(handle: i32): i32;
   // The handle of standard input, output or error (0, 1 or 2), which the platform opened before the program started.
@@ -60,61 +67,44 @@ fn open[P: Into[Path]]{Fs}(path: P): Opened = { let p: Path = path.into(); opene
 fn create[P: Into[Path]]{Fs}(path: P): Opened = { let p: Path = path.into(); opened(Fs.create(p.into())) }
 
 // Writes what the platform still holds for file, then lets the handle go. Gives the error code of the first that failed.
-fn close{Fs}(file: File): Option[io.WriteError] = {
-  let code = Fs.close(file.handle);
-  match code == 0 { Bool.true => Option.none, Bool.false => Option.some(io.WriteError.os(code)) }
-}
+fn close{Fs}(file: File): Option[io.WriteError] = failure_of(Fs.close(file.handle))
 
-// Appends bytes to into until it has added min of them, or the file ends or fails.
-fn fill_from{Fs}(handle: i32, mut into: Bytes, min: usize, added: usize): io.Filled = match added < min {
-  Bool.false => io.Filled.more,
-  Bool.true => match Fs.read(handle) {
-    Got.byte(b) => { into.push(b); fill_from(handle, mut into, min, added + 1) },
-    Got.end => io.Filled.eof,
-    Got.failed(code) => io.Filled.failed(io.ReadError.os(code)),
-  },
+// Of the codes the platforms share, EPERM and EACCES say denied, ENOMEM no memory and EPIPE that nothing reads the pipe.
+fn read_error(code: i32): io.ReadError = if or(code == 1, code == 13) { io.ReadError.denied } else { io.ReadError.os(code) }
+fn write_error(code: i32): io.WriteError = if or(code == 1, code == 13) { io.WriteError.denied } else {
+  if code == 32 { io.WriteError.closed } else { if code == 12 { io.WriteError.no_memory } else { io.WriteError.os(code) } }
 }
+fn failure_of(code: i32): Option[io.WriteError] = if code == 0 { Option.none } else { Option.some(write_error(code)) }
 
-impl{Fs} File: io.Read {
-  fn! fill(mut self: File, mut into: Bytes, min: usize): io.Filled = fill_from(self.handle, mut into, min, 0);
+fn read_file{Fs}(handle: i32, mut into: Bytes, most: usize): io.Filled = match Fs.read(handle, mut into, most) {
+  Got.more => io.Filled.more, Got.end => io.Filled.end, Got.full => io.Filled.full, Got.failed(code) => io.Filled.failed(read_error(code)),
 }
-
-// Writes the bytes of buf in order, removing each one it wrote. Gives 0, or the error code that stopped it.
-fn put{Fs}(handle: i32, mut buf: Bytes): i32 = match buf.get(0) {
-  Option.none => 0,
-  Option.some(b) => {
-    let code = Fs.write(handle, b);
-    match code == 0 {
-      Bool.true => { buf.split_to(1); put(handle, mut buf) },
-      Bool.false => code,
-    }
-  },
-}
-
-// Writes data splat more times, after written bytes; gives how many bytes were written in all, or why it stopped.
-fn repeat{Fs}(handle: i32, data: Bytes, splat: usize, written: usize): io.Drained = match splat == 0 {
-  Bool.true => io.Drained.wrote(written),
-  Bool.false => {
-    let copy = data;
-    let code = put(handle, mut copy);
-    match code == 0 {
-      Bool.true => repeat(handle, data, splat - 1, written + data.len()),
-      Bool.false => io.Drained.failed(io.WriteError.os(code)),
-    }
-  },
-}
-
-impl{Fs} File: io.Write {
-  fn drain(mut self: File, mut buf: Bytes, data: Bytes, splat: usize): io.Drained = {
-    let written = buf.len();
-    let code = put(self.handle, mut buf);
-    match code == 0 {
-      Bool.true => repeat(self.handle, data, splat, written),
-      Bool.false => io.Drained.failed(io.WriteError.os(code)),
-    }
+impl{Fs} File: io.Read { fn read(mut self: File, mut into: Bytes, most: usize): io.Filled = read_file(self.handle, mut into, most); }
+impl{Fs} File: io.BufRead {
+  fn read(mut self: File, mut into: Bytes, most: usize): io.Filled = read_file(self.handle, mut into, most);
+  fn peek(mut self: File, least: usize): io.Peeked = match Fs.peek(self.handle, least) {
+    Peeked.bytes(b) => io.Peeked.bytes(b), Peeked.end(b) => io.Peeked.end(b), Peeked.full(b) => io.Peeked.full(b), Peeked.failed(code) => io.Peeked.failed(read_error(code)),
   };
-  fn flush(mut self: File): Option[io.WriteError] = {
-    let code = Fs.flush(self.handle);
-    match code == 0 { Bool.true => Option.none, Bool.false => Option.some(io.WriteError.os(code)) }
+}
+
+fn write_file{Fs}(handle: i32, bytes: Bytes): Option[io.WriteError] = failure_of(Fs.write(handle, bytes))
+fn flush_file{Fs}(handle: i32): Option[io.WriteError] = failure_of(Fs.flush(handle))
+impl{Fs} File: io.Write {
+  fn write(mut self: File, bytes: Bytes): Option[io.WriteError] = write_file(self.handle, bytes);
+  fn flush(mut self: File): Option[io.WriteError] = flush_file(self.handle);
+}
+
+// A stream that a file's bytes can go into without passing through the program. The bytes are those the file holds when
+// they leave, so a file that changes meanwhile may send either.
+cap Send: io.Write { fn send(mut self: Self, mut from: File, most: usize): io.Copied; }
+impl{Fs} File: Send {
+  fn write(mut self: File, bytes: Bytes): Option[io.WriteError] = write_file(self.handle, bytes);
+  fn flush(mut self: File): Option[io.WriteError] = flush_file(self.handle);
+  fn send(mut self: File, mut from: File, most: usize): io.Copied = {
+    let sent = Fs.send(self.handle, from.handle, most);
+    io.Copied { count: sent.count, stop: match sent.stop {
+      Halt.end => io.Stop.end, Halt.most => io.Stop.most, Halt.full => io.Stop.full,
+      Halt.unread(code) => io.Stop.unread(read_error(code)), Halt.unwritten(code) => io.Stop.unwritten(write_error(code)),
+    } }
   };
 }

@@ -56,7 +56,21 @@ const witness = "const LumoWitness *w = ((const LumoEnv *)self)->types[0];";
 const allocating = (shape: CSignature): string => ["Alloc", "AllocError"].map((capability) => evidenceField(shape, capability)).join(", ");
 const unique = "(region->header.references & ~LUMO_FLAGS) == LUMO_REFERENCE_ONE";
 
+// Region operations on the room around a slice, which allocate nothing.
+const roomBodies: Readonly<Record<string, Body>> = {
+  room: (shape) => `LumoRegion *region = arg_0; size_t room = arg_1 + arg_2 == region->claimed ? region->capacity - region->claimed : 0;
+  lumo_release(region); ${returnC(shape, "room")}`,
+  reclaim: (shape) => `${witness} LumoRegion *region = arg_0; size_t start = arg_1, length = arg_2;
+  lumo_layout_within(start <= region->claimed && length <= region->claimed - start);
+  if (region != &lumo_layout_empty && ${unique}) {
+    for (size_t at = 0; at < region->claimed; at += 1) { if (at < start || at >= start + length) { w->drop(w, lumo_layout_slot(region, w, at)); } }
+    if (start > 0) { memmove(lumo_layout_slot(region, w, 0), lumo_layout_slot(region, w, start), length * lumo_layout_stride(w)); }
+    region->claimed = length; start = 0;
+  }
+  ${shape.result.native} result = {0}; result.field_1 = region; result.field_2 = start; ${returnC(shape, "result")}`,
+};
 const bodies = (make: string): Readonly<Record<string, Body>> => ({
+  ...roomBodies,
   empty: (shape) => returnC(shape, "&lumo_layout_empty"),
   region: (shape) => `${witness} LumoLayoutMade made = ${make}(${allocating(shape)}, w, arg_0);
   if (made.aborted != NULL) { ${abortC(shape, "made.aborted")} }
@@ -86,7 +100,8 @@ const bodies = (make: string): Readonly<Record<string, Body>> => ({
   copy: (shape) => `${witness} LumoRegion *region = arg_0, *from = arg_2; size_t at = arg_1, from_at = arg_3, count = arg_4;
   lumo_layout_within(at <= region->claimed && count <= region->claimed - at);
   lumo_layout_within(from_at <= from->claimed && count <= from->claimed - from_at);
-  for (size_t index = 0; index < count; index += 1) { w->dup(w, lumo_layout_slot(region, w, at + index), lumo_layout_slot(from, w, from_at + index)); }
+  if (w->dup == lumo_plain_dup) { memmove(lumo_layout_slot(region, w, at), lumo_layout_slot(from, w, from_at), count * lumo_layout_stride(w)); }
+  else { for (size_t index = 0; index < count; index += 1) { w->dup(w, lumo_layout_slot(region, w, at + index), lumo_layout_slot(from, w, from_at + index)); } }
   lumo_release(from);
   ${shape.result.native} result = {0}; result.field_1 = region; ${returnC(shape, "result")}`,
   // In place when the caller holds the Region alone; otherwise the slice moves to a new Region of its own length first.
