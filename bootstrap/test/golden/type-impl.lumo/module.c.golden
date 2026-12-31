@@ -48,16 +48,12 @@ static int32_t lumo_fn__L9type_2d_impl4main_40_0(void *self, const void *evidenc
   lumo_record_3 v_value_8 = lumo_record_12;
   lumo_record_4 lumo_result_13 = lumo_fn__L9type_2d_impl8_T0_tick_40_1(NULL, NULL, LUMO_WORD(v_value_8, 0), LUMO_WORD(v_value_8, 1));
   lumo_record_4 v_value_9 = lumo_result_13;
-  if (1) {
   int32_t v_value_10 = (v_value_9).field_0;
   lumo_record_3 v_value_11 = (v_value_9).field_1;
-  LumoUnit v_discard_12 = ((LumoUnit){0});
   lumo_record_4 lumo_result_14 = lumo_fn__L9type_2d_impl8_T0_tick_40_1(NULL, NULL, LUMO_WORD(v_value_11, 0), LUMO_WORD(v_value_11, 1));
   lumo_record_4 v_value_13 = lumo_result_14;
-  if (1) {
   int32_t v_value_14 = (v_value_13).field_0;
   lumo_record_3 v_value_15 = (v_value_13).field_1;
-  LumoUnit v_discard_16 = ((LumoUnit){0});
   int32_t v_value_17 = {0};
   lumo_keyed_1 lumo_evidence_15 = {0};
   lumo_evidence_15.slot_0 = (&lumo_trap_cell_6);
@@ -87,42 +83,24 @@ static int32_t lumo_fn__L9type_2d_impl4main_40_0(void *self, const void *evidenc
   int32_t lumo_result_23 = {0};
   lumo_add_i32_8((&lumo_static_closure_10), (&lumo_evidence_22), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_23), &v_value_21, &v_value_22);
   return lumo_result_23;
-  }
-  else { __builtin_unreachable(); }
-  }
-  else { __builtin_unreachable(); }
   __builtin_unreachable();
 }
 static lumo_record_4 lumo_fn__L9type_2d_impl8_T0_tick_40_1(void *self, const void *evidence, uint64_t arg_0_0, uint64_t arg_0_1) {
   lumo_keyed_0 * v_evidence_25 = (lumo_keyed_0 *)evidence;
   lumo_record_3 arg_0; LUMO_JOIN(arg_0, arg_0_0, arg_0_1);
   lumo_record_3 v_value_26 = arg_0;
-  int32_t v_value_29 = {0};
-  if ((((v_value_26).field_0) == 0)) {
   int32_t v_value_30 = (v_value_26).field_1;
   int32_t v_value_31 = (v_value_26).field_2;
-  LumoUnit v_discard_32 = ((LumoUnit){0});
-  v_value_29 = v_value_30;
-  }
-  else { __builtin_unreachable(); }
   int32_t v_value_33 = {0};
-  int32_t v_value_34 = {0};
-  if ((((v_value_26).field_0) == 0)) {
   int32_t v_value_35 = (v_value_26).field_1;
   int32_t v_value_36 = (v_value_26).field_2;
-  LumoUnit v_discard_37 = ((LumoUnit){0});
-  v_value_34 = v_value_36;
-  }
-  else { __builtin_unreachable(); }
   lumo_keyed_1 lumo_evidence_24 = {0};
   lumo_evidence_24.slot_0 = (&lumo_trap_cell_6);
   int32_t lumo_result_25 = {0};
-  lumo_add_i32_8((&lumo_static_closure_10), (&lumo_evidence_24), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_25), &v_value_29, &v_value_34);
+  lumo_add_i32_8((&lumo_static_closure_10), (&lumo_evidence_24), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_25), &v_value_30, &v_value_36);
   v_value_33 = lumo_result_25;
-  if ((((v_value_26).field_0) == 0)) {
   int32_t v_value_38 = (v_value_26).field_1;
   int32_t v_value_39 = (v_value_26).field_2;
-  LumoUnit v_discard_40 = ((LumoUnit){0});
   lumo_record_4 lumo_record_26 = {0};
   (lumo_record_26).field_0 = v_value_33;
   lumo_record_3 lumo_record_27 = {0};
@@ -131,8 +109,6 @@ static lumo_record_4 lumo_fn__L9type_2d_impl8_T0_tick_40_1(void *self, const voi
   (lumo_record_27).field_2 = v_value_39;
   (lumo_record_26).field_1 = lumo_record_27;
   return lumo_record_26;
-  }
-  else { __builtin_unreachable(); }
   __builtin_unreachable();
 }
 static LumoClosure lumo_static_closure_7 = {.env = {.header = {0}}, .code = (void (*)(void))lumo_trap_5};

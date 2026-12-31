@@ -97,10 +97,9 @@ static int32_t lumo_fn__L21clauses_2d_share_2d_capture4main_40_0(void *self, con
   LumoClosure * v_handler_28 = {0};
   lumo_retain(v_value_21);
   lumo_retain(v_value_21);
-  LumoMu * v_shared_29 = v_value_21;
   struct lumo_cap_Alloc * lumo_held_45 = (&lumo_default_alloc);
   LumoAllocator lumo_allocator_46 = {lumo_alloc_through_32, lumo_held_45, {lumo_alloc_free_33, lumo_held_45}};
-  LumoClosure *lumo_closure_44 = (LumoClosure *)lumo_environment((lumo_held_45 == &lumo_default_alloc ? NULL : &lumo_allocator_46), sizeof(LumoClosure), 2, (const LumoWitness *[]){&lumo_w_pointer, &lumo_w_pointer}, (const void *[]){&(v_value_21), &(v_shared_29)}, 0, NULL, NULL);
+  LumoClosure *lumo_closure_44 = (LumoClosure *)lumo_environment((lumo_held_45 == &lumo_default_alloc ? NULL : &lumo_allocator_46), sizeof(LumoClosure), 2, (const LumoWitness *[]){&lumo_w_pointer, &lumo_w_pointer}, (const void *[]){&(v_value_21), &(v_value_21)}, 0, NULL, NULL);
   lumo_closure_44->code = (void (*)(void))lumo_adapter_42;
   v_handler_28 = lumo_closure_44;
   lumo_retain(v_required_25);
@@ -121,7 +120,6 @@ static int32_t lumo_fn__L21clauses_2d_share_2d_capture4main_40_0(void *self, con
   int32_t v_value_53 = (v_match_56).case_1.field_1;
   LumoMu * v_value_54 = (v_match_56).case_1.field_2;
   lumo_release(v_value_54);
-  LumoUnit v_discard_55 = ((LumoUnit){0});
   v_value_52 = v_value_53;
   }
   else { __builtin_unreachable(); }
@@ -136,7 +134,6 @@ static int32_t lumo_fn__L21clauses_2d_share_2d_capture4main_40_0(void *self, con
   int32_t v_value_58 = (v_match_61).case_1.field_1;
   LumoMu * v_value_59 = (v_match_61).case_1.field_2;
   lumo_release(v_value_59);
-  LumoUnit v_discard_60 = ((LumoUnit){0});
   v_value_57 = v_value_58;
   }
   else { __builtin_unreachable(); }
@@ -219,7 +216,6 @@ static int32_t lumo_fn__25_function_38(void *self, const void *evidence) {
   int32_t v_value_34 = (v_match_37).case_1.field_1;
   LumoMu * v_value_35 = (v_match_37).case_1.field_2;
   lumo_release(v_value_35);
-  LumoUnit v_discard_36 = ((LumoUnit){0});
   return v_value_34;
   }
   else { __builtin_unreachable(); }

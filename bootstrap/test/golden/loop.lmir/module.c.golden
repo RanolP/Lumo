@@ -105,8 +105,6 @@ static lumo_sum_5 lumo_fn_count_down_40_1(void *self, const void *evidence, int6
   }
   else if (1) {
   int v_value_7 = v_value_5;
-  LumoUnit v_discard_8 = ((LumoUnit){0});
-  LumoUnit v_discard_9 = ((LumoUnit){0});
   lumo_record_4 lumo_record_31 = {0};
   (lumo_record_31).field_0 = 1;
   lumo_sum_5 lumo_variant_32 = {0};

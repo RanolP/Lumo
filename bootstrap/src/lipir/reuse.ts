@@ -1,9 +1,10 @@
-import type { Binder, Expr, LipirFunction, Pattern, Program, Stmt, Type } from "#src/lipir/syntax.ts";
+import type { Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Declared } from "#src/lipir/types.ts";
 import { cellShape } from "#src/lipir/subtype.ts";
 import { declared } from "#src/lipir/types.ts";
 import { dispatch } from "#src/syntax.ts";
+import { variableTypes } from "#src/lipir/counts.ts";
 
 // Reuse (lipir.typ 재사용, Perceus): a cell a function gives up by `unroll` or `drop` keeps its memory in a token when
 // The function held its last reference, and the first cell of the same shape the function builds after it on the same
@@ -21,26 +22,6 @@ type ExprClaim = (claim: Readonly<Claim>) => Claimed<Expr>;
 type StmtClaim = (claim: Readonly<Claim>) => Claimed<Stmt>;
 
 const nothing = (): undefined => undefined;
-
-const typedBinds = (pattern: Pattern): readonly Binder[] => {
-  if (pattern.kind === "bind") {return [pattern];}
-  return pattern.kind === "record" ? pattern.items.flatMap((item) => typedBinds(item)) : [];
-};
-
-// The variables a statement and the blocks nested in it declare.
-const declaredIn = (stmt: Stmt): readonly Binder[] => {
-  if (stmt.kind === "let" || stmt.kind === "unrollReuse") {return [stmt];}
-  if (stmt.kind === "switch") {return stmt.cases.flatMap(({ pattern, body }) => [...typedBinds(pattern), ...body.flatMap((inner) => declaredIn(inner))]);}
-  if (stmt.kind === "loop") {return stmt.body.flatMap((inner) => declaredIn(inner));}
-  return stmt.kind === "catch" ? [...stmt.body, ...stmt.handler].flatMap((inner) => declaredIn(inner)) : [];
-};
-
-// The type of every variable a function declares; projection names each once.
-const variableTypes = (item: Readonly<LipirFunction>): ReadonlyMap<string, Type> => {
-  const types = new Map([...item.environment ?? [], item.evidence, ...item.parameters].map(({ name, type }) => [name, type]));
-  for (const { name, type } of item.body.flatMap((stmt) => declaredIn(stmt))) {types.set(name, type);}
-  return types;
-};
 
 // The pass over one function. Claiming recurses through expressions and statements by their case tables, so the tables
 // And the methods that dispatch to them live together.
@@ -121,6 +102,7 @@ class FunctionReuse {
     tailcall: (stmt) => (claim) => this.withValue(stmt, claim),
     fill: (stmt) => (claim) => this.withValue(stmt, claim),
     abort: (stmt) => (claim) => this.withValue(stmt, claim),
+    parts: (stmt) => (claim) => this.withValue(stmt, claim),
     dup: () => nothing,
     drop: () => nothing,
     dropReuse: () => nothing,

@@ -231,9 +231,7 @@ static int32_t lumo_fn__L14or_2d_guard_2d_joins5head2(void *self, const void *ev
   else if ((*(const int *)&(v_match_54)) == 7) {
   int32_t v_value_50 = (v_match_54).case_1.field_1;
   LumoMu * v_value_51 = (v_match_54).case_1.field_2;
-  LumoUnit v_discard_52 = ((LumoUnit){0});
   lumo_release(v_value_51);
-  LumoUnit v_discard_53 = ((LumoUnit){0});
   return v_value_50;
   }
   else { __builtin_unreachable(); }
@@ -316,7 +314,6 @@ static int32_t lumo_fn__L14or_2d_guard_2d_joins1g_40_2(void *self, const void *e
   return lumo_result_113;
   }
   else if ((v_value_41) == 5) {
-  LumoUnit v_discard_45 = ((LumoUnit){0});
   int32_t lumo_held_114 = ((int32_t)UINT64_C(9));
   return lumo_held_114;
   }

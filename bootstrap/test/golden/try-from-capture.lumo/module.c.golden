@@ -80,7 +80,6 @@ static LumoReturn_int32_t lumo_fn__L16try_2d_from_2d_capture4main_40_0(void *sel
   struct lumo_cap__L4core5Raise lumo_frame_cap_51;
   const LumoBoundary *lumo_aborted = NULL;
   lumo_keyed_0 * v_evidence_12 = (lumo_keyed_0 *)evidence;
-  lumo_sum_5 v_value_14 = {0};
   lumo_sum_5 v_result_17 = {0};
   LumoMu * v_required_18 = {0};
   lumo_record_20 v_installed_19 = {0};
@@ -170,14 +169,12 @@ static LumoReturn_int32_t lumo_fn__L16try_2d_from_2d_capture4main_40_0(void *sel
   lumo_release(v_installed_19.field_0);
   lumo_release(v_required_28);
   lumo_release(v_installed_29.field_0);
-  v_value_14 = v_result_17;
-  if ((*(const int *)&(v_value_14)) == 1) {
-  uint8_t v_value_43 = (v_value_14).case_1.field_1;
-  LumoUnit v_discard_44 = ((LumoUnit){0});
+  if ((*(const int *)&(v_result_17)) == 1) {
+  uint8_t v_value_43 = (v_result_17).case_1.field_1;
   int32_t lumo_held_61 = ((int32_t)UINT64_C(1));
   return (LumoReturn_int32_t){lumo_held_61, NULL};
   }
-  else if ((*(const int *)&(v_value_14)) == 0) {
+  else if ((*(const int *)&(v_result_17)) == 0) {
   int32_t lumo_held_62 = ((int32_t)UINT64_C(7));
   return (LumoReturn_int32_t){lumo_held_62, NULL};
   }
@@ -202,7 +199,6 @@ static LumoReturn_LumoUnit lumo_fn__25_function_35(void *self, const void *evide
   lumo_keyed_0 * v_evidence_31 = (lumo_keyed_0 *)evidence;
   struct lumo_cap_AbortWith * v_capability_32 = arg_0;
   int v_value_33 = arg_1;
-  LumoUnit v_discard_34 = ((LumoUnit){0});
   LumoClosure * lumo_held_66 = (v_capability_32)->slot_0;
   lumo_sum_5 lumo_variant_67 = {0};
   lumo_variant_67.case_0 = 0;

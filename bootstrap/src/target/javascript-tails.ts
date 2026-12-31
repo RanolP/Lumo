@@ -1,5 +1,6 @@
-import type { LipirFunction, Program, Stmt } from "#src/lipir/syntax.ts";
-import { stmtParts } from "#src/lipir/names.ts";
+import type { LipirFunction, Program } from "#src/lipir/syntax.ts";
+import { reachable, tailCalls } from "#src/lipir/tail-calls.ts";
+import type { Edges } from "#src/lipir/tail-calls.ts";
 
 // How JavaScript, which has no general tail calls, runs LIPIR's in constant stack (lipir.typ 꼬리 호출). Functions that
 // Tail-call each other at fixed types merge into one function that loops over a switch. A polymorphic tail call or a
@@ -17,25 +18,6 @@ interface TailPlan {
   // The functions a direct call may get a bounce from.
   readonly mayBounce: Readonly<ReadonlySet<string>>;
 }
-
-type TailCall = Extract<Stmt, { readonly kind: "tailcall" }>["value"];
-
-const tailCalls = (stmts: readonly Stmt[]): readonly TailCall[] => stmts.flatMap((stmt) => [...stmt.kind === "tailcall" ? [stmt.value] : [], ...stmtParts(stmt).blocks.flatMap((block) => tailCalls(block))]);
-
-type Edges = Readonly<ReadonlyMap<string, readonly string[]>>;
-
-// The functions a function reaches through direct tail calls.
-const reachable = (edges: Edges, from: string): ReadonlySet<string> => {
-  const seen = new Set<string>();
-  const pending = [...edges.get(from) ?? []];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!seen.has(next)) {
-      seen.add(next);
-      pending.push(...edges.get(next) ?? []);
-    }
-  }
-  return seen;
-};
 
 // The groups of functions that tail-call each other: each function that reaches itself, with every function it reaches
 // That reaches it back. Programs have few direct tail calls, so comparing reachable sets is cheap enough.

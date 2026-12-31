@@ -97,7 +97,8 @@ class CallEmitter {
     const { witnesses } = head;
     const evidence = this.evidence(expr.evidence, head.shape.evidence, tail);
     const operands = expr.arguments.flatMap((argument, index) => {
-      const value = this.owner.take(argument, head.fn.parameters[index], false);
+      const type = head.fn.parameters[index];
+      const value = expr.read?.includes(index) === true ? this.convert(this.expr(argument, type).value, type) : this.owner.take(argument, type, false);
       return handedOver(this.owner, represent(this.owner, generic(head.shape.parameters[index]) ? held(this.owner, value) : value, head.shape.parameters[index]), head.shape.parameters[index]);
     });
     const local = evidence.local || witnesses.some((text) => text.includes("lumo_witness_"));

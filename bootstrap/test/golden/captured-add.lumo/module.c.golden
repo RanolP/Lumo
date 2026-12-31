@@ -60,15 +60,12 @@ static int32_t lumo_fn__L12captured_2d_add4main_40_0(void *self, const void *evi
   lumo_keyed_0 * v_evidence_24 = (lumo_keyed_0 *)evidence;
   lumo_record_5 lumo_result_24 = lumo_fn__L12captured_2d_add3inc_40_1(NULL, NULL);
   lumo_record_5 v_value_28 = lumo_result_24;
-  if ((((v_value_28).field_0) == 3)) {
   LumoClosure * v_value_29 = (v_value_28).field_1;
   LumoClosure * lumo_result_25 = ((LumoClosure * (*)(void *, const void *))(v_value_29)->code)((v_value_29), NULL);
   lumo_release(v_value_29);
   int32_t lumo_result_26 = ((int32_t (*)(void *, const void *, int32_t))(lumo_result_25)->code)((lumo_result_25), NULL, ((int32_t)UINT64_C(41)));
   lumo_release(lumo_result_25);
   return lumo_result_26;
-  }
-  else { __builtin_unreachable(); }
   __builtin_unreachable();
 }
 static lumo_record_5 lumo_fn__L12captured_2d_add3inc_40_1(void *self, const void *evidence) {
