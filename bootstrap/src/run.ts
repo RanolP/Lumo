@@ -1,6 +1,6 @@
 import { defaultJavaScriptPointerWidth, representsAsNumber } from "#src/types/integers.ts";
 import { endFiles, io, reporter, trapped } from "#runtime/io.ts";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { outputDirectory, outputFile, runC } from "#src/run-c.ts";
 import type { EmittedModule } from "#src/target/emitted-module.ts";
 import type { Ending } from "#src/target/main-result.ts";
@@ -30,7 +30,10 @@ const finish = (result: unknown, ending: Ending): void => {
 
 const imported = async (file: string, emitted: string): Promise<EmittedModule> => {
   const moduleFile = outputFile(file, ".ts");
-  await writeFile(moduleFile, emitted);
+  // Another run of the program may be importing the file, so it is replaced whole.
+  const written = `${moduleFile}.${process.pid}`;
+  await writeFile(written, emitted);
+  await rename(written, moduleFile);
   const module = await importEmitted(`${pathToFileURL(moduleFile).href}?v=${Date.now()}`);
   if (module === undefined) {throw new Error(`${file} does not declare fn main`);}
   return module;
@@ -52,5 +55,5 @@ const runEmitted = async (target: Target, file: string, program: Program): Promi
   await (target === "c" ? runC(file, program.emitted, program.given) : runTypeScript(file, program));
 };
 
-export { type Target, runEmitted };
+export { type Program, type Target, runEmitted };
 export type { Ending, Run } from "#src/target/main-result.ts";
