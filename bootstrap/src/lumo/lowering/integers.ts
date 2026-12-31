@@ -1,13 +1,14 @@
 import type { Argument, Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import { CaptureAnalysis, wraps } from "#src/lumo/lowering/captures.ts";
 import type { EffectReference, Loc } from "#src/syntax.ts";
-import { abortEffect, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
+import { abortEffect, declaredEffects, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { allocEffect, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { capabilityId, noAliases } from "#src/types/normalize.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { children } from "#src/lumo/typing/elaborated.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
 import { unreachable } from "#src/diagnostic.ts";
+import { writtenId } from "#src/effects/variables.ts";
 
 type Requirements = Readonly<ReadonlyMap<Binding, readonly EffectReference[]>>;
 type Call = Extract<Expression, { readonly kind: "call" }>;
@@ -67,11 +68,15 @@ const builtCells = (expression: Expression, nested: readonly EffectReference[], 
 };
 
 type Required = (body: Expression) => readonly EffectReference[];
-// An impl written in a with runs its fns as the with's clauses, which take what they require from the with's function.
+// An impl written in a with runs its fns as the with's clauses, which take what they require beyond their operation's
+// Effects from the with's function.
 // A handler that holds a value from around it is a cell built from Alloc (ltir.typ 셀 할당).
 const clauseEffects = (resolution: NonNullable<Extract<Expression, { readonly kind: "block" }>["chosen"]>[number], loc: Loc, required: Required): readonly EffectReference[] => {
   const methods = resolution.impl.inline ?? [];
-  const clauses = methods.flatMap((method) => required(method.body));
+  const clauses = methods.flatMap((method) => {
+    const declared = declaredEffects(resolution.instance, method.operation, loc);
+    return required(method.body).filter((effect) => !declared.has(writtenId(effect)));
+  });
   return [...clauses, ...methods.some((method) => CaptureAnalysis.held(method).length > 0) ? [allocEffect(loc)] : []];
 };
 const inlineEffects = (expression: Extract<Expression, { readonly kind: "block" }>, required: Required): readonly EffectReference[] => (expression.chosen ?? []).flatMap((resolution) => clauseEffects(resolution, expression.loc, required));

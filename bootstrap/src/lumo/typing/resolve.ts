@@ -42,7 +42,8 @@ interface Requirement {
 }
 // A with around a call: the instances it chose impls for, and those impls. Inherited by a closure made in its scope, it
 // Is a choice the closure holds rather than the with's handler, which does not outlive the with.
-type Around = Pick<Requirement, "required" | "named"> & { readonly inherited?: true };
+// A fn or closure written around the call is one too: `received` are the instances its own caller hands it.
+type Around = Pick<Requirement, "required" | "named"> & { readonly inherited?: true; readonly received?: true };
 interface Candidate { readonly impl: ImplDefinition; readonly bound: ReadonlyMap<TypeParameter, Type> }
 // The instances being resolved around a requirement, and the impl a with named for it.
 interface Path { readonly active: readonly string[]; readonly named?: ImplDefinition; readonly preset?: Readonly<ReadonlyMap<TypeParameter, Type>> }
@@ -124,27 +125,30 @@ const heldBy = (given: Type, needed: CapabilityType, { views, equal }: Pick<Sear
   });
   return seen.at(0);
 };
-// The instance the enclosing function received that meets the requirement, before any unnamed impl. All it received is one
-// Layer, so two instances that both meet it are an error, however each does.
-const enclosing = (needed: CapabilityType, search: Readonly<Search>): Held | undefined => {
+// The instance among those a function received that meets the requirement. All it received is one layer, so two instances
+// That both meet it are an error, however each does.
+const receivedOne = (needed: CapabilityType, received: readonly Type[], search: Readonly<Search>): Held | undefined => {
   const found: Held[] = [];
-  for (const candidate of search.allowed) {
+  for (const candidate of received) {
     const held = heldBy(search.resolve(candidate), needed, search);
     if (held !== undefined && !found.some(({ given }) => search.equal(given, held.given))) { found.push(held); }
   }
   if (found.length > 1) { return fail(search.loc, `{${typeName(needed)}} could be ${found.map(({ given }) => `{${typeName(given)}}`).join(" or ")}'s; perform it by the cap's name`); }
   return found.at(0);
 };
+// What the enclosing function received meets a requirement before any unnamed impl.
+const enclosing = (needed: CapabilityType, search: Readonly<Search>): Held | undefined => receivedOne(needed, search.allowed, search);
 // The innermost with that chose an impl for the instance, or for one that holds it, meets it before the enclosing function
-// And the unnamed impls.
+// And the unnamed impls; a fn written inside it takes what its caller hands it first.
 const picked = (needed: CapabilityType, search: Readonly<Search>): Picked | undefined => {
-  for (const [position, { required, named = [], inherited }] of search.chosen.entries()) {
-    const met = required.map((candidate) => heldBy(search.resolve(candidate), needed, search));
+  for (const [position, { required, named = [], inherited, received }] of search.chosen.entries()) {
+    const met = received === true ? [receivedOne(needed, required, search)] : required.map((candidate) => heldBy(search.resolve(candidate), needed, search));
     const index = met.findIndex((held) => held !== undefined);
     const [held, impl] = [met.at(index), named.at(index)];
     // A closure rebuilds a named impl that does not abort; one that may abort, or one written in the with, it takes from
     // The with, which is its abort boundary.
     const rebuilt = inherited === true && impl?.abort === undefined && impl?.inline === undefined;
+    if (held !== undefined && received === true) { return held; }
     if (held !== undefined && impl !== undefined) { return { ...held, impl, ...rebuilt ? { outside: search.chosen.slice(position + 1) } : {} }; }
   }
   return undefined;
@@ -283,5 +287,8 @@ const resolveRequirements = (requirements: readonly Called[], inference: Inferen
   return requirements.map((requirement) => requireEffects(requirement, inference));
 };
 
-export { resolveRequirements, settle };
+// The scope of a fn written in another: what its own caller hands it is nearer than the withs around it.
+const receiving = (received: readonly Type[], { effects, chosen: around = [] }: { readonly effects: readonly Type[]; readonly chosen?: readonly Around[] }): { readonly effects: readonly Type[]; readonly chosen: readonly Around[] } => ({ effects: [...received, ...effects], chosen: received.length === 0 ? around : [{ required: received, received: true }, ...around] });
+
+export { receiving, resolveRequirements, settle };
 export type { Requirement };

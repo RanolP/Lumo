@@ -31,7 +31,7 @@ interface ImplHeader { readonly definition: ImplDefinition; readonly methods: re
 const hiddenName = (index: number, operation?: string): string => operation === undefined ? `_I${index}` : `_I${index}_${operation}`;
 
 // The operation's signature with the cap's type parameters taken from the impl's instance.
-const expectedSignature = (instance: Instance, name: string): FunctionType | undefined => {
+const operationSignature = (instance: Instance, name: string): FunctionType | undefined => {
   const operation = instance.definition.operations.find((candidate) => candidate.name === name);
   return operation === undefined ? undefined : operationAt(instance, operation);
 };
@@ -48,7 +48,7 @@ const checkAborts = (method: Readonly<MethodDeclaration>, instance: Instance): v
 const fnRefusal = (method: Readonly<MethodDeclaration>, instance: Instance): string => operationAborts(method, instance) ? `fn ${method.name} is written fn, not fn!` : `operation ${method.name} is not fn!`;
 // A method takes its operation's parameters and returns its result.
 const checkSignature = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, instance: Instance): void => {
-  const expected = expectedSignature(instance, method.name);
+  const expected = operationSignature(instance, method.name);
   if (expected === undefined) { return; }
   const types = new TypeInference();
   const parameters = signature.parameters.length === expected.parameters.length && signature.parameters.every((type, index) => types.equal(type, expected.parameters[index]));
@@ -77,7 +77,7 @@ const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<Met
   uniqueName(context.names, { name, loc: method.loc }, "top-level name");
   const environment = context.child(context.environment);
   // The operation's own effects, at the instance's arguments, are the method's too: the performer meets them.
-  const signature: FunctionType = { ...context.scope.resolveSignature(method, environment), typeParameters: context.typeParameters, effects: [...context.requirements, ...expectedSignature(context.instance, method.name)?.effects.slice(1) ?? []] };
+  const signature: FunctionType = { ...context.scope.resolveSignature(method, environment), typeParameters: context.typeParameters, effects: [...context.requirements, ...operationSignature(context.instance, method.name)?.effects.slice(1) ?? []] };
   checkSignature(method, signature, context.instance);
   const binding = { kind: "function", name: context.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc } as const;
   return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...methodAbort(method, context), ...inline === undefined ? {} : { inline } };
@@ -162,5 +162,5 @@ const checkInlineMethods = (source: Readonly<Pick<ImplSource, "methods" | "loc">
   checkOperations({ ...source, kind: "implDeclaration", name: undefined, typeParameters: [], effects: [], self: undefined, capability: { kind: "unitType", loc: source.loc }, abort: undefined, associated: [] }, instance.definition);
 };
 
-export { checkInlineMethods, checkSignature, fnRefusal, hiddenName, implBounds, implHeader, moduleOf };
+export { checkInlineMethods, checkSignature, fnRefusal, hiddenName, implBounds, implHeader, moduleOf, operationSignature };
 export type { ImplHeader, ImplScope, ImplSource };
