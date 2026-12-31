@@ -119,6 +119,13 @@ const fieldOf = (body: Readonly<Body>, value: Readonly<CValue>, path: { readonly
   return { expression: generic(field.type) ? address : `(*(${field.type.native} *)${address})`, type: field.type.source, ctype: field.type };
 };
 
+// Case `field` of the sum a variable holds, a place that starts where the sum does.
+const caseOf = (value: Readonly<CValue>, field: Readonly<CField>): CValue => {
+  const { type } = field;
+  if (!generic(value.ctype)) {return { expression: `${value.expression}.${field.name}`, type: type.source, ctype: type };}
+  return { expression: generic(type) ? value.expression : `(*(${type.native} *)${value.expression})`, type: type.source, ctype: type };
+};
+
 // The integer a numeral tag converts to, by a switch over the tags the value may hold.
 const numeral = (body: Readonly<Body>, value: Readonly<CValue>, target: Type): CValue => {
   const ctype = body.types.lower(target);
@@ -141,5 +148,5 @@ const tagOf = (type: Type): string | undefined => {
   return first?.kind === "tag" ? first.value : undefined;
 };
 
-export { addressOf, assign, dropValue, dupValue, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness };
+export { addressOf, assign, caseOf, dropValue, dupValue, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness };
 export type { Body, CValue };

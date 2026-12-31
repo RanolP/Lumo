@@ -52,14 +52,14 @@ class CallEmitter {
     load: (expr) => () => ({ value: this.cells.payloadOf(this.expr(expr.cell).value), owned: false }),
     unroll: (expr) => () => ({ value: this.cells.unroll(expr), owned: true }),
     hole: (expr) => () => ({ value: this.cells.hole(expr), owned: true }),
-    closure: (expr) => (expected) => ({ value: this.cells.closure(expr, expected), owned: true }),
+    closure: (expr) => (expected) => ({ value: this.cells.closure(expr, this.owner.types.lower(expected ?? this.owner.typeOf(expr))), owned: true }),
     call: (expr) => () => ({ value: this.finish(expr, this.prepare(expr)), owned: true }),
     callRef: (expr) => () => ({ value: this.finish(expr, this.prepare(expr)), owned: true }),
   };
 
   public constructor(owner: Readonly<Statements>) {
     this.owner = owner;
-    const emitting: Emitting = { owner, expr: (expr, expected) => this.expr(expr, expected) };
+    const emitting: Emitting = { owner, expr: (expr, expected) => this.expr(expr, expected), closure: (expr, target) => this.cells.closure(expr, target) };
     this.values = new ValueBuilder(emitting);
     this.cells = new CellBuilder(emitting);
   }

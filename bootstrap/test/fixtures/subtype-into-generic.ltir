@@ -1,0 +1,37 @@
+type A[T] = (`a`, T) | (`b`, i32)
+type B[T] = (`a`, T) | (`b`, i32) | `c`
+
+fn widen[T] (x: A[T]): return B[T] := return x
+fn record[T] (x: (A[T], i32)): return (B[T], i32) := return x
+fn known[T] (x: ((`b`, i32), i32), y: T): return (B[T], i32) := let _ = drop y in return x
+
+fn number (n: i32): return String := n match {
+  case `22` => return `22`,
+  case `33` => return `33`,
+  case `44` => return `44`,
+  case rest => let _ = drop rest in return `another`,
+}
+fn read[T] (b: B[T]): return String := b match {
+  case (`a`, v) => let _ = drop v in return `a`,
+  case (`b`, n) => number(n),
+  case `c` => return `c`,
+}
+fn second[T] (q: (B[T], i32)): return String := q match { case (b, n) => let _ = drop b in number(n) }
+
+fn go[T] (x: T): return (String, String, String, String) :=
+  let p = dup x in
+  let q = dup x in
+  let a = widen[T]((`a`, x)) in
+  let one = read[T](a) in
+  let b = widen[T]((`b`, `22`)) in
+  let two = read[T](b) in
+  let c = record[T](((`a`, p), `33`)) in
+  let three = second[T](c) in
+  let d = known[T](((`b`, `4`), `44`), q) in
+  let four = second[T](d) in
+  return (one, two, three, four)
+
+fn main (): return ((String, String, String, String), (String, String, String, String)) :=
+  let small = go[String](`x`) in
+  let wide = go[(i64, i64, i64)]((`1`, `2`, `3`)) in
+  return (small, wide)
