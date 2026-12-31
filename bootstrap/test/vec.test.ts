@@ -128,3 +128,23 @@ await test(`a user's T and E stay apart from core's type parameters on ${targets
     assert.equal(stdout, "same\n7\n", target);
   }));
 });
+
+await test(`Vecs are equal when their elements are, in order, on ${targets.join(" and ")}`, async () => {
+  const directory = path.resolve(root, "out");
+  await mkdir(directory, { recursive: true });
+  const file = path.resolve(directory, "vec-equal.lumo");
+  await writeFile(file, `import core
+fn say(b: Bool): String = match b { Bool.true => "ok", Bool.false => "failed" }
+fn main(): (String, String, String) = {
+  let v = Vec[String]#{"a", "b"};
+  let longer = v; longer.push("c");
+  let none: Vec[String] = Vec.new();
+  (say(v == Vec#{"a", "b"} && none == Vec.new()), say(v != longer && longer != v && v != none), say(v != Vec#{"b", "a"} && Vec#{v, none} == Vec#{v, none}))
+}
+`);
+  await Promise.all(targets.map(async (target) => {
+    const { stdout, stderr } = await run(target, file);
+    assert.equal(stdout, "ok\nok\nok\n", target);
+    if (target === "c") { assert.equal(stderr, "lumo: 0 live objects\n"); }
+  }));
+});
