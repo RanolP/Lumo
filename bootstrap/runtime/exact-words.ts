@@ -62,14 +62,30 @@ const exactWords = (words: readonly string[]): readonly (readonly number[])[] =>
   throw new Error("lumo: cannot tell the bytes of an argument that has U+FFFD");
 };
 
-/**
- * The words, once each is known to reach a process Node starts unchanged: Node gives it only strings, as UTF-8.
- * @param {readonly string[]} words The last arguments, as process.argv has them.
- * @returns {readonly string[]} The words.
- */
-const passableWords = (words: readonly string[]): readonly string[] => {
-  if (exactWords(words).some((bytes) => textOf(bytes) === undefined)) { throw new Error("lumo: an argument is not UTF-8, and Node cannot pass it on to the process that runs the program"); }
-  return words;
+// A word as the shell writes its bytes: printf's, each by its octal digits, which no locale changes. A command's output
+// Loses the newlines at its end, so those stand outside it.
+const octal = 8;
+const octalDigits = 3;
+const newline = 10;
+const shellWord = (bytes: readonly number[]): string => {
+  const end = bytes.findLastIndex((byte) => byte !== newline) + 1;
+  const digits = bytes.slice(0, end).map((byte) => `\\${byte.toString(octal).padStart(octalDigits, "0")}`).join("");
+  return `"$(printf '${digits}')"'${"\n".repeat(bytes.length - end)}'`;
 };
 
-export { exactWords, passableWords };
+/**
+ * What to spawn for a program to get the last arguments this process was started with, byte for byte. Node gives a child
+ * process only strings, as UTF-8, so when a word is not UTF-8 a shell writes the words and then becomes the program,
+ * which has the shell's process, streams and signals.
+ * @param {readonly string[]} command The program and the arguments that come before the words, all of them text.
+ * @param {readonly string[]} words The last arguments, as process.argv has them.
+ * @returns {readonly [string, readonly string[]]} The file to spawn, and its arguments.
+ */
+const exactCommand = (command: readonly [string, ...string[]], words: readonly string[]): readonly [string, readonly string[]] => {
+  const [program, ...before] = command;
+  const exact = exactWords(words);
+  if (exact.every((bytes) => textOf(bytes) !== undefined)) { return [program, [...before, ...words]]; }
+  return ["/bin/sh", ["-c", `exec "$@" ${exact.map((bytes) => shellWord(bytes)).join(" ")}`, "sh", ...command]];
+};
+
+export { exactCommand, exactWords };

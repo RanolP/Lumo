@@ -91,13 +91,13 @@ await test("Args keeps the bytes of an argument that is not UTF-8 on ts", async 
   }));
 });
 
-await test("Args keeps the bytes of an argument that is not UTF-8 on c, which lumo run cannot pass on", { skip: skip("c") }, async () => {
+await test("Args keeps the bytes of an argument that is not UTF-8 on c", { skip: skip("c") }, async () => {
   const file = await placed("cli_bytes_c.lumo", program);
   await executeFile(process.execPath, ["src/cli.ts", "run", "--target", "c", file], { cwd: root });
   await Promise.all(bad.map(async ([bytes, shown]) => {
     assert.equal(await withBytes(bytes, [path.resolve(root, "out", "cli_bytes_c-c"), "\u{FFFD}"]), `\u{FFFD}\n${shown}\n2\n`);
   }));
-  await assert.rejects(withBytes(String.raw`a\377`, [process.execPath, "src/cli.ts", "run", "--target", "c", file, "--"]), /lumo: an argument is not UTF-8, and Node cannot pass it on/u);
+  assert.equal(await withBytes(String.raw`a\377`, [process.execPath, "src/cli.ts", "run", "--target", "c", file, "--", "\u{FFFD}"]), `\u{FFFD}\n$'a\\377'\n2\n`);
 });
 
 // Setting process.title writes over what /proc/self/cmdline reads.
@@ -107,6 +107,26 @@ process.title = "x".repeat(200);
 process.stdout.write(JSON.stringify(exactWords(process.argv.slice(2))));
 `);
   assert.equal(await withBytes(String.raw`a\377`, [process.execPath, file, "\u{FFFD}"]), "[[239,191,189],[97,255]]");
+});
+
+// Every byte an argument can hold, and what a shell would read: quotes, an expansion, printf's own signs, newlines at the end.
+await test("exactCommand starts a program with the bytes this process was given", async () => {
+  const file = await placed("pass.ts", `import { exactCommand } from ${JSON.stringify(path.resolve(root, "runtime", "exact-words.ts"))};
+import { spawn } from "node:child_process";
+spawn(...exactCommand(["printf", "%s\\\\n--\\\\n"], process.argv.slice(2)), { stdio: "inherit" });
+`);
+  const lastByte = 255;
+  const octal = 8;
+  const octalDigits = 3;
+  const every = Array.from({ length: lastByte }, (_hole, index) => `\\${(index + 1).toString(octal).padStart(octalDigits, "0")}`).join("");
+  const script = `exec "$@" "$(printf '${every}')" "$(printf 'a\\377')\n\n"`;
+  const given = [`'"$HOME $(x) \`x\` %s \\ * ~`, "", "\n\n", "\u{FFFD}"];
+  const [passed, straight] = await Promise.all([[process.execPath, file], ["printf", String.raw`%s\n--\n`]].map(async (command: readonly string[]) => {
+    const { stdout } = await executeFile("sh", ["-c", script, "sh", ...command, ...given], { cwd: root, encoding: "buffer" });
+    return stdout.toString("hex");
+  }));
+  assert.equal(passed, straight);
+  assert.match(straight, /fdfeff0a2d2d0a61ff0a0a0a2d2d0a$/u);
 });
 
 await test("exactWords stops where no place has the arguments", () => {
