@@ -115,8 +115,10 @@ const clauseRequirements = (step: Step, entry: Readonly<BundleEntry>, scene: { r
 
 const encodeHandler = (term: Of<"handler">, step: Step, installed: boolean): AppliedId => {
   const clauses = term.capabilities.flatMap((capability) => capability.entries.map((entry): { readonly hidden: boolean; readonly clause: AppliedId } => {
-    const { requirements, hidden } = clauseRequirements(step, entry, { instance: instanceOf({ ...capability, kind: "capability" }), installed });
-    return { hidden, clause: entry.value.kind === "function" ? encodeFunction(step.retypeFunction(entry.value), step, requirements) : step.term(entry.value, step.scope) };
+    // The clause's requirements are told from its operation's effects at the type arguments its handler already has.
+    const value = entry.value.kind === "function" ? step.retypeFunction(entry.value) : entry.value;
+    const { requirements, hidden } = clauseRequirements(step, { ...entry, value }, { instance: instanceOf({ ...capability, kind: "capability" }), installed });
+    return { hidden, clause: value.kind === "function" ? encodeFunction(value, step, requirements) : step.term(value, step.scope) };
   }));
   const built = allocation(step, clauses.map(({ clause }) => childPart(clause)), clauses.some(({ clause }) => step.captures(clause)));
   return step.add(term, built.parts, { ...built.scene, ...opaque(step, clauses.some(({ hidden }) => hidden)) });

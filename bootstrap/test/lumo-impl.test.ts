@@ -277,3 +277,15 @@ fn main(): i32 = { with Disk = forty(); read() }
   assert.throws(() => toLtir(source.replace("fn read{Disk}()", "fn read()"), "lumo", { moduleName: "demo", core }), /requires unnamed effect \{Disk\}/u);
   assert.throws(() => lower("cap Disk { fn size(): i32; }\nstruct File { id: i32 }\nimpl{Disk} File { fn id(self: Self): i32 = self.id; }\n"), /only a cap impl requires caps/u);
 });
+
+// Inlining below puts its handler where main's Outer[i32] is, whose clause must take that one though it was written Outer[T].
+await test("an impl whose bound a generic function's meets keeps it when the function is inlined at a type", async () => {
+  const source = `cap Inner { fn inner(self: Self): i32; }
+cap Outer { fn outer(self: Self): i32; }
+impl i32: Outer { fn outer(self: i32): i32 = self + 1; }
+impl[T: Outer] Option[T]: Inner { fn inner(self: Option[T]): i32 = match self { Option.some(x) => Outer.outer(x), _ => 0 }; }
+fn below[T: Outer](a: T): i32 = Inner.inner(Option.some(a))
+fn main(): Bool = below(1) == 2
+`;
+  assert.equal(await run(source), true);
+});
