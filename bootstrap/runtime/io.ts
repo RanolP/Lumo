@@ -1,8 +1,8 @@
 import type { ArgsHandler, Given } from "#runtime/args.ts";
+import { fsRuntime, tell } from "#runtime/fs.ts";
 import type { FsHandler } from "#runtime/fs.ts";
 import type { ReporterHandler } from "#runtime/reporter.ts";
 import { argsRuntime } from "#runtime/args.ts";
-import { fsRuntime } from "#runtime/fs.ts";
 import { reporterRuntime } from "#runtime/reporter.ts";
 
 type Arithmetic = (capabilities: () => readonly [TrapHandler], left: string | number | bigint, right: string | number | bigint) => number | bigint;
@@ -18,6 +18,8 @@ type Comparable = string | number | bigint;
 
 // One file table for the process, as the OS keeps one, however often a program asks for its capabilities.
 const files = fsRuntime();
+// A trap ends the program with 101, as Rust's panic does, apart from the small codes programs return (ltir.typ, runtime).
+const trapCode = 101;
 
 export interface RuntimeIo {
   // Std.cli's Args, std.fs's Fs and std.test's TestReporter, by their LTIR names.
@@ -26,15 +28,29 @@ export interface RuntimeIo {
   _L3std4test12TestReporter: ReporterHandler;
 }
 
+// Writes text of the runtime's own to standard output, after what the program wrote there.
+export const say = (text: string): void => { files.say(text); };
+
 // Writes what the program wrote to its files and has not flushed, as the runtime does when main returns or traps.
 export const flushFiles = (): void => { files.flushAll(); };
+
+// Ends a program that threw instead of returning, and gives its exit code. A trap the runtime raises is an Error whose message
+// Starts with "lumo: ", and ends the test that ran as crashed; any other error is the compiler's, and is thrown on.
+export const trapped = (error: unknown, report: { readonly crashed: () => void }): number => {
+  const isTrap = error instanceof Error && error.message.startsWith("lumo: ");
+  if (isTrap) { report.crashed(); }
+  flushFiles();
+  if (!isTrap) { throw error; }
+  tell(error.message);
+  return trapCode;
+};
 
 // Ends the program's files when main has returned or trapped, and gives its exit code: 1 in place of 0 when something it
 // Wrote was lost.
 export const endFiles = (code: number): number => files.end() && code === 0 ? 1 : code;
 
 // The report lumo test's main writes through TestReporter, which the runtime ends when main returns or traps.
-export const reporter = reporterRuntime(flushFiles);
+export const reporter = reporterRuntime(say);
 
 // The caps the runtime gives main, for what the program was started with; with nothing given, it has no arguments.
 export const io = (given?: Given): RuntimeIo => ({ _L3std3cli4Args: argsRuntime(given ?? { words: [], wide: false }), _L3std2fs2Fs: files, _L3std4test12TestReporter: reporter });

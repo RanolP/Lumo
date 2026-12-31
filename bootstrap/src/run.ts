@@ -1,5 +1,5 @@
 import { defaultJavaScriptPointerWidth, representsAsNumber } from "#src/types/integers.ts";
-import { endFiles, flushFiles, io, reporter } from "#runtime/io.ts";
+import { endFiles, io, reporter, trapped } from "#runtime/io.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import { outputDirectory, outputFile, runC } from "#src/run-c.ts";
 import type { EmittedModule } from "#src/target/emitted-module.ts";
@@ -15,8 +15,6 @@ type Target = "ts" | "c";
 interface Program { readonly emitted: string; readonly ending: Ending; readonly given: readonly string[] }
 
 
-// A trap ends the program with 101, as Rust's panic does, apart from the small codes programs return (ltir.typ, runtime).
-const trapCode = 101;
 // POSIX keeps the low 8 bits of an exit code.
 const exitCodes = 256n;
 
@@ -28,15 +26,6 @@ const finish = (result: unknown, ending: Ending): void => {
   }
   const code = typeof result === "number" || typeof result === "bigint" ? BigInt(result) : undefined;
   process.exitCode = code === undefined ? 0 : Number((code % exitCodes + exitCodes) % exitCodes);
-};
-
-// A trap the JavaScript runtime raises is an Error whose message starts with "lumo: "; any other error is the bootstrap's.
-const trapped = (error: unknown): void => {
-  if (!(error instanceof Error) || !error.message.startsWith("lumo: ")) {throw error;}
-  flushFiles();
-  reporter.crashed();
-  process.stderr.write(`${error.message}\n`);
-  process.exitCode = trapCode;
 };
 
 const imported = async (file: string, emitted: string): Promise<EmittedModule> => {
@@ -52,9 +41,8 @@ const runTypeScript = async (file: string, { emitted, ending, given }: Program):
   try {
     const words = exactWords(given);
     const result = module.main(() => io({ words, wide: !representsAsNumber("usize", defaultJavaScriptPointerWidth) }));
-    flushFiles();
     finish(result, ending);
-  } catch (error) { trapped(error); }
+  } catch (error) { process.exitCode = trapped(error, reporter); }
   process.exitCode = endFiles(Number(process.exitCode ?? 0));
 };
 

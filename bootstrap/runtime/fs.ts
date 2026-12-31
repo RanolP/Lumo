@@ -1,6 +1,6 @@
 import type { Bytes, OpenFile } from "#runtime/open-file.ts";
 import { FileBuffers, chunk, claim, errorCode, errorName, lastStandardStream, memoryOf, pause, viewOf } from "#runtime/open-file.ts";
-import { closeSync, openSync, readSync } from "node:fs";
+import { closeSync, openSync, readSync, writeSync } from "node:fs";
 import { osBytes, textOf } from "#runtime/os-string.ts";
 import type { OsString } from "#runtime/os-string.ts";
 import type { Size } from "#runtime/layout.ts";
@@ -29,6 +29,7 @@ interface FsHandler {
 
 // EBADF answers a handle Fs never gave or already closed.
 const badHandle = 9;
+const standardOutput = 1;
 
 // Whether the system can be given path unchanged: none takes a NUL, and Node gives Windows only text.
 const isSpelled = (path: readonly number[]): boolean => !path.includes(0) && (process.platform !== "win32" || textOf(path) !== undefined);
@@ -52,6 +53,13 @@ const readSome = (fd: number, target: Uint8Array): number | undefined => {
 const roomAfter = ({ $region, $start, $len }: Bytes, most: number): Uint8Array => {
   const [{ bytes, claimed }, end] = [memoryOf($region), Number($start) + Number($len)];
   return end === claimed ? bytes.subarray(end, Math.min(bytes.length, end + most)) : bytes.subarray(end, end);
+};
+
+// Says on standard error why the program ended.
+const tell = (message: string): void => {
+  try { writeSync(lastStandardStream, `${message}\n`); } catch {
+    // There is nowhere to say that this failed too, and the exit code still tells.
+  }
 };
 
 // The open files of the process, by handle.
@@ -110,6 +118,8 @@ const FileTable = class {
     this.flushAll();
     return file.put(viewOf(bytes));
   }
+  // Writes text of the runtime's own to standard output, in order with what the program writes there.
+  public say(text: string): void { this.files.get(this.standard(standardOutput))?.hold(new TextEncoder().encode(text)); }
   public flush(handle: number): number { return this.files.get(handle)?.put() ?? badHandle; }
   public flushAll(): void {
     for (const file of this.files.values()) { if (file.held > 0) { file.put(); } }
@@ -123,11 +133,13 @@ const FileTable = class {
     try { closeSync(file.fd); } catch (error) { return flushed === 0 ? errorCode(error) : flushed; }
     return flushed;
   }
-  // When main returns or traps: what the files hold goes out. Gives whether an output was lost.
+  // When main returns or traps: what the files hold goes out, and the next program of this process starts with none. Gives
+  // Whether an output was lost.
   public end(): boolean {
     this.flushAll();
     const lost = [...this.files.values()].filter((file) => file.error !== 0);
-    for (const { error } of lost) { process.stderr.write(`lumo: output lost: ${getSystemErrorName(-error)}\n`); }
+    for (const { error } of lost) { tell(`lumo: output lost: ${getSystemErrorName(-error)}`); }
+    this.files.clear();
     return lost.length > 0;
   }
   private add(fd: number): number {
@@ -174,7 +186,7 @@ const FileTable = class {
 };
 
 // The platform's Fs over node:fs, and what the runtime calls when main returns or traps.
-const fsRuntime = (): FsHandler & { readonly flushAll: () => void; readonly end: () => boolean } => {
+const fsRuntime = (): FsHandler & { readonly say: (text: string) => void; readonly flushAll: () => void; readonly end: () => boolean } => {
   const table = new FileTable();
   return {
     // Std.fs's Style: 0 is posix, 1 windows.
@@ -191,9 +203,10 @@ const fsRuntime = (): FsHandler & { readonly flushAll: () => void; readonly end:
     flush: (_capabilities: unknown, handle: number): number => table.flush(handle),
     close: (_capabilities: unknown, handle: number): number => table.close(handle),
     standard: (_capabilities: unknown, stream: number): number => table.standard(stream),
+    say: (text: string): void => { table.say(text); },
     flushAll: (): void => { table.flushAll(); },
     end: (): boolean => table.end(),
   };
 };
 
-export { type FsHandler, fsRuntime };
+export { type FsHandler, fsRuntime, tell };

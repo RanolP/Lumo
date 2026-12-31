@@ -73,7 +73,8 @@
         "test/golden-emit.ts",
         "test/reported.ts",
         "test/counted-queries.ts",
-        "test/allocations.ts"
+        "test/allocations.ts",
+        "test/both-targets.ts"
       ],
       "rules": {
         "import/no-nodejs-modules": "off"
@@ -84,6 +85,7 @@
         "src/cli.ts",
         "src/stage0/regenerate.ts",
         "test/golden-emit.ts",
+        "test/both-targets.ts",
         "test/*.test.ts"
       ],
       "rules": {
@@ -113,6 +115,7 @@
         "test/tail-calls.test.ts",
         "test/c-subtype.test.ts",
         "test/reported.ts",
+        "test/both-targets.ts",
         "test/lumo-integer-widths.test.ts",
         "test/lumo-floats.test.ts",
         "test/float-types.test.ts",
@@ -127,8 +130,7 @@
       "files": [
         "runtime/exact-words.ts",
         "runtime/fs.ts",
-        "runtime/open-file.ts",
-        "runtime/reporter.ts"
+        "runtime/open-file.ts"
       ],
       "rules": {
         "import/no-nodejs-modules": "off",

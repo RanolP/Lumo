@@ -2118,9 +2118,8 @@ static LumoClosure lumo_static_closure_565 = {.env = {.header = {0}}, .code = (v
 static LumoClosure lumo_static_closure_567 = {.env = {.header = {0}}, .code = (void (*)(void))lumo_io_operation_566};
 int main(void) {
   LumoReturn_LumoUnit returned = lumo_fn__L20operator_2d_overloading4main(NULL, &(lumo_keyed_50){.slot_0 = &lumo_io_capability_568, .slot_1 = &lumo_default_alloc, .slot_2 = &lumo_allocerror_cell_538, .slot_3 = &lumo_compare_i32_cell_485, .slot_4 = &lumo_compare_u8_cell_491, .slot_5 = &lumo_decimal_cell_513, .slot_6 = &lumo_decimal_cell_520, .slot_7 = &lumo_add_i64_cell_452, .slot_8 = &lumo_add_u8_cell_455, .slot_9 = &lumo_mul_i64_cell_476, .slot_10 = &lumo_sub_u8_cell_467, .slot_11 = &lumo_text_cell_547, .slot_12 = &lumo_trap_cell_446});
-  if (returned.aborted != NULL) return 1;
+  if (returned.aborted != NULL) return lumo_runtime_finish(1);
   LumoUnit result = returned.value;
   int code = 0;
-  int leaked = lumo_runtime_finish();
-  return leaked != 0 ? leaked : code;
+  return lumo_runtime_finish(code);
 }

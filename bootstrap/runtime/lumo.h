@@ -207,7 +207,9 @@ void lumo_reporter_note(LumoString *key, LumoString *value);
 void lumo_reporter_skip(LumoString *reason);
 void lumo_reporter_finish(void);
 int lumo_reporter_summary(void);
-int lumo_runtime_finish(void);
+/* Ends the program's files when main has returned `code`, and gives the process's exit code: 1 in place of 0 when an output
+   was lost or a value was never freed. */
+int lumo_runtime_finish(int code);
 /* Why the next trap happens; runtime code that traps for a reason sets it first, and a trap a program performs says "trap". */
 extern const char *lumo_trap_reason;
 _Noreturn void lumo_trap(void);

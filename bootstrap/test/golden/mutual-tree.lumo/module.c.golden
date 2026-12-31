@@ -1533,9 +1533,8 @@ static LumoClosure lumo_layout_closure_362 = {.env = {.header = {0}, .type_count
 static LumoClosure lumo_layout_closure_363 = {.env = {.header = {0}, .type_count = 1, .types = lumo_layout_types_354}, .code = (void (*)(void))lumo_layout_replace_353};
 int main(void) {
   LumoReturn_int32_t returned = lumo_fn__L11mutual_2d_tree4main(NULL, &(lumo_keyed_24){.slot_0 = &lumo_default_alloc, .slot_1 = &lumo_compare_i64_cell_325, .slot_2 = &lumo_compare_usize_cell_328, .slot_3 = &lumo_add_i64_cell_307, .slot_4 = &lumo_add_usize_cell_310, .slot_5 = &lumo_sub_usize_cell_319, .slot_6 = &lumo_layout_cell_364, .slot_7 = &lumo_trap_cell_301});
-  if (returned.aborted != NULL) return 1;
+  if (returned.aborted != NULL) return lumo_runtime_finish(1);
   int32_t result = returned.value;
   int code = (int)result;
-  int leaked = lumo_runtime_finish();
-  return leaked != 0 ? leaked : code;
+  return lumo_runtime_finish(code);
 }

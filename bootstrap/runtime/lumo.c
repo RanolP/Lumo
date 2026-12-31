@@ -671,18 +671,24 @@ const char *lumo_trap_reason = "trap";
 // Running under lumo test is reported crashed first.
 _Noreturn void lumo_trap(void) {
   if (reporter_running) { reporter_word("  crashed\n"); }
-  fs_end();
+  fs_flush_all();
   fprintf(stderr, "lumo: %s\n", lumo_trap_reason);
+  fs_end();
   exit(101);
 }
-int lumo_runtime_finish(void) {
+#ifdef _WIN32
+#define LUMO_EXIT_CODE(code) (code)
+#else
+#define LUMO_EXIT_CODE(code) ((code) & 0xFF)
+#endif
+int lumo_runtime_finish(int code) {
   bool lost = fs_end();
 #ifdef LUMO_CHECK
   fprintf(stderr, "lumo: %zu live objects\n", live_objects);
 #endif
   const char *stats = getenv("LUMO_STATS");
   if (stats != NULL && strcmp(stats, "1") == 0) { fprintf(stderr, "lumo: %zu allocations\n", allocations); }
-  return live_objects == 0 && !lost ? 0 : 1;
+  return LUMO_EXIT_CODE(code) == 0 && (lost || live_objects != 0) ? 1 : code;
 }
 
 /* A float's bits in its type, whose precision names it: 24 for f32 and 53 for f64. Every value is held as a double, which

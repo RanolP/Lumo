@@ -498,6 +498,5 @@ static LumoClosure lumo_static_closure_151 = {.env = {.header = {0}}, .code = (v
 int main(void) {
   int32_t result = lumo_fn__L14or_2d_guard_2d_joins4main(NULL, &(lumo_keyed_18){.slot_0 = &lumo_default_alloc, .slot_1 = &lumo_compare_i32_cell_133, .slot_2 = &lumo_add_i32_cell_115, .slot_3 = &lumo_mul_i32_cell_124, .slot_4 = &lumo_trap_cell_112});
   int code = (int)result;
-  int leaked = lumo_runtime_finish();
-  return leaked != 0 ? leaked : code;
+  return lumo_runtime_finish(code);
 }
