@@ -131,4 +131,5 @@ const helpers = `const reroot = ${reroot.toString()}; const within = ${within.to
 const layoutSource = `((bytes) => { ${helpers} return (${layoutRuntime.toString()})(bytes, { reroot, within, read, write, zero }); })`;
 const textSource = `((wide) => { ${helpers} return (${textRuntime.toString()})(wide, { reroot, within, read, write, zero }); })`;
 
-export { layoutSource, textSource };
+export { layoutSource, read, textSource };
+export type { Region };

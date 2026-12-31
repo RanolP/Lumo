@@ -1,0 +1,270 @@
+// Paths. A Path keeps the text it was given, and what the text means is read by the rules of the platform, which Paths
+// tells: only there is `\` known to separate folders, or `C:` to be a drive.
+
+// Where a file is. Nothing is dropped or put in order when one is made, since `a/b/` and `a/b`, or `a/../b` and `b`, are
+// different files when a or b is a symbolic link.
+struct Path { priv text: os.OsString }
+
+impl Path: From[os.OsString] { fn from(value: os.OsString): Path = Path { text: value }; }
+impl Path: From[String] { fn from(value: String): Path = Path { text: From.from(value) }; }
+impl os.OsString: From[Path] { fn from(value: Path): os.OsString = value.text; }
+impl String: TryFrom[Path] {
+  type Error = Utf8Error;
+  fn try_from(value: Path): String = TryFrom.try_from(value.text);
+}
+// Equal as written. Whether two texts are the same file only the file system can tell; comparing components() asks
+// whether they name the same steps.
+impl Path: PartialEq { fn eq(left: Path, right: Path): Bool = left.text == right.text; }
+
+// How a platform reads the text of a path.
+enum Style { .posix = 0, .windows = 1 }
+
+// The platform's Fs is a Paths. `with fs.Paths = fs.windows()` reads Windows paths anywhere.
+cap Paths { fn style(): Style; }
+impl posix() = Paths { fn style(): Style = Style.posix; }
+impl windows() = Paths { fn style(): Style = Style.windows; }
+
+// One step of a path. prefix is what a Windows path may start with, a drive `C:`, a share `\\server\share`, `\\.\device`
+// or `\\?\name`, as written.
+enum Component { .prefix(os.OsString), .root, .current, .parent, .name(os.OsString) }
+impl Component: PartialEq { fn eq(left: Component, right: Component): Bool = match (left, right) {
+  (Component.prefix(a), Component.prefix(b)) => { with AllocError = core.trap_on_oom(); same_prefix(a.into_bytes(), b.into_bytes()) },
+  (Component.root, Component.root) => Bool.true,
+  (Component.current, Component.current) => Bool.true,
+  (Component.parent, Component.parent) => Bool.true,
+  (Component.name(a), Component.name(b)) => a == b,
+  _ => Bool.false,
+}; }
+
+// A name that is not one entry of a folder.
+struct NotAName
+
+impl Path {
+  // self for a person to read, as OsString's escape.
+  fn escape(self: Self): String = self.text.escape();
+
+  // Whether self names the same file whatever the current folder and drive are.
+  fn is_absolute{Paths}(self: Self): Bool = {
+    let t = read(self);
+    if is_windows(t) { t.prefix > 2 || (t.prefix == 2 && has_root(t)) } else { has_root(t) }
+  };
+
+  // next as the system reads it from the folder self: an absolute next is itself.
+  fn join[P: Into[Path]]{Paths}(self: Self, next: P): Path = joined(read(self), read(next.into()));
+
+  // The entry called name of the folder self: never self, a folder above it, anything deeper, or an entry of another name.
+  fn child[N: Into[os.OsString]]{Paths, Raise[NotAName]}(self: Self, name: N): Path = {
+    let n: os.OsString = name.into();
+    let t = read(self);
+    let b = n.into_bytes();
+    if b.len() == 0 || dots(b, 0, b.len()) || !is_name(is_windows(t), b, 0) || (reads_shorter(t) && is_cut(b)) { Raise.raise(NotAName) } else { path(append(t, t.bytes, b)) }
+  };
+
+  // child's opposite: self without its last step, and that step, if it is a name.
+  fn split{Paths}(self: Self): Option[(Path, os.OsString)] = {
+    let t = read(self);
+    match entry(t) { Option.some(e) => { let (folder, name) = e; Option.some((path(t.bytes.slice(0, folder)), name)) }, Option.none => Option.none }
+  };
+
+  // The steps of self. Repeated separators, a separator at the end, and a `.` that self does not start with are no steps,
+  // so `a//b`, `a/./b` and `a/b/` give the same; `..` stays, since only the file system knows what is above a link.
+  fn components{Paths}(self: Self): Vec[Component] = steps(read(self)).all;
+
+  // Whether self's first steps are all those of base: `/usr/lib` starts with `/usr`, and `/usrlib` does not.
+  fn starts_with[P: Into[Path]]{Paths}(self: Self, base: P): Bool = { let b: Path = base.into(); opens(self.components(), b.components(), 0) };
+
+  // What is left of self after base's steps, as written from its next step on: base.join(rest) has the steps of self.
+  fn strip_prefix[P: Into[Path]]{Paths}(self: Self, base: P): Option[Path] = {
+    let b: Path = base.into();
+    let t = read(self);
+    let mine = steps(t);
+    let theirs = b.components();
+    if opens(mine.all, theirs, 0) { Option.some(rest(t, mine, theirs.len())) } else { Option.none }
+  };
+
+  // What follows the last `.` of the last step, if that is a name: `gz` of `a.tar.gz`, empty of `a.`. The `.` a name
+  // starts with hides it and does not count, so `.bashrc` has none.
+  fn extension{Paths}(self: Self): Option[os.OsString] = {
+    let all = self.components();
+    if all.len() == 0 { Option.none } else {
+      match all[all.len() - 1] { Component.name(n) => { let b = n.into_bytes(); after_dot(b, b.len()) }, _ => Option.none }
+    }
+  };
+}
+
+// What separates steps: `/`; on Windows either, but only `\` after a `\\?\`, whose text goes to the file system unread.
+enum Separator { .slash, .either, .backslash }
+
+// The bytes of a path, and how to read them: its prefix ends at prefix, and a separator there is its root.
+struct Text { bytes: Bytes, by: Separator, prefix: usize }
+
+fn read{Paths}(p: Path): Text = {
+  let b = p.text.into_bytes();
+  match Paths.style() {
+    Style.posix => Text { bytes: b, by: Separator.slash, prefix: 0 },
+    Style.windows => { let by = if is_literal(b) { Separator.backslash } else { Separator.either }; Text { bytes: b, by: by, prefix: prefix(by, b) } },
+  }
+}
+fn path(b: Bytes): Path = Path { text: os.OsString.from_bytes(b) }
+fn name(t: Text, from: usize, to: usize): os.OsString = os.OsString.from_bytes(t.bytes.slice(from, to))
+
+fn is(b: Bytes, at: usize, c: u8): Bool = match b.get(at) { Option.some(x) => x == c, Option.none => Bool.false }
+fn separates(by: Separator, b: Bytes, at: usize): Bool = match by {
+  Separator.slash => is(b, at, 47),
+  Separator.either => is(b, at, 47) || is(b, at, 92),
+  Separator.backslash => is(b, at, 92),
+}
+fn is_windows(t: Text): Bool = match t.by { Separator.slash => Bool.false, _ => Bool.true }
+fn is_unread(t: Text): Bool = match t.by { Separator.backslash => Bool.true, _ => Bool.false }
+fn has_root(t: Text): Bool = separates(t.by, t.bytes, t.prefix)
+// The first place from at on that has no separator, and the first that has one.
+fn over(by: Separator, b: Bytes, at: usize): usize = if separates(by, b, at) { over(by, b, at + 1) } else { at }
+fn until(by: Separator, b: Bytes, at: usize): usize = if b.len() <= at || separates(by, b, at) { at } else { until(by, b, at + 1) }
+// `.` or `..`.
+fn dots(b: Bytes, from: usize, to: usize): Bool = is(b, from, 46) && (to == from + 1 || (to == from + 2 && is(b, from + 1, 46)))
+// Whether b has, from at on, nothing the platform reads as more than a name. `:` ends a drive or starts a stream.
+fn is_name(windows: Bool, b: Bytes, at: usize): Bool =
+  at == b.len() || (!is(b, at, 0) && !is(b, at, 47) && !(windows && (is(b, at, 92) || is(b, at, 58))) && is_name(windows, b, at + 1))
+// Windows drops the dots and spaces a name ends with, so `a.` is `a` and `...` is the folder, unless it leaves the text
+// unread. A device's name, such as `NUL`, stays a device's.
+fn reads_shorter(t: Text): Bool = is_windows(t) && !is_unread(t)
+fn is_cut(b: Bytes): Bool = is(b, b.len() - 1, 46) || is(b, b.len() - 1, 32)
+
+// Where a Windows prefix ends.
+fn prefix(by: Separator, b: Bytes): usize = match by {
+  Separator.backslash => if is_unc(b) {
+    let server = until(by, b, 8);
+    let share = until(by, b, server + 1);
+    if server + 1 < share { share } else { server }
+  } else { until(by, b, 4) },
+  _ => if separates(by, b, 0) && separates(by, b, 1) {
+    if is(b, 2, 46) && separates(by, b, 3) { until(by, b, 4) } else {
+      let server = until(by, b, 2);
+      let share = until(by, b, server + 1);
+      // Without both names it is no share.
+      if 2 < server && server + 1 < share { share } else { 0 }
+    }
+  } else { if is_drive(b, 0) { 2 } else { 0 } },
+}
+fn is_drive(b: Bytes, at: usize): Bool =
+  is(b, at + 1, 58) && (match b.get(at) { Option.some(c) => { let l = lower(c); 97 <= l && l <= 122 }, Option.none => Bool.false })
+fn lower(c: u8): u8 = if 65 <= c && c <= 90 { c + 32 } else { c }
+// `\\?\`, and `\\?\UNC\`.
+fn is_literal(b: Bytes): Bool = is(b, 0, 92) && is(b, 1, 92) && is(b, 2, 63) && is(b, 3, 92)
+fn is_unc(b: Bytes): Bool = is(b, 4, 85) && is(b, 5, 78) && is(b, 6, 67) && is(b, 7, 92)
+// A drive letter has no case, and `/` is `\` where the prefix is read at all.
+fn same_prefix(a: Bytes, b: Bytes): Bool = {
+  let by = if is_literal(a) { Separator.backslash } else { Separator.either };
+  a.len() == b.len() && is_literal(a) == is_literal(b) && same_from(a, b, by, 0)
+}
+fn same_from(a: Bytes, b: Bytes, by: Separator, at: usize): Bool =
+  at == a.len() || (same_at(a, b, by, at) && same_from(a, b, by, at + 1))
+fn same_at(a: Bytes, b: Bytes, by: Separator, at: usize): Bool = match (a.get(at), b.get(at)) {
+  (Option.some(x), Option.some(y)) => {
+    let is_letter = at + 2 == a.len() && (at == 0 || (at == 4 && is_literal(a))) && is_drive(a, at);
+    x == y || (separates(by, a, at) && separates(by, b, at)) || (is_letter && lower(x) == lower(y))
+  },
+  _ => Bool.false,
+}
+
+// The steps of a path, and where each ends.
+struct Steps { all: Vec[Component], ends: Vec[usize] }
+fn steps(t: Text): Steps = {
+  let all: Vec[Component] = Vec.new();
+  let ends: Vec[usize] = Vec.new();
+  if t.prefix != 0 { all.push(Component.prefix(name(t, 0, t.prefix))); ends.push(t.prefix) } else { () };
+  if has_root(t) { all.push(Component.root); ends.push(t.prefix + 1) } else {
+    // A share or a device has a root even when the text ends before it.
+    if 2 < t.prefix && !is_unread(t) { all.push(Component.root); ends.push(t.prefix) } else { () }
+  };
+  walk(t, t.prefix, mut all, mut ends);
+  Steps { all: all, ends: ends }
+}
+fn walk(t: Text, at: usize, mut all: Vec[Component], mut ends: Vec[usize]) = {
+  let from = over(t.by, t.bytes, at);
+  if from < t.bytes.len() {
+    let to = until(t.by, t.bytes, from);
+    if is_step(t, from, to) { all.push(step(t, from, to)); ends.push(to) } else { () };
+    walk(t, to, mut all, mut ends)
+  } else { () }
+}
+// A `.` is where the path already is, unless the path starts with it or the file system gets it unread.
+fn is_step(t: Text, from: usize, to: usize): Bool = from == 0 || is_unread(t) || !(dots(t.bytes, from, to) && to == from + 1)
+fn step(t: Text, from: usize, to: usize): Component = if dots(t.bytes, from, to) {
+  if to == from + 1 { Component.current } else { Component.parent }
+} else { Component.name(name(t, from, to)) }
+
+fn opens(all: Vec[Component], first: Vec[Component], at: usize): Bool =
+  at == first.len() || (at < all.len() && all[at] == first[at] && opens(all, first, at + 1))
+
+// t from the step after its first n on.
+fn rest(t: Text, s: Steps, n: usize): Path = if n == 0 { path(t.bytes) } else {
+  let end = s.ends[n - 1];
+  // After a prefix alone the root is still to come, as one separator: two could start a share.
+  if end == t.prefix && has_root(t) { path(t.bytes.slice(over(t.by, t.bytes, end) - 1, t.bytes.len())) } else {
+    path(relative(t, t.bytes.slice(next_step(t, end), t.bytes.len())))
+  }
+}
+fn next_step(t: Text, at: usize): usize = {
+  let from = over(t.by, t.bytes, at);
+  let to = until(t.by, t.bytes, from);
+  if from == to || is_step(t, from, to) { from } else { next_step(t, to) }
+}
+// b, which starts with a step, so that it is not read as a drive or a root: `x` of the file `C:x` is `.\C:x`.
+fn relative(t: Text, b: Bytes): Bytes = if is_windows(t) && (is_drive(b, 0) || separates(Separator.either, b, 0)) {
+  let out = ".\\".into_bytes();
+  out.append(b);
+  out
+} else { b }
+
+fn after_dot(b: Bytes, at: usize): Option[os.OsString] = if at < 2 { Option.none } else {
+  if is(b, at - 1, 46) { Option.some(os.OsString.from_bytes(b.slice(at, b.len()))) } else { after_dot(b, at - 1) }
+}
+
+// The last step of t, if it is a name, and where the folder that holds it ends.
+fn entry(t: Text): Option[(usize, os.OsString)] = {
+  let s = steps(t);
+  let n = s.all.len();
+  if n == 0 { Option.none } else {
+    match s.all[n - 1] { Component.name(name) => Option.some((if n == 1 { 0 } else { folder_end(t, s, n - 2) }, name)), _ => Option.none }
+  }
+}
+// A root keeps all its separators: `\\x` and `\x` are not the same to Windows.
+fn folder_end(t: Text, s: Steps, at: usize): usize = match s.all[at] {
+  Component.root => over(t.by, t.bytes, t.prefix),
+  _ => s.ends[at],
+}
+
+fn joined(t: Text, n: Text): Path = if n.prefix != 0 {
+  // `C:b` is b from the current folder of C:, so from a folder on C: it is b from there.
+  let is_there = n.prefix == 2 && !has_root(n) && t.prefix == 2 && same_prefix(t.bytes.slice(0, 2), n.bytes.slice(0, 2));
+  if is_there { path(append(t, t.bytes, n.bytes.slice(2, n.bytes.len()))) } else { path(n.bytes) }
+} else {
+  if is_unread(t) { path(resolved(t, t.bytes, n, 0)) } else {
+    if has_root(n) { let out = t.bytes.slice(0, t.prefix); out.append(n.bytes); path(out) } else { path(append(t, t.bytes, n.bytes)) }
+  }
+}
+// b, which starts as t does, with the steps after it.
+fn append(t: Text, b: Bytes, steps: Bytes): Bytes = {
+  let ends = b.len() == 0 || separates(t.by, b, b.len() - 1) || (b.len() == 2 && t.prefix == 2);
+  let out = b;
+  if ends { () } else { out.push(if is_windows(t) { 92 } else { 47 }) };
+  out.append(steps);
+  out
+}
+// The file system gets the text after `\\?\` unread, so `.` and `..` of n are taken here.
+fn resolved(t: Text, b: Bytes, n: Text, at: usize): Bytes = {
+  let from = over(n.by, n.bytes, at);
+  let to = until(n.by, n.bytes, from);
+  let start = if at == 0 && 0 < from { let out = b.slice(0, t.prefix); out.push(92); out } else { b };
+  if from == to { if at == 0 && from == 0 { append(t, b, n.bytes) } else { start } } else {
+    let here = if dots(n.bytes, from, to) {
+      if to == from + 1 { start } else { above(t, start) }
+    } else { append(t, start, n.bytes.slice(from, to)) };
+    resolved(t, here, n, to)
+  }
+}
+fn above(t: Text, b: Bytes): Bytes = match entry(Text { bytes: b, by: t.by, prefix: t.prefix }) {
+  Option.some(e) => b.slice(0, e.0),
+  Option.none => b,
+}

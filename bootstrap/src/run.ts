@@ -1,4 +1,5 @@
 import { defaultJavaScriptPointerWidth, representsAsNumber } from "#src/types/integers.ts";
+import { exactWords, passableWords } from "#runtime/exact-words.ts";
 import { flushFiles, io, reporter } from "#runtime/io.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { EmittedModule } from "#src/target/emitted-module.ts";
@@ -81,11 +82,12 @@ const executeLimited = async (binaryFile: string, given: readonly string[]): Pro
 };
 
 const runC = async (file: string, { emitted, given }: Program): Promise<void> => {
+  const passable = passableWords(given);
   const sourceFile = outputFile(file, ".c");
   const binaryFile = outputFile(file, "-c");
   await writeFile(sourceFile, emitted);
   await compileC(sourceFile, binaryFile);
-  const result = await executeLimited(binaryFile, given);
+  const result = await executeLimited(binaryFile, passable);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   process.exitCode = result.code;
@@ -121,7 +123,8 @@ const imported = async (file: string, emitted: string): Promise<EmittedModule> =
 const runTypeScript = async (file: string, { emitted, ending, given }: Program): Promise<void> => {
   const module = await imported(file, emitted);
   try {
-    const result = module.main(() => io({ words: given, wide: !representsAsNumber("usize", defaultJavaScriptPointerWidth) }));
+    const words = exactWords(given);
+    const result = module.main(() => io({ words, wide: !representsAsNumber("usize", defaultJavaScriptPointerWidth) }));
     flushFiles();
     finish(result, ending);
   } catch (error) { trapped(error); } finally { flushFiles(); }

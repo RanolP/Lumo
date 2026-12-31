@@ -13,6 +13,7 @@ import { collectLimits, currentPlace, defaultCacheRoot, formerStoreNotice } from
 import { underHeapCap } from "#vesta/heap.ts";
 import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
 import { coreModules, libraryDirectory } from "../../bootstrap/src/core-files.ts";
+import { exactWords, passableWords } from "../../bootstrap/runtime/exact-words.ts";
 import { flushFiles, io } from "../../bootstrap/runtime/io.ts";
 import { reporterCapability } from "../../bootstrap/src/interface.ts";
 import { reporterRuntime } from "../../bootstrap/runtime/reporter.ts";
@@ -248,7 +249,8 @@ interface Start { readonly ending?: Ending; readonly given: readonly string[] }
 const executeJs = (main: (capabilities: typeof io) => unknown, { ending, given, wide }: Start & { readonly wide: boolean }): number => {
   const reporter = reporterRuntime(flushFiles);
   try {
-    const result = main(() => ({ ...io({ words: given, wide }), [reporterCapability]: reporter }));
+    const words = exactWords(given);
+    const result = main(() => ({ ...io({ words, wide }), [reporterCapability]: reporter }));
     flushFiles();
     if (ending === "test") {return reporter.summary();}
     return typeof result === "number" || typeof result === "bigint" ? Number(BigInt.asUintN(exitCodeBits, BigInt(result))) : 0;
@@ -268,7 +270,7 @@ const execute = async (name: string, target: Target, start: Start): Promise<numb
     if (module === undefined) {throw new Error(`${name} does not declare fn main`);}
     return executeJs(module.main, { ...start, wide: !representsAsNumber("usize", target.pointerWidth) });
   }
-  const child = spawn(artifact, start.given, { stdio: "inherit" });
+  const child = spawn(artifact, passableWords(start.given), { stdio: "inherit" });
   const { promise, resolve } = Promise.withResolvers<number>();
   child.on("exit", (code, signal) => {
     resolve(code ?? (signal === null ? 1 : 128));
