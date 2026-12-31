@@ -241,7 +241,7 @@ const BodyLowering = class {
     const method = directMethod(expression);
     if (method !== undefined) {
       const callee = { ...expression.callee, kind: "reference", binding: method.binding, type: method.binding.type } as const;
-      return this.plainCall({ ...expression, callee, typeArguments: method.typeArguments, instances: [] }, outer, directCapabilities(method, { effects: this.effects, runtime: outer.runtime, loc: expression.loc }));
+      return this.plainCall({ ...expression, callee, typeArguments: method.typeArguments, instances: [] }, outer, directCapabilities(method, { effects: this.effects, runtime: outer.runtime, boxed: outer.boxed, loc: expression.loc }));
     }
     const supplied = suppliedCall(expression, { effects: this.effects, aborting: this.aborting, runtime: outer.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression) }, lowerType(expression.type, expression.loc, { captures: this.functions.captures(expression, outer), cells: this.cells }));
     const scope = { ...outer, runtime: supplied.runtime };
@@ -251,7 +251,7 @@ const BodyLowering = class {
     if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performTarget(binding, expression.typeArguments, { loc, runtime: scope.runtime }), tag: binding.name, arguments: args, capabilityArguments: performCapabilities(binding, expression.typeArguments, { loc, runtime: scope.runtime }) }) }); }
     const signature = expression.callee.type.kind === "box" ? expression.callee.type.type : expression.callee.type;
     if (signature.kind !== "function") { return fail(expression.loc, "call requires a function"); }
-    const values = callValues(signature, expression.arguments, { fresh: (name) => freshName(name, this.used), cells: this.cells, captures: (value, bound) => this.functions.captures(value, { ...scope, captures: new Map([...scope.captures, ...bound]) }) });
+    const values = callValues(signature, expression.arguments, { fresh: (name) => freshName(name, this.used), cells: this.cells, effects: this.effects, captures: (value, bound) => this.functions.captures(value, { ...scope, captures: new Map([...scope.captures, ...bound]) }) });
     const typeArguments = expression.typeArguments.map((type, index) => lowerType(type, expression.loc, { captures: values.typeCaptures.get(signature.typeParameters[index]), cells: this.cells }));
     const local = { ...scope, captures: new Map([...scope.captures, ...values.bound]) };
     return this.value(expression.callee, scope, { next: (callee) => this.arguments(values.args, values.args.map((_arg, index) => index), { scope: local, next: (args) => ({

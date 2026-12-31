@@ -73,7 +73,7 @@ const takeApart = (whole: Expression, { places, depth }: Inside, next: Taken): E
 };
 
 // What a name that has a value holds, as a place; a name without one yet can only be given one.
-const wholeName = (place: Place, version: Version | undefined, loc: Loc): Values => typeof version === "string" ? new Map() : new Map([[place, reference(version ?? place.binding, loc)]]);
+const wholeName = (place: Place, versions: Versions, loc: Loc): Values => versions.get(place.binding) === "unassigned" ? new Map() : new Map([[place, reference(current(versions, place.binding, loc), loc)]]);
 
 interface At { readonly versions: Versions; readonly loc: Loc }
 type Store = (values: Values, next: (versions: Versions) => Expression) => Expression;
@@ -92,7 +92,7 @@ const takeOut = (places: readonly Place[], { versions, loc }: At, next: (values:
   const version: Binding = { ...local(binding.name, binding.type, loc), changed: loc };
   const finish: Taken = (values, back) => takeOut(places.filter((place) => place.binding !== binding), { versions, loc }, (others, store) =>
     next(new Map([...values, ...others]), (changed, after) => store(changed, (stored) => letIn(version, back(changed), after(new Map([...stored, [binding, version]]))))));
-  if (path.length === 0) { return finish(wholeName(first, versions.get(binding), loc), (values) => values.get(first) ?? unit(loc)); }
+  if (path.length === 0) { return finish(wholeName(first, versions, loc), (values) => values.get(first) ?? unit(loc)); }
   return takeApart(reference(current(versions, binding, loc), loc), { places: places.filter((place) => place.binding === binding), depth: 0 }, finish);
 };
 // Gives places new values; what they held before is dropped.

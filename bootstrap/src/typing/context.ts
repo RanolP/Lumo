@@ -2,7 +2,9 @@ import type { Aliases, Capabilities } from "#src/types/declarations.ts";
 import type { Capture, Comput, EffectReference, Loc, Parameter, Type } from "#src/syntax.ts";
 import type { CapabilityVariables } from "#src/effects/variables.ts";
 import type { EvidenceSource } from "#src/effects/evidence.ts";
+import type { Globals } from "#src/linearity/usage.ts";
 import { fail } from "#src/diagnostic.ts";
+import { isComputation } from "#src/types/normalize.ts";
 import { nameId } from "#src/effects/variables.ts";
 
 // Values and capability variables never share a name where both are seen, so a capture set names one or the other
@@ -23,6 +25,9 @@ const effectNames = (effects: readonly EffectReference[]): readonly Named[] => e
   if (effect.name !== undefined) {return [{ name: effect.name, loc: effect.loc }];}
   return effect.args === undefined ? [{ name: effect.capability, loc: effect.loc }] : [];
 });
+
+// The names a body around them does not consume: the global functions, the computation parameters in scope, and `others`.
+const nonlinearNames = ({ aliases, computations }: Pick<CheckContext, "aliases" | "computations">, { functions }: Pick<Environment, "functions">, others: readonly string[] = []): Globals => ({ names: new Set([...functions.keys(), ...computations, ...others]), computation: (type) => isComputation(aliases, type) });
 
 export interface JoinInfo {
   readonly parameters: readonly Parameter[];
@@ -66,4 +71,4 @@ export interface Environment {
 // The type of a computation that never returns, `return !`.
 export const neverReturn = (loc: Loc): Type => ({ kind: "return", value: { kind: "name", name: "!", args: [], loc }, loc });
 
-export { effectNames, requireCapabilityNames, requireValueNames };
+export { effectNames, nonlinearNames, requireCapabilityNames, requireValueNames };

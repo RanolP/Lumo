@@ -2,11 +2,11 @@ import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, CapabilityInstance, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
 import type { ImplDefinition, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
 import { abortEffect, capabilityName, declaredEffects, handedOnce, handing, isOwnVariable, lowerCapability, methodEffects, operationEffect, operationEffects, performedInstance, requirementName } from "#src/lumo/lowering/capabilities.ts";
+import { argumentFor, effectInstance } from "#src/effects/arguments.ts";
 import { namedInstance, writtenId } from "#src/effects/variables.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import { threaded, writes } from "#src/lumo/lowering/threading.ts";
 import type { Declared } from "#src/lumo/lowering/capabilities.ts";
-import { effectInstance } from "#src/effects/arguments.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { typeName } from "#src/lumo/typing/types.ts";
@@ -219,10 +219,11 @@ const directMethod = (call: Readonly<Call>): { readonly binding: Binding; readon
 };
 // The call passes the fn what it requires by the names the enclosing function has them under, as a clause would.
 // The fn's requirements are at the call's type arguments.
-const directCapabilities = ({ binding, typeArguments }: NonNullable<ReturnType<typeof directMethod>>, { effects, runtime, loc }: Pick<SupplyContext, "effects" | "runtime"> & { readonly loc: Loc }): readonly CapabilityArgument[] => {
+const directCapabilities = ({ binding, typeArguments }: NonNullable<ReturnType<typeof directMethod>>, { effects, runtime, boxed, loc }: Pick<SupplyContext, "effects" | "runtime"> & { readonly boxed: boolean | undefined; readonly loc: Loc }): readonly CapabilityArgument[] => {
   const parameters = binding.type.kind === "function" ? binding.type.typeParameters : [];
   const required = substituteEffects(methodEffects(effects, binding), new Map(parameters.map((parameter, index) => [parameter.name, lowerType(typeArguments[index] ?? parameter, loc)])));
-  return clauseRequirements(required.map((effect) => [effect, variableIn(runtime, effect)] as const), loc).capabilityArguments;
+  // A closure captured each variable, and has no requirement of its own to meet one by.
+  return handedOnce(required.flatMap((effect) => boxed === true ? [argumentFor(effect, variableIn(runtime, effect), loc)] : handing(effect, variableIn(runtime, effect), loc)));
 };
 
 export { abortStep, besideDeclared, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall };

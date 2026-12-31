@@ -1,10 +1,14 @@
-import type { Cases, Comput, Loc, Value } from "#src/syntax.ts";
+import type { Cases, Comput, Loc, Parameter, Type, Value } from "#src/syntax.ts";
 import { childrenOf, patternNames } from "#src/scope/traverse.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 
 type Term = Value | Comput;
-type Globals = Readonly<ReadonlySet<string>>;
+// The names that are not linear values: the global functions, the joins, and the parameters that are computations, which are
+// Called any number of times and never consumed. Which parameters of a function inside are, `computation` tells.
+interface Globals { readonly names: Readonly<ReadonlySet<string>>; readonly computation: (type: Type) => boolean }
+const withNames = (globals: Globals, names: readonly string[]): Globals => names.length === 0 ? globals : { ...globals, names: new Set([...globals.names, ...names]) };
+const withComputations = (globals: Globals, parameters: readonly Parameter[]): Globals => withNames(globals, parameters.filter(({ type }) => globals.computation(type)).map(({ name }) => name));
 type Counts = Readonly<ReadonlyMap<string, number>>;
 type UsageOf = (expression: Term, globals: Globals) => Map<string, number>;
 // A node's use counts, given the names that are not linear values and the counter for its children.
@@ -41,12 +45,12 @@ const none = (): Count => () => new Map<string, number>();
 
 // A join name is treated as a value global inside both join children.
 const childrenUsage = (expression: Term): Count => (globals, usage) => merge(...childrenOf(expression).map((child) => {
-  const childGlobals = child.binds.joins.length === 0 ? globals : new Set([...globals, ...child.binds.joins.map((binder) => binder.name)]);
+  const childGlobals = withNames(globals, child.binds.joins.map((binder) => binder.name));
   return without(usage(child.node, childGlobals), child.binds.values.map((binder) => binder.name));
 }));
 
 const usageCases: Cases<Term, Count> = {
-  name: (expression) => (globals) => globals.has(expression.name) ? new Map<string, number>() : new Map([[expression.name, 1]]),
+  name: (expression) => (globals) => globals.names.has(expression.name) ? new Map<string, number>() : new Map([[expression.name, 1]]),
   tag: none,
   dup: (expression) => () => {
     if (expression.value.kind !== "name") {fail(expression.loc, "dup requires a linear variable name");}
@@ -76,7 +80,7 @@ const usageCases: Cases<Term, Count> = {
   bundleAccess: childrenUsage,
   bundle: childrenUsage,
   handler: childrenUsage,
-  function: childrenUsage,
+  function: (expression) => (globals, usage) => childrenUsage(expression)(withComputations(globals, expression.parameters), usage),
   jump: childrenUsage,
   with: childrenUsage,
   abort: childrenUsage,
@@ -84,4 +88,5 @@ const usageCases: Cases<Term, Count> = {
 
 export const usage: UsageOf = (expression, globals) => dispatch(expression, usageCases)(globals, usage);
 
-export { requireLinear };
+export { requireLinear, withComputations };
+export type { Globals };

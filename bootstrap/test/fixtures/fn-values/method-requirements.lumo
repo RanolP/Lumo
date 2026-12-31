@@ -1,0 +1,15 @@
+import core
+
+// At u8 the method's Layout[T] and Layout[u8] are one requirement: a call hands it over once, from a closure too.
+cap Count { fn count(self: Self): usize; }
+struct Held[T] { x: T }
+impl[T] Held[T]: Count { fn count(self: Held[T]): usize = {
+  with AllocError = core.trap_on_oom();
+  let items: Vec[T] = Vec.new();
+  items.push(self.x);
+  let bytes: Vec[u8] = Vec.new();
+  bytes.push(1u8);
+  items.len() + bytes.len()
+}; }
+fn apply(f: fn(usize) -> usize): usize = f(1)
+fn main(): usize = Held { x: 3u8 }.count() * 10 + apply(fn(n: usize): usize = Held { x: 3u8 }.count() + n)

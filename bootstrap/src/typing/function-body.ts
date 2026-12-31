@@ -7,6 +7,7 @@ import type { TypedComput } from "#src/typing/typed.ts";
 import { atLocality } from "#src/types/normalize.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { computationParameters } from "#src/typing/parameters.ts";
+import { nonlinearNames } from "#src/typing/context.ts";
 import { receivedInstances } from "#src/effects/demand.ts";
 import { requireNoLocalTail } from "#src/typing/function-escape.ts";
 
@@ -19,9 +20,9 @@ interface ElaboratedFunction {
   readonly receives: readonly CapabilityReference[];
 }
 
-const checkParameterLinearity = (shape: FunctionShape, environment: Environment): void => {
+const checkParameterLinearity = (shape: FunctionShape, context: CheckContext, environment: Environment): void => {
   const computations = computationParameters(environment.aliases, shape.parameters);
-  const globals = new Set([...environment.functions.keys(), ...computations]);
+  const globals = nonlinearNames(context, environment, computations);
   const linear = shape.parameters.filter(({ name }) => !computations.includes(name));
   const bodyUsage = usage(shape.body, globals);
   for (const parameter of linear) {requireLinear(parameter.name, bodyUsage, parameter.loc);}
@@ -37,7 +38,7 @@ const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?
   const body = checker.comput(shape.body, { context, hint: result, tail: notTail });
   checked(environment, body.term, atLocality(environment.aliases, result, shape.argumentScopes ?? []));
   requireNoLocalTail(body.term, { parameters: shape.parameters, context });
-  if (!environment.lmir) {checkParameterLinearity(shape, environment);}
+  if (!environment.lmir) {checkParameterLinearity(shape, context, environment);}
   const type: Type = {
     kind: "function",
     aborts: shape.aborts,

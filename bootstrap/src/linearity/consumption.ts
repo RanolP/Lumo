@@ -1,13 +1,13 @@
 import type { Cases, Comput, Loc, MatchCase, Value } from "#src/syntax.ts";
 import { childrenOf, patternNames, withBodyOwns } from "#src/scope/traverse.ts";
+import { usage, withComputations } from "#src/linearity/usage.ts";
+import type { Globals } from "#src/linearity/usage.ts";
 import { dispatch } from "#src/syntax.ts";
 import { fail } from "#src/diagnostic.ts";
 import { handlersOf } from "#src/with-entries.ts";
-import { usage } from "#src/linearity/usage.ts";
 
 type Term = Value | Comput;
 type Of<Kind extends Term["kind"]> = Extract<Term, { kind: Kind }>;
-type Globals = Readonly<ReadonlySet<string>>;
 // Each linear value in scope, mapped to how many times it may still be consumed.
 type Counts = Readonly<ReadonlyMap<string, number>>;
 // A place that consumes a linear value.
@@ -15,6 +15,8 @@ interface Use { readonly name: string; readonly loc: Loc }
 interface Consumption {
   readonly globals: Globals;
   readonly visit: (node: Term, counts: Counts) => Counts;
+  // The same check where `globals` are the names that are not linear values.
+  readonly within: (globals: Globals) => Consumption;
 }
 // The counts after a node runs, given the counts before it.
 type Step = (counts: Counts, consumption: Consumption) => Counts;
@@ -24,7 +26,7 @@ const requireConsumed = (name: string, loc: Loc, counts: Counts): void => {
 };
 
 const consume = (use: Use, counts: Counts, globals: Globals): Counts => {
-  if (globals.has(use.name) || !counts.has(use.name)) {return counts;}
+  if (globals.names.has(use.name) || !counts.has(use.name)) {return counts;}
   const available = counts.get(use.name) ?? 0;
   if (available < 1) {fail(use.loc, `linear value '${use.name}' used after it was consumed`);}
   return new Map(counts).set(use.name, available - 1);
@@ -45,18 +47,19 @@ const checkClosed = (expression: Term, names: readonly string[], consumption: Co
 
 // A closure consumes what it captures when it is built; its body is checked on its own.
 const closureStep = (node: Of<"thunk" | "function">): Step => (counts, consumption) => {
-  const parameters = node.kind === "function" ? node.parameters.map(({ name }) => name) : [];
-  const captures = [...usage(node.body, consumption.globals).keys()].filter((name) => !parameters.includes(name));
+  const globals = node.kind === "function" ? withComputations(consumption.globals, node.parameters) : consumption.globals;
+  const parameters = node.kind === "function" ? node.parameters.map(({ name }) => name).filter((name) => !globals.names.has(name)) : [];
+  const captures = [...usage(node.body, globals).keys()].filter((name) => !parameters.includes(name));
   let after = counts;
   for (const name of captures) {after = consume({ name, loc: node.loc }, after, consumption.globals);}
-  checkClosed(node.body, [...parameters, ...captures], consumption);
+  checkClosed(node.body, [...parameters, ...captures], consumption.within(globals));
   return after;
 };
 
 const dupStep = (node: Of<"dup">): Step => (counts, { globals }) => {
   if (node.value.kind !== "name") {fail(node.loc, "dup requires a linear variable name");}
   const { name } = node.value;
-  if (globals.has(name) || !counts.has(name)) {return counts;}
+  if (globals.names.has(name) || !counts.has(name)) {return counts;}
   if ((counts.get(name) ?? 0) < 1) {fail(node.loc, `linear value '${name}' duplicated after it was consumed`);}
   return counts;
 };
@@ -149,6 +152,9 @@ const consumptionCases: Cases<Term, Step> = {
 };
 
 export const checkConsumptionOrder = (expression: Term, names: readonly string[], globals: Globals): void => {
-  const consumption: Consumption = { globals, visit: (node, counts) => dispatch(node, consumptionCases)(counts, consumption) };
-  checkClosed(expression, names, consumption);
+  const within = (known: Globals): Consumption => {
+    const consumption: Consumption = { globals: known, within, visit: (node, counts) => dispatch(node, consumptionCases)(counts, consumption) };
+    return consumption;
+  };
+  checkClosed(expression, names, within(globals));
 };
