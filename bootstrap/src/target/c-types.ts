@@ -209,8 +209,7 @@ class CTypes implements CTypeTable {
     return layout === undefined ? { type } : { type, layout };
   }
 
-  // A cap's slots hold its operations at the cap's own parameters, so every instance shares one layout; an Alloc also
-  // Holds the Owner the cells it builds record.
+  // A cap's slots hold its operations at the cap's own parameters, so every instance shares one layout.
   public cap(name: string): CType {
     const key = `cap ${name}`;
     const known = this.cache.get(key);
@@ -230,7 +229,7 @@ class CTypes implements CTypeTable {
     this.cache.set(key, type);
     this.emitDeclaration(`${struct};`);
     fields.push(...this.capFields(declaration));
-    this.emitDeclaration(`${struct} { LumoEnv env; ${type.fields.map((field) => `${field.type.native} ${field.name};`).join(" ")}${name === "Alloc" ? " LumoOwner owner;" : ""} };`);
+    this.emitDeclaration(`${struct} { LumoEnv env; ${type.fields.map((field) => `${field.type.native} ${field.name};`).join(" ")} };`);
     return type;
   }
 

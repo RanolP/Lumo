@@ -8,6 +8,7 @@ import { environmentLayout, shapeOf } from "#src/target/c-types.ts";
 import { expand, instantiate, substitute } from "#src/lipir/types.ts";
 import type { CValue } from "#src/target/c-values.ts";
 import type { Emitting } from "#src/target/c-emitting.ts";
+import { allocFree } from "#src/target/c-text.ts";
 
 // LIPIR cells and function values as C (lipir.typ 백엔드 C): what an Alloc builds, or the frame when a cell is local.
 
@@ -182,7 +183,7 @@ class CellBuilder {
     if (alloc === undefined) {return "NULL";}
     const cap = held(this.owner, this.emitting.expr(alloc).value).expression;
     const name = this.owner.types.fresh("allocator");
-    this.owner.line(`LumoAllocator ${name} = {${this.through()}, ${cap}, (${cap})->owner};`);
+    this.owner.line(`LumoAllocator ${name} = {${this.through()}, ${cap}, {${allocFree(this.owner.program)}, ${cap}}};`);
     return `(${cap} == &lumo_default_alloc ? NULL : &${name})`;
   }
 

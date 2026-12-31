@@ -8,7 +8,6 @@ fn f [A] {Alloc} (s: Step, a: A): return i64 := s match {
     h[A] {r: q} (thunk fn {t: Raise[A]} (): return i64 := let _ = perform t`raise`(a) in return `7`) }
 fn main {Alloc} (): return String := let n = f[String]((`again`), `x`) in let _ = drop n in return `ok`
 
-cap Owner { `free`: fn (Block, usize) -> return () }
-cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }
+cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block], `free`: fn (Block, usize) -> return () }
 type _L4core4Bool = `core#Bool.false` | `core#Bool.true`
 type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)

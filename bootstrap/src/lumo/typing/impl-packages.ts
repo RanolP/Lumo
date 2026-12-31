@@ -37,14 +37,17 @@ const importedModules = (environment: Scope): ReadonlySet<Scope> => {
   return modules;
 };
 
-// The unnamed impls a module may find: in a linked program, those of every module linked, so one instance meets the same
-// Impl in every module whatever it imports; else those of the modules it reaches through imports. Which of them an
-// Instance sees is the packages' choice, not the imports'.
-const reachableImpls = (environment: Scope): readonly ImplDefinition[] => {
+const declaredImpls = (environment: Scope): readonly ImplDefinition[] => {
   const impls: ImplDefinition[] = [];
   for (const module of environment.options.linked?.() ?? importedModules(environment)) { impls.push(...module.impls.values()); }
   return impls;
 };
+// The unnamed impls a module may find: in a linked program, those of every module linked, so one instance meets the same
+// Impl in every module whatever it imports; else those of the modules it reaches through imports. Which of them an
+// Instance sees is the packages' choice, not the imports'.
+const reachableImpls = (environment: Scope): readonly ImplDefinition[] => declaredImpls(environment).filter((impl) => impl.view === undefined);
+// The views of the caps a module may meet, which make the instances an instance holds and are no impls to find.
+const reachableViews = (environment: Scope): readonly ImplDefinition[] => declaredImpls(environment).filter((impl) => impl.view === true);
 
 // An unnamed impl lives in the package that declares its cap or the head type of Self or of a cap argument, so the
 // Packages an instance names find every impl that may meet it. A named impl, chosen by with, may live anywhere.
@@ -56,4 +59,4 @@ const orphanReason = (impl: Readonly<Pick<ImplDefinition, "name" | "package" | "
 // The modules whose impls a module names: its own, core and those it imports directly.
 const visibleModules = (environment: Scope): readonly Scope[] => [environment, ...environment.options.prelude === undefined ? [] : [environment.options.prelude], ...environment.imports.values()];
 
-export { visibleModules, inPackages, instancePackages, orphanReason, packagesOf, reachableImpls };
+export { visibleModules, inPackages, instancePackages, orphanReason, packagesOf, reachableImpls, reachableViews };

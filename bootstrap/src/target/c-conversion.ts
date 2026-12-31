@@ -3,10 +3,10 @@ import { abortC, prototypeParameters, resultC, returnC, shapeOf } from "#src/tar
 import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import { maximumC, wrapC } from "#src/target/c-width.ts";
 import type { CProgram } from "#src/target/c-program.ts";
+import { allocFree } from "#src/target/c-text.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { instantiate } from "#src/lipir/types.ts";
 import { integerCasts } from "#src/types/integers.ts";
-import { ownerFree } from "#src/target/c-text.ts";
 import { variantPath } from "#src/types/variant-tags.ts";
 
 // The C runtime's IntCast, C conversions, and its Decimal, whose itoa allocates the String as Text's concat does.
@@ -63,7 +63,7 @@ const castCapability = (program: Readonly<CProgram>, [source, target]: readonly 
 };
 
 // Itoa writes the digits backwards into a buffer as wide as any 64-bit value's, then copies them into a new String in a
-// Block from its Alloc, whose header records its Owner. Out_of_memory returns only when its clause aborted, and itoa
+// Block from its Alloc, whose header records that Alloc. Out_of_memory returns only when its clause aborted, and itoa
 // Returns that abort.
 const itoa = (program: Readonly<CProgram>, name: string) => (shape: Readonly<CSignature>): string => {
   const native = nativeOf(program, name);
@@ -74,15 +74,14 @@ const itoa = (program: Readonly<CProgram>, name: string) => (shape: Readonly<CSi
   do { digits[sizeof digits - 1 - length++] = (char)('0' + magnitude % 10); magnitude /= 10; } while (magnitude != 0);
   if (negative) { digits[sizeof digits - 1 - length++] = '-'; }
   struct lumo_cap_Alloc *alloc = ${evidenceField(shape, "Alloc")};
-  struct lumo_cap_Owner *owner = ${evidenceField(shape, "Owner")};
   struct lumo_cap_AllocError *alloc_error = ${evidenceField(shape, "AllocError")};
   size_t capacity = sizeof(LumoString) + length;
   ${allocated.native} given = ${cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "capacity, LUMO_CELL_ALIGN", read: "value" })};
   if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${abortC(shape, cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity", read: "aborted" }))} }
   LumoBlock block = ${someBlock(allocated, "given")};
   LumoString *string = block.address;
-  *string = (LumoString){{LUMO_REFERENCE_ONE, NULL, {${ownerFree(program)}, owner}, block.length}, length, (const char *)(string + 1)};
-  lumo_retain(owner);
+  *string = (LumoString){{LUMO_REFERENCE_ONE, NULL, {${allocFree(program)}, alloc}, block.length}, length, (const char *)(string + 1)};
+  lumo_retain(alloc);
   memcpy((char *)(string + 1), digits + sizeof digits - length, length);
   ${returnC(shape, "string")}`;
 };

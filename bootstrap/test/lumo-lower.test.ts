@@ -12,7 +12,7 @@ import { test } from "node:test";
 const core = await readCore();
 
 // Core's Alloc and the types its operations name, which a module that builds heap cells links.
-const allocDeclarations = "cap Alloc { `allocate`: fn (`size`: usize, `align`: usize) -> return _L4core6Option[Block], `resize`: fn (`block`: Block, `align`: usize, `size`: usize) -> return _L4core4Bool, `remap`: fn (`block`: Block, `align`: usize, `size`: usize) -> return _L4core6Option[Block] }\n\ntype _L4core4Bool`Bool` = `core#Bool.false=false` | `core#Bool.true=true`\n\ntype _L4core6Option`Option`[_V0`T`] = `core#Option.none`[_V0] | (`core#Option.some`[_V0], _V0)\n\n";
+const allocDeclarations = "cap Alloc { `allocate`: fn (`size`: usize, `align`: usize) -> return _L4core6Option[Block], `resize`: fn (`block`: Block, `align`: usize, `size`: usize) -> return _L4core4Bool, `remap`: fn (`block`: Block, `align`: usize, `size`: usize) -> return _L4core6Option[Block], `free`: fn (`block`: Block, `align`: usize) -> return () }\n\ntype _L4core4Bool`Bool` = `core#Bool.false=false` | `core#Bool.true=true`\n\ntype _L4core6Option`Option`[_V0`T`] = `core#Option.none`[_V0] | (`core#Option.some`[_V0], _V0)\n\n";
 // The implicit caps a function value performs over a program's integer set, sorted as linking sorts it: each arithmetic
 // Cap per type, Trap, Compare per type, IntCast per ordered pair of distinct types, and Alloc.
 const runtimeSetOver = (integers: readonly string[]): string => [

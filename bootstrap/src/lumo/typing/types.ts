@@ -60,8 +60,8 @@ export interface CapabilityDefinition {
   // The last of its type parameters, `type Output;`: an impl gives them, and a caller infers them from the others.
   readonly associated: readonly TypeParameter[];
   // A trap operation, whose result is !, ends the process without aborting. An operation declared `fn!` may abort: only
-  // Its clauses abort, to the with that chose their impl, and what performs it may not return.
-  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly parameterNames: readonly (string | undefined)[]; readonly trap: boolean; readonly aborts: boolean }[];
+  // Its clauses abort, to the with that chose their impl, and what performs it may not return. An inherited one is a super's.
+  readonly operations: readonly { readonly name: string; readonly loc: Loc; readonly signature: FunctionType; readonly parameterNames: readonly (string | undefined)[]; readonly trap: boolean; readonly aborts: boolean; readonly inherited?: true }[];
   // The super instances, over the cap's own type parameters: `cap Ord: PartialOrd` has `PartialOrd[Self]`.
   readonly supers: readonly CapabilityType[];
 }
@@ -86,6 +86,8 @@ export interface ImplDefinition {
   // An impl written in a with, `with AllocError { fn! … }`: its fns, checked where the with is, which the with's handler
   // Runs as its clauses in place.
   readonly inline?: readonly InlineMethod[];
+  // An impl the compiler makes for a cap's super, whose instance it makes from the cap's, its one requirement (views.ts).
+  readonly view?: true;
 }
 export interface InlineMethod {
   readonly operation: string;
@@ -282,19 +284,4 @@ export const TypeInference = class {
       default: { const exhaustive: never = resolved; return exhaustive; }
     }
   }
-};
-// The effects with every capability instance's supers after it, transitively: requiring `Ord[T]` requires `PartialOrd[T]`.
-// A super instance is left out when it is already there; a written effect is always kept.
-export const withSupers = (effects: readonly Type[]): readonly Type[] => {
-  const found: Type[] = [];
-  const types = new TypeInference();
-  const visit = (effect: Type, written: boolean): void => {
-    if (!written && [...found, ...effects].some((other) => types.equal(other, effect))) { return; }
-    found.push(effect);
-    if (effect.kind !== "capability") { return; }
-    const replacements = new Map(effect.definition.typeParameters.map((parameter, index) => [parameter, effect.arguments[index]]));
-    for (const instance of effect.definition.supers) { visit(substitute(instance, replacements), false); }
-  };
-  for (const effect of effects) { visit(effect, true); }
-  return found;
 };

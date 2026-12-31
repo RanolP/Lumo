@@ -6,9 +6,10 @@
 cap Owner { fn free(block: Block, align: usize); }
 
 // The allocator the platform or the build injects; some platforms have none, and a program that reaches an allocation
-// then fails to build. An allocator is the Owner of what it gives. allocate may give more than the size asked for, which
-// the Block's length tells. resize grows or shrinks a Block in place and tells whether it could; remap may move it. An
-// allocator returns none when it is out of memory; operations that allocate for the program then perform AllocError.
+// then fails to build. An allocator is the Owner of what it gives, so it writes free too, which an arena that frees all it
+// gave at once leaves empty. allocate may give more than the size asked for, which the Block's length tells. resize grows
+// or shrinks a Block in place and tells whether it could; remap may move it. An allocator returns none when it is out of
+// memory; operations that allocate for the program then perform AllocError.
 #[builtins.implicit]
 cap Alloc: Owner {
   fn allocate(size: usize, align: usize): Option[Block];

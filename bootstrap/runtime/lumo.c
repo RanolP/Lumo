@@ -45,8 +45,8 @@ void lumo_retain(void *cell) {
   if (counted(cell)) { ((LumoHeader *)cell)->references += LUMO_REFERENCE_ONE; }
 }
 
-/* The last release disposes the cell's contents, then hands its Block to the Owner its header records; a stack cell
-   has no Owner. A cell whose last reference a dispose drops waits in a queue, linked through its dead header's first
+/* The last release disposes the cell's contents, then hands its Block to the owner its header records; a stack cell
+   has no owner. A cell whose last reference a dispose drops waits in a queue, linked through its dead header's first
    word, until the outermost release reaches it: releasing a list a million cells long takes no stack. */
 static LumoHeader *dead_cells = NULL;
 static bool releasing = false;
@@ -170,7 +170,7 @@ static void dispose_environment(LumoHeader *header) {
   LumoEnv *env = (void *)header;
   for (size_t i = 0; i < env->count; i++) { const LumoField *f = env->fields + i; f->witness->drop(f->witness, (char *)env + f->offset); }
 }
-/* A token's Block goes back to its Owner, unless the allocator about to build a cell has that Owner: then it is reused. */
+/* A token's Block goes back to its owner, unless the allocator about to build a cell has that owner: then it is reused. */
 static LumoHeader *reusable(LumoHeader *token, const LumoAllocator *allocator) {
   if (token == NULL) { return NULL; }
   LumoOwner owner = owner_of(allocator);
@@ -195,7 +195,7 @@ static LumoEnv *environment(LumoPlace place, size_t prefix, size_t count, const 
   }
   else if (token == NULL) { env = lumo_allocate_from(place.allocator, size, dispose_environment); }
   else {
-    /* A reuse token keeps its header, with its count of one, its Owner and its Block's length. */
+    /* A reuse token keeps its header, with its count of one, its owner and its Block's length. */
     assert(token->length >= size);
     env = (void *)token;
     memset((char *)env + sizeof *token, 0, size - sizeof *token);
@@ -270,7 +270,7 @@ LumoString *lumo_string_text(const char *text) {
   LumoString *value = lumo_allocate(sizeof *value + length, NULL);
   char *buffer = (void *)(value + 1); memcpy(buffer, text, length); value->length = length; value->bytes = buffer; return value;
 }
-/* The default Alloc, over malloc and realloc, and the default Owner, over free. Every heap cell is a Block from here
+/* The default Alloc, over malloc, realloc and free. Every heap cell is a Block from here
    unless a program's own Alloc made it. malloc cannot grow a block in place, so the generated resize always declines;
    remap may move it.
    Each Block counts once as a live object and an allocation, so LUMO_CHECK reports a Block nothing freed. */

@@ -224,7 +224,7 @@
   force하는 자리에서는 `R`의 이름 있는 capability 매개변수를 이름으로 넘긴다: `{force t} {y: h} ()`
 
   effect 집합이 E1인 함수 타입은 E1 ⊆ E2이면 effect 집합이 E2인 타입에 대입할 수 있다 (effect를 덜 쓰는 계산은 더 허용하는 자리에 넣을 수 있다). thunk와 thunk에 든 계산 타입의 이름 있는 capability 매개변수는 부분집합 대입을 쓰지 않고 집합이 같을 때만 대입한다.
-/ 셀 할당: 힙 셀을 만드는 식은 셀을 받을 할당기를 요구한다. payload가 있는 값을 `roll`하는 것, 무엇이든 캡처하는 `thunk`, 무엇이든 캡처하는 handler 식이 셀을 만든다. 이 식은 core의 implicit cap `Alloc`을 요구하고 그 capability를 캡처하므로, 결과의 capture 집합에 `Alloc`이 든다: `roll`한 리스트는 #raw("List at {Alloc}")이다. 이름 없는 요구의 capability 변수 이름은 cap 이름이다(:75). 셀은 마지막 참조가 사라질 때 그 `Alloc`의 상위 cap `Owner`로 해제되므로(Lumo 할당 항목), 값은 그 할당기의 scope 밖으로 나갈 수 없다. 캡처가 없는 thunk와 handler, payload 없는 tag의 `roll`은 할당하지 않으므로 요구도 캡처도 없다.
+/ 셀 할당: 힙 셀을 만드는 식은 셀을 받을 할당기를 요구한다. payload가 있는 값을 `roll`하는 것, 무엇이든 캡처하는 `thunk`, 무엇이든 캡처하는 handler 식이 셀을 만든다. 이 식은 core의 implicit cap `Alloc`을 요구하고 그 capability를 캡처하므로, 결과의 capture 집합에 `Alloc`이 든다: `roll`한 리스트는 #raw("List at {Alloc}")이다. 이름 없는 요구의 capability 변수 이름은 cap 이름이다(:75). 셀은 마지막 참조가 사라질 때 그 `Alloc`의 `free`로 해제되므로(Lumo 할당 항목), 값은 그 할당기의 scope 밖으로 나갈 수 없다. 캡처가 없는 thunk와 handler, payload 없는 tag의 `roll`은 할당하지 않으므로 요구도 캡처도 없다.
 
   런타임이 진입점에 넣는 `Alloc`은 가장 바깥 scope에 있으므로, 그것으로 만든 값은 어디로든 반환할 수 있다. 안쪽 `with`가 다른 `Alloc`(arena)을 설치하면 그 안에서 만든 셀은 그 `with` 밖으로 나가지 못한다.
 
@@ -419,11 +419,11 @@
 
 / 값의 표현: 타입이 정해진 값은 그 타입의 C 표현으로 내린다. 모든 값을 한 가지 런타임 값 타입으로 다루지 않는다.
 
-/ dup/drop: Perceus 방식의 정확한 참조 계수(precise RC)로 내린다. 힙에 두는 값은 만들 때 `Alloc`에서 `Block`을 받고, `dup`은 참조 계수를 1 올리고, `drop`은 1 내려서 0이 되면 셀의 내용을 놓은 뒤 그 `Block`을 셀이 기억한 `Owner`의 `free`로 돌려준다. `malloc`은 쓰지 않는다.
+/ dup/drop: Perceus 방식의 정확한 참조 계수(precise RC)로 내린다. 힙에 두는 값은 만들 때 `Alloc`에서 `Block`을 받고, `dup`은 참조 계수를 1 올리고, `drop`은 1 내려서 0이 되면 셀의 내용을 놓은 뒤 그 `Block`을 셀이 기억한 `Alloc`의 `free`로 돌려준다. `malloc`은 쓰지 않는다.
 
-/ 셀 헤더: 힙 셀의 헤더는 내용과 같은 `Block`의 앞에 둔다(Roc, Lean, Swift). 헤더의 첫 워드는 참조 계수와 플래그다. 플래그는 아래 비트에 두고 참조 계수는 그 위에 센다. 플래그 하나는 다른 스레드와 공유한 셀을 표시하는 자리로 예약한다. 표시된 셀의 참조 계수는 atomic 연산으로 바꾼다. 지금은 스레드가 없으므로 아무것도 표시하지 않는다. 다른 플래그 하나는 셀이 런타임의 기본 `Owner`에 속함을 표시하는 자리로 예약한다. 헤더는 셀을 해제할 `Owner`와 `Block`의 길이도 담는다. 셀의 `Block`은 C의 `max_align_t` 정렬로 받으므로 헤더는 정렬을 담지 않는다. 정적 셀은 참조 계수가 0이고 해제하지 않는다. `with`가 스택에 둔 셀은 지금처럼 마지막 release에서 내용만 놓는다.
+/ 셀 헤더: 힙 셀의 헤더는 내용과 같은 `Block`의 앞에 둔다(Roc, Lean, Swift). 헤더의 첫 워드는 참조 계수와 플래그다. 플래그는 아래 비트에 두고 참조 계수는 그 위에 센다. 플래그 하나는 다른 스레드와 공유한 셀을 표시하는 자리로 예약한다. 표시된 셀의 참조 계수는 atomic 연산으로 바꾼다. 지금은 스레드가 없으므로 아무것도 표시하지 않는다. 다른 플래그 하나는 셀이 런타임의 기본 `Alloc`에서 왔음을 표시하는 자리로 예약한다. 헤더는 셀을 해제할 `Alloc`과 `Block`의 길이도 담는다. 셀의 `Block`은 C의 `max_align_t` 정렬로 받으므로 헤더는 정렬을 담지 않는다. 정적 셀은 참조 계수가 0이고 해제하지 않는다. `with`가 스택에 둔 셀은 지금처럼 마지막 release에서 내용만 놓는다.
 
-  셀은 그 식이 요구한 `Alloc` evidence로 만들고(셀 할당 항목), 헤더에 그 `Alloc`의 `Owner`를 기록한다. LTIR에는 상위 cap이 없으므로 `Alloc`의 `Owner`는 구현에서 정한다: 런타임의 `Alloc`은 기본 `Owner`를, `Alloc`과 `Owner`를 함께 구현한 handler는 자기 `Owner`를 기록한다. `Owner` 없이 `Alloc`만 구현한 handler(arena)의 셀은 하나씩 해제하지 않는다. 재사용(FBIP)은 놓는 셀의 `Owner`가 새 값을 만들 `Alloc`과 같을 때만 한다. 다르면 놓는 셀을 해제하고 새로 받는다. 그래야 안쪽 arena의 셀이 바깥 할당기의 값으로 탈출하지 않는다.
+  셀은 그 식이 요구한 `Alloc` evidence로 만들고(셀 할당 항목), 헤더에 그 `Alloc`을 기록한다. 셀을 해제할 때는 그 `Alloc`의 `free`를 수행한다. 한꺼번에 놓는 handler(arena)는 `free`에서 아무것도 하지 않는다. 재사용(FBIP)은 놓는 셀의 `Alloc`이 새 값을 만들 `Alloc`과 같을 때만 한다. 다르면 놓는 셀을 해제하고 새로 받는다. 그래야 안쪽 arena의 셀이 바깥 할당기의 값으로 탈출하지 않는다.
 
 / 타입 매개변수: 타입 매개변수 자리의 값은 Swift의 value witness로 다룬다. 그 타입의 크기, 정렬, dup, drop을 런타임에 받는다.
 
@@ -436,7 +436,7 @@
 
 / Region: `Region`은 built-in이다. C 표현은 셀 포인터이고, 셀은 헤더 뒤에 용량, `claimed`, 바이트를 같은 `Block`에 담는다. `empty`는 용량 0의 정적 셀이다. JS 표현은 `Uint8Array`와 `claimed`를 담은 객체다. `Bytes`는 core의 struct이므로 LTIR에 따로 표현이 없다.
 
-/ Block: `Block`은 built-in이다. C 표현은 주소와 할당자가 준 길이를 담은 struct다. C 런타임의 기본 `Alloc`은 `malloc`, `realloc`을, 기본 `Owner`는 `free`를 쓰고, 제자리 `resize`는 늘 실패한다. 기본 `AllocError`는 메시지를 쓰고 trap한다. JS 런타임은 메모리를 GC에 맡기므로 `Owner`, `Alloc`, `AllocError`를 형식으로만 주고, `Text`는 JS 문자열로 이어 붙이고, `TextEncoder`와 `TextDecoder`로 UTF-8 바이트와 바꾼다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
+/ Block: `Block`은 built-in이다. C 표현은 주소와 할당자가 준 길이를 담은 struct다. C 런타임의 기본 `Alloc`은 `malloc`, `realloc`, `free`를 쓰고, 제자리 `resize`는 늘 실패한다. 기본 `AllocError`는 메시지를 쓰고 trap한다. JS 런타임은 메모리를 GC에 맡기므로 `Alloc`, `AllocError`를 형식으로만 주고, `Text`는 JS 문자열로 이어 붙이고, `TextEncoder`와 `TextDecoder`로 UTF-8 바이트와 바꾼다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
 
 / 힙: 힙에 두는 것은 `mu` 셀과 thunk·클로저의 캡처 환경이다. 힙 셀은 Perceus 재사용(FBIP)을 한다.
 

@@ -1,11 +1,12 @@
 import type { CapabilityDefinition, FunctionType, ImplDefinition, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import type { Declaration, MethodDeclaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
-import { TypeInference, fail, substitute, typeName, withSupers } from "#src/lumo/typing/types.ts";
+import { TypeInference, fail, typeName } from "#src/lumo/typing/types.ts";
+import { bindInstances, hiddenParameters } from "#src/lumo/typing/associated.ts";
 import { capabilityProjection, methodAttributes, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { FunctionHeader } from "#src/lumo/typing/signature-syntax.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
-import { hiddenParameters } from "#src/lumo/typing/associated.ts";
+import { operationAt } from "#src/lumo/typing/supers.ts";
 import { orphanReason } from "#src/lumo/typing/impl-packages.ts";
 
 type ImplSource = Extract<Declaration, { readonly kind: "implDeclaration" }>;
@@ -31,12 +32,8 @@ const hiddenName = (index: number, operation?: string): string => operation === 
 
 // The operation's signature with the cap's type parameters taken from the impl's instance.
 const expectedSignature = (instance: Instance, name: string): FunctionType | undefined => {
-  const { definition } = instance;
-  const operation = definition.operations.find((candidate) => candidate.name === name);
-  if (operation === undefined) { return undefined; }
-  const replacements = new Map(definition.typeParameters.map((parameter, index) => [parameter, instance.arguments[index]]));
-  const expected = substitute(operation.signature, replacements);
-  return expected.kind === "function" ? expected : undefined;
+  const operation = instance.definition.operations.find((candidate) => candidate.name === name);
+  return operation === undefined ? undefined : operationAt(instance, operation);
 };
 // A method marks the same parameters mut and let as its operation.
 const checkModes = (method: Readonly<MethodDeclaration>, signature: Readonly<FunctionType>, expected: Readonly<FunctionType>): void => {
@@ -118,13 +115,12 @@ const implInstance = (source: Readonly<ImplSource>, scope: Scope, environment: S
 };
 
 // A bound that leaves an associated type unwritten adds a hidden type parameter to the impl, which resolution infers.
-// Each bound brings its supers, as a function's do.
 const implBounds = (source: Readonly<Pick<ImplSource, "typeParameters" | "loc"> & { readonly effects?: ImplSource["effects"] }>, scope: Scope, environment: Scope): Pick<MethodScope, "typeParameters" | "requirements"> => {
   const declared = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
   const { fill, hidden } = hiddenParameters(source.loc);
   const bounds = source.typeParameters.flatMap((parameter, position) => parameter.bounds.map((bound) => scope.resolveEffect(bound, environment, { self: declared[position], fill })));
-  const requirements = withSupers([...bounds, ...(source.effects ?? []).map((effect) => scope.resolveEffect(effect, environment, { fill }))]);
-  for (const requirement of requirements) { environment.bindInstance(requirement); }
+  const requirements = [...bounds, ...(source.effects ?? []).map((effect) => scope.resolveEffect(effect, environment, { fill }))];
+  bindInstances(environment, requirements);
   return { typeParameters: [...declared, ...hidden], requirements };
 };
 
@@ -166,5 +162,5 @@ const checkInlineMethods = (source: Readonly<Pick<ImplSource, "methods" | "loc">
   checkOperations({ ...source, kind: "implDeclaration", name: undefined, typeParameters: [], effects: [], self: undefined, capability: { kind: "unitType", loc: source.loc }, abort: undefined, associated: [] }, instance.definition);
 };
 
-export { checkInlineMethods, checkSignature, fnRefusal, implBounds };
-export const implHeaders = (sources: readonly ImplSource[], context: Readonly<ImplScope>): readonly ImplHeader[] => sources.map((source, index) => implHeader(source, index, context));
+export { checkInlineMethods, checkSignature, fnRefusal, hiddenName, implBounds, implHeader, moduleOf };
+export type { ImplHeader, ImplScope, ImplSource };

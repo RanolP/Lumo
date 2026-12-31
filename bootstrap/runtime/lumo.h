@@ -17,33 +17,33 @@
 /* Memory an allocator gave: its address and the length the allocator granted, which may exceed the length asked for. */
 typedef struct { void *address; size_t length; } LumoBlock;
 
-/* The Owner a heap cell's Block goes back to: a function the runtime can call and the context it is called with.
-   The runtime's default Owner calls lumo_block_free and needs no context. A cell made through a program's own Owner cap
-   records a trampoline the program generates and the retained cap cell; the trampoline calls the cap's free and
-   releases the cap. The generated cap layouts differ per program, so the runtime reaches them only through such a
-   function, and two words are all a cell spends on its Owner. */
+/* What frees a heap cell's Block, the Alloc it came from: a function the runtime can call and the context it is called
+   with. The runtime's default Alloc frees through lumo_block_free and needs no context. A cell made through a program's
+   own Alloc cap records a trampoline the program generates and the retained cap cell; the trampoline calls the cap's
+   free and releases the cap. The generated cap layouts differ per program, so the runtime reaches them only through such
+   a function, and two words are all a cell spends on its owner. */
 typedef struct { void (*free)(void *context, LumoBlock block, size_t align); void *context; } LumoOwner;
 
 /* The Alloc a cell is built from (ltir.typ 셀 할당): `allocate` gets a Block of at least `size` bytes, aligned for any
-   value, through the program's Alloc cap `context`, or fails; `owner` is that Alloc's Owner, which the cell's header
-   records. NULL stands for the runtime's default Alloc and Owner, whose cells take the fast path. A context of an Owner
-   other than the default is a cap cell, which each cell retains and the Owner's trampoline releases. */
+   value, through the program's Alloc cap `context`, or fails; `owner` is that Alloc's free, which the cell's header
+   records. NULL stands for the runtime's default Alloc, whose cells take the fast path. A context of an owner other than
+   the default is a cap cell, which each cell retains and the owner's trampoline releases. */
 typedef struct { bool (*allocate)(void *context, size_t size, LumoBlock *block); void *context; LumoOwner owner; } LumoAllocator;
 
 /* The low bits of a header's first word are flags; the reference count is counted above them.
    SHARED marks a cell shared with other threads, whose count would change atomically; nothing sets it yet.
-   DEFAULT_OWNER marks a cell whose Block the runtime's default Owner owns. */
+   DEFAULT_OWNER marks a cell whose Block came from the runtime's default Alloc. */
 #define LUMO_FLAG_BITS 2
 #define LUMO_SHARED ((size_t)1)
 #define LUMO_DEFAULT_OWNER ((size_t)2)
 #define LUMO_FLAGS (((size_t)1 << LUMO_FLAG_BITS) - 1)
 #define LUMO_REFERENCE_ONE ((size_t)1 << LUMO_FLAG_BITS)
-/* Every heap cell's Block is aligned for any value, so the Owner's free is handed this alignment. */
+/* Every heap cell's Block is aligned for any value, so its Alloc's free is handed this alignment. */
 #define LUMO_CELL_ALIGN _Alignof(max_align_t)
 
 /* A heap cell's header sits at the front of the cell's Block, which holds the cell's contents after it.
    A static cell has a reference count of 0 (an all-zero header) and is never freed. A cell in a C stack frame, such as
-   a handler a with installed, is counted but has no Owner: its last release disposes it and frees nothing.
+   a handler a with installed, is counted but has no owner: its last release disposes it and frees nothing.
    Otherwise the last release disposes the cell and hands the Block, of `length` bytes, to `owner`. */
 typedef struct LumoHeader LumoHeader;
 struct LumoHeader {
@@ -110,7 +110,7 @@ size_t lumo_align(size_t size, size_t alignment);
 void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *));
 /* The same from `allocator`, or from the default when it is NULL. */
 void *lumo_allocate_from(const LumoAllocator *allocator, size_t size, void (*dispose)(LumoHeader *));
-/* The free of the Owner the runtime's default Alloc records, which needs no context. */
+/* The free the cells of the runtime's default Alloc record, which needs no context. */
 void lumo_default_free(void *context, LumoBlock block, size_t align);
 void lumo_retain(void *cell);
 void lumo_release(void *cell);
@@ -128,7 +128,7 @@ void *lumo_capture(const LumoEnv *env, size_t index);
 /* The same in a frame cell (lipir.typ 프레임 셀): `memory`, at least `length` bytes the frame holds, whose last release
    disposes the contents and frees nothing. */
 LumoEnv *lumo_environment_in(void *memory, size_t length, size_t prefix, size_t count, const LumoWitness *const *witnesses, const void *const *values, size_t type_count, const LumoWitness *const *types);
-/* A reuse token is taken only when its Owner is the one `allocator` records; otherwise it is freed and a new Block taken. */
+/* A reuse token is taken only when its owner is the one `allocator` records; otherwise it is freed and a new Block taken. */
 LumoMu *lumo_roll(const LumoAllocator *allocator, const LumoWitness *witness, const void *value, LumoHeader **reuse);
 LumoMu *lumo_roll_in(void *memory, size_t length, const LumoWitness *witness, const void *value);
 LumoHeader *lumo_unroll_reuse(const LumoWitness *witness, void *value, LumoMu *cell);

@@ -1,8 +1,8 @@
 import type { CapabilityDefinition, CapabilityType, EnumDefinition, FunctionType, ImplDefinition, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
 import type { FunctionHeader, InvariantHeader } from "#src/lumo/typing/signature-syntax.ts";
-import { associatedProjection, hiddenParameters } from "#src/lumo/typing/associated.ts";
-import { builtinType, fail, substitute, valueTypeArgument, withSupers } from "#src/lumo/typing/types.ts";
+import { associatedProjection, bindInstances, hiddenParameters } from "#src/lumo/typing/associated.ts";
+import { builtinType, fail, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, fnAttributes, parameterNames, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
@@ -10,7 +10,7 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { OperationHeader } from "#src/lumo/typing/caps.ts";
 import { declareCaps } from "#src/lumo/typing/caps.ts";
 import { discriminants } from "#src/lumo/typing/discriminants.ts";
-import { implHeaders } from "#src/lumo/typing/impls.ts";
+import { implHeaders } from "#src/lumo/typing/views.ts";
 import { typeImplHeaders } from "#src/lumo/typing/type-impls.ts";
 
 interface EnumHeader {
@@ -164,12 +164,12 @@ export const Environment = class EnvironmentScope {
     const modes = source.parameters.some((parameter) => parameter.mode !== "value") ? { modes: source.parameters.map((parameter) => parameter.mode) } : {};
     return { kind: "function", typeParameters: [...declared, ...hidden], parameters, effects, result, ...modes };
   }
-  // `T: PartialEq` is the effect `PartialEq[T]`: a bound is a cap whose Self is the parameter. Each instance brings its supers.
+  // `T: PartialEq` is the effect `PartialEq[T]`: a bound is a cap whose Self is the parameter.
   private signatureEffects(source: Signature, environment: Scope, declared: readonly TypeParameter[]): { readonly effects: readonly Type[]; readonly hidden: readonly TypeParameter[] } {
     const { fill, hidden } = hiddenParameters(source.loc);
     const bounds = source.typeParameters.flatMap((parameter, index) => parameter.bounds.map((bound) => this.resolveEffect(bound, environment, { self: declared[index], fill })));
-    const effects = withSupers([...bounds, ...source.effects.map((effect) => this.resolveEffect(effect, environment, { fill }))]);
-    for (const effect of effects) { environment.bindInstance(effect); }
+    const effects = [...bounds, ...source.effects.map((effect) => this.resolveEffect(effect, environment, { fill }))];
+    bindInstances(environment, effects);
     return { effects, hidden };
   }
   // An effect names a cap instance, `{Clock}`, `{util.Clock}` or `{PartialEq[T]}`; any other effect is read as a type, which

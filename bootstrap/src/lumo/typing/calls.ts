@@ -8,6 +8,7 @@ import { isStruct, namedFields, requireVisible } from "#src/lumo/typing/exhausti
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
+import { withSupers } from "#src/lumo/typing/supers.ts";
 
 type Dotted = Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" | "recordConstruction" }>;
 type Operation = CapabilityDefinition["operations"][number];
@@ -92,7 +93,7 @@ const headMatches = ({ pattern, free }: { readonly pattern: Type; readonly free:
 
 // An instance is found as requirements are met: from the enclosing function's bounds, else from a visible unnamed impl.
 const hasInstance = (capability: CapabilityDefinition, receiver: Type, { environment, effects, inference }: Lookup): boolean => {
-  const bound = effects.some((effect) => effect.kind === "capability" && effect.definition === capability && effect.arguments.length > 0 && inference.equal(effect.arguments[0], receiver));
+  const bound = withSupers(effects).some((effect) => effect.kind === "capability" && effect.definition === capability && effect.arguments.length > 0 && inference.equal(effect.arguments[0], receiver));
   // The cap's other arguments are not known here, so their packages may hold the impl too.
   const packages = capability.typeParameters.length - capability.associated.length > 1 ? undefined : instancePackages(capability, [receiver], (part) => { const resolved = inference.resolve(part); return resolved.kind === "parameter" && !inference.settled(resolved); });
   return bound || reachableImpls(environment).some((impl: Readonly<ImplDefinition>) => impl.name === undefined && impl.instance.definition === capability && impl.instance.arguments.length > 0 && inPackages(impl, packages) && headMatches({ pattern: impl.instance.arguments[0], free: impl.typeParameters }, receiver, inference));
@@ -106,9 +107,11 @@ const visibleCaps = (environment: Scope): readonly CapabilityDefinition[] => {
   return [...caps];
 };
 
+// UFCS finds an operation by the cap that declares it, not by those that take it from a super.
+const declaredOperation = (capability: CapabilityDefinition, name: string): Operation | undefined => capability.operations.find((candidate) => candidate.name === name && candidate.inherited !== true);
 // The second layer: an operation `name` whose first parameter is Self, of a visible cap that has an instance for the receiver.
 const operations = (name: string, receiver: Type, lookup: Lookup): readonly Target[] => visibleCaps(lookup.environment).flatMap((capability): readonly Target[] => {
-  const operation = capability.operations.find((candidate) => candidate.name === name);
+  const operation = declaredOperation(capability, name);
   const self = capability.typeParameters.at(0);
   if (operation === undefined || capability.implicit || self?.name !== "Self" || operation.signature.parameters.at(0) !== self) { return []; }
   return hasInstance(capability, receiver, lookup) ? [{ kind: "operation", capability, operation }] : [];
@@ -179,7 +182,7 @@ const headType = (head: Head, lookup: Lookup, fresh: boolean): Type | undefined 
 // Parameter: `i64.from(x)` is `<i64 as From>.from(x)`.
 const typeOperation = (name: string, self: Type, lookup: Lookup): Performed | undefined => {
   const found = visibleCaps(lookup.environment).flatMap((capability): readonly Performed[] => {
-    const operation = capability.operations.find((candidate) => candidate.name === name);
+    const operation = declaredOperation(capability, name);
     return operation === undefined || capability.implicit || capability.typeParameters.at(0)?.name !== "Self" || !hasInstance(capability, self, lookup) ? [] : [{ kind: "operation", capability, operation, self }];
   });
   if (found.length > 1) { return fail(lookup.loc, `${typeName(self)}.${name} could be ${found.map((target) => describe(target)).join(" or ")}; call one of them qualified by its cap`); }

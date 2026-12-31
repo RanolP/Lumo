@@ -29,10 +29,10 @@ const zig = await zigAvailable();
 const unlessZig = (reason: string): string | false => zig ? false : `zig is unavailable through mise; skipping ${reason}`;
 
 // A cell is built from the Alloc its term required: the entry's goes through the runtime, an arena's through its
-// Allocate, and each records its Alloc's Owner. A copy reuses a cell only when that Owner is the new value's Alloc's:
+// Allocate, and each records its Alloc. A copy reuses a cell only when that is the new value's Alloc:
 // Copying the entry's list reuses its cell, so it allocates nothing more than passing the list on, and copying the
 // Arena's takes one fresh cell more than dropping it for the static nil (lipir.typ 프레임 셀).
-await test("cells come from the Alloc their term required and are reused only under the same Owner", { skip: unlessZig("C allocator test") }, async () => {
+await test("cells come from the Alloc their term required and are reused only under the same one", { skip: unlessZig("C allocator test") }, async () => {
   const file = path.resolve(root, "test", "fixtures", "alloc-arena.ltir");
   const { stdout } = await run("ts", file);
   assert.equal(stdout, "arena\nentry\n");

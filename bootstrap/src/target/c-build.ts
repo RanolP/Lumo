@@ -8,7 +8,6 @@ import { cIdentifier } from "#src/target/c-types.ts";
 import { checkTargetLiteral } from "#src/types/integers.ts";
 import { expand } from "#src/lipir/types.ts";
 import { integerLiteral } from "#src/target/c-literal.ts";
-import { ownerFree } from "#src/target/c-text.ts";
 
 // LIPIR values built in place as C (lipir.typ 백엔드 C): integers, records, keyed records and caps, and the parts of
 // Records and keyed records read.
@@ -40,8 +39,7 @@ class ValueBuilder {
     if (expr.items.length === 0) {return { expression: "((LumoUnit){0})", type, ctype: this.owner.types.lower(type) };}
     const result = storage(this.owner, type, "record");
     const items = type.kind === "record" ? type.items : [];
-    const values = expr.items.flatMap((item, index) => item.kind === "empty" ? [] : [this.store(item, { result, index, type: items[index] })]);
-    this.ownAlloc(values);
+    for (const [index, item] of expr.items.entries()) { if (item.kind !== "empty") { this.store(item, { result, index, type: items[index] }); } }
     return result;
   }
 
@@ -94,14 +92,6 @@ class ValueBuilder {
     if (generic(target.ctype)) {this.owner.line(`memcpy(${target.expression}, ${addressOf(held(this.owner, value))}, (${witness(this.owner, at.type)})->size);`);}
     else {this.owner.line(`${target.expression} = ${generic(value.ctype) ? `*(${target.ctype.native} *)${value.expression}` : value.expression};`);}
     return value;
-  }
-
-  // A record that holds an Alloc cap and an Owner cap built together makes that Owner the Alloc's: the cells its Alloc
-  // Builds record it. An Alloc with no Owner beside it, as an arena, frees no cell's Block.
-  private ownAlloc(values: readonly CValue[]): void {
-    const [alloc, owner] = ["Alloc", "Owner"].map((name) => values.find((value) => value.ctype.key === `cap ${name}` && value.constant !== true));
-    if (alloc === undefined || owner === undefined) {return;}
-    this.owner.line(`(${alloc.expression})->owner = (LumoOwner){${ownerFree(this.owner.program)}, ${owner.expression}};`);
   }
 
   private keyedField(name: string, field: Readonly<CField>, entry: Expr | undefined): void {

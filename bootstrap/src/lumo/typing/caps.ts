@@ -1,8 +1,10 @@
 import type { Attribute, Declaration, Type as SyntaxType } from "#src/lumo/syntax.ts";
 import type { CapabilityDefinition, CapabilityType, FunctionType, Type, TypeParameter } from "#src/lumo/typing/types.ts";
 import { capabilityProjection, signatureMentionsSelf, unbounded, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
-import { fail, withSupers } from "#src/lumo/typing/types.ts";
+import { inheritedOperations, ownInstance } from "#src/lumo/typing/supers.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
+import { bindInstances } from "#src/lumo/typing/associated.ts";
+import { fail } from "#src/lumo/typing/types.ts";
 
 type CapSource = Extract<Declaration, { readonly kind: "capDeclaration" }>;
 type Child = (parent: Scope) => Scope;
@@ -110,8 +112,8 @@ const checkCycle = (root: CapabilityDefinition, current: CapabilityDefinition = 
 
 const contractHeader = (capability: CapabilityDefinition, header: Pick<OperationHeader, "source" | "environment" | "signature">): readonly OperationHeader[] => {
   if (header.source.ensures === undefined) { return []; }
-  const effects = withSupers([{ kind: "capability", definition: capability, arguments: capability.typeParameters }, ...header.signature.effects]);
-  for (const effect of effects) { header.environment.bindInstance(effect); }
+  const effects = [ownInstance(capability), ...header.signature.effects];
+  bindInstances(header.environment, effects);
   return [{ capability, ...header, effects }];
 };
 
@@ -120,17 +122,20 @@ const checkOperation = (operation: CapSource["operations"][number]): void => {
 };
 
 // An operation requires its own cap, so performing it needs the cap in the enclosing function's effects.
+const completeOperation = (scope: Scope, { operation, definition, environment, addOperation }: Pick<CapHeader, "definition" | "environment" | "addOperation"> & { readonly operation: CapSource["operations"][number] }): readonly OperationHeader[] => {
+  checkOperation(operation);
+  const signature = scope.resolveSignature(operation, environment);
+  addOperation({ name: operation.name, loc: operation.loc, parameterNames: operation.parameters.map((parameter) => parameter.name), trap: isTrap(scope, operation, signature), aborts: abortable(operation), signature: { ...signature, effects: [ownInstance(definition), ...signature.effects] } });
+  return contractHeader(definition, { source: operation, environment, signature });
+};
+// The cap's own operations, then those it takes from its supers.
 const completeCap = (scope: Scope, { source, environment, definition, addOperation }: Readonly<CapHeader>, child: Child): readonly OperationHeader[] => {
-  const contracted: OperationHeader[] = [];
   const names = new Set<string>();
-  for (const operation of source.operations) {
+  const contracted = source.operations.flatMap((operation) => {
     uniqueName(names, operation, "operation");
-    checkOperation(operation);
-    const operationScope = child(environment);
-    const signature = scope.resolveSignature(operation, operationScope);
-    contracted.push(...contractHeader(definition, { source: operation, environment: operationScope, signature }));
-    addOperation({ name: operation.name, loc: operation.loc, parameterNames: operation.parameters.map((parameter) => parameter.name), trap: isTrap(scope, operation, signature), aborts: abortable(operation), signature: { ...signature, effects: [{ kind: "capability", definition, arguments: definition.typeParameters }, ...signature.effects] } });
-  }
+    return completeOperation(scope, { operation, definition, environment: child(environment), addOperation });
+  });
+  for (const operation of inheritedOperations(definition, source.loc)) { addOperation(operation); }
   return contracted;
 };
 
@@ -138,7 +143,15 @@ const completeCap = (scope: Scope, { source, environment, definition, addOperati
 const completeCaps = (scope: Scope, headers: readonly CapHeader[], child: Child): readonly OperationHeader[] => {
   for (const header of headers) { resolveSupers(scope, header); }
   for (const header of headers) { checkCycle(header.definition); }
-  return headers.flatMap((header) => completeCap(scope, header, child));
+  // A cap takes its supers' operations, so a super of this module is completed before it.
+  const completed = new Set<CapabilityDefinition>();
+  const complete = (header: Readonly<CapHeader>): readonly OperationHeader[] => {
+    if (completed.has(header.definition)) { return []; }
+    completed.add(header.definition);
+    const supers = headers.filter(({ definition }) => header.definition.supers.some((instance) => instance.definition === definition));
+    return [...supers.flatMap((each) => complete(each)), ...completeCap(scope, header, child)];
+  };
+  return headers.flatMap((header) => complete(header));
 };
 
 // Every cap is named before any operation's signature is resolved, so operations may mention each other's caps' types.

@@ -16,8 +16,8 @@ const checked = (source: string): void => {
   check(parse(source));
 };
 
-// Core's Owner and Alloc, which a program declares when it builds heap cells (ltir.typ 셀 할당).
-const allocDeclarations = "\ncap Owner { `free`: fn (Block, usize) -> return () }\ncap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }\ntype _L4core4Bool = `core#Bool.false` | `core#Bool.true`\ntype _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)\n";
+// Core's Alloc, which a program declares when it builds heap cells (ltir.typ 셀 할당).
+const allocDeclarations = "\ncap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block], `free`: fn (Block, usize) -> return () }\ntype _L4core4Bool = `core#Bool.false` | `core#Bool.true`\ntype _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)\n";
 
 // Main's result a line each, as test/reported.ts gives a run's: an integer or a String is one line, a tuple its items in order.
 const lines = (value: unknown): readonly string[] => {

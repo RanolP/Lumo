@@ -16,8 +16,7 @@ const optimized = (source: string): string => {
 
 // The core declarations a cell-building term resolves Alloc against.
 const allocDeclarations = [
-  "cap Owner { `free`: fn (Block, usize) -> return () }",
-  "cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block] }",
+  "cap Alloc { `allocate`: fn (usize, usize) -> return _L4core6Option[Block], `resize`: fn (Block, usize, usize) -> return _L4core4Bool, `remap`: fn (Block, usize, usize) -> return _L4core6Option[Block], `free`: fn (Block, usize) -> return () }",
   "type _L4core4Bool = `core#Bool.false` | `core#Bool.true`",
   "type _L4core6Option[T] = `core#Option.none` | (`core#Option.some`, T)",
 ].join("\n");
