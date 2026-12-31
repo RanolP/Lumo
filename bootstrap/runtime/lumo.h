@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 /* Float operations round once to their type (core's float.lumo): no wider intermediate results, no a * b + c fused into
    one operation, no fast math. GCC has no FP_CONTRACT pragma, so the build also passes -ffp-contract=off. */
 #pragma STDC FP_CONTRACT OFF
@@ -32,6 +33,15 @@ int lumo_float_read(const char *text, size_t length, int precision, double *valu
 #else
 #define LUMO_MUSTTAIL
 #endif
+/* A struct or union crosses a call as 64-bit words (c-operands.ts): the caller passes LUMO_WORD of each, and the callee
+   puts the value together again. Words past the value's end are 0. */
+static inline uint64_t lumo_word(const void *value, size_t size, size_t at) {
+  uint64_t word = 0; size_t start = at * sizeof word;
+  if (start < size) { memcpy(&word, (const unsigned char *)value + start, size - start < sizeof word ? size - start : sizeof word); }
+  return word;
+}
+#define LUMO_WORD(value, at) lumo_word(&(value), sizeof(value), at)
+#define LUMO_JOIN(value, ...) do { uint64_t words[] = {__VA_ARGS__}; _Static_assert(sizeof(value) <= sizeof words, "a value passed in too few words"); memcpy(&(value), words, sizeof(value)); } while (0)
 #define LUMO_ALIGN_CONSTANT(size) (((size) + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t))
 
 /* Memory an allocator gave: its address and the length the allocator granted, which may exceed the length asked for. */

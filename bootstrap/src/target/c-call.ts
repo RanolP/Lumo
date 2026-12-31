@@ -3,12 +3,12 @@ import type { Emitted, Emitting, Statements } from "#src/target/c-emitting.ts";
 import type { Expr, Type } from "#src/lipir/syntax.ts";
 import { addressOf, dropValue, generic, held, storage } from "#src/target/c-values.ts";
 import { convert, represent } from "#src/target/c-convert.ts";
+import { handedOver, prototypeOf } from "#src/target/c-operands.ts";
 import type { CValue } from "#src/target/c-values.ts";
 import type { Cases } from "#src/syntax.ts";
 import { CellBuilder } from "#src/target/c-cell.ts";
 import { ValueBuilder } from "#src/target/c-build.ts";
 import { dispatch } from "#src/syntax.ts";
-import { prototypeOf } from "#src/target/c-represent.ts";
 import { resultC } from "#src/target/c-types.ts";
 
 // LIPIR expressions as C (lipir.typ 백엔드 C): each gives a value and whether the code owns it or only borrows it.
@@ -89,9 +89,9 @@ class CallEmitter {
     const head = expr.kind === "call" ? this.cells.direct(expr) : this.cells.indirect(expr);
     const { witnesses } = head;
     const evidence = this.evidence(expr.evidence, head.shape.evidence, tail);
-    const operands = expr.arguments.map((argument, index) => {
+    const operands = expr.arguments.flatMap((argument, index) => {
       const value = this.owner.take(argument, head.fn.parameters[index], false);
-      return represent(this.owner, generic(head.shape.parameters[index]) ? held(this.owner, value) : value, head.shape.parameters[index]).expression;
+      return handedOver(this.owner, represent(this.owner, generic(head.shape.parameters[index]) ? held(this.owner, value) : value, head.shape.parameters[index]), head.shape.parameters[index]);
     });
     const local = evidence.local || witnesses.some((text) => text.includes("lumo_witness_"));
     return { code: head.code, self: head.self, shape: head.shape, result: head.fn.result, operands: [evidence.expression, ...witnesses, ...operands], ...head.release && { release: head.release }, local };

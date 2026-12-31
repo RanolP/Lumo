@@ -78,19 +78,6 @@ const cellLayout = (payload: CType): string | undefined => environmentLayout("si
 const hexadecimal = 16;
 const cIdentifier = (name: string): string => name.replaceAll(/[^A-Za-z0-9_]/gu, (character) => `_${character.codePointAt(0)?.toString(hexadecimal) ?? ""}_`);
 
-// A prototype's parameters: the function value or environment it runs in, its evidence, its witnesses, its output and
-// Its parameters. Every function takes `self` and its evidence untyped, so any function can be a function value's code
-// And functions whose operands match can tail-call each other.
-const prototypeParameters = (shape: Readonly<CSignature>, names = true): readonly string[] => {
-  const name = (text: string): string => names ? ` ${text}` : "";
-  return [
-    `void *${names ? "self" : ""}`,
-    `const void *${names ? "evidence" : ""}`,
-    ...shape.types.map((_parameter, index) => `const LumoWitness *${name(`type_${index}`)}`),
-    ...shape.result.native === undefined ? [`void *${name("output")}`] : [],
-    ...shape.parameters.map((type, index) => type.native === undefined ? `const void *${name(`arg_${index}`)}` : `${type.native}${name(`arg_${index}`)}`),
-  ];
-};
 // A form that may abort returns the boundary it aborted to beside its result (lipir.typ 백엔드 C): a native result in a
 // LumoReturn_ struct with the boundary in `aborted`, and a result written through `output` as the boundary alone. Either
 // Is NULL when the function returned.
@@ -281,5 +268,5 @@ const shapeOf = (type: CType): CSignature => {
   return type.signature;
 };
 
-export { CTypes, abortC, canonical, cIdentifier, environmentLayout, prototypeParameters, resultC, returnC, shapeOf };
+export { CTypes, abortC, canonical, cIdentifier, environmentLayout, resultC, returnC, shapeOf };
 export type { CField, CSignature, CType, CTypeTable };

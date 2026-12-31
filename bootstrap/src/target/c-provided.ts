@@ -1,6 +1,6 @@
 import type { CSignature, CType } from "#src/target/c-types.ts";
-import { abortC, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { caseTag, cellCall, define, evidenceField, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
+import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
+import { caseTag, cellCall, define, defineFunction, evidenceField, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import { allocFree } from "#src/target/c-text.ts";
 import { evidenceName } from "#src/types/normalize.ts";
@@ -24,7 +24,7 @@ const slot = (program: Readonly<CProgram>, [capability, tag]: readonly [string, 
   const info = operation(program, capability, tag);
   const shape = shapeOf(info.type);
   const code = program.types.fresh(`${capability.toLowerCase()}_${tag}`);
-  define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body(shape)} }`);
+  defineFunction(program, shape, { code, body: body(shape) });
   return `.${info.slot} = ${staticClosure(program, code)}`;
 };
 
@@ -55,8 +55,8 @@ const returnText = (program: Readonly<CProgram>, shape: Readonly<CSignature>, te
   return `struct lumo_cap_Alloc *alloc = ${evidenceField(shape, "Alloc")};
   struct lumo_cap_AllocError *alloc_error = ${evidenceField(shape, "AllocError")};
   size_t capacity = sizeof(LumoString) + length;
-  ${allocated.native} given = ${cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "capacity, LUMO_CELL_ALIGN", read: "value" })};
-  if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${abortC(shape, cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity", read: "aborted" }))} }
+  ${allocated.native} given = ${cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: ["capacity", "LUMO_CELL_ALIGN"], read: "value" })};
+  if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${abortC(shape, cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: ["capacity"], read: "aborted" }))} }
   LumoBlock block = ${someBlock(allocated, "given")};
   LumoString *string = block.address;
   *string = (LumoString){{LUMO_REFERENCE_ONE, NULL, {${allocFree(program)}, alloc}, block.length}, length, (const char *)(string + 1)};

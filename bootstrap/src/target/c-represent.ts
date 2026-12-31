@@ -1,12 +1,10 @@
 import type { CSignature, CType } from "#src/target/c-types.ts";
-import { prototypeParameters, resultC } from "#src/target/c-types.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { generic } from "#src/target/c-values.ts";
+import { prototypeOf } from "#src/target/c-operands.ts";
 import { substitute } from "#src/lipir/types.ts";
 
 // The C forms a LIPIR type can take, and when two of them stand for each other without conversion.
-
-const prototypeOf = (shape: Readonly<CSignature>): string => `${resultC(shape)} (*)(${prototypeParameters(shape, false).join(", ")})`;
 
 // Bytes of types with type parameters in them stand for each other when the types match up to the parameters' names.
 const sameBytes = (one: Readonly<CType>, other: Readonly<CType>): boolean => one.key.replaceAll(/var [^,()| ]+/gu, "var") === other.key.replaceAll(/var [^,()| ]+/gu, "var");
@@ -18,12 +16,13 @@ const evidenceFits = (callee: Readonly<CType>, caller: Readonly<CType>): boolean
   return callee.fields.every((field) => caller.fields.find(({ key }) => key === field.key)?.name === field.name);
 };
 
-// Two forms are the same when their prototypes are, down to the forms of the function values they take and return:
-// Values of native types the prototypes already match, bytes match by `sameBytes`, and function values by their forms.
+// Two forms are the same when their prototypes are and their parameters have the same native types, which a prototype
+// Does not tell of a struct, down to the forms of the function values they take and return: bytes match by `sameBytes`,
+// And function values by their forms.
 // `left` is the form a function is defined in and `right` the one it is called in, so the evidence `right` hands must
 // Fit what `left` reads; a function value taken as an operand is called the other way round.
 const sameForm = (left: Readonly<CSignature>, right: Readonly<CSignature>): boolean => {
-  if (prototypeOf(left) !== prototypeOf(right) || left.types.length !== right.types.length || !evidenceFits(left.evidence, right.evidence)) {return false;}
+  if (prototypeOf(left) !== prototypeOf(right) || left.types.length !== right.types.length || left.parameters.some((type, index) => type.native !== right.parameters[index].native) || !evidenceFits(left.evidence, right.evidence)) {return false;}
   const pairs = [[left.result, right.result], ...left.parameters.map((type, index) => [right.parameters[index], type] as const)] as const;
   return pairs.every(([one, other]) => one.signature !== undefined && other.signature !== undefined ? sameForm(one.signature, other.signature) : !generic(one) || sameBytes(one, other));
 };
@@ -49,4 +48,4 @@ const fixedAt = (type: Readonly<CType>, args: readonly Type[]): CType => {
   return { ...type, signature: { ...instantiatedShape(signature, by), types: signature.types.map((name) => by.has(name) ? "" : name) } };
 };
 
-export { binding, evidenceFits, fixedAt, instantiatedShape, prototypeOf, sameBytes, sameForm };
+export { binding, evidenceFits, fixedAt, instantiatedShape, sameBytes, sameForm };

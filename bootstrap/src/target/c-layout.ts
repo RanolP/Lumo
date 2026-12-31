@@ -1,5 +1,5 @@
-import { abortC, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock } from "#src/target/c-program.ts";
+import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
+import { caseTag, cellCall, define, defineFunction, evidenceField, hasCap, operation, someBlock } from "#src/target/c-program.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import type { KeyedType } from "#src/lipir/syntax.ts";
@@ -15,7 +15,7 @@ import { expand } from "#src/lipir/types.ts";
 // And gives no Region but the boundary when its clause aborts.
 const shared = (program: Readonly<CProgram>): string => {
   const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
-  const outOfMemory = `return (LumoLayoutMade){NULL, ${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "count", read: "aborted" })}};`;
+  const outOfMemory = `return (LumoLayoutMade){NULL, ${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: ["count"], read: "aborted" })}};`;
   define(program, `static size_t lumo_layout_stride(const LumoWitness *w) { return lumo_align(w->size, w->alignment); }
 static unsigned char *lumo_layout_slot(LumoRegion *region, const LumoWitness *w, size_t at) { return (unsigned char *)(region + 1) + at * lumo_layout_stride(w); }
 static LumoRegion lumo_layout_empty = {{0}, 0, 0, NULL};
@@ -29,7 +29,7 @@ static void lumo_layout_dispose(LumoHeader *header) {
   define(program, `static LumoLayoutMade ${name}(struct lumo_cap_Alloc *alloc, struct lumo_cap_AllocError *alloc_error, const LumoWitness *w, size_t count) {
   size_t stride = lumo_layout_stride(w);
   if (stride != 0 && count > (SIZE_MAX - sizeof(LumoRegion)) / stride) { ${outOfMemory} }
-  ${allocated.native} given = ${cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: "sizeof(LumoRegion) + count * stride, LUMO_CELL_ALIGN", read: "value" })};
+  ${allocated.native} given = ${cellCall(program, ["Alloc", "allocate"], { cell: "alloc", args: ["sizeof(LumoRegion) + count * stride", "LUMO_CELL_ALIGN"], read: "value" })};
   if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${outOfMemory} }
   LumoBlock block = ${someBlock(allocated, "given")};
   LumoRegion *region = block.address;
@@ -115,7 +115,7 @@ const layoutCapabilities = (program: Readonly<CProgram>, evidence: KeyedType["ty
     const info = operation(program, "Layout", tag);
     const shape = shapeOf(info.type);
     const code = program.types.fresh(`layout_${tag}`);
-    define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body(shape)} }`);
+    defineFunction(program, shape, { code, body: body(shape) });
     return { slot: info.slot, code };
   });
   return entries.map(({ key, element }: Readonly<(typeof entries)[number]>) => {

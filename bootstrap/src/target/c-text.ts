@@ -1,5 +1,5 @@
-import { abortC, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { caseTag, cellCall, define, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
+import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
+import { caseTag, cellCall, define, defineFunction, evidenceField, hasCap, operation, someBlock, staticClosure } from "#src/target/c-program.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import { evidenceName } from "#src/types/normalize.ts";
@@ -27,7 +27,7 @@ const runtimeCell = (program: Readonly<CProgram>, [capability, name]: readonly [
     const info = operation(program, capability, tag);
     const shape = shapeOf(info.type);
     const code = program.types.fresh(`${capability.toLowerCase()}_${tag}`);
-    define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body(shape)} }`);
+    defineFunction(program, shape, { code, body: body(shape) });
     return `.${info.slot} = ${staticClosure(program, code)}`;
   });
   const cell = name ?? program.types.fresh(`${capability.toLowerCase()}_cell`);
@@ -44,7 +44,7 @@ const allocCapability = (program: Readonly<CProgram>): string => runtimeCell(pro
 // The default AllocError reports running out of memory and traps.
 const allocErrorCapability = (program: Readonly<CProgram>): string => runtimeCell(program, ["AllocError"], new Map([["out_of_memory", (): string => String.raw`(void)arg_0; lumo_trap_reason = "out of memory"; lumo_trap();`]]));
 
-const allocCall = (program: Readonly<CProgram>, tag: string, args: string): string => cellCall(program, ["Alloc", tag], { cell: "alloc", args, read: "value" });
+const allocCall = (program: Readonly<CProgram>, tag: string, args: readonly string[]): string => cellCall(program, ["Alloc", tag], { cell: "alloc", args, read: "value" });
 
 // What the concat body needs: the allocator's results, the trampoline its Strings record as their Alloc's free, and
 // The statements that perform AllocError for `capacity` bytes and return its abort.
@@ -59,9 +59,9 @@ const reuseBranch = ({ program, free, outOfMemory }: ConcatParts): string => {
     LumoString *string = left;
     if (string->header.length < size) {
       LumoBlock block = {string, string->header.length};
-      if (${allocCall(program, "resize", "block, LUMO_CELL_ALIGN, capacity")} == ${caseTag(program, resized, "Bool.true")}) { string->header.length = capacity; }
+      if (${allocCall(program, "resize", ["block", "LUMO_CELL_ALIGN", "capacity"])} == ${caseTag(program, resized, "Bool.true")}) { string->header.length = capacity; }
       else {
-        ${remapped.native} moved = ${allocCall(program, "remap", "block, LUMO_CELL_ALIGN, capacity")};
+        ${remapped.native} moved = ${allocCall(program, "remap", ["block", "LUMO_CELL_ALIGN", "capacity"])};
         if (*(const int *)&moved == ${caseTag(program, remapped, "Option.none")}) { ${outOfMemory} }
         block = ${someBlock(remapped, "moved")};
         string = block.address; string->header.length = block.length; string->bytes = (const char *)(string + 1);
@@ -77,7 +77,7 @@ const reuseBranch = ({ program, free, outOfMemory }: ConcatParts): string => {
 // Otherwise copy both into a new String in a Block from concat's Alloc, whose header records that Alloc.
 const copyBranch = ({ program, free, outOfMemory }: ConcatParts): string => {
   const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
-  return `${allocated.native} given = ${allocCall(program, "allocate", "capacity, LUMO_CELL_ALIGN")};
+  return `${allocated.native} given = ${allocCall(program, "allocate", ["capacity", "LUMO_CELL_ALIGN"])};
   if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { ${outOfMemory} }
   LumoBlock block = ${someBlock(allocated, "given")};
   LumoString *string = block.address;
@@ -98,14 +98,14 @@ const allocFree = (program: Readonly<CProgram>): string => {
   const known = allocFrees.get(program);
   if (known !== undefined) {return known;}
   const free = program.types.fresh("alloc_free");
-  define(program, `static void ${free}(void *context, LumoBlock block, size_t align) { struct lumo_cap_Alloc *alloc = context; ${allocCall(program, "free", "block, align")}; lumo_release(alloc); }`);
+  define(program, `static void ${free}(void *context, LumoBlock block, size_t align) { struct lumo_cap_Alloc *alloc = context; ${allocCall(program, "free", ["block", "align"])}; lumo_release(alloc); }`);
   allocFrees.set(program, free);
   return free;
 };
 const concatParts = (program: Readonly<CProgram>): ConcatParts => {
   const free = allocFree(program);
   // Out_of_memory returns only when its clause aborted: concat then releases the Strings it was given and returns the abort.
-  const outOfMemory = `const LumoBoundary *aborted = ${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: "capacity", read: "aborted" })}; lumo_release(left); lumo_release(right); return aborted;`;
+  const outOfMemory = `const LumoBoundary *aborted = ${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: ["capacity"], read: "aborted" })}; lumo_release(left); lumo_release(right); return aborted;`;
   return { program, free, outOfMemory };
 };
 
@@ -113,8 +113,8 @@ const concatParts = (program: Readonly<CProgram>): ConcatParts => {
 // When its clause aborted, run `abandon`, which returns the abort in `aborted`.
 const allocate = (program: Readonly<CProgram>, size: string, abandon: string): string => {
   const allocated = shapeOf(operation(program, "Alloc", "allocate").type).result;
-  return `${allocated.native} given = ${allocCall(program, "allocate", `${size}, LUMO_CELL_ALIGN`)};
-  if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { const LumoBoundary *aborted = ${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: size, read: "aborted" })}; ${abandon} }
+  return `${allocated.native} given = ${allocCall(program, "allocate", [size, "LUMO_CELL_ALIGN"])};
+  if (*(const int *)&given == ${caseTag(program, allocated, "Option.none")}) { const LumoBoundary *aborted = ${cellCall(program, ["AllocError", "out_of_memory"], { cell: "alloc_error", args: [size], read: "aborted" })}; ${abandon} }
   LumoBlock block = ${someBlock(allocated, "given")};`;
 };
 const allocating = (shape: Readonly<CSignature>): string => `struct lumo_cap_Alloc *alloc = ${evidenceField(shape, "Alloc")};
@@ -153,7 +153,7 @@ const utf8Operations = (program: Readonly<CProgram>, parts: ConcatParts): readon
   const info = operation(program, "Text", tag);
   const shape = shapeOf(info.type);
   const code = program.types.fresh(`text_${tag}`);
-  define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${body(shape)} }`);
+  defineFunction(program, shape, { code, body: body(shape) });
   return `.${info.slot} = ${staticClosure(program, code)}`;
 });
 
@@ -165,16 +165,14 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
   const shape = shapeOf(concat.type);
   const parts = concatParts(program);
   const code = program.types.fresh("text_concat");
-  define(program, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) {
-  LumoString *left; LumoString *right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right);
+  defineFunction(program, shape, { code, body: `LumoString *left; LumoString *right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right);
   struct lumo_cap_Alloc *alloc = ${evidenceField(shape, "Alloc")};
   struct lumo_cap_AllocError *alloc_error = ${evidenceField(shape, "AllocError")};
   size_t length = left->length + right->length;
   size_t size = sizeof(LumoString) + length;
   size_t capacity = sizeof(LumoString) + (length < 2 * left->length ? 2 * left->length : length);
   ${reuseBranch(parts)}
-  ${copyBranch(parts)}
-}`);
+  ${copyBranch(parts)}` });
   const slots = [`.${concat.slot} = ${staticClosure(program, code)}`, ...utf8Operations(program, parts)];
   const cell = program.types.fresh("text_cell");
   define(program, `static struct lumo_cap_Text ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);

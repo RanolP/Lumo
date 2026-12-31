@@ -1,13 +1,13 @@
 import type { CSignature, CType, CTypeTable } from "#src/target/c-types.ts";
-import { CTypes, cIdentifier, prototypeParameters, resultC, shapeOf } from "#src/target/c-types.ts";
+import { CTypes, cIdentifier, resultC, shapeOf } from "#src/target/c-types.ts";
 import type { Expr, LipirFunction, Program, Stmt } from "#src/lipir/syntax.ts";
+import { definition, passed, prototypeOf, prototypeParameters } from "#src/target/c-operands.ts";
 import { exprChildren, stmtParts } from "#src/lipir/names.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { declared } from "#src/lipir/types.ts";
-import { prototypeOf } from "#src/target/c-represent.ts";
 import { variantPath } from "#src/types/variant-tags.ts";
 
 // What every part of the C backend shares: the program's C types and definitions, its LIPIR functions, and how many of
@@ -31,6 +31,10 @@ interface OperationInfo { readonly slot: string; readonly type: CType }
 const define = (program: Readonly<CProgram>, ...lines: readonly string[]): void => {
   program.define(...lines);
 };
+// Defines the C function `code` of form `shape`, whose body reads its parameters as `arg_` variables.
+const defineFunction = (program: Readonly<CProgram>, shape: Readonly<CSignature>, { code, body }: { readonly code: string; readonly body: string }): void => {
+  program.define(definition(shape, code, body));
+};
 
 // An operation's slot in its cap and the function value type the slot holds, at the cap's own parameters.
 const operation = (program: Readonly<CProgram>, capability: string, tag: string): OperationInfo => {
@@ -49,16 +53,17 @@ const staticClosure = (program: Readonly<CProgram>, code: string): string => {
   return `(&${name})`;
 };
 
-// A call of an operation of `capability` through the cap cell `cell`, which takes no evidence and only native operands.
+// A call of an operation of `capability` through the cap cell `cell`, which takes no evidence: its witnesses,
+// Then its operands, a struct or a union among them as a C variable.
 // An operation's form may abort, so the call gives the result with the boundary it aborted to: `value` reads the one and
 // `aborted` the other.
-const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args, read }: { readonly cell: string; readonly args: string; readonly read: "value" | "aborted" }): string => {
+const cellCall = (program: Readonly<CProgram>, [capability, tag]: readonly [string, string], { cell, args, read }: { readonly cell: string; readonly args: readonly string[]; readonly read: "value" | "aborted" }): string => {
   const info = operation(program, capability, tag);
   const slot = `(${cell})->${info.slot}`;
   const shape = shapeOf(info.type);
   // A slot whose cap cannot abort returns its value alone.
   if (!shape.aborts && read === "aborted") {throw new Error(`internal error: ${capability}.${tag} cannot abort`);}
-  const call = `((${prototypeOf(shape)})${slot}->code)(${[slot, "NULL", ...args === "" ? [] : [args]].join(", ")})`;
+  const call = `((${prototypeOf(shape)})${slot}->code)(${[slot, "NULL", ...args.slice(0, shape.types.length), ...args.slice(shape.types.length).flatMap((arg, index) => passed(shape.parameters[index], arg))].join(", ")})`;
   return shape.aborts ? `${call}.${read}` : call;
 };
 
@@ -139,5 +144,5 @@ const prototype = (program: Readonly<CProgram>, item: Readonly<LipirFunction>): 
   return `static ${resultC(shape)} ${functionName(item.name)}(${prototypeParameters(shape).join(", ")})`;
 };
 
-export { caseTag, memberOf, cellCall, define, evidenceField, functionName, functionShape, hasCap, localName, operation, prepare, prototype, someBlock, staticClosure };
+export { caseTag, memberOf, cellCall, define, defineFunction, evidenceField, functionName, functionShape, hasCap, localName, operation, prepare, prototype, someBlock, staticClosure };
 export type { CProgram, OperationInfo };

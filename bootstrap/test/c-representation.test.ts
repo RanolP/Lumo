@@ -25,3 +25,13 @@ await test("compatible native tail calls retain the musttail annotation", () => 
   const program = toLtir("fn second(x: String): return String := return x\nfn first(x: String): return String := second(x)\nfn main(): return () := return ()", "ltir");
   assert.match(emitC(program), /LUMO_MUSTTAIL return/u);
 });
+
+// A struct passed by value lies in memory of the caller, which a tail call has given up when its callee reads it.
+await test("no C function takes a struct or a union as an operand", () => {
+  const program = toLtir("fn second(x: (usize, String)): return (usize, String) := return x\nfn first(x: (usize, String)): return (usize, String) := second(x)\nfn main(): return () := return ()", "ltir");
+  const emitted = emitC(program);
+  const operands = emitted.split("\n").flatMap((line) => /^static .*?\((?<list>void \*self.*?)\)(?:;| \{)/u.exec(line)?.groups?.list.split(", ") ?? []);
+  assert.deepEqual(operands.filter((operand) => !/ \*|^(?:u?int(?:8|16|32|64)_t|size_t|ptrdiff_t|int|float|double) \w+$/u.test(operand)), []);
+  assert.match(emitted, /lumo_fn_second\(void \*self, const void \*evidence, uint64_t arg_0_0, uint64_t arg_0_1\)/u);
+  assert.match(emitted, /LUMO_MUSTTAIL return lumo_fn_second\(NULL, NULL, LUMO_WORD/u);
+});

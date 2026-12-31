@@ -73,6 +73,34 @@ fn main(): (String, String) = {
 `);
 });
 
+// Each struct is larger than two registers, so C would pass it in memory of the caller's frame.
+await test("functions that tail-call each other with structs swap them a million times", { skip: skipC }, async () => {
+  await both("structs", `struct Span { bytes: Bytes, seen: usize }
+fn there(left: Span, right: Span, n: usize): (Span, Span) = match n == 0 { Bool.true => (left, right), Bool.false => back(right, Span { bytes: left.bytes, seen: left.seen + 1 }, n - 1) }
+fn back(left: Span, right: Span, n: usize): (Span, Span) = match n == 0 { Bool.true => (left, right), Bool.false => there(Span { bytes: right.bytes, seen: right.seen + 2 }, left, n - 1) }
+fn main(): String = {
+  let one = Bytes.empty(); one.push(1);
+  let (left, right) = there(Span { bytes: one, seen: 0 }, Span { bytes: Bytes.empty(), seen: 0 }, 1000000);
+  say(left.bytes.len() + right.bytes.len() == 1 && left.seen + right.seen == 1500000)
+}
+`);
+});
+
+// A cap's operation hands the structs it was given on to the fn that implements it.
+await test("an operation that hands its structs on leaves its caller's frame whole", { skip: skipC }, async () => {
+  await both("handed-on", `struct Wide { bytes: Bytes, n: usize }
+cap Pull { fn pull(mut self: Self, mut into: Bytes, most: usize): usize; }
+fn pull_wide(mut wide: Wide, mut into: Bytes, most: usize): usize = if wide.bytes.len() < most { wide.n = wide.n + 1; into = wide.bytes; 0 } else { wide.bytes = into; wide.n + most }
+impl Wide: Pull { fn pull(mut self: Wide, mut into: Bytes, most: usize): usize = pull_wide(mut self, mut into, most); }
+fn pulled[P: Pull](mut from: P, mut into: Bytes, n: usize): usize = if n == 0 { 0 } else { from.pull(mut into, n) + pulled(mut from, mut into, n - 1) }
+fn main(): String = {
+  let wide = Wide { bytes: "hello".into_bytes(), n: 1 }; let into = Bytes.empty();
+  let first = wide.pull(mut into, 9);
+  say(first + pulled(mut wide, mut into, 3) == 12)
+}
+`);
+});
+
 // The parameter is open, so it holds what it is named for, but each round passes on a Stack that also holds cells from grow's Alloc.
 await test("a self call that passes a mut parameter holding more cells than it took loops", { skip: skipC }, async () => {
   await both("widened", `enum Stack { .empty, .push(usize, Stack) }

@@ -18,6 +18,7 @@ LIPIR(`docs/v0.1/lipir.typ`)을 bootstrap 컴파일러에 구현하는 작업이
 - dup/drop은 LTIR에서 정확히 옮긴다.
 - `.lipir`는 출력기만 있다. 파서는 두지 않는다(`node src/cli.ts project <file>`로 본다).
 - 프레임 셀(사용자 결정 "1안"): `with`에 바로 적힌 handler는 그 `catch` 본문 안에 펼치고, 요구 셀·슬롯 함수·cap을 `local` 프레임 셀로 만든다. 설치는 할당하지 않는다. 검사기는 프레임 셀을 `catch` 본문 밖에서 거부한다. clause는 이름 붙은 요구를 요구 셀에서 인자로 받는다(앞서 설치한 인스턴스를 잡지 않는다).
+- C 함수의 인자는 모두 스칼라: struct와 union은 `uint64_t` 워드로 나눠 넘긴다(`src/target/c-operands.ts`). 값으로 넘긴 struct는 부른 쪽 메모리에 있어 `musttail`과 함께 쓸 수 없다.
 - C 꼬리 호출: callee의 C 원형이 같고, 바이트로 받는 인자가 없고, 넘기는 것이 프레임에 살지 않고, `owing`이 없을 때만 `musttail`. 아니면 일반 호출 뒤 반환. 함수 값끼리 서로 꼬리 호출하는(ping/bounce) 테스트는 JS만 대상으로 한다(`test/tail-calls.test.ts`의 `targets`).
 - C 재사용 token은 셀 `Block` 길이가 C 상수로 같을 때만 쓴다. 제네릭 배치에서는 늘 해제한다(정확하지만 재사용은 없다).
 - 이 저장소에는 CI가 없다. 검증은 로컬 테스트와 lint다.

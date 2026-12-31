@@ -1,6 +1,6 @@
 import type { CProgram, OperationInfo } from "#src/target/c-program.ts";
-import { cIdentifier, prototypeParameters, resultC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { define, operation, staticClosure } from "#src/target/c-program.ts";
+import { cIdentifier, returnC, shapeOf } from "#src/target/c-types.ts";
+import { define, defineFunction, operation, staticClosure } from "#src/target/c-program.ts";
 import type { CapDeclaration } from "#src/lipir/syntax.ts";
 import { rootLocal } from "#src/link.ts";
 import { runtimeProvided } from "#src/interface.ts";
@@ -13,13 +13,13 @@ const externSymbol = (program: Readonly<CProgram>, capability: string, tag: stri
 // An operation of a cap from outside the program calls its extern C function; only integers and () cross that boundary.
 const externOperation = (program: Readonly<CProgram>, name: string, [tag, info]: readonly [string, OperationInfo]): string => {
   const shape = shapeOf(info.type);
-  const natives = shape.parameters.map((type) => type.native ?? "");
-  const unit = shape.result.native === "LumoUnit";
+  const [natives, unit] = [shape.parameters.map((type) => type.native ?? ""), shape.result.native === "LumoUnit"];
   if (natives.some((native) => !passable.has(native)) || (!unit && !passable.has(shape.result.native ?? ""))) {throw new Error(`${name}.${tag}: an operation implemented outside the program takes and returns only integers and () on the C target`);}
   const symbol = externSymbol(program, name, tag);
   const call = `${symbol}(${natives.map((_native, index) => `arg_${index}`).join(", ")})`;
   const code = program.types.fresh("extern_operation");
-  define(program, `${unit ? "void" : shape.result.native ?? ""} ${symbol}(${natives.join(", ") || "void"});`, `static ${resultC(shape)} ${code}(${prototypeParameters(shape).join(", ")}) { ${unit ? `${call}; ${returnC(shape, "(LumoUnit){0}")}` : returnC(shape, call)} }`);
+  define(program, `${unit ? "void" : shape.result.native ?? ""} ${symbol}(${natives.join(", ") || "void"});`);
+  defineFunction(program, shape, { code, body: unit ? `${call}; ${returnC(shape, "(LumoUnit){0}")}` : returnC(shape, call) });
   return `.${info.slot} = ${staticClosure(program, code)}`;
 };
 
