@@ -1,10 +1,13 @@
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
+import { osBytes, textOf } from "#runtime/os-string.ts";
+import type { OsString } from "#runtime/os-string.ts";
 
 // What std.fs's Fs.read gives: a byte, the end of the file, or the platform's error code.
 type Got = { readonly byte: { readonly "0": number } } | { readonly end: Record<string, never> } | { readonly failed: { readonly "0": number } };
 interface FsHandler {
-  readonly open: (capabilities: unknown, path: string) => number;
-  readonly create: (capabilities: unknown, path: string) => number;
+  readonly style: () => 0 | 1;
+  readonly open: (capabilities: unknown, path: OsString) => number;
+  readonly create: (capabilities: unknown, path: OsString) => number;
   readonly read: (capabilities: unknown, handle: number) => Got;
   readonly write: (capabilities: unknown, handle: number, byte: number) => number;
   readonly flush: (capabilities: unknown, handle: number) => number;
@@ -23,14 +26,19 @@ const lastStandardStream = 2;
 // Node reports a failed call's code negated, as libuv does; Fs gives the platform's positive code.
 const errorCode = (error: unknown): number => error instanceof Error && "errno" in error && typeof error.errno === "number" ? -error.errno : unknownError;
 
+// Whether the system can be given path unchanged: none takes a NUL, and Node gives Windows only text.
+const isSpelled = (path: readonly number[]): boolean => !path.includes(0) && (process.platform !== "win32" || textOf(path) !== undefined);
+
 // The open files of the process. Lumo performs an operation and uses its result at once, so Fs calls the OS
 // Synchronously; the buffers both ways make a byte at a time cost no system call per byte.
 const FileTable = class {
   private readonly files = new Map<number, OpenFile>();
   private next = 0;
-  // A new handle, or the negated error code.
-  public open(path: string, flags: "r" | "w"): number {
-    try { this.files.set(this.next + 1, { fd: openSync(path, flags), read: Buffer.alloc(chunk), start: 0, end: 0, written: [] }); } catch (error) { return -errorCode(error); }
+  // A new handle, 0 when no file can have the name, or the negated error code.
+  public open(name: OsString, flags: "r" | "w"): number {
+    const path = osBytes(name);
+    if (!isSpelled(path)) { return 0; }
+    try { this.files.set(this.next + 1, { fd: openSync(Buffer.from(path), flags), read: Buffer.alloc(chunk), start: 0, end: 0, written: [] }); } catch (error) { return -errorCode(error); }
     this.next += 1;
     return this.next;
   }
@@ -88,8 +96,10 @@ const FileTable = class {
 const fsRuntime = (): FsHandler & { readonly flushAll: () => void } => {
   const table = new FileTable();
   return {
-    open: (_capabilities: unknown, path: string): number => table.open(path, "r"),
-    create: (_capabilities: unknown, path: string): number => table.open(path, "w"),
+    // Std.fs's Style: 0 is posix, 1 windows.
+    style: (): 0 | 1 => process.platform === "win32" ? 1 : 0,
+    open: (_capabilities: unknown, path: OsString): number => table.open(path, "r"),
+    create: (_capabilities: unknown, path: OsString): number => table.open(path, "w"),
     read: (_capabilities: unknown, handle: number): Got => table.read(handle),
     write: (_capabilities: unknown, handle: number, byte: number): number => table.write(handle, byte),
     flush: (_capabilities: unknown, handle: number): number => table.flush(handle),

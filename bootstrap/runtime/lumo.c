@@ -299,27 +299,46 @@ static size_t utf8_sequence(const unsigned char *text) {
   if ((text[0] == 0xE0 && text[1] < 0xA0) || (text[0] == 0xED && text[1] >= 0xA0) || (text[0] == 0xF0 && text[1] < 0x90) || (text[0] == 0xF4 && text[1] >= 0x90)) { return 0; }
   return length;
 }
-static LumoString *args;
+static bool is_utf8(const char *bytes) {
+  const unsigned char *text = (const unsigned char *)bytes;
+  while (*text != 0) {
+    size_t sequence = utf8_sequence(text);
+    if (sequence == 0) { return false; }
+    text += sequence;
+  }
+  return true;
+}
+static LumoOsString *args;
 static size_t args_length;
+/* Zeroed memory that lives as long as the program; a cell in it starts with no references, so it is never freed. */
+static void *kept(size_t count, size_t size) {
+  void *memory = calloc(count, size);
+  if (memory == NULL) { lumo_trap_reason = "out of memory"; lumo_trap(); }
+  return memory;
+}
 void lumo_args_start(int argc, char **argv) {
   if (argc < 2) { return; }
   args_length = (size_t)argc - 1;
-  args = calloc(args_length, sizeof *args);
-  if (args == NULL) { lumo_trap_reason = "out of memory"; lumo_trap(); }
+  args = kept(args_length, sizeof *args);
   for (size_t at = 0; at < args_length; at++) {
-    const unsigned char *text = (const unsigned char *)argv[at + 1];
-    size_t length = 0;
-    while (text[length] != 0) {
-      size_t sequence = utf8_sequence(text + length);
-      if (sequence == 0) { lumo_trap_reason = "an argument is not UTF-8"; lumo_trap(); }
-      length += sequence;
+    const char *given = argv[at + 1];
+    size_t length = strlen(given);
+    if (is_utf8(given)) {
+      args[at].text = kept(1, sizeof(LumoString));
+      args[at].text->length = length;
+      args[at].text->bytes = given;
+    } else {
+      LumoRegion *region = kept(1, sizeof(LumoRegion) + length);
+      region->capacity = length;
+      region->claimed = length;
+      region->layout = &lumo_w_u8;
+      memcpy(region + 1, given, length);
+      args[at].bytes = region;
     }
-    args[at].length = length;
-    args[at].bytes = argv[at + 1];
   }
 }
 size_t lumo_args_len(void) { return args_length; }
-LumoString *lumo_args_get(size_t at) { return args + at; }
+LumoOsString lumo_args_get(size_t at) { return args[at]; }
 /* std.fs's Fs over stdio, whose FILE buffers make a byte at a time cheap. A handle is an index into the table plus 1;
    a closed slot is NULL. EBADF answers a handle Fs never gave or already closed. */
 static FILE **fs_files;
@@ -336,11 +355,19 @@ static int32_t fs_register(FILE *file) {
   fs_files[slot] = file;
   return slot + 1;
 }
-int32_t lumo_fs_open(LumoString *path, bool create) {
-  char *name = malloc(path->length + 1);
-  if (name == NULL) { lumo_release(path); return -ENOMEM; }
-  memcpy(name, path->bytes, path->length); name[path->length] = '\0';
-  lumo_release(path);
+bool lumo_fs_is_windows(void) {
+#ifdef _WIN32
+  return true;
+#else
+  return false;
+#endif
+}
+int32_t lumo_fs_open(const char *path, size_t length, bool create) {
+  /* A C string ends at a NUL, so the system would open the file of the bytes before it. */
+  if (memchr(path, 0, length) != NULL) { return 0; }
+  char *name = malloc(length + 1);
+  if (name == NULL) { return -ENOMEM; }
+  memcpy(name, path, length); name[length] = '\0';
   errno = 0;
   FILE *file = fopen(name, create ? "wb" : "rb");
   free(name);

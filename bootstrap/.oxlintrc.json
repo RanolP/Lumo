@@ -104,6 +104,8 @@
         "test/bytes.test.ts",
         "test/std-fs.test.ts",
         "test/std-cli.test.ts",
+        "test/std-os.test.ts",
+        "test/std-path.test.ts",
         "test/tail-calls.test.ts",
         "test/reported.ts",
         "test/lumo-integer-widths.test.ts",
@@ -116,6 +118,7 @@
     },
     {
       "files": [
+        "runtime/exact-words.ts",
         "runtime/fs.ts",
         "runtime/reporter.ts"
       ],

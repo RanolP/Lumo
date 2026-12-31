@@ -141,17 +141,20 @@ void lumo_unroll(const LumoWitness *witness, void *value, LumoMu *cell);
    the aborting function returns beside its result (lipir.typ 백엔드 C). */
 const LumoBoundary *lumo_abort_with(const LumoBoundary *boundary, const void *value);
 LumoString *lumo_string_text(const char *text);
-/* std.cli's Args: the arguments main was given, without the program's name, as static Strings over argv's own bytes.
-   An argument that is not UTF-8 cannot be a String, so it ends the program before Lumo's main runs. */
+/* A std.os OsString the runtime makes: its String, or the Region of its bytes, all claimed, when they are not UTF-8. The
+   other is NULL. */
+typedef struct { LumoString *text; LumoRegion *bytes; } LumoOsString;
+/* std.cli's Args: the arguments main was given, without the program's name, in static cells. */
 void lumo_args_start(int argc, char **argv);
 size_t lumo_args_len(void);
-LumoString *lumo_args_get(size_t at);
+LumoOsString lumo_args_get(size_t at);
 bool lumo_block_allocate(size_t size, size_t align, LumoBlock *block);
 bool lumo_block_remap(LumoBlock *block, size_t align, size_t size);
 void lumo_block_free(LumoBlock block, size_t align);
-/* std.fs's Fs. open gives a handle or the negated error code; read gives 0 with the byte, -1 at the end, or the error
-   code; write, flush and close give 0 or the error code. open takes the path's reference. */
-int32_t lumo_fs_open(LumoString *path, bool create);
+/* std.fs's Fs. open gives a handle, 0 when no file can have the name, or the negated error code; read gives 0 with the
+   byte, -1 at the end, or the error code; write, flush and close give 0 or the error code. */
+bool lumo_fs_is_windows(void);
+int32_t lumo_fs_open(const char *path, size_t length, bool create);
 int32_t lumo_fs_read(int32_t handle, uint8_t *byte);
 int32_t lumo_fs_write(int32_t handle, uint8_t byte);
 int32_t lumo_fs_flush(int32_t handle);

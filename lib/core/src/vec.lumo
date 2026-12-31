@@ -58,3 +58,13 @@ impl[T] Vec[T]: Index[usize] {
   #[inline(always)]
   fn index(self: Vec[T], at: usize): T = { with Raise[Missing] = trap_on_raise(); self.get(at) };
 }
+
+fn vec_eq_from[T: PartialEq](left: Vec[T], right: Vec[T], at: usize): Bool = match at < left.len() {
+  Bool.true => match left[at] == right[at] { Bool.true => vec_eq_from(left, right, at + 1), Bool.false => Bool.false },
+  Bool.false => Bool.true,
+}
+
+// The same elements in the same order.
+impl[T: PartialEq] Vec[T]: PartialEq {
+  fn eq(left: Vec[T], right: Vec[T]): Bool = match left.len() == right.len() { Bool.true => vec_eq_from(left, right, 0), Bool.false => Bool.false };
+}

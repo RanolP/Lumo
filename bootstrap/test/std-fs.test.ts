@@ -60,3 +60,64 @@ await Promise.all((["ts", "c"] as const).map(async (target) => {
     if (target === "c") {assert.match(stderr, /^lumo: 0 live objects\n$/u);}
   });
 }));
+
+// Opens the file its argument names, and reports it with the first byte it holds.
+const opening = `import core.io
+import std.cli
+import std.fs
+import std.os
+import "std.io" as stdio
+
+fn first{fs.Fs}(file: fs.File): String = {
+  let f = file; let b = Bytes.empty(); f.fill(mut b, 1);
+  match b.get(0) { Option.some(c) => c.to_string(), Option.none => "empty" }
+}
+fn say{fs.Fs}(o: fs.Opened): String = match o {
+  fs.Opened.file(f) => first(f),
+  fs.Opened.failed(fs.OpenError.not_found) => "not found",
+  fs.Opened.failed(fs.OpenError.no_such_name) => "no such name",
+  fs.Opened.failed(_) => "failed",
+}
+fn main{fs.Fs, cli.Args}() = {
+  let name: Option[os.OsString] = { with Raise[Missing] = Option.capture(); cli.Args.get(0) };
+  match name { Option.some(n) => stdio.println(say(fs.open(n))), Option.none => () }
+}
+`;
+// The command that runs opening, which it writes to file; its argument follows.
+const openingCommand = async (target: "ts" | "c", file: string): Promise<readonly string[]> => {
+  await writeFile(file, opening);
+  const cli = path.resolve(root, "src", "cli.ts");
+  if (target === "ts") {return [process.execPath, cli, "run", file, "--"];}
+  await executeFile(process.execPath, [cli, "run", "--target", target, file], { cwd: root });
+  return [path.resolve(root, "out", "opening_c-c")];
+};
+
+await Promise.all((["ts", "c"] as const).map(async (target) => {
+  const skip = target === "c" && !zig ? "zig is unavailable through mise" : false;
+  await test(`std.fs opens the file of the bytes it is given, not of another name, on ${target}`, { skip }, async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), `lumo-fs-name-${target}-`));
+    const command = await openingCommand(target, path.join(directory, `opening_${target}.lumo`));
+    const shell = async (script: string): Promise<string> => {
+      const { stdout } = await executeFile("sh", ["-c", script, "sh", ...command], { cwd: directory });
+      return stdout;
+    };
+    // The shell writes the byte FF, since Node gives a child process only UTF-8.
+    const open = String.raw`"$@" "$(printf 'a\377.txt')"`;
+    await writeFile(path.join(directory, "a\u{FFFD}.txt"), "A");
+    assert.equal(await shell(open), "not found\n");
+    assert.equal(await shell(String.raw`printf B > "$(printf 'a\377.txt')"; ${open}`), "66\n");
+  });
+  await test(`std.fs opens no file for a path with a NUL on ${target}`, { skip }, async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), `lumo-fs-nul-${target}-`));
+    const file = path.join(directory, `nul_${target}.lumo`);
+    await writeFile(path.join(directory, "a"), "A");
+    await writeFile(file, `import std.fs
+import std.io
+fn say(o: fs.Opened): String = match o { fs.Opened.file(_) => "opened", fs.Opened.failed(fs.OpenError.no_such_name) => "no such name", fs.Opened.failed(_) => "failed" }
+fn main{fs.Fs}() = { io.println(say(fs.open("${directory}/a\\0b"))); io.println(say(fs.create("${directory}/a\\0b"))) }
+`);
+    const { stdout } = await executeFile(process.execPath, ["src/cli.ts", "run", "--target", target, file], { cwd: root });
+    assert.equal(stdout, "no such name\nno such name\n");
+    assert.equal(await readFile(path.join(directory, "a"), "utf8"), "A");
+  });
+}));

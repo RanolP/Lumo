@@ -1,0 +1,68 @@
+// Text as the operating system holds it: arguments, environment, file names. It is usually a String, but the system
+// promises only bytes on Unix and only 16-bit units on Windows, so not always.
+
+import core
+
+// A String, or the bytes the system gave when they are not UTF-8. On Windows the bytes are WTF-8, UTF-8 that also spells a
+// lone surrogate. Every String is an OsString and costs nothing to make one; only some OsStrings are Strings.
+struct OsString { priv form: Form }
+// raw holds only bytes that are not valid UTF-8, which from_bytes alone decides, so equal OsStrings have one form.
+enum Form { .text(String), .raw(Bytes) }
+
+impl OsString {
+  fn from_bytes(bytes: Bytes): Self = OsString { form: match utf8(bytes) { Option.some(s) => Form.text(s), Option.none => Form.raw(bytes) } };
+  // Its bytes: UTF-8, or what the system gave.
+  fn into_bytes(self: Self): Bytes = match self.form { Form.text(s) => s.into_bytes(), Form.raw(b) => b };
+  // self for a person to read, in one line. Text without control characters stays as it is; anything else is written as the
+  // shell's $'...', so two different OsStrings never read the same and U+FFFD never stands in for a byte.
+  fn escape(self: Self): String = match self.form {
+    Form.text(s) => { let b = s.into_bytes(); if plain(b, 0) && !opens_quote(b) { s } else { quoted(b) } },
+    Form.raw(b) => quoted(b),
+  };
+}
+fn utf8(bytes: Bytes): Option[String] = { with Raise[Utf8Error] = Option.capture(); String.from_utf8(bytes) }
+
+impl OsString: From[String] { fn from(value: String): OsString = OsString { form: Form.text(value) }; }
+impl String: TryFrom[OsString] {
+  type Error = Utf8Error;
+  fn try_from(value: OsString): String = match value.form { Form.text(s) => s, Form.raw(b) => { with AllocError = core.trap_on_oom(); String.from_utf8(b) } };
+}
+impl OsString: PartialEq { fn eq(left: OsString, right: OsString): Bool = match (left.form, right.form) {
+  (Form.text(a), Form.text(b)) => a == b,
+  (Form.raw(a), Form.raw(b)) => a == b,
+  _ => Bool.false,
+}; }
+
+// How many bytes from at spell one scalar of valid UTF-8, or 0.
+fn scalar(b: Bytes, at: usize): usize = match b.get(at) {
+  Option.none => 0,
+  Option.some(c) => {
+    let n = if c < 128 { 1usize } else { if c < 224 { 2usize } else { if c < 240 { 3usize } else { 4usize } } };
+    if at + n <= b.len() { match utf8(b.slice(at, at + n)) { Option.some(_) => n, Option.none => 0 } } else { 0 }
+  },
+}
+fn control(c: u8): Bool = c < 32 || c == 127
+fn plain(b: Bytes, at: usize): Bool = match b.get(at) { Option.none => Bool.true, Option.some(c) => if control(c) { Bool.false } else { plain(b, at + 1) } }
+fn opens_quote(b: Bytes): Bool = match (b.get(0), b.get(1)) { (Option.some(36), Option.some(39)) => Bool.true, _ => Bool.false }
+fn quoted(b: Bytes): String = {
+  let out = "$'".into_bytes();
+  quote_from(b, 0, mut out);
+  out.push(39);
+  with Raise[Utf8Error] = core.trap_on_raise();
+  String.from_utf8(out)
+}
+fn quote_from(b: Bytes, at: usize, mut out: Bytes) = match b.get(at) {
+  Option.none => (),
+  Option.some(c) => {
+    let n = scalar(b, at);
+    if n == 0 || control(c) {
+      // Octal, which the shell ends after three digits whatever follows.
+      out.push(92); out.push(48 + c / 64); out.push(48 + c / 8 % 8); out.push(48 + c % 8);
+      quote_from(b, at + 1, mut out)
+    } else {
+      if c == 92 || c == 39 { out.push(92) } else { () };
+      out.append(b.slice(at, at + n));
+      quote_from(b, at + n, mut out)
+    }
+  },
+}

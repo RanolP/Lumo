@@ -47,9 +47,9 @@ static void lumo_dispose_cap_IntAdd(LumoHeader *header) { struct lumo_cap_IntAdd
 static void lumo_dispose_cap_IntSub(LumoHeader *header) { struct lumo_cap_IntSub *self = (void *)header; lumo_release(self->slot_0); }
 static void lumo_dispose_cap_Compare(LumoHeader *header) { struct lumo_cap_Compare *self = (void *)header; lumo_release(self->slot_0); }
 static int lumo_fn__L4core2gt(void *self, const void *evidence, const LumoWitness * type_0, const void * arg_0, const void * arg_1);
-static int32_t lumo_fn__L4core8_I22_add(void *self, const void *evidence, int32_t arg_0, int32_t arg_1);
-static int32_t lumo_fn__L4core8_I23_sub(void *self, const void *evidence, int32_t arg_0, int32_t arg_1);
-static lumo_sum_2 lumo_fn__L4core16_I28_partial_cmp(void *self, const void *evidence, int32_t arg_0, int32_t arg_1);
+static int32_t lumo_fn__L4core8_I23_add(void *self, const void *evidence, int32_t arg_0, int32_t arg_1);
+static int32_t lumo_fn__L4core8_I24_sub(void *self, const void *evidence, int32_t arg_0, int32_t arg_1);
+static lumo_sum_2 lumo_fn__L4core16_I29_partial_cmp(void *self, const void *evidence, int32_t arg_0, int32_t arg_1);
 static lumo_record_9 lumo_fn__L7mut_2d_let4tick(void *self, const void *evidence, lumo_record_8 arg_0);
 static lumo_record_11 lumo_fn__L7mut_2d_let5split(void *self, const void *evidence, int32_t arg_0);
 static int32_t lumo_fn__L7mut_2d_let4main(void *self, const void *evidence);
@@ -90,7 +90,7 @@ static int lumo_fn__L4core2gt(void *self, const void *evidence, const LumoWitnes
   else { __builtin_unreachable(); }
   __builtin_unreachable();
 }
-static int32_t lumo_fn__L4core8_I22_add(void *self, const void *evidence, int32_t arg_0, int32_t arg_1) {
+static int32_t lumo_fn__L4core8_I23_add(void *self, const void *evidence, int32_t arg_0, int32_t arg_1) {
   lumo_keyed_5 * v_evidence_6 = (lumo_keyed_5 *)evidence;
   int32_t v_value_7 = arg_0;
   int32_t v_value_8 = arg_1;
@@ -104,7 +104,7 @@ static int32_t lumo_fn__L4core8_I22_add(void *self, const void *evidence, int32_
   return lumo_result_20;
   __builtin_unreachable();
 }
-static int32_t lumo_fn__L4core8_I23_sub(void *self, const void *evidence, int32_t arg_0, int32_t arg_1) {
+static int32_t lumo_fn__L4core8_I24_sub(void *self, const void *evidence, int32_t arg_0, int32_t arg_1) {
   lumo_keyed_6 * v_evidence_11 = (lumo_keyed_6 *)evidence;
   int32_t v_value_12 = arg_0;
   int32_t v_value_13 = arg_1;
@@ -118,7 +118,7 @@ static int32_t lumo_fn__L4core8_I23_sub(void *self, const void *evidence, int32_
   return lumo_result_23;
   __builtin_unreachable();
 }
-static lumo_sum_2 lumo_fn__L4core16_I28_partial_cmp(void *self, const void *evidence, int32_t arg_0, int32_t arg_1) {
+static lumo_sum_2 lumo_fn__L4core16_I29_partial_cmp(void *self, const void *evidence, int32_t arg_0, int32_t arg_1) {
   lumo_keyed_7 * v_evidence_16 = (lumo_keyed_7 *)evidence;
   int32_t v_value_17 = arg_0;
   int32_t v_value_18 = arg_1;

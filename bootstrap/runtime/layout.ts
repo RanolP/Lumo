@@ -108,8 +108,8 @@ interface TextHandler {
   readonly decode: (...args: readonly [unknown, Region, Size, Size]) => string;
 }
 // The Text of String on the JavaScript target: Strings are JavaScript strings, so concat is +, and UTF-8 goes through
-// TextEncoder and TextDecoder. A Region encode makes is a root holding exactly the bytes. utf8_len gives a bigint where
-// Usize is 64 bits.
+// TextEncoder and TextDecoder, which drops a U+FEFF at the start unless ignoreBOM is set. A Region encode makes is a root
+// Holding exactly the bytes. utf8_len gives a bigint where usize is 64 bits.
 const textRuntime = (wide: boolean, { read: slots }: Readonly<Helpers>): TextHandler => ({
   concat: (_capabilities: unknown, left: string, right: string): string => left + right,
   utf8_len: (_capabilities: unknown, text: string): Size => {
@@ -122,7 +122,7 @@ const textRuntime = (wide: boolean, { read: slots }: Readonly<Helpers>): TextHan
   },
   decode: (...[, region, start, len]: readonly [unknown, Region, Size, Size]): string => {
     const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   },
 });
 
@@ -131,4 +131,5 @@ const helpers = `const reroot = ${reroot.toString()}; const within = ${within.to
 const layoutSource = `((bytes) => { ${helpers} return (${layoutRuntime.toString()})(bytes, { reroot, within, read, write, zero }); })`;
 const textSource = `((wide) => { ${helpers} return (${textRuntime.toString()})(wide, { reroot, within, read, write, zero }); })`;
 
-export { layoutSource, textSource };
+export { layoutSource, read, textSource };
+export type { Region };

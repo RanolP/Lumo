@@ -20,8 +20,11 @@ type $ltir_named__L4core5Bytes = { $region: $ltir_Region; $start: number; $len: 
 type $ltir_cap_Decimal<$type__V0> = { "itoa": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0) => string | $ltir_Bounce<string>); "atoi": (($evidence: () => [], $operand0: string) => $ltir_named__L4core6Result<$type__V0, $ltir_named__L4core13ParseIntError> | $ltir_Bounce<$ltir_named__L4core6Result<$type__V0, $ltir_named__L4core13ParseIntError>>) };
 type $ltir_named__L4core6Result<$type__V0, $type__V1> = ({ ok: { 0: $type__V0 } } | { err: { 0: $type__V1 } });
 type $ltir_named__L4core13ParseIntError = ({ empty: Record<string, never> } | { invalid_digit: Record<string, never> } | { pos_overflow: Record<string, never> } | { neg_overflow: Record<string, never> });
-type $ltir_cap__L3std2fs2Fs = { "open": (($evidence: () => [], $operand0: string) => number | $ltir_Bounce<number>); "create": (($evidence: () => [], $operand0: string) => number | $ltir_Bounce<number>); "read": (($evidence: () => [], $operand0: number) => $ltir_named__L3std2fs3Got | $ltir_Bounce<$ltir_named__L3std2fs3Got>); "write": (($evidence: () => [], $operand0: number, $operand1: number) => number | $ltir_Bounce<number>); "flush": (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>); "close": (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>); "standard": (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>) };
+type $ltir_cap__L3std2fs2Fs = { "open": (($evidence: () => [], $operand0: $ltir_named__L3std2os8OsString) => number | $ltir_Bounce<number>); "create": (($evidence: () => [], $operand0: $ltir_named__L3std2os8OsString) => number | $ltir_Bounce<number>); "read": (($evidence: () => [], $operand0: number) => $ltir_named__L3std2fs3Got | $ltir_Bounce<$ltir_named__L3std2fs3Got>); "write": (($evidence: () => [], $operand0: number, $operand1: number) => number | $ltir_Bounce<number>); "flush": (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>); "close": (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>); "standard": (($evidence: () => [], $operand0: number) => number | $ltir_Bounce<number>); "style": (($evidence: () => []) => $ltir_named__L3std2fs5Style | $ltir_Bounce<$ltir_named__L3std2fs5Style>) };
+type $ltir_named__L3std2os8OsString = { $form: $ltir_named__L3std2os4Form };
+type $ltir_named__L3std2os4Form = ({ text: { 0: string } } | { raw: { 0: $ltir_named__L4core5Bytes } });
 type $ltir_named__L3std2fs3Got = ({ byte: { 0: number } } | { end: Record<string, never> } | { failed: { 0: number } });
+type $ltir_named__L3std2fs5Style = (0 | 1);
 type $ltir_named__L3std2fs6Stream = ({ input: Record<string, never> } | { output: Record<string, never> } | { error: Record<string, never> });
 type $ltir_named__L3std2fs4File = { $handle: number };
 type $ltir_named__L4core2io7Drained = ({ wrote: { 0: number } } | { failed: { 0: $ltir_named__L4core2io10WriteError } });
@@ -499,7 +502,7 @@ const reroot = (region: Region): Store => {
   },
   decode: (...[, region, start, len]: readonly [unknown, Region, Size, Size]): string => {
     const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   },
 }))(wide, { reroot, within, read, write, zero }); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
