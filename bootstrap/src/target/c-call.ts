@@ -8,6 +8,7 @@ import type { CValue } from "#src/target/c-values.ts";
 import type { Cases } from "#src/syntax.ts";
 import { CellBuilder } from "#src/target/c-cell.ts";
 import { ValueBuilder } from "#src/target/c-build.ts";
+import { calleeOf } from "#src/target/c-callee.ts";
 import { dispatch } from "#src/syntax.ts";
 import { resultC } from "#src/target/c-types.ts";
 
@@ -33,6 +34,7 @@ const callText = (prepared: Readonly<Prepared>, output?: string): string => `${p
 
 class CallEmitter {
   private readonly owner: Readonly<Statements>;
+  private readonly emitting: Emitting;
   private readonly values: ValueBuilder;
   private readonly cells: CellBuilder;
 
@@ -40,6 +42,11 @@ class CallEmitter {
     var: (expr) => () => {
       const found = this.owner.lookup(expr.name);
       return { value: found.value, owned: !found.borrowed };
+    },
+    given: (expr) => () => {
+      const cap = this.owner.program.given(expr.key);
+      if (cap === undefined) {throw new Error(`internal error: the platform gives no ${expr.key}`);}
+      return { value: { expression: `(${cap})`, type: expr.type, ctype: this.owner.types.lower(expr.type), constant: true }, owned: true };
     },
     tag: (expr) => () => ({ value: { expression: String(this.owner.types.tag(expr.value)), type: expr, ctype: this.owner.types.lower(expr) }, owned: true }),
     int: (expr) => () => ({ value: this.values.number(expr), owned: true }),
@@ -60,9 +67,9 @@ class CallEmitter {
 
   public constructor(owner: Readonly<Statements>) {
     this.owner = owner;
-    const emitting: Emitting = { owner, expr: (expr, expected) => this.expr(expr, expected), closure: (expr, target) => this.cells.closure(expr, target) };
-    this.values = new ValueBuilder(emitting);
-    this.cells = new CellBuilder(emitting);
+    this.emitting = { owner, expr: (expr, expected): Emitted => this.expr(expr, expected), closure: (expr, target): CValue => this.cells.closure(expr, target) };
+    this.values = new ValueBuilder(this.emitting);
+    this.cells = new CellBuilder(this.emitting);
   }
 
   public convert(value: Readonly<CValue>, type: Type): CValue {
@@ -86,7 +93,7 @@ class CallEmitter {
 
   // The callee, its form, evidence, witnesses and operands.
   private prepare(expr: CallExpr, tail = false): Prepared {
-    const head = expr.kind === "call" ? this.cells.direct(expr) : this.cells.indirect(expr);
+    const head = calleeOf(this.emitting, expr);
     const { witnesses } = head;
     const evidence = this.evidence(expr.evidence, head.shape.evidence, tail);
     const operands = expr.arguments.flatMap((argument, index) => {

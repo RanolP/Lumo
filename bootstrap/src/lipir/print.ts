@@ -35,6 +35,7 @@ const framed = (local: boolean | undefined): string => local === true ? " local"
 class LipirPrinter {
   private readonly exprCases: Cases<Expr, string> = {
     var: (item) => item.name,
+    given: (item) => `platform.${tag(item.key)}`,
     tag: (item) => tag(item.value),
     int: (item) => `${item.value}${item.type}`,
     float: (item) => `${item.value}${item.type}`,

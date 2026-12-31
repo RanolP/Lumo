@@ -41,6 +41,8 @@ export type Pattern =
 
 export type Expr =
   | { readonly kind: "var"; readonly name: string }
+  // A cap the linked program fixes (lipir.typ 정적 연결): the platform's, by the key of the evidence it is given as.
+  | { readonly kind: "given"; readonly key: string; readonly type: Type }
   // A `text` tag is a String literal, never a variant's tag.
   | { readonly kind: "tag"; readonly value: string; readonly text?: true }
   // An integer literal of an LTIR integer type; the target fixes its representation.

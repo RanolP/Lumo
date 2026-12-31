@@ -53,6 +53,7 @@ class FunctionReuse {
   // The cell, and only a cell that holds a payload takes a token.
   private readonly exprCases: Cases<Expr, ExprClaim> = {
     var: () => nothing,
+    given: () => nothing,
     tag: () => nothing,
     int: () => nothing,
     float: () => nothing,

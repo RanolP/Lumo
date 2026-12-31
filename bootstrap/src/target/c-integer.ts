@@ -1,6 +1,6 @@
 import type { CProgram, OperationInfo } from "#src/target/c-program.ts";
 import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { cellCall, define, defineFunction, evidenceField, hasCap, operation, staticClosure } from "#src/target/c-program.ts";
+import { capCell, capSlot, cellCall, defineFunction, evidenceField, hasCap, operation } from "#src/target/c-program.ts";
 import { isNarrow, outsideRange } from "#src/target/c-width.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { conversionCapabilities } from "#src/target/c-conversion.ts";
@@ -17,8 +17,7 @@ const trapCapability = (program: Readonly<CProgram>): string | undefined => {
   const code = program.types.fresh("trap");
   const cell = program.types.fresh("trap_cell");
   defineFunction(program, shape, { code, body: "lumo_trap();" });
-  define(program, `static struct lumo_cap_Trap ${cell} = {.env = {.header = {0}}, .${trap.slot} = ${staticClosure(program, code)}};`);
-  return `&${cell}`;
+  return capCell(program, "Trap", { name: cell, slots: [capSlot(program, trap.slot, code)] });
 };
 // Trap.trap does not return: it stops the program, or aborts when Trap's operation may, and the operation returns that abort.
 const arithmeticTrap = (slot: OperationInfo, program: Readonly<CProgram>, reason: string): string => {
@@ -52,8 +51,7 @@ const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: Op
   const cell = program.types.fresh(`${prefix}_${name}_cell`);
   const result = arithmeticResult(capability, (reason) => arithmeticTrap(slot, program, reason), name);
   defineFunction(program, shape, { code, body: `${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${result} memcpy(output, &result, sizeof result); ${returnC(shape, "")}` });
-  define(program, `static struct lumo_cap_${capability} ${cell} = {.env = {.header = {0}}, .${slot.slot} = ${staticClosure(program, code)}};`);
-  return [evidenceName(program.aliases, { capability, args: [type, type, type], loc: type.loc }), `&${cell}`];
+  return [evidenceName(program.aliases, { capability, args: [type, type, type], loc: type.loc }), capCell(program, capability, { name: cell, slots: [capSlot(program, slot.slot, code)] })];
 };
 // The sign of left - right for two operands of a native type, and for Strings, whose UTF-8 bytes order them by scalar value.
 // Operations own their operands, so the String comparison releases both.
@@ -69,8 +67,7 @@ const compareCapability = (name: string, compare: OperationInfo, program: Readon
   const code = program.types.fresh(`compare_${name}`);
   const cell = program.types.fresh(`compare_${name}_cell`);
   defineFunction(program, shape, { code, body: `${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} ${returnC(shape, `((int[]){${tags.join(", ")}})[sign + 1]`)}` });
-  define(program, `static struct lumo_cap_Compare ${cell} = {.env = {.header = {0}}, .${compare.slot} = ${staticClosure(program, code)}};`);
-  return [evidenceName(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), `&${cell}`];
+  return [evidenceName(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), capCell(program, "Compare", { name: cell, slots: [capSlot(program, compare.slot, code)] })];
 };
 const arithmetic = (["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"] as const).map((capability) => [capability, `trapping_${capability.slice("Int".length).toLowerCase()}`, arithmeticCapability(capability), false] as const);
 const integerOperations = [...arithmetic, ["Compare", "compare", compareCapability, true]] as const;

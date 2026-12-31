@@ -1,5 +1,5 @@
 import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
-import { caseTag, cellCall, define, defineFunction, evidenceField, hasCap, operation, someBlock } from "#src/target/c-program.ts";
+import { capCell, caseTag, cellCall, define, defineFunction, evidenceField, hasCap, operation, someBlock } from "#src/target/c-program.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import type { KeyedType } from "#src/lipir/syntax.ts";
@@ -141,11 +141,9 @@ const layoutCapabilities = (program: Readonly<CProgram>, evidence: KeyedType["ty
       const closure = program.types.fresh("layout_closure");
       program.types.emitDeclaration(`static LumoClosure ${closure};`);
       program.defineClosure(`static LumoClosure ${closure} = {.env = {.header = {0}, .type_count = 1, .types = ${types}}, .code = (void (*)(void))${code}};`);
-      return `.${slot} = &${closure}`;
+      return { slot, code, value: `&${closure}` };
     });
-    const cell = program.types.fresh("layout_cell");
-    define(program, `static struct lumo_cap_Layout ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
-    return [key, `&${cell}`] as const;
+    return [key, capCell(program, "Layout", { name: program.types.fresh("layout_cell"), slots })] as const;
   });
 };
 

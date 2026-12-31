@@ -1,0 +1,46 @@
+// What static linking has to tell apart (lipir.typ 정적 연결): caps it fixes, caps it hands over when the program runs, and
+// Calls that would ask for copies without end.
+
+cap Ask { fn ask(): i32; }
+cap Stop { fn! stop(code: i32): !; }
+cap Size { fn size(self: Self): i32; }
+
+impl fixed() = Ask { fn ask(): i32 = 21; }
+impl more{Ask}() = Ask { fn ask(): i32 = Ask.ask() + 1; }
+
+fn twice{Ask}(): i32 = Ask.ask() + Ask.ask()
+
+// The clause binds nothing, so the cap is fixed.
+fn known(): i32 = { with Ask = fixed(); twice() }
+// The clause requires the cap around it, and both are fixed.
+fn around(): i32 = { with Ask = fixed(); { with Ask = more(); twice() } }
+// The clause binds a parameter, so the cap is handed over.
+fn bound(n: i32): i32 = { with Ask { fn ask(): i32 = n; }; twice() }
+// A fixed cap whose clause requires one that is handed over.
+fn mixed(n: i32): i32 = { with Ask { fn ask(): i32 = n; }; { with Ask = more(); twice() } }
+// The clause ends the block of its with.
+fn stops{Stop}(n: i32): i32 = if n > 2 { Stop.stop(n) } else { stops(n + 1) }
+fn stopped(): i32 = { with Stop { fn! stop(code: i32): ! = abort code * 10; }; stops(0) + 1000 }
+// A function value keeps the cap that was fixed where it was made.
+fn adder(): box fn (i32) -> i32 = { with Ask = fixed(); fn (n: i32): i32 = n + Ask.ask() }
+
+// Each call installs one more handler around the last, more than are copied for.
+fn deeper{Ask}(n: i32): i32 = if n == 0 { Ask.ask() } else { with Ask = more(); deeper(n - 1) }
+fn deep(): i32 = { with Ask = fixed(); deeper(20) }
+// Each call fixes a larger type than the last.
+fn wrapped[T: Size](value: T, n: i32): i32 = if n == 0 { value.size() } else { wrapped(Option.some(value), n - 1) }
+impl[T: Size] Option[T]: Size { fn size(self: Option[T]): i32 = match self { Option.some(x) => 1 + x.size(), Option.none => 0 }; }
+impl i32: Size { fn size(self: i32): i32 = self; }
+
+// Impls that require each other.
+struct Even { below: Option[Odd] }
+struct Odd { below: Option[Even] }
+impl Even: Size { fn size(self: Even): i32 = self.below.size(); }
+impl Odd: Size { fn size(self: Odd): i32 = self.below.size(); }
+
+fn main(): ((i32, i32, i32, i32, i32, i32), i32, i32, i32) = {
+  let add = adder();
+  let handlers = (known(), around(), bound(4), mixed(4), stopped(), add(9));
+  let chain = Even { below: Option.some(Odd { below: Option.some(Even { below: Option.none }) }) };
+  (handlers, deep(), wrapped(100, 20), chain.size())
+}

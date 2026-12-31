@@ -5,61 +5,91 @@
 const $ltir_tag = (value, tag) => value === tag;
 const $ltir_length = (value, length) => value.length === length;
 
-const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_2 = ($ltir_evidence_0)[0]; let $ltir_evidence_3 = ($ltir_evidence_0)[1]; let $ltir_evidence_4 = ($ltir_evidence_0)[2]; let $ltir_value_5; $ltir_value_5 = (($ltir_evidence_2)["compare"])(() => ([]), $ltir_value_1, 1n); { switch ($ltir_value_5) { case 1: { let $ltir_value_6 = (($ltir_evidence_3)["trapping_sub"])(() => ([$ltir_evidence_4]), $ltir_value_1, 1n); return ["again", $ltir_value_6]; } default: { const $ltir_value_7 = $ltir_value_5; let $ltir_discard_8 = []; let $ltir_discard_9 = []; return ["done"]; } } } };
+const $ltir_function_0 = ($ltir_evidence_10_thunk) => {  return $ltir_function_3($ltir_evidence_of_platform_0); };
 
-const $ltir_function_1 = ($ltir_evidence_10_thunk) => { const $ltir_evidence_10 = $ltir_evidence_10_thunk(); let $ltir_evidence_11 = ($ltir_evidence_10)[0]; let $ltir_evidence_12 = ($ltir_evidence_10)[1]; let $ltir_evidence_13 = ($ltir_evidence_10)[2]; let $ltir_parameter_15; $ltir_parameter_15 = 1000000n; $ltir_loop_14: while (true) { let $ltir_value_16 = $ltir_function_0(() => ([$ltir_evidence_11, $ltir_evidence_12, $ltir_evidence_13]), $ltir_parameter_15); { switch ($ltir_value_16[0]) { case "again": { const $ltir_value_17 = $ltir_value_16[1]; $ltir_parameter_15 = $ltir_value_17; continue $ltir_loop_14; } case "done": { return []; } default: { throw new Error("non-exhaustive LTIR match"); } } } } };
+const $ltir_function_1 = ($ltir_evidence_0_thunk, $ltir_value_1) => {  return $ltir_function_2($ltir_evidence_of_platform_0, $ltir_value_1); };
+
+const $ltir_function_2 = ($ltir_evidence_0_thunk, $ltir_value_1) => {  let $ltir_value_5; $ltir_value_5 = (($ltir_platform_1)["compare"])($ltir_evidence_of_platform_0, $ltir_value_1, 1n); { switch ($ltir_value_5) { case 1: { let $ltir_value_6 = (($ltir_platform_2)["trapping_sub"])($ltir_evidence_of_platform_4, $ltir_value_1, 1n); return ["again", $ltir_value_6]; } default: { const $ltir_value_7 = $ltir_value_5; let $ltir_discard_8 = []; let $ltir_discard_9 = []; return ["done"]; } } } };
+
+const $ltir_function_3 = ($ltir_evidence_10_thunk) => {  let $ltir_parameter_15; $ltir_parameter_15 = 1000000n; $ltir_loop_14: while (true) { let $ltir_value_16 = $ltir_function_2($ltir_evidence_of_platform_0, $ltir_parameter_15); { switch ($ltir_value_16[0]) { case "again": { const $ltir_value_17 = $ltir_value_16[1]; $ltir_parameter_15 = $ltir_value_17; continue $ltir_loop_14; } case "done": { return []; } default: { throw new Error("non-exhaustive LTIR match"); } } } } };
 
 
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
-const arithmetic = ((instances                                                                             )                                           => {
-  // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
-  const exactNumberMaximum = 9_007_199_254_740_991n;
+const arithmetic = (((instances) => { const overflow = (capabilities          )        => capabilities()[0].trap("integer overflow");
+const division = (capabilities          )        => capabilities()[0].trap("division by zero");
+const numbers = (low        , high        )                     => ({
+  "+": { trapping_add: (capabilities          , left        , right        )         => {
+    const result = left + right;
+    return result < low || result > high ? overflow(capabilities) : result;
+  } },
+  "-": { trapping_sub: (capabilities          , left        , right        )         => {
+    const result = left - right;
+    return result < low || result > high ? overflow(capabilities) : result;
+  } },
+  "*": { trapping_mul: (capabilities          , left        , right        )         => {
+    const result = left * right + 0;
+    return result < low || result > high ? overflow(capabilities) : result;
+  } },
+  "/": { trapping_div: (capabilities          , left        , right        )         => {
+    if (right === 0) { return division(capabilities); }
+    const result = (left - left % right) / right + 0;
+    return result > high ? overflow(capabilities) : result;
+  } },
+  "%": { trapping_rem: (capabilities          , left        , right        )         => {
+    if (right === 0) { return division(capabilities); }
+    return right === -1 && left === low ? overflow(capabilities) : left % right + 0;
+  } },
+});
+const bigints = (low        , high        )                     => {
   const zero = 0n;
-  // Each operator gives the value to check against the type's range and its result. BigInt's / and % round toward zero as
-  // Lumo's do; % checks the quotient, so MIN % -1 traps as in Rust.
+  const minusOne = -1n;
+  return {
+    "+": { trapping_add: (capabilities          , left        , right        )         => {
+      const result = left + right;
+      return result < low || result > high ? overflow(capabilities) : result;
+    } },
+    "-": { trapping_sub: (capabilities          , left        , right        )         => {
+      const result = left - right;
+      return result < low || result > high ? overflow(capabilities) : result;
+    } },
+    "*": { trapping_mul: (capabilities          , left        , right        )         => {
+      const result = left * right;
+      return result < low || result > high ? overflow(capabilities) : result;
+    } },
+    "/": { trapping_div: (capabilities          , left        , right        )         => {
+      if (right === zero) { return division(capabilities); }
+      const result = left / right;
+      return result > high ? overflow(capabilities) : result;
+    } },
+    "%": { trapping_rem: (capabilities          , left        , right        )         => {
+      if (right === zero) { return division(capabilities); }
+      return right === minusOne && left === low ? overflow(capabilities) : left % right;
+    } },
+  };
+};
+const arithmeticRuntime = (instances           )                                    => {
+  const exact = 9_007_199_254_740_991n;
   return Object.fromEntries(instances.map(([key, minimum, maximum, operator]) => {
-    const [operation, calculate, calculateNumber] = ({
-      "+": ["trapping_add", (left        , right        )         => left + right, (left        , right        )         => left + right],
-      "-": ["trapping_sub", (left        , right        )         => left - right, (left        , right        )         => left - right],
-      "*": ["trapping_mul", (left        , right        )         => left * right, (left        , right        )         => left * right],
-      "/": ["trapping_div", (left        , right        )         => left / right, (left        , right        )         => (left - left % right) / right],
-      "%": ["trapping_rem", (left        , right        )         => left % right, (left        , right        )         => left % right],
-    }         )[operator];
     const [low, high] = [BigInt(minimum), BigInt(maximum)];
-    const [lowNumber, highNumber] = [Number(low), Number(high)];
-    const divides = operator === "/" || operator === "%";
-    // Operands and results of a number type are exact, and a result past the range rounds to a number still past it, so
-    // The range check stays exact. Adding zero turns a -0 result into 0.
-    const applyNumber = (capabilities                              , left                          , right                          )         => {
-      const [narrowLeft, narrowRight] = [Number(left), Number(right)];
-      if (divides && narrowRight === 0) { return capabilities()[0].trap("division by zero"); }
-      const result = calculateNumber(narrowLeft, narrowRight) + 0;
-      const checked = operator === "%" ? (narrowLeft - result) / narrowRight : result;
-      if (checked < lowNumber || checked > highNumber) { return capabilities()[0].trap("integer overflow"); }
-      return result;
-    };
-    const applyBigint = (capabilities                              , left                          , right                          )         => {
-      const [wideLeft, wideRight] = [BigInt(left), BigInt(right)];
-      if (divides && wideRight === zero) { return capabilities()[0].trap("division by zero"); }
-      const result = calculate(wideLeft, wideRight);
-      const checked = operator === "%" ? wideLeft / wideRight : result;
-      if (checked < low || checked > high) { return capabilities()[0].trap("integer overflow"); }
-      return result;
-    };
-    return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
+    return [key, low >= -exact && high <= exact ? numbers(Number(low), Number(high))[operator] : bigints(low, high)[operator]];
   }));
-})([["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807","-"]]);
+};
+return arithmeticRuntime(instances); }))([["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807","-"]]);
 const runtime = (({ compared, orderings }                                                                                                                      )                                                                                            => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
-  const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
+  const [less, equal, greater] = orderings;
+  const integers                 = { compare: (_capabilities         , left            , right            )                       => {
+    if (left < right) { return less; }
+    return left > right ? greater : equal;
+  } };
+  const strings                 = {
     compare: (_capabilities         , left            , right            )                       => {
-      if (kind === "integer") { return orderings[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
@@ -68,7 +98,8 @@ const runtime = (({ compared, orderings }                                       
       }
       return orderings[Math.sign(first.length - second.length) + 1];
     },
-  }]));
+  };
+  const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, kind === "integer" ? integers : strings]));
   const unperformed = "lumo: the JavaScript target does not perform Alloc";
   const Alloc               = {
     allocate: ()        => { throw new Error(unperformed); }, resize: ()        => { throw new Error(unperformed); },
@@ -83,8 +114,12 @@ const conversions = ((casts        , decimals        , values                   
   const build = (name        , field          )         => values[name]?.(field) ?? name;
   const represent = (value        , minimum        , maximum        )          => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value        , minimum        , maximum        )         => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
+  // Most values are in the target's range, and only then is the value itself the result.
   const castings = casts.map(([key, minimum, maximum])                                 => [key, {
-    cast: (_capabilities         , value         )          => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
+    cast: ((low        , high        , target                     ) => (_capabilities         , value         )          => {
+      const held = value >= low && value <= high ? value : wrap(BigInt(value), low, high);
+      return target === "number" ? Number(held) : BigInt(held);
+    })(BigInt(minimum), BigInt(maximum), typeof represent(limits.zero, minimum, maximum) === "number" ? "number" : "bigint"),
     try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? build("Option.some", represent(BigInt(value), minimum, maximum)) : build("Option.none"),
   }]);
   const decimal = ()                                                               => {
@@ -117,91 +152,110 @@ const conversions = ((casts        , decimals        , values                   
 })([], [], {  });
 const layoutKeys = [];
 const textKeys = [];
-const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {
+const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const undo = (node        , { at, old, next }      )       => {
+  const [left, root, store]                                               = [next, node, node.store];
+  left.diff = { at, old: store.bytes[at], next: node };
+  store.bytes[at] = old;
+  root.diff = undefined;
+}; const reroot = (region        )        => {
+  if (region.diff === undefined) { return region.store; }
   const path                              = [];
   for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, { at, old, next }] of path.toReversed()) {
-    Object.assign(next, { diff: { at, old: next.store.bytes[at], next: node } });
-    Object.assign(node.store.bytes, { [at]: old });
-    Object.assign(node, { diff: undefined });
-  }
+  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
   return region.store;
 }; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )        => {
   const store = reroot(region);
   within(from + length <= store.claimed);
   return store.bytes.slice(from, from + length);
-}; const write = (region        , to        , values       )       => {
-  const store = reroot(region);
-  within(to + values.length <= store.claimed);
-  if (store.bytes instanceof Uint8Array && values instanceof Uint8Array) { store.bytes.set(values, to); return; }
-  for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
-}; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const sized = (like      , value        )       => typeof like === "bigint" ? BigInt(value) : value; return ((bytes         , { reroot: rerooted, within: inRange, read: slots, write: written, blank: made, sized: size }         )                => {
-  // A Region moved by claim holds at least twice the slots it needs.
+}; const move = (store       , to        , { values, from, length }                                                                            )       => {
+  const { bytes }            = store;
+  const bulk = 32;
+  if (length >= bulk && bytes instanceof Uint8Array && values instanceof Uint8Array) { bytes.set(values.subarray(from, from + length), to); }
+  else if (to <= from) { for (let index = 0; index < length; index += 1) { bytes[to + index] = values[from + index]; } }
+  else { for (let index = length - 1; index >= 0; index -= 1) { bytes[to + index] = values[from + index]; } }
+}; const sized = (like      , value        )       => typeof like === "bigint" ? BigInt(value) : value; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const fresh = ({ bytes, capabilities }      , count        , claimed        )                   => {
+  try { return blank(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
+}; const grown = (site      , store       , { from, length, need }                                                                           )                   => {
   const growth = 2;
-  // A new Region, or the abort AllocError's clause returns when there is no memory for it.
-  const fresh = (capabilities              , count        , claimed = 0)                   => {
-    try { return made(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
-  };
-  const empty = made(bytes, 0, 0);
+  const made = fresh(site, growth * need, need);
+  if ("store" in made) { move(made.store, 0, { values: store.bytes, from, length }); }
+  return made;
+}; const claiming = (bytes         )                         => (...[capabilities, region, start, len, extra]                                                            )                               => {
+  const from = Number(start);
+  const [length, need] = [Number(len), Number(len) + Number(extra)];
+  const store            = reroot(region);
+  within(from + length <= store.claimed);
+  if (from + length === store.claimed && region.store.bytes.length - from >= need) { store.claimed = from + need; return [[], region, start]; }
+  const made = grown({ bytes, capabilities }, region.store, { from, length, need });
+  return "store" in made ? [[], made, sized(start, 0)] : made;
+}; const copy = (...[, region, at, from, fromAt, count]                                                               )               => {
+  const target = Number(at);
+  const source = Number(fromAt);
+  const length = Number(count);
+  const versions = from !== region && from.store === region.store;
+  const values = versions ? read(from, source, length) : reroot(from).bytes;
+  const store = reroot(region);
+  within(source + length <= from.store.claimed && target + length <= store.claimed);
+  move(store, target, { values, from: versions ? 0 : source, length });
+  return [[], region];
+}; const replace = (...[, region, start, len, at, value]                                                            )                     => {
+  const slot = Number(start) + Number(at);
+  const old             = region;
+  const store            = reroot(region);
+  within(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
+  const made         = { store: region.store, diff: undefined };
+  old.diff = { at: slot, old: store.bytes[slot], next: made };
+  store.bytes[slot] = value;
+  return [[], made, start];
+}; const room = (...[, { store }, start, len]                                                 )       => sized(start, Number(start) + Number(len) === store.claimed ? store.bytes.length - store.claimed : 0); const reclaiming = (bytes         )                           => (...[, region, start, len]                                                 )                     => {
+  const from = Number(start);
+  const length = Number(len);
+  const store = reroot(region);
+  within(from + length <= store.claimed);
+  const kept = blank(bytes, store.bytes.length, length);
+  move(kept.store, 0, { values: store.bytes, from, length });
+  return [[], kept, sized(start, 0)];
+}; return ((bytes         )                => {
+  const empty = blank(bytes, 0, 0);
   return {
     empty: ()         => empty,
-    region: (capabilities              , count      )                   => fresh(capabilities, Number(count)),
+    region: (capabilities              , count      )                   => fresh({ bytes, capabilities }, Number(count), 0),
     load: (_capabilities         , region        , at      )          => {
-      const [slot, store] = [Number(at), rerooted(region)];
-      inRange(slot < store.claimed);
+      const slot = Number(at);
+      const store = reroot(region);
+      within(slot < store.claimed);
       return store.bytes[slot];
     },
-    // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
-    // The front of a new Region of twice the slots they need.
-    claim: (...[capabilities, region, start, len, extra]                                                            )                               => {
-      const [from, length, more, store] = [Number(start), Number(len), Number(extra), rerooted(region)];
-      inRange(from + length <= store.claimed);
-      if (from + length === store.claimed && store.bytes.length - store.claimed >= more) { Object.assign(store, { claimed: store.claimed + more }); return [[], region, start]; }
-      const moved = fresh(capabilities, growth * (length + more), length + more);
-      if (!("store" in moved)) { return moved; }
-      written(moved, 0, slots(region, from, length));
-      return [[], moved, size(start, 0)];
+    claim: claiming(bytes),
+    store: (...[, region, at, value]                                           )               => {
+      const slot = Number(at);
+      const store            = reroot(region);
+      within(slot < store.claimed);
+      store.bytes[slot] = value;
+      return [[], region];
     },
-    store: (...[, region, at, value]                                           )               => { written(region, Number(at), [value]); return [[], region]; },
-    // The source is read before region is rerooted, since both may be versions of one array.
-    copy: (...[, region, at, from, fromAt, count]                                                               )               => { written(region, Number(at), slots(from, Number(fromAt), Number(count))); return [[], region]; },
-    // Writes in place and returns a new root; region becomes the difference back to it.
-    replace: (...[, region, start, len, at, value]                                                            )                     => {
-      const [slot, store] = [Number(start) + Number(at), rerooted(region)];
-      inRange(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
-      const changed         = { store, diff: undefined };
-      Object.assign(region, { diff: { at: slot, old: store.bytes[slot], next: changed } });
-      Reflect.set(store.bytes, slot, value);
-      return [[], changed, start];
-    },
-    room: (...[, { store }, start, len]                                                 )       => size(start, Number(start) + Number(len) === store.claimed ? store.bytes.length - store.claimed : 0),
-    // The slots kept move to a new Region of the same size, since whether something else holds this one is not known here.
-    reclaim: (...[, region, start, len]                                                 )                     => {
-      const [kept, length] = [made(bytes, region.store.bytes.length, Number(len)), Number(len)];
-      written(kept, 0, slots(region, Number(start), length));
-      return [[], kept, size(start, 0)];
-    },
+    copy,
+    replace,
+    room,
+    reclaim: reclaiming(bytes),
   };
-})(bytes, { reroot, within, read, write, blank, sized }); })(bytes)]));
-const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const reroot = (region        )        => {
+})(bytes); })(bytes)]));
+const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const undo = (node        , { at, old, next }      )       => {
+  const [left, root, store]                                               = [next, node, node.store];
+  left.diff = { at, old: store.bytes[at], next: node };
+  store.bytes[at] = old;
+  root.diff = undefined;
+}; const reroot = (region        )        => {
+  if (region.diff === undefined) { return region.store; }
   const path                              = [];
   for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, { at, old, next }] of path.toReversed()) {
-    Object.assign(next, { diff: { at, old: next.store.bytes[at], next: node } });
-    Object.assign(node.store.bytes, { [at]: old });
-    Object.assign(node, { diff: undefined });
-  }
+  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
   return region.store;
 }; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )        => {
   const store = reroot(region);
   within(from + length <= store.claimed);
   return store.bytes.slice(from, from + length);
-}; const write = (region        , to        , values       )       => {
-  const store = reroot(region);
-  within(to + values.length <= store.claimed);
-  if (store.bytes instanceof Uint8Array && values instanceof Uint8Array) { store.bytes.set(values, to); return; }
-  for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
-}; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const sized = (like      , value        )       => typeof like === "bigint" ? BigInt(value) : value; return ((wide         , { read: slots }                   )              => ({
+}; return ((wide         )              => ({
   concat: (_capabilities         , left        , right        )         => left + right,
   utf8_len: (_capabilities         , text        )       => {
     const { length } = new TextEncoder().encode(text);
@@ -212,12 +266,18 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     return { store: { bytes, claimed: bytes.length }, diff: undefined };
   },
   decode: (...[, region, start, len]                                        )         => {
-    const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
+    const bytes = Uint8Array.from(read(region, Number(start), Number(len)), Number);
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   },
-}))(wide, { reroot, within, read, write, blank, sized }); })(false)]));
+}))(wide); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
-const $ltir_entry = ($ltir_evidence_10_thunk) => { return $ltir_function_1(() => { const received = { ...$ltir_evidence_10_thunk() }; return [$ltir_host(supplied["Compare[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_entry = ($ltir_evidence_10_thunk) => { return $ltir_function_0(() => { const received = { ...$ltir_evidence_10_thunk() }; return [$ltir_host(supplied["Compare[\"name:i64[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
 
-export { $ltir_function_0 as "count_down", $ltir_entry as "main" };
+export { $ltir_function_1 as "count_down", $ltir_entry as "main" };
+
+const $ltir_evidence_of_platform_0 = () => ([]);
+const $ltir_platform_1 = (supplied["Compare[\"name:i64[]captures[]\"]"]);
+const $ltir_platform_2 = (supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]);
+const $ltir_platform_3 = (supplied["Trap"]);
+const $ltir_evidence_of_platform_4 = () => ([$ltir_platform_3]);

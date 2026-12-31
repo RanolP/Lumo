@@ -27,15 +27,24 @@ interface LayoutHandler {
   readonly reclaim: (...args: readonly [unknown, Region, Size, Size, unknown]) => [[], Region, Size];
 }
 
-// Makes region the root: from the root back to region, each difference is undone and the version it left records it.
+// The same objects where they are written: a Store by the operation that owns the slots it writes, and a Region when
+// Another version becomes the root.
+interface OpenStore { readonly bytes: Record<number, unknown>; claimed: number }
+interface OpenRegion { diff: Diff | undefined }
+
+// Undoes a difference between node and the root next: node becomes the root, and next records what it held.
+const undo = (node: Region, { at, old, next }: Diff): void => {
+  const [left, root, store]: readonly [OpenRegion, OpenRegion, OpenStore] = [next, node, node.store];
+  left.diff = { at, old: store.bytes[at], next: node };
+  store.bytes[at] = old;
+  root.diff = undefined;
+};
+// Makes region the root: each difference is undone, from the root back to region.
 const reroot = (region: Region): Store => {
+  if (region.diff === undefined) { return region.store; }
   const path: (readonly [Region, Diff])[] = [];
   for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, { at, old, next }] of path.toReversed()) {
-    Object.assign(next, { diff: { at, old: next.store.bytes[at], next: node } });
-    Object.assign(node.store.bytes, { [at]: old });
-    Object.assign(node, { diff: undefined });
-  }
+  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
   return region.store;
 };
 const within = (condition: boolean): void => { if (!condition) { throw new Error("lumo: region index out of range"); } };
@@ -45,68 +54,105 @@ const read = (region: Region, from: number, length: number): Slots => {
   within(from + length <= store.claimed);
   return store.bytes.slice(from, from + length);
 };
-// Writes values to the slots of region from to on, which its caller claimed. No other version reads those slots, so the
-// Write leaves no difference.
-const write = (region: Region, to: number, values: Slots): void => {
-  const store = reroot(region);
-  within(to + values.length <= store.claimed);
-  if (store.bytes instanceof Uint8Array && values instanceof Uint8Array) { store.bytes.set(values, to); return; }
-  for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
+// Writes the length values of `values` from `from` on to the slots of store from `to` on, which its caller claimed. No
+// Other version reads those slots, so the write leaves no difference. Slots of one array may overlap, so they move from
+// The side that does not overwrite the ones still to move.
+const move = (store: Store, to: number, { values, from, length }: { readonly values: Slots; readonly from: number; readonly length: number }): void => {
+  const { bytes }: OpenStore = store;
+  const bulk = 32;
+  if (length >= bulk && bytes instanceof Uint8Array && values instanceof Uint8Array) { bytes.set(values.subarray(from, from + length), to); }
+  else if (to <= from) { for (let index = 0; index < length; index += 1) { bytes[to + index] = values[from + index]; } }
+  else { for (let index = length - 1; index >= 0; index -= 1) { bytes[to + index] = values[from + index]; } }
 };
-// A new Region of count slots whose first claimed slots are claimed.
-const blank = (bytes: boolean, count: number, claimed: number): Region => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined });
 // A usize of the kind another has.
 const sized = (like: Size, value: number): Size => typeof like === "bigint" ? BigInt(value) : value;
-interface Helpers { readonly reroot: typeof reroot; readonly within: typeof within; readonly read: typeof read; readonly write: typeof write; readonly blank: typeof blank; readonly sized: typeof sized }
+// Where an operation allocates: what it is handed, and whether the slots are bytes.
+interface Site { readonly bytes: boolean; readonly capabilities: Capabilities }
+// A new Region of count slots whose first claimed slots are claimed.
+const blank = (bytes: boolean, count: number, claimed: number): Region => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined });
+// The same, or the abort AllocError's clause returns when there is no memory for it.
+const fresh = ({ bytes, capabilities }: Site, count: number, claimed: number): Region | Aborted => {
+  try { return blank(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
+};
+// The slots [from, from + length) of store at the front of a new Region with room for twice the need of them.
+const grown = (site: Site, store: Store, { from, length, need }: { readonly from: number; readonly length: number; readonly need: number }): Region | Aborted => {
+  const growth = 2;
+  const made = fresh(site, growth * need, need);
+  if ("store" in made) { move(made.store, 0, { values: store.bytes, from, length }); }
+  return made;
+};
+// In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move.
+const claiming = (bytes: boolean): LayoutHandler["claim"] => (...[capabilities, region, start, len, extra]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] | Aborted => {
+  const from = Number(start);
+  const [length, need] = [Number(len), Number(len) + Number(extra)];
+  const store: OpenStore = reroot(region);
+  within(from + length <= store.claimed);
+  if (from + length === store.claimed && region.store.bytes.length - from >= need) { store.claimed = from + need; return [[], region, start]; }
+  const made = grown({ bytes, capabilities }, region.store, { from, length, need });
+  return "store" in made ? [[], made, sized(start, 0)] : made;
+};
+// Region and from may be two versions of one array, of which only one is the root at a time: then the source is read
+// Before region is rerooted.
+const copy = (...[, region, at, from, fromAt, count]: readonly [unknown, Region, Size, Region, Size, Size, unknown]): [[], Region] => {
+  const target = Number(at);
+  const source = Number(fromAt);
+  const length = Number(count);
+  const versions = from !== region && from.store === region.store;
+  const values = versions ? read(from, source, length) : reroot(from).bytes;
+  const store = reroot(region);
+  within(source + length <= from.store.claimed && target + length <= store.claimed);
+  move(store, target, { values, from: versions ? 0 : source, length });
+  return [[], region];
+};
+// Writes in place and returns a new root; region becomes the difference back to it.
+const replace = (...[, region, start, len, at, value]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
+  const slot = Number(start) + Number(at);
+  const old: OpenRegion = region;
+  const store: OpenStore = reroot(region);
+  within(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
+  const made: Region = { store: region.store, diff: undefined };
+  old.diff = { at: slot, old: store.bytes[slot], next: made };
+  store.bytes[slot] = value;
+  return [[], made, start];
+};
+// How many slots claim can add to [start, start + len) in place.
+const room = (...[, { store }, start, len]: readonly [unknown, Region, Size, Size, unknown]): Size => sized(start, Number(start) + Number(len) === store.claimed ? store.bytes.length - store.claimed : 0);
+// The slots kept move to a new Region of the same size, since whether something else holds this one is not known here.
+const reclaiming = (bytes: boolean): LayoutHandler["reclaim"] => (...[, region, start, len]: readonly [unknown, Region, Size, Size, unknown]): [[], Region, Size] => {
+  const from = Number(start);
+  const length = Number(len);
+  const store = reroot(region);
+  within(from + length <= store.claimed);
+  const kept = blank(bytes, store.bytes.length, length);
+  move(kept.store, 0, { values: store.bytes, from, length });
+  return [[], kept, sized(start, 0)];
+};
 
 // JavaScript holds no reference counts, so replace cannot tell a Region its caller holds alone; rerooting gives the same
-// Values without them.
-const layoutRuntime = (bytes: boolean, { reroot: rerooted, within: inRange, read: slots, write: written, blank: made, sized: size }: Helpers): LayoutHandler => {
-  // A Region moved by claim holds at least twice the slots it needs.
-  const growth = 2;
-  // A new Region, or the abort AllocError's clause returns when there is no memory for it.
-  const fresh = (capabilities: Capabilities, count: number, claimed = 0): Region | Aborted => {
-    try { return made(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
-  };
-  const empty = made(bytes, 0, 0);
+// Values without them. An operation on numbers and one on other values run in code of their own (javascript-given.ts).
+const layoutRuntime = (bytes: boolean): LayoutHandler => {
+  const empty = blank(bytes, 0, 0);
   return {
     empty: (): Region => empty,
-    region: (capabilities: Capabilities, count: Size): Region | Aborted => fresh(capabilities, Number(count)),
+    region: (capabilities: Capabilities, count: Size): Region | Aborted => fresh({ bytes, capabilities }, Number(count), 0),
     load: (_capabilities: unknown, region: Region, at: Size): unknown => {
-      const [slot, store] = [Number(at), rerooted(region)];
-      inRange(slot < store.claimed);
+      const slot = Number(at);
+      const store = reroot(region);
+      within(slot < store.claimed);
       return store.bytes[slot];
     },
-    // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
-    // The front of a new Region of twice the slots they need.
-    claim: (...[capabilities, region, start, len, extra]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] | Aborted => {
-      const [from, length, more, store] = [Number(start), Number(len), Number(extra), rerooted(region)];
-      inRange(from + length <= store.claimed);
-      if (from + length === store.claimed && store.bytes.length - store.claimed >= more) { Object.assign(store, { claimed: store.claimed + more }); return [[], region, start]; }
-      const moved = fresh(capabilities, growth * (length + more), length + more);
-      if (!("store" in moved)) { return moved; }
-      written(moved, 0, slots(region, from, length));
-      return [[], moved, size(start, 0)];
+    claim: claiming(bytes),
+    store: (...[, region, at, value]: readonly [unknown, Region, Size, unknown]): [[], Region] => {
+      const slot = Number(at);
+      const store: OpenStore = reroot(region);
+      within(slot < store.claimed);
+      store.bytes[slot] = value;
+      return [[], region];
     },
-    store: (...[, region, at, value]: readonly [unknown, Region, Size, unknown]): [[], Region] => { written(region, Number(at), [value]); return [[], region]; },
-    // The source is read before region is rerooted, since both may be versions of one array.
-    copy: (...[, region, at, from, fromAt, count]: readonly [unknown, Region, Size, Region, Size, Size, unknown]): [[], Region] => { written(region, Number(at), slots(from, Number(fromAt), Number(count))); return [[], region]; },
-    // Writes in place and returns a new root; region becomes the difference back to it.
-    replace: (...[, region, start, len, at, value]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
-      const [slot, store] = [Number(start) + Number(at), rerooted(region)];
-      inRange(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
-      const changed: Region = { store, diff: undefined };
-      Object.assign(region, { diff: { at: slot, old: store.bytes[slot], next: changed } });
-      Reflect.set(store.bytes, slot, value);
-      return [[], changed, start];
-    },
-    room: (...[, { store }, start, len]: readonly [unknown, Region, Size, Size, unknown]): Size => size(start, Number(start) + Number(len) === store.claimed ? store.bytes.length - store.claimed : 0),
-    // The slots kept move to a new Region of the same size, since whether something else holds this one is not known here.
-    reclaim: (...[, region, start, len]: readonly [unknown, Region, Size, Size, unknown]): [[], Region, Size] => {
-      const [kept, length] = [made(bytes, region.store.bytes.length, Number(len)), Number(len)];
-      written(kept, 0, slots(region, Number(start), length));
-      return [[], kept, size(start, 0)];
-    },
+    copy,
+    replace,
+    room,
+    reclaim: reclaiming(bytes),
   };
 };
 
@@ -119,7 +165,7 @@ interface TextHandler {
 // The Text of String on the JavaScript target: Strings are JavaScript strings, so concat is +, and UTF-8 goes through
 // TextEncoder and TextDecoder, which drops a U+FEFF at the start unless ignoreBOM is set. A Region encode makes is a root
 // Holding exactly the bytes. utf8_len gives a bigint where usize is 64 bits.
-const textRuntime = (wide: boolean, { read: slots }: Readonly<Helpers>): TextHandler => ({
+const textRuntime = (wide: boolean): TextHandler => ({
   concat: (_capabilities: unknown, left: string, right: string): string => left + right,
   utf8_len: (_capabilities: unknown, text: string): Size => {
     const { length } = new TextEncoder().encode(text);
@@ -130,15 +176,16 @@ const textRuntime = (wide: boolean, { read: slots }: Readonly<Helpers>): TextHan
     return { store: { bytes, claimed: bytes.length }, diff: undefined };
   },
   decode: (...[, region, start, len]: readonly [unknown, Region, Size, Size]): string => {
-    const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
+    const bytes = Uint8Array.from(read(region, Number(start), Number(len)), Number);
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   },
 });
 
-// The factories as source an emitted module embeds, with the helpers they take, since they can reach nothing outside.
-const helpers = `const reroot = ${reroot.toString()}; const within = ${within.toString()}; const read = ${read.toString()}; const write = ${write.toString()}; const blank = ${blank.toString()}; const sized = ${sized.toString()};`;
-const layoutSource = `((bytes) => { ${helpers} return (${layoutRuntime.toString()})(bytes, { reroot, within, read, write, blank, sized }); })`;
-const textSource = `((wide) => { ${helpers} return (${textRuntime.toString()})(wide, { reroot, within, read, write, blank, sized }); })`;
+// The factories as source an emitted module embeds, with the functions they call, since they can reach nothing outside.
+const shared = `const undo = ${undo.toString()}; const reroot = ${reroot.toString()}; const within = ${within.toString()}; const read = ${read.toString()};`;
+const moving = `const move = ${move.toString()}; const sized = ${sized.toString()}; const blank = ${blank.toString()}; const fresh = ${fresh.toString()}; const grown = ${grown.toString()}; const claiming = ${claiming.toString()}; const copy = ${copy.toString()}; const replace = ${replace.toString()}; const room = ${room.toString()}; const reclaiming = ${reclaiming.toString()};`;
+const layoutSource = `((bytes) => { ${shared} ${moving} return (${layoutRuntime.toString()})(bytes); })`;
+const textSource = `((wide) => { ${shared} return (${textRuntime.toString()})(wide); })`;
 
 export { layoutSource, read, reroot, sized, textSource };
 export type { Region, Size };

@@ -1,12 +1,37 @@
+import type { Platform } from "#src/lipir/link.ts";
 import type { Program } from "#src/lipir/syntax.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { check } from "#src/lipir/check.ts";
+import { link } from "#src/lipir/link.ts";
 import { project } from "#src/lipir/project.ts";
 import { reuse } from "#src/lipir/reuse.ts";
+import { settleAborts } from "#src/lipir/aborts.ts";
+import { unify } from "#src/lipir/unify.ts";
+
+// What a target knows of the program it links: the functions its host calls, and what the platform gives them.
+interface Linking { readonly exported: readonly string[]; readonly platform: Platform }
 
 /**
- * The LIPIR a backend emits from: the program's projection, with the cells it gives up reused, checked.
+ * The LIPIR of a program before it is linked: its projection, with the cells it gives up reused, checked.
  * @param {TypedProgram} program The checked LTIR program, after its self tail calls became joins.
  * @returns {Program} The checked LIPIR program.
  */
-export const toLipir = (program: TypedProgram): Program => check(reuse(project(program)));
+const toLipir = (program: TypedProgram): Program => check(reuse(project(program)));
+
+/**
+ * The LIPIR a backend emits from: the functions the host reaches, linked statically (lipir.typ 정적 연결), with the cells
+ * they give up reused, checked. Functions with the same code become one before linking, so that it copies each once, and
+ * after it, where copies made for different caps came out the same.
+ * @param {TypedProgram} program The checked LTIR program, after its self tail calls became joins.
+ * @param {Linking} linking What the target knows of it.
+ * @returns {Program} The checked LIPIR program.
+ */
+const toLinked = (program: TypedProgram, { exported, platform }: Linking): Program => {
+  const projected = unify(project(program));
+  const declared = exported.filter((name) => projected.exports.has(name));
+  const linked = settleAborts(link(projected, declared, platform));
+  return check(reuse(unify(linked)));
+};
+
+export { toLinked, toLipir };
+export type { Linking };

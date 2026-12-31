@@ -22,14 +22,14 @@ const language: Language<Node> = {
   visit: (node, { child }) => mapSimpleTs(node, child),
 };
 
-const printSimpleTs = ({ node, children }: Readonly<RecExpr<Node>>, keyAnnotation: string): string => {
+const printSimpleTs = ({ node, children }: Readonly<RecExpr<Node>>, spell: (subject: string) => string): string => {
   const ordered = children.values();
   const rendered = mapSimpleTs(node, () => {
     const next = ordered.next();
     if (next.done === true) { throw new Error(`missing child of JS ${node.kind}`); }
-    return printSimpleTs(next.value, keyAnnotation);
+    return printSimpleTs(next.value, spell);
   });
-  return printSimpleTsNode(rendered, keyAnnotation, true);
+  return printSimpleTsNode(rendered, spell, true);
 };
 
 const printCost: CostFunction<Node> = (node, childCosts) => {

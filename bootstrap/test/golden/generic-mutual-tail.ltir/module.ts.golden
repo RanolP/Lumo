@@ -52,19 +52,28 @@ const $ltir_run = <Value,>(result: Value | $ltir_Bounce<Value>): Value => {
 const $ltir_tag = <Tag extends string | number | boolean>(value: unknown, tag: Tag): value is Tag => value === tag;
 const $ltir_length = <Length extends number>(value: { readonly length: number }, length: Length): value is { readonly length: Length } => value.length === length;
 
-const $ltir_function_0 = <$type_A,>($ltir_evidence_0_thunk: () => [], $ltir_value_1: $type_A, $ltir_value_2: ("go" | "stop")): bigint | $ltir_Bounce<bigint> => {  let $ltir_discard_3: [] = []; { switch ($ltir_value_2) { case "go": { return $ltir_bounce($ltir_function_1<bigint>, [() => ([]), 5n, "stop"]); } case "stop": { return 1n; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
+const $ltir_function_0 = ($ltir_evidence_7_thunk: () => []): bigint => {  return $ltir_function_5($ltir_evidence_of_platform_0, "hi", "go"); };
 
-const $ltir_function_1 = <$type_B,>($ltir_evidence_4_thunk: () => [], $ltir_value_5: $type_B, $ltir_value_6: ("go" | "stop")): bigint | $ltir_Bounce<bigint> => {  return $ltir_bounce($ltir_function_0<$type_B>, [() => ([]), $ltir_value_5, $ltir_value_6]); };
+const $ltir_function_1 = <$type_A,>($ltir_evidence_0_thunk: () => [], $ltir_value_1: $type_A, $ltir_value_2: ("go" | "stop")): bigint | $ltir_Bounce<bigint> => {  let $ltir_discard_3: [] = []; { switch ($ltir_value_2) { case "go": { return $ltir_bounce($ltir_function_3, [$ltir_evidence_of_platform_0, 5n, "stop"]); } case "stop": { return 1n; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
-const $ltir_function_2 = ($ltir_evidence_7_thunk: () => []): bigint | $ltir_Bounce<bigint> => {  return $ltir_bounce($ltir_function_0<string>, [() => ([]), "hi", "go"]); };
-
-const $ltir_export_0 = <$type_A,>($ltir_evidence_0_thunk: () => [], $ltir_value_1: $type_A, $ltir_value_2: ("go" | "stop")) => $ltir_run($ltir_function_0<$type_A>($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
-
-const $ltir_export_1 = <$type_B,>($ltir_evidence_4_thunk: () => [], $ltir_value_5: $type_B, $ltir_value_6: ("go" | "stop")) => $ltir_run($ltir_function_1<$type_B>($ltir_evidence_4_thunk, $ltir_value_5, $ltir_value_6));
-
-const $ltir_export_2 = ($ltir_evidence_7_thunk: () => []) => $ltir_run($ltir_function_2($ltir_evidence_7_thunk));
+const $ltir_function_2 = <$type_B,>($ltir_evidence_4_thunk: () => [], $ltir_value_5: $type_B, $ltir_value_6: ("go" | "stop")): bigint | $ltir_Bounce<bigint> => {  return $ltir_bounce($ltir_function_1<$type_B>, [$ltir_evidence_of_platform_0, $ltir_value_5, $ltir_value_6]); };
 
 
-const $ltir_entry = ($ltir_evidence_7_thunk: () => {  }) => { return $ltir_export_2(() => { return []; }); };
+
+const $ltir_function_5 = ($ltir_evidence_0_thunk: () => [], $ltir_value_1: string, $ltir_value_2: ("go" | "stop")): bigint => {  let $ltir_discard_3: [] = []; { switch ($ltir_value_2) { case "go": { return $ltir_function_3($ltir_evidence_of_platform_0, 5n, "stop"); } case "stop": { return 1n; } default: { throw new Error("non-exhaustive LTIR match"); } } } };
+
+const $ltir_group_0 = ($ltir_group_arguments_0: [selector: 0, $ltir_evidence_4_thunk: () => [], $ltir_value_5: bigint, $ltir_value_6: ("go" | "stop")] | [selector: 1, $ltir_evidence_0_thunk: () => [], $ltir_value_1: bigint, $ltir_value_2: ("go" | "stop")]): bigint | bigint => { $ltir_group_loop_0: while (true) { switch ($ltir_group_arguments_0[0]) { case 0: { const [, $ltir_evidence_4_thunk, $ltir_value_5, $ltir_value_6] = $ltir_group_arguments_0;  { $ltir_group_arguments_0 = [1, $ltir_evidence_of_platform_0, $ltir_value_5, $ltir_value_6]; continue $ltir_group_loop_0; } throw new Error("internal error: a merged function fell through"); } case 1: { const [, $ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2] = $ltir_group_arguments_0;  let $ltir_discard_3: [] = []; { switch ($ltir_value_2) { case "go": { { $ltir_group_arguments_0 = [0, $ltir_evidence_of_platform_0, 5n, "stop"]; continue $ltir_group_loop_0; } } case "stop": { return 1n; } default: { throw new Error("non-exhaustive LTIR match"); } } } throw new Error("internal error: a merged function fell through"); } default: throw new Error("internal error: unknown group member"); } } };
+const $ltir_function_3 = ($ltir_evidence_4_thunk: () => [], $ltir_value_5: bigint, $ltir_value_6: ("go" | "stop")): bigint => $ltir_group_0([0, $ltir_evidence_4_thunk, $ltir_value_5, $ltir_value_6]);
+const $ltir_function_4 = ($ltir_evidence_0_thunk: () => [], $ltir_value_1: bigint, $ltir_value_2: ("go" | "stop")): bigint => $ltir_group_0([1, $ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2]);
+
+const $ltir_export_0 = <$type_A,>($ltir_evidence_0_thunk: () => [], $ltir_value_1: $type_A, $ltir_value_2: ("go" | "stop")) => $ltir_run($ltir_function_1<$type_A>($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2));
+
+const $ltir_export_1 = <$type_B,>($ltir_evidence_4_thunk: () => [], $ltir_value_5: $type_B, $ltir_value_6: ("go" | "stop")) => $ltir_run($ltir_function_2<$type_B>($ltir_evidence_4_thunk, $ltir_value_5, $ltir_value_6));
+
+
+
+const $ltir_entry = ($ltir_evidence_7_thunk: () => {  }) => { return $ltir_function_0(() => { return []; }); };
 
 export { $ltir_export_0 as "f", $ltir_export_1 as "g", $ltir_entry as "main" };
+
+const $ltir_evidence_of_platform_0: () => [] = () => ([]);

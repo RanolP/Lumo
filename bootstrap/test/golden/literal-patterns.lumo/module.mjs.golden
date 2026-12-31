@@ -6,131 +6,111 @@ class $ltir_class_Option$some extends $ltir_class_Option { constructor($ltir_fie
 class $ltir_class_Option$none extends $ltir_class_Option { constructor($ltir_field0) { super(); this["none"] = $ltir_field0; } }
 const $ltir_unit_Option_none = new $ltir_class_Option$none({});
 
-
-
-class $ltir_RawBounce {
-  constructor(next) { this.next = next; }
-}
-class $ltir_Bounce {
-  
-  constructor(action, raw) { this.action = action; this.raw = raw; }
-}
-const $ltir_raw_step = (value) => value instanceof $ltir_Bounce ? value.raw : value;
-const $ltir_run_raw = (value) => { let next = value; while (next instanceof $ltir_RawBounce) { next = next.next(); } return next; };
-const $ltir_step = (state, sink, value) => {
-  if (!(value instanceof $ltir_Bounce)) { sink(value); return; }
-  const action = value.action;
-  if ("convert" in action) { action.convert(state, sink); } else { action.callee(state, sink); }
-};
-const $ltir_bounce = (callee, operands) => new $ltir_Bounce({ callee: (state, sink) => { state.next = () => $ltir_step(state, sink, callee(...operands)); } }, new $ltir_RawBounce(() => $ltir_raw_step(callee(...operands))));
-const $ltir_converting_bounce = (callee, operands, convert, widen, encode) => {
-  const raw = new $ltir_RawBounce(() => widen === undefined ? convert($ltir_run(callee(...operands))) : widen($ltir_raw_step(callee(...operands))));
-  return new $ltir_Bounce({ convert: (state, sink) => {
-    if (encode !== undefined) { state.pending.push({ apply: () => sink(encode($ltir_run_raw(raw))) }); return; }
-    let stored;
-    state.pending.push({ apply: () => { if (stored === undefined) { throw new Error("internal error: missing bounce input"); } sink(convert(stored.value)); } });
-    state.next = () => $ltir_step(state, (value) => { stored = { value }; }, callee(...operands));
-  } }, raw);
-};
-const $ltir_run = (result) => {
-  // A result that is no bounce is the value: most calls return directly, and a state for them would only be garbage.
-  if (!(result instanceof $ltir_Bounce)) { return result; }
-  let done;
-  const state = { next: () => $ltir_step(state, (value) => { done = { value }; }, result), pending: [] };
-  while (state.next !== undefined) { const next = state.next; state.next = undefined; next(); }
-  for (let entry = state.pending.pop(); entry !== undefined; entry = state.pending.pop()) { entry.apply(); }
-  if (done === undefined) { throw new Error("internal error: missing bounce result"); }
-  return done.value;
-};
-
 const $ltir_tag = (value, tag) => value === tag;
 const $ltir_length = (value, length) => value.length === length;
 
-// The name of a variant's object, its one key.
-const $ltir_key = (value) => { for (const key in value) { return key; } return undefined; };
+const $ltir_function_0 = ($ltir_evidence_103_thunk) => {  return $ltir_function_12($ltir_evidence_of_platform_0); };
 
-const $ltir_function_0 = ($ltir_evidence_0_thunk, $ltir_value_1, $ltir_value_2) => { const $ltir_evidence_0 = $ltir_evidence_0_thunk(); let $ltir_evidence_3 = ($ltir_evidence_0)[0]; let $ltir_value_4 = $ltir_run((($ltir_evidence_3)["partial_cmp"])(() => ([]), $ltir_value_1, $ltir_value_2)); { switch ($ltir_key($ltir_value_4)) { case "none": { return false; } case "some": { const $ltir_value_5 = ($ltir_value_4)["some"][0]; { switch ($ltir_value_5) { case -1: case 0: { return false; } case 1: { return true; } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } };
+const $ltir_function_1 = ($ltir_evidence_31_thunk, $ltir_value_32) => {  { switch ($ltir_value_32) { case 0: { return 10; } case 1: { return 11; } case -1: { return 9; } case 1000: { return 12; } default: { const $ltir_value_33 = $ltir_value_32; let $ltir_discard_34 = []; return 13; } } } };
 
-const $ltir_function_1 = ($ltir_evidence_6_thunk, $ltir_value_7, $ltir_value_8) => { const $ltir_evidence_6 = $ltir_evidence_6_thunk(); let $ltir_evidence_9 = ($ltir_evidence_6)[0]; let $ltir_evidence_10 = ($ltir_evidence_6)[1]; return $ltir_bounce((($ltir_evidence_9)["trapping_add"]), [() => ([$ltir_evidence_10]), $ltir_value_7, $ltir_value_8]); };
+const $ltir_function_2 = ($ltir_evidence_35_thunk, $ltir_value_36) => {  { switch ($ltir_value_36) { case 0: { return 1; } case 255: { return 2; } default: { const $ltir_value_37 = $ltir_value_36; let $ltir_discard_38 = []; return 3; } } } };
 
-const $ltir_function_2 = ($ltir_evidence_11_thunk, $ltir_value_12, $ltir_value_13) => { const $ltir_evidence_11 = $ltir_evidence_11_thunk(); let $ltir_evidence_14 = ($ltir_evidence_11)[0]; let $ltir_evidence_15 = ($ltir_evidence_11)[1]; return $ltir_bounce((($ltir_evidence_14)["trapping_sub"]), [() => ([$ltir_evidence_15]), $ltir_value_12, $ltir_value_13]); };
+const $ltir_function_3 = ($ltir_evidence_39_thunk, $ltir_value_40) => {  { switch ($ltir_value_40) { case 9007199254740993n: { return 1; } case -9223372036854775808n: { return 2; } case 9007199254740992n: { return 3; } default: { const $ltir_value_41 = $ltir_value_40; let $ltir_discard_42 = []; return 4; } } } };
 
-const $ltir_function_3 = ($ltir_evidence_16_thunk, $ltir_value_17, $ltir_value_18) => { const $ltir_evidence_16 = $ltir_evidence_16_thunk(); let $ltir_evidence_19 = ($ltir_evidence_16)[0]; let $ltir_evidence_20 = ($ltir_evidence_16)[1]; return $ltir_bounce((($ltir_evidence_19)["trapping_mul"]), [() => ([$ltir_evidence_20]), $ltir_value_17, $ltir_value_18]); };
+const $ltir_function_4 = ($ltir_evidence_43_thunk, $ltir_value_44) => {  { switch ($ltir_value_44) { case 18446744073709551615n: { return 1; } case 0n: { return 2; } default: { const $ltir_value_45 = $ltir_value_44; let $ltir_discard_46 = []; return 3; } } } };
 
-const $ltir_function_4 = ($ltir_evidence_21_thunk, $ltir_value_22, $ltir_value_23) => { const $ltir_evidence_21 = $ltir_evidence_21_thunk(); let $ltir_evidence_24 = ($ltir_evidence_21)[0]; let $ltir_value_25 = $ltir_run((($ltir_evidence_24)["compare"])(() => ([]), $ltir_value_22, $ltir_value_23)); return new $ltir_class_Option$some({ 0: $ltir_value_25 }); };
+const $ltir_function_5 = ($ltir_evidence_47_thunk, $ltir_value_48) => {  { switch ($ltir_value_48) { case 2: { let $ltir_discard_49 = []; return 1; } case 3: { let $ltir_discard_50 = []; return 1; } case 5: { let $ltir_discard_51 = []; return 1; } default: { const $ltir_value_52 = $ltir_value_48; let $ltir_discard_53 = []; return $ltir_value_48; } } } };
 
-const $ltir_function_5 = ($ltir_evidence_26_thunk, $ltir_value_27, $ltir_value_28) => { const $ltir_evidence_26 = $ltir_evidence_26_thunk(); let $ltir_evidence_29 = ($ltir_evidence_26)[0]; let $ltir_evidence_30 = ($ltir_evidence_26)[1]; return $ltir_bounce((($ltir_evidence_29)["trapping_sub"]), [() => ([$ltir_evidence_30]), $ltir_value_27, $ltir_value_28]); };
+const $ltir_function_6 = ($ltir_evidence_54_thunk, $ltir_value_55) => {  { switch (($ltir_value_55)["none"] !== undefined ? "none" : ($ltir_value_55)["some"] !== undefined ? "some" : undefined) { case "none": { return 0; } case "some": { const $ltir_value_56 = ($ltir_value_55)["some"][0]; { switch ($ltir_value_56) { case 0: { let $ltir_discard_57 = []; return 1; } case 1: { let $ltir_discard_58 = []; return 1; } case 2: { let $ltir_discard_59 = []; return 2; } default: { const $ltir_value_60 = $ltir_value_56; let $ltir_discard_61 = []; return $ltir_value_56; } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
-const $ltir_function_6 = ($ltir_evidence_31_thunk, $ltir_value_32) => {  { switch ($ltir_value_32) { case 0: { return 10; } case 1: { return 11; } case -1: { return 9; } case 1000: { return 12; } default: { const $ltir_value_33 = $ltir_value_32; let $ltir_discard_34 = []; return 13; } } } };
+const $ltir_function_7 = ($ltir_evidence_62_thunk, $ltir_value_63, $ltir_value_64) => {  return $ltir_function_11($ltir_evidence_of_platform_0, $ltir_value_63, $ltir_value_64); };
 
-const $ltir_function_7 = ($ltir_evidence_35_thunk, $ltir_value_36) => {  { switch ($ltir_value_36) { case 0: { return 1; } case 255: { return 2; } default: { const $ltir_value_37 = $ltir_value_36; let $ltir_discard_38 = []; return 3; } } } };
+const $ltir_function_8 = ($ltir_evidence_76_thunk, $ltir_value_77) => {  { if (typeof $ltir_value_77 === "object" && (true) && (true)) { const $ltir_value_78 = $ltir_value_77["left"]; const $ltir_value_79 = $ltir_value_77["right"]; { switch ($ltir_value_78) { case 7: { let $ltir_discard_80 = []; return $ltir_value_79; } default: { const $ltir_value_81 = $ltir_value_78; let $ltir_discard_82 = []; let $ltir_discard_83 = []; return $ltir_value_78; } } } } else { throw new Error("non-exhaustive LTIR match"); } } };
 
-const $ltir_function_8 = ($ltir_evidence_39_thunk, $ltir_value_40) => {  { switch ($ltir_value_40) { case 9007199254740993n: { return 1; } case -9223372036854775808n: { return 2; } case 9007199254740992n: { return 3; } default: { const $ltir_value_41 = $ltir_value_40; let $ltir_discard_42 = []; return 4; } } } };
+const $ltir_function_9 = ($ltir_evidence_84_thunk, $ltir_value_85, $ltir_value_86) => {  return $ltir_function_10($ltir_evidence_of_platform_0, $ltir_value_85, $ltir_value_86); };
 
-const $ltir_function_9 = ($ltir_evidence_43_thunk, $ltir_value_44) => {  { switch ($ltir_value_44) { case 18446744073709551615n: { return 1; } case 0n: { return 2; } default: { const $ltir_value_45 = $ltir_value_44; let $ltir_discard_46 = []; return 3; } } } };
+const $ltir_function_10 = ($ltir_evidence_84_thunk, $ltir_value_85, $ltir_value_86) => {  { switch ($ltir_value_85) { case 0: { let $ltir_discard_88 = []; let $ltir_value_89; let $ltir_value_90; let $ltir_value_91 = (($ltir_platform_1)["compare"])($ltir_evidence_of_platform_0, $ltir_value_86, 0); $ltir_value_90 = new $ltir_class_Option$some({ 0: $ltir_value_91 }); { switch (($ltir_value_90)["none"] !== undefined ? "none" : ($ltir_value_90)["some"] !== undefined ? "some" : undefined) { case "none": { $ltir_value_89 = false; } break; case "some": { const $ltir_value_92 = ($ltir_value_90)["some"][0]; { switch ($ltir_value_92) { case -1: case 0: { $ltir_value_89 = false; } break; case 1: { $ltir_value_89 = true; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } } break; default: { throw new Error("non-exhaustive LTIR match"); } } } { switch ($ltir_value_89) { case true: { return 1; } case false: { return 2; } default: { throw new Error("non-exhaustive LTIR match"); } } } } case 4: { let $ltir_value_93; let $ltir_value_94; let $ltir_value_95 = (($ltir_platform_1)["compare"])($ltir_evidence_of_platform_0, $ltir_value_85, $ltir_value_86); $ltir_value_94 = new $ltir_class_Option$some({ 0: $ltir_value_95 }); { switch (($ltir_value_94)["none"] !== undefined ? "none" : ($ltir_value_94)["some"] !== undefined ? "some" : undefined) { case "none": { $ltir_value_93 = false; } break; case "some": { const $ltir_value_96 = ($ltir_value_94)["some"][0]; { switch ($ltir_value_96) { case -1: case 0: { $ltir_value_93 = false; } break; case 1: { $ltir_value_93 = true; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } } break; default: { throw new Error("non-exhaustive LTIR match"); } } } { switch ($ltir_value_93) { case true: { return 3; } case false: { return 4; } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { const $ltir_value_97 = $ltir_value_85; let $ltir_discard_98 = []; let $ltir_value_99; let $ltir_value_100 = (($ltir_platform_1)["compare"])($ltir_evidence_of_platform_0, $ltir_value_85, $ltir_value_86); $ltir_value_99 = new $ltir_class_Option$some({ 0: $ltir_value_100 }); let $ltir_value_101; { switch (($ltir_value_99)["none"] !== undefined ? "none" : ($ltir_value_99)["some"] !== undefined ? "some" : undefined) { case "none": { $ltir_value_101 = false; } break; case "some": { const $ltir_value_102 = ($ltir_value_99)["some"][0]; { switch ($ltir_value_102) { case -1: case 0: { $ltir_value_101 = false; } break; case 1: { $ltir_value_101 = true; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } } break; default: { throw new Error("non-exhaustive LTIR match"); } } } { switch ($ltir_value_101) { case true: { return 3; } case false: { return 5; } default: { throw new Error("non-exhaustive LTIR match"); } } } } } } };
 
-const $ltir_function_10 = ($ltir_evidence_47_thunk, $ltir_value_48) => {  { switch ($ltir_value_48) { case 2: { let $ltir_discard_49 = []; return 1; } case 3: { let $ltir_discard_50 = []; return 1; } case 5: { let $ltir_discard_51 = []; return 1; } default: { const $ltir_value_52 = $ltir_value_48; let $ltir_discard_53 = []; return $ltir_value_48; } } } };
+const $ltir_function_11 = ($ltir_evidence_62_thunk, $ltir_value_63, $ltir_value_64) => {  { switch ($ltir_value_63) { case 0: { let $ltir_discard_67 = []; { switch ($ltir_value_64) { case 0: { let $ltir_discard_68 = []; return 1; } default: { const $ltir_value_69 = $ltir_value_64; let $ltir_discard_70 = []; return $ltir_value_64; } } } } default: { const $ltir_value_71 = $ltir_value_63; let $ltir_discard_72 = []; { switch ($ltir_value_64) { case 0: { let $ltir_discard_73 = []; return $ltir_value_63; } default: { const $ltir_value_74 = $ltir_value_64; let $ltir_discard_75 = []; return (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_63, $ltir_value_64); } } } } } } };
 
-const $ltir_function_11 = ($ltir_evidence_54_thunk, $ltir_value_55) => {  { switch ($ltir_key($ltir_value_55)) { case "none": { return 0; } case "some": { const $ltir_value_56 = ($ltir_value_55)["some"][0]; { switch ($ltir_value_56) { case 0: { let $ltir_discard_57 = []; return 1; } case 1: { let $ltir_discard_58 = []; return 1; } case 2: { let $ltir_discard_59 = []; return 2; } default: { const $ltir_value_60 = $ltir_value_56; let $ltir_discard_61 = []; return $ltir_value_56; } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } };
-
-const $ltir_function_12 = ($ltir_evidence_62_thunk, $ltir_value_63, $ltir_value_64) => { const $ltir_evidence_62 = $ltir_evidence_62_thunk(); let $ltir_evidence_65 = ($ltir_evidence_62)[0]; let $ltir_evidence_66 = ($ltir_evidence_62)[1]; { switch ($ltir_value_63) { case 0: { let $ltir_discard_67 = []; { switch ($ltir_value_64) { case 0: { let $ltir_discard_68 = []; return 1; } default: { const $ltir_value_69 = $ltir_value_64; let $ltir_discard_70 = []; return $ltir_value_64; } } } } default: { const $ltir_value_71 = $ltir_value_63; let $ltir_discard_72 = []; { switch ($ltir_value_64) { case 0: { let $ltir_discard_73 = []; return $ltir_value_63; } default: { const $ltir_value_74 = $ltir_value_64; let $ltir_discard_75 = []; return $ltir_bounce((($ltir_evidence_65)["trapping_add"]), [() => ([$ltir_evidence_66]), $ltir_value_63, $ltir_value_64]); } } } } } } };
-
-const $ltir_function_13 = ($ltir_evidence_76_thunk, $ltir_value_77) => {  { if (typeof $ltir_value_77 === "object" && (true) && (true)) { const $ltir_value_78 = $ltir_value_77["left"]; const $ltir_value_79 = $ltir_value_77["right"]; { switch ($ltir_value_78) { case 7: { let $ltir_discard_80 = []; return $ltir_value_79; } default: { const $ltir_value_81 = $ltir_value_78; let $ltir_discard_82 = []; let $ltir_discard_83 = []; return $ltir_value_78; } } } } else { throw new Error("non-exhaustive LTIR match"); } } };
-
-const $ltir_function_14 = ($ltir_evidence_84_thunk, $ltir_value_85, $ltir_value_86) => { const $ltir_evidence_84 = $ltir_evidence_84_thunk(); let $ltir_evidence_87 = ($ltir_evidence_84)[0]; { switch ($ltir_value_85) { case 0: { let $ltir_discard_88 = []; let $ltir_value_89; let $ltir_value_90; let $ltir_value_91 = $ltir_run((($ltir_evidence_87)["compare"])(() => ([]), $ltir_value_86, 0)); $ltir_value_90 = new $ltir_class_Option$some({ 0: $ltir_value_91 }); { switch ($ltir_key($ltir_value_90)) { case "none": { $ltir_value_89 = false; } break; case "some": { const $ltir_value_92 = ($ltir_value_90)["some"][0]; { switch ($ltir_value_92) { case -1: case 0: { $ltir_value_89 = false; } break; case 1: { $ltir_value_89 = true; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } } break; default: { throw new Error("non-exhaustive LTIR match"); } } } { switch ($ltir_value_89) { case true: { return 1; } case false: { return 2; } default: { throw new Error("non-exhaustive LTIR match"); } } } } case 4: { let $ltir_value_93; let $ltir_value_94; let $ltir_value_95 = $ltir_run((($ltir_evidence_87)["compare"])(() => ([]), $ltir_value_85, $ltir_value_86)); $ltir_value_94 = new $ltir_class_Option$some({ 0: $ltir_value_95 }); { switch ($ltir_key($ltir_value_94)) { case "none": { $ltir_value_93 = false; } break; case "some": { const $ltir_value_96 = ($ltir_value_94)["some"][0]; { switch ($ltir_value_96) { case -1: case 0: { $ltir_value_93 = false; } break; case 1: { $ltir_value_93 = true; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } } break; default: { throw new Error("non-exhaustive LTIR match"); } } } { switch ($ltir_value_93) { case true: { return 3; } case false: { return 4; } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { const $ltir_value_97 = $ltir_value_85; let $ltir_discard_98 = []; let $ltir_value_99; let $ltir_value_100 = $ltir_run((($ltir_evidence_87)["compare"])(() => ([]), $ltir_value_85, $ltir_value_86)); $ltir_value_99 = new $ltir_class_Option$some({ 0: $ltir_value_100 }); let $ltir_value_101; { switch ($ltir_key($ltir_value_99)) { case "none": { $ltir_value_101 = false; } break; case "some": { const $ltir_value_102 = ($ltir_value_99)["some"][0]; { switch ($ltir_value_102) { case -1: case 0: { $ltir_value_101 = false; } break; case 1: { $ltir_value_101 = true; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } } break; default: { throw new Error("non-exhaustive LTIR match"); } } } { switch ($ltir_value_101) { case true: { return 3; } case false: { return 5; } default: { throw new Error("non-exhaustive LTIR match"); } } } } } } };
-
-const $ltir_function_15 = ($ltir_evidence_103_thunk) => { const $ltir_evidence_103 = $ltir_evidence_103_thunk(); let $ltir_evidence_104 = ($ltir_evidence_103)[1]; let $ltir_evidence_105 = ($ltir_evidence_103)[5]; let $ltir_evidence_106 = ($ltir_evidence_103)[2]; let $ltir_evidence_107 = ($ltir_evidence_103)[3]; let $ltir_evidence_108 = ($ltir_evidence_103)[4]; let $ltir_evidence_109 = ($ltir_evidence_103)[0]; let $ltir_value_110; let $ltir_value_111 = $ltir_function_6(() => ([]), 0); $ltir_value_110 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_111, 10000)); let $ltir_value_112 = $ltir_function_6(() => ([]), 1); let $ltir_value_113 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_112, 1000)); let $ltir_value_114 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_110, $ltir_value_113)); let $ltir_value_115; let $ltir_value_116 = $ltir_run((($ltir_evidence_107)["trapping_sub"])(() => ([$ltir_evidence_105]), 0, 1)); let $ltir_value_117 = $ltir_function_6(() => ([]), $ltir_value_116); let $ltir_value_118 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_117, 100)); $ltir_value_115 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_114, $ltir_value_118)); let $ltir_value_119; let $ltir_value_120 = $ltir_function_6(() => ([]), 1000); $ltir_value_119 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_115, $ltir_value_120)); let $ltir_value_121 = 1; let $ltir_value_122; let $ltir_value_123 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_121, 100)); let $ltir_value_124; let $ltir_value_125 = 2; $ltir_value_124 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_125, 10)); $ltir_value_122 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_123, $ltir_value_124)); let $ltir_value_126 = 3; let $ltir_value_127 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_122, $ltir_value_126)); let $ltir_value_128; let $ltir_value_129 = 1; let $ltir_value_130 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_129, 1000)); let $ltir_value_131 = 3; let $ltir_value_132 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_131, 100)); $ltir_value_128 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_130, $ltir_value_132)); let $ltir_value_133; let $ltir_value_134 = 4; $ltir_value_133 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_134, 10)); let $ltir_value_135 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_128, $ltir_value_133)); let $ltir_value_136; let $ltir_value_137 = $ltir_run((($ltir_evidence_108)["trapping_sub"])(() => ([$ltir_evidence_105]), 0n, 9223372036854775807n)); $ltir_value_136 = $ltir_run((($ltir_evidence_108)["trapping_sub"])(() => ([$ltir_evidence_105]), $ltir_value_137, 1n)); let $ltir_value_138; { switch ($ltir_value_136) { case 9007199254740993n: { $ltir_value_138 = 1; } break; case -9223372036854775808n: { $ltir_value_138 = 2; } break; case 9007199254740992n: { $ltir_value_138 = 3; } break; default: { const $ltir_value_139 = $ltir_value_136; let $ltir_discard_140 = []; $ltir_value_138 = 4; } } } let $ltir_value_141 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_135, $ltir_value_138)); let $ltir_value_142; let $ltir_value_143 = 1; $ltir_value_142 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_143, 100)); let $ltir_value_144; let $ltir_value_145; let $ltir_value_146 = 2; $ltir_value_145 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_146, 10)); $ltir_value_144 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_142, $ltir_value_145)); let $ltir_value_147; let $ltir_value_148 = 3; $ltir_value_147 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_144, $ltir_value_148)); let $ltir_value_149; let $ltir_value_150; let $ltir_value_151 = 1; let $ltir_value_152 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_151, 1000)); let $ltir_value_153 = 1; let $ltir_value_154 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_153, 100)); $ltir_value_150 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_152, $ltir_value_154)); let $ltir_value_155; let $ltir_value_156; let $ltir_value_157 = 1; $ltir_value_156 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_157, 10)); $ltir_value_155 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_150, $ltir_value_156)); let $ltir_value_158 = 8; $ltir_value_149 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_155, $ltir_value_158)); let $ltir_value_159; let $ltir_value_160; let $ltir_value_161; let $ltir_value_162 = $ltir_function_11(() => ([]), new $ltir_class_Option$some({ 0: 1 })); $ltir_value_161 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_162, 1000)); let $ltir_value_163 = $ltir_function_11(() => ([]), new $ltir_class_Option$some({ 0: 2 })); let $ltir_value_164 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_163, 100)); $ltir_value_160 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_161, $ltir_value_164)); let $ltir_value_165; let $ltir_value_166 = $ltir_function_11(() => ([]), new $ltir_class_Option$some({ 0: 6 })); let $ltir_value_167 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_166, 10)); $ltir_value_165 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_160, $ltir_value_167)); let $ltir_value_168 = $ltir_function_11(() => ([]), $ltir_unit_Option_none); $ltir_value_159 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_165, $ltir_value_168)); let $ltir_value_169; let $ltir_value_170 = $ltir_run($ltir_function_12(() => ([$ltir_evidence_104, $ltir_evidence_105]), 0, 0)); let $ltir_value_171 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_170, 1000)); let $ltir_value_172 = $ltir_run($ltir_function_12(() => ([$ltir_evidence_104, $ltir_evidence_105]), 0, 2)); let $ltir_value_173 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_172, 100)); let $ltir_value_174 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_171, $ltir_value_173)); let $ltir_value_175; let $ltir_value_176 = $ltir_run($ltir_function_12(() => ([$ltir_evidence_104, $ltir_evidence_105]), 3, 0)); let $ltir_value_177 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_176, 10)); $ltir_value_175 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_174, $ltir_value_177)); let $ltir_value_178 = $ltir_run($ltir_function_12(() => ([$ltir_evidence_104, $ltir_evidence_105]), 4, 5)); $ltir_value_169 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_175, $ltir_value_178)); let $ltir_value_179; let $ltir_value_180 = 8; $ltir_value_179 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_180, 10)); let $ltir_value_181; let $ltir_value_182 = 3; $ltir_value_181 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_179, $ltir_value_182)); let $ltir_value_183; let $ltir_value_184 = $ltir_function_14(() => ([$ltir_evidence_109]), 0, 1); let $ltir_value_185 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_184, 10000)); let $ltir_value_186; let $ltir_value_187 = $ltir_function_14(() => ([$ltir_evidence_109]), 0, 0); $ltir_value_186 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_187, 1000)); $ltir_value_183 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_185, $ltir_value_186)); let $ltir_value_188 = $ltir_function_14(() => ([$ltir_evidence_109]), 9, 1); let $ltir_value_189 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_188, 100)); let $ltir_value_190 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_183, $ltir_value_189)); let $ltir_value_191; let $ltir_value_192 = $ltir_function_14(() => ([$ltir_evidence_109]), 4, 8); $ltir_value_191 = $ltir_run((($ltir_evidence_106)["trapping_mul"])(() => ([$ltir_evidence_105]), $ltir_value_192, 10)); let $ltir_value_193 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_190, $ltir_value_191)); let $ltir_value_194; let $ltir_value_195 = $ltir_function_14(() => ([$ltir_evidence_109]), 2, 8); $ltir_value_194 = $ltir_run((($ltir_evidence_104)["trapping_add"])(() => ([$ltir_evidence_105]), $ltir_value_193, $ltir_value_195)); return [$ltir_value_119, $ltir_value_127, $ltir_value_141, $ltir_value_147, $ltir_value_149, $ltir_value_159, $ltir_value_169, $ltir_value_181, $ltir_value_194]; };
+const $ltir_function_12 = ($ltir_evidence_103_thunk) => {  let $ltir_value_110; let $ltir_value_111 = $ltir_function_1($ltir_evidence_of_platform_0, 0); $ltir_value_110 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_111, 10000); let $ltir_value_112 = $ltir_function_1($ltir_evidence_of_platform_0, 1); let $ltir_value_113 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_112, 1000); let $ltir_value_114 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_110, $ltir_value_113); let $ltir_value_115; let $ltir_value_116 = (($ltir_platform_6)["trapping_sub"])($ltir_evidence_of_platform_4, 0, 1); let $ltir_value_117 = $ltir_function_1($ltir_evidence_of_platform_0, $ltir_value_116); let $ltir_value_118 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_117, 100); $ltir_value_115 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_114, $ltir_value_118); let $ltir_value_119; let $ltir_value_120 = $ltir_function_1($ltir_evidence_of_platform_0, 1000); $ltir_value_119 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_115, $ltir_value_120); let $ltir_value_121 = 1; let $ltir_value_122; let $ltir_value_123 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_121, 100); let $ltir_value_124; let $ltir_value_125 = 2; $ltir_value_124 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_125, 10); $ltir_value_122 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_123, $ltir_value_124); let $ltir_value_126 = 3; let $ltir_value_127 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_122, $ltir_value_126); let $ltir_value_128; let $ltir_value_129 = 1; let $ltir_value_130 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_129, 1000); let $ltir_value_131 = 3; let $ltir_value_132 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_131, 100); $ltir_value_128 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_130, $ltir_value_132); let $ltir_value_133; let $ltir_value_134 = 4; $ltir_value_133 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_134, 10); let $ltir_value_135 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_128, $ltir_value_133); let $ltir_value_136; let $ltir_value_137 = (($ltir_platform_7)["trapping_sub"])($ltir_evidence_of_platform_4, 0n, 9223372036854775807n); $ltir_value_136 = (($ltir_platform_7)["trapping_sub"])($ltir_evidence_of_platform_4, $ltir_value_137, 1n); let $ltir_value_138; { switch ($ltir_value_136) { case 9007199254740993n: { $ltir_value_138 = 1; } break; case -9223372036854775808n: { $ltir_value_138 = 2; } break; case 9007199254740992n: { $ltir_value_138 = 3; } break; default: { const $ltir_value_139 = $ltir_value_136; let $ltir_discard_140 = []; $ltir_value_138 = 4; } } } let $ltir_value_141 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_135, $ltir_value_138); let $ltir_value_142; let $ltir_value_143 = 1; $ltir_value_142 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_143, 100); let $ltir_value_144; let $ltir_value_145; let $ltir_value_146 = 2; $ltir_value_145 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_146, 10); $ltir_value_144 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_142, $ltir_value_145); let $ltir_value_147; let $ltir_value_148 = 3; $ltir_value_147 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_144, $ltir_value_148); let $ltir_value_149; let $ltir_value_150; let $ltir_value_151 = 1; let $ltir_value_152 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_151, 1000); let $ltir_value_153 = 1; let $ltir_value_154 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_153, 100); $ltir_value_150 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_152, $ltir_value_154); let $ltir_value_155; let $ltir_value_156; let $ltir_value_157 = 1; $ltir_value_156 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_157, 10); $ltir_value_155 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_150, $ltir_value_156); let $ltir_value_158 = 8; $ltir_value_149 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_155, $ltir_value_158); let $ltir_value_159; let $ltir_value_160; let $ltir_value_161; let $ltir_value_162 = $ltir_function_6($ltir_evidence_of_platform_0, new $ltir_class_Option$some({ 0: 1 })); $ltir_value_161 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_162, 1000); let $ltir_value_163 = $ltir_function_6($ltir_evidence_of_platform_0, new $ltir_class_Option$some({ 0: 2 })); let $ltir_value_164 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_163, 100); $ltir_value_160 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_161, $ltir_value_164); let $ltir_value_165; let $ltir_value_166 = $ltir_function_6($ltir_evidence_of_platform_0, new $ltir_class_Option$some({ 0: 6 })); let $ltir_value_167 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_166, 10); $ltir_value_165 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_160, $ltir_value_167); let $ltir_value_168 = $ltir_function_6($ltir_evidence_of_platform_0, $ltir_unit_Option_none); $ltir_value_159 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_165, $ltir_value_168); let $ltir_value_169; let $ltir_value_170 = $ltir_function_11($ltir_evidence_of_platform_0, 0, 0); let $ltir_value_171 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_170, 1000); let $ltir_value_172 = $ltir_function_11($ltir_evidence_of_platform_0, 0, 2); let $ltir_value_173 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_172, 100); let $ltir_value_174 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_171, $ltir_value_173); let $ltir_value_175; let $ltir_value_176 = $ltir_function_11($ltir_evidence_of_platform_0, 3, 0); let $ltir_value_177 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_176, 10); $ltir_value_175 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_174, $ltir_value_177); let $ltir_value_178 = $ltir_function_11($ltir_evidence_of_platform_0, 4, 5); $ltir_value_169 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_175, $ltir_value_178); let $ltir_value_179; let $ltir_value_180 = 8; $ltir_value_179 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_180, 10); let $ltir_value_181; let $ltir_value_182 = 3; $ltir_value_181 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_179, $ltir_value_182); let $ltir_value_183; let $ltir_value_184 = $ltir_function_10($ltir_evidence_of_platform_0, 0, 1); let $ltir_value_185 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_184, 10000); let $ltir_value_186; let $ltir_value_187 = $ltir_function_10($ltir_evidence_of_platform_0, 0, 0); $ltir_value_186 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_187, 1000); $ltir_value_183 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_185, $ltir_value_186); let $ltir_value_188 = $ltir_function_10($ltir_evidence_of_platform_0, 9, 1); let $ltir_value_189 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_188, 100); let $ltir_value_190 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_183, $ltir_value_189); let $ltir_value_191; let $ltir_value_192 = $ltir_function_10($ltir_evidence_of_platform_0, 4, 8); $ltir_value_191 = (($ltir_platform_5)["trapping_mul"])($ltir_evidence_of_platform_4, $ltir_value_192, 10); let $ltir_value_193 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_190, $ltir_value_191); let $ltir_value_194; let $ltir_value_195 = $ltir_function_10($ltir_evidence_of_platform_0, 2, 8); $ltir_value_194 = (($ltir_platform_2)["trapping_add"])($ltir_evidence_of_platform_4, $ltir_value_193, $ltir_value_195); return [$ltir_value_119, $ltir_value_127, $ltir_value_141, $ltir_value_147, $ltir_value_149, $ltir_value_159, $ltir_value_169, $ltir_value_181, $ltir_value_194]; };
 
 
 // The host supplies operations at the LIPIR signatures selected for this entry.
 const $ltir_host = (value) => value;
 
-const arithmetic = ((instances                                                                             )                                           => {
-  // A type whose range lies within Number.MAX_SAFE_INTEGER of zero represents its values as numbers.
-  const exactNumberMaximum = 9_007_199_254_740_991n;
+const arithmetic = (((instances) => { const overflow = (capabilities          )        => capabilities()[0].trap("integer overflow");
+const division = (capabilities          )        => capabilities()[0].trap("division by zero");
+const numbers = (low        , high        )                     => ({
+  "+": { trapping_add: (capabilities          , left        , right        )         => {
+    const result = left + right;
+    return result < low || result > high ? overflow(capabilities) : result;
+  } },
+  "-": { trapping_sub: (capabilities          , left        , right        )         => {
+    const result = left - right;
+    return result < low || result > high ? overflow(capabilities) : result;
+  } },
+  "*": { trapping_mul: (capabilities          , left        , right        )         => {
+    const result = left * right + 0;
+    return result < low || result > high ? overflow(capabilities) : result;
+  } },
+  "/": { trapping_div: (capabilities          , left        , right        )         => {
+    if (right === 0) { return division(capabilities); }
+    const result = (left - left % right) / right + 0;
+    return result > high ? overflow(capabilities) : result;
+  } },
+  "%": { trapping_rem: (capabilities          , left        , right        )         => {
+    if (right === 0) { return division(capabilities); }
+    return right === -1 && left === low ? overflow(capabilities) : left % right + 0;
+  } },
+});
+const bigints = (low        , high        )                     => {
   const zero = 0n;
-  // Each operator gives the value to check against the type's range and its result. BigInt's / and % round toward zero as
-  // Lumo's do; % checks the quotient, so MIN % -1 traps as in Rust.
+  const minusOne = -1n;
+  return {
+    "+": { trapping_add: (capabilities          , left        , right        )         => {
+      const result = left + right;
+      return result < low || result > high ? overflow(capabilities) : result;
+    } },
+    "-": { trapping_sub: (capabilities          , left        , right        )         => {
+      const result = left - right;
+      return result < low || result > high ? overflow(capabilities) : result;
+    } },
+    "*": { trapping_mul: (capabilities          , left        , right        )         => {
+      const result = left * right;
+      return result < low || result > high ? overflow(capabilities) : result;
+    } },
+    "/": { trapping_div: (capabilities          , left        , right        )         => {
+      if (right === zero) { return division(capabilities); }
+      const result = left / right;
+      return result > high ? overflow(capabilities) : result;
+    } },
+    "%": { trapping_rem: (capabilities          , left        , right        )         => {
+      if (right === zero) { return division(capabilities); }
+      return right === minusOne && left === low ? overflow(capabilities) : left % right;
+    } },
+  };
+};
+const arithmeticRuntime = (instances           )                                    => {
+  const exact = 9_007_199_254_740_991n;
   return Object.fromEntries(instances.map(([key, minimum, maximum, operator]) => {
-    const [operation, calculate, calculateNumber] = ({
-      "+": ["trapping_add", (left        , right        )         => left + right, (left        , right        )         => left + right],
-      "-": ["trapping_sub", (left        , right        )         => left - right, (left        , right        )         => left - right],
-      "*": ["trapping_mul", (left        , right        )         => left * right, (left        , right        )         => left * right],
-      "/": ["trapping_div", (left        , right        )         => left / right, (left        , right        )         => (left - left % right) / right],
-      "%": ["trapping_rem", (left        , right        )         => left % right, (left        , right        )         => left % right],
-    }         )[operator];
     const [low, high] = [BigInt(minimum), BigInt(maximum)];
-    const [lowNumber, highNumber] = [Number(low), Number(high)];
-    const divides = operator === "/" || operator === "%";
-    // Operands and results of a number type are exact, and a result past the range rounds to a number still past it, so
-    // The range check stays exact. Adding zero turns a -0 result into 0.
-    const applyNumber = (capabilities                              , left                          , right                          )         => {
-      const [narrowLeft, narrowRight] = [Number(left), Number(right)];
-      if (divides && narrowRight === 0) { return capabilities()[0].trap("division by zero"); }
-      const result = calculateNumber(narrowLeft, narrowRight) + 0;
-      const checked = operator === "%" ? (narrowLeft - result) / narrowRight : result;
-      if (checked < lowNumber || checked > highNumber) { return capabilities()[0].trap("integer overflow"); }
-      return result;
-    };
-    const applyBigint = (capabilities                              , left                          , right                          )         => {
-      const [wideLeft, wideRight] = [BigInt(left), BigInt(right)];
-      if (divides && wideRight === zero) { return capabilities()[0].trap("division by zero"); }
-      const result = calculate(wideLeft, wideRight);
-      const checked = operator === "%" ? wideLeft / wideRight : result;
-      if (checked < low || checked > high) { return capabilities()[0].trap("integer overflow"); }
-      return result;
-    };
-    return [key, { [operation]: low >= -exactNumberMaximum && high <= exactNumberMaximum ? applyNumber : applyBigint }];
+    return [key, low >= -exact && high <= exact ? numbers(Number(low), Number(high))[operator] : bigints(low, high)[operator]];
   }));
-})([["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","+"],["IntMul[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","*"],["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","-"],["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807","-"]]);
+};
+return arithmeticRuntime(instances); }))([["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","+"],["IntMul[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","*"],["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647","-"],["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807","-"]]);
 const runtime = (({ compared, orderings }                                                                                                                      )                                                                                            => {
   // A trap the runtime raises names its reason; one a Lumo program performs passes its capabilities instead.
   const Trap = { trap: (reason          )        => { throw new Error(`lumo: ${typeof reason === "string" ? reason : "trap"}`); } };
   // JavaScript's < orders UTF-16 code units, which puts U+E000..U+FFFF after astral scalars; Lumo orders by scalar value.
   // Equal prefixes span the same code units, so one index walks both, and the longer String is the one with more code units.
-  const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, {
+  const [less, equal, greater] = orderings;
+  const integers                 = { compare: (_capabilities         , left            , right            )                       => {
+    if (left < right) { return less; }
+    return left > right ? greater : equal;
+  } };
+  const strings                 = {
     compare: (_capabilities         , left            , right            )                       => {
-      if (kind === "integer") { return orderings[typeof left === "number" && typeof right === "number" ? Math.sign(left - right) + 1 : Number(BigInt(left) > BigInt(right)) - Number(BigInt(left) < BigInt(right)) + 1]; }
       const [first, second] = [String(left), String(right)];
       for (let index = 0; index < first.length && index < second.length;) {
         const [one, other] = [first.codePointAt(index) ?? 0, second.codePointAt(index) ?? 0];
@@ -139,7 +119,8 @@ const runtime = (({ compared, orderings }                                       
       }
       return orderings[Math.sign(first.length - second.length) + 1];
     },
-  }]));
+  };
+  const comparisons = Object.fromEntries(compared.map(([key, kind]) => [key, kind === "integer" ? integers : strings]));
   const unperformed = "lumo: the JavaScript target does not perform Alloc";
   const Alloc               = {
     allocate: ()        => { throw new Error(unperformed); }, resize: ()        => { throw new Error(unperformed); },
@@ -154,8 +135,12 @@ const conversions = ((casts        , decimals        , values                   
   const build = (name        , field          )         => values[name]?.(field) ?? name;
   const represent = (value        , minimum        , maximum        )          => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value        , minimum        , maximum        )         => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
+  // Most values are in the target's range, and only then is the value itself the result.
   const castings = casts.map(([key, minimum, maximum])                                 => [key, {
-    cast: (_capabilities         , value         )          => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
+    cast: ((low        , high        , target                     ) => (_capabilities         , value         )          => {
+      const held = value >= low && value <= high ? value : wrap(BigInt(value), low, high);
+      return target === "number" ? Number(held) : BigInt(held);
+    })(BigInt(minimum), BigInt(maximum), typeof represent(limits.zero, minimum, maximum) === "number" ? "number" : "bigint"),
     try_cast: (_capabilities         , value         )         => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? build("Option.some", represent(BigInt(value), minimum, maximum)) : build("Option.none"),
   }]);
   const decimal = ()                                                               => {
@@ -188,91 +173,110 @@ const conversions = ((casts        , decimals        , values                   
 })([], [], {  });
 const layoutKeys = [];
 const textKeys = [];
-const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const reroot = (region        )        => {
+const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes) => { const undo = (node        , { at, old, next }      )       => {
+  const [left, root, store]                                               = [next, node, node.store];
+  left.diff = { at, old: store.bytes[at], next: node };
+  store.bytes[at] = old;
+  root.diff = undefined;
+}; const reroot = (region        )        => {
+  if (region.diff === undefined) { return region.store; }
   const path                              = [];
   for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, { at, old, next }] of path.toReversed()) {
-    Object.assign(next, { diff: { at, old: next.store.bytes[at], next: node } });
-    Object.assign(node.store.bytes, { [at]: old });
-    Object.assign(node, { diff: undefined });
-  }
+  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
   return region.store;
 }; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )        => {
   const store = reroot(region);
   within(from + length <= store.claimed);
   return store.bytes.slice(from, from + length);
-}; const write = (region        , to        , values       )       => {
-  const store = reroot(region);
-  within(to + values.length <= store.claimed);
-  if (store.bytes instanceof Uint8Array && values instanceof Uint8Array) { store.bytes.set(values, to); return; }
-  for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
-}; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const sized = (like      , value        )       => typeof like === "bigint" ? BigInt(value) : value; return ((bytes         , { reroot: rerooted, within: inRange, read: slots, write: written, blank: made, sized: size }         )                => {
-  // A Region moved by claim holds at least twice the slots it needs.
+}; const move = (store       , to        , { values, from, length }                                                                            )       => {
+  const { bytes }            = store;
+  const bulk = 32;
+  if (length >= bulk && bytes instanceof Uint8Array && values instanceof Uint8Array) { bytes.set(values.subarray(from, from + length), to); }
+  else if (to <= from) { for (let index = 0; index < length; index += 1) { bytes[to + index] = values[from + index]; } }
+  else { for (let index = length - 1; index >= 0; index -= 1) { bytes[to + index] = values[from + index]; } }
+}; const sized = (like      , value        )       => typeof like === "bigint" ? BigInt(value) : value; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const fresh = ({ bytes, capabilities }      , count        , claimed        )                   => {
+  try { return blank(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
+}; const grown = (site      , store       , { from, length, need }                                                                           )                   => {
   const growth = 2;
-  // A new Region, or the abort AllocError's clause returns when there is no memory for it.
-  const fresh = (capabilities              , count        , claimed = 0)                   => {
-    try { return made(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
-  };
-  const empty = made(bytes, 0, 0);
+  const made = fresh(site, growth * need, need);
+  if ("store" in made) { move(made.store, 0, { values: store.bytes, from, length }); }
+  return made;
+}; const claiming = (bytes         )                         => (...[capabilities, region, start, len, extra]                                                            )                               => {
+  const from = Number(start);
+  const [length, need] = [Number(len), Number(len) + Number(extra)];
+  const store            = reroot(region);
+  within(from + length <= store.claimed);
+  if (from + length === store.claimed && region.store.bytes.length - from >= need) { store.claimed = from + need; return [[], region, start]; }
+  const made = grown({ bytes, capabilities }, region.store, { from, length, need });
+  return "store" in made ? [[], made, sized(start, 0)] : made;
+}; const copy = (...[, region, at, from, fromAt, count]                                                               )               => {
+  const target = Number(at);
+  const source = Number(fromAt);
+  const length = Number(count);
+  const versions = from !== region && from.store === region.store;
+  const values = versions ? read(from, source, length) : reroot(from).bytes;
+  const store = reroot(region);
+  within(source + length <= from.store.claimed && target + length <= store.claimed);
+  move(store, target, { values, from: versions ? 0 : source, length });
+  return [[], region];
+}; const replace = (...[, region, start, len, at, value]                                                            )                     => {
+  const slot = Number(start) + Number(at);
+  const old             = region;
+  const store            = reroot(region);
+  within(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
+  const made         = { store: region.store, diff: undefined };
+  old.diff = { at: slot, old: store.bytes[slot], next: made };
+  store.bytes[slot] = value;
+  return [[], made, start];
+}; const room = (...[, { store }, start, len]                                                 )       => sized(start, Number(start) + Number(len) === store.claimed ? store.bytes.length - store.claimed : 0); const reclaiming = (bytes         )                           => (...[, region, start, len]                                                 )                     => {
+  const from = Number(start);
+  const length = Number(len);
+  const store = reroot(region);
+  within(from + length <= store.claimed);
+  const kept = blank(bytes, store.bytes.length, length);
+  move(kept.store, 0, { values: store.bytes, from, length });
+  return [[], kept, sized(start, 0)];
+}; return ((bytes         )                => {
+  const empty = blank(bytes, 0, 0);
   return {
     empty: ()         => empty,
-    region: (capabilities              , count      )                   => fresh(capabilities, Number(count)),
+    region: (capabilities              , count      )                   => fresh({ bytes, capabilities }, Number(count), 0),
     load: (_capabilities         , region        , at      )          => {
-      const [slot, store] = [Number(at), rerooted(region)];
-      inRange(slot < store.claimed);
+      const slot = Number(at);
+      const store = reroot(region);
+      within(slot < store.claimed);
       return store.bytes[slot];
     },
-    // In place when [start, start + len) ends at the claimed end and the capacity has room; otherwise the slots move to
-    // The front of a new Region of twice the slots they need.
-    claim: (...[capabilities, region, start, len, extra]                                                            )                               => {
-      const [from, length, more, store] = [Number(start), Number(len), Number(extra), rerooted(region)];
-      inRange(from + length <= store.claimed);
-      if (from + length === store.claimed && store.bytes.length - store.claimed >= more) { Object.assign(store, { claimed: store.claimed + more }); return [[], region, start]; }
-      const moved = fresh(capabilities, growth * (length + more), length + more);
-      if (!("store" in moved)) { return moved; }
-      written(moved, 0, slots(region, from, length));
-      return [[], moved, size(start, 0)];
+    claim: claiming(bytes),
+    store: (...[, region, at, value]                                           )               => {
+      const slot = Number(at);
+      const store            = reroot(region);
+      within(slot < store.claimed);
+      store.bytes[slot] = value;
+      return [[], region];
     },
-    store: (...[, region, at, value]                                           )               => { written(region, Number(at), [value]); return [[], region]; },
-    // The source is read before region is rerooted, since both may be versions of one array.
-    copy: (...[, region, at, from, fromAt, count]                                                               )               => { written(region, Number(at), slots(from, Number(fromAt), Number(count))); return [[], region]; },
-    // Writes in place and returns a new root; region becomes the difference back to it.
-    replace: (...[, region, start, len, at, value]                                                            )                     => {
-      const [slot, store] = [Number(start) + Number(at), rerooted(region)];
-      inRange(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
-      const changed         = { store, diff: undefined };
-      Object.assign(region, { diff: { at: slot, old: store.bytes[slot], next: changed } });
-      Reflect.set(store.bytes, slot, value);
-      return [[], changed, start];
-    },
-    room: (...[, { store }, start, len]                                                 )       => size(start, Number(start) + Number(len) === store.claimed ? store.bytes.length - store.claimed : 0),
-    // The slots kept move to a new Region of the same size, since whether something else holds this one is not known here.
-    reclaim: (...[, region, start, len]                                                 )                     => {
-      const [kept, length] = [made(bytes, region.store.bytes.length, Number(len)), Number(len)];
-      written(kept, 0, slots(region, Number(start), length));
-      return [[], kept, size(start, 0)];
-    },
+    copy,
+    replace,
+    room,
+    reclaim: reclaiming(bytes),
   };
-})(bytes, { reroot, within, read, write, blank, sized }); })(bytes)]));
-const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const reroot = (region        )        => {
+})(bytes); })(bytes)]));
+const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const undo = (node        , { at, old, next }      )       => {
+  const [left, root, store]                                               = [next, node, node.store];
+  left.diff = { at, old: store.bytes[at], next: node };
+  store.bytes[at] = old;
+  root.diff = undefined;
+}; const reroot = (region        )        => {
+  if (region.diff === undefined) { return region.store; }
   const path                              = [];
   for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, { at, old, next }] of path.toReversed()) {
-    Object.assign(next, { diff: { at, old: next.store.bytes[at], next: node } });
-    Object.assign(node.store.bytes, { [at]: old });
-    Object.assign(node, { diff: undefined });
-  }
+  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
   return region.store;
 }; const within = (condition         )       => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region        , from        , length        )        => {
   const store = reroot(region);
   within(from + length <= store.claimed);
   return store.bytes.slice(from, from + length);
-}; const write = (region        , to        , values       )       => {
-  const store = reroot(region);
-  within(to + values.length <= store.claimed);
-  if (store.bytes instanceof Uint8Array && values instanceof Uint8Array) { store.bytes.set(values, to); return; }
-  for (let index = 0; index < values.length; index += 1) { Reflect.set(store.bytes, to + index, values[index]); }
-}; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const sized = (like      , value        )       => typeof like === "bigint" ? BigInt(value) : value; return ((wide         , { read: slots }                   )              => ({
+}; return ((wide         )              => ({
   concat: (_capabilities         , left        , right        )         => left + right,
   utf8_len: (_capabilities         , text        )       => {
     const { length } = new TextEncoder().encode(text);
@@ -283,24 +287,33 @@ const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const 
     return { store: { bytes, claimed: bytes.length }, diff: undefined };
   },
   decode: (...[, region, start, len]                                        )         => {
-    const bytes = Uint8Array.from(slots(region, Number(start), Number(len)), Number);
+    const bytes = Uint8Array.from(read(region, Number(start), Number(len)), Number);
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   },
-}))(wide, { reroot, within, read, write, blank, sized }); })(false)]));
+}))(wide); })(false)]));
 const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
 
-const $ltir_entry = ($ltir_evidence_103_thunk) => { return $ltir_function_15(() => { const received = { ...$ltir_evidence_103_thunk() }; return [$ltir_host(supplied["Compare[\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntMul[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
+const $ltir_entry = ($ltir_evidence_103_thunk) => { return $ltir_function_0(() => { const received = { ...$ltir_evidence_103_thunk() }; return [$ltir_host(supplied["Compare[\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntMul[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
 const $ltir_given_0 = $ltir_host(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]);
 const $ltir_given_1 = $ltir_host(supplied["Trap"]);
 const $ltir_given_2 = $ltir_host(supplied["Compare[\"name:i32[]captures[]\"]"]);
-const $ltir_api_0 = ($ltir_value_32) => $ltir_function_6(() => [], $ltir_value_32);
-const $ltir_api_1 = ($ltir_value_36) => $ltir_function_7(() => [], $ltir_value_36);
-const $ltir_api_2 = ($ltir_value_40) => $ltir_function_8(() => [], $ltir_value_40);
-const $ltir_api_3 = ($ltir_value_44) => $ltir_function_9(() => [], $ltir_value_44);
-const $ltir_api_4 = ($ltir_value_48) => $ltir_function_10(() => [], $ltir_value_48);
-const $ltir_api_5 = ($ltir_value_55) => $ltir_function_11(() => [], $ltir_value_55);
-const $ltir_api_6 = ($ltir_value_63, $ltir_value_64) => $ltir_run($ltir_function_12(() => [$ltir_given_0, $ltir_given_1], $ltir_value_63, $ltir_value_64));
-const $ltir_api_7 = ($ltir_value_77) => $ltir_function_13(() => [], $ltir_value_77);
-const $ltir_api_8 = ($ltir_value_85, $ltir_value_86) => $ltir_function_14(() => [$ltir_given_2], $ltir_value_85, $ltir_value_86);
+const $ltir_api_0 = ($ltir_value_32) => $ltir_function_1(() => [], $ltir_value_32);
+const $ltir_api_1 = ($ltir_value_36) => $ltir_function_2(() => [], $ltir_value_36);
+const $ltir_api_2 = ($ltir_value_40) => $ltir_function_3(() => [], $ltir_value_40);
+const $ltir_api_3 = ($ltir_value_44) => $ltir_function_4(() => [], $ltir_value_44);
+const $ltir_api_4 = ($ltir_value_48) => $ltir_function_5(() => [], $ltir_value_48);
+const $ltir_api_5 = ($ltir_value_55) => $ltir_function_6(() => [], $ltir_value_55);
+const $ltir_api_6 = ($ltir_value_63, $ltir_value_64) => $ltir_function_7(() => [$ltir_given_0, $ltir_given_1], $ltir_value_63, $ltir_value_64);
+const $ltir_api_7 = ($ltir_value_77) => $ltir_function_8(() => [], $ltir_value_77);
+const $ltir_api_8 = ($ltir_value_85, $ltir_value_86) => $ltir_function_9(() => [$ltir_given_2], $ltir_value_85, $ltir_value_86);
 
 export { $ltir_entry as "main", $ltir_api_0 as "name", $ltir_api_1 as "byte", $ltir_api_2 as "wide", $ltir_api_3 as "huge", $ltir_api_4 as "either", $ltir_api_5 as "inside", $ltir_api_6 as "pair", $ltir_api_7 as "point", $ltir_api_8 as "guarded" };
+
+const $ltir_evidence_of_platform_0 = () => ([]);
+const $ltir_platform_1 = (supplied["Compare[\"name:i32[]captures[]\"]"]);
+const $ltir_platform_2 = (supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]);
+const $ltir_platform_3 = (supplied["Trap"]);
+const $ltir_evidence_of_platform_4 = () => ([$ltir_platform_3]);
+const $ltir_platform_5 = (supplied["IntMul[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]);
+const $ltir_platform_6 = (supplied["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]);
+const $ltir_platform_7 = (supplied["IntSub[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]);

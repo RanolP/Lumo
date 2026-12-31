@@ -52,6 +52,7 @@ class ExprTyping {
 
   private readonly cases: Cases<Expr, (inNew: boolean) => Type> = {
     var: (expr) => () => this.typing.variables.get(expr.name) ?? this.typing.fail(`${expr.name} is not in scope`),
+    given: (expr) => () => expr.type,
     tag: (expr) => () => ({ kind: "tag", value: expr.value }),
     int: (expr) => () => ({ kind: "int", name: expr.type }),
     float: (expr) => () => ({ kind: "float", name: expr.type }),

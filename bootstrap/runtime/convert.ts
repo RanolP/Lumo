@@ -26,8 +26,12 @@ export const conversionRuntime = (casts: Ranged, decimals: Ranged, values: Reado
   const build = (name: string, field?: unknown): Tagged => values[name]?.(field) ?? name;
   const represent = (value: bigint, minimum: string, maximum: string): Integer => BigInt(minimum) >= -limits.numberMaximum && BigInt(maximum) <= limits.numberMaximum ? Number(value) : value;
   const wrap = (value: bigint, minimum: bigint, maximum: bigint): bigint => ((value - minimum) % (maximum - minimum + limits.one) + maximum - minimum + limits.one) % (maximum - minimum + limits.one) + minimum;
+  // Most values are in the target's range, and only then is the value itself the result.
   const castings = casts.map(([key, minimum, maximum]): readonly [string, CastHandler] => [key, {
-    cast: (_capabilities: unknown, value: Integer): Integer => represent(wrap(BigInt(value), BigInt(minimum), BigInt(maximum)), minimum, maximum),
+    cast: ((low: bigint, high: bigint, target: "number" | "bigint") => (_capabilities: unknown, value: Integer): Integer => {
+      const held = value >= low && value <= high ? value : wrap(BigInt(value), low, high);
+      return target === "number" ? Number(held) : BigInt(held);
+    })(BigInt(minimum), BigInt(maximum), typeof represent(limits.zero, minimum, maximum) === "number" ? "number" : "bigint"),
     try_cast: (_capabilities: unknown, value: Integer): Tagged => BigInt(value) >= BigInt(minimum) && BigInt(value) <= BigInt(maximum) ? build("Option.some", represent(BigInt(value), minimum, maximum)) : build("Option.none"),
   }]);
   const decimal = (): ((text: string, minimum: string, maximum: string) => Tagged) => {

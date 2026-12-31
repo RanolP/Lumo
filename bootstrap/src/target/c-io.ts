@@ -1,7 +1,7 @@
 import type { CSignature, CType } from "#src/target/c-types.ts";
-import { abortC, cIdentifier, returnC, shapeOf } from "#src/target/c-types.ts";
+import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
 import { argsCapability, fsCapability, reporterCapability } from "#src/interface.ts";
-import { caseTag, cellCall, define, defineFunction, evidenceField, hasCap, memberOf, operation, staticClosure } from "#src/target/c-program.ts";
+import { capCell, capSlot, caseTag, cellCall, defineFunction, evidenceField, hasCap, memberOf, operation } from "#src/target/c-program.ts";
 import { readOsString, returnOsString } from "#src/target/c-os-string.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 
@@ -87,11 +87,9 @@ const ioCapability = (program: Readonly<CProgram>, name: string): string => {
     const shape = shapeOf(info.type);
     const code = program.types.fresh("io_operation");
     defineFunction(program, shape, { code, body: ioBody(program, name, { tag: key, shape }) });
-    return `.${info.slot} = ${staticClosure(program, code)}`;
+    return capSlot(program, info.slot, code);
   }) ?? [];
-  const cell = program.types.fresh("io_capability");
-  define(program, `static struct lumo_cap_${cIdentifier(name)} ${cell} = {.env = {.header = {0}}, ${slots.join(", ")}};`);
-  return `&${cell}`;
+  return capCell(program, name, { name: program.types.fresh("io_capability"), slots });
 };
 
 // The caps the runtime implements for IO, by name, of those the program has.

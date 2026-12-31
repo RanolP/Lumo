@@ -1,6 +1,6 @@
 import type { Arm, Key, Spell, Subject } from "#src/target/javascript-patterns.ts";
 import type { Expr, Pattern, Stmt, Type } from "#src/lipir/syntax.ts";
-import { bindings, keyAnnotation, switchKey, switchTest } from "#src/target/javascript-patterns.ts";
+import { bindings, keyAnnotation, switchKey, switchTest, variantKey } from "#src/target/javascript-patterns.ts";
 import { exprChildren, stmtParts } from "#src/lipir/names.ts";
 import { language, printCost, printSimpleTs, switchRules } from "#src/target/javascript-switch-rules.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
@@ -95,14 +95,14 @@ const switchTree = (arms: readonly Arm[], graph: Readonly<EGraph<SimpleTsNode<Ap
 };
 
 const printSwitch = (arms: readonly Arm[], site: Readonly<SwitchSite>): string => {
-  const { key, subjectType } = site;
+  const { key, subjectType, body } = site;
   const graph = new EGraph(language);
   const root = switchTree(arms, graph, site);
   // Each rewrite round can extend the switch by one arm, starting at the last case.
   if (key !== undefined) {
     run(graph, switchRules, { iterationLimit: arms.length + 1 });
   }
-  return printSimpleTs(graph.extract(root, printCost), keyAnnotation(key, subjectType));
+  return printSimpleTs(graph.extract(root, printCost), (subject) => key?.kind === "object" ? variantKey(arms, site.subject.value, body.annotate) : `${subject}${keyAnnotation(key, subjectType)}`);
 };
 
 const emitSwitch = (stmt: Extract<Stmt, { readonly kind: "switch" }>, body: Readonly<Body>): string => {
