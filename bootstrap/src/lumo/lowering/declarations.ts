@@ -50,7 +50,7 @@ const BodyLowering = class {
   public constructor(module: ElaboratedModule, moduleName: string, options: Omit<FunctionContext, "used">) {
     this.module = module;
     this.moduleName = moduleName;
-    this.effects = options.summaries.required;
+    this.effects = options.summaries.declared;
     this.cells = options.cells;
     this.aborting = options.aborting;
     this.used = new Set(["_", ...module.functions.map((fn) => fn.binding.name), ...module.imported.map((binding) => binding.name)]);

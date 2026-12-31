@@ -116,7 +116,8 @@
         "test/lumo-floats.test.ts",
         "test/float-types.test.ts",
         "test/lumo-literal-patterns.test.ts",
-        "test/heap-values.test.ts"
+        "test/heap-values.test.ts",
+        "test/requirement-identity.test.ts"
       ],
       "rules": {
         "node/no-process-env": "off",

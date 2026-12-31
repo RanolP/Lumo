@@ -21,8 +21,9 @@ const analyseModule = (module: ElaboratedModule, declared: Readonly<ReadonlyMap<
   const imported = importedEffects(module, declared);
   const cells = new Cells();
   const supplies = new Supplies(module.functions.map((fn) => fn.body));
-  const summaries = functionSummaries(module, imported, { cells, supplies });
-  const shared = { analysis: new CaptureAnalysis(module.functions, cells), summaries, cells, reserved: module.functions.map((fn) => fn.binding.name), imported, aborting: abortingCapabilities(module) };
+  const reserved = module.functions.map((fn) => fn.binding.name);
+  const summaries = functionSummaries(module, imported, { cells, supplies, reserved });
+  const shared = { analysis: new CaptureAnalysis(module.functions, cells), summaries, cells, reserved, aborting: abortingCapabilities(module) };
   const facts = { effects: summaries.required, holds: summaries.holds, imported: summaries.imported, cells, supplies };
   return { aborting: shared.aborting, function: (fn) => ({ ...shared, body: new BodyCaptures(fn.body, facts) }) };
 };

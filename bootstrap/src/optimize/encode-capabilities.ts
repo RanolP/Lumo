@@ -1,6 +1,6 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import type { BundleEntry, CapabilityArgument, EffectReference, WithEntry } from "#src/syntax.ts";
-import type { CapUse, Instance, NodeScene, Part } from "#src/optimize/language.ts";
+import type { CapUse, Instance, NodeScene, Part, Term } from "#src/optimize/language.ts";
 import { Labeler, scopeResolve } from "#src/optimize/type-labels.ts";
 import type { Of, Scope, Step } from "#src/optimize/encode-scope.ts";
 import { bindAround, capUseOf, childPart, slotPart, typePart } from "#src/optimize/language.ts";
@@ -29,11 +29,19 @@ const capUse = (scope: Scope, effect: Readonly<EffectReference>, written: readon
   return slot === undefined ? undefined : { slot, cap: capUseOf(effect, effect.name === undefined && slot === implicitSlot(scope, effect)) };
 };
 
-// Each effect the callee or operation takes as the slot that fills it, or undefined when one has none.
+// Whether the arguments hand each target one variable. The type arguments a body is inlined at may make two of a call's
+// Effects one instance, as a caller's Enc[A] and the Enc[i32] it chose itself at i32, which no argument then tells apart.
+const oneVariableEach = (scope: Scope, written: readonly CapabilityArgument[]): boolean => {
+  const slots = new Map(written.map(({ target, variable }) => [writtenId(target), scope.capability.get(writtenId(variable))] as const));
+  return written.every(({ target, variable }) => slots.get(writtenId(target)) === scope.capability.get(writtenId(variable)));
+};
+
+// Each effect the callee or operation takes as the slot that fills it, or undefined when one has none or two are
+// Handed as one instance.
 const capUses = (step: Step, effects: readonly EffectReference[], written: readonly CapabilityArgument[]): { readonly parts: readonly Part[]; readonly caps: readonly CapUse[] } | undefined => {
   const uses = effects.map((effect) => capUse(step.scope, effect, written));
   const found = uses.flatMap((use) => use === undefined ? [] : [use]);
-  return found.length === uses.length ? { parts: found.map(({ slot }) => slotPart(slot)), caps: found.map(({ cap }) => cap) } : undefined;
+  return found.length === uses.length && oneVariableEach(step.scope, written) ? { parts: found.map(({ slot }) => slotPart(slot)), caps: found.map(({ cap }) => cap) } : undefined;
 };
 
 // A capability argument names a variable in scope; one that names none stays data.
@@ -50,10 +58,18 @@ const operationEffects = (step: Step, instance: Instance, tag: string): readonly
   return substituteEffects(signature.effects, substitutions);
 };
 
-const encodePerform = (term: Of<"perform">, step: Step): AppliedId => {
+// The slot a perform goes through and the instance it stands for; none when it is not in scope.
+const performedThrough = (term: Of<"perform">, step: Step): { readonly performed?: Slot; readonly instance?: Instance } => {
   const performed = step.scope.capability.get(writtenId(effectInstance(term, term.loc)));
-  const instance = performed === undefined ? undefined : step.scope.instance.get(performed) ?? instanceOf({ ...term, kind: "capability" });
-  const effects = instance === undefined ? undefined : operationEffects(step, instance, term.tag);
+  return performed === undefined ? {} : { performed, instance: step.scope.instance.get(performed) ?? instanceOf({ ...term, kind: "capability" }) };
+};
+const performedEffects = (term: Of<"perform">, step: Step): readonly EffectReference[] | undefined => {
+  const { instance } = performedThrough(term, step);
+  return instance === undefined ? undefined : operationEffects(step, instance, term.tag);
+};
+const encodePerform = (term: Of<"perform">, step: Step): AppliedId => {
+  const { performed, instance } = performedThrough(term, step);
+  const effects = performedEffects(term, step);
   const uses = effects === undefined ? undefined : capUses(step, effects, term.capabilityArguments ?? []);
   if (performed === undefined || instance === undefined || uses === undefined) { return step.add(term, children(step, term.arguments), opaque(step, true)); }
   return step.add(term, [slotPart(performed), ...uses.parts, ...children(step, term.arguments)], { caps: uses.caps, performed: instance });
@@ -175,6 +191,16 @@ const calleeEffects = (term: Of<"call">, step: Step): readonly EffectReference[]
   return substituteEffects(callee.effects, substitutions);
 };
 
+// The call or perform with an argument for each effect it leaves out, which its own variable fills. A body is encoded at
+// The type arguments of the call it is inlined for, which would leave no telling which effect an argument was for.
+const withEveryArgument = (term: Term, step: Step): Term => {
+  if (term.kind !== "call" && term.kind !== "perform") { return term; }
+  const written = term.capabilityArguments ?? [];
+  const effects = (term.kind === "call" ? calleeEffects(term, step) : performedEffects(term, step)) ?? [];
+  const left = effects.filter((effect) => effect.name === undefined && !written.some(({ target }) => writtenId(target) === writtenId(effect)));
+  return { ...term, capabilityArguments: [...written, ...left.map((effect) => ({ target: effectInstance(effect, term.loc), variable: effectInstance(effect, term.loc), loc: term.loc }))] };
+};
+
 const encodeCall = (term: Of<"call">, step: Step): AppliedId => {
   const effects = calleeEffects(term, step);
   const uses = effects === undefined ? undefined : capUses(step, effects, term.capabilityArguments);
@@ -188,4 +214,4 @@ const encodeCall = (term: Of<"call">, step: Step): AppliedId => {
   return step.add(term, [...handed.parts, ...term.callee.kind === "name" ? named : callee, ...children(step, term.arguments)], { slotted: [...handed.slotted, local !== undefined], ...opaque(step, local !== undefined || unknown || handed.slotted.includes(false)) });
 };
 
-export { allocation, encodeCall, encodeFunction, encodeHandler, encodePerform, encodeWith };
+export { allocation, encodeCall, encodeFunction, encodeHandler, encodePerform, encodeWith, withEveryArgument };

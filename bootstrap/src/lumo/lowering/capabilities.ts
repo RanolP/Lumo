@@ -1,7 +1,7 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, CapabilityInstance, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { CapabilityDefinition, CapabilityType, Type } from "#src/lumo/typing/types.ts";
-import { effectInstance } from "#src/effects/arguments.ts";
+import { argumentFor } from "#src/effects/arguments.ts";
 import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
@@ -90,7 +90,12 @@ export const isOwnVariable = (variable: CapabilityInstance, effect: Readonly<Eff
 // A requirement's name is an identifier.
 export const requirementName = (variable: CapabilityInstance): string => variable.args === undefined ? variable.capability : fail(variable.loc, "internal error: a capability variable with type arguments cannot name a requirement");
 
-// The argument handing the variable to the effect: none when it is the effect's own.
-export const handing = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): readonly CapabilityArgument[] => isOwnVariable(variable, effect) ? [] : [{ loc, target: effectInstance(effect, loc), variable }];
+// The argument handing the variable to the effect: none when it is an unnamed effect's own, which a left-out slot takes.
+export const handing = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): readonly CapabilityArgument[] => effect.name === undefined && isOwnVariable(variable, effect) ? [] : [argumentFor(effect, variable, loc)];
+
+// The arguments, one for each target. Type arguments can make two unnamed requirements one instance, as Enc[A] and Enc[B]
+// At (i32, i32) or Layout[T] and Layout[u8] at u8: one impl meets an instance wherever a function names it, so one argument
+// Hands both (ltir.typ: 요구의 단위는 cap 이름과 타입 인자의 조합이다).
+export const handedOnce = (written: readonly CapabilityArgument[]): readonly CapabilityArgument[] => [...new Map(written.map((argument) => [writtenId(argument.target), argument])).values()];
 
 export { methodEffects, operationEffects };

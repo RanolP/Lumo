@@ -3,7 +3,7 @@ import type { Cases, Comput, Value } from "#src/syntax.ts";
 import type { Encoding, Of, Scope, Step } from "#src/optimize/encode-scope.ts";
 import { Labeler, retyped, scopeResolve } from "#src/optimize/type-labels.ts";
 import type { OptNode, Term } from "#src/optimize/language.ts";
-import { allocation, encodeCall, encodeFunction, encodeHandler, encodePerform, encodeWith } from "#src/optimize/encode-capabilities.ts";
+import { allocation, encodeCall, encodeFunction, encodeHandler, encodePerform, encodeWith, withEveryArgument } from "#src/optimize/encode-capabilities.ts";
 import { bindAround, childPart, optNode, patternCaptures, slotPart, typePart } from "#src/optimize/language.ts";
 import { bindNames, children, retypeFunction, retypeHandler } from "#src/optimize/encode-scope.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
@@ -81,8 +81,8 @@ class Encoder {
 
   public term(written: Term, scope: Scope): AppliedId {
     const { mapType } = this.#encoding;
-    const term = mapType === undefined ? written : retyped(written, mapType);
     const step = this.#step(scope);
+    const term = mapType === undefined ? written : retyped(withEveryArgument(written, step), mapType);
     return isValue(term) ? dispatch<Value, Value["kind"], (step: Step) => AppliedId>(term, encoding)(step) : dispatch<Comput, Comput["kind"], (step: Step) => AppliedId>(term, encoding)(step);
   }
 

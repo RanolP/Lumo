@@ -1,12 +1,12 @@
 import type { Argument, Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import { CaptureAnalysis, wraps } from "#src/lumo/lowering/captures.ts";
-import type { EffectReference, Loc } from "#src/syntax.ts";
+import type { EffectReference, Loc, Type } from "#src/syntax.ts";
 import { abortEffect, declaredEffects, operationEffect, operationEffects } from "#src/lumo/lowering/capabilities.ts";
 import { allocEffect, lowerType, runtimeEffects } from "#src/lumo/lowering/signatures.ts";
 import { capabilityId, noAliases } from "#src/types/normalize.ts";
+import { childTypes, substituteEffects } from "#src/types/substitute.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
 import { children } from "#src/lumo/typing/elaborated.ts";
-import { substituteEffects } from "#src/types/substitute.ts";
 import { unreachable } from "#src/diagnostic.ts";
 import { writtenId } from "#src/effects/variables.ts";
 
@@ -93,9 +93,14 @@ const ownEffects = (expression: Expression, facts: SuppliedFacts, required: Requ
 
 // The identity of a runtime effect the lowering passes or holds (capabilityId).
 const runtimeId = (effect: EffectReference): number => capabilityId(noAliases, effect);
+// A type spelled as an identifier, each name in it after its length as an LTIR name has it, so no two types share one.
+const spelled = (type: Type): string => {
+  const head = type.kind === "name" ? type.name : `${type.kind}${childTypes(type).length}`;
+  return `${head.startsWith("_L") ? "" : head.length}${head}${childTypes(type).map((child) => spelled(child)).join("")}`;
+};
 const runtimeName = (effect: EffectReference, reserved: readonly string[]): string => {
   const fresh = (name: string): string => reserved.includes(name) ? fresh(`${name}$`) : name;
-  return fresh(`runtime${effect.capability}${effect.args?.map((type) => type.kind === "name" ? type.name : "").join("") ?? ""}`);
+  return fresh(`runtime${effect.capability}${(effect.args ?? []).map((type) => spelled(type)).join("")}`);
 };
 const effectSet = (effects: readonly EffectReference[]): readonly EffectReference[] => [...new Map(effects.map((effect) => [runtimeId(effect), effect])).values()];
 

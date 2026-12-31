@@ -3,13 +3,14 @@ import type { MapType, Scope } from "#src/optimize/encode-scope.ts";
 import type { OptNode, Term } from "#src/optimize/language.ts";
 import { capturedInstance, dispatch, variableCapture } from "#src/syntax.ts";
 import { nodeTypeReferences, optNode, typePart } from "#src/optimize/language.ts";
-import { retypeFunction, retypeHandler, retypeWith } from "#src/optimize/encode-scope.ts";
+import { retypeArguments, retypeFunction, retypeHandler, retypeWith } from "#src/optimize/encode-scope.ts";
 import type { Slot } from "#src/egraph/egraph.ts";
 import { noAliases } from "#src/types/normalize.ts";
 import { replaceCaptures } from "#src/types/equivalence.ts";
 import { writtenId } from "#src/effects/variables.ts";
 
-// The types a node writes, each mapped: an ascription's, a call's type arguments, a function's parameter, result and
+// The types a node writes, each mapped: an ascription's, a call's type arguments, the instances its and a perform's
+// Capability arguments name, a function's parameter, result and
 // Effect arguments, a perform's cap arguments, a handler's result and cap arguments, a with's binding arguments and join
 // Parameters. Its children are other nodes.
 const same = <Source extends Term>(source: Source) => (): Source => source;
@@ -18,9 +19,9 @@ const retyping: Cases<Term, (mapType: MapType) => Term> = {
   force: same, return: same, bundleAccess: same, bundle: same, let: same, match: same, jump: same, abort: same, dup: same, drop: same,
   assertValue: (source) => (mapType) => ({ ...source, type: mapType(source.type) }),
   assertComput: (source) => (mapType) => ({ ...source, type: mapType(source.type) }),
-  call: (source) => (mapType) => ({ ...source, typeArguments: source.typeArguments.map(mapType) }),
+  call: (source) => (mapType) => ({ ...source, typeArguments: source.typeArguments.map(mapType), capabilityArguments: retypeArguments(source.capabilityArguments, mapType) }),
   function: (source) => (mapType) => retypeFunction(source, mapType),
-  perform: (source) => (mapType) => source.args === undefined ? source : { ...source, args: source.args.map(mapType) },
+  perform: (source) => (mapType) => ({ ...source, ...source.args === undefined ? {} : { args: source.args.map(mapType) }, ...source.capabilityArguments === undefined ? {} : { capabilityArguments: retypeArguments(source.capabilityArguments, mapType) } }),
   handler: (source) => (mapType) => retypeHandler(source, mapType),
   with: (source) => (mapType) => retypeWith(source, mapType),
 };
