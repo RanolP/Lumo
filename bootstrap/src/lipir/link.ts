@@ -4,6 +4,7 @@ import { FunctionLinker, entriesOf, nothing } from "#src/lipir/function-linker.t
 import { InstalledCaps, heldKey, typesText } from "#src/lipir/installed-caps.ts";
 import type { Given } from "#src/lipir/given.ts";
 import type { Held } from "#src/lipir/installed-caps.ts";
+import { fixable } from "#src/lipir/closed.ts";
 import { isGiven } from "#src/lipir/given.ts";
 
 // Static linking over a program (lipir.typ 정적 연결): the functions its host reaches, each copied once for each thing its
@@ -54,13 +55,15 @@ class Linker implements Copies {
     return name;
   }
 
-  // An exported function keeps the form its host calls it in, around the copy made for what the platform gives it.
+  // An exported function keeps the form its host calls it in, around the copy made for what the platform gives it. A cap
+  // For one of its type parameters is known only when it is called.
   private exported(item: LipirFunction, platform: (entry: KeyedType) => boolean): LipirFunction {
+    const gives = (entry: KeyedType): boolean => fixable(entry.type) && platform(entry);
     const linker = new FunctionLinker(this, item, unfixed);
     const entries = entriesOf(item.evidence.type);
-    const operands = item.parameters.map(({ name, key, type }): Expr => key !== undefined && platform({ key, type }) ? { kind: "given", key, type } : { kind: "var", name });
-    if (!entries.some((entry) => platform(entry)) && !operands.some((operand) => isGiven(operand))) {return linker.linked(item.name);}
-    const evidence: Expr = { kind: "keyed", entries: entries.map((entry) => ({ key: entry.key, value: platform(entry) ? { kind: "given", key: entry.key, type: entry.type } : { kind: "slot", record: { kind: "var", name: item.evidence.name }, key: entry.key } })) };
+    const operands = item.parameters.map(({ name, key, type }): Expr => key !== undefined && gives({ key, type }) ? { kind: "given", key, type } : { kind: "var", name });
+    if (!entries.some((entry) => gives(entry)) && !operands.some((operand) => isGiven(operand))) {return linker.linked(item.name);}
+    const evidence: Expr = { kind: "keyed", entries: entries.map((entry) => ({ key: entry.key, value: gives(entry) ? { kind: "given", key: entry.key, type: entry.type } : { kind: "slot", record: { kind: "var", name: item.evidence.name }, key: entry.key } })) };
     const call = linker.call({ kind: "call", aborts: true }, { item, types: item.typeParameters.map((name) => ({ kind: "var", name })), evidence, operands });
     return { ...item, body: [{ kind: "return", value: call }] };
   }

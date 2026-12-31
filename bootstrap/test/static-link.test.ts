@@ -68,6 +68,12 @@ await test("functions no export reaches are left out, and functions with the sam
   assert.equal(occurrences(text, /^fn [^\n(]*count/gmu), 1);
 });
 
+await test("an exported function takes a cap for its own type parameter when it is called", () => {
+  const text = linked("fn wrap[A](a: A): usize = { let x: Vec[Option[A]] = Vec.new(); x.push(Option.some(a)); x.len() }\nfn main(): usize = wrap(1)\n", "_L4demo4wrap");
+  assert.doesNotMatch(text, /platform\.`Layout/u);
+  assert.match(text, /platform\.`IntAdd/u);
+});
+
 await test("the caps a function value of main binds are fixed too", () => {
   const text = linked("fn applied(f: box fn (i32) -> i32, n: i32): i32 = if n == 0 { f(n) } else { applied(f, n - 1) }\nfn main(): i32 = applied(fn (n: i32): i32 = n + 1, 3)\n");
   assert.doesNotMatch(text, /call ref (?!platform)[^\n]*`trapping_add`/u);
