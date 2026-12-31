@@ -7,15 +7,13 @@ import { representsAsNumber } from "#src/types/integers.ts";
 import { runtimeSource } from "#src/target/javascript-runtime-source.ts";
 
 // The caps the platform gives a linked module (lipir.typ 정적 연결), each a constant of the module, so that a call of one
-// Of its operations names the function it runs. The caps the host starts main with are the exception: main may be started
-// Again, so they are read where they are used.
+// Of its operations names the function it runs.
 
 interface Settings {
   readonly annotate: Annotation;
   readonly types: Readonly<JavaScriptTypes>;
   readonly pointerWidth: PointerWidth;
   readonly supplied: Readonly<ReadonlySet<string>>;
-  readonly external: Readonly<ReadonlySet<string>>;
 }
 
 type Kind = "bytes" | "number" | "bigint" | "value";
@@ -25,8 +23,6 @@ export class JavaScriptGiven {
   // The code of each constant, by its name.
   private readonly constants = new Map<string, string>();
   private readonly names = new Map<string, string>();
-  // Whether the module reads a cap the host starts main with.
-  public started = false;
 
   public constructor(settings: Readonly<Settings>) {
     this.settings = settings;
@@ -39,13 +35,9 @@ export class JavaScriptGiven {
 
   // The cap as a value.
   public value(given: Readonly<Given>): string {
-    const { supplied, external } = this.settings;
     if (given.type.kind === "cap" && given.type.name === "Layout") {return this.typed(this.layout(given.type.args.at(0)), given.type);}
-    const key = JSON.stringify(given.key);
-    const type = this.type(given.type);
-    if (supplied.has(given.key) || external.has(given.key)) {return this.constant("platform", { type, code: this.typed(`${supplied.has(given.key) ? "supplied" : "externs"}[${key}]`, given.type) });}
-    this.started = true;
-    return this.typed(`$ltir_started[${key}]`, given.type);
+    const from = this.settings.supplied.has(given.key) ? "supplied" : "externs";
+    return this.constant("platform", { type: this.type(given.type), code: this.typed(`${from}[${JSON.stringify(given.key)}]`, given.type) });
   }
 
   // The evidence thunk of a call, a constant when all it hands over is the platform's.

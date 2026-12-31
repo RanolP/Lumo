@@ -84,13 +84,8 @@ const hostSignature = (item: Readonly<LipirFunction>, runtime: Readonly<EntryRun
   return { ...item, evidence: { ...evidence, type }, parameters: parameters.filter((_item, index) => runtime?.named[index] === undefined) };
 };
 
-interface Entry { readonly emitted: string; readonly entry: string; readonly item: LipirFunction; readonly runtime: Readonly<EntryRuntime> | undefined; readonly external: Readonly<ReadonlySet<string>>; readonly started: boolean }
+interface Entry { readonly emitted: string; readonly entry: string; readonly item: LipirFunction; readonly runtime: Readonly<EntryRuntime> | undefined; readonly external: Readonly<ReadonlySet<string>> }
 interface Rendering { readonly types: Readonly<JavaScriptTypes>; readonly annotate: Annotation }
-
-// The caps main was started with, which its functions read where they use them. A host that calls main again while it runs
-// May start it with others, so each run gives back what the one around it was started with.
-const starting = ({ evidence, call }: { readonly evidence: string; readonly call: string }): string => `const before = $ltir_started; $ltir_started = { ...${evidence} }; try { return ${call}; } finally { $ltir_started = before; }`;
-const startedCaps = (annotate: Annotation): string => `let $ltir_started${annotate(() => ": Readonly<Record<string, unknown>>")} = {};\n`;
 
 // A value the runtime made for the key, as a value of type.
 const supplied = (key: string, type: Readonly<Type>, { types, annotate }: Readonly<Rendering>): string => `$ltir_host${annotate(() => `<${types.type(type)}>`)}(supplied[${JSON.stringify(key)}])`;
@@ -104,7 +99,7 @@ const entryEvidence = ({ item, runtime, external }: Readonly<Entry>, provided: s
 };
 
 const hostEntry = (host: Readonly<Entry>, rendering: Readonly<Rendering>): string => {
-  const { emitted, entry, item, runtime, external, started } = host;
+  const { emitted, entry, item, runtime, external } = host;
   const { types, annotate } = rendering;
   const signature = hostSignature(item, runtime, external);
   const [thunk, ...parameters] = types.parameters(signature, annotate);
@@ -115,7 +110,7 @@ const hostEntry = (host: Readonly<Entry>, rendering: Readonly<Rendering>): strin
     return key === undefined ? local(name) : supplied(key, type, rendering);
   });
   const call = `${emitted}${annotate(() => generics(item.typeParameters))}(${[entryEvidence(host, provided, rendering), ...operands].join(", ")})`;
-  return `${started ? startedCaps(annotate) : ""}const ${entry} = ${annotate(() => arrowGenerics(item.typeParameters))}(${[`${thunk}${fallback}`, ...parameters].join(", ")}) => { ${started ? starting({ evidence: provided, call }) : `return ${call};`} };`;
+  return `const ${entry} = ${annotate(() => arrowGenerics(item.typeParameters))}(${[`${thunk}${fallback}`, ...parameters].join(", ")}) => { return ${call}; };`;
 };
 
 export type { EntryRuntime };

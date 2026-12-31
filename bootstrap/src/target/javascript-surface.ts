@@ -25,7 +25,6 @@ interface Surface {
   readonly annotate: Annotation;
   readonly plan: Readonly<TailPlan>;
   // Whether the module reads the caps the host starts main with.
-  readonly started: boolean;
   readonly code: (name: string) => string;
 }
 
@@ -66,7 +65,7 @@ const setup = (main: Readonly<Given> | undefined, surface: Readonly<Surface>): s
   if (main === undefined) { return `${host}${supplied}`; }
   const bundle = hostCaps.length === 0 ? "" : hostBundle({ item: main.item, caps: hostCaps }, rendering);
   const external = new Set(hostCaps.map(({ key }) => key));
-  return `${host}${supplied}${bundle}\n${hostEntry({ emitted: main.emitted, entry: hostEntryName, item: main.item, runtime: runtime?.main === true ? runtime : undefined, external, started: surface.started }, rendering)}`;
+  return `${host}${supplied}${bundle}\n${hostEntry({ emitted: main.emitted, entry: hostEntryName, item: main.item, runtime: runtime?.main === true ? runtime : undefined, external }, rendering)}`;
 };
 
 interface Module { readonly code: readonly string[]; readonly escapes: boolean }

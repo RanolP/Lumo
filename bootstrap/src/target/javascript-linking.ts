@@ -8,7 +8,7 @@ import { toLinked } from "#src/lipir/lipir.ts";
 
 /**
  * The program of a module, linked (lipir.typ 정적 연결). Its host calls the functions it exports, and the caps that are the
- * same for a whole run are the ones the module's own runtime gives and the ones main is started with.
+ * same however often it does are the ones the module's own runtime gives and the ones packages implement.
  * @param {TypedProgram} program The checked LTIR program.
  * @param {Requested} requested The module's root, its entry, the width of usize and the caps packages give main.
  * @returns {Program} The linked program.
@@ -19,7 +19,7 @@ const linked = (program: TypedProgram, { root, entry, pointerWidth, hostCaps }: 
   const every = hostCaps.length > 0 ? [] : program.declarations.flatMap((declaration) => declaration.kind === "functionDeclaration" && declaration.name !== entry ? [declaration.name] : []);
   const linking: Linking = {
     exported: [entry, ...exported === undefined ? every : exported.map(({ declaration }) => declaration.name)],
-    platform: ({ key }, name) => runtime?.keys.has(key) === true || root !== undefined && name === entry,
+    platform: ({ key }) => runtime?.keys.has(key) === true || hostCaps.some((cap) => cap.key === key),
   };
   return toLinked(program, linking);
 };
