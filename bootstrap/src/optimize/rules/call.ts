@@ -1,5 +1,4 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
-import { Encoder, effectsScope, emptyScope } from "#src/optimize/encode.ts";
 import type { FunctionDeclaration, Type } from "#src/syntax.ts";
 import type { Graph, Of, Program } from "#src/optimize/rules/graph.ts";
 import type { Labeled, Resolve } from "#src/optimize/type-labels.ts";
@@ -9,6 +8,7 @@ import { labelSlots, labeledType, namesResolve, scopeResolve } from "#src/optimi
 import type { OptNode } from "#src/optimize/language.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
 import { hole } from "#src/optimize/decode.ts";
+import { inlinedBody } from "#src/optimize/inlined-body.ts";
 import { isAllocator } from "#src/effects/demand.ts";
 import { substitute } from "#src/types/substitute.ts";
 
@@ -86,16 +86,17 @@ const betaCall = (graph: Graph, node: Readonly<OptNode>, program: Program): Appl
 const substitutionsOf = (callee: Readonly<FunctionDeclaration>, call: Readonly<Of<"call">>): ReadonlyMap<string, Type> => new Map(callee.typeParameters.flatMap((parameter, index) => call.typeArguments.slice(index, index + 1).map((type) => [parameter.name, type] as const)));
 
 // The callee's body for the call: parameters let-bound to the arguments, type arguments substituted and each effect
-// The variable the call hands it, by the variable the callee's body names it by.
-const inlined = (graph: Graph, node: Readonly<OptNode>, scene: { readonly callee: Readonly<FunctionDeclaration>; readonly call: Readonly<Of<"call">>; readonly program: Program }): AppliedId => {
+// The variable the call hands it, by the variable the callee's body names it by. Undefined when the type arguments leave
+// Two of them no way to be told apart (inlinedBody).
+const inlined = (graph: Graph, node: Readonly<OptNode>, scene: { readonly callee: Readonly<FunctionDeclaration>; readonly call: Readonly<Of<"call">>; readonly program: Program }): AppliedId | undefined => {
   const { callee, call, program } = scene;
   const substitutions = substitutionsOf(callee, call);
   const mapType = (type: Readonly<Type>): Type => substitute(type, substitutions);
   const parameters = callee.parameters.map((parameter) => Symbol(parameter.name));
   // The type arguments keep the call's labels, which name its type references wherever the callee's types take them.
   const value = new Map([...labelSlots(nodeTypeReferences(node)), ...callee.parameters.flatMap((parameter, index) => pairOf(parameter.name, parameters.at(index)))]);
-  const scope = effectsScope({ ...emptyScope, value }, callee.effects.flatMap((effect, index) => pairOf(effect.args === undefined ? effect : { ...effect, args: effect.args.map(mapType) }, nodeReferences(node).at(index))));
-  const body = new Encoder(graph, { ...program.encoding, mapType }).term(callee.body, scope);
+  const { body, scope } = inlinedBody(graph, callee, { encoding: program.encoding, mapType, handed: nodeReferences(node), value }) ?? {};
+  if (body === undefined || scope === undefined) { return undefined; }
   const result = ascribed(graph, body, labeledType(mapType(callee.result), scopeResolve(scope)));
   return letChain(graph, callee.parameters.map((parameter, index) => ({ slot: parameters.at(index) ?? parameter.name, hint: parameter.name, value: nodeChildren(node).at(index) ?? body, type: labeledIn(program.argumentType(mapType(parameter.type)), scopeResolve(scope)) })), result);
 };

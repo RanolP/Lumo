@@ -13,11 +13,11 @@ interface Summary {
   readonly captured: readonly EffectReference[];
   readonly holds: readonly EffectReference[];
 }
-// Each function's summary by column: `required` has the imported functions' requirements too; the other columns have the
-// Module's own functions only.
+// Each function's summary by column: `required` and `declared`, the requirements with the names they are passed by, have
+// The imported functions' too; `holds` has the module's own functions only.
 interface Summaries {
   readonly required: Requirements;
-  readonly captured: Requirements;
+  readonly declared: Requirements;
   readonly holds: Requirements;
   readonly imported: Readonly<ReadonlySet<Binding>>;
 }
@@ -31,9 +31,15 @@ const summarize = (signature: ElaboratedFunction["signature"], body: NodeCapture
   return { required: effectSet([...body.required, ...resultCaptures]), captured: effectSet(captured), holds: effectSet(body.runtime) };
 };
 
+// The summary's requirements with the names its captured ones are passed by, `runtime_L4core10PartialOrd1T`.
+const declared = ({ required, captured }: Pick<Summary, "required" | "captured">, reserved: readonly string[]): readonly EffectReference[] => {
+  const named = new Set(captured.map((effect) => runtimeId(effect)));
+  return required.map((effect) => named.has(runtimeId(effect)) ? { ...withoutName(effect), name: runtimeName(effect, reserved) } : effect);
+};
+
 // Imported functions start with their declared requirements, unnamed; the module's own functions' summaries grow to a
 // Fixpoint, each from one walk of its body that reads its callees' summaries.
-const functionSummaries = (module: ElaboratedModule, imported: Requirements, { cells, supplies }: { readonly cells: CellFacts; readonly supplies: SupplyFacts }): Summaries => {
+const functionSummaries = (module: ElaboratedModule, imported: Requirements, { cells, supplies, reserved }: { readonly cells: CellFacts; readonly supplies: SupplyFacts; readonly reserved: readonly string[] }): Summaries => {
   const required = new Map<Binding, readonly EffectReference[]>([...module.imported.map((binding) => [binding, (imported.get(binding) ?? []).map((effect) => withoutName(effect))] as const), ...module.functions.map((fn) => [fn.binding, []] as const)]);
   const captured = new Map<Binding, readonly EffectReference[]>(module.functions.map((fn) => [fn.binding, []]));
   const holds = new Map<Binding, readonly EffectReference[]>(module.functions.map((fn) => [fn.binding, []]));
@@ -49,17 +55,9 @@ const functionSummaries = (module: ElaboratedModule, imported: Requirements, { c
   while (update()) {
     // Summaries only grow, including across recursive call cycles.
   }
-  return { required, captured, holds, imported: facts.imported };
+  const own = module.functions.map(({ binding }) => [binding, declared({ required: required.get(binding) ?? [], captured: captured.get(binding) ?? [] }, reserved)] as const);
+  return { required, declared: new Map([...imported, ...own]), holds, imported: facts.imported };
 };
 
-// The names a callee of the module declares its captured requirements by, `runtime_L4core10PartialOrdT`, by position among
-// Its requirements.
-const capturedNames = (callee: Binding, summaries: Summaries, reserved: readonly string[]): readonly (string | undefined)[] => {
-  const captured = summaries.captured.get(callee);
-  if (captured === undefined) { return []; }
-  const named = new Set(captured.map((effect) => runtimeId(effect)));
-  return (summaries.required.get(callee) ?? []).map((own) => named.has(runtimeId(own)) ? runtimeName(own, reserved) : undefined);
-};
-
-export { capturedNames, functionSummaries, summarize };
+export { declared, functionSummaries, summarize };
 export type { Summaries, Summary };

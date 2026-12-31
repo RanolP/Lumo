@@ -1,7 +1,7 @@
 import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, CapabilityInstance, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
 import type { ImplDefinition, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
-import { abortEffect, capabilityName, declaredEffects, handing, isOwnVariable, lowerCapability, methodEffects, operationEffect, operationEffects, performedInstance, requirementName } from "#src/lumo/lowering/capabilities.ts";
+import { abortEffect, capabilityName, declaredEffects, handedOnce, handing, isOwnVariable, lowerCapability, methodEffects, operationEffect, operationEffects, performedInstance, requirementName } from "#src/lumo/lowering/capabilities.ts";
 import { namedInstance, writtenId } from "#src/effects/variables.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import { threaded, writes } from "#src/lumo/lowering/threading.ts";
@@ -57,10 +57,14 @@ const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<number, Ca
 };
 
 // A clause's requirements, each named as the with has it, and the arguments that pass them on to the method by its own names.
-const clauseRequirements = (required: readonly (readonly [EffectReference, CapabilityInstance])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => ({
-  effects: required.map(([effect, variable]) => ({ kind: "capability", loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, ...isOwnVariable(variable, effect) ? {} : { name: requirementName(variable) } })),
-  capabilityArguments: required.flatMap(([effect, variable]) => handing(effect, variable, loc)),
-});
+// Requirements the impl's type arguments made one, as Layout[T]'s and Layout[u8]'s at u8, are the clause's one.
+const clauseRequirements = (required: readonly (readonly [EffectReference, CapabilityInstance])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => {
+  const named = ([effect, variable]: readonly [EffectReference, CapabilityInstance]): EffectReference => ({ kind: "capability", loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, ...isOwnVariable(variable, effect) ? {} : { name: requirementName(variable) } });
+  return {
+    effects: [...new Map(required.map((each) => [writtenId(each[1]), named(each)])).values()],
+    capabilityArguments: handedOnce(required.flatMap(([effect, variable]) => handing(effect, variable, loc))),
+  };
+};
 interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonly substitutions: Readonly<ReadonlyMap<string, SyntaxType>>; readonly nested: Readonly<ReadonlyMap<number, CapabilityInstance>> }
 // A clause calls its method at the impl's type arguments.
 // It requires what the method requires, under the names the with has them by, so the with hands them over as evidence and the clause captures nothing.
@@ -195,10 +199,10 @@ const performCapabilities = (binding: Binding, typeArguments: readonly Type[], {
   const operation = definition?.operations.find((candidate) => candidate.name === binding.name);
   if (definition === undefined || operation === undefined) { return []; }
   const substitutions = new Map(definition.typeParameters.map((parameter, index): readonly [string, SyntaxType] => [parameter.name, lowerType(typeArguments[index] ?? parameter, loc)]));
-  return substituteEffects(operationEffects(definition, operation.signature.effects, loc), substitutions).flatMap((effect) => {
+  return handedOnce(substituteEffects(operationEffects(definition, operation.signature.effects, loc), substitutions).flatMap((effect) => {
     const variable = runtime?.get(writtenId(effect));
     return variable === undefined ? [] : handing(effect, variable, loc);
-  });
+  }));
 };
 
 // An operation whose one instance an unnamed impl meets, when that impl has no requirements and does not abort, calls the

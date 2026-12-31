@@ -55,10 +55,11 @@ const lowerFunction = (expression: Of<"function">): Lower => (bound, lowering) =
 };
 
 const lowerLet = (expression: Of<"let">): Lower => (bound, lowering) => {
+  // `_` names nothing, and its value is owned all the same: a name of its own gives it a drop.
+  const name = expression.name === "_" ? lowering.fresh() : expression.name;
   const value = lowering.comput(expression.value, bound);
-  const nested = expression.name === "_" ? bound : new Set([...bound, expression.name]);
-  const body = lowering.comput(expression.body, nested);
-  return { ...expression, value, body: expression.name === "_" ? body : manage(body, [expression.name], lowering.fresh) };
+  const body = lowering.comput(expression.body, new Set([...bound, name]));
+  return { ...expression, name, value, body: manage(body, [name], lowering.fresh) };
 };
 
 const lowerMatch = (expression: Of<"match">): Lower => (bound, lowering) => ({
