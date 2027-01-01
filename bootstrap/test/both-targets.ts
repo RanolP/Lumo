@@ -1,6 +1,6 @@
-import { compiledCommand, lumo } from "./lumo.ts";
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
+import { compiledCommand } from "./lumo.ts";
 import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
@@ -40,12 +40,8 @@ interface Program { readonly directory: string; readonly command: readonly strin
 const commandOf = async (target: Target, name: string, source: string): Promise<Program> => {
   // Both targets compile the same module, so the second keeps the first's compile.
   const { directory, file } = await written(name, source);
-  if (target === "ts") {
-    const { command } = await compiledCommand(["run", file]);
-    return { directory, command };
-  }
-  await lumo(["run", "--target", "c", file], checked).catch((error: unknown) => { if (!(error instanceof Error && "code" in error && typeof error.code === "number")) { throw error; } });
-  return { directory, command: [path.resolve(root, "out", `${name}-c`)] };
+  const { command, binary } = await compiledCommand(target === "ts" ? ["run", file] : ["run", "--target", "c", file], target === "ts" ? process.env : checked);
+  return { directory, command: binary === undefined ? command : [binary] };
 };
 // What a shell script gives, whose "$@" is the program.
 interface Ran { readonly stdout: string; readonly stderr: string; readonly code: number | null }

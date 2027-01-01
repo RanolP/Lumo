@@ -25,7 +25,8 @@ const asanOptions = "detect_leaks=0:allocator_may_return_null=1";
 type Command = readonly [string, ...string[]];
 const compilerCommand = (): Command => asan ? [asanCompiler, "-fsanitize=address", "-fno-omit-frame-pointer"] : ["mise", "-C", path.resolve(import.meta.dirname, "..", ".."), "exec", "--", "zig", "cc"];
 const compilerEnvironment = (): NodeJS.ProcessEnv => ({ ...process.env, ZIG_GLOBAL_CACHE_DIR: path.resolve(outputDirectory, ".zig-cache") });
-const compileFlags = (): readonly string[] => ["-O1", "-g", "-ffp-contract=off", ...process.env.LUMO_CHECK === undefined ? [] : ["-DLUMO_CHECK"]];
+// The program's environment says whether it counts what it holds (LUMO_CHECK).
+const compileFlags = (environment: Readonly<NodeJS.ProcessEnv>): readonly string[] => ["-O1", "-g", "-ffp-contract=off", ...environment.LUMO_CHECK === undefined ? [] : ["-DLUMO_CHECK"]];
 const present = async (file: string): Promise<boolean> => {
   try {
     await access(file);
@@ -61,9 +62,9 @@ const runtimeObject = async (command: Command, flags: readonly string[]): Promis
   return object;
 };
 
-const compileC = async (sourceFile: string, binaryFile: string): Promise<void> => {
+const compileC = async (sourceFile: string, binaryFile: string, environment: Readonly<NodeJS.ProcessEnv>): Promise<void> => {
   const [compiler, ...given] = compilerCommand();
-  const flags = compileFlags();
+  const flags = compileFlags(environment);
   const runtime = await runtimeObject([compiler, ...given], flags);
   await executeFile(compiler, [...given, ...flags, sourceFile, runtime, "-I", runtimeDirectory, "-lm", "-o", binaryFile], { env: compilerEnvironment() });
 };
@@ -76,11 +77,12 @@ const memoryLimitGiB = 2;
 const bytesPerGiB = 1_073_741_824;
 const timeLimitSeconds = 60;
 
-// The command that runs the binary under the limits, and its environment.
-const limited = (binaryFile: string, given: readonly string[]): { readonly command: readonly [string, readonly string[]]; readonly env: NodeJS.ProcessEnv } => ({
-  command: exactCommand(["prlimit", `--cpu=${timeLimitSeconds}`, ...asan ? [] : [`--as=${memoryLimitGiB * bytesPerGiB}`], "--", binaryFile], given),
-  env: asan ? { ...process.env, ASAN_OPTIONS: process.env.ASAN_OPTIONS ?? asanOptions } : process.env,
-});
+// The command that runs the binary under the limits, before the program's arguments. Under LUMO_ASAN it sets ASan's
+// Options itself, so whoever runs it runs it the same.
+const limited = (binaryFile: string): readonly [string, ...string[]] => {
+  const limits = [`--cpu=${timeLimitSeconds}`, ...asan ? [] : [`--as=${memoryLimitGiB * bytesPerGiB}`], "--", binaryFile];
+  return asan ? ["env", `ASAN_OPTIONS=${process.env.ASAN_OPTIONS ?? asanOptions}`, "prlimit", ...limits] : ["prlimit", ...limits];
+};
 
 // The exit code a shell gives a program that a signal ended.
 const signalCodes = 128;
@@ -92,22 +94,34 @@ const stoppedBy = (binaryFile: string, signal: NodeJS.Signals): number => {
 
 // Runs the binary on this process's own streams, so it reads its input and writes its output as it goes, and gives its exit code.
 const executeLimited = async (binaryFile: string, given: readonly string[]): Promise<number> => {
-  const { command: [command, args], env } = limited(binaryFile, given);
+  // The arguments are this process's own, whose exact bytes it can read back.
+  const [command, args] = exactCommand(limited(binaryFile), given);
   const { promise, resolve, reject } = Promise.withResolvers<readonly [number | null, NodeJS.Signals | null]>();
-  const child = spawn(command, args, { env, stdio: "inherit" });
+  const child = spawn(command, args, { stdio: "inherit" });
   child.on("error", reject);
   child.on("exit", (code, signal) => { resolve([code, signal]); });
   const [exited, stopped] = await promise;
   return stopped === null ? exited ?? 1 : stoppedBy(binaryFile, stopped);
 };
 
-// Compiles the emitted C program and runs it; its exit code becomes this process's.
-const runC = async (file: string, emitted: string, given: readonly string[]): Promise<void> => {
+/**
+ * Writes an emitted C program under out/, named after its source file, and compiles it with the runtime.
+ * @param {string} file The program's source file.
+ * @param {string} emitted The emitted C.
+ * @param {NodeJS.ProcessEnv} environment The environment the program will run in, which says how to build it.
+ * @returns {Promise<string>} The binary.
+ */
+const buildC = async (file: string, emitted: string, environment: Readonly<NodeJS.ProcessEnv> = process.env): Promise<string> => {
   const sourceFile = outputFile(file, ".c");
   const binaryFile = outputFile(file, "-c");
   await writeFile(sourceFile, emitted);
-  await compileC(sourceFile, binaryFile);
-  process.exitCode = await executeLimited(binaryFile, given);
+  await compileC(sourceFile, binaryFile, environment);
+  return binaryFile;
 };
 
-export { outputDirectory, outputFile, runC };
+// Compiles the emitted C program and runs it; its exit code becomes this process's.
+const runC = async (file: string, emitted: string, given: readonly string[]): Promise<void> => {
+  process.exitCode = await executeLimited(await buildC(file, emitted), given);
+};
+
+export { buildC, limited, outputDirectory, outputFile, runC };
