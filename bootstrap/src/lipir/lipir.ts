@@ -11,8 +11,8 @@ import { unify } from "#src/lipir/unify.ts";
 
 // What a target knows of the program it links: the functions its host calls, and what the platform gives them.
 // `actuals` declares the types the target gives (types/target-types.ts) as it lays them out.
-// `counts` says that the target counts references.
-interface Linking { readonly exported: readonly string[]; readonly platform: Platform; readonly actuals?: readonly TypeDeclaration[]; readonly counts?: boolean }
+// `counts` says what the target keeps of a dup and a drop: "references" counts both, and "holders" notes only a dup.
+interface Linking { readonly exported: readonly string[]; readonly platform: Platform; readonly actuals?: readonly TypeDeclaration[]; readonly counts?: "references" | "holders" }
 
 /**
  * The LIPIR of a program before it is linked: its projection, with the cells it gives up reused, checked.
@@ -29,12 +29,12 @@ const toLipir = (program: TypedProgram): Program => check(reuse(project(program)
  * @param {Linking} linking What the target knows of it.
  * @returns {Program} The checked LIPIR program.
  */
-const toLinked = (program: TypedProgram, { exported, platform, actuals, counts = false }: Linking): Program => {
+const toLinked = (program: TypedProgram, { exported, platform, counts, actuals }: Linking): Program => {
   const projected = unify(project(program, actuals));
   const declared = exported.filter((name) => projected.exports.has(name));
   const linked = settleAborts(link(projected, declared, platform));
   const unified = unify(linked);
-  return check(reuse(counts ? leaveUncounted(unified) : unified));
+  return check(reuse(counts === undefined ? unified : leaveUncounted(unified, { drops: counts === "references" })));
 };
 
 export { toLinked, toLipir };

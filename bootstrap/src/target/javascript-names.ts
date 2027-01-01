@@ -1,8 +1,6 @@
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import type { Declaration } from "#src/syntax.ts";
-import { jsActuals } from "#src/target/javascript-actuals.ts";
 import { rootLocal } from "#src/link.ts";
-import { targetTypeOf } from "#src/types/target-types.ts";
 
 // The names a d.mts gives a host (lipir.typ JS 내보내기): what the program wrote, where LTIR renamed it.
 
@@ -36,10 +34,7 @@ const segments = (name: string): readonly string[] => {
   return [name.slice(length.length, end), ...segments(name.slice(end))];
 };
 
-type Named = Pick<Exclude<Declaration, TypedFunctionDeclaration | { readonly kind: "functionDeclaration" }>, "name" | "source">;
-
-// The types the target gives core's caps, which no declaration of the program names: each is written as its member.
-const actuals: ReadonlyMap<string, { readonly source: string | undefined; readonly parameters: readonly string[] }> = new Map(jsActuals.map(({ name, parameters }) => [name, { source: targetTypeOf(name)?.member, parameters }]));
+type Named = Exclude<Declaration, TypedFunctionDeclaration | { readonly kind: "functionDeclaration" }>;
 
 // The name each type and cap is exported under: the root module's as declared, and another's as declared unless another
 // Declaration has it too, when it takes its module's name.
@@ -90,13 +85,13 @@ const dataNames = (types: Readonly<ReadonlyMap<string, string>>): ReadonlyMap<st
 
 const publicNames = (program: TypedProgram, root: string | undefined): PublicNames => {
   const named = program.declarations.filter((declaration) => declaration.kind !== "functionDeclaration");
-  const types = typeNames([...named, ...[...actuals].map(([name, { source }]: readonly [string, { readonly source: string | undefined }]) => ({ name, source }))], root);
+  const types = typeNames(named, root);
   const data = dataNames(types);
   const exportedTypes = new Set([...types.values(), ...data.values()]);
   const byName = new Map(program.declarations.map((declaration) => [declaration.name, declaration]));
   const variables = (name: string): readonly string[] => {
     const declaration = byName.get(name);
-    if (declaration === undefined) { return distinct(actuals.get(name)?.parameters ?? [], exportedTypes); }
+    if (declaration === undefined) { return []; }
     const parameters = declaration.kind === "functionDeclaration" ? declaration.typeParameters : declaration.parameters;
     // A variable must not hide an exported type that the same signature names.
     return distinct(parameters.map((parameter) => parameter.source ?? parameter.name), exportedTypes);

@@ -26,7 +26,7 @@ const skipC = await zigAvailable() ? false : "zig is unavailable through mise; s
 
 // The linked code of one function of a program, on a target that counts.
 const codeOf = (source: string, name: string): string => {
-  const text = print(toLinked(toLtir(source, "lumo", { moduleName: "demo", core }), { exported: [entryName("demo")], platform: () => true, counts: true }));
+  const text = print(toLinked(toLtir(source, "lumo", { moduleName: "demo", core }), { exported: [entryName("demo")], platform: () => true, counts: "references" }));
   return new RegExp(`^fn !?_L4demo\\d+${name}(?:@\\d+)?\\(.*?^\\}`, "msu").exec(text)?.[0] ?? assert.fail(`no function ${name}`);
 };
 const counts = (code: string): readonly string[] => (code.match(/^ *(?:dup|drop)(?= )/gmu) ?? []).map((count) => count.trim());

@@ -1,5 +1,5 @@
 import type { Annotation, HostCap, JavaScriptTypes } from "#src/target/javascript-types.ts";
-import type { LipirFunction, Program } from "#src/lipir/syntax.ts";
+import type { LipirFunction, Program, Type } from "#src/lipir/syntax.ts";
 import { arrowGenerics, generics, signatureOf } from "#src/target/javascript-types.ts";
 import { hostEntry, hostRuntime } from "#src/target/javascript-runtime.ts";
 import { methodOwners, registrations } from "#src/target/javascript-methods.ts";
@@ -24,6 +24,7 @@ interface Surface {
   readonly types: Readonly<JavaScriptTypes>;
   readonly annotate: Annotation;
   readonly plan: Readonly<TailPlan>;
+  readonly held: (code: string, type: Type) => string;
   // Whether the module reads the caps the host starts main with.
   readonly code: (name: string) => string;
 }
@@ -75,7 +76,7 @@ const moduleSurface = (surface: Readonly<Surface>): Module => {
   const kept = [...lipir.exports].filter(([name]: readonly [string, string]) => name === entry || api === undefined && hostCaps.length === 0);
   const exported = kept.map((each: readonly [string, string], index) => given(each, index, surface));
   const main = exported.find(({ name }) => name === entry);
-  const adapters = new JavaScriptAdapters({ annotate, types, declarations: declared(lipir), supplied: runtime?.keys ?? new Set(), bouncing: plan.bouncing, methods: methodOwners(api ?? [], types.layout) });
+  const adapters = new JavaScriptAdapters({ annotate, types, declarations: declared(lipir), supplied: runtime?.keys ?? new Set(), bouncing: plan.bouncing, methods: methodOwners(api ?? [], types.layout), held: surface.held });
   const rest = apiModule(api ?? [], { annotate, adapters, declarations: declared(lipir), code: surface.code, bounces: (item) => plan.mayBounce.has(item.name), aborts: aborting });
   // The host starts the program at the export named main.
   const names = [...exported.map(({ name, emitted }) => name === entry ? `${hostEntryName} as "main"` : `${emitted} as ${JSON.stringify(name)}`), ...rest.exports.map(([name, emitted]: readonly [string, string]) => `${emitted} as ${JSON.stringify(name)}`)];

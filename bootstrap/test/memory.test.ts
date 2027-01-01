@@ -128,10 +128,9 @@ await test("a Bytes with room grows in place on both targets", { skip: skipC }, 
   assert.equal(await allocated("grown", grown) - await allocated("ungrown", ungrown), 0);
 });
 
-// Core checks bounds before it loads, so a load past the end is a broken precondition, on which JS throws and C traps.
+// Core checks bounds before it loads, so a load past the end is a broken precondition, which C traps.
 const outside = "fn outside(): Bool = { let b = ByteArray.with_room(4); load8(b, 0) == 0 }\n";
-await test("loading past a Bytes's end throws on JS and traps on C", { skip: skipC }, async () => {
-  await assert.rejects(runJavaScript("outside", outside), /lumo: index out of range/u);
+await test("loading past a Bytes's end traps on C", { skip: skipC }, async () => {
   const { stderr, failed } = await runC("outside", outside);
   assert.match(stderr, /^lumo: index out of range\n$/u);
   assert.ok(failed);

@@ -56,9 +56,9 @@ class JavaScriptTailEncoding {
       case "record": {return this.record(type);}
       case "cell": {return `return ${this.encoder(unfold(type))}(${value});`;}
       case "union": {return this.union(type);}
-      case "named": case "var": {throw new Error(`internal error: a closed encoding contains ${type.name}`);}
+      case "var": {throw new Error(`internal error: a closed encoding contains ${type.name}`);}
       case "builtin": {return `return ${type.name === "String" ? `String(${value})` : value};`;}
-      case "boundary": case "cap": case "fn": case "forall": case "hole": case "keyed": case "never": case "token": {return `return ${value};`;}
+      case "boundary": case "cap": case "fn": case "forall": case "hole": case "keyed": case "named": case "never": case "token": {return `return ${value};`;}
       default: {return type satisfies never;}
     }
   }

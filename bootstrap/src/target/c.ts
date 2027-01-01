@@ -62,7 +62,7 @@ const mainFunction = (program: Readonly<CProgram>, entry: ReturnType<typeof entr
  */
 export const emitC = (checked: TypedProgram, options: { readonly pointerWidth?: CPointerWidth } & Partial<Run> = {}): string => {
   // The runtime and the code linked into the program give main every cap it requires, once for the whole run.
-  const lipir = toLinked(checked, { exported: [entryName(options.root)], counts: true, actuals: cActuals, platform: () => true });
+  const lipir = toLinked(checked, { exported: [entryName(options.root)], counts: "references", actuals: cActuals, platform: () => true });
   const [program, definitions, closures] = prepare(lipir, checked, { pointerWidth: options.pointerWidth ?? defaultPointerWidth, root: options.root });
   const prototypes = lipir.functions.map((item) => `${prototype(program, item)};`);
   const entry = entryOf(program, entryName(options.root));

@@ -1,4 +1,4 @@
-import { AbortFlow, abortRuntime, catchRuntime, emitCatch, emitSwitch, emptyRuntime, keyRuntime, matchRuntime } from "#src/target/javascript-control.ts";
+import { AbortFlow, abortsTo, emitCatch, emitSwitch } from "#src/target/javascript-control.ts";
 import type { Annotation, HostCap, Mode, PointerWidth } from "#src/target/javascript-types.ts";
 import type { Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Group, TailPlan } from "#src/target/javascript-tails.ts";
@@ -6,18 +6,18 @@ import { JavaScriptTypes, annotations, argumentsOf, arrowGenerics, local, signat
 import type { Call } from "#src/target/javascript-control.ts";
 import type { Cases } from "#src/syntax.ts";
 import { JavaScriptGiven } from "#src/target/javascript-given.ts";
+import { JavaScriptHolders } from "#src/target/javascript-holders.ts";
 import { JavaScriptValues } from "#src/target/javascript-values.ts";
 import type { Offer } from "#src/target/javascript-surface.ts";
-import { bounceRuntime } from "#src/target/javascript-bounces.ts";
 import { dispatch } from "#src/syntax.ts";
-import { freeVariables } from "#src/lipir/names.ts";
 import { moduleSurface } from "#src/target/javascript-surface.ts";
+import { supportRuntime } from "#src/target/javascript-support.ts";
 
 // LIPIR as JavaScript (lipir.typ 백엔드): a record is an array, a cell is its value, a function value is a JavaScript
 // Function with its environment bound, and an abort is the return value `[$ltir_abort, boundary, value]`: each call that
 // May abort is checked, and the abort goes to the enclosing catch that owns its boundary or out of the function. A callee
-// Takes its evidence record as a thunk, which the host's caps expect, and forces it on entry. dup, drop and reuse are left
-// To the garbage collector.
+// Takes its evidence record as a thunk, which the host's caps expect, and forces it on entry. Memory and reuse are left to
+// The garbage collector, and a dup or a drop counts the holders of an array (javascript-counts.ts).
 
 interface Settings { readonly pointerWidth: PointerWidth; readonly entry: string; readonly mode: Mode; readonly hostCaps: readonly HostCap[]; readonly plan: Readonly<TailPlan>; readonly supplied: Readonly<ReadonlySet<string>> }
 
@@ -28,18 +28,19 @@ export class Emitter {
   private readonly values: JavaScriptValues;
   private readonly functions: ReadonlyMap<string, LipirFunction>;
   private readonly hostCaps: readonly HostCap[];
-  private readonly names = new Map<string, string>();
+  private readonly names: ReadonlyMap<string, string>;
   private readonly plan: TailPlan;
   private readonly given: JavaScriptGiven;
+  private readonly holders: JavaScriptHolders;
   private usesEmpty = false;
   private usesCatch = false;
   private usesSwitch = false;
   private usesKey = false;
   private usesEscape = false;
-  private readonly flow = new AbortFlow({ conversion: (call: Call): string | undefined => this.values.conversion(call, this.values.result), code: (call: Call): string => dispatch(call, this.exprCases)(), cast: (): string => this.cast });
-  // The group of the function being emitted, whose members' tail calls continue its loop.
-  private current: Group | undefined;
+  private readonly flow = new AbortFlow({ conversion: (call: Call): string | undefined => this.values.conversion(call, this.values.result), code: (call: Call): string => dispatch(call, this.exprCases)(), cast: (): string => this.cast, leaving: (code: string): string => this.holders.leaving(code), dropping: (owed: readonly string[]): string => this.holders.dropping(owed) });
   private functionName = "";
+  // The function's group, whose members' tail calls continue its loop.
+  private current: Group | undefined;
   // The cast of an abort a function not typed to abort passes on, as a call! to a cap that cannot abort makes it.
   private cast = "";
   private readonly render = (expr: Expr, expected?: Type): string => this.expr(expr, expected);
@@ -50,64 +51,71 @@ export class Emitter {
     tag: (expr) => (expected) => expr.text === true || expected !== undefined && this.values.isString(expected) ? JSON.stringify(expr.value) : this.types.layout.value(expr.value),
     int: (expr) => () => this.values.literal(expr.value, expr.type),
     float: (expr) => () => this.values.literal(expr.value, expr.type),
-    record: (expr) => (expected) => this.values.record(expr, expected, this.render),
+    record: (expr) => (expected) => this.values.record(expr, expected, this.holders.storing),
     keyed: (expr) => (expected) => {
       if (expected?.kind === "keyed" && expected.evidence === true) {
         return `[${JavaScriptValues.evidenceEntries(expr, expected).map(({ value, type }) => this.expr(value, type)).join(", ")}]`;
       }
-      return `({${expr.entries.map(({ key, value }) => `[${JSON.stringify(key)}]: ${this.expr(value, this.values.slot(expected, key))}`).join(", ")}})`;
+      return `({${expr.entries.map(({ key, value }) => `[${JSON.stringify(key)}]: ${expected?.kind === "cap" ? this.holders.storing(value, this.values.slot(expected, key)) : this.expr(value, this.values.slot(expected, key))}`).join(", ")}})`;
     },
     field: (expr) => () => `(${this.expr(expr.record)})[${expr.index}]`,
     slot: (expr) => () => `(${this.expr(expr.record)})[${this.values.slotName(expr.record, expr.key)}]`,
-    new: (expr) => () => this.expr(expr.value, this.values.payload(expr.type)),
+    new: (expr) => () => this.holders.storing(expr.value, this.values.payload(expr.type)),
     empty: () => () => {
       this.usesEmpty = true;
       return "$ltir_empty()";
     },
     load: (expr) => () => this.expr(expr.cell),
-    unroll: (expr) => () => this.expr(expr.cell),
+    unroll: (expr) => () => this.holders.unrolled(expr.cell, this.values.payload(this.values.of(expr.cell))),
     hole: (expr) => () => this.values.hole(expr, this.render, this.untyped),
     closure: (expr) => () => this.closure(expr),
     // A call that is not in tail position runs the bounces its callee may return.
     call: (expr) => () => this.plan.mayBounce.has(expr.callee) ? `$ltir_run(${this.called(expr)})` : this.called(expr),
     // An operation of the platform's is no Lumo function, and gives its result at once whatever its type allows.
     callRef: (expr) => () => {
-      if (!this.plan.bouncing) { return this.called(expr); }
-      return JavaScriptGiven.performs(expr) ? `(${this.called(expr)}${this.annotate(() => ` as ${this.types.result(this.values.of(expr), false, expr.aborts)}`)})` : `$ltir_run(${this.called(expr)})`;
+      const code = this.holders.ending(expr, (callee) => this.running(expr, callee));
+      return this.inline(expr) === undefined ? code : this.holders.read(expr, code);
     },
   };
 
   private readonly stmtCases: Cases<Stmt, string> = {
-    let: (stmt) => `let ${local(stmt.name)}${this.annotate(() => `${stmt.value === undefined ? "!" : ""}: ${this.types.type(stmt.type)}`)}${stmt.value === undefined ? "" : ` = ${this.expr(stmt.value, stmt.type)}`};`,
-    assign: (stmt) => `${local(stmt.name)} = ${this.expr(stmt.value, this.values.local(stmt.name))};`,
-    expr: (stmt) => this.flow.hoisted.has(stmt.value) ? "" : `${this.expr(stmt.value)};`,
-    // Only a target that counts references takes a value apart without a switch.
-    parts: () => { throw new Error("internal error: a value taken apart in JavaScript"); },
-    dup: () => "",
-    drop: () => "",
-    dropReuse: () => "",
-    unrollReuse: (stmt) => `let ${local(stmt.name)}${this.annotate(() => `: ${this.types.type(stmt.type)}`)} = ${this.expr(stmt.cell)};`,
-    fill: (stmt) => this.values.fill(stmt, this.render, this.untyped),
+    let: (stmt) => {
+      this.holders.bind(stmt.name, stmt.value);
+      return `let ${local(stmt.name)}${this.annotate(() => `${stmt.value === undefined ? "!" : ""}: ${this.types.type(stmt.type)}`)}${stmt.value === undefined ? "" : ` = ${this.expr(stmt.value, stmt.type)}`};`;
+    },
+    assign: (stmt) => `${local(stmt.name)} = ${this.holders.take(stmt.value, this.values.local(stmt.name))};`,
+    expr: (stmt) => {
+      const dropped = this.holders.drop(stmt.value);
+      if (dropped !== "") { return dropped; }
+      return this.flow.hoisted.has(stmt.value) ? "" : `${this.expr(stmt.value)};`;
+    },
+    parts: (stmt) => this.holders.parts(stmt),
+    dup: (stmt) => this.holders.dup(stmt.value),
+    drop: (stmt) => this.holders.drop(stmt.value),
+    dropReuse: (stmt) => this.holders.drop(stmt.value),
+    unrollReuse: (stmt) => `let ${local(stmt.name)}${this.annotate(() => `: ${this.types.type(stmt.type)}`)} = ${this.holders.unrolled(stmt.cell, stmt.type)};`,
+    fill: (stmt) => this.values.fill(stmt, { render: this.render, take: this.holders.storing }, this.untyped),
     switch: (stmt) => {
       this.usesSwitch = true;
       const code = emitSwitch(stmt, this.control);
       this.usesKey ||= code.includes("$ltir_key(");
-      return code;
+      return stmt.reads === true || this.holders.owned(stmt.value) ? code : `${this.holders.subject(stmt)}; ${code}`;
     },
     loop: (stmt) => `${local(stmt.label)}: while (true) { ${this.stmts(stmt.body)} }`,
     break: (stmt) => `break ${local(stmt.label)};`,
     continue: (stmt) => `continue ${local(stmt.label)};`,
-    return: (stmt) => `return ${this.expr(stmt.value, this.values.result)};`,
-    tailcall: (stmt) => this.flow.hoisted.has(stmt.value) ? `return ${this.expr(stmt.value, this.values.result)};` : this.tail(stmt.value),
-    // Only a body that names the boundary can abort to it: a with whose clauses never abort is a plain block.
+    return: (stmt) => this.holders.leaving(`return ${this.holders.take(stmt.value, this.values.result)};`),
+    tailcall: (stmt) => this.flow.hoisted.has(stmt.value) || this.inline(stmt.value) !== undefined ? this.holders.leaving(`return ${this.expr(stmt.value, this.values.result)};`) : this.holders.leavingTail(stmt.value, this.tail(stmt.value)),
+    // A with whose clauses never abort is a plain block.
     catch: (stmt) => {
-      if (!freeVariables(stmt.body, []).includes(stmt.boundary)) { return `{ ${this.control.stmts(stmt.body)} }`; }
+      this.holders.lend(stmt.boundary);
+      if (!abortsTo(stmt)) { return `{ ${this.control.stmts(stmt.body)} }`; }
       this.usesCatch = true;
       return emitCatch(stmt, this.control);
     },
     abort: (stmt) => {
       const boundary = this.values.of(stmt.boundary);
-      return this.flow.route(`[$ltir_abort, ${this.expr(stmt.boundary)}, ${this.expr(stmt.value, boundary.kind === "boundary" ? boundary.value : undefined)}]${this.annotate(() => " as $ltir_Abort")}`);
+      return this.flow.route(`[$ltir_abort, ${this.expr(stmt.boundary)}, ${this.holders.storing(stmt.value, boundary.kind === "boundary" ? boundary.value : undefined)}]${this.annotate(() => " as $ltir_Abort")}`);
     },
   };
 
@@ -118,7 +126,8 @@ export class Emitter {
     typeOf: (expr: Expr): string => this.types.type(this.values.of(expr)),
     annotate: (content: () => string): string => this.annotate(content),
     within: (frame: Readonly<{ readonly pending: string; readonly label: string }>, emit: () => string): string => this.flow.within(frame, emit),
-    route: (abort: string): string => this.flow.route(abort), integer: (value: string, type: string): string => this.values.literal(value, type),
+    route: (abort: string): string => this.flow.route(abort), dropping: (owed: readonly string[]): string => this.holders.dropping(owed),
+    integer: (value: string, type: string): string => this.values.literal(value, type),
     integerTag: (value: string, subject: Expr): string | undefined => {
       const target = this.values.numeric({ kind: "tag", value }, this.values.of(subject));
       return target === undefined ? undefined : this.values.literal(value, target.name);
@@ -133,43 +142,44 @@ export class Emitter {
     this.plan = plan;
     this.types = new JavaScriptTypes(lipir, pointerWidth, { bouncing: this.plan.bouncing });
     this.functions = new Map(lipir.functions.map((item) => [item.name, item]));
-    this.values = new JavaScriptValues(lipir, this.functions, { annotate: this.annotate, types: this.types, pointerWidth });
+    this.values = new JavaScriptValues(lipir, this.functions, { annotate: this.annotate, types: this.types, pointerWidth, kept: (code, type): string => this.holders.counts.value(code, type) });
+    this.holders = new JavaScriptHolders(lipir, { annotate: this.annotate, layout: this.types.layout, values: this.values, code: this.render });
     this.hostCaps = hostCaps;
-    this.given = new JavaScriptGiven({ annotate: this.annotate, types: this.types, pointerWidth, supplied });
-    for (const [index, { name }] of lipir.functions.entries()) {this.names.set(name, `$ltir_function_${index}`);}
+    this.given = new JavaScriptGiven({ annotate: this.annotate, types: this.types, pointerWidth, supplied, counts: this.holders.counts });
+    this.names = new Map(lipir.functions.map(({ name }, index) => [name, `$ltir_function_${index}`]));
   }
 
   public emit(lipir: Readonly<Program>, { runtime, api }: Readonly<Offer>): string {
     const functions = [...lipir.functions.map((item) => this.function(item)), ...[...new Set(this.plan.groups.values())].map((group) => this.group(group, lipir))];
-    const surface = moduleSurface({ lipir, runtime, api, hostCaps: this.hostCaps, entry: this.entry, types: this.types, annotate: this.annotate, plan: this.plan, code: (name) => this.code(name) });
+    const surface = moduleSurface({ lipir, runtime, api, hostCaps: this.hostCaps, entry: this.entry, types: this.types, annotate: this.annotate, plan: this.plan, held: (code, type) => this.holders.counts.held(code, type), code: (name) => this.code(name) });
     this.usesEscape ||= surface.escapes;
-    return [`// Generated by lumo-bootstrap.\n`, this.types.aliases(), this.types.layout.definitions(this.annotate), ...this.runtime(), ...this.values.converters(), ...functions, ...surface.code, this.given.definitions()].join("\n");
+    const given = this.given.definitions();
+    const counts = this.holders.counts.definitions([...functions, ...surface.code, given].join("\n"));
+    return [`// Generated by lumo-bootstrap.\n`, this.types.aliases(), this.types.layout.definitions(this.annotate), ...counts, ...this.runtime(), ...this.values.converters(), ...functions, ...surface.code, given].join("\n");
   }
 
   private runtime(): readonly string[] {
-    return [
-      ...this.plan.bouncing ? [bounceRuntime(this.annotate)] : [],
-      ...this.usesCatch || this.flow.checks || this.values.adaptsAbort || this.usesEscape || [...this.functions.values()].some((item) => item.aborts) ? [abortRuntime(this.annotate, this.usesEscape)] : [],
-      ...this.usesCatch ? [catchRuntime(this.annotate)] : [],
-      ...this.usesEmpty ? [emptyRuntime(this.annotate)] : [],
-      ...this.usesSwitch ? [matchRuntime(this.annotate)] : [],
-      ...this.usesKey ? [keyRuntime(this.annotate)] : [],
-    ];
+    const aborts = this.flow.checks || this.values.adaptsAbort || [...this.functions.values()].some((item) => item.aborts);
+    return supportRuntime(this.annotate, { bounces: this.plan.bouncing, aborts, escapes: this.usesEscape, catches: this.usesCatch, empty: this.usesEmpty, switches: this.usesSwitch, keys: this.usesKey });
+  }
+
+  private running(expr: Extract<Call, { readonly kind: "callRef" }>, callee?: string): string {
+    if (!this.plan.bouncing) { return this.called(expr, callee); }
+    return JavaScriptGiven.performs(expr) ? `(${this.called(expr)}${this.annotate(() => ` as ${this.types.result(this.values.of(expr), false, expr.aborts)}`)})` : `$ltir_run(${this.called(expr, callee)})`;
   }
 
   private callee(expr: Call): string {
-    const types = this.annotate(() => argumentsOf(expr.typeArguments.map((type) => this.types.type(type))));
-    const code = expr.kind === "call" ? this.code(expr.callee) : `(${this.expr(expr.callee)})`;
-    return `${code}${types}`;
+    return `${expr.kind === "call" ? this.code(expr.callee) : `(${this.expr(expr.callee)})`}${this.annotate(() => argumentsOf(expr.typeArguments.map((type) => this.types.type(type))))}`;
   }
 
-  private called(expr: Call): string {
-    return `${this.callee(expr)}(${this.operands(expr)})`;
+  private called(expr: Call, callee?: string): string {
+    return this.inline(expr) ?? `${callee ?? this.callee(expr)}(${this.operands(expr)})`;
   }
 
   private operands(expr: Call): string {
     const call = this.values.call(expr);
-    return [this.given.thunk(expr, this.expr(expr.evidence, call.evidence), call.evidence), this.list(expr.arguments, call.parameters)].filter((part) => part !== "").join(", ");
+    const operands = expr.arguments.map((item, index) => expr.read?.includes(index) === true ? this.expr(item, call.parameters[index]) : this.holders.take(item, call.parameters[index]));
+    return [this.given.thunk(expr, this.expr(expr.evidence, call.evidence), call.evidence), ...operands].filter((part) => part !== "").join(", ");
   }
 
   // A tail call to a member of the current group continues the group's loop at that member; one through a function value
@@ -202,7 +212,7 @@ export class Emitter {
     });
     this.current = group;
     const cases = members.map((item, index) => {
-      this.functionName = item.name; this.cast = item.aborts ? "" : this.annotate(() => " as never"); this.values.begin(item);
+      this.begin(item);
       const { parameters, forced } = signatureOf(item);
       return `case ${index}: { const [, ${parameters.join(", ")}] = ${group.operands}; ${forced} ${this.stmts(item.body)} throw new Error("internal error: a merged function fell through"); }`;
     });
@@ -234,7 +244,16 @@ export class Emitter {
   private closure(expr: Extract<Expr, { readonly kind: "closure" }>): string {
     const types = this.annotate(() => expr.typeArguments?.length === this.functionOf(expr.code).typeParameters.length ? argumentsOf(expr.typeArguments.map((type) => this.types.type(type))) : "");
     const code = `(${this.code(expr.code)}${types})`;
-    return expr.environment === undefined ? code : `${code}.bind(undefined, ${this.list(expr.environment, this.values.environment(expr))})`;
+    if (expr.environment === undefined) { return code; }
+    const environment = this.values.environment(expr);
+    return this.holders.counts.closure(code, environment, expr.environment.map((item, index) => this.holders.storing(item, environment[index])));
+  }
+
+  private begin(item: Readonly<LipirFunction>): void {
+    this.functionName = item.name;
+    this.cast = item.aborts ? "" : this.annotate(() => " as never");
+    this.values.begin(item);
+    this.holders.begin(item);
   }
 
   // The environment comes first, so a closure binds it; the evidence thunk is forced only when the body reads it.
@@ -245,7 +264,7 @@ export class Emitter {
     const parameters = this.types.parameters(item, this.annotate).join(", ");
     const generic = this.annotate(() => arrowGenerics(item.typeParameters));
     const result = this.annotate(() => `: ${this.types.result(item.result, this.plan.mayBounce.has(item.name), item.aborts)}`);
-    this.functionName = item.name; this.cast = item.aborts ? "" : this.annotate(() => " as never"); this.values.begin(item);
+    this.begin(item);
     return `const ${this.code(item.name)} = ${generic}(${parameters})${result} => { ${forced} ${this.stmts(item.body)} };\n`;
   }
 
@@ -259,8 +278,9 @@ export class Emitter {
     return widening === undefined ? code : `${widening}(${code})`;
   }
 
-  private list(items: readonly Expr[], expected: readonly Type[]): string {
-    return items.map((item, index) => this.expr(item, expected[index])).join(", ");
+  // An operation of the platform's that is one step of JavaScript, which only reads the array it is given.
+  private inline(expr: Call): string | undefined {
+    return this.given.inline(expr, () => expr.arguments.map((item, index) => index === 0 ? this.expr(item) : this.expr(item, this.values.call(expr).parameters[index])));
   }
 
   private stmts(stmts: readonly Stmt[]): string {

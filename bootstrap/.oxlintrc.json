@@ -162,6 +162,15 @@
     },
     {
       "files": [
+        "runtime/arrays.ts",
+        "runtime/os-string.ts"
+      ],
+      "rules": {
+        "typescript/prefer-readonly-parameter-types": "off"
+      }
+    },
+    {
+      "files": [
         "runtime/fs.ts",
         "runtime/open-file.ts"
       ],

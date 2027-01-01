@@ -120,11 +120,11 @@
   #raw("cap Array[T] { type Vec; fn empty(): Vec; fn with_room{Alloc, AllocError}(n: usize): Vec; fn len(items: Vec): usize; fn load(items: Vec, at: usize): T; fn replace{Alloc, AllocError}(mut items: Vec, at: usize, value: T); fn push{Alloc, AllocError}(mut items: Vec, value: T); }")
   `load`와 `replace`의 `at`은 `len`보다 작아야 한다. 부르는 core가 먼저 확인한다. `empty`는 할당하지 않는다.
 
-  비용(Rust와 같다): `v[i]`, `get`, `len`은 O(1), `push`는 분할 상환 O(1), `set`은 O(1)이다. 복사는 미루므로, 아무도 함께 갖지 않는 `Vec`은 복사하지 않는다. 함께 가진 `Vec`에 처음 쓸 때 한 번 O(n)으로 복사한다. JS 타겟은 복사 대신 rerooting으로 `set`을 O(1)로 하고, 대신 바뀌기 전의 `Vec`을 읽을 때 그 사이 쓰기 수만큼 든다(아래 타겟).
+  비용(Rust와 같다): `v[i]`, `get`, `len`은 O(1), `push`는 분할 상환 O(1), `set`은 O(1)이다. 복사는 미루므로, 아무도 함께 갖지 않는 `Vec`은 복사하지 않는다. 함께 가진 `Vec`에 처음 쓸 때 한 번 O(n)으로 복사한다.
 
   타겟: C의 `Vec[T]`는 `(Region, len)`, `Bytes`는 `(Region, start, len)`이다. `Region`은 C 런타임의 셀이다: 할당기가 준 `Block` 하나에 헤더, 용량, 지금까지 쓴 끝(`claimed`)과 칸을 담고, 마지막 참조가 사라지면 담은 값을 drop하고 그 할당기의 `free`로 돌려준다. 칸에는 `T`의 C 표현을 그대로 놓는다. 값의 끝이 `claimed`이고 용량이 남으면 함께 가진 `Region`에도 제자리에서 덧붙인다: 그 뒤의 칸은 아무도 읽지 않기 때문이다(Go의 `append`). `replace`는 `Region`을 혼자 가졌을 때만 제자리에 쓰고, 아니면 새 `Region`으로 복사한 뒤 쓴다.
 
-  JS의 `Region`은 배열 하나를 함께 쓰는 버전 핸들이다(Baker의 rerooting, Conchon–Filliâtre의 persistent array). 배열은 `Bytes`면 `Uint8Array`, `Vec`이면 칸 하나에 값 하나인 배열이다. JS는 참조를 세지 않아 혼자 가졌는지 알 수 없으므로, `replace`는 배열에 제자리로 쓰고 새 핸들을 돌려준다. 옛 핸들은 "`at`번째 칸의 옛 값과 새 핸들"이라는 차이가 된다. 어느 핸들이든 읽거나 쓰기 전에 차이를 되감아 배열을 그 핸들의 값으로 되돌린다. 그래서 혼자 가진 `Vec`의 `set`은 O(1)이고, 옛 핸들을 버리면 그 차이도 garbage collector가 거둔다. 덧붙이기는 C처럼 아무도 읽지 않는 칸에만 쓰므로 차이를 남기지 않는다. `reclaim`은 늘 같은 크기의 새 `Region`으로 옮긴다.
+  JS의 `Vec[T]`는 JS 배열이고 `Bytes`는 `Uint8Array`다. 그래서 TypeScript는 `Vec[Vec[i32]]`를 배열의 배열로 바로 읽는다. `Vec`은 쥔 사람을 세어, 혼자 쥔 배열은 제자리에서 바꾸고 아니면 복사한다(LIPIR 문서의 JS 쥔 사람 세기). C와 달리 배열의 뒷부분만 나눠 쓸 수는 없으므로, 옛 `Vec`을 쥔 채로 `push`하면 매번 O(n)이다. `Bytes`의 조각은 같은 버퍼를 본다.
 
   연산은 타입 impl `impl[T] Vec[T]`의 fn이다: `Vec.new()`, `len(self): usize`, #raw("get{Raise[Missing]}(self: Self, at: usize): T"), #raw("set(mut self: Self, at: usize, value: T)"), #raw("push(mut self: Self, value: T)"). `Vec`은 `FromElements[T]`와 `Index[usize]`를 구현한다.
 

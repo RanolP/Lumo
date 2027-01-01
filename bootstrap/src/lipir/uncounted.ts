@@ -20,10 +20,10 @@ type Functions = Readonly<ReadonlyMap<string, LipirFunction>>;
 const uncountedKinds: ReadonlySet<Type["kind"]> = new Set(["cap", "keyed", "boundary", "hole", "token", "fn", "forall"]);
 
 // The parameters that may only be read, by function. A host or a function value calls a function the one way its type
-// Says, so those keep theirs.
-const candidates = (program: Readonly<Program>, declarations: Readonly<Declared>): Map<string, Set<number>> => {
-  const fixed = new Set([...program.exports.values(), ...program.functions.flatMap(({ body }) => exprsIn(body)).flatMap((expr) => expr.kind === "closure" ? [expr.code] : [])]);
-  const eligible = program.functions.filter((item) => !fixed.has(item.name) && item.typeParameters.length === 0 && item.environment === undefined);
+// Says, so those keep theirs, to drop; where a drop does nothing, a function that only reads is the same either way.
+const candidates = (program: Readonly<Program>, declarations: Readonly<Declared>, drops: boolean): Map<string, Set<number>> => {
+  const fixed = new Set([...drops ? program.exports.values() : [], ...program.functions.flatMap(({ body }) => exprsIn(body)).flatMap((expr) => expr.kind === "closure" ? [expr.code] : [])]);
+  const eligible = program.functions.filter((item) => !fixed.has(item.name) && (!drops || item.typeParameters.length === 0) && item.environment === undefined);
   return new Map(eligible.map(({ name, parameters }) => [name, new Set(parameters.flatMap(({ type, borrowed }, at) => borrowed === true || uncountedKinds.has(expand(declarations, type).kind) || plain(declarations, type) ? [] : [at]))]));
 };
 
@@ -53,12 +53,14 @@ const settleAll = (context: Readonly<Context>, functions: Functions, reads: Read
 /**
  * A program that counts no reference only to read a value.
  * @param {Program} program The linked program.
+ * @param {object} target What its target does.
+ * @param {boolean} target.drops Whether a drop does something there.
  * @returns {Program} The program.
  */
-export const leaveUncounted = (program: Readonly<Program>): Program => {
+export const leaveUncounted = (program: Readonly<Program>, { drops }: { readonly drops: boolean }): Program => {
   const declarations = declared(program);
   const functions = new Map(program.functions.map((item) => [item.name, straighten(declarations, item)]));
-  const reads = candidates(program, declarations);
+  const reads = candidates(program, declarations, drops);
   const settled = settleAll({ declarations, functions, reads: new Map([...reads, ...program.caps.flatMap((cap) => operationReads(cap))]), loops: tailLoops(program.functions) }, functions, reads);
   return { ...program, functions: [...settled.values()] };
 };

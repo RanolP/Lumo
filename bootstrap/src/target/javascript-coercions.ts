@@ -1,17 +1,17 @@
 import type { Annotation, JavaScriptTypes, PointerWidth } from "#src/target/javascript-types.ts";
 import type { Declared, Of } from "#src/lipir/types.ts";
+import { JavaScriptLayout, headTag } from "#src/target/javascript-layout.ts";
 import { alternatives, isSubtype } from "#src/lipir/subtype.ts";
 import { expand, orderedKeyedEntries, unfold } from "#src/lipir/types.ts";
 import { freeTypeVariables, generics } from "#src/target/javascript-types.ts";
 import { numberFunction, numberLiteral } from "#src/target/javascript-literal.ts";
-import type { JavaScriptLayout } from "#src/target/javascript-layout.ts";
 import { JavaScriptTailEncoding } from "#src/target/javascript-tail-encoding.ts";
 import type { Type } from "#src/lipir/syntax.ts";
-import { headTag } from "#src/target/javascript-layout.ts";
 import { sumTag } from "#src/target/sum-types.ts";
 
 interface Pair<Item extends Type = Type> { readonly from: Item; readonly to: Item }
-interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }
+// `kept` is the code of a value of a type that has one holder more.
+interface Rendering { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth; readonly kept: (code: string, type: Type) => string }
 
 const pairKey = ({ from, to }: Pair): string => JSON.stringify([from, to]);
 const value = "$ltir_value";
@@ -136,7 +136,8 @@ class JavaScriptCoercions {
   }
 
   private compound({ from, to }: Pair): string | undefined {
-    if (from.kind === "cell" && to.kind === "cell") { return `return ${this.apply({ from: unfold(from), to: unfold(to) }, value)};`; }
+    // The cell it comes from may have other holders, so what both hold has one more.
+    if (from.kind === "cell" && to.kind === "cell") { return `return ${this.rendering.kept(this.apply({ from: unfold(from), to: unfold(to) }, value), unfold(to))};`; }
     if (from.kind === "record" && to.kind === "record") {
       const tag = headTag(from);
       return `return ${this.layout.record(tag, from.items.map((item, index) => this.apply({ from: item, to: to.items[index] }, this.layout.item(value, tag, index))))};`;
@@ -244,7 +245,8 @@ class JavaScriptCoercions {
       case "int": case "float": { return `typeof ${operand} === "${numberFunction(type, this.rendering.pointerWidth).toLowerCase()}"`; }
       case "builtin": { return type.name === "String" ? `typeof ${operand} === "string"` : "true"; }
       case "never": { return "false"; }
-      case "boundary": case "cap": case "fn": case "forall": case "hole": case "keyed": case "named": case "token": case "var": { return "true"; }
+      case "boundary": case "cap": case "fn": case "forall": case "hole": case "keyed": case "token": case "var": { return "true"; }
+      case "named": { return JavaScriptLayout.isBytes(type) ? `${operand} instanceof Uint8Array` : `Array.isArray(${operand})`; }
       default: { return type satisfies never; }
     }
   }
