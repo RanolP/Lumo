@@ -1,4 +1,5 @@
-import type { Emitted, Ltir, TargetOptions } from "#src/liblumoc/types.ts";
+import type { Emitted, TargetOptions } from "#src/liblumoc/types.ts";
+import type { Ltir } from "#src/liblumoc/ltir.ts";
 import { diagnosed } from "#src/liblumoc/diagnosed.ts";
 import { emitArtifacts } from "#src/target/javascript.ts";
 import { emitC } from "#src/target/c.ts";

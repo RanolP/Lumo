@@ -1,7 +1,7 @@
 // The compiler as its users call it: what is wrong with a program comes back as values, one program tells another nothing,
 // And a call stops when its queries do.
-import { CancelledError, MisuseError, build, cancellable, check, emit, importsOf, remembering, show, withTests } from "#src/liblumoc/index.ts";
-import type { Input, Module, Program, Queries } from "#src/liblumoc/index.ts";
+import { CancelledError, MisuseError, build, cancellable, check, emit, importsOf, print, remembering, show, withTests } from "#src/liblumoc/index.ts";
+import type { Input, Ltir, Module, Program, Queries } from "#src/liblumoc/index.ts";
 import assert from "node:assert/strict";
 import { readLibraries } from "#src/liblumoc/node.ts";
 import { test } from "node:test";
@@ -30,6 +30,17 @@ await test("one build serves every target, and what a target cannot express is a
 await test("a file of LTIR or LMIR is a program too", () => {
   const input = { dialect: "ltir", file: { name: "a.ltir", text: "fn main (): return () := return nope\n" } } as const;
   assert.deepEqual(build(input, { queries }).diagnostics.map((diagnostic) => show(diagnostic)), ["a.ltir:1:33: unknown value 'nope'"]);
+});
+
+await test("a checked program prints as text that builds to the same program, and nothing but build makes one", () => {
+  const { ltir } = build(program("fn main(): i32 = { let x = \"ab\"; if x == \"ab\" { 0 } else { 1 } }\n"), { queries });
+  assert.ok(ltir !== undefined);
+  const again = build({ dialect: "ltir", file: { name: "main.ltir", text: print(ltir) }, root: ltir.root }, { queries }).ltir;
+  assert.ok(again !== undefined);
+  for (const backend of ["js", "c"] as const) { assert.equal(emit(again, { backend, ending: "exit" }).code, emit(ltir, { backend, ending: "exit" }).code); }
+  // Tsc fails here if an object with the same public members were one.
+  const passes: Pick<Ltir, keyof Ltir> extends Ltir ? true : false = false;
+  assert.equal(passes, false);
 });
 
 await test("a program after another comes out as it does alone", () => {

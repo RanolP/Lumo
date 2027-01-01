@@ -25,7 +25,7 @@ const actions: Readonly<Record<Command, Action>> = {
   check: () => {
     // Producing the program already checked it; there is nothing to print.
   },
-  lower: ({ program }) => { process.stdout.write(print(program)); },
+  lower: (program) => { process.stdout.write(print(program)); },
   project: ({ program }) => { process.stdout.write(printProjection(program)); },
   emit: (program, { target }) => { process.stdout.write(codeFor(target, program)); },
   run: started,

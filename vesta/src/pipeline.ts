@@ -74,7 +74,7 @@ const compiled = (input: Input, finish: boolean, options: Options): Readonly<Rec
   }
   const { diagnostics, ltir } = build(input, options);
   const built = got(diagnostics, ltir);
-  return { ltir: print(built.program), interface: `${JSON.stringify(ltirInterface(built.program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(built.program, built.root))}\n` };
+  return { ltir: print(built), interface: `${JSON.stringify(ltirInterface(built), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(built))}\n` };
 };
 
 // A package module links with the modules it imports; a single file compiles alone in its own dialect. Finish says
