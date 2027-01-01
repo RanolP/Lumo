@@ -1,9 +1,10 @@
+import { access, readFile, rename, writeFile } from "node:fs/promises";
 import { execFile, spawn } from "node:child_process";
 import { constants } from "node:os";
+import { createHash } from "node:crypto";
 import { exactCommand } from "#runtime/exact-words.ts";
 import path from "node:path";
 import { promisify } from "node:util";
-import { writeFile } from "node:fs/promises";
 
 // Compiles an emitted C program with the runtime and runs it under limits (lumo run --target c).
 
@@ -21,12 +22,50 @@ const asanCompiler = process.env.LUMO_ASAN_CC ?? "clang";
 // A failed allocation is the program's AllocError to handle, as with malloc. ASAN_OPTIONS the caller sets replaces these.
 const asanOptions = "detect_leaks=0:allocator_may_return_null=1";
 
+type Command = readonly [string, ...string[]];
+const compilerCommand = (): Command => asan ? [asanCompiler, "-fsanitize=address", "-fno-omit-frame-pointer"] : ["mise", "-C", path.resolve(import.meta.dirname, "..", ".."), "exec", "--", "zig", "cc"];
+const compilerEnvironment = (): NodeJS.ProcessEnv => ({ ...process.env, ZIG_GLOBAL_CACHE_DIR: path.resolve(outputDirectory, ".zig-cache") });
+const compileFlags = (): readonly string[] => ["-O1", "-g", "-ffp-contract=off", ...process.env.LUMO_CHECK === undefined ? [] : ["-DLUMO_CHECK"]];
+const present = async (file: string): Promise<boolean> => {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// The runtime compiles once into an object named by its source, its compiler and its flags, which every program links:
+// It is most of a small program's compile. The object is written aside and renamed, so processes that compile it at once
+// Each see a whole file.
+const digestLength = 16;
+const compiledRuntime = async ([compiler, ...given]: Command, flags: readonly string[]): Promise<string> => {
+  const sources = await Promise.all(["lumo.c", "lumo.h"].map(async (name) => {
+    const bytes = await readFile(path.resolve(runtimeDirectory, name));
+    return bytes;
+  }));
+  const digest = createHash("sha256").update(JSON.stringify([compiler, given, flags])).update(Buffer.concat(sources)).digest("hex").slice(0, digestLength);
+  const object = path.resolve(outputDirectory, `lumo-runtime-${digest}.o`);
+  if (await present(object)) { return object; }
+  const written = `${object}.${process.pid}`;
+  await executeFile(compiler, [...given, ...flags, "-c", path.resolve(runtimeDirectory, "lumo.c"), "-I", runtimeDirectory, "-o", written], { env: compilerEnvironment() });
+  await rename(written, object);
+  return object;
+};
+const runtimeObjects = new Map<string, Promise<string>>();
+const runtimeObject = async (command: Command, flags: readonly string[]): Promise<string> => {
+  const id = JSON.stringify([command, flags]);
+  const known = runtimeObjects.get(id) ?? compiledRuntime(command, flags);
+  runtimeObjects.set(id, known);
+  const object = await known;
+  return object;
+};
+
 const compileC = async (sourceFile: string, binaryFile: string): Promise<void> => {
-  const checkFlag = process.env.LUMO_CHECK === undefined ? [] : ["-DLUMO_CHECK"];
-  const [command, ...compiler] = asan ? [asanCompiler, "-fsanitize=address", "-fno-omit-frame-pointer"] : ["mise", "-C", path.resolve(import.meta.dirname, "..", ".."), "exec", "--", "zig", "cc"];
-  await executeFile(command, [...compiler, "-O1", "-g", "-ffp-contract=off", ...checkFlag, sourceFile, path.resolve(runtimeDirectory, "lumo.c"), "-I", runtimeDirectory, "-lm", "-o", binaryFile], {
-    env: { ...process.env, ZIG_GLOBAL_CACHE_DIR: path.resolve(outputDirectory, ".zig-cache") },
-  });
+  const [compiler, ...given] = compilerCommand();
+  const flags = compileFlags();
+  const runtime = await runtimeObject([compiler, ...given], flags);
+  await executeFile(compiler, [...given, ...flags, sourceFile, runtime, "-I", runtimeDirectory, "-lm", "-o", binaryFile], { env: compilerEnvironment() });
 };
 
 // A compiled program that allocates without end once grew to 29.6 GB and OOM-killed the whole machine.
