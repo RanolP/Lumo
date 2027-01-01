@@ -8,9 +8,3 @@ export class ModuleError extends Error {
     this.module = module;
   }
 }
-
-// An error's message, after the module it is in when that is not the one being compiled, whose lines its place counts.
-export const reported = (error: unknown, root: string): string => {
-  const message = error instanceof Error ? error.message : String(error);
-  return error instanceof ModuleError && error.module !== root ? `module ${error.module}: ${message}` : message;
-};
