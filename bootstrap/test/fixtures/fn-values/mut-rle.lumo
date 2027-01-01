@@ -1,0 +1,39 @@
+// A run-length stream whose fn writes the last run: nobody can forget to end it.
+import core
+
+struct Rle { out: Vec[u8], byte: u8, count: u8 }
+
+impl Rle {
+  fn write(mut self: Self, x: u8) = if self.count > 0 && self.byte == x && self.count < 255 {
+    self.count = self.count + 1;
+  } else {
+    self.end();
+    self.byte = x;
+    self.count = 1;
+  };
+  fn end(mut self: Self) = if self.count > 0 {
+    with AllocError = core.trap_on_oom();
+    self.out.push(self.count);
+    self.out.push(self.byte);
+    self.count = 0;
+  };
+}
+
+fn rle[A](mut to: Vec[u8], body: fn(mut Rle) -> A): A = {
+  let z = Rle { out: to, byte: 0, count: 0 };
+  let a = body(mut z);
+  z.end();
+  to = z.out;
+  a
+}
+
+fn twice(mut z: Rle) = { z.write(9); z.write(9) }
+
+fn main(): i32 = {
+  let out: Vec[u8] = Vec.new();
+  let n = rle(mut out, fn(mut z: Rle): i32 = { z.write(1); z.write(1); z.write(1); z.write(2); 4 });
+  rle(mut out, fn(mut z: Rle) = twice(mut z));
+  // 3 1 1 2 2 9
+  let d = out[0] == 3 && out[1] == 1 && out[2] == 1 && out[3] == 2 && out[4] == 2 && out[5] == 9 && out.len() == 6;
+  if d { n } else { 100 }
+}

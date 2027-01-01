@@ -1,25 +1,17 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Place, Statement } from "#src/lumo/typing/elaborated.ts";
 import type { FunctionType, InlineMethod, Type } from "#src/lumo/typing/types.ts";
+import { TreeResolver, children } from "#src/lumo/typing/elaborated.ts";
 import type { Version, Versions } from "#src/lumo/lowering/places.ts";
 import { assigned, declared, lastChange, readNames, writes, written } from "#src/lumo/lowering/place-names.ts";
 import { atomic, bound, current, destructure, held, hold, letIn, local, put, reference, takeOut, tuple, unit } from "#src/lumo/lowering/places.ts";
 import { fail, modeOf } from "#src/lumo/typing/types.ts";
+import { threadedFunction, threadedType } from "#src/lumo/lowering/threaded-types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
-import { children } from "#src/lumo/typing/elaborated.ts";
 
 type Next = (value: Expression, versions: Versions) => Expression;
 type Call = Extract<Expression, { readonly kind: "call" }>;
 type Match = Extract<Expression, { readonly kind: "match" }>;
 type Block = Extract<Expression, { readonly kind: "block" }>;
-
-// `fn next(mut self: Self): Option[Item]` becomes `fn (Self) -> (Option[Item], Self)`: the result carries each mut and let
-// Parameter after it, in order, and let parameters leave the parameters.
-const threaded = (signature: FunctionType): FunctionType => {
-  const { modes, ...rest } = signature;
-  if (modes === undefined) { return signature; }
-  const passed = signature.parameters.filter((_type, index) => modes[index] !== "value");
-  return { ...rest, parameters: signature.parameters.filter((_type, index) => modes[index] !== "let"), result: { kind: "tuple", elements: [signature.result, ...passed] } };
-};
 
 const mapChildren = (expression: Expression, map: (child: Expression) => Expression): Expression => {
   switch (expression.kind) {
@@ -100,22 +92,26 @@ const captured = (versions: Versions): Versions => new Map([...versions].map(([b
 
 // Rewrites mut and let parameters, arguments, and assignment into values: each change binds a new name, which later code reads.
 const Threading = class {
-  private readonly bindings = new Map<Binding, Binding>();
-  public binding(binding: Binding): Binding {
-    if (binding.type.kind !== "function" || binding.type.modes === undefined) { return binding; }
-    const known = this.bindings.get(binding) ?? { ...binding, type: threaded(binding.type) };
-    this.bindings.set(binding, known);
-    return known;
-  }
+  // Gives every type in a body its threaded form, and every binding the one binding with that type.
+  private readonly tree = new TreeResolver({ resolve: threadedType });
+  public binding(binding: Binding): Binding { return this.tree.binding(binding); }
   public function(fn: ElaboratedFunction): ElaboratedFunction {
-    const passed = fn.parameters.filter((parameter) => parameter.mode !== undefined);
-    const versions = new Map<Binding, Version>(passed.map((parameter) => [parameter, parameter.mode === "let" ? "unassigned" : parameter]));
-    const body = this.process(fn.body, versions, (value, after) => {
+    const parameters = fn.parameters.map((parameter) => this.binding(parameter));
+    const body = this.tree.expression(fn.body);
+    return { ...fn, assigned: written(body), binding: this.binding(fn.binding), ...this.signature({ ...fn, parameters, body }, new Map()) };
+  }
+  // A signature's body, whatever writes it, a fn, a closure or a method: its mut parameters start with the values given and its
+  // Let parameters without one, and their last values leave after its result. `outer` is what the names around it hold.
+  private signature(source: { readonly signature: FunctionType; readonly parameters: readonly Binding[]; readonly body: Expression; readonly loc: Loc }, outer: Versions): { readonly signature: FunctionType; readonly parameters: readonly Binding[]; readonly body: Expression } {
+    const { loc } = source;
+    const passed = source.parameters.filter((parameter) => parameter.mode !== undefined);
+    const versions = new Map<Binding, Version>([...outer, ...passed.map((parameter): [Binding, Version] => [parameter, parameter.mode === "let" ? "unassigned" : parameter])]);
+    const body = this.process(source.body, versions, (value, after) => {
       const missing = passed.find((parameter) => after.get(parameter) === "unassigned");
       if (missing !== undefined) { return fail(missing.loc, `let parameter ${missing.name} has no value on some path to the end of the function`); }
-      return passed.length === 0 ? value : tuple([value, ...passed.map((parameter) => reference(current(after, parameter, fn.loc), fn.loc))], fn.loc);
+      return withPlaces(value, passed, { after, loc });
     });
-    return { ...fn, assigned: written(fn.body), binding: this.binding(fn.binding), signature: threaded(fn.signature), parameters: fn.parameters.filter((parameter) => parameter.mode !== "let"), body };
+    return { signature: threadedFunction(source.signature), parameters: source.parameters.filter((parameter) => parameter.mode !== "let"), body };
   }
   private process(expression: Expression, versions: Versions, next: Next): Expression {
     return writes(expression) ? this.write(expression, versions, next) : next(this.read(expression, versions), versions);
@@ -177,25 +173,25 @@ const Threading = class {
     });
     return changed.length === 0 ? next(carrier([]), versions) : carry(block, changed, { versions, next, carrier });
   }
-  // A function with mut or let parameters is named only as a callee, where it takes its threaded type.
   // What a call moves out of its places is taken once every other argument has its value, so none of them still reads it.
   private call(expression: Call, versions: Versions, next: Next): Expression {
     const { callee, arguments: args } = expression;
-    const named = callee.kind === "reference" && callee.type.kind === "function" ? { ...callee, binding: this.binding(callee.binding), type: threaded(callee.type) } : callee;
     const moved = movedPlaces(args);
     const others = args.map((arg) => arg.place !== undefined && moved.includes(arg.place) ? unit(arg.expression.loc) : arg.expression);
     const kept = others.some((other) => moved.some(({ binding }) => reads(other, binding)));
-    return this.sequence([named, ...others], { versions, kept }, ([value, ...items], after) => {
+    return this.sequence([callee, ...others], { versions, kept }, ([value, ...items], after) => {
       const call: Call = { ...expression, callee: value, arguments: args.map((arg, index) => ({ ...arg, expression: items[index] })) };
       for (const { expression: read, place } of args) { if (place !== undefined && moved.includes(place)) { current(after, place.binding, read.loc); } }
       return args.some((arg) => arg.place !== undefined) ? unpack(call, moved, { versions: after, next }) : next(call, after);
     });
   }
   // A fn of an impl written in a with reads the names around it as a closure does: the values they hold where it is written.
-  // One that writes a place is refused later (resolutions.ts).
   private choosing(block: Block, versions: Versions): Block {
     if (block.chosen === undefined) { return block; }
-    const method = (inline: InlineMethod): InlineMethod => writes(inline.body) ? inline : { ...inline, body: this.read(inline.body, versions) };
+    const method = (inline: InlineMethod): InlineMethod => {
+      const lost = written(inline.body).find((binding) => binding.mode !== undefined && !inline.parameters.includes(binding));
+      return lost === undefined ? { ...inline, ...this.signature(inline, versions) } : fail(inline.loc, `fn ${inline.operation} written in a with cannot change ${lost.name}, whose new value would not leave it`);
+    };
     return { ...block, chosen: block.chosen.map((resolution) => resolution.impl.inline === undefined ? resolution : { ...resolution, impl: { ...resolution.impl, inline: resolution.impl.inline.map((inline) => method(inline)) } }) };
   }
   // A guard writes no place (typing/arms.ts): it reads the places as they are before the match on every path.
@@ -208,10 +204,9 @@ const Threading = class {
   }
   private guard(guard: Expression, versions: Versions): Expression { return writes(guard) ? fail(guard.loc, "internal error: a guard that writes a place reached threading") : this.read(guard, versions); }
   private read(expression: Expression, versions: Versions): Expression {
-    if (expression.kind === "closure") { return { ...expression, body: this.process(expression.body, captured(versions), (value) => value) }; }
+    if (expression.kind === "closure") { return { ...expression, ...this.signature(expression, captured(versions)) }; }
     if (expression.kind !== "reference") { return mapChildren(expression.kind === "block" ? this.choosing(expression, versions) : expression, (child) => this.read(child, versions)); }
     const { binding, loc } = expression;
-    if (binding.type.kind === "function" && binding.type.modes !== undefined) { return fail(loc, `${binding.name} has mut or let parameters, so it is only called`); }
     const version = current(versions, binding, loc);
     return version === binding ? expression : { ...expression, binding: version };
   }
@@ -224,5 +219,5 @@ const threadModule = (module: ElaboratedModule): ElaboratedModule => {
   return { ...module, functions, imported: module.imported.map((binding) => threading.binding(binding)), impls: module.impls.map((impl) => ({ ...impl, methods: impl.methods.map((method) => ({ ...method, binding: threading.binding(method.binding) })) })) };
 };
 
-export { mapChildren, threadModule, threaded };
+export { mapChildren, threadModule };
 export { writes } from "#src/lumo/lowering/place-names.ts";

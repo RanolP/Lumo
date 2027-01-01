@@ -1,0 +1,24 @@
+// A transaction: the body works on the accounts, and what it says decides whether they stay.
+struct Accounts { from: i32, to: i32 }
+enum End[A] { .commit(A), .rollback }
+
+fn transaction[S, A](mut state: S, body: fn(mut S) -> End[A]): Option[A] = {
+  let work = state;
+  match body(mut work) {
+    End.commit(a) => { state = work; Option.some(a) },
+    End.rollback => Option.none,
+  }
+}
+
+fn move(mut a: Accounts, amount: i32): End[i32] = {
+  a.from = a.from - amount;
+  a.to = a.to + amount;
+  if a.from < 0 { End.rollback } else { End.commit(a.from) }
+}
+
+fn main(): i32 = {
+  let a = Accounts { from: 10, to: 0 };
+  let first = transaction(mut a, fn(mut s: Accounts): End[i32] = move(mut s, 7));
+  let second = transaction(mut a, fn(mut s: Accounts): End[i32] = move(mut s, 7));
+  match (first, second) { (Option.some(3), Option.none) => a.from * 10 + a.to, _ => 100 }
+}

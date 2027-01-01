@@ -18,6 +18,8 @@ interface ValueInsertion {
   readonly next: (value: Value) => Comput;
   readonly slot?: LumoType;
   readonly captures?: readonly Capture[];
+  // The value goes where its type is written, as an argument or a field, unlike a let, whose name takes the value's own type.
+  readonly given?: boolean;
 }
 interface BodySlot {
   readonly scope: CaptureScope;
@@ -105,11 +107,11 @@ const BodyLowering = class {
   }
   private value(expression: Expression, scope: CaptureScope, insertion: ValueInsertion): Comput {
     switch (expression.kind) {
-      case "reference": { return insertion.next(this.reference(expression, insertion.slot ?? expression.type, scope)); }
+      case "reference": { return insertion.next(this.reference(expression, insertion.slot ?? expression.type, { ...scope, returns: insertion.given })); }
       case "unit": case "assign": { return expression.kind === "assign" ? fail(expression.loc, "internal error: an assignment reached LMIR lowering") : insertion.next({ kind: "tuple", loc: expression.loc, items: [] }); }
       case "tuple": { return this.tuple(expression, scope, insertion); }
       case "variant": { return this.variant(expression, scope, insertion); }
-      case "closure": { return insertion.next(this.closure(expression, scope)); }
+      case "closure": { return insertion.next(this.closure(expression, { ...scope, returns: insertion.given })); }
       case "integer": case "float": case "string": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: literalTag(expression) }, type: lowerType(expression.type, expression.loc) }); }
       case "abort":
       case "call": case "block": case "match": {
@@ -124,7 +126,7 @@ const BodyLowering = class {
     const index = order.at(0);
     if (index === undefined) { return next(args.map((_argument, position) => values.get(position) ?? fail(args[position].expression.loc, "missing lowered argument"))); }
     const argument = args[index];
-    return this.value(argument.expression, scope, { next: (value) => this.arguments(args, order.slice(1), { ...context, values: new Map([...values, [index, value]]) }), slot: argument.slotType, captures: this.cells.containsCell(argument.slotType) ? context.captures : undefined });
+    return this.value(argument.expression, scope, { next: (value) => this.arguments(args, order.slice(1), { ...context, values: new Map([...values, [index, value]]) }), slot: argument.slotType, given: true, captures: this.cells.containsCell(argument.slotType) ? context.captures : undefined });
   }
   private pattern(source: LumoPattern): Pattern {
     switch (source.kind) {

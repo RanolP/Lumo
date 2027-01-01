@@ -1,6 +1,6 @@
 import type { Argument, Binding, Expression, Pattern, Place } from "#src/lumo/typing/elaborated.ts";
 import type { Type, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { fail, modeOf, substitute } from "#src/lumo/typing/types.ts";
+import { fail, modeOf, substitute, typeName } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 
 // What a name holds at a point of a body: its current binding, no value yet (a let parameter), or nothing a closure may read.
@@ -33,7 +33,7 @@ const hold = (value: Expression, next: (held: Expression) => Expression): Expres
 const current = (versions: Versions, binding: Binding, loc: Loc): Binding => {
   const version = versions.get(binding) ?? binding;
   if (version === "unassigned") { return fail(loc, `${binding.name} is read before it has a value`); }
-  if (version === "captured") { return fail(loc, `a closure cannot capture mut or let parameter ${binding.name}`); }
+  if (version === "captured") { return fail(loc, `a closure cannot capture mut or let parameter ${binding.name}; take it as a parameter of the closure: fn(mut ${binding.name}: ${typeName(binding.type)})`); }
   return version;
 };
 

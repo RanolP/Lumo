@@ -77,9 +77,8 @@ const chooseImpl = (binding: Readonly<ChosenImpl>, around: Around, inference: In
   return { requirement, abort: impl.abort === undefined || preset === undefined ? undefined : substitute(impl.abort, preset) };
 };
 
-const checkWrittenHeader = ({ typeParameters, effects, parameters, loc }: MethodDeclaration): void => {
+const checkWrittenHeader = ({ typeParameters, effects, loc }: MethodDeclaration): void => {
   if (typeParameters.length > 0 || effects.length > 0) { fail(loc, "an impl's fn takes no type parameters or effects"); }
-  if (parameters.some((parameter) => parameter.mode !== "value")) { fail(loc, "an impl written in a with does not yet take mut or let parameters"); }
 };
 
 // A with, the impl it chooses and the aborts of that impl's fns; the expressions within them are the elaborator's.

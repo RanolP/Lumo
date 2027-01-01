@@ -5,7 +5,7 @@ import { argumentFor, effectInstance } from "#src/effects/arguments.ts";
 import { calledEffects, calleeEffects, runtimeId } from "#src/lumo/lowering/integers.ts";
 import { declared, summarize } from "#src/lumo/lowering/summaries.ts";
 import { distinctCaptures, hasCapture, noAliases } from "#src/types/normalize.ts";
-import { handedOnce, handing, isOwnVariable, requirementName } from "#src/lumo/lowering/capabilities.ts";
+import { handedOnce, handing, isOwnVariable, refuseAborting, requirementName } from "#src/lumo/lowering/capabilities.ts";
 import type { Summary } from "#src/lumo/lowering/summaries.ts";
 import { namedInstance } from "#src/effects/variables.ts";
 import { runtimeEffects } from "#src/lumo/lowering/signatures.ts";
@@ -36,10 +36,11 @@ const FunctionCaptures = class {
     const summary = summarize(source.signature, this.context.body.of(source.body), this.context.cells);
     // A closure that calls through a handler it holds from a with around it aborts out of itself when that handler does.
     const held = outer.boxed === true ? calledEffects(source.body, this.context.summaries.required).filter((effect) => outer.held?.has(runtimeId(effect)) === true) : [];
-    const aborts = [...summary.required, ...held].some((effect) => this.context.aborting.has(effect.capability));
+    const aborting = [...summary.required, ...held].filter((effect) => this.context.aborting.has(effect.capability));
+    if (outer.returns === true && aborting.length > 0) { return refuseAborting(source.loc, aborting); }
     const effects = outer.boxed === true ? [] : this.namedEffects(summary, outer);
     const runtime = outer.boxed === true ? outer.runtime : new Map(effects.map((effect) => [runtimeId(effect), requirementVariable(effect)]));
-    return { scope: { captures: new Map(outer.captures), typeNames, runtime, functionRuntime: outer.boxed === true ? outer.functionRuntime : runtime, boxed: outer.boxed, ...outer.abortCarry === undefined ? {} : { abortCarry: outer.abortCarry } }, effects, aborts };
+    return { scope: { captures: new Map(outer.captures), typeNames, runtime, functionRuntime: outer.boxed === true ? outer.functionRuntime : runtime, boxed: outer.boxed, ...outer.abortCarry === undefined ? {} : { abortCarry: outer.abortCarry } }, effects, aborts: aborting.length > 0 };
   }
   public heldOutsideClosures(expression: Expression): readonly EffectReference[] { return this.context.body.heldOutsideClosures(expression); }
   public callCapabilities(expression: Call, scope: CaptureScope): Extract<Comput, { readonly kind: "call" }>["capabilityArguments"] {

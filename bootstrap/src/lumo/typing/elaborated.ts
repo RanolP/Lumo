@@ -1,4 +1,4 @@
-import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, InlineMethod, Mode, Resolution, Type, TypeInference, VariantDefinition } from "#src/lumo/typing/types.ts";
+import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, InlineMethod, Mode, Resolution, Type, VariantDefinition } from "#src/lumo/typing/types.ts";
 import { checkInteger, floatLiteralTag, integerValue } from "#src/lumo/typing/literals.ts";
 import { fail, modeOf, typeName } from "#src/lumo/typing/types.ts";
 import type { Inline } from "#src/syntax.ts";
@@ -162,15 +162,16 @@ export const literalTag = (literal: Extract<Expression, { readonly kind: "intege
 };
 
 export const TreeResolver = class {
-  private readonly inference: Readonly<InstanceType<typeof TypeInference>>;
+  private readonly inference: { readonly resolve: (type: Type) => Type };
   private readonly resolvedBindings = new Map<Binding, Binding>();
   // Set within a condition, whose terms no later pass of a program reads.
   private conditional = false;
-  public constructor(inference: Readonly<InstanceType<typeof TypeInference>>) { this.inference = inference; }
+  public constructor(inference: { readonly resolve: (type: Type) => Type }) { this.inference = inference; }
   public binding(binding: Binding): Binding {
     const existing = this.resolvedBindings.get(binding);
     if (existing !== undefined) { return existing; }
-    const resolved = { ...binding, type: this.inference.resolve(binding.type) };
+    const type = this.inference.resolve(binding.type);
+    const resolved = type === binding.type ? binding : { ...binding, type };
     this.resolvedBindings.set(binding, resolved);
     return resolved;
   }
