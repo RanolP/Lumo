@@ -53,7 +53,7 @@ await test(`set on a Vec nothing else holds writes in place on ${targets.join(" 
 fn fill(mut v: Vec[i64], n: i64) = match n == 0 { Bool.true => (), Bool.false => { v.push(n); fill(mut v, n - 1) } }
 fn bump(mut v: Vec[i64], at: usize) = match at == v.len() { Bool.true => (), Bool.false => { v.set(at, v[at] + 1); bump(mut v, at + 1) } }
 fn total(v: Vec[i64], at: usize, acc: i64): i64 = match at == v.len() { Bool.true => acc, Bool.false => total(v, at + 1, acc + v[at]) }
-fn main(): i64 = { let v: Vec[i64] = Vec.new(); fill(mut v, 200000); bump(mut v, 0); total(v, 0, 0) }
+fn main(): i64 = { let mut v: Vec[i64] = Vec.new(); fill(mut v, 200000); bump(mut v, 0); total(v, 0, 0) }
 `);
   await Promise.all(targets.map(async (target) => {
     const { stdout } = await reported(target, file);
@@ -80,9 +80,9 @@ await test(`a function needing Layout[Vec[A]] and Layout[Vec[B]] compiles on ${t
   const file = path.resolve(directory, "vec-phantom-layouts.lumo");
   await writeFile(file, `import core
 fn both(n: usize, low: u32): usize = {
-  let counts = Vec.new();
+  let mut counts = Vec.new();
   counts.push(Vec[usize]#{n, n});
-  let pairs = Vec.new();
+  let mut pairs = Vec.new();
   pairs.push(Vec[(u32, u32)]#{(low, low)});
   counts.len() + counts[0].len() + pairs[0].len()
 }
@@ -104,10 +104,10 @@ fn small(on: Bool, v: u32): Option[u32] = match on { Bool.true => Option.none, B
 fn wide(on: Bool, v: usize): Option[usize] = match on { Bool.true => Option.some(v), Bool.false => Option.none }
 fn count(o: Option[u32]): usize = match o { Option.some(_) => 1, Option.none => 0 }
 fn main(): usize = {
-  let smalls = Vec.new();
+  let mut smalls = Vec.new();
   smalls.push(small(Bool.true, 1));
   smalls.push(small(Bool.false, 2));
-  let wides = Vec.new();
+  let mut wides = Vec.new();
   wides.push(wide(Bool.true, 3));
   let held = match wides[0] { Option.some(n) => n, Option.none => 0 };
   smalls.len() + wides.len() + count(smalls[1]) + held
@@ -137,7 +137,7 @@ await test(`Vecs are equal when their elements are, in order, on ${targets.join(
 fn say(b: Bool): String = match b { Bool.true => "ok", Bool.false => "failed" }
 fn main(): (String, String, String) = {
   let v = Vec[String]#{"a", "b"};
-  let longer = v; longer.push("c");
+  let mut longer = v; longer.push("c");
   let none: Vec[String] = Vec.new();
   (say(v == Vec#{"a", "b"} && none == Vec.new()), say(v != longer && longer != v && v != none), say(v != Vec#{"b", "a"} && Vec#{v, none} == Vec#{v, none}))
 }

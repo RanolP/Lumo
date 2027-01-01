@@ -25,7 +25,7 @@ import std.os
 import std.test
 
 fn fill(v: Vec[u8], at: usize, mut b: Bytes) = if at < v.len() { b.push(v[at]); fill(v, at + 1, mut b) } else { () }
-fn bytes(v: Vec[u8]): Bytes = { let b = Bytes.empty(); fill(v, 0, mut b); b }
+fn bytes(v: Vec[u8]): Bytes = { let mut b = Bytes.empty(); fill(v, 0, mut b); b }
 fn given(v: Vec[u8]): os.OsString = os.OsString.from_bytes(bytes(v))
 fn text(s: String): os.OsString = s.into()
 fn string(o: os.OsString): Option[String] = { with Raise[Utf8Error] = Option.capture(); let s: String = TryFrom.try_from(o); s }

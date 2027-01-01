@@ -63,7 +63,9 @@ class Context {
     if (value.kind !== "apply" || binding.internal === true || binding.generated === true || binding.name === "_") { return; }
     this.sources.set(value.symbol, binding.changed);
     // A name printed with primes is one of several values the source calls the same.
-    if (binding.changed === undefined && !this.nameOf(value.symbol).endsWith("'")) { this.said.add(value.symbol); }
+    // What a let mut held first is not what the name says where the error is; a parameter's first value is the caller's.
+    const replaced = binding.kind !== "parameter" && this.assigned.has(binding);
+    if (binding.changed === undefined && !replaced && !this.nameOf(value.symbol).endsWith("'")) { this.said.add(value.symbol); }
   }
 
   // A stable fn's symbol, which the source says by the fn's name.

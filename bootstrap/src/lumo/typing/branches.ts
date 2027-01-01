@@ -82,7 +82,7 @@ const BranchElaborator = class {
   // Holds the subject in a Bool, so both patterns match it.
   private held(context: Context, value: Expression, use: (held: Expression) => Expression): Expression {
     const { loc } = value;
-    const binding = { kind: "local", name: "condition#", loc, type: boolType(context, loc) } as const;
+    const binding = { kind: "local", name: "condition#", loc, type: boolType(context, loc), mutable: false } as const;
     const result = use({ ...this.node(loc, binding.type), kind: "reference", binding });
     return { ...this.node(loc, result.type), kind: "block", statements: [{ kind: "let", loc, binding, value, slotMode: "computation" }], result };
   }

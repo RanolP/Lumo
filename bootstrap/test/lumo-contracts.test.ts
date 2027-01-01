@@ -133,7 +133,8 @@ const holding = (body: string): string => `cap C { fn g(x: i32): i32; }\nfn f(mu
 
 await test("a condition's terms pass the checks a body's do", () => {
   accepted("fn f(x: i32): () ensures { let g = fn(): Bool = x > 0; Bool.true } = ()\n");
-  assert.throws(() => { accepted("fn f(mut x: i32): () ensures { let g = fn(): Bool = x > 0; Bool.true } = ()\n"); }, /a closure cannot capture mut or let parameter x/u);
+  accepted("fn f(mut x: i32): () ensures { let g = fn(): Bool = x > 0; Bool.true } = ()\n");
+  assert.throws(() => { accepted("fn f(mut x: i32): () ensures { let g = fn(): Bool = { x = 1; x > 0 }; Bool.true } = ()\n"); }, /a closure cannot change x/u);
   accepted("fn b(n: i32): Bool = Bool.true\nfn f(): () ensures { let g = b; Bool.true } = ()\n");
   accepted("fn b(mut n: i32): Bool = Bool.true\nfn f(): () ensures { let g = b; Bool.true } = ()\n");
   assert.throws(() => { accepted("fn id[T](x: T): T = x\nstruct S { x: Bool } where { let g = id; g(x) }\n"); }, /only a global function name or a computation parameter is called directly/u);

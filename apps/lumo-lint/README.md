@@ -16,6 +16,7 @@ Without paths, both commands run on `src/` of the current directory. A file belo
 | `naming` | syntax | functions, parameters, locals, fields and variants not in snake_case; types, caps and type parameters not in PascalCase |
 | `let-and-return` | syntax | a block that ends in `let x = e; x` |
 | `unused-binding` | typed | a local or parameter nothing reads; name it `_x` to keep it |
+| `unused-mut` | typed | a name declared `mut` that nothing gives a new value |
 
 Typed rules read the elaborated modules of the file's package and run only when it type checks. fmt changes only spaces:
 two-space indentation per open bracket, one space after `,` and `:`, no trailing spaces, one line break at the end.

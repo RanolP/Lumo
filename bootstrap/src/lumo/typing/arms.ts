@@ -69,7 +69,7 @@ const rowsMatch = (subject: Expression, rows: readonly Row[], options: Shape & {
   if (rows.every((row) => row.guard === undefined)) {
     return { loc, type, mode, kind: "match", subject, arms: rows.map((row): Arm => ({ loc: row.loc, patterns: [row.pattern], guard: undefined, body: row.body, slotMode: "computation" })) };
   }
-  const held: Binding = { kind: "local", name: "subject", type: subject.type, loc: subject.loc };
+  const held: Binding = { kind: "local", name: "subject", type: subject.type, loc: subject.loc, mutable: false };
   const reference: Expression = { loc: subject.loc, type: subject.type, mode: subject.mode, kind: "reference", binding: held };
   const match = new MatchBuilder(reference, { type, mode, loc, bool: options.bool() }).match(rows);
   return { loc, type, mode, kind: "block", statements: [{ kind: "let", loc: subject.loc, binding: held, value: subject, slotMode: "computation" }], result: match };

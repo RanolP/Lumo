@@ -37,7 +37,7 @@ fn fill(mut table: Table, turns: usize) = if turns == 0 { () } else {
   fill(mut table, turns - 1)
 }
 fn main(): (i64, i64, i64, i64) = {
-  let table = Table { rows: Vec#{0; 4}, inner: (Pair { left: Vec#{0; 4}, right: Vec#{0; 4} }, 0), add: 3 };
+  let mut table = Table { rows: Vec#{0; 4}, inner: (Pair { left: Vec#{0; 4}, right: Vec#{0; 4} }, 0), add: 3 };
   fill(mut table, ${turns});
   (table.rows[1], table.inner.0.left[1], table.inner.0.right[1], table.inner.1)
 }
@@ -62,12 +62,12 @@ fn both(mut s: S): i32 = { s.v.push(100); 1 }
 fn refuse{Raise[Bad]}(mut v: Vec[i32]): i32 = { v.push(9); Raise.raise(Bad) }
 fn exchange(mut a: i32, mut b: i32) = { let t = a; a = b; b = t; }
 fn main(): (i32, i32, i32, i32, i32) = {
-  let s = S { v: Vec#{1i32}, n: 1 };
+  let mut s = S { v: Vec#{1i32}, n: 1 };
   let kept = s.v;
   add(mut s.v, next(mut s.n));
   add(mut s.v, both(mut s));
   let _ = { with Raise[Bad] = Option.capture(); refuse(mut s.v) };
-  let pair = (S { v: Vec#{}, n: 5 }, 7);
+  let mut pair = (S { v: Vec#{}, n: 5 }, 7);
   exchange(mut pair.1, mut pair.0.n);
   (s.v[1], s.v[2], size(s.v.len()), size(kept.len()), pair.0.n * 10 + pair.1)
 }

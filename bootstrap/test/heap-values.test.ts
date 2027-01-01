@@ -37,7 +37,7 @@ const prints = async (name: string, source: string, expected: string): Promise<v
 const list = `enum List { .nil, .cons(i32, List) }
 fn sum(l: List): i32 = match l { List.nil => 0, List.cons(x, rest) => x + sum(rest) }
 fn made(): List = List.cons(1, List.cons(2, List.nil))
-fn bytes(): Bytes = { let b = Bytes.empty(); b.push(65); b }
+fn bytes(): Bytes = { let mut b = Bytes.empty(); b.push(65); b }
 `;
 
 await test(`a statement's value is dropped on ${on}`, async () => {

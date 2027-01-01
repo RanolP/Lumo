@@ -1,0 +1,83 @@
+import std.fs
+import std.io
+struct Meters(i32)
+struct Point { x: i32, y: i32 }
+struct Line { from: Point, to: Point, seen: Vec[i32] }
+enum Shape { .dot(i32), .box(i32, i32), .none }
+impl Point {
+  fn sum(self: Self): i32 = self.x + self.y;
+  fn grow(mut self: Self, by: i32) = { self.x = self.x + by; self.y = self.y + by; };
+}
+fn read(v: Vec[i32]): usize = v.len()
+fn add(mut v: Vec[i32], n: i32) = v.push(n)
+fn split(n: i32, let half: i32): i32 = { half = n / 2; n - half }
+fn or(s: Shape): i32 = match s {
+  Shape.dot(mut n) | Shape.box(mut n, _) => { n = n + 1; n },
+  Shape.none => 0,
+}
+// a loop that changes a let mut in every arm
+fn count(n: i32, mut out: Vec[i32]): i32 = {
+  let mut left = n;
+  if left == 0 { 0 } else { out.push(left); left = left - 1; count(left, mut out) }
+}
+fn check{fs.Fs}(name: String, ok: Bool): i32 = if ok { 0 } else { io.println(name); 1 }
+fn main{fs.Fs}(): i32 = {
+  let mut bad = 0;
+  // mut name -> Self, and mut name -> mut Self
+  let mut p = Point { x: 1, y: 2 };
+  bad = bad + check("mut to Self", p.sum() == 3);
+  p.grow(1);
+  bad = bad + check("mut to mut Self", p.sum() == 5);
+  // plain name -> Self
+  let q = p;
+  bad = bad + check("plain to Self", q.sum() == 5);
+  p.x = 100;
+  bad = bad + check("a copy keeps its value", q.sum() == 5 && p.sum() == 103);
+  // parameters
+  let mut v: Vec[i32] = Vec.new();
+  add(mut v, 7);
+  bad = bad + check("parameters", read(v) == 1usize);
+  // fields, at depth
+  let mut l = Line { from: q, to: p, seen: v };
+  l.from.x = 9;
+  l.to.grow(1);
+  l.seen.push(8);
+  add(mut l.seen, 9);
+  bad = bad + check("fields", l.from.x == 9 && l.to.x == 101 && l.seen.len() == 3usize && v.len() == 1usize && p.x == 100);
+  // patterns
+  let (mut a, b) = (1, 2);
+  a = a + b;
+  let Point { mut x, y } = q;
+  x = x * 10;
+  let Meters(mut m) = Meters(4);
+  m = m + 1;
+  bad = bad + check("patterns", a == 3 && x == 20 && y == 3 && m == 5);
+  bad = bad + check("or-pattern", or(Shape.dot(1)) == 2 && or(Shape.box(5, 6)) == 6);
+  // let arguments
+  let rest = split(9, let mut half);
+  half = half + 10;
+  bad = bad + check("let argument", rest == 5 && half == 14);
+  // a temporary
+  Vec[i32]#{1}.push(2);
+  // shadowing: a new name, with a mark of its own
+  let mut s = 1;
+  s = 2;
+  let s = s + 1;
+  bad = bad + check("shadow", s == 3);
+  // branches and blocks
+  let mut t = 0;
+  if a == 3 { t = 1; } else { t = 2; };
+  match b { 2 => { t = t + 10; }, _ => { t = 0; } };
+  { t = t + 100; let t = 5; };
+  bad = bad + check("branches", t == 111);
+  // closures copy what they read
+  let mut n = 1;
+  let get: box fn() -> i32 = fn(): i32 = n;
+  n = 2;
+  bad = bad + check("closure", get() == 1 && n == 2);
+  let mut out: Vec[i32] = Vec.new();
+  count(3, mut out);
+  bad = bad + check("loop", out.len() == 3usize);
+  // let mut assigned in a with, left as it was by an abort
+  bad
+}

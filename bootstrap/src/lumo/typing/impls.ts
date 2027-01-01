@@ -79,7 +79,7 @@ const methodHeader = (method: Readonly<MethodDeclaration>, context: Readonly<Met
   // The operation's own effects, at the instance's arguments, are the method's too: the performer meets them.
   const signature: FunctionType = { ...context.scope.resolveSignature(method, environment), typeParameters: context.typeParameters, effects: [...context.requirements, ...operationSignature(context.instance, method.name)?.effects.slice(1) ?? []] };
   checkSignature(method, signature, context.instance);
-  const binding = { kind: "function", name: context.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc } as const;
+  const binding = { kind: "function", name: context.scope.options.naming?.global(name) ?? name, type: signature, loc: method.loc, mutable: false } as const;
   return { source: { ...method, kind: "functionDeclaration", name }, environment, signature, binding, ...methodAbort(method, context), ...inline === undefined ? {} : { inline } };
 };
 

@@ -15,7 +15,7 @@ import { lowerModule } from "#src/lumo/lowering/module.ts";
 type Declarations = Program["declarations"];
 type Effects = Readonly<ReadonlyMap<string, readonly EffectReference[]>>;
 // What a module's lowering gives: its declarations, or the error it stopped at.
-type Entry = { readonly declarations: Declarations } | { readonly error: { readonly syntax: boolean; readonly loc: Loc; readonly message: string } };
+type Entry = { readonly declarations: Declarations } | { readonly error: { readonly syntax: boolean; readonly loc: Loc; readonly message: string; readonly declared?: Loc } };
 
 // How a module is elaborated when its lowering is not kept, or when options.observe forces it.
 interface Lowering {
@@ -33,13 +33,13 @@ const withoutLocs = (value: unknown): string => toJsonWithout(value, new Set(["l
 const effectsText = (effects: Effects, name: string): string => (effects.has(name) ? withoutLocs(effects.get(name)) : "");
 
 const rethrow = (error: Readonly<Extract<Entry, { readonly error: unknown }>["error"]>): never => {
-  throw error.syntax ? new LumoSyntaxError(error.loc, error.message) : new LtirTypeError(error.loc, error.message);
+  throw error.syntax ? new LumoSyntaxError(error.loc, error.message, error.declared) : new LtirTypeError(error.loc, error.message);
 };
 
 // A user error to keep: one with a loc, from the parser or the type checker. Internal errors are not kept.
 const kept = (error: unknown): Entry | undefined => {
   if (!(error instanceof LtirTypeError || error instanceof LumoSyntaxError)) { return undefined; }
-  return { error: { syntax: error instanceof LumoSyntaxError, loc: error.loc, message: error.said } };
+  return { error: { syntax: error instanceof LumoSyntaxError, loc: error.loc, message: error.said, ...error instanceof LumoSyntaxError && error.declared !== undefined ? { declared: error.declared } : {} } };
 };
 
 const effectsKind = "lumo.effects";
