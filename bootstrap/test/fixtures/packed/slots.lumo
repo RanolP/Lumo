@@ -1,0 +1,38 @@
+// What a Vec holds of types of 1, 2, 3, 6, 16 and 17 values, which C packs into 0, 1, 2, 4 and 4 bits and does not pack:
+// Each Vec goes through every value, and a copy keeps its own while another is set and both grow past the same byte.
+enum Three { .a, .b, .c }
+enum Level { .low = 3, .high = 9, .top = 200 }
+enum Sixteen { .v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v8, .v9, .v10, .v11, .v12, .v13, .v14, .v15 }
+enum Seventeen { .v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v8, .v9, .v10, .v11, .v12, .v13, .v14, .v15, .v16 }
+struct Cell { alive: Bool, three: Three }
+
+fn cycled[T](all: Vec[T], n: usize, out: Vec[T]): Vec[T] = if out.len() == n { out } else { let mut more = out; more.push(all[out.len() % all.len()]); cycled(all, n, more) }
+fn text[T](items: Vec[T], show: box fn(T) -> String, at: usize, out: String): String = if at == items.len() { out } else { text(items, show, at + 1, out + show(items[at])) }
+fn tried[T](all: Vec[T], show: box fn(T) -> String): String = {
+  let mut items = cycled(all, 21, Vec.new());
+  let old = items;
+  items.set(9, all[0]);
+  items.set(20, all[0]);
+  items.push(all[all.len() - 1]);
+  let mut other = old;
+  other.push(all[0]);
+  text(items, show, 0, "") + " " + text(old, show, 0, "") + " " + text(other, show, 0, "") + "\n"
+}
+
+fn bit(b: Bool): String = match b { Bool.true => "1", Bool.false => "0" }
+fn option(o: Option[Bool]): String = match o { Option.some(b) => bit(b), Option.none => "-" }
+fn twice(o: Option[Option[Bool]]): String = match o { Option.some(b) => option(b), Option.none => "=" }
+fn three(t: Three): String = match t { Three.a => "a", Three.b => "b", Three.c => "c" }
+fn level(l: Level): String = match l { Level.low => "l", Level.high => "h", Level.top => "t" }
+fn cell(c: Cell): String = bit(c.alive) + three(c.three)
+fn sixteen(s: Sixteen): String = match s { Sixteen.v0 => "0", Sixteen.v1 => "1", Sixteen.v2 => "2", Sixteen.v3 => "3", Sixteen.v4 => "4", Sixteen.v5 => "5", Sixteen.v6 => "6", Sixteen.v7 => "7", Sixteen.v8 => "8", Sixteen.v9 => "9", Sixteen.v10 => "a", Sixteen.v11 => "b", Sixteen.v12 => "c", Sixteen.v13 => "d", Sixteen.v14 => "e", Sixteen.v15 => "f" }
+fn seventeen(s: Seventeen): String = match s { Seventeen.v0 => "0", Seventeen.v1 => "1", Seventeen.v2 => "2", Seventeen.v3 => "3", Seventeen.v4 => "4", Seventeen.v5 => "5", Seventeen.v6 => "6", Seventeen.v7 => "7", Seventeen.v8 => "8", Seventeen.v9 => "9", Seventeen.v10 => "a", Seventeen.v11 => "b", Seventeen.v12 => "c", Seventeen.v13 => "d", Seventeen.v14 => "e", Seventeen.v15 => "f", Seventeen.v16 => "g" }
+fn main(): String =
+  tried(Vec#{()}, fn(u: ()): String = ".") +
+  tried(Vec#{Bool.false, Bool.true, Bool.true}, bit) +
+  tried(Vec#{Option.none, Option.some(Bool.false), Option.some(Bool.true)}, option) +
+  tried(Vec#{Option.none, Option.some(Option.none), Option.some(Option.some(Bool.true)), Option.some(Option.some(Bool.false))}, twice) +
+  tried(Vec#{Level.top, Level.low, Level.high}, level) +
+  tried(Vec#{Cell { alive: Bool.true, three: Three.c }, Cell { alive: Bool.false, three: Three.a }, Cell { alive: Bool.true, three: Three.b }, Cell { alive: Bool.false, three: Three.c }, Cell { alive: Bool.true, three: Three.a }}, cell) +
+  tried(Vec#{Sixteen.v0, Sixteen.v1, Sixteen.v2, Sixteen.v3, Sixteen.v4, Sixteen.v5, Sixteen.v6, Sixteen.v7, Sixteen.v8, Sixteen.v9, Sixteen.v10, Sixteen.v11, Sixteen.v12, Sixteen.v13, Sixteen.v14, Sixteen.v15}, sixteen) +
+  tried(Vec#{Seventeen.v0, Seventeen.v1, Seventeen.v2, Seventeen.v3, Seventeen.v4, Seventeen.v5, Seventeen.v6, Seventeen.v7, Seventeen.v8, Seventeen.v9, Seventeen.v10, Seventeen.v11, Seventeen.v12, Seventeen.v13, Seventeen.v14, Seventeen.v15, Seventeen.v16}, seventeen)
