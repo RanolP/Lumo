@@ -71,9 +71,10 @@ export type Expr =
   // Environment takes no environment parameter; one with type parameters and no type arguments stays polymorphic. Its
   // Environment is a cell built from the Alloc `alloc`, or the runtime's, or a frame cell when it is `local`.
   | { readonly kind: "closure"; readonly code: string; readonly typeArguments?: readonly Type[]; readonly environment?: readonly Expr[]; readonly alloc?: Expr; readonly local?: boolean }
-  // A call that aborts drops the variables `owed` names on its way out of the innermost catch or the function.
-  | { readonly kind: "call"; readonly callee: string; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean; readonly owed?: readonly string[] }
-  | { readonly kind: "callRef"; readonly callee: Expr; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean; readonly owed?: readonly string[] };
+  // A call that aborts drops the variables `owed` names on its way out of the innermost catch or the function. An operand
+  // Whose position `read` lists is only read: whoever calls still holds it after the call (lipir.typ 읽기만 하는 값).
+  | { readonly kind: "call"; readonly callee: string; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean; readonly owed?: readonly string[]; readonly read?: readonly number[] }
+  | { readonly kind: "callRef"; readonly callee: Expr; readonly typeArguments: readonly Type[]; readonly evidence: Expr; readonly arguments: readonly Expr[]; readonly aborts: boolean; readonly owed?: readonly string[]; readonly read?: readonly number[] };
 
 export interface SwitchCase {
   readonly pattern: Pattern;
@@ -91,8 +92,11 @@ export type Stmt =
   | { readonly kind: "dropReuse"; readonly token: string; readonly value: Expr }
   | { readonly kind: "unrollReuse"; readonly name: string; readonly type: Type; readonly cell: Expr; readonly token: string }
   | { readonly kind: "fill"; readonly hole: Expr; readonly value: Expr }
-  // The first case whose pattern matches runs; a value no case matches is unreachable.
-  | { readonly kind: "switch"; readonly value: Expr; readonly cases: readonly SwitchCase[] }
+  // The first case whose pattern matches runs; a value no case matches is unreachable. A switch takes its value apart; one
+  // That only `reads` it leaves it whole, and its binds name the parts where they are.
+  | { readonly kind: "switch"; readonly reads?: true; readonly value: Expr; readonly cases: readonly SwitchCase[] }
+  // The only case of a switch, whose binds the rest of the block sees.
+  | { readonly kind: "parts"; readonly reads?: true; readonly value: Expr; readonly pattern: Pattern }
   | { readonly kind: "loop"; readonly label: string; readonly body: readonly Stmt[] }
   | { readonly kind: "break"; readonly label: string }
   | { readonly kind: "continue"; readonly label: string }

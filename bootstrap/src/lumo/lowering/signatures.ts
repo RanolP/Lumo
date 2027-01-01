@@ -7,6 +7,7 @@ import { dispatch } from "#src/syntax.ts";
 import { integerCasts } from "#src/types/integers.ts";
 import { reaches } from "#src/lumo/lowering/cells.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
+import { threaded } from "#src/lumo/lowering/threaded-types.ts";
 
 type EnumType = Extract<LumoType, { readonly kind: "enum" }>;
 type EnumLowering = (type: EnumType, loc: Loc) => Type;
@@ -63,7 +64,8 @@ export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...arit
 // A type lowered at captures places them on the enums that hold a cell, which `cells` tells.
 export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly Capture[]; readonly cells?: CellFacts; readonly enums?: EnumLowering } = {}): Type => {
   const { captures = [], cells, enums } = options;
-  const functionType = (signature: FunctionType, boxed = false): Type => {
+  const functionType = (written: FunctionType, boxed = false): Type => {
+    const signature = threaded(written);
     if (signature.effects.length > 0) { return fail(loc, "effect lowering is not yet supported"); }
     // An fn parameter's captures are those of the box it returns.
     const body: Type = { kind: "function", loc, aborts: false, effects: boxed ? [] : runtimeEffects(loc), parameters: signature.parameters.map((type) => ({ type: lowerType(type, loc, { enums }) })), result: { kind: "return", loc, value: lowerType(signature.result, loc, { enums, ...boxed ? {} : { captures, cells } }) } };

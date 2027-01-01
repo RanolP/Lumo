@@ -113,10 +113,9 @@ typedef struct { unsigned char unused; } LumoUnit;
    right after this struct in the same Block (tail allocation), and `bytes` points there; a static String's `bytes`
    points to a C string literal. */
 typedef struct { LumoHeader header; size_t length; const char *bytes; } LumoString;
-/* A Region made through Layout[T] records T's witness in `layout` and holds `capacity` slots of T after this struct in
-   the same Block; those before `claimed` are written, and it drops their values when it is disposed. The empty Region is
-   a static cell of capacity 0 and no layout. */
-typedef struct { LumoHeader header; size_t capacity; size_t claimed; const LumoWitness *layout; } LumoRegion;
+/* A Region made through Layout[T] holds `capacity` slots of T after this struct in the same Block; those before `claimed`
+   are written, and its dispose drops their values. The empty Region is a static cell of capacity 0. */
+typedef struct { _Alignas(max_align_t) LumoHeader header; size_t capacity; size_t claimed; } LumoRegion;
 typedef struct LumoMu LumoMu;
 typedef struct {
   LumoHeader header;
@@ -143,8 +142,22 @@ void *lumo_allocate(size_t size, void (*dispose)(LumoHeader *));
 void *lumo_allocate_from(const LumoAllocator *allocator, size_t size, void (*dispose)(LumoHeader *));
 /* The free the cells of the runtime's default Alloc record, which needs no context. */
 void lumo_default_free(void *context, LumoBlock block, size_t align);
-void lumo_retain(void *cell);
-void lumo_release(void *cell);
+/* A cell with a reference count of 0 is static; an odd pointer is an immediate, such as a nullary mu value. */
+static inline bool lumo_counted(const void *cell) {
+  return cell != NULL && ((uintptr_t)cell & 1) == 0 && (((const LumoHeader *)cell)->references >> LUMO_FLAG_BITS) != 0;
+}
+/* Disposes a cell whose last reference is gone and gives its Block back. */
+void lumo_dispose(LumoHeader *header);
+/* Counting takes a few instructions where the code counts; only the last release calls the runtime. */
+static inline void lumo_retain(void *cell) {
+  if (lumo_counted(cell)) { ((LumoHeader *)cell)->references += LUMO_REFERENCE_ONE; }
+}
+static inline void lumo_release(void *cell) {
+  if (!lumo_counted(cell)) { return; }
+  LumoHeader *header = (LumoHeader *)cell;
+  header->references -= LUMO_REFERENCE_ONE;
+  if ((header->references >> LUMO_FLAG_BITS) == 0) { lumo_dispose(header); }
+}
 void lumo_plain_dup(const LumoWitness *, void *, const void *);
 void lumo_plain_drop(const LumoWitness *, void *);
 void lumo_pointer_dup(const LumoWitness *, void *, const void *);

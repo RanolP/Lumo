@@ -3,12 +3,12 @@ import type { MatchCase, Pattern, Type } from "#src/syntax.ts";
 import { assignable, isIntegerValue, requireAssignable } from "#src/types/equivalence.ts";
 import { combineDemands, noDemand } from "#src/effects/demand.ts";
 import { element, fail } from "#src/diagnostic.ts";
+import { nonlinearNames, requireValueNames } from "#src/typing/context.ts";
 import { normalize, typeId } from "#src/types/normalize.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypedMatchCase } from "#src/typing/typed.ts";
-import { requireValueNames } from "#src/typing/context.ts";
 
 // One alternative of the scrutinee's type, by its position among the alternatives.
 interface Variant {
@@ -87,7 +87,7 @@ const mergedResult = (aliases: Aliases, previous: Type | undefined, body: Pick<M
 
 // Each pattern name is a linear value of the case body.
 const checkCaseLinearity = (matchCase: MatchCase, bindings: PatternMatch["bindings"], scene: MatchScene): void => {
-  const bodyUsage = usage(matchCase.body, new Set(scene.checker.environment.functions.keys()));
+  const bodyUsage = usage(matchCase.body, nonlinearNames(scene.site.context, scene.checker.environment));
   for (const name of bindings.keys()) {requireLinear(name, bodyUsage, matchCase.pattern.loc);}
 };
 

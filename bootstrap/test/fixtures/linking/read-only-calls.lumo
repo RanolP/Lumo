@@ -1,0 +1,5 @@
+// Ping and pong tail-call each other, and last tail-calls ping with a value of its own (lipir.typ 읽기만 하는 값).
+fn ping(v: Vec[i64], at: usize, sum: i64): i64 = if at == 0 { sum } else { pong(v, at - 1, sum + v[0]) }
+fn pong(v: Vec[i64], at: usize, sum: i64): i64 = if at == 0 { sum } else { ping(v, at - 1, sum + v[1]) }
+fn last(n: i64): i64 = { let v = Vec#{n, 2}; ping(v, 3000000, 0) }
+fn main(): i64 = last(1)

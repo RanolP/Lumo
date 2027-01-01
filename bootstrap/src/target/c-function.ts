@@ -29,6 +29,7 @@ class FunctionEmitter extends FunctionFrame {
       const { value, owned } = this.calls.expr(stmt.value);
       if (owned) {dropValue(this, value);}
     },
+    parts: (stmt) => () => {this.bindPattern(stmt.pattern, this.subject(stmt));},
     dup: (stmt) => () => {
       const { value, owned } = this.calls.expr(stmt.value);
       if (owned) {dupValue(this, value, true);}
@@ -178,10 +179,14 @@ class FunctionEmitter extends FunctionFrame {
     return target;
   }
 
-  // A switch takes its value, so its binds own what they name.
-  private switch(stmt: Extract<Stmt, { readonly kind: "switch" }>): void {
+  // What a switch takes apart: its binds own the parts, unless it only reads the value.
+  private subject(stmt: Extract<Stmt, { readonly kind: "switch" | "parts" }>): CValue {
     const { value, owned } = this.calls.expr(stmt.value);
-    const subject = held(this, owned ? value : dupValue(this, value, true));
+    return held(this, owned || stmt.reads === true ? value : dupValue(this, value, true));
+  }
+
+  private switch(stmt: Extract<Stmt, { readonly kind: "switch" }>): void {
+    const subject = this.subject(stmt);
     for (const [index, { patterns, body }] of mergedCases(stmt.cases).entries()) {
       this.line(`${index === 0 ? "" : "else "}if (${patterns.length === 1 ? condition(this, patterns[0], subject) : patterns.map((pattern) => `(${condition(this, pattern, subject)})`).join(" || ")}) {`);
       this.bindPattern(patterns[0], subject);

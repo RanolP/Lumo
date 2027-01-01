@@ -1,0 +1,46 @@
+// What leaving values uncounted has to tell apart (lipir.typ 읽기만 하는 값): functions that only read what they are given, and
+// Functions that keep it, take a part of it, or give it up before every path ends.
+
+cap Stop { fn! stop(code: i64): !; }
+struct Person { name: String, marks: Vec[i64] }
+struct Team { lead: Person, others: Vec[Person], spare: Option[Person] }
+
+// Only read, in a loop, by functions that call each other, and past an early return.
+fn total(v: Vec[i64], at: usize, sum: i64): i64 = if at < v.len() { total(v, at + 1, sum + v[at]) } else { sum }
+fn even(v: Vec[i64], at: usize): i64 = if at < v.len() { v[at] + odd(v, at + 1) } else { 0 }
+fn odd(v: Vec[i64], at: usize): i64 = if at < v.len() { even(v, at + 1) - v[at] } else { 0 }
+fn ping(v: Vec[i64], at: usize, sum: i64): i64 = if at < v.len() { pong(v, at + 1, sum + v[at]) } else { sum }
+fn pong(v: Vec[i64], at: usize, sum: i64): i64 = if at < v.len() { ping(v, at + 1, sum * 2) } else { sum }
+fn spared(team: Team): i64 = match team.spare { Option.some(person) => total(person.marks, 0, 0), Option.none => team.lead.marks[0] }
+
+// The tail call hands over a value of this frame.
+fn made(n: i64): i64 = { let v = Vec#{n, 2, 3}; ping(v, 0, 0) }
+
+// A part outlives the value, and so does the value itself.
+fn lead(team: Team): Person = team.lead
+fn marks(team: Team): Vec[i64] = if team.others.len() == 0 { team.lead.marks } else { team.others[0].marks }
+fn either(left: Vec[i64], right: Vec[i64], first: Bool): Vec[i64] = if first { left } else { right }
+
+// Changed after it was read, and read again after a copy of it changed.
+fn grown(v: Vec[i64]): (i64, i64) = { let before = total(v, 0, 0); let w = v; w.push(before); (total(v, 0, 0), total(w, 0, 0)) }
+fn twice(left: Vec[i64], right: Vec[i64]): i64 = total(left, 0, 0) + total(right, 0, 0)
+
+// An abort leaves while the callers around it hold what they read.
+fn find{Stop}(v: Vec[i64], at: usize): i64 = if at < v.len() { if v[at] > 5 { Stop.stop(v[at]) } else { find(v, at + 1) } } else { 0 - 1 }
+fn searched{Stop}(team: Team): i64 = { let kept = team.lead.marks; let found = find(team.others[0].marks, 0); found + total(kept, 0, 0) }
+fn stopped(team: Team): i64 = { with Stop { fn! stop(code: i64): ! = abort code * 100; }; searched(team) + 1 }
+
+// As a value a function takes what it is given.
+fn applied(f: box fn (Vec[i64], usize) -> i64, v: Vec[i64]): i64 = f(v, 0) + f(v, 1)
+
+fn main(): ((i64, i64, i64, i64), (i64, i64, i64, i64), ((i64, i64), i64, i64), (i64, i64, i64)) = {
+  let ann = Person { name: "ann", marks: Vec#{1, 2, 3, 4} };
+  let bob = Person { name: "bob", marks: Vec#{5, 6, 7} };
+  let team = Team { lead: ann, others: Vec#{bob, ann}, spare: Option.some(bob) };
+  let small = Team { lead: bob, others: Vec#{ann}, spare: Option.none };
+  let v = ann.marks;
+  let reads = (total(v, 0, 0), even(v, 0), ping(v, 0, 0), spared(team) + spared(small));
+  let parts = (made(1), lead(team).marks[1], marks(team)[2] + marks(small)[0], total(either(v, bob.marks, Bool.false), 0, 0));
+  let changes = (grown(v), twice(v, v), total(v, 0, 0));
+  (reads, parts, changes, (stopped(team), stopped(small), applied(fn (w: Vec[i64], at: usize): i64 = total(w, at, 0), v)))
+}

@@ -2,7 +2,6 @@ import type { CProgram, OperationInfo } from "#src/target/c-program.ts";
 import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
 import { capCell, capSlot, cellCall, defineFunction, evidenceField, hasCap, operation } from "#src/target/c-program.ts";
 import { isNarrow, outsideRange } from "#src/target/c-width.ts";
-import { alternatives } from "#src/lipir/subtype.ts";
 import { conversionCapabilities } from "#src/target/c-conversion.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { floatCapabilities } from "#src/target/c-float.ts";
@@ -58,15 +57,14 @@ const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: Op
 const sign = (native: string): string => native === "LumoString *"
   ? "size_t shorter = left->length < right->length ? left->length : right->length; int order = memcmp(left->bytes, right->bytes, shorter); int sign = order != 0 ? (order > 0) - (order < 0) : (left->length > right->length) - (left->length < right->length); lumo_release(left); lumo_release(right);"
   : "int sign = (left > right) - (left < right);";
-// Compare returns the Ordering tag whose discriminant is the sign of left - right: Ordering's tags, sorted, stand for -1, 0 and 1.
+// Compare returns the sign of left - right, which Ordering's cases have as their discriminants (lumo.typ Compare).
 const compareCapability = (name: string, compare: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
   const shape = shapeOf(compare.type);
   const type = { kind: "name", name, args: [], loc: { line: 1, column: 1 } } as const;
   const { native } = program.types.lower(name === "String" ? { kind: "builtin", name } : { kind: "int", name });
-  const tags = alternatives(program.types.declared, shape.result.source).flatMap((item) => item.kind === "tag" ? [program.types.tag(item.value)] : []).toSorted((left, right) => left - right);
   const code = program.types.fresh(`compare_${name}`);
   const cell = program.types.fresh(`compare_${name}_cell`);
-  defineFunction(program, shape, { code, body: `${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} ${returnC(shape, `((int[]){${tags.join(", ")}})[sign + 1]`)}` });
+  defineFunction(program, shape, { code, body: `${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} ${returnC(shape, "sign")}` });
   return [evidenceName(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), capCell(program, "Compare", { name: cell, slots: [capSlot(program, compare.slot, code)] })];
 };
 const arithmetic = (["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"] as const).map((capability) => [capability, `trapping_${capability.slice("Int".length).toLowerCase()}`, arithmeticCapability(capability), false] as const);

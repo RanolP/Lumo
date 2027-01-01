@@ -129,7 +129,7 @@
 
   `Holds[T]`는 core의 크기 0인 표시 타입이다(Rust의 `PhantomData`). 값은 아무것도 담지 않지만, `Holds[T]`를 가진 값은 `T` 값이 가질 것(capture)을 가진다고 본다. `Region`은 바이트일 뿐이라 담은 값의 capture를 타입에 남기지 않으므로, `Vec[T]`는 `Holds[T]` 필드로 `T`를 가진다고 알린다. 그래서 scope에 묶인 값을 담은 `Vec`도 그 scope를 벗어날 수 없다. 인자에 `T`가 없는 `empty`, `region`, `claim`, `copy`는 `Holds[T]` 값을 받아 instance를 정한다.
 
-  타겟: C는 `T`의 witness가 layout이고, `Region`의 바이트에 값을 그대로 놓는다. JS는 바이트에 값을 놓을 수 없으므로, layout이 `u8`인 `Region`은 `Uint8Array`, 그 밖의 `Region`은 칸 하나에 값 하나인 배열로 나타낸다. 의미는 같다. JS는 참조를 세지 않아 `Region`을 혼자 가졌는지 알 수 없으므로, `Region`은 배열 하나를 함께 쓰는 버전 핸들이다(Baker의 rerooting, Conchon–Filliâtre의 persistent array). `replace`는 배열에 제자리로 쓰고 새 핸들을 돌려주며 `start`를 바꾸지 않는다. 옛 핸들은 "`at`번째 칸의 옛 값과 새 핸들"이라는 차이가 된다. 어느 핸들이든 읽거나 쓰기 전에 차이를 되감아 배열을 그 핸들의 값으로 되돌린다. 그래서 혼자 가진 `Vec`의 `set`은 O(1)이고, 옛 핸들을 버리면 그 차이도 garbage collector가 거둔다. `claimed`는 핸들이 아니라 배열의 것이고, `claim`과 `store`는 Bytes 항목대로 다른 `Vec`이 읽지 않는 칸에만 쓰므로 차이를 남기지 않는다.
+  타겟: C는 `T`의 C 표현이 layout이고, `Region`의 바이트에 값을 그대로 놓는다. JS는 바이트에 값을 놓을 수 없으므로, layout이 `u8`인 `Region`은 `Uint8Array`, 그 밖의 `Region`은 칸 하나에 값 하나인 배열로 나타낸다. 의미는 같다. JS는 참조를 세지 않아 `Region`을 혼자 가졌는지 알 수 없으므로, `Region`은 배열 하나를 함께 쓰는 버전 핸들이다(Baker의 rerooting, Conchon–Filliâtre의 persistent array). `replace`는 배열에 제자리로 쓰고 새 핸들을 돌려주며 `start`를 바꾸지 않는다. 옛 핸들은 "`at`번째 칸의 옛 값과 새 핸들"이라는 차이가 된다. 어느 핸들이든 읽거나 쓰기 전에 차이를 되감아 배열을 그 핸들의 값으로 되돌린다. 그래서 혼자 가진 `Vec`의 `set`은 O(1)이고, 옛 핸들을 버리면 그 차이도 garbage collector가 거둔다. `claimed`는 핸들이 아니라 배열의 것이고, `claim`과 `store`는 Bytes 항목대로 다른 `Vec`이 읽지 않는 칸에만 쓰므로 차이를 남기지 않는다.
 
   연산은 타입 impl `impl[T] Vec[T]`의 fn이다: `Vec.new()`, `len(self): usize`, #raw("get{Raise[Missing]}(self: Self, at: usize): T"), #raw("set(mut self: Self, at: usize, value: T)"), #raw("push(mut self: Self, value: T)"). `Vec`은 `FromElements[T]`와 `Index[usize]`를 구현한다.
 
@@ -447,11 +447,15 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   lowering은 대입과 `mut`, `let` 인자를 받은 호출 뒤의 place에 새 이름을 붙인다. 블록이나 match가 바깥의 place를 바꾸면, 그 블록이나 match는 결과와 함께 뒤에서 읽는 place의 새 값을 fn의 매개변수 순서로 튜플에 담아 돌려주고 바깥에서 새 이름을 붙인다. 뒤에서 읽지 않는 place의 값은 안에서 끝난다. 그래서 갈래가 place를 어떤 순서로 바꾸든, 마지막에 하는 호출은 꼬리 호출이다.
 
-  미정: fn 타입과 클로저의 `mut`, `let` 매개변수. 지금은 fn 선언, cap의 operation, impl의 fn만 받는다. `mut`, `let` 매개변수가 있는 함수는 부르기만 하고 값으로 쓸 수 없다.
+  `mut`과 `let`은 시그니처가 있는 곳이면 어디나 적는다: fn 선언, 클로저, cap의 operation, impl의 fn, `with`에 쓴 impl의 fn, fn 타입. fn 타입에서는 타입 앞에 적는다: `fn(mut Rle, let String) -> i32`. 그래서 상태를 맡겼다 돌려받는 fn을 쓴다: #raw("fn rle[A](mut to: Vec[u8], body: fn(mut Rle) -> A): A"), #raw("rle(mut out, fn(mut z: Rle) = z.write(1))"). fn 값을 부르는 규칙은 선언한 fn을 부르는 규칙과 같다.
+
+  표시는 타입의 일부다: `fn(mut T) -> A`, `fn(T) -> A`, `fn(T) -> (A, T)`는 서로 다른 타입이고, 하나를 다른 것의 자리에 넘기면 오류다. 바꾸려면 클로저를 적는다: #raw("fn(t: T): (A, T) = { let a = f(mut t); (a, t) }").
+
+  클로저가 바깥의 `mut` place를 바꾸려면 그것을 `mut` 매개변수로 받는다. 캡처한 place의 새 값은 클로저의 결과에 없으므로 부르는 쪽에 돌아갈 수 없다. `with`에 쓴 impl의 fn은 바깥의 `mut`, `let` 매개변수를 읽을 수 있고, 값은 그 `with`를 적은 자리의 것이다. 바꾸는 것은 같은 까닭으로 오류다.
 
   cap의 operation과 impl의 fn에도 `mut`, `let`을 적는다. impl의 fn은 operation과 같은 자리에 같은 표시를 적는다: #raw("cap Iterator { type Item; fn next(mut self: Self): Option[Item]; }")
 
-  lowering은 `mut`, `let` 매개변수를 결과로 바꾼다. 결과 타입은 원래 결과 뒤에 `mut`, `let` 매개변수를 차례로 둔 튜플이고, `let` 매개변수는 매개변수에서 빠진다. `next`는 LMIR #raw("fn (Self) -> return (Option[Item], Self)")이고, `parse`는 #raw("fn (String) -> return (Option[i64], String)")이다. 부르는 자리는 그 튜플을 풀어 place와 `let` 이름에 새 이름을 붙인다. 이름 붙이기는 shadowing의 lowering과 같다. 넘긴 값을 아무도 쥐고 있지 않으면 Perceus 재사용(FBIP)으로 제자리에서 바뀐다.
+  lowering은 시그니처가 적힌 곳과 상관없이, 다른 타입 안의 fn 타입에서도, `mut`, `let` 매개변수를 결과로 바꾼다. 결과 타입은 원래 결과 뒤에 `mut`, `let` 매개변수를 차례로 둔 튜플이고, `let` 매개변수는 매개변수에서 빠진다. `next`는 LMIR #raw("fn (Self) -> return (Option[Item], Self)")이고, `parse`는 #raw("fn (String) -> return (Option[i64], String)")이다. 부르는 자리는 그 튜플을 풀어 place와 `let` 이름에 새 이름을 붙인다. 이름 붙이기는 shadowing의 lowering과 같다. 넘긴 값을 아무도 쥐고 있지 않으면 Perceus 재사용(FBIP)으로 제자리에서 바뀐다.
 
   복사와 이동: 값은 Mojo처럼 암묵적으로 복사된다. 값을 쓰는 자리가 그 이름의 마지막 쓰임이면 이동이고, 뒤에 또 쓰이면 복사다: #raw("let b = a; b.set(1, 9)")에서 `a`를 뒤에 쓰면 `b`는 `a`의 복사이므로 `a`는 바뀌지 않고, 쓰지 않으면 `b`가 `a`의 버퍼를 넘겨받아 제자리에서 바뀐다. 마지막 쓰임은 컴파일러가 정적으로 정한다. 그래서 `mut` 매개변수는 언제나 그 값을 혼자 가진다(Hylo의 `inout`처럼 별칭이 없다). 구현은 복사를 처음 쓰는 때까지 미룰 수 있다: 읽기만 하는 복사는 버퍼를 공유하고, 공유된 버퍼에 쓰는 연산이 그때 복사한다. 미룬 복사는 관찰할 수 없으므로 의미는 같다.
 
@@ -462,6 +466,8 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
   `-> Return`을 생략하면 반환 타입은 `()`다. 예: `box fn()`.
 
   fn 타입의 `Params`에는 매개변수 이름을 적지 않아도 된다.
+
+  매개변수, 필드, 결과처럼 fn 타입을 적은 자리에 넘기는 fn은 돌아와야 한다. abort할 수 있는 fn의 타입은 아직 적을 수 없다. 그래서 그런 fn은 `fn!` operation이 있는 cap(`AllocError`, `Raise[E]`)을 안에서 `with`로 채워야 하고, 채우지 않으면 오류다: #raw("fn(mut v: Vec[u8]) = { with AllocError = core.trap_on_oom(); v.push(1) }"). 지역 `let`의 이름은 값의 타입을 가지므로, 거기에 둔 클로저는 abort할 수 있고 그것을 부르는 함수가 abort한다.
 
 / 이름 있는 effect: 이름 있는 effect는 보통 매개변수로 받는다: `fn swap[A](a: State[A], b: State[A])`. lowering은 타입이 cap인 매개변수를 LMIR 이름 있는 capability 매개변수로 보낸다: `{a: State[A], b: State[A]}`.
 
@@ -632,7 +638,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   계약은 본문이 정한 타입을 읽기만 하고 정하지 않는다. 본문의 requirement를 모두 풀고 integer literal의 타입을 정한 뒤에 계약을 검사한다. 그래서 `with`에 쓴 impl의 fn에 붙인 `ensures`도 둘러싼 코드의 타입, impl 선택, effect를 바꾸지 않고, 그 `with` 자리에서 보이는 이름만 본다.
 
-  조건의 식은 본문의 식이 받는 검사를 모두 받는다: closure는 `mut`, `let` 매개변수를 capture할 수 없고, `mut` 매개변수를 가진 fn은 값으로 쓸 수 없는 것 같은 제한이다. 조건은 실행하지 않으므로 이 검사에만 쓰고, 만드는 코드에는 들지 않는다. 지금은 abort할 수 있는, `with`에 쓴 impl의 fn의 조건은 literal의 범위 밖의 lowering 검사를 받지 않는다: lowering이 abort 뒤의 호출을 본문에서도 받지 못하기 때문이다. 또 fn의 본문의 타입이 `!`이면, `with`에 쓴 fn이든 아니든, 그 `ensures`는 literal의 범위 밖의 lowering 검사를 받지 않는다: `return`에 줄 값이 없어 조건을 lowering 검사에 넣지 않는다.
+  조건의 식은 본문의 식이 받는 검사를 모두 받는다: closure는 `mut`, `let` 매개변수를 capture할 수 없는 것 같은 제한이다. 조건은 실행하지 않으므로 이 검사에만 쓰고, 만드는 코드에는 들지 않는다. 지금은 abort할 수 있는, `with`에 쓴 impl의 fn의 조건은 literal의 범위 밖의 lowering 검사를 받지 않는다: lowering이 abort 뒤의 호출을 본문에서도 받지 못하기 때문이다. 또 fn의 본문의 타입이 `!`이면, `with`에 쓴 fn이든 아니든, 그 `ensures`는 literal의 범위 밖의 lowering 검사를 받지 않는다: `return`에 줄 값이 없어 조건을 lowering 검사에 넣지 않는다.
 
 / 조건의 정수: 조건의 정수 산술과 비교는 수학의 정수에서 한다(`ubig`, `ibig`). 그래서 `start + len <= cap`은 overflow하지도 trap하지도 않는다. 타입 검사는 다른 식과 같고, 식의 타입은 적힌 정수 타입 그대로다. 그래서 integer literal은 본문에서처럼 그 타입의 범위에 들어야 한다. 타입 있는 조건 안에서 core의 정수 impl로 푼 연산이 수학 연산을 뜻한다. 미정: 그 결과를 정수 타입의 매개변수에 넘길 때의 범위.
 

@@ -1,0 +1,9 @@
+// Each turn reads the Vec through a function that does not count it, then writes to it (lipir.typ 읽기만 하는 값).
+struct Board { cells: Vec[i64], turns: i64 }
+fn total(v: Vec[i64], at: usize, sum: i64): i64 = if at < v.len() { total(v, at + 1, sum + v[at]) } else { sum }
+fn play(mut board: Board, turns: usize) = if turns == 0 { () } else {
+  board.cells.set(1, total(board.cells, 0, 0) - board.cells[1] + 1);
+  board.turns = board.turns + 1;
+  play(mut board, turns - 1)
+}
+fn main(): (i64, i64) = { let board = Board { cells: Vec#{1, 0, 0}, turns: 0 }; play(mut board, 10); (board.cells[1], board.turns) }

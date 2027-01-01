@@ -16,7 +16,11 @@ type Of<Kind extends Comput["kind"]> = Extract<Comput, { kind: Kind }>;
 type Self = Pick<FunctionDeclaration, "name" | "typeParameters" | "parameters">;
 // The function being looped, the aliases its parameter types expand through, the rewrite of a tail computation, and
 // Whether a self call in tail position may jump.
-interface Loop { readonly self: Self; readonly aliases: Aliases; readonly tails: (node: Comput) => Comput | undefined; readonly accepts: (node: Of<"call">) => boolean }
+interface Loop { readonly self: Self; readonly aliases: Aliases; readonly tails: (node: Comput) => Comput | undefined; readonly accepts: (node: Of<"call">) => boolean; readonly passed: (node: Of<"call">) => readonly Value[] }
+
+// A function's computation parameters by index, the items of a list by parameter that stand for its other parameters, and
+// Whether a self call passes every computation parameter on as it is.
+interface Split { readonly computations: Readonly<ReadonlySet<number>>; readonly values: <Item>(items: readonly Item[]) => Item[]; readonly passesOn: (node: Of<"call">) => boolean }
 
 // A context site: the self call, the index its result takes in the rolled tuple, and the tuple's tag, which picks the
 // Variant of a sum the cell holds.
@@ -164,7 +168,8 @@ const unwrapped = (node: Of<"with">, self: Self): Comput | undefined => {
 };
 
 // A join fixes the function's capture variables at the sets its self calls pass, so a call that passes more cannot jump.
-const jumpable = (node: Of<"call">, { aliases, join }: { readonly aliases: Aliases; readonly join: JoinTypes }): boolean => node.arguments.every((argument, index) => {
+const jumpable = (node: Of<"call">, { aliases, join, split }: { readonly aliases: Aliases; readonly join: JoinTypes; readonly split: Split }): boolean => node.arguments.every((argument, index) => {
+  if (split.computations.has(index)) {return true;}
   const parameter = join.parameters.at(index);
   return parameter !== undefined && "type" in argument && assignable(aliases, join.widen(argument.type), parameter);
 });
@@ -188,7 +193,7 @@ const loopWith = (node: Of<"with">, loop: Loop): Comput | undefined => {
 // The computation with each self call in tail position turned into a jump to the loop, or undefined when it has none.
 // A handler's with is a frame of its own, so only a with that merely wraps a self call is looked through.
 const loopTails = (node: Comput, loop: Loop): Comput | undefined => {
-  if (node.kind === "call") {return isSelfCall(node, loop.self) && loop.accepts(node) ? { kind: "jump", loc: node.loc, name: loopName, arguments: node.arguments } : undefined;}
+  if (node.kind === "call") {return isSelfCall(node, loop.self) && loop.accepts(node) ? { kind: "jump", loc: node.loc, name: loopName, arguments: loop.passed(node) } : undefined;}
   if (node.kind === "assertComput") {
     const value = loop.tails(node.value);
     return value && { ...node, value };
@@ -213,34 +218,42 @@ const hasContext = (self: Self, body: Comput): boolean => tailPositions(body).so
 
 // The function with its body as a join its self tail calls jump to. The join takes the function's parameter names, so
 // The body needs no renaming, and the function's parameters get the entry names, which its types then name.
-const joined = (declaration: Readonly<TypedFunctionDeclaration>, joinBody: Comput, scene: { readonly join: JoinTypes; readonly entries: readonly string[] }): FunctionDeclaration => {
-  const { join, entries } = scene;
+const joined = (declaration: Readonly<TypedFunctionDeclaration>, joinBody: Comput, scene: { readonly join: JoinTypes; readonly entries: readonly string[]; readonly split: Split }): FunctionDeclaration => {
+  const { join, entries, split } = scene;
   const { loc } = declaration;
   const renaming = (count: number): ReadonlyMap<string, string> => new Map(declaration.parameters.slice(0, count).map(({ name }, index): [string, string] => [name, entries[index]]));
   const parameters = declaration.parameters.map((parameter, index) => ({ ...parameter, type: join.parameters[index] }));
   const entry: readonly Parameter[] = declaration.parameters.map((parameter, index) => ({ ...parameter, name: entries[index], type: renamedValues(parameter.type, renaming(index)) }));
-  const start: Comput = { kind: "jump", loc, name: loopName, arguments: entry.map((parameter) => ({ kind: "name", loc, name: parameter.name })) };
-  return { ...declaration, parameters: entry, result: renamedValues(declaration.result, renaming(entries.length)), body: { kind: "with", loc, entries: [{ kind: "joinEntry", loc, name: loopName, parameters, joinBody }], body: start } };
+  const start: Comput = { kind: "jump", loc, name: loopName, arguments: split.values(entry).map((parameter) => ({ kind: "name", loc, name: parameter.name })) };
+  return { ...declaration, parameters: entry, result: renamedValues(declaration.result, renaming(entries.length)), body: { kind: "with", loc, entries: [{ kind: "joinEntry", loc, name: loopName, parameters: split.values(parameters), joinBody }], body: start } };
 };
 
 // The self calls in tail position of a function's body, whose arguments give the join's capture sets.
 const selfTailCalls = (declaration: Readonly<TypedFunctionDeclaration>, aliases: Aliases): readonly Of<"call">[] => {
   const calls: Of<"call">[] = [];
-  const probe: Loop = { self: declaration, aliases, tails: (node) => loopTails(node, probe), accepts: (node) => { calls.push(node); return true; } };
+  const probe: Loop = { self: declaration, aliases, tails: (node) => loopTails(node, probe), accepts: (node) => { calls.push(node); return true; }, passed: (node) => node.arguments };
   probe.tails(declaration.body);
   return calls;
 };
 
-// A join takes only values, so a function with a computation parameter keeps its self calls.
+// A join takes only values, and its body names a computation parameter of the function where it stands. So a self call may
+// Jump when it passes each of those on as it is.
+const splitParameters = (declaration: Readonly<TypedFunctionDeclaration>, aliases: Aliases): Split => {
+  const { parameters } = declaration;
+  const computations = new Set(parameters.flatMap(({ type }, index) => isComputation(aliases, type) ? [index] : []));
+  const passed = (argument: Value, index: number): boolean => { const value = strip(argument); return value.kind === "name" && value.name === parameters[index].name; };
+  return { computations, values: (items) => items.filter((_item, index) => !computations.has(index)), passesOn: (node) => [...computations].every((index) => passed(node.arguments[index], index)) };
+};
+
 const loopDeclaration = (declaration: Readonly<TypedFunctionDeclaration>, aliases: Aliases): FunctionDeclaration => {
-  if (declaration.parameters.some(({ type }) => isComputation(aliases, type))) {return declaration;}
+  const split = splitParameters(declaration, aliases);
   const fresh = freshNames(declaration);
-  const entries = declaration.parameters.map(() => fresh());
-  const join = joinTypes(declaration, selfTailCalls(declaration, aliases), { aliases, entries });
-  const loop: Loop = { self: declaration, aliases, tails: (node) => loopTails(node, loop), accepts: (node) => jumpable(node, { aliases, join }) };
+  const entries = declaration.parameters.map(({ name }, index) => split.computations.has(index) ? name : fresh());
+  const join = joinTypes(declaration, selfTailCalls(declaration, aliases).filter((node) => split.passesOn(node)), { aliases, entries });
+  const loop: Loop = { self: declaration, aliases, tails: (node) => loopTails(node, loop), accepts: (node) => split.passesOn(node) && jumpable(node, { aliases, join, split }), passed: (node) => split.values(node.arguments) };
   const looped = loop.tails(declaration.body);
-  if (looped !== undefined) {return joined(declaration, looped, { join, entries });}
-  return hasContext(declaration, declaration.body) ? joined(declaration, declaration.body, { join: joinTypes(declaration, [], { aliases, entries }), entries }) : declaration;
+  if (looped !== undefined) {return joined(declaration, looped, { join, entries, split });}
+  return split.computations.size === 0 && hasContext(declaration, declaration.body) ? joined(declaration, declaration.body, { join: joinTypes(declaration, [], { aliases, entries }), entries, split }) : declaration;
 };
 
 /**
@@ -251,7 +264,8 @@ const loopDeclaration = (declaration: Readonly<TypedFunctionDeclaration>, aliase
  */
 const contextSites = (body: Comput, self: Self): ReadonlyMap<Comput, ContextSite> => {
   const entry = body.kind === "with" && body.entries.length === 1 ? body.entries.at(0) : undefined;
-  if (entry?.kind !== "joinEntry" || entry.name !== loopName) {return new Map();}
+  // The join of a function with a computation parameter takes fewer values than its self calls pass.
+  if (entry?.kind !== "joinEntry" || entry.name !== loopName || entry.parameters.length !== self.parameters.length) {return new Map();}
   return new Map(tailPositions(entry.joinBody).flatMap((node) => {
     const site = contextSite(node, self);
     return site === undefined ? [] : [[site.call, site] as const];
