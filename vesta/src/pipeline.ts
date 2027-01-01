@@ -1,8 +1,8 @@
-import { type Hashes, act } from "#vesta/action.ts";
+import { type Hashes, act, step } from "#vesta/action.ts";
 import type { Zig } from "#vesta/toolchain.ts";
 import type { Store } from "lumo-cache/src/store.ts";
 import type { Target } from "#vesta/target.ts";
-import { type Diagnostic, type Emitted, type Input, type Module, type Options, type TargetOptions, build, check, emit, externCapabilities, ltirInterface, print, show } from "liblumoc";
+import { type Diagnostic, type Emitted, type Input, type Ltir, type Module, type Options, type TargetOptions, build, check, emit, externCapabilities, ltirInterface, print, show } from "liblumoc";
 import type { Ending } from "liblumoc/run";
 import { exists } from "lumo-cache/src/store.ts";
 import path from "node:path";
@@ -65,28 +65,45 @@ const got = <Value>(diagnostics: readonly Diagnostic[], value: Value | undefined
 // Another file compiles alone in its own dialect and names its main main.
 const rootOf = ({ moduleName, dialect, imports }: Pick<Sources, "dialect" | "imports" | "moduleName">): string | undefined => imports.length > 0 || dialect === "lumo" ? moduleName : undefined;
 
+// The checked LTIR of a module. A step that made it in this process hands it over; one that is kept reads its text back
+// When a target's code is to be made of it, which a build with everything kept never asks.
+type Program = () => Ltir;
+const readBack = (context: Context, printed: string, root: string | undefined): Program => {
+  let read: Ltir | undefined = undefined;
+  return () => {
+    if (read === undefined) {
+      const bytes = context.store.getSync(printed);
+      if (bytes === undefined) {throw new Error("internal error: the LTIR of a kept step is not in the store");}
+      const { diagnostics, ltir } = build({ dialect: "ltir", file: { name: "main.ltir", text: bytes.toString("utf8") }, root }, { queries: context.queries });
+      read = got(diagnostics, ltir);
+    }
+    return read;
+  };
+};
+
 // What a module's action gives. A module that builds no artifact is only checked, as far as the front end checks it: its
 // LMIR is not optimized or lowered to LTIR, which only an artifact needs (tooling.typ, 증분 검사).
-const compiled = (input: Input, finish: boolean, options: Options): Readonly<Record<string, string>> => {
+const compiled = (input: Input, finish: boolean, options: Options): { readonly outputs: Readonly<Record<string, string>>; readonly value: Program | undefined } => {
   if (!finish && !("dialect" in input)) {
     const { diagnostics } = check(input, options);
-    return got(diagnostics, diagnostics.length === 0 ? { checked: "ok\n" } : undefined);
+    return { outputs: got(diagnostics, diagnostics.length === 0 ? { checked: "ok\n" } : undefined), value: undefined };
   }
   const { diagnostics, ltir } = build(input, options);
   const built = got(diagnostics, ltir);
-  return { ltir: print(built), interface: `${JSON.stringify(ltirInterface(built), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(built))}\n` };
+  return { outputs: { ltir: print(built), interface: `${JSON.stringify(ltirInterface(built), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(built))}\n` }, value: () => built };
 };
 
 // A package module links with the modules it imports; a single file compiles alone in its own dialect. Finish says
 // Whether the module builds an artifact, which needs its LTIR.
-const elaborate = async (context: Context, sources: Sources, finish: boolean): Promise<Hashes> => {
+const elaborate = async (context: Context, sources: Sources, finish: boolean): Promise<{ readonly outputs: Hashes; readonly program: Program | undefined }> => {
   const { moduleName, package: owner, dialect, files, scope, imports } = sources;
   const modules: readonly Linked[] = [{ name: moduleName, package: owner, files, ...scope === undefined ? {} : { scope } }, ...imports, ...dialect === "lumo" ? context.core : []];
   const checking = !finish && rootOf(sources) !== undefined;
-  const outputs = await act(context, {
+  const { outputs, value: program } = await step<Program | undefined>(context, {
     kind: checking ? "lumo.check" : "lumo.ltir", label: `${checking ? "check" : "ltir"} ${moduleName}`, tool: context.compiler,
     args: { dialect, moduleName, modules: modules.map((module) => ({ name: module.name, package: module.package, files: module.files.map(([name]) => name), scope: module.scope ?? {} })) },
     inputs: Object.fromEntries(modules.flatMap((module) => module.files)),
+    read: ({ ltir }) => (ltir === undefined ? undefined : readBack(context, ltir, rootOf(sources))),
     run: async (inputs) => {
       await Promise.resolve();
       const read = (module: Linked): Module => ({ ...module, files: module.files.map(([name]) => ({ name, text: text(inputs, name) })) });
@@ -95,7 +112,7 @@ const elaborate = async (context: Context, sources: Sources, finish: boolean): P
       return compiled(input, finish, { queries: context.queries });
     },
   });
-  return outputs;
+  return { outputs, program };
 };
 
 const zigAction = async (context: Context, inputs: Hashes, command: { readonly label: string; readonly kind: string; readonly arguments: readonly string[]; readonly output: string }): Promise<string> => {
@@ -133,20 +150,22 @@ const externFiles = async (context: Context, required: readonly string[], declar
   return new Map(linked);
 };
 
-// A target's code for LTIR as an earlier step wrote it.
-const codeOf = (context: Context, ltir: { readonly text: string; readonly root: string | undefined }, target: TargetOptions): Emitted & { readonly code: string } => {
-  const built = build({ dialect: "ltir", file: { name: "main.ltir", text: ltir.text }, root: ltir.root }, { queries: context.queries });
-  const found = emit(got(built.diagnostics, built.ltir), target);
+// The LTIR an emit step reads: the hash of its text, which keys the step, and the program.
+interface Elaborated { readonly ltir: string; readonly program: Program }
+
+// A target's code for a program.
+const codeOf = (program: Program, target: TargetOptions): Emitted & { readonly code: string } => {
+  const found = emit(program(), target);
   return { ...found, code: got(found.diagnostics, found.code) };
 };
 
-const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile, externs, ending, root }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<string> => {
+const buildC = async (context: Context, { ltir, program: checked }: Elaborated, moduleName: string, { target, profile, externs, ending, root }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<string> => {
   const { pointerWidth, triple } = target;
   const emitted = await act(context, {
     kind: "c.emit", label: `c ${moduleName} ${triple}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending }, ...root === undefined ? {} : { root } }, inputs: { ltir },
-    run: async (inputs) => {
+    run: async () => {
       await Promise.resolve();
-      return { c: codeOf(context, { text: text(inputs, "ltir"), root }, { backend: "c", pointerWidth, ending }).code };
+      return { c: codeOf(checked, { backend: "c", pointerWidth, ending }).code };
     },
   });
   const compile = ["cc", "-target", triple, ...optimization[profile], "-ffp-contract=off", "-c"];
@@ -164,20 +183,20 @@ const buildC = async (context: Context, ltir: string, moduleName: string, { targ
 };
 
 // Host cap modules are JavaScript data URLs. The emitter types the operation bundles where main receives them.
-const emitJs = (context: Context, inputs: ReadonlyMap<string, Buffer>, names: readonly string[], { root, ...target }: Omit<Extract<TargetOptions, { readonly backend: "js" }>, "backend"> & { readonly root?: string }): Record<string, string> => {
+const emitJs = (program: Program, inputs: ReadonlyMap<string, Buffer>, names: readonly string[], { root: _root, ...target }: Omit<Extract<TargetOptions, { readonly backend: "js" }>, "backend"> & { readonly root?: string }): Record<string, string> => {
   const hostCaps = names.map((key) => ({ key, url: `data:text/javascript;base64,${Buffer.from(text(inputs, `${key}.mjs`)).toString("base64")}` }));
-  const { code, declarations } = codeOf(context, { text: text(inputs, "ltir"), root }, { ...target, backend: "js", hostCaps });
+  const { code, declarations } = codeOf(program, { ...target, backend: "js", hostCaps });
   return { module: code, ...declarations === undefined ? {} : { declarations } };
 };
 
-const buildJs = async (context: Context, ltir: string, { moduleName, target, externs, ending, root }: { readonly moduleName: string; readonly target: Extract<Target, { readonly backend: "js" }>; readonly externs: ReadonlyMap<string, Files>; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<Hashes> => {
+const buildJs = async (context: Context, { ltir, program }: Elaborated, { moduleName, target, externs, ending, root }: { readonly moduleName: string; readonly target: Extract<Target, { readonly backend: "js" }>; readonly externs: ReadonlyMap<string, Files>; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<Hashes> => {
   const { mode, pointerWidth } = target;
   const options = { pointerWidth, mode, ...ending === undefined ? {} : { ending }, ...root === undefined ? {} : { root } };
   if (externs.size === 0) { return act(context, {
     kind: "js.emit", label: `${mode} ${moduleName}`, tool: context.compiler, args: options, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
-      return emitJs(context, inputs, [], options);
+      return emitJs(program, inputs, [], options);
     },
   }); }
   const names = [...externs.keys()];
@@ -186,7 +205,7 @@ const buildJs = async (context: Context, ltir: string, { moduleName, target, ext
     inputs: { ltir, ...Object.fromEntries(names.map((name) => [`${name}.mjs`, externs.get(name)?.[0]?.[1] ?? ""])) },
     run: async (inputs) => {
       await Promise.resolve();
-      return emitJs(context, inputs, names, options);
+      return emitJs(program, inputs, names, options);
     },
   });
   return bundled;
@@ -217,16 +236,16 @@ const buildModule = async (context: Context, module: { readonly name: string; re
   };
   const imports = await Promise.all((module.imports ?? []).map(linked));
   const sources = { moduleName: module.name, package: module.package, dialect: dialectOf(first[1]), files: await store(module.files), scope: module.scope, imports };
-  const { ltir = "", externs: required = "" } = await elaborate(context, sources, program);
+  const { outputs: { ltir = "", externs: required = "" }, program: checked } = await elaborate(context, sources, program);
   const root = rootOf(sources);
-  if (!program) {return { ltir, artifact: undefined, executable: false };}
+  if (!program || checked === undefined) {return { ltir, artifact: undefined, executable: false };}
   const names: unknown = JSON.parse(await context.store.text(required));
   const externs = await externFiles(context, Array.isArray(names) ? names.map(String) : [], module, target.backend);
   if (target.backend === "js") {
-    const { module: artifact, declarations } = await buildJs(context, ltir, { moduleName: module.name, target, externs, ending, root });
+    const { module: artifact, declarations } = await buildJs(context, { ltir, program: checked }, { moduleName: module.name, target, externs, ending, root });
     return { ltir, artifact, ...declarations === undefined ? {} : { declarations }, executable: false };
   }
-  return { ltir, artifact: await buildC(context, ltir, module.name, { target, profile, externs: [...externs.values()].flat(), ending, root }), executable: true };
+  return { ltir, artifact: await buildC(context, { ltir, program: checked }, module.name, { target, profile, externs: [...externs.values()].flat(), ending, root }), executable: true };
 };
 
 export { type Built, type Context, type ExternSource, type Profile, buildModule };

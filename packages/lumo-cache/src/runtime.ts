@@ -90,7 +90,7 @@ class Runtime implements Queries {
   readonly #limit: number;
   #held = 0;
   readonly #counts = new Map<string, Counts>();
-  readonly #inflight = new Map<string, Promise<string>>();
+  readonly #inflight = new Map<string, Promise<unknown>>();
   readonly #waiting: (() => void)[] = [];
   #running = 0;
   readonly #slots = availableParallelism();
@@ -119,9 +119,8 @@ class Runtime implements Queries {
     const id = this.#id(query);
     const started = this.#inflight.get(id) ?? this.#execute(query, id, answer);
     this.#inflight.set(id, started);
-    const value = query.decode(await started);
-    if (value === undefined) { throw new Error(`internal error: ${query.label ?? query.kind} does not decode its own value`); }
-    return value;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an id names one kind of query, whose values are Value
+    return await started as Value;
   };
 
   // How many queries of each kind were found kept and how many ran, since this runtime was made.
@@ -129,16 +128,15 @@ class Runtime implements Queries {
     return Object.fromEntries(this.#counts);
   }
 
-  async #execute<Value>(query: AsyncQuery<Value>, id: string, answer: Answer): Promise<string> {
+  async #execute<Value>(query: AsyncQuery<Value>, id: string, answer: Answer): Promise<Value> {
     const remembered = this.#remembered<Value>(id, answer);
-    if (remembered !== undefined && !this.#check) { return query.encode(this.#hit(query, id, remembered)); }
+    if (remembered !== undefined && !this.#check) { return this.#hit(query, id, remembered); }
     const stored = remembered === undefined ? this.#stored(query, id, answer, await this.#store.result(id)) : undefined;
-    if (stored !== undefined && !this.#check) { return query.encode(this.#hit(query, id, stored)); }
+    if (stored !== undefined && !this.#check) { return this.#hit(query, id, stored); }
     const asked = new Map<string, readonly [string, string, string]>();
     const value = await this.#limited(async () => query.compute(asking(answer, asked)));
-    const encoded = query.encode(value);
-    this.#keep(query, id, { value, asked: [...asked.values()], encoded }, remembered ?? stored);
-    return encoded;
+    this.#keep(query, id, { value, asked: [...asked.values()], encoded: query.encode(value) }, remembered ?? stored);
+    return value;
   }
 
   // A query kept only in memory: neither the store nor a check sees it.

@@ -271,6 +271,44 @@ await test("a path dependency's git dependencies resolve once into vesta.lock, s
   }
 });
 
+// A closure, a recursive enum, a Vec, a String and an abort. Main's result, 31 + 11, is the exit code.
+const varied = `import core
+enum Cb { .mk(box fn (i32) -> i32) }
+enum List { .nil, .cons(i32, List) }
+fn adding(n: i32): Cb = Cb.mk(fn (x: i32): i32 = x + n)
+fn run(c: Cb, v: i32): i32 = match c { Cb.mk(f) => f(v) }
+fn sum(l: List): i32 = match l { List.nil => 0, List.cons(x, rest) => x + sum(rest) }
+fn found(o: Option[i32]): i32 = match o { Option.some(x) => x, Option.none => 30 }
+fn main(): i32 = {
+  let mut v = Vec[i32]#{1, 2};
+  v.push(3);
+  let missing = found({ with Raise[Missing] = Option.capture(); v.get(7) });
+  let text = "a" + v.len().to_string();
+  let spelled = match text == "a3" { Bool.true => 1, Bool.false => 0 };
+  run(adding(missing + spelled), sum(List.cons(v[0], List.cons(10, List.nil))))
+}
+`;
+const c = "c:x86_64-linux-musl";
+
+// A step hands the program it made to the steps after it, and a kept step's program is read from the store.
+await test("the LTIR a build made and the LTIR a store kept give the same JS", async () => {
+  const sessions = await Promise.all([session(), session()]);
+  try {
+    const [made = [], kept = []] = await Promise.all(sessions.map(async ({ vesta, directory }, index) => {
+      await writeFile(path.join(directory, "varied.lumo"), varied);
+      if (index === 1) {await vesta("build", "varied.lumo", "--target", "ts");}
+      const steps = ran(await vesta("build", "varied.lumo", "--target", "js", "--target", "js:dts"));
+      assert.deepEqual(steps, index === 1 ? ["js varied", "js:dts varied"] : ["js varied", "js:dts varied", "ltir varied"]);
+      return Promise.all(["js/varied.mjs", "js-dts/varied.mjs", "js-dts/varied.d.mts"].map(async (name) => readFile(path.join(directory, ".vesta", "out", name), "utf8")));
+    }));
+    assert.deepEqual(kept, made);
+  } finally {
+    await Promise.all(sessions.map(async ({ done }) => {
+      await done();
+    }));
+  }
+});
+
 const canIsolate = async (): Promise<boolean> => {
   try {
     await executeFile("unshare", ["-rnm", "true"]);
@@ -283,20 +321,20 @@ const canIsolate = async (): Promise<boolean> => {
 const isolation = await canIsolate();
 
 // Each store builds zig's libc once, so this test takes about a minute.
-await test("two stores at different paths build the same C binary, and it runs", { skip: isolation ? false : "needs zig through mise and Linux user namespaces" }, async () => {
+await test("two stores at different paths build the same C binary, one from LTIR it kept, and it runs", { skip: isolation ? false : "needs zig through mise and Linux user namespaces" }, async () => {
   const sessions = await Promise.all([session(), session()]);
   try {
     const built = await Promise.all(sessions.map(async ({ vesta, directory }, index) => {
-      const source = path.join(directory, ...Array.from({ length: index }, () => "nested"), "add.lumo");
+      const source = path.join(directory, ...Array.from({ length: index }, () => "nested"), "varied.lumo");
       await executeFile("mkdir", ["-p", path.dirname(source)]);
-      await writeFile(source, program);
-      await vesta("build", path.relative(directory, source), "--target", "c:x86_64-linux-musl");
-      return readFile(path.join(directory, ".vesta", "out", "x86_64-linux-musl", "add"));
+      await writeFile(source, varied);
+      if (index === 1) {await vesta("build", path.relative(directory, source), "--target", "js");}
+      await vesta("build", path.relative(directory, source), "--target", c);
+      return readFile(path.join(directory, ".vesta", "out", "x86_64-linux-musl", "varied"));
     }));
     assert.ok(built[0]?.equals(built[1] ?? Buffer.alloc(0)));
     assert.ok(!built[0]?.includes(sessions[0]?.directory ?? "unreachable"));
-    // Main's result, add1(41), is the exit code.
-    if (process.arch === "x64") {await assert.rejects(executeFile(path.join(sessions[0]?.directory ?? "", ".vesta", "out", "x86_64-linux-musl", "add")), { code: 42 });}
+    if (process.arch === "x64") {await assert.rejects(executeFile(path.join(sessions[0]?.directory ?? "", ".vesta", "out", "x86_64-linux-musl", "varied")), { code: 42 });}
   } finally {
     await Promise.all(sessions.map(async ({ done }) => {
       await done();
