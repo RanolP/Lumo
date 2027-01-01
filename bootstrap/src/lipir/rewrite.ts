@@ -54,6 +54,7 @@ const stmtCases: Cases<Stmt, (to: BlockRewrite) => Stmt> = {
   expr: (stmt) => (to) => valued(stmt, to),
   dup: (stmt) => (to) => valued(stmt, to),
   drop: (stmt) => (to) => valued(stmt, to),
+  parts: (stmt) => (to) => ({ ...valued(stmt, to), pattern: patternWith(stmt.pattern, to) }),
   dropReuse: (stmt) => (to) => ({ ...valued(stmt, to), token: to.name(stmt.token) }),
   unrollReuse: (stmt) => (to) => ({ ...stmt, name: to.name(stmt.name), type: to.type(stmt.type), cell: to.expr(stmt.cell), token: to.name(stmt.token) }),
   fill: (stmt) => (to) => ({ ...stmt, hole: to.expr(stmt.hole), value: to.expr(stmt.value) }),
@@ -74,5 +75,9 @@ const stmtCases: Cases<Stmt, (to: BlockRewrite) => Stmt> = {
 const exprWith = (expr: Expr, to: Rewrite): Expr => dispatch(expr, exprCases)(to);
 const stmtWith = (stmt: Stmt, to: BlockRewrite): Stmt => dispatch(stmt, stmtCases)(to);
 
-export { exprWith, keepName, keepType, stmtWith };
+// A statement with only the blocks nested in it rewritten, or only its expressions.
+const blocksWith = (stmt: Stmt, block: (stmts: readonly Stmt[]) => readonly Stmt[]): Stmt => stmtWith(stmt, { name: keepName, type: keepType, expr: (expr) => expr, block });
+const exprsWith = (stmt: Stmt, expr: (expr: Expr) => Expr): Stmt => stmtWith(stmt, { name: keepName, type: keepType, expr, block: (stmts) => stmts });
+
+export { blocksWith, exprWith, exprsWith, keepName, keepType, stmtWith };
 export type { BlockRewrite, Rewrite };

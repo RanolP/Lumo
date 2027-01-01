@@ -72,10 +72,31 @@ const assign = (body: Readonly<Body>, target: string, value: Readonly<CValue>): 
   else {body.line(`${target} = ${value.expression};`);}
 };
 
+type Count = "lumo_retain" | "lumo_release";
+// The statements that count each reference the value in the C lvalue `place` holds once more, or give it up, under the
+// Tag of the case that holds it; empty for a type that holds none.
+const counting = (types: CTypeTable, type: CType, [place, count]: readonly [string, Count]): string => {
+  if (type.kind === "plain") {return "";}
+  if (type.kind === "record") {return type.fields.map((field) => counting(types, field.type, [`${place}.${field.name}`, count])).join("");}
+  if (type.kind !== "sum") {return `${count}(${place}); `;}
+  return type.fields.map((field) => {
+    const inner = counting(types, field.type, [`${place}.${field.name}`, count]);
+    return inner === "" ? "" : `if (*(const int *)&${place} == ${types.tag(field.tag ?? "")}) { ${inner}} `;
+  }).join("");
+};
+
+// Code that knows a value's type counts its references itself; only bytes of a type parameter ask the witness.
+const count = (body: Readonly<Body>, value: Readonly<CValue>, by: Count): void => {
+  const statements = counting(body.types, value.ctype, [value.expression, by]).trim();
+  if (statements !== "") {body.line(statements);}
+};
+
 const dropValue = (body: Readonly<Body>, value: Readonly<CValue>): void => {
-  if (value.ctype.kind === "plain") {return;}
-  if (value.ctype.native?.endsWith("*") === true && value.ctype.kind !== "keyed") {body.line(`lumo_release(${value.expression});`); return;}
-  if (value.ctype.kind === "keyed") {return;}
+  if (value.ctype.kind === "plain" || value.ctype.kind === "keyed") {return;}
+  if (!generic(value.ctype)) {
+    count(body, held(body, value), "lumo_release");
+    return;
+  }
   const table = witness(body, value.type);
   body.line(`(${table})->drop(${table}, ${addressOf(held(body, value))});`);
 };
@@ -91,14 +112,12 @@ const duplicate = (body: Readonly<Body>, value: Readonly<CValue>): CValue => {
 // Another reference to a value: the value again, with the references it holds counted once more. Caps and keyed records
 // Are counted only where a witness later drops them, which `stored` marks.
 const dupValue = (body: Readonly<Body>, value: Readonly<CValue>, stored = false): CValue => {
-  const { kind, native } = value.ctype;
+  const { kind } = value.ctype;
   if (kind === "plain" || (kind === "keyed" && !stored)) {return value;}
   const kept = held(body, value);
-  if (kind === "keyed" || native?.endsWith("*") === true) {
-    body.line(`lumo_retain(${kept.expression});`);
-    return kept;
-  }
-  return duplicate(body, kept);
+  if (generic(value.ctype)) {return duplicate(body, kept);}
+  count(body, kept, "lumo_retain");
+  return kept;
 };
 
 // The witness fields of a record's bytes, or of case `selected` of a sum's.
@@ -149,5 +168,5 @@ const tagOf = (type: Type): string | undefined => {
   return first?.kind === "tag" ? first.value : undefined;
 };
 
-export { addressOf, assign, caseOf, dropValue, dupValue, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness };
-export type { Body, CValue };
+export { addressOf, assign, caseOf, counting, dropValue, dupValue, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness };
+export type { Body, CValue, Count };

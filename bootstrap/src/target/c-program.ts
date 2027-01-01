@@ -33,7 +33,8 @@ interface CProgram {
 }
 
 // A slot of a static cap cell: the function value it holds, and the C function that value runs.
-interface CapSlot { readonly slot: string; readonly code: string; readonly value: string }
+// `reading` is the function that does the same but leaves its caller the operands it only reads.
+interface CapSlot { readonly slot: string; readonly code: string; readonly value: string; readonly reading?: string }
 
 interface OperationInfo { readonly slot: string; readonly type: CType }
 

@@ -129,7 +129,7 @@ const utf8Bodies = (program: Readonly<CProgram>, { free }: ConcatParts): Readonl
   size_t size = sizeof(LumoRegion) + text->length;
   ${allocate(program, "size", `lumo_release(text); ${abortC(shape, "aborted")}`)}
   LumoRegion *region = block.address;
-  *region = (LumoRegion){{LUMO_REFERENCE_ONE, NULL, {${free}, alloc}, block.length}, text->length, text->length, &lumo_w_u8};
+  *region = (LumoRegion){{LUMO_REFERENCE_ONE, NULL, {${free}, alloc}, block.length}, text->length, text->length};
   lumo_retain(alloc);
   memcpy(region + 1, text->bytes, text->length);
   lumo_release(text);
