@@ -27,6 +27,8 @@ Every program links `core`, the library in `lib/core` that ships with the toolch
 
 `vesta test` builds each module of the package that declares `#[test]` fns as a program of its own, with the main `lumo test` makes (lumo.typ, std.test), and runs it on the first target. It prints the module's name above its report and exits 1 when a test failed, or 101 when one trapped. Such a module cannot declare `main`, so the tests of a program live in its submodules.
 
+`node vesta/test/all.ts` runs every suite of this repository but bootstrap's side by side, as many at once as the machine has cores and memory for: `vesta test` in each package under version control that declares `#[test]` fns, and `node --test` in each TypeScript package. It needs `npm ci` in those packages and prints what failed.
+
 Dependencies follow Cargo's form, and their resolution follows Yarn Berry's split between what a manifest asks for and what it resolved to:
 
 ```toml
