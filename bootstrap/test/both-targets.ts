@@ -38,13 +38,14 @@ const written = async (name: string, source: string): Promise<{ readonly directo
 // The command that runs a program, after which its arguments follow: the C binary itself, or lumo run.
 interface Program { readonly directory: string; readonly command: readonly string[] }
 const commandOf = async (target: Target, name: string, source: string): Promise<Program> => {
-  const { directory, file } = await written(`${name}_${target}`, source);
+  // Both targets compile the same module, so the second keeps the first's compile.
+  const { directory, file } = await written(name, source);
   if (target === "ts") {
     const { command } = await compiledCommand(["run", file]);
     return { directory, command };
   }
   await lumo(["run", "--target", "c", file], checked).catch((error: unknown) => { if (!(error instanceof Error && "code" in error && typeof error.code === "number")) { throw error; } });
-  return { directory, command: [path.resolve(root, "out", `${name}_c-c`)] };
+  return { directory, command: [path.resolve(root, "out", `${name}-c`)] };
 };
 // What a shell script gives, whose "$@" is the program.
 interface Ran { readonly stdout: string; readonly stderr: string; readonly code: number | null }

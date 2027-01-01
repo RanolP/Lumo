@@ -1,5 +1,5 @@
 import type { Program, Type } from "#src/syntax.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { parse, parseLmir } from "#src/parse.ts";
 import type { Dialect } from "./linking.ts";
 import { entryName } from "#src/link.ts";
@@ -107,20 +107,30 @@ const printed = (stdout: string): string | undefined => {
  * @param {Readonly<Record<string, string | undefined>>} environment Variables the run adds, such as LUMO_CHECK.
  * @returns {Promise<{ readonly stdout: string; readonly stderr: string }>} The values and the run's stderr.
  */
-// Writes the wrapper beside the other runs' output, named after the program and target, and gives its path and items.
-const wrap = async (target: string, file: string): Promise<{ readonly wrapped: string; readonly kinds: readonly string[] }> => {
+let wrappers = 0;
+const writeWhole = async (file: string, text: string): Promise<void> => {
+  wrappers += 1;
+  const aside = `${file}.${process.pid}.${wrappers}`;
+  await writeFile(aside, text);
+  await rename(aside, file);
+};
+
+// Writes the wrapper beside the other runs' output, named after the program alone, and gives its path and items. Every
+// Target compiles the same module, so a program's compile for one target is kept for the next. The wrapper is written aside
+// And renamed, so a test that wraps the same program at once reads a whole file.
+const wrap = async (file: string): Promise<{ readonly wrapped: string; readonly kinds: readonly string[] }> => {
   const dialect = dialectOf(file);
   const source = await readFile(file, "utf8");
   const shape = shapeOfMain(source, dialect, await readCoreModules());
   const kinds = flat(shape);
   await mkdir(output, { recursive: true });
-  const wrapped = path.resolve(output, `${path.basename(file, path.extname(file))}-reported-${target}.${dialect}`);
-  await writeFile(wrapped, kinds.length === 0 ? source : (dialect === "lumo" ? lumoWrapper : ltirWrapper)(source, shape));
+  const wrapped = path.resolve(output, `${path.basename(file, path.extname(file))}-reported.${dialect}`);
+  await writeWhole(wrapped, kinds.length === 0 ? source : (dialect === "lumo" ? lumoWrapper : ltirWrapper)(source, shape));
   return { wrapped, kinds };
 };
 
 const reported = async (target: string, file: string, environment: Readonly<Record<string, string | undefined>> = {}): Promise<{ readonly stdout: string; readonly stderr: string }> => {
-  const { wrapped, kinds } = await wrap(target, file);
+  const { wrapped, kinds } = await wrap(file);
   const { stdout, stderr } = await lumo([kinds.length === 0 ? "run" : "test", "--target", target, wrapped], { ...process.env, ...environment });
   const values = kinds.length === 0 ? stdout : printed(stdout);
   if (values === undefined) { throw new Error(`the reporting test did not pass:\n${stdout}${stderr}`); }
