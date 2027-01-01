@@ -151,6 +151,9 @@ fn kind_name(k: NodeKind): String = match k {
   NodeKind.match_arm => "arm",
   NodeKind.pattern => "pattern",
   NodeKind.wildcard_pattern => "wildcard",
+  NodeKind.inferred_argument => "inferred",
+  NodeKind.call_tail => "call_tail",
+  NodeKind.typed_tail => "typed_tail",
   NodeKind.call_args => "args",
   NodeKind.record_fields => "record",
   NodeKind.field_value => "field",
@@ -332,4 +335,9 @@ fn a_fn_type_marks_its_mut_and_let_parameters{test.Test}() = {
 fn print_gives_back_broken_text_too{test.Test}() = {
   let text = "fn f( = { a ) b\n  let = ; } fn";
   test.assert(print(parse(text).root) == text.into_bytes(), "print(parse(text).root) is text")
+}
+
+#[test]
+fn a_call_takes_type_arguments{test.Test}() = {
+  test.assert_eq(tree("fn f() = s.next[u8, _](x)"), "(file (item (fn_decl fn f (signature ( )) = (postfix (postfix (ident s) . (member next)) [ (typed_tail (named_type u8) , (inferred _) ] (call_tail ( (args (ident x)) )))))))")
 }
