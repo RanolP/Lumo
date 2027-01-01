@@ -1,14 +1,9 @@
 // The lossless Lumo tree the bootstrap's Langue parser builds, with its tokens' places as UTF-16 offsets, and walks over it
 // That know each token's ancestors (tooling.typ, 기반).
-// eslint-disable-next-line import/no-namespace -- a parser is its module, which tree.ts takes whole.
-import * as parser from "lumo-bootstrap/src/stage0/lumo.js";
-import type { TreeError, TreeNode, TreeToken } from "lumo-bootstrap/src/stage0/tree.ts";
-import { errorMessage, parseWith } from "lumo-bootstrap/src/stage0/tree.ts";
-import { LineIndex } from "#ide/text.ts";
-import { Positions } from "lumo-bootstrap/src/stage0/positions.ts";
-import type { Queries } from "lumo-bootstrap/src/query.ts";
-import type { Range } from "#ide/text.ts";
-import { computing } from "lumo-bootstrap/src/query.ts";
+import { LineIndex, treeOf } from "liblumoc/syntax";
+import type { Range, Tree, TreeNode, TreeToken } from "liblumoc/syntax";
+import type { Queries } from "liblumoc";
+import { computing } from "liblumoc";
 
 // A token with its range in the text and the nodes it is inside, outermost first.
 interface Located { readonly token: TreeToken; readonly range: Range; readonly ancestors: readonly TreeNode[] }
@@ -19,13 +14,13 @@ const triviaKinds: ReadonlySet<string> = new Set(["space", "comment_line", "comm
 const isTrivia = (token: Readonly<TreeToken>): boolean => triviaKinds.has(token.kind);
 
 // Every token under root in text order, each with its range and ancestors.
-const collect = (root: Readonly<TreeNode>, positions: Readonly<Positions>): readonly Located[] => {
+const collect = ({ root, offsetOf }: Readonly<Tree>): readonly Located[] => {
   const found: Located[] = [];
   const walk = (node: Readonly<TreeNode>, ancestors: readonly TreeNode[]): void => {
     const inside = [...ancestors, node];
     for (const child of node.children) {
       if (child.type === "node") { walk(child, inside); } else {
-        const start = positions.index(child.at);
+        const start = offsetOf(child.at);
         found.push({ token: child, range: { start, end: start + child.text.length }, ancestors: inside });
       }
     }
@@ -34,10 +29,9 @@ const collect = (root: Readonly<TreeNode>, positions: Readonly<Positions>): read
   return found;
 };
 
-const syntaxError = (error: Readonly<TreeError>, text: string, positions: Readonly<Positions>): SyntaxError => {
-  const start = positions.index(error.at);
+const syntaxError = ({ start, message }: Readonly<Tree["errors"][number]>, text: string): SyntaxError => {
   const token = /^\S+/u.exec(text.slice(start))?.[0] ?? "";
-  return { range: { start, end: start + Math.max(token.length, 1) }, message: errorMessage(error) };
+  return { range: { start, end: start + Math.max(token.length, 1) }, message };
 };
 
 class Syntax {
@@ -50,11 +44,10 @@ class Syntax {
 
   public constructor(text: string) {
     this.lines = new LineIndex(text);
-    const positions = new Positions(text);
-    const parsed = parseWith(parser, positions);
-    this.root = parsed.root;
-    this.errors = parsed.errors.map((error) => syntaxError(error, text, positions));
-    this.tokens = collect(parsed.root, positions);
+    const tree = treeOf(text);
+    this.root = tree.root;
+    this.errors = tree.errors.map((error) => syntaxError(error, text));
+    this.tokens = collect(tree);
     this.significant = this.tokens.filter((located) => !located.token.missing && !isTrivia(located.token));
   }
 }

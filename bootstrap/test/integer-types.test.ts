@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { run } from "./program.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const ranges: readonly (readonly [string, string, string])[] = [
   ["u8", "0", "255"],

@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { readCore } from "#src/core-files.ts";
 import { reported } from "./reported.ts";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const core = await readCore();
 const root = path.resolve(import.meta.dirname, "..");

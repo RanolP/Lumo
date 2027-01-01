@@ -1,6 +1,6 @@
 // The checks a contract's terms get (lumo.typ, 조건), in packages other than the root's.
 import assert from "node:assert/strict";
-import { linkLmir } from "#src/link.ts";
+import { linkLmir } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 

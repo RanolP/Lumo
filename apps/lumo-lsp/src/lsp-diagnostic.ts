@@ -1,5 +1,5 @@
 // A lumo-lint diagnostic as LSP has it: its range in lines and UTF-16 characters of the text it was found in.
-import type { LineIndex, Position } from "lumo-ide/src/text.ts";
+import type { LineIndex, Position } from "liblumoc/syntax";
 import type { Diagnostic } from "lumo-ide/src/diagnostic.ts";
 
 interface LspDiagnostic {

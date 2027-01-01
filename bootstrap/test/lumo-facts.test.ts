@@ -1,7 +1,7 @@
 // A fact holds only where the run has met it (lumo.typ, 아는 사실): what an or-pattern binds, what a body that runs later
 // Knows, the order parts of an expression run in, and which fns are core's.
 import assert from "node:assert/strict";
-import { linkLmir } from "#src/link.ts";
+import { linkLmir } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 

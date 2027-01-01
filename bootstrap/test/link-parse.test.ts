@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chunksOf } from "#src/lumo/chunks.ts";
 import { counted } from "./counted-queries.ts";
-import { linkLumo } from "#src/link.ts";
+import { linkLumo } from "./linking.ts";
 import { readCoreModules } from "#src/core-files.ts";
 import { test } from "node:test";
 

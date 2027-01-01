@@ -99,10 +99,10 @@ const widens = (source: string, target: string): boolean => {
  * Small core may, gets none of that cap's impls.
  * @param {Module} core Core's parsed module.
  * @param {readonly string[]} numbers The program's number set.
- * @param {Queries | undefined} queries The handler of the parse queries; the process's memory by default.
+ * @param {Queries} queries The handler of the parse queries.
  * @returns {Module} Core with the impls.
  */
-const withNumberImpls = (core: Readonly<Module>, numbers: readonly string[], queries?: Queries): Module => {
+const withNumberImpls = (core: Readonly<Module>, numbers: readonly string[], queries: Queries): Module => {
   const declared = new Set(core.declarations.flatMap((declaration) => "name" in declaration && typeof declaration.name === "string" ? [declaration.name] : []));
   const write = writing((cap) => declared.has(cap), queries);
   const [ofUnsigned, ofSigned, ofPair, ofNarrowing] = [perType, [...perType, negation], perPair, perPair.filter((template) => template !== widening)].map((templates) => write(templates));

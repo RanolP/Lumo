@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { ltirInterface } from "#src/interface.ts";
 import { print } from "#src/print.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const core = await readCore();
 // The libraries that ship with the toolchain, for examples that import a submodule such as core.collections.

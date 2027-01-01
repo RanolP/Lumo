@@ -21,7 +21,7 @@ const renamed = (value: unknown, by: Readonly<Record<string, string>>): unknown 
   return Object.fromEntries(Object.entries(value).map(([key, item]: readonly [string, unknown]) => [key, renamed(item, by)]));
 };
 
-const writing = (has: (cap: string) => boolean, queries: Queries | undefined): Writing => (templates) => {
+const writing = (has: (cap: string) => boolean, queries: Queries): Writing => (templates) => {
   const { declarations } = parseLumo(templates.filter(({ cap }) => has(cap)).map(({ text }) => text).join("\n"), queries);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- renaming types leaves a declaration's shape as it was
   return (types) => declarations.map((declaration) => renamed(declaration, types) as Declaration);

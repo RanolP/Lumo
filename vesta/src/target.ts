@@ -1,4 +1,6 @@
-import type { Mode } from "../../bootstrap/src/target/javascript.ts";
+import type { TargetOptions } from "liblumoc";
+
+type Mode = NonNullable<Extract<TargetOptions, { readonly backend: "js" }>["mode"]>;
 
 // The JavaScript backend has three output modes. C sets the pointer width from the Zig triple.
 type Target = { readonly backend: "js"; readonly mode: Mode; readonly pointerWidth: 32 | 64 } | { readonly backend: "c"; readonly triple: string; readonly pointerWidth: 32 | 64 };

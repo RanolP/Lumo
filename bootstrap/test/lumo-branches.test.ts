@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import path from "node:path";
 import { readCore } from "#src/core-files.ts";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const core = await readCore();
 const root = path.resolve(import.meta.dirname, "..");

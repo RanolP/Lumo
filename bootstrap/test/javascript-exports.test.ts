@@ -7,7 +7,7 @@ import { print } from "#src/print.ts";
 import { readCoreModules } from "#src/core-files.ts";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const tsc = decodeURIComponent(new URL("../node_modules/.bin/tsc", import.meta.url).pathname);
 const flags = ["--noEmit", "--strict", "--erasableSyntaxOnly", "--target", "es2024", "--module", "nodenext", "--allowImportingTsExtensions", "--allowJs", "false"];
@@ -38,8 +38,8 @@ fn main(): () = ()
 
 // What a TypeScript host writes against the module, and the calls it may not make.
 const consumer = `import assert from "node:assert/strict";
-import { Point, adder, apply, bytes, checked, first, id, logged, opened, pushed, singleton, size, twice } from "./exports.mjs";
 import type { Account, Log, Vec, exports_Map } from "./exports.mjs";
+import { Point, adder, apply, bytes, checked, first, id, logged, opened, pushed, singleton, size, twice } from "./exports.mjs";
 const lines: string[] = [];
 const log: Log & { prefix: string } = { prefix: "> ", log(message) { lines.push(this.prefix + message); } };
 assert.equal(logged.with({ Log: log }).run(4), 8);

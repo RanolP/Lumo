@@ -2,7 +2,7 @@
 // Digest vesta uses, so an editor and a build share them; and one for the typed rules' findings, under the compiler's
 // Digest and that of lumo-ide's own source.
 import { collectLimits, defaultCacheRoot } from "lumo-cache/src/location.ts";
-import type { Queries } from "lumo-bootstrap/src/query.ts";
+import type { Queries } from "liblumoc";
 import { Runtime } from "lumo-cache/src/runtime.ts";
 import { Store } from "lumo-cache/src/store.ts";
 import { compilerDigest } from "vesta/src/toolchain.ts";

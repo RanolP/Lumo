@@ -25,7 +25,7 @@ const isTest = (declaration: Declaration): declaration is Extract<Declaration, {
  * @param {Queries} queries What handles the compiler's queries.
  * @returns {string | undefined} The main's source, or undefined when the module declares no #[test] fn.
  */
-const testMain = (source: string, queries?: Queries): string | undefined => {
+const testMain = (source: string, queries: Queries): string | undefined => {
   const { declarations } = absoluteLocs(parse(source, queries), source);
   const tests = declarations.filter((declaration) => isTest(declaration));
   if (tests.length === 0) { return undefined; }

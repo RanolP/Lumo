@@ -1,8 +1,7 @@
 // A lint rule (tooling.typ, lumo-lint): a syntax rule reads the file's tree; a typed rule also reads the elaborated module
 // The file is part of, and runs only when that module checked.
-import type { ElaboratedModule } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
-import type { ModuleText } from "#ide/module-text.ts";
-import type { Range } from "#ide/text.ts";
+import type { ElaboratedModule, ModuleText } from "liblumoc/typed";
+import type { Range } from "liblumoc/syntax";
 import type { Syntax } from "#ide/syntax.ts";
 
 interface Typed { readonly module: Readonly<ElaboratedModule>; readonly text: Readonly<ModuleText> }

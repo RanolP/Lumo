@@ -4,7 +4,7 @@ import { emitC } from "#src/target/c.ts";
 import { readFile } from "node:fs/promises";
 import { run } from "./program.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const fixtures = new URL("fixtures/", import.meta.url);
 const rejected = ["union-exit", "width-order", "generic-observer", "rolled-tag", "conditional-conversions", "numeral-spellings", "canonical-width"];

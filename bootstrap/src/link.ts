@@ -3,12 +3,12 @@ import type { ModuleSource, PackageOf, Resolve } from "#src/module-order.ts";
 import { checkedContracts, dependencies, isContractCheck, lowerCached, moduleKeys, proveContracts } from "#src/lumo/module-cache.ts";
 import { coreName, dependencyOrder, isCoreModule, parsing } from "#src/module-order.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
-import { finishLmir, validateLmir } from "#src/finish.ts";
 import { linkOverNumbers, withNameableImpls, withNumberImpls } from "#src/lumo/integer-impls.ts";
 import { placing, rendering } from "#src/lumo/anchors.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { linkedProgram } from "#src/lumo/reached.ts";
+import { validateLmir } from "#src/finish.ts";
 
 type Declaration = Program["declarations"][number];
 
@@ -124,7 +124,7 @@ const Linker = class {
     return this.linked(this.declarations.filter((declaration) => !isContractCheck(declaration)));
   }
   // Checks each module's functions that evaluate contracts' terms, and what they name, with the LMIR check, which reports
-  // A body's errors (checkLumo). Nothing else of the program is checked, and a module whose dependencies did not change is
+  // A body's errors (check). Nothing else of the program is checked, and a module whose dependencies did not change is
   // Not checked again.
   public checkContracts(readBy: (name: string) => readonly string[]): void {
     for (const [name, checks] of this.checks) {
@@ -160,7 +160,7 @@ const Linker = class {
  * @param {LinkOptions} options Lumo integer options, and what sees each elaborated module.
  * @returns {Program} The linked LMIR program, not yet checked.
  */
-const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): Program => {
+const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkOptions): Program => {
   const sources = sourcesOf(modules);
   const { parsed, parse } = parsing(modules, sources, options.queries);
   const scopes = new Map(modules.map((module) => [module.name, module.scope ?? {}] as const));
@@ -193,31 +193,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
   });
 };
 
-/**
- * Links Lumo modules as linkLmir does, then checks the program, lowers it to LTIR and checks it again.
- * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
- * @param {string} root The module to compile.
- * @param {LinkOptions} options Lumo integer options, and what sees each elaborated module.
- * @returns {TypedProgram} The linked, checked LTIR program.
- */
-const linkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): ReturnType<typeof finishLmir> => {
-  const program = linkLmir(modules, root, options);
-  return rendering(sourcesOf(modules), () => finishLmir(program, options.queries));
-};
-
-/**
- * Links Lumo modules as linkLmir does, then checks the LMIR program for its errors alone, as an editor or a build of a
- * module that makes no artifact does.
- * @param {readonly ModuleSource[]} modules The Lumo source of each module, by module name, core among them.
- * @param {string} root The module to check.
- * @param {LinkOptions} options Lumo integer options, the queries' handler, and what meets each module.
- */
-const checkLumo = (modules: readonly ModuleSource[], root: string, options: LinkOptions = {}): void => {
-  const program = linkLmir(modules, root, options);
-  rendering(sourcesOf(modules), () => { validateLmir(program, options.queries); });
-};
-
-export { checkLumo, entryName, globalName, rootLocal, linkLmir, linkLumo };
+export { entryName, globalName, linkLmir, rootLocal };
 export { coreName, isCoreModule } from "#src/module-order.ts";
 export { ModuleError } from "#src/module-error.ts";
 export type { ModuleSource } from "#src/module-order.ts";

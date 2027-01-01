@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { type Built, type ExternSource, type Profile, buildModule } from "#vesta/pipeline.ts";
 import { type Package, closureOf, externKey, readPackage } from "#vesta/package.ts";
-import { globalName } from "../../bootstrap/src/link.ts";
 import { type Edge, resolveDependencies } from "#vesta/dependencies.ts";
 import { sha256 } from "lumo-cache/src/hash.ts";
 import { Runtime, type TraceEntry } from "lumo-cache/src/runtime.ts";
@@ -11,15 +10,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Store } from "lumo-cache/src/store.ts";
 import { collectLimits, currentPlace, defaultCacheRoot, formerStoreNotice } from "lumo-cache/src/location.ts";
 import { underHeapCap } from "#vesta/heap.ts";
-import { importEmitted } from "../../bootstrap/src/target/emitted-module.ts";
-import { coreModules, libraryDirectory } from "../../bootstrap/src/core-files.ts";
-import { exactCommand, exactWords } from "../../bootstrap/runtime/exact-words.ts";
-import { endFiles, io, say, trapped } from "../../bootstrap/runtime/io.ts";
-import { reporterCapability } from "../../bootstrap/src/interface.ts";
-import { reporterRuntime } from "../../bootstrap/runtime/reporter.ts";
-import type { Ending } from "../../bootstrap/src/target/main-result.ts";
-import { representsAsNumber } from "../../bootstrap/src/types/integers.ts";
-import { testMain } from "../../bootstrap/src/test-main.ts";
+import { type Diagnostic, computing, globalName, show, withTests } from "liblumoc";
+import { type Ending, endFiles, exactCommand, exactWords, importEmitted, io, reporterCapability, reporterRuntime, representsAsNumber, say, trapped } from "liblumoc/run";
+import { libraryFileName, libraryModules } from "liblumoc/node";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
@@ -125,20 +118,10 @@ interface Job { readonly output: string; readonly module: string; readonly packa
 // makes for it, which vesta writes under .vesta/test.
 const testJobs = async (jobs: readonly Job[], own: ReadonlySet<string>): Promise<readonly Job[]> => {
   const made = await Promise.all(jobs.filter((job) => own.has(job.module)).map(async (job): Promise<readonly Job[]> => {
-    const texts = await Promise.all(job.files.map(async ([, file]) => readFile(file, "utf8")));
-    const source = texts.map((text) => text.endsWith("\n") ? text : `${text}\n`).join("");
-    const main = ((): string | undefined | Error => {
-      try {
-        return testMain(source);
-      } catch (error) {
-        return error instanceof Error ? error : new Error(String(error));
-      }
-    })();
-    // A module that does not parse builds as it is, so elaboration reports the error at its file and line.
-    if (main instanceof Error) {
-      if (/^\d+:\d+: /u.test(main.message)) {return [job];}
-      throw new Error(`module ${job.module}: ${main.message}`, { cause: main });
-    }
+    const files = await Promise.all(job.files.map(async ([name, file]) => ({ name, text: await readFile(file, "utf8") })));
+    const { diagnostics, module } = withTests({ name: job.module, package: job.package, files }, { queries: computing });
+    if (diagnostics.length > 0) {throw new Error(diagnostics.map((diagnostic: Diagnostic) => show(diagnostic)).join("\n"));}
+    const main = module?.files.at(-1)?.text;
     if (main === undefined) {return [];}
     const file = path.join(workspace, "test", `${job.module}.lumo`);
     await mkdir(path.dirname(file), { recursive: true });
@@ -217,7 +200,7 @@ const build = async (options: Options): Promise<{ readonly store: Store; readonl
   let zig: Promise<Zig> | undefined = undefined;
   const runtime = { source: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.c"))), header: await store.put(await readFile(path.join(bootstrap, "runtime", "lumo.h"))) };
   // Core and std, each file named by its library and its path under that library's src.
-  const core = await Promise.all((await coreModules()).map(async (module) => ({ name: module.name, package: module.package, files: await Promise.all(module.files.map(async (file): Promise<readonly [string, string]> => [path.relative(libraryDirectory, file).replace(`${path.sep}src${path.sep}`, "/"), await store.put(await readFile(file))])) })));
+  const core = await Promise.all((await libraryModules()).map(async (module) => ({ name: module.name, package: module.package, files: await Promise.all(module.files.map(async (file): Promise<readonly [string, string]> => [libraryFileName(file), await store.put(await readFile(file))])) })));
   const compiler = await compilerDigest(store);
   const queries = new Runtime(store, compiler, { check: options.check, previous: await readTrace() });
   const context = { queries, store, compiler, sandboxed, runtime, core, zig: async (): Promise<Zig> => {

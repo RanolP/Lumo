@@ -1,4 +1,4 @@
-import type { Answer, Query } from "lumo-bootstrap/src/query.ts";
+import type { Answer, Query } from "liblumoc/query";
 import { mkdtemp, rm } from "node:fs/promises";
 import { type AsyncQuery, Runtime } from "#cache/runtime.ts";
 import { Store } from "#cache/store.ts";

@@ -20,6 +20,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "liblumoc": "file:../../bootstrap",
     "lumo-ide": "file:../../packages/lumo-ide"
   }
 }

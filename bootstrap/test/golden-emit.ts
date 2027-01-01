@@ -1,6 +1,6 @@
 import { access, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { diff, inspect } from "node:util";
-import type { Dialect } from "#src/compile.ts";
+import type { Dialect } from "./linking.ts";
 import type { Dirent } from "node:fs";
 import type { ModuleSource } from "#src/link.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
@@ -8,7 +8,7 @@ import { emitArtifacts } from "#src/target/javascript.ts";
 import { emitC } from "#src/target/c.ts";
 import path from "node:path";
 import { readCoreModules } from "#src/core-files.ts";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const bootstrap = path.resolve(import.meta.dirname, "..");
 const baseline = path.join(import.meta.dirname, "golden");

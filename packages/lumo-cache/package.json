@@ -17,6 +17,6 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "lumo-bootstrap": "file:../../bootstrap"
+    "liblumoc": "file:../../bootstrap"
   }
 }

@@ -2,12 +2,12 @@
 // Ones that run outside tools. A query's value is kept in the store with the questions it asked and the hashes of their
 // Answers; it is given back only while asking each question again gives the same answer. The most recently used values
 // Also stay in memory, and a query that ran in this process is not run again in it.
-import type { Answer, Queries, Query, Question } from "lumo-bootstrap/src/query.ts";
+import type { Answer, Queries, Query, Question } from "liblumoc/query";
 import { deflateSync, inflateSync } from "node:zlib";
 import { digest, sha256 } from "#cache/hash.ts";
 import type { Store } from "#cache/store.ts";
 import { availableParallelism } from "node:os";
-import { unanswered } from "lumo-bootstrap/src/query.ts";
+import { unanswered } from "liblumoc/query";
 
 // How much text the memory layer keeps, in UTF-16 units, as gopls keeps 100 MB.
 const defaultMemory = 32 * 1024 * 1024;

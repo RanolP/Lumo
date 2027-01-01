@@ -3,13 +3,13 @@ import { Workspace } from "#ide/project.ts";
 import { analyzeSyntax } from "#ide/analyze.ts";
 import assert from "node:assert/strict";
 import { checkFile } from "#ide/check.ts";
-import { coreModules } from "lumo-bootstrap/src/core-files.ts";
 import { format } from "#ide/fmt.ts";
+import { libraryModules } from "liblumoc/node";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 // Core and std, which ship with the toolchain, are the rules' first corpus (tooling.typ, lumo-lint).
-const libraries = await coreModules();
+const libraries = await libraryModules();
 const files = libraries.flatMap((module) => module.files);
 
 await test("core and std are formatted", async () => {

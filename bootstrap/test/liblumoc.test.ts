@@ -1,14 +1,15 @@
 // The compiler as its users call it: what is wrong with a program comes back as values, one program tells another nothing,
 // And a call stops when its queries do.
 import { CancelledError, MisuseError, build, cancellable, check, emit, importsOf, remembering, show, withTests } from "#src/liblumoc/index.ts";
-import type { Input, Program, Queries } from "#src/liblumoc/index.ts";
+import type { Input, Module, Program, Queries } from "#src/liblumoc/index.ts";
 import assert from "node:assert/strict";
 import { readLibraries } from "#src/liblumoc/node.ts";
 import { test } from "node:test";
 
 const libraries = await readLibraries();
 const queries = remembering();
-const program = (...files: readonly string[]): Program => ({ root: "demo", modules: [{ name: "demo", package: "demo", files: files.map((text, index) => ({ name: `${index}.lumo`, text })) }, ...libraries] });
+const demo = (...files: readonly string[]): Module => ({ name: "demo", package: "demo", files: files.map((text, index) => ({ name: `${index}.lumo`, text })) });
+const program = (...files: readonly string[]): Program => ({ root: "demo", modules: [demo(...files), ...libraries] });
 const wrongIn = (...files: readonly string[]): readonly string[] => check(program(...files), { queries }).diagnostics.map((diagnostic) => show(diagnostic));
 
 await test("an error is a value, at its place in the file it is in", () => {
@@ -64,17 +65,18 @@ await test("a cancelled check throws, and the next one finds what it finished", 
 });
 
 await test("a module's tests are one more file of it", () => {
-  const { program: tested, diagnostics } = withTests(program("import std.test\n#[test]\nfn adds{test.Test}() = ()\n"), { queries });
+  const adds = "import std.test\n#[test]\nfn adds{test.Test}() = ()\n";
+  const { module: tested, diagnostics } = withTests(demo(adds), { queries });
   assert.deepEqual(diagnostics, []);
   assert.ok(tested !== undefined);
-  assert.deepEqual(check(tested, { queries }).diagnostics, []);
-  assert.deepEqual(withTests(program("fn f() = ()\n"), { queries }), { diagnostics: [], program: undefined });
-  const twice = withTests(program("import std.test\n#[test]\nfn adds{test.Test}() = ()\n", "\nfn main() = ()\n"), { queries });
+  assert.deepEqual(check({ root: "demo", modules: [tested, ...libraries] }, { queries }).diagnostics, []);
+  assert.deepEqual(withTests(demo("fn f() = ()\n"), { queries }), { diagnostics: [], module: undefined });
+  const twice = withTests(demo(adds, "\nfn main() = ()\n"), { queries });
   assert.deepEqual(twice.diagnostics.map((diagnostic) => show(diagnostic)), ["1.lumo:2:1: lumo test makes the module's main; a module with #[test] fns cannot declare one"]);
 });
 
 await test("a module's imports are its files' paths as written, and none when it does not parse", () => {
-  const imports = ["import demo.util\n", "fn (\n"].map((text) => importsOf({ name: "demo", package: "demo", files: [{ name: "a.lumo", text: "import std.fs\n" }, { name: "b.lumo", text }] }, { queries }));
+  const imports = ["import demo.util\n", "fn (\n"].map((text) => importsOf(demo("import std.fs\n", text), { queries }));
   assert.deepEqual(imports, [["std.fs", "demo.util"], []]);
 });
 

@@ -6,7 +6,6 @@
 import { toJson, toJsonWithout } from "#src/lumo/cache-json.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import type { Queries } from "#src/query.ts";
-import { ambient } from "#src/query.ts";
 import { contractsIn } from "#src/lumo/contracts.ts";
 
 // The modules of a link, as linkLmir has them.
@@ -62,13 +61,12 @@ const dependencies = (graph: Readonly<Graph>, name: string): readonly string[] =
 
 /**
  * Each module's key in a link.
- * @param {Queries} queries - The handler, which hashes; the process's memory by default.
+ * @param {Queries} queries - The handler, which hashes.
  * @param {Graph} graph - The link's modules.
  * @param {readonly string[]} integers - The integer types this round of linking declares.
  * @returns {ReadonlyMap<string, string>} The key of each module.
  */
-const moduleKeys = (queries: Queries | undefined, graph: Readonly<Graph>, integers: readonly string[]): ReadonlyMap<string, string> => {
-  const { hash } = queries ?? ambient;
+const moduleKeys = ({ hash }: Queries, graph: Readonly<Graph>, integers: readonly string[]): ReadonlyMap<string, string> => {
   const interfaceHash = (name: string): string => { const module = graph.parsed.get(name); return module === undefined ? "" : hash(interfaceOf(module)); };
   const interfaces = new Map([...graph.parsed.keys()].map((name) => [name, interfaceHash(name)] as const));
   const keyOf = (name: string): string => {

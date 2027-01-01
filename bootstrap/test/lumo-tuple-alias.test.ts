@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
-import { parse } from "#src/lumo/parse.ts";
+import { parse } from "./parsed.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 import { typeName } from "#src/lumo/typing/types.ts";
 
 const core = await readCore();

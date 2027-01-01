@@ -3,7 +3,6 @@ import { LtirTypeError, bug } from "#src/diagnostic.ts";
 import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
 import type { Queries } from "#src/query.ts";
 import type { Stage } from "#src/finish-cache.ts";
-import { ambient } from "#src/query.ts";
 import { annotateFunction } from "#src/lowering/abort-cleanup.ts";
 import { loopFunction } from "#src/lowering/tail-loops.ts";
 import { lowerDeclaration } from "#src/lowering/lower.ts";
@@ -25,7 +24,7 @@ const annotating: Stage<TypedFunctionDeclaration> = { kind: "lumo.ltir.typed", l
  * @param {Queries} queries - The queries' handler.
  * @returns {TypedProgram} The checked LTIR program.
  */
-export const finishLmir = (program: Program, queries: Queries = ambient): TypedProgram => {
+export const finishLmir = (program: Program, queries: Queries): TypedProgram => {
   validateLmir(program, queries);
   const optimized = optimize(program, queries);
   // The program passed the LMIR check, where its author's errors are (docs/layers.md): what a later one finds is a mistake here.

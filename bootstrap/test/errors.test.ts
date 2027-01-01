@@ -5,7 +5,7 @@ import { CompileError } from "#src/compile-error.ts";
 import { InternalError } from "#src/internal-error.ts";
 import assert from "node:assert/strict";
 import { chunksOf } from "#src/lumo/chunks.ts";
-import { linkLumo } from "#src/link.ts";
+import { linkLumo } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { remembering } from "#src/query.ts";
 import { rendering } from "#src/lumo/anchors.ts";

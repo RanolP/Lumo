@@ -1,7 +1,7 @@
 import type { Loc, Program } from "#src/syntax.ts";
+import { linkLmir, queries } from "./linking.ts";
 import assert from "node:assert/strict";
 import { finishLmir } from "#src/finish.ts";
-import { linkLmir } from "#src/link.ts";
 import { noAliases } from "#src/types/normalize.ts";
 import { placed } from "#src/lumo/anchors.ts";
 import { print } from "#src/print.ts";
@@ -30,7 +30,7 @@ const runtimeDeclarations = `${additionDeclarations}cap IntSub[_V0\`Self\`, _V1\
 const boxedEnum = "enum T { .mk(box fn () -> ()) }";
 const lower = (source: string, moduleName = "m"): Program => {
   const program = linkLmir([{ name: moduleName, package: moduleName, source }, { name: "core", package: "core", source: core }], moduleName);
-  assert.doesNotThrow(() => finishLmir(program));
+  assert.doesNotThrow(() => finishLmir(program, queries));
   return program;
 };
 
@@ -102,7 +102,7 @@ await test("Lumo lowering: a function that builds a recursive list requires Allo
   const program = lower("enum List { .nil, .cons((), List) } fn one(): List = List.cons((), List.nil)");
   const signature = "fn _L1m3one`one` {Alloc} (): return _L1m4List at {Alloc} :=";
   assert.ok(print(program).includes(`${signature}\n  return { { roll { (\`m#List.cons\`, (), { roll { \`m#List.nil\` } } : _L1m4List at {Alloc}) } } : _L1m4List at {Alloc} }\n`));
-  assert.ok(print(finishLmir(program)).includes(signature));
+  assert.ok(print(finishLmir(program, queries)).includes(signature));
 });
 
 await test("Lumo lowering: a closure that holds nothing builds no cell and requires no Alloc", () => {

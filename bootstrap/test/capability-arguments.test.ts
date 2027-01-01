@@ -3,7 +3,7 @@ import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const fixture = async (name: string): Promise<string> => {
   const source = await readFile(new URL(`fixtures/capability-arguments/${name}.ltir`, import.meta.url), "utf8");
