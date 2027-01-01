@@ -120,6 +120,18 @@ await test("a query asked twice at once computes once", async () => {
   });
 });
 
+await test("an asynchronous query gives the value it computed, and a kept one decodes it once", async () => {
+  await withStore(async (store) => {
+    const value = { text: "x" };
+    const boxed: AsyncQuery<{ readonly text: string }> = { kind: "box", key: "x", encode: (item) => item.text, decode: (written) => ({ text: written }), compute: async () => { await Promise.resolve(); return value; } };
+    assert.equal(await new Runtime(store, "tool").runAsync(boxed), value);
+    const later = new Runtime(store, "tool");
+    const [first, second] = await Promise.all([later.runAsync(boxed), later.runAsync(boxed)]);
+    assert.deepEqual(first, value);
+    assert.equal(first, second);
+  });
+});
+
 await test("a query without an encoding is kept in memory only, the same object while it is kept", async () => {
   await withStore(async (store) => {
     const runs: string[] = [];
