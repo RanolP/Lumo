@@ -31,5 +31,3 @@ export const toLtir = (source: string, dialect: Dialect, options: LinkOptions & 
   return finishLmir(parseLmir(source), options.queries);
 };
 
-export { withTestMain } from "#src/test-main.ts";
-export { reported } from "#src/module-error.ts";

@@ -1,8 +1,8 @@
 // Proving ensures (lumo.typ, 계약): what is accepted, and each way a false ensures could slip through, rejected.
+import { ModuleError } from "#src/module-error.ts";
 import assert from "node:assert/strict";
 import { linkLmir } from "#src/link.ts";
 import { readCore } from "#src/core-files.ts";
-import { reported } from "#src/module-error.ts";
 import { test } from "node:test";
 
 const core = await readCore();
@@ -63,7 +63,7 @@ await test("a read of memory written in between gives a new value", () => {
 
 await test("an error in another module than the one compiled names it", () => {
   const weakened = core.replace("match valid == bytes.len {", "match valid <= bytes.len {");
-  assert.throws(() => { link("", { coreSource: weakened }); }, (error: unknown) => /^module core: \d+:\d+: the where of Utf8Bytes/u.test(reported(error, "demo")));
+  assert.throws(() => { link("", { coreSource: weakened }); }, (error: unknown) => error instanceof ModuleError && error.module === "core" && /^\d+:\d+: the where of Utf8Bytes/u.test(error.message));
 });
 
 await test("a report names a fn as it was written", () => {
