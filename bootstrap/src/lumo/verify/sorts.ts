@@ -29,7 +29,7 @@ const typeKey = (type: Type): string => {
 
 const computationKey = (type: Extract<Type, { readonly kind: "capability" | "box" | "function" }>): string => {
   if (type.kind === "capability") { return `cap ${type.definition.name}[${listed(type.arguments)}]`; }
-  return type.kind === "box" ? `box ${typeKey(type.type)}` : `fn(${listed(type.parameters)}):${typeKey(type.result)}`;
+  return type.kind === "box" ? `box ${typeKey(type.type)}` : `fn(${type.parameters.map((parameter, index) => `${type.modes?.[index] ?? ""} ${typeKey(parameter)}`).join(",")}):${typeKey(type.result)}`;
 };
 
 // A declared variant before its fields have sorts.

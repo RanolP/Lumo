@@ -46,6 +46,7 @@ const partCases: Cases<Stmt, Parts> = {
   expr: valueParts,
   dup: valueParts,
   drop: valueParts,
+  parts: valueParts,
   dropReuse: valueParts,
   unrollReuse: (stmt) => ({ exprs: [stmt.cell], blocks: [] }),
   return: valueParts,
@@ -63,12 +64,18 @@ const stmtParts = (stmt: Stmt): Parts => dispatch(stmt, partCases);
 
 const exprUses = (expr: Expr): readonly string[] => [...expr.kind === "var" ? [expr.name] : [], ...exprChildren(expr).flatMap((child) => exprUses(child))];
 
+// The patterns a statement matches a value with.
+const patternsOf = (stmt: Stmt): readonly Pattern[] => {
+  if (stmt.kind === "switch") {return stmt.cases.map(({ pattern }) => pattern);}
+  return stmt.kind === "parts" ? [stmt.pattern] : [];
+};
+
 const declaredBy = (stmt: Stmt): readonly string[] => {
   if (stmt.kind === "let") {return [stmt.name];}
   if (stmt.kind === "dropReuse") {return [stmt.token];}
   if (stmt.kind === "unrollReuse") {return [stmt.name, stmt.token];}
-  if (stmt.kind === "switch") {return stmt.cases.flatMap(({ pattern }) => patternBinds(pattern));}
-  return stmt.kind === "catch" ? [stmt.boundary, stmt.caught] : [];
+  if (stmt.kind === "catch") {return [stmt.boundary, stmt.caught];}
+  return patternsOf(stmt).flatMap((pattern) => patternBinds(pattern));
 };
 
 const stmtUses = (stmt: Stmt): readonly string[] => {
@@ -89,6 +96,22 @@ const freeVariables = (body: readonly Stmt[], bound: readonly string[]): readonl
   return [...new Set(body.flatMap((stmt) => stmtUses(stmt)))].filter((name) => !declared.has(name));
 };
 
+// Every expression in a list of statements, with the ones nested in it.
+const exprsIn = (stmts: readonly Stmt[]): readonly Expr[] => {
+  const within = (expr: Expr): readonly Expr[] => [expr, ...exprChildren(expr).flatMap((child) => within(child))];
+  return stmts.flatMap((stmt) => {
+    const { exprs, blocks } = stmtParts(stmt);
+    return [...exprs.flatMap((expr) => within(expr)), ...exprsIn(blocks.flat())];
+  });
+};
+
+// Whether no path leaves a block at its end.
+const leaves = (stmts: readonly Stmt[]): boolean => {
+  const last = stmts.at(-1);
+  if (last?.kind === "switch") {return last.cases.every(({ body }) => leaves(body));}
+  return last !== undefined && ["return", "tailcall", "abort", "break", "continue"].includes(last.kind);
+};
+
 const usesOf = (expr: Expr): ReadonlySet<string> => new Set(exprUses(expr));
 
-export { exprChildren, freeVariables, patternBinds, stmtParts, usesOf };
+export { exprChildren, exprsIn, freeVariables, leaves, patternBinds, patternsOf, stmtParts, usesOf };

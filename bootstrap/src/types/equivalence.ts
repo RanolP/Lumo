@@ -192,10 +192,17 @@ const substituteCaptures = (aliases: Aliases, type: Type, replacements: Readonly
 // The type with the values its captures name renamed, as a renaming of a term's values renames them in its written types.
 const renamedValues = (type: Type, names: Readonly<ReadonlyMap<string, string>>): Type => substituteCaptures(noAliases, type, new Map([...names].map(([from, to]: readonly [string, string]): [number, readonly Capture[]] => [captureId(noAliases, { kind: "variable", name: from, loc: type.loc }), [{ kind: "variable", name: to, loc: type.loc }]])));
 
+// The type with every function in it one that returns, to tell a fn! given for a fn from an ordinary mismatch.
+const returning = (type: Type): Type => {
+  const inner = mapChildTypes(type, returning);
+  return inner.kind === "function" ? { ...inner, aborts: false } : inner;
+};
+
 const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {
   if (assignable(aliases, found.type, target)) {return;}
   const scope = scopesOf(aliases, found.type).at(0);
   if (scope !== undefined && assignable(aliases, freed(aliases, found.type), target)) {fail(found.loc, `${describe(found.type)} is local to the scope ${describeCapture(scope)} and cannot be returned or stored out of it; expected ${describe(target)}`);}
+  if (assignable(aliases, returning(found.type), target)) {fail(found.loc, "this fn may abort, but a fn that returns is expected here");}
   fail(found.loc, `type mismatch: expected ${describe(target)}, found ${describe(found.type)}`);
 };
 

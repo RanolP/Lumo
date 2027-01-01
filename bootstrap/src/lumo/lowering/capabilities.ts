@@ -1,11 +1,12 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, CapabilityInstance, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { CapabilityDefinition, CapabilityType, Type } from "#src/lumo/typing/types.ts";
+import { bug, fail } from "#src/diagnostic.ts";
+import { writtenInstance, writtenType } from "#src/lumo/written-name.ts";
 import { argumentFor } from "#src/effects/arguments.ts";
-import { bug } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
-import { threaded } from "#src/lumo/lowering/threading.ts";
+import { threaded } from "#src/lumo/lowering/threaded-types.ts";
 import { writtenId } from "#src/effects/variables.ts";
 
 type Declaration = Program["declarations"][number];
@@ -29,6 +30,15 @@ const methodEffects = (effects: Requirements, binding: Binding): readonly Effect
   for (const [candidate, required] of effects) { if (candidate.name === binding.name) { return required; } }
   return [];
 };
+
+// What a cap with an fn! operation stops a fn by, and what meets it inside the fn.
+const isOutOfMemory = ({ capability }: EffectReference): boolean => capability === "AllocError";
+const failure = (effect: EffectReference): string => {
+  if (isOutOfMemory(effect)) { return "run out of memory"; }
+  const raised = effect.capability === "_L4core5Raise" ? effect.args?.at(0) : undefined;
+  return raised === undefined ? `abort through ${writtenInstance(effect)}` : `raise ${writtenType(raised)}`;
+};
+const remedy = (effect: EffectReference): string => isOutOfMemory(effect) ? "with AllocError = core.trap_on_oom();" : `with ${writtenInstance(effect)} { … };`;
 
 // A cap's LTIR name, which the code that implements it outside the program also uses.
 export const capabilityName = (definition: CapabilityDefinition): string => definition.global ?? definition.name;
@@ -97,5 +107,18 @@ export const handing = (effect: Readonly<EffectReference>, variable: CapabilityI
 // At (i32, i32) or Layout[T] and Layout[u8] at u8: one impl meets an instance wherever a function names it, so one argument
 // Hands both (ltir.typ: 요구의 단위는 cap 이름과 타입 인자의 조합이다).
 export const handedOnce = (written: readonly CapabilityArgument[]): readonly CapabilityArgument[] => [...new Map(written.map((argument) => [writtenId(argument.target), argument])).values()];
+
+/**
+ * Reports a fn used as a value that may not return. A fn type takes only a fn that returns: it has no fn! form yet, so what
+ * a fn value aborts through has to be met inside it.
+ * @param {Loc} loc The fn, a closure or a named one where a fn value is expected.
+ * @param {readonly EffectReference[]} aborting The caps with an fn! operation it requires.
+ * @returns {never} Nothing: it fails.
+ */
+export const refuseAborting = (loc: Loc, aborting: readonly EffectReference[]): never => {
+  const failures = [...new Set(aborting.map((effect) => failure(effect)))];
+  const remedies = [...new Set(aborting.map((effect) => remedy(effect)))];
+  return fail(loc, `this fn may ${failures.join(" or ")}, but a fn value has to return; handle it inside the fn: ${remedies.join(" ")}`);
+};
 
 export { methodEffects, operationEffects };

@@ -139,6 +139,9 @@ fn kind_name(k: NodeKind): String = match k {
   NodeKind.type_parameters => "type_parameters",
   NodeKind.type_parameter => "type_parameter",
   NodeKind.type_arguments => "type_arguments",
+  NodeKind.parameter_mode => "mode",
+  NodeKind.fn_type => "fn_type",
+  NodeKind.fn_type_parameter => "fn_type_parameter",
   NodeKind.named_type => "named_type",
   NodeKind.ident_expr => "ident",
   NodeKind.number_expr => "number",
@@ -318,6 +321,11 @@ fn recovery_skips_into_an_error_node_up_to_a_token_an_open_place_takes{test.Test
 fn the_end_of_the_input_closes_every_open_place_with_missing_tokens{test.Test}() = {
   test.assert_eq(tree("fn f("), "(file (item (fn_decl fn f (signature ( (MISSING ')')) (MISSING '=') (ident (MISSING `ident`))))); error at 5: expected ')', found the end of the input; error at 5: expected '=', found the end of the input; error at 5: expected 'fn' 'match' 'abort' 'if' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{' '!' '-', found the end of the input");
   test.assert_eq(body("match x { _ => }"), "(match match (ident x) { (arm (pattern (wildcard _)) => (ident (MISSING `ident`))) }); error at 24: expected 'fn' 'match' 'abort' 'if' `ident` `lit.number` `string.open` `raw.open` '(' '{' '\#{' '!' '-', found '}'")
+}
+
+#[test]
+fn a_fn_type_marks_its_mut_and_let_parameters{test.Test}() = {
+  test.assert_eq(tree("fn f(g: fn(mut A, let x: B, C) -> D) = x"), "(file (item (fn_decl fn f (signature ( (parameter g : (fn_type fn ( (fn_type_parameter (mode mut) (named_type A)) , (fn_type_parameter (mode let) x : (named_type B)) , (fn_type_parameter (named_type C)) ) -> (named_type D))) )) = (ident x))))")
 }
 
 #[test]

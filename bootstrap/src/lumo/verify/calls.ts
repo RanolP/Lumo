@@ -9,14 +9,7 @@ import type { Term } from "#src/lumo/solver/syntax.ts";
 import { holdsInvariant } from "#src/lumo/verify/invariants.ts";
 import { not } from "#src/lumo/verify/terms.ts";
 import { typeKey } from "#src/lumo/verify/sorts.ts";
-
-// The name a program wrote a global as: the last of an LTIR name's length-prefixed segments.
-const lastSegment = (segments: string): string => {
-  const digits = /^\d*/u.exec(segments)?.[0] ?? "";
-  const end = digits.length + Number(digits);
-  return digits !== "" && end < segments.length ? lastSegment(segments.slice(end)) : segments.slice(digits.length);
-};
-const readable = (name: string): string => name.startsWith("_L") ? lastSegment(name.slice("_L".length)) : name;
+import { writtenName } from "#src/lumo/written-name.ts";
 
 const nameOf = ({ callee }: Call): string => callee.kind === "reference" ? callee.binding.name : "call";
 
@@ -24,7 +17,7 @@ const nameOf = ({ callee }: Call): string => callee.kind === "reference" ? calle
 const outcome = (at: Evaluator, expression: Call, args: readonly Term[]): Term => {
   const { callee, type, typeArguments } = expression;
   const name = nameOf(expression);
-  const written = readable(name);
+  const written = writtenName(name);
   const { stable, trusted } = at.context.program;
   const known = stable.has(name) || (trusted.bytes && isBytesGet(expression));
   if (!(callee.kind === "reference" && callee.binding.kind === "function" && known)) { return at.unknown(written, type); }
