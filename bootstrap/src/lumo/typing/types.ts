@@ -29,6 +29,8 @@ const renamedAs = (actual: FunctionType, expected: FunctionType): FunctionType =
   const names = new Map(actual.typeParameters.map((parameter, index) => [parameter, expected.typeParameters[index]]));
   return computationType(mapTypeParameters(actual, (parameter) => names.get(parameter) ?? parameter));
 };
+// `mut` is part of a fn type: a call writes it, and the parameter's new value comes back.
+const sameModes = (left: FunctionType, right: FunctionType): boolean => (left.modes ?? []).join(",") === (right.modes ?? []).join(",");
 // `mut ` or `let ` before a parameter's type, nothing before a value's.
 const markOf = (modes: FunctionType["modes"], index: number): string => { const mode = modes?.[index] ?? "value"; return mode === "value" ? "" : `${mode} `; };
 // An integer type: uN or iN for any width N, usize or isize.
@@ -254,8 +256,7 @@ export const TypeInference = class {
   private unifyFunctions(expected: FunctionType, actual: FunctionType, loc: Loc): void {
     if (expected.typeParameters.length !== actual.typeParameters.length) { fail(loc, "function type parameter arity mismatch"); }
     const renamed = renamedAs(actual, expected);
-    // `mut` is part of the type: a call writes it, and the parameter's new value comes back.
-    if ((expected.modes ?? []).join(",") !== (renamed.modes ?? []).join(",")) { fail(loc, `type mismatch: expected ${typeName(expected)}, got ${typeName(renamed)}`); }
+    if (!sameModes(expected, renamed)) { fail(loc, `type mismatch: expected ${typeName(expected)}, got ${typeName(renamed)}`); }
     this.unifyList(expected.parameters, renamed.parameters, loc);
     this.unify(expected.result, renamed.result, loc);
     if (!this.sameEffects(expected.effects, renamed.effects)) { fail(loc, "function effect types differ; effect subtyping is not yet specified"); }
@@ -270,13 +271,18 @@ export const TypeInference = class {
   private equalStructure(expected: Type, actual: Type): boolean {
     switch (expected.kind) {
       case "unit": case "never": case "integer": case "float": case "primitive": { return actual.kind === expected.kind && typeName(actual) === typeName(expected); }
-      case "tuple": { return actual.kind === "tuple" && expected.elements.length === actual.elements.length && expected.elements.every((element, index) => this.equal(element, actual.elements[index])); }
-      case "enum": { return actual.kind === "enum" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
+      case "tuple": { return actual.kind === "tuple" && this.equalList(expected.elements, actual.elements); }
+      case "enum": case "capability": { return actual.kind === expected.kind && expected.definition === actual.definition && this.equalList(expected.arguments, actual.arguments); }
       case "box": { return actual.kind === "box" && this.equal(expected.type, actual.type); }
-      case "capability": { return actual.kind === "capability" && expected.definition === actual.definition && expected.arguments.every((argument, index) => this.equal(argument, actual.arguments[index])); }
-      case "parameter": case "function": { return expected === actual; }
+      case "function": { return actual.kind === "function" && expected.typeParameters.length === actual.typeParameters.length && this.equalFunctions(expected, renamedAs(actual, expected)); }
+      case "parameter": { return expected === actual; }
       default: { const exhaustive: never = expected; return exhaustive; }
     }
+  }
+  private equalList(expected: readonly Type[], actual: readonly Type[]): boolean { return expected.length === actual.length && expected.every((type, index) => this.equal(type, actual[index])); }
+  // Resolving a fn type makes a new one, so two are the same by their parts, as unifyFunctions has it.
+  private equalFunctions(expected: FunctionType, renamed: FunctionType): boolean {
+    return sameModes(expected, renamed) && this.equalList([...expected.parameters, expected.result], [...renamed.parameters, renamed.result]) && this.sameEffects(expected.effects, renamed.effects);
   }
   private occurs(parameter: TypeParameter, type: Type): boolean {
     const resolved = this.resolve(type);

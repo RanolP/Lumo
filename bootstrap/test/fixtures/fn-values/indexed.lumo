@@ -1,0 +1,15 @@
+// The one Index impl of a Vec makes the literal a usize, whatever the Vec holds.
+fn add(n: i32): box fn(i32) -> i32 = fn(x: i32): i32 = x + n
+fn bump(): box fn(mut i32) = fn(mut x: i32) = { x = x + 1; }
+fn main(): i32 = {
+  let mut v: Vec[box fn(i32) -> i32] = Vec.new();
+  v.push(add(1));
+  v.push(add(10));
+  let f = v[0];
+  let g: box fn(i32) -> i32 = v[1];
+  let mut changing: Vec[box fn(mut i32)] = Vec.new();
+  changing.push(bump());
+  let mut n = 0;
+  (changing[0])(mut n);
+  (v[1])(20) + f(3) + g(4) + n
+}
