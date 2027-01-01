@@ -213,7 +213,7 @@
 
   산술 연산자: `a + b`는 #raw("<typeof(a) as Add>.add(a, b)")다. `Self`는 `a`의 타입이고 `R`는 `b`의 타입이다. instance는 UFCS의 cap operation 층과 같은 방법으로 찾는다: 둘러싼 함수의 bound를 먼저 보고, 없으면 보이는 이름 없는 impl을 보며, `with`가 고른 impl이 둘보다 먼저다(구현 찾기 항목). 모듈이 같은 이름의 cap을 선언해도 연산자는 `core`의 cap을 쓴다. `-`, `*`, `/`, `%`는 각각 `Sub.sub`, `Mul.mul`, `Div.div`, `Rem.rem`이다. 결과 타입은 고른 instance의 `Output`이며, 피연산자의 타입이 정해지면 그 자리에서 정해진다: #raw("let m = a + b; m.cents"). 예: #raw("impl Money: Mul[i64] { type Output = Money; fn mul(left: Money, right: i64): Money = …; }"), #raw("fn twice[T: Add[T]](x: T): Add[T, T].Output = x + x"). 단항 `-a`는 같은 방법으로 찾은 #raw("<typeof(a) as Neg>.neg(a)")다. 수 리터럴 앞의 `-`는 리터럴의 일부다: `let x: i8 = -128`은 된다. 부호 없는 정수에는 `Neg`가 없다.
 
-  인덱스 연산자: `a[i]`는 #raw("<typeof(a) as Index>.index(a, i)")다. `core`는 #raw("cap Index[I] { type Output; fn index(self: Self, at: I): Output; }")를 선언한다(Rust의 `core::ops::Index`). instance 찾기와 결과 타입은 산술 연산자와 같다. 호출, `.`처럼 후위로 붙고 왼쪽부터 묶는다: `m[i][j]`, `v[i].x`. `a[i] = e`는 미정이다. 그때까지는 `set`을 쓴다. 식 뒤의 `[…]` 다음에 `#{`가 오면 `[…]`는 원소 리터럴 접두사의 타입 인자다: #raw("Vec[i32]#{1}").
+  인덱스 연산자: `a[i]`는 #raw("<typeof(a) as Index>.index(a, i)")다. `core`는 #raw("cap Index[I] { type Output; fn index(self: Self, at: I): Output; }")를 선언한다(Rust의 `core::ops::Index`). instance 찾기와 결과 타입은 산술 연산자와 같다. 호출, `.`처럼 후위로 붙고 왼쪽부터 묶는다: `m[i][j]`, `v[i].x`. `a[i] = e`는 미정이다. 그때까지는 `set`을 쓴다. 식 뒤의 `[…]` 다음에 `#{`가 오면 `[…]`는 원소 리터럴 접두사의 타입 인자다: #raw("Vec[i32]#{1}"). 다음에 호출의 `(`가 오면 부르는 fn의 타입 인자다(타입 인자 항목).
 
   `a`가 정수나 실수 타입(또는 아직 타입이 정해지지 않은 수 리터럴)이면 Rust의 built-in 연산자처럼 `R`와 `Output`도 `a`의 타입이다. 그래서 `u8` 자리의 `1 + 2`는 `u8`끼리의 덧셈이고, `x: f32`일 때 `x / 2`의 `2`는 `f32`다. 찾기는 같으므로 `with`가 고른 impl은 수의 연산자에도 쓰인다.
 
@@ -550,6 +550,12 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 / 클로저: 클로저는 fn 선언에서 이름을 뺀 식이다: `fn[TyParams]{Effects}(params): Return = e`. 예: `map(xs, fn(x: i32): i32 = x + 1)`. 지역 fn은 `let f = fn(x: i32): i32 = e;`로 쓴다. 타입을 빼는 축약은 이를 허용하는 추론과 함께 나중에 둔다.
 
 == 호출
+
+/ 타입 인자: 호출은 `(` 바로 앞의 `[…]`에 타입 인자를 적는다: `id[u8](1)`, `s.next[Asset]()`, `util.parse[i64](text)`. 그 자리의 `[…]`는 언제나 타입 인자다. 값을 꺼내 부르려면 괄호로 감싼다: `(v[i])(x)`. 필드에 든 fn을 `(a.f)()`로 부르는 것과 같다.
+
+  타입 인자는 부르는 fn이 자기 `[…]`에 적은 타입 매개변수를 앞에서부터 채운다. 적지 않은 나머지와 `_`로 적은 자리는 추론한다: `s.both[_, u8]()`. 그래서 라이브러리가 fn의 끝에 타입 매개변수를 더해도 부르는 코드는 그대로다. 타입 impl의 fn에서 impl의 타입 매개변수는 세지 않는다. 그것은 값이나 자리의 타입이 정한다: #raw("let v: Vec[i32] = Vec.new();"). cap operation과 variant는 자기 타입 매개변수가 없으므로 타입 인자를 받지 않는다. operation의 `Self`는 앞에 적는다: `Release.of()`(타입 한정 operation).
+
+  타입 인자는 LMIR의 타입 적용이 된다. 추론한 타입과 적은 타입이 만드는 코드는 같다.
 
 / 평가 순서: 인자는 왼쪽에서 오른쪽으로 평가한다. 호출 전에 모든 인자를 eager하게 값이나 계산으로 만든다. `f(g(x), h(y))`는 `g(x)`, `h(y)`, `f` 호출 순서다.
 
