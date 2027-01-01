@@ -1,4 +1,4 @@
-import type { CapabilityInstance, Capture, Cases, Loc, Type, VariableCapture } from "#src/syntax.ts";
+import type { CapabilityInstance, Capture, Cases, Type, VariableCapture } from "#src/syntax.ts";
 import type { MapType, Scope } from "#src/optimize/encode-scope.ts";
 import type { OptNode, Term } from "#src/optimize/language.ts";
 import { capturedInstance, dispatch, variableCapture } from "#src/syntax.ts";
@@ -34,7 +34,7 @@ const retyped = (term: Term, mapType: MapType): Term => dispatch<Term, Term["kin
 // K-th binder. Neither spelling is an LMIR name, so neither meets one.
 const referenceLabel = (index: number): string => `#${index}`;
 const binderLabel = (index: number): string => `^${index}`;
-const labelCapture = (name: string, loc: Loc): Capture => ({ kind: "variable", name, loc });
+const labelCapture = (name: string): Capture => ({ kind: "variable", name });
 
 // The slot a capture names, if any.
 type Resolve = (capture: Readonly<VariableCapture>) => Slot | undefined;
@@ -70,7 +70,7 @@ class Labeler {
     const slot = resolve(capture);
     if (slot === undefined) { throw new Error(`internal error: an LMIR type names '${capture.name}', which nothing in scope binds`); }
     const binder = this.#binders.indexOf(slot);
-    return labelCapture(binder === -1 ? referenceLabel(this.#reference(slot)) : binderLabel(binder), capture.loc);
+    return labelCapture(binder === -1 ? referenceLabel(this.#reference(slot)) : binderLabel(binder));
   }
 
   // The slot's position among the type references, added at the end the first time.
@@ -101,7 +101,7 @@ const retargeted = (node: Readonly<OptNode>, slot: Slot, replacement: readonly S
   const labels = new Map(old.map((reference, index) => [referenceLabel(index), (reference === slot ? replacement : [reference]).map((target) => references.indexOf(target))] as const));
   const source = retyped(node.source, (type) => replaceCaptures(noAliases, type, (capture) => {
     const targets = capture.kind === "variable" && capture.args === undefined ? labels.get(capture.name) : undefined;
-    return targets?.map((index) => labelCapture(referenceLabel(index), capture.loc));
+    return targets?.map((index) => labelCapture(referenceLabel(index)));
   }));
   return optNode(source, [...node.parts.filter((part) => part.kind !== "type"), ...references.map((reference) => typePart(reference))], node);
 };
@@ -115,7 +115,7 @@ const rebound = (source: Term, binders: readonly Slot[], kept: readonly Slot[]):
   const moved = retyped(source, (type) => replaceCaptures(noAliases, type, (capture) => {
     named.push(capture);
     const place = placeOf(capture);
-    return place === undefined ? undefined : [labelCapture(binderLabel(place), capture.loc)];
+    return place === undefined ? undefined : [labelCapture(binderLabel(place))];
   }));
   return named.some((capture) => placeOf(capture) === -1) ? undefined : moved;
 };
@@ -129,7 +129,7 @@ const unlabeled = (term: Term, variables: { readonly references: readonly Capabi
   if (names.size === 0) { return term; }
   return retyped(term, (type) => replaceCaptures(noAliases, type, (capture) => {
     const variable = capture.kind === "variable" && capture.args === undefined ? names.get(capture.name) : undefined;
-    return variable === undefined ? undefined : [variableCapture({ ...variable, loc: capture.loc })];
+    return variable === undefined ? undefined : [variableCapture({ ...variable })];
   }));
 };
 

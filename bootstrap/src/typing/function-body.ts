@@ -7,12 +7,13 @@ import type { TypedComput } from "#src/typing/typed.ts";
 import { atLocality } from "#src/types/normalize.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { computationParameters } from "#src/typing/parameters.ts";
+import { made } from "#src/syntax.ts";
 import { nonlinearNames } from "#src/typing/context.ts";
 import { receivedInstances } from "#src/effects/demand.ts";
 import { requireNoLocalTail } from "#src/typing/function-escape.ts";
 
 // What a function expression and a function declaration have in common.
-type FunctionShape = Pick<FunctionDeclaration, "aborts" | "body" | "effects" | "loc" | "parameters" | "result" | "typeParameters">;
+type FunctionShape = Pick<FunctionDeclaration, "aborts" | "body" | "effects" | "loc" | "parameters" | "result" | "resultPlace" | "typeParameters">;
 
 interface ElaboratedFunction {
   readonly body: TypedComput;
@@ -39,15 +40,14 @@ const elaborateFunctionBody = (shape: FunctionShape & { readonly argumentScopes?
   checked(environment, body.term, atLocality(environment.aliases, result, shape.argumentScopes ?? []));
   requireNoLocalTail(body.term, { parameters: shape.parameters, context });
   if (!environment.lmir) {checkParameterLinearity(shape, context, environment);}
-  const type: Type = {
+  const type: Type = made({
     kind: "function",
     aborts: shape.aborts,
     effects: shape.effects,
     parameters: shape.parameters.map(({ name, type: parameter }) => ({ name, type: parameter })),
     result: shape.result,
-    loc: shape.loc,
-  };
-  const generalized: Type = shape.typeParameters.length === 0 ? type : { kind: "forall", parameters: shape.typeParameters, body: type, loc: shape.loc };
+    });
+  const generalized: Type = shape.typeParameters.length === 0 ? type : made({ kind: "forall", parameters: shape.typeParameters, body: type });
   return { term: { body: body.term, type: generalized, receives: receivedInstances(context.aliases, shape.effects) }, demand: body.demand };
 };
 

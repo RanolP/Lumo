@@ -9,6 +9,7 @@ import type { EntryRuntime } from "#src/target/javascript-runtime.ts";
 import type { JavaScriptAdapters } from "#src/target/javascript-adapters.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { evidenceName } from "#src/types/normalize.ts";
+import { made } from "#src/syntax.ts";
 import { orderedKeyedEntries } from "#src/lipir/types.ts";
 import { rootLocal } from "#src/link.ts";
 
@@ -48,7 +49,7 @@ const spell = (type: SyntaxType, names: Readonly<ReadonlyMap<string, string>>): 
   return type.kind === "tag" ? type.value : type.kind;
 };
 
-const spelled = (effect: EffectReference, names: Readonly<ReadonlyMap<string, string>>): string => effect.name ?? spell({ kind: "name", name: effect.capability, args: effect.args ?? [], loc: effect.loc }, names);
+const spelled = (effect: EffectReference, names: Readonly<ReadonlyMap<string, string>>): string => effect.name ?? spell(made({ kind: "name", name: effect.capability, args: effect.args ?? [] }), names);
 
 interface Naming { readonly names: Readonly<ReadonlyMap<string, string>>; readonly aliases: Readonly<Parameters<typeof evidenceName>[0]>; readonly supplied: Readonly<ReadonlySet<string>> }
 

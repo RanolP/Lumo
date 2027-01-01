@@ -2,16 +2,17 @@ import type { CProgram, CapSlot } from "#src/target/c-program.ts";
 import type { CSignature, CType } from "#src/target/c-types.ts";
 import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
 import { capCell, capSlot, caseTag, cellCall, defineFunction, evidenceField, operation, someBlock } from "#src/target/c-program.ts";
+import type { Type } from "#src/syntax.ts";
 import { allocFree } from "#src/target/c-text.ts";
 import { evidenceName } from "#src/types/normalize.ts";
 import { instantiate } from "#src/lipir/types.ts";
 import { isFloatName } from "#src/types/floats.ts";
+import { made } from "#src/syntax.ts";
 import { variantPath } from "#src/types/variant-tags.ts";
 
 // What the caps the C runtime provides at number types are written with.
 
-const loc = { line: 1, column: 1 } as const;
-const named = (name: string): { readonly kind: "name"; readonly name: string; readonly args: readonly []; readonly loc: typeof loc } => ({ kind: "name", name, args: [], loc });
+const named = (name: string): Type => made({ kind: "name", name, args: [] });
 const numberType = (name: string): { readonly kind: "int" | "float"; readonly name: string } => ({ kind: isFloatName(name) ? "float" : "int", name });
 const nativeOf = (program: Readonly<CProgram>, name: string): string => program.types.lower(numberType(name)).native ?? "";
 const cell = (program: Readonly<CProgram>, capability: string, slots: readonly CapSlot[]): string => capCell(program, capability, { name: program.types.fresh(`${capability.toLowerCase()}_cell`), slots });
@@ -67,6 +68,6 @@ const errorValue = (program: Readonly<CProgram>, result: Readonly<CType>, kinds:
   return `((int[]){${kinds.map((suffix) => caseTag(program, error, suffix)).join(", ")}})[kind - 1]`;
 };
 // The key of `capability` at number types.
-const keyOf = (program: Readonly<CProgram>, capability: string, args: readonly string[]): string => evidenceName(program.aliases, { capability, args: args.map((name) => named(name)), loc });
+const keyOf = (program: Readonly<CProgram>, capability: string, args: readonly string[]): string => evidenceName(program.aliases, { capability, args: args.map((name) => named(name)) });
 
 export { cell, errorValue, keyOf, nativeOf, optionOutput, resultOf, returnText, setCase, slot };

@@ -4,12 +4,12 @@ import type { Checker, ComputRule, Elaborated, ValueOf, ValueSite } from "#src/t
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
 import { abortsOf, captureId, capturesOf, distinctCaptures, hasCapture, normalize } from "#src/types/equivalence.ts";
 import { abortsOut, capabilityMayAbort, captureAborts, requireAbortPath } from "#src/typing/clause.ts";
+import { changed, made, variableCapture } from "#src/syntax.ts";
 import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
 import { notTail } from "#src/typing/elaboration.ts";
 import { outerVariables } from "#src/effects/variables.ts";
-import { variableCapture } from "#src/syntax.ts";
 
 // A thunk body sees no enclosing join or handler; inside a handler clause it may still abort to the clause, which makes the thunk local there.
 const isolated = (context: CheckContext): CheckContext => ({ ...context, joins: new Map(), allowFunctionAbort: false, boundaries: [], abortTargets: new Map([...context.abortTargets.keys()].map((target) => [target, 0])) });
@@ -40,15 +40,15 @@ const thunkAborts = (expression: ValueOf<"thunk">, scene: { readonly captures: r
 // The abort mark goes on the function a thunk holds, inside its forall when it is polymorphic, since `thunk!` is only for `return T`.
 const markedFunction = (aliases: Environment["aliases"], computation: Type): Type | undefined => {
   const normal = normalize(aliases, computation);
-  if (normal.kind === "function") {return { ...normal, aborts: true };}
+  if (normal.kind === "function") {return changed(normal, { aborts: true });}
   const body = normal.kind === "forall" ? normalize(aliases, normal.body) : undefined;
-  return normal.kind === "forall" && body?.kind === "function" ? { ...normal, body: { ...body, aborts: true } } : undefined;
+  return normal.kind === "forall" && body?.kind === "function" ? changed(normal, { body: changed(body, { aborts: true }) }) : undefined;
 };
 
 // Handler and bundle thunks retain their unmarked computation types.
 const thunkType = (expression: ValueOf<"thunk">, scene: { readonly computation: Type; readonly captures: readonly Capture[]; readonly aborts: boolean; readonly environment: Environment }): Type => {
   const { aliases } = scene.environment;
-  const thunk = (aborts: boolean, computation: Type): Type => ({ kind: "thunk", aborts, effects: [], computation, captures: scene.captures, loc: expression.loc });
+  const thunk = (aborts: boolean, computation: Type): Type => made({ kind: "thunk", aborts, effects: [], computation, captures: scene.captures });
   if (!scene.aborts) {return thunk(false, scene.computation);}
   const marked = markedFunction(aliases, scene.computation);
   if (marked !== undefined) {return thunk(false, marked);}

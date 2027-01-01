@@ -30,7 +30,7 @@ const requireWholeDestructuring = (bindings: readonly WithCapability[], handler:
   for (const instance of handler.capabilities) {
     const id = capabilityId(context.aliases, instance);
     const named = bindings.filter((binding) => capabilityId(context.aliases, binding) === id);
-    if (named.length === 0) {fail(bindings.at(0)?.loc ?? instance.loc, `the handler implements '${describeCapability(instance)}', which the destructuring does not name; a handler is destructured whole`);}
+    if (named.length === 0) {fail(element(bindings, 0).loc, `the handler implements '${describeCapability(instance)}', which the destructuring does not name; a handler is destructured whole`);}
     if (named.length > 1) {fail(named[1].loc, `capability '${describeCapability(instance)}' is bound more than once; the handler provides it once`);}
   }
 };

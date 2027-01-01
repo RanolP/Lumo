@@ -1,4 +1,4 @@
-import type { CapabilityInstance, Capture, EffectReference, Loc } from "#src/syntax.ts";
+import type { CapabilityInstance, Capture, EffectReference } from "#src/syntax.ts";
 import { capabilityId, noAliases } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 
@@ -12,7 +12,7 @@ type CapabilityVariable = CapabilityInstance & { readonly handlerCaptures?: read
 type CapabilityVariables = Readonly<ReadonlyMap<number, CapabilityVariable>>;
 
 // A capability variable named by the name: an identifier, as a named effect's variable is.
-const namedInstance = (name: string, loc: Loc): CapabilityInstance => ({ capability: name, loc });
+const namedInstance = (name: string): CapabilityInstance => ({ capability: name });
 
 // A variable's number: the instance that names it, its name and, for a cap-name variable, its type arguments apart from
 // Locality, as a capture set names it (captureId). An alias is transparent, so `Raise[P[u8]]` names the variable
@@ -24,7 +24,7 @@ const variableId = (aliases: Aliases, variable: CapabilityInstance): number => c
 const writtenId = (variable: CapabilityInstance): number => capabilityId(noAliases, variable);
 
 // The number of the variable an identifier names, as a with binding or a named requirement binds it.
-const nameId = (name: string): number => writtenId(namedInstance(name, { line: 0, column: 0 }));
+const nameId = (name: string): number => writtenId(namedInstance(name));
 
 // The number of the variable a requirement binds: a named one's name, an unnamed one's instance.
 const requirementId = (aliases: Aliases, effect: Readonly<EffectReference>): number => effect.name === undefined ? variableId(aliases, effect) : nameId(effect.name);

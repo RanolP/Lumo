@@ -1,6 +1,7 @@
 import type { CapabilityArgument, CapabilityInstance, Comput, Declaration, Parameter, Program, Type, TypeParameter, Value, WithEntry } from "#src/syntax.ts";
 import { mapComputChildren, mapValueChildren } from "#src/scope/traverse.ts";
 import type { Mapper } from "#src/scope/traverse.ts";
+import { changed } from "#src/syntax.ts";
 import { mapChildTypes } from "#src/types/substitute.ts";
 import { unreachable } from "#src/diagnostic.ts";
 
@@ -32,8 +33,8 @@ const Renamer = class {
   }
 
   // Fresh names for binders, each keeping the name it was written with, and the scope inside them.
-  private bind(binders: readonly TypeParameter[], scope: Scope): readonly [readonly TypeParameter[], Scope] {
-    const fresh = binders.map((binder): TypeParameter => ({ ...binder, name: this.fresh(), source: binder.source ?? binder.name }));
+  private bind<Binder extends TypeParameter>(binders: readonly Binder[], scope: Scope): readonly [readonly Binder[], Scope] {
+    const fresh = binders.map((binder): Binder => ({ ...binder, name: this.fresh(), source: binder.source ?? binder.name }));
     return [fresh, new Map([...scope, ...binders.map((binder, index): [string, string] => [binder.name, fresh[index].name])])];
   }
 
@@ -47,10 +48,10 @@ const Renamer = class {
     if (type.kind === "mu") { return this.mu(type, scope); }
     if (type.kind === "forall") {
       const [parameters, inner] = this.bind(type.parameters, scope);
-      return { ...type, parameters, body: this.type(type.body, inner) };
+      return changed(type, { parameters, body: this.type(type.body, inner) });
     }
     const mapped = mapChildTypes(type, (child) => this.type(child, scope));
-    const named = mapped.kind === "name" ? { ...mapped, name: rename(mapped.name) } : mapped;
+    const named = mapped.kind === "name" ? changed(mapped, { name: rename(mapped.name) }) : mapped;
     return named;
   }
 
@@ -58,7 +59,7 @@ const Renamer = class {
   private mu(type: Extract<Type, { readonly kind: "mu" }>, scope: Scope): Type {
     const inner = new Map(scope);
     inner.delete(type.name);
-    return { ...type, body: this.type(type.body, inner) };
+    return changed(type, { body: this.type(type.body, inner) });
   }
 
   private instance<Instance extends CapabilityInstance>(instance: Instance, scope: Scope): Instance {

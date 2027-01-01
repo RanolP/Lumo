@@ -5,11 +5,12 @@ import { allocators, combineDemands, demandCapability, demandEvidence, noDemand,
 import { callCapabilities, handedVariable } from "#src/typing/call-capabilities.ts";
 import { capabilityAborts, capabilityMayAbort, requireAbortPath, requireAbortingCall, requireNonAbortingArguments, resumedAt } from "#src/typing/clause.ts";
 import { checkArguments, elaborateArguments } from "#src/typing/elaboration.ts";
-import { instantiate, normalize, withoutCaptures } from "#src/types/normalize.ts";
+import { instantiate, normalize } from "#src/types/normalize.ts";
 import type { Performed } from "#src/typing/performed.ts";
 import { fail } from "#src/diagnostic.ts";
 import { performedCapability } from "#src/typing/performed.ts";
 import { variableCapture } from "#src/syntax.ts";
+import { withoutCaptures } from "#src/types/type-key.ts";
 
 const operationType = (expression: Of<"perform">, performed: Performed, scene: { readonly environment: Environment; readonly context: CheckContext }): FunctionType => {
   const effect = performed.entries.find(({ tag }) => tag === expression.tag)?.type ?? fail(expression.loc, `capability '${performed.capability}' has no operation '${expression.tag}'`);
@@ -34,7 +35,7 @@ const requireAbortPaths = (expression: Of<"perform">, performed: { readonly name
 const elaboratePerform: ComputRule<"perform"> = (expression) => ({ context }, checker) => {
   const performed = performedCapability(expression, context, checker.environment);
   const { capability } = performed;
-  const used = performed.viaVariable ? noDemand : demandCapability(context, { kind: "capability", ...performed.instance, loc: expression.loc }, { loc: expression.loc, message: `capability '${capability}' is not available` });
+  const used = performed.viaVariable ? noDemand : demandCapability(context, { kind: "capability", ...performed.instance }, { loc: expression.loc, message: `capability '${capability}' is not available` });
   const operation = operationType(expression, performed, { environment: checker.environment, context });
   const typedArguments = elaborateArguments(expression.arguments, { context, parameters: operation.parameters.map(({ type }) => type), loc: expression.loc }, checker);
   requireAbortPaths(expression, { name: `${capability}\`${expression.tag}`, variable: performed.variable, operation, types: typedArguments.term.map(({ type }) => type) }, { context, environment: checker.environment });

@@ -1,10 +1,11 @@
 import type { Aliases, Capabilities } from "#src/types/declarations.ts";
-import type { Capture, Comput, EffectReference, Loc, Parameter, Type } from "#src/syntax.ts";
+import type { Capture, Comput, Loc, Parameter, Type, WrittenEffect } from "#src/syntax.ts";
 import type { CapabilityVariables } from "#src/effects/variables.ts";
 import type { EvidenceSource } from "#src/effects/evidence.ts";
 import type { Globals } from "#src/linearity/usage.ts";
 import { fail } from "#src/diagnostic.ts";
 import { isComputation } from "#src/types/normalize.ts";
+import { made } from "#src/syntax.ts";
 import { nameId } from "#src/effects/variables.ts";
 
 // Values and capability variables never share a name where both are seen, so a capture set names one or the other
@@ -21,7 +22,7 @@ const requireCapabilityNames = (scene: Pick<CheckContext, "globals" | "values">,
 };
 
 // The names the effects bind as written: a named effect its name, an unnamed one without type arguments its cap's.
-const effectNames = (effects: readonly EffectReference[]): readonly Named[] => effects.flatMap((effect) => {
+const effectNames = (effects: readonly WrittenEffect[]): readonly Named[] => effects.flatMap((effect) => {
   if (effect.name !== undefined) {return [{ name: effect.name, loc: effect.loc }];}
   return effect.args === undefined ? [{ name: effect.capability, loc: effect.loc }] : [];
 });
@@ -69,6 +70,6 @@ export interface Environment {
 }
 
 // The type of a computation that never returns, `return !`.
-export const neverReturn = (loc: Loc): Type => ({ kind: "return", value: { kind: "name", name: "!", args: [], loc }, loc });
+export const neverReturn: Type = made({ kind: "return", value: made({ kind: "name", name: "!", args: [] }) });
 
 export { effectNames, nonlinearNames, requireCapabilityNames, requireValueNames };

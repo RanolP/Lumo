@@ -1,10 +1,11 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, CapabilityInstance, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { CapabilityDefinition, CapabilityType, Type } from "#src/lumo/typing/types.ts";
-import { bug, fail } from "#src/diagnostic.ts";
+import { bug, fail, nowhere } from "#src/diagnostic.ts";
 import { writtenInstance, writtenType } from "#src/lumo/written-name.ts";
 import { argumentFor } from "#src/effects/arguments.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
+import { made } from "#src/syntax.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
 import { threaded } from "#src/lumo/lowering/threaded-types.ts";
 import { writtenId } from "#src/effects/variables.ts";
@@ -20,7 +21,7 @@ const operationEffects = (definition: CapabilityDefinition, effects: readonly Ty
   if (effect.kind !== "capability") { return bug(loc, "an operation effect is not a cap"); }
   if (effect.definition === definition) { return []; }
   const args = effect.arguments.map((argument) => lowerType(argument, loc));
-  return [{ kind: "capability", loc, capability: effect.definition.global ?? effect.definition.name, ...args.length === 0 ? {} : { args } }];
+  return [{ kind: "capability", capability: effect.definition.global ?? effect.definition.name, ...args.length === 0 ? {} : { args } }];
 });
 
 // A method of an imported impl is known by the binding its importer elaborated, so it is found by its LTIR name.
@@ -46,7 +47,7 @@ export const capabilityName = (definition: CapabilityDefinition): string => defi
 // A cap instance as the effect that requires it.
 export const lowerCapability = (type: CapabilityType, loc: Loc): EffectReference => {
   const args = type.arguments.map((argument) => lowerType(argument, loc));
-  return { kind: "capability", loc, capability: capabilityName(type.definition), ...args.length === 0 ? {} : { args } };
+  return { kind: "capability", capability: capabilityName(type.definition), ...args.length === 0 ? {} : { args } };
 };
 
 // The caps the operation of a clause declares, by number: the performer passes them, so the clause requires them itself.
@@ -55,7 +56,7 @@ export type Declared = Readonly<ReadonlySet<number>>;
 // The caps an operation of the instance declares, at the instance's arguments, by number.
 export const declaredEffects = (instance: CapabilityType, operation: string, loc: Loc): Declared => {
   const lowered = lowerCapability(instance, loc);
-  const substitutions = new Map(instance.definition.typeParameters.map((parameter, index): readonly [string, SyntaxType] => [parameter.name, lowered.args?.[index] ?? { kind: "name", loc, name: parameter.name, args: [] }]));
+  const substitutions = new Map(instance.definition.typeParameters.map((parameter, index): readonly [string, SyntaxType] => [parameter.name, lowered.args?.[index] ?? made({ kind: "name", name: parameter.name, args: [] })]));
   const found = instance.definition.operations.find((candidate) => candidate.name === operation);
   return new Set(found === undefined ? [] : substituteEffects(operationEffects(instance.definition, found.signature.effects, loc), substitutions).map((effect) => writtenId(effect)));
 };
@@ -64,7 +65,7 @@ export const declaredEffects = (instance: CapabilityType, operation: string, loc
 export const operationEffect = (binding: Binding, typeArguments: readonly Type[], loc: Loc): EffectReference => {
   if (binding.capability === undefined) { return bug(loc, "operation without a cap"); }
   const args = typeArguments.map((argument) => lowerType(argument, loc));
-  return { kind: "capability", loc, capability: capabilityName(binding.capability), ...args.length === 0 ? {} : { args } };
+  return { kind: "capability", capability: capabilityName(binding.capability), ...args.length === 0 ? {} : { args } };
 };
 
 // The cap instance a perform names: its cap and, when it has any, its type arguments.
@@ -74,7 +75,7 @@ export const performedInstance = (binding: Binding, typeArguments: readonly Type
 };
 
 // The raise of core's Abort at the type an abort's value has, which the with that chose the impl handles.
-export const abortEffect = (expression: Extract<Expression, { readonly kind: "abort" }>): EffectReference => ({ kind: "capability", loc: expression.loc, capability: capabilityName(expression.capability), args: [lowerType(expression.value.type, expression.loc)] });
+export const abortEffect = (expression: Extract<Expression, { readonly kind: "abort" }>): EffectReference => ({ kind: "capability", capability: capabilityName(expression.capability), args: [lowerType(expression.value.type, expression.loc)] });
 
 // The LTIR names of the caps a module sees that have an fn! operation: a function that requires one may not return.
 export const abortingCapabilities = (module: Pick<ElaboratedModule, "scope">): ReadonlySet<string> => {
@@ -87,10 +88,14 @@ export const abortingCapabilities = (module: Pick<ElaboratedModule, "scope">): R
 // An fn! operation may abort to the with that chose its impl; code outside the program implements only the others.
 export const capabilityDeclaration = (definition: CapabilityDefinition): Declaration => ({
   kind: "capabilityDeclaration", loc: definition.loc, name: capabilityName(definition), parameters: definition.typeParameters.map((parameter) => ({ loc: parameter.loc, name: parameter.name })),
-  entries: definition.operations.map((operation) => ({
-    loc: operation.loc, tag: operation.name,
-    type: { kind: "function", loc: operation.loc, aborts: operation.aborts, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: threaded(operation.signature).parameters.map((type, index) => parameterOf(operation.parameterNames[index], lowerType(type, operation.loc))), result: { kind: "return", loc: operation.loc, value: lowerType(threaded(operation.signature).result, operation.loc) } },
-  })),
+  entries: definition.operations.map((operation) => {
+    const signature = threaded(operation.signature);
+    const result = made({ kind: "return", value: lowerType(signature.result, operation.loc) });
+    return {
+      loc: operation.loc, tag: operation.name,
+      type: made({ kind: "function", aborts: operation.aborts, effects: operationEffects(definition, operation.signature.effects, operation.loc), parameters: signature.parameters.map((type, index) => parameterOf(operation.parameterNames[index], lowerType(type, operation.loc))), result }),
+    };
+  }),
 });
 
 // Whether the variable is the one the effect's unnamed requirement binds, its instance (ltir.typ: `{Log}` is `{Log: Log}`).
@@ -98,7 +103,7 @@ export const isOwnVariable = (variable: CapabilityInstance, effect: Readonly<Eff
 
 
 // A requirement's name is an identifier.
-export const requirementName = (variable: CapabilityInstance): string => variable.args === undefined ? variable.capability : bug(variable.loc, "a capability variable with type arguments cannot name a requirement");
+export const requirementName = (variable: CapabilityInstance): string => variable.args === undefined ? variable.capability : bug(nowhere, "a capability variable with type arguments cannot name a requirement");
 
 // The argument handing the variable to the effect: none when it is an unnamed effect's own, which a left-out slot takes.
 export const handing = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): readonly CapabilityArgument[] => effect.name === undefined && isOwnVariable(variable, effect) ? [] : [argumentFor(effect, variable, loc)];

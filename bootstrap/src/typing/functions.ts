@@ -5,6 +5,7 @@ import type { TypedFunctionDeclaration } from "#src/typing/typed.ts";
 import { checkerFor } from "#src/typing/infer.ts";
 import { elaborateFunctionBody } from "#src/typing/function-body.ts";
 import { fail } from "#src/diagnostic.ts";
+import { made } from "#src/syntax.ts";
 import { requirementVariables } from "#src/effects/variables.ts";
 import { validateSignature } from "#src/typing/function.ts";
 
@@ -16,7 +17,7 @@ interface CheckedFunction {
 // A global function name is a value of thunk type; only a callee name forces it implicitly.
 const globalsOf = (environment: Environment): Readonly<ReadonlyMap<string, Type>> => {
   const globals = new Map<string, Type>();
-  for (const [name, signature] of environment.functions) {globals.set(name, { kind: "thunk", aborts: false, effects: [], computation: signature, captures: [], loc: signature.loc });}
+  for (const [name, signature] of environment.functions) {globals.set(name, made({ kind: "thunk", aborts: false, effects: [], computation: signature, captures: [] }));}
   return globals;
 };
 

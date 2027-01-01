@@ -19,19 +19,8 @@ const firstUses = (module: ElaboratedModule): ReadonlyMap<Binding, Loc> => {
   return uses;
 };
 
-// Sets every loc in a fresh copy to loc.
-const place = (value: unknown, loc: Loc): void => {
-  if (typeof value !== "object" || value === null) { return; }
-  if ("loc" in value) { Reflect.set(value, "loc", loc); }
-  for (const item of Object.values(value)) { place(item, loc); }
-};
-
-// Effects with every loc in them, their type arguments' too, replaced by loc.
-const relocated = (effects: readonly EffectReference[], loc: Loc): readonly EffectReference[] => {
-  const copy = structuredClone(effects);
-  place(copy, loc);
-  return copy;
-};
+// The effects at loc.
+const relocated = (effects: readonly EffectReference[], loc: Loc): readonly EffectReference[] => effects.map((effect) => ({ ...effect, loc }));
 
 /**
  * The effects each imported function's LTIR declaration requires, from the effects of every LTIR function by name, with

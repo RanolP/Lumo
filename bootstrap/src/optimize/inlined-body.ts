@@ -8,7 +8,7 @@ import type { Graph } from "#src/optimize/rules/graph.ts";
 interface Inlining {
   readonly encoding: Encoding;
   // A type of the callee at the call's type arguments.
-  readonly mapType: (type: Readonly<Type>) => Type;
+  readonly mapType: (type: Type) => Type;
   // The slot the call hands each of the callee's effects, in their order, and those of the names its body may use.
   readonly handed: readonly Slot[];
   readonly value: Scope["value"];

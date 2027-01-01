@@ -1,21 +1,22 @@
 import type { Allocation, EffectDemand } from "#src/effects/demand.ts";
 import type { Capture, Comput, Loc, Type, Value } from "#src/syntax.ts";
 import { allocatorCapture, combineDemands, demandAllocator, noDemand } from "#src/effects/demand.ts";
+import { bug, nowhere } from "#src/diagnostic.ts";
 import { distinctCaptures, normalize } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypedValue } from "#src/typing/typed.ts";
-import { bug } from "#src/diagnostic.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
+import { changed } from "#src/syntax.ts";
 import { freeNames } from "#src/scope/traverse.ts";
 import { variableId } from "#src/effects/variables.ts";
 
 
 // The type of a value that holds a cell built from the Alloc in scope: it captures the variable `Alloc`.
 const capturingAllocator = (aliases: Aliases, type: Type): Type => {
-  if (type.kind === "thunk" || type.kind === "handler") {return { ...type, captures: distinctCaptures(aliases, [...type.captures, allocatorCapture(type.loc)]) };}
-  if (type.kind === "name" || type.kind === "tuple" || type.kind === "union" || type.kind === "mu") {return { ...type, captures: distinctCaptures(aliases, [...type.captures ?? capturesOf(aliases, type), allocatorCapture(type.loc)]) };}
-  return bug(type.loc, "a heap cell's type cannot carry a capture set");
+  if (type.kind === "thunk" || type.kind === "handler") {return changed(type, { captures: distinctCaptures(aliases, [...type.captures, allocatorCapture]) });}
+  if (type.kind === "name" || type.kind === "tuple" || type.kind === "union" || type.kind === "mu") {return changed(type, { captures: distinctCaptures(aliases, [...type.captures ?? capturesOf(aliases, type), allocatorCapture]) });}
+  return bug(nowhere, "a heap cell's type cannot carry a capture set");
 };
 
 // A rolled value's written type with no capture set has it inferred: the cell captures the Alloc it is built from.
@@ -41,7 +42,7 @@ const cellAllocation = (term: Value | Comput, context: CheckContext, scene: { re
   const { demand: held = noDemand } = scene;
   if (!capturesAnything(term, context)) {return { captured: [], demand: held };}
   const { demand, allocator } = demandAllocator(context, scene.loc);
-  return { captured: [allocatorCapture(scene.loc)], allocator, demand: combineDemands([held, demand]) };
+  return { captured: [allocatorCapture], allocator, demand: combineDemands([held, demand]) };
 };
 
 // A rolled value without a payload is a bare tag, which the targets keep unboxed.

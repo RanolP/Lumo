@@ -7,6 +7,7 @@ import { checkFunctions } from "#src/typing/functions.ts";
 import { checkFunctionsCached } from "#src/typing/function-cache.ts";
 import { fail } from "#src/diagnostic.ts";
 import { isBuiltinTypeName } from "#src/types/integers.ts";
+import { made } from "#src/syntax.ts";
 import { validateSsaNames } from "#src/scope/ssa.ts";
 
 type Declarations = Pick<Environment, "aliases" | "capabilities">;
@@ -39,8 +40,8 @@ const collectDeclarations = (program: Program): Declarations => {
 
 // A function's type as written.
 const signatureOf = (declaration: FunctionDeclaration): Type => {
-  const signature: Type = { kind: "function", aborts: declaration.aborts, effects: declaration.effects, parameters: declaration.parameters.map(({ name, type }) => ({ name, type })), result: declaration.result, loc: declaration.loc };
-  return declaration.typeParameters.length === 0 ? signature : { kind: "forall", parameters: declaration.typeParameters, body: signature, loc: declaration.loc };
+  const signature: Type = made({ kind: "function", aborts: declaration.aborts, effects: declaration.effects, parameters: declaration.parameters.map(({ name, type }) => ({ name, type })), result: declaration.result });
+  return declaration.typeParameters.length === 0 ? signature : made({ kind: "forall", parameters: declaration.typeParameters, body: signature });
 };
 
 const declaredSignatures = (functions: readonly FunctionDeclaration[]): Readonly<ReadonlyMap<string, Type>> => {
@@ -58,7 +59,7 @@ const validateDeclarationBodies = (declarations: Declarations, program: Program)
   const noVariables = new Set<never>();
   for (const declaration of program.declarations) {
     if (isTypeDeclaration(declaration)) {
-      validateType({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.body);
+      validateType({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.body, declaration.place ?? { loc: declaration.loc });
     } else if (isCapabilityDeclaration(declaration)) {
       validateCapabilityEntries({ ...declarations, variables: new Set(declaration.parameters.map(({ name }) => name)), capabilityVariables: noVariables, erased: noVariables }, declaration.entries);
     }

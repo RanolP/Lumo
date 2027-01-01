@@ -7,6 +7,7 @@ import { assertValue } from "#src/typing/assert.ts";
 import { assignable } from "#src/types/equivalence.ts";
 import { elaborateThunk } from "#src/typing/thunk.ts";
 import { fail } from "#src/diagnostic.ts";
+import { made } from "#src/syntax.ts";
 import { normalize } from "#src/types/normalize.ts";
 import { substitute } from "#src/types/substitute.ts";
 
@@ -17,14 +18,14 @@ const valueRules: ValueRules = {
     return { term: { ...expression, type }, demand: noDemand };
   },
   tag: (expression) => ({ hint }, { environment }) => {
-    const exact: Type = { kind: "tag", value: expression.value, loc: expression.loc };
+    const exact: Type = made({ kind: "tag", value: expression.value });
     return { term: { ...expression, type: hint !== undefined && assignable(environment.aliases, exact, hint) ? hint : exact }, demand: noDemand };
   },
   tuple: (expression) => ({ context, hint }, checker) => {
     const expected = hint === undefined ? undefined : normalize(checker.environment.aliases, hint);
     const targetItems = expected?.kind === "tuple" ? expected.items : [];
     const items = collect(expression.items.map((item, index) => checker.value(item, { context, hint: targetItems[index] })));
-    return { term: { ...expression, items: items.term, type: { kind: "tuple", items: items.term.map(({ type }) => type), loc: expression.loc } }, demand: items.demand };
+    return { term: { ...expression, items: items.term, type: made({ kind: "tuple", items: items.term.map(({ type }) => type) }) }, demand: items.demand };
   },
   thunk: (expression) => (site, checker) => elaborateThunk(expression, site, checker),
   roll: (expression) => ({ context, hint }, checker) => {

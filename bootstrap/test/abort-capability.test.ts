@@ -2,6 +2,7 @@ import { allocDeclarations, checked, lines, run } from "./program.ts";
 import { assignable, sameType } from "#src/types/equivalence.ts";
 import type { Type } from "#src/syntax.ts";
 import assert from "node:assert/strict";
+import { changed } from "#src/syntax.ts";
 import { check } from "#src/typing/program.ts";
 import { describe } from "#src/types/describe.ts";
 import { parse } from "#src/parse.ts";
@@ -202,7 +203,7 @@ await test("derived handler and bundle thunk abort bits stay internal to checkin
   for (const source of [handler.replace("fn inner ", "fn! inner "), bundle]) {
     const type = inferredThunkType(source);
     assert.equal(type.aborts, true);
-    const written = { ...type, aborts: false };
+    const written = changed(type, { aborts: false });
     assert.equal(assignable(new Map(), type, written), true);
     assert.equal(assignable(new Map(), written, type), true);
     assert.ok(sameType(new Map(), type, written));

@@ -8,6 +8,7 @@ import { combineDemands } from "#src/effects/demand.ts";
 import { elaborateJoins } from "#src/typing/joins.ts";
 import { fail } from "#src/diagnostic.ts";
 import { installHandlers } from "#src/typing/with-handlers.ts";
+import { made } from "#src/syntax.ts";
 import { neverReturn } from "#src/typing/context.ts";
 
 // The entries keep their written order.
@@ -24,10 +25,10 @@ const inWrittenOrder = (entries: readonly WithEntry[], typed: { readonly handler
 // Inside the body the handled capabilities join the effect set, and using them adds nothing to an enclosing thunk's inferred effects.
 const elaborateWith: ComputRule<"with"> = (expression) => ({ context, hint, tail }, checker) => {
   const installed = installHandlers(handlersOf(expression.entries), context, checker);
-  const handled: Type | undefined = installed.result === undefined ? hint : { kind: "return", value: installed.result, loc: expression.loc };
+  const handled: Type | undefined = installed.result === undefined ? hint : made({ kind: "return", value: installed.result });
   const inner: Tail = new Set([...tail, ...joinsOf(expression.entries).map(({ name }) => name)]);
   const joined = elaborateJoins(joinsOf(expression.entries), { context: installed.context, hint: handled, tail: inner }, checker);
-  const result = joined.result ?? handled ?? neverReturn(expression.loc);
+  const result = joined.result ?? handled ?? neverReturn;
   const body = checker.comput(expression.body, { context: { ...installed.context, joins: joined.joins }, hint: result, tail: inner });
   requireOutOfScope(body.term.type, { opened: installed.context, outer: context, loc: expression.loc });
   const entries = inWrittenOrder(expression.entries, { handlers: installed.entries, joins: joined.entries });
@@ -39,7 +40,7 @@ const elaborateAbort: ComputRule<"abort"> = (expression) => ({ context }, checke
   if (target === undefined) {fail(expression.loc, "abort is only allowed directly in a handler clause");}
   requireAbortPath(context, context.clauses.slice(-1), { loc: expression.loc, action: "abort" });
   const value = checker.value(expression.value, { context, hint: target });
-  return { term: { ...expression, value: checked(checker.environment, value.term, target), type: neverReturn(expression.loc) }, demand: value.demand };
+  return { term: { ...expression, value: checked(checker.environment, value.term, target), type: neverReturn }, demand: value.demand };
 };
 
 export { elaborateAbort, elaborateWith };

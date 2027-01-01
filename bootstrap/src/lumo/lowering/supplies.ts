@@ -33,7 +33,7 @@ const resolutionClauses = (resolution: Readonly<Resolution>, loc: Loc): readonly
   const requirements = resolution.requirements.flatMap((requirement) => requirement === undefined ? [] : [requirement]);
   const inner = requirements.flatMap((requirement) => requirement.chosen === true ? [] : resolutionClauses(requirement, loc));
   if (impl.inline !== undefined) { return inner; }
-  const abort = impl.abort === undefined ? [] : [writtenId({ loc, capability: "AbortWith", args: [substitute(lowerType(impl.abort, loc), substitutions)] })];
+  const abort = impl.abort === undefined ? [] : [writtenId({ capability: "AbortWith", args: [substitute(lowerType(impl.abort, loc), substitutions)] })];
   const nested = [...requirements.map((requirement) => writtenId(lowerCapability(requirement.instance, loc))), ...abort];
   return [...inner, ...impl.methods.map((method) => clause(method, { resolution, substitutions, nested }, loc))];
 };

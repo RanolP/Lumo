@@ -3,6 +3,7 @@ import { abortC, returnC, shapeOf } from "#src/target/c-types.ts";
 import { capCell, capSlot, caseTag, cellCall, define, defineFunction, evidenceField, hasCap, operation, someBlock } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import { evidenceName } from "#src/types/normalize.ts";
+import { made } from "#src/syntax.ts";
 import { variantPath } from "#src/types/variant-tags.ts";
 
 // The runtime's own Alloc cell, which main hands the program; a cell built from it takes the runtime's fast path.
@@ -172,8 +173,8 @@ const textCapability = (program: Readonly<CProgram>): readonly [string, string] 
   ${reuseBranch(parts)}
   ${copyBranch(parts)}` });
   const slots = [capSlot(program, concat.slot, code), ...utf8Operations(program, parts)];
-  const type = { kind: "name", name: "String", args: [], loc: { line: 1, column: 1 } } as const;
-  return [evidenceName(program.aliases, { capability: "Text", args: [type], loc: type.loc }), capCell(program, "Text", { name: program.types.fresh("text_cell"), slots })];
+  const type = made({ kind: "name", name: "String", args: [] });
+  return [evidenceName(program.aliases, { capability: "Text", args: [type] }), capCell(program, "Text", { name: program.types.fresh("text_cell"), slots })];
 };
 
 const textCapabilities = (program: Readonly<CProgram>): readonly (readonly [string, string])[] => [

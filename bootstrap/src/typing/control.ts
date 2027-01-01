@@ -6,12 +6,13 @@ import type { Environment } from "#src/typing/context.ts";
 import type { Type } from "#src/syntax.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { describe } from "#src/types/describe.ts";
+import { made } from "#src/syntax.ts";
 import { normalize } from "#src/types/normalize.ts";
 
 const elaborateReturn: ComputRule<"return"> = (expression) => ({ context, hint }, checker) => {
   const target = hint === undefined ? undefined : normalize(checker.environment.aliases, hint);
   const value = checker.value(expression.value, { context, hint: target?.kind === "return" ? target.value : undefined });
-  return { term: { ...expression, value: value.term, type: { kind: "return", value: value.term.type, loc: expression.loc } }, demand: value.demand };
+  return { term: { ...expression, value: value.term, type: made({ kind: "return", value: value.term.type }) }, demand: value.demand };
 };
 
 // Explicit dup and drop belong to the surface language; LMIR leaves linearity to its producer.
@@ -23,13 +24,13 @@ const elaborateDup: ComputRule<"dup"> = (expression) => ({ context }, checker) =
   requireSurface(checker.environment, expression);
   if (expression.value.kind !== "name") {fail(expression.loc, "dup requires a linear variable name");}
   const value = checker.value(expression.value, { context, hint: undefined });
-  return { term: { ...expression, value: value.term, type: { kind: "return", value: value.term.type, loc: expression.loc } }, demand: value.demand };
+  return { term: { ...expression, value: value.term, type: made({ kind: "return", value: value.term.type }) }, demand: value.demand };
 };
 
 const elaborateDrop: ComputRule<"drop"> = (expression) => ({ context }, checker) => {
   requireSurface(checker.environment, expression);
   const value = checker.value(expression.value, { context, hint: undefined });
-  return { term: { ...expression, value: value.term, type: { kind: "return", value: { kind: "tuple", items: [], loc: expression.loc }, loc: expression.loc } }, demand: value.demand };
+  return { term: { ...expression, value: value.term, type: made({ kind: "return", value: made({ kind: "tuple", items: [] }) }) }, demand: value.demand };
 };
 
 // Let binds only what a computation returns: its value must have type return T.
@@ -55,7 +56,7 @@ const elaborateJump: ComputRule<"jump"> = (expression) => ({ context, tail }, ch
     const value = checker.value(argument, { context, hint: parameter.type });
     return { term: checked(checker.environment, value.term, parameter.type), demand: value.demand };
   }));
-  return { term: { ...expression, arguments: typedArguments.term, type: join.result ?? neverReturn(expression.loc) }, demand: typedArguments.demand };
+  return { term: { ...expression, arguments: typedArguments.term, type: join.result ?? neverReturn }, demand: typedArguments.demand };
 };
 
 export { elaborateDrop, elaborateDup, elaborateJump, elaborateLet, elaborateReturn };

@@ -13,7 +13,7 @@ const capabilityArgumentsOf = (caps: readonly CapUse[], { references, implicit }
   const handed = new Map<number, number>();
   return caps.flatMap((cap, index): readonly CapabilityArgument[] => {
     const variable = references.at(index) ?? cap.instance;
-    const target = cap.name === undefined ? cap.instance : namedInstance(cap.name, nowhere);
+    const target = cap.name === undefined ? cap.instance : namedInstance(cap.name);
     const own = cap.name === undefined && implicit.at(index) === true && writtenId(variable) === writtenId(cap.instance);
     if (own || handed.get(writtenId(target)) === writtenId(variable)) { return []; }
     handed.set(writtenId(target), writtenId(variable));
