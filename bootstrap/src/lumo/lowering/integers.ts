@@ -58,7 +58,7 @@ const heldByThunk = (expression: Extract<Expression, { readonly kind: "reference
   const holds = expression.binding.kind === "function" ? required.length > 0 : expression.mode === "computation";
   return holds ? [...required, allocEffect(expression.loc)] : [];
 };
-const boxedReferences = (expression: Expression, facts: EffectFacts): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => (slot.slotType.kind === "box" || wraps(slot, facts.cells)) && slot.expression.kind === "reference" ? heldByThunk(slot.expression, facts.effects) : []);
+const boxedReferences = (expression: Expression, facts: EffectFacts): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => (slot.slotType.kind === "box" || wraps(slot, facts)) && slot.expression.kind === "reference" ? heldByThunk(slot.expression, facts.effects) : []);
 // A variant of a recursive enum with fields, and a closure that holds a value or performs a cap, build a heap cell from
 // Alloc; `nested` is what the closure's body requires.
 const builtCells = (expression: Expression, nested: readonly EffectReference[], cells: CellFacts): readonly EffectReference[] => {

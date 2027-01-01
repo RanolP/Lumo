@@ -1,5 +1,5 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Place, Statement } from "#src/lumo/typing/elaborated.ts";
-import type { FunctionType, Type } from "#src/lumo/typing/types.ts";
+import type { FunctionType, InlineMethod, Type } from "#src/lumo/typing/types.ts";
 import type { Version, Versions } from "#src/lumo/lowering/places.ts";
 import { assigned, declared, lastChange, readNames, writes, written } from "#src/lumo/lowering/place-names.ts";
 import { atomic, bound, current, destructure, held, hold, letIn, local, put, reference, takeOut, tuple, unit } from "#src/lumo/lowering/places.ts";
@@ -170,7 +170,7 @@ const Threading = class {
     if (aborts && empty !== undefined) { return fail(loc, `let parameter ${empty.name} gets its value in the scope of an impl that may abort, which would leave it without one`); }
     // Carry gives the block the type of its result and the places after it, as it does a match.
     const carrier = (carried: readonly Binding[]): Block => ({
-      ...block,
+      ...this.choosing(block, versions),
       statements: [],
       result: this.statements(block.statements, block, { versions, next: (value, after) => withPlaces(value, carried, { after, loc }) }),
       ...aborts && carried.length > 0 && { carried: carried.map((root) => reference(current(versions, root, loc), loc)) },
@@ -191,6 +191,13 @@ const Threading = class {
       return args.some((arg) => arg.place !== undefined) ? unpack(call, moved, { versions: after, next }) : next(call, after);
     });
   }
+  // A fn of an impl written in a with reads the names around it as a closure does: the values they hold where it is written.
+  // One that writes a place is refused later (resolutions.ts).
+  private choosing(block: Block, versions: Versions): Block {
+    if (block.chosen === undefined) { return block; }
+    const method = (inline: InlineMethod): InlineMethod => writes(inline.body) ? inline : { ...inline, body: this.read(inline.body, versions) };
+    return { ...block, chosen: block.chosen.map((resolution) => resolution.impl.inline === undefined ? resolution : { ...resolution, impl: { ...resolution.impl, inline: resolution.impl.inline.map((inline) => method(inline)) } }) };
+  }
   // A guard writes no place (typing/arms.ts): it reads the places as they are before the match on every path.
   private match(expression: Match, versions: Versions, next: Next): Expression {
     return this.process(expression.subject, versions, (subject, before) => {
@@ -202,7 +209,7 @@ const Threading = class {
   private guard(guard: Expression, versions: Versions): Expression { return writes(guard) ? fail(guard.loc, "internal error: a guard that writes a place reached threading") : this.read(guard, versions); }
   private read(expression: Expression, versions: Versions): Expression {
     if (expression.kind === "closure") { return { ...expression, body: this.process(expression.body, captured(versions), (value) => value) }; }
-    if (expression.kind !== "reference") { return mapChildren(expression, (child) => this.read(child, versions)); }
+    if (expression.kind !== "reference") { return mapChildren(expression.kind === "block" ? this.choosing(expression, versions) : expression, (child) => this.read(child, versions)); }
     const { binding, loc } = expression;
     if (binding.type.kind === "function" && binding.type.modes !== undefined) { return fail(loc, `${binding.name} has mut or let parameters, so it is only called`); }
     const version = current(versions, binding, loc);

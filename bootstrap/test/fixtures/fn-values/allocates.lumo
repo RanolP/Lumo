@@ -1,0 +1,2 @@
+fn apply(f: fn(i32) -> i32): i32 = f(1)
+fn main(): i32 = apply(fn(x: i32): i32 = { let v = Vec[i32]#{x, 5}; v[1] })
