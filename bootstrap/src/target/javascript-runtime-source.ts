@@ -1,4 +1,4 @@
-import { arraySource, byteSource, textSource } from "#runtime/layout.ts";
+import { arraySource, byteSource, textSource } from "#runtime/arrays.ts";
 import { runtimeOverlays, runtimeTypeDeclarations } from "#src/target/javascript-runtime-annotations.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
 import { arithmeticSource } from "#runtime/arithmetic.ts";
@@ -32,14 +32,15 @@ const restore = (source: string, patches: Overlay): string => {
 const runtimeSource = (annotate: Annotation): Factories => {
   const integer = integerRuntime.toString();
   const conversion = conversionRuntime.toString();
+  const typed = (source: string, name: "array" | "bytes" | "text"): string => annotate(() => restore(source, runtimeOverlays[name])) || source;
   return {
     types: annotate(() => runtimeTypeDeclarations),
     arithmetic: annotate(() => restore(arithmeticSource, runtimeOverlays.arithmetic)) || arithmeticSource,
     integer: annotate(() => restore(integer, runtimeOverlays.integer)) || integer,
     conversion: annotate(() => restore(conversion, runtimeOverlays.conversion)) || conversion,
-    array: annotate(() => restore(arraySource, runtimeOverlays.array)) || arraySource,
-    bytes: annotate(() => restore(byteSource, runtimeOverlays.bytes)) || byteSource,
-    text: annotate(() => restore(textSource, runtimeOverlays.text)) || textSource,
+    array: typed(arraySource, "array"),
+    bytes: typed(byteSource, "bytes"),
+    text: typed(textSource, "text"),
     float: annotate(() => restore(floatSource, runtimeOverlays.float)) || floatSource,
   };
 };

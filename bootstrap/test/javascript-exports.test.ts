@@ -38,7 +38,7 @@ fn main(): () = ()
 
 // What a TypeScript host writes against the module, and the calls it may not make.
 const consumer = `import assert from "node:assert/strict";
-import type { Account, Log, Vec, exports_Map } from "./exports.mjs";
+import type { Account, Log, exports_Map } from "./exports.mjs";
 import { Point, adder, apply, bytes, checked, first, id, logged, opened, pushed, singleton, size, twice } from "./exports.mjs";
 const lines: string[] = [];
 const log: Log & { prefix: string } = { prefix: "> ", log(message) { lines.push(this.prefix + message); } };
@@ -57,11 +57,15 @@ assert.throws(() => failing.run(-1), /negative/u);
 assert.throws(() => checked.with({ Fail: { fail: (() => {}) as () => never } }).run(-1), /a handler that cannot return did/u);
 const taken = first.with({ "Raise[Missing]": { raise: () => { throw new Error("missing"); } } });
 assert.equal(taken.run(singleton("a")), "a");
-// A Region JavaScript's element type cannot name is an array, which reads and grows what Lumo made as bytes.
-const [, grown] = pushed(bytes(), 3);
-// A priv field is in the value, and not in the type.
-assert.equal((grown as unknown as { $len: number }).$len, 3);
+// A Vec is an array, which the caller's own stays apart from.
+const numbers = [1, 2];
+const [, grown] = pushed(numbers, 3);
+assert.deepEqual([numbers, grown, bytes().map((byte) => byte * 2)], [[1, 2], [1, 2, 3], [2, 4]]);
+numbers.push(4);
+assert.deepEqual(grown, [1, 2, 3]);
 assert.equal(taken.run(grown), 1);
+assert.throws(() => { (grown as number[]).push(4); }, TypeError);
+assert.throws(() => pushed([1, undefined], 3), /element 1 of an array is undefined/u);
 const account: Account = opened(7);
 assert.equal(id(account), 7);
 const map: exports_Map = { size: 2 };
@@ -77,9 +81,8 @@ export const misused = (): void => {
   console.log(opened(1).balance);
   // @ts-expect-error a type with a priv field is not written outside its module
   id({ id: 1 });
-  // @ts-expect-error nor is a Vec
-  const forged: Vec<number> = { len: 1 };
-  console.log(forged);
+  // @ts-expect-error a Vec's array is not written outside Lumo
+  bytes().push(4);
 };
 `;
 

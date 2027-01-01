@@ -1,7 +1,7 @@
 import type { Arm, Key, Spell, Subject } from "#src/target/javascript-patterns.ts";
 import type { Expr, Pattern, Stmt, Type } from "#src/lipir/syntax.ts";
 import { bindings, keyAnnotation, switchKey, switchTest, variantKey } from "#src/target/javascript-patterns.ts";
-import { exprChildren, stmtParts } from "#src/lipir/names.ts";
+import { exprChildren, freeVariables, stmtParts } from "#src/lipir/names.ts";
 import { language, printCost, printSimpleTs, switchRules } from "#src/target/javascript-switch-rules.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
 import type { AppliedId } from "#src/egraph/egraph.ts";
@@ -29,6 +29,7 @@ interface Body {
 interface CatchBody extends Body {
   readonly within: (frame: { readonly pending: string; readonly label: string }, emit: () => string) => string;
   readonly route: (abort: string) => string;
+  readonly dropping: (owed: readonly string[]) => string;
 }
 
 const terminates = (stmts: readonly Stmt[]): boolean => {
@@ -122,7 +123,7 @@ const emitSwitch = (stmt: Extract<Stmt, { readonly kind: "switch" }>, body: Read
 type Call = Extract<Expr, { readonly kind: "call" | "callRef" }>;
 interface Frame { readonly pending: string; readonly label: string }
 interface Hoisting { readonly code: string; readonly calls: readonly Call[] }
-interface Hooks { readonly conversion: (call: Call) => string | undefined; readonly code: (call: Call) => string; readonly cast: () => string }
+interface Hooks { readonly conversion: (call: Call) => string | undefined; readonly code: (call: Call) => string; readonly cast: () => string; readonly leaving: (code: string) => string; readonly dropping: (owed: readonly string[]) => string }
 
 // Where aborts go. An abort is a value a call returns, so it leaves the expression that made the call: such a call is
 // Hoisted into a temporary before its statement and checked there, and the abort goes to the innermost catch around the
@@ -148,7 +149,7 @@ class AbortFlow {
 
   public route(abort: string): string {
     const frame = this.catches.at(-1);
-    return frame === undefined ? `return ${abort}${this.hooks.cast()};` : `{ ${frame.pending} = ${abort}; break ${frame.label}; }`;
+    return frame === undefined ? this.hooks.leaving(`return ${abort}${this.hooks.cast()};`) : `{ ${frame.pending} = ${abort}; break ${frame.label}; }`;
   }
 
   // An aborting call inside an expression runs, and its abort leaves, before the rest of the expression: the calls up to
@@ -177,7 +178,7 @@ class AbortFlow {
     this.count += 1;
     this.hoisted.set(call, name);
     this.checks ||= call.aborts;
-    const check = call.aborts ? ` if ($ltir_aborted(${name})) { ${this.route(name)} }` : "";
+    const check = call.aborts ? ` if ($ltir_aborted(${name})) { ${this.hooks.dropping(call.owed ?? [])}${this.route(name)} }` : "";
     return `const ${name} = ${this.hooks.code(call)};${check}`;
   }
 
@@ -189,6 +190,9 @@ class AbortFlow {
   }
 }
 
+// Whether an abort in the body of a catch may go to it: only a body that names the boundary can.
+const abortsTo = ({ body, boundary }: Readonly<Extract<Stmt, { readonly kind: "catch" }>>): boolean => freeVariables(body, []).includes(boundary);
+
 // The body is a labeled block: an abort in it stores itself and leaves by the label, and the tests of its boundary follow.
 // An abort to another boundary goes on outward as it would from the catch's own place.
 const emitCatch = (stmt: Readonly<Extract<Stmt, { readonly kind: "catch" }>>, body: Readonly<CatchBody>): string => {
@@ -197,7 +201,7 @@ const emitCatch = (stmt: Readonly<Extract<Stmt, { readonly kind: "catch" }>>, bo
   const argument = body.annotate(() => `<${body.type(stmt.type)}>`);
   const declared = `${body.annotate(() => ": $ltir_Abort | undefined")} = undefined${body.annotate(() => " as $ltir_Abort | undefined")}`;
   const inner = body.within(frame, () => body.stmts(stmt.body));
-  return `{ const ${boundary} = Symbol(); let ${frame.pending}${declared}; ${frame.label}: { ${inner} } if (${frame.pending} !== undefined) { if (${frame.pending}[1] !== ${boundary}) { ${body.route(frame.pending)} } const ${caught} = $ltir_caught${argument}(${frame.pending}[2]); ${body.stmts(stmt.handler)} } }`;
+  return `{ const ${boundary} = Symbol(); let ${frame.pending}${declared}; ${frame.label}: { ${inner} } if (${frame.pending} !== undefined) { if (${frame.pending}[1] !== ${boundary}) { ${body.dropping(stmt.owed ?? [])} ${body.route(frame.pending)} } const ${caught} = $ltir_caught${argument}(${frame.pending}[2]); ${body.stmts(stmt.handler)} } }`;
 };
 
 const callsAborting = (expr: Expr): boolean => (expr.kind === "call" || expr.kind === "callRef") && expr.aborts || exprChildren(expr).some((child) => callsAborting(child));
@@ -231,6 +235,6 @@ const $ltir_empty = ${annotate(() => "<Value,>")}()${annotate(() => ": Value")} 
 `;
 
 export type { Frame };
-export { AbortFlow, abortRuntime, returnsAbort, catchRuntime, emitCatch, emitSwitch, emptyRuntime, keyRuntime, matchRuntime };
+export { AbortFlow, abortRuntime, abortsTo, returnsAbort, catchRuntime, emitCatch, emitSwitch, emptyRuntime, keyRuntime, matchRuntime };
 
 export type { Call };

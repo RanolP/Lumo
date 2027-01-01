@@ -25,6 +25,8 @@ interface Boundary {
   readonly bouncing: boolean;
   // The enums and structs that have methods.
   readonly methods: Readonly<ReadonlySet<string>>;
+  // The code of a value JavaScript holds from here on.
+  readonly held: (code: string, type: Type) => string;
 }
 
 const identifier = /^[A-Za-z_$][\w$]*$/u;
@@ -39,7 +41,7 @@ class JavaScriptAdapters {
 
   public constructor(boundary: Readonly<Boundary>) {
     this.boundary = boundary;
-    this.copies = new JavaScriptCopies({ annotate: boundary.annotate, layout: boundary.types.layout, methods: boundary.methods, adapted: (type: Type): boolean => this.fn(type) !== undefined });
+    this.copies = new JavaScriptCopies({ annotate: boundary.annotate, layout: boundary.types.layout, methods: boundary.methods, held: boundary.held, adapted: (type: Type): boolean => this.fn(type) !== undefined });
   }
 
   // The written names, which only a d.mts takes.
@@ -67,7 +69,8 @@ class JavaScriptAdapters {
   // A value Lumo holds, as JavaScript reads it.
   public js(value: string, type: Type, depth = 0): string {
     const fn = this.fn(type);
-    if (fn === undefined) { return value; }
+    // JavaScript may hold what it is given as often as it likes.
+    if (fn === undefined) { return this.boundary.held(value, type); }
     const held = fn.boxed === undefined ? value : this.run(`${value}(${this.evidence(fn.boxed.evidence)})`, fn.boxed.aborts);
     if (identifier.test(held)) { return this.called(held, fn, depth); }
     return `(($ltir_f${depth}) => ${this.called(`$ltir_f${depth}`, fn, depth + 1)})(${held})`;
@@ -177,12 +180,11 @@ class JavaScriptAdapters {
     return `() => [${slots.join(", ")}]`;
   }
 
-  // A cap the module supplies. Its key can spell a whole type, so each is looked up once, under a short name. An Array
-  // Differs only in whether its element is u8, so every export shares the two.
+  // A cap the module supplies. Its key can spell a whole type, so each is looked up once, under a short name. Every
+  // Export shares one Array, which counts its elements by what they are.
   public slot(key: string, type: Type): string {
     if (type.kind === "cap" && type.name === "Array") {
-      const [element] = type.args;
-      return this.cast(type, element.kind === "int" && element.name === "u8" ? "Array[u8]" : "Array");
+      return this.cast(type, "Array");
     }
     const known = this.provided.get(key);
     if (known !== undefined) { return known.name; }

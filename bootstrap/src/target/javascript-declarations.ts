@@ -56,7 +56,7 @@ const emitDeclarations = (program: Readonly<Program>, { entry, pointerWidth, bou
     return declaredFunction({ name: main ? "main" : name, optionalEvidence }, exported, types);
   });
   const methods = methodOwners(api ?? [], types.layout);
-  const adapters = new JavaScriptAdapters({ annotate: annotations(true), types, declarations: declared(program), supplied: runtime?.keys ?? new Set(), bouncing, methods });
+  const adapters = new JavaScriptAdapters({ annotate: annotations(true), types, declarations: declared(program), supplied: runtime?.keys ?? new Set(), bouncing, methods, held: (code): string => code });
   types.hosted = hosted(program, { api: api ?? [], adapters, types, methods });
   const exports = [...functions, ...surface(api ?? [], adapters)];
   const aliases = types.aliases();

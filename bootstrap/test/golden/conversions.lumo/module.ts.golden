@@ -11,9 +11,7 @@ type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($ev
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never | $ltir_Bounce<never>) };
 type $ltir_cap_IntCast<$type__V0, $type__V1> = { "cast": (($evidence: () => [], $operand0: $type__V0) => $type__V1 | $ltir_Bounce<$type__V1>); "try_cast": (($evidence: () => [], $operand0: $type__V0) => $ltir_named__L4core6Option<$type__V1> | $ltir_Bounce<$ltir_named__L4core6Option<$type__V1>>) };
 type $ltir_cap_IntSub<$type__V0, $type__V1, $type__V2> = { "trapping_sub": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2 | $ltir_Bounce<$type__V2>) };
-type $ltir_cap_Text<$type__V0> = { "concat": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0, $operand1: $type__V0) => $type__V0 | $ltir_Bounce<$type__V0>); "encode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0) => $ltir_named__A9ByteArray5Bytes | $ltir_Bounce<$ltir_named__A9ByteArray5Bytes>); "decode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $ltir_named__A9ByteArray5Bytes) => $type__V0 | $ltir_Bounce<$type__V0>) };
-type $ltir_named__A9ByteArray5Bytes = { $region: $ltir_Region; $start: number; $len: number };
-type $ltir_Region = { readonly store: { readonly bytes: { readonly length: number; readonly [index: number]: unknown }; readonly claimed: number }; readonly diff: { readonly at: number; readonly old: unknown; readonly next: $ltir_Region } | undefined };
+type $ltir_cap_Text<$type__V0> = { "concat": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0, $operand1: $type__V0) => $type__V0 | $ltir_Bounce<$type__V0>); "encode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0) => Uint8Array | $ltir_Bounce<Uint8Array>); "decode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: Uint8Array) => $type__V0 | $ltir_Bounce<$type__V0>) };
 type $ltir_cap__L4core4Into<$type__V0, $type__V1> = { "into": (($evidence: () => [], $operand0: $type__V0) => $type__V1 | $ltir_Bounce<$type__V1>) };
 type $ltir_cap_AbortWith<$type__V0> = { "raise": (($evidence: () => [], $operand0: $type__V0) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) };
 type $ltir_cap__L4core5Raise<$type__V0> = { "raise": (($evidence: () => [], $operand0: $type__V0) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) };
@@ -39,6 +37,46 @@ const $ltir_unit_ParseIntError_empty = new $ltir_class_ParseIntError$empty({});
 const $ltir_unit_ParseIntError_invalid_digit = new $ltir_class_ParseIntError$invalid_digit({});
 const $ltir_unit_ParseIntError_pos_overflow = new $ltir_class_ParseIntError$pos_overflow({});
 const $ltir_unit_ParseIntError_neg_overflow = new $ltir_class_ParseIntError$neg_overflow({});
+
+const $ltir_nothing = (): void => {};
+class $ltir_Given { constructor(value: any) { return value; } }
+// A count no one else sees, on the object itself; an object without one has one holder, unless JavaScript holds it frozen.
+class $ltir_Count extends $ltir_Given {
+  #count = 2;
+  #end: () => void = $ltir_nothing;
+  static closure(value: any, end: () => void): any { new $ltir_Count(value); value.#count = 1; value.#end = end; return value; }
+  static dupClosure(value: any): any { if (typeof value === "function" && #count in value) { value.#count += 1; } return value; }
+  static dropClosure(value: any): any { if (typeof value === "function" && #count in value) { value.#count -= 1; if (value.#count === 0) { value.#end(); } } return value; }
+  static heldClosure(value: any): any { if (typeof value === "function" && #count in value) { value.#count = 1073741824; } return value; }
+  static dup(value: any): any { if (typeof value !== "object") { return value; } if (#count in value) { value.#count += 1; } else if (Object.isExtensible(value)) { new $ltir_Count(value); } return value; }
+  static alone(value: any): boolean { return typeof value !== "object" || (#count in value ? value.#count === 1 : Object.isExtensible(value)); }
+  static last(value: any): boolean { if ($ltir_Count.alone(value)) { return true; } if (#count in value) { value.#count -= 1; } return false; }
+  static shared(value: any): boolean { return #count in value ? value.#count >= 536870912 : !Object.isExtensible(value); }
+  static held(value: any): any { $ltir_Count.dup(value); if (typeof value === "object" && #count in value) { value.#count = 1073741824; } return value; }
+  static frozen(value: any): any { if (#count in value) { value.#count = 1073741824; } return Object.freeze(value); }
+}
+let $ltir_depth = 0;
+const $ltir_after = (value: any, _dropped: any): any => value;
+const $ltir_unroll = (cell: any, dup: any): any => $ltir_Count.last(cell) ? cell : dup(cell);
+
+let $ltir_sharing: any[] | undefined;
+function $ltir_share(value: any): any {
+  if (typeof value !== "object" && typeof value !== "function" || value === null) { return value; }
+  if ($ltir_sharing !== undefined) { $ltir_sharing.push(value); return value; }
+  $ltir_sharing = [value];
+  for (const item of $ltir_sharing) {
+    if (typeof item === "function") { $ltir_Count.heldClosure(item); }
+    else if (Array.isArray(item)) { if (!$ltir_Count.shared(item)) { $ltir_Count.held(item); for (const part of item) { $ltir_share(part); } } }
+    else if (item.$ltir_share !== undefined) { item.$ltir_share(); }
+    else if (Object.getPrototypeOf(item) === Object.prototype) { for (const part of Object.values(item)) { if (typeof part === "function") { $ltir_Count.heldClosure(part); } } }
+  }
+  $ltir_sharing = undefined;
+  return value;
+}
+
+Object.defineProperty($ltir_class_Option.prototype, "$ltir_share", { value() { if (typeof this === "object" && "some" in this) { $ltir_share(this["some"][0]); } } });
+
+Object.defineProperty($ltir_class_Result.prototype, "$ltir_share", { value() { if (typeof this === "object" && "ok" in this) { $ltir_share(this["ok"][0]); } if (typeof this === "object" && "err" in this) { $ltir_share(this["err"][0]); } } });
 
 
 type $ltir_Numeral = number | bigint | `${bigint}`;
@@ -106,7 +144,7 @@ const $ltir_function_1 = <$type__V0, $type__V1>($ltir_evidence_108_thunk: () => 
 
 const $ltir_function_2 = ($ltir_evidence_117_thunk: () => [$ltir_cap_Alloc, $ltir_cap_AllocError, $ltir_cap_Decimal<number>], $ltir_value_118: string): string | $ltir_Abort => {  return $ltir_function_3($ltir_evidence_of_platform_0, $ltir_value_118); };
 
-const $ltir_function_3 = ($ltir_evidence_117_thunk: () => [], $ltir_value_118: string): string | $ltir_Abort => {  let $ltir_value_122!: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>; let $ltir_result_125!: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>; let $ltir_required_126!: []; let $ltir_installed_127!: [$ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>]; let $ltir_required_136!: [$ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>]; let $ltir_installed_137!: [$ltir_cap__L4core5Raise<$ltir_named__L4core13ParseIntError>]; { const $ltir_boundary_123 = Symbol(); let $ltir_caught_124_abort: $ltir_Abort | undefined = undefined as $ltir_Abort | undefined; $ltir_caught_124_body: { $ltir_required_126 = []; let $ltir_clause_132: (($evidence: () => [], $operand0: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) = ($ltir_function_7).bind(undefined, $ltir_boundary_123); $ltir_installed_127 = [({["raise"]: ($ltir_function_6).bind(undefined, $ltir_clause_132)})]; let $ltir_instance_128: $ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>> = ($ltir_installed_127)[0]; $ltir_required_136 = [$ltir_empty()]; let $ltir_clause_143: (($evidence: () => [], $operand0: $ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>, $operand1: $ltir_named__L4core13ParseIntError) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) = ($ltir_function_5); $ltir_installed_137 = [({["raise"]: ($ltir_function_4).bind(undefined, $ltir_clause_143, $ltir_required_136)})]; let $ltir_instance_138: $ltir_cap__L4core5Raise<$ltir_named__L4core13ParseIntError> = ($ltir_installed_137)[0]; $ltir_required_136[0] = $ltir_instance_128; let $ltir_value_147!: number; let $ltir_value_148: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError> = ((($ltir_platform_1)["atoi"])($ltir_evidence_of_platform_0, $ltir_value_118) as $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>); { switch (($ltir_value_148 as unknown as Readonly<Record<string, unknown>>)["ok"] !== undefined ? "ok" : ($ltir_value_148 as unknown as Readonly<Record<string, unknown>>)["err"] !== undefined ? "err" : undefined) { case "ok": { const $ltir_value_149 = ($ltir_value_148 as any)["ok"][0] as number; $ltir_value_147 = $ltir_value_149; } break; case "err": { const $ltir_value_150 = ($ltir_value_148 as any)["err"][0] as $ltir_named__L4core13ParseIntError; const $ltir_hoist_0 = $ltir_run((($ltir_instance_138)["raise"])($ltir_evidence_of_platform_0, $ltir_value_150)); if ($ltir_aborted($ltir_hoist_0)) { { $ltir_caught_124_abort = $ltir_hoist_0; break $ltir_caught_124_body; } } $ltir_value_147 = $ltir_hoist_0; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } $ltir_result_125 = new $ltir_class_Result$ok({ 0: $ltir_value_147 }); } if ($ltir_caught_124_abort !== undefined) { if ($ltir_caught_124_abort[1] !== $ltir_boundary_123) { return $ltir_caught_124_abort; } const $ltir_caught_124 = $ltir_caught<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>($ltir_caught_124_abort[2]); $ltir_result_125 = $ltir_caught_124; } } $ltir_value_122 = $ltir_result_125; { switch (($ltir_value_122 as unknown as Readonly<Record<string, unknown>>)["ok"] !== undefined ? "ok" : ($ltir_value_122 as unknown as Readonly<Record<string, unknown>>)["err"] !== undefined ? "err" : undefined) { case "ok": { const $ltir_value_151 = ($ltir_value_122 as any)["ok"][0] as number; return ((($ltir_platform_1)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_151) as string); } case "err": { const $ltir_value_152 = ($ltir_value_122 as any)["err"][0] as $ltir_named__L4core13ParseIntError; { switch (($ltir_value_152 as unknown as Readonly<Record<string, unknown>>)["empty"] !== undefined ? "empty" : ($ltir_value_152 as unknown as Readonly<Record<string, unknown>>)["invalid_digit"] !== undefined ? "invalid_digit" : ($ltir_value_152 as unknown as Readonly<Record<string, unknown>>)["pos_overflow"] !== undefined ? "pos_overflow" : ($ltir_value_152 as unknown as Readonly<Record<string, unknown>>)["neg_overflow"] !== undefined ? "neg_overflow" : undefined) { case "empty": { return "empty"; } case "invalid_digit": { return "not a number"; } case "pos_overflow": { return "too large"; } case "neg_overflow": { return "too small"; } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } };
+const $ltir_function_3 = ($ltir_evidence_117_thunk: () => [], $ltir_value_118: string): string | $ltir_Abort => {  let $ltir_result_125!: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>; let $ltir_required_126!: []; let $ltir_installed_127!: [$ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>]; let $ltir_required_136!: [$ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>]; let $ltir_installed_137!: [$ltir_cap__L4core5Raise<$ltir_named__L4core13ParseIntError>]; { const $ltir_boundary_123 = Symbol(); let $ltir_caught_124_abort: $ltir_Abort | undefined = undefined as $ltir_Abort | undefined; $ltir_caught_124_body: { $ltir_required_126 = []; let $ltir_clause_132: (($evidence: () => [], $operand0: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) = ($ltir_function_7).bind(undefined, $ltir_boundary_123); $ltir_installed_127 = [({["raise"]: ($ltir_function_6).bind(undefined, $ltir_clause_132)})]; let $ltir_instance_128: $ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>> = ($ltir_installed_127)[0]; $ltir_required_136 = [$ltir_empty()]; let $ltir_clause_143: (($evidence: () => [], $operand0: $ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>, $operand1: $ltir_named__L4core13ParseIntError) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) = ($ltir_function_5); $ltir_installed_137 = [({["raise"]: ($ltir_function_4).bind(undefined, $ltir_clause_143, $ltir_required_136)})]; let $ltir_instance_138: $ltir_cap__L4core5Raise<$ltir_named__L4core13ParseIntError> = ($ltir_installed_137)[0]; $ltir_required_136[0] = $ltir_instance_128; let $ltir_value_147!: number; let $ltir_value_148: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError> = ((($ltir_platform_1)["atoi"])($ltir_evidence_of_platform_0, $ltir_value_118) as $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>); { switch (($ltir_value_148 as unknown as Readonly<Record<string, unknown>>)["ok"] !== undefined ? "ok" : ($ltir_value_148 as unknown as Readonly<Record<string, unknown>>)["err"] !== undefined ? "err" : undefined) { case "ok": { const $ltir_value_149 = ($ltir_value_148 as any)["ok"][0] as number; $ltir_value_147 = $ltir_value_149; } break; case "err": { const $ltir_value_150 = ($ltir_value_148 as any)["err"][0] as $ltir_named__L4core13ParseIntError; const $ltir_hoist_0 = $ltir_run((($ltir_instance_138)["raise"])($ltir_evidence_of_platform_0, $ltir_value_150)); if ($ltir_aborted($ltir_hoist_0)) { { $ltir_caught_124_abort = $ltir_hoist_0; break $ltir_caught_124_body; } } $ltir_value_147 = $ltir_hoist_0; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } $ltir_result_125 = new $ltir_class_Result$ok({ 0: $ltir_value_147 }); } if ($ltir_caught_124_abort !== undefined) { if ($ltir_caught_124_abort[1] !== $ltir_boundary_123) {  return $ltir_caught_124_abort; } const $ltir_caught_124 = $ltir_caught<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>($ltir_caught_124_abort[2]); $ltir_result_125 = $ltir_caught_124; } } { switch (($ltir_result_125 as unknown as Readonly<Record<string, unknown>>)["ok"] !== undefined ? "ok" : ($ltir_result_125 as unknown as Readonly<Record<string, unknown>>)["err"] !== undefined ? "err" : undefined) { case "ok": { const $ltir_value_151 = ($ltir_result_125 as any)["ok"][0] as number; return ((($ltir_platform_1)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_151) as string); } case "err": { const $ltir_value_152 = ($ltir_result_125 as any)["err"][0] as $ltir_named__L4core13ParseIntError; { switch (($ltir_value_152 as unknown as Readonly<Record<string, unknown>>)["empty"] !== undefined ? "empty" : ($ltir_value_152 as unknown as Readonly<Record<string, unknown>>)["invalid_digit"] !== undefined ? "invalid_digit" : ($ltir_value_152 as unknown as Readonly<Record<string, unknown>>)["pos_overflow"] !== undefined ? "pos_overflow" : ($ltir_value_152 as unknown as Readonly<Record<string, unknown>>)["neg_overflow"] !== undefined ? "neg_overflow" : undefined) { case "empty": { return "empty"; } case "invalid_digit": { return "not a number"; } case "pos_overflow": { return "too large"; } case "neg_overflow": { return "too small"; } default: { throw new Error("non-exhaustive LTIR match"); } } } } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
 const $ltir_function_4 = ($ltir_clause_143: (($evidence: () => [], $operand0: $ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>, $operand1: $ltir_named__L4core13ParseIntError) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>), $ltir_required_136: [$ltir_cap_AbortWith<$ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>>], $ltir_evidence_144_thunk: () => [], $ltir_operand_145: $ltir_named__L4core13ParseIntError): never | $ltir_Abort => {  return $ltir_run(($ltir_clause_143)($ltir_evidence_of_platform_0, ($ltir_required_136)[0], $ltir_operand_145)); };
 
@@ -118,11 +156,11 @@ const $ltir_function_7 = ($ltir_boundary_123: symbol, $ltir_evidence_129_thunk: 
 
 const $ltir_function_8 = <$type__V0, $type__V1>($ltir_evidence_108_thunk: () => [$ltir_cap__L4core4Into<$type__V0, bigint>, $ltir_cap__L4core4Into<$type__V1, bigint>], $ltir_value_109: $type__V0, $ltir_value_110: $type__V1): bigint => { const $ltir_evidence_108 = $ltir_evidence_108_thunk(); let $ltir_evidence_113: $ltir_cap__L4core4Into<$type__V0, bigint> = ($ltir_evidence_108)[0]; let $ltir_evidence_114: $ltir_cap__L4core4Into<$type__V1, bigint> = ($ltir_evidence_108)[1]; let $ltir_value_115: bigint = $ltir_run((($ltir_evidence_113)["into"])($ltir_evidence_of_platform_0, $ltir_value_109)); let $ltir_value_116: bigint = $ltir_run((($ltir_evidence_114)["into"])($ltir_evidence_of_platform_0, $ltir_value_110)); return ((($ltir_platform_5)["trapping_add"])($ltir_evidence_of_platform_7, $ltir_value_115, $ltir_value_116) as bigint); };
 
-const $ltir_function_9 = ($ltir_evidence_153_thunk: () => []): [string, string, string, string, string, string, string, string, string, string] | $ltir_Abort => {  let $ltir_value_168: number = ((($ltir_platform_8)["trapping_sub"])($ltir_evidence_of_platform_7, 0, 300) as number); let $ltir_value_169!: string; let $ltir_value_170!: bigint; let $ltir_result_173!: bigint; let $ltir_value_185!: bigint; let $ltir_value_186: number = 200; $ltir_value_185 = ((($ltir_platform_9)["cast"])($ltir_evidence_of_platform_0, $ltir_value_186) as bigint); let $ltir_value_187: bigint = $ltir_function_16($ltir_evidence_of_platform_0, $ltir_value_168); $ltir_result_173 = ((($ltir_platform_5)["trapping_add"])($ltir_evidence_of_platform_7, $ltir_value_185, $ltir_value_187) as bigint); $ltir_value_170 = $ltir_result_173; let $ltir_value_188: string = ((($ltir_platform_10)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_170) as string); let $ltir_result_191!: string; $ltir_result_191 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "total ", $ltir_value_188) as string); $ltir_value_169 = $ltir_result_191; let $ltir_value_204: number = 1500; let $ltir_value_205: bigint = ((($ltir_platform_12)["cast"])($ltir_evidence_of_platform_0, $ltir_value_204) as bigint); let $ltir_value_206: $ltir_named__L11conversions6Meters = new $ltir_class_Meters($ltir_value_205); let $ltir_value_207!: string; let $ltir_value_208!: bigint; { if (typeof $ltir_value_206 === "object" && (true)) { const $ltir_value_209 = $ltir_value_206["value"]; $ltir_value_208 = $ltir_value_209; } else { throw new Error("non-exhaustive LTIR match"); } } $ltir_value_207 = ((($ltir_platform_10)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_208) as string); let $ltir_value_210!: string; let $ltir_result_213!: string; $ltir_result_213 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "meters ", $ltir_value_207) as string); $ltir_value_210 = $ltir_result_213; let $ltir_value_226: string = ((($ltir_platform_13)["itoa"])($ltir_evidence_of_platform_4, 18446744073709551615n) as string); let $ltir_value_227!: string; let $ltir_result_230!: string; $ltir_result_230 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "u64 max ", $ltir_value_226) as string); $ltir_value_227 = $ltir_result_230; let $ltir_value_243!: string; const $ltir_hoist_1 = $ltir_function_3($ltir_evidence_of_platform_0, "-42"); if ($ltir_aborted($ltir_hoist_1)) { return $ltir_hoist_1; } let $ltir_value_244: string = $ltir_hoist_1; let $ltir_result_247!: string; $ltir_result_247 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "parse -42: ", $ltir_value_244) as string); $ltir_value_243 = $ltir_result_247; let $ltir_value_260!: string; const $ltir_hoist_2 = $ltir_function_3($ltir_evidence_of_platform_0, "+7"); if ($ltir_aborted($ltir_hoist_2)) { return $ltir_hoist_2; } let $ltir_value_261: string = $ltir_hoist_2; let $ltir_result_264!: string; $ltir_result_264 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "parse +7: ", $ltir_value_261) as string); $ltir_value_260 = $ltir_result_264; let $ltir_value_277!: string; const $ltir_hoist_3 = $ltir_function_3($ltir_evidence_of_platform_0, "2147483648"); if ($ltir_aborted($ltir_hoist_3)) { return $ltir_hoist_3; } let $ltir_value_278: string = $ltir_hoist_3; let $ltir_result_281!: string; $ltir_result_281 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "parse 2147483648: ", $ltir_value_278) as string); $ltir_value_277 = $ltir_result_281; let $ltir_value_294!: string; const $ltir_hoist_4 = $ltir_function_3($ltir_evidence_of_platform_0, "12a"); if ($ltir_aborted($ltir_hoist_4)) { return $ltir_hoist_4; } let $ltir_value_295: string = $ltir_hoist_4; let $ltir_result_298!: string; $ltir_result_298 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "parse 12a: ", $ltir_value_295) as string); $ltir_value_294 = $ltir_result_298; let $ltir_value_311!: string; let $ltir_value_312: bigint = ((($ltir_platform_9)["cast"])($ltir_evidence_of_platform_0, 200) as bigint); let $ltir_value_313: string = ((($ltir_platform_10)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_312) as string); let $ltir_result_316!: string; $ltir_result_316 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "i64.from: ", $ltir_value_313) as string); $ltir_value_311 = $ltir_result_316; let $ltir_value_329!: $ltir_named__L4core6Option<number>; let $ltir_result_332!: $ltir_named__L4core6Option<number>; let $ltir_required_333!: []; let $ltir_installed_334!: [$ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>]; let $ltir_required_343!: [$ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>]; let $ltir_installed_344!: [$ltir_cap__L4core5Raise<$ltir_named__L4core15TryFromIntError>]; { const $ltir_boundary_330 = Symbol(); let $ltir_caught_331_abort: $ltir_Abort | undefined = undefined as $ltir_Abort | undefined; $ltir_caught_331_body: { $ltir_required_333 = []; let $ltir_clause_339: (($evidence: () => [], $operand0: $ltir_named__L4core6Option<number>) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) = ($ltir_function_13).bind(undefined, $ltir_boundary_330); $ltir_installed_334 = [({["raise"]: ($ltir_function_12).bind(undefined, $ltir_clause_339)})]; let $ltir_instance_335: $ltir_cap_AbortWith<$ltir_named__L4core6Option<number>> = ($ltir_installed_334)[0]; $ltir_required_343 = [$ltir_empty()]; let $ltir_clause_351: (($evidence: () => [], $operand0: $ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>, $operand1: $ltir_named__L4core15TryFromIntError) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) = ($ltir_function_11); $ltir_installed_344 = [({["raise"]: ($ltir_function_10).bind(undefined, $ltir_clause_351, $ltir_required_343)})]; let $ltir_instance_345: $ltir_cap__L4core5Raise<$ltir_named__L4core15TryFromIntError> = ($ltir_installed_344)[0]; $ltir_required_343[0] = $ltir_instance_335; let $ltir_value_355!: number; let $ltir_value_356: $ltir_named__L4core6Option<number> = ((($ltir_platform_14)["try_cast"])($ltir_evidence_of_platform_0, 300) as $ltir_named__L4core6Option<number>); { switch (($ltir_value_356 as unknown as Readonly<Record<string, unknown>>)["some"] !== undefined ? "some" : ($ltir_value_356 as unknown as Readonly<Record<string, unknown>>)["none"] !== undefined ? "none" : undefined) { case "some": { const $ltir_value_357 = ($ltir_value_356 as any)["some"][0] as number; $ltir_value_355 = $ltir_value_357; } break; case "none": { const $ltir_hoist_5 = $ltir_run((($ltir_instance_345)["raise"])($ltir_evidence_of_platform_0, $ltir_unit_TryFromIntError_TryFromIntError)); if ($ltir_aborted($ltir_hoist_5)) { { $ltir_caught_331_abort = $ltir_hoist_5; break $ltir_caught_331_body; } } $ltir_value_355 = $ltir_hoist_5; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } $ltir_result_332 = new $ltir_class_Option$some({ 0: $ltir_value_355 }); } if ($ltir_caught_331_abort !== undefined) { if ($ltir_caught_331_abort[1] !== $ltir_boundary_330) { return $ltir_caught_331_abort; } const $ltir_caught_331 = $ltir_caught<$ltir_named__L4core6Option<number>>($ltir_caught_331_abort[2]); $ltir_result_332 = $ltir_caught_331; } } $ltir_value_329 = $ltir_result_332; let $ltir_value_358!: string; { switch (($ltir_value_329 as unknown as Readonly<Record<string, unknown>>)["some"] !== undefined ? "some" : ($ltir_value_329 as unknown as Readonly<Record<string, unknown>>)["none"] !== undefined ? "none" : undefined) { case "some": { const $ltir_value_359 = ($ltir_value_329 as any)["some"][0] as number; $ltir_value_358 = ((($ltir_platform_15)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_359) as string); } break; case "none": { $ltir_value_358 = "out of range"; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_value_360!: string; let $ltir_result_363!: string; $ltir_result_363 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "u8.try_from 300: ", $ltir_value_358) as string); $ltir_value_360 = $ltir_result_363; let $ltir_value_376!: number; let $ltir_value_377: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError> = ((($ltir_platform_15)["atoi"])($ltir_evidence_of_platform_0, "255") as $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>); { switch (($ltir_value_377 as unknown as Readonly<Record<string, unknown>>)["ok"] !== undefined ? "ok" : ($ltir_value_377 as unknown as Readonly<Record<string, unknown>>)["err"] !== undefined ? "err" : undefined) { case "ok": { const $ltir_value_378 = ($ltir_value_377 as any)["ok"][0] as number; $ltir_value_376 = $ltir_value_378; } break; case "err": { const $ltir_value_379 = ($ltir_value_377 as any)["err"][0] as $ltir_named__L4core13ParseIntError; let $ltir_discard_380: [] = []; $ltir_value_376 = ((($ltir_platform_6)["trap"])($ltir_evidence_of_platform_0) as never); } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_value_381: string = ((($ltir_platform_15)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_376) as string); let $ltir_value_382!: string; let $ltir_result_385!: string; $ltir_result_385 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "u8 parse 255: ", $ltir_value_381) as string); $ltir_value_382 = $ltir_result_385; return [$ltir_value_169, $ltir_value_210, $ltir_value_227, $ltir_value_243, $ltir_value_260, $ltir_value_277, $ltir_value_294, $ltir_value_311, $ltir_value_360, $ltir_value_382]; };
+const $ltir_function_9 = ($ltir_evidence_153_thunk: () => []): [string, string, string, string, string, string, string, string, string, string] | $ltir_Abort => {  let $ltir_value_168: number = ((($ltir_platform_8)["trapping_sub"])($ltir_evidence_of_platform_7, 0, 300) as number); let $ltir_result_173!: bigint; let $ltir_value_185!: bigint; let $ltir_value_186: number = 200; $ltir_value_185 = ((($ltir_platform_9)["cast"])($ltir_evidence_of_platform_0, $ltir_value_186) as bigint); let $ltir_value_187: bigint = $ltir_function_16($ltir_evidence_of_platform_0, $ltir_value_168); $ltir_result_173 = ((($ltir_platform_5)["trapping_add"])($ltir_evidence_of_platform_7, $ltir_value_185, $ltir_value_187) as bigint); let $ltir_value_188: string = ((($ltir_platform_10)["itoa"])($ltir_evidence_of_platform_4, $ltir_result_173) as string); let $ltir_result_191!: string; $ltir_result_191 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "total ", $ltir_value_188) as string); let $ltir_value_204: number = 1500; let $ltir_value_205: bigint = ((($ltir_platform_12)["cast"])($ltir_evidence_of_platform_0, $ltir_value_204) as bigint); let $ltir_value_206: $ltir_named__L11conversions6Meters = new $ltir_class_Meters($ltir_value_205); let $ltir_value_207!: string; const $ltir_value_209 = $ltir_value_206["value"]; $ltir_value_207 = ((($ltir_platform_10)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_209) as string); let $ltir_result_213!: string; $ltir_result_213 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "meters ", $ltir_value_207) as string); let $ltir_value_226: string = ((($ltir_platform_13)["itoa"])($ltir_evidence_of_platform_4, 18446744073709551615n) as string); let $ltir_result_230!: string; $ltir_result_230 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "u64 max ", $ltir_value_226) as string); const $ltir_hoist_1 = $ltir_function_3($ltir_evidence_of_platform_0, "-42"); if ($ltir_aborted($ltir_hoist_1)) { return $ltir_hoist_1; } let $ltir_value_244: string = $ltir_hoist_1; let $ltir_result_247!: string; $ltir_result_247 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "parse -42: ", $ltir_value_244) as string); const $ltir_hoist_2 = $ltir_function_3($ltir_evidence_of_platform_0, "+7"); if ($ltir_aborted($ltir_hoist_2)) { return $ltir_hoist_2; } let $ltir_value_261: string = $ltir_hoist_2; let $ltir_result_264!: string; $ltir_result_264 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "parse +7: ", $ltir_value_261) as string); const $ltir_hoist_3 = $ltir_function_3($ltir_evidence_of_platform_0, "2147483648"); if ($ltir_aborted($ltir_hoist_3)) { return $ltir_hoist_3; } let $ltir_value_278: string = $ltir_hoist_3; let $ltir_result_281!: string; $ltir_result_281 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "parse 2147483648: ", $ltir_value_278) as string); const $ltir_hoist_4 = $ltir_function_3($ltir_evidence_of_platform_0, "12a"); if ($ltir_aborted($ltir_hoist_4)) { return $ltir_hoist_4; } let $ltir_value_295: string = $ltir_hoist_4; let $ltir_result_298!: string; $ltir_result_298 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "parse 12a: ", $ltir_value_295) as string); let $ltir_value_312: bigint = ((($ltir_platform_9)["cast"])($ltir_evidence_of_platform_0, 200) as bigint); let $ltir_value_313: string = ((($ltir_platform_10)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_312) as string); let $ltir_result_316!: string; $ltir_result_316 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "i64.from: ", $ltir_value_313) as string); let $ltir_result_332!: $ltir_named__L4core6Option<number>; let $ltir_required_333!: []; let $ltir_installed_334!: [$ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>]; let $ltir_required_343!: [$ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>]; let $ltir_installed_344!: [$ltir_cap__L4core5Raise<$ltir_named__L4core15TryFromIntError>]; { const $ltir_boundary_330 = Symbol(); let $ltir_caught_331_abort: $ltir_Abort | undefined = undefined as $ltir_Abort | undefined; $ltir_caught_331_body: { $ltir_required_333 = []; let $ltir_clause_339: (($evidence: () => [], $operand0: $ltir_named__L4core6Option<number>) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) = ($ltir_function_13).bind(undefined, $ltir_boundary_330); $ltir_installed_334 = [({["raise"]: ($ltir_function_12).bind(undefined, $ltir_clause_339)})]; let $ltir_instance_335: $ltir_cap_AbortWith<$ltir_named__L4core6Option<number>> = ($ltir_installed_334)[0]; $ltir_required_343 = [$ltir_empty()]; let $ltir_clause_351: (($evidence: () => [], $operand0: $ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>, $operand1: $ltir_named__L4core15TryFromIntError) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>) = ($ltir_function_11); $ltir_installed_344 = [({["raise"]: ($ltir_function_10).bind(undefined, $ltir_clause_351, $ltir_required_343)})]; let $ltir_instance_345: $ltir_cap__L4core5Raise<$ltir_named__L4core15TryFromIntError> = ($ltir_installed_344)[0]; $ltir_required_343[0] = $ltir_instance_335; let $ltir_value_355!: number; let $ltir_value_356: $ltir_named__L4core6Option<number> = ((($ltir_platform_14)["try_cast"])($ltir_evidence_of_platform_0, 300) as $ltir_named__L4core6Option<number>); { switch (($ltir_value_356 as unknown as Readonly<Record<string, unknown>>)["some"] !== undefined ? "some" : ($ltir_value_356 as unknown as Readonly<Record<string, unknown>>)["none"] !== undefined ? "none" : undefined) { case "some": { const $ltir_value_357 = ($ltir_value_356 as any)["some"][0] as number; $ltir_value_355 = $ltir_value_357; } break; case "none": { const $ltir_hoist_5 = $ltir_run((($ltir_instance_345)["raise"])($ltir_evidence_of_platform_0, $ltir_unit_TryFromIntError_TryFromIntError)); if ($ltir_aborted($ltir_hoist_5)) { { $ltir_caught_331_abort = $ltir_hoist_5; break $ltir_caught_331_body; } } $ltir_value_355 = $ltir_hoist_5; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } $ltir_result_332 = new $ltir_class_Option$some({ 0: $ltir_value_355 }); } if ($ltir_caught_331_abort !== undefined) { if ($ltir_caught_331_abort[1] !== $ltir_boundary_330) {  return $ltir_caught_331_abort; } const $ltir_caught_331 = $ltir_caught<$ltir_named__L4core6Option<number>>($ltir_caught_331_abort[2]); $ltir_result_332 = $ltir_caught_331; } } let $ltir_value_358!: string; { switch (($ltir_result_332 as unknown as Readonly<Record<string, unknown>>)["some"] !== undefined ? "some" : ($ltir_result_332 as unknown as Readonly<Record<string, unknown>>)["none"] !== undefined ? "none" : undefined) { case "some": { const $ltir_value_359 = ($ltir_result_332 as any)["some"][0] as number; $ltir_value_358 = ((($ltir_platform_15)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_359) as string); } break; case "none": { $ltir_value_358 = "out of range"; } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_result_363!: string; $ltir_result_363 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "u8.try_from 300: ", $ltir_value_358) as string); let $ltir_value_376!: number; let $ltir_value_377: $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError> = ((($ltir_platform_15)["atoi"])($ltir_evidence_of_platform_0, "255") as $ltir_named__L4core6Result<number, $ltir_named__L4core13ParseIntError>); { switch (($ltir_value_377 as unknown as Readonly<Record<string, unknown>>)["ok"] !== undefined ? "ok" : ($ltir_value_377 as unknown as Readonly<Record<string, unknown>>)["err"] !== undefined ? "err" : undefined) { case "ok": { const $ltir_value_378 = ($ltir_value_377 as any)["ok"][0] as number; $ltir_value_376 = $ltir_value_378; } break; case "err": { const $ltir_value_379 = ($ltir_value_377 as any)["err"][0] as $ltir_named__L4core13ParseIntError; $ltir_value_376 = ((($ltir_platform_6)["trap"])($ltir_evidence_of_platform_0) as never); } break; default: { throw new Error("non-exhaustive LTIR match"); } } } let $ltir_value_381: string = ((($ltir_platform_15)["itoa"])($ltir_evidence_of_platform_4, $ltir_value_376) as string); let $ltir_result_385!: string; $ltir_result_385 = ((($ltir_platform_11)["concat"])(() => ([$ltir_platform_2, ({["out_of_memory"]: ($ltir_function_14)})]), "u8 parse 255: ", $ltir_value_381) as string); return [$ltir_result_191, $ltir_result_213, $ltir_result_230, $ltir_result_247, $ltir_result_264, $ltir_result_281, $ltir_result_298, $ltir_result_316, $ltir_result_363, $ltir_result_385]; };
 
 const $ltir_function_10 = ($ltir_clause_351: (($evidence: () => [], $operand0: $ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>, $operand1: $ltir_named__L4core15TryFromIntError) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>), $ltir_required_343: [$ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>], $ltir_evidence_352_thunk: () => [], $ltir_operand_353: $ltir_named__L4core15TryFromIntError): never | $ltir_Abort => {  return $ltir_run(($ltir_clause_351)($ltir_evidence_of_platform_0, ($ltir_required_343)[0], $ltir_operand_353)); };
 
-const $ltir_function_11 = ($ltir_evidence_346_thunk: () => [], $ltir_capability_347: $ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>, $ltir_value_348: $ltir_named__L4core15TryFromIntError): never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort> => {  let $ltir_discard_349: [] = []; return $ltir_bounce((($ltir_capability_347)["raise"]), [$ltir_evidence_of_platform_0, $ltir_unit_Option_none]); };
+const $ltir_function_11 = ($ltir_evidence_346_thunk: () => [], $ltir_capability_347: $ltir_cap_AbortWith<$ltir_named__L4core6Option<number>>, $ltir_value_348: $ltir_named__L4core15TryFromIntError): never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort> => {  return $ltir_bounce((($ltir_capability_347)["raise"]), [$ltir_evidence_of_platform_0, $ltir_unit_Option_none]); };
 
 const $ltir_function_12 = ($ltir_clause_339: (($evidence: () => [], $operand0: $ltir_named__L4core6Option<number>) => never | $ltir_Abort | $ltir_Bounce<never | $ltir_Abort>), $ltir_evidence_340_thunk: () => [], $ltir_operand_341: $ltir_named__L4core6Option<number>): never | $ltir_Abort => {  return $ltir_run(($ltir_clause_339)($ltir_evidence_of_platform_0, $ltir_operand_341)); };
 
@@ -130,7 +168,7 @@ const $ltir_function_13 = ($ltir_boundary_330: symbol, $ltir_evidence_336_thunk:
 
 const $ltir_function_14 = ($ltir_evidence_27_thunk: () => [], $ltir_operand_28: number): never | $ltir_Abort => {  return $ltir_function_15($ltir_evidence_of_platform_0, $ltir_operand_28); };
 
-const $ltir_function_15 = ($ltir_evidence_21_thunk: () => [], $ltir_value_22: number): never => {  let $ltir_discard_24: [] = []; return ((($ltir_platform_6)["trap"])($ltir_evidence_of_platform_0) as never); };
+const $ltir_function_15 = ($ltir_evidence_21_thunk: () => [], $ltir_value_22: number): never => {  return ((($ltir_platform_6)["trap"])($ltir_evidence_of_platform_0) as never); };
 
 const $ltir_function_16 = ($ltir_evidence_182_thunk: () => [], $ltir_operand_183: number): bigint => {  return $ltir_function_17($ltir_evidence_of_platform_0, $ltir_operand_183); };
 
@@ -299,158 +337,80 @@ const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<s
   const texts = decimals.map(([key, minimum, maximum]): readonly [string, DecimalHandler] => [key, { itoa: (_capabilities: unknown, value: Integer): string => String(value), atoi: (_capabilities: unknown, text: string): Tagged => parse(text, minimum, maximum) }]);
   return Object.fromEntries<CastHandler | DecimalHandler>([...castings, ...texts]);
 })([["IntCast[\"name:u8[]captures[]\",\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807"],["IntCast[\"name:i16[]captures[]\",\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807"],["IntCast[\"name:i32[]captures[]\",\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807"],["IntCast[\"name:i32[]captures[]\",\"name:u8[]captures[]\"]","0","255"]], [["Decimal[\"name:i64[]captures[]\"]","-9223372036854775808","9223372036854775807"],["Decimal[\"name:u64[]captures[]\"]","0","18446744073709551615"],["Decimal[\"name:i32[]captures[]\"]","-2147483648","2147483647"],["Decimal[\"name:u8[]captures[]\"]","0","255"]], { "Option.none": () => $ltir_unit_Option_none, "ParseIntError.empty": () => $ltir_unit_ParseIntError_empty, "ParseIntError.invalid_digit": () => $ltir_unit_ParseIntError_invalid_digit, "ParseIntError.pos_overflow": () => $ltir_unit_ParseIntError_pos_overflow, "ParseIntError.neg_overflow": () => $ltir_unit_ParseIntError_neg_overflow, "Option.some": ($ltir_field: unknown) => new $ltir_class_Option$some({ 0: $ltir_field }), "Result.ok": ($ltir_field: unknown) => new $ltir_class_Result$ok({ 0: $ltir_field }), "Result.err": ($ltir_field: unknown) => new $ltir_class_Result$err({ 0: $ltir_field }) });
-const arrayKeys: readonly (readonly [string, boolean])[] = [];
+const arrayKeys: readonly string[] = [];
 const textKeys: readonly string[] = ["Text[\"name:String[]captures[]\"]"];
-const arrays = Object.fromEntries(arrayKeys.map(([key, bytes]) => [key, ((bytes: boolean, wide: boolean) => { interface Slots {
-  readonly length: number;
-  readonly [index: number]: unknown;
-  readonly slice: (from: number, end: number) => Slots;
-}
-interface Store { readonly bytes: Slots; readonly claimed: number }
-interface Diff { readonly at: number; readonly old: unknown; readonly next: Region }
-interface Region { readonly store: Store; readonly diff: Diff | undefined }
-type Size = number | bigint;
-interface Vec { readonly $region: Region; readonly $len: Size }
-interface Bytes { readonly $region: Region; readonly $start: Size; readonly $len: Size }
+const arrays = Object.fromEntries(arrayKeys.map((key) => [key, ((wide: boolean, dup?: (value: unknown) => unknown, drop?: (value: unknown) => unknown) => { type Size = number | bigint;
+type Changed<Value> = readonly [readonly [], Value];
 type Aborted = readonly unknown[];
 type Capabilities = () => readonly [unknown, { readonly out_of_memory: (capabilities: unknown, size: Size) => Aborted }];
-type Changed<Items> = readonly [readonly [], Items] | Aborted;
-interface OpenStore { readonly bytes: Record<number, unknown>; claimed: number }
-interface OpenRegion { diff: Diff | undefined }
-const undo = (node: Region, { at, old, next }: Diff): void => {
-  const [left, root, store]: readonly [OpenRegion, OpenRegion, OpenStore] = [next, node, node.store];
-  left.diff = { at, old: store.bytes[at], next: node };
-  store.bytes[at] = old;
-  root.diff = undefined;
-}; const reroot = (region: Region): Store => {
-  if (region.diff === undefined) { return region.store; }
-  const path: (readonly [Region, Diff])[] = [];
-  for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
-  return region.store;
-}; const within = (condition: boolean): void => { if (!condition) { throw new Error("lumo: index out of range"); } }; const read = (region: Region, from: number, length: number): Slots => {
-  const store = reroot(region);
-  within(from + length <= store.claimed);
-  return store.bytes.slice(from, from + length);
-}; const move = (store: Store, to: number, { values, from, length }: { readonly values: Slots; readonly from: number; readonly length: number }): void => {
-  const { bytes }: OpenStore = store;
-  const bulk = 32;
-  if (length >= bulk && bytes instanceof Uint8Array && values instanceof Uint8Array) { bytes.set(values.subarray(from, from + length), to); }
-  else { for (let index = 0; index < length; index += 1) { bytes[to + index] = values[from + index]; } }
-};
-interface Site { readonly bytes: boolean; readonly capabilities: Capabilities }
-const blank = (bytes: boolean, count: number, claimed: number): Region => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const fresh = ({ bytes, capabilities }: Site, count: number, claimed: number): Region | Aborted => {
-  try { return blank(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
-};
-interface Slice { readonly region: Region; readonly from: number; readonly length: number }
-const moved = (site: Site, { region: { store }, from, length }: Slice, { capacity, claimed }: { readonly capacity: number; readonly claimed: number }): Slice | Aborted => {
-  const made = fresh(site, capacity, claimed);
-  if (!("store" in made)) { return made; }
-  move(made.store, 0, { values: store.bytes, from, length });
-  return { region: made, from: 0, length: claimed };
-}; const claim = (site: Site, slice: Slice, extra: number): Slice | Aborted => {
-  const { region, from, length } = slice;
-  const need = length + extra;
-  const growth = 2;
-  const store: OpenStore = reroot(region);
-  if (from + length !== store.claimed || region.store.bytes.length - from < need) { return moved(site, slice, { capacity: growth * need, claimed: need }); }
-  store.claimed = from + need;
-  return { region, from, length: need };
-}; const replaced = (region: Region, slot: number, value: unknown): Region => {
-  const old: OpenRegion = region;
-  const store: OpenStore = reroot(region);
-  const made: Region = { store: region.store, diff: undefined };
-  old.diff = { at: slot, old: store.bytes[slot], next: made };
-  store.bytes[slot] = value;
-  return made;
-};
 
- interface ArrayHandler {
-  readonly empty: () => Vec;
-  readonly with_room: (capabilities: Capabilities, count: Size) => Vec | Aborted;
-  readonly len: (capabilities: unknown, items: Vec) => Size;
-  readonly load: (capabilities: unknown, items: Vec, at: Size) => unknown;
-  readonly replace: (...args: readonly [unknown, Vec, Size, unknown]) => Changed<Vec>;
-  readonly push: (capabilities: Capabilities, items: Vec, value: unknown) => Changed<Vec>;
+ type Open = readonly unknown[] & Record<number, unknown>;
+interface ArrayHandler {
+  readonly empty: () => readonly unknown[];
+  readonly with_room: () => readonly unknown[];
+  readonly len: (capabilities: unknown, items: readonly unknown[]) => Size;
+  readonly load: (capabilities: unknown, items: readonly unknown[], at: Size) => unknown;
+  readonly replace: (...args: readonly [unknown, readonly unknown[], Size, unknown]) => Changed<readonly unknown[]>;
+  readonly push: (capabilities: unknown, items: readonly unknown[], value: unknown) => Changed<readonly unknown[]>;
 }
- return ((bytes: boolean, wide: boolean): ArrayHandler => {
-  const size = (value: number): Size => wide ? BigInt(value) : value;
-  const empty: Vec = { $region: blank(bytes, 0, 0), $len: size(0) };
+ return ((wide: boolean, dup?: (value: unknown) => unknown, drop?: (value: unknown) => unknown): ArrayHandler => {
+  const own = (items: readonly unknown[]): Open => {
+    if ($ltir_Count.last(items)) { return items; }
+    const copied = [...items];
+    if (dup !== undefined) { for (const item of copied) { dup(item); } }
+    return copied;
+  };
+  // An operation called as a value owns its operands, so one that only reads the array gives it up after.
+  const release = (items: readonly unknown[]): void => { if ($ltir_Count.last(items) && drop !== undefined) { for (const item of items) { drop(item); } } };
   return {
-    empty: (): Vec => empty,
-    with_room: (capabilities: Capabilities, count: Size): Vec | Aborted => {
-      const made = fresh({ bytes, capabilities }, Number(count), 0);
-      return "store" in made ? { $region: made, $len: size(0) } : made;
+    empty: (): readonly unknown[] => [],
+    with_room: (): readonly unknown[] => [],
+    len: (_capabilities: unknown, items: readonly unknown[]): Size => {
+      release(items);
+      return wide ? BigInt(items.length) : items.length;
     },
-    len: (_capabilities: unknown, items: Vec): Size => items.$len,
-    load: (_capabilities: unknown, items: Vec, at: Size): unknown => {
-      within(at < items.$len);
-      return reroot(items.$region).bytes[Number(at)];
+    load: (_capabilities: unknown, items: readonly unknown[], at: Size): unknown => {
+      const item = items[Number(at)];
+      if (dup !== undefined) { dup(item); }
+      release(items);
+      return item;
     },
-    replace: (...[, items, at, value]: readonly [unknown, Vec, Size, unknown]): Changed<Vec> => {
-      within(at < items.$len);
-      return [[], { $region: replaced(items.$region, Number(at), value), $len: items.$len }];
+    replace: (...[, items, at, value]: readonly [unknown, readonly unknown[], Size, unknown]): Changed<readonly unknown[]> => {
+      const index = Number(at);
+      const made = own(items);
+      if (drop !== undefined) { drop(made[index]); }
+      made[index] = value;
+      return [[], made];
     },
-    push: (capabilities: Capabilities, items: Vec, value: unknown): Changed<Vec> => {
-      const made = claim({ bytes, capabilities }, { region: items.$region, from: 0, length: Number(items.$len) }, 1);
-      if (!("region" in made)) { return made; }
-      const store: OpenStore = made.region.store;
-      store.bytes[made.length - 1] = value;
-      return [[], { $region: made.region, $len: size(made.length) }];
+    push: (_capabilities: unknown, items: readonly unknown[], value: unknown): Changed<readonly unknown[]> => {
+      const made = own(items);
+      made[made.length] = value;
+      return [[], made];
     },
   };
-})(bytes, wide); })(bytes, false)]));
-const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide: boolean) => { interface Slots {
-  readonly length: number;
-  readonly [index: number]: unknown;
-  readonly slice: (from: number, end: number) => Slots;
-}
-interface Store { readonly bytes: Slots; readonly claimed: number }
-interface Diff { readonly at: number; readonly old: unknown; readonly next: Region }
-interface Region { readonly store: Store; readonly diff: Diff | undefined }
-type Size = number | bigint;
-interface Vec { readonly $region: Region; readonly $len: Size }
-interface Bytes { readonly $region: Region; readonly $start: Size; readonly $len: Size }
-type Aborted = readonly unknown[];
-type Capabilities = () => readonly [unknown, { readonly out_of_memory: (capabilities: unknown, size: Size) => Aborted }];
-type Changed<Items> = readonly [readonly [], Items] | Aborted;
-interface OpenStore { readonly bytes: Record<number, unknown>; claimed: number }
-interface OpenRegion { diff: Diff | undefined }
-const undo = (node: Region, { at, old, next }: Diff): void => {
-  const [left, root, store]: readonly [OpenRegion, OpenRegion, OpenStore] = [next, node, node.store];
-  left.diff = { at, old: store.bytes[at], next: node };
-  store.bytes[at] = old;
-  root.diff = undefined;
-}; const reroot = (region: Region): Store => {
-  if (region.diff === undefined) { return region.store; }
-  const path: (readonly [Region, Diff])[] = [];
-  for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
-  return region.store;
-}; const within = (condition: boolean): void => { if (!condition) { throw new Error("lumo: index out of range"); } }; const read = (region: Region, from: number, length: number): Slots => {
-  const store = reroot(region);
-  within(from + length <= store.claimed);
-  return store.bytes.slice(from, from + length);
+})(wide, dup, drop); })(false, $ltir_share)]));
+const texts = Object.fromEntries(textKeys.map((key) => [key, (() => { type View = Uint8Array;
+const claimed = Symbol.for("lumo.claimed");
+type Buffered = ArrayBufferLike & { [claimed]?: number };
+const claim = (bytes: View): View => {
+  const buffer: Buffered = bytes.buffer;
+  buffer[claimed] = bytes.byteOffset + bytes.length;
+  return bytes;
 };
  interface TextHandler {
   readonly concat: (capabilities: unknown, left: string, right: string) => string;
-  readonly encode: (capabilities: unknown, text: string) => Bytes;
-  readonly decode: (capabilities: unknown, bytes: Bytes) => string;
+  readonly encode: (capabilities: unknown, text: string) => View;
+  readonly decode: (capabilities: unknown, bytes: View) => string;
 }
- return ((wide: boolean): TextHandler => ({
-  concat: (_capabilities: unknown, left: string, right: string): string => left + right,
-  encode: (_capabilities: unknown, text: string): Bytes => {
-    const bytes = new TextEncoder().encode(text);
-    const origin = 0n;
-    const [start, length] = wide ? [origin, BigInt(bytes.length)] : [0, bytes.length];
-    return { $region: { store: { bytes, claimed: bytes.length }, diff: undefined }, $start: start, $len: length };
-  },
-  decode: (_capabilities: unknown, { $region, $start, $len }: Bytes): string => {
-    const bytes = Uint8Array.from(read($region, Number($start), Number($len)), Number);
-    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-  },
-}))(wide); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...arrays, ...texts };
+ return ((): TextHandler => {
+  const [encoder, decoder] = [new TextEncoder(), new TextDecoder("utf-8", { ignoreBOM: true })];
+  return {
+    concat: (_capabilities: unknown, left: string, right: string): string => left + right,
+    encode: (_capabilities: unknown, text: string): View => claim(encoder.encode(text)),
+    decode: (_capabilities: unknown, bytes: View): string => decoder.decode(bytes),
+  };
+})(); })()]));
+const supplied: Record<string, unknown> = { ...arithmetic, ...runtime, ...conversions, ...arrays, ...texts, ByteArray: undefined };
 
 const $ltir_entry = ($ltir_evidence_153_thunk: () => {  }) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_153_thunk() }; return [$ltir_host<$ltir_cap_Alloc>(supplied["Alloc"]), $ltir_host<$ltir_cap_AllocError>(supplied["AllocError"]), $ltir_host<$ltir_cap_Decimal<number>>(supplied["Decimal[\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_Decimal<bigint>>(supplied["Decimal[\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_Decimal<bigint>>(supplied["Decimal[\"name:u64[]captures[]\"]"]), $ltir_host<$ltir_cap_Decimal<number>>(supplied["Decimal[\"name:u8[]captures[]\"]"]), $ltir_host<$ltir_cap_IntAdd<bigint, bigint, bigint>>(supplied["IntAdd[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntCast<number, bigint>>(supplied["IntCast[\"name:i16[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntCast<number, bigint>>(supplied["IntCast[\"name:i32[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntCast<number, number>>(supplied["IntCast[\"name:i32[]captures[]\",\"name:u8[]captures[]\"]"]), $ltir_host<$ltir_cap_IntCast<number, bigint>>(supplied["IntCast[\"name:u8[]captures[]\",\"name:i64[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<number, number, number>>(supplied["IntSub[\"name:i16[]captures[]\",\"name:i16[]captures[]\",\"name:i16[]captures[]\"]"]), $ltir_host<$ltir_cap_Text<string>>(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
 const $ltir_given_0 = $ltir_host<$ltir_cap_IntAdd<bigint, bigint, bigint>>(supplied["IntAdd[\"name:i64[]captures[]\",\"name:i64[]captures[]\",\"name:i64[]captures[]\"]"]);
@@ -458,7 +418,18 @@ const $ltir_given_1 = $ltir_host<$ltir_cap_Trap>(supplied["Trap"]);
 const $ltir_given_2 = $ltir_host<$ltir_cap_Alloc>(supplied["Alloc"]);
 const $ltir_given_3 = $ltir_host<$ltir_cap_AllocError>(supplied["AllocError"]);
 const $ltir_given_4 = $ltir_host<$ltir_cap_Decimal<number>>(supplied["Decimal[\"name:i32[]captures[]\"]"]);
-const $ltir_api_0 = { with: <$type__V0, $type__V1>($ltir_handlers: { "Into[_V0, i64]": { "into"(arg0: $type__V0): bigint }; "Into[_V1, i64]": { "into"(arg0: $type__V1): bigint } }) => { const $ltir_handler_0: $ltir_cap__L4core4Into<$type__V0, bigint> = { "into": (_$ltir_a0, $ltir_a0_0) => $ltir_handlers["Into[_V0, i64]"]["into"]($ltir_a0_0) }; const $ltir_handler_1: $ltir_cap__L4core4Into<$type__V1, bigint> = { "into": (_$ltir_a0, $ltir_a0_0) => $ltir_handlers["Into[_V1, i64]"]["into"]($ltir_a0_0) }; return { run: ($ltir_value_109: $type__V0, $ltir_value_110: $type__V1) => $ltir_function_1<$type__V0, $type__V1>(() => [$ltir_handler_0, $ltir_handler_1, $ltir_given_0, $ltir_given_1], $ltir_value_109, $ltir_value_110) }; } };
+class $ltir_Parts { declare readonly of: readonly any[]; declare readonly build: (done: any[]) => any; declare readonly done: any[]; constructor(of: readonly any[], build: (done: any[]) => any) { this.of = of; this.build = build; this.done = []; } }
+const $ltir_copied = (value: any, copy: (value: any) => any): any => { const pending: $ltir_Parts[] = []; let result = copy(value); for (;;) { if (result instanceof $ltir_Parts) { pending.push(result); } else if (pending.length === 0) { return result; } else { pending[pending.length - 1].done.push(result); } const parts = pending[pending.length - 1]; if (parts.done.length < parts.of.length) { const [part, inner] = parts.of[parts.done.length]; result = inner(part); } else { pending.pop(); result = parts.build(parts.done); } } };
+const $ltir_array = (value: any, copy: ((value: any) => any) | undefined): any => {
+  if (!Array.isArray(value)) { throw new TypeError("lumo: expected an array"); }
+  if (copy === undefined) { return Object.isFrozen(value) ? $ltir_Count.dup(value) : $ltir_whole([...value]); }
+  return new $ltir_Parts(value.length === 0 ? [] : $ltir_whole([...value]).map((item) => [item, copy]), (done: any[]) => Object.isFrozen(value) && done.every((item, at) => item === value[at]) ? $ltir_Count.dup(value) : done);
+};
+const $ltir_whole = (items: any[]): any[] => { const at = items.indexOf(undefined); if (at !== -1) { throw new TypeError("lumo: element " + at + " of an array is undefined"); } return items; };
+const $ltir_bytes = (value: any): any => { if (!(value instanceof Uint8Array)) { throw new TypeError("lumo: expected a Uint8Array"); } if (Reflect.has(value.buffer, Symbol.for("lumo.claimed"))) { return value; } const made = new Uint8Array(value); Reflect.set(made.buffer, Symbol.for("lumo.claimed"), made.length); return made; };
+function $ltir_from_0($ltir_value: any): any { return $ltir_value; }
+function $ltir_from_1($ltir_value: any): any { return $ltir_value; }
+const $ltir_api_0 = { with: <$type__V0, $type__V1>($ltir_handlers: { "Into[_V0, i64]": { "into"(arg0: $type__V0): bigint }; "Into[_V1, i64]": { "into"(arg0: $type__V1): bigint } }) => { const $ltir_handler_0: $ltir_cap__L4core4Into<$type__V0, bigint> = { "into": (_$ltir_a0, $ltir_a0_0) => $ltir_handlers["Into[_V0, i64]"]["into"]($ltir_a0_0) }; const $ltir_handler_1: $ltir_cap__L4core4Into<$type__V1, bigint> = { "into": (_$ltir_a0, $ltir_a0_0) => $ltir_handlers["Into[_V1, i64]"]["into"]($ltir_a0_0) }; return { run: ($ltir_value_109: $type__V0, $ltir_value_110: $type__V1) => $ltir_function_1<$type__V0, $type__V1>(() => [$ltir_handler_0, $ltir_handler_1, $ltir_given_0, $ltir_given_1], $ltir_copied($ltir_value_109, $ltir_from_0), $ltir_copied($ltir_value_110, $ltir_from_1)) }; } };
 const $ltir_api_1 = ($ltir_value_118: string) => $ltir_escape($ltir_function_2(() => [$ltir_given_2, $ltir_given_3, $ltir_given_4], $ltir_value_118));
 
 export { $ltir_entry as "main", $ltir_api_0 as "total", $ltir_api_1 as "show" };

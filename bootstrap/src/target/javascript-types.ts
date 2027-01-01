@@ -31,14 +31,11 @@ const annotations = (typed: boolean): Annotation => (content) => typed ? content
 const builtin = (name: string): string => {
   switch (name) {
     case "String": { return "string"; }
-    case "Region": { return "$ltir_Region"; }
     // The garbage collector requires no allocated Block and never calls Alloc.
     case "Block": { return "never"; }
     default: { throw new Error(`internal error: unknown JavaScript runtime type ${name}`); }
   }
 };
-
-const region = "type $ltir_Region = { readonly store: { readonly bytes: { readonly length: number; readonly [index: number]: unknown }; readonly claimed: number }; readonly diff: { readonly at: number; readonly old: unknown; readonly next: $ltir_Region } | undefined };\n";
 
 const freeTypeVariables = (type: Type): readonly string[] => {
   switch (type.kind) {
@@ -84,7 +81,7 @@ class JavaScriptTypes {
   private readonly cases: Cases<Type, (scope: Scope) => string> = {
     float: () => () => "number",
     int: ({ name }) => () => representsAsNumber(name, this.pointerWidth) ? "number" : "bigint",
-    builtin: ({ name }) => () => this.runtime(name),
+    builtin: ({ name }) => () => builtin(name),
     never: () => () => "never",
     var: ({ name }) => (scope) => scope.get(name) ?? variable(name),
     named: (type) => (scope) => this.reference(type, scope),
@@ -163,12 +160,6 @@ class JavaScriptTypes {
     return `{ readonly [${opaque}]: [${[JSON.stringify(label), ...this.owner?.parameters ?? []].join(", ")}] }`;
   }
 
-  private runtime(name: string): string {
-    const type = builtin(name);
-    if (type === "$ltir_Region") { this.definitions.set(type, region); }
-    return type;
-  }
-
   private functionType(type: Fn, scope: Scope, parameters: readonly string[] = []): string {
     const evidence = `$evidence: () => ${this.type(type.evidence, scope)}`;
     const operands = this.given(!this.taking, () => type.parameters.map((item, index) => `$operand${index}: ${this.type(item, scope)}`));
@@ -201,6 +192,7 @@ class JavaScriptTypes {
   }
 
   private reference(type: Extract<Type, { readonly kind: "cap" | "named" }>, scope: Scope): string {
+    if (JavaScriptLayout.isBytes(type) || JavaScriptLayout.isVec(type)) { return this.array(type, scope); }
     // A cap a value holds is its internal form; the type a host writes for it has the declared name (adapters).
     const written = type.kind === "named" ? this.names?.declaration(type.name) : undefined;
     // A host writes a type that holds methods without them, which has a name of its own.
@@ -208,6 +200,14 @@ class JavaScriptTypes {
     const alias = data ?? written ?? `$ltir_${type.kind}_${type.name}`;
     if (!this.definitions.has(alias)) { this.alias({ alias, written, parameters: this.parametersOf(type) }, type, data !== undefined); }
     return `${alias}${argumentsOf(type.args.map((item) => this.type(item, scope)))}`;
+  }
+
+  // An array a host reads and does not write: one the module holds too is frozen.
+  private array(type: Type, scope: Scope): string {
+    const element = JavaScriptLayout.element(type);
+    if (element === undefined) { return this.names === undefined ? "Uint8Array" : "Readonly<Uint8Array>"; }
+    const written = this.type(element, scope);
+    return `${this.names === undefined ? "" : "readonly "}${/^(?:[\w$.]+(?:<[^<>]*>)?|\[.*\])$/u.test(written) ? written : `(${written})`}[]`;
   }
 
   private parametersOf(type: Extract<Type, { readonly kind: "cap" | "named" }>): readonly string[] {

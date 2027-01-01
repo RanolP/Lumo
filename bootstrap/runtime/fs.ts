@@ -1,16 +1,17 @@
-import type { Bytes, Size } from "#runtime/layout.ts";
-import { FileBuffers, chunk, claim, errorCode, errorName, lastStandardStream, memoryOf, pause, viewOf } from "#runtime/open-file.ts";
+import { FileBuffers, appended, chunk, errorCode, errorName, following, lastStandardStream, pause } from "#runtime/open-file.ts";
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
 import { osBytes, textOf } from "#runtime/os-string.ts";
 import type { OpenFile } from "#runtime/open-file.ts";
 import type { OsString } from "#runtime/os-string.ts";
 import { getSystemErrorName } from "node:util";
-import { sized } from "#runtime/layout.ts";
 
+// A usize, a bigint where usize is 64 bits; a count is given back as the kind it was asked in.
+type Size = number | bigint;
+const sized = (like: Size, value: number): Size => typeof like === "bigint" ? BigInt(value) : value;
 interface Ended { readonly end: Record<string, never> }
 interface Full { readonly full: Record<string, never> }
 interface Failed { readonly failed: { readonly "0": number } }
-type Peeked = { readonly bytes: { readonly "0": Bytes } } | { readonly end: { readonly "0": Bytes } } | { readonly full: { readonly "0": Bytes } } | Failed;
+type Peeked = { readonly bytes: { readonly "0": Uint8Array } } | { readonly end: { readonly "0": Uint8Array } } | { readonly full: { readonly "0": Uint8Array } } | Failed;
 type Got = { readonly more: Record<string, never> } | Ended | Full | Failed;
 type Halt = Ended | Full | { readonly most: Record<string, never> } | { readonly unread: { readonly "0": number } } | { readonly unwritten: { readonly "0": number } };
 interface Sent { readonly count: Size; readonly stop: Halt }
@@ -19,9 +20,9 @@ interface FsHandler {
   readonly open: (capabilities: unknown, path: OsString) => number;
   readonly create: (capabilities: unknown, path: OsString) => number;
   readonly peek: (capabilities: unknown, handle: number, least: Size) => Peeked;
-  readonly read: (...args: readonly [unknown, number, Bytes, Size]) => readonly [Got, Bytes];
+  readonly read: (...args: readonly [unknown, number, Uint8Array, Size]) => readonly [Got, Uint8Array];
   readonly send: (...args: readonly [unknown, number, number, Size]) => Sent;
-  readonly write: (capabilities: unknown, handle: number, bytes: Bytes) => number;
+  readonly write: (capabilities: unknown, handle: number, bytes: Uint8Array) => number;
   readonly flush: (capabilities: unknown, handle: number) => number;
   readonly close: (capabilities: unknown, handle: number) => number;
   readonly standard: (capabilities: unknown, stream: number) => number;
@@ -34,12 +35,6 @@ const standardOutput = 1;
 // Whether the system can be given path unchanged: none takes a NUL, and Node gives Windows only text.
 const isSpelled = (path: readonly number[]): boolean => !path.includes(0) && (process.platform !== "win32" || textOf(path) !== undefined);
 
-// `into` with the `count` bytes just written after it.
-const appended = (into: Bytes, count: number): Bytes => {
-  claim(into.$region, Number(into.$start) + Number(into.$len) + count);
-  return { ...into, $len: sized(into.$len, Number(into.$len) + count) };
-};
-
 // One read into `target`: how many bytes, 0 at the end, the negated error code, or undefined when the descriptor does not
 // Wait and has nothing yet. Node on Windows reports the end of a pipe as an error.
 const readSome = (fd: number, target: Uint8Array): number | undefined => {
@@ -49,12 +44,6 @@ const readSome = (fd: number, target: Uint8Array): number | undefined => {
     return name === "EOF" ? 0 : -errorCode(error);
   }
 };
-// The room after `into`, `most` bytes of it at most.
-const roomAfter = ({ $region, $start, $len }: Bytes, most: number): Uint8Array => {
-  const [{ bytes, claimed }, end] = [memoryOf($region), Number($start) + Number($len)];
-  return end === claimed ? bytes.subarray(end, Math.min(bytes.length, end + most)) : bytes.subarray(end, end);
-};
-
 // Says on standard error why the program ended.
 const tell = (message: string): void => {
   try { writeSync(lastStandardStream, `${message}\n`); } catch {
@@ -82,21 +71,21 @@ const FileTable = class {
   public peek(handle: number, least: Size): Peeked {
     const file = this.files.get(handle);
     if (file === undefined) { return { failed: { 0: badHandle } }; }
-    const [stopped, seen] = [this.fill(file, Number(least)), { 0: file.seen(least) }];
+    const [stopped, seen] = [this.fill(file, Number(least)), { 0: file.unread }];
     if (stopped === undefined) { return { bytes: seen }; }
     if ("failed" in stopped) { return stopped; }
     return "end" in stopped ? { end: seen } : { full: seen };
   }
   // Appends between 1 and `most` unread bytes to `into`, within its room. An empty one without room becomes a slice of the
-  // File's own Region. The OS writes straight into room for a chunk.
-  public read(handle: number, into: Bytes, most: Size): readonly [Got, Bytes] {
+  // File's own. The OS writes straight into room for a chunk.
+  public read(handle: number, into: Uint8Array, most: Size): readonly [Got, Uint8Array] {
     const file = this.files.get(handle);
     if (file === undefined) { return [{ failed: { 0: badHandle } }, into]; }
-    const room = roomAfter(into, Number(most));
-    if (Number(most) === 0 || (room.length === 0 && Number(into.$len) > 0)) { return [{ full: {} }, into]; }
-    if (file.length === 0 && room.length >= chunk) { return this.readInto(file, into, room); }
+    const room = following(into).subarray(0, Number(most));
+    if (Number(most) === 0 || (room.length === 0 && into.length > 0)) { return [{ full: {} }, into]; }
+    if (file.unread.length === 0 && room.length >= chunk) { return this.readInto(file, into, room); }
     const stopped = this.fill(file, 1);
-    return stopped === undefined ? [{ more: {} }, room.length === 0 ? { ...into, ...file.take(most) } : appended(into, file.fillRoom(room))] : [stopped, into];
+    return stopped === undefined ? [{ more: {} }, room.length === 0 ? file.take(Number(most)) : appended(into, file.fillRoom(room))] : [stopped, into];
   }
   // Sends up to `most` bytes of one file to another, and gives how many and why it stopped. Node has no call that keeps them
   // Inside the OS, so each chunk is read and written.
@@ -111,12 +100,12 @@ const FileTable = class {
     }
   }
   // Standard error holds nothing, and goes out after everything written before it.
-  public write(handle: number, bytes: Bytes): number {
+  public write(handle: number, bytes: Uint8Array): number {
     const file = this.files.get(handle);
     if (file === undefined) { return badHandle; }
-    if (file.fd !== lastStandardStream) { return file.hold(viewOf(bytes)); }
+    if (file.fd !== lastStandardStream) { return file.hold(bytes); }
     this.flushAll();
-    return file.put(viewOf(bytes));
+    return file.put(bytes);
   }
   // Writes text of the runtime's own to standard output, in order with what the program writes there.
   public say(text: string): void { this.files.get(this.standard(standardOutput))?.hold(new TextEncoder().encode(text)); }
@@ -149,7 +138,7 @@ const FileTable = class {
   }
   // Reads until the file holds `least` unread bytes, or gives why it stopped before.
   private fill(file: OpenFile, least: number): Ended | Full | Failed | undefined {
-    while (file.length < least) {
+    while (file.unread.length < least) {
       const room = file.room();
       if (room === undefined) { return { full: {} }; }
       const got = this.get(file, room);
@@ -158,7 +147,7 @@ const FileTable = class {
     }
     return undefined;
   }
-  private readInto(file: OpenFile, into: Bytes, target: Uint8Array): readonly [Got, Bytes] {
+  private readInto(file: OpenFile, into: Uint8Array, target: Uint8Array): readonly [Got, Uint8Array] {
     const got = this.get(file, target);
     if (got <= 0) { return [got === 0 ? { end: {} } : { failed: { 0: -got } }, into]; }
     return [{ more: {} }, appended(into, got)];
@@ -168,8 +157,8 @@ const FileTable = class {
     if (most === 0) { return { most: {} }; }
     const stopped = this.fill(file, 1);
     if (stopped !== undefined) { return "failed" in stopped ? { unread: stopped.failed } : stopped; }
-    const step = Math.min(file.length, most);
-    const code = this.write(to, file.seen(step, step));
+    const step = Math.min(file.unread.length, most);
+    const code = this.write(to, file.unread.subarray(0, step));
     if (code === 0) { file.take(step); }
     return code === 0 ? step : { unwritten: { 0: code } };
   }
@@ -194,12 +183,12 @@ const fsRuntime = (): FsHandler & { readonly say: (text: string) => void; readon
     open: (_capabilities: unknown, path: OsString): number => table.open(path, "r"),
     create: (_capabilities: unknown, path: OsString): number => table.open(path, "w"),
     peek: (_capabilities: unknown, handle: number, least: Size): Peeked => table.peek(handle, least),
-    read: (...[, handle, into, most]: readonly [unknown, number, Bytes, Size]): readonly [Got, Bytes] => table.read(handle, into, most),
+    read: (...[, handle, into, most]: readonly [unknown, number, Uint8Array, Size]): readonly [Got, Uint8Array] => table.read(handle, into, most),
     send: (...[, to, from, most]: readonly [unknown, number, number, Size]): Sent => {
       const [count, stop] = table.send(to, from, Number(most));
       return { count: sized(most, count), stop };
     },
-    write: (_capabilities: unknown, handle: number, bytes: Bytes): number => table.write(handle, bytes),
+    write: (_capabilities: unknown, handle: number, bytes: Uint8Array): number => table.write(handle, bytes),
     flush: (_capabilities: unknown, handle: number): number => table.flush(handle),
     close: (_capabilities: unknown, handle: number): number => table.close(handle),
     standard: (_capabilities: unknown, stream: number): number => table.standard(stream),

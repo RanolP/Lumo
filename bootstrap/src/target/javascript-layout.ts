@@ -3,6 +3,7 @@ import { declared, expand, unfold } from "#src/lipir/types.ts";
 import { readVariantTag, unitValue } from "#src/types/variant-tags.ts";
 import type { Annotation } from "#src/target/javascript-types.ts";
 import type { Declared } from "#src/lipir/types.ts";
+import { targetTypeName } from "#src/types/target-types.ts";
 
 // How JavaScript holds the values of the program's enums (lipir.typ 백엔드), as their declarations write them. A variant
 // Whose enum writes its value is that value. Every other value of an enum or a struct is an instance of a class: a variant
@@ -68,6 +69,9 @@ const headTag = (type: Type): string | undefined => {
   return first?.kind === "tag" && readVariantTag(first.value) !== undefined ? first.value : undefined;
 };
 
+// The types JavaScript gives core's caps (runtime/arrays.ts): a Vec is the array of its elements and a Bytes a Uint8Array.
+const [vecName, bytesName] = [targetTypeName("Array", "Vec"), targetTypeName("ByteArray", "Bytes")];
+
 // The same of a value expression.
 const declaredTag = (tag: string): string | undefined => readVariantTag(tag) === undefined ? undefined : tag;
 
@@ -95,6 +99,19 @@ class JavaScriptLayout {
       if (tag !== undefined && read !== undefined && read.enumName === read.variant) { this.structs.add(tag); }
       this.collect(body);
     }
+  }
+
+  public static isVec(type: Type): boolean {
+    return type.kind === "named" && type.name === vecName;
+  }
+
+  public static isBytes(type: Type): boolean {
+    return type.kind === "named" && type.name === bytesName;
+  }
+
+  // The type of a Vec's elements, where the type still says it.
+  public static element(type: Type): Type | undefined {
+    return type.kind === "named" ? type.args.at(0) : undefined;
   }
 
   public isStruct(tag: string): boolean {

@@ -6,6 +6,44 @@ class $ltir_class_Option$none extends $ltir_class_Option { constructor($ltir_fie
 class $ltir_class_Option$some extends $ltir_class_Option { constructor($ltir_field0) { super(); this["some"] = $ltir_field0; } }
 const $ltir_unit_Option_none = new $ltir_class_Option$none({});
 
+const $ltir_nothing = () => {};
+class $ltir_Given { constructor(value) { return value; } }
+// A count no one else sees, on the object itself; an object without one has one holder, unless JavaScript holds it frozen.
+class $ltir_Count extends $ltir_Given {
+  #count = 2;
+  #end = $ltir_nothing;
+  static closure(value, end) { new $ltir_Count(value); value.#count = 1; value.#end = end; return value; }
+  static dupClosure(value) { if (typeof value === "function" && #count in value) { value.#count += 1; } return value; }
+  static dropClosure(value) { if (typeof value === "function" && #count in value) { value.#count -= 1; if (value.#count === 0) { value.#end(); } } return value; }
+  static heldClosure(value) { if (typeof value === "function" && #count in value) { value.#count = 1073741824; } return value; }
+  static dup(value) { if (typeof value !== "object") { return value; } if (#count in value) { value.#count += 1; } else if (Object.isExtensible(value)) { new $ltir_Count(value); } return value; }
+  static alone(value) { return typeof value !== "object" || (#count in value ? value.#count === 1 : Object.isExtensible(value)); }
+  static last(value) { if ($ltir_Count.alone(value)) { return true; } if (#count in value) { value.#count -= 1; } return false; }
+  static shared(value) { return #count in value ? value.#count >= 536870912 : !Object.isExtensible(value); }
+  static held(value) { $ltir_Count.dup(value); if (typeof value === "object" && #count in value) { value.#count = 1073741824; } return value; }
+  static frozen(value) { if (#count in value) { value.#count = 1073741824; } return Object.freeze(value); }
+}
+let $ltir_depth = 0;
+const $ltir_after = (value, _dropped) => value;
+const $ltir_unroll = (cell, dup) => $ltir_Count.last(cell) ? cell : dup(cell);
+
+let $ltir_sharing;
+function $ltir_share(value) {
+  if (typeof value !== "object" && typeof value !== "function" || value === null) { return value; }
+  if ($ltir_sharing !== undefined) { $ltir_sharing.push(value); return value; }
+  $ltir_sharing = [value];
+  for (const item of $ltir_sharing) {
+    if (typeof item === "function") { $ltir_Count.heldClosure(item); }
+    else if (Array.isArray(item)) { if (!$ltir_Count.shared(item)) { $ltir_Count.held(item); for (const part of item) { $ltir_share(part); } } }
+    else if (item.$ltir_share !== undefined) { item.$ltir_share(); }
+    else if (Object.getPrototypeOf(item) === Object.prototype) { for (const part of Object.values(item)) { if (typeof part === "function") { $ltir_Count.heldClosure(part); } } }
+  }
+  $ltir_sharing = undefined;
+  return value;
+}
+
+Object.defineProperty($ltir_class_Option.prototype, "$ltir_share", { value() { if (typeof this === "object" && "some" in this) { $ltir_share(this["some"][0]); } } });
+
 const $ltir_function_0 = ($ltir_evidence_18_thunk) => {  return $ltir_function_3($ltir_evidence_of_platform_0); };
 
 const $ltir_function_1 = ($ltir_evidence_13_thunk, $ltir_value_14, $ltir_value_15) => {  return $ltir_function_2($ltir_evidence_of_platform_0, $ltir_value_14, $ltir_value_15); };
@@ -152,104 +190,55 @@ const conversions = ((casts        , decimals        , values                   
 })([["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]","-2147483648","2147483647"]], [], { "Option.none": () => $ltir_unit_Option_none, "Option.some": ($ltir_field) => new $ltir_class_Option$some({ 0: $ltir_field }) });
 const arrayKeys = [];
 const textKeys = [];
-const arrays = Object.fromEntries(arrayKeys.map(([key, bytes]) => [key, ((bytes, wide) => { const undo = (node        , { at, old, next }      )       => {
-  const [left, root, store]                                               = [next, node, node.store];
-  left.diff = { at, old: store.bytes[at], next: node };
-  store.bytes[at] = old;
-  root.diff = undefined;
-}; const reroot = (region        )        => {
-  if (region.diff === undefined) { return region.store; }
-  const path                              = [];
-  for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
-  return region.store;
-}; const within = (condition         )       => { if (!condition) { throw new Error("lumo: index out of range"); } }; const read = (region        , from        , length        )        => {
-  const store = reroot(region);
-  within(from + length <= store.claimed);
-  return store.bytes.slice(from, from + length);
-}; const move = (store       , to        , { values, from, length }                                                                            )       => {
-  const { bytes }            = store;
-  const bulk = 32;
-  if (length >= bulk && bytes instanceof Uint8Array && values instanceof Uint8Array) { bytes.set(values.subarray(from, from + length), to); }
-  else { for (let index = 0; index < length; index += 1) { bytes[to + index] = values[from + index]; } }
-}; const blank = (bytes         , count        , claimed        )         => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const fresh = ({ bytes, capabilities }      , count        , claimed        )                   => {
-  try { return blank(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
-}; const moved = (site      , { region: { store }, from, length }       , { capacity, claimed }                                                         )                  => {
-  const made = fresh(site, capacity, claimed);
-  if (!("store" in made)) { return made; }
-  move(made.store, 0, { values: store.bytes, from, length });
-  return { region: made, from: 0, length: claimed };
-}; const claim = (site      , slice       , extra        )                  => {
-  const { region, from, length } = slice;
-  const need = length + extra;
-  const growth = 2;
-  const store            = reroot(region);
-  if (from + length !== store.claimed || region.store.bytes.length - from < need) { return moved(site, slice, { capacity: growth * need, claimed: need }); }
-  store.claimed = from + need;
-  return { region, from, length: need };
-}; const replaced = (region        , slot        , value         )         => {
-  const old             = region;
-  const store            = reroot(region);
-  const made         = { store: region.store, diff: undefined };
-  old.diff = { at: slot, old: store.bytes[slot], next: made };
-  store.bytes[slot] = value;
-  return made;
-}; return ((bytes         , wide         )               => {
-  const size = (value        )       => wide ? BigInt(value) : value;
-  const empty      = { $region: blank(bytes, 0, 0), $len: size(0) };
+const arrays = Object.fromEntries(arrayKeys.map((key) => [key, ((wide, dup, drop) => { return ((wide         , dup                              , drop                              )               => {
+  const own = (items                    )       => {
+    if ($ltir_Count.last(items)) { return items; }
+    const copied = [...items];
+    if (dup !== undefined) { for (const item of copied) { dup(item); } }
+    return copied;
+  };
+  // An operation called as a value owns its operands, so one that only reads the array gives it up after.
+  const release = (items                    )       => { if ($ltir_Count.last(items) && drop !== undefined) { for (const item of items) { drop(item); } } };
   return {
-    empty: ()      => empty,
-    with_room: (capabilities              , count      )                => {
-      const made = fresh({ bytes, capabilities }, Number(count), 0);
-      return "store" in made ? { $region: made, $len: size(0) } : made;
+    empty: ()                     => [],
+    with_room: ()                     => [],
+    len: (_capabilities         , items                    )       => {
+      release(items);
+      return wide ? BigInt(items.length) : items.length;
     },
-    len: (_capabilities         , items     )       => items.$len,
-    load: (_capabilities         , items     , at      )          => {
-      within(at < items.$len);
-      return reroot(items.$region).bytes[Number(at)];
+    load: (_capabilities         , items                    , at      )          => {
+      const item = items[Number(at)];
+      if (dup !== undefined) { dup(item); }
+      release(items);
+      return item;
     },
-    replace: (...[, items, at, value]                                        )               => {
-      within(at < items.$len);
-      return [[], { $region: replaced(items.$region, Number(at), value), $len: items.$len }];
+    replace: (...[, items, at, value]                                                       )                              => {
+      const index = Number(at);
+      const made = own(items);
+      if (drop !== undefined) { drop(made[index]); }
+      made[index] = value;
+      return [[], made];
     },
-    push: (capabilities              , items     , value         )               => {
-      const made = claim({ bytes, capabilities }, { region: items.$region, from: 0, length: Number(items.$len) }, 1);
-      if (!("region" in made)) { return made; }
-      const store            = made.region.store;
-      store.bytes[made.length - 1] = value;
-      return [[], { $region: made.region, $len: size(made.length) }];
+    push: (_capabilities         , items                    , value         )                              => {
+      const made = own(items);
+      made[made.length] = value;
+      return [[], made];
     },
   };
-})(bytes, wide); })(bytes, false)]));
-const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide) => { const undo = (node        , { at, old, next }      )       => {
-  const [left, root, store]                                               = [next, node, node.store];
-  left.diff = { at, old: store.bytes[at], next: node };
-  store.bytes[at] = old;
-  root.diff = undefined;
-}; const reroot = (region        )        => {
-  if (region.diff === undefined) { return region.store; }
-  const path                              = [];
-  for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
-  for (const [node, diff] of path.toReversed()) { undo(node, diff); }
-  return region.store;
-}; const within = (condition         )       => { if (!condition) { throw new Error("lumo: index out of range"); } }; const read = (region        , from        , length        )        => {
-  const store = reroot(region);
-  within(from + length <= store.claimed);
-  return store.bytes.slice(from, from + length);
-}; return ((wide         )              => ({
-  concat: (_capabilities         , left        , right        )         => left + right,
-  encode: (_capabilities         , text        )        => {
-    const bytes = new TextEncoder().encode(text);
-    const origin = 0n;
-    const [start, length] = wide ? [origin, BigInt(bytes.length)] : [0, bytes.length];
-    return { $region: { store: { bytes, claimed: bytes.length }, diff: undefined }, $start: start, $len: length };
-  },
-  decode: (_capabilities         , { $region, $start, $len }       )         => {
-    const bytes = Uint8Array.from(read($region, Number($start), Number($len)), Number);
-    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-  },
-}))(wide); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...arrays, ...texts };
+})(wide, dup, drop); })(false, $ltir_share)]));
+const texts = Object.fromEntries(textKeys.map((key) => [key, (() => { const claimed = Symbol.for("lumo.claimed"); const claim = (bytes      )       => {
+  const buffer           = bytes.buffer;
+  buffer[claimed] = bytes.byteOffset + bytes.length;
+  return bytes;
+}; return (()              => {
+  const [encoder, decoder] = [new TextEncoder(), new TextDecoder("utf-8", { ignoreBOM: true })];
+  return {
+    concat: (_capabilities         , left        , right        )         => left + right,
+    encode: (_capabilities         , text        )       => claim(encoder.encode(text)),
+    decode: (_capabilities         , bytes      )         => decoder.decode(bytes),
+  };
+})(); })()]));
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...arrays, ...texts, ByteArray: undefined };
 
 const $ltir_entry = ($ltir_evidence_18_thunk) => { return $ltir_function_0(() => { const received = { ...$ltir_evidence_18_thunk() }; return [$ltir_host(supplied["IntCast[\"name:i7[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host(supplied["IntRem[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["IntSub[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]), $ltir_host(supplied["Trap"])]; }); };
 const $ltir_given_0 = $ltir_host(supplied["IntRem[\"name:i7[]captures[]\",\"name:i7[]captures[]\",\"name:i7[]captures[]\"]"]);

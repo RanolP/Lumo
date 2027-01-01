@@ -17,7 +17,7 @@ const argsRuntime = ({ words, wide }: Given): ArgsHandler => ({
   len: () => wide ? BigInt(words.length) : words.length,
   get: (capabilities, at): OsString => {
     const word = words.at(Number(at));
-    return word === undefined ? capabilities()[0].raise(() => [], {}) : osString(word, wide);
+    return word === undefined ? capabilities()[0].raise(() => [], {}) : osString(word);
   },
 });
 

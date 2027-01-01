@@ -19,13 +19,17 @@ const binds = (pattern: Pattern): readonly Binder[] => {
   return pattern.kind === "record" ? pattern.items.flatMap((item) => binds(item)) : [];
 };
 
+const patternsOf = (stmt: Stmt): readonly Pattern[] => {
+  if (stmt.kind === "parts") { return [stmt.pattern]; }
+  return stmt.kind === "switch" ? stmt.cases.map(({ pattern }) => pattern) : [];
+};
 const variables = (stmts: readonly Stmt[]): readonly Local[] => stmts.flatMap<Local>((stmt) => {
   if (stmt.kind === "let") { return [stmt]; }
   if (stmt.kind === "dropReuse") { return [{ name: stmt.token, cell: stmt.value }]; }
   if (stmt.kind === "unrollReuse") { return [{ name: stmt.name, type: stmt.type }, { name: stmt.token, cell: stmt.cell }]; }
   const nested = stmtParts(stmt).blocks.flatMap((block) => variables(block));
-  if (stmt.kind === "switch") { return [...nested, ...stmt.cases.flatMap(({ pattern }) => binds(pattern))]; }
-  return stmt.kind === "catch" ? [...nested, { name: stmt.boundary, type: { kind: "boundary", value: stmt.type } }, { name: stmt.caught, type: stmt.type }] : nested;
+  const taken = patternsOf(stmt).flatMap((pattern) => binds(pattern));
+  return stmt.kind === "catch" ? [...nested, { name: stmt.boundary, type: { kind: "boundary", value: stmt.type } }, { name: stmt.caught, type: stmt.type }] : [...nested, ...taken];
 });
 
 const substituteArguments = (item: Readonly<LipirFunction>, args: readonly Type[]): ReadonlyMap<string, Type> => new Map(args.map((type, index) => [item.typeParameters[index], type]));
@@ -41,7 +45,7 @@ class JavaScriptValues {
   private locals: ReadonlyMap<string, Type> = new Map();
   public result: Type = { kind: "never" };
 
-  public constructor(program: Readonly<Program>, functions: Readonly<ReadonlyMap<string, LipirFunction>>, rendering: { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth }) {
+  public constructor(program: Readonly<Program>, functions: Readonly<ReadonlyMap<string, LipirFunction>>, rendering: { readonly annotate: Annotation; readonly types: Readonly<JavaScriptTypes>; readonly pointerWidth: PointerWidth; readonly kept: (code: string, type: Type) => string }) {
     checkJavaScriptSums(program);
     this.declarations = declared(program);
     this.functions = functions;
@@ -134,9 +138,9 @@ class JavaScriptValues {
   }
 
   // Writes a value into a hole: at its place in the cell, or through the object and key a variable holds.
-  public fill({ hole, value }: Extract<Stmt, { readonly kind: "fill" }>, render: Render, untyped: () => string): string {
+  public fill({ hole, value }: Extract<Stmt, { readonly kind: "fill" }>, { render, take }: { readonly render: Render; readonly take: Render }, untyped: () => string): string {
     const type = this.of(hole);
-    const written = render(value, type.kind === "hole" ? type.value : undefined);
+    const written = take(value, type.kind === "hole" ? type.value : undefined);
     if (hole.kind !== "hole") {
       const held = render(hole);
       return `${held}[0][${held}[1]] = ${written};`;
