@@ -162,7 +162,7 @@ export const Environment = class EnvironmentScope {
     const result: Type = source.result.kind === "neverType" ? { kind: "never" } : this.resolveType(source.result, environment);
     if (result.kind === "function") { fail(source.result.loc, "returning a computation requires box"); }
     const modes = source.parameters.some((parameter) => parameter.mode !== "value") ? { modes: source.parameters.map((parameter) => parameter.mode) } : {};
-    return { kind: "function", typeParameters: [...declared, ...hidden], parameters, effects, result, ...modes };
+    return { kind: "function", typeParameters: [...declared, ...hidden], parameters, effects, result, ...modes, ...declared.length === 0 ? {} : { written: declared } };
   }
   // `T: PartialEq` is the effect `PartialEq[T]`: a bound is a cap whose Self is the parameter.
   private signatureEffects(source: Signature, environment: Scope, declared: readonly TypeParameter[]): { readonly effects: readonly Type[]; readonly hidden: readonly TypeParameter[] } {

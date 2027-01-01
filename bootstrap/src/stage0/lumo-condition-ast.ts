@@ -1,5 +1,5 @@
 // Reads the conditions of the Lumo stage0 tree (lumo.typ, 조건), whose terms are expressions, which the caller reads.
-import type { Clause, Condition, Contracted, Expression, ImplReference } from "#src/lumo/syntax.ts";
+import type { Clause, Condition, Contracted, Expression, ImplReference, TypeArgument } from "#src/lumo/syntax.ts";
 import type { TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { child, fail, need, nodes, parenthesized, text, texts, tokens, type, typeList } from "#src/stage0/lumo-type-ast.ts";
 
@@ -69,10 +69,18 @@ const braced = (node: TreeNode): readonly TreeNode[] => {
 };
 const namesImpls = (items: readonly TreeNode[]): boolean => items.some((item) => item.kind !== "field_value");
 
-// A call's callee apart from the impls a `{…}` after it names.
-const appliedImpls = (applied: TreeNode): { readonly operand: TreeNode; readonly impls?: readonly ImplReference[] } => {
+// A call's callee apart from what stands between it and the `(`: the impls a `{…}` names, or the type arguments of a `[…]`.
+interface Applied { readonly operand: TreeNode; readonly impls?: readonly ImplReference[]; readonly typeArguments?: readonly TypeArgument[] }
+const appliedImpls = (applied: TreeNode): Applied => {
   const items = braced(applied);
-  return namesImpls(items) ? { operand: need(child(applied, "operand")), impls: items.map((item) => implReference(item)) } : { operand: applied };
+  if (namesImpls(items)) { return { operand: need(child(applied, "operand")), impls: items.map((item) => implReference(item)) }; }
+  // The grammar reads types there when it can, so what stands in this `[…]` is no type.
+  return applied.kind === "expr_postfix" && operatorOf(applied).kind === "bracket_open" ? fail(operatorOf(applied).loc, "[…] before a call's ( holds type arguments; to call an element write (v[0])(x)") : { operand: applied };
+};
+// `s.next[u8, _](x)`; `_` leaves its type argument to inference.
+const appliedTypes = (operand: TreeNode, tail: TreeNode): Applied => {
+  const typeArguments = nodes(tail, "arguments").map((item): TypeArgument => item.kind === "inferred_argument" ? { kind: "inferred", loc: item.loc } : type(item));
+  return typeArguments.length === 0 ? fail(tail.loc, "empty type arguments are left out, with their brackets") : { operand, typeArguments };
 };
 
-export { appliedImpls, braced, condition, contracts, namesImpls, operatorOf };
+export { appliedImpls, appliedTypes, braced, condition, contracts, namesImpls, operatorOf };

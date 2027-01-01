@@ -45,6 +45,8 @@ export interface FunctionType {
   readonly result: Type;
   // Each parameter's mode, present only when some parameter is mut or let.
   readonly modes?: readonly ("value" | "mut" | "let")[];
+  // The type parameters its own `[…]` writes, which a call's type arguments give; a type impl's fn has those of its impl too.
+  readonly written?: readonly TypeParameter[];
 }
 export interface EnumDefinition {
   readonly name: string;

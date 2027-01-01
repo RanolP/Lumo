@@ -297,9 +297,20 @@ CallArgument =
   | Expr
 MutArgument = 'mut' place:Expr
 LetArgument = 'let' name:ident
-// `Vec[i32]#{…}` gives an element literal's type type arguments; without the `#{` after `]`, `[…]` indexes.
-BracketTail = ElementsTail || IndexTail
-ElementsTail = arguments:sep(Type, ',', trailing)? ']' '#{' body:ElementsBody '}'
+// `Vec[i32]#{…}` gives an element literal's type type arguments, and `s.next[u8](…)` a call's fn; without the `#{` or `(`
+// after `]`, `[…]` indexes. The reader rejects an index that is called, `v[0](x)`, which is written `(v[0])(x)`.
+BracketTail = TypedTail || IndexTail
+TypedTail = arguments:sep(TypeArgument, ',', trailing)? ']' rest:TypedRest
+TypedRest =
+  | ElementsTail
+  | CallTail
+ElementsTail = '#{' body:ElementsBody '}'
+CallTail = '(' call:CallArgs ')'
+// `_` leaves a type argument to inference.
+TypeArgument =
+  | InferredArgument
+  | Type
+InferredArgument = '_'
 IndexTail = index:Expr ']'
 MemberName = name:ident | position:position
 // `Point { x: 1 }` builds a record, and `f{T as PartialOrd}(x)`, in a condition, names the impls a call resolves with. A

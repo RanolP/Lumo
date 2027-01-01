@@ -2,9 +2,9 @@ import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expressio
 import { BranchElaborator, ConditionElaborator, MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/match-elaboration.ts";
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
-import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
+import type { Module, Expression as SourceExpression, Statement as SourceStatement, TypeArgument } from "#src/lumo/syntax.ts";
 import { TypeInference, bug, fail, modeOf, numberType, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
-import { arithmeticOperations, callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
+import { arithmeticOperations, callable, called, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedTarget, ufcsTarget, variantFor, withoutTypes } from "#src/lumo/typing/calls.ts";
 import { receiving, settle } from "#src/lumo/typing/resolve.ts";
 import type { Cases } from "#src/syntax.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
@@ -209,7 +209,7 @@ const Elaborator = class {
   private member(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {
     if (source.kind === "dottedCall" && isValue(source.receiver, context.environment)) { return this.ufcs(source, context, expected); }
     const qualified = qualifiedTarget(source, { environment: context.environment, effects: context.effects, inference: this.inference, loc: source.loc });
-    if (qualified !== undefined) { return qualified.kind === "function" ? this.named(qualified.binding, source, { context, expected }) : this.performOperation(source.kind === "dottedCall" ? source.arguments : [], qualified, { loc: source.loc, context, expected }); }
+    if (qualified !== undefined) { return qualified.kind === "function" ? this.named(qualified.binding, source, { context, expected }) : this.performOperation(source.kind === "dottedCall" ? source.arguments : [], qualified, { ...source, context, expected }); }
     const capability = capabilityOf(source.receiver, context.environment);
     return capability === undefined ? this.dotted(source, context, expected) : this.perform(source, capability, { context, expected });
   }
@@ -225,7 +225,7 @@ const Elaborator = class {
   }
   private named(binding: Binding, source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, { context, expected }: { readonly context: Context; readonly expected: Type | undefined }): Expression {
     const callee: Expression = { ...this.node(source.loc, binding.type), kind: "reference", binding };
-    return source.kind === "dottedCall" ? this.apply(callee, source.arguments, { loc: source.loc, context, expected }) : callee;
+    return source.kind === "dottedCall" ? this.apply(callee, source.arguments, { ...source, context, expected }) : callee;
   }
   // `Clock.now(x)` performs an operation; its binding requires the cap, so the call checks the enclosing effects.
   private perform(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, capability: CapabilityDefinition, { context, expected }: { readonly context: Context; readonly expected: Type | undefined }): Expression {
@@ -233,11 +233,12 @@ const Elaborator = class {
     if (operation === undefined) { return fail(source.loc, `unknown operation ${capability.name}.${source.member}`); }
     if (source.kind === "dottedAccess") { return fail(source.loc, `operation ${capability.name}.${source.member} is performed by calling it`); }
     if (capability.implicit && !context.environment.inCore()) { return fail(source.loc, `operation ${capability.name}.${source.member} of an implicit cap is performed only in core`); }
-    return this.performOperation(source.arguments, { capability, operation }, { loc: source.loc, context, expected });
+    return this.performOperation(source.arguments, { capability, operation }, { ...source, context, expected });
   }
   // The cap's type arguments, Self among them, are inferred from the arguments; the call keeps them as its type arguments. A
   // Known Self chooses the impl before the arguments, whose types it may then give: `Vec#{#{1}}`'s inner literal.
-  private performOperation(sources: readonly SourceExpression[], { capability, operation, self }: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number]; readonly self?: Type }, { loc, context, expected }: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
+  private performOperation(sources: readonly SourceExpression[], { capability, operation, self }: { readonly capability: CapabilityDefinition; readonly operation: CapabilityDefinition["operations"][number]; readonly self?: Type }, { typeArguments, loc, context, expected }: { readonly typeArguments?: readonly TypeArgument[] | undefined; readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
+    withoutTypes({ typeArguments }, `${capability.name}.${operation.name} is an operation`);
     const replacements = this.inference.instantiate(capability.typeParameters, loc);
     if (self !== undefined) { this.inference.unify(replacements.get(capability.typeParameters[0]) ?? self, self, loc); settle([{ required: operation.signature.effects.slice(0, 1).map((effect) => substitute(effect, replacements)), allowed: context.effects, environment: context.environment, loc, chosen: context.chosen ?? [] }], this.inference); }
     const signature = substitute(operation.signature, replacements);
@@ -255,18 +256,17 @@ const Elaborator = class {
     const binding: Binding = { kind: "local", name: "receiver#", type: receiver.type, loc: receiver.loc };
     const first: SourceExpression = placed ? source.receiver : { kind: "identifier", name: binding.name, loc: receiver.loc };
     if (!placed) { environment.bindLocal(binding); }
-    const call = target.kind === "operation" ? this.performOperation([passReceiver(first, target), ...source.arguments], target, { loc: source.loc, context, expected }) : this.named(target.binding, { ...source, arguments: [passReceiver(first, target), ...source.arguments] }, { context, expected });
+    const call = target.kind === "operation" ? this.performOperation([passReceiver(first, target), ...source.arguments], target, { ...source, context, expected }) : this.named(target.binding, { ...source, arguments: [passReceiver(first, target), ...source.arguments] }, { context, expected });
     return placed ? call : { ...this.node(source.loc, call.type), kind: "block", statements: [{ kind: "let", loc: receiver.loc, binding, value: receiver, slotMode: "computation" }], result: call };
   }
   private call(source: Extract<SourceExpression, { readonly kind: "call" }>, context: Context, expected: Type | undefined): Expression {
     const { callee } = source;
-    if (callee.kind === "identifier" && isStruct(enumOf(callee, context.environment))) { return this.construction({ kind: "dottedCall", receiver: callee, member: callee.name, arguments: source.arguments, loc: source.loc }, context, expected); }
-    return this.apply(this.expression(source.callee, context), source.arguments, { loc: source.loc, context, expected });
+    if (callee.kind === "identifier" && isStruct(enumOf(callee, context.environment))) { return this.construction({ ...source, kind: "dottedCall", receiver: callee, member: callee.name }, context, expected); }
+    return this.apply(this.expression(source.callee, context), source.arguments, { ...source, context, expected });
   }
-  private apply(callee: Expression, sourceArguments: readonly SourceExpression[], { loc, context, expected }: { readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
+  private apply(callee: Expression, sourceArguments: readonly SourceExpression[], { typeArguments, loc, context, expected }: { readonly typeArguments?: readonly TypeArgument[] | undefined; readonly loc: Loc; readonly context: Context; readonly expected: Type | undefined }): Expression {
     const source = { loc, arguments: sourceArguments };
-    const signature = callable(this.inference.resolve(callee.type), source.loc);
-    const replacements = this.inference.instantiate(signature.typeParameters, source.loc);
+    const { signature, replacements } = called(this.inference.resolve(callee.type), { typeArguments, loc }, { inference: this.inference, environment: context.environment });
     const instantiated = callable(substitute(signature, replacements), source.loc);
     if (expected !== undefined) { this.inference.compatible(expected, instantiated.result, source.loc); }
     const args = bindPlaces(this.arguments(source.arguments, { types: instantiated.parameters, loc: source.loc, modes: instantiated.modes }, context), context.environment, source.loc);
@@ -280,7 +280,7 @@ const Elaborator = class {
     const type: Type = { kind: "enum", definition, arguments: definition.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter) };
     if (expected !== undefined) { this.inference.unify(expected, type, source.loc); }
     const fields = variant.fields.map((field) => substitute(field.type, replacements));
-    const values = constructionValues(source, { definition, variant }, context.environment);
+    const values = constructionValues(withoutTypes(source, `${source.member} is a variant`), { definition, variant }, context.environment);
     const args = this.arguments(values, { types: fields, loc: source.loc }, context);
     return { ...this.node(source.loc, this.inference.resolve(type)), kind: "variant", variant, fields: args, fieldEvaluationOrder: source.kind === "recordConstruction" ? source.fields.map((field) => variant.fields.findIndex((declared) => declared.name === field.name)) : args.map((_arg, index) => index) };
   }

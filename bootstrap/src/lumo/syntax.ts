@@ -111,6 +111,8 @@ export interface MatchArm extends Node { readonly pattern: Pattern; readonly gua
 export type Statement =
   | (Node & { readonly kind: "let"; readonly pattern: Pattern; readonly type: Type | undefined; readonly value: Expression })
   | (Node & { readonly kind: "expressionStatement"; readonly expression: Expression });
+// A type argument of a call, `s.next[u8]()`; `_` leaves it to inference.
+export type TypeArgument = Type | (Node & { readonly kind: "inferred" });
 export type Expression =
   | NumberLiteral
   | (Node & { readonly kind: "string"; readonly prefix: string; readonly hashes: string; readonly text: string; readonly parts: readonly StringPart[] })
@@ -120,9 +122,9 @@ export type Expression =
   | (Node & { readonly kind: "position"; readonly receiver: Expression; readonly index: number })
   | (Node & { readonly kind: "block"; readonly statements: readonly Statement[]; readonly result: Expression | undefined })
   | (Signature & { readonly kind: "closure"; readonly body: Expression })
-  | (Node & { readonly kind: "call"; readonly callee: Expression; readonly arguments: readonly Expression[]; readonly impls?: readonly ImplReference[] })
+  | (Node & { readonly kind: "call"; readonly callee: Expression; readonly typeArguments?: readonly TypeArgument[]; readonly arguments: readonly Expression[]; readonly impls?: readonly ImplReference[] })
   | (Node & { readonly kind: "dottedAccess"; readonly receiver: Expression; readonly member: string })
-  | (Node & { readonly kind: "dottedCall"; readonly receiver: Expression; readonly member: string; readonly arguments: readonly Expression[]; readonly impls?: readonly ImplReference[] })
+  | (Node & { readonly kind: "dottedCall"; readonly receiver: Expression; readonly member: string; readonly typeArguments?: readonly TypeArgument[]; readonly arguments: readonly Expression[]; readonly impls?: readonly ImplReference[] })
   // The result, in an ensures.
   | (Node & { readonly kind: "recordConstruction"; readonly receiver: Expression; readonly member: string; readonly fields: readonly NamedValueField[] })
   // `a + b`, `a - b`, `a * b`, `a / b` and `a % b` perform trapping_add, trapping_sub, trapping_mul, trapping_div and trapping_rem.

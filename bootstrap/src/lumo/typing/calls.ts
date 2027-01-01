@@ -1,6 +1,6 @@
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Type, TypeInference, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Head, Method } from "#src/lumo/typing/type-impls.ts";
-import type { Expression as SourceExpression, Statement as SourceStatement, Type as SyntaxType } from "#src/lumo/syntax.ts";
+import type { Expression as SourceExpression, Statement as SourceStatement, Type as SyntaxType, TypeArgument } from "#src/lumo/syntax.ts";
 import { bug, builtinType, fail, typeName } from "#src/lumo/typing/types.ts";
 import { declaredMembers, extensionMethods, headOf, typeMethod } from "#src/lumo/typing/type-impls.ts";
 import { inPackages, instancePackages, reachableImpls } from "#src/lumo/typing/impl-packages.ts";
@@ -58,6 +58,30 @@ const callable = (type: Type, loc: Loc): FunctionType => {
   const unboxed = type.kind === "box" ? type.type : type;
   if (unboxed.kind !== "function") { return fail(loc, `cannot call ${typeName(unboxed)}`); }
   return unboxed;
+};
+// A call's type arguments (lumo.typ, 타입 인자): `s.next[u8]()`.
+interface Typed { readonly typeArguments?: readonly TypeArgument[] | undefined }
+// The parameters a fn's own `[…]` writes, with the types the call gives them, from the first on; `_` and those left out are inferred.
+const writtenTypes = (sources: readonly TypeArgument[], signature: FunctionType, environment: Scope): readonly (readonly [TypeParameter, Type, Loc])[] => {
+  const own = signature.written ?? [];
+  if (sources.length > own.length) {
+    const hint = signature.typeParameters.length === 0 ? "" : "; those of its type come from the place, as in let v: Vec[i32] = Vec.new()";
+    return fail(sources[own.length].loc, own.length === 0 ? `the fn called writes no type parameters of its own, so it takes no type arguments${hint}` : `the fn called takes ${own.length} type argument(s): ${own.map((parameter) => parameter.name).join(", ")}`);
+  }
+  return sources.flatMap((source, index) => source.kind === "inferred" ? [] : [[own[index], environment.resolveType(source, environment), source.loc] as const]);
+};
+// The signature a callee of this type has, and the types this call gives its type parameters.
+const called = (type: Type, { typeArguments = [], loc }: Typed & { readonly loc: Loc }, { inference, environment }: Pick<Lookup, "inference" | "environment">): { readonly signature: FunctionType; readonly replacements: ReadonlyMap<TypeParameter, Type> } => {
+  if (typeArguments.length > 0 && type.kind !== "function" && type.kind !== "box") { fail(typeArguments[0].loc, `[…] before a call's ( holds type arguments, and ${typeName(type)} is no fn; to call an element write (v[i])(x)`); }
+  const signature = callable(type, loc);
+  const replacements = inference.instantiate(signature.typeParameters, loc);
+  for (const [parameter, given, at] of writtenTypes(typeArguments, signature, environment)) { inference.unify(replacements.get(parameter) ?? parameter, given, at); }
+  return { signature, replacements };
+};
+// An operation and a variant write no type parameters of their own.
+const withoutTypes = <Source extends object>(source: Source & Typed, what: string): Source => {
+  const first = source.typeArguments?.at(0);
+  return first === undefined ? source : fail(first.loc, `${what}, which takes no type arguments; name its type before the dot, as in Release.of(), or give the place a type`);
 };
 // The field values a construction gives, in its variant's field form. Every field is given, so a variant with a priv field
 // Is built only in its enum's module.
@@ -246,5 +270,5 @@ const elementsType = (source: Elements, scene: { readonly environment: Scope; re
   return { kind: "enum", definition, arguments: [...inference.instantiate(definition.typeParameters, source.loc).values()] };
 };
 
-export { arithmeticOperations, capabilityOf, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, passReceiver, qualifiedTarget, callable, constructionValues, isPlace, isValue, ufcsTarget, variantFor };
+export { arithmeticOperations, capabilityOf, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, passReceiver, qualifiedTarget, callable, called, constructionValues, isPlace, isValue, ufcsTarget, variantFor, withoutTypes };
 export type { Dotted };

@@ -1,6 +1,6 @@
 // Reads the expressions of the Lumo stage0 tree, with the fns and associated types of the impl bodies a with holds.
 import type { AssociatedType, Attribute, ChosenImpl, ElementsPrefix, Expression, MethodDeclaration, Statement, StringPart } from "#src/lumo/syntax.ts";
-import { appliedImpls, braced, contracts, namesImpls, operatorOf } from "#src/stage0/lumo-condition-ast.ts";
+import { appliedImpls, appliedTypes, braced, contracts, namesImpls, operatorOf } from "#src/stage0/lumo-condition-ast.ts";
 import { child, fail, fieldless, has, need, nodes, numberLiteral, ownToken, parenthesized, pattern, readerAt, signature, text, texts, token, tokens, type, typeList } from "#src/stage0/lumo-type-ast.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { TreeNode } from "#src/stage0/tree.ts";
@@ -150,19 +150,16 @@ const callArguments = (context: Context, node: TreeNode): readonly Expression[] 
 // The receiver and member of `a.b`.
 const memberOf = (context: Context, node: TreeNode): { readonly receiver: Expression; readonly member: string } => ({ receiver: expressionAt(context, node, "operand"), member: text(need(child(node, "tail")), "name") });
 
-// `a.b(x)`, whose meaning typing finds.
-const dottedCall = (context: Context, operand: TreeNode, rest: Pick<Extract<Expression, { readonly kind: "dottedCall" }>, "arguments" | "impls">): Expression => {
-  const target = memberOf(context, operand);
-  return { kind: "dottedCall", ...target, ...rest, loc: target.receiver.loc };
-};
-
-// `f{…}(x)` calls f with the impls its `{…}` names.
-const call = (context: Context, applied: TreeNode, tail: TreeNode): Expression => {
-  const { operand, ...chosen } = appliedImpls(applied);
-  if (isMember(operand)) { return dottedCall(context, operand, { arguments: callArguments(context, tail), ...chosen }); }
+// `f(x)`, with what its `{…}` or `[…]` gives before the `(`, and `a.b(x)`, whose meaning typing finds.
+const call = (context: Context, { operand, ...applied }: ReturnType<typeof appliedImpls>, tail: TreeNode): Expression => {
+  const rest = { ...applied, arguments: callArguments(context, tail) };
+  if (isMember(operand)) {
+    const target = memberOf(context, operand);
+    return { kind: "dottedCall", ...target, ...rest, loc: target.receiver.loc };
+  }
   // eslint-disable-next-line no-use-before-define -- expressions nest
   const callee = expression(context, operand);
-  return { kind: "call", callee, arguments: callArguments(context, tail), ...chosen, loc: callee.loc };
+  return { kind: "call", callee, ...rest, loc: callee.loc };
 };
 
 // The receiver and member a record's head names: `Point`, which is `Point.Point`, or `m.T`.
@@ -185,11 +182,13 @@ const record = (context: Context, operand: TreeNode, node: TreeNode): Expression
 };
 
 const bracketed = (context: Context, operand: TreeNode, tail: TreeNode): Expression => {
+  const rest = child(tail, "rest") ?? tail;
+  if (rest.kind === "call_tail") { return call(context, appliedTypes(operand, tail), need(child(rest, "call"))); }
   // eslint-disable-next-line no-use-before-define -- expressions nest
   const receiver = expression(context, operand);
   if (tail.kind === "index_tail") { return { kind: "coreOperation", capability: "Index", member: "index", arguments: [receiver, expressionAt(context, tail, "index")], loc: receiver.loc }; }
   const prefix = { path: prefixPath(receiver, tail.loc), arguments: typeList(tail, "arguments") };
-  return elements(context, need(child(tail, "body")), { prefix, loc: receiver.loc });
+  return elements(context, need(child(rest, "body")), { prefix, loc: receiver.loc });
 };
 
 const member = (context: Context, operand: TreeNode, tail: TreeNode): Expression => {
@@ -212,7 +211,7 @@ const postfix = (context: Context, node: TreeNode): Expression => {
   const operand = need(child(node, "operand"));
   switch (operatorOf(node).kind) {
     case "brace_open": { return record(context, operand, node); }
-    case "paren_open": { return call(context, operand, need(child(node, "tail"))); }
+    case "paren_open": { return call(context, appliedImpls(operand), need(child(node, "tail"))); }
     case "bracket_open": { return bracketed(context, operand, need(child(node, "tail"))); }
     case "dot": { return member(context, operand, need(child(node, "tail"))); }
     default: { return prefixedElements(context, operand, node); }

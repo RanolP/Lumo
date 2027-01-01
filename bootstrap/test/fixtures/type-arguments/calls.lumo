@@ -1,0 +1,28 @@
+import std.io
+struct Stream { left: Vec[u8] }
+cap Of { fn of(): Self; }
+impl u8: Of { fn of(): u8 = 8; }
+impl i32: Of { fn of(): i32 = 32; }
+impl[A: Of, B: Of] (A, B): Of { fn of(): (A, B) = (Of.of(), Of.of()); }
+struct Codec
+impl Stream {
+  fn next[T: Of](mut self: Self): T = Of.of();
+  fn both[A: Of, B: Of](self: Self): (A, B) = (Of.of(), Of.of());
+}
+impl Codec { fn make[T: Of](): T = Of.of(); }
+fn free[T: Of](): T = Of.of()
+fn pick[A, B](a: A, b: B): A = a
+fn add(a: i32): i32 = a + 1
+fn main(): i32 = {
+  let s = Stream { left: Vec.new() };
+  let a = s.next[u8]();
+  let b = s.next[i32]();
+  let (c, d) = s.both[i32, u8]();
+  let (e, f): (i32, i32) = s.both[_, i32]();
+  let (g, h): (i32, i32) = s.both[i32]();
+  let (i, j) = s.next[(u8, i32)]();
+  let k = Codec.make[i32]();
+  let l = free[i32]();
+  let m = pick[i32](1, 2u8);
+  if a == 8 && b == 32 && c == 32 && d == 8 && e + f + g + h == 128 && i == 8 && j == 32 && k == 32 && l == 32 && m == 1 { 0 } else { 1 }
+}
