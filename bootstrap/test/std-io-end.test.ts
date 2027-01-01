@@ -1,6 +1,7 @@
 import type { Program, Target } from "./both-targets.ts";
-import { cli, commandOf, onBoth, shell, written } from "./both-targets.ts";
+import { commandOf, onBoth, shell, written } from "./both-targets.ts";
 import assert from "node:assert/strict";
+import { compiledCommand } from "./lumo.ts";
 
 // How a program ends: its exit code and what the runtime says, when its output arrives and when it does not.
 type Ended = readonly [stdout: string, stderr: string, code: number | null];
@@ -64,7 +65,8 @@ await onBoth("a lost output puts 1 in place of 0 and leaves every other exit cod
 });
 await onBoth("a report is written as a program's output is", async (target) => {
   const { directory, file } = await written(`crashing_${target}`, crashing);
-  const report = { directory, command: [process.execPath, cli, "test", "--target", target, file] };
+  const { command } = await compiledCommand(["test", "--target", target, file]);
+  const report = { directory, command };
   assert.deepEqual(await ended(report, '"$@"'), ["test passes\n  ok\ntest crashes\n  crashed\n", trap, trapCode]);
   assert.deepEqual(await ended(report, '"$@" > /dev/full'), ["", `${trap}${lost}`, trapCode]);
 });

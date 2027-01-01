@@ -64,7 +64,8 @@
   "overrides": [
     {
       "files": [
-        "src/cli.ts",
+        "src/compiled.ts",
+        "src/invocation.ts",
         "src/stage0/regenerate.ts",
         "src/core-files.ts",
         "src/run-c.ts",
@@ -74,7 +75,11 @@
         "test/reported.ts",
         "test/counted-queries.ts",
         "test/allocations.ts",
-        "test/both-targets.ts"
+        "test/both-targets.ts",
+        "test/all.ts",
+        "test/lumo.ts",
+        "test/start.ts",
+        "test/worker.ts"
       ],
       "rules": {
         "import/no-nodejs-modules": "off"
@@ -86,7 +91,10 @@
         "src/stage0/regenerate.ts",
         "test/golden-emit.ts",
         "test/both-targets.ts",
-        "test/*.test.ts"
+        "test/*.test.ts",
+        "test/all.ts",
+        "test/start.ts",
+        "test/worker.ts"
       ],
       "rules": {
         "node/no-top-level-await": "off"
@@ -114,8 +122,11 @@
         "test/run-streams.test.ts",
         "test/tail-calls.test.ts",
         "test/c-subtype.test.ts",
+        "test/all.ts",
+        "test/lumo.ts",
         "test/reported.ts",
         "test/both-targets.ts",
+        "test/worker.ts",
         "test/lumo-integer-widths.test.ts",
         "test/lumo-floats.test.ts",
         "test/float-types.test.ts",

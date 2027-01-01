@@ -1,3 +1,4 @@
+import { compiledCommand, lumo } from "./lumo.ts";
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { once } from "node:events";
@@ -10,7 +11,6 @@ import { text } from "node:stream/consumers";
 // Runs one Lumo program on both targets, as a shell would run it.
 const executeFile = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
-const cli = path.resolve(root, "src", "cli.ts");
 type Target = "ts" | "c";
 
 const zigAvailable = async (): Promise<boolean> => {
@@ -39,8 +39,11 @@ const written = async (name: string, source: string): Promise<{ readonly directo
 interface Program { readonly directory: string; readonly command: readonly string[] }
 const commandOf = async (target: Target, name: string, source: string): Promise<Program> => {
   const { directory, file } = await written(`${name}_${target}`, source);
-  if (target === "ts") { return { directory, command: [process.execPath, cli, "run", file, "--"] }; }
-  await executeFile(process.execPath, [cli, "run", "--target", "c", file], { cwd: root, env: checked }).catch((error: unknown) => { if (!(error instanceof Error && "code" in error && typeof error.code === "number")) { throw error; } });
+  if (target === "ts") {
+    const { command } = await compiledCommand(["run", file]);
+    return { directory, command };
+  }
+  await lumo(["run", "--target", "c", file], checked).catch((error: unknown) => { if (!(error instanceof Error && "code" in error && typeof error.code === "number")) { throw error; } });
   return { directory, command: [path.resolve(root, "out", `${name}_c-c`)] };
 };
 // What a shell script gives, whose "$@" is the program.
@@ -52,4 +55,4 @@ const shell = async ({ directory, command }: Program, script: string): Promise<R
   return { stdout, stderr, code: child.exitCode };
 };
 
-export { type Program, type Ran, type Target, checked, cli, commandOf, executeFile, onBoth, root, shell, skipC, written };
+export { type Program, type Ran, type Target, checked, commandOf, executeFile, onBoth, shell, skipC, written };

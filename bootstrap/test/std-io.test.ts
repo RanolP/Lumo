@@ -1,7 +1,8 @@
-import { checked, cli, commandOf, executeFile, onBoth, root, shell, skipC, written } from "./both-targets.ts";
+import { checked, commandOf, executeFile, onBoth, shell, skipC, written } from "./both-targets.ts";
 import type { Target } from "./both-targets.ts";
 import { allocations } from "./allocations.ts";
 import assert from "node:assert/strict";
+import { lumo } from "./lumo.ts";
 import { once } from "node:events";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -111,7 +112,7 @@ fn a_copy_says_why_it_stopped{test.Test}() = {
 
 await onBoth("core.io reads, peeks, finds lines and copies through a source of small pieces", async (target) => {
   const { file } = await written(`memory_${target}`, memory);
-  const { stdout } = await executeFile(process.execPath, [cli, "test", "--target", target, file], { cwd: root, env: checked });
+  const { stdout } = await lumo(["test", "--target", target, file], checked);
   assert.match(stdout, /^4 passed, 0 failed, 0 skipped$/mu);
 });
 

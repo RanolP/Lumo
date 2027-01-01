@@ -3,6 +3,7 @@ import type { Dialect } from "#src/compile.ts";
 import type { Type } from "#src/syntax.ts";
 import { entryName } from "#src/link.ts";
 import { execFile } from "node:child_process";
+import { lumo } from "./lumo.ts";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readCoreModules } from "#src/core-files.ts";
@@ -112,7 +113,7 @@ const wrap = async (target: string, file: string): Promise<{ readonly wrapped: s
 
 const reported = async (target: string, file: string, environment: Readonly<Record<string, string | undefined>> = {}): Promise<{ readonly stdout: string; readonly stderr: string }> => {
   const { wrapped, kinds } = await wrap(target, file);
-  const { stdout, stderr } = await executeFile(process.execPath, ["src/cli.ts", kinds.length === 0 ? "run" : "test", "--target", target, wrapped], { cwd: root, env: { ...process.env, ...environment } });
+  const { stdout, stderr } = await lumo([kinds.length === 0 ? "run" : "test", "--target", target, wrapped], { ...process.env, ...environment });
   const values = kinds.length === 0 ? stdout : printed(stdout);
   if (values === undefined) { throw new Error(`the reporting test did not pass:\n${stdout}${stderr}`); }
   return { stdout: values, stderr };
