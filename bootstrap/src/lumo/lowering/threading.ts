@@ -3,7 +3,7 @@ import type { FunctionType, Type } from "#src/lumo/typing/types.ts";
 import type { Version, Versions } from "#src/lumo/lowering/places.ts";
 import { assigned, declared, lastChange, readNames, writes, written } from "#src/lumo/lowering/place-names.ts";
 import { atomic, bound, current, destructure, held, hold, letIn, local, put, reference, takeOut, tuple, unit } from "#src/lumo/lowering/places.ts";
-import { fail, modeOf } from "#src/lumo/typing/types.ts";
+import { bug, fail, modeOf } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { children } from "#src/lumo/typing/elaborated.ts";
 
@@ -199,7 +199,7 @@ const Threading = class {
       return names.length === 0 ? next(carrier([]), before) : carry(expression, names, { versions: before, next, carrier });
     });
   }
-  private guard(guard: Expression, versions: Versions): Expression { return writes(guard) ? fail(guard.loc, "internal error: a guard that writes a place reached threading") : this.read(guard, versions); }
+  private guard(guard: Expression, versions: Versions): Expression { return writes(guard) ? bug(guard.loc, "a guard that writes a place reached threading") : this.read(guard, versions); }
   private read(expression: Expression, versions: Versions): Expression {
     if (expression.kind === "closure") { return { ...expression, body: this.process(expression.body, captured(versions), (value) => value) }; }
     if (expression.kind !== "reference") { return mapChildren(expression, (child) => this.read(child, versions)); }

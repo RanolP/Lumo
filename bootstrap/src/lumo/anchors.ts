@@ -2,9 +2,8 @@
 // Loc stays exact when the optimizer moves code into a function of another module; and an error leaves the compiler with
 // The line counted from its module's first line, in the module it is in.
 import type { Loc } from "#src/syntax.ts";
-import { LtirTypeError } from "#src/diagnostic.ts";
-import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import { ModuleError } from "#src/module-error.ts";
+import { PlacedError } from "#src/placed-error.ts";
 import { anchorsOf } from "#src/lumo/chunks.ts";
 
 // The text of each linked module, by name.
@@ -69,15 +68,8 @@ const placed = (loc: Readonly<Loc>, module: string, sourceOf: SourceOf): { reado
   return { module: owner, loc: absolute({ ...loc, anchor: declaration }, sourceOf.get(owner) ?? "") };
 };
 
-const prefix = /^\d+:\d+: /u;
-
 // The same error with its anchored loc changed, or undefined for an error without one.
-const moved = (error: unknown, change: (loc: Readonly<Loc>) => Loc): Error | undefined => {
-  if (!(error instanceof LtirTypeError || error instanceof LumoSyntaxError) || error.loc.anchor === undefined) { return undefined; }
-  const message = error.message.replace(prefix, "");
-  const loc = change(error.loc);
-  return error instanceof LtirTypeError ? new LtirTypeError(loc, message) : new LumoSyntaxError(loc, message);
-};
+const moved = (error: unknown, change: (loc: Readonly<Loc>) => Loc): Error | undefined => (error instanceof PlacedError && error.loc?.anchor !== undefined ? error.at(change(error.loc)) : undefined);
 
 // The error a compiler error becomes at the edge: the same error at its place in its module.
 const rendered = (error: unknown, module: string, sourceOf: SourceOf): unknown => {
@@ -123,7 +115,8 @@ const rendering = <Result>(sourceOf: SourceOf, step: () => Result): Result => {
 };
 
 /**
- * Runs a step of linking, giving any error it throws at its place in its module.
+ * Runs a step of linking, giving an error it throws that has a place at that place in its module; one without, which says
+ * nothing about the module, goes out as it is.
  * @param {string} module - The module the step works in.
  * @param {SourceOf} sourceOf - Each module's text.
  * @param {() => Result} step - The step.
@@ -134,7 +127,7 @@ const placing = <Result>(module: string, sourceOf: SourceOf, step: () => Result)
     return step();
   } catch (error) {
     const found = rendered(error, module, sourceOf);
-    throw found instanceof ModuleError ? found : new ModuleError(module, found);
+    throw found instanceof PlacedError ? new ModuleError(module, found) : found;
   }
 };
 

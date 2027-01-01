@@ -2,12 +2,12 @@ import type { Binding, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, CapabilityInstance, Comput, EffectReference, Loc, Type as SyntaxType, Value, WithEntry } from "#src/syntax.ts";
 import type { ImplDefinition, InlineMethod, Resolution, Type } from "#src/lumo/typing/types.ts";
 import { abortEffect, capabilityName, declaredEffects, handedOnce, handing, isOwnVariable, lowerCapability, methodEffects, operationEffect, operationEffects, performedInstance, requirementName } from "#src/lumo/lowering/capabilities.ts";
+import { bug, fail } from "#src/diagnostic.ts";
 import { namedInstance, writtenId } from "#src/effects/variables.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import { threaded, writes } from "#src/lumo/lowering/threading.ts";
 import type { Declared } from "#src/lumo/lowering/capabilities.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
-import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { typeName } from "#src/lumo/typing/types.ts";
 
@@ -71,7 +71,7 @@ interface Instantiation { readonly typeArguments: readonly SyntaxType[]; readonl
 const inlineClause = (method: Readonly<ImplDefinition["methods"][number]>, instantiation: Instantiation & { readonly aborts: boolean; readonly declared: Declared }, supply: Readonly<Supply>): Comput => {
   const { loc } = supply;
   const { typeArguments, substitutions, nested } = instantiation;
-  if (method.binding.type.kind !== "function") { return fail(loc, "internal error: an impl method is not a function"); }
+  if (method.binding.type.kind !== "function") { return bug(loc, "an impl method is not a function"); }
   const signature = threaded(method.binding.type);
   const { effects, capabilityArguments } = clauseRequirements(substituteEffects(methodEffects(supply.effects, method.binding), substitutions).map((effect) => [effect, instantiation.declared.has(writtenId(effect)) ? effectInstance(effect, loc) : passed(effect, nested, supply)] as const), loc);
   const parameters: readonly { readonly loc: Loc; readonly name: string; readonly type: SyntaxType }[] = signature.parameters.map((type, index) => ({ loc, name: `x${index}`, type: substitute(lowerType(type, loc), substitutions) }));

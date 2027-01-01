@@ -1,14 +1,22 @@
+import { CompileError } from "#src/compile-error.ts";
+import { InternalError } from "#src/internal-error.ts";
 import type { Loc } from "#src/syntax.ts";
 
-export class LtirTypeError extends Error {
-  public readonly loc: Loc;
+export class LtirTypeError extends CompileError {
+  declare public readonly loc: Loc;
 
-  public constructor(loc: Loc, message: string) {
-    super(`${loc.line}:${loc.column}: ${message}`);
+  public constructor(loc: Loc, said: string) {
+    super(said, loc);
     this.name = "LtirTypeError";
-    this.loc = loc;
   }
+
+  public override at(loc: Loc): LtirTypeError { return new LtirTypeError(loc, this.said); }
 }
+
+// A mistake of the compiler's own, at a place in the program.
+export const bug: (loc: Loc, what: string) => never = (loc: Loc, what: string): never => {
+  throw new InternalError(loc, what);
+};
 
 export const fail: (loc: Loc, message: string) => never = (loc: Loc, message: string): never => {
   throw new LtirTypeError(loc, message);
@@ -16,7 +24,7 @@ export const fail: (loc: Loc, message: string) => never = (loc: Loc, message: st
 
 export const element = <Item>(items: readonly Item[], index: number, loc: Loc): Item => {
   const item = items[index];
-  if (item === undefined) {fail(loc, "internal error: missing checked list element");}
+  if (item === undefined) {bug(loc, "missing checked list element");}
   return item;
 };
 

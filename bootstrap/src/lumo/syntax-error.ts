@@ -1,3 +1,5 @@
+import { CompileError } from "#src/compile-error.ts";
+
 // A place in Lumo source; with an anchor, its line counts from the first line of that top-level declaration (syntax.ts).
 export interface Loc {
   readonly line: number;
@@ -5,12 +7,13 @@ export interface Loc {
   readonly anchor?: string;
 }
 
-export const LumoSyntaxError = class extends Error {
-  public readonly loc: Loc;
+export class LumoSyntaxError extends CompileError {
+  declare public readonly loc: Loc;
 
-  public constructor(loc: Loc, message: string) {
-    super(`${loc.line}:${loc.column}: ${message}`);
+  public constructor(loc: Loc, said: string) {
+    super(said, loc);
     this.name = "LumoSyntaxError";
-    this.loc = loc;
   }
-};
+
+  public override at(loc: Loc): LumoSyntaxError { return new LumoSyntaxError(loc, this.said); }
+}

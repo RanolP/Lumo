@@ -2,6 +2,7 @@ import type { CProgram, CapSlot, OperationInfo } from "#src/target/c-program.ts"
 import { cIdentifier, returnC, shapeOf } from "#src/target/c-types.ts";
 import { capCell, capSlot, define, defineFunction, operation } from "#src/target/c-program.ts";
 import type { CapDeclaration } from "#src/lipir/syntax.ts";
+import { CompileError } from "#src/compile-error.ts";
 import { rootLocal } from "#src/link.ts";
 import { runtimeProvided } from "#src/interface.ts";
 
@@ -14,7 +15,7 @@ const externSymbol = (program: Readonly<CProgram>, capability: string, tag: stri
 const externOperation = (program: Readonly<CProgram>, name: string, [tag, info]: readonly [string, OperationInfo]): CapSlot => {
   const shape = shapeOf(info.type);
   const [natives, unit] = [shape.parameters.map((type) => type.native ?? ""), shape.result.native === "LumoUnit"];
-  if (natives.some((native) => !passable.has(native)) || (!unit && !passable.has(shape.result.native ?? ""))) {throw new Error(`${name}.${tag}: an operation implemented outside the program takes and returns only integers and () on the C target`);}
+  if (natives.some((native) => !passable.has(native)) || (!unit && !passable.has(shape.result.native ?? ""))) {throw new CompileError(`${name}.${tag}: an operation implemented outside the program takes and returns only integers and () on the C target`);}
   const symbol = externSymbol(program, name, tag);
   const call = `${symbol}(${natives.map((_native, index) => `arg_${index}`).join(", ")})`;
   const code = program.types.fresh("extern_operation");

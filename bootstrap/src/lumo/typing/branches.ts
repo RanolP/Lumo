@@ -2,7 +2,7 @@
 // Core's Bool is taken from the prelude, which a module's own Bool does not replace.
 import type { EnumDefinition, Type, TypeInference } from "#src/lumo/typing/types.ts";
 import type { Expression, MatchArm } from "#src/lumo/typing/elaborated.ts";
-import { fail, modeOf } from "#src/lumo/typing/types.ts";
+import { bug, modeOf } from "#src/lumo/typing/types.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
 import type { Expression as SourceExpression } from "#src/lumo/syntax.ts";
@@ -18,7 +18,7 @@ interface Sides { readonly subject: Expression; readonly whenTrue: Side; readonl
 
 const coreBool = (context: Context, loc: Loc): EnumDefinition => {
   const { environment } = context;
-  return environment.options.prelude?.enums.get("Bool") ?? environment.enums.get("Bool") ?? fail(loc, "internal error: core has no Bool");
+  return environment.options.prelude?.enums.get("Bool") ?? environment.enums.get("Bool") ?? bug(loc, "core has no Bool");
 };
 
 const boolType = (context: Context, loc: Loc): Type => ({ kind: "enum", definition: coreBool(context, loc), arguments: [] });
@@ -90,7 +90,7 @@ const BranchElaborator = class {
   private condition(source: SourceExpression, context: Context): Expression { return this.elaborating.expression(source, context, boolType(context, source.loc)); }
   private boolean(context: Context, value: boolean, loc: Loc): Expression {
     const name = value ? "true" : "false";
-    const variant = coreBool(context, loc).variants.find((candidate) => candidate.name === name) ?? fail(loc, `internal error: Bool has no variant ${name}`);
+    const variant = coreBool(context, loc).variants.find((candidate) => candidate.name === name) ?? bug(loc, `Bool has no variant ${name}`);
     return { ...this.node(loc, boolType(context, loc)), kind: "variant", variant, fields: [], fieldEvaluationOrder: [] };
   }
   private unit(loc: Loc): Expression { return { ...this.node(loc, { kind: "unit" }), kind: "unit" }; }

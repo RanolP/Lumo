@@ -3,7 +3,7 @@ import { BranchElaborator, ConditionElaborator, MatchElaborator, bindPlaces, fie
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement } from "#src/lumo/syntax.ts";
-import { TypeInference, fail, modeOf, numberType, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
+import { TypeInference, bug, fail, modeOf, numberType, stringValue, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { arithmeticOperations, callable, capabilityOf, constructionValues, coreTarget, elementsBlock, elementsType, enumOf, importedFunctions, isPlace, isValue, passReceiver, qualifiedTarget, ufcsTarget, variantFor } from "#src/lumo/typing/calls.ts";
 import { receiving, settle } from "#src/lumo/typing/resolve.ts";
 import type { Cases } from "#src/syntax.ts";
@@ -204,7 +204,7 @@ const Elaborator = class {
   private comparison(source: Extract<SourceExpression, { readonly kind: "comparison" }>, context: Context, expected: Type | undefined): Expression {
     const name = comparisonFunctions[source.operator];
     const { environment } = context;
-    const binding = environment.options.prelude?.functions.get(name) ?? environment.functions.get(name) ?? fail(source.loc, `internal error: core has no ${name}`);
+    const binding = environment.options.prelude?.functions.get(name) ?? environment.functions.get(name) ?? bug(source.loc, `core has no ${name}`);
     return this.apply({ ...this.node(source.loc, binding.type), kind: "reference", binding }, [source.left, source.right], { loc: source.loc, context, expected });
   }
   private member(source: Extract<SourceExpression, { readonly kind: "dottedAccess" | "dottedCall" }>, context: Context, expected: Type | undefined): Expression {

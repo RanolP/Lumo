@@ -1,5 +1,5 @@
 import type { CapabilityDefinition, CapabilityType, Type } from "#src/lumo/typing/types.ts";
-import { TypeInference, fail, substitute } from "#src/lumo/typing/types.ts";
+import { TypeInference, bug, fail, substitute } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 
 // A cap has its supers' operations as its own (lumo.typ, 상위 cap), so an instance of the cap holds an instance of each.
@@ -33,7 +33,7 @@ const ownInstance = (definition: CapabilityDefinition): CapabilityType => ({ kin
 // An operation at an instance's arguments, whose first effect is the instance.
 const operationAt = (instance: CapabilityType, operation: Operation): Operation["signature"] => {
   const signature = substitute(operation.signature, instanceArguments(instance));
-  return signature.kind === "function" ? signature : fail(operation.loc, "internal error: an operation's signature is no function");
+  return signature.kind === "function" ? signature : bug(operation.loc, "an operation's signature is no function");
 };
 
 // The operations a cap takes from its supers, each requiring the cap itself. An operation's name is the cap's only one.

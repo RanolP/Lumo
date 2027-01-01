@@ -14,6 +14,7 @@ import { inlineOf, isInline } from "#src/inline.ts";
 import type { Context } from "#src/stage0/ltir-type-ast.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
 import type { WrittenAttribute } from "#src/inline.ts";
+import { bug } from "#src/diagnostic.ts";
 import { isValue } from "#src/syntax.ts";
 
 type FunctionDefinition = Pick<Extract<Comput, { readonly kind: "function" }>, "typeParameters" | "effects" | "parameters" | "result" | "body">;
@@ -165,7 +166,7 @@ const atom = (context: Context, node: TreeNode): Value | Comput => {
     case "tuple_expr": { return { kind: "tuple", items: nodes(node, "items").map((item) => value(context, item, "a tuple item")), loc: node.loc }; }
     case "jump_expr": { return { kind: "jump", name: text(node, "name"), arguments: values(context, need(child(node, "arguments")), "a jump argument"), loc: node.loc }; }
     case "bundle_expr": { return { kind: "bundle", entries: bundleEntries(context, node, "a bundle entry"), loc: node.loc }; }
-    default: { return fail(node.loc, `internal error: no LTIR expression is a ${node.kind}`); }
+    default: { return bug(node.loc, `no LTIR expression is a ${node.kind}`); }
   }
 };
 

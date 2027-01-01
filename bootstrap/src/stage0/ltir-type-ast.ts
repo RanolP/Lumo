@@ -2,6 +2,7 @@
 import type { BundleTypeEntry, CapabilityInstance, Capture, EffectReference, FunctionTypeParameter, Loc, Pattern, Type, TypeParameter } from "#src/syntax.ts";
 import type { TreeChild, TreeNode, TreeToken } from "#src/stage0/tree.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
+import { bug } from "#src/diagnostic.ts";
 import { trivia } from "#src/stage0/tree.ts";
 import { variableCapture } from "#src/syntax.ts";
 
@@ -17,7 +18,7 @@ const nodes = (node: TreeNode, name: string): readonly TreeNode[] => fields(node
 const tokens = (node: TreeNode, name: string): readonly TreeToken[] => fields(node, name).filter((item): item is TreeToken => item.type === "token");
 const child = (node: TreeNode, name: string): TreeNode | undefined => nodes(node, name).at(0);
 const token = (node: TreeNode, name: string): TreeToken | undefined => tokens(node, name).at(0);
-const need = <Item>(item: Item | undefined): Item => item ?? fail({ line: 1, column: 1 }, "internal error: the stage0 tree lacks a part its grammar requires");
+const need = <Item>(item: Item | undefined): Item => item ?? bug({ line: 1, column: 1 }, "the stage0 tree lacks a part its grammar requires");
 const text = (node: TreeNode, name: string): string => need(token(node, name)).text;
 const present = (item: TreeChild): item is TreeToken => item.type === "token" && !item.missing && !trivia.has(item.kind);
 const flat = (node: TreeNode): readonly TreeToken[] => node.children.flatMap((item) => item.type === "node" ? flat(item) : [item].filter((entry): entry is TreeToken => present(entry)));
@@ -204,7 +205,7 @@ const simpleType = (context: Context, node: TreeNode): Type => {
     case "handler_type": { return handlerType(context, node); }
     case "forall_type": { return forallType(context, node); }
     case "thunk_type": { return thunkType(context, node); }
-    default: { return fail(node.loc, `internal error: no LTIR type is a ${node.kind}`); }
+    default: { return bug(node.loc, `no LTIR type is a ${node.kind}`); }
   }
 };
 

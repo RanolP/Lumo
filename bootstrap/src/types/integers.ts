@@ -1,3 +1,4 @@
+import { CompileError } from "#src/compile-error.ts";
 import { isFloatName } from "#src/types/floats.ts";
 
 const zero = 0n;
@@ -58,7 +59,7 @@ export const representsAsNumber = (name: string, pointerWidth: PointerWidth): bo
 // A target emits an integer literal only when it fits the integer's width on that target.
 export const checkTargetLiteral = (value: bigint, name: string, pointerWidth: PointerWidth): void => {
   const range = targetIntegerRange(name, pointerWidth);
-  if (range !== undefined && (value < range[0] || value > range[1])) {throw new Error(`integer literal ${value} does not fit ${name} on a ${pointerWidth}-bit target`);}
+  if (range !== undefined && (value < range[0] || value > range[1])) {throw new CompileError(`integer literal ${value} does not fit ${name} on a ${pointerWidth}-bit target`);}
 };
 
 export const isBuiltinTypeName = (name: string): boolean => builtinNames.has(name) || isIntegerName(name) || isFloatName(name);

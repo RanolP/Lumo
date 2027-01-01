@@ -40,8 +40,7 @@ const rethrow = (error: Readonly<Extract<Entry, { readonly error: unknown }>["er
 // A user error to keep: one with a loc, from the parser or the type checker. Internal errors are not kept.
 const kept = (error: unknown): Entry | undefined => {
   if (!(error instanceof LtirTypeError || error instanceof LumoSyntaxError)) { return undefined; }
-  const message = error.message.replace(/^\d+:\d+: /u, "");
-  return { error: { syntax: error instanceof LumoSyntaxError, loc: error.loc, message } };
+  return { error: { syntax: error instanceof LumoSyntaxError, loc: error.loc, message: error.said } };
 };
 
 const effectsKind = "lumo.effects";

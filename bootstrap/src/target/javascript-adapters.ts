@@ -2,6 +2,7 @@ import type { Annotation, JavaScriptTypes, Scope } from "#src/target/javascript-
 import type { Declared, Of } from "#src/lipir/types.ts";
 import { argumentsOf, arrowGenerics, generics, scopeOf } from "#src/target/javascript-types.ts";
 import { expand, operation, orderedKeyedEntries } from "#src/lipir/types.ts";
+import { CompileError } from "#src/compile-error.ts";
 import { JavaScriptCopies } from "#src/target/javascript-copies.ts";
 import type { PublicNames } from "#src/target/javascript-names.ts";
 import type { Type } from "#src/lipir/syntax.ts";
@@ -170,7 +171,7 @@ class JavaScriptAdapters {
   private evidence(type: Type): string {
     const entries = type.kind === "keyed" ? orderedKeyedEntries(type.entries) : [];
     const slots = entries.map(({ key, type: slot }) => {
-      if (!this.boundary.supplied.has(key)) { throw new Error(`a function that requires ${key} cannot be handed to JavaScript`); }
+      if (!this.boundary.supplied.has(key)) { throw new CompileError(`a function that requires ${key} cannot be handed to JavaScript`); }
       return this.slot(key, slot);
     });
     return `() => [${slots.join(", ")}]`;

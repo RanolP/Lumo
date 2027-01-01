@@ -1,7 +1,7 @@
 import type { Binding, Contract, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityDefinition, CapabilityType, ImplDefinition, InlineMethod, Type, TypeInference } from "#src/lumo/typing/types.ts";
 import type { ChosenImpl, Clause, MethodDeclaration, Expression as SourceExpression } from "#src/lumo/syntax.ts";
-import { builtinType, fail, modeOf, numberType, substitute } from "#src/lumo/typing/types.ts";
+import { bug, builtinType, fail, modeOf, numberType, substitute } from "#src/lumo/typing/types.ts";
 import { checkInlineMethods, checkSignature, fnRefusal, operationSignature } from "#src/lumo/typing/impls.ts";
 import { receiving, settle } from "#src/lumo/typing/resolve.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
@@ -67,7 +67,7 @@ const writtenInstance = ({ instance, loc }: Readonly<ChosenImpl>, environment: S
 // Arguments the with fixes before the impl is matched to the instance, since R may name a parameter the instance does not.
 const chooseImpl = (binding: Readonly<ChosenImpl>, around: Around, inference: Inference): { readonly requirement: Requirement; readonly abort: Type | undefined } => {
   const { environment } = around;
-  if (binding.kind === "inlineChoice") { return fail(binding.loc, "internal error: an inline impl reached chooseImpl"); }
+  if (binding.kind === "inlineChoice") { return bug(binding.loc, "an inline impl reached chooseImpl"); }
   const required = [writtenInstance(binding, environment, inference)];
   const impl = namedImpl(binding, environment);
   const preset = impl.abort === undefined ? undefined : inference.instantiate(impl.typeParameters, binding.loc);
@@ -128,8 +128,8 @@ const WithElaborator = class {
   // Returns. The result is held in a hidden local that the operation takes.
   private captured(body: Expression, context: Context, { abort, expected, loc }: { readonly abort: Type; readonly expected: Type | undefined; readonly loc: Loc }): Expression {
     const { environment } = context;
-    const capability = environment.options.prelude?.capabilities.get("Capturable") ?? environment.capabilities.get("Capturable") ?? fail(loc, "internal error: core has no Capturable");
-    const operation = capability.operations.find((candidate) => candidate.name === "pure") ?? fail(loc, "internal error: core has no Capturable.pure");
+    const capability = environment.options.prelude?.capabilities.get("Capturable") ?? environment.capabilities.get("Capturable") ?? bug(loc, "core has no Capturable");
+    const operation = capability.operations.find((candidate) => candidate.name === "pure") ?? bug(loc, "core has no Capturable.pure");
     const binding = { kind: "local", name: "captured#", loc: body.loc, type: body.type } as const;
     environment.bindLocal(binding);
     const call = this.elaborating.perform([{ kind: "identifier", name: binding.name, loc: body.loc }], { capability, operation, self: abort }, { loc, context, expected });
@@ -145,7 +145,7 @@ const WithElaborator = class {
     const instance = writtenInstance(source, environment, this.inference);
     checkInlineMethods(source, instance);
     if (source.associated.length > 0) { return fail(source.associated[0].loc, "an impl written in a with gives no associated types"); }
-    const abort = source.abort === undefined ? this.inference.instantiate([{ kind: "parameter", name: "abort type", loc: source.loc }], source.loc).values().next().value ?? fail(source.loc, "internal error: no abort type") : environment.resolveType(source.abort, environment);
+    const abort = source.abort === undefined ? this.inference.instantiate([{ kind: "parameter", name: "abort type", loc: source.loc }], source.loc).values().next().value ?? bug(source.loc, "no abort type") : environment.resolveType(source.abort, environment);
     const inline = source.methods.map((method, index): InlineMethod => {
       checkWrittenHeader(method);
       const scope = new Environment(environment);
@@ -169,7 +169,7 @@ const WithElaborator = class {
     if (context.abort === undefined) { return fail(source.loc, `abort is written only in a fn! fn of an impl that may abort${context.abortRefused === undefined ? ": a named impl whose header ends in abort R, or one written in a with" : `; ${context.abortRefused}`}`); }
     const value = this.elaborating.expression(source.value, context, context.abort);
     const { environment } = context;
-    const capability = environment.options.prelude?.capabilities.get("AbortWith") ?? environment.capabilities.get("AbortWith") ?? fail(source.loc, "internal error: core has no AbortWith");
+    const capability = environment.options.prelude?.capabilities.get("AbortWith") ?? environment.capabilities.get("AbortWith") ?? bug(source.loc, "core has no AbortWith");
     return { ...this.node(source.loc, { kind: "never" }), kind: "abort", value, capability, direct: context.directAbort === true };
   }
 };
