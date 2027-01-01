@@ -1,13 +1,14 @@
+import type { Program, Type } from "#src/syntax.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { parse, parseLmir } from "#src/parse.ts";
 import type { Dialect } from "./linking.ts";
-import type { Type } from "#src/syntax.ts";
 import { entryName } from "#src/link.ts";
 import { execFile } from "node:child_process";
+import { linkLmir } from "./linking.ts";
 import { lumo } from "./lumo.ts";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readCoreModules } from "#src/core-files.ts";
-import { toLtir } from "./linking.ts";
 
 const executeFile = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
@@ -42,8 +43,15 @@ const pattern = (shape: Shape, first: number): string => {
   return `(${shape.map((item, index) => pattern(item, starts[index] ?? first)).join(", ")})`;
 };
 
+// Main's type is settled once the program is linked, so this stops before optimization, which a run of the wrapper does.
+const declarationsOf = (source: string, dialect: Dialect, core: Awaited<ReturnType<typeof readCoreModules>>): Program["declarations"] => {
+  if (dialect === "ltir") { return parse(source).declarations; }
+  if (dialect === "lmir") { return parseLmir(source).declarations; }
+  return linkLmir([{ name: "main", source, package: "main" }, ...core], "main").declarations;
+};
+
 const shapeOfMain = (source: string, dialect: Dialect, core: Awaited<ReturnType<typeof readCoreModules>>): Shape => {
-  const main = toLtir(source, dialect, { core }).declarations.find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === mainName(dialect));
+  const main = declarationsOf(source, dialect, core).find((declaration) => declaration.kind === "functionDeclaration" && declaration.name === mainName(dialect));
   if (main?.kind !== "functionDeclaration") { throw new Error("the program does not declare fn main"); }
   const { result } = main;
   return shapeOf(result.kind === "return" ? result.value : result);

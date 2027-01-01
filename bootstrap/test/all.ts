@@ -19,6 +19,9 @@ const texts = await Promise.all(files.map(async (file) => {
 const long = new Set(files.filter((_file, index) => /from "\.\/(?:lumo|reported|allocations|both-targets)\.ts"/u.test(texts[index] ?? "")));
 
 const queue = await mkdtemp(path.join(tmpdir(), "lumo-tests-"));
+// Workers and the programs they start inherit it: Node keeps the compiled compiler and stage0 parsers on disk, which
+// Otherwise every process compiles again for most of a second before its first test.
+process.env.NODE_COMPILE_CACHE ??= path.resolve(directory, "..", "out", ".node-compile-cache");
 Object.assign(process.env, { LUMO_TEST_QUEUE: queue, LUMO_TEST_FILES: JSON.stringify([...long, ...files.filter((file) => !long.has(file))]) });
 const worker = path.join(directory, "worker.ts");
 const workers = Array.from({ length: Math.min(availableParallelism(), files.length) }, () => worker);
