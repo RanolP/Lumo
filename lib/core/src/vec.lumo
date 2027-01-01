@@ -24,14 +24,14 @@ impl[T] Vec[T] {
   // Holder when nothing else holds the Vec, and replace writes in place.
   fn set(mut self: Self, at: usize, value: T) = match at < self.len {
     Bool.true => {
-      let Vec { region, start, len, holds } = self;
+      let Vec { mut region, mut start, len, holds } = self;
       Layout.replace(mut region, mut start, len, at, value);
       self = Vec { region: region, start: start, len: len, holds: holds };
     },
     Bool.false => Trap.trap(),
   };
   fn push(mut self: Self, value: T) = {
-    let Vec { region, start, len, holds } = self;
+    let Vec { mut region, mut start, len, holds } = self;
     Layout.claim(mut region, mut start, len, 1, holds);
     Layout.store(mut region, start + len, value);
     self = Vec { region: region, start: start, len: len + 1, holds: holds };
@@ -41,7 +41,7 @@ impl[T] Vec[T] {
 // v with n more copies of value.
 fn vec_repeat[T](v: Vec[T], value: T, n: usize): Vec[T] = match n == 0 {
   Bool.true => v,
-  Bool.false => { let more = v; more.push(value); vec_repeat(more, value, n - 1) },
+  Bool.false => { let mut more = v; more.push(value); vec_repeat(more, value, n - 1) },
 }
 
 // FromElements' operations are not fn!, so running out of memory traps, as String's Add does.

@@ -4,7 +4,7 @@
 struct Parser { src: Bytes, toks: Vec[Tok] }
 
 fn parse{Raise[SynError]}(src: Bytes): Grammar = {
-  let g = Grammar { tokens: Vec.new(), modes: Vec.new(), rules: Vec.new() };
+  let mut g = Grammar { tokens: Vec.new(), modes: Vec.new(), rules: Vec.new() };
   items(Parser { src: src, toks: lex(src) }, 0, mut g)
 }
 
@@ -134,7 +134,7 @@ fn pattern{Raise[SynError]}(p: Parser, i: usize, mode: Mode): (Pattern, usize, u
 fn counted{Raise[SynError]}(p: Parser, i: usize, mode: Mode): (Pattern, usize, usize) = match mode.counter {
   Option.none => (Pattern.literal(literal(p, i)), tok(p, i).start + 1, i + 1),
   Option.some(n) => {
-    let found = Vec.new();
+    let mut found = Vec.new();
     let (pieces, next) = pieces(p, i, n, mut found);
     match pieces.len() == 1 && match pieces[0].extra { Option.none => Bool.true, Option.some(_) => Bool.false } {
       Bool.true => (Pattern.literal(pieces[0].bytes), tok(p, i).start + 1, next),
@@ -201,7 +201,7 @@ fn count{Raise[SynError]}(p: Parser, i: usize): (Option[u8], usize) = match punc
 // The bytes a literal token at i stands for. It may not be empty.
 fn literal{Raise[SynError]}(p: Parser, i: usize): Bytes = {
   let t = tok(p, i);
-  let out = Bytes.empty();
+  let mut out = Bytes.empty();
   let bytes = unescape(p.src, t.start + 1, t.end - 1, mut out);
   match bytes.len() == 0 {
     Bool.true => Raise.raise(SynError { at: t.start, message: "a literal cannot be empty" }),
@@ -255,7 +255,7 @@ fn word_kind(p: Parser, i: usize): Bool = match tok(p, i).kind { Kind.name => Bo
 fn alternatives{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = {
   let lead = bars(p, i);
   let (first, next) = sequence(p, i + lead);
-  let arms = Vec.new();
+  let mut arms = Vec.new();
   arms.push(first);
   let kind = match lead == 0 { Bool.true => bars(p, next), Bool.false => lead };
   more_alternatives(p, next, kind, mut arms)
@@ -283,7 +283,7 @@ fn bars(p: Parser, i: usize): usize = match punct(p, i, 124) {
 // followed by `=`, which starts the next rule, and before `mode name {`.
 fn sequence{Raise[SynError]}(p: Parser, i: usize): (Shape, usize) = match starts_shape(p, i) {
   Bool.false => fail(p, i, "a shape: a literal, a name, `(` or `sep(`"),
-  Bool.true => { let items = Vec.new(); more_sequence(p, i, mut items) },
+  Bool.true => { let mut items = Vec.new(); more_sequence(p, i, mut items) },
 }
 
 fn more_sequence{Raise[SynError]}(p: Parser, i: usize, mut items: Vec[Shape]): (Shape, usize) = match starts_shape(p, i) {
@@ -374,12 +374,12 @@ fn praat{Raise[SynError]}(p: Parser, i: usize): (Body, usize) = {
     Bool.true => {
       let first = expect(p, open + 1, 61, "`=`");
       let start = match punct(p, first, 124) { Bool.true => first + 1, Bool.false => first };
-      let names = Vec.new();
+      let mut names = Vec.new();
       let (simple, next) = simple_rules(p, start, mut names);
       match word(p, next, "operators") {
         Bool.false => fail(p, next, "`|` or `operators`"),
         Bool.true => {
-          let found = Vec.new();
+          let mut found = Vec.new();
           let (rows, close) = rows(p, expect(p, next + 1, 123, "`{`"), mut found);
           (Body.praat(simple, rows), expect(p, close, 125, "`}`"))
         },
@@ -403,7 +403,7 @@ fn simple_rules{Raise[SynError]}(p: Parser, i: usize, mut names: Vec[(String, us
 fn rows{Raise[SynError]}(p: Parser, i: usize, mut found: Vec[Row]): (Vec[Row], usize) = match punct(p, i, 125) {
   Bool.true => (found, i + 1),
   Bool.false => {
-    let row = Vec.new();
+    let mut row = Vec.new();
     let (row, next) = elems(p, i, mut row);
     found.push(Row { elems: row, at: tok(p, i).start });
     match punct(p, next, 44) {
@@ -430,7 +430,7 @@ fn elem{Raise[SynError]}(p: Parser, i: usize): (Elem, usize) = match punct(p, i,
     _ => fail(p, i + 1, "a binding power after `@`"),
   },
   Bool.false => match tok(p, i).kind {
-    Kind.literal => { let found = Vec.new(); let (toks, next) = alternative_literals(p, i, mut found); (Elem.toks(toks), next) },
+    Kind.literal => { let mut found = Vec.new(); let (toks, next) = alternative_literals(p, i, mut found); (Elem.toks(toks), next) },
     Kind.name => match is_rule_name(text(p, i)) {
       Bool.true => (Elem.rule(string_of(text(p, i)), tok(p, i).start), i + 1),
       Bool.false => fail(p, i, "`@`, a literal or a rule name"),

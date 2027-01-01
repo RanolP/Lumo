@@ -18,7 +18,7 @@ struct ParseError { at: usize, expected: Vec[String], found: String }
 struct Parsed[K, T, F] { root: Node[K, T, F], errors: Vec[ParseError] }
 
 // The node's text: its tokens' bytes in order, trivia included.
-fn print[K, T, F](node: Node[K, T, F]): Bytes = { let out = Bytes.empty(); texts(node.children, 0, mut out); out }
+fn print[K, T, F](node: Node[K, T, F]): Bytes = { let mut out = Bytes.empty(); texts(node.children, 0, mut out); out }
 
 fn texts[K, T, F](children: Vec[Child[K, T, F]], i: usize, mut out: Bytes) = match i < children.len() {
   Bool.false => (),
@@ -34,10 +34,10 @@ fn texts[K, T, F](children: Vec[Child[K, T, F]], i: usize, mut out: Bytes) = mat
 // Parsing
 
 // kids with a token after them, read at field.
-fn with_token[K, T, F](kids: Vec[Child[K, T, F]], token: Token[T], field: Option[F]): Vec[Child[K, T, F]] = { let out = kids; out.push(Child.token(token, field)); out }
+fn with_token[K, T, F](kids: Vec[Child[K, T, F]], token: Token[T], field: Option[F]): Vec[Child[K, T, F]] = { let mut out = kids; out.push(Child.token(token, field)); out }
 
 // kids with a node after them, read at field.
-fn with_node[K, T, F](kids: Vec[Child[K, T, F]], node: Node[K, T, F], field: Option[F]): Vec[Child[K, T, F]] = { let out = kids; out.push(Child.node(node, field)); out }
+fn with_node[K, T, F](kids: Vec[Child[K, T, F]], node: Node[K, T, F], field: Option[F]): Vec[Child[K, T, F]] = { let mut out = kids; out.push(Child.node(node, field)); out }
 
 // The node a transparent rule read: the one child of the children it read into.
 fn only[K, T, F](kids: Vec[Child[K, T, F]]): Node[K, T, F] = node_of(kids[0])
@@ -64,7 +64,7 @@ fn tokens[K, T, F](kids: Vec[Child[K, T, F]]): Vec[Token[T]] = each_token(kids, 
 // By value, so that the recursion is a loop.
 fn each_token[K, T, F](kids: Vec[Child[K, T, F]], i: usize, out: Vec[Token[T]]): Vec[Token[T]] = match i < kids.len() {
   Bool.false => out,
-  Bool.true => { let more = out; more.push(token_of(kids[i])); each_token(kids, i + 1, more) },
+  Bool.true => { let mut more = out; more.push(token_of(kids[i])); each_token(kids, i + 1, more) },
 }
 
 // Children that are all nodes, as nodes.
@@ -73,7 +73,7 @@ fn nodes[K, T, F](kids: Vec[Child[K, T, F]]): Vec[Node[K, T, F]] = each_node(kid
 // By value, so that the recursion is a loop.
 fn each_node[K, T, F](kids: Vec[Child[K, T, F]], i: usize, out: Vec[Node[K, T, F]]): Vec[Node[K, T, F]] = match i < kids.len() {
   Bool.false => out,
-  Bool.true => { let more = out; more.push(node_of(kids[i])); each_node(kids, i + 1, more) },
+  Bool.true => { let mut more = out; more.push(node_of(kids[i])); each_node(kids, i + 1, more) },
 }
 
 // The byte offset where the input ends, after its last token.
@@ -114,7 +114,7 @@ fn one[K, T, F](kids: Vec[Child[K, T, F]], kind: K): Node[K, T, F] = match kids.
   Bool.false => Node { kind: kind, children: kids },
 }
 
-fn pushed[X](v: Vec[X], x: X): Vec[X] = { let out = v; out.push(x); out }
+fn pushed[X](v: Vec[X], x: X): Vec[X] = { let mut out = v; out.push(x); out }
 
 // v, then the items of more.
 fn appended[X](v: Vec[X], more: Vec[X]): Vec[X] = appended_from(v, more, 0)
@@ -129,7 +129,7 @@ fn appended_from[X](v: Vec[X], more: Vec[X], i: usize): Vec[X] = match i < more.
 // bytes written times in a row after out.
 fn repeated(out: Bytes, bytes: Bytes, times: usize): Bytes = match times == 0 {
   Bool.true => out,
-  Bool.false => { let more = out; more.append(bytes); repeated(more, bytes, times - 1) },
+  Bool.false => { let mut more = out; more.append(bytes); repeated(more, bytes, times - 1) },
 }
 
 // The length of want when input has it at at, for a counted pattern the lexer matches in place.
@@ -155,7 +155,7 @@ fn longer[T](best: Option[(usize, T)], len: Option[usize], kind: T): Option[(usi
 
 // The mode stack after a token pushes frame: a mode's index and its count. Entries past depth are stale and reused.
 fn push(stack: Vec[(usize, usize)], depth: usize, frame: (usize, usize)): (Vec[(usize, usize)], usize) = {
-  let out = stack;
+  let mut out = stack;
   match depth < out.len() { Bool.true => out.set(depth, frame), Bool.false => out.push(frame) };
   (out, depth + 1)
 }

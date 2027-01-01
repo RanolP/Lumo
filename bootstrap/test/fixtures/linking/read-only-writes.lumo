@@ -6,4 +6,4 @@ fn play(mut board: Board, turns: usize) = if turns == 0 { () } else {
   board.turns = board.turns + 1;
   play(mut board, turns - 1)
 }
-fn main(): (i64, i64) = { let board = Board { cells: Vec#{1, 0, 0}, turns: 0 }; play(mut board, 10); (board.cells[1], board.turns) }
+fn main(): (i64, i64) = { let mut board = Board { cells: Vec#{1, 0, 0}, turns: 0 }; play(mut board, 10); (board.cells[1], board.turns) }

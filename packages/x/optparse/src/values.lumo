@@ -118,8 +118,8 @@ impl[T: Value] Glued[T]: Value {
 
 // Every occurrence of a T, or all that is wrong in them.
 fn read_all[T: Value]{Raise[Vec[Bad]]}(times: Vec[Vec[os.OsString]]): Vec[T] = {
-  let out: Vec[T] = Vec.new();
-  let bad: Vec[Bad] = Vec.new();
+  let mut out: Vec[T] = Vec.new();
+  let mut bad: Vec[Bad] = Vec.new();
   read_from(times, 0, mut out, mut bad);
   if bad.len() == 0 { out } else { Raise.raise(bad) }
 }

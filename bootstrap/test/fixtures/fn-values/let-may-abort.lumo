@@ -1,5 +1,5 @@
 // A let gives its name the closure's own type, so the closure may run out of memory: the fn that calls it does then.
 fn main(): i32 = {
-  let first: box fn(i32) -> i32 = fn(n: i32): i32 = { let v: Vec[i32] = Vec.new(); v.push(n); v[0] };
+  let first: box fn(i32) -> i32 = fn(n: i32): i32 = { let mut v: Vec[i32] = Vec.new(); v.push(n); v[0] };
   first(7)
 }

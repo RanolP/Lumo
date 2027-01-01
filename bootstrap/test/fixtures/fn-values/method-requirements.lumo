@@ -5,9 +5,9 @@ cap Count { fn count(self: Self): usize; }
 struct Held[T] { x: T }
 impl[T] Held[T]: Count { fn count(self: Held[T]): usize = {
   with AllocError = core.trap_on_oom();
-  let items: Vec[T] = Vec.new();
+  let mut items: Vec[T] = Vec.new();
   items.push(self.x);
-  let bytes: Vec[u8] = Vec.new();
+  let mut bytes: Vec[u8] = Vec.new();
   bytes.push(1u8);
   items.len() + bytes.len()
 }; }

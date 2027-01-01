@@ -15,7 +15,7 @@ fn main(): (String, String, String, String, String, String, String) = {
   let r1 = show(Vec#{10, 11, 12, 13, 14, 15, 16});
   // A Vec is a value: setting one copy leaves the other as it was.
   let a = Vec[i64]#{1, 2, 3,};
-  let b = a;
+  let mut b = a;
   b.set(1, 9);
   b.push(4);
   let r2 = show(a) + " /" + show(b);

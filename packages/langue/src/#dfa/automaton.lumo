@@ -21,10 +21,10 @@ fn build{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl]): Dfa = build_mode(toke
 // First, then regexes, each in declaration order, so on an equal-length match a literal beats a regex and an earlier
 // Declaration a later one. A state accepts a declaration of this mode, whose action is this mode's.
 fn build_mode{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], mode: String): Dfa = {
-  let ranked = Vec.new();
+  let mut ranked = Vec.new();
   rank(tokens, mode, 0, 1, mut ranked);
   rank(tokens, mode, 0, 2, mut ranked);
-  let nfa = Vec.new();
+  let mut nfa = Vec.new();
   let start = state(mut nfa);
   add_patterns(tokens, ranked, 0, start, mut nfa);
   minimized(subsets(nfa, ranked))
@@ -93,7 +93,7 @@ fn state(mut nfa: Vec[NState]): usize = { nfa.push(NState { edges: Vec.new(), ac
 
 fn edge(mut nfa: Vec[NState], from: usize, e: Edge) = {
   let s = nfa[from];
-  let edges = s.edges;
+  let mut edges = s.edges;
   edges.push(e);
   nfa.set(from, NState { edges: edges, accept: s.accept })
 }
@@ -164,7 +164,7 @@ fn eps_edges(nfa: Vec[NState], edges: Vec[Edge], i: usize, mut set: collections.
 
 // The bytes where a class of bytes that every edge treats alike starts, ascending from 0; 256 ends the last.
 fn bounds(nfa: Vec[NState]): Vec[usize] = {
-  let points = collections.TreeSet.new();
+  let mut points = collections.TreeSet.new();
   points.insert(0);
   points.insert(256);
   state_bounds(nfa, 0, mut points);
@@ -208,19 +208,19 @@ struct Subsets { sets: Vec[Vec[usize]], index: collections.TreeMap[Bytes, usize]
 struct Moves { classes: Vec[usize], class_of: Vec[usize], closures: Vec[Vec[usize]] }
 
 fn subsets(nfa: Vec[NState], ranked: Vec[usize]): Dfa = {
-  let work = Subsets { sets: Vec.new(), index: collections.TreeMap.new() };
-  let start = Vec.new();
+  let mut work = Subsets { sets: Vec.new(), index: collections.TreeMap.new() };
+  let mut start = Vec.new();
   start.push(0);
   let _ = found(mut work, start);
   let classes = bounds(nfa);
-  let class_of = Vec.new();
+  let mut class_of = Vec.new();
   byte_classes(classes, 0, 0, mut class_of);
-  let kernel_states: Vec[Bool] = Vec.repeat(Bool.false, nfa.len());
+  let mut kernel_states: Vec[Bool] = Vec.repeat(Bool.false, nfa.len());
   kernel_states.set(0, Bool.true);
   mark_targets(nfa, 0, mut kernel_states);
-  let closures = Vec.new();
+  let mut closures = Vec.new();
   kernel_closures(nfa, kernel_states, 0, mut closures);
-  let states = Vec.new();
+  let mut states = Vec.new();
   explore(nfa, ranked, Moves { classes: classes, class_of: class_of, closures: closures }, 0, mut work, mut states);
   Dfa { states: states }
 }
@@ -253,7 +253,7 @@ fn mark_edges(edges: Vec[Edge], i: usize, mut marks: Vec[Bool]) = match i < edge
 fn kernel_closures(nfa: Vec[NState], marks: Vec[Bool], s: usize, mut closures: Vec[Vec[usize]]) = match s < nfa.len() {
   Bool.false => (),
   Bool.true => {
-    let set = collections.TreeSet.new();
+    let mut set = collections.TreeSet.new();
     match marks[s] { Bool.true => closure(nfa, s, mut set), Bool.false => () };
     closures.push(set.keys());
     kernel_closures(nfa, marks, s + 1, mut closures)
@@ -262,7 +262,7 @@ fn kernel_closures(nfa: Vec[NState], marks: Vec[Bool], s: usize, mut closures: V
 
 // The DFA state of a kernel, added when it is new.
 fn found(mut work: Subsets, kernel: Vec[usize]): usize = {
-  let out = Bytes.empty();
+  let mut out = Bytes.empty();
   let k = set_key(kernel, 0, mut out);
   match work.index.find(k) {
     Option.some(d) => d,
@@ -279,12 +279,12 @@ fn found(mut work: Subsets, kernel: Vec[usize]): usize = {
 fn explore(nfa: Vec[NState], ranked: Vec[usize], m: Moves, d: usize, mut work: Subsets, mut states: Vec[DState]) = match d < work.sets.len() {
   Bool.false => (),
   Bool.true => {
-    let closed = collections.TreeSet.new();
+    let mut closed = collections.TreeSet.new();
     close_kernel(m, work.sets[d], 0, mut closed);
     let set = closed.keys();
-    let targets: Vec[collections.TreeSet[usize]] = Vec.repeat(collections.TreeSet.new(), m.classes.len() - 1);
+    let mut targets: Vec[collections.TreeSet[usize]] = Vec.repeat(collections.TreeSet.new(), m.classes.len() - 1);
     set_targets(nfa, m, set, 0, mut targets);
-    let moves = Vec.new();
+    let mut moves = Vec.new();
     class_moves(m.classes, targets, 0, mut work, mut moves);
     states.push(DState { accept: best(nfa, ranked, set, 0, Option.none), moves: moves });
     explore(nfa, ranked, m, d + 1, mut work, mut states)
@@ -319,7 +319,7 @@ fn edge_targets(m: Moves, edges: Vec[Edge], i: usize, mut targets: Vec[collectio
 fn spread(classes: Vec[usize], c: usize, high: usize, state: usize, mut targets: Vec[collections.TreeSet[usize]]) = match classes[c] > high {
   Bool.true => (),
   Bool.false => {
-    let into = targets[c];
+    let mut into = targets[c];
     into.insert(state);
     targets.set(c, into);
     spread(classes, c + 1, high, state, mut targets)
@@ -377,13 +377,13 @@ fn best(nfa: Vec[NState], ranked: Vec[usize], set: Vec[usize], i: usize, found: 
 // Accept, so states that accept different tokens never merge, and split while two in a class move to different classes
 // On some byte. A class is numbered by its first state, so state 0 still starts.
 fn minimized(dfa: Dfa): Dfa = {
-  let index = collections.TreeMap.new();
-  let blocks = Vec.new();
+  let mut index = collections.TreeMap.new();
+  let mut blocks = Vec.new();
   let count = accept_blocks(dfa, 0, mut index, mut blocks, 0);
   let stable = refined(dfa, blocks, count);
-  let firsts: Vec[usize] = Vec.repeat(dfa.states.len(), block_count(stable, 0, 0));
+  let mut firsts: Vec[usize] = Vec.repeat(dfa.states.len(), block_count(stable, 0, 0));
   first_states(stable, 0, mut firsts);
-  let states = Vec.new();
+  let mut states = Vec.new();
   merged_states(dfa, stable, firsts, 0, mut states);
   Dfa { states: states }
 }
@@ -392,7 +392,7 @@ fn minimized(dfa: Dfa): Dfa = {
 fn accept_blocks(dfa: Dfa, s: usize, mut index: collections.TreeMap[Bytes, usize], mut blocks: Vec[usize], count: usize): usize = match s < dfa.states.len() {
   Bool.false => count,
   Bool.true => {
-    let key = Bytes.empty();
+    let mut key = Bytes.empty();
     match dfa.states[s].accept { Option.some(t) => { key.push(1); three(mut key, t) }, Option.none => key.push(0) };
     let count = numbered(mut index, mut blocks, key, count);
     accept_blocks(dfa, s + 1, mut index, mut blocks, count)
@@ -409,8 +409,8 @@ fn three(mut out: Bytes, n: usize) = { out.push(narrow(n / 65536)); out.push(nar
 
 // Splits the classes until no class splits; each round keys a state by its class and its moves into classes.
 fn refined(dfa: Dfa, blocks: Vec[usize], count: usize): Vec[usize] = {
-  let index = collections.TreeMap.new();
-  let next = Vec.new();
+  let mut index = collections.TreeMap.new();
+  let mut next = Vec.new();
   let n = signature_blocks(dfa, blocks, 0, mut index, mut next, 0);
   match n == count { Bool.true => blocks, Bool.false => refined(dfa, next, n) }
 }
@@ -424,9 +424,9 @@ fn block_count(blocks: Vec[usize], i: usize, most: usize): usize = match i < blo
 fn signature_blocks(dfa: Dfa, blocks: Vec[usize], s: usize, mut index: collections.TreeMap[Bytes, usize], mut next: Vec[usize], count: usize): usize = match s < dfa.states.len() {
   Bool.false => count,
   Bool.true => {
-    let key = Bytes.empty();
+    let mut key = Bytes.empty();
     three(mut key, blocks[s]);
-    let moves = Vec.new();
+    let mut moves = Vec.new();
     block_moves(dfa.states[s].moves, blocks, 0, mut moves);
     move_key(moves, 0, mut key);
     let count = numbered(mut index, mut next, key, count);
@@ -459,7 +459,7 @@ fn merged_states(dfa: Dfa, blocks: Vec[usize], firsts: Vec[usize], b: usize, mut
   Bool.false => (),
   Bool.true => {
     let first = dfa.states[firsts[b]];
-    let moves = Vec.new();
+    let mut moves = Vec.new();
     block_moves(first.moves, blocks, 0, mut moves);
     states.push(DState { accept: first.accept, moves: moves });
     merged_states(dfa, blocks, firsts, b + 1, mut states)

@@ -29,7 +29,7 @@ fn left_arms(arms: Vec[Node], i: usize, sets: Vec[First], mut out: Vec[usize], n
 
 // A praat rule starts with its operands; its own operand before an infix or postfix row is the Pratt loop's, not a call.
 fn rule_edges(r: Rule, sets: Vec[First]): Vec[usize] = {
-  let out = Vec.new();
+  let mut out = Vec.new();
   match r.body {
     Body.shape(n) => { let _ = left_edges(n, sets, mut out); () },
     Body.praat(simple, _) => atom_edges(simple, 0, mut out),
@@ -43,9 +43,9 @@ fn atom_edges(simple: Vec[(usize, usize)], i: usize, mut out: Vec[usize]) = matc
 }
 
 fn no_left_recursion{Raise[syn.SynError]}(rules: Vec[Rule], sets: Vec[First]) = {
-  let edges = Vec.new();
+  let mut edges = Vec.new();
   all_edges(rules, sets, 0, mut edges);
-  let states: Vec[usize] = Vec.repeat(0, rules.len());
+  let mut states: Vec[usize] = Vec.repeat(0, rules.len());
   visit_from(rules, edges, 0, mut states)
 }
 

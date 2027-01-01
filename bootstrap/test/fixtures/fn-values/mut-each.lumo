@@ -1,18 +1,18 @@
 // Changes every item of a Vec with a fn. Each item is copied out once: v holds it until the walk ends.
 fn each[T](mut v: Vec[T], change: fn(mut T)) = {
-  let out: Vec[T] = Vec.with_capacity(v.len());
+  let mut out: Vec[T] = Vec.with_capacity(v.len());
   each_from(v, 0, mut out, change);
   v = out;
 }
 fn each_from[T](v: Vec[T], at: usize, mut out: Vec[T], change: fn(mut T)) = if at < v.len() {
-  let x = v[at];
+  let mut x = v[at];
   change(mut x);
   out.push(x);
   each_from(v, at + 1, mut out, change)
 }
 struct P { x: i32, y: i32 }
 fn main(): i32 = {
-  let ps = Vec[P]#{P { x: 1, y: 2 }, P { x: 3, y: 4 }};
+  let mut ps = Vec[P]#{P { x: 1, y: 2 }, P { x: 3, y: 4 }};
   each(mut ps, fn(mut p: P) = { p.x = p.x * 10 });
   ps[0].x + ps[1].x + ps[1].y
 }

@@ -54,11 +54,11 @@ fn show_action(action: Action): String = match action {
   Action.pop => " pop",
   Action.push(name, count, _) => " push " + name + match count {
     Option.none => "",
-    Option.some(b) => { let one = Bytes.empty(); one.push(b); "(count " + quote(one) + ")" },
+    Option.some(b) => { let mut one = Bytes.empty(); one.push(b); "(count " + quote(one) + ")" },
   },
 }
 
-fn quote(bytes: Bytes): String = { let out = Bytes.empty(); "'" + string_of(escape(bytes, 0, mut out)) + "'" }
+fn quote(bytes: Bytes): String = { let mut out = Bytes.empty(); "'" + string_of(escape(bytes, 0, mut out)) + "'" }
 
 fn escape(bytes: Bytes, i: usize, mut out: Bytes): Bytes = match bytes.get(i) {
   Option.none => out,

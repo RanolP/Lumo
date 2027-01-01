@@ -34,7 +34,7 @@ struct Spec { priv desc: Desc, priv heard: Option[Vec[Hit]], priv wrong: Vec[Str
 struct Alts { priv spec: Spec, priv group: usize }
 
 fn fresh(heard: Option[Vec[Hit]]): Spec = {
-  let s = Spec { desc: Desc { about: "", slots: Vec.new(), groups: Vec.new() }, heard: heard, wrong: Vec.new() };
+  let mut s = Spec { desc: Desc { about: "", slots: Vec.new(), groups: Vec.new() }, heard: heard, wrong: Vec.new() };
   s.ask(Vec#{"--help"}, "show this help");
   s
 }
@@ -72,11 +72,11 @@ impl Alts {
   // A command: its name hands every word after it to T.
   fn command[T: Parse](mut self: Self, of: Of[T], name: String): Sub[T.Keys] = {
     let at = self.spec.desc.slots.len();
-    let inner = fresh(match self.spec.heard { Option.some(h) => under(h, at, 0), Option.none => Option.none });
+    let mut inner = fresh(match self.spec.heard { Option.some(h) => under(h, at, 0), Option.none => Option.none });
     let keys = Parse.declare(of, mut inner);
     append(mut self.spec.wrong, inner.wrong, 0);
     let none: Words[()] = Value.words();
-    let s = slot(Kind.command, Vec#{name}, inner.desc.about, none, self.group);
+    let mut s = slot(Kind.command, Vec#{name}, inner.desc.about, none, self.group);
     s.sub.push(inner.desc);
     Sub { slot: self.spec.desc.slot(s), keys: keys }
   };

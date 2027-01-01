@@ -22,7 +22,7 @@ fn marks(team: Team): Vec[i64] = if team.others.len() == 0 { team.lead.marks } e
 fn either(left: Vec[i64], right: Vec[i64], first: Bool): Vec[i64] = if first { left } else { right }
 
 // Changed after it was read, and read again after a copy of it changed.
-fn grown(v: Vec[i64]): (i64, i64) = { let before = total(v, 0, 0); let w = v; w.push(before); (total(v, 0, 0), total(w, 0, 0)) }
+fn grown(v: Vec[i64]): (i64, i64) = { let before = total(v, 0, 0); let mut w = v; w.push(before); (total(v, 0, 0), total(w, 0, 0)) }
 fn twice(left: Vec[i64], right: Vec[i64]): i64 = total(left, 0, 0) + total(right, 0, 0)
 
 // An abort leaves while the callers around it hold what they read.

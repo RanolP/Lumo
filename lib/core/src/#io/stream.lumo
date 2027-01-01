@@ -41,7 +41,7 @@ struct Copied { count: usize, stop: Stop }
 // Copies up to most bytes. It lends each piece from the source, so it needs no room of its own.
 fn copy[R: BufRead, W: Write](mut from: R, mut to: W, most: usize): Copied = copying(mut from, mut to, most, 0)
 fn copying[R: BufRead, W: Write](mut from: R, mut to: W, most: usize, count: usize): Copied = if count == most { Copied { count: count, stop: Stop.most } } else {
-  let piece = Bytes.empty();
+  let mut piece = Bytes.empty();
   match from.read(mut piece, most - count) {
     Filled.more => { let n = piece.len(); match to.write(piece) { Option.none => copying(mut from, mut to, most, count + n), Option.some(why) => Copied { count: count, stop: Stop.unwritten(why) } } },
     Filled.end => Copied { count: count, stop: Stop.end },
@@ -87,7 +87,7 @@ fn taken[R: BufRead](mut from: R, mut into: Bytes, n: usize): Filled = if n == 0
 
 // Gives n bytes away: .more when it did, .end when the stream ended first.
 fn skip[R: BufRead](mut from: R, n: usize): Filled = if n == 0 { Filled.more } else {
-  let piece = Bytes.empty();
+  let mut piece = Bytes.empty();
   match from.read(mut piece, n) { Filled.more => skip(mut from, n - piece.len()), stopped => stopped }
 }
 
@@ -97,7 +97,7 @@ struct Buffered[R] { priv inner: R, priv held: Bytes }
 fn buffered[R](inner: R, memory: Bytes): Buffered[R] = Buffered { inner: inner, held: memory }
 
 impl none_on_oom[T]() = AllocError abort Option[T] { fn! out_of_memory(size: usize): ! = abort Option.none; }
-fn grown(held: Bytes, n: usize): Option[Bytes] = { with AllocError = none_on_oom(); let bytes = held; bytes.reserve(n); Option.some(bytes) }
+fn grown(held: Bytes, n: usize): Option[Bytes] = { with AllocError = none_on_oom(); let mut bytes = held; bytes.reserve(n); Option.some(bytes) }
 
 // Whether held has room for a byte: when it has none, it gives back what it no longer holds, and then grows.
 fn make_room(mut held: Bytes): Bool = if held.room() == 0 {
@@ -129,7 +129,7 @@ fn read_held[R: Read](mut inner: R, mut held: Bytes, mut into: Bytes, most: usiz
 // self is taken apart first, so that nothing but held holds its Region.
 impl[R: Read] Buffered[R]: Read {
   fn read(mut self: Buffered[R], mut into: Bytes, most: usize): Filled = {
-    let Buffered { inner, held } = self;
+    let Buffered { mut inner, mut held } = self;
     let got = read_held(mut inner, mut held, mut into, most);
     self = Buffered { inner: inner, held: held };
     got
@@ -137,13 +137,13 @@ impl[R: Read] Buffered[R]: Read {
 }
 impl[R: Read] Buffered[R]: BufRead {
   fn read(mut self: Buffered[R], mut into: Bytes, most: usize): Filled = {
-    let Buffered { inner, held } = self;
+    let Buffered { mut inner, mut held } = self;
     let got = read_held(mut inner, mut held, mut into, most);
     self = Buffered { inner: inner, held: held };
     got
   };
   fn peek(mut self: Buffered[R], least: usize): Peeked = {
-    let Buffered { inner, held } = self;
+    let Buffered { mut inner, mut held } = self;
     let seen = hold(mut inner, mut held, least);
     self = Buffered { inner: inner, held: held };
     seen

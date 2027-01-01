@@ -41,14 +41,14 @@ impl Bytes {
   fn room(self: Self): usize = Layout.room(self.region, self.start, self.len, byte_layout());
   // Makes room for at least n more bytes.
   fn reserve(mut self: Self, n: usize) = if self.room() < n {
-    let made = Bytes.with_capacity(self.len + n);
+    let mut made = Bytes.with_capacity(self.len + n);
     made.append(self);
     self = made;
   } else { };
   // Gives the room of bytes no longer in it back to self, without allocating, when nothing else holds them.
   // self is taken apart first, as Vec.set does, so that its Region has no other holder.
   fn reclaim(mut self: Self) = {
-    let Bytes { region, start, len } = self;
+    let Bytes { mut region, mut start, len } = self;
     Layout.reclaim(mut region, mut start, len, byte_layout());
     self = Bytes { region: region, start: start, len: len };
   };

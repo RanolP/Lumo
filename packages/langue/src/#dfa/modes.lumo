@@ -11,10 +11,10 @@ struct Frame { mode: usize, count: usize }
 struct Lexeme { token: Option[usize], start: usize, end: usize }
 
 fn lexer{Raise[syn.SynError]}(g: syn.Grammar): Lexer = {
-  let names = Vec.new();
+  let mut names = Vec.new();
   names.push("main");
   mode_names(g.modes, 0, mut names);
-  let dfas = Vec.new();
+  let mut dfas = Vec.new();
   mode_dfas(g.tokens, names, 0, mut dfas);
   Lexer { tokens: g.tokens, modes: names, dfas: dfas }
 }
@@ -31,9 +31,9 @@ fn mode_dfas{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], names: Vec[String]
 
 // Every byte of input in exactly one lexeme, and how deep the mode stack is at the end.
 fn scan(l: Lexer, input: Bytes): (Vec[Lexeme], usize) = {
-  let stack = Vec.new();
+  let mut stack = Vec.new();
   stack.push(Frame { mode: 0, count: 0 });
-  let out = Vec.new();
+  let mut out = Vec.new();
   scan_from(l, input, 0, mut stack, 1, mut out)
 }
 
@@ -80,7 +80,7 @@ fn counted_best(l: Lexer, top: Frame, input: Bytes, at: usize, i: usize, best: O
       syn.Pattern.counted(pieces) => match in_mode(l.tokens[i], l.modes[top.mode]) {
         Bool.false => best,
         Bool.true => {
-          let buf = Bytes.empty();
+          let mut buf = Bytes.empty();
           let want = expand(pieces, top.count, 0, mut buf);
           match starts_with(input, at, want, 0) && beats(want.len(), best) { Bool.true => Option.some((want.len(), i)), Bool.false => best }
         },

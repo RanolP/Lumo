@@ -6,7 +6,7 @@
 
 // The byte sequences of the code points in ranges, each range inclusive.
 fn code_points_re(ranges: Vec[(u32, u32)]): Re = {
-  let seqs = Vec.new();
+  let mut seqs = Vec.new();
   each_range(ranges, 0, mut seqs);
   factored(seqs, 0, seqs.len(), 0)
 }
@@ -20,8 +20,8 @@ fn each_range(ranges: Vec[(u32, u32)], i: usize, mut seqs: Vec[Vec[(u8, u8)]]) =
 // So those that agree at depth too are next to each other: each run of them becomes one range followed by what follows
 // It, and the runs that end at depth join one set.
 fn factored(seqs: Vec[Vec[(u8, u8)]], from: usize, to: usize, depth: usize): Re = {
-  let leaves = Vec.new();
-  let arms = Vec.new();
+  let mut leaves = Vec.new();
+  let mut arms = Vec.new();
   runs(seqs, from, to, depth, mut leaves, mut arms);
   match leaves.len() == 0 { Bool.true => (), Bool.false => arms.push(Re.set(leaves)) };
   match arms.len() == 1 { Bool.true => arms[0], Bool.false => Re.alt(arms) }
@@ -35,9 +35,9 @@ fn runs(seqs: Vec[Vec[(u8, u8)]], i: usize, to: usize, depth: usize, mut leaves:
     match seqs[i].len() == depth + 1 {
       Bool.true => leaves.push(r),
       Bool.false => {
-        let first = Vec.new();
+        let mut first = Vec.new();
         first.push(r);
-        let items = Vec.new();
+        let mut items = Vec.new();
         items.push(Re.set(first));
         items.push(factored(seqs, i, end, depth + 1));
         arms.push(Re.cat(items))
@@ -114,7 +114,7 @@ fn power64(k: u32): u32 = match k == 0 { Bool.true => 1, Bool.false => 64 * powe
 
 // The ranges of the n-byte sequences from low to high, one per position, given that each position's bytes form one range.
 fn byte_ranges(low: u32, high: u32, n: u32): Vec[(u8, u8)] = {
-  let ranges = Vec.new();
+  let mut ranges = Vec.new();
   match n == 1 { Bool.true => ranges.push((small(low), small(high))), Bool.false => positions(low, high, n, 0, mut ranges) };
   ranges
 }

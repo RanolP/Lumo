@@ -19,7 +19,7 @@ fn total[T: Next](mut it: T, acc: i32): i32 = match it.next() {
 }
 
 fn main(): i32 = {
-  let c = Countdown { left: 5 };
+  let mut c = Countdown { left: 5 };
   let first = match c.next() { Option.some(n) => n, Option.none => 0 };
   let temporary = match (Countdown { left: 9 }).next() { Option.some(n) => n, Option.none => 0 };
   let size = c.size();

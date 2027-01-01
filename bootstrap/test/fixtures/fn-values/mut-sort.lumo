@@ -10,8 +10,8 @@ fn sort_from[T, S](mut v: Vec[T], at: usize, mut state: S, less: fn(mut S, T, T)
   sort_from(mut v, at + 1, mut state, less)
 }
 fn main(): i32 = {
-  let v = Vec[i32]#{3, 1, 2};
-  let calls = 0;
+  let mut v = Vec[i32]#{3, 1, 2};
+  let mut calls = 0;
   sort_from(mut v, 1, mut calls, fn(mut n: i32, a: i32, b: i32): Bool = { n = n + 1; a < b });
   v[0] * 100 + v[1] * 10 + v[2] + calls - 120
 }

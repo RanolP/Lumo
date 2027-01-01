@@ -47,7 +47,7 @@ fn lookup_code(names: Vec[String]): String = "// The children of node read at fi
   + "fn children_from(kids: Kids, i: usize, want: usize, out: Kids): Kids = match i < kids.len() {\n"
   + "  Bool.false => out,\n"
   + "  Bool.true => match langue_rt.field_of(kids[i]) {\n"
-  + "    Option.some(f) => match field_index(f) == want { Bool.true => { let more = out; more.push(kids[i]); children_from(kids, i + 1, want, more) }, Bool.false => children_from(kids, i + 1, want, out) },\n"
+  + "    Option.some(f) => match field_index(f) == want { Bool.true => { let mut more = out; more.push(kids[i]); children_from(kids, i + 1, want, more) }, Bool.false => children_from(kids, i + 1, want, out) },\n"
   + "    Option.none => children_from(kids, i + 1, want, out),\n"
   + "  },\n"
   + "}\n\n"
@@ -79,7 +79,7 @@ fn view(g: Gen, r: usize): String = {
 fn wrapper(name: String, methods: String): String = "struct " + name + " { node: Tree }\n\n"
   + "impl " + name + " {\n  fn of(node: Tree): Self = " + name + " { node: node };\n" + each_fn(name) + methods + "}\n\n"
 
-fn each_fn(name: String): String = "  fn each(nodes: Vec[Tree], i: usize, out: Vec[" + name + "]): Vec[" + name + "] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push("
+fn each_fn(name: String): String = "  fn each(nodes: Vec[Tree], i: usize, out: Vec[" + name + "]): Vec[" + name + "] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push("
   + name + ".of(nodes[i])); " + name + ".each(nodes, i + 1, more) } };\n"
 
 // An enum with a variant for each arm, an arm being a type and the kinds of node it wraps. of picks the first arm whose
@@ -99,7 +99,7 @@ fn of_arms(name: String, arms: Vec[(String, Vec[String])], i: usize, seen: colle
   let made = name + "." + variant(t) + "(" + t + ".of(node))";
   match i + 1 < arms.len() {
     Bool.false => acc + "    _ => " + made + ",\n",
-    Bool.true => { let more = seen; let code = kind_arms(ks, 0, mut more, made, ""); of_arms(name, arms, i + 1, more, acc + code) },
+    Bool.true => { let mut more = seen; let code = kind_arms(ks, 0, mut more, made, ""); of_arms(name, arms, i + 1, more, acc + code) },
   }
 }
 
@@ -125,7 +125,7 @@ fn kinds(g: Gen, r: usize): Vec[String] = {
 
 fn all_kinds(arms: Vec[(String, Vec[String])], i: usize, out: Vec[String]): Vec[String] = match i < arms.len() {
   Bool.false => out,
-  Bool.true => { let (_, ks) = arms[i]; let more = out; append_all(mut more, ks, 0); all_kinds(arms, i + 1, more) },
+  Bool.true => { let (_, ks) = arms[i]; let mut more = out; append_all(mut more, ks, 0); all_kinds(arms, i + 1, more) },
 }
 
 fn append_all(mut out: Vec[String], ks: Vec[String], j: usize) = match j < ks.len() {
@@ -143,7 +143,7 @@ fn rule_arms(g: Gen, n: check.Node): Vec[(String, Vec[String])] = match n {
 fn arms_from(g: Gen, arms: Vec[check.Node], i: usize, out: Vec[(String, Vec[String])]): Vec[(String, Vec[String])] = match i < arms.len() {
   Bool.false => out,
   Bool.true => match arms[i] {
-    check.Node.rule(a, _) => { let more = out; more.push((g.f.rules[a].name, kinds(g, a))); arms_from(g, arms, i + 1, more) },
+    check.Node.rule(a, _) => { let mut more = out; more.push((g.f.rules[a].name, kinds(g, a))); arms_from(g, arms, i + 1, more) },
     _ => arms_from(g, arms, i + 1, out),
   },
 }
@@ -153,19 +153,19 @@ fn praat_arms(g: Gen, rule: check.Rule, simple: Vec[(usize, usize)], rows: Vec[c
 
 fn simple_arms(g: Gen, simple: Vec[(usize, usize)], i: usize, out: Vec[(String, Vec[String])]): Vec[(String, Vec[String])] = match i < simple.len() {
   Bool.false => out,
-  Bool.true => { let (a, _) = simple[i]; let more = out; more.push((g.f.rules[a].name, kinds(g, a))); simple_arms(g, simple, i + 1, more) },
+  Bool.true => { let (a, _) = simple[i]; let mut more = out; more.push((g.f.rules[a].name, kinds(g, a))); simple_arms(g, simple, i + 1, more) },
 }
 
 fn op_arms(base: String, suffixes: Vec[String], i: usize, out: Vec[(String, Vec[String])]): Vec[(String, Vec[String])] = match i < suffixes.len() {
   Bool.false => out,
-  Bool.true => { let more = out; more.push((base + suffixes[i], Vec[String]#{ variant(base + suffixes[i]) })); op_arms(base, suffixes, i + 1, more) },
+  Bool.true => { let mut more = out; more.push((base + suffixes[i], Vec[String]#{ variant(base + suffixes[i]) })); op_arms(base, suffixes, i + 1, more) },
 }
 
 // Label methods
 
 fn label_methods(g: Gen, n: check.Node): String = {
-  let seen = collections.TreeSet.new();
-  let names = Vec.new();
+  let mut seen = collections.TreeSet.new();
+  let mut names = Vec.new();
   raw_labels(n, mut seen, mut names);
   methods_from(g, n, names, 0, "")
 }
@@ -273,7 +273,7 @@ fn named_all(items: Vec[check.Node], i: usize, label: String, cur: Option[String
 }
 
 fn named_rule(acc: Named, r: usize, here: Bool): Named = match here && core.not(holds(acc.rules, r, 0)) {
-  Bool.true => { let rules = acc.rules; rules.push(r); Named { token: acc.token, rules: rules } },
+  Bool.true => { let mut rules = acc.rules; rules.push(r); Named { token: acc.token, rules: rules } },
   Bool.false => acc,
 }
 
@@ -368,7 +368,7 @@ fn tail_rules(rows: Vec[check.Row], i: usize, out: Vec[usize]): Vec[usize] = mat
 fn part_rules(parts: Vec[check.Part], i: usize, out: Vec[usize]): Vec[usize] = match i < parts.len() {
   Bool.false => out,
   Bool.true => part_rules(parts, i + 1, match parts[i] {
-    check.Part.rule(r) => match holds(out, r, 0) { Bool.true => out, Bool.false => { let more = out; more.push(r); more } },
+    check.Part.rule(r) => match holds(out, r, 0) { Bool.true => out, Bool.false => { let mut more = out; more.push(r); more } },
     check.Part.toks(_) => out,
   }),
 }
@@ -386,7 +386,7 @@ fn tail_type(g: Gen, base: String, rows: Vec[check.Row]): String = {
 
 fn tail_arms(g: Gen, rules: Vec[usize], i: usize, out: Vec[(String, Vec[String])]): Vec[(String, Vec[String])] = match i < rules.len() {
   Bool.false => out,
-  Bool.true => { let more = out; more.push((g.f.rules[rules[i]].name, kinds(g, rules[i]))); tail_arms(g, rules, i + 1, more) },
+  Bool.true => { let mut more = out; more.push((g.f.rules[rules[i]].name, kinds(g, rules[i]))); tail_arms(g, rules, i + 1, more) },
 }
 
 // tail gives as many children as the postfix rows read rules: the fewest and the most of any row.
