@@ -132,14 +132,20 @@ const aggregateCapturesAgree = (aliases: Aliases, source: Type, target: Type): b
     (source.kind === "tuple" || source.kind === "union" || source.kind === "mu") && source.kind === target.kind && (source.captures !== undefined || target.captures !== undefined)
     && !capturesAssignable(aliases, source.captures ?? capturesOf(aliases, source), target.captures ?? capturesOf(aliases, target)));
 
+// Whether the source fits the target by the rule for their kinds, both normalized.
+const fits = (aliases: Aliases, source: Type, target: Type): boolean => {
+  if (source.kind === "name" && source.name === "!") {return true;}
+  // eslint-disable-next-line no-use-before-define -- a type fits by its parts, which are asked the same way
+  const relation: Relation = { aliases, assignable: (left, right) => assignable(aliases, left, right) };
+  if (source.kind === "union") {return source.items.every((item) => relation.assignable(item, target));}
+  if (target.kind === "union") {return target.items.some((item) => relation.assignable(source, item));}
+  return dispatch(source, assigning)(target, relation);
+};
+
+// Every rule holds of a type and itself, so one type asked against itself needs none of them.
 const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boolean => {
   const [source, target] = [normalize(aliases, sourceType), normalize(aliases, targetType)];
-  if (!aggregateCapturesAgree(aliases, source, target)) {return false;}
-
-  if (source.kind === "name" && source.name === "!") {return true;}
-  if (source.kind === "union") {return source.items.every((item) => assignable(aliases, item, target));}
-  if (target.kind === "union") {return target.items.some((item) => assignable(aliases, source, item));}
-  return dispatch(source, assigning)(target, { aliases, assignable: (left, right) => assignable(aliases, left, right) });
+  return source === target || (aggregateCapturesAgree(aliases, source, target) && fits(aliases, source, target));
 };
 
 const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean => source.parameters.length === target.parameters.length
