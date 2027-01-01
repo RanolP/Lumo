@@ -280,7 +280,7 @@ fn run(c: Cb, v: i32): i32 = match c { Cb.mk(f) => f(v) }
 fn sum(l: List): i32 = match l { List.nil => 0, List.cons(x, rest) => x + sum(rest) }
 fn found(o: Option[i32]): i32 = match o { Option.some(x) => x, Option.none => 30 }
 fn main(): i32 = {
-  let v = Vec[i32]#{1, 2};
+  let mut v = Vec[i32]#{1, 2};
   v.push(3);
   let missing = found({ with Raise[Missing] = Option.capture(); v.get(7) });
   let text = "a" + v.len().to_string();
