@@ -117,20 +117,6 @@ const betaLet = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined =
   return unused && values.length > 0 && !builds ? parts.body : undefined;
 };
 
-// Let x = (let y = a in b) in c ⇒ let y = a in let x = b in c.
-const letMerge = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined => {
-  const outer = letParts(node);
-  if (outer === undefined) { return undefined; }
-  for (const inner of nodesOf(graph, outer.value)) {
-    const nested = letParts(inner);
-    if (nested !== undefined) {
-      const moved = add(graph, node.source, { parts: [childPart(nested.body), ...bindAround([outer.slot], [childPart(outer.body)])], hints: node.hints });
-      return add(graph, inner.source, { parts: [childPart(nested.value), ...bindAround([nested.slot], [childPart(moved)])], hints: inner.hints });
-    }
-  }
-  return undefined;
-};
-
 // Let x = m in return x ⇒ m.
 const letEta = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined => {
   const parts = letParts(node);
@@ -163,4 +149,4 @@ const ascribedLet = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefin
   return undefined;
 };
 
-export { ascribedLet, betaLet, letEta, letMerge, repeatedAscription };
+export { ascribedLet, betaLet, letEta, repeatedAscription };

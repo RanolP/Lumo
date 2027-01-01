@@ -206,34 +206,34 @@ static lumo_record_7 lumo_fn__L4ufcs8_I0_next_40_1(void *self, const void *evide
   lumo_keyed_0 * v_evidence_77 = (lumo_keyed_0 *)evidence;
   lumo_record_3 arg_0; LUMO_JOIN(arg_0, arg_0_0);
   lumo_record_3 v_value_78 = arg_0;
-  lumo_record_7 v_value_82 = {0};
-  int v_value_83 = {0};
-  int32_t v_value_85 = (v_value_78).field_1;
-  lumo_sum_54 v_value_86 = {0};
+  int v_value_82 = {0};
+  int32_t v_value_84 = (v_value_78).field_1;
+  lumo_sum_54 v_value_85 = {0};
   int32_t lumo_held_55 = ((int32_t)UINT64_C(0));
-  int lumo_result_56 = lumo_compare_i32_23((&lumo_static_closure_25), NULL, &lumo_w_i32, &v_value_85, &lumo_held_55);
-  int v_value_87 = lumo_result_56;
+  int lumo_result_56 = lumo_compare_i32_23((&lumo_static_closure_25), NULL, &lumo_w_i32, &v_value_84, &lumo_held_55);
+  int v_value_86 = lumo_result_56;
   lumo_record_53 lumo_record_57 = {0};
   (lumo_record_57).field_0 = 1;
-  (lumo_record_57).field_1 = v_value_87;
+  (lumo_record_57).field_1 = v_value_86;
   lumo_sum_54 lumo_variant_58 = {0};
   lumo_variant_58.case_1 = lumo_record_57;
-  v_value_86 = lumo_variant_58;
-  if ((*(const int *)&(v_value_86)) == 0) {
-  v_value_83 = 3;
+  v_value_85 = lumo_variant_58;
+  if ((*(const int *)&(v_value_85)) == 0) {
+  v_value_82 = 3;
   }
-  else if ((*(const int *)&(v_value_86)) == 1) {
-  int v_value_88 = (v_value_86).case_1.field_1;
-  if (((v_value_88) == -1) || ((v_value_88) == 0)) {
-  v_value_83 = 3;
+  else if ((*(const int *)&(v_value_85)) == 1) {
+  int v_value_87 = (v_value_85).case_1.field_1;
+  if (((v_value_87) == -1) || ((v_value_87) == 0)) {
+  v_value_82 = 3;
   }
-  else if ((v_value_88) == 1) {
-  v_value_83 = 4;
-  }
-  else { __builtin_unreachable(); }
+  else if ((v_value_87) == 1) {
+  v_value_82 = 4;
   }
   else { __builtin_unreachable(); }
-  if ((v_value_83) == 4) {
+  }
+  else { __builtin_unreachable(); }
+  lumo_record_7 v_value_88 = {0};
+  if ((v_value_82) == 4) {
   int32_t v_value_90 = (v_value_78).field_1;
   lumo_keyed_1 lumo_evidence_59 = {0};
   lumo_evidence_59.slot_0 = (&lumo_trap_cell_9);
@@ -253,19 +253,19 @@ static lumo_record_7 lumo_fn__L4ufcs8_I0_next_40_1(void *self, const void *evide
   (lumo_record_65).field_0 = 2;
   (lumo_record_65).field_1 = v_value_91;
   (lumo_record_62).field_1 = lumo_record_65;
-  v_value_82 = lumo_record_62;
+  v_value_88 = lumo_record_62;
   }
-  else if ((v_value_83) == 3) {
+  else if ((v_value_82) == 3) {
   lumo_record_7 lumo_record_66 = {0};
   lumo_sum_6 lumo_variant_67 = {0};
   lumo_variant_67.case_0 = 0;
   (lumo_record_66).field_0 = lumo_variant_67;
   (lumo_record_66).field_1 = v_value_78;
-  v_value_82 = lumo_record_66;
+  v_value_88 = lumo_record_66;
   }
   else { __builtin_unreachable(); }
-  lumo_sum_6 v_value_94 = (v_value_82).field_0;
-  lumo_record_3 v_value_95 = (v_value_82).field_1;
+  lumo_sum_6 v_value_94 = (v_value_88).field_0;
+  lumo_record_3 v_value_95 = (v_value_88).field_1;
   lumo_record_7 lumo_record_68 = {0};
   (lumo_record_68).field_0 = v_value_94;
   (lumo_record_68).field_1 = v_value_95;

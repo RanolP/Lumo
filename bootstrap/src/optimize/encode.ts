@@ -8,6 +8,7 @@ import { bindAround, childPart, optNode, patternCaptures, slotPart, typePart } f
 import { bindNames, children, retypeFunction, retypeHandler } from "#src/optimize/encode-scope.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
+import { freeNames } from "#src/scope/traverse.ts";
 
 type EncodeGraph = Readonly<Pick<EGraph<OptNode>, "add" | "equivalent" | "findApplied" | "language" | "nodesApplied" | "version">>;
 
@@ -24,6 +25,15 @@ const encodeMatch = (term: Of<"match">, step: Step): AppliedId => {
 const rollBuilds = (term: Of<"roll">): boolean => term.value.kind !== "tag";
 
 const noDupDrop = (): never => { throw new Error("internal error: LMIR has no dup or drop"); };
+
+// Let x = (let y = a in b) in c is let y = a in let x = b in c, unless c names another y, which the move would bind. The
+// Graph gets the second form alone: holding both, every rule that reads a let met each of them, and the forms of a chain
+// Of lets grew with its length.
+const flattened = (term: Of<"let">): Of<"let"> | undefined => {
+  const { value: inner, body } = term;
+  if (inner.kind !== "let" || freeNames(body).values.includes(inner.name)) { return undefined; }
+  return { ...inner, body: { ...term, value: inner.body } };
+};
 
 const encoding: Cases<Term, (step: Step) => AppliedId> = {
   name: (term) => (step) => {
@@ -54,6 +64,9 @@ const encoding: Cases<Term, (step: Step) => AppliedId> = {
   function: (term) => (step) => encodeFunction(term, step),
   perform: (term) => (step) => encodePerform(term, step),
   let: (term) => (step) => {
+    // The term is already retyped, so the flattened one goes to this case itself, not through step.term.
+    const flat = flattened(term);
+    if (flat !== undefined) { return encoding.let(flat)(step); }
     const bound = bindNames(step.scope, "value", [term.name]);
     const body = childPart(step.term(term.body, bound.scope));
     return step.add(term, [...children(step, [term.value]), ...bindAround(bound.slots, [body])], { hints: [term.name] });

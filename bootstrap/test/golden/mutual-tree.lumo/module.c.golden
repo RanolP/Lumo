@@ -277,26 +277,26 @@ static int32_t lumo_fn__L11mutual_2d_tree4main_40_0(void *self, const void *evid
   lumo_record_5 v_value_237 = lumo_result_119;
   LumoUnit v_value_238 = (v_value_237).field_0;
   lumo_record_3 v_value_239 = (v_value_237).field_1;
+  int v_value_241 = {0};
   int64_t lumo_result_120 = lumo_fn__L11mutual_2d_tree5total_40_3(NULL, NULL, LUMO_WORD(v_value_239, 0), LUMO_WORD(v_value_239, 1), ((size_t)UINT64_C(0)), ((int64_t)UINT64_C(0)));
-  int64_t v_value_241 = lumo_result_120;
+  int64_t v_value_242 = lumo_result_120;
   lumo_release(v_value_239.field_0);
-  int v_value_242 = {0};
   int64_t lumo_held_121 = ((int64_t)UINT64_C(10));
-  int lumo_result_122 = lumo_compare_i64_32((&lumo_static_closure_34), NULL, &lumo_w_i64, &v_value_241, &lumo_held_121);
+  int lumo_result_122 = lumo_compare_i64_32((&lumo_static_closure_34), NULL, &lumo_w_i64, &v_value_242, &lumo_held_121);
   int v_value_243 = lumo_result_122;
   if ((v_value_243) == 0) {
-  v_value_242 = 6;
+  v_value_241 = 6;
   }
   else if (1) {
   int v_value_244 = v_value_243;
-  v_value_242 = 2;
+  v_value_241 = 2;
   }
   else { __builtin_unreachable(); }
-  if ((v_value_242) == 6) {
+  if ((v_value_241) == 6) {
   int32_t lumo_held_123 = ((int32_t)UINT64_C(0));
   return lumo_held_123;
   }
-  else if ((v_value_242) == 2) {
+  else if ((v_value_241) == 2) {
   int32_t lumo_held_124 = ((int32_t)UINT64_C(1));
   return lumo_held_124;
   }
@@ -397,13 +397,13 @@ static LumoMu * lumo_fn__L4core7_T4_get_40_4(void *self, const void *evidence, u
   lumo_record_3 arg_0; LUMO_JOIN(arg_0, arg_0_0, arg_0_1);
   lumo_record_3 v_value_113 = arg_0;
   size_t v_value_114 = arg_1;
-  size_t v_value_118 = {0};
+  int v_value_118 = {0};
+  size_t v_value_119 = {0};
   size_t lumo_result_142 = lumo_array_reading_61((&lumo_static_closure_62), NULL, &lumo_w_pointer, LUMO_WORD(v_value_113, 0), LUMO_WORD(v_value_113, 1));
-  v_value_118 = lumo_result_142;
-  int v_value_119 = {0};
+  v_value_119 = lumo_result_142;
   lumo_sum_129 v_value_120 = {0};
   int v_value_121 = {0};
-  int lumo_result_143 = lumo_compare_usize_35((&lumo_static_closure_37), NULL, &lumo_w_usize, &v_value_114, &v_value_118);
+  int lumo_result_143 = lumo_compare_usize_35((&lumo_static_closure_37), NULL, &lumo_w_usize, &v_value_114, &v_value_119);
   v_value_121 = lumo_result_143;
   lumo_record_128 lumo_record_144 = {0};
   (lumo_record_144).field_0 = 1;
@@ -412,26 +412,26 @@ static LumoMu * lumo_fn__L4core7_T4_get_40_4(void *self, const void *evidence, u
   lumo_variant_145.case_1 = lumo_record_144;
   v_value_120 = lumo_variant_145;
   if ((*(const int *)&(v_value_120)) == 0) {
-  v_value_119 = 2;
+  v_value_118 = 2;
   }
   else if ((*(const int *)&(v_value_120)) == 1) {
   int v_value_122 = (v_value_120).case_1.field_1;
   if ((v_value_122) == -1) {
-  v_value_119 = 6;
+  v_value_118 = 6;
   }
   else if (((v_value_122) == 0) || ((v_value_122) == 1)) {
-  v_value_119 = 2;
+  v_value_118 = 2;
   }
   else { __builtin_unreachable(); }
   }
   else { __builtin_unreachable(); }
-  if ((v_value_119) == 6) {
+  if ((v_value_118) == 6) {
   LumoMu * lumo_result_146 = {0};
   lumo_array_reading_64((&lumo_static_closure_65), NULL, &lumo_w_pointer, &(lumo_result_146), LUMO_WORD(v_value_113, 0), LUMO_WORD(v_value_113, 1), v_value_114);
   LumoMu * v_read_0 = lumo_result_146;
   return v_read_0;
   }
-  else if ((v_value_119) == 2) {
+  else if ((v_value_118) == 2) {
   LumoUnit lumo_result_147 = lumo_fn__25_clause_170_40_5(NULL, NULL, 7);
   __builtin_unreachable();
   LumoMu * lumo_value_148 = {0};

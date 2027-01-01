@@ -2,13 +2,10 @@
 
 type $ltir_cap_IntAdd<$type__V0, $type__V1, $type__V2> = { "trapping_add": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2) };
 type $ltir_cap_Trap = { "trap": (($evidence: () => []) => never) };
-type $ltir_named__L11tuple_2d_alias7Wrapped = { value: { 0: [bigint, $ltir_named__L11tuple_2d_alias6Option<bigint>] } };
 type $ltir_named__L11tuple_2d_alias6Option<$type__V0> = ({ none: Record<string, never> } | { some: { 0: $type__V0 } });
 
 class $ltir_class_Option {}
-class $ltir_class_Wrapped {}
 class $ltir_class_Option$some<Field0> extends $ltir_class_Option { declare some: Field0; constructor($ltir_field0: Field0) { super(); this["some"] = $ltir_field0; } }
-class $ltir_class_Wrapped$value<Field0> extends $ltir_class_Wrapped { declare value: Field0; constructor($ltir_field0: Field0) { super(); this["value"] = $ltir_field0; } }
 
 const $ltir_nothing = (): void => {};
 class $ltir_Given { constructor(value: any) { return value; } }
@@ -55,7 +52,7 @@ const $ltir_function_0 = ($ltir_evidence_6_thunk: () => [$ltir_cap_IntAdd<bigint
 
 const $ltir_function_1 = ($ltir_evidence_5_thunk: () => []): [bigint, bigint] => {  return [20n, 21n]; };
 
-const $ltir_function_2 = ($ltir_evidence_6_thunk: () => []): bigint => {  let $ltir_value_9: [bigint, bigint] = [20n, 21n]; let $ltir_value_10: [bigint, bigint] = [20n, 21n]; const $ltir_value_11 = $ltir_value_10[0]; const $ltir_value_12 = $ltir_value_10[1]; let $ltir_value_13: $ltir_named__L11tuple_2d_alias7Wrapped = new $ltir_class_Wrapped$value({ 0: [$ltir_value_11, new $ltir_class_Option$some({ 0: $ltir_value_12 })] }); const $ltir_value_15 = $ltir_value_9[0]; const $ltir_value_16 = $ltir_value_9[1]; const $ltir_value_19 = $ltir_value_9[0]; const $ltir_value_20 = $ltir_value_9[1]; const $ltir_value_23 = $ltir_value_13["value"][0]; const $ltir_value_24 = $ltir_value_23[0]; const $ltir_value_25 = $ltir_value_23[1]; { switch (($ltir_value_25 as unknown as Readonly<Record<string, unknown>>)["none"] !== undefined ? "none" : ($ltir_value_25 as unknown as Readonly<Record<string, unknown>>)["some"] !== undefined ? "some" : undefined) { case "none": { return 0n; } case "some": { const $ltir_value_28 = ($ltir_value_25 as any)["some"][0] as bigint; let $ltir_value_29!: bigint; let $ltir_value_30: bigint = (($ltir_platform_1)["trapping_add"])($ltir_evidence_of_platform_3, $ltir_value_15, $ltir_value_24); $ltir_value_29 = (($ltir_platform_1)["trapping_add"])($ltir_evidence_of_platform_3, $ltir_value_30, $ltir_value_28); return (($ltir_platform_1)["trapping_add"])($ltir_evidence_of_platform_3, $ltir_value_29, 1n); } default: { throw new Error("non-exhaustive LTIR match"); } } } };
+const $ltir_function_2 = ($ltir_evidence_6_thunk: () => []): bigint => {  let $ltir_value_9: [bigint, bigint] = [20n, 21n]; let $ltir_value_10: [bigint, bigint] = [20n, 21n]; const $ltir_value_11 = $ltir_value_10[0]; const $ltir_value_12 = $ltir_value_10[1]; const $ltir_value_14 = $ltir_value_9[0]; const $ltir_value_15 = $ltir_value_9[1]; const $ltir_value_18 = $ltir_value_9[0]; const $ltir_value_19 = $ltir_value_9[1]; let $ltir_match_29: [bigint, $ltir_named__L11tuple_2d_alias6Option<bigint>] = [$ltir_value_11, new $ltir_class_Option$some({ 0: $ltir_value_12 })]; const $ltir_value_22 = $ltir_match_29[0]; const $ltir_value_23 = $ltir_match_29[1]; { switch (($ltir_value_23 as unknown as Readonly<Record<string, unknown>>)["none"] !== undefined ? "none" : ($ltir_value_23 as unknown as Readonly<Record<string, unknown>>)["some"] !== undefined ? "some" : undefined) { case "none": { return 0n; } case "some": { const $ltir_value_26 = ($ltir_value_23 as any)["some"][0] as bigint; let $ltir_value_27: bigint = (($ltir_platform_1)["trapping_add"])($ltir_evidence_of_platform_3, $ltir_value_14, $ltir_value_22); let $ltir_value_28: bigint = (($ltir_platform_1)["trapping_add"])($ltir_evidence_of_platform_3, $ltir_value_27, $ltir_value_26); return (($ltir_platform_1)["trapping_add"])($ltir_evidence_of_platform_3, $ltir_value_28, 1n); } default: { throw new Error("non-exhaustive LTIR match"); } } } };
 
 
 // The host supplies operations at the LIPIR signatures selected for this entry.

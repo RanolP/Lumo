@@ -1,5 +1,5 @@
 import type { Graph, Program } from "#src/optimize/rules/graph.ts";
-import { ascribedLet, betaLet, letEta, letMerge, repeatedAscription } from "#src/optimize/rules/let.ts";
+import { ascribedLet, betaLet, letEta, repeatedAscription } from "#src/optimize/rules/let.ts";
 import { betaCall, betaForce, inlineCall } from "#src/optimize/rules/call.ts";
 import { directPerform, unusedHandler } from "#src/optimize/rules/handler.ts";
 import type { AppliedId } from "#src/egraph/egraph.ts";
@@ -54,8 +54,6 @@ const rules = (program: Program): readonly Rewrite<OptNode>[] => {
   const readings = new Readings();
   return [
     rewrite(readings, { name: "betaLet", rule: betaLet }),
-    // The let's value class.
-    rewrite(readings, { name: "letMerge", rule: letMerge, reads: 1 }),
     rewrite(readings, { name: "letEta", rule: letEta, reads: returnedValueDepth }),
     rewrite(readings, { name: "betaForce", rule: betaForce }),
     // The ascribed class.

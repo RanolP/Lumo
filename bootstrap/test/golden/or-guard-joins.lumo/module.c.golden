@@ -122,7 +122,6 @@ static int32_t lumo_fn__L14or_2d_guard_2d_joins4main(void *self, const void *evi
 }
 static int32_t lumo_fn__L14or_2d_guard_2d_joins4main_40_0(void *self, const void *evidence) {
   lumo_keyed_0 * v_evidence_56 = (lumo_keyed_0 *)evidence;
-  int32_t v_value_62 = {0};
   lumo_record_10 lumo_record_54 = {0};
   (lumo_record_54).field_0 = 1;
   lumo_record_8 lumo_record_55 = {0};
@@ -134,33 +133,31 @@ static int32_t lumo_fn__L14or_2d_guard_2d_joins4main_40_0(void *self, const void
   lumo_sum_11 lumo_variant_57 = {0};
   lumo_variant_57.case_1 = lumo_record_54;
   int32_t lumo_result_58 = lumo_fn__L14or_2d_guard_2d_joins4size_40_1(NULL, NULL, LUMO_WORD(lumo_variant_57, 0), LUMO_WORD(lumo_variant_57, 1));
-  int32_t v_value_63 = lumo_result_58;
+  int32_t v_value_62 = lumo_result_58;
   lumo_keyed_3 lumo_evidence_59 = {0};
   lumo_evidence_59.slot_0 = (&lumo_trap_cell_13);
   int32_t lumo_held_60 = ((int32_t)UINT64_C(1000000));
   int32_t lumo_result_61 = {0};
-  lumo_mul_i32_24((&lumo_static_closure_26), (&lumo_evidence_59), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_61), &v_value_63, &lumo_held_60);
-  v_value_62 = lumo_result_61;
-  int32_t v_value_64 = {0};
-  int32_t v_value_65 = {0};
+  lumo_mul_i32_24((&lumo_static_closure_26), (&lumo_evidence_59), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_61), &v_value_62, &lumo_held_60);
+  int32_t v_value_63 = lumo_result_61;
   lumo_record_5 lumo_record_62 = {0};
   (lumo_record_62).field_0 = 1;
   (lumo_record_62).field_1 = ((int32_t)UINT64_C(7));
   lumo_sum_6 lumo_variant_63 = {0};
   lumo_variant_63.case_1 = lumo_record_62;
   int32_t lumo_result_64 = lumo_fn__L14or_2d_guard_2d_joins1g_40_2(NULL, NULL, LUMO_WORD(lumo_variant_63, 0));
-  int32_t v_value_66 = lumo_result_64;
+  int32_t v_value_64 = lumo_result_64;
   lumo_keyed_3 lumo_evidence_65 = {0};
   lumo_evidence_65.slot_0 = (&lumo_trap_cell_13);
   int32_t lumo_held_66 = ((int32_t)UINT64_C(1000));
   int32_t lumo_result_67 = {0};
-  lumo_mul_i32_24((&lumo_static_closure_26), (&lumo_evidence_65), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_67), &v_value_66, &lumo_held_66);
-  v_value_65 = lumo_result_67;
+  lumo_mul_i32_24((&lumo_static_closure_26), (&lumo_evidence_65), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_67), &v_value_64, &lumo_held_66);
+  int32_t v_value_65 = lumo_result_67;
   lumo_keyed_3 lumo_evidence_68 = {0};
   lumo_evidence_68.slot_0 = (&lumo_trap_cell_13);
   int32_t lumo_result_69 = {0};
-  lumo_add_i32_15((&lumo_static_closure_17), (&lumo_evidence_68), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_69), &v_value_62, &v_value_65);
-  v_value_64 = lumo_result_69;
+  lumo_add_i32_15((&lumo_static_closure_17), (&lumo_evidence_68), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_69), &v_value_63, &v_value_65);
+  int32_t v_value_66 = lumo_result_69;
   lumo_record_5 lumo_record_70 = {0};
   (lumo_record_70).field_0 = 1;
   (lumo_record_70).field_1 = ((int32_t)UINT64_C(3));
@@ -177,7 +174,7 @@ static int32_t lumo_fn__L14or_2d_guard_2d_joins4main_40_0(void *self, const void
   lumo_keyed_3 lumo_evidence_76 = {0};
   lumo_evidence_76.slot_0 = (&lumo_trap_cell_13);
   int32_t lumo_result_77 = {0};
-  lumo_add_i32_15((&lumo_static_closure_17), (&lumo_evidence_76), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_77), &v_value_64, &v_value_68);
+  lumo_add_i32_15((&lumo_static_closure_17), (&lumo_evidence_76), &lumo_w_i32, &lumo_w_i32, &lumo_w_i32, &(lumo_result_77), &v_value_66, &v_value_68);
   int32_t v_value_69 = lumo_result_77;
   lumo_record_78 lumo_record_80 = {0};
   (lumo_record_80).field_0 = 7;

@@ -36,7 +36,7 @@ await test("a clause requires the implicit caps its method performs, and the cal
   const printed = lower(`${light}impl Light: PartialOrd { fn partial_cmp(left: Light, right: Light): Option[Ordering] = { let s = 1i64 + 2i64; Option.none }; }\nfn cmp[T: PartialOrd](a: T, b: T): Option[Ordering] = PartialOrd.partial_cmp(a, b)\nfn f(): Option[Ordering] = cmp(Light.on, Light.off)\n`);
   assert.match(printed, /^fn _L4demo15_I0_partial_cmp`_I0_partial_cmp` \{IntAdd\[i64, i64, i64\], Trap\} /mu);
   // The optimizer calls the clause in place and inlines it, so what the caller passes shows as its own requirements.
-  assert.match(printed, /^fn _L4demo1f`f` \{IntAdd\[i64, i64, i64\], Trap\} .*\n {2}let %0 = \{ perform IntAdd\[i64, i64, i64\]`trapping_add`/mu);
+  assert.match(printed, /^fn _L4demo1f`f` \{IntAdd\[i64, i64, i64\], Trap\} .*\n {2}\{ let %0 = \{ perform IntAdd\[i64, i64, i64\]`trapping_add`/mu);
 });
 
 await test("a named impl lowers like an unnamed one", () => {
