@@ -119,8 +119,10 @@ const patternItems = <Item>(items: readonly TreeNode[], item: (node: TreeNode) =
 const namedPatternField = (node: TreeNode): NamedPatternField => {
   const name = need(token(node, "name"));
   const written = child(node, "pattern");
+  const mark = token(node, "mutable");
+  if (mark !== undefined && written !== undefined) { return fail(mark.loc, `mut marks the name a pattern binds: write ${name.text}: mut and the name`); }
   // eslint-disable-next-line no-use-before-define -- patterns nest
-  return { name: name.text, pattern: written === undefined ? { kind: "variablePattern", name: name.text, loc: name.loc } : pattern(written), loc: name.loc };
+  return { name: name.text, pattern: written === undefined ? { kind: "variablePattern", name: name.text, ...mark === undefined ? {} : { mutable: true }, loc: name.loc } : pattern(written), loc: name.loc };
 };
 
 const patternFields = (node: TreeNode | undefined, loc: Loc): PatternFields => {
@@ -158,6 +160,7 @@ const integerPattern = (node: TreeNode): Pattern => {
 const primaryPattern = (node: TreeNode): Pattern => {
   switch (node.kind) {
     case "wildcard_pattern": { return { kind: "wildcardPattern", loc: node.loc }; }
+    case "mut_pattern": { return { kind: "variablePattern", name: text(node, "name"), mutable: true, loc: node.loc }; }
     case "number_pattern": { return integerPattern(node); }
     case "paren_pattern": { return parenPattern(node); }
     case "path_pattern": { return pathPattern(node); }
